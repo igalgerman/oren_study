@@ -73,7 +73,12 @@ function bandRound(st,key,r){st=ensure(st);const n=r.n|0;if(n<1)return null;cons
   if(a>=.9&&med<BAND_FAST){to=Math.min(r.max,from+1);e.w=0;}
   else if(a<.6){e.w=(e.w|0)+1;if(e.w>=2){to=Math.max(1,from-1);e.w=0;}}
   else e.w=0;
+  if(r.bonus){to=Math.min(r.max,Math.max(to,from+1));e.w=0;}/* #3394 an accepted bonus question answered right: at least one level up */
   e.a=to-r.base1;st.pt=nowFn();return {from,to,acc:a,med};}
+/* #3394 one step on the same band offset outside a round: an 'easy' answer (friend.js ezSet) and an accepted bonus question (talents.js hero) move it up (dir 1), 'hard' down (-1);
+   base = the star level now, max = the top; the weak-rounds count starts again */
+function bandMove(st,key,base,max,dir){st=ensure(st);const e=(st.ad=st.ad||{})[key]||(st.ad[key]={a:0,w:0});const from=Math.max(1,Math.min(max,base+(e.a|0)));
+  const to=Math.max(1,Math.min(max,from+(dir<0?-1:1)));e.a=to-base;e.w=0;st.pt=nowFn();return {from,to};}
 
 /* ---------- "what next?" ----------
    candidate: {skill, step, dom, topic, frontier, ext:{n,acc,lv,due}}  (ext = what another part of the game knows, when the engine has no record)
@@ -421,7 +426,7 @@ const S=()=>BIND.state?BIND.state():(BIND._st=ensure(BIND._st));
 const DRILL_IDS=['mm-ten','mm-dbl','mm-comp','mm-skip','mm-pv','wp','ch'];
 const drillCands=st=>DRILL_IDS.map(sk=>({skill:sk,step:'ln-math',dom:'math',topic:sk==='wp'?'word':sk==='ch'?'chal':'mental',frontier:!(st.k[sk]||{}).n,name:PAR[sk]}));
 const candsOf=dom=>BIND.cands?BIND.cands(dom):drillCands(S());
-const core={adjLevel,bandRound,blank,ensure,record,done,start,setLevel,setPrefs,pick,plan,merge,summary,applyPlacement,seen,pickItem,runwayOf};
+const core={adjLevel,bandRound,bandMove,blank,ensure,record,done,start,setLevel,setPrefs,pick,plan,merge,summary,applyPlacement,seen,pickItem,runwayOf};
 return {core,
   /* "what next?" for a domain ('math', a group id, or nothing for anything) */
   next:(dom,o)=>pick(S(),o&&o.cands||candsOf(dom),o),
@@ -437,6 +442,7 @@ return {core,
   state:()=>S(),
   adjLevel:(key,base,max)=>adjLevel(S(),key,base,max),
   bandRound:(key,r)=>{const x=bandRound(S(),key,r);BIND.after&&BIND.after();return x;},
+  bandMove:(key,base,max,dir)=>{const x=bandMove(S(),key,base,max,dir);BIND.after&&BIND.after();return x;},
   bind:o=>{Object.assign(BIND,o);},
   seen:(bank,key,ok,helped)=>{if(HELD[bank])HELD[bank].delete(key);const r=seen(S(),bank,key,ok,helped);BIND.after&&BIND.after();return r;},
   pickItem:(bank,items,o)=>{const hd=held(bank);const r=pickItem(S(),bank,items,Object.assign({},o,{held:new Set([...hd.keys(),...((o&&o.held)||[])])}));if(r)hd.set(r.item.k,nowFn());return r;},hash,

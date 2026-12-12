@@ -981,6 +981,9 @@ function baseLevel(sk){if(typeof R.levelHook==='function'){const v=R.levelHook(s
 function level(sk){const b=baseLevel(sk);try{return window.LEARN&&LEARN.adjLevel?LEARN.adjLevel('rb2-'+sk,b,MAX[sk]):b;}catch(e){return b;}}
 const adjOf=(sk,act,lv,again)=>({key:'rb2-'+sk,base:()=>baseLevel(sk),max:MAX[sk],act,lv,again});   /* lv = the level played; again = the activity again (at the new level) */
 R.level=level;
+/* #3394 an 'easy' answer or an accepted bonus question (dir 1) moves the word / sentence level one up the same day, 'hard' (-1) one down; a mission of another kind: false */
+const SKOF={'read-first':'word','read-pw':'word','read-wp':'word','read-build':'word','read-sent':'sent'};
+R.nudge=(id,dir)=>{const sk=SKOF[id];if(!sk||!window.LEARN||!LEARN.bandMove)return false;try{LEARN.bandMove('rb2-'+sk,baseLevel(sk),MAX[sk],dir);return true;}catch(e){return false;}};
 R.levelOf=id=>{const sk={'read-first':'word','read-pw':'word','read-wp':'word','read-build':'word','read-sent':'sent','story-new':'story','write-mix':'mix','write-paper':'paper'}[id];
   if(!sk)return '';const L=level(sk);const lvs=R.levels[sk==='mix'?'write':sk]||[];const d=lvs.find(x=>x.lv===L);return `רמה ${L}/${MAX[sk]}`+(d&&d.p?' · '+d.p:'');};
 /* 70% from the current level, the rest reviews the levels below */
@@ -1052,9 +1055,12 @@ function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.
     HB.wrong=()=>wrong(null);}
   window.__rb2={get need(){return o.need;},get k(){return k;},row};}
 function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.length<nW&&t<200;t++){const w=lvPick(W,L,x=>x.syl.length>1,'rb-word',wk);if(!pool.includes(w))pool.push(w);}
-  let i=0,err=0,gems=0;O.setScreen('sTal','city',back);const s=$('#sTal');
-  const run=()=>{const w=pool[i];T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);
-    tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));});
+  let i=0,err=0,gems=0,t0=0;const rd=[];O.setScreen('sTal','city',back);const s=$('#sTal');
+  /* #3394 the build round counts for the same-day word level too (before, only its stars did, two rounds a level): first-try words and times go into LEARN.bandRound, like the quiz rounds (talents.js adj1) */
+  const band=()=>{if(!window.LEARN||!LEARN.bandRound||!rd.length)return;try{const r=LEARN.bandRound('rb2-word',{n:rd.length,ok:rd.filter(x=>x[0]).length,ms:rd.map(x=>x[1]),max:MAX.word,base0:L,base1:baseLevel('word'),lv:L});
+    if(r&&r.to!==r.from){const D2=window.DAYLOG,d=new Date();if(D2&&D2.add)D2.add(O.today(),[d.getHours()*60+d.getMinutes(),'read-build',0,0,0,0,'l',{lc:r.to>r.from?'u':'d',lv:r.to}]);O.persist();}}catch(x){}};
+  const run=()=>{const w=pool[i];T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);t0=Date.now();
+    tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;rd.push([!e,Date.now()-t0]);if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else{T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));band();}});
     if(!w.pic)O.later(D(300),()=>say(w.w),'word');};run();}
 function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
   T.quiz({adj:adjOf('sent','read-sent',L,()=>sent(back)),id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
