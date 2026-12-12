@@ -220,6 +220,7 @@ function ezSet(id,lv,a){O.track&&O.track('ez',{m:String(id||''),a});/* #1073 the
   if(id==='math'){if(lv&&a==='h')S.ez.rep=lv.id;}
   else if(LN&&LN.state)try{const st=LN.state(),sk=id==='ln-math'?(st.rc||[]).find(x=>(LN.DRILL_IDS||[]).includes(x)):'a:'+id,k=sk&&st.k[sk];
     if(k&&!k.lk){const l=Math.max(1,Math.min(LN.maxLv(sk),(k.l|0||1)+(a==='h'?-1:1)));if(l!==k.l)LN.setLevel(sk,l);}}catch(e){}
+  if(a==='e'&&id!=='math')[window.READBANK2,window.EXPLORE2].some(m=>m&&m.nudge&&m.nudge(id,1));/* #3394 'easy' also moves the same-day band level of the reading and lesson missions (up only: the level-down rule stays) */
   if(DL&&DL.add){const d=new Date();DL.add(O.today(),[d.getHours()*60+d.getMinutes(),lv?'lv:'+lv.id:id,0,0,0,0,'f',{ez:a}]);}O.persist();}
 /* #1077 after LEAVING an activity (not after finishing it: that has its own result card with the easy / hard question): one tiny optional strip "did you like it?"
    with 👍 / 👎, never a blocking card, no voice. At most 3 a day, once per activity per day; it goes by itself after a while, when he taps, or when the next screen / activity opens.
