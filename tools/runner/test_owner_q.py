@@ -1293,3 +1293,14 @@ for _txt in (_MO.question(3585, "a" * 40, "t", "VERDICT: PASS", "o/r"), _MO.ques
     _gp = FakeGH(); _ip = OQ.find_issue(_gp); _gp.issues.setdefault(_ip, {"title": OQ.TITLE, "comments": []}); _gp.issues[_ip]["comments"].append({"body": _pq["body"], "reactionGroups": []})
     assert OQ.mark_notgate(_pk, "r", gh=_gp) is None and len(_gp.issues[_ip]["comments"]) == 1, "#3607: mark_notgate refuses a protected card and writes nothing"
 print("ok owner_q #3607 notgate")
+# #3671: gate() with a merge card and an answered card in the comments must not crash (is_protected_card used a removed name)
+_mt = _MO.question(3585, "b" * 40, "t", "VERDICT: PASS", "o/r")
+_mk = OQ.key_of("remote-3671", _mt)
+_mc = {"body": OQ.body(_mk, "remote-3671", _mt, gates=[3671]), "reactionGroups": []}
+_ak = OQ.key_of("remote-3671", "QUESTION: other?")
+_ac = {"body": OQ.body(_ak, "remote-3671", "QUESTION: other?", gates=[3671]), "reactionGroups": []}
+_ar = {"body": OQ.answer_body(_ak, "כן"), "author": {"login": "oren-study-bot"}}
+assert OQ.is_protected_card(_mt) and not OQ.is_protected_card("QUESTION: other?")
+assert OQ.gate(3671, [_ar], [_mc, _ac]) == ["כן"], "#3671: gate() works with a merge card and an answered card"
+assert OQ.merge_state(3671, [_ar], [_mc, _ac]) in ("open", "closed", "none")
+print("ok owner_q #3671 gate with merge card")

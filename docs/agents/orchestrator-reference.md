@@ -44,14 +44,14 @@ Trigger: your context is large. At a quiet moment: save the rolling handoff (#92
 
 ## Questions from workers (relay)
 - A worker ends with `QUESTION: ...` or its terminal shows a permission menu (status `blocked`): read it with `hc read issue-<n> --lines 40`.
-- Ask the owner ONE short line prefixed with the issue ("#3 asks: ... (a / b)?"), type the answer back with `hc send issue-<n> "<answer>"` (permission menu: `hc keys issue-<n> ...`). Never approve on the owner's behalf. A reversible design choice with a recommended option is decided by the rule in CLAUDE.md 'Owner load', not asked.
+- Ask the owner ONE short line prefixed with the issue ("#3 asks: ... (a / b)?"), type the answer back with `python3 tools/runner/msg.py send issue-<n> ANSWER "<answer>"` (permission menu: `hc keys issue-<n> ...`). Never approve on the owner's behalf. A reversible design choice with a recommended option is decided by the rule in CLAUDE.md 'Owner load', not asked.
 - Check for waiting workers whenever a note arrives or the owner talks to you (`hc ls` -> blocked).
 
 ## Watchdog
 The `watchdog` window (tools/runner/watchdog.py) types into YOUR window: `WATCHDOG: window X is waiting for an answer` -> relay as above; `WATCHDOG: X stopped ... without its RESULT/VERDICT line` -> get it to finish or ask. It starts a runner pass when a lane is free and an issue is ready. Log: `tools/runner/.runs/watchdog.log`. Missing window (`hc ls`): start the watchdog line of `tools/orchestrator.cmd`.
 
 ## Parked issues
-A worker/reviewer waiting longer than `park_minutes` is PARKED: comment with the question, labels `blocked` + `ready-for-human`, `in-progress` removed, the run exits, the next pass starts the next issue; windows stay open. Resume when the owner answers: `hc send issue-<n> "..."`, remove `blocked` + `ready-for-human`, `tools/runner/run.cmd <n>` (re-attaches to the open windows/worktree; pushed work and an open PR are never deleted).
+A worker/reviewer waiting longer than `park_minutes` is PARKED: comment with the question, labels `blocked` + `ready-for-human`, `in-progress` removed, the run exits, the next pass starts the next issue; windows stay open. Resume when the owner answers: `python3 tools/runner/msg.py send issue-<n> ANSWER "..."`, remove `blocked` + `ready-for-human`, `tools/runner/run.cmd <n>` (re-attaches to the open windows/worktree; pushed work and an open PR are never deleted).
 
 ## needs-orchestrator
 The runner labels STUCK / runner-error / reviewer-asked-twice issues `blocked` + `needs-orchestrator` (NOT `ready-for-human`) and sends `STUCK #n: <why>`. Your job: read the comment and the window, fix it yourself (rewrite/split the issue, fix the runner, do the missing step), remove both labels, `run.cmd <n>`. Ask the owner only for a real KEEP decision. The label also keeps the observer off an issue for 30 min.

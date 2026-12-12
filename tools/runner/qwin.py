@@ -168,7 +168,7 @@ def _answer(key, text, records, via):
         s = session_of(n)
         done["remote"] = bool(s) and _send_remote(s, f"OWNER ANSWER to your QUESTION on #{n}: {text}\nContinue the issue with this answer.", n=n).get("ok", False)
     _hc("send", "orchestrator", f"OWNER ANSWERED (console or chat, {src or key}{', repo ' + OQ.repo_now() if other else ''}): {info.get('text', '')[:200]} -> {text}\n"
-        + ("The runner resumes the cloud session with it (#135). " if resumes else "The cloud session got it (remote.py send). " if done.get("remote") else f"Relay it to {src or 'the asker'} (hc send / the menu option). ")
+        + ("The runner resumes the cloud session with it (#135). " if resumes else "The cloud session got it (remote.py send). " if done.get("remote") else f"Relay it to {src or 'the asker'} (`msg.py send` / the menu option). ")
         + "Unpark the issue if it was parked.", timeout=30)
     if not other:                                        # remembered for owner_q.answered_elsewhere (an answer in another channel whose record is not on GitHub yet)
         st.setdefault(key, {"name": win_name({**info, "key": key}), "issue": n, "source": src, "text": info.get("text", ""), "gates": info.get("gates", [])})["answered"] = True; save(st)
@@ -323,6 +323,11 @@ def _chat_answer(key, text, quote):
         import merge_ok as MOK
         text = (text or "").strip()
         if text not in (MOK.OK, MOK.LATER): return 1, f"refused: a merge-OK question takes only the exact option '{MOK.OK}' or '{MOK.LATER}' (his own words go in --quote)"
+        mk, u = MOK.mark_of(info["text"]), MOK.PR_URL_RE.search(info["text"] or "")
+        live = MOK.pr_live(mk[0], u[1] if u else None) if mk else None      # #3358: PR state + head read once; unreadable = no guess, the merge gate still checks the head
+        why = MOK.stale_why(info["text"], *live) if live else ""
+        if why:
+            return 1, f"refused: this merge-OK card is moot ({why}" + (f": {live[1][:7]}" if "new head" in why else "") + "); nothing recorded, the PR gets its own new card"
     elif question_back(text, info["text"]): relay_question_back(key, info["text"], text); return 1, "that is a question back, not an answer: relayed, the question stays open"
     body = OQ.chat_answer_body(key, text, quote)
     for n in dict.fromkeys([info["issue"], *info["gates"]]):

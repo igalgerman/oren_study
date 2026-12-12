@@ -64,17 +64,23 @@ function fakeD1() {
   const keys = async () => p.$$eval('.q', e => e.map(x => x.dataset.k).join());
   ok('open questions: most gates first, then oldest', await keys() === 'gated,old,free,new', await keys());
   ok('the page title carries the open count', (await p.title()) === '(4) מחכה לך' && /4/.test(await p.locator('#h').innerText()), await p.title());
-  const g = p.locator('.q[data-k=gated]');
-  ok('a gate question is marked שער מיזוג and shows "חוסם: #… · מחכה …"', /שער מיזוג/.test(await g.innerText()) && /חוסם: #873, test-owner\/test-repo#5 · מחכה 2 שע/.test(await g.innerText()) && (await p.locator('.q[data-k=new] .gate').count()) === 0);
-  const o = p.locator('.q[data-k=old]');
-  const labels = await o.locator('.bt button.o').allInnerTexts();
-  ok('one button per option, recommended first and marked ⭐ מומלץ, then תשובה אחרת', labels.join('|') === '⭐ מומלץ: לא|כן|תשובה אחרת', labels.join('|'));
-  ok('פרטים נוספים is folded: full text + issue link only inside', (await o.locator('details').getAttribute('open')) === null && /פרטים ארוכים כאן/.test(await o.locator('details').innerHTML()) && (await o.locator('details a').getAttribute('href')) === 'https://github.com/test-owner/test-repo/issues/7' && !/פרטים ארוכים/.test(await o.locator('.tx').innerText()));
-  ok('a question with no options has only תשובה אחרת', (await p.locator('.q[data-k=free] .bt button.o').allInnerTexts()).join('|') === 'תשובה אחרת');
+  // #3405 the list card is FOLDED: kind + wait, plain title, the recommended button, "עוד"; nothing else
+  const expand = async k => { await p.locator('.q[data-k=' + k + '] [data-fold]').click(); await p.waitForSelector('.q[data-k=' + k + '] .box'); };
+  const g = p.locator('.q[data-k=gated]'), o = p.locator('.q[data-k=old]');
+  ok('#3405 a gate card says אישור מיזוג and how long it waits; a plain question says שאלה', /אישור מיזוג/.test(await g.locator('.kd').innerText()) && /מחכה 2 שע/.test(await g.locator('.kd').innerText()) && (await o.locator('.kw').innerText()) === 'שאלה' && (await p.locator('.q[data-k=new] .gate').count()) === 0);
+  ok('#3405 a folded card: kind icon, plain title, ONE button (the recommended one, ⭐) and "עוד"; no boxes, no other options', (await o.locator('.kd svg use').count()) === 1 && (await o.locator('.tx').innerText()) === 'שאלה old' && (await o.locator('.bt button.o').allInnerTexts()).join('|') === '⭐ לא' && (await o.locator('[data-fold]').innerText()) === 'עוד' && (await o.locator('.box').count()) === 0 && (await o.locator('[data-a="כן"]').count()) === 0);
+  ok('#3405 a folded card with no recommended answer has no answer button, only "עוד"; a free question likewise', (await p.locator('.q[data-k=free] .bt button.o').count()) === 0 && (await p.locator('.q[data-k=free] [data-fold]').count()) === 1);
+  await expand('old');
+  ok('#3405 the open card: the recommendation (green), then למה, למה זה צריך אותך (ולא אושר אוטומטית), מה זה חוסם, in this order', JSON.stringify(await o.locator('.box b').allInnerTexts()) === JSON.stringify(['ההמלצה', 'למה', 'למה זה צריך אותך (ולא אושר אוטומטית)', 'מה זה חוסם']) && (await o.locator('.box.g').innerText()).includes('לא') && (await o.locator('.box.a').count()) === 1);
+  ok('#3405 an old card with no why record says "אין סיבה רשומה" in all three boxes (nothing invented)', (await o.locator('.box:not(.g)').allInnerTexts()).every(t => /אין סיבה רשומה/.test(t)));
+  ok('#3405 the open card: the recommended option first and marked ⭐, the others after it, then "תשובה אחרת…" and "לא עכשיו" (free answer + not now)', (await o.locator('.bt button.o').allInnerTexts()).join('|') === '⭐ לא|כן' && (await o.locator('.links button').allInnerTexts()).join('|') === 'תשובה אחרת…|לא עכשיו');
+  ok('#3405 "פרטים" is folded: full text + issue link only inside; the head has no bare issue number', (await o.locator('details').getAttribute('open')) === null && /פרטים ארוכים כאן/.test(await o.locator('details').innerHTML()) && (await o.locator('details a').getAttribute('href')) === 'https://github.com/test-owner/test-repo/issues/7' && !/#\d/.test(await o.locator('.kd').innerText() + await o.locator('.tx').innerText()) && !/פרטים ארוכים/.test(await o.locator('.tx').innerText()));
+  ok('#3405 a card with no options: only "תשובה אחרת…" and "לא עכשיו"', await (async () => { await expand('free'); return (await p.locator('.q[data-k=free] .bt button.o').count()) === 0 && (await p.locator('.q[data-k=free] .links button').allInnerTexts()).join('|') === 'תשובה אחרת…|לא עכשיו'; })());
+  ok('#3405 all text on the cards is Hebrew (the fixed words; the title, ids in <bdi>, links and the raw detail text are data)', await p.$$eval('.q', cs => cs.every(c => { const x = c.cloneNode(true); x.querySelectorAll('bdi,a,.full,.tx').forEach(e => e.remove()); return !/[A-Za-z]{2,}/.test(x.innerText || x.textContent); })) && (await p.evaluate(() => document.documentElement.dir)) === 'rtl');
   await snap('open');
   const overflow = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
   ok('no horizontal scroll at ' + L.VIEWPORT.viewport.width + 'px', !overflow);
-  ok('touch targets are at least 44px high', (await p.$$eval('.q .bt button.o', e => e.every(x => x.getBoundingClientRect().height >= 43))));
+  ok('touch targets are at least 44px high', (await p.$$eval('.q .bt button.o, .q button.link', e => e.length > 4 && e.every(x => x.getBoundingClientRect().height >= 43))));
   // a lost race: the question is answered elsewhere while the page still shows it
   await apiAnswer('new', 'כן', 'phone');
   await p.locator('.q[data-k=new] .bt button.o').first().click(); await p.waitForSelector('.q[data-k=new] .err');
@@ -84,12 +90,23 @@ function fakeD1() {
   await p.waitForFunction(() => !document.querySelector('.q[data-k=old]'));
   const row = D1.db.prepare("SELECT answer,via FROM questions WHERE key='old'").get();
   ok('a tap on the recommended option answers through the #869 API (answer, via console)', row.answer === 'לא' && row.via === 'console', JSON.stringify(row));
+  ok('#3405 after the tap the card says "התקבל" at once, with the answer', /✓ התקבל: לא/.test(await p.locator('.rc[data-k=old]').innerText()) && (await p.locator('.q[data-k=old]').count()) === 0);
   // free text
   await p.locator('.q[data-k=free] [data-other]').click(); await p.locator('.q[data-k=free] textarea').fill('תשובה חופשית'); await p.locator('.q[data-k=free] [data-free]').click();
   await p.waitForFunction(() => !document.querySelector('.q[data-k=free]'));
   ok('"תשובה אחרת" sends the typed text', D1.db.prepare("SELECT answer FROM questions WHERE key='free'").get().answer === 'תשובה חופשית');
+  ok('#3405 the free answer also gets its "התקבל" line', /✓ התקבל: תשובה חופשית/.test(await p.locator('.rc[data-k=free]').innerText()));
   ok('the count in the title follows the answers', (await p.title()) === '(1) מחכה לך', await p.title());
   ok('app badge follows the open count (1)', await lastBadge() === 1, String(await lastBadge()));
+  // #3405 a card WITH a why record: kind money, the three boxes carry the recorded words; "לא עכשיו" moves a card to the end of this browser's list and sends nothing
+  { const WHY = { why: 'כי המפתח עולה כסף', keep: 'money', why_you: 'כסף או מגבלת תשלום', blocks: { n: 2, titles: ['משימה א', 'משימה ב'] } };
+    await push('wyc', { why: WHY, recommended: 'כן' }); await push('sz1', {}); await p.evaluate(() => load()); await p.waitForSelector('.q[data-k=sz1]');
+    ok('#3405 a money card says כסף', (await p.locator('.q[data-k=wyc] .kw').innerText()) === 'כסף');
+    await expand('wyc'); const bx = await p.locator('.q[data-k=wyc] .box').allInnerTexts();
+    ok('#3405 the boxes show the recorded why, why it needs you and what it blocks (count + titles), and the recommendation', bx.length === 4 && /ההמלצה\s+כן/.test(bx[0]) && /כי המפתח עולה כסף/.test(bx[1]) && /כסף או מגבלת תשלום/.test(bx[2]) && /2 משימות מחכות לזה: משימה א; משימה ב/.test(bx[3]), bx.join(' | '));
+    const before = await p.title(); await p.locator('.q[data-k=wyc] [data-snooze]').click();
+    ok('#3405 "לא עכשיו": the card moves to the end, says so, is still counted, and nothing is answered', await keys() === 'gated,sz1,wyc' && /לא עכשיו ·/.test(await p.locator('.q[data-k=wyc] .pill').innerText()) && (await p.title()) === before && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('wyc','sz1') AND answered_at IS NOT NULL").get().n === 0, await keys());
+    D1.db.exec("DELETE FROM questions WHERE key IN ('wyc','sz1')"); D1.db.exec("DELETE FROM question_why WHERE key IN ('wyc','sz1')"); await p.evaluate(() => { localStorage.removeItem('conSnooze'); return load(); }); }
   // answered tab
   // the page's clock is shifted by tests/mute.js (starts at 10:00) but the worker stamps answered_at with the real clock: move answers onto the page clock, as set() does for asked_at
   D1.db.prepare('UPDATE questions SET answered_at=answered_at-? WHERE answered_at IS NOT NULL').run(skew);
@@ -254,11 +271,34 @@ function fakeD1() {
   await p.evaluate(() => { showAll = true; draw(); });  // #1793: the open tab cuts at FIRST=5 cards: show all so the merge-OK card is in the DOM
   await p.waitForSelector('.q[data-k="mok"]');
   const mk = p.locator('.q[data-k="mok"]');
+  await expand('mok');      // #3405 the card is folded in the list: "עוד" opens its two options
   ok('#1752 merge-OK: both options are working buttons on the page, no card-only line', (await mk.locator('button[data-a]').count()) === 2 && !/בכרטיס של Claude/.test(await mk.innerText()));
   await mk.locator('button[data-a="מאשר מיזוג"]').click(); await p.waitForSelector('.q[data-k="mok"] .keyask input');
   await p.fill('.q[data-k="mok"] .keyask input', 'ans-k'); await p.click('.q[data-k="mok"] .keyask button'); await p.waitForFunction(() => !document.querySelector('.q[data-k="mok"]'));
   ok('#1752 merge-OK: the page answer is recorded like any answer (answer + via console), the key is saved, a second answer is refused (first wins)', JSON.stringify(D1.db.prepare("SELECT answer,via FROM questions WHERE key='mok'").get()) === '{"answer":"מאשר מיזוג","via":"console"}' && await p.evaluate(() => localStorage.getItem('conAns') === 'ans-k') && (await apiAnswer('mok', 'לא עכשיו', 'chat-card')).status === 409);
   await p.evaluate(() => localStorage.setItem('conAns', 'ans-k')); await p.reload(); await p.waitForSelector('.q');
+  // #3405 a REAL merge-card line (tools/runner/merge_ok.question): the card is plain: no #n, no PASS, no repeated kind word, the review result is shown in the open card
+  { const real = JSON.parse(require('child_process').execFileSync('python3', ['-c', "import sys,json;sys.path.insert(0,'tools/runner');import merge_ok;print(json.dumps(merge_ok.question(3405,'abc1234'+'0'*33,'Console: one list for PR #7 with a very long title '+'x'*100,'VERDICT: PASS','test-owner/test-repo'),ensure_ascii=False))"], { cwd: path.resolve(L.CON, '..', '..'), encoding: 'utf8' }));
+    await push('real1', { text_he: real, merge: { pr: 3405, head: 'abc1234' + '0'.repeat(33) }, options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined });
+    await p.evaluate(() => { showAll = true; return load(); }); await p.waitForSelector('.q[data-k=real1]'); const rc = p.locator('.q[data-k=real1]');
+    const head = await rc.locator('.kd').innerText() + ' ' + await rc.locator('.tx').innerText(), ttl = await rc.locator('.tx').innerText();
+    ok('#3405 a real merge card: the title is plain (no #n, no PR, no PASS, no repeated kind word, at most 90)', ttl.length <= 90 && !/#\d|PASS|PR |אישור מיזוג/.test(ttl) && /^Console: one list for/.test(ttl) && (await rc.locator('.kw').innerText()) === 'אישור מיזוג' && !/#\d/.test(head), ttl);
+    await expand('real1');
+    ok('#3405 a real merge card: the open card shows the review result and tests in Hebrew, no link line or machine marker', /בדיקה עצמאית: עבר/.test(await rc.locator('.ask').innerText()) && /בדיקות אוטומטיות: עברו/.test(await rc.locator('.ask').innerText()) && !/PASS|merge-ok|https:/.test(await rc.locator('.ask').innerText()));
+    D1.db.exec("DELETE FROM questions WHERE key='real1'"); D1.db.exec("DELETE FROM merge_cards WHERE key='real1'"); await p.evaluate(() => load()); }
+  // #3405 a merge card answered here: "התקבל" at once, then "מוזג" or "נדחה: why" when the receipt arrives; it says "עוד" first (folded) and has no recommendation
+  { const HD = c => c.repeat(40), mp = (pr, c) => ({ merge: { pr, head: HD(c) }, options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined });
+    await push('rm1', mp(21, 'a')); await push('rm2', mp(22, 'b')); await p.evaluate(() => { showAll = true; return load(); }); await p.waitForSelector('.q[data-k=rm2]');
+    ok('#3405 a merge card is folded to its title; its kind is אישור מיזוג', (await p.locator('.q[data-k=rm1] .kw').innerText()) === 'אישור מיזוג' && (await p.locator('.q[data-k=rm1] .bt').count()) === 0);
+    await expand('rm1'); ok('#3405 the merge card has its two options and no "לא עכשיו" link twice', (await p.locator('.q[data-k=rm1] [data-a]').count()) === 2 && (await p.locator('.q[data-k=rm1] [data-snooze]').count()) === 0);
+    await p.locator('.q[data-k=rm1] [data-a="מאשר מיזוג"]').click(); await p.waitForSelector('.rc[data-k=rm1]');
+    ok('#3405 merge card: "התקבל" at once, waiting for the merge', /✓ התקבל · ממתין למיזוג \(aaaaaaa\)/.test(await p.locator('.rc[data-k=rm1]').innerText()), await p.locator('.rc[data-k=rm1]').innerText());
+    const rcpt = (key, state, detail) => fetch(BASE + '/api/console/merge-receipt', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', key, state, detail }) });
+    await rcpt('rm1', 'merged', 'aaaaaaa'); await p.evaluate(() => load()); await p.waitForFunction(() => /מוזג/.test(document.querySelector('.rc[data-k=rm1]').innerText));
+    ok('#3405 merge card: then "מוזג"', /✓ התקבל · מוזג/.test(await p.locator('.rc[data-k=rm1]').innerText()));
+    await expand('rm2'); await p.locator('.q[data-k=rm2] [data-a="מאשר מיזוג"]').click(); await p.waitForSelector('.rc[data-k=rm2]');
+    await rcpt('rm2', 'refused', 'הבדיקות אדומות'); await p.evaluate(() => load()); await p.waitForFunction(() => /נדחה/.test(document.querySelector('.rc[data-k=rm2]').innerText));
+    ok('#3405 merge card: or "נדחה" with the reason', /✗ התקבל · נדחה: הבדיקות אדומות/.test(await p.locator('.rc[data-k=rm2]').innerText())); }
   // #3035 a link with only the card id in the fragment opens exactly that card; a card no longer open shows its state, never another card's buttons
   { const HD = c => c.repeat(40), mp = (pr, c) => ({ merge: { pr, head: HD(c) }, options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined });
     await push('lk1', mp(11, 'b')); await push('lk2', mp(12, 'c')); await push('lk3', mp(13, 'd')); await push('lk4', mp(13, 'e'));
@@ -285,6 +325,7 @@ function fakeD1() {
     ok('#3035 the link holds no key or token and the page served without login holds no data', !/read-k|ans-k|push-k/.test(html) && !/lk1/.test(html));
     await c2.close(); await p.goto(BASE + '/console#/open'); await p.waitForSelector('.q'); }
   // #1238 a half-typed free answer survives a refresh (text, focus, cursor); a project filter
+  await expand('gated');      // #3405 a free answer lives in the open card
   await p.click('.q >> nth=0 >> button[data-other]');
   const ta = p.locator('.q textarea:visible').first(); await ta.fill('חצי תשובה'); await ta.evaluate(e => e.setSelectionRange(2, 4));
   const dk = await p.evaluate(() => document.activeElement.closest('.q').dataset.k);
@@ -303,10 +344,38 @@ function fakeD1() {
   await push('samekey', { repo: 'test-owner/repo-a', project: 'a' }); await push('samekey', { repo: 'test-owner/repo-b', project: 'b' });
   await p.evaluate(() => load()); await p.waitForTimeout(300);
   await p.evaluate(() => { showAll = true; draw(); });
+  await p.evaluate(() => { document.querySelectorAll('.q[data-k="samekey"]').forEach(e => { unfold[e.dataset.d] = 1; }); draw(); });      // #3405 open both cards
   const sk = p.locator('.q[data-k="samekey"]'); ok('#1238 same key in two repos: two cards', (await sk.count()) === 2);
   await sk.nth(0).locator('button[data-other]').click(); await sk.nth(0).locator('textarea').fill('draft A');
   await p.evaluate(() => load()); await p.waitForTimeout(300);
   ok('#1238 a draft of one repo does not leak into the same key of another repo', await p.evaluate(() => [...document.querySelectorAll('.q[data-k="samekey"]')].map(e => e.querySelector('textarea').value).sort().join('|')) === '|draft A');
+  // #3405 the owner's to-do steps are in the SAME list: kind, steps, "עשיתי, לבדוק", then the result (checked, or what is missing); nothing is cut off without a "עוד N" count
+  { const pt = (key, o) => fetch(BASE + '/api/console/todo', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ key, project: 'game', repo: 'test-owner/test-repo', issue: 895, kind: 'step', title_he: 'מפתח חדש לקול ' + key, steps_he: ['פתחו את ההגדרות', 'הדביקו את המפתח'], check: 'secret:X', ...o }) });
+    const done = (key, by) => fetch(BASE + '/api/console/todo-done', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ key, status: 'done', done_by: by }) });
+    await pt('td1', { why: { why: 'המפתח פג', why_you: 'רק אתה יכול להיכנס לחשבון', keep: 'account-click' } }); await pt('td2', { check: '' }); await pt('td3', {});
+    await p.evaluate(() => { showAll = true; return load(); }); await p.waitForSelector('.q[data-kind=step]');
+    const total = async () => Number((/^\((\d+)\)/.exec(await p.title()) || [])[1]);
+    ok('#3405 the three to-do steps are in the same list as the questions, and the count includes them', (await p.locator('.q[data-kind=step]').count()) === 3 && (await p.locator('.q:not([data-kind=step])').count()) > 0 && (await p.locator('.q').count()) === await total(), await p.title());
+    await p.evaluate(() => { showAll = false; draw(); });
+    ok('#3405 nothing is cut off without a count: the cards shown + the "עוד N" number = every open item', (await p.locator('.q').count()) + Number((/\d+/.exec(await p.locator('button.more').innerText()) || [0])[0]) === await total() && (await p.locator('.q').count()) === 5);
+    await p.evaluate(() => { showAll = true; draw(); });
+    const t1 = p.locator('.q[data-k=td1]');
+    ok('#3405 a to-do card: kind צעד שרק אתה יכול and ONE button "עשיתי, לבדוק"', (await t1.locator('.kw').innerText()) === 'צעד שרק אתה יכול' && (await t1.locator('.bt button').allInnerTexts()).join('|') === 'עשיתי, לבדוק');
+    await expand('td1');
+    ok('#3405 a to-do card shows its steps and the recorded why', (await t1.locator('.st2 li').count()) === 2 && /המפתח פג/.test(await t1.locator('.box[data-b=why]').innerText()) && /רק אתה יכול להיכנס לחשבון/.test(await t1.locator('.box[data-b=you]').innerText()));
+    await t1.locator('[data-todo]').click(); await p.waitForSelector('.q[data-k=td1] .chk');
+    ok('#3405 the tap says "התקבל, בודק…" at once, no button left, the check is asked (tap_at)', /התקבל, בודק/.test(await t1.innerText()) && (await t1.locator('[data-todo]').count()) === 0 && D1.db.prepare("SELECT status,tap_at t FROM todos WHERE key='td1'").get().t > 0);
+    await done('td1', 'check'); await p.evaluate(() => load()); await p.waitForSelector('.rc[data-k=td1]');
+    ok('#3405 when the check closes it, the result line says so', /✓ התקבל · הצעד נסגר \(נבדק\)/.test(await p.locator('.rc[data-k=td1]').innerText()) && (await t1.count()) === 0);
+    await p.locator('.q[data-k=td3] [data-todo]').click(); await p.waitForSelector('.q[data-k=td3] .chk');
+    await pt('td3', { missing: 'חסר: המפתח לא נמצא' }); await p.evaluate(() => load()); await p.waitForSelector('.q[data-k=td3] [data-b=missing]');
+    ok('#3405 a failed check says what is missing and offers "עשיתי, לבדוק" again', /המפתח לא נמצא/.test(await p.locator('.q[data-k=td3] [data-b=missing]').innerText()) && (await p.locator('.q[data-k=td3] [data-todo]').count()) === 1);
+    await p.locator('.q[data-k=td2] [data-todo]').click(); await p.waitForSelector('.rc[data-k=td2]');
+    ok('#3405 a step with no check closes at the tap: "התקבל · הצעד נסגר"', /✓ התקבל · הצעד נסגר/.test(await p.locator('.rc[data-k=td2]').innerText()) && D1.db.prepare("SELECT status,done_by FROM todos WHERE key='td2'").get().done_by === 'owner');
+    ok('#3405 "answered lately" is ONE link at the end of the list (no tab): נענו לאחרונה: N', (await p.locator('button.dn[data-go=done]').count()) === 1 && /^נענו לאחרונה: \d+$/.test(await p.locator('button.dn').innerText()) && (await p.locator('nav, [role=tab]').count()) === 0);
+    await p.locator('button.dn').click(); await p.waitForSelector('#app[data-screen=done] .row');
+    ok('#3405 the link opens the answered list, with the done to-dos in it', /הצעד נסגר/.test(await p.locator('#app').innerText()));
+    await screen(p, 'open'); D1.db.exec("DELETE FROM todos"); D1.db.exec("DELETE FROM question_why WHERE key LIKE 'td%'"); await p.evaluate(() => load()); }
   // empty state
   D1.db.exec("UPDATE questions SET answer='x',answered_at=1,via='t' WHERE answered_at IS NULL"); await p.reload(); await p.waitForSelector('.none');
   ok('app badge cleared when nothing is open', await lastBadge() === 0, String(await lastBadge()));
