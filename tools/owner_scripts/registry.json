@@ -377,6 +377,15 @@
    "added": "2026-12-10T17:20:00Z"
   },
   {
+   "id": "3586",
+   "file": "3586_console_sign_key.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-12T03:00:00Z"
+   },
+   {
    "id": "3589",
    "file": "3589_console_answer_key.py",
    "status": "pending",
