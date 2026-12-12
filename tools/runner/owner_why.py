@@ -30,7 +30,7 @@ def split_flags(argv):
 def plain(t, n=MAX):
     return re.sub(r"\s+", " ", t or "").strip()[:n]
 
-MERGE_WHY_RE = re.compile(r"בדיקה עצמאית: (.*?)\. בדיקות אוטומטיות: (.*?)\.", re.S)
+MERGE_WHY_RE = re.compile(r"(?:בדיקה עצמאית|סקירת הקוד): (.*?)\. בדיקות אוטומטיות: (.*?)\.", re.S)      # #3500: the old cards say 'בדיקה עצמאית' 
 MERGE_YOU_RE = re.compile(r"אצלך כי: (.*?)\. 1\)", re.S)
 MERGE_YOU_DEFAULT = "קובץ של מנגנון המיזוג או תהליכי העבודה"      # the same plain sentence as merge_ok.card_reason when its rule is unreadable
 
@@ -45,7 +45,7 @@ def merge_fields(text):
     import merge_ok
     if not merge_ok.is_merge_ok(text): return "", ""
     w, y = MERGE_WHY_RE.search(text or ""), MERGE_YOU_RE.search(text or "")
-    why = f"הבדיקה העצמאית: {verdict_he(w[1])}; הבדיקות האוטומטיות: {plain(w[2], 40)}" if w else ""
+    why = f"סקירת הקוד: {verdict_he(w[1])}; הבדיקות האוטומטיות: {plain(w[2], 40)}" if w else ""
     return why, plain(y[1], 160) if y else MERGE_YOU_DEFAULT
 
 def blocks_of(gates, title_of=None):

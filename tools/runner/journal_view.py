@@ -18,7 +18,7 @@ WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in
   items     #2782 cached title / state / labels / last-updated of the issues and PRs the events name (journal_items.py, copied once per tick from the existing gh_cache snapshot: no gh call).
             The page and the API answer from this; an entry older than 30 min is 'stale' (with its refresh time), one the cache never had is 'missing' (no title invented).
   day, week #3402 the `sample` events (one every 5 min, lane_count) in 15-min buckets over 24 h and hourly buckets over 7 days; a bucket = [most workers, allowed, can start,
-            blocked, merges, problem flag, unknown flag]; no sample in it = [null x6, 1] (no data, never filled in). Both arrays are never cut: the events give way (payload()).
+            blocked, merges, problem flag, unknown flag, #3407 most waiting for you, why word of the last sample]; no sample in it = [null x6, 1] (no data, never filled in). Both arrays are never cut: the events give way (payload()).
 Only counts, short ids and scrubbed titles; never play data (#786), never a prompt or a credential (the journal refuses them on write)."""
 import hashlib, json, os, sys, time
 from pathlib import Path

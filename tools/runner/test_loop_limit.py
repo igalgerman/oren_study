@@ -7,7 +7,7 @@ _login = trust.login
 trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")
 sys.argv.append("--dry-run")
 import repos; repos.GAME = ""
-import runner as r
+import runner as r; r.FACTORY_MAX = 100   # #3766
 import remote, starts
 from pathlib import Path
 

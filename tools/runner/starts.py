@@ -12,13 +12,29 @@ import localcfg   # #1837: config.toml + the owner's config.local.toml
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # same as runner.py / remote.py
-DEFAULT_LIMIT = 10
+DEFAULT_LIMIT = 6      # #3674: cap 6 agent runs per task (was 10)
 
 def limit():
+    """The cap of agent runs per task: config model_start_limit (6), tightened by the governor when over pace (#3674: governor.json run_cap, <= 3 h old)."""
+    base = base_limit()
+    if base <= 0: return base
+    g = governor(RUNS)
+    return min(base, int(g["run_cap"])) if int(g.get("run_cap") or 0) > 0 else base
+
+def base_limit():
+    """The configured cap, never the governor's tightened one (the watchdog park uses it: a tighter cap holds new runs only, #3674)."""
     try: cfg = localcfg.load(HERE)
     except (OSError, ValueError): cfg = {}
     try: return int(cfg.get("model_start_limit", DEFAULT_LIMIT))
     except (TypeError, ValueError): return DEFAULT_LIMIT
+
+def governor(runs=None):
+    """The last governor decision (governor.json) when it is under 3 h old, else {}."""
+    try:
+        g = json.loads((Path(runs or RUNS) / "governor.json").read_text(encoding="utf-8"))
+        if time.time() - float(g.get("at") or time.time()) < 3 * 3600: return g
+    except (OSError, ValueError, TypeError, AttributeError): pass
+    return {}
 
 ON_LIMIT = None     # runner.py sets it: on_limit(n, count, what) parks the issue and sends the one alarm
 
@@ -57,19 +73,57 @@ def take(n, what, head="", runs=None, lim=None, now=None):
     if lim <= 0: return
     d = _read(k, runs)
     c = int(d.get("count", 0) or 0)
-    if c >= lim:
+    over = ""
+    if what.startswith("review") and has_grant(k, runs) and c >= lim:       # #3699: the one free re-review of a new head (a PR that had a PASS), granted by grant_rereview; the token ceiling still holds
+        try: import run_cap; over = run_cap.token_block(k, d, runs)
+        except Exception: over = ""
+        if not over and d.get("stage") != "parked-final":
+            d["count"] = c + 1; d["rereview_grant"] = ""
+            d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": "rereview-free", "head": (head or "")[:12]})
+            d["log"] = d["log"][-50:]
+            _write(k, d, runs); return
+    if c < lim:                                                  # #3674: the token ceiling holds like the cap (3x the median task of the last 7 days)
+        try: import run_cap; over = run_cap.token_block(k, d, runs)
+        except Exception: over = ""
+    if c >= lim or over or d.get("parked") or d.get("stage") == "parked-final":     # a park flag (#3674: also a stall park below the cap) refuses every path
         first = not d.get("parked")
+        void = bool(d.get("rereview_grant")) and not what.startswith("review")   # #3699: a non-review start refused here voids the grant, so refused() holds the parked task again
         if first:
             d["parked"] = time.time() if now is None else now
-            _write(k, d, runs)
-            if ON_LIMIT:
-                try: ON_LIMIT(k, c, what)
-                except Exception: pass
-        raise LimitHit(f"#{k}: {c} model starts (limit {lim}); {what} not started, the issue is parked")
+            d["limit_why"] = over or f"{c} model starts (cap {lim})"      # the real cause for the park comment / diagnosis issue (#3674: a token ceiling hit is no cap hit)
+        if void: d["rereview_grant"] = ""
+        if first or void: _write(k, d, runs)
+        if (first or d.get("rereview_out")) and ON_LIMIT:             # #3699: out of the cap hold for its free re-review: a refused start puts the hold back
+            try: ON_LIMIT(k, c, what)
+            except Exception: pass
+        raise LimitHit(f"#{k}: {over or f'{c} model starts (limit {lim})'}; {what} not started, the issue is parked")
     d["count"] = c + 1
+    if what.startswith("review"): d["rereview_grant"] = ""       # #3699: every review start uses the grant (the normal under-cap path too), never a leftover
     d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": (head or "")[:12]})
     d["log"] = d["log"][-50:]
     _write(k, d, runs)
+
+def has_grant(n, runs=None, head=None):
+    """#3699: a free re-review is granted and not yet used; with `head`, only when it was granted for exactly that head."""
+    g = _read(n, runs).get("rereview_grant")
+    return bool(g) and (head is None or g == head)
+
+def grant_rereview(n, head, had_pass, runs=None):
+    """#3699: a PR that already had a review PASS on an earlier head and now needs a re-check (main was merged in) may take ONE review start past the run cap,
+    once per head (bounded; the token ceiling still holds in take()). -> 'granted' | 'have' (already granted, unused) | 'used' (this head had its free one) | 'none' (no earlier PASS / parked for good / token ceiling)."""
+    k = issue_of(n)
+    if k is None or not had_pass or not head: return "none"
+    d = _read(k, runs)
+    if d.get("stage") == "parked-final": return "none"
+    try: import run_cap; over = run_cap.token_block(k, d, runs)
+    except Exception: over = ""
+    if over: return "none"
+    if d.get("rereview_grant") == head: return "have"
+    if head in d.get("rereview_heads", []): return "used"
+    d["rereview_grant"] = head
+    d["rereview_heads"] = (d.get("rereview_heads", []) + [head])[-20:]
+    _write(k, d, runs)
+    return "granted"
 
 def refund(n, base, runs=None, why="waiting"):
     """#1662: a run that only WAITED (an open PR waits for the owner's merge OK, a review, a tester or a running fix round) did no
