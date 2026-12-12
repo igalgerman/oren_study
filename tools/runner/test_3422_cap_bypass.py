@@ -1,7 +1,7 @@
 """#3422: the governor lane cap also holds the bypass starts (tester wait, fast path) of a pass; only P0 / main-red / owner-now go past a full cap (the canary keeps its own slot, #910).
 Run: python3 tools/runner/test_3422_cap_bypass.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
-import runner as R
+import runner as R; R.FACTORY_MAX = 100   # #3766: this test is not about the factory cap
 
 def it(n, *labels): return {"number": n, "labels": ["ready-for-agent", *labels], "title": f"t{n}", "createdAt": f"2026-12-10T0{n}:00:00Z", "body": "## Acceptance\n- [ ] x\n"}
 GV = {"lanes": 1, "stop": False}

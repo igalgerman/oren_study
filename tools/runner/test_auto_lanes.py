@@ -4,7 +4,7 @@ import os, tempfile; RUNS = tempfile.mkdtemp(prefix="runs-auto-lanes-"); os.envi
 import fakegh; fakegh.install()
 import sys, json; sys.argv.append("--dry-run")
 import auto_lanes as A
-import runner as r
+import runner as r; r.FACTORY_MAX = 100   # #3766: not about the factory cap
 
 H, D = 3600, 86400
 RESET = 1_800_000_000

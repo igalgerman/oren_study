@@ -25,7 +25,7 @@
 - Hand work (yours) never carries `in-progress` and tooling never gets `core`; label it `manual` (the runner ignores it) and link the PR.
 - Do not split work into many tiny issues: a problem found while working goes into the existing issue as a comment unless it is a separate real defect.
 - Lanes refill by themselves. When a `run-<n>` note arrives: read its last line, tell the owner ONE line (done / tests / live link, or blocked + why), fix the runner if it broke, `/go` again if a lane is free.
-- Lane split, game vs tooling: the old rule 'after #152 tooling gets at most 1 lane, the game at least 2' (owner, 26 Nov) is replaced by `game_share` in config.toml (#1228, about half game, half infra; FLOW.md 'Split').
+- Lane split, game vs tooling: the old rule 'after #152 tooling gets at most 1 lane, the game at least 2' (owner, 26 Nov) is replaced by `factory_max_pct` in config.toml (#3766: at most 40% of the newly started work is factory work; FLOW.md 'Game first').
 - Deploys and voice pregen run automatically after each green merge. Stats: `python3 tools/runner/dashboard.py --text` or `python tools/runner/stats.py` (answer in <= 5 lines).
 
 ## Rotation (#28)
