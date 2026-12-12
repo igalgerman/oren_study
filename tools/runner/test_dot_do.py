@@ -18,7 +18,11 @@ def switch(h, **v):
 def audit(h):
     p = Path(h) / "audit" / "dot_do.jsonl"
     return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
-def go(body, h, ran, alarms=None, sender=DOT, out="owner worker #77 started: herdr tab owner-task-77", said=True):
+_seen = {}
+def go(body, h, ran, alarms=None, sender=DOT, out="owner worker #77 started: herdr tab owner-task-77", said=True, same_quote=False):
+    # one owner quote starts one worker (#3353): a repeated body is the owner's NEXT message (a new quote) unless same_quote=True
+    k = (h, body); _seen[k] = _seen.get(k, 0) + 1
+    if _seen[k] > 1 and not same_quote and body.endswith('"'): body = body[:-1] + f" again {_seen[k]}" + '"'
     def run(cmd, timeout=None): ran.append(cmd); return 0, out
     return X.execute(body, rid="req-1", home=h, clock=lambda: now[0], alarm=(alarms if alarms is not None else []).append, sender=sender, channel=CH, thread=TS, run=run, owner_said=(lambda q: said) if said is not None else None)
 
@@ -227,3 +231,25 @@ assert br.outbox({"by": "inspector", "op": "reply", "channel": CH, "thread": "1.
 DO.tick(h, now[0], fetch=lambda n: ("closed", "RESULT: DONE https://github.com/o/r/pull/5"), post=lambda c, t, x: br.outbox({"by": "inspector", "op": "reply", "channel": c, "thread": t, "text": x}) == "posted")
 assert replies[-1][2].startswith("FACTORY INFO req-1 owner worker #77 ended: RESULT: DONE") and DO.pending(h) == {}, replies[-1]
 print("test_dot_do #14 OK")
+
+# 12. #3353 fix round: one owner quote starts at most ONE worker, and the daily cap stays a hard limit (also with parallel requests)
+h = home(); ids(h); switch(h, on=True, daily_cap=9); ran = []
+assert go(TASK, h, ran)[0] == "ok" and len(ran) == 1
+r = go(TASK, h, ran, same_quote=True); assert r[0] == "no" and "quote" in r[1] and len(ran) == 1, "the same quote again within the hour: no second worker"
+assert audit(h)[-1]["why"] == "quote used" and DO.used(h, now[0]) == 1
+os.environ["OREN_HOME"] = h; DO._mark_verified(h, TS, "please make the start screen button bigger", time.time()); DO._spend_quote(h, "please make the start screen button bigger", time.time())
+assert "already started" in F.owner_order_ok({"via": "dot", "quote": "please make the start screen button bigger", "user": DOT, "thread": TS, "order_thread": TS,
+                                              "relay_switch": True, "task": "make the start screen button bigger"}, OWNER), "the side path refuses a spent quote too"
+assert go(TASK, h, ran)[0] == "ok" and len(ran) == 2, "a NEW owner message still starts a worker"
+now[0] += 86400 + 1; DO._mark_verified(h, TS, "x", now[0]); assert not DO.quote_used(h, "please make the start screen button bigger", now[0]), "a spent quote is forgotten after a day"
+now[0] -= 86400 + 1
+# hard cap with parallel requests: 6 threads, cap 2, each its own quote -> exactly 2 start
+import threading
+h = home(); ids(h); switch(h, on=True, daily_cap=2); ran = []; res = []
+def worker(i):
+    def run(cmd, timeout=None): ran.append(cmd); time.sleep(0.05); return 0, f"owner worker #{100+i} started: tab"
+    res.append(X.execute(f'DO make the start screen button bigger "please make the start screen button bigger {i}"', rid=f"p{i}", home=h, clock=lambda: now[0],
+                         alarm=lambda m: None, sender=DOT, channel=CH, thread=f"1700000000.0001{i:02d}", run=run, owner_said=lambda q: True))
+ts = [threading.Thread(target=worker, args=(i,)) for i in range(6)]; [t.start() for t in ts]; [t.join() for t in ts]
+assert sum(r[0] == "ok" for r in res) == 2 and len(ran) == 2 and DO.used(h, now[0]) == 2, (res, DO.used(h, now[0]))
+print("test_dot_do: ok (quote = one worker, hard cap)")

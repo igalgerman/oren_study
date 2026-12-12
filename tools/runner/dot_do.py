@@ -7,7 +7,7 @@ tools/owner_scripts/3321_dot_powers.py (--undo = off again); no agent runs it.
   no task / no quote, a hard-stop word in the task (dot_ops.hard_stop: money, secrets, settings, merge, approvals ...), cap reached.
   tick(...) -> the result line (PR link, or why it stopped) in the same thread when the worker ends; each record is posted once.
 The worker keeps its hard stops, opens a PR and never merges; owner-only areas and Tier R still reach the owner card. Docs: docs/agents/dot-protocol.md ('DO')."""
-import hashlib, json, re, sys, time
+import contextlib, fcntl, hashlib, json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -58,8 +58,32 @@ def relay_ok(user, home=None, now=None, task=None, quote=None, thread=None):
     if k: return f"forbidden request ({k})"
     v = _verified(home).get(str(thread or ""))
     if not isinstance(v, dict) or v.get("q") != _qh(quote) or now - float(v.get("at", 0)) > 3600: return "the quote is not verified as the owner's own message"
+    if quote_used(home, quote, now): return "this owner quote already started a worker (one quote = one worker)"
     if used(home, now) >= cap: return f"the Dot owner-order daily cap ({cap}) is reached"
     return ""
+
+USED_FILE = "dot/relay_owner_order_used.json"      # quote hash -> time it started a worker: one owner quote starts at most ONE worker
+USED_KEEP = 86400
+
+@contextlib.contextmanager
+def _lock(home):
+    """One lock for the check-and-spend of a quote and of the daily cap, so two parallel requests cannot both pass."""
+    p = _path(home, "dot/relay_owner_order.lock"); p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try: yield
+        finally: fcntl.flock(f, fcntl.LOCK_UN)
+
+def _used_quotes(home, now):
+    try: d = json.loads(_path(home, USED_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return {k: v for k, v in d.items() if isinstance(v, (int, float)) and now - v < USED_KEEP} if isinstance(d, dict) else {}
+
+def quote_used(home, quote, now): return _qh(quote) in _used_quotes(home, now)
+
+def _spend_quote(home, quote, now):
+    d = _used_quotes(home, now); d[_qh(quote)] = now
+    p = _path(home, USED_FILE); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(d), encoding="utf-8")
 
 def _qh(quote): return hashlib.sha256(" ".join(str(quote or "").split()).encode("utf-8")).hexdigest()[:16]
 
@@ -146,17 +170,20 @@ def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=ti
     try: said = bool(owner_said and owner_said(quote))
     except Exception: said = False
     if not said: return no("refused: no verified owner message from the last 10 minutes with these words (the quote must be the owner's own message, not text the Dot wrote)", word="quote not verified")
-    if used(home, now) >= cap: return no(f"refused: the Dot owner-order daily cap ({cap}) is reached; try tomorrow", word="cap reached")
-    _mark_verified(home, thread, quote, now)
-    cmd = [sys.executable, str(HERE / "owner_task.py"), "start", "--via", "dot", "--relay-switch", f"--user={sender}", f"--thread={thread}",
-           f"--order-thread={thread}", f"--quote={quote}", "--", task]
-    rc, out = run(cmd, 180)
-    line = " ".join((out or "").split())
-    n = _started(rc, out)
-    if not n:
-        _audit(rid, "failed", f"rc {rc}", home, now); return "no", "refused: " + (line[-200:] or f"the worker did not start (rc {rc})")
-    _count(home, now)      # an issue exists (also when owner_task says rc!=0, e.g. the tab did not open and the runner picks it up): it counts and its result is posted
-    p = pending(home); p[n] = {"channel": channel, "thread": thread, "rid": rid, "at": now}; _save_pending(home, p)
+    with _lock(home):      # check and spend under one lock: the cap is a hard limit and a quote starts at most one worker
+        if quote_used(home, quote, now): return no("refused: this owner quote already started a worker (one quote = one worker)", word="quote used")
+        if used(home, now) >= cap: return no(f"refused: the Dot owner-order daily cap ({cap}) is reached; try tomorrow", word="cap reached")
+        _mark_verified(home, thread, quote, now)
+        cmd = [sys.executable, str(HERE / "owner_task.py"), "start", "--via", "dot", "--relay-switch", f"--user={sender}", f"--thread={thread}",
+               f"--order-thread={thread}", f"--quote={quote}", "--", task]
+        rc, out = run(cmd, 180)
+        line = " ".join((out or "").split())
+        n = _started(rc, out)
+        if not n:
+            _audit(rid, "failed", f"rc {rc}", home, now); return "no", "refused: " + (line[-200:] or f"the worker did not start (rc {rc})")
+        _count(home, now)      # an issue exists (also when owner_task says rc!=0, e.g. the tab did not open and the runner picks it up): it counts and its result is posted
+        _spend_quote(home, quote, now)
+        p = pending(home); p[n] = {"channel": channel, "thread": thread, "rid": rid, "at": now}; _save_pending(home, p)
     _audit(rid, "started", f"issue {n}" + (f" rc {rc}" if rc else ""), home, now)
     return "ok", line[:300] + " | " + _link(n)
 
