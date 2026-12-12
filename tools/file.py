@@ -101,7 +101,14 @@ def main(argv=None):
     a.add_argument("--round", help="question only (#1079): voice|story|screen|weekly-report, a judgment item for the owner round"); a.add_argument("--min", type=int, help="with --round: minutes it takes")
     a.add_argument("--why", default="", help="question only (#3399): one or two sentences: why he is asked")
     a.add_argument("--keep", default="", help="question only (#3399): money|secret|privacy|delete|account-click|merge-system|judgment; none = refused")
+    a.add_argument("--owner-order", choices=["A", "B", "C"], help="issue only (#3359): lane of the owner order (A read-only, B owner script, C repo code); needs --quote")
+    a.add_argument("--quote", default="", help="with --owner-order: the owner's words")
     o = a.parse_args(argv)
+    if o.owner_order or o.quote:
+        if o.kind != "issue" or not o.owner_order or not o.quote.strip(): print("--owner-order A|B|C needs --quote '<owner words>' and is only for `issue`", file=sys.stderr); return 2
+        import owner_order
+        o.label = [*o.label, owner_order.LABEL, *LANE_LABELS[o.owner_order]]
+        o.body = (o.body + "\n\nOwner order (his words): " + o.quote.strip()).strip()
     if o.kind == "question":                              # #3399: the Owner load rule in code: no KEEP kind = no owner question
         import owner_why
         if owner_why.check(o.keep): print(owner_why.REFUSAL, file=sys.stderr); return 2
@@ -134,10 +141,39 @@ def main(argv=None):
     r = gh(pl["cmd"], capture_output=True, text=True)
     if r.stdout: print(_url(r.stdout))
     if r.stderr: print(r.stderr, file=sys.stderr, end="")
+    if o.owner_order and not r.returncode: return triage(pl["repo"], r.stdout, o.owner_order)
     if r.returncode or o.kind != "pr" or not pl["labels"]: return r.returncode
     try: n = json.loads(r.stdout)["number"]
     except (ValueError, KeyError, TypeError): print("PR created but its number is unreadable: labels not added", file=sys.stderr); return 4
     return gh(label_args(pl["repo"], n, pl["labels"]), capture_output=True, text=True).returncode
+
+LANE_LABELS = {"A": ["review"], "B": ["manual"], "C": ["pack"]}    # #3359: the labels of each owner-order lane (owner_order.lane reads them back)
+
+def eta_line(n):
+    """eta.py's one line for issue n (it logs the ETA too)."""
+    import eta, time
+    issues = eta.load_issues(); now = time.time(); r = eta.eta(n, issues, eta.stats.read_events(), now); eta.log_eta(r, now)
+    return eta.format_eta(r, now)
+
+def split_eta(line):
+    """'#n: today ~21:00 (basis)...' -> (eta text, basis); no data -> ('no time given', the line's reason)."""
+    import re
+    line = line.strip()
+    m = re.match(r"#\d+: no data \((.*?)\) -> no time given(?: \[(.*?)\])?", line)
+    if m: return "no time given", m.group(1) + ("; " + m.group(2) if m.group(2) else "")
+    m = re.match(r"#\d+: (.*?) \((.*)\)(?:; separately.*)?$", line)
+    return (m.group(1), m.group(2)) if m else ("no time given", line)
+
+def triage(repo, out, lane):
+    """#3359: after filing an owner order: eta.py, then the ONE triage message (owner_order.triage_line) as a comment on it."""
+    import owner_order
+    try: n = json.loads(out)["number"]
+    except (ValueError, KeyError, TypeError): print("order filed but its number is unreadable: no triage message", file=sys.stderr); return 4
+    try: eta_text, basis = split_eta(eta_line(n))
+    except Exception as e: eta_text, basis = "no time given", f"eta.py failed: {str(e)[:120]}"
+    msg = owner_order.triage_line(n, lane, eta_text, basis)
+    c = gh(["api", "-X", "POST", f"repos/{repo}/issues/{n}/comments", *_fields(body=msg)], capture_output=True, text=True)
+    print(msg); return c.returncode
 
 def _url(out):
     try: return json.loads(out).get("html_url") or out.strip()
