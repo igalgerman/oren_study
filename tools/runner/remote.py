@@ -377,6 +377,14 @@ def _json(rc, out, default):
 class ReadRefused(Exception):
     """#2075: a GitHub read failed (budget guard, rate limit, timeout; rc != 0) and nothing was found: not 'no open PR'. Transient: retry later, never BLOCKED."""
 
+class StepCancelled(Exception):
+    """#3719: the watchdog step that makes this read was abandoned: it must end now (no retry, no sleep, no next issue). Not a ReadRefused: callers that
+    swallow a refused read must let this one through."""
+
+def step_cancelled():
+    c = getattr(ghcache._TICK, "cancel", None)
+    return c is not None and c.is_set()
+
 RETRY_GAP, RETRIES = 15, 3                        # #2075: the budget guard's gap between two reads of one reader; tries before 'read refused'
 _sleep = time.sleep
 
@@ -472,6 +480,7 @@ def pr_where(n, run=sh, state="open", repo=None, merged_since=None):
         except ValueError as e:
             log_line(f"#{n}: {e}"); return None, None, None
         except ReadRefused as e:
+            if step_cancelled(): raise StepCancelled(f"#{n}: step abandoned (#3719)")   # #3719: an abandoned step neither retries nor sleeps
             if k == RETRIES - 1: log_line(f"#{n}: {e} ({RETRIES} tries)"); raise
             _sleep(retry_in(e))                   # #2185: wait the stated seconds, not a flat gap (two processes share the slot)
     return (p["number"], p.get("headRefName"), rp) if p and p.get("number") else (None, None, None)
