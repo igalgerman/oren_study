@@ -6,13 +6,16 @@
 import * as kit from "gpui-kit";
 import * as base from "gpui-base";
 import * as H from "herdr";
-import { layout, visual } from "./board.js";
+import { layout, visual, isCached, TILE_W, TILE_PAD, LABEL_SIZE } from "./board.js";
 const BOARD = "__BOARD_JSON__";
 const BOARD_DIR = BOARD.replace(/[\\/][^\\/]*$/, "");   // the folder that holds only board.json (#3398)
 const UI_KEY = "factory-board.ui";
 const { View, div } = kit;
 const ICONS = "mods/workspace-chrome/";
 const PANEL_W = 320, PAD = 14;
+// #3591: herdr stops a render script that runs too long ("interrupted"). The ~100 hover texts are the biggest part, so a pass computes a NEW hover only while it is inside TIP_MS
+// (but at least TIP_MIN of them, so every pass makes progress); the rest is drawn without its hover and a new pass (cx.notify) finishes it from the cache. Visible text is never skipped.
+const TIP_MS = 40, TIP_MIN = 12, WARM_MS = 30;
 
 // Style calls: ['method', ...args]. A method the API does not have is skipped (the panel is plainer, never blank).
 const S = (el, ...calls) => { for (const [m, ...a] of calls) if (el && typeof el[m] === "function") el = el[m](...a); return el; };
@@ -35,6 +38,7 @@ export default class FactoryBoard extends View {
     this.ui = { open: {}, hidden: {} };
     this.menu = false;
     this.tile = null;   // the tile whose list is open in place (not saved)
+    this.dialog = null; // #3409: the index of the question whose card dialog is open (not saved)
     try {   // the open / hidden sections are remembered by herdr (UI state, not a file write)
       Promise.resolve(typeof H.shared === "function" ? H.shared(UI_KEY) : null).then((v) => {
         if (v && typeof v === "object") { this.ui = { open: v.open || {}, hidden: v.hidden || {} }; cx.notify(); }
@@ -56,9 +60,26 @@ export default class FactoryBoard extends View {
   }
   refresh(cx) {
     cx.spawn(async (cx) => {
-      try { this.board = JSON.parse(await H.readTextFile(BOARD)); } catch { this.board = null; }
+      let b = null;
+      try { b = JSON.parse(await H.readTextFile(BOARD)); } catch { b = null; }
+      // #3591: herdr stops a script that runs ~100 ms without giving control back ("interrupted"), render() included. So everything heavy happens HERE, in slices with an await between:
+      // the layout of the new board and the display text (visual()) of every string in it. render() then only builds elements from the finished layout and finds every text in the cache.
+      try { const L = b ? layout(b, Date.now() / 1000, { ...this.ui, tile: this.tile, dialog: this.dialog }) : null; await this.warm(L); this.cache = L ? { board: b, open: this.ui.open, hidden: this.ui.hidden, tile: this.tile, dialog: this.dialog, L } : null; } catch { this.cache = null; }
+      this.board = b; this.lite = false;
       cx.notify();
     });
+  }
+  async warm(L) {   // slices of at most WARM_MS, an await between them
+    const strs = [], walk = (o) => { if (typeof o === "string") strs.push(o); else if (o && typeof o === "object") for (const k in o) walk(o[k]); };
+    walk(L);
+    for (let i = 0; i < strs.length;) { const c0 = Date.now(); while (i < strs.length && Date.now() - c0 < WARM_MS) visual(strs[i++]); await Promise.resolve(); }
+  }
+  layoutNow() {   // the layout built by refresh() while nothing it depends on changed; else (a click) built here, its texts are mostly cached already
+    const c = this.cache;
+    if (c && c.board === this.board && c.open === this.ui.open && c.hidden === this.ui.hidden && c.tile === this.tile && c.dialog === this.dialog) return c.L;
+    const L = layout(this.board, Date.now() / 1000, { ...this.ui, tile: this.tile, dialog: this.dialog });
+    this.cache = { board: this.board, open: this.ui.open, hidden: this.ui.hidden, tile: this.tile, dialog: this.dialog, L };
+    return L;
   }
   save() {
     try { if (typeof H.setShared === "function") H.setShared(UI_KEY, { open: this.ui.open, hidden: this.ui.hidden }); } catch { /* kept in memory */ }
@@ -66,14 +87,23 @@ export default class FactoryBoard extends View {
   }
   toggle(id, isOpen) { this.ui.open = { ...this.ui.open, [id]: !isOpen }; this.save(); }
   openTile(key) { this.tile = this.tile === key ? null : key; this.cx.notify(); }
+  openDialog(i) { this.dialog = i; this.cx.notify(); }
   toggleSection(id) { this.ui.hidden = { ...this.ui.hidden, [id]: !this.ui.hidden[id] }; this.save(); }
 
   render() {
     const t = H.theme(), C = colors(t);
     const col = (tone) => C[tone] || t.foreground;
-    const L = layout(this.board, Date.now() / 1000, { ...this.ui, tile: this.tile });
+    // #3591: a render that never finished (the host stopped it) leaves `rendering` set: then the panel draws the light version (no hovers, folds closed) until the next board read
+    if (this.rendering) this.lite = true;
+    this.rendering = true;
+    const L = this.layoutNow();
 
-    const tip = (el, s) => (s ? S(el, ["tooltip", visual(s)]) : el);   // the hover text: the why and the age
+    const t0 = Date.now(); let fresh = 0, later = false;
+    const tip = (el, s) => {   // the hover text: the why and the age
+      if (!s || this.lite) return el;
+      if (!isCached(s) && ++fresh > TIP_MIN && Date.now() - t0 > TIP_MS) { later = true; return el; }
+      return S(el, ["tooltip", visual(s)]);
+    };
     const text = (s, tone = "plain", o = {}) => S(div(), ["text_color", col(tone)], ["text_size", o.size || 13.5], ...(o.bold ? BOLD : []), ...(o.cut ? [["truncate"]] : []), ["text_right"], ["child", visual(s)]);
     const pill = (p) => {
       const c = col(p.tone), solid = ["need", "run", "done", "stuck"].includes(p.tone);
@@ -107,22 +137,25 @@ export default class FactoryBoard extends View {
 
     // 1. six tiles in 3 x 2: icon, big number, label; a click opens the tile's list in place
     const tileEl = (x) => {
-      const inner = S(vflex(), ["w", 92], ["min_h", 84], ["flex_none"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", this.tile === x.key ? t.border : t.hover],
-        ["child", S(hrow(), ["items_center"], ["gap", 4], ["child", icon(x.icon, x.tone, 15)], ["child", text(x.label, "mute", { size: 12 })])],
-        ["child", text(x.value, x.tone, { size: 22, bold: true })],
+      // #3602: the label has its own full-width row (it used to share a row with the icon and spill over the tile edge); the icon sits with the number
+      const inner = S(vflex(), ["w", TILE_W], ["min_h", 84], ["flex_none"], ["p", TILE_PAD], ["gap", 2], ["rounded", 10], ["overflow_hidden"], ["bg", this.tile === x.key ? t.border : t.hover],
+        ["child", text(x.label, "mute", { size: LABEL_SIZE })],
+        ["child", S(hrow(), ["items_center"], ["gap", 4], ["child", icon(x.icon, x.tone, 15)], ["child", text(x.value, x.tone, { size: 22, bold: true })])],
         ["child", text(x.sub, "mute", { size: 11.5 })]);
-      return tip(x.opens ? clickable(inner, "tile-" + x.key, () => this.openTile(x.key)) : inner, x.hover);   // done and week have no list: only the hover
+      return tip(x.opens ? clickable(inner, "tile-" + x.key, () => (x.dialog != null ? this.openDialog(x.dialog) : this.openTile(x.key))) : inner, x.hover);   // done and week have no list: only the hover
     };
     const tiles = L.tiles.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
     // one row: icon, one line, a pill; a link when it has an address
-    const row = (r) => tip(linked(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", icon(r.icon, r.pill ? r.pill.tone : "plain", 14)], ["child", grow(text(r.text, "plain", { cut: true }))], ...(r.pill ? [["child", pill(r.pill)]] : [])), r.url), r.hover);
+    const rowBody = (r) => S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", icon(r.icon, r.pill ? r.pill.tone : "plain", 14)], ["child", grow(text(r.text, "plain", { cut: true }))], ...(r.pill ? [["child", pill(r.pill)]] : []));
+    // a question row (it has `dialog`: the card key) opens its card dialog (#3409); every other row is a link when it has an address
+    const row = (r) => tip(r.dialog != null ? clickable(rowBody(r), "needs-row-" + r.dialog, () => this.openDialog(r.dialog)) : linked(rowBody(r), r.url), r.hover);
     const card = (title, hover, ...kids) => S(vflex(), ["w_full"], ["gap", 2], ["child", tip(text(title, "plain", { bold: true }), hover)], ...kids.filter(Boolean).map((k) => ["child", k]));
 
     // 2. the strip: blue = busy, grey = no data, red = no worker while work could start
     const CELL = { busy: "run", none: "dim", zero: "stuck", idle: "quiet" };
     const stripEl = L.strip ? card(L.strip.title, L.strip.hover, L.strip.points.length ? linked(S(hrow(), ["w_full"], ["gap", 0], ["h", 16], ["items_end"],
-      ["children", L.strip.points.map((p) => tip(S(div(), ["w", 3], ["h", p.kind === "idle" ? 4 : 14], ["bg", p.kind === "idle" ? t.hover : col(CELL[p.kind])]), p.hover))]), L.strip.url) : text(L.strip.note.text, L.strip.note.tone, { size: 12.5 })) : null;
+      ["children", L.strip.runs.map((p) => tip(S(div(), ["w", 3 * p.n], ["h", p.kind === "idle" ? 4 : 14], ["bg", p.kind === "idle" ? t.hover : col(CELL[p.kind])]), p.hover))]), L.strip.url) : text(L.strip.note.text, L.strip.note.tone, { size: 12.5 })) : null;
 
     // 3. Needs you, 4. Working now
     const needsEl = L.needs ? card(L.needs.title, L.needs.hover, ...L.needs.rows.map(row), L.needs.more ? text(L.needs.more, "mute", { size: 12.5 }) : null, L.needs.note ? text(L.needs.note.text, L.needs.note.tone, { size: 13 }) : null,
@@ -161,8 +194,26 @@ export default class FactoryBoard extends View {
     const footer = L.footer ? S(hflex(), ["items_center"], ["gap", 6], ["pt", 12], ["child", svgIcon("clock", L.footer.tone, 13)], ["child", text(L.footer.text, L.footer.tone, { size: 13 })]) : null;
     const blocks = [headline, tiles, listEl, stripEl, needsEl, workEl, barEl, healthEl].filter(Boolean);
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 12], ...blocks.map((k) => ["child", k]),
-      ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ...(footer ? [["child", footer]] : []));
-    const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
+      ...(L.folds.length && !this.lite ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ...(footer ? [["child", footer]] : []));
+    // #3409: the question dialog over the panel (FALLBACK: it shows the card; every button opens that exact card in the console, nothing is answered or stored here)
+    const D = L.dialog;
+    if (!D && this.dialog != null) this.dialog = null;   // the card is gone (answered, or the list shrank): back to the panel, and it does not come back by itself
+    const box = (b) => S(vflex(), ["w_full"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", t.hover], ["child", text(b.label, "mute", { size: 12, bold: true })], ["child", text(b.text, "plain", { size: 13 })]);
+    const optBtn = (o) => linked(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["p", 8], ["rounded", 10], ["bg", t.hover], ["child", text(String(o.n), "mute", { size: 12.5 })], ["child", grow(text(o.text, "plain", { size: 13.5 }))]), o.url);   // no accent: a button here is only a way into the console, not an answer
+    const nav = (txt, to, id) => (to == null ? text(txt, "dim", { size: 13 }) : clickable(text(txt, "run", { size: 13 }), id, () => this.openDialog(to)));
+    const dialog = D ? tip(S(vflex(), ["w_full"], ["p", PAD], ["gap", 8],
+      ["child", S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["child", text(D.kind, "need", { size: 12.5, bold: true })], ["child", grow(text(D.waits, "mute", { size: 12.5 }))], ["child", text(D.position, "mute", { size: 12.5 })],
+        ["child", clickable(text(D.closeText, "run", { size: 13 }), "dialog-close", () => { this.dialog = null; this.cx.notify(); })])],
+      ["child", text(D.title, "plain", { size: 16, bold: true })],
+      ...D.details.map((d) => ["child", text(d, "mute", { size: 13 })]),
+      ["child", box(D.recommended)], ["child", box(D.why)], ["child", box(D.whyYou)], ["child", box(D.blocks)],
+      ...D.options.map((o) => ["child", optBtn(o)]),
+      ["child", text(D.notice, "mute", { size: 12 })],
+      ["child", S(hrow(), ["w_full"], ["items_center"], ["justify_between"], ["gap", 8], ["child", nav(D.prevText, D.prev, "dialog-prev")], ["child", linked(text(D.other.text, "run", { size: 13 }), D.other.url)],
+        ["child", linked(text(D.detailsLink.text, "run", { size: 13 }), D.detailsLink.url)], ["child", nav(D.nextText, D.next, "dialog-next")])]), D.hover) : null;
+    const scroll = S(D ? dialog : content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
+    this.rendering = false;
+    if (later) this.cx.spawn(async (cx) => { cx.notify(); });   // the hovers still missing are drawn by the next pass
     return S(vflex(), ["size_full"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);
   }
 }

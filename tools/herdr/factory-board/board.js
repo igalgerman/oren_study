@@ -9,36 +9,59 @@ export const STALE_S = 600
 // #3470: herdr's text drawing does no bidi reordering, so the view orders Hebrew for display itself (right-to-left paragraph).
 // Words with Hebrew letters are 'H', words with Latin letters or digits only are 'L' (kept as they are), a neutral word (/ , -> ...) between two L words is L, else H.
 // The runs are laid out in reverse order; an H run is mirrored as a whole (word order + letters, brackets left as they are: herdr mirrors them, #3474; a vowel mark stays with its letter).
-const flipH = (t) => { const cl = []; for (const c of Array.from(t)) { if (/[\u0591-\u05C7]/.test(c) && cl.length) cl[cl.length - 1] += c; else cl.push(c) }
+const flipH = (t) => { const cl = []; for (const c of t) { const u = c.charCodeAt(0); if (u >= 0x591 && u <= 0x5C7 && cl.length) cl[cl.length - 1] += c; else cl.push(c) }   // #3591: a code compare, not a regex per letter
   return cl.reverse().join('') }   // #3474: brackets are NOT swapped: herdr already mirrors them in right-to-left text
 // A word with Hebrew letters is split into Hebrew pieces and number / Latin pieces (כ-$19 -> 'כ-' + '$19'), so the number keeps its reading order (#3470 review).
 const LATIN_PIECE = /[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g
 // #3561: the view draws every text through visual() on each render; a long free text (a writer's why_no_more, a hover) must not use up the render time.
 // So visual() cuts its input at MAX_VISUAL characters (an ellipsis marks the cut) and is linear in its length.
-const MAX_VISUAL = 400
-export function visual(text) {
-  let t = String(text == null ? '' : text)
-  if (t.length > MAX_VISUAL) t = t.slice(0, MAX_VISUAL - 1) + '…'
-  const items = []   // { t, k: 'H' | 'L' | 'N', glue: no space before it }
-  const hebrew = /[\u0590-\u05FF]/.test(t)   // a line with no Hebrew at all (an English fold line) keeps its punctuation where it is
-  for (const w of t.split(/\s+/).filter(Boolean)) {
-    if (!/[\u0590-\u05FF]/.test(w)) {
-      const m = hebrew && /^(.*[A-Za-z0-9%])([,.:;!?]+)$/.exec(w)   // #3404: a comma after a number belongs on its left in right-to-left text
-      if (m) { items.push({ t: m[1], k: 'L', glue: false }, { t: m[2], k: 'H', glue: true }); continue }
-      items.push({ t: w, k: /[A-Za-z0-9]/.test(w) ? 'L' : 'N', glue: false }); continue }
+// #3591: the host stops a render script that runs too long ('interrupted'); the strip alone draws ~100 hover texts per render, each split into words and tested with several regexes.
+// So the work is remembered: the finished display text per text (TEXTS) and the word classification per word (WORDS: a word like 'גיל' is classified once, not on every render).
+// Both caches are cleared whole when they reach CACHE_MAX entries (a day's texts are far fewer; #3588 first cached the finished text, #3591 added the word cache and a code compare in flipH). isCached() lets the view skip a NEW text once its render budget is spent.
+const MAX_VISUAL = 400, CACHE_MAX = 2000
+const TEXTS = new Map(), WORDS = new Map()
+const HEB = /[\u0590-\u05FF]/, SPACES = /\s+/, NUM_COMMA = /^(.*[A-Za-z0-9%])([,.:;!?]+)$/, LATIN_ANY = /[A-Za-z0-9]/
+const clip = (text) => { const t = String(text == null ? '' : text); return t.length > MAX_VISUAL ? t.slice(0, MAX_VISUAL - 1) + '…' : t }
+export const visualStats = { computed: 0, get size() { return TEXTS.size }, clear() { TEXTS.clear(); WORDS.clear() } }   // read by the tests (#3588); clear() = the caches were lost
+export const isCached = (text) => TEXTS.has(clip(text))
+// the items of one word: { t, k: 'H' | 'L' | 'N', glue: no space before it }; they depend only on the word and on whether the line has Hebrew
+function wordItems(w, hebrew) {
+  const key = (hebrew ? '1' : '0') + w
+  let r = WORDS.get(key)
+  if (r) return r
+  r = []
+  if (!HEB.test(w)) {
+    const m = hebrew && NUM_COMMA.exec(w)   // #3404: a comma after a number belongs on its left in right-to-left text
+    if (m) r.push({ t: m[1], k: 'L', glue: false }, { t: m[2], k: 'H', glue: true })
+    else r.push({ t: w, k: LATIN_ANY.test(w) ? 'L' : 'N', glue: false })
+  } else {
     let at = 0, first = true
-    const put = (t, k) => { if (t) { items.push({ t, k, glue: !first }); first = false } }
+    const put = (t, k) => { if (t) { r.push({ t, k, glue: !first }); first = false } }
     for (const m of w.matchAll(LATIN_PIECE)) { put(w.slice(at, m.index), 'H'); put(m[0], 'L'); at = m.index + m[0].length }
     put(w.slice(at), 'H')
   }
+  if (WORDS.size >= CACHE_MAX) WORDS.clear()
+  WORDS.set(key, r)
+  return r
+}
+export function visual(text) {
+  const t = clip(text)
+  let out = TEXTS.get(t)
+  if (out !== undefined) return out
+  visualStats.computed++
+  const hebrew = HEB.test(t)   // a line with no Hebrew at all (an English fold line) keeps its punctuation where it is
+  const items = []
+  for (const w of t.split(SPACES)) if (w) for (const x of wordItems(w, hebrew)) items.push({ t: x.t, k: x.k, glue: x.glue })   // copies: the resolve pass below changes k
   // #3561: the kind of the next non-N item, from one pass from the right (was a slice per item: quadratic); the resolve pass stays left to right, so items[i - 1].k is already resolved
   const next = new Array(items.length); let k
   for (let i = items.length - 1; i >= 0; i--) { next[i] = k; if (items[i].k !== 'N') k = items[i].k }
   items.forEach((it, i) => { if (it.k === 'N') { const a = items[i - 1] && items[i - 1].k; it.k = a === 'L' && next[i] === 'L' ? 'L' : 'H' } })
   const runs = []
   for (const it of items) { const r = runs[runs.length - 1]; if (r && r.k === it.k) r.t += (it.glue ? '' : ' ') + it.t; else runs.push({ k: it.k, t: it.t, glue: it.glue }) }
-  let out = ''
+  out = ''
   for (let i = runs.length - 1; i >= 0; i--) { const r = runs[i]; out += (out && !runs[i + 1].glue ? ' ' : '') + (r.k === 'H' ? flipH(r.t) : r.t) }
+  if (TEXTS.size >= CACHE_MAX) TEXTS.clear()
+  TEXTS.set(t, out)
   return out
 }
 
@@ -82,20 +105,32 @@ function freshness(b, now) {   // -> 'טרי' | 'הנתון הישן ביותר:
 // 1. the six tiles, from the ONE snapshot (board.py `tiles`: value + why + source time). Hover = the why + the age of the number.
 const TILE_DEF = [['needs_you', 'needs', 'דורש אותך', 'bell'], ['workers', 'workers', 'עובדים', 'work'], ['can_start', 'start', 'אפשר להתחיל', 'play'],
   ['done_today', 'done', 'הסתיימו היום', 'check'], ['health', 'health', 'בריאות', 'heart'], ['week', 'week', 'שבוע', 'meter']]
+// #3602 (owner 12 Dec): a tile never says 'no data' while it ever had a value. A tile whose source is old shows its LAST value in the grey 'mute' tone with its age
+// (`stale`: the value is kept, or `last` on an unknown tile); 'אין נתון' only when there never was a value. The label sits on its own row and must fit the tile (labelFits).
+export const TILE_W = 96, TILE_PAD = 8, LABEL_SIZE = 11.5
+export const labelFits = (label, size = LABEL_SIZE, width = TILE_W - 2 * TILE_PAD) => [...String(label)].length * size * 0.55 <= width   // 0.55 em per Hebrew letter (sans fonts average 0.5): a cautious estimate; three tiles + gaps = 304 px in the 320 px dock
 function tilesOf(b, now) {
   const by = new Map((Array.isArray(b.tiles) ? b.tiles : []).map(x => [x.key, x]))
   const cn = b.counts || {}
   return TILE_DEF.map(([src, key, label, icon]) => {
-    const t = by.get(src), known = t && !t.unknown && t.value != null
+    const t = by.get(src)
+    const last = t && t.unknown && t.last && t.last.value != null && isN(t.last.at) ? t.last : null
+    const known = t && !t.unknown && t.value != null
+    const old = known ? t.stale === true || (isN(t.at) && now - t.at > 900) : !!last      // a stale value, or the last value of an unknown tile
+    const s = known ? t : last ? { ...t, ...last, unknown: false } : null
     const o = { key, label, icon, value: 'אין נתון', tone: 'unknown', sub: '', hover: hov(now, t && t.at, t ? t.why : `${label}: אין נתון בתמונת המצב`), opens: ['needs', 'workers', 'start', 'health'].includes(key) ? key : null }   // a click opens a list only where there is a list; done and week have just their hover
-    if (!known) return { ...o, icon: 'q' }
-    const v = t.value
-    if (key === 'needs') return { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain', sub: v > 0 ? 'ממתינות' : 'שום דבר' }
-    if (key === 'workers') return { ...o, value: isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}` : String(v), tone: 'run', sub: 'רצים' }
-    if (key === 'start') return { ...o, value: String(v), tone: v > 0 ? 'done' : 'plain', sub: 'מוכנות' }
-    if (key === 'done') return { ...o, value: String(v), tone: 'done', sub: 'מוזגו' }
-    if (key === 'health') return typeof v === 'number' ? { ...o, icon: 'warn', value: String(v), tone: 'stuck', sub: v === 1 ? 'בעיה אחת' : `${v} בעיות` } : { ...o, value: 'תקין', tone: 'done', sub: 'הכול עובד' }
-    return { ...o, value: `${v}%`, tone: 'plain', sub: 'מהתקציב' }   // the week is never red (#1116)
+    if (!s) return { ...o, icon: 'q' }
+    const v = s.value
+    let r
+    if (key === 'needs') r = { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain', sub: v > 0 ? 'ממתינות' : 'שום דבר' }
+    else if (key === 'workers') r = { ...o, value: !old && isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}` : String(v).replace(/^(\d+) מתוך (\d+)$/, '$1/$2'), tone: 'run', sub: 'רצים' }
+    else if (key === 'start') r = { ...o, value: String(v), tone: v > 0 ? 'done' : 'plain', sub: 'מוכנות' }
+    else if (key === 'done') r = { ...o, value: String(v), tone: 'done', sub: 'מוזגו' }
+    else if (key === 'health') r = typeof v === 'number' ? { ...o, icon: 'warn', value: String(v), tone: 'stuck', sub: v === 1 ? 'בעיה אחת' : `${v} בעיות` } : { ...o, value: 'תקין', tone: 'done', sub: 'הכול עובד' }
+    else r = { ...o, value: `${v}%`, tone: 'plain', sub: 'מהתקציב' }   // the week is never red (#1116)
+    if (!old) return r
+    const age = ageHe(Math.max(0, now - s.at))
+    return { ...r, tone: 'mute', sub: age, hover: hov(now, s.at, s.why, `הנתון ישן: זה הערך האחרון שנקרא, ${age}`) }
   })
 }
 
@@ -105,30 +140,42 @@ function stripOf(b, now) {
   const title = 'עובדים ב-24 השעות האחרונות'
   const con = (Array.isArray(b.topics) ? b.topics : []).find(x => x && x.id === 'console')
   const url = con ? link(con.url) : null
-  if (!H || !H.length) return { title, points: [], url, note: unk('אין נתוני היסטוריה'), hover: hov(now, null, 'אין נתוני היסטוריה, הציר מתמלא מדגימות היומן') }
-  const points = H.map(p => {
+  if (!H || !H.length) return { title, points: [], runs: [], url, note: unk('אין נתוני היסטוריה'), hover: hov(now, null, 'אין נתוני היסטוריה, הציר מתמלא מדגימות היומן') }
+  // #3591: the host stops a render after ~100 ms and the strip was a third of all the drawing (96 cells, each with a hover): neighbouring quarters of the same state are ONE run (one block, one hover: 'from–to: what')
+  const points = [], runs = []
+  for (const p of H) {
     const none = p.unknown === 1 || !isN(p.running)
     const kind = none ? 'none' : p.running > 0 ? 'busy' : isN(p.can_start) && p.can_start > 0 && isN(p.allowed) && p.allowed > 0 ? 'zero' : 'idle'
     const what = { none: 'אין נתונים', busy: plh(p.running, 'עובד אחד', 'עובדים'), zero: `אף עובד, ו-${p.can_start} משימות מוכנות`, idle: 'אין עובדים ואין מה להתחיל' }[kind]
-    return { kind, hover: hov(now, p.at, `${p.at_local}: ${what}`) }
-  })
+    points.push({ kind })
+    const r = runs[runs.length - 1]
+    if (r && r.what === what) { r.n++; r.to = p.at_local; r.at = p.at } else runs.push({ kind, what, n: 1, from: p.at_local, to: p.at_local, at: p.at })
+  }
+  for (const r of runs) { r.hover = hov(now, r.at, `${r.from === r.to ? r.from : `${r.from}–${r.to}`}: ${r.what}`); delete r.what; delete r.from; delete r.to; delete r.at }
   const n = k => points.filter(p => p.kind === k).length
-  return { title, points, url, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
+  return { title, points, runs, url, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
 }
 
 // 3. Needs you: one row per open question: icon, one-line title, a pill with the action; "one by one" opens the first
 const waitText = (now, at) => isN(at) ? `מחכה ${ageHe(Math.max(0, now - at)).replace('לפני ', '')}` : 'לא ידוע כמה זמן מחכה'
+const hexy = l => /[0-9a-f]{12,}/i.test(l)   // a line holding a long hash is never shown
+const clean = l => String(l).replace(/https?:\/\/\S+/g, '').trim()
+function rowTitle(x) {   // the one line of a question (the row and the dialog title)
+  const w = String(x.window || ''), nn = (w.match(/#?(\d+)$/) || [])[1]
+  const first = String(x.text || '').split(/\n/).find(l => l.trim() && !hexy(l)) || ''
+  return x.merge ? `אישור מיזוג ל-${nn ? nameOf(nn, x.title) : cut(x.title, 40) || 'משימה'}` : cut(clean(first), 60) || (nn ? `שאלה על #${nn}` : 'שאלה מחכה')
+}
+const refOf = (q, i) => typeof q.key === 'string' && q.key ? q.key : i   // the dialog follows the card (its key); a card with no key is followed by its place
 function needsOf(b, now) {
   const q = b.owner_q, qs = Array.isArray(b.owner_qs) ? b.owner_qs : null
   const at = b.input_at && b.input_at.github
   if (!isN(q)) return { title: 'דורש אותך', rows: [], oneByOne: null, note: seg('אין נתוני שאלות', 'unknown'), hover: hov(now, null, 'אין נתון על שאלות פתוחות') }
-  const rows = (qs || []).slice(0, 5).map(x => {
-    const w = String(x.window || ''), nn = (w.match(/#?(\d+)$/) || [])[1], merge = !!x.merge
-    const first = String(x.text || '').split(/\n/).find(l => l.trim() && !/[0-9a-f]{12,}/i.test(l)) || ''
-    const text = merge ? `אישור מיזוג ל-${nn ? nameOf(nn, x.title) : cut(x.title, 40) || 'משימה'}` : cut(first.replace(/https?:\/\/\S+/g, ''), 60) || (nn ? `שאלה על #${nn}` : 'שאלה מחכה')
+  const rows = (qs || []).slice(0, 5).map((x, i) => {
+    const merge = !!x.merge
+    const text = rowTitle(x)
     const why = merge ? 'ה-PR מוכן וממתין לאישור המיזוג שלך' : 'החלטה שרק אתה יכול לקבל'
     const h = hov(now, at, merge ? 'אישור מיזוג' : 'שאלה', waitText(now, x.since), why)
-    return { icon: merge ? 'play' : 'bell', text, pill: pill(merge ? 'אשר' : 'ענה', 'need', h), url: link(x.url), hover: h }
+    return { icon: merge ? 'play' : 'bell', text, pill: pill(merge ? 'אשר' : 'ענה', 'need', h), url: link(x.url), hover: h, dialog: refOf(x, i) }   // #3409: a click opens the card dialog at this question
   })
   const first = qs && qs[0] ? link(qs[0].url) : null
   return { title: `דורש אותך (${q})`, rows, more: qs && q > rows.length ? `ועוד ${q - rows.length}` : '', oneByOne: q > 0 && first ? { text: 'אחד אחד', url: first } : null, note: null,
@@ -187,6 +234,38 @@ function healthOf(b, now) {
   return { title: 'בריאות', rows, alarm, hover: hov(now, at, bad ? `${plh(bad, 'בדיקה אחת נכשלת', 'בדיקות נכשלות')}` : 'אף בדיקה לא נכשלת') }
 }
 
+// 3b. The question dialog (#3409, FALLBACK: the parent-process proof of the issue's step 0 needs the owner's PC, so the panel only SHOWS the card).
+// The card fields are the console's; every button opens that exact card in the console (an https `url`); nothing here answers, runs or stores anything.
+const OPT_SPLIT = /\s*(?<!\d)\b(\d)[.)]\s+/   // 'ask? 1) a 2) b': the options of the card line
+function splitOptions(text) {
+  const parts = String(text || '').trim().split(OPT_SPLIT), nums = parts.filter((_, i) => i % 2 === 1)
+  if (nums.length >= 2 && nums.every((n, i) => n === String(i + 1))) return [parts[0].trim(), parts.filter((_, i) => i >= 2 && i % 2 === 0).map(o => o.trim())]
+  return [String(text || '').trim(), []]
+}
+const REC_MARK = /\s*[(\[]?(מומלץ|recommended)[)\]]?\s*/i   // the console's own pattern (console_mirror.question_payload)
+const NO_REASON = 'אין סיבה רשומה'
+function dialogOf(b, now, ref) {   // ref = a card key (follows the card over refreshes) or a place in the list (a card with no key)
+  const qs = Array.isArray(b.owner_qs) ? b.owner_qs : null
+  const idx = !qs ? -1 : typeof ref === 'string' ? qs.findIndex(q => q && q.key === ref && ref) : ref
+  if (!qs || !Number.isInteger(idx) || idx < 0 || idx >= qs.length) return null
+  const x = qs[idx], at = b.input_at && b.input_at.github, merge = !!x.merge, url = link(x.console), W = x.why && typeof x.why === 'object' ? x.why : {}   // url = the console card (#3409): `<console>#<key>`, never the GitHub comment
+  const [first, ...rest] = String(x.text || '').trim().split(/\n/)
+  const [stem, opts] = splitOptions(first)
+  const options = opts.map((o, i) => ({ n: i + 1, text: o.replace(REC_MARK, ' ').trim(), recommended: REC_MARK.test(o), url }))
+  options.sort((a, c) => (c.recommended ? 1 : 0) - (a.recommended ? 1 : 0) || a.n - c.n)   // the recommended one first, the others in their own order
+  const rec = options.find(o => o.recommended)
+  const bl = W.blocks && isN(W.blocks.n) && W.blocks.n > 0 ? `${plh(W.blocks.n, 'משימה אחת', 'משימות')}${Array.isArray(W.blocks.titles) && W.blocks.titles.length ? ': ' + W.blocks.titles.join('; ') : ''}` : 'לא רשום מה זה חוסם'
+  const kind = merge ? 'אישור מיזוג' : 'שאלה', waits = waitText(now, x.since)
+  const details = [...(merge && stem ? [cut(stem, 300)] : []), ...rest.filter(l => !hexy(l)).map(clean).filter(Boolean)]
+  return { index: idx, kind, position: `${idx + 1} מתוך ${qs.length}`, waits, title: merge ? rowTitle(x) : cut(clean(stem), 200) || rowTitle(x), details,
+    recommended: { label: 'מומלץ', text: rec ? rec.text : 'אין המלצה רשומה' }, why: { label: 'למה', text: typeof W.why === 'string' && W.why ? W.why : NO_REASON },
+    whyYou: { label: 'למה זה אצלך (לא מאושר אוטומטית)', text: typeof W.why_you === 'string' && W.why_you ? W.why_you : NO_REASON }, blocks: { label: 'מה זה חוסם', text: bl },
+    options, url, other: { text: 'תשובה אחרת', url }, detailsLink: { text: 'פרטים', url },
+    prev: idx > 0 ? refOf(qs[idx - 1], idx - 1) : null, next: idx < qs.length - 1 ? refOf(qs[idx + 1], idx + 1) : null, prevText: 'הקודם', nextText: 'הבא', closeText: 'סגור',
+    notice: url ? 'התשובה ניתנת רק בכרטיס של הקונסולה: כל כפתור כאן פותח אותו' : 'התשובה ניתנת רק בכרטיס של הקונסולה: אין כרגע קישור לכרטיס הזה',
+    hover: hov(now, at, kind, waits) }
+}
+
 // in place: the list a tile opens (no new screen): its own rows, or its why
 function listOf(key, V, b, now) {
   if (key === 'needs') return V.needs.rows
@@ -242,7 +321,7 @@ export function layout(board, now = Date.now() / 1000, ui = null) {
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
   const sections = FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
-  const base = { header: { title: 'המפעל' }, tiles: [], strip: null, needs: null, working: null, bar: null, health: null, list: null, folds: [], sections }
+  const base = { header: { title: 'המפעל' }, tiles: [], strip: null, needs: null, working: null, bar: null, health: null, list: null, dialog: null, folds: [], sections }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
   if (!b) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown' }, footer: { text: 'אין קובץ נתונים', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
@@ -251,9 +330,11 @@ export function layout(board, now = Date.now() / 1000, ui = null) {
   }
   const V = { tiles: tilesOf(b, now), strip: stripOf(b, now), needs: needsOf(b, now), working: workingOf(b, now), bar: barOf(b, now), health: healthOf(b, now) }
   const bodies = foldBodies(b)
+  const first = (Array.isArray(b.owner_qs) ? b.owner_qs : []).slice(0, 1).map((q, i) => refOf(q, i))
+  V.tiles = V.tiles.map(x => x.key === 'needs' && first.length ? { ...x, dialog: first[0] } : x)   // #3409: the Needs you tile opens the first question
   const folds = FOLDS.filter(([id]) => !hidden[id]).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
   const openTile = ui && typeof ui.tile === 'string' ? V.tiles.find(x => x.key === ui.tile && x.opens) : null
   const dataAt = typeof b.at_local === 'string' ? `נתונים ${b.at_local}` : 'זמן הנתונים לא ידוע'
   return { ...base, ...V, view: 'fresh', header: { title: 'המפעל', fresh: `${dataAt}, ${freshness(b, now)}` }, headline: null, folds,
-    list: openTile ? { key: openTile.key, title: openTile.label, rows: listOf(openTile.key, V, b, now) } : null, footer: null }
+    list: openTile ? { key: openTile.key, title: openTile.label, rows: listOf(openTile.key, V, b, now) } : null, dialog: dialogOf(b, now, ui ? ui.dialog : null), footer: null }
 }

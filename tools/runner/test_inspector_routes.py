@@ -19,7 +19,7 @@ try:
     assert sent == [("send", "orchestrator", "rep")], sent                               # usage_review.py report
 finally: R.hc = _hc
 assert not hasattr(R, "tell_all"), "runner.tell_all must be removed (#3356)"
-assert "hc send orchestrator" in R.REPORT and "hc send inspector" not in R.REPORT and "inspector message" not in R.PRIVACY0, "REPORT prompt text"
+assert "msg.py send orchestrator" in R.REPORT and "hc send" not in R.REPORT and "inspector message" not in R.PRIVACY0, "REPORT prompt text"
 wd = (HERE / "watchdog.py").read_text(encoding="utf-8")
 assert re.search(r'MI\.tick\(c, now, st, lambda t: alarm\("MISSION"', wd) and '_send_to("inspector"' not in wd, "mission lines go through alerts.py (orchestrator)"
 # owner_q late alarm, control_health and handoff are covered in test_owner_q.py, test_control_health.py, test_handoff_auto.py
