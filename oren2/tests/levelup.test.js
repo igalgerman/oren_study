@@ -124,7 +124,7 @@ const NO_LEVELS = {
       await p.evaluate(() => document.querySelector('.frhero .bigbtn').click()); await sleep(300);
       for (let k = 0; k < 3; k++) { await act(); await sleep(1300); }
       await p.waitForFunction(() => window.__quiz && window.__quiz.i === 6 && window.__quiz.wrap.querySelector('.chs .chb:not([disabled])'), null, { timeout: 15000 });
-      await p.evaluate(() => { const q = window.__quiz, c = q.wrap.querySelector('.chs'); c.children[(q.ans + 1) % c.children.length].click(); }); await sleep(200);   /* a wrong first try on the last question */
+      await p.evaluate(() => { const q = window.__quiz, bs = [...q.wrap.querySelectorAll('.chs .chb')]; bs.find((x, i) => i !== q.ans && !x.disabled).click(); }); await sleep(200);   /* a wrong first try on the last question */
       for (let k = 0; k < 40 && !(await ovOpen()); k++) { await act(); await sleep(150); }
       const l1 = await p.evaluate(() => window.EXPLORE2.level('yr-gk'));
       ok(l1 === Math.min(3, l0 + 1), `yr-gk: three right, the bonus answered right, one miss at the end: level ${l0} → ${l1}`);
