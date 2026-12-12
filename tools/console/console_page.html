@@ -79,8 +79,6 @@ select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10p
 .nav{display:flex;gap:8px;margin:10px 0}.nav .sp{flex:1}.nav button:disabled{opacity:.4;cursor:default}
 #pn{margin-top:18px}
 #st{margin-top:18px;font-size:14px;color:var(--mut)}#st.old{color:var(--need);font-weight:600}
-form#setup label{display:block;margin:10px 0 4px}
-form#setup input{width:100%;font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;padding:8px;background:var(--card);color:var(--tx)}
 </style>
 </head>
 <body>
@@ -103,6 +101,7 @@ form#setup input{width:100%;font:inherit;min-height:44px;border:1px solid var(--
 <div id="app"></div>
 <div id="pn"></div>
 <div id="st"></div>
+<button class="link" id="out" type="button" hidden>יציאה</button>
 </main>
 <script>
 const sorted=/*SORT*/;
@@ -111,35 +110,36 @@ const todoQ=/*TODOQ*/;      /* a to-do row shown like a question (the chat card'
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',pendingCmd=null,at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={time:'86400',event:'',severity:'',writer:''};
-const FIRST=5,NEEDKEY='נדרש מפתח תשובות (פעם אחת)',NOSECRET='מפתח התשובות לא הוגדר בשרת';
+let authed=false,recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={time:'86400',event:'',severity:'',writer:''};
+const FIRST=5;
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
 const dt=t=>new Date(t).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
 const short=t=>{const l=String(t||'').split('\n')[0];return l.length>90?l.slice(0,87)+'…':l;};
 const gh=q=>q.issue?'https://github.com/'+q.repo+'/issues/'+q.issue:'';
-async function api(path,key,o){const r=await fetch('/api/console/'+path,{...(o||{}),headers:{'x-console-key':key,'content-type':'application/json'}});let j={};try{j=await r.json();}catch(e){}return {s:r.status,j};}
-function setup(msg){
- $('#h').textContent='מחכה לך';document.title='מחכה לך';
- $('#app').innerHTML='<form id="setup"><p class="sm">פעם אחת: מפתחות הקונסולה (נשמרים רק בדפדפן הזה)</p><label for="rk">מפתח קריאה</label><input id="rk" type="password" autocomplete="off" required><label for="ak">מפתח תשובות (לא חובה)</label><input id="ak" type="password" autocomplete="off">'+(msg?'<p class="err">'+esc(msg)+'</p>':'')+'<div class="bt"><button class="o main" type="submit">שמירה</button></div></form>';
- $('#setup').onsubmit=e=>{e.preventDefault();LS.set('conRead',$('#rk').value.trim());const ak=$('#ak').value.trim();if(ak)LS.set('conAns',ak);load();};
+/* #3732 no key in the browser: the owner's Google session (HttpOnly cookie) goes with every call; a refused call (403) means 'not signed in' */
+async function api(path,o){const r=await fetch('/api/console/'+path,{...(o||{}),headers:{'content-type':'application/json'}});let j={};try{j=await r.json();}catch(e){}return {s:r.status,j};}
+/* #3732 the ONE thing to do when not signed in: the Google button (a plain link to the server-side sign-in; no Google script on the page, no field) */
+function signin(msg){
+ authed=false;$('#h').textContent='מחכה לך';document.title='מחכה לך';$('#out').hidden=true;$('#pn').innerHTML='';$('#st').textContent='';
+ $('#app').innerHTML='<div class="bt"><a class="o main" id="gin" href="/api/console/auth/start">כניסה עם Google</a></div>'+(msg?'<p class="err">'+esc(msg)+'</p>':'');
 }
 async function load(){
- const rk=LS.get('conRead');if(!rk){setup();return;}
- const r=await api('questions?state=all',rk).catch(()=>null);
+ const r=await api('questions?state=all').catch(()=>null);
  if(!r){loadErr='אין חיבור';draw();return;}
- if(r.s===403){LS.del('conRead');setup('המפתח לא נכון');return;}
+ if(r.s===403){signin();return;}
+ authed=true;$('#out').hidden=false;
  if(r.s!==200){loadErr='שגיאה';draw();return;}
  loadErr='';rows=r.j.questions||[];
- const td=await api('todos?state=all',rk).catch(()=>null);todoErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so */
+ const td=await api('todos?state=all').catch(()=>null);todoErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so */
  if(!todoErr)rows=rows.concat((td.j.todos||[]).map(todoQ));
  const live=new Set(rows.filter(q=>q.answered_at==null).map(dkey));for(const k in drafts)if(!live.has(k))delete drafts[k];      /* #3406 a draft of a card that is answered or gone is dropped */
  if(!pushDone){pushDone=true;pushInit();}
- const n=await api('notices',rk).catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
- const nw=await api('now',rk).catch(()=>null);if(nw&&nw.s===200)nowD=nw.j.at?nw.j:null;
- const cm=await api('cmds',rk).catch(()=>null);if(cm&&cm.s===200)cmds=cm.j.cmds||[];
- const w=await api('state?project=weekly',rk).catch(()=>null);if(w&&w.s===200){const x=(w.j.states||[])[0];weekly=x?{at:x.at,s:x.state}:null;}
- if(['journal','home'].includes(route()))await loadJournal(rk);/* #3403 the home strip reads the same journal row */
+ const n=await api('notices').catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
+ const nw=await api('now').catch(()=>null);if(nw&&nw.s===200)nowD=nw.j.at?nw.j:null;
+ const cm=await api('cmds').catch(()=>null);if(cm&&cm.s===200)cmds=cm.j.cmds||[];
+ const w=await api('state?project=weekly').catch(()=>null);if(w&&w.s===200){const x=(w.j.states||[])[0];weekly=x?{at:x.at,s:x.state}:null;}
+ if(['journal','home'].includes(route()))await loadJournal();/* #3403 the home strip reads the same journal row */
  at=Date.now();draw();
 }
 /* #3405 ONE list for questions, merge approvals and to-do steps. A card: kind + wait, plain title, what is asked, the recommendation (green), why, why it is his (amber), what it blocks, buttons (recommended first), 'תשובה אחרת…', 'לא עכשיו', details.
@@ -196,27 +196,17 @@ function saveDrafts(){document.querySelectorAll('.q').forEach(el=>{const t=el.qu
  if(t.value||!el.querySelector('.free').hidden)drafts[k]={v:t.value,s:t.selectionStart,e:t.selectionEnd,f:document.activeElement===t};else delete drafts[k];});
  const o={};for(const k in drafts)o[k]={v:drafts[k].v};if(Object.keys(o).length)LS.set('conDrafts',JSON.stringify(o));else LS.del('conDrafts');}
 function restoreDraft(el,k){const d=drafts[k],t=el.querySelector('textarea');if(!d||!t)return;el.querySelector('.free').hidden=false;t.value=d.v;if(d.f){t.focus();try{t.setSelectionRange(d.s,d.e);}catch(e){}}}
-function askKey(q,a,el,msg){
- el.classList.remove('wait');let k=el.querySelector('.keyask');if(k)k.remove();
- k=document.createElement('div');k.className='keyask';
- k.innerHTML='<p class="err">'+esc(msg||NEEDKEY)+'</p><input type="password" autocomplete="off" aria-label="מפתח תשובות"><button class="o send main">שליחה</button>';
- el.appendChild(k);const inp=k.querySelector('input');inp.focus();
- k.querySelector('button').onclick=()=>{const v=inp.value.trim();if(!v)return;LS.set('conAns',v);k.remove();answer(q,a,el);};
-}
-/* #3589 a tap is sent even with no saved key: a site without the answer secret says so (503) and never asks for a key that cannot work */
 async function answer(q,a,el){
  if(busy)return;busy=true;el.classList.add('wait');
- const had=!!LS.get('conAns');
  /* a to-do tap is not an answer: it asks the done check (the twin of the chat card's tap_todo, #3405); a question goes through the answer API as before */
- const r=await (q.todo?api('todo-tap',LS.get('conAns')||'',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key})}):api('answer',LS.get('conAns')||'',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,answer:a,via:'console'})})).catch(()=>null);
+ const r=await (q.todo?api('todo-tap',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key})}):api('answer',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,answer:a,via:'console'})})).catch(()=>null);
  busy=false;
  let m=el.querySelector('.err');if(!m){m=document.createElement('p');m.className='err';el.appendChild(m);}
  if(r&&r.s===200){const d=dkey(q);delete drafts[d];recent[d]=1;el.classList.remove('wait');el.innerHTML='<p class="ans">✓ התקבל</p>';await load();return;}
  el.classList.remove('wait');
  if(r&&r.s===409){m.textContent=q.todo?'כבר נסגר':'כבר נענה ('+(r.j.via||'')+', '+(r.j.answered_at?hm(r.j.answered_at):'')+')';setTimeout(load,2500);}
  else if(r&&r.s===404){await load();}/* #3589 the card is gone or was replaced: reload, never a dead card */
- else if(r&&r.s===503){const k=el.querySelector('.keyask');if(k)k.remove();m.textContent=NOSECRET;}/* #3589 the key is kept, no key field */
- else if(r&&r.s===403){LS.del('conAns');m.remove();askKey(q,a,el,had?'מפתח התשובות לא נכון':NEEDKEY);}
+ else if(r&&r.s===403){signin('הכניסה פגה. נכנסים שוב עם Google.');}/* #3732 the session ended: sign in again (the typed answer stays in the draft) */
  else m.textContent='לא נשמר, נסו שוב';
 }
 /* #3035 a link holds only the card id in the fragment (#<id>): that exact card is shown. Not open any more = its state (answered, closed, replaced by a newer head), never another card's buttons. Reading the fragment answers nothing. */
@@ -318,29 +308,25 @@ function drawCtl(app){
   [['fast','מהיר'],['normal','רגיל'],['save','חיסכון']].map(([k,t])=>'<button class="o mode'+(cur===k?' on':'')+'" data-c="mode" data-a="'+k+'">'+t+'</button>').join('')+'</div>'+
   '<div class="ctl">'+(d.frozen?'<button class="o main" data-c="unfreeze">▶ להמשיך</button>':'<button class="o" data-c="freeze">⏸ לעצור</button>')+'</div>'+
   '<p class="grp">ביטול</p><div class="ctl"><button class="o" id="undo">'+(undoArm?'בטוח? לחצו שוב לביטול השינוי האחרון באתר':'↩ ביטול השינוי האחרון באתר')+'</button>'+(undoArm?'<button class="o" id="undono">לא</button>':'')+'</div>';
- if(pendingCmd)h+='<div class="keyask"><p class="err">'+esc(ctlMsg||NEEDKEY)+'</p><input type="password" id="ck" autocomplete="off" aria-label="מפתח תשובות"><button class="o send main" id="cks">שליחה</button></div>';
  const last=cmds.slice(-1)[0];
  h+='<p class="sm" id="cm">'+esc(ctlMsg||(last?'פקודה אחרונה: '+({mode:'קצב '+(last.arg||''),freeze:'עצירה',unfreeze:'המשך',undo:'ביטול'}[last.cmd]||last.cmd)+' · '+(last.status==='done'?'בוצעה'+(last.result?' ('+last.result+')':''):last.status==='failed'?'לא בוצעה'+(last.result?' ('+last.result+')':''):'מחכה למחשב'):''))+'</p>';
  app.insertAdjacentHTML('beforeend',h);
  app.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>ctlSend({cmd:b.dataset.c,...(b.dataset.a?{arg:b.dataset.a}:{})}));
  const u=app.querySelector('#undo');
  u.onclick=()=>{if(!undoArm){undoArm=1;clearTimeout(drawCtl.t);drawCtl.t=setTimeout(()=>{undoArm=0;if(route()==='ctl')draw();},8000);draw();}else{undoArm=0;clearTimeout(drawCtl.t);ctlSend({cmd:'undo',confirm:true});}};
- const ks=app.querySelector('#cks');if(ks)ks.onclick=()=>{const v=app.querySelector('#ck').value.trim();if(v){LS.set('conAns',v);ctlSend(pendingCmd);}};
  const un=app.querySelector('#undono');if(un)un.onclick=()=>{undoArm=0;draw();};
 }
 async function ctlSend(body){
- if(!LS.get('conAns')){pendingCmd=body;draw();return;}
- pendingCmd=null;
- const r=await api('cmd',LS.get('conAns'),{method:'POST',body:JSON.stringify(body)}).catch(()=>null);
- if(r&&r.s===403){LS.del('conAns');pendingCmd=body;}
+ const r=await api('cmd',{method:'POST',body:JSON.stringify(body)}).catch(()=>null);
+ if(r&&r.s===403){signin('הכניסה פגה. נכנסים שוב עם Google.');return;}
  await load();
- ctlMsg=r&&r.s===200?'נשלח ✓ מחכה למחשב':r&&r.s===403?'מפתח התשובות לא נכון':r&&r.s===503?NOSECRET:'לא נשמר, נסו שוב';
+ ctlMsg=r&&r.s===200?'נשלח ✓ מחכה למחשב':'לא נשמר, נסו שוב';
  clearTimeout(ctlSend.t);ctlSend.t=setTimeout(()=>{ctlMsg='';if(route()==='ctl')draw();},10000);draw();
 }
 /* #2760 the Factory journal view: ONE row (project journal) read only while this tab is open. Filters (time, source, severity, worker, task, event) work on the pushed events in the page;
    unknown and stale data is said so (never a blank that looks like 'all quiet'); the 24 h forecast is its own dashed section, apart from the events. Read-only: no write, no command. */
-async function loadJournal(rk){
- const r=await api('journal',rk).catch(()=>null);      /* #2761 the ONE shared journal API (the same one the Dot reads and adds through) */
+async function loadJournal(){
+ const r=await api('journal').catch(()=>null);      /* #2761 the ONE shared journal API (the same one the Dot reads and adds through) */
  jErr=!r||r.s!==200;jLoad=false;      /* a failed read says so, it is not 'no journal yet' */
  if(r&&r.s===200){const j=r.j;
   /* entries ADDED through the API sit in the same list, marked with their source and the server's time (read only here: the page never adds) */
@@ -510,10 +496,10 @@ function route(){const h=linkKey();return !h?'home':h[0]==='/'?(SCREENS[h.slice(
 function go(k){const h=k?'/'+k:'';if(linkKey()===h){onRoute();return;}pushed++;location.hash=h;}
 function back(){if(pushed>0){pushed--;history.back();}else{history.replaceState(null,'',location.pathname+location.search);onRoute();}}
 function onRoute(){
- whyOpen='';const rk=LS.get('conRead');if(!rk)return;
+ whyOpen='';if(!authed)return;
  const r=route();
- if(r==='journal'){jLoad=true;draw();loadJournal(rk).then(()=>{if(route()==='journal')draw();});}
- else{draw();if(r==='home'&&!journal)loadJournal(rk).then(()=>{if(route()==='home')draw();});}      /* the home strip needs the journal: coming back from a card or another screen must not wait for the 30 s refresh */
+ if(r==='journal'){jLoad=true;draw();loadJournal().then(()=>{if(route()==='journal')draw();});}
+ else{draw();if(r==='home'&&!journal)loadJournal().then(()=>{if(route()==='home')draw();});}      /* the home strip needs the journal: coming back from a card or another screen must not wait for the 30 s refresh */
 }
 /* #3403 the six tiles: ONE snapshot (the 'tiles' of the pushed json, #3397), same order and words as the panel. Each = icon + big number + label + one short second line + a '?' with its why.
    Colour is never alone (icon + word). An unknown value is grey with 'אין נתונים מאז <time>', never a number, never green or red. The second line is cut from the snapshot's own why sentence, never computed here. */
@@ -564,7 +550,7 @@ function drawHome(app){
  if(whyOpen){const b=app.querySelector('.tile[data-k="'+whyOpen+'"] .why');if(b)show(b,true);}
 }
 function draw(){
- if(!LS.get('conRead'))return;
+ if(!authed)return;
  const v=sorted(rows,Date.now()),sc=route();
  const tl=k=>((nowD&&nowD.tiles)||[]).find(x=>x.key===k),fine=()=>{const h=tl('health');return !!h&&!h.unknown&&h.value==='תקין';};      /* 'הכול בסדר' only when nothing waits AND the health tile is known and fine: an unknown or red health never reads as fine */
  const head=n=>n===0?(sc==='home'&&!fine()?'שום דבר לא מחכה לך':'הכול בסדר'):n===1?'דבר אחד מחכה לך':n+' דברים מחכים לך';
@@ -585,10 +571,10 @@ function badge(n){try{if(!navigator.setAppBadge)return;Promise.resolve(n?navigat
 /* #879 notifications: asked once, from this button only (never on load). One push per new question; the subscription goes to the site with the read key. */
 const PUSHOK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const b64u=t=>{t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';const r=atob(t),a=new Uint8Array(r.length);for(let i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a;};
-const sendSub=sub=>{const j=sub.toJSON();return api('push-subscribe',LS.get('conRead'),{method:'POST',body:JSON.stringify({endpoint:j.endpoint,keys:j.keys})});};
+const sendSub=sub=>{const j=sub.toJSON();return api('push-subscribe',{method:'POST',body:JSON.stringify({endpoint:j.endpoint,keys:j.keys})});};
 async function pushInit(){
  const el=$('#pn');el.innerHTML='';if(!PUSHOK)return;
- const r=await api('vapid-key',LS.get('conRead')).catch(()=>null);
+ const r=await api('vapid-key').catch(()=>null);
  if(!r||r.s!==200||!r.j.key)return;pushKey=r.j.key;
  if(Notification.permission==='denied'){el.innerHTML='<p class="sm">ההתראות חסומות בדפדפן</p>';return;}
  if(Notification.permission==='granted'){try{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();if(sub){await sendSub(sub);el.innerHTML='<p class="sm">התראות פועלות ✓</p>';return;}}catch(e){}}
@@ -607,6 +593,8 @@ async function pushOn(){
 }
 function drawStamp(){const s=$('#st');if(!at){s.textContent='';return;}const old=Date.now()-at>6e5;s.className=old?'old':'';s.textContent=old?'הנתונים ישנים':'נתונים מ-'+hm(at)+' · מתעדכן לבד';}
 $('#gear').onclick=()=>go('ctl');
+$('#out').onclick=async()=>{await api('auth/logout',{method:'POST',body:'{}'}).catch(()=>null);signin();};      /* #3732 sign out: the server revokes the session */
+LS.del('conRead');LS.del('conAns');      /* #3732 keys an older version of this page kept in this browser are removed */
 load();
 addEventListener('hashchange',onRoute);
 setInterval(()=>{if(!document.hidden&&!busy&&!document.activeElement.matches('textarea'))load();else drawStamp();},30000);

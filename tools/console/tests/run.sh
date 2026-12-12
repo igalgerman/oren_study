@@ -5,7 +5,7 @@
 # Usage: bash tools/console/tests/run.sh   (SHOTS=1 keeps screenshots in tools/console/tests/.tmp/shots)
 set -uo pipefail
 cd "$(dirname "$0")"                                  # tools/console/tests/
-SUITES=(api "console desktop" "console phone")
+SUITES=(api login "console desktop" "console phone")
 # #284: never on the owner's PC: only CI, a cloud session, or an explicit ALLOW_LOCAL_TESTS=1
 if [ "${CI:-}" != true ] && [ "${ALLOW_LOCAL_TESTS:-}" != 1 ] && [ "${CLAUDE_CODE_REMOTE:-}" != true ]; then
   echo "console suites run in CI only (#284): see the PR's 'tests' check (ALLOW_LOCAL_TESTS=1 to override)"; exit 3; fi
