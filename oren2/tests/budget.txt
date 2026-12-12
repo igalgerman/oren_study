@@ -123,4 +123,4 @@ famquiet 30                # #3124 quiet tab: slow family pull, no ok-pull log, 
 rewardbuild 60                  # #3188 reward->build walk, two viewports (~10 s)
 arcwalk-desktop 120         # #3299 walk of all 14 arcade screens x 4 rules (~60 s)
 arcwalk-phone 120           # same file on the phone viewport
-levelup-desktop 400         # #3394 a synthetic right-and-fast player through every drill family (reading, nikud, sentences, number drills, lessons), easy answer, bonus question
+levelup-desktop 150         # #3394 a synthetic right-and-fast player through every drill family (reading, nikud, sentences, number drills, lessons), easy answer, bonus question
