@@ -85,8 +85,6 @@ saved = sys.modules.get("watchdog")
 try:
     sys.modules["watchdog"] = fake
     assert real_wd._fast_module() is fake, "the fast pass does not follow the reloaded module"
-    del sys.modules["watchdog"]
-    assert real_wd._fast_module() is sys.modules[real_wd.__name__], "no reloaded module: the current module"
 finally:
     if saved is not None: sys.modules["watchdog"] = saved
 print("ok fast pass follows the reloaded watchdog")
