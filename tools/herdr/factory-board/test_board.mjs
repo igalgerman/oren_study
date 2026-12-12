@@ -115,6 +115,13 @@ t('3404: the strip: busy, no data, zero workers while work could start, idle; a 
   assert.equal(L({ ...full, topics: [] }).strip.url, null, 'no link when the console address is not known')
   const none = L({ ...full, history: null }).strip; assert.deepEqual(none.points, []); assert.ok(none.hover.includes('אין נתוני היסטוריה'))
 })
+t('3726: Needs you: a to-do step is a row too (text = its title, pill "עשה"); a step over 7 days says old; "one by one" opens the first row that has a link', () => {
+  const step = (text, old) => ({ text, en: '', window: '', url: '', title: '', merge: false, todo: true, old, since: now - (old ? 900000 : 3600) })
+  const l = L({ ...full, owner_q: 4, owner_qs: [step('לאשר את הדומיין', true), step('להכניס מפתח', false), full.owner_qs[0], full.owner_qs[1]] })
+  assert.deepEqual(l.needs.rows.map(x => [x.icon, x.text, x.pill.text]), [['work', 'לאשר את הדומיין (ישן)', 'עשה'], ['work', 'להכניס מפתח', 'עשה'], ['bell', 'להעלות את התקרה?', 'ענה'], ['play', 'אישור מיזוג ל-Fix the voice (#32)', 'אשר']])
+  assert.equal(l.needs.title, 'דורש אותך (4)'); assert.ok(l.needs.rows[0].hover.includes('צעד'), l.needs.rows[0].hover)
+  assert.deepEqual(l.needs.oneByOne, { text: 'אחד אחד', url: 'https://github.com/x/y/issues/1#c1' })
+})
 t('3404: Needs you: a row per open question with icon, one line and a pill; merge OK says Approve; the link "one by one"; more rows are counted', () => {
   const l = L(), r = l.needs.rows
   assert.deepEqual(r.map(x => [x.icon, x.text, x.pill.text, x.pill.tone]), [['bell', 'להעלות את התקרה?', 'ענה', 'need'], ['play', 'אישור מיזוג ל-Fix the voice (#32)', 'אשר', 'need'], ['bell', 'שאלה מחכה', 'ענה', 'need']])

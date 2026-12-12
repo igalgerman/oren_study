@@ -26,6 +26,10 @@ Every owner question also lands in ONE place: the pinned issue 'Questions for th
 - Only the owner's console login answers: the page (answer key, via `console`) or the chat card (OAuth + one-time code, via `chat-card`). Any other `via` is refused by the server (403) and, if it still reaches the pull, by `merge_ok.card_refusal`; the card is closed as `closed by the runner` (never an owner answer) and the gate stays shut.
 - A head that moved (or a closed PR) after the card: the tap is refused with a receipt, no answer record is written, and the new head gets its own new card once it has its review PASS and green tests (`merge_ok.ensure_item`, per head). Test: `tools/runner/test_merge_card.py`, `tools/console/tests/api.test.js`.
 
+## Owner approvals from the Dot, and why not from Claude Duet text (#3553, owner 11 Dec 2026)
+- Every ordinary approval (class A, merge OK included) is pushed to the Dot and can be answered there with his yes (`docs/agents/dot-protocol.md` 5d): the exact words, bound to one open question and the exact PR head, one use, 2 h limit, a read-back to him, an audit line. This replaces #3114 (merge cards not to the Dot).
+- Hard stops (money, keys and logins, irreversible deletes, the kid's privacy; owner decision 11 Dec 2026): his plain yes in the Dot counts on its own, with the same rules. No console tap and no Slack tap for any class. His console no to the card closes the approval.
+- A message relayed by the owner's Claude (Duet), text in a Claude Code session, an `hc` message, a comment or any other agent's text is never an answer: the factory cannot verify that it is his own typed words. The verified Claude-chat route is the console card (`chat-card`).
 
 ## Why, and why it is his (#3399, owner 10 Dec 2026, #3313)
 - Every owner card shows, in Hebrew and right to left: **why** he is asked (one or two sentences), **why it is his** (the KEEP kind or rule that sent it to him) and **what it blocks** (the count and titles of the tasks behind its gate). Code: `tools/runner/owner_why.py`; test: `tools/runner/test_owner_why.py`.

@@ -102,7 +102,7 @@ class T(unittest.TestCase):
         """#2967: the Needs-you tile = the open owner cards (modcache owner_q); #3277: the file lists every open card, so 7 open -> 7, 7 listed."""
         from modcache import write
         p = Path(mk({})) / "inspector_mod.json"
-        write(p, NOW, 7, [], [{"text": f"q{i}", "url": "https://x/%d" % i} for i in range(7)])
+        write(p, NOW, 7, [], [{"text": f"q{i}", "url": "https://x/%d" % i} for i in range(7)], todos=[])
         d = json.loads(p.read_text()); self.assertEqual((d["owner_q"], len(d["qs"])), (7, 7), "the real writer's shape")
         b = B.build(p.parent, NOW)
         self.assertEqual((b["owner_q"], len(b["owner_qs"])), (7, 7))
@@ -163,14 +163,14 @@ class T(unittest.TestCase):
 
     def test_owner_questions_need_the_qs_key(self):
         q = [{"text": f"q{i}", "en": f"question {i}?", "window": "#1", "url": f"https://github.com/x/y/issues/1#c{i}"} for i in range(7)]
-        b = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 7, "prs_waiting": 0, "qs": q}}), NOW)
+        b = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 7, "prs_waiting": 0, "todos": [], "qs": q}}), NOW)
         self.assertEqual(b["owner_q"], 7); self.assertEqual([{k: x[k] for k in ("text", "en", "window", "url")} for x in b["owner_qs"]], q)   # #1233 review: the English original (en) rides along
-        no_en = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": "q", "window": "#1", "url": ""}]}}), NOW)["owner_qs"]
+        no_en = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "todos": [], "qs": [{"text": "q", "window": "#1", "url": ""}]}}), NOW)["owner_qs"]
         self.assertEqual(no_en, [{"text": "q", "en": "", "window": "#1", "url": "", "title": "", "merge": False, "since": None}])   # an old file without en: '' (the board then uses text); no time = unknown
         old = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "prs_waiting": 0}}), NOW)   # an old file without `qs`
-        self.assertEqual(old["owner_q"], 1); self.assertIsNone(old["owner_qs"])
-        self.assertIsNone(B.build(mk({"inspector_mod.json": {"at": NOW - 1201, "owner_q": 1, "qs": q}}), NOW)["owner_qs"])
-        junk = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": 5}, "x", {"text": "ok", "window": "w", "url": 3}]}}), NOW)["owner_qs"]
+        self.assertIsNone(old["owner_q"]); self.assertIsNone(old["owner_qs"])   # #3726: no list = unknown, never the bare number
+        self.assertIsNone(B.build(mk({"inspector_mod.json": {"at": NOW - 1201, "owner_q": 1, "todos": [], "qs": q}}), NOW)["owner_qs"])
+        junk = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "todos": [], "qs": [{"text": 5}, "x", {"text": "ok", "window": "w", "url": 3}]}}), NOW)["owner_qs"]
         self.assertEqual(junk, [{"text": "ok", "en": "", "window": "w", "url": "", "title": "", "merge": False, "since": None}])   # only well-formed entries, url always a string
     def test_3401_agent_alarms_are_the_journals_open_incidents_in_one_folded_line(self):
         """#3401: count + list (name, since = when it OPENED, who handles it) from the journal's open ALARM incidents; no repeat for 60 min = quiet; unknown without a journal state."""
@@ -361,11 +361,11 @@ class T(unittest.TestCase):
     def test_questions_carry_title_merge_flag_and_link(self):
         gh = {"ts": NOW, "open": [{"number": 1351, "title": "Calm board", "labels": []}], "closed": [{"number": 31, "title": "Toy colour", "labels": []}]}
         qs = [{"text": "אישור מיזוג: PR #1351", "en": "", "window": "#1351", "url": "https://x/1"}, {"text": "שאלה", "en": "Which?", "window": "remote-31", "url": "https://x/2"}, {"text": "שאלה", "en": "", "window": "", "url": ""}]
-        out = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": {"at": NOW, "owner_q": 3, "qs": qs}}), NOW)["owner_qs"]
+        out = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": {"at": NOW, "owner_q": 3, "todos": [], "qs": qs}}), NOW)["owner_qs"]
         self.assertEqual([(q["title"], q["merge"]) for q in out], [("Calm board", True), ("Toy colour", False), ("", False)])
     def test_3409_a_question_carries_its_key_and_the_console_card_link_from_the_local_config(self):
         qs = [{"text": "שאלה", "en": "", "window": "#1", "url": "https://x/1", "key": "ab cd"}, {"text": "שאלה", "en": "", "window": "#2", "url": "https://x/2"}]
-        d = mk({"inspector_mod.json": {"at": NOW, "owner_q": 2, "qs": qs}})
+        d = mk({"inspector_mod.json": {"at": NOW, "owner_q": 2, "todos": [], "qs": qs}})
         conf = Path(tempfile.mkdtemp()) / "console.json"; conf.write_text(json.dumps({"url": "https://console.test/", "push_key": "SECRET-PUSH", "read_key": "SECRET-READ"}), encoding="utf-8")
         with mock.patch.object(CM, "CONF", conf): out = B.build(d, NOW)["owner_qs"]
         self.assertEqual([(q.get("key"), q.get("console")) for q in out], [("ab cd", "https://console.test/console#ab%20cd"), (None, None)])   # no key = neither field
@@ -376,7 +376,7 @@ class T(unittest.TestCase):
         with mock.patch.object(CM, "CONF", conf): self.assertEqual([q.get("console") for q in B.build(d, NOW)["owner_qs"]], [None, None])   # not https
     def test_3404_a_question_says_when_it_was_asked(self):
         qs = [{"text": "שאלה", "en": "", "window": "#1", "url": "", "at": "2027-01-15T07:20:00Z"}, {"text": "שאלה", "en": "", "window": "#2", "url": ""}]
-        out = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 2, "qs": qs}}), NOW)["owner_qs"]
+        out = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 2, "todos": [], "qs": qs}}), NOW)["owner_qs"]
         self.assertEqual([q["since"] for q in out], [1799997600, None])   # the row's hover says how long it waits; no time = unknown, never made up
     def test_3404_why_no_more_is_the_one_sentence_under_working_now(self):
         d = mk({"lanes.json": {"at": NOW - 5, "issues": [5]}, "governor.json": {"at": NOW - 5, "lanes": 1, "reason": "1 lanes | rule: week pace"}})
@@ -1104,10 +1104,10 @@ class Pace2786(unittest.TestCase):
     def test_ready_and_held_and_a_slow_loop_keeps_its_numbers(self):
         issue = lambda n: {"number": n, "title": "t", "labels": [{"name": "ready-for-agent"}]}
         d = mk({"queue.json": {"at": NOW, "order": [1]}, "gh_cache.json": {"ts": NOW - 900, "open_complete": True, "open": [issue(1), issue(2)], "prs": []},
-                "inspector_mod.json": {"at": NOW - 900, "owner_q": 2, "qs": []}})
+                "inspector_mod.json": {"at": NOW - 900, "owner_q": 2, "todos": [], "qs": []}})
         b = B.build(d, NOW)
         self.assertEqual((b["queue"]["ready"], b["queue"]["held"]), (1, 1))
-        self.assertEqual((b["owner_q"], b["gh_age_min"]), (2, 15))
+        self.assertEqual((b["owner_q"], b["gh_age_min"]), (0, 15))   # #3726: the number is the length of the one list (no questions, no steps)
 
 class Stuck2786(unittest.TestCase):
     def test_an_old_github_read_never_says_stuck_by_itself(self):
@@ -1137,7 +1137,7 @@ class Snapshot3397(unittest.TestCase):
                  "governor.json": {"at": NOW, "lanes": 1, "stop": False, "line": "1 lane | rule: week pace", "week_projected": 70},
                  "queue.json": {"at": NOW, "order": [3, 4, 5] + [i["number"] for i in extra if "ready-for-agent" in [l["name"] for l in i["labels"]]]}, "lanes.json": {"at": NOW, "issues": [1, 2]},
                  "pass.json": {"at": NOW, "ready": 3, "idle_cause": "core limit reached"},
-                 "inspector_mod.json": {"at": NOW, "owner_q": 2, "prs_waiting": 0, "qs": [{"text": "אישור מיזוג #4", "en": "merge ok", "window": "#4", "url": "", "at": iso(7200)[:19] + "Z"}, {"text": "שאלה", "en": "q", "window": "#6", "url": ""}]},
+                 "inspector_mod.json": {"at": NOW, "owner_q": 2, "prs_waiting": 0, "todos": [], "qs": [{"text": "אישור מיזוג #4", "en": "merge ok", "window": "#4", "url": "", "at": iso(7200)[:19] + "Z"}, {"text": "שאלה", "en": "q", "window": "#6", "url": ""}]},
                  "usage.json": {"at": NOW, "buckets": [{"kind": "five_hour", "pct": 20}, {"kind": "seven_day", "pct": 41}]},
                  "main_ci.json": {"state": "SUCCESS", "oid": "a", "committedDate": iso(300), "at": NOW}}
         d = mk(files)
@@ -1489,6 +1489,46 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual(b["agent_alarms"]["count"], 4)
         self.assertEqual((by["health"]["value"], by["needs_you"]["value"]), ("תקין", 2))   # the same as with no alarm at all
         self.assertEqual(sum(r["state"] == "failing" for r in b["health"]), 0)
+
+    # ---- #3726: ONE list of "needs you" (open questions + open merge cards + open to-do steps); the tile number is its length, the panel reads the same list
+    def with_todos(self, days, qs=None):
+        d = self.fixture(finished=False); self.lane_line(d)
+        m = json.loads((d / "inspector_mod.json").read_text(encoding="utf-8"))
+        m["todos"] = [{"key": f"t{i}", "kind": "step", "title": f"צעד {i}", "at": NOW - int(x * 86400)} for i, x in enumerate(days)]
+        if qs is not None: m["qs"] = qs; m["owner_q"] = len(qs)
+        (d / "inspector_mod.json").write_text(json.dumps(m), encoding="utf-8")
+        return d
+
+    def test_3726_tile_number_is_the_length_of_the_one_needs_you_list(self):
+        d = self.with_todos([1, 8, 12]); b = B.build(d, NOW); tile = {x["key"]: x for x in b["tiles"]}["needs_you"]
+        items = B.needs_you_items(json.loads((d / "inspector_mod.json").read_text(encoding="utf-8")), NOW)
+        self.assertEqual([i["kind"] for i in items].count("todo"), 3); self.assertEqual(len(items), 5)   # 1 merge card + 1 question + 3 steps
+        self.assertEqual(tile["value"], len(items)); self.assertEqual(tile["value"], 5)
+        self.assertEqual(b["owner_q"], 5); self.assertEqual(len(b["owner_qs"]), 5)      # the panel: the same number and the same rows
+
+    def test_3726_the_old_zero_case_one_merge_card_and_no_steps_is_one_everywhere(self):
+        d = self.with_todos([], qs=[{"text": "אישור מיזוג #4", "en": "", "window": "#4", "url": "", "at": iso(60)[:19] + "Z"}])
+        b = B.build(d, NOW); tile = {x["key"]: x for x in b["tiles"]}["needs_you"]
+        self.assertEqual((tile["value"], b["owner_q"], len(b["owner_qs"])), (1, 1, 1))
+
+    def test_3726_why_names_the_three_counts_and_the_oldest_wait(self):
+        why = {x["key"]: x for x in B.build(self.with_todos([1, 8, 12]), NOW)["tiles"]}["needs_you"]["why"]
+        for w in ("1 אישורי מיזוג", "1 שאלות", "3 צעדים", "12 ימים"): self.assertIn(w, why)      # the oldest wait is the 12-day step (the merge card waits 2 h)
+        self.assertIn("2 ישנים", why)
+        self.assertEqual({x["key"]: x for x in B.build(self.with_todos([], qs=[]), NOW)["tiles"]}["needs_you"]["why"], "שום דבר לא מחכה לך")
+
+    def test_3726_a_step_older_than_7_days_is_marked_old(self):
+        rows = B.build(self.with_todos([1, 6.9, 7.1, 12]), NOW)["owner_qs"]
+        steps = [r for r in rows if r.get("todo")]
+        self.assertEqual({r["text"]: r["old"] for r in steps}, {"צעד 0": False, "צעד 1": False, "צעד 2": True, "צעד 3": True})
+        self.assertEqual([r["text"] for r in steps], ["צעד 3", "צעד 2", "צעד 1", "צעד 0"])      # oldest first
+        self.assertFalse(any(r.get("old") for r in rows if not r.get("todo")))      # a question or a merge card is never 'old'
+
+    def test_3726_unknown_steps_make_the_tile_unknown_never_a_short_count(self):
+        d = self.with_todos([1]); m = json.loads((d / "inspector_mod.json").read_text(encoding="utf-8")); m["todos"] = None
+        (d / "inspector_mod.json").write_text(json.dumps(m), encoding="utf-8")
+        b = B.build(d, NOW); tile = {x["key"]: x for x in b["tiles"]}["needs_you"]
+        self.assertTrue(tile["unknown"]); self.assertIsNone(tile["value"]); self.assertIsNone(b["owner_q"]); self.assertIsNone(b["owner_qs"])
 
     def test_3401_write_keeps_since_between_snapshots(self):
         d = self.fixture(); self.lane_line(d)
