@@ -66,6 +66,7 @@ def question_payload(q, project, repo=None, base=None):
     text, opts, _ = QW.headline(q)
     rec = next((re.sub(r"\s*[(\[]?(מומלץ|recommended)[)\]]?\s*", " ", o, flags=re.I).strip() for o in opts if re.search(r"מומלץ|recommended", o, re.I)), None)
     n = QW.issue_no(q)
+    if QW.is_merge_ok(q): opts = [__import__("merge_ok").plain_option(o) for o in opts]      # #3500: the console answer is the option's own text ('מאשר מיזוג' / 'לא עכשיו'), the star shows the recommended one
     text, opts = SC.scrub(text or q.get("text") or ""), [SC.scrub(o) for o in opts]     # #971: nothing reaches D1 unscrubbed
     p = {"repo": repo or R.REPO, "project": project, "key": q["key"], "text_he": text, "options": opts,
          "gates": [g for g in q.get("gates", [])], "recommended": rec, "asked_at": _ms(q.get("at"))}

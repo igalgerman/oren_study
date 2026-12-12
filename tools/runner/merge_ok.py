@@ -16,6 +16,11 @@ import trust
 PREFIX = "אישור מיזוג"                      # the first words of every merge-ok question (qwin.is_merge_ok keys on it)
 OK = "מאשר מיזוג"
 LATER = "לא עכשיו"
+REVIEW_NAME = "סקירת הקוד"                # #3500: the two checks have two names on the card: the code review (a reviewer run) ...
+APPROVER_NAME = "מאשר המיזוג (Opus)"      # ... and the merge approver (a separate Opus run, #1607)
+RECOMMENDED = "(מומלץ)"
+WHY_REJECTED = f"{APPROVER_NAME} דחה את השינוי"      # the card that SAYS the approver rejected (runner.APPROVER_WHY_HE) is the deliberate escalation (#2644): it stays
+LEGACY_REJECTED = "הבודק העצמאי (Opus) דחה את השינוי"  # the wording of the cards posted before #3500: still the rejection card
 OWNER_LABELS = ("no-automerge", "owner-merge")
 MARK_RE = re.compile(r"merge-ok PR #(\d+) head ([0-9a-f]{40})")
 
@@ -52,7 +57,9 @@ def question(pr, head, title, verdict, repo, why=""):
     #2869: the caller posts it only with a review PASS and green tests on `head`, so the line says the tests passed; the one action 'מאשר מיזוג' merges ONLY this head."""
     v = re.sub(r"^VERDICT:\s*", "", verdict or "PASS").strip()[:120]
     t = re.sub(r"\s+", " ", title or "").strip()[:100]
-    return (f"{PREFIX}: PR #{pr} - {t}. בדיקה עצמאית: {v}. בדיקות אוטומטיות: עברו. גרסה {short_head(head)}.{(' אצלך כי: ' + re.sub(r'\s+', ' ', why).strip()[:120] + '.') if why else ''} 1) {OK} 2) {LATER}\n"
+    rej = is_rejection(why)      # #3500: a rejected change lists 'not now' first and marks it recommended; the answer is the option's text, so the order never changes what an answer means
+    opts = f"1) {LATER} {RECOMMENDED} 2) {OK}" if rej else f"1) {OK} 2) {LATER}"
+    return (f"{PREFIX}: PR #{pr} - {t}. {REVIEW_NAME}: {v}. בדיקות אוטומטיות: עברו. גרסה {short_head(head)}.{(' אצלך כי: ' + re.sub(r'\s+', ' ', why).strip().rstrip('.')[:230 if rej else 120] + '.') if why else ''} {opts}\n"
             f"https://github.com/{repo}/pull/{pr}\nmerge-ok PR #{pr} head {head}")
 
 CHAT_SUFFIX = " (inspector chat)"           # owner_q.gate reads a chat answer back with this suffix (#803); qwin.chat_answer allows only the two options here
@@ -215,7 +222,7 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
                 if rerouted and rerouted(mk[0], mk[1], q.get("gates")):      # #3295: a card of a kind that moved to the Opus approver while it waited: the approver decides, the card leaves the owner's list
                     if mark(q["key"], f"retired: rerouted to the Opus approver (#3295)"): out.append(q["key"])
                     continue
-                if rejected and WHY_REJECTED not in q["text"] and rejected(mk[0], mk[1], q.get("gates")):      # #3015: the card says PASS, the approver said REJECT
+                if rejected and not is_rejection(q["text"]) and rejected(mk[0], mk[1], q.get("gates")):      # #3015: the card says PASS, the approver said REJECT
                     if (escalate(q, mk[0], mk[1]) if escalate else mark(q["key"], f"retired: the approver rejected head {mk[1][:7]} (#3015)")): out.append(q["key"])
                 continue
             if lv[0] == "OPEN" and mk[1] in chain(mk[0], lv[1], carry_map() if carried is None else carried): continue      # #1784: carried forward (PR files unchanged): still the live question
@@ -268,7 +275,28 @@ def old_head_cards(pr, head, cs, carried):
         if mk and mk[0] == pr and mk[1] not in keep: out.append((q["key"], mk[1]))
     return out
 
-WHY_REJECTED = "הבודק העצמאי (Opus) דחה את השינוי"      # the card that SAYS the approver rejected (runner.APPROVER_WHY_HE) is the deliberate escalation (#2644): it stays
+def is_rejection(text):
+    """Pure (#3500): True when `text` (a card's why, or a whole card) is the rejection card: it names the approver's rejection (the old wording too)."""
+    return WHY_REJECTED in (text or "") or LEGACY_REJECTED in (text or "")
+
+def plain_option(o):
+    """Pure (#3500): an option of a card without the '(מומלץ)' mark: the answer that counts is the option's own text, never its position."""
+    return re.sub(r"\s*" + re.escape(RECOMMENDED) + r"\s*$", "", (o or "").strip()).strip()
+
+def rejection_why(reason=""):
+    """Pure (#3500): the card's why for a rejected change: who rejected, then the approver's reason as ONE plain sentence ('' = no reason: the first part alone, nothing invented)."""
+    r = re.sub(r"(\d)[.)]\s", r"\1 ", re.sub(r"\s+", " ", reason or "")).strip().rstrip(".!?").strip()[:170]
+    return f"{WHY_REJECTED}: {r}" if r else WHY_REJECTED
+
+def rejection_reason(pr, head, issues):
+    """(#3500) the approver's reason for rejecting exactly this head, as one sentence, read from its own PR comment (found by the run's one-time code); '' when unreadable (never invented)."""
+    try:
+        import json, runner as R, approver
+        code = R._approver_code(pr, head, [int(n) for n in issues or []])
+        if not code: return ""
+        cs = json.loads(R.gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
+        return approver.reason_sentence(approver.approver_comment(code, cs, R._trusted))
+    except Exception: return ""
 
 def verdict_passes(verdict):
     """Pure (#3015): True only for a PASS / PASS-NOTES (or the bare GREEN) verdict line. A FIX (also the pre-check FIX), PURPLE, empty or unknown text is no PASS."""
@@ -312,7 +340,7 @@ def post_refusal(pr, head, verdict, why, live, rejected):
     """(#3015) the ONE pre-check of every new card (ensure_item and reissue): '' = the card may be posted, a reason = it must not, None = the PR could not be read.
     The verdict must be PASS / PASS-NOTES; an approver REJECT stops it unless `why` is the deliberate rejection escalation; the PR must be open at `head` (read now)."""
     if not verdict_passes(verdict): return f"the verdict is not PASS ({(verdict or '')[:60]!r})"
-    if not (why and WHY_REJECTED in why) and rejected(): return "the approver rejected this head"
+    if not (why and is_rejection(why)) and rejected(): return "the approver rejected this head"
     return stale_reason(live(), head)
 
 def open_card(pr, head, open_qs=None):
@@ -410,7 +438,7 @@ def reissue(key, pr, head, title, verdict, repo, live=None, why="", gh=None, iss
         s = OQ._state(); s.setdefault("merge_ok", {})[f"{pr}:{head}"] = r if isinstance(r, str) else "posted"; OQ._save(s)
     return (r or None), err
 
-FIRST_LINE_RE = re.compile(r"PR #(\d+) - (.*?)\. בדיקה עצמאית: (.*?)\. בדיקות", re.S)
+FIRST_LINE_RE = re.compile(r"PR #(\d+) - (.*?)\. (?:בדיקה עצמאית|" + REVIEW_NAME + r"): (.*?)\. בדיקות", re.S)      # #3500: the cards posted before the rename say 'בדיקה עצמאית' 
 
 def escalate_rejected(q, pr, head, gh=None, live=None):
     """(#3015, #2644) the approver rejected the head of the open card `q`: replace it with the deliberate card that SAYS so (the owner decides, never parked silently).
@@ -422,20 +450,21 @@ def escalate_rejected(q, pr, head, gh=None, live=None):
     if u: repo = u[1]
     else:
         import runner as R; repo = R.cur_repo()
-    return reissue(q["key"], pr, head, m[2], "VERDICT: " + m[3], repo, live=live, why=WHY_REJECTED, gh=gh, issues=q.get("gates"))[0]
+    return reissue(q["key"], pr, head, m[2], "VERDICT: " + m[3], repo, live=live, why=rejection_why(rejection_reason(pr, head, q.get("gates"))), gh=gh, issues=q.get("gates"))[0]
 
 def escalate_head(pr, issues, head, title, verdict, repo, post=None, live=None):
     """(#3015) a rejected head with NO open card (the merge-gap watchdog found none): post the deliberate card that says the approver rejected, once (owner_q de-dups the same text).
     -> the card url, '' when nothing is to be posted (a card is open, no PASS, the PR moved), None when something could not be read."""
     import owner_q as OQ
     if not issues: return None
-    why_not = post_refusal(pr, head, verdict, WHY_REJECTED, live or (lambda: pr_live(pr, repo)), lambda: False)
+    why = rejection_why(rejection_reason(pr, head, issues))      # #3500: the approver's reason on the card
+    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), lambda: False)
     if why_not is None: return None
     if why_not: return ""
     with post_lock():
         oc = open_card(pr, head)
         if oc is None: return None
         if oc: return ""
-        r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, WHY_REJECTED), gates=tuple(issues))
+        r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, why), gates=tuple(issues))
         if r is not None: s = OQ._state(); s.setdefault("merge_ok", {})[f"{pr}:{head}"] = r or "posted"; OQ._save(s)
         return r
