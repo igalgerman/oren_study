@@ -12,13 +12,20 @@ import localcfg   # #1837: config.toml + the owner's config.local.toml
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # same as runner.py / remote.py
-DEFAULT_LIMIT = 10
+DEFAULT_LIMIT = 6      # #3674: cap 6 agent runs per task (was 10)
 
 def limit():
+    """The cap of agent runs per task: config model_start_limit (6), tightened by the governor when over pace (#3674: governor.json run_cap, <= 3 h old)."""
     try: cfg = localcfg.load(HERE)
     except (OSError, ValueError): cfg = {}
-    try: return int(cfg.get("model_start_limit", DEFAULT_LIMIT))
-    except (TypeError, ValueError): return DEFAULT_LIMIT
+    try: base = int(cfg.get("model_start_limit", DEFAULT_LIMIT))
+    except (TypeError, ValueError): base = DEFAULT_LIMIT
+    if base <= 0: return base
+    try:
+        g = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
+        if time.time() - float(g.get("at") or time.time()) < 3 * 3600 and int(g.get("run_cap") or 0) > 0: return min(base, int(g["run_cap"]))
+    except (OSError, ValueError, TypeError, AttributeError): pass
+    return base
 
 ON_LIMIT = None     # runner.py sets it: on_limit(n, count, what) parks the issue and sends the one alarm
 
@@ -57,7 +64,11 @@ def take(n, what, head="", runs=None, lim=None, now=None):
     if lim <= 0: return
     d = _read(k, runs)
     c = int(d.get("count", 0) or 0)
-    if c >= lim:
+    over = ""
+    if c < lim:                                                  # #3674: the token ceiling holds like the cap (2x the median task of the last 7 days)
+        try: import run_cap; over = run_cap.token_block(k, d, runs)
+        except Exception: over = ""
+    if c >= lim or over or d.get("parked") or d.get("stage") == "parked-final":     # a park flag (#3674: also a stall park below the cap) refuses every path
         first = not d.get("parked")
         if first:
             d["parked"] = time.time() if now is None else now
@@ -65,7 +76,7 @@ def take(n, what, head="", runs=None, lim=None, now=None):
             if ON_LIMIT:
                 try: ON_LIMIT(k, c, what)
                 except Exception: pass
-        raise LimitHit(f"#{k}: {c} model starts (limit {lim}); {what} not started, the issue is parked")
+        raise LimitHit(f"#{k}: {over or f'{c} model starts (limit {lim})'}; {what} not started, the issue is parked")
     d["count"] = c + 1
     d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": (head or "")[:12]})
     d["log"] = d["log"][-50:]

@@ -1,0 +1,186 @@
+"""#3674: review severity part 1: every agent run is counted per task (cap 6 + token ceiling), blocked / at-cap tasks are refused,
+the watchdog parks tasks over cap or with no state change in 6 h, the governor tightens the cap when over pace, and the at-cap flow
+(blocked label, ONE diagnosis issue, ONE planner re-spec, second failure parks for good with only a daily-summary line).
+Run: python3 tools/runner/test_run_cap.py"""
+import os, re, sys, json, time, tempfile
+from pathlib import Path
+RUNS = Path(tempfile.mkdtemp(prefix="runs-runcap-")); os.environ["RUNNER_RUNS"] = str(RUNS); os.environ["OREN_TEST"] = "1"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import starts, run_cap, remote
+
+HERE = Path(__file__).resolve().parent
+NOW = 1_800_000_000
+H = 3600
+fails = []
+def check(ok, msg):
+    if not ok: fails.append(msg)
+
+# ---------- 4. config: cap 6 and the token ceiling are config settings (defaults 6 and 2x median)
+cfg = (HERE / "config.toml").read_text(encoding="utf-8")
+check(re.search(r"^model_start_limit\s*=\s*6\b", cfg, re.M), "config.toml: model_start_limit must be 6 (#3674)")
+check(re.search(r"^token_ceiling_mult\s*=\s*2", cfg, re.M), "config.toml: token_ceiling_mult = 2 missing")
+check(re.search(r"^stall_park_hours\s*=\s*6\b", cfg, re.M), "config.toml: stall_park_hours = 6 missing")
+check(starts.DEFAULT_LIMIT == 6, "starts.DEFAULT_LIMIT must be 6")
+
+# ---------- 1. every launch path counts BEFORE it runs: behavioural walk over the real remote.* entry points
+def fake_run(cmd, env=None):
+    return 0, json.dumps({"ok": True, "session": "s", "url": "u"}) if "--cloud" in cmd else ""
+remote.HC = "hc"
+paths = {   # path name -> a callable that starts one agent run for issue n (the production entry point of that path)
+    "worker":   lambda n: remote.launch(n, "t", "/tmp", run=fake_run, name=f"remote-{n}"),
+    "review":   lambda n: remote.launch(n, "t", "/tmp", run=fake_run, name=f"review-{n}"),
+    "resolve":  lambda n: remote.launch(n, "t", "/tmp", run=fake_run, name=f"resolve-{n}"),
+    "approver": lambda n: remote.launch(n, "t", "/tmp", run=fake_run, name=f"approver-{n+1000}"),
+    "tester":   lambda n: remote.launch(n, "t", "/tmp", run=fake_run, name=f"test-{n}"),
+    "fix/message to a cloud session": lambda n: remote.send("sess", "t", run=fake_run, n=n),
+    "start (cloud start with wait)": lambda n: remote.start(n, "t", "/tmp", run=fake_run, sleep=lambda s: None),
+}
+bad = []
+for i, (name, go) in enumerate(paths.items()):
+    n = 100 + i
+    before = starts.count(n, RUNS)
+    try: go(n)
+    except Exception: pass
+    if starts.count(n, RUNS) != before + 1: bad.append(name)
+check(not bad, f"launch paths that do not count: {bad}")
+
+# static: every call of remote.send() in the runner code passes the issue (n=) unless it is a desk ping; no launch/start passes a PR number
+SRC = {p.name: p.read_text(encoding="utf-8") for p in HERE.glob("*.py") if not p.name.startswith("test_")}
+EXEMPT_SEND = {"desks.py"}   # desk pings: a desk is no issue (n = 0)
+nocount = []
+for fn, text in SRC.items():
+    if fn in EXEMPT_SEND or fn == "remote.py": continue
+    for m in re.finditer(r"(?:remote|RM)\.send\(([^\n]*)", text):
+        if "n=" not in m.group(1): nocount.append(f"{fn}: remote.send({m.group(1)[:50]}")
+    for m in re.finditer(r"def _send_remote\(session, text[^)]*\):\s*\n\s*import remote; return remote\.send\(([^\n]*)", text):
+        if "n=" not in m.group(1): nocount.append(f"{fn}: _send_remote")
+check(not nocount, f"remote.send call sites that do not count: {nocount}")
+
+# the local (herdr / hidden) agent paths count too
+rsrc = SRC["runner.py"]
+check(len(re.findall(r"starts\.take\(n, name\)", rsrc)) >= 2, "runner.agent() local paths must call starts.take before the run")
+
+# ---------- 2. a blocked or at-cap task is refused by the dispatcher
+check(run_cap.refused(201, ["ready-for-agent", "blocked"], runs=RUNS), "blocked task not refused")
+check(not run_cap.refused(202, ["ready-for-agent"], runs=RUNS), "plain ready task refused")
+for _ in range(6): starts.take(203, "worker", runs=RUNS, lim=6)
+check("cap" in (run_cap.refused(203, ["ready-for-agent"], runs=RUNS, lim=6) or ""), "task at cap 6 not refused")
+check(not run_cap.refused(203, ["ready-for-agent"], runs=RUNS, lim=7), "task below a raised cap refused")
+try: starts.take(203, "review", runs=RUNS, lim=6); check(False, "7th run was not refused")
+except starts.LimitHit: pass
+# the real dispatcher uses it
+import fakegh; fakegh.install()
+sys.argv.append("--dry-run")
+import repos; repos.GAME = ""
+import runner as R
+starts.ON_LIMIT = None      # the at-cap flow is tested directly below (World adapters), not through the real runner hooks
+def it(n, *labels): return {"number": n, "labels": ["ready-for-agent", *labels], "title": f"t{n}", "createdAt": f"2026-12-10T0{n}:00:00Z", "body": "## Acceptance\n- [ ] x\n"}
+GV = {"lanes": 3, "stop": False}
+starts.reset(204); starts.reset(205)
+for _ in range(starts.limit()): starts.take(205, "worker")
+picked = [c["number"] for c, _ in R.pass_choice([it(204), it(205)], 0, 3, GV, 0, lambda n: False, off=lambda n: False)]
+check(picked == [204], f"dispatcher must refuse the at-cap task #205, picked {picked}")
+
+# ---------- 4b. the token ceiling: 2x the median tokens of a merged task in the last 7 days
+def tok(n, t, ts): return {"ts": ts, "issue": n, "event": "worker_done", "role": "worker", "input": t, "output": 0, "cache_read": 999}
+def merged(n, ts): return {"ts": ts, "issue": n, "event": "merged"}
+ev = []
+for n, t in ((1, 100), (2, 200), (3, 300)): ev += [tok(n, t, NOW - 2 * 86400), merged(n, NOW - 86400)]
+ev += [tok(9, 10_000, NOW - 20 * 86400), merged(9, NOW - 20 * 86400)]      # older than 7 days: not in the median
+check(run_cap.ceiling(ev, NOW, 2.0) == 400, f"ceiling must be 2 x median(100,200,300) = 400, got {run_cap.ceiling(ev, NOW, 2.0)}")
+check(run_cap.ceiling(ev[:2], NOW, 2.0) == 0, "too little data: no ceiling (0 = off)")
+check(run_cap.task_tokens(ev, 2, 0) == 200, "task tokens = input + output (cache reads are not counted)")
+# take() refuses at the ceiling (stats.jsonl in RUNS)
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(300, 450, NOW - 60)]), encoding="utf-8")
+run_cap.NOW = lambda: NOW
+try: starts.take(300, "worker", runs=RUNS, lim=6); check(False, "task over the token ceiling was not refused")
+except starts.LimitHit as e: check("token" in str(e), f"refusal must name the token ceiling: {e}")
+starts.take(301, "worker", runs=RUNS, lim=6)      # a task with no tokens yet starts
+run_cap.NOW = time.time
+
+# ---------- 4c. the governor tightens cap and ceiling when over pace
+base = {"lanes": 3, "stop": False}
+check(run_cap.tighten(base, 6, 2.0, 3)["run_cap"] == 6, "on pace: cap stays 6")
+t = run_cap.tighten({**base, "pace_far": True}, 6, 2.0, 3)
+check(t["run_cap"] < 6 and t["token_mult"] < 2.0, f"over pace (pace_far): cap and ceiling tightened, got {t}")
+t2 = run_cap.tighten({**base, "budget_zero": {"until": 1}}, 6, 2.0, 3)
+check(t2["run_cap"] < 6, "budget zero counts as over pace")
+check(run_cap.tighten({**base, "pace_far": True}, 3, 2.0, 3)["run_cap"] == 3, "never below the minimum")
+(RUNS / "governor.json").write_text(json.dumps({"lanes": 1, "run_cap": 4}), encoding="utf-8")
+check(starts.limit() == 4, f"starts.limit() follows the governor's tightened cap, got {starts.limit()}")
+(RUNS / "governor.json").unlink()
+check(starts.limit() == 6, "no governor.json: the configured cap 6")
+
+# ---------- 5. the at-cap flow
+class World:
+    def __init__(s): s.labels = {}; s.issues = []; s.comments = []; s.planner = []; s.log = []; s.alarms = []
+    def set_labels(s, n, add=(), remove=()):
+        L = s.labels.setdefault(n, set()); L |= set(add); L -= set(remove)
+    def file_issue(s, title, body): s.issues.append((title, body)); return 9000 + len(s.issues)
+    def start_planner(s, diag, n, prompt): s.planner.append((diag, n, prompt)); return True
+    def comment(s, n, text): s.comments.append((n, text))
+    def kw(s): return dict(set_labels=s.set_labels, file_issue=s.file_issue, start_planner=s.start_planner, comment=s.comment, runs=RUNS, now=NOW)
+w = World()
+# first time at cap: blocked label really set, ONE diagnosis issue, ONE planner
+w.labels[400] = {"in-progress"}
+stage = run_cap.on_cap(400, "6 runs", **w.kw())
+check(stage == "replanned", f"first cap -> replanned, got {stage}")
+check("blocked" in w.labels[400] and "in-progress" not in w.labels[400], "blocked label must be set at cap")
+check(len(w.issues) == 1 and "#400" in w.issues[0][0] + w.issues[0][1], "exactly one diagnosis issue naming the task")
+check(len(w.planner) == 1 and w.planner[0][0] == 9001 and w.planner[0][1] == 400, "exactly one planner re-spec/split run (counted on the diagnosis issue)")
+# idempotent: a second call for the same stage does not file or start again
+run_cap.on_cap(400, "6 runs", **w.kw())
+check(len(w.issues) == 1 and len(w.planner) == 1, "on_cap twice at stage 1 must not file/plan again")
+# the park flag holds every restart path until the planner frees the task; then the watchdog releases it with a fresh counter
+check(starts.hit(400, RUNS) and run_cap.refused(400, list(w.labels[400]), runs=RUNS), "refused while the planner works (blocked + park flag)")
+run_cap.watchdog_tick([{"number": 400, "labels": ["blocked", "manual"], "updatedAt": ""}], **w.kw())
+check(starts.hit(400, RUNS), "still parked while the labels are there")
+run_cap.watchdog_tick([{"number": 400, "labels": ["ready-for-agent"], "updatedAt": ""}], **w.kw())
+check(starts.count(400, RUNS) == 0 and not starts.hit(400, RUNS), "after the re-spec (labels freed by the planner) the run counter starts at 0")
+check(not run_cap.refused(400, ["ready-for-agent"], runs=RUNS), "the re-specced task may start again")
+# second failure: parks for good, no alarm, no new issue, no planner
+w2 = World(); w2.labels[400] = {"in-progress"}
+for _ in range(6): starts.take(400, "worker", runs=RUNS, lim=6)
+stage = run_cap.on_cap(400, "6 runs again", **{**w2.kw()})
+check(stage == "parked-final", f"second failure parks for good, got {stage}")
+check(not w2.issues and not w2.planner, "second failure: no diagnosis issue, no planner")
+check("blocked" in w2.labels[400] and "parked-final" in w2.labels[400], "parked-final + blocked labels")
+check(starts.hit(400, RUNS) and "parked" in (run_cap.refused(400, [], runs=RUNS) or ""), "parked for good stays refused for any restart path")
+check(run_cap.on_cap(400, "again", **w2.kw()) == "parked-final" and not w2.issues, "parked for good is final")
+# the daily summary: rounds per task + downgrade rate, only a line (no alarm text)
+reviews = [{"verdict": "notes"}, {"verdict": "pass"}, {"verdict": "fix"}, {"verdict": "notes"}]
+line = run_cap.summary_line(RUNS, NOW, reviews=reviews)
+check(line.startswith("RUN-CAP:") and "#400" in line and "rounds" in line and "downgrade" in line and "50%" in line, f"daily summary line: {line}")
+check("\n" not in line, "the summary is ONE line")
+
+# ---------- 3. watchdog: parks over cap, no state change in 6 h, and a park flag whose label was never added (#3388)
+W = World()
+def issue(n, labels, age_h): return {"number": n, "labels": labels, "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - age_h * H))}
+# a) over cap, not blocked
+for _ in range(6): starts.take(500, "worker", runs=RUNS, lim=6)
+# b) no state change for 7 h while in-progress; c) fresh in-progress (5 h): untouched; d) waiting for the owner: untouched
+# e) #3388: the park flag is set but the label was never added
+for _ in range(6): starts.take(503, "worker", runs=RUNS, lim=6)
+try: starts.take(503, "worker", runs=RUNS, lim=6)
+except starts.LimitHit: pass
+f = starts._read(503, RUNS); f.pop("stage", None); starts._write(503, f, RUNS)
+issues = [issue(500, ["in-progress"], 1), issue(501, ["in-progress"], 7), issue(502, ["in-progress"], 5), issue(503, ["ready-for-agent"], 1),
+          issue(504, ["in-progress", "ready-for-human"], 30), issue(505, ["blocked", "manual"], 30)]
+for i in issues:
+    if i["number"] in (500, 503): starts.reset(i["number"]) if False else None
+parked = run_cap.watchdog_tick(issues, **W.kw(), stall_h=6, lim=6)
+check(500 in parked, "watchdog must park the task over the cap")
+check(501 in parked, "watchdog must park a task with no state change in 6 h")
+check(502 not in parked, "a task active 5 h ago is not parked")
+check(503 in parked and "blocked" in W.labels.get(503, set()), "#3388: park flag set but label missing -> the label is added")
+check(504 not in parked and 505 not in parked, "owner-waiting / already blocked tasks are left alone")
+for n in (500, 501, 503): check("blocked" in W.labels.get(n, set()), f"#{n}: blocked label must really be set")
+check(len(W.issues) == 3, f"one diagnosis issue per parked task, got {len(W.issues)}")
+# no state change = no new action next tick
+before = (len(W.issues), len(W.planner))
+run_cap.watchdog_tick([{**i, "labels": sorted(W.labels.get(i["number"], set()) | set(i["labels"]))} for i in issues], **{**W.kw(), 'now': NOW + 60}, stall_h=6, lim=6)
+check((len(W.issues), len(W.planner)) == before, "a second watchdog tick on the same state does nothing")
+
+if fails:
+    print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
+print("ok: test_run_cap")

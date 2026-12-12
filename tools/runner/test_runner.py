@@ -2574,7 +2574,7 @@ _nt[0] = 0                                                                # a fa
 def _nboom(): raise OSError("send failed")
 assert r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3000, 60, life=lambda: "s", dead_s=10 ** 6, nudge=_nboom, nudge_s=1800)["state"] == "timeout"
 # nudge text goes to the session through remote.send; the owner push names the issue and goes out as an owner push; QUESTION lines are untouched
-_sent = []; _rs = _rm.send; _rm.send = lambda s, t, run=None: (_sent.append((s, t)), {"ok": True})[1]
+_sent = []; _rs = _rm.send; _rm.send = lambda s, t, run=None, n=None: (_sent.append((s, t)), {"ok": True})[1]
 try: r.send_nudge("session_9"); assert _sent == [("session_9", r.NUDGE_TEXT)], _sent
 finally: _rm.send = _rs
 import owner_push as _tg2; _t2 = _tg2.send; _pushed = []; _tg2.send = lambda t, silent=False: _pushed.append(t)
