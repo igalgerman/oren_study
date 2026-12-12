@@ -1,5 +1,5 @@
 """board.py unit tests: synthetic fixtures, no network (#1119). Run: python3 tools/herdr/factory-board/test_board.py"""
-import atexit, json, os, shutil, subprocess, sys, tempfile, time, unittest
+import re, atexit, json, os, shutil, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1250,6 +1250,36 @@ class Snapshot3397(unittest.TestCase):
         fresh = B.build(mk({}), NOW)                                            # never had a value: unknown, and no `last`
         self.assertTrue(all(x["unknown"] and "last" not in x for x in fresh["tiles"]))
 
+    def test_3728_why_no_worker_names_a_reason(self):
+        """#3728: lanes free + work ready + no pass cause = a reason with the time; unknown only when every source is unknown; never an English cause."""
+        d = self.fixture(); self.lane_line(d)
+        w = lambda cn: B._why_no_worker(d, NOW, None, cn, None)
+        os.remove(d / "pass.json") if (d / "pass.json").exists() else None
+        self.assertIn("הנתיבים פנויים", w({"working": 0, "allowed": 24, "can_start": 40}))
+        self.assertNotIn("עדיין לא ידועה", w({"working": 0, "allowed": 24, "can_start": 40}))
+        (d / "pass.json").write_text(json.dumps({"at": NOW - 3600, "ready": 40, "idle_cause": ""}), encoding="utf-8")
+        r = w({"working": 0, "allowed": 24, "can_start": 40}); self.assertIn("מאז", r); self.assertIn(B._hhmm(NOW - 3600), r)
+        (d / "pass.json").write_text(json.dumps({"at": NOW, "ready": 3, "idle_cause": "some odd english cause"}), encoding="utf-8")
+        r = w({"working": 0, "allowed": 24, "can_start": 40}); self.assertNotRegex(r, "[A-Za-z]")
+        os.remove(d / "pass.json")
+        self.assertIn("עדיין לא ידועה", w({"working": None, "allowed": None, "can_start": None}))
+
+    def test_3728_week_tile_age_matches_usage_limit(self):
+        """#3728: a usage reading 25 min old is still known (the limit is the health row's 30 min) and the tile says how old it is; 40 min old = unknown."""
+        d = self.fixture(); self.lane_line(d)
+        for age, unk in ((25, False), (40, True)):
+            (d / "usage.json").write_text(json.dumps({"at": NOW - age * 60, "read_at": NOW - age * 60, "buckets": [{"kind": "seven_day", "pct": 41}]}), encoding="utf-8")
+            os.utime(d / "usage.json", (NOW - age * 60, NOW - age * 60))
+            wk = {x["key"]: x for x in B.build(d, NOW)["tiles"]}["week"]
+            self.assertEqual(wk["unknown"], unk, age)
+            if not unk: self.assertIn("הקריאה בת 25 דקות", wk["why"])
+
+    def test_3728_home_tiles_no_english(self):
+        """#3728: no tile line on the console home holds an English word (digits and times only)."""
+        d = self.fixture(); self.lane_line(d)
+        for x in B.build(d, NOW)["tiles"]:
+            self.assertNotRegex(re.sub(r"#\d+", "", x["why"]), "[A-Za-z]", x["key"])
+
     def test_six_tiles_value_why_and_source_time(self):
         d = self.fixture(); self.lane_line(d)
         t = B.build(d, NOW)["tiles"]
@@ -1258,7 +1288,7 @@ class Snapshot3397(unittest.TestCase):
             self.assertIsInstance(x["why"], str); self.assertTrue(x["why"], x["key"]); self.assertEqual(x["at"], NOW, x["key"]); self.assertFalse(x["unknown"], x["key"]); self.assertIsNotNone(x["value"], x["key"])
         by = {x["key"]: x for x in t}
         self.assertEqual(by["needs_you"]["value"], 2); self.assertIn("אישורי מיזוג", by["needs_you"]["why"]); self.assertIn("2 שעות", by["needs_you"]["why"])
-        self.assertEqual(by["workers"]["value"], "0 מתוך 1"); self.assertIn("(לפי תקציב השבוע)", by["workers"]["why"]); self.assertNotIn("rule", by["workers"]["why"]); self.assertIn("core limit reached", by["workers"]["why"])
+        self.assertEqual(by["workers"]["value"], "0 מתוך 1"); self.assertIn("(לפי תקציב השבוע)", by["workers"]["why"]); self.assertNotIn("rule", by["workers"]["why"]); self.assertIn("מגבלת משימות הליבה", by["workers"]["why"]); self.assertNotIn("core limit", by["workers"]["why"])
         self.assertEqual(by["can_start"]["value"], 3); self.assertIn("1 חסומות", by["can_start"]["why"]); self.assertIn("1 מחכות לך", by["can_start"]["why"])
         self.assertEqual(by["health"]["value"], "תקין"); self.assertNotIn("עובד כשיש עבודה", by["health"]["why"]); self.assertEqual(by["week"]["value"], 41); self.assertIn("בקצב", by["week"]["why"])
         self.assertIn("אתמול", by["done_today"]["why"]); self.assertIn("באוויר", by["done_today"]["why"])

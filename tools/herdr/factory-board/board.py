@@ -806,13 +806,24 @@ def _work(gh, working, ready, held):
         out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX]}
     return {"total": len(op), "parts": out}, part_of
 
+IDLE_HE = (("core limit", "מגבלת משימות הליבה הושגה"), ("start failed", "ההתחלה נכשלה"), ("no ready", "אין משימה מוכנה"), ("budget", "תקציב השבוע לא מספיק"), ("stop", "המווסת עצר עבודה חדשה"), ("paused", "ההפעלה מושהית"))
+
+def _idle_he(cause):
+    """#3728: the runner pass's idle cause is English text; the owner sees a short Hebrew phrase (a known cause by its key words, else a neutral line), never the English."""
+    c = str(cause or "").lower()
+    return next((he for key, he in IDLE_HE if key in c), "הריצה האחרונה לא התחילה עבודה")
+
 def _why_no_worker(runs, now, plan, counts, work):
-    """#3397: the ONE call site of 'why no more workers' (#3373 writes the real reason and replaces the body of this function). Today: the runner pass's idle cause."""
-    w, a = counts.get("working"), counts.get("allowed")
+    """#3397: the ONE call site of 'why no more workers'. #3728: names a reason from the lane state and the runner pass whenever one exists; 'unknown' only when every source is unknown."""
+    w, a, cs = counts.get("working"), counts.get("allowed"), counts.get("can_start")
     if w is not None and a is not None and w >= a: return "אין עוד: כל הנתיבים המותרים תפוסים."
-    if counts.get("can_start") == 0: return "אין עוד: אין משימה מוכנה להתחלה."
+    if cs == 0: return "אין עוד: אין משימה מוכנה להתחלה."
     p = _pass(runs)
-    if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {p['idle_cause']}."
+    if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])}."
+    if w is not None and a is not None and cs:
+        since = f": מאז {_when(p['at'], now)}" if p else ""
+        return f"אין עוד: הנתיבים פנויים והריצה לא התחילה עבודה{since}."
+    if p and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])} (נכון ל־{_when(p['at'], now)})."
     return "למה אין עוד: הסיבה עדיין לא ידועה."
 
 RULE_HE = (("budget zero", "תקציב השבוע לא מספיק: אין עובדים חדשים עד החזרה האוטומטית"), ("ci gate", "שער ה־CI: המצב הרע הוריד נתיבים"), ("behind", "מאחורי הקצב, נוספו נתיבים"), ("pace", "בלם הקצב היומי"), ("use it or lose it", "ניצול התקציב שנשאר"),
@@ -993,15 +1004,19 @@ def _tiles(runs, now, c):
     else:
         pr = (c["plan"] or {}).get("projected")
         why = "הקצב לא ידוע" if pr is None else f"בקצב (צפי {pr}% באיפוס)" if pr <= 100 else f"מעל הקצב (צפי {pr}% באיפוס)"
+        ra_min = u.get("read_age_min")
+        if ra_min is not None: why += f"; הקריאה בת {_age_text(ra_min * 60)}"      # #3728: the tile says how old the reading is
         out.append(_known("week", round(u["week"]), why, c["at_usage"]))
     return [_fresh_or_unknown(t, now) for t in out]
 
 TILE_FRESH_S = 900       # #3546: while the factory is on, no tile number is older than 15 min: an older source says "unknown since <time>", never the old value as current
 TILE_SOURCE_HE = {"needs_you": "קובץ המפקח", "workers": "שורת הנתיבים", "can_start": "שורת הנתיבים", "done_today": "קריאת GitHub", "health": "מקורות הבריאות", "week": "קריאת השימוש"}
 
+def _tile_limit(key): return USAGE_READ_MAX_MIN * 60 if key == "week" else TILE_FRESH_S
+
 def _fresh_or_unknown(t, now):
-    """#3602 (owner 12 Dec, over #3546): a source older than 15 min keeps its LAST value on the tile, marked `stale` (the view shows the value with its age); 'no data' only when there never was a value."""
-    if t["unknown"] or t.get("at") is None or now - t["at"] <= TILE_FRESH_S: return t
+    """#3602 (owner 12 Dec, over #3546): a source older than its limit keeps its LAST value on the tile, marked `stale` (the view shows the value with its age); 'no data' only when there never was a value."""
+    if t["unknown"] or t.get("at") is None or now - t["at"] <= _tile_limit(t["key"]): return t   # #3728: the week tile uses the usage reading's own limit
     return {**t, "stale": True}
 
 def _last_of(t):
@@ -1026,7 +1041,7 @@ def stale_tiles(b, now):
     for t in (b or {}).get("tiles") or []:
         if not isinstance(t, dict): continue
         at = t.get("at") if isinstance(t.get("at"), (int, float)) else (t.get("last") or {}).get("at")
-        if (t.get("stale") or t.get("unknown")) and isinstance(at, (int, float)) and now - at > TILE_FRESH_S: out.append((t.get("key"), int(now - at)))
+        if (t.get("stale") or t.get("unknown")) and isinstance(at, (int, float)) and now - at > _tile_limit(t.get("key")): out.append((t.get("key"), int(now - at)))
     return out
 
 def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None):
@@ -1051,7 +1066,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         ages = [a for a in (read - ts[-1] if ts else None, None if local is None else now - local) if a is not None]
         merged = {"last_age_s": max(0, int(min(ages))) if ages else None,
                   "last24": sum(1 for t in ts if now - 86400 <= t <= now), "prev24": _prev(ts, now)}
-    usage = _src(runs, "usage.json", now, "at")
+    usage = _src(runs, "usage.json", now, "at", USAGE_READ_MAX_MIN * 60)   # #3728: the same limit as the usage health row
     insp = _src(runs, "inspector_mod.json", now, "at", LOOP_STALE_S)
     ci = _src(runs, "main_ci.json", now, "at", LOOP_STALE_S)
     rate = (gh or {}).get("rate") or {}
