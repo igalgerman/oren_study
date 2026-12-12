@@ -52,6 +52,11 @@ const path = require('path');
       ok('console oauth (#3786): approve from another origin is refused', foreign.status === 403 && !foreign.headers.get('location'));
       const yes = await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' }), yl = new URL(yes.headers.get('location') || 'https://x.test/');
       ok('console oauth (#3786): approve with the Google session redirects with code + state; no mail was sent', yes.status === 302 && yl.origin + yl.pathname === RU && yl.searchParams.get('state') === 'st9' && !!yl.searchParams.get('code') && mails.length === 0);
+      // #3802 a real browser sends Origin 'null' on a form POST from a page whose referrer-policy is no-referrer; same-origin sends the site origin
+      const pgr = await w('/oauth/authorize?' + q, {}, noMail), pol = pgr.headers.get('referrer-policy'), bOrigin = pol === 'same-origin' || pol === 'same-origin-when-cross-origin' ? 'https://oren.test' : 'null';
+      const real = await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: bOrigin }), rl = new URL(real.headers.get('location') || 'https://x.test/');
+      ok('console oauth (#3802): approve with the Origin a real browser sends from the approval page -> a code is issued', real.status === 302 && !!rl.searchParams.get('code'), 'policy=' + pol + ' origin=' + bOrigin + ' status=' + real.status);
+      ok('console oauth (#3802): a null Origin is still refused', (await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: 'null' })).status === 403);
       const used = await t3(); await appr(used, { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' });
       ok('console oauth (#3786): a used request cannot be approved twice', (await appr(used, { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' })).status === 400);
       sq.exec('DELETE FROM con_sessions'); }
