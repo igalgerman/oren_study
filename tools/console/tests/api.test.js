@@ -961,5 +961,14 @@ const path = require('path');
     const td = (await rd('todos?state=full')).todos, to = td.find(t => t.key === 't-open'), tdn = td.find(t => t.key === 't-done');
     ok('import: to-dos keep status, steps and times', to.status === 'open' && to.steps_he.length === 2 && to.created_at === 3000 && tdn.status === 'done' && tdn.done_at === 3200 && tdn.done_by === 'owner');
     ok('import: an answer given on the new site is never overwritten by a later run', (sq.prepare("UPDATE questions SET answer='לא',answered_at=5000,via='console' WHERE key='q-open'").run(), (await imp(data)).status === 200 && sq.prepare("SELECT answer FROM questions WHERE key='q-open'").get().answer === 'לא')); }
+  // ----- #3730 push-count: how many phones are subscribed on THIS site (the owner to-do closes only when he turned notifications on here) -----
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const penv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+    const pc = (k, mt) => m.default.fetch(new Request('https://sw.test/api/console/push-count', { method: mt || 'GET', headers: { 'x-console-key': k }, ...(mt ? { body: '{}' } : {}) }), penv);
+    ok('push-count: no key / the push key -> 403, POST -> 405', (await pc('')).status === 403 && (await pc('pk')).status === 403 && (await pc('rk', 'POST')).status === 405);
+    ok('push-count: 0 on a new site', (await (await pc('rk')).json()).n === 0);
+    sq.prepare("INSERT INTO push_subs(endpoint,p256dh,auth,at) VALUES('https://push.example/secret-endpoint','k','a',1)").run();
+    const j = await (await pc('rk')).text(); ok('push-count: counts one subscription and shows no endpoint or key', JSON.parse(j).n === 1 && !/secret-endpoint/.test(j)); }
   L.finish('api', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT api 0 1'); process.exit(1); });

@@ -2,7 +2,7 @@
 """Owner script (#3730): give the console its OWN Cloudflare Pages site (project sw-factory, address sw-factory.pages.dev) and its own D1 database, off the game site. Agents never run it (it sets secrets).
 It: makes the Pages project and the D1 database (an existing one is reused), makes every machine key itself (push, read for scripts, answer, factory read, journal read and add, sign, VAPID; never printed),
 binds the database, sets the keys as Pages secrets, starts the console deploy (.github/workflows/console-deploy.yml), waits until the new address answers, and ONLY THEN writes the new url and keys into your
-local console.json (the old url and read key stay there as old_url / old_read_key; the watchdog then pushes to the new site). Last, it copies the old questions, to-dos and updates over once
+local console.json (the old url and keys stay there as old_url / old_read_key / old_push_key; the watchdog then pushes to the new site and still relays answers given on the old one). It then prints the Hebrew steps that are left for you: open the new address on the phone, add it to the home screen, turn notifications on there (the old subscription cannot move: new keys, new database), and point the Claude chat connector at the new address. Last, it copies the old questions, to-dos and updates over once
 (tools/runner/console_copy.py; a second run copies nothing twice). The old site keeps working (it is removed in a later task). Login and the GitHub hook secret are NOT set here (next tasks).
 A project name that is taken: the Pages address then gets a short suffix; the real address is printed and written, nothing else changes.
   --check = dry run: only READS (the Pages project, the database, console.json); changes NOTHING (no project, no secret, no file) and prints what it would do.
@@ -106,6 +106,7 @@ def main(check=False, undo=False, call=None, probe=None, dispatch=None, gen=None
     if not K.redeploy(dispatch or dispatch_console_deploy, lambda: live(url, new["CONSOLE_READ_KEY"]) == 200, wait, tries, out):
         out("The new site is not up yet; console.json is unchanged (the old site still works). Run the script again (it reuses the project and database)."); return 2
     c2 = dict(c); c2.setdefault("old_url", c["url"]); c2.setdefault("old_read_key", c["read_key"])
+    if c.get("push_key"): c2.setdefault("old_push_key", c["push_key"])     # the watchdog still relays answers given on the old site and posts their merge receipts there
     c2["url"] = url
     for n, f in KEYS.items():
         if f: c2[f] = new[n]
@@ -114,6 +115,10 @@ def main(check=False, undo=False, call=None, probe=None, dispatch=None, gen=None
     rc, text = (copy or default_copy)(c2)
     out(text)
     if rc: out("The one-time copy did not finish: run %s again (a second run copies nothing twice)." % _py.cmd("tools/runner/console_copy.py"))
+    out("מה נשאר לעשות אצלך (כרטיס ברשימת המשימות נסגר לבד כשההתראות פועלות באתר החדש):")
+    out("  1. בטלפון: לפתוח את %s, להוסיף למסך הבית וללחוץ על כפתור ההתראות (ההתראות הישנות לא עוברות לאתר החדש)." % url)
+    out("  2. בצ'אט של Claude: להחליף את מחבר הקונסולה לכתובת %s/mcp." % url)
+    out("  עד אז תשובות שניתנו באתר הישן עדיין מגיעות (המערכת קוראת גם אותו), אבל שאלות חדשות והתראות מופיעות רק באתר החדש.")
     out("Check later: %s  (the new address answers /api/console/now with fresh data, the old one still answers)." % _py.cmd("tools/runner/console_copy.py --live"))
     out("Done. Undo: " + _py.cmd(ME + " --undo") + " (puts the old console.json back).")
     return 0 if not rc else 2

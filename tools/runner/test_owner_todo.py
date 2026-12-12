@@ -100,13 +100,19 @@ import playlog as _PL; _dk = Path(tempfile.mkdtemp(prefix="dk-")); _PL_home, _PL
 assert T.run_check("drop-key-stored", "o/a", ctx()) is False, "no marker: missing"
 (_dk / "drop_key_stored").write_text("2026-12-05 10:00"); assert T.run_check("drop-key-stored", "o/a", ctx()) is True
 _PL.HOME = _PL_home
-# #3730: console-own-site = console.json points to the console's own site and keeps the old one (old_url): done once the owner script switched
-_cj = Path(tempfile.mkdtemp(prefix="cj-")) / "console.json"; _CM_conf, T.CM.CONF = T.CM.CONF, _cj
+# #3730: console-own-site = console.json points to the console's own site AND >= 1 phone has notifications on the NEW site (a count from /api/console/push-count)
+_cj = Path(tempfile.mkdtemp(prefix="cj-")) / "console.json"; _CM_conf, T.CM.CONF = T.CM.CONF, _cj; _CM_http = T.CM.http
+_pc = {"code": 200, "n": 0, "urls": []}
+T.CM.http = lambda m, u, k, b=None: (_pc["urls"].append((u, k)) or (_pc["code"], {"n": _pc["n"]}))
 assert T.run_check("console-own-site", "o/a", ctx()) is False, "no console.json: not switched"
 _cj.write_text(json.dumps({"url": "https://old.test", "push_key": "p"})); assert T.run_check("console-own-site", "o/a", ctx()) is False, "still the old console"
-_cj.write_text(json.dumps({"url": "https://new.test", "old_url": "https://old.test", "push_key": "p"})); assert T.run_check("console-own-site", "o/a", ctx()) is True
 _cj.write_text(json.dumps({"url": "https://old.test", "old_url": "https://old.test"})); assert T.run_check("console-own-site", "o/a", ctx()) is False, "same address: not switched"
-T.CM.CONF = _CM_conf
+assert not _pc["urls"], "nothing is asked of any site before the switch"
+_cj.write_text(json.dumps({"url": "https://new.test", "old_url": "https://old.test", "read_key": "RK", "push_key": "p"}))
+assert T.run_check("console-own-site", "o/a", ctx()) is False and _pc["urls"][-1] == ("https://new.test/api/console/push-count", "RK"), "switched, but no phone has notifications on the new site yet: stays open"
+_pc["n"] = 1; assert T.run_check("console-own-site", "o/a", ctx()) is True, "one phone subscribed on the new site: done"
+_pc["code"] = 500; assert T.run_check("console-own-site", "o/a", ctx()) is None, "the new site unreadable: stays open"
+T.CM.CONF, T.CM.http = _CM_conf, _CM_http
 # #2635: cf-read-token = the file cf_read.token in the private folder holds a token (fake value)
 _cf = Path(tempfile.mkdtemp(prefix="cf-")); _PL.HOME = _cf
 assert T.run_check("cf-read-token", "o/a", ctx()) is False, "no file: missing"

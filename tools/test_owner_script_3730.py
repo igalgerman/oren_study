@@ -50,6 +50,8 @@ assert c["push_key"] == env["CONSOLE_PUSH_KEY"]["value"] and c["read_key"] == en
 assert c["journal_read_key"] == env["JOURNAL_READ_KEY"]["value"] and c["journal_add_key"] == env["JOURNAL_ADD_KEY"]["value"] and c["answer_key"] == env["CONSOLE_ANSWER_KEY"]["value"]
 assert "sign_key" not in json.dumps(c) and env["CONSOLE_SIGN_KEY"]["value"] not in cp.read_text() and "PRIV" not in cp.read_text(), "the sign key and the VAPID private key stay on the site only"
 for v in env.values(): assert v["value"] not in o, "a key was printed"
+assert c["old_push_key"] == "OLDPUSH", "the old push key is kept: the watchdog posts merge receipts of taps given on the old site there"
+assert "מה נשאר לעשות אצלך" in o and "התראות" in o and "https://sw-factory.pages.dev/mcp" in o and "מסך הבית" in o, "the last lines tell him (Hebrew) to open the new address, add it to the home screen, turn notifications on and re-point the connector"
 assert "https://sw-factory.pages.dev" in o and "Copied once" in o and "--undo" in o and "console_copy.py --live" in o
 assert cps and cps[0]["url"] == "https://sw-factory.pages.dev" and cps[0]["old_url"] == OLD["url"], "the copy runs after the switch, with both addresses"
 bk = list((t / "h" / "backups" / "3730_console_project").glob("*/console.json")); assert len(bk) == 1 and json.loads(bk[0].read_text()) == OLD

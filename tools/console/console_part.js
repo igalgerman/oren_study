@@ -43,6 +43,11 @@ async function consoleApi(req,env,u){
   if(!get)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   return J({key:env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY?env.VAPID_PUBLIC_KEY:null});}
+ /* #3730 how many phones are subscribed to notifications on THIS site (a count, never an endpoint or key): the owner to-do 'console-own-site' closes only once the owner turned them on here */
+ if(p==='/api/console/push-count'){
+  if(!get)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  return J({n:((await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subs').first())||{}).n|0});}
  if(p==='/api/console/push-subscribe'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
