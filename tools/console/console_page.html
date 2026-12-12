@@ -71,7 +71,7 @@ select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10p
 .tlbox .w{fill:var(--ac)}.tlbox .al{stroke:var(--mut);stroke-width:1.5;stroke-dasharray:3 2}.tlbox .cs{fill:var(--ok)}.tlbox .bk{fill:var(--bad);opacity:.75}.tlbox .mg{fill:var(--ok)}.tlbox .pb{fill:var(--bad);opacity:.85}.tlbox .zw{fill:var(--bad)}
 .tlbox .sel{fill:none;stroke:var(--tx);stroke-width:2;pointer-events:none}.tlbox .hit{fill:transparent;cursor:pointer}
 #tlcard{margin:8px 0;padding:10px 12px;border:1px solid var(--ln);border-radius:12px;background:var(--bg)}.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:15px;margin-top:6px}.kv span{color:var(--mut)}.kv b{text-align:end}
-.lg{display:flex;flex-wrap:wrap;gap:2px 14px;margin:4px 0 0}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline-end:4px;vertical-align:baseline}
+.lg{display:flex;flex-wrap:wrap;gap:2px 14px;margin:4px 0 0}.lg i.hx{background:repeating-linear-gradient(45deg,var(--mut) 0 1px,transparent 1px 4px);border:1px dashed var(--mut)}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline-end:4px;vertical-align:baseline}
 .fc{border-style:dashed;border-width:2px}.fc h2{font-size:18px;margin:0 0 4px}.fc .it{margin:6px 0;padding-top:6px;border-top:1px solid var(--ln)}
 /* #3406 the switch 'הכול יחד' / 'אחד אחד' (screen 3 of docs/console/mock.html), the progress dashes and the previous / skip row */
 .seg{display:flex;background:var(--ln);border-radius:12px;padding:3px;margin:0 0 12px}.seg button{flex:1;min-height:44px;border:0;border-radius:10px;background:none;color:var(--mut);font:inherit;font-weight:600;cursor:pointer}.seg button[aria-pressed=true]{background:var(--card);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.2)}
@@ -377,7 +377,7 @@ function jRow(e){
    a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag, (#3407) most waiting for you, why word]; a bucket with no sample is hatched 'אין נתונים', nothing is filled in. Inline SVG, no library, no request of its own. */
 let tlR='24',tlSel=null,tlCtx=null;
 const TLC={'6':['day',24,900],'24':['day',96,900],'7':['week',168,3600]};
-const TLW={poller:'לא הצלחתי לקרוא את רשימת המשימות','none ready':'אין משימות מוכנות להתחלה',paused:'ההפעלה בענן מושהית','ci gate':'הבדיקות הראשיות נכשלו, אז העבודה מוגבלת','day limit':'המכסה היומית נגמרה',governor:'מגבלת הצריכה לא נתנה להתחיל'};
+const TLW={poller:'לא הצלחתי לקרוא את רשימת המשימות','none ready':'אין משימות מוכנות להתחלה',paused:'ההפעלה בענן מושהית','ci gate':'הבדיקות הראשיות נכשלו, אז העבודה מוגבלת','day limit':'המכסה היומית נגמרה'};      /* 'governor' is the catch-all of lane_count.factor (any other cause lands there): no word for it, the card says the reason is not known */
 const tlNoData=b=>b.slice(0,6).every(x=>x==null)&&b[7]==null&&b[8]==null;
 const tlV=x=>x==null?'לא ידוע':String(x);
 /* pure: the pushed buckets + the build time (epoch s) + the range -> the slots to draw [{t0,t1,b,nd}], the newest last; null when the row has no buckets */
@@ -433,8 +433,7 @@ function tlHtml(d,built){
  g+='<rect class="sel" x="'+X(sel)+'" y="4" width="'+sw+'" height="140" rx="2"/>';
  sl.forEach((x,i)=>{g+='<rect class="hit" data-s="'+x.t0+'" x="'+X(i)+'" y="4" width="'+sw+'" height="140"/>';});
  tlCtx={sl,pc};
- return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<div class="tlbox"><svg viewBox="0 0 360 158" role="img" tabindex="0" aria-label="ציר זמן: עובדים, אפשר להתחיל, חסומות, מוזגו ובעיות">'+g+'</svg></div><div id="tlcard" aria-live="polite">'+tlCard(sl,sel,tlR,pc)+'</div>'
-  +'<p class="sm lg"><span><i style="background:var(--ac)"></i>עובדים (קו מקווקו: כמה מותר)</span><span><i style="background:var(--ok)"></i>אפשר להתחיל · מוזגו</span><span><i style="background:var(--bad)"></i>חסומות · בעיות · אין עובדים</span></p></section>';
+ return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<div class="tlbox"><svg viewBox="0 0 360 158" role="img" tabindex="0" aria-label="ציר זמן: עובדים, אפשר להתחיל, חסומות, מוזגו ובעיות">'+g+'</svg></div><p class="sm lg"><span><i style="background:var(--ac)"></i>עובדים (קו מקווקו: כמה מותר)</span><span><i style="background:var(--ok)"></i>אפשר להתחיל · מוזגו</span><span><i style="background:var(--bad)"></i>חסומות · בעיות · אין עובדים</span><span><i class="hx"></i>אין נתונים</span></p><div id="tlcard" aria-live="polite">'+tlCard(sl,sel,tlR,pc)+'</div></section>';
 }
 /* a tap or a hover only moves the outline and the card (no redraw: the page keeps its place) */
 function tlPick(t0){
@@ -448,7 +447,7 @@ function tlWire(app){
  const at=e=>{const h=e.target.closest&&e.target.closest('rect.hit');return h?Number(h.dataset.s):null;};
  svg.addEventListener('click',e=>{const t=at(e);if(t!=null)tlPick(t);});
  svg.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse')return;const t=at(e);if(t!=null&&t!==tlSel)tlPick(t);});
- svg.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const sl=tlCtx.sl,i=sl.findIndex(x=>x.t0===tlSel),j=Math.min(sl.length-1,Math.max(0,(i<0?sl.length-1:i)+(e.key==='ArrowLeft'?-1:1)));tlPick(sl[j].t0);});
+ svg.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();if(!tlCtx)return;const sl=tlCtx.sl,i=sl.findIndex(x=>x.t0===tlSel),j=Math.min(sl.length-1,Math.max(0,(i<0?sl.length-1:i)+(e.key==='ArrowLeft'?-1:1)));tlPick(sl[j].t0);});
 }
 function drawJournal(app){
  const d=journal&&journal.s;
