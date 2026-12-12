@@ -43,6 +43,11 @@ async function consoleApi(req,env,u){
   if(!get)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   return J({key:env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY?env.VAPID_PUBLIC_KEY:null});}
+ /* #3730 how many phones are subscribed to notifications on THIS site (a count, never an endpoint or key): the owner to-do 'console-own-site' closes only once the owner turned them on here */
+ if(p==='/api/console/push-count'){
+  if(!get)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  return J({n:((await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subs').first())||{}).n|0});}
  if(p==='/api/console/push-subscribe'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
@@ -92,9 +97,27 @@ async function consoleApi(req,env,u){
   const q=env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos'+(st==='open'?" WHERE status='open'":st==='all'?" WHERE status='open' OR done_at>?":'')+' ORDER BY created_at DESC LIMIT 400');
   const wm=await conWhyMap(env);
   return J({todos:conTodoRows(((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[]).map(t=>wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t)});}
+/* #3730 the one-time copy from the old console site (tools/runner/console_copy.py): push key, rows in the shape of the read lists (questions with their answers, notices, to-dos).
+   INSERT OR IGNORE: a second run inserts nothing twice, and a row already on this site (an answer given here) is never changed. Every row is checked first: one bad row = 400, nothing written.
+   Merge cards are not copied (the watchdog pushes a still-open one again). Returns how many rows were new. */
+ if(p==='/api/console/import'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  const L=k=>Array.isArray(o[k])?o[k]:[],qs=L('questions'),ns=L('notices'),ts=L('todos'),I=Number.isInteger,N=x=>x==null||I(x),S=(x,n)=>x==null||conStr(x,n);
+  if(qs.length>500||ns.length>500||ts.length>1000)return J({error:'too many'},400);
+  for(const q of qs){const g=conGates(q.gates);if(!q||!conRepo(q.repo)||!conKey(q.key)||g===null||!conStr(q.text_he,2000)||!S(q.project,60)||!N(q.issue)||!I(q.asked_at)||!N(q.answered_at)||!S(q.answer,2000)&&q.answer!==''||!S(q.via,30)||!S(q.recommended,200)||(q.options!=null&&(!Array.isArray(q.options)||q.options.length>10)))return J({error:'bad request'},400);}
+  for(const n of ns)if(!n||!conRepo(n.repo)||!conStr(n.text_he,2000)||!S(n.project,60)||!N(n.issue)||!I(n.at))return J({error:'bad request'},400);
+  for(const t of ts){const st=Array.isArray(t.steps_he)?t.steps_he:[];if(!t||!conKey(t.key)||!conStr(t.project,60)||!conRepo(t.repo)||!conStr(t.title_he,300)||!/^(question|step|merge-ok|notice)$/.test(t.kind||'')||!/^(open|done|dropped)$/.test(t.status||'')||st.length>3||!st.every(x=>conStr(x,200))||!N(t.issue)||!I(t.created_at)||!N(t.done_at)||!N(t.tap_at)||(t.check!=null&&!/^[\w:.-]{0,80}$/.test(t.check))||(t.done_by!=null&&!/^(check|owner|agent)$/.test(t.done_by)))return J({error:'bad request'},400);}
+  const add=async(sql,a)=>{const r=await env.DB.prepare(sql).bind(...a).run();return r&&r.meta&&r.meta.changes?1:0;};
+  const c={questions:0,notices:0,todos:0};
+  for(const q of qs){const n=await add('INSERT OR IGNORE INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[q.repo,q.key,q.project||null,q.issue==null?null:q.issue,JSON.stringify(conGates(q.gates)),q.text_he,JSON.stringify(q.options||[]),q.recommended||null,q.asked_at,q.answered_at==null?null:q.answer==null?'':q.answer,q.answered_at==null?null:q.answered_at,q.answered_at==null?null:q.via||null]);c.questions+=n;if(n)await conSaveWhy(env,q.repo,q.key,q.why);}
+  for(const n of ns)c.notices+=await add('INSERT INTO notices(repo,project,at,text_he,issue) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM notices WHERE repo=? AND at=? AND text_he=?)',[n.repo,n.project||null,n.at,n.text_he,n.issue==null?null:n.issue,n.repo,n.at,n.text_he]);
+  for(const t of ts){const n=await add('INSERT OR IGNORE INTO todos(key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[t.key,t.project,t.repo,t.issue==null?null:t.issue,t.kind,t.title_he,JSON.stringify(t.steps_he||[]),t.check||'',t.status,t.created_at,t.done_at==null?null:t.done_at,t.done_by||null,t.tap_at==null?null:t.tap_at,t.missing==null?null:String(t.missing).slice(0,200)]);c.todos+=n;if(n)await conSaveWhy(env,t.repo,t.key,t.why);}
+  return J({ok:true,...c});}
 /* #3405 the owner taps "עשיתי, לבדוק" on the console page: the same effect as the chat card's tap_todo (a to-do with a done check waits for the watchdog's check, one without is closed). Answer key; it is not an answer and writes no question. */
  if(p==='/api/console/todo-tap'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer: a to-do tap never loops on a key field */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
   const t=await conTapTodo(env,o.repo,o.key);
@@ -116,6 +139,7 @@ async function consoleApi(req,env,u){
   return J({pending:((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision,decided_at FROM pending_answers WHERE state='pending' ORDER BY at LIMIT 100").all()).results)||[]});}
  if(p==='/api/console/answer'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 the secret is missing on this site: no key can answer, so say that (not 403 'wrong key', which sends the owner pasting in a loop) */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key)||!conStr(o.answer,2000)||!conStr(o.via,30))return J({error:'bad request'},400);
   if(o.via!=='console'&&await env.DB.prepare('SELECT 1 AS x FROM merge_cards WHERE repo=? AND key=?').bind(o.repo,o.key).first())return J({error:'a merge card is answered only from the owner console'},403);/* #2869 */
@@ -170,6 +194,7 @@ async function consoleApi(req,env,u){
     Commands: mode fast|normal|save, freeze (stop), unfreeze (continue), undo (needs confirm:true = the page's second tap). There is no release command. */
  if(p==='/api/console/cmd'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conCmdOk(o))return J({error:'bad request'},400);
   if(o.cmd==='undo'&&o.confirm!==true)return J({error:'undo needs the second confirm'},400);

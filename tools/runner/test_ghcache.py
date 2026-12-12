@@ -1270,3 +1270,18 @@ print("ok #3643 RESOURCE_LIMITS_EXCEEDED answer shape")
 _fc = G._flat({**PRS[0], "comments": {"totalCount": 2, "nodes": [None, {"body": "VERDICT: PASS", "createdAt": "2026-11-26T10:50:00Z", "author": {"login": "o"}}]}})
 assert None not in _fc["comments"] and len(_fc["comments"]) == 1 and _fc.get("comments_cut"), _fc["comments"]
 print("ok #3643 null entry inside comments.nodes")
+
+# #3725: the deploy time (status createdAt) and the deploy.yml run conclusions ride in the same refresh
+assert "createdAt" in G._DEPLOYS, G._DEPLOYS
+_dn = {"deploys": {"target": {"history": {"nodes": [{"oid": "a" * 40, "messageHeadline": "m", "status": {"contexts": [{"context": "deploy", "state": "SUCCESS", "description": "deployed", "targetUrl": "https://x/actions/runs/7", "createdAt": "2026-12-12T11:32:00Z"}]}}]}}}}
+assert G.deploys_of(_dn)[0]["ctx"]["deploy"]["at"] == "2026-12-12T11:32:00Z", G.deploys_of(_dn)
+_dr = G.deploy_runs_of({"workflow_runs": [{"id": 9, "status": "completed", "conclusion": "cancelled", "name": "deploy"}, {"id": 8, "status": "completed", "conclusion": "success"}, {"id": "bad"}, None]})
+assert _dr == [{"id": 9, "status": "completed", "conclusion": "cancelled"}, {"id": 8, "status": "completed", "conclusion": "success"}], _dr
+assert G.deploy_runs_of(None) == [] and G.deploy_runs_of({"workflow_runs": None}) == [] and G.deploy_runs_of("x") == []
+_calls = []
+def _fake(cmd): _calls.append(cmd); return (0, json.dumps({"workflow_runs": [{"id": 5, "status": "completed", "conclusion": "success"}]})) if "deploy.yml" in " ".join(cmd) else (1, "")
+_got = G._deploy_runs(_fake, {})
+assert _got[G.REPO] == [{"id": 5, "status": "completed", "conclusion": "success"}] and len(_calls) == len({x for x in (G.REPO, G.GAME) if x}), (_got, _calls)
+_keep = G._deploy_runs(lambda cmd: (1, "boom"), {G.REPO: [{"id": 1, "status": "completed", "conclusion": "success"}]})
+assert _keep[G.REPO][0]["id"] == 1, "a failed read keeps the previous list"
+print("ok #3725 deploy time and deploy.yml run conclusions in the cache")

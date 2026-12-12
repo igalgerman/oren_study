@@ -321,7 +321,7 @@ def _chat_answer(key, text, quote):
     if not info: return 1, f"no open question {key}"
     if is_merge_ok(info):                                # #1299: the answer is one of the two options; his own words stay in the quote
         import merge_ok as MOK
-        text = (text or "").strip()
+        text = MOK.plain_option(text)                    # #3500: the '(מומלץ)' mark of a rejected change's card is not part of the answer
         if text not in (MOK.OK, MOK.LATER): return 1, f"refused: a merge-OK question takes only the exact option '{MOK.OK}' or '{MOK.LATER}' (his own words go in --quote)"
         mk, u = MOK.mark_of(info["text"]), MOK.PR_URL_RE.search(info["text"] or "")
         live = MOK.pr_live(mk[0], u[1] if u else None) if mk else None      # #3358: PR state + head read once; unreadable = no guess, the merge gate still checks the head

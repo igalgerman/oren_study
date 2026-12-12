@@ -497,7 +497,7 @@ _PRS = (" prs:pullRequests(first:100,orderBy:{field:UPDATED_AT,direction:DESC})@
       " openPrs:pullRequests(states:OPEN)@include(if:$full){totalCount}"
       " refs(refPrefix:\"refs/heads/lane/\",first:100,orderBy:{field:TAG_COMMIT_DATE,direction:DESC})@include(if:$full){pageInfo{hasNextPage} nodes{name target{... on Commit{committedDate}}}}")
 _DEPLOYS = (" deploys:defaultBranchRef@include(if:$full){target{... on Commit{history(first:10){nodes{oid messageHeadline"   # #815: the deploy result
-            " status{contexts{context state description targetUrl}}}}}}}")                                                  # (commit statuses) of the last main commits
+            " status{contexts{context state description targetUrl createdAt}}}}}}}")                                                  # (commit statuses) of the last main commits
 _GAME_Q = ' game:repository(owner:$go,name:$gr)@include(if:$hg){' + _PRS + _DEPLOYS + '}'     # #792: the GAME repo's PRs in the SAME query: no second call a minute
 _Q = ("query($o:String!,$r:String!,$oc:String,$cc:String,$wo:Boolean!,$wc:Boolean!,$full:Boolean!,$go:String!,$gr:String!,$hg:Boolean!){repository(owner:$o,name:$r){"
       "open:issues(states:OPEN,first:100,after:$oc,orderBy:{field:CREATED_AT,direction:DESC})@include(if:$wo){totalCount pageInfo{hasNextPage endCursor}"
@@ -598,8 +598,25 @@ def deploys_of(node):
     """#815, pure: a repository node -> [{oid, title, ctx: {context: {state, description, url}}}] of the last main commits, newest first."""
     hist = ((((node or {}).get("deploys") or {}).get("target") or {}).get("history") or {}).get("nodes") or []
     return [{"oid": c.get("oid", ""), "title": c.get("messageHeadline", ""),
-             "ctx": {x.get("context", ""): {"state": x.get("state", ""), "description": x.get("description") or "", "url": x.get("targetUrl") or ""}
+             "ctx": {x.get("context", ""): {"state": x.get("state", ""), "description": x.get("description") or "", "url": x.get("targetUrl") or "", **({"at": x["createdAt"]} if x.get("createdAt") else {})}
                      for x in ((c.get("status") or {}).get("contexts") or [])}} for c in hist if c.get("oid")]
+
+def deploy_runs_of(answer):
+    """#3725, pure: the answer of `actions/workflows/deploy.yml/runs` -> [{id, status, conclusion}] newest first (the call asks for 10); [] for anything else.
+    The conclusion tells a cancelled run (which still posts a failed `deploy` status) from a real failure."""
+    runs = (answer or {}).get("workflow_runs") if isinstance(answer, dict) else None
+    return [{"id": r["id"], "status": r.get("status") or "", "conclusion": r.get("conclusion") or ""} for r in (runs if isinstance(runs, list) else []) if isinstance(r, dict) and isinstance(r.get("id"), int)]
+
+def _deploy_runs(run, prev):
+    """#3725: the deploy.yml runs of INFRA and GAME, one REST call each per refresh (the watchdog's one read, never per board write). A repo whose read fails keeps its previous list."""
+    out = {}
+    for r in [x for x in (REPO, GAME) if x]:
+        try:
+            rc, txt = run(["gh", "api", f"repos/{r}/actions/workflows/deploy.yml/runs?per_page=10"])
+            got = deploy_runs_of(lead_json(txt)) if rc == 0 else None
+        except Exception: got = None
+        out[r] = got if got is not None else (prev or {}).get(r) or []
+    return out
 
 def main_ci_of(repo, now=None):
     """#1120: pure: the repository node -> {state, oid, committedDate, at} of the default branch head ('' state = no checks yet), or None."""
@@ -747,6 +764,7 @@ def _refresh(run, now=None, run_owner=None):
                      "lanes_complete": not (gr.get("pageInfo") or {}).get("hasNextPage")}
     c["deploys"] = {REPO: deploys_of(repo)}                              # #815: deploy results of INFRA and GAME (same call)
     if GAME and repo.get("game"): c["deploys"][GAME] = deploys_of(repo["game"])
+    c["deploy_runs"] = _deploy_runs(run, prev.get("deploy_runs"))          # #3725: conclusions of the deploy.yml runs (a cancelled run is not a deploy)
     c["rate"] = _rate(run) or c["rate"]
     budget.observe_rate(c["rate"], "app", now)                          # #1104: per-token budget for the guard
     if run_owner: c["rate_owner"] = _rate(run_owner) or dict(prev.get("rate_owner") or {})

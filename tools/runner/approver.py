@@ -349,7 +349,7 @@ def prompt(n, pr, head, repo, code, rules="", kind=""):      # kind = one kind o
             "nothing else, is it safe to go live, are the tests real? You approve ONLY head " + head + ". If anything is unclear or risky, REJECT. Never approve a change to the approval rules, "
             "secrets, keys, logins, money or a workflow's permissions (the runner refuses those anyway), nor anything that deletes data, branches, issues or other things "
             "that cannot be brought back (D1/KV rows, repos, releases). Post ONE PR comment: two short plain sentences in Hebrew for the owner (a parent, not a programmer: "
-            "no code words, no file names) saying what changes for him or the game, then on its own line exactly "
+            "no code words, no file names) saying what changes for him or the game (if you REJECT, the FIRST sentence is the reason, in plain words), then on its own line exactly "
             f"`approver PR #{pr} head {head} APPROVE {code}` or `approver PR #{pr} head {head} REJECT {code}`. The code {code} is secret until that comment: "
             "write it nowhere else. Never write 'approved' on the owner's behalf in any other form. " + "".join(KIND_RULES.get(k, "") + " " for k in ([kind] if isinstance(kind, str) else kind or []) if k) + rules).strip()
 
@@ -357,6 +357,12 @@ def plain_words(c):
     """Pure: the approver's plain sentences for the owner = its comment without the approver line, on one line, at most 300 chars."""
     t = RE_APPROVE.sub("", (c or {}).get("body") or "")
     return re.sub(r"\s+", " ", t).strip()[:300]
+
+def reason_sentence(c):
+    """Pure (#3500): the approver's reason for the owner = the FIRST plain sentence of its comment (the prompt asks a REJECT to begin with the reason), without a closing dot, at most 160 chars; '' when it wrote none."""
+    t = plain_words(c)
+    m = re.match(r"(.+?[.!?])(?:\s|$)", t)
+    return (m[1] if m else t).strip().rstrip(".!?").strip()[:160]
 
 def notice_text(pr, c, kind=""):
     """Pure: ONE console notice for the owner after an approved PR merged (also listed in the Sunday round as an overridable decision).

@@ -112,7 +112,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
 let recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',pendingCmd=null,at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={time:'86400',event:'',severity:'',writer:''};
-const FIRST=5,NEEDKEY='נדרש מפתח תשובות (פעם אחת)';
+const FIRST=5,NEEDKEY='נדרש מפתח תשובות (פעם אחת)',NOSECRET='מפתח התשובות לא הוגדר בשרת';
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
 const dt=t=>new Date(t).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -203,17 +203,20 @@ function askKey(q,a,el,msg){
  el.appendChild(k);const inp=k.querySelector('input');inp.focus();
  k.querySelector('button').onclick=()=>{const v=inp.value.trim();if(!v)return;LS.set('conAns',v);k.remove();answer(q,a,el);};
 }
+/* #3589 a tap is sent even with no saved key: a site without the answer secret says so (503) and never asks for a key that cannot work */
 async function answer(q,a,el){
- if(!LS.get('conAns')){askKey(q,a,el);return;}
  if(busy)return;busy=true;el.classList.add('wait');
+ const had=!!LS.get('conAns');
  /* a to-do tap is not an answer: it asks the done check (the twin of the chat card's tap_todo, #3405); a question goes through the answer API as before */
- const r=await (q.todo?api('todo-tap',LS.get('conAns'),{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key})}):api('answer',LS.get('conAns'),{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,answer:a,via:'console'})})).catch(()=>null);
+ const r=await (q.todo?api('todo-tap',LS.get('conAns')||'',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key})}):api('answer',LS.get('conAns')||'',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,answer:a,via:'console'})})).catch(()=>null);
  busy=false;
  let m=el.querySelector('.err');if(!m){m=document.createElement('p');m.className='err';el.appendChild(m);}
  if(r&&r.s===200){const d=dkey(q);delete drafts[d];recent[d]=1;el.classList.remove('wait');el.innerHTML='<p class="ans">✓ התקבל</p>';await load();return;}
  el.classList.remove('wait');
  if(r&&r.s===409){m.textContent=q.todo?'כבר נסגר':'כבר נענה ('+(r.j.via||'')+', '+(r.j.answered_at?hm(r.j.answered_at):'')+')';setTimeout(load,2500);}
- else if(r&&r.s===403){LS.del('conAns');m.remove();askKey(q,a,el,'מפתח התשובות לא נכון');}
+ else if(r&&r.s===404){await load();}/* #3589 the card is gone or was replaced: reload, never a dead card */
+ else if(r&&r.s===503){const k=el.querySelector('.keyask');if(k)k.remove();m.textContent=NOSECRET;}/* #3589 the key is kept, no key field */
+ else if(r&&r.s===403){LS.del('conAns');m.remove();askKey(q,a,el,had?'מפתח התשובות לא נכון':NEEDKEY);}
  else m.textContent='לא נשמר, נסו שוב';
 }
 /* #3035 a link holds only the card id in the fragment (#<id>): that exact card is shown. Not open any more = its state (answered, closed, replaced by a newer head), never another card's buttons. Reading the fragment answers nothing. */
@@ -286,9 +289,9 @@ const issueRow=(x,extra)=>'<section class="row t"><div class="ln"><bdi>#'+x.n+'<
 const cnt=v=>v==null?'?':v;/* #3397: an unknown count is '?', never 0 */
 /* #1982 the Dot sync state as ONE Hebrew line (the PC's text is English: 'Dot sync: last sync N min ago, <state>' + ' | STALE: <why>'); red and 'תקוע' when it is stale, never the raw English */
 function dotLine(t){
- const m=String(t).match(/last sync (\d+) min ago/),ago=m?': לפני '+m[1]+' דק׳':'';
+ const m=String(t).match(/last sync (\d+) min ago/),jn=/last sync just now/.test(t),ago=m?': לפני '+m[1]+' דק׳':jn?': עכשיו':'';
  if(/STALE/.test(t))return '<p class="bad" id="dot">הסנכרון עם <bdi>Dot</bdi> תקוע'+ago+'</p>';
- return '<p class="sm" id="dot">סנכרון עם <bdi>Dot</bdi>: '+(m?'לפני '+m[1]+' דק׳':/none yet/.test(t)?'עוד לא היה':'לא ידוע')+'</p>';
+ return '<p class="sm" id="dot">סנכרון עם <bdi>Dot</bdi>: '+(m?'לפני '+m[1]+' דק׳':jn?'עכשיו':/none yet/.test(t)?'עוד לא היה':'לא ידוע')+'</p>';
 }
 function drawWorkers(app){
  const d=nowD;
@@ -331,7 +334,7 @@ async function ctlSend(body){
  const r=await api('cmd',LS.get('conAns'),{method:'POST',body:JSON.stringify(body)}).catch(()=>null);
  if(r&&r.s===403){LS.del('conAns');pendingCmd=body;}
  await load();
- ctlMsg=r&&r.s===200?'נשלח ✓ מחכה למחשב':r&&r.s===403?'מפתח התשובות לא נכון':'לא נשמר, נסו שוב';
+ ctlMsg=r&&r.s===200?'נשלח ✓ מחכה למחשב':r&&r.s===403?'מפתח התשובות לא נכון':r&&r.s===503?NOSECRET:'לא נשמר, נסו שוב';
  clearTimeout(ctlSend.t);ctlSend.t=setTimeout(()=>{ctlMsg='';if(route()==='ctl')draw();},10000);draw();
 }
 /* #2760 the Factory journal view: ONE row (project journal) read only while this tab is open. Filters (time, source, severity, worker, task, event) work on the pushed events in the page;

@@ -563,5 +563,18 @@
   ],
   "check": "main-has:CLAUDE.md=Talk rule (owner 9 Dec 2026)",
   "kind": "step"
+ },
+ {
+  "slug": "console-own-site",
+  "project": "infra",
+  "issue": 3730,
+  "title_he": "להעביר את הקונסולה לאתר משלה: להריץ סקריפט, לפתוח את הכתובת החדשה בטלפון, להפעיל התראות ולהחליף את מחבר הצ'אט",
+  "steps_he": [
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/3730_console_project.py --check; אם נראה בסדר להריץ בלי --check (ביטול: --undo)",
+   "בטלפון: לפתוח את הכתובת החדשה (הסקריפט מדפיס אותה), להוסיף למסך הבית וללחוץ על כפתור ההתראות",
+   "בצ'אט של Claude: להחליף את מחבר הקונסולה לכתובת החדשה + /mcp. הכרטיס נסגר לבד כשההתראות פועלות באתר החדש; ללחוץ עשיתי"
+  ],
+  "check": "console-own-site",
+  "kind": "step"
  }
 ]

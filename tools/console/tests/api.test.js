@@ -185,6 +185,7 @@ const path = require('path');
       { const T2 = { ...tenv, CONSOLE_ANSWER_KEY: 'ak' }, tp = (o, k) => w('/api/console/todo-tap', { method: 'POST', headers: { 'x-console-key': k === undefined ? 'ak' : k }, body: JSON.stringify(o) }, T2);
         await td('todo', row('tp1')); await td('todo', row('tp2', { check: 'secret:X' })); const nq0 = sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n;
         ok('#3405 todo-tap: no key, the read key or the push key is refused, nothing changes', (await tp({ repo: 'igalgerman/a', key: 'tp1' }, '')).status === 403 && (await tp({ repo: 'igalgerman/a', key: 'tp1' }, 'rk')).status === 403 && (await tp({ repo: 'igalgerman/a', key: 'tp1' }, 'pk')).status === 403 && sq.prepare("SELECT status s FROM todos WHERE key='tp1'").get().s === 'open');
+        ok('#3589 todo-tap: the answer secret not set on the site -> 503 for any key (never 403), the to-do stays open', (await w('/api/console/todo-tap', { method: 'POST', headers: { 'x-console-key': 'ak' }, body: JSON.stringify({ repo: 'igalgerman/a', key: 'tp1' }) }, tenv)).status === 503 && (await w('/api/console/todo-tap', { method: 'POST', headers: { 'x-console-key': '' }, body: JSON.stringify({ repo: 'igalgerman/a', key: 'tp1' }) }, tenv)).status === 503 && sq.prepare("SELECT status s FROM todos WHERE key='tp1'").get().s === 'open');
         ok('#3405 todo-tap: a GET and a bad body are refused', (await w('/api/console/todo-tap', { headers: { 'x-console-key': 'ak' } }, T2)).status === 405 && (await tp({ repo: 'bad repo', key: 'tp1' })).status === 400);
         ok('#3405 todo-tap: a step with no check closes at once (done_by owner)', (await (await tp({ repo: 'igalgerman/a', key: 'tp1' })).json()).checking === false && JSON.stringify(sq.prepare("SELECT status,done_by FROM todos WHERE key='tp1'").get()) === '{"status":"done","done_by":"owner"}');
         ok('#3405 todo-tap: a step with a check stays open and waits for it (tap_at set, missing cleared)', (await (await tp({ repo: 'igalgerman/a', key: 'tp2' })).json()).checking === true && sq.prepare("SELECT status,tap_at t,missing m FROM todos WHERE key='tp2'").get().status === 'open' && sq.prepare("SELECT tap_at t FROM todos WHERE key='tp2'").get().t > 0);
@@ -248,7 +249,7 @@ const path = require('path');
       const fresh6 = new DatabaseSync(':memory:'), m6 = require('fs').readFileSync(path.join(L.CON, 'migrations', '0006_pending_answers.sql'), 'utf8'); fresh6.exec(m6); fresh6.exec(m6);
       ok('pending migration 0006: runs twice, creates pending_answers', fresh6.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='pending_answers'").get().n === 1); }
     ok('console /mcp: unknown tool and method are plain errors', (await (await mcp(T, 'tools/call', { name: 'x' })).json()).error.code === -32602 && (await (await mcp(T, 'nope')).json()).error.code === -32601);
-    ok('console /api/mcp (#674) is untouched: a console token is not its token', (await w('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + T }, body: '{}' })).status === 401);
+    ok('console worker (#3730): the game /api/mcp route is not here (404), a console token opens nothing of the game', (await w('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + T }, body: '{}' })).status === 404);
     { const sq2 = sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n; await cenv.DB.exec(require('fs').readFileSync(path.join(L.CON, 'migrations', '0003_console_auth.sql'), 'utf8')); await cenv.DB.exec(require('fs').readFileSync(path.join(L.CON, 'migrations', '0002_console.sql'), 'utf8')); ok('console schema: the migrations are idempotent', sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n === sq2); }
     // ----- #887 console messages: a draft, the owner's tap queues it, the watchdog delivers; never an answer -----
     { const menv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
@@ -636,6 +637,11 @@ const path = require('path');
         && (await badNow({ ...NOW, counts: { ...NOW.counts, running: -1 } })) === 400);
       const cmd = (o, k, m) => w('/api/console/cmd', { method: m || 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, { ...senv, CONSOLE_ANSWER_KEY: 'ak' });
       const cmds = k => w('/api/console/cmds', { headers: { 'x-console-key': k } }, senv);
+      { const nos = (u, o, k) => w('/api/console/' + u, { method: 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, senv);   // senv: no CONSOLE_ANSWER_KEY (production oren-game today)
+        const before = sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n, cb = sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n;
+        const r1 = await nos('answer', { repo: 'o/r', key: 'k1', answer: 'yes', via: 'console' }, 'any'), r2 = await nos('answer', { repo: 'o/r', key: 'k1', answer: 'yes', via: 'console' }, ''), r3 = await nos('cmd', { cmd: 'freeze' }, 'ak');
+        ok('#3589 answer secret not set on the site: /answer and /cmd say 503 "answer key not set on server" for any key (never 403 "wrong key"), nothing is written',
+          r1.status === 503 && r2.status === 503 && r3.status === 503 && (await r1.json()).error === 'answer key not set on server' && sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n === before && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === cb); }
       ok('cmd api: only the answer key queues (not push, not read, not none)', (await cmd({ cmd: 'freeze' }, 'pk')).status === 403 && (await cmd({ cmd: 'freeze' }, 'rk')).status === 403 && (await cmd({ cmd: 'freeze' }, '')).status === 403 && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === 0);
       ok('cmd api: mode fast|normal|save, freeze, unfreeze are queued', (await (await cmd({ cmd: 'mode', arg: 'fast' }, 'ak')).json()).queued === true && (await cmd({ cmd: 'freeze' }, 'ak')).status === 200 && (await cmd({ cmd: 'unfreeze' }, 'ak')).status === 200 && (await cmd({ cmd: 'mode', arg: 'save' }, 'ak')).status === 200);
       ok('cmd api: the same command queued twice is one row', (await (await cmd({ cmd: 'freeze' }, 'ak')).json()).queued === false && sq.prepare("SELECT COUNT(*) n FROM console_cmds WHERE cmd='freeze'").get().n === 1);
@@ -932,5 +938,37 @@ const path = require('path');
     ok('events: since=<id> returns only newer rows', (await (await evs(got[0].id)).json()).events.length === 1);
     ok('events: wrong read key -> 403', (await evs(0, 'nope')).status === 403);
     ok('webhook: GET on the receiver -> 405', (await m.default.fetch(new Request('https://oren.test/api/gh-webhook'), genv)).status === 405); }
+  // ----- #3730 one-time copy from the old console: POST /api/console/import (push key), idempotent: a second run inserts nothing twice -----
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const ienv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+    const imp = (o, k) => m.default.fetch(new Request('https://sw.test/api/console/import', { method: 'POST', headers: { 'x-console-key': k === undefined ? 'pk' : k }, body: JSON.stringify(o) }), ienv);
+    const rd = async p => (await (await m.default.fetch(new Request('https://sw.test/api/console/' + p, { headers: { 'x-console-key': 'rk' } }), ienv)).json());
+    const data = { questions: [
+        { repo: 'o/r', key: 'q-open', project: 'infra', issue: 5, gates: ['5'], text_he: 'שאלה פתוחה', options: ['כן', 'לא'], recommended: 'כן', asked_at: 1000, answer: null, answered_at: null, via: null, why: { why: 'כי כן' } },
+        { repo: 'o/r', key: 'q-done', project: 'infra', text_he: 'שאלה סגורה', options: [], asked_at: 900, answer: 'כן', answered_at: 950, via: 'console' }],
+      notices: [{ repo: 'o/r', project: 'infra', at: 2000, text_he: 'עדכון א', issue: 5 }, { repo: 'o/r', project: 'infra', at: 2100, text_he: 'עדכון ב' }],
+      todos: [{ key: 't-open', project: 'infra', repo: 'o/r', issue: 7, kind: 'step', title_he: 'צעד', steps_he: ['א', 'ב'], check: 'c:x', status: 'open', created_at: 3000, done_at: null, done_by: null, tap_at: null, missing: null },
+        { key: 't-done', project: 'infra', repo: 'o/r', kind: 'step', title_he: 'נגמר', steps_he: [], check: '', status: 'done', created_at: 3100, done_at: 3200, done_by: 'owner' }] };
+    ok('import: no key / the read key -> 403, nothing written', (await imp(data, '')).status === 403 && (await imp(data, 'rk')).status === 403 && (await rd('notices')).notices.length === 0);
+    ok('import: a bad row -> 400 and the whole call writes nothing', (await imp({ ...data, todos: [...data.todos, { key: 'bad key!' }] })).status === 400 && (await rd('questions?state=all')).questions.length === 0);
+    const r1 = await (await imp(data)).json();
+    ok('import: first run inserts 2 questions, 2 notices, 2 to-dos', r1.ok && r1.questions === 2 && r1.notices === 2 && r1.todos === 2, JSON.stringify(r1));
+    const r2 = await (await imp(data)).json();
+    ok('import: a second run inserts nothing twice', r2.ok && r2.questions === 0 && r2.notices === 0 && r2.todos === 0 && (await rd('notices')).notices.length === 2 && (await rd('questions?state=all')).questions.length === 2 && (await rd('todos?state=full')).todos.length === 2, JSON.stringify(r2));
+    const qs = (await rd('questions?state=all')).questions, qo = qs.find(q => q.key === 'q-open'), qd = qs.find(q => q.key === 'q-done');
+    ok('import: an open question stays open (options, gates, why kept); an answered one keeps its answer and time', qo.answered_at === null && qo.options[1] === 'לא' && qo.gates[0] === '5' && qo.why && qo.why.why === 'כי כן' && qd.answer === 'כן' && qd.answered_at === 950 && qd.via === 'console');
+    const td = (await rd('todos?state=full')).todos, to = td.find(t => t.key === 't-open'), tdn = td.find(t => t.key === 't-done');
+    ok('import: to-dos keep status, steps and times', to.status === 'open' && to.steps_he.length === 2 && to.created_at === 3000 && tdn.status === 'done' && tdn.done_at === 3200 && tdn.done_by === 'owner');
+    ok('import: an answer given on the new site is never overwritten by a later run', (sq.prepare("UPDATE questions SET answer='לא',answered_at=5000,via='console' WHERE key='q-open'").run(), (await imp(data)).status === 200 && sq.prepare("SELECT answer FROM questions WHERE key='q-open'").get().answer === 'לא')); }
+  // ----- #3730 push-count: how many phones are subscribed on THIS site (the owner to-do closes only when he turned notifications on here) -----
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const penv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+    const pc = (k, mt) => m.default.fetch(new Request('https://sw.test/api/console/push-count', { method: mt || 'GET', headers: { 'x-console-key': k }, ...(mt ? { body: '{}' } : {}) }), penv);
+    ok('push-count: no key / the push key -> 403, POST -> 405', (await pc('')).status === 403 && (await pc('pk')).status === 403 && (await pc('rk', 'POST')).status === 405);
+    ok('push-count: 0 on a new site', (await (await pc('rk')).json()).n === 0);
+    sq.prepare("INSERT INTO push_subs(endpoint,p256dh,auth,at) VALUES('https://push.example/secret-endpoint','k','a',1)").run();
+    const j = await (await pc('rk')).text(); ok('push-count: counts one subscription and shows no endpoint or key', JSON.parse(j).n === 1 && !/secret-endpoint/.test(j)); }
   L.finish('api', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT api 0 1'); process.exit(1); });
