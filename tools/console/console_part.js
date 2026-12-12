@@ -95,6 +95,7 @@ async function consoleApi(req,env,u){
 /* #3405 the owner taps "עשיתי, לבדוק" on the console page: the same effect as the chat card's tap_todo (a to-do with a done check waits for the watchdog's check, one without is closed). Answer key; it is not an answer and writes no question. */
  if(p==='/api/console/todo-tap'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer: a to-do tap never loops on a key field */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
   const t=await conTapTodo(env,o.repo,o.key);
@@ -116,6 +117,7 @@ async function consoleApi(req,env,u){
   return J({pending:((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision,decided_at FROM pending_answers WHERE state='pending' ORDER BY at LIMIT 100").all()).results)||[]});}
  if(p==='/api/console/answer'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 the secret is missing on this site: no key can answer, so say that (not 403 'wrong key', which sends the owner pasting in a loop) */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key)||!conStr(o.answer,2000)||!conStr(o.via,30))return J({error:'bad request'},400);
   if(o.via!=='console'&&await env.DB.prepare('SELECT 1 AS x FROM merge_cards WHERE repo=? AND key=?').bind(o.repo,o.key).first())return J({error:'a merge card is answered only from the owner console'},403);/* #2869 */
@@ -170,6 +172,7 @@ async function consoleApi(req,env,u){
     Commands: mode fast|normal|save, freeze (stop), unfreeze (continue), undo (needs confirm:true = the page's second tap). There is no release command. */
  if(p==='/api/console/cmd'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conCmdOk(o))return J({error:'bad request'},400);
   if(o.cmd==='undo'&&o.confirm!==true)return J({error:'undo needs the second confirm'},400);
