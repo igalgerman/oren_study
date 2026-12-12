@@ -78,9 +78,9 @@ def start_beater(interval=30, runs=None):
     import threading
     global _beater
     if _beater is not None and _beater.is_alive(): return _beater
+    stop = threading.Event()
     def run():
-        while True:
-            time.sleep(interval)
+        while not stop.wait(interval):   # Event.wait, not time.sleep: tests patch time.sleep to a no-op and the thread would spin
             try: beat_guarded(runs=runs)
             except Exception: pass
     _beater = threading.Thread(target=run, name="pc_beater", daemon=True); _beater.start()
