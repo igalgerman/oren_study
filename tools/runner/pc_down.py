@@ -61,6 +61,38 @@ def beat(now=None, runs=None):
         (runs / "pc_heartbeat").write_text(str(int(time.time() if now is None else now)), encoding="utf-8")
     except OSError: pass
 
+def beat_guarded(now=None, runs=None):
+    """#3651: the beat of the background beater. Writes the stamp only while it is fresh (<= MIN_DOWN_S old); after a real sleep the
+    stamp is old, so it is left alone and the next check() records the gap (a beater that woke first must not hide it)."""
+    now = time.time() if now is None else now
+    runs = Path(runs or RUNS)
+    try: last = float((runs / "pc_heartbeat").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError): last = None
+    if last is not None and now - last > MIN_DOWN_S: return False
+    beat(now, runs); return True
+
+_beater = None
+def start_beater(interval=30, runs=None):
+    """#3651: a daemon thread beats every `interval` s, so a slow watchdog step (up to 778 s) cannot age the stamp; a real sleep stops it too.
+    Idempotent. -> the thread."""
+    import threading
+    global _beater
+    if _beater is not None and _beater.is_alive(): return _beater
+    stop = threading.Event()
+    def run():
+        while not stop.wait(interval):   # Event.wait, not time.sleep: tests patch time.sleep to a no-op and the thread would spin
+            try: beat_guarded(runs=runs)
+            except Exception: pass
+    _beater = threading.Thread(target=run, name="pc_beater", daemon=True); _beater.start()
+    return _beater
+
+def drop(start, end, runs=None):
+    """#3651: remove the recorded gaps that overlap [start, end] (false gaps); -> how many were removed. CLI: pc_down.py drop <start> <end> (epochs)."""
+    runs = Path(runs or RUNS); gaps = load(runs)
+    keep = [g for g in gaps if not (g[0] < end and g[1] > start)]
+    if len(keep) != len(gaps): _save(keep, runs)
+    return len(gaps) - len(keep)
+
 def check(now=None, runs=None, journal=True):
     """The start check (and every tick). -> the new gap (start, end) when the PC was off more than 10 min and this gap is new, else None. Then beats."""
     now = time.time() if now is None else now
@@ -83,3 +115,8 @@ def check(now=None, runs=None, journal=True):
 def note(gap):
     s, e = gap
     return f"PC was off {int((e - s) / 60)} min ({line(s, e)}), timers and budget adjusted."
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) == 4 and sys.argv[1] == "drop": print("dropped", drop(float(sys.argv[2]), float(sys.argv[3])))
+    else: print("usage: pc_down.py drop <start_epoch> <end_epoch>"); sys.exit(2)

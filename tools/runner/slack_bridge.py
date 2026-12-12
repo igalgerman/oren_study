@@ -501,11 +501,11 @@ class Bridge:
         except (TypeError, ValueError): pass
         _L.stamp(rec, "received", rec["at"])      # #2739 stage times; a receipt/ETA is not the answer
         if self.proto is not None and not why: self.proto.received(rid, body)      # #2076 the quick receipt first: FACTORY ACK <id>
-        if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; _L.stamp(rec, "answered", self.clock()); self._post_answer(rid)
+        if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; _L.stamp(rec, "answered", self.clock()); _L.set_by(rec, "script"); self._post_answer(rid)
         elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
             try: res = self.dot_run(body, rid=rid, **({"sender": ev.get("user"), "channel": ch, "thread": ts, "owner_said": lambda q, _c=ch, _t=ts: self.owner_said(_c, q, _t)} if re.match(r"DO\b", body) else {}))      # #3353 DO needs the verified sender and the thread
             except Exception: res = None; self.flag("out:dot-exec-failed")
-            if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else ""); return True
+            if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else "", by="script"); return True
             self._intake_receipt(rid, ch, ts)                                   # #2354 an owner-word ADD TASK is filed and goes on to the inspector: the sender still gets its receipt
         if not why and self.proto is not None and self.proto.auto_status(rid): rec["sent"] = True; return True      # #2076 a status-type request: answered by code from the live state
         self._send_roy(rid); return True
@@ -536,7 +536,7 @@ class Bridge:
         if self.tiers is not None: self.tiers._audit("roy", "T0", "roy_request", "done", "answered " + rid)
         return True
 
-    def answer(self, rid, verdict, reason="", detail=""):
+    def answer(self, rid, verdict, reason="", detail="", by=None):
         """The inspector's FACTORY OK|NO <id> for a known open request, once. The line is built here (never typed by Slack) and filtered. -> answered|dropped."""
         r = self.roy.get(rid)
         if r and r.get("prescreen") and verdict in ("ok", "no", "eta", "blocked"): self.flag("out:answer-after-prescreen")      # #2231 never silent: the refusal stands, the drop is flagged for the inspector
@@ -550,6 +550,7 @@ class Bridge:
         r["answer"], r["answered"], r["posted_n"], r["posted_ts"] = line, False, 0, []
         if verdict == "no" or verdict == "ok" and det: _L.stamp(r, "answered", self.clock())      # #2739 stamped here too: no proto can never mean a false SLOW alarm
         if self.proto is not None: self.proto.answered(rid, verdict, det if verdict == "ok" else why or det)      # #2076 only a text closes the request
+        _L.set_by(r, by)      # #3355 who answered: script, answerer, worker or inspector (first answer wins; an ETA is not an answer)
         self._post_answer(rid); return "answered"      # #2044 a later answer for the same id replaces the earlier one (a correction): it is posted in the same thread, Roy reads the last FACTORY line
 
     def correct(self, rid, text):
@@ -654,7 +655,7 @@ class Bridge:
         if not isinstance(item, dict) or item.get("by") != "inspector": return "refused"
         op, topic = item.get("op"), item.get("topic")
         if op == "answer":      # #1867; #2076 an ok carries its answer text in `detail` (slack_io answer --text), a receipt alone never closes
-            r = self.answer(str(item.get("id") or ""), item.get("verdict"), str(item.get("reason") or ""), detail=str(item.get("detail") or "")); self.save(); return r
+            r = self.answer(str(item.get("id") or ""), item.get("verdict"), str(item.get("reason") or ""), detail=str(item.get("detail") or ""), by=item.get("role")); self.save(); return r
         if op == "correct":      # #2775
             r = self.correct(str(item.get("id") or ""), str(item.get("text") or "")); self.save(); return r
         if self.api_topics is None: return "refused"
@@ -844,6 +845,8 @@ class Bridge:
             if r.get("answer") and not r["answered"]: self._post_answer(rid)
             if not r["answered"] and not r["alarmed"] and self.clock() - r["at"] > ROY_ANSWER_S:
                 r["alarmed"] = True; self.send("inspector", f"ROY NO ANSWER (#1867): request {rid} has no FACTORY OK/NO after {ROY_ANSWER_S // 60} min")
+        try: _L.daily(self)      # #3355 one line a day: requests, share answered without the inspector, median time (counts only)
+        except Exception: self.flag("latency:daily-failed")
         try: _L.tick(self)      # #2739 no substantive answer by the limit: one alarm naming the holder
         except Exception: self.flag("latency:failed")
         self.save()
