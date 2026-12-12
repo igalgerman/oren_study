@@ -542,7 +542,7 @@ const COURSE=[
   C('ש ד ג כ',['ש','ד','ג','כ']),C('ע י ח ל',['ע','י','ח','ל'],{rev:['ש','ד','ג','כ']}),C('ך ף',['ך','ף','כ','ח','ל'],{rev:HOME}),
   C('ק ר א ט',['ק','ר','א','ט'],{rev:HOME}),C('ו ן ם פ',['ו','ן','ם','פ'],{rev:HOME}),
   C('ז ס ב ה',['ז','ס','ב','ה'],{rev:HOME}),C('נ מ צ ת ץ',['נ','מ','צ','ת','ץ'],{rev:HOME}),
-  {t:'מִלִּים',k:'words',speed:1,mk:()=>wordsFrom(5)},{t:'הַשֵּׁם שֶׁלִּי',k:'words',speed:1,mk:nameSeq},{t:'מִשְׁפָּטִים',k:'words',speed:1,mk:sentences}];
+  {t:'מִלִּים',k:'words',mk:()=>wordsFrom(5)},{t:'הַשֵּׁם שֶׁלִּי',k:'words',mk:nameSeq},{t:'מִשְׁפָּטִים',k:'words',mk:sentences}];
 const learnedAt=n=>{const s=new Set();COURSE.slice(0,n+1).forEach(L=>(L.set||[]).forEach(c=>s.add(c)));if(n>=8)ROWS.flat().forEach(c=>s.add(c));return [...s];};
 const tySt=()=>{const ty=T.S().typ;if(!ty.c||typeof ty.c!=='object')ty.c={};if(!ty.days||typeof ty.days!=='object')ty.days={};return ty;};
 const curLevel=()=>{const c=tySt().c;const n=COURSE.findIndex((_,k)=>(c[k]|0)<2);return n<0?COURSE.length-1:n;};   /* level-up after 2+ stars */
@@ -571,11 +571,11 @@ function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).conca
     hand.innerHTML=handHTML(t);kb.innerHTML=kbHTML(t,L.k==='keys'?null:allow);};
   draw();O.sayNow=say1(seq[0]);takeFocus();
   window.__type={get cur(){return seq[i];},get seq(){return seq;},get i(){return i;},get err(){return err;},get level(){return n;}};
-  const finish=()=>{T.setKey(null);if(done)return;done=1;if(!tyF){tyF=1;O.track('tyfin',{rid});}const acc=Math.round(100*seq.length/(seq.length+err)),st=acc>=95?3:acc>=85?2:1,secs=Math.max(1,(Date.now()-t0)/1000),wpm=L.speed?Math.round(seq.length/5/(secs/60)):0;
-    const ty=tySt();ty.c[n]=Math.max(ty.c[n]|0,st);ty.acc=acc;if(wpm)ty.wpm=Math.max(ty.wpm|0,wpm);const dd=ty.days[O.today()]=ty.days[O.today()]||{};dd.l=n+1;dd.a=acc;dd.n=(dd.n|0)+1;
+  const finish=()=>{T.setKey(null);if(done)return;done=1;if(!tyF){tyF=1;O.track('tyfin',{rid});}const acc=Math.round(100*seq.length/(seq.length+err)),st=acc>=95?3:acc>=85?2:1;
+    const ty=tySt();ty.c[n]=Math.max(ty.c[n]|0,st);ty.acc=acc;const dd=ty.days[O.today()]=ty.days[O.today()]||{};dd.l=n+1;dd.a=acc;dd.n=(dd.n|0)+1;
     Object.keys(ty.days).sort().slice(0,-14).forEach(k=>delete ty.days[k]);O.addGems(5+st*2);T.record('type-lessons',st);
     const up=st>=2&&n+1<COURSE.length;
-    T.result({title:up?'עָלִינוּ שָׁלָב!':'כׇּל הַכָּבוֹד!',sub:`דִּיּוּק ${acc}%`+(wpm?` · ${wpm} מִלִּים בְּדַקָּה`:''),stars:st,gems:5+st*2,back,again:()=>playLevel(up?n+1:n,back)});};
+    T.result({title:up?'עָלִינוּ שָׁלָב!':'כׇּל הַכָּבוֹד!',sub:`דִּיּוּק ${acc}%`,stars:st,gems:5+st*2,back,again:()=>playLevel(up?n+1:n,back)});};
   T.setKey(e=>{const k=keyOf2(e);if(!k)return;e.preventDefault();if(!t0)t0=Date.now();if(!tyS){tyS=1;O.track('tystart',{rid});}
     if(k===seq[i]){i++;sfx.key();if(i%4===0&&O.floatText)O.floatText(stage,pick(['יוֹפִי!','מְצֻיָּן!','כׇּל הַכָּבוֹד!']));if(i>=seq.length){finish();return;}draw();O.say&&O.say(say1(seq[i]));}
     else{err++;const t=kb.querySelector('.tgt');if(t){t.classList.remove('again');void t.offsetWidth;t.classList.add('again');}}});}   /* a mistake is soft: the key lights up again, no buzz */
@@ -1366,7 +1366,7 @@ function fullTab(box){const s0=T.S(),sv=O.save;
     <div class="psub">הכי חזק:</div>${strong.map(x=>`<div class="prow"><span class="pn">${x.u.name}</span>${BAR(x.r,1)}<span class="pc">${Math.round(x.r*100)}%</span></div>`).join('')}<div class="pnote">אחוז = תשובות נכונות בניסיון ראשון ובלי רמז.</div>`:'<div class="pnote">עוד אין מספיק נתונים. יופיע אחרי כמה שלבים.</div>');
   sec(box,'עיר הכשרונות',BUILD.map(b=>{const got=b.acts.reduce((a,x)=>a+((s0.tl[x.id]||{}).s|0),0),max=b.acts.length*3,plays=b.acts.reduce((a,x)=>a+((s0.tl[x.id]||{}).n|0),0);const bs=T.bState(b);
     return `<div class="prow"><span class="pn">${b.name}${bs==='off'?' <small>(כבוי)</small>':bs!=='on'?' <small>(🔒 עוד לא נפתח)</small>':''}</span>${BAR(got,max,b.color)}<span class="pc">${got}/${max} · ${plays} פעמים</span></div>`;}).join('')+
-    `<div class="pnote">הקלדה: ${s0.typ.wpm|0} מילים בדקה · ${Object.values(s0.typ.c||{}).filter(v=>v>=2).length}/${T.TYPE.COURSE.length} שלבי הקלדה · כתיבה: ${Object.keys(s0.wr||{}).length}/22 אותיות · קוד: ${Object.values(s0.code||{}).filter(v=>v>0).length}/15 שלבים · ציורים: ${s0.art.length}</div>`);
+    `<div class="pnote">הקלדה: ${Object.values(s0.typ.c||{}).filter(v=>v>=2).length}/${T.TYPE.COURSE.length} שלבי הקלדה · כתיבה: ${Object.keys(s0.wr||{}).length}/22 אותיות · קוד: ${Object.values(s0.code||{}).filter(v=>v>0).length}/15 שלבים · ציורים: ${s0.art.length}</div>`);
   const pr=prof();const md=s0.mood.slice(-14);const jarN=s0.jar.reduce((a,j)=>a+(j.i?j.i.length:0),0);
   sec(box,'{{KID_NAME}} — רגשות והעדפות',`${pr?`<div class="pnote">החבר: ${plain(O.PET().n)} · צבע: ${plain((P_COL.find(a=>a[0]===pr.col)||[])[1]||'')} · הכי כיף לו: ${plain((P_LOVE.find(a=>a[0]===pr.love)||[])[1]||'')}</div>`:''}
     ${md.length?`<div class="pmood">${md.map(m=>FACES[m.f]?`<span title="${m.d}">${FACES[m.f].s}<small>${m.d.slice(5).replace('-','/')}</small></span>`:'').join('')}</div>`:'<div class="pnote">עוד לא נרשמו רגשות.</div>'}<div class="pnote">בצנצנת התודה: ${jarN} דברים טובים.</div>`);}
