@@ -154,7 +154,7 @@ The ONE list of what the pre-screen declines for the dot and Roy: `decline` in `
 - ASK / STATUS = the `status` op (live state, script output). ADD TASK = the `add_task` op (`tools/file.py`: duplicate check, label `needs-triage`, never owner-order); the answer is the issue link. Hard stops (money, secrets, force push, merge, gate records, settings, external sends, hardware) are refused with the reason and alarm the inspector once. No sender id is passed, so no owner answer or order can come from a dot request. Every op is audited in `audit/dot_ops.jsonl`.
 - Wake route (factory -> dot): the owner pastes `reports/dot-wake-prompt.md` into the dot chat once (owner to-do item `dot-wake-prompt`). It creates an event task on new posts in `factory-to-dot` and an hourly scheduled fallback. The factory posts each request top-level (never a thread reply) so the event fires; waits stay tolerant (#2032).
 - Not done by code (live, needs the owner): measured latency of the dot's sync answer, and the inspector's sync question to the dot about its triggers and plan (#2010 channels).
-- Test: `tools/runner/test_dot_exec.py`.
+- Test: `tools/runner/test_dot_exec.py`, typed verbs `tools/runner/test_dot_typed.py` (#3352).
 
 ## Mention kept, every write proven, DMs (#2074)
 - A `post --topic dot` text that starts with `QUESTION FOR OWNER` keeps ONE real owner mention (`<@owner>`, id from the private folder, never printed or committed); every other mention is still removed. The mention was lost because the dot path stripped all mentions. `post --topic owner-ask` already adds it (#2072).

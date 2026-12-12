@@ -1119,10 +1119,23 @@ def nowork_tick(now=None):
             alarm("STARVE", "nowork", msg); push_idle_slack([msg])
     except Exception as e: log(f"nowork tick failed: {e!r}")
 
+_ghstale = {}
+def gh_stale_tick(now=None):
+    """#3643: gh cache older than 15 min while the watchdog is alive -> ONE alarm per episode naming the last refresh error; it also says the STARVE check is blind meanwhile. True when stale. Never raises."""
+    try:
+        import ghcache; now = time.time() if now is None else now
+        c = ghcache.load()
+        if not c: return False      # no cache file at all: nothing to be stale (fresh install / tests)
+        msg = ghcache.stale_alarm(_ghstale, c.get("ts", 0), now, ghcache.last_error())
+        if msg: alarm("STARVE", "cache-stale", msg + " · STARVE and lane counts cannot read the cache (cache stale)"); push_idle_slack([msg])
+        return bool(_ghstale)
+    except Exception as e: log(f"gh stale tick failed: {e!r}"); return False
+
 def starve_tick(now=None):
     """#2438: running lanes < allowed while ready work waits STARVE_MIN (10) min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
     try:
         import starve; now = time.time() if now is None else now
+        if gh_stale_tick(): return      # #3643: stale cache = the check cannot count; the stale alarm names the cause
         d = live_idle_data()
         if not d: return
         ready, busy, _ = d
@@ -2024,7 +2037,7 @@ def ghcache_tick(start=None):
             cc = ghcache.load()
             if not ghwebhook.should_refresh(time.time() - (cc or {}).get("ts", 0)): BO.ok("gh-cache", alert=gh_alert, quiet_min=_gh_quiet()); return   # live feed, nothing new
             ghcache.refresh(lambda cmd: R.run(cmd, timeout=120), run_owner=owner); ghwebhook.refreshed(); BO.ok("gh-cache", alert=gh_alert, quiet_min=_gh_quiet())
-        except Exception as e: log(f"gh cache refresh failed: {e}"[:300]); BO.failed("gh-cache", alert=gh_alert, quiet_min=_gh_quiet())      # old cache stays; readers fall back to gh when it is stale
+        except Exception as e: log(f"gh cache refresh failed: {e}"[:300]); __import__("ghcache").note_error(str(e)); BO.failed("gh-cache", alert=gh_alert, quiet_min=_gh_quiet())      # old cache stays; readers fall back to gh when it is stale
         finally: _GH_BUSY.clear()
     (start or (lambda f: threading.Thread(target=f, daemon=True).start()))(work)
     return True
