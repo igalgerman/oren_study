@@ -80,21 +80,22 @@ def take(n, what, head="", runs=None, lim=None, now=None):
         if not over and d.get("stage") != "parked-final":
             d["count"] = c + 1; d["rereview_grant"] = ""
             d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": "rereview-free", "head": (head or "")[:12]})
+            d["log"] = d["log"][-50:]
             _write(k, d, runs); return
     if c < lim:                                                  # #3674: the token ceiling holds like the cap (2x the median task of the last 7 days)
         try: import run_cap; over = run_cap.token_block(k, d, runs)
         except Exception: over = ""
     if c >= lim or over or d.get("parked") or d.get("stage") == "parked-final":     # a park flag (#3674: also a stall park below the cap) refuses every path
         first = not d.get("parked")
+        void = bool(d.get("rereview_grant")) and not what.startswith("review")   # #3699: a non-review start refused here voids the grant, so refused() holds the parked task again
         if first:
             d["parked"] = time.time() if now is None else now
             d["limit_why"] = over or f"{c} model starts (cap {lim})"      # the real cause for the park comment / diagnosis issue (#3674: a token ceiling hit is no cap hit)
-            _write(k, d, runs)
-            if ON_LIMIT:
-                try: ON_LIMIT(k, c, what)
-                except Exception: pass
-        if d.get("rereview_grant") and not what.startswith("review"):   # #3699: a non-review start refused here voids the grant, so refused() holds the parked task again
-            d["rereview_grant"] = ""; _write(k, d, runs)
+        if void: d["rereview_grant"] = ""
+        if first or void: _write(k, d, runs)
+        if (first or d.get("rereview_out")) and ON_LIMIT:             # #3699: out of the cap hold for its free re-review: a refused start puts the hold back
+            try: ON_LIMIT(k, c, what)
+            except Exception: pass
         raise LimitHit(f"#{k}: {over or f'{c} model starts (limit {lim})'}; {what} not started, the issue is parked")
     d["count"] = c + 1
     if what.startswith("review"): d["rereview_grant"] = ""       # #3699: every review start uses the grant (the normal under-cap path too), never a leftover

@@ -80,13 +80,21 @@ def token_block(n, d=None, runs=None):
     return f"token ceiling reached ({used} of {limit})" if used >= limit else ""
 
 # ---------- the dispatcher check
+def cap_hold(n, runs=None, d=None):
+    """#3699: n is in the run cap's own hold (on_cap: blocked + manual, stage replanned, the planner has not freed it yet), not in a hand `manual` hold."""
+    d = starts._read(n, runs) if d is None else d
+    return d.get("stage") == "replanned" and not d.get("released")
+
+def out_for_rereview(n, head, runs=None):
+    """#3699: auto_resume took the cap hold's labels off for its one free re-review of `head`: the watchdog must not read that as the planner's release."""
+    d = starts._read(n, runs); d["rereview_out"] = head; starts._write(n, d, runs)
+
 def refused(n, labels, runs=None, lim=None):
     """'' (may start) or why the dispatcher must not start an agent run for task n."""
-    d = starts._read(n, runs)
-    if d.get("rereview_grant") and d.get("stage") != "parked-final" and not token_block(n, d, runs):   # #3699: the one free re-review of a new head skips the cap, never a manual hold; take() voids the grant when it refuses (parks) a non-review start
-        return "manual" if "manual" in (labels or ()) else ""
     if "blocked" in (labels or ()): return "blocked"
+    d = starts._read(n, runs)
     if d.get("stage") == "parked-final": return "parked for good (second failure at the cap)"
+    if d.get("rereview_grant") and "manual" not in (labels or ()) and cap_hold(n, runs, d) and not token_block(n, d, runs): return ""   # #3699: the one free re-review skips the cap of the cap hold only, never a hand hold; take() voids the grant when it refuses a non-review start
     lim = starts.limit() if lim is None else lim
     if lim > 0 and int(d.get("count", 0) or 0) >= lim: return f"at the cap ({d.get('count')} runs, cap {lim})"
     if d.get("parked"): return "parked at the cap"
@@ -115,14 +123,20 @@ def _prompt(n, diag, why):
             f"Post `RESULT: DONE <what you did>` on #{diag}. No play data, never the kid's name.")
 
 def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None, now=None):
-    """The task hit the cap / the token ceiling / stalled. -> 'replanned' (first time) or 'parked-final' (second failure). Idempotent per stage.
+    """The task hit the cap / the token ceiling / stalled. -> 'replanned' (first time), 'parked-final' (second failure) or 'rehold' (#3699: back into
+    the hold after the free re-review). Idempotent per stage.
     The park flag (starts.hit) is set at once and stays until the planner frees the task (release(): the watchdog sees the labels gone):
     every restart path is refused meanwhile, not only the dispatcher."""
     now = NOW() if now is None else now
     d = starts._read(n, runs)
     stage, count = d.get("stage", ""), int(d.get("count", 0) or 0)
     if stage == "parked-final": return "parked-final"
-    if stage == "replanned" and not d.get("released"): return "replanned"                   # the same event seen again: the planner has not freed the task yet
+    if stage == "replanned" and not d.get("released"):                                      # the cap hold (#3699: this stage without `released` tells it from a hand manual)
+        if not d.get("rereview_out"): return "replanned"                                    # the same event seen again: the planner has not freed the task yet
+        set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"])           # #3699: a start refused after its free re-review: back into the hold
+        d.pop("rereview_out", None); d.pop("seen_blocked", None); starts._write(n, d, runs) # the watchdog sees the label again before any release (#3388)
+        comment(n, f"Runner (#3699): {why}; back in the cap hold (blocked) after its one free re-review.")
+        return "rehold"
     if stage == "replanned":                                                                # a second failure after the re-spec: parked for good, no alarm, no issue
         set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"])
         d.update(stage="parked-final", stage_at=int(now), parked=d.get("parked") or int(now), rounds=int(d.get("rounds", 0) or 0) + count, why=why[:200])
@@ -170,6 +184,7 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
         if stage == "replanned" and not d.get("released"):
             if held:
                 if not d.get("seen_blocked"): d["seen_blocked"] = int(now); starts._write(n, d, runs)
+            elif d.get("rereview_out"): pass                                               # #3699: out of the hold for its one free re-review, not freed by the planner
             elif d.get("seen_blocked"): release(n, runs, now)                              # the planner freed it
             else: set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]); done.append(n)   # the label add never landed: add it again
             continue

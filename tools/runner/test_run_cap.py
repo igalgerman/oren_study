@@ -249,12 +249,11 @@ check((len(W.issues), len(W.planner)) == before, "a second watchdog tick on the 
 # ---------- 5. #3699: a PR that had a PASS gets ONE free re-review per new head at the cap; a PR that cannot is noted once
 import review_log, runner as RN
 review_log.record(900, "h1", "opus", "medium", "review", "pass", RUNS)
-for _ in range(9): starts.take(900, "worker", runs=RUNS, lim=6) if starts.count(900, RUNS) < 6 else None
-d = starts._read(900, RUNS); d["count"] = 9; starts._write(900, d, RUNS)
+starts._write(900, {"count": 9, "stage": "replanned", "parked": NOW}, RUNS)      # the cap hold on_cap leaves (not released)
 try: starts.take(901, "review-901", runs=RUNS, lim=6); check(True, "")
 except starts.LimitHit: check(False, "fresh task must start")
 check(starts.grant_rereview(900, "h2", True, RUNS) == "granted", "#3699: first grant for a new head")
-check(run_cap.refused(900, ["blocked"], RUNS, 6) == "", "#3699: a granted re-review is not refused at the cap")
+check(run_cap.refused(900, [], RUNS, 6) == "", "#3699: a granted re-review of a cap hold is not refused at the cap")
 try: starts.take(900, "review-900", runs=RUNS, lim=6); check(starts.count(900, RUNS) == 10, "#3699: free review counted")
 except starts.LimitHit: check(False, "#3699: the granted re-review must start at the cap")
 try: starts.take(900, "review-900", runs=RUNS, lim=6); check(False, "#3699: only ONE free review per head")
@@ -274,21 +273,69 @@ d = starts._read(903, RUNS); d["rereview_grant"] = ""; starts._write(903, d, RUN
 RN.rereview_free(903, info, "review", note=lambda k, t: notes.append(t), runs=RUNS); RN.rereview_free(903, info, "review", note=lambda k, t: notes.append(t), runs=RUNS)
 check(len(notes) == 1, f"#3699: a waiting PR that cannot be re-reviewed is shown ONCE, got {len(notes)}")
 
-# ---------- 6. #3699 the real path: blocked at-cap task with an earlier PASS -> auto_resume -> run_cap.refused -> starts.take(review-N) starts ONCE
+# ---------- 6. #3699 the real path: the cap hold limit_park leaves (blocked + manual, stage replanned, no released), an earlier PASS, next step review
+#      -> auto_resume (grant, blocked + manual removed) -> run_cap.refused -> starts.take(review-N) ONCE; the watchdog never takes it for the planner's release
 review_log.record(88, "hA", "opus", "medium", "review", "pass", RUNS)
-d = {"count": 9, "parked": 1, "stage": "replanned", "released": 1}; starts._write(910, d, RUNS)
-RN._resume_file(910, "resumes").parent.mkdir(parents=True, exist_ok=True); RN._resume_file(910, "resumes").write_text("2")   # auto-resumes used up
+starts._write(910, {"count": 9, "stage": "replanned", "parked": NOW}, RUNS)
+w6 = World()
+run_cap.watchdog_tick([{"number": 910, "labels": ["blocked", "manual"], "updatedAt": ""}], **w6.kw(), lim=6)     # the hold was seen (seen_blocked)
 lab, said = {}, []
-iss = [{"number": 910, "labels": ["blocked"]}]
+iss = [{"number": 910, "labels": ["blocked", "manual"]}]
 info = {"pr": 88, "sha": "hB", "mergeable": "MERGEABLE", "verdict": "", "lane": 910}
-out = RN.auto_resume(iss, lambda n: info, lambda n, add=(), remove=(): lab.setdefault(n, (add, remove)), lambda n, t: said.append(t), lambda t: None)
-check(out == [(910, "review")], f"#3699: at-cap task with used-up auto-resumes still resumes at review, got {out}")
-check(run_cap.refused(910, iss[0]["labels"], RUNS, 6) == "", "#3699: refused() lets the granted re-review through")
-check(run_cap.refused(910, ["manual"], RUNS, 6) == "manual", "#3699: a manual hold is still refused with a grant")
-try: starts.take(910, "review-910", runs=RUNS, lim=6); check(starts.count(910, RUNS) == 10, "#3699: the review is counted")
+setl = lambda n, add=(), remove=(): lab.update({n: (set(add), set(remove))})
+out = RN.auto_resume(iss, lambda n: info, setl, lambda n, t: said.append(t), lambda t: None)
+check(out == [(910, "review")], f"#3699: the cap hold with an earlier PASS resumes at review, got {out}")
+check({"blocked", "manual"} <= lab.get(910, (set(), set()))[1] and not {"blocked", "manual"} & set(iss[0]["labels"]), f"#3699: blocked + manual removed for the free re-review, got {lab}, {iss}")
+run_cap.watchdog_tick([{"number": 910, "labels": ["ready-for-agent"], "updatedAt": ""}], **w6.kw(), lim=6)
+check(starts.count(910, RUNS) == 9 and starts.hit(910, RUNS), "#3699: out of the hold for the free re-review is not the planner's release (count kept)")
+check(run_cap.refused(910, iss[0]["labels"], RUNS, 6) == "", "#3699: refused() lets the granted re-review of the cap hold through")
+check(run_cap.refused(910, ["manual"], RUNS, 6) != "", "#3699: a manual label still holds it, grant or not")
+try: starts.take(910, "review-910", head="hB", runs=RUNS, lim=6); check(starts.count(910, RUNS) == 10, "#3699: the review is counted")
 except starts.LimitHit: check(False, "#3699: the granted review must start")
-try: starts.take(910, "review-910", runs=RUNS, lim=6); check(False, "#3699: second review of the same head must not start")
+starts.ON_LIMIT = lambda k, c, what: run_cap.on_cap(k, f"{c} model starts; the {what} was not started", **w6.kw())
+try: starts.take(910, "review-910", head="hB", runs=RUNS, lim=6); check(False, "#3699: second review of the same head must not start")
 except starts.LimitHit: pass
+starts.ON_LIMIT = None
+check("blocked" in w6.labels.get(910, set()) and not w6.issues and not w6.planner, f"#3699: a refused start after the free review puts the cap hold back (no new diagnosis/planner), got {w6.labels}")
+check(run_cap.refused(910, [], RUNS, 6) != "", "#3699: back in the hold: refused again")
+run_cap.watchdog_tick([{"number": 910, "labels": ["blocked", "manual"], "updatedAt": ""}], **w6.kw(), lim=6)
+run_cap.watchdog_tick([{"number": 910, "labels": ["ready-for-agent"], "updatedAt": ""}], **w6.kw(), lim=6)
+check(starts.count(910, RUNS) == 0, "#3699: after the hold is back, the planner's release works as before")
+# a hand hold: manual WITHOUT the cap-hold stage stays refused and is never resumed, grant or not
+review_log.record(89, "hC", "opus", "medium", "review", "pass", RUNS)
+starts._write(911, {"count": 9, "parked": NOW}, RUNS)
+said = []
+iss = [{"number": 911, "labels": ["blocked", "manual"]}]
+out = RN.auto_resume(iss, lambda n: {"pr": 89, "sha": "hD", "mergeable": "MERGEABLE", "verdict": "", "lane": 911}, setl, lambda n, t: said.append(t), lambda t: None)
+check(out == [] and not starts.has_grant(911, RUNS) and iss[0]["labels"] == ["blocked", "manual"], f"#3699: a hand manual hold is not resumed, got {out}")
+starts.grant_rereview(911, "hD", True, RUNS)
+check(run_cap.refused(911, ["manual"], RUNS, 6) != "" and run_cap.refused(911, [], RUNS, 6) != "", "#3699: a grant never lets a hand hold skip the cap")
+starts._write(912, {"count": 9, "stage": "replanned", "released": NOW, "rereview_grant": "hZ"}, RUNS)
+check(run_cap.refused(912, [], RUNS, 6) != "", "#3699: a released task (no cap hold) gets no cap skip from a grant")
+
+# ---------- 6b. #3699 the "cannot be re-reviewed" note: ONCE for a blocked + manual cap hold whose grant is used up, and once at the token ceiling
+review_log.record(90, "hE0", "opus", "medium", "review", "pass", RUNS)
+starts._write(913, {"count": 9, "stage": "replanned", "parked": NOW, "rereview_heads": ["hE"]}, RUNS)
+said = []
+for _ in range(2):
+    out = RN.auto_resume([{"number": 913, "labels": ["blocked", "manual"]}], lambda n: {"pr": 90, "sha": "hE", "mergeable": "MERGEABLE", "verdict": "", "lane": 913}, setl, lambda n, t: said.append(t), lambda t: None)
+    check(out == [], f"#3699: a used grant does not resume the hold, got {out}")
+check(len([t for t in said if "#3699" in t]) == 1, f"#3699: the used-up note is posted once, got {said}")
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(914, 450, NOW - 60)]), encoding="utf-8")
+run_cap.NOW = lambda: NOW
+review_log.record(91, "hF0", "opus", "medium", "review", "pass", RUNS)
+starts._write(914, {"count": 9, "stage": "replanned", "parked": NOW}, RUNS)
+said = []
+for _ in range(2):
+    out = RN.auto_resume([{"number": 914, "labels": ["blocked", "manual"]}], lambda n: {"pr": 91, "sha": "hF", "mergeable": "MERGEABLE", "verdict": "", "lane": 914}, setl, lambda n, t: said.append(t), lambda t: None)
+    check(out == [], f"#3699: over the token ceiling, no free re-review, got {out}")
+check(len([t for t in said if "#3699" in t]) == 1, f"#3699: the token-ceiling note is posted once, got {said}")
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(914, 450, NOW - 60), tok(915, 450, NOW - 60)]), encoding="utf-8")
+starts._write(915, {"count": 9, "stage": "replanned", "parked": NOW, "rereview_grant": "hG", "rereview_heads": ["hG"]}, RUNS)   # granted, then over the ceiling
+out = RN.auto_resume([{"number": 915, "labels": ["blocked", "manual"]}], lambda n: {"pr": 91, "sha": "hG", "mergeable": "MERGEABLE", "verdict": "", "lane": 915}, setl, lambda n, t: None, lambda t: None)
+check(out == [], f"#3699: a grant made before the token ceiling was hit does not take the hold off (no unhold/re-hold loop), got {out}")
+run_cap.NOW = time.time
+(RUNS / "stats.jsonl").unlink()
 
 # ---------- 7. #3699 fix round: no leftover grant; a fix step never rides on a grant
 d = {"count": 3}; starts._write(920, d, RUNS)

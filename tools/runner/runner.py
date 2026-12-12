@@ -2944,25 +2944,32 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
     out = []
     for i in issues:
         n, L = i["number"], i["labels"]
-        if "blocked" not in L or {"ready-for-human", "manual", "in-progress"} & set(L): continue
+        if "blocked" not in L or {"ready-for-human", "in-progress"} & set(L): continue
+        cap = "manual" in L and run_cap.cap_hold(n)                # #3699: the run cap's own hold (blocked + manual from on_cap) may leave for its one free re-review
+        if "manual" in L and not cap: continue                     # a hand manual hold is never resumed
         info = lookup(n)
         if not info or not info.get("pr"): continue
         if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
         step, red = resume_of(info)
         if not step: continue
-        rereview_free(n, info, step, note=comment)                  # #3699: before the auto-resume cap: a PR with an earlier PASS needs its one free re-review even when the auto-resumes are used up
+        st = rereview_free(n, info, step, note=comment if cap else None)   # #3699: before the auto-resume cap: a PR with an earlier PASS needs its one free re-review even when the auto-resumes are used up
+        granted = st in ("granted", "have") and starts.has_grant(n, head=info.get("sha") or "")   # usable now (not over the token ceiling), for this head
+        if cap and not granted: continue                            # #3699: the cap hold stays unless this head got its free re-review
         k = _count(n, "resumes")
-        if k >= AUTO_RESUMES and not (step == "review" and starts.has_grant(n, head=info.get("sha") or "")):   # #3699: only the granted review of this head skips the auto-resume cap
+        if k >= AUTO_RESUMES and not granted:                       # #3699: only the granted review of this head skips the auto-resume cap
             if not _resume_file(n, "resume_capped").exists():
                 _resume_file(n, "resume_capped").write_text("1")
                 comment(n, f"Runner: auto-resumed {k} times, still blocked; stays blocked + needs-orchestrator (PR #{info['pr']}).")
                 tell(f"#{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
             continue
+        if cap: run_cap.out_for_rereview(n, info.get("sha", ""))   # #3699: the watchdog must not read the labels going as the planner's release
+        hold = ["blocked", "needs-orchestrator"] + (["manual"] if cap else [])
         set_resume(n, step, red, info.get("sha", ""))
         _resume_file(n, "resumes").write_text(str(k + 1))
-        set_labels(n, add=["ready-for-agent"], remove=["blocked", "needs-orchestrator"])
-        comment(n, f"Runner: auto-resume {k + 1}/{AUTO_RESUMES} at {step} (PR #{info['pr']} is open).")
-        i["labels"] = [l for l in L if l not in ("blocked", "needs-orchestrator")] + ([] if "ready-for-agent" in L else ["ready-for-agent"])
+        set_labels(n, add=["ready-for-agent"], remove=hold)
+        comment(n, f"Runner (#3699): out of the cap hold for its one free re-review of head {info.get('sha', '')[:7]} (PR #{info['pr']} had a review PASS)." if cap
+                   else f"Runner: auto-resume {k + 1}/{AUTO_RESUMES} at {step} (PR #{info['pr']} is open).")
+        i["labels"] = [l for l in L if l not in hold] + ([] if "ready-for-agent" in L else ["ready-for-agent"])
         out.append((n, step))
     return out
 
@@ -3092,9 +3099,10 @@ def rereview_free(n, info, step, note=None, runs=None):
     if step != "review" or not info or not info.get("pr"): return "none"
     try:
         import review_log
-        st = starts.grant_rereview(n, info.get("sha", ""), review_log.had_pass(info["pr"], runs), runs)
+        passed = review_log.had_pass(info["pr"], runs)
+        st = starts.grant_rereview(n, info.get("sha", ""), passed, runs)
     except Exception: return "none"
-    if st in ("used", "none") and note and info.get("sha") and review_log.had_pass(info["pr"], runs):
+    if st in ("used", "none") and note and info.get("sha") and passed:
         d = starts._read(n, runs)
         if d.get("rereview_noted") != info["sha"]:
             d["rereview_noted"] = info["sha"]; starts._write(n, d, runs)
