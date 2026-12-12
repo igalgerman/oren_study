@@ -854,7 +854,7 @@ def _deploys(gh):
             ts = _epoch(str((x or {}).get("at") or ""))
             m = DEPLOY_RUN_ID.search(str((x or {}).get("url") or ""))
             if st not in ("SUCCESS", "FAILURE", "ERROR") or ts is None or str(c.get("oid") or "") == "": continue
-            if m and concl.get(int(m[1])) in NOT_A_DEPLOY: continue
+            if st != "SUCCESS" and m and concl.get(int(m[1])) in NOT_A_DEPLOY: continue   # only a FAILED status of a cancelled run is no deploy; a success is a deploy whatever the run list says
             out.append({"ts": ts, "ok": st == "SUCCESS", "sha": str(c["oid"])[:7]})
     return out
 
@@ -895,7 +895,7 @@ def _health(runs, now, c, prev=None):
         p = prev.get(key) or {}
         kept = p["since"] if p.get("state") == state and _num_of(p.get("since")) is not None and p["since"] <= now else None   # the same condition went on since the previous snapshot
         since = now if begin is None and kept is None else min(x for x in (begin, kept) if x is not None)   # the OLDEST start wins: a newer failing commit or deploy never moves "since" forward
-        rows[key] = {"key": key, "label": HEALTH_LABEL[key], "state": state, "text": text, "since": int(since), "since_local": _hhmm(since)}
+        rows[key] = {"key": key, "label": HEALTH_LABEL[key], "state": state, "text": text, "since": int(since), "since_local": _when(since, now)}   # #3725: a condition that began on an earlier day shows its date
     # main tests
     ci, st = c["ci"], c["ci_state"]
     if ci is None or st is None: put("main_tests", "unknown", "אין נתון עדכני מהבדיקות של הענף הראשי")

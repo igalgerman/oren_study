@@ -601,11 +601,11 @@ def deploys_of(node):
              "ctx": {x.get("context", ""): {"state": x.get("state", ""), "description": x.get("description") or "", "url": x.get("targetUrl") or "", **({"at": x["createdAt"]} if x.get("createdAt") else {})}
                      for x in ((c.get("status") or {}).get("contexts") or [])}} for c in hist if c.get("oid")]
 
-def deploy_runs_of(answer, n=10):
-    """#3725, pure: the answer of `actions/workflows/deploy.yml/runs` -> [{id, status, conclusion}] newest first (at most n); [] for anything else.
+def deploy_runs_of(answer):
+    """#3725, pure: the answer of `actions/workflows/deploy.yml/runs` -> [{id, status, conclusion}] newest first (the call asks for 10); [] for anything else.
     The conclusion tells a cancelled run (which still posts a failed `deploy` status) from a real failure."""
     runs = (answer or {}).get("workflow_runs") if isinstance(answer, dict) else None
-    return [{"id": r["id"], "status": r.get("status") or "", "conclusion": r.get("conclusion") or ""} for r in (runs if isinstance(runs, list) else [])[:n] if isinstance(r, dict) and isinstance(r.get("id"), int)]
+    return [{"id": r["id"], "status": r.get("status") or "", "conclusion": r.get("conclusion") or ""} for r in (runs if isinstance(runs, list) else []) if isinstance(r, dict) and isinstance(r.get("id"), int)]
 
 def _deploy_runs(run, prev):
     """#3725: the deploy.yml runs of INFRA and GAME, one REST call each per refresh (the watchdog's one read, never per board write). A repo whose read fails keeps its previous list."""

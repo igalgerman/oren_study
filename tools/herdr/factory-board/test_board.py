@@ -1470,6 +1470,8 @@ class Snapshot3397(unittest.TestCase):
         b = B.build(d, NOW)
         self.assertEqual((b["deploy"]["at"], b["deploy"]["ok"], b["deploy"]["sha"]), (NOW - 5000, True, SHA[:7]))
         self.assertEqual({r["key"]: r for r in b["health"]}["deploy"]["state"], "ok")
+        put_deploy(d, 200, "success", "c" * 40, 222, conclusion="cancelled", older=[(5000, "success", SHA, 111, "success")])   # a SUCCESS status counts even when its run is listed cancelled
+        b = B.build(d, NOW); self.assertEqual((b["deploy"]["at"], b["deploy"]["ok"], b["deploy"]["sha"]), (NOW - 200, True, "c" * 7))
         put_deploy(d, 200, "failure", "c" * 40, 222, conclusion="failure", older=[(5000, "success", SHA, 111, "success")])   # a real failure counts
         b = B.build(d, NOW); self.assertEqual((b["deploy"]["at"], b["deploy"]["ok"]), (NOW - 200, False))
         self.assertEqual({r["key"]: r for r in b["health"]}["deploy"]["state"], "failing")
@@ -1481,6 +1483,8 @@ class Snapshot3397(unittest.TestCase):
             day = time.strftime("%d.%m", time.localtime(NOW - ago))
             row = {r["key"]: r for r in b["health"]}["deploy"]["text"]
             self.assertEqual(day in row, dated, row); self.assertIn(B._hhmm(NOW - ago), row)
+            hr = {r["key"]: r for r in b["health"]}["deploy"]
+            self.assertEqual(day in hr["since_local"], dated, hr["since_local"]); self.assertIn(B._hhmm(NOW - ago), hr["since_local"])   # the "since" time of every Health row too
             done = {t["key"]: t for t in b["tiles"]}["done_today"]["why"]
             self.assertEqual(day in done, dated, done)
 
