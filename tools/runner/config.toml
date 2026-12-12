@@ -123,6 +123,7 @@ handoff_hard_tokens = 130000    # #1262, #2098, #2880 (was 200000): at this size
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
 handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
 handoff_hard_alarm_min = 45     # #1383: over the hard size and still not refreshed after this long = ONE alarm naming the role and the reason (a busy role got one HANDOFF NOW first)
+archive_cmd = []                # #3572: argv that archives the outgoing control session after a handover ("{session}" = its local session id, "{title}" = its Remote Control title); [] = no scripted way known (none found on the PC): a warn line in the factory journal, never a guess. Set it with tools/owner_scripts/3572_archive_cmd.py
 handoff_overlap = false         # #1382: true = a control session over its context limit is replaced by overlap (fresh copy starts, names swap when the owner is quiet, the old copy finishes and closes; no quiet moment needed); false = today's refresh (handoff_auto rules)
 handoff_overlap_save_min = 10   # #1382: the old copy gets this long to save its handoff (else an alarm, nothing started)
 handoff_overlap_spawn_min = 10  # #1382: the fresh copy gets this long to come up (else it is closed and an alarm is raised)

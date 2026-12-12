@@ -585,15 +585,17 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
     f = R.RUNS / "control_state.json"
     state = read_state(f)
     plan, state = recover.control_plan(state, ts, now)
+    rows = ts
     if not plan and recover.missing_control(ts) and (recheck or reread is not None):
         (sleep or time.sleep)(CONTROL_RECHECK_S)      # #935: tick length made 'two checks' ~5 min; the 2nd check is one `hc ls` after the grace
         ts2 = (reread or (lambda: (R.hc_json("ls", "--all", "--json") or {}).get("terminals", [])))()
-        if ts2: plan, state = recover.control_plan(state, ts2, now + CONTROL_RECHECK_S)
+        if ts2: plan, state = recover.control_plan(state, ts2, now + CONTROL_RECHECK_S); rows = ts2
     try: f.write_text(json.dumps(state), encoding="utf-8")
     except OSError: pass
     import control_health as CH
     for name, addrs, why in plan:
         if R.CFG.get("control_health", True) and not CH.restart_gate(name, time.time(), lambda t: _tg(t)): continue   # #890: 3 restarts in 30 min -> one message, pause 30 min
+        old = recover._try(lambda: recover._outgoing(R, name, next((t for t in rows if t.get("address") in addrs), None)), log, f"archive: {name}")      # #3572: the dead session, read before the start
         stuck, alive = [], []
         for a in addrs:
             if why == "finished": R.hc("rm", a, timeout=30)
@@ -612,6 +614,7 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
             alarm("CONTROL-START-FAILED", name, f"WATCHDOG: could not start {name} (rc {rc}): {getattr(recover.start_control, 'last_out', '') or 'no output'}"
                   + (f"; old tab {', '.join(stuck)} could not be removed" if stuck else ""))
         if rc == 0 and name != "orchestrator": alarm("RESTARTED", name, f"WATCHDOG: {name} {word}; restarted it", info=True)
+        if rc == 0 and old: recover._try(lambda: recover._archive_old(R, name, old), log, f"archive: {name}")      # #3572: archive_old checks the successor is live
 
 def control_mismatch_tick(ts):
     """#1208: a control tab whose remote-control name or first prompt names another role than the tab (inspector work in the tab named inbox) -> ONE alarm line per tab, no owner question. Read-only."""
@@ -702,7 +705,9 @@ def handoff_tick(ts):
         def close(addr): R.hc("keep", addr, "--off", timeout=30); R.hc("kill", addr, timeout=30); R.hc("rm", addr, timeout=30)      # by address
         io = dict(find=find_name, status=status_of, busy=lambda role, addr: bool(busy(role, "", addr, screen_of(addr))), mtime=mtime_of, owner_age=owner_age, tokens=tokens_of,
                   limit=lambda role: handoff.role_limit(R.CFG, role), locked=R.FileLock("recover").held_by_other(), send=send_enter, spawn=spawn, rename=rename, close=close,
-                  alarm=lambda role, text: alarm("OVERLAP", role, "NEEDS-ATTENTION: " + text), record=record, act=lambda role: recover.act_prompt(role, mc2), hpy=str(R.HERE / "handoff.py"), sd=str(R.RUNS / "roles"))
+                  alarm=lambda role, text: alarm("OVERLAP", role, "NEEDS-ATTENTION: " + text), record=record, act=lambda role: recover.act_prompt(role, mc2), hpy=str(R.HERE / "handoff.py"), sd=str(R.RUNS / "roles"),
+                  outgoing=lambda role, addr: recover._outgoing(R, role, next((t for t in ts if t.get("address") == addr), {"address": addr})),      # #3572: the old copy is archived once closed
+                  archive_old=lambda role, old: recover._archive_old(R, role, old))
         overlap.tick(dict(roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), state_file=R.RUNS / "handoff.json", io=io, log=logboth))
         return
     handoff.tick(dict(alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
