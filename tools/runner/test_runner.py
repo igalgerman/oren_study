@@ -584,6 +584,7 @@ assert "real request" in r.ACCEPT and "Acceptance point" in r.ACCEPT and "(5, #2
 assert "run_tool_tests.py" in r.ACCEPT and "(6, #2026)" in r.ACCEPT and "(7, #2026)" in r.ACCEPT and "real value" in r.ACCEPT     # #2026 F6 round 3: CI red from an existing tools test, and a fix shown only on an assumed input, are the next repeated review RED causes
 assert "(8, #2026)" in r.ACCEPT and "every other place" in r.ACCEPT and "(9, #2026)" in r.ACCEPT and "merge --no-edit origin/main" in r.ACCEPT     # #2026 F6 round 4: stale sibling callers/docs left unchanged, and a PR that conflicts with main, are the next repeated review FIX causes
 assert "(10, #2026)" in r.ACCEPT and "Fixes <repo from projects.toml>#" in r.ACCEPT and "mergeable" in r.ACCEPT and "stacked" in r.ACCEPT     # #2026 F6 round 5: pre-check FIX still fires for a missing Fixes line (stacked PR) and a conflict that appears after the push
+assert "(11, #2026)" in r.ACCEPT and "vanished" in r.ACCEPT and "(12, #2026)" in r.ACCEPT and "both halves" in r.ACCEPT and "known lines" in r.ACCEPT     # #2026 F6 round 6: a shortened/rewritten text that dropped an old rule clause, an Acceptance sentence tested on one half only, and a parser that reads the output loosely are the next repeated review FIX/RED causes
 # #1591: reviewer prompt unchanged (no new worker rule leaks into it)
 for p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):
     assert "Before RESULT: DONE" not in p and "really called by CI" not in p
