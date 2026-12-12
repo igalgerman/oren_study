@@ -693,6 +693,9 @@ function fakeD1() {
       await pushNow({ ...nowRow, tiles: FULL, dot_sync: 'Dot sync: last sync 40 min ago, answered | STALE: no ack for 30 min' }); freshAt(); await reopen();
       const stale = await dl();
       ok('#1982 עובדים עכשיו: a STALE Dot sync is one red Hebrew line "הסנכרון עם Dot תקוע: לפני 40 דק׳", the reason text is not shown raw', stale.t === 'הסנכרון עם Dot תקוע: לפני 40 דק׳' && stale.cls === 'bad' && !/sync|STALE|no ack/.test(await np.locator('#app').innerText()), JSON.stringify(stale));
+      await pushNow({ ...nowRow, tiles: FULL, dot_sync: 'Dot sync: last sync just now, acked' }); freshAt(); await reopen();
+      const jn = await dl();
+      ok('#3728 עובדים עכשיו: a sync newer than the clock shows "עכשיו", never unknown or negative', jn.t === 'סנכרון עם Dot: עכשיו' && !/sync|-\d/.test(await np.locator('#app').innerText()), JSON.stringify(jn));
       await pushNow({ ...nowRow, tiles: FULL, dot_sync: '' }); freshAt(); await reopen();
       ok('#1982 עובדים עכשיו: no dot_sync text, no Dot line', (await np.locator('#dot').count()) === 0);
       await pushNow({ ...nowRow, tiles: FULL }); freshAt(); await reopen(); }
