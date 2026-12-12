@@ -34,12 +34,15 @@ def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def _text(path): return Path(path).read_text(encoding="utf-8", errors="replace")
 
 def registry_never(script):
-    """#3220: '' or 'never: ...' from the registry entry (registry.json next to the script): kind owner-only = only the owner runs it. One list, the registry."""
-    try: reg = json.loads((Path(script).parent / "registry.json").read_text(encoding="utf-8"))["scripts"]
-    except (OSError, ValueError, KeyError): return ""
-    for e in reg:
-        if e.get("file") == Path(script).name and e.get("kind", "agent") == "owner-only":
-            return f"never: owner-only in the registry ({e.get('reason', 'no reason')})"
+    """#3220: '' or 'never: ...' from the registry entry (tools/owner_scripts/registry.json): kind owner-only = only the owner runs it. One list, the registry.
+    #3366: a registered file may be a path relative to the registry folder (../split/owner_archive_old_repo.py); the registry next to the script is tried first."""
+    script = Path(script).resolve()
+    for regf in (script.parent / "registry.json", HERE.parent / "owner_scripts" / "registry.json"):
+        try: reg = json.loads(regf.read_text(encoding="utf-8"))["scripts"]
+        except (OSError, ValueError, KeyError): continue
+        for e in reg:
+            if e.get("file") and (regf.parent / e["file"]).resolve() == script and e.get("kind", "agent") == "owner-only":
+                return f"never: owner-only in the registry ({e.get('reason', 'no reason')})"
     return ""
 
 def eligible(script):
