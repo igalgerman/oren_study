@@ -315,9 +315,10 @@ for code, word in ((403, "403"), (0, "network")):
     assert rc != 0 and out.getvalue() == "" and word in err.getvalue() and len(err.getvalue().strip().splitlines()) == 1, (code, rc, out.getvalue(), err.getvalue())
 # ---- #2469: the merge-OK cards come as ONE batched list at fixed Israel hours (the gate itself is untouched) ----
 import datetime as _dt
-qtxt = lambda n, t: f"אישור מיזוג: PR #{n} - {t}. בדיקה עצמאית: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/o/r/pull/{n}\nmerge-ok PR #{n} head {'a' * 40}"
+qtxt = lambda n, t: f"אישור מיזוג: PR #{n} - {t}. סקירת הקוד: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/o/r/pull/{n}\nmerge-ok PR #{n} head {'a' * 40}"
 cards = T.merge_ok_cards([{"text": qtxt(7, "Fix the menu"), "at": 1}, {"text": "other question"}, {"text": qtxt(9, "New map")}])
 assert [(c["pr"], c["title"]) for c in cards] == [(7, "Fix the menu"), (9, "New map")], cards
+assert [c["pr"] for c in T.merge_ok_cards([{"text": qtxt(5, "Old card").replace("סקירת הקוד", "בדיקה עצמאית")}])] == [5], "#3500: a card posted with the old wording is still listed"
 lt = T.merge_ok_list_text(cards)
 assert "PR #7" in lt and "Fix the menu" in lt and "PR #9" in lt and lt.count("\n") == 2, lt        # every card names its PR, one line each
 assert T.merge_ok_list_text([]) == ""

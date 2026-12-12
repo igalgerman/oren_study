@@ -1095,8 +1095,13 @@ def merged_by_kind(pr, sha, issues):
 
 APPROVER_START_MIN = int(CFG.get("approver_start_min", 15))       # #2644: no approver row in the review log this long after the marker = its start failed
 APPROVER_ANSWER_MIN = int(CFG.get("approver_answer_min", 240))    # #2644: a started approver silent this long = no answer
-APPROVER_WHY_HE = {"rejected": __import__("merge_ok").WHY_REJECTED, "not started": "הבודק העצמאי (Opus) לא הצליח להתחיל",
-                   "no answer": "הבודק העצמאי (Opus) לא ענה"}
+_MO = __import__("merge_ok")
+APPROVER_WHY_HE = {"rejected": _MO.WHY_REJECTED, "not started": f"{_MO.APPROVER_NAME} לא הצליח להתחיל",
+                   "no answer": f"{_MO.APPROVER_NAME} לא ענה"}
+
+def approver_why(pr, sha, issues, stuck):
+    """#3500: the card's why for a stuck approver; a rejection also carries the approver's own reason (one plain sentence; none readable = the plain line)."""
+    return _MO.rejection_why(_MO.rejection_reason(pr, sha, issues)) if stuck == "rejected" else APPROVER_WHY_HE[stuck]
 
 def _approver_stuck(pr, sha, issues, now=None):
     """#2644 (review fix): why the Opus approver will NOT clear this head by itself: 'rejected' (it posted REJECT for exactly this head), 'not started'
@@ -1136,7 +1141,7 @@ def model_gate_wait(pr, sha, d, issues, log=None):
     stuck = APPROVER_STUCK(pr, sha, issues)
     if stuck:                                                            # the approver rejected / never started / never answered: ONE owner card with that reason, never parked silently
         log_to(log, f"[runner] #2644: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
-        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=APPROVER_WHY_HE[stuck])
+        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=approver_why(pr, sha, issues, stuck))
         raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
     if not _approver_code(pr, sha, issues):                              # the approver may not decide this one: the owner does, with the reason on the card
         MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
@@ -1203,7 +1208,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
         if not stuck:
             raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True)
     if stuck:
-        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=APPROVER_WHY_HE[stuck])
+        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=approver_why(pr, sha, issues, stuck))
         raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
     raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)

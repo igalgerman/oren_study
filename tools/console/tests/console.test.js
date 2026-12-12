@@ -347,7 +347,7 @@ function fakeD1() {
   await sessOn(ctx); await p.reload(); await p.waitForSelector('.q');
   ok('#1752 answer buttons are shown with no key and the red card-only line is gone', (await p.locator('.q button[data-a]').count()) > 0 && !/בכרטיס של Claude/.test(await p.locator('#app').innerText()));
   // #1752 a merge-OK question (Tier R PR): the two options are buttons on the page; the first tap asks the answer key once, then the answer is stored via 'console'
-  { await push('mok', { text_he: 'אישור מיזוג: PR #9 - x. בדיקה עצמאית: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/test-owner/test-repo/pull/9\nmerge-ok PR #9 head ' + 'a'.repeat(40), options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined }); set('mok', 9 * H); }
+  { await push('mok', { text_he: 'אישור מיזוג: PR #9 - x. סקירת הקוד: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/test-owner/test-repo/pull/9\nmerge-ok PR #9 head ' + 'a'.repeat(40), options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined }); set('mok', 9 * H); }
   await p.reload(); await p.waitForSelector('.q');
   await listMode(); await p.evaluate(() => { showAll = true; draw(); });  // #1793: the open tab cuts at FIRST=5 cards: show all so the merge-OK card is in the DOM
   await p.waitForSelector('.q[data-k="mok"]');
