@@ -395,7 +395,7 @@ export function statusLine(pn: Panel): string {
 export const quietArgv = (argv: string[]): string[] =>
   ['C:/Users/97254/miniforge3/pythonw.exe', 'C:/work/Oren_study/a/tools/runner/quiet.py', ...argv]
 
-/** #3602: the watchdog asks for a new usage read (usage_read_tick writes .runs/usage_reread.request = {"at": epoch s, "n": ask number}) when checked_at is over 30 min old.
+/** #3602: the watchdog asks for a new usage read (watchdog.usage_repair_tick writes .runs/usage_reread.request = {"at": epoch s, "n": ask number}) when checked_at is over 30 min old.
  *  -> the request time in ms, or 0 when there is none (junk, no file). */
 export function rereadAskedMs(text: string): number {
   try { const at = JSON.parse(text)?.at; return typeof at === 'number' && Number.isFinite(at) && at > 0 ? at * 1000 : 0 } catch { return 0 }

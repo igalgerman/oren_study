@@ -20,4 +20,14 @@ assert U.step(quiet, N, {}) == (None, {}), "a quiet night is not a stuck reader"
 assert U.read_at_of({"read_at": N - 8 * 3600}) is None, "read_at alone is never the reader's health"
 assert U.step({"read_at": N - 8 * 3600, "at": N - 3600}, N, {})[0] == "retry", "an older file without checked_at: judged by its write time"
 d = tempfile.mkdtemp(); U.ask(d, N, {"asks": 2}); assert json.load(open(os.path.join(d, "usage_reread.request"))) == {"at": N, "n": 2}
+# the watchdog tick (#3749): a stuck reader gets the request file 3 times, then ONE alarm; a fresh read clears it
+import tempfile as _t; os.environ["RUNNER_RUNS"] = _t.mkdtemp(prefix="runs-test-"); sys.argv.append("--dry-run")
+import watchdog as W, runner as R
+sent = []; W.alarm = lambda *a, **k: sent.append(a); W.log = lambda *_a, **_k: None
+W._urep["st"] = {}
+acts = [W.usage_repair_tick(old, N + dt) for dt in (0, 301, 602, 903, 1500)]
+assert acts == ["retry", "retry", "retry", "alarm", None], acts
+assert len(sent) == 1 and sent[0][0] == "USAGE-READ-STUCK", sent
+assert json.load(open(os.path.join(str(R.RUNS), "usage_reread.request")))["n"] == 3
+assert W.usage_repair_tick({"checked_at": N + 1600}, N + 1700) == "clear" and W._urep["st"] == {}
 print("test_usage_repair: ok")

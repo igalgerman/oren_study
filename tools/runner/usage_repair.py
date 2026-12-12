@@ -1,11 +1,11 @@
 """#3602: the usage reading repairs itself. usage.json is written by the panel's reader (tools/mods/oren-lanes: lanes.ts usageJson, every 60 s); `checked_at` is the last time
 it read the numbers successfully (it moves on EVERY good read; `read_at` moves only when a number changes, so it stands still all night with a healthy reader).
 Older than MAX_AGE_S: ask the reader again (.runs/usage_reread.request, which register.tsx honours: a stuck refresh is replaced; at most every ASK_EVERY_S, ASKS times), then ONE alarm; a fresh read clears all.
-Pure: step(usage, now, st) -> (action, st) with action None | 'retry' | 'alarm' | 'clear'. No network, no gh."""
+Called every minute by watchdog.usage_repair_tick (inside use_it_tick). Pure: step(usage, now, st) -> (action, st) with action None | 'retry' | 'alarm' | 'clear'. No network, no gh."""
 import json
 from pathlib import Path
 
-MAX_AGE_S = 30 * 60      # the same limit as the panel's health row (board.USAGE_READ_MAX_MIN)
+MAX_AGE_S = 30 * 60      # the same limit as the panel's health row (the panel's health row)
 ASK_EVERY_S = 5 * 60
 ASKS = 3
 

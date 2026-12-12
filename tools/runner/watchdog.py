@@ -2294,6 +2294,16 @@ def ramp_check_tick():
     ramp_check.run(time.time(), gv, live_idle_data(), say, lambda why: AG.maybe_start(gv, time.time(), force=why) if R.CFG.get("ai_governor", False) else None, dec_at)
 
 _useit = {"last": 0.0, "st": {}}
+_urep = {"st": {}}
+def usage_repair_tick(usage, now):
+    """#3749: the usage read repairs itself. Judged by checked_at (usage_repair.read_at_of), never read_at: stale over 30 min -> write .runs/usage_reread.request
+    (the panel reader honours it), at most 3 asks 5 min apart, then ONE alarm USAGE-READ-STUCK; a fresh read clears it. Called by use_it_tick (own step, #445)."""
+    import usage_repair as UR; importlib.reload(UR)
+    action, st = UR.step(usage if usage else None, now, _urep["st"])
+    _urep["st"] = st
+    if action == "retry": UR.ask(R.RUNS, now, st); log(f"usage read stale: re-read asked ({st.get('asks')}/{UR.ASKS})")
+    elif action == "alarm": alarm("USAGE-READ-STUCK", "usage", "ALARM: " + UR.why(st) + "; asked the reader 3 times, still no new read")
+    return action
 _cig = {"last": 0.0, "hour": 0, "idle": None}
 def ci_gate_tick():
     """#2358: every 5 min the CI/merge-backlog signals (.runs/ci_signals.json; the runner's governor reads them), the alarms (cap older than 6 h, lanes far
@@ -2345,7 +2355,9 @@ def use_it_tick():
         try: return json.loads((R.RUNS / n).read_text(encoding="utf-8"))
         except (OSError, ValueError): return {}
     gv, usage, live = rj("governor.json"), rj("usage.json"), live_idle_data()
-    read_at = R._ts(usage.get("at")) if usage.get("at") is not None else None
+    import usage_repair as UR
+    read_at = UR.read_at_of(usage)     # #3749: checked_at (the reader's last good read), an older file: its write time; never read_at
+    usage_repair_tick(usage, now)
     st = _useit["st"]
     if live and use_it.window(gv, now, live[0], R.CFG):
         try: (R.RUNS / "use_it_owner.json").write_text(json.dumps({"until": now + 120}), encoding="utf-8")
