@@ -1038,7 +1038,8 @@ class Panel2786(unittest.TestCase):
         self.assertEqual(B.build(runs, NOW)["input_at"], {"lanes": NOW - 10, "github": NOW - 100, "usage": NOW - 50, "ci": NOW - 30})
         e = B.build(mk({}), NOW)["input_at"]; self.assertEqual(e, {"lanes": None, "github": None, "usage": None, "ci": None})
 
-    def test_watchdog_writes_the_board_between_the_other_steps(self):
+    def test_watchdog_board_is_written_by_the_fast_thread_not_between_steps(self):
+        """#2786 -> #3602: the between-steps board write is gone (a second writer next to the fast thread could write board.json twice at once); the fast thread owns it."""
         runs = tempfile.mkdtemp(prefix="runs-test-")
         code = ("import os, sys\n"
                 f"os.environ['RUNNER_RUNS'] = {runs!r}; os.environ['OREN_TEST'] = '1'; sys.argv.append('--dry-run')\n"
@@ -1051,7 +1052,8 @@ class Panel2786(unittest.TestCase):
                 "W.step('a_tick', lambda: seen.append('a')); W.step('b_tick', lambda: seen.append('b'))\n"
                 "print(','.join(seen))\n")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("x,board,a,b", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("x,a,b", r.stdout); self.assertNotIn("board", r.stdout)
+        self.assertIn("board_tick", [n for n, _ in __import__("re").findall(r'\("(board_tick)", (board_tick)\)', (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8"))])
 
     def test_watchdog_between_steps_flag_is_reset_when_interrupted(self):
         runs = tempfile.mkdtemp(prefix="runs-test-")
@@ -1215,6 +1217,17 @@ class Snapshot3397(unittest.TestCase):
         self.assertFalse({x["key"]: x for x in B.build(self.fixture(), NOW)["tiles"]}["week"].get("stale"))
         (d / "usage.json").write_text(json.dumps({"at": NOW, "read_at": NOW - 600, "buckets": [{"kind": "seven_day", "pct": 41}]}), encoding="utf-8")
         self.assertFalse({x["key"]: x for x in B.build(d, NOW)["tiles"]}["week"].get("stale"))      # read 10 min ago = still current
+
+    def test_3602_a_quiet_night_is_not_a_stale_usage_read(self):
+        """#3602 review: read_at moves only when a number changes. A reader that checked a minute ago (checked_at) with unchanged numbers all night is healthy: no stale week tile, no failing usage row."""
+        d = self.fixture(); self.lane_line(d)
+        (d / "usage.json").write_text(json.dumps({"at": NOW, "read_at": NOW - 8 * 3600, "checked_at": NOW - 60, "buckets": [{"kind": "seven_day", "pct": 41}]}), encoding="utf-8")
+        b = B.build(d, NOW); by = {x["key"]: x for x in b["tiles"]}
+        self.assertFalse(by["week"].get("stale")); self.assertEqual(by["week"]["value"], 41)
+        self.assertNotEqual({r["key"]: r for r in b["health"]}["usage"]["state"], "failing")
+        self.assertNotIn("week", dict(B.stale_tiles(b, NOW)))
+        (d / "usage.json").write_text(json.dumps({"at": NOW, "read_at": NOW - 8 * 3600, "checked_at": NOW - 7200, "buckets": [{"kind": "seven_day", "pct": 41}]}), encoding="utf-8")   # the reader itself stopped
+        b = B.build(d, NOW); self.assertTrue({x["key"]: x for x in b["tiles"]}["week"]["stale"]); self.assertEqual({r["key"]: r for r in b["health"]}["usage"]["state"], "failing")
 
     def test_3602_a_tile_never_says_no_data_while_it_ever_had_a_value(self):
         """#3602: walk every tile: a source goes old after a good write. The tile must carry its last value (and its age); 'no data' (no value, no `last`) only when there never was one.

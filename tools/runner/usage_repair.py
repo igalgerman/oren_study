@@ -1,5 +1,6 @@
-"""#3602: the usage reading repairs itself. usage.json is written by the panel's reader; `read_at` is the last time it read the numbers.
-Older than MAX_AGE_S: ask the reader again (a request file next to usage.json, at most every ASK_EVERY_S, ASKS times), then ONE alarm; a fresh read clears all.
+"""#3602: the usage reading repairs itself. usage.json is written by the panel's reader (tools/mods/oren-lanes: lanes.ts usageJson, every 60 s); `checked_at` is the last time
+it read the numbers successfully (it moves on EVERY good read; `read_at` moves only when a number changes, so it stands still all night with a healthy reader).
+Older than MAX_AGE_S: ask the reader again (.runs/usage_reread.request, which register.tsx honours: a stuck refresh is replaced; at most every ASK_EVERY_S, ASKS times), then ONE alarm; a fresh read clears all.
 Pure: step(usage, now, st) -> (action, st) with action None | 'retry' | 'alarm' | 'clear'. No network, no gh."""
 import json
 from pathlib import Path
@@ -8,9 +9,8 @@ MAX_AGE_S = 30 * 60      # the same limit as the panel's health row (board.USAGE
 ASK_EVERY_S = 5 * 60
 ASKS = 3
 
-def read_at_of(usage):
-    """usage.json -> epoch seconds of the last read, or None (a number or an ISO string is read; anything else is no reading)."""
-    ra = (usage or {}).get("read_at") if isinstance(usage, dict) else None
+def _epoch(ra):
+    """an epoch number or an ISO string -> epoch seconds, else None."""
     if isinstance(ra, bool): return None
     if isinstance(ra, (int, float)): return float(ra)
     if isinstance(ra, str) and ra:
@@ -18,6 +18,12 @@ def read_at_of(usage):
         try: return datetime.fromisoformat(ra.replace("Z", "+00:00")).timestamp()
         except ValueError: return None
     return None
+
+def read_at_of(usage):
+    """usage.json -> epoch seconds of the last SUCCESSFUL read (checked_at; an older file without it: its write time `at`), or None. Never `read_at` (it moves only when a value changes)."""
+    if not isinstance(usage, dict): return None
+    t = _epoch(usage.get("checked_at"))
+    return t if t is not None else _epoch(usage.get("at"))
 
 def step(usage, now, st):
     ra = read_at_of(usage); st = dict(st or {})

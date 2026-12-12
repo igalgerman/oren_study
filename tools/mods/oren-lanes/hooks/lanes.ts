@@ -56,11 +56,11 @@ export type Limit = { kind: string; percentUsed: number; resetsAt?: string }
 
 export type Usage = {
   five_h_pct: number | null; five_h_reset: string | null; week_pct: number | null; week_reset: string | null
-  buckets: { kind: string; pct: number; reset: string | null }[]; read_at: string; at: string
+  buckets: { kind: string; pct: number; reset: string | null }[]; read_at: string; checked_at: string; at: string
 }
 
 /** #239/#706: the reading the runner's usage governor needs (.runs/usage.json); every bucket is kept, five_h_pct is null without a five_hour bucket.
- *  read_at moves only when a value changes (prev = the last written reading); at = write time. NOTE (#3256): the comparison covers `buckets` only (kind, pct, reset), never the five_h_ and week_ fields or `at`, which are derived from the buckets or are the write time. null only when there is no bucket at all. */
+ *  read_at moves only when a value changes (prev = the last written reading); at = write time. #3602: checked_at moves on EVERY successful read (the reader's health: the numbers can stay the same all night, read_at then stands still while the reader is fine). NOTE (#3256): the comparison covers `buckets` only (kind, pct, reset), never the five_h_ and week_ fields or `at`, which are derived from the buckets or are the write time. null only when there is no bucket at all. */
 export function usageJson(limits: Limit[], nowMs: number, prev?: Partial<Usage> | null): Usage | null {
   if (!limits.length) return null
   const f = limits.find(x => x.kind === 'five_hour'), w = limits.find(x => x.kind === 'seven_day')
@@ -69,7 +69,7 @@ export function usageJson(limits: Limit[], nowMs: number, prev?: Partial<Usage> 
   const same = !!prev && JSON.stringify(prev.buckets) === JSON.stringify(buckets) && !!prev.read_at
   return {
     five_h_pct: f ? f.percentUsed : null, five_h_reset: f?.resetsAt ?? null, week_pct: w ? w.percentUsed : null, week_reset: w?.resetsAt ?? null,
-    buckets, read_at: same ? prev!.read_at! : at, at,
+    buckets, read_at: same ? prev!.read_at! : at, checked_at: at, at,
   }
 }
 
@@ -394,3 +394,23 @@ export function statusLine(pn: Panel): string {
 /** #305: a process call with no console window: pythonw (no console) -> quiet.py (CREATE_NO_WINDOW child). */
 export const quietArgv = (argv: string[]): string[] =>
   ['C:/Users/97254/miniforge3/pythonw.exe', 'C:/work/Oren_study/a/tools/runner/quiet.py', ...argv]
+
+/** #3602: the watchdog asks for a new usage read (usage_read_tick writes .runs/usage_reread.request = {"at": epoch s, "n": ask number}) when checked_at is over 30 min old.
+ *  -> the request time in ms, or 0 when there is none (junk, no file). */
+export function rereadAskedMs(text: string): number {
+  try { const at = JSON.parse(text)?.at; return typeof at === 'number' && Number.isFinite(at) && at > 0 ? at * 1000 : 0 } catch { return 0 }
+}
+
+export const STUCK_REFRESH_MS = 120000
+
+/** #3602: what the 60 s refresh does. A refresh still running is normally left alone ('skip'); when the watchdog has asked for a new read (a request newer than the last one
+ *  honoured) and that refresh has run over STUCK_REFRESH_MS, the reader is stuck: 'force' starts a new one (the stuck one is left behind and cannot block again). 'run' = start normally. */
+export function refreshAction(busy: boolean, busySinceMs: number, nowMs: number, askedMs: number, handledMs: number): 'run' | 'skip' | 'force' {
+  if (!busy) return 'run'
+  return askedMs > handledMs && nowMs - busySinceMs > STUCK_REFRESH_MS ? 'force' : 'skip'
+}
+
+/** #3602: a read that never answers must not hold the reader: the promise gives up after ms (the caller treats it as 'no reading'). */
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((res, rej) => { const t = setTimeout(() => rej(new Error('timeout')), ms); p.then(v => { clearTimeout(t); res(v) }, e => { clearTimeout(t); rej(e) }) })
+}

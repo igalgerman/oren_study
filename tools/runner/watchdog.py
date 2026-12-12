@@ -1404,9 +1404,8 @@ def step(name, fn, *a, now=None, limit=None, **k):
     #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
     # #2786: one full loop takes minutes, so inside a tick the board (local files only; it throttles itself to 60 s) is also written between steps
-    fast = threading.current_thread().name == FAST_THREAD   # #3602: the fast pass never moves the loop's beat (a stuck main loop must still show) and needs no between-steps board write
+    fast = threading.current_thread().name == FAST_THREAD   # #3602: the fast pass never moves the loop's beat (a stuck main loop must still show). The old between-steps board write (#2786) is gone: the fast thread writes the board
     beat = (lambda *_: None) if fast else _beat_write
-    if _in_tick["on"] and not fast and name != "board_tick" and time.time() - _bd["last"] >= 60: step("board_tick", board_tick)
     now = now or time.time()
     old, started = _abandoned.get(name) or (None, None)
     if old is not None:
@@ -2252,10 +2251,10 @@ def lane_count_tick():
                     paused=lambda: R.pause_why(R.refusal_state(), time.time()),
                     open_prs=None if not c else len([p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]))      # #3402: the sample's PR count; #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
 
-_ur = {"st": {}}
+_ur = globals().get("_ur") or {"st": {}}   # survives reload_self
 def usage_read_tick():
-    """#3602: the usage reading refreshes on its own. usage.json is written by the panel's reader; when its read_at is older than 30 min the reader is asked
-    again (.runs/usage_reread.request, at most every 5 min, 3 asks) and, if it still does not move, ONE alarm. Never raises; a fresh read clears it."""
+    """#3602: the usage reading refreshes on its own. usage.json is written by the panel's reader; when its checked_at (every good read, not read_at: that moves only when a number changes) is older than 30 min the reader is asked
+    again (.runs/usage_reread.request, honoured by tools/mods/oren-lanes register.tsx; at most every 5 min, 3 asks) and, if it still does not move, ONE alarm. Never raises; a fresh read clears it."""
     import usage_repair; importlib.reload(usage_repair)
     try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): usage = None
@@ -2265,7 +2264,7 @@ def usage_read_tick():
     elif act == "alarm": alarm("USAGE-READ", "stale", "WATCHDOG (#3602): " + usage_repair.why(_ur["st"]) + ". The reader was asked 3 times and did not move. Fix: open or restart the usage panel (it writes .runs/usage.json).", info=True, every=180)
     elif act == "clear": log("usage read: fresh again")
 
-_ta = {"keys": ""}
+_ta = globals().get("_ta") or {"keys": ""}   # survives reload_self (a reload must not tell the same stale tiles again)
 def tile_age_tick():
     """#3602: a panel tile whose source is older than its limit raises ONE alarm per change of the stale set (the tile itself keeps the last value and says its age)."""
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board")) if str(R.ROOT / "tools" / "herdr" / "factory-board") not in sys.path else None

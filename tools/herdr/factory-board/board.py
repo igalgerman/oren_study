@@ -314,7 +314,9 @@ def _stamp(runs, name, key):
 
 def _input_at(runs, gh_at):
     """#3398: when each input of the panel was last read (epoch s or None): lanes, GitHub cache, usage, CI. The view turns it into ages."""
-    ra = _read_at((_raw(runs, "usage.json") or {}).get("read_at"))
+    uj = _raw(runs, "usage.json") or {}
+    ra = _read_at(uj.get("checked_at"))
+    if ra is None: ra = _read_at(uj.get("read_at"))      # #3602: checked_at first (see build)
     return {"lanes": _stamp(runs, "lanes.json", "at"), "github": gh_at, "usage": int(ra) if ra is not None else _stamp(runs, "usage.json", "ts"), "ci": _stamp(runs, "main_ci.json", "at")}
 
 def view_sync(runs, app_home=None):
@@ -1041,7 +1043,8 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         five, week = bk.get("five_hour") or {}, bk.get("seven_day") or {}
         u = {"five_h": five.get("pct", usage.get("five_h_pct")), "week": week.get("pct", usage.get("week_pct")),
              "five_h_reset": _reset_text(five.get("reset", usage.get("five_h_reset")), False), "week_reset": _reset_text(week.get("reset", usage.get("week_reset")), True)}
-        ra = _read_at(usage.get("read_at"))   # #1413: when the panel last READ the numbers (the file's own time can be newer than its numbers)
+        ra = _read_at(usage.get("checked_at"))
+        if ra is None: ra = _read_at(usage.get("read_at"))   # #1413: when the panel last READ the numbers. #3602: checked_at moves on every good read (read_at only when a number changes, so a quiet night made the week tile and the health row stale); a file without it keeps read_at
         u["read_at_local"] = _hhmm(ra) if ra is not None else None
         u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
     oq = (insp.get("data") or insp).get("owner_q") if insp is not None else None

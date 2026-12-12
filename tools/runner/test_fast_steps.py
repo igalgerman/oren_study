@@ -12,21 +12,21 @@ assert names == ["lane_count_tick", "board_tick", "usage_read_tick", "tile_age_t
 tail = {n for g in W.TAIL_GROUPS for n, _ in g}
 assert not (set(names) & tail), sorted(set(names) & tail)
 
-# 2. a slow step (a stub that sleeps) does not delay them: while it runs through the real step(), the fast pass runs again and again
+# 2. a slow step (a stub that blocks) does not delay them: while it runs through the real step(), the fast pass keeps running. No clock thresholds (a slow CI box
+#    only makes it take longer): the stub blocks until every fast step has run 5 times, or fails after a 30 s safety limit.
 ran = {n: [] for n in names}
-for n in names: setattr(W, n, (lambda n: lambda *a, **k: ran[n].append(time.time()))(n))
+done = threading.Event()
+def record(n):
+    def f(*a, **k):
+        ran[n].append(time.time())
+        if all(len(v) >= 5 for v in ran.values()): done.set()
+    return f
+for n in names: setattr(W, n, record(n))
 W.FAST_STEPS = tuple((n, getattr(W, n)) for n in names)
-W.FAST_EVERY_S = 0.05
+W.FAST_EVERY_S = 0.02
 W.start_fast()
-t0 = time.time()
-W.step("slow_stub_tick", lambda: time.sleep(1.0), limit=5)         # as slow as conflicts_tick / sos_tick
-took = time.time() - t0
-assert took >= 1.0, took
-for n in names:
-    inside = [t for t in ran[n] if t0 <= t <= t0 + took]
-    assert len(inside) >= 5, f"{n} ran {len(inside)} times while the slow step slept {took:.1f} s"
-    gaps = [b - a for a, b in zip(inside, inside[1:])]
-    assert not gaps or max(gaps) < 0.5, f"{n}: longest gap {max(gaps):.2f} s inside the slow step"
+W.step("slow_stub_tick", lambda: done.wait(30), limit=60)           # as slow as conflicts_tick / sos_tick: it only ends when the fast steps got 5 runs each
+assert done.is_set(), f"the fast steps did not run while the slow step was running: {({n: len(v) for n, v in ran.items()})}"
 
 # 3. start_fast never starts a second thread (also after a reload of the module)
 before = threading.active_count(); W.start_fast(); W.start_fast()
