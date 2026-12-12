@@ -167,6 +167,19 @@ def _epoch(iso):
     try: return calendar.timegm(time.strptime((iso or "")[:19], "%Y-%m-%dT%H:%M:%S"))
     except ValueError: return 0
 
+STREAK_IO = None   # #3759: observer_streak io (create/tell/issue_state/find_open); None = the live gh + msg.py; tests swap in a fake
+
+def streak_rounds(readable, seen):
+    """#3759: each trusted comment newer than `seen` is one round; the same finding 3 rounds in a row opens one issue (observer_streak.py)."""
+    import observer_streak as S
+    new = [c for c in readable if (c.get("created_at") or "") > seen]
+    if not new: return
+    st = load_state(); sk = st.setdefault("streak", {})
+    io = STREAK_IO or S.LiveIO()
+    for c in new:
+        S.process_round(parse(c.get("body")), sk, io, c.get("html_url") or c.get("url") or f"{R.REPO} {CLOUD_TITLE} {c.get('created_at')}")
+    save_state(st)
+
 def relay(tell, log, now, gh=None, api=None):
     """#289: the cloud task's newest unseen comment on the ai-observer issue -> report(). Every RELAY_MIN; a gh error does nothing.
     Round 2 of #485: GraphQL `--json comments` stops at the first 100 and gh has no `lastComment` field, so the comments come from
@@ -189,6 +202,8 @@ def relay(tell, log, now, gh=None, api=None):
     comments.sort(key=lambda c: c.get("created_at") or "")
     readable = [c for c in comments if parse(c.get("body")) is not None]
     last = readable[-1] if readable else None
+    st = load_state()
+    streak_rounds(readable, st.get("cloud_seen", ""))                   # #3759: every unseen round counts, not only the newest
     st = load_state()
     if last and (last.get("created_at") or "") > st.get("cloud_seen", ""):
         st["cloud_seen"] = last["created_at"]; save_state(st)
