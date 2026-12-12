@@ -2952,7 +2952,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         if not step: continue
         rereview_free(n, info, step, note=comment)                  # #3699: before the auto-resume cap: a PR with an earlier PASS needs its one free re-review even when the auto-resumes are used up
         k = _count(n, "resumes")
-        if k >= AUTO_RESUMES and not starts.has_grant(n):
+        if k >= AUTO_RESUMES and not (step == "review" and starts.has_grant(n, head=info.get("sha") or "")):   # #3699: only the granted review of this head skips the auto-resume cap
             if not _resume_file(n, "resume_capped").exists():
                 _resume_file(n, "resume_capped").write_text("1")
                 comment(n, f"Runner: auto-resumed {k} times, still blocked; stays blocked + needs-orchestrator (PR #{info['pr']}).")

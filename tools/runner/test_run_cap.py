@@ -290,6 +290,29 @@ except starts.LimitHit: check(False, "#3699: the granted review must start")
 try: starts.take(910, "review-910", runs=RUNS, lim=6); check(False, "#3699: second review of the same head must not start")
 except starts.LimitHit: pass
 
+# ---------- 7. #3699 fix round: no leftover grant; a fix step never rides on a grant
+d = {"count": 3}; starts._write(920, d, RUNS)
+check(starts.grant_rereview(920, "g1", True, RUNS) == "granted", "#3699: grant below the cap")
+starts.take(920, "review-920", head="g1", runs=RUNS, lim=6)
+check(not starts.has_grant(920, RUNS), "#3699: a normal (under-cap) review start uses the grant")
+d = starts._read(920, RUNS); d["count"] = 9; starts._write(920, d, RUNS)
+check(run_cap.refused(920, ["blocked"], RUNS, 6) != "", "#3699: at the cap, no leftover grant lets a blocked fix step through")
+d = {"count": 9, "parked": 1}; starts._write(921, d, RUNS)
+starts.grant_rereview(921, "g2", True, RUNS)
+try: starts.take(921, "fix-921", runs=RUNS, lim=6); check(False, "#3699: a fix start is never free")
+except starts.LimitHit: pass
+check(not starts.has_grant(921, RUNS) and run_cap.refused(921, ["blocked"], RUNS, 6) != "", "#3699: a task take() parked on a fix step is refused again")
+check(starts.has_grant(922, RUNS, head="x") is False, "#3699: no grant, no head match")
+starts._write(922, {"count": 9}, RUNS); starts.grant_rereview(922, "g3", True, RUNS)
+check(starts.has_grant(922, RUNS, head="g3") and not starts.has_grant(922, RUNS, head="g4"), "#3699: the grant counts only for its own head")
+RN._resume_file(923, "resumes").parent.mkdir(parents=True, exist_ok=True); RN._resume_file(923, "resumes").write_text("2")
+starts._write(923, {"count": 9, "parked": 1}, RUNS); review_log.record(99, "hX", "opus", "medium", "review", "pass", RUNS)
+starts.grant_rereview(923, "hY", True, RUNS)
+said = []
+info = {"pr": 99, "sha": "hY", "mergeable": "MERGEABLE", "verdict": "VERDICT: FIX do the thing", "lane": 923}
+out = RN.auto_resume([{"number": 923, "labels": ["blocked"]}], lambda n: info, lambda n, add=(), remove=(): None, lambda n, t: said.append(t), lambda t: None)
+check(out == [], f"#3699: a fix step does not skip the auto-resume cap with a grant, got {out}")
+
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok: test_run_cap")

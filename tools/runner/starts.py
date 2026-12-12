@@ -93,15 +93,19 @@ def take(n, what, head="", runs=None, lim=None, now=None):
             if ON_LIMIT:
                 try: ON_LIMIT(k, c, what)
                 except Exception: pass
+        if d.get("rereview_grant") and not what.startswith("review"):   # #3699: a non-review start refused here voids the grant, so refused() holds the parked task again
+            d["rereview_grant"] = ""; _write(k, d, runs)
         raise LimitHit(f"#{k}: {over or f'{c} model starts (limit {lim})'}; {what} not started, the issue is parked")
     d["count"] = c + 1
+    if what.startswith("review"): d["rereview_grant"] = ""       # #3699: every review start uses the grant (the normal under-cap path too), never a leftover
     d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": (head or "")[:12]})
     d["log"] = d["log"][-50:]
     _write(k, d, runs)
 
-def has_grant(n, runs=None):
-    """#3699: a free re-review of the current head is granted and not yet used."""
-    return bool(_read(n, runs).get("rereview_grant"))
+def has_grant(n, runs=None, head=None):
+    """#3699: a free re-review is granted and not yet used; with `head`, only when it was granted for exactly that head."""
+    g = _read(n, runs).get("rereview_grant")
+    return bool(g) and (head is None or g == head)
 
 def grant_rereview(n, head, had_pass, runs=None):
     """#3699: a PR that already had a review PASS on an earlier head and now needs a re-check (main was merged in) may take ONE review start past the run cap,
