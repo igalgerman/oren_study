@@ -26,7 +26,9 @@ const path = require('path');
     ok('console oauth: metadata (protected resource, S256, registration)', pr.resource === 'https://oren.test/mcp' && as.code_challenge_methods_supported[0] === 'S256' && !!as.registration_endpoint && !!as.token_endpoint);
     const r401 = await mcp(null, 'ping'); ok('console /mcp: no token -> 401 with WWW-Authenticate', r401.status === 401 && /resource_metadata=/.test(r401.headers.get('www-authenticate')));
     ok('console /mcp: bad token -> 401', (await mcp('nope', 'ping')).status === 401);
-    ok('console /mcp: no CONSOLE_SIGN_KEY -> 401, authorize off', (await mcp('x', 'ping', {}, { ...cenv, CONSOLE_SIGN_KEY: undefined })).status === 401 && (await w('/oauth/register', { method: 'POST', body: '{}' }, { ...cenv, CONSOLE_SIGN_KEY: undefined })).status === 503);
+    { const off = { ...cenv, CONSOLE_SIGN_KEY: undefined }, m1 = await mcp('x', 'ping', {}, off), wk = await w('/.well-known/oauth-authorization-server', {}, off), wk2 = await w('/.well-known/oauth-protected-resource/mcp', {}, off);
+      ok('console /mcp: no CONSOLE_SIGN_KEY -> readable 503 (not a bare 401), authorize off', m1.status === 503 && (await m1.json()).missing[0] === 'CONSOLE_SIGN_KEY' && (await w('/oauth/register', { method: 'POST', body: '{}' }, off)).status === 503);
+      ok('console off (#3586): the well-known documents do not advertise registration', wk.status === 503 && wk2.status === 503 && !/registration_endpoint/.test(await wk.text())); }
     // registration + authorize page: one button, no address field
     ok('console oauth: registration refuses a bad redirect', (await w('/oauth/register', { method: 'POST', body: JSON.stringify({ redirect_uris: ['http://evil.example/cb'] }) })).status === 400);
     const cl = await (await w('/oauth/register', { method: 'POST', body: JSON.stringify({ redirect_uris: [RU] }) })).json();

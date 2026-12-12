@@ -858,11 +858,12 @@ async function conTokens(env,client,txn){const now=Date.now(),a=conRand(32),r=co
  await env.DB.prepare('DELETE FROM con_tokens WHERE exp<?').bind(now).run();
  for(const [k,t] of [['access',a],['refresh',r]])await env.DB.prepare('INSERT INTO con_tokens(hash,kind,client,exp,txn) VALUES(?,?,?,?,?)').bind(await conH(env,k,t),k,client,now+CON_TOKEN_MS,txn).run();
  return {access_token:a,token_type:'Bearer',expires_in:CON_TOKEN_MS/1000,refresh_token:r};}
+const conOff=env=>J({error:'console is off',missing:[!env.DB&&'DB',!env.CONSOLE_SIGN_KEY&&'CONSOLE_SIGN_KEY'].filter(Boolean)},503);
 async function conOauth(req,env,u){
  const p=u.pathname,post=req.method==='POST',o=conOrigin(u);
+ if(!env.DB||!env.CONSOLE_SIGN_KEY)return conOff(env);/* #3586: off = no registration advertised, a readable 503 everywhere */
  const wk=conMeta(u);const pn=p.replace(/\/mcp$/,'');
  if(wk[pn])return J(wk[pn]);
- if(!env.DB||!env.CONSOLE_SIGN_KEY)return J({error:'console is off'},503);
  await conaInit(env);const now=Date.now();
  const oerr=(e,s)=>J({error:e},s||400);
  if(p==='/oauth/register'){if(!post)return J({error:'method'},405);
@@ -926,6 +927,7 @@ const conRpcE=(id,code,message)=>J({jsonrpc:'2.0',id:id==null?null:id,error:{cod
 async function conAuthed(req,env){const m=/^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization')||'');if(!m||!env.DB||!env.CONSOLE_SIGN_KEY)return false;await conaInit(env);
  return !!(await env.DB.prepare("SELECT 1 AS x FROM con_tokens WHERE hash=? AND kind='access' AND exp>?").bind(await conH(env,'access',m[1]),Date.now()).first());}
 async function conMcp(req,env,u){
+ if(!env.DB||!env.CONSOLE_SIGN_KEY)return conOff(env);
  if(!(await conAuthed(req,env)))return new Response(JSON.stringify({error:'unauthorized'}),{status:401,headers:{...JH,'www-authenticate':'Bearer resource_metadata="'+conOrigin(u)+'/.well-known/oauth-protected-resource"'}});
  if(req.method!=='POST')return J({error:'method'},405);
  let b;try{b=JSON.parse(await req.text());}catch(e){return conRpcE(null,-32700,'parse error');}
