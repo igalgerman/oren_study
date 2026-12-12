@@ -3,11 +3,11 @@ Every question from any window (worker, reviewer, intake, remote QUESTION commen
 issue link, the question, options if any, and a hidden key `<!-- owner-q:KEY -->` (no duplicates per window+question).
 A question is answered when its comment has a reaction, or a comment `ANSWERED owner-q:KEY ...` exists.
 Usage:
-  python tools/runner/owner_q.py ask <window|#n> "<question>" --why "<one or two sentences>" --keep <kind> [--gates 64,65]   # the orchestrator's own question (prints the url);
+  python tools/runner/owner_q.py ask <window|#n> "<question>" --why "<one sentence>" --keep <kind> --title "<=60 chars>" --reco "<recommendation>" --yes "<on yes>" --no "<on no>" [--why-you "..."] [--gates 64,65]   # the orchestrator's own question (prints the url);
                                                                 # #3399: --keep = money|secret|privacy|delete|account-click|merge-system|judgment (the KEEP kinds of CLAUDE.md 'Owner load');
                                                                 # no kind = refused, exit 2, 'not an owner question: the orchestrator decides'; --why says why he is asked (shown on the card with why it is his and what it blocks)
                                                                 # #630: --gates = the issues whose owner gate this answer opens
-  python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>" --why "..." --keep <kind>   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
+  python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>" --why "..." --keep <kind> --title ... --reco ... --yes ... --no ...   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
   python tools/runner/owner_q.py open                           # open questions: key, window, text, url
   python tools/runner/owner_q.py answered <KEY> "<answer>"       # mark answered (after relaying the answer)
   python tools/runner/owner_q.py replace <KEY> "<question>"      # #2589: retire an open card (ANSWERED record) and post a new one for its window, same gates
@@ -743,6 +743,10 @@ def card_alarm(msg, window=""):
     import alerts
     try: alerts.raise_alarm("owner-q-card-incomplete", str(window), msg + " Orchestrator: the asking session must send the whole card (owner_q.py ask --title --reco --why --yes --no).")
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
+
+def worker_card(ref=""):
+    """#3737 the fixed Hebrew card the post() producers (reviewer question, parked cloud session, watchdog, due, key check) pass."""
+    import owner_card; return owner_card.generic(ref)
 
 CARD_CHECK = True      # #3737: tests of older behaviour switch it off; production always checks
 

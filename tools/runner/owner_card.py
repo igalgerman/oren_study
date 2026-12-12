@@ -47,6 +47,12 @@ def usage():
     return ('ask needs the card fields: --title "<up to 60 chars>" --reco "<the recommendation>" --why "<why, one sentence>" --yes "<what happens on yes>" '
             '--no "<what happens on no>" [--why-you "<why it needs him>"; default: the KEEP kind] --keep <kind>; the question text is what is asked. All Hebrew, each one short sentence.')
 
+def generic(ref=""):
+    """#3737 the card of a question a running session asked (a free text we cannot split into fields): fixed Hebrew fields about WHAT HAPPENS next, never invented content.
+    `ref` = '#12' or a window name for the title. The question text itself is what is asked; why it is his comes from the KEEP kind."""
+    r = clean(ref)[:20]
+    return {"title": ("שאלה מהמשימה " + r if r else "שאלה מהמערכת")[:TITLE_MAX], "reco": "לענות לפי ההמלצה שכתובה בשאלה", "yes": "העבודה ממשיכה לפי התשובה שלך", "no": "העבודה נשארת מושהית עד תשובה אחרת"}
+
 def lines_he(card, why="", why_you=""):
     """Pure: the card as the Hebrew lines the owner reads, in the fixed order: title, what is asked, the recommendation and why, yes, no, why it needs him."""
     c = card or {}

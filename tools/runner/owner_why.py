@@ -12,7 +12,7 @@ REFUSAL = "not an owner question: the orchestrator decides"
 NO_REASON = "אין סיבה רשומה"
 WHY_LABEL, YOU_LABEL, BLOCKS_LABEL = "למה", "למה אצלך", "חוסם"
 MAX = 400
-CARD_KEYS = ("title", "asked", "reco", "yes", "no")      # #3737 the card fields kept next to why / why_you (owner_card.py)
+from owner_card import CARD_KEYS      # #3737 the card fields kept next to why / why_you (one list, owner_card.py)
 
 def check(keep):
     """-> '' when `keep` is a KEEP kind, else the refusal line (exit 2 at the CLI)."""

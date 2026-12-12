@@ -54,21 +54,27 @@ def short_head(head):
 
 PLAIN_AREAS = (("oren2/", "המשחק של הילד"), ("tools/console/", "הקונסולה שלך"), ("tools/runner/", "כלי העבודה של המערכת"), (".github/", "בדיקות ופריסה אוטומטיות"),      # game-tree-ok: a path prefix that classifies a PR's files, nothing is read from the game tree
                ("tools/", "כלי עבודה"), ("docs/", "מסמכים"), (".claude/", "הוראות העבודה של הסוכנים"))
+RULES_AREA = "הכללים של הסוכנים"      # the root rule files (CLAUDE.md, FLOW.md, ORCHESTRATOR.md, ...): a Tier R PR, never 'only documents'
 DOCS_ONLY = "משנה רק מסמכים, בלי שינוי במשחק או בכלים"
+
+def _area(path):
+    for pre, he in PLAIN_AREAS:
+        if path.startswith(pre): return he
+    if "/" not in path and path.endswith(".md"): return RULES_AREA
+    return ""
 
 def plain_change(files):
     """#3737 Pure: the plain Hebrew sentence of what a PR changes for the owner, from its file list (not the PR title, which is English and about the code).
-    'משנה את <areas>' (the game first, then the console, then the tools); only documents -> DOCS_ONLY; no readable list -> '' (nothing invented)."""
-    paths = [(f.get("path") if isinstance(f, dict) else f) or "" for f in files or []]
-    paths = [p.replace("\\", "/") for p in paths if p]
+    'משנה את <areas>' (at most three); only documents under docs/ -> DOCS_ONLY. A path in no known area (projects.toml, config files ...) -> '' for the WHOLE card: the caller keeps the PR title (nothing invented)."""
+    paths = [((f.get("path") if isinstance(f, dict) else f) or "").replace("\\", "/") for f in files or []]
+    paths = [p for p in paths if p]
     if not paths: return ""
     seen = []
     for p in paths:
-        for pre, he in PLAIN_AREAS:
-            if p.startswith(pre) or (pre == "docs/" and p.endswith(".md") and "/" not in p):
-                if he not in seen: seen.append(he)
-                break
-    if not seen or seen == ["מסמכים"]: return DOCS_ONLY
+        he = _area(p)
+        if not he: return ""
+        if he not in seen: seen.append(he)
+    if seen == ["מסמכים"]: return DOCS_ONLY
     seen = [a for a in seen if a != "מסמכים"][:3]
     return "משנה את " + (seen[0] if len(seen) == 1 else ", ".join(seen[:-1]) + " ואת " + seen[-1])
 

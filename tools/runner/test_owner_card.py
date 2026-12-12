@@ -120,6 +120,9 @@ assert plain and OC.problems({**f, "asked": plain}) == [], plain      # Hebrew, 
 assert "הקונסולה" in plain and "המשחק" in plain and "הוראות הפעלה" not in plain, plain
 assert M.plain_change([{"path": "docs/x.md"}]) == "משנה רק מסמכים, בלי שינוי במשחק או בכלים"
 assert M.plain_change([]) == "", "unreadable file list: no invented sentence"
+assert M.plain_change([{"path": "CLAUDE.md"}]) == "משנה את הכללים של הסוכנים" and M.plain_change([{"path": "FLOW.md"}, {"path": "docs/x.md"}]) == "משנה את הכללים של הסוכנים", "a rule file is never 'only documents' (a Tier R PR)"
+assert M.plain_change([{"path": "projects.toml"}]) == "" and M.plain_change([{"path": "tools/runner/x.py"}, {"path": "projects.toml"}]) == "", "an unknown path: no sentence, the card keeps the PR title"
+assert M.question(5, H, "Rule PR", "PASS", "o/r", plain=M.plain_change([{"path": "projects.toml"}])).count("Rule PR") == 1, "'' plain: the title stays"
 TITLE = "Fix the thing in owner_q (#3737) refactor"
 card = M.question(41, H, TITLE, "VERDICT: PASS", "o/r", "קובץ של מנגנון המיזוג", plain=plain)
 assert TITLE not in card and plain in card and "PR #41" in card and f"merge-ok PR #41 head {H}" in card and M.is_merge_ok(card), card
@@ -127,4 +130,15 @@ old = M.question(41, H, TITLE, "VERDICT: PASS", "o/r", "קובץ של מנגנו
 assert TITLE in old, "no plain sentence given: the old wording stays (no invented text)"
 mw, my = OW.merge_fields(card)
 assert mw and my == "קובץ של מנגנון המיזוג", "the review/test and why-you fields still read from the new wording"
+# ---- the post() producers pass a whole Hebrew card (reviewer question / cloud worker question) ----
+g2 = FakeGH(); OQ.GH = g2; OQ.STATE = tmp / "owner_q_prod.json"
+wc = OQ.worker_card("#77")
+assert OC.problems({**wc, "asked": "האם לאשר את הצבע?", "why": "כי צריך", "why_you": "שיפוט שלך"}) == [], wc
+OQ.post("review-77", "QUESTION: האם לאשר את הצבע? 1) כן (מומלץ) 2) לא", why="הבדיקה מצאה החלטה", keep="judgment", card=wc)
+pm = OQ.meta_of(OQ.key_of("review-77", "QUESTION: האם לאשר את הצבע? 1) כן (מומלץ) 2) לא"))
+assert pm["card"]["title"] == "שאלה מהמשימה #77" and pm["card"]["yes"] and pm["card"]["no"] and pm["why"], pm
+import inspect, remote as RM, runner as RR
+for mod in (RM, RR):
+    src = inspect.getsource(mod)
+    assert all("card=owner_q.worker_card" in l for l in src.splitlines() if "owner_q.post(f\"" in l and "keep=" in l), mod.__name__
 print("ok owner_card #3737")
