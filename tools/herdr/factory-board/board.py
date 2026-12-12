@@ -1012,11 +1012,39 @@ def _tiles(runs, now, c):
 TILE_FRESH_S = 900       # #3546: while the factory is on, no tile number is older than 15 min: an older source says "unknown since <time>", never the old value as current
 TILE_SOURCE_HE = {"needs_you": "קובץ המפקח", "workers": "שורת הנתיבים", "can_start": "שורת הנתיבים", "done_today": "קריאת GitHub", "health": "מקורות הבריאות", "week": "קריאת השימוש"}
 
-def _fresh_or_unknown(t, now):
-    if t["unknown"] or t.get("at") is None or now - t["at"] <= (USAGE_READ_MAX_MIN * 60 if t["key"] == "week" else TILE_FRESH_S): return t   # #3728: the week tile uses the usage reading's own limit
-    return _unknown(t["key"], TILE_SOURCE_HE.get(t["key"], t["key"]), t["at"])
+def _tile_limit(key): return USAGE_READ_MAX_MIN * 60 if key == "week" else TILE_FRESH_S
 
-def build(runs, now=None, alive=None, windows=None, prev_health=None):
+def _fresh_or_unknown(t, now):
+    """#3602 (owner 12 Dec, over #3546): a source older than its limit keeps its LAST value on the tile, marked `stale` (the view shows the value with its age); 'no data' only when there never was a value."""
+    if t["unknown"] or t.get("at") is None or now - t["at"] <= _tile_limit(t["key"]): return t   # #3728: the week tile uses the usage reading's own limit
+    return {**t, "stale": True}
+
+def _last_of(t):
+    """#3602: the last value a tile had: a known tile's own value (stale or not), or the `last` an unknown tile carries. None = there never was one."""
+    if not isinstance(t, dict): return None
+    if not t.get("unknown") and t.get("value") is not None and isinstance(t.get("at"), (int, float)): return {k: t.get(k) for k in ("value", "why", "at", "at_local")}
+    l = t.get("last")
+    return l if isinstance(l, dict) and l.get("value") is not None and isinstance(l.get("at"), (int, float)) else None
+
+def carry_last(tiles, prev):
+    """#3602: an unknown tile (its source is gone or too old) gets `last` = the last value the PREVIOUS board.json had for it, so the view can show it with its age."""
+    pb = {x.get("key"): x for x in prev or [] if isinstance(x, dict)}
+    for t in tiles:
+        l = _last_of(pb.get(t["key"])) if t.get("unknown") else None
+        if l: t["last"] = l
+    return tiles
+
+def stale_tiles(b, now):
+    """#3602: [(key, age_s)] of the tiles whose source is older than its limit (TILE_FRESH_S): a stale value, or an unknown tile (age since its source was last written; no time = skipped).
+    The watchdog raises ONE alarm per change of this list; the tile itself keeps the last value and its age."""
+    out = []
+    for t in (b or {}).get("tiles") or []:
+        if not isinstance(t, dict): continue
+        at = t.get("at") if isinstance(t.get("at"), (int, float)) else (t.get("last") or {}).get("at")
+        if (t.get("stale") or t.get("unknown")) and isinstance(at, (int, float)) and now - at > _tile_limit(t.get("key")): out.append((t.get("key"), int(now - at)))
+    return out
+
+def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S)
     reg = _registry(); base = _base_url(reg)
@@ -1098,6 +1126,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
                                "health": health, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
+    tiles = carry_last(tiles, prev_tiles)   # #3602: the last known value of a tile that is unknown now
     for r in running or []: r["since"] = _lock_since(runs, r["n"])   # #3404: the panel row says how long a task has run (the PC lock's start; a cloud lane has none = None)
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
@@ -1174,9 +1203,9 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
         import board_topics as BT
         BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
     except Exception: pass
-    try: prev = json.loads(out.read_text(encoding="utf-8")).get("health")
-    except Exception: prev = None
-    b = build(runs, now, alive, windows, prev if isinstance(prev, list) else None)
+    try: old = json.loads(out.read_text(encoding="utf-8")); prev, prev_t = old.get("health"), old.get("tiles")
+    except Exception: prev, prev_t = None, None
+    b = build(runs, now, alive, windows, prev if isinstance(prev, list) else None, prev_t if isinstance(prev_t, list) else None)
     body = json.dumps(_strip(runs, _name_gap(out, b)), ensure_ascii=False)
     tmp.write_text(body, encoding="utf-8"); os.replace(tmp, out)
     try:   # #3398: the view reads the mirror in its own folder (a file watch on a folder that holds only this file)
