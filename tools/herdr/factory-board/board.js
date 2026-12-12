@@ -73,9 +73,7 @@ const plh = (n, one, many) => n === 1 ? one : `${n} ${many}`
 const link = u => typeof u === 'string' && u.startsWith('https://') ? u : null
 const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s }
 const pill = (text, tone, hover = '') => ({ text, tone, hover })
-// #3591: a long title is cut at a word, not in the middle of one ('would pus…')
-const cutWord = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; const h = s.slice(0, n - 1), i = h.lastIndexOf(' '); return (i > n / 2 ? h.slice(0, i) : h) + '…' }
-const nameOf = (n, title, max = 40) => `${cutWord(title, max) || 'שם לא שמור'} (#${n})`
+const nameOf = (n, title, max = 40) => `${cut(title, max) || 'שם לא שמור'} (#${n})`
 const issueUrl = (b, n) => link(b && typeof b.repo_url === 'string' && b.repo_url ? `${b.repo_url}/issues/${n}` : '')
 const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
 
@@ -113,7 +111,7 @@ function tilesOf(b, now) {
   return TILE_DEF.map(([src, key, label, icon]) => {
     const t = by.get(src), known = t && !t.unknown && t.value != null
     const o = { key, label, icon, value: 'אין נתון', tone: 'unknown', sub: '', hover: hov(now, t && t.at, t ? t.why : `${label}: אין נתון בתמונת המצב`), opens: ['needs', 'workers', 'start', 'health'].includes(key) ? key : null }   // a click opens a list only where there is a list; done and week have just their hover
-    if (!known) return { ...o, icon: 'q', sub: t && t.at_local ? `מאז ${t.at_local}` : '' }   // #3591: say since when the number is unknown (the why is in the hover)
+    if (!known) return { ...o, icon: 'q' }
     const v = t.value
     if (key === 'needs') return { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain', sub: v > 0 ? 'ממתינות' : 'שום דבר' }
     if (key === 'workers') return { ...o, value: isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}` : String(v), tone: 'run', sub: 'רצים' }
@@ -143,9 +141,7 @@ function stripOf(b, now) {
   }
   for (const r of runs) { r.hover = hov(now, r.at, `${r.from === r.to ? r.from : `${r.from}–${r.to}`}: ${r.what}`); delete r.what; delete r.from; delete r.to; delete r.at }
   const n = k => points.filter(p => p.kind === k).length
-  // #3591: the owner could not read the strip: a legend says what each colour is and which way time runs (right to left, like the text)
-  const legend = [{ text: 'עבדו', tone: 'run' }, { text: 'אין נתונים', tone: 'mute' }, { text: 'אף עובד כשהיה מה להתחיל', tone: 'stuck' }, { text: 'מימין לשמאל: מלפני 24 שעות עד עכשיו', tone: 'mute' }]
-  return { title, points, runs, url, legend, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
+  return { title, points, runs, url, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
 }
 
 // 3. Needs you: one row per open question: icon, one-line title, a pill with the action; "one by one" opens the first
@@ -204,22 +200,6 @@ function barOf(b, now) {
     return { key: k, label, n: p.n, tone, hover: hov(now, at, `${p.n} ${label}`, rs) }
   })
   return { title: `כל המשימות הפתוחות (${W.total})`, parts: parts.filter(p => p.n > 0), legend: parts.map(p => ({ text: `${p.label} ${p.n}`, tone: p.tone })), hover: hov(now, at, `${W.total} משימות פתוחות בחמישה חלקים`) }
-}
-
-// 5b. Budget (#3591, owner 11 Dec: "missing credits and the estimate of the end of the week, the pace"): always visible, not in a fold: the week used so far, the estimate for its end and the pace (the week tile's
-// own why, one source), the reset day, then the API credit (the runner's figure: left, spent in 24 h, needed per day, the pace word, when it runs out or how much stays unused). Estimates are said as estimates.
-const DAY_HE = { Sun: 'ראשון', Mon: 'שני', Tue: 'שלישי', Wed: 'רביעי', Thu: 'חמישי', Fri: 'שישי', Sat: 'שבת' }
-const resetHe = t => typeof t === 'string' && t ? t.replace(/^[A-Za-z]{3}/, d => DAY_HE[d] || d) : ''
-function budgetOf(b, now) {
-  const wk = (Array.isArray(b.tiles) ? b.tiles : []).find(x => x && x.key === 'week'), u = b.usage && typeof b.usage === 'object' ? b.usage : {}, C = b.credit && typeof b.credit === 'object' ? b.credit : null
-  const lines = []
-  const reset = resetHe(u.week_reset)
-  if (wk && !wk.unknown && isN(wk.value)) lines.push({ text: `השבוע: ${wk.value}% מהתקציב נוצלו, ${String(wk.why || '').replace(/[.\s]+$/, '')}${reset ? `. האיפוס ${reset}` : ''}`, tone: 'plain' })
-  else lines.push({ text: `השבוע: אין קריאה עדכנית${wk && isN(wk.at) ? ` מאז ${wk.at_local}` : ''}${isN(u.week) ? `, הקריאה האחרונה ${u.week}%` : ''}`, tone: 'unknown' })
-  if (C && C.pace && isN(C.pace.left) && isN(C.pace.per_day) && isN(C.pace.need_per_day)) for (const l of paceLines(C.pace)) lines.push({ text: l.text, tone: l.tone })
-  else if (C && isN(C.balance)) lines.push({ text: `קרדיט API: נשארו בערך $${Math.round(C.balance)}${isN(C.next_refill_days) ? `, מילוי בעוד ${plh(C.next_refill_days, 'יום', 'ימים')}` : ''}, הערכה`, tone: 'plain' })
-  else lines.push({ text: 'קרדיט API: אין נתון', tone: 'unknown' })
-  return { title: 'תקציב וקרדיט', lines, hover: hov(now, b.input_at && b.input_at.usage, 'השבוע והקרדיט הם אומדנים: קריאת השימוש והיומן של הקרדיט, לא יתרה מהספק') }
 }
 
 // 6. Health: the fixed list of five (the sixth, no worker while work waits, is the red mark of the strip) and one quiet line of agent alarms
@@ -329,14 +309,14 @@ export function layout(board, now = Date.now() / 1000, ui = null) {
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
   const sections = FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
-  const base = { header: { title: 'המפעל' }, tiles: [], strip: null, needs: null, working: null, bar: null, budget: null, health: null, list: null, dialog: null, folds: [], sections }
+  const base = { header: { title: 'המפעל' }, tiles: [], strip: null, needs: null, working: null, bar: null, health: null, list: null, dialog: null, folds: [], sections }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
   if (!b) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown' }, footer: { text: 'אין קובץ נתונים', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
     return { ...base, view: 'stale', headline: { text: 'נתוני הלוח ישנים', tone: 'unknown' },
       footer: { text: `${typeof b.at_local === 'string' ? `נתונים מ-${b.at_local}` : 'זמן הנתונים לא ידוע'}, בני ${ageMin(now, b.at)} דקות`, tone: 'need', icon: 'clock' } }
   }
-  const V = { tiles: tilesOf(b, now), strip: stripOf(b, now), needs: needsOf(b, now), working: workingOf(b, now), bar: barOf(b, now), budget: budgetOf(b, now), health: healthOf(b, now) }
+  const V = { tiles: tilesOf(b, now), strip: stripOf(b, now), needs: needsOf(b, now), working: workingOf(b, now), bar: barOf(b, now), health: healthOf(b, now) }
   const bodies = foldBodies(b)
   const first = (Array.isArray(b.owner_qs) ? b.owner_qs : []).slice(0, 1).map((q, i) => refOf(q, i))
   V.tiles = V.tiles.map(x => x.key === 'needs' && first.length ? { ...x, dialog: first[0] } : x)   // #3409: the Needs you tile opens the first question

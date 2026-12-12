@@ -62,7 +62,7 @@ check(len(b) == 96, f"24 h in 15-min buckets = 96: {len(b)}")
 idx = lambda t: 95 - ((T + 3 * 3600 + 10) // 900 - t // 900)
 check(b[idx(T)][0] == 2 and b[idx(T)][4] == 0 and b[idx(T)][6] == 1, f"first bucket: max workers 2; its first sample had no earlier one, so merged is unknown (flag 1, merges 0 known): {b[idx(T)]}")
 gap = b[idx(T + 3600)]
-check(gap == [None, None, None, None, None, None, 1], f"no samples = no data (all None, unknown flag): {gap}")
+check(gap == [None, None, None, None, None, None, 1], f"no samples = no data (all None, unknown flag; the short 7-value form): {gap}")
 check(b[95][0] == 2, f"newest bucket holds the newest sample: {b[95]}")
 # a bucket with some unknown samples
 reset(); tick(T, issues, split=sp)
@@ -73,9 +73,15 @@ check(b[95][6] == 1 and b[95][0] == 2, f"mixed bucket: known max kept, unknown f
 # ---- 4. bucket values: most workers, allowed, can start, blocked, merges, problem flag
 reset()
 mk = lambda ts, **k: JE.record_sample(RUNS, ts, **{"workers": 1, "allowed": 4, "can_start": 2, "waits_you": 0, "blocked": 1, "prs": 0, "merged": 0, "problems": 0, "why": "governor", **k})
-mk(T, workers=1, merged=1); mk(T + 300, workers=3, can_start=0, blocked=2, merged=2); mk(T + 600, workers=2, problems=1)
+mk(T, workers=1, merged=1, waits_you=1); mk(T + 300, workers=3, can_start=0, blocked=2, merged=2, waits_you=4, why="none ready"); mk(T + 600, workers=2, problems=1, waits_you=2, why="paused")
 b = JE.buckets(RUNS, T + 700, 86400, 900)[95]
-check(b == [3, 4, 2, 2, 3, 1, 0], f"max workers 3, allowed 4, can start max 2, blocked max 2, merges sum 3, problem flag 1: {b}")
+check(b == [3, 4, 2, 2, 3, 1, 0, 4, "paused"], f"max workers 3, allowed 4, can start max 2, blocked max 2, merges sum 3, problem flag 1, waits for you max 4 (#3407), why of the LAST sample: {b}")
+check(JE.buckets(RUNS, T + 700, 86400, 900)[94] == [None] * 6 + [1], "a bucket before it has no samples: no data")
+reset(); mk(T, waits_you="unknown", why="governor")
+check(JE.buckets(RUNS, T + 10, 86400, 900)[95][7] is None, "waits for you unknown in every sample of the bucket: None, never 0")
+reset()
+mk(T, workers=1, merged=1, waits_you=1); mk(T + 300, workers=3, can_start=0, blocked=2, merged=2, waits_you=4, why="none ready"); mk(T + 600, workers=2, problems=1, waits_you=2, why="paused")
+b = JE.buckets(RUNS, T + 700, 86400, 900)[95]
 w = JE.buckets(RUNS, T + 700, 7 * 86400, 3600)
 check(len(w) == 168 and w[167] == b, f"7 d in hourly buckets = 168, the same numbers: {len(w)} {w[167]}")
 
@@ -86,7 +92,7 @@ for i in range(0, 7 * 24 * 12):                                                 
 for i in range(300): J.append(runs=RUNS, source="runner", event="work_started", task=i, ts=T - 3000 + i * 5, detail={"attempt": 1, "where": "cloud", "model": "sonnet", "effort": "medium"})
 st = JV.build(RUNS, T, None, None, {})
 check(len(st.get("day", [])) == 96 and len(st.get("week", [])) == 168, f"build adds day (96) and week (168): {len(st.get('day', []))} {len(st.get('week', []))}")
-check(all(len(x) == 7 for x in st["day"] + st["week"]), "every bucket has the 7 values")
+check(all(len(x) == 9 for x in st["day"] + st["week"] if x[0] is not None) and all(len(x) == 7 for x in st["day"] + st["week"] if x[0] is None), "a bucket with samples has the 7 values and, #3407, waits for you and why; one with no sample stays the short 7-value form")
 p = JV.payload("r", st)["state"]
 check(JV._size(p) <= JV.MAX_BYTES, f"the payload fits: {JV._size(p)}")
 check(len(p["day"]) == 96 and len(p["week"]) == 168, "the cut keeps both arrays whole")

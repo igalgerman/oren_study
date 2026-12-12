@@ -106,3 +106,10 @@ R.gh, R.APPROVER_FIRST, R.approver_first_stuck = gh_orig, first_orig, stuck_orig
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "owner_q.py"), encoding="utf-8").read()
 assert "rerouted=MO.approver_working" in src
 print("ok #3295 owner merge OK only for money, keys, deletes and the merge system")
+# #3615: an open card whose head has no approver run yet is moot too (the sweep starts the approver)
+R.gh = lambda *a, **k: (0, json.dumps({"body": "Fixes #5", "labels": []}))
+R.APPROVER_FIRST = lambda pr, labels: "privacy"
+R.approver_first_stuck = lambda pr, sha, issues, d=None, log=None: "not started"
+assert MO.approver_working(11, H) is True
+R.gh, R.APPROVER_FIRST, R.approver_first_stuck = gh_orig, first_orig, stuck_orig
+print("ok #3615 card with no approver run on the head is retired")

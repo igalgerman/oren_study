@@ -65,7 +65,7 @@ print("ok qwin #875 the tick opens nothing")
 gh_calls, marked, remote_sent = [], [], []
 QW._gh = lambda *a, **kw: (gh_calls.append(a), (0, json.dumps({"comments": [{"body": "Running in a cloud session: https://claude.ai/code/session_01ABC"}]})))[1]
 OQ.mark_answered = lambda key, answer="", gh=None: (marked.append((key, answer)), True)[1]
-QW._send_remote = lambda s, t: (remote_sent.append((s, t)), {"ok": True})[1]
+QW._send_remote = lambda s, t, n=None: (remote_sent.append((s, t)), {"ok": True})[1]
 h.sent.clear()
 d = QW.answer("k3", "ירוק")
 assert d == {"issue": True, "answered": True, "remote": True}, d
@@ -446,6 +446,7 @@ def mo_gate(head, key_head=HEAD1, comments=None):
     qcs = [{"body": OQ.body(mo_question(h)[0], "#61", mo_question(h)[1], gates=(61, 62)), "author": {"login": "igalgerman"}, "reactionGroups": []} for h in (HEAD1, HEAD2)]   # the current scenario's questions
     ics = comments or g3.c
     return MOK.gate_state(7, head, [61, 62], read=lambda n: (ics.get(n, []), qcs))
+MOK.pr_live = lambda pr, repo=None: None                  # #3358: the PR cannot be read -> nothing is refused here (the gate still checks the head at merge)
 for cr in (False, True):                                  # #1360: in force at once, whatever console_answers says
     R.CFG["console_answers"] = cr
     # 1) a chat OK opens the gate for exactly that head at once (no card, no waiting), not for another
@@ -479,6 +480,17 @@ key, t0 = scenario(); assert QW.chat_answer(key, "בכל זאת כך", "q")[0] =
 # 5) a chat answer for a question that is not open (another head's, or one answered elsewhere) is refused: exact question only
 key, t0 = mo_scenario(); opened.clear(); g3.calls.clear()
 assert QW.chat_answer(key, MOK.OK, "כן")[0] != 0 and not g3.calls and mo_gate(HEAD1) == "closed"
+# 5b) #3358: a merge-OK card that is moot (PR merged, closed, or head moved) is refused with a plain line; nothing is written
+for live, word in ((("MERGED", HEAD1), "merged"), (("CLOSED", HEAD1), "closed"), (("OPEN", HEAD2), HEAD2[:7])):
+    for ans in (MOK.OK, MOK.LATER):
+        key, t0 = mo_scenario(); g3.calls.clear(); calls = []
+        MOK.pr_live = lambda pr, repo=None, live=live: (calls.append(pr), live)[1]
+        rc, msg = QW.chat_answer(key, ans, "כן")
+        assert rc != 0 and word in msg and not g3.calls and not marked and len(calls) == 1 and mo_gate(HEAD1) == "closed", (live, ans, rc, msg, calls)
+MOK.pr_live = lambda pr, repo=None: ("OPEN", HEAD1)       # live and same head: recorded as before
+key, t0 = mo_scenario(); assert QW.chat_answer(key, MOK.OK, "כן")[0] == 0 and mo_gate(HEAD1) == "open"
+MOK.pr_live = lambda pr, repo=None: None                  # unreadable: never a guess, recorded (the merge gate checks the head)
+key, t0 = mo_scenario(); assert QW.chat_answer(key, MOK.OK, "כן")[0] == 0
 # 6) #1360 review: an answer the owner undid before #1360 stays undone; a new chat answer after it relays its own words
 bot = lambda b: {"body": b, "author": {"login": "oren-study-bot"}, "reactionGroups": []}
 for legacy in ("marker", "local"):                        # the undo on the issues (bot marker), or only in the local qwin_chat.json entry
