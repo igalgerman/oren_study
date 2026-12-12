@@ -938,7 +938,7 @@ def _tiles(runs, now, c):
         reason = _rule_he((c["plan"] or {}).get("rule")) if c["plan"] else "אין שורת מווסת"
         zu = (c["plan"] or {}).get("zero_until")
         if zu: reason += f", חזרה צפויה {_il().now_il(zu):%d.%m %H:%M}"      # #3501: the budget 0 says until when
-        out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים, {cn['allowed']} מותרים ({reason}). {c['why_no']}", min(c["at_working"], c["at_gov"])))
+        out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים{c.get('est_note', '')}, {cn['allowed']} מותרים ({reason}). {c['why_no']}", min(c["at_working"], c["at_gov"])))
     # 3 can start
     if cn["can_start"] is None: out.append(_unknown("can_start", "שורת הנתיבים או קובץ התור", c["at_ready_last"]))
     else:
@@ -1044,16 +1044,20 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
     if ready_set is not None: can_start, at_ready = len(ready_set), ll["at"]
     elif q_order is not None: ready_set, can_start, at_ready = set(q_order), len(q_order), _last_at(runs, "queue.json")
     else: can_start, at_ready = None, None
-    working_n = None if ll_mode == "stale" or lanes is None else len(lanes["issues"])
-    at_working = ll["at"] if ll_mode == "ok" else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
+    # #3591: the owner does not want "no data" while work is plainly running: when the lane line is stale but the lanes file, the held locks or the in-progress labels show running work, that count is shown as an estimate
+    # (its tile says so); a stale lane line with NO running work stays unknown (0 and "not read" cannot be told apart)
+    working_est = ll_mode == "stale" and lanes is not None and bool(lanes["issues"])
+    working_n = None if lanes is None or (ll_mode == "stale" and not working_est) else len(lanes["issues"])
+    at_working = ll["at"] if ll_mode == "ok" else (_last_at(runs, "lanes.json") or now) if working_est else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None)
+    est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
     dep = max(_deploys(runs), key=lambda e: e["ts"], default=None)
     why_no = _why_no_worker(runs, now, plan, counts, wk)   # #3404: ONE call per build; the no-worker row, the workers tile and the panel sentence read the same text
     health = _health(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u}, prev_health)
-    tiles = _tiles(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
+    tiles = _tiles(runs, now, {"why_no": why_no, "est_note": est_note, "part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
                                "health": health, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
