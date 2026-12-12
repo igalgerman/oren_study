@@ -12,15 +12,7 @@ from pathlib import Path
 
 BASE = BRANCH = "owner/3295-claude-md"
 OLD = "and the merge OK of a Tier R / `owner-merge` PR after its Opus review."
-NEW = "and the merge OK of a merge-system PR (#3295). Every other merge reason goes to the Opus approver, with a notice he can override."
-OLD2 = "money or paid limits, secrets/keys/logins, the kid's privacy, irreversible deletes, clicks only his account can make, "
-OLD3 = " Everything else the agents decide by a written rule and say what they decided."
-NEW3 = " The agents decide the rest by written rule and say so."
-OLD4 = "recommended one (Simplicity first), build and merge it, and list it"
-NEW4 = "recommended one, build and merge it, and list it"
-OLD5 = "This is the agents' decision, not his approval; it never covers a KEEP item."
-NEW5 = "It is the agents' decision, never a KEEP item."
-NEW2 = "money, paid limits, secrets/keys/logins, the kid's privacy, irreversible deletes, his-account clicks, "
+NEW = "and the merge OK of a merge-system PR after its Opus review (#3295)."
 TITLE = "CLAUDE.md: the owner merge OK only for money, keys, deletes and the merge system (#3295)"
 BODY = ("Owner script `tools/owner_scripts/3295_owner_load.py`: updates the KEEP line of 'Owner load' in CLAUDE.md for #3295 (owner decision 10 Dec 2026). "
         "Undo: close this PR, or revert it after the merge.")
@@ -64,7 +56,7 @@ def main(root=None, open_pr=None, tmp=None, check=False):
     rc, out = git(root, "worktree", "add", "-q", "-b", BRANCH, str(wt), "origin/main")
     if rc: print(f"Cannot make the temporary worktree: {out.strip()[:200]}. Nothing changed."); return 1
     try:
-        (wt / "CLAUDE.md").write_text(text.replace(OLD2, NEW2).replace(OLD, NEW).replace(OLD3, NEW3).replace(OLD4, NEW4).replace(OLD5, NEW5), encoding="utf-8")
+        (wt / "CLAUDE.md").write_text(text.replace(OLD, NEW), encoding="utf-8")
         for step in (("commit", "-q", "-am", TITLE), ("push", "-q", "-u", "origin", BRANCH)):
             rc, out = git(wt, *step)
             if rc:
