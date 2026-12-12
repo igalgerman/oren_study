@@ -1048,20 +1048,20 @@ class Panel2786(unittest.TestCase):
         self.assertEqual(B.build(runs, NOW)["input_at"], {"lanes": NOW - 10, "github": NOW - 100, "usage": NOW - 50, "ci": NOW - 30})
         e = B.build(mk({}), NOW)["input_at"]; self.assertEqual(e, {"lanes": None, "github": None, "usage": None, "ci": None})
 
-    def test_watchdog_writes_the_board_between_the_other_steps(self):
+    def test_the_board_is_written_by_the_fast_thread_only_not_between_steps(self):
+        """#3747 (replaces the #2786 between-steps write): a slow tick never writes the board; board_tick is a fast step, not a tail step."""
         runs = tempfile.mkdtemp(prefix="runs-test-")
         code = ("import os, sys\n"
                 f"os.environ['RUNNER_RUNS'] = {runs!r}; os.environ['OREN_TEST'] = '1'; sys.argv.append('--dry-run')\n"
                 f"sys.path.insert(0, {str(Path(__file__).resolve().parents[2] / 'runner')!r})\n"
                 "import watchdog as W\n"
                 "seen = []\n"
-                "W.board_tick = lambda: (seen.append('board'), W._bd.__setitem__('last', __import__('time').time()))\n"
-                "W.step('x_tick', lambda: seen.append('x'))\n"
+                "W.board_tick = lambda: seen.append('board')\n"
                 "W._in_tick['on'] = True; W._bd['last'] = 0.0\n"
                 "W.step('a_tick', lambda: seen.append('a')); W.step('b_tick', lambda: seen.append('b'))\n"
-                "print(','.join(seen))\n")
+                "print(','.join(seen), 'board' in [n for g in W.TAIL_GROUPS for n, _ in g], [n for n, _ in W.FAST_STEPS])\n")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("x,board,a,b", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("a,b False ['lane_count_tick', 'board_tick']", r.stdout)
 
     def test_watchdog_between_steps_flag_is_reset_when_interrupted(self):
         runs = tempfile.mkdtemp(prefix="runs-test-")
