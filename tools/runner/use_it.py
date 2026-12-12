@@ -1,7 +1,6 @@
-"""#2282 "use it or lose it": the week budget left at the weekly reset is lost. While budget is left (week below its hard stop, no stop) and the reset is under
-`use_it_h` hours away (config, default 3; 0 = off), ready work gets lanes up to the config ceiling at once (also above the core plan's N_hi, also against the
-pace brake): apply() runs in runner.governor_pass after the pace and before the owner override (his override still wins). Never sets a stop, never raises.
-retry_tick(): a pass skipped by a rate limit or the budget guard is retried within 60 s (not at the next normal pass) while the window is open, ready work waits
+"""#2282 "use it or lose it" window (#3751: the lane RAISE is deleted; the queue size only limits the lane count, never raises it). window() = budget left, no stop,
+the reset under `use_it_h` hours away (config, default 3; 0 = off), ready work waiting: it only gates the quick retry and the idle alarm below, both reading the
+formula's lane count (governor.json). retry_tick(): a pass skipped by a rate limit or the budget guard is retried within 60 s (not at the next normal pass) while the window is open, ready work waits
 and lanes are free; the retried pass reads ONLY its launch issue list with the owner login (ghcache.use_it_read, #911 percentage guard stays). idle_tick(): ONE alarm when lanes allowed > 3,
 ready > 5 and busy = 0 for over 10 min; the text names the age of the usage read. fresh_read(): a usage read younger than 2 min is acted on at once."""
 import time
@@ -14,7 +13,7 @@ READ_FRESH_S = 120
 import json
 
 def window(gv, now, ready, cfg=None):
-    """pure: True while 'use it or lose it' holds: budget left, no stop, reset under use_it_h hours away, ready work known and waiting."""
+    """pure: True while the window holds: budget left, no stop, reset under use_it_h hours away, ready work known and waiting."""
     try:
         h = float((cfg or {}).get("use_it_h", DEFAULT_H))
         w, reset = gv.get("week_pct"), gv.get("week_reset")
@@ -22,28 +21,14 @@ def window(gv, now, ready, cfg=None):
         return float(w) < 100.0 and 0 < float(reset) - now < h * 3600
     except Exception: return False
 
-def apply(gv, now, ready, cfg=None):
-    """pure: -> gv with lanes = min(ready, ceiling) while the window is open (never fewer lanes than the decision already has)."""
-    try:
-        if not window(gv, now, ready, cfg): return gv
-        n = int(gv.get("lanes") or 0)
-        to = min(int(ready), int((cfg or {}).get("governor_ceiling", 16)))
-        if to <= n and not gv.get("pace_brake"): return gv
-        to = max(to, n)
-        left = (float(gv["week_reset"]) - now) / 60
-        out = {k: v for k, v in gv.items() if k != "pace_brake"}
-        return {**out, "lanes": to, "rule": "use it or lose it",
-                "why": f"use it or lose it: {100 - float(gv['week_pct']):.0f}% of the week left, {left:.0f} min to the reset, {ready} ready: {n} -> {to} lanes; {gv.get('why', '')}"}
-    except Exception: return gv
-
 def retry_tick(now, gv, live, st, retry, cfg=None, new_read=False):
     """-> new state. live = (ready, busy, lanes) or None. Calls retry() at most once per RETRY_S (a NEW usage read skips the wait) while the window is open and
-    the lanes the rule would allow (apply(), not the old governor.json count) are not all busy."""
+    the formula's lanes (gv["lanes"]) are not all busy."""
     st = dict(st or {})
     try:
         if not live: return st
         ready, busy, _ = live
-        if not window(gv, now, ready, cfg) or busy >= int(apply(gv, now, ready, cfg).get("lanes") or 0): return st
+        if not window(gv, now, ready, cfg) or busy >= int(gv.get("lanes") or 0): return st
         if not new_read and now - st.get("retry_at", 0) < RETRY_S: return st
         st["retry_at"] = now
         retry()
