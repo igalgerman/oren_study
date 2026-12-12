@@ -81,8 +81,9 @@ def row_for(rows, session="", now=None):
     used, failed = scan(rows)
     return {"ts": int(now or time.time()), "session": str(session)[:40], "role": role, "used": used, "failed": failed, "missing": check(role, used)}
 
-USED = re.compile(r"^\s*SKILLS-USED:\s*(.*)$", re.M)
-FAILED = re.compile(r"^\s*SKILL-LOAD-FAILED:\s*(.*)$", re.M)
+MARK = r"^[\s>*_`#-]*"   # #2830: a bullet, quote, bold or backtick before the label still counts
+USED = re.compile(MARK + r"SKILLS-USED[\s*_`]*:[\s*_`]*(.*)$", re.M)
+FAILED = re.compile(MARK + r"SKILL-LOAD-FAILED[\s*_`]*:[\s*_`]*(.*)$", re.M)
 
 def nobr(m): return re.sub(r"\([^)]*\)", " ", m)   # drop bracket remarks
 
