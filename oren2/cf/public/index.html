@@ -5314,7 +5314,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   /* #1733 o.adj={key,base:()=>star level,max,act,lv,again}: the round's first-try answers and times decide a same-day level change (LEARN.bandRound);
      lv = the level played; again = re-runs the activity (its lesson card and questions at the new level) when this round moved the level */
   const rd=[];let b0=0,moved=0;const adj0=()=>{if(o.adj)try{b0=o.adj.base();}catch(e){}};
-  const adj1=()=>{if(!o.adj||!LN||!LN.bandRound||!rd.length)return;try{const r=LN.bandRound(o.adj.key,{n:rd.length,ok:rd.filter(x=>x[0]).length,ms:rd.map(x=>x[1]),max:o.adj.max,base0:b0,base1:o.adj.base(),lv:o.adj.lv});
+  const adj1=()=>{if(!o.adj||!LN||!LN.bandRound||!rd.length)return;try{const r=LN.bandRound(o.adj.key,{n:rd.length,ok:rd.filter(x=>x[0]).length,ms:rd.map(x=>x[1]),max:o.adj.max,base0:b0,base1:o.adj.base(),lv:o.adj.lv,bonus:heroWin});
     if(r&&r.to!==r.from){moved=1;const D=window.DAYLOG,d=new Date();if(D&&D.add)D.add(O.today(),[d.getHours()*60+d.getMinutes(),o.adj.act||o.id,0,0,0,0,'l',{lc:r.to>r.from?'u':'d',lv:r.to}]);O.persist();}}catch(e){}};
   const asked=new Set(dayQ(o.id));/* #732 the engine's due item is not asked again today while the bank has others */
   const gen=()=>{const q=o.gen(qs.length);if(!pb||q.bank||q.key==null)return q;const c=[q];/* #1736 draw until 60 draws in a row bring nothing new (a fixed 24 draws missed a flag of a 10+ bank now and then, so another one was repeated early) */for(let j=0,m=0;j<400&&m<60;j++){const x=o.gen(qs.length);if(x.key!=null&&!c.some(y=>y.key===x.key)){c.push(x);m=0;}else m++;}
@@ -5326,11 +5326,11 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const otherQs=()=>{try{const mine=new Set(qs.map(qkey));for(let j=0;j<o.n*6;j++){const q=o.gen(j%o.n);if(q&&!mine.has(qkey(q)))return true;}return false;/* #1618 6 probe rounds (a fixed set repeats itself): with n draws from a small random bank all could hit this round by chance and the button vanished */}catch(e){return true;}};
   let i=0,err=0,gems=0,lock=false,tries=0,HB=null;
   /* #681 hero challenge (friend.js HERO): fast = right answers in a row on the first try in under 8 s; hero 0 not yet, 1 asked, 2 playing, 3 over; once per mission */
-  let fast=0,hero=0,hLeft=0,hok=0,hn=0,lv0=lv;const HR=()=>window.FRIEND&&window.FRIEND.HERO&&(window.__hero===true||(window.__hero!==false&&!navigator.webdriver))?window.FRIEND.HERO:null;/* off in automated browsers (suites answer fast) unless a test sets __hero=true */
+  let fast=0,hero=0,hLeft=0,hok=0,hn=0,lv0=lv,heroWin=0;const HR=()=>window.FRIEND&&window.FRIEND.HERO&&(window.__hero===true||(window.__hero!==false&&!navigator.webdriver))?window.FRIEND.HERO:null;/* off in automated browsers (suites answer fast) unless a test sets __hero=true */
   const heroLog=y=>{try{const D=window.DAYLOG,d=new Date();if(D&&D.add)D.add(O.today(),[d.getHours()*60+d.getMinutes(),o.id,0,0,0,0,'h',y?{hr:'y',ok:hok,n:hn}:{hr:'n'}]);if(O.track)O.track('hero',{m:o.id,y:y?1:0,ok:hok,n:hn});O.persist();}catch(e){}};
   /* #1926 the offer evaluation, once per rule per quiz, at the moment the streak is reached: offered or not and the rule that decided */
   const heroEvd={};const heroEv=ok=>{try{const why=ok?'streak':!HR()||!(window.FRIEND&&window.FRIEND.heroOffer)?'off':'few-left';if(!heroEvd[why]){heroEvd[why]=1;if(O.track)O.track('heroev',{m:o.id,off:ok?1:0,why});}}catch(e){}return ok;};
-  const heroEnd=()=>{if(hero!==2)return;hero=3;window.__heroLeave=null;if(ask){lv=lv0;for(let j=i+1;j<qs.length;j++)fit(qs[j]);}heroLog(1);wrap.classList.remove('hero');};
+  const heroEnd=()=>{if(hero!==2)return;hero=3;window.__heroLeave=null;/* #3394 an accepted bonus question answered all right: the level goes one up (the band level of o.adj missions in adj1, the skill level of the quiet adaptive ones here) */const win=hLeft<=0&&hok>0&&hok===hn;if(win)heroWin=1;if(ask){lv=lv0;if(win&&!LN.state().k[ask].lk&&lv0<ADAPT[o.id]){lv=lv0+1;try{LN.setLevel(ask,lv);}catch(e){}}for(let j=i+1;j<qs.length;j++)fit(qs[j]);}heroLog(1);wrap.classList.remove('hero');};
   const heroStart=()=>{hero=2;window.__heroLeave=()=>heroEnd();/* #1550 the kid leaves midway: the round is logged with what was done so far */hLeft=Math.min(HR().LEN,qs.length-i);if(ask){lv0=lv;lv=ADAPT[o.id];for(let j=i;j<qs.length;j++)fit(qs[j]);}};
   const RA=o.readAns!=null?!!o.readAns:!READ_ACT.test(o.id);O.setScreen('sTal',o.bg||'valley',o.back);const onQ=O.sameScr();/* #1444 the kid left the quiz: its next question is not drawn (and not said) on the screen he went to */
   const bk=O.hereTake&&O.hereTake('tq:'+o.id);if(bk){i=Math.min(Math.max(0,bk.i|0),qs.length-1);err=bk.err|0;gems=bk.gems|0;}/* #44: reopened mid-quiz = the same place */
@@ -8743,6 +8743,7 @@ function ezSet(id,lv,a){O.track&&O.track('ez',{m:String(id||''),a});/* #1073 the
   if(id==='math'){if(lv&&a==='h')S.ez.rep=lv.id;}
   else if(LN&&LN.state)try{const st=LN.state(),sk=id==='ln-math'?(st.rc||[]).find(x=>(LN.DRILL_IDS||[]).includes(x)):'a:'+id,k=sk&&st.k[sk];
     if(k&&!k.lk){const l=Math.max(1,Math.min(LN.maxLv(sk),(k.l|0||1)+(a==='h'?-1:1)));if(l!==k.l)LN.setLevel(sk,l);}}catch(e){}
+  if(a==='e'&&id!=='math')[window.READBANK2,window.EXPLORE2].some(m=>m&&m.nudge&&m.nudge(id,1));/* #3394 'easy' also moves the same-day band level of the reading and lesson missions (up only: the level-down rule stays) */
   if(DL&&DL.add){const d=new Date();DL.add(O.today(),[d.getHours()*60+d.getMinutes(),lv?'lv:'+lv.id:id,0,0,0,0,'f',{ez:a}]);}O.persist();}
 /* #1077 after LEAVING an activity (not after finishing it: that has its own result card with the easy / hard question): one tiny optional strip "did you like it?"
    with 👍 / 👎, never a blocking card, no voice. At most 3 a day, once per activity per day; it goes by itself after a while, when he taps, or when the next screen / activity opens.
@@ -11058,6 +11059,9 @@ function baseLevel(sk){if(typeof R.levelHook==='function'){const v=R.levelHook(s
 function level(sk){const b=baseLevel(sk);try{return window.LEARN&&LEARN.adjLevel?LEARN.adjLevel('rb2-'+sk,b,MAX[sk]):b;}catch(e){return b;}}
 const adjOf=(sk,act,lv,again)=>({key:'rb2-'+sk,base:()=>baseLevel(sk),max:MAX[sk],act,lv,again});   /* lv = the level played; again = the activity again (at the new level) */
 R.level=level;
+/* #3394 an 'easy' answer or an accepted bonus question (dir 1) moves the word / sentence level one up the same day, 'hard' (-1) one down; a mission of another kind: false */
+const SKOF={'read-first':'word','read-pw':'word','read-wp':'word','read-build':'word','read-sent':'sent'};
+R.nudge=(id,dir)=>{const sk=SKOF[id];if(!sk||!window.LEARN||!LEARN.bandMove)return false;try{LEARN.bandMove('rb2-'+sk,baseLevel(sk),MAX[sk],dir);return true;}catch(e){return false;}};
 R.levelOf=id=>{const sk={'read-first':'word','read-pw':'word','read-wp':'word','read-build':'word','read-sent':'sent','story-new':'story','write-mix':'mix','write-paper':'paper'}[id];
   if(!sk)return '';const L=level(sk);const lvs=R.levels[sk==='mix'?'write':sk]||[];const d=lvs.find(x=>x.lv===L);return `רמה ${L}/${MAX[sk]}`+(d&&d.p?' · '+d.p:'');};
 /* 70% from the current level, the rest reviews the levels below */
@@ -11129,9 +11133,12 @@ function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.
     HB.wrong=()=>wrong(null);}
   window.__rb2={get need(){return o.need;},get k(){return k;},row};}
 function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.length<nW&&t<200;t++){const w=lvPick(W,L,x=>x.syl.length>1,'rb-word',wk);if(!pool.includes(w))pool.push(w);}
-  let i=0,err=0,gems=0;O.setScreen('sTal','city',back);const s=$('#sTal');
-  const run=()=>{const w=pool[i];T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);
-    tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));});
+  let i=0,err=0,gems=0,t0=0;const rd=[];O.setScreen('sTal','city',back);const s=$('#sTal');
+  /* #3394 the build round counts for the same-day word level too (before, only its stars did, two rounds a level): first-try words and times go into LEARN.bandRound, like the quiz rounds (talents.js adj1) */
+  const band=()=>{if(!window.LEARN||!LEARN.bandRound||!rd.length)return;try{const r=LEARN.bandRound('rb2-word',{n:rd.length,ok:rd.filter(x=>x[0]).length,ms:rd.map(x=>x[1]),max:MAX.word,base0:L,base1:baseLevel('word'),lv:L});
+    if(r&&r.to!==r.from){const D2=window.DAYLOG,d=new Date();if(D2&&D2.add)D2.add(O.today(),[d.getHours()*60+d.getMinutes(),'read-build',0,0,0,0,'l',{lc:r.to>r.from?'u':'d',lv:r.to}]);O.persist();}}catch(x){}};
+  const run=()=>{const w=pool[i];T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);t0=Date.now();
+    tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;rd.push([!e,Date.now()-t0]);if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else{T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));band();}});
     if(!w.pic)O.later(D(300),()=>say(w.w),'word');};run();}
 function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
   T.quiz({adj:adjOf('sent','read-sent',L,()=>sent(back)),id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
@@ -13517,7 +13524,7 @@ function kidTexts(){const out=[];const add=s=>{if(s)out.push(String(s));};
   SCI.forEach(l=>{add(l.name);add(l.q);add(l.a);l.ds.forEach(add);add(l.cap);add(l.why);if(l.again){add(l.again.chg);add(l.again.q);add(l.again.a);l.again.ds.forEach(add);add(l.again.cap);}(l.par||[]).forEach(add);add('מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?');});add('עַרְבֵּב');SCI_ACTS.forEach(a=>add(a.name));
   PLANETS.forEach(p=>add(p.n));Object.values(CYC).forEach(c=>{add(c.t);add(c.q);c.items.forEach(i=>add(i[1]));});INV.forEach(x=>{add(x.lbl);add(x.t);});HOL.forEach(x=>{add(x.n);add(x.t);add(x.q);});
   [CITIES,SEAS,REGIONS,CONT,OCEANS,HOOD].forEach(m=>Object.values(m).forEach(v=>add(v[0])));Object.values(MYFL).forEach(v=>add(v[0]));Object.values(BN).forEach(add);return out;}
-window.EXPLORE2={register,BUILDINGS:BLD,GROUP_OF,SKILLS,kidTexts,ids:()=>BLD.flatMap(b=>b.acts.map(a=>a.id)),level:lvl,
+window.EXPLORE2={register,BUILDINGS:BLD,GROUP_OF,SKILLS,kidTexts,ids:()=>BLD.flatMap(b=>b.acts.map(a=>a.id)),level:lvl,nudge:(id,dir)=>{if(!window.LEARN||!LEARN.bandMove||!BLD.some(b=>b.acts.some(a=>a.id===id)))return false;try{LEARN.bandMove('x2-'+id,lvl0(id),3,dir);return true;}catch(e){return false;}},/* #3394 an easy answer / accepted bonus question moves the level up (dir 1), hard down */
   DATA:{SCI:SCI.map(l=>({tr:l.tr,k:l.k,name:l.name,q:l.q,a:l.a,ds:l.ds,why:l.why,par:l.par||null,sim:typeof l.sim})),PLANETS,HOL,HOL_ORDER,INV,CITIES:Object.fromEntries(Object.entries(CITIES).map(([k,v])=>[k,{n:v[0],ll:v[1],xy:cityPos(k)}])),SEAS,REGIONS,CONT:Object.keys(CONT),OCEANS,FCONT,CYC,PLANS,MIRR,HOOD,banks:()=>Object.fromEntries(BLD.flatMap(b=>b.acts).filter(a=>a.bank).map(a=>[a.id,a.bank]))},
   gen:{pickQs,NAT_GRP:L=>NAT_GRP.gen(L),YR_HOL:L=>YR_HOL.gen(L),countQ,viewQ,topView,frontView,mkQ},
   step:()=>{if(STEP)return STEP();const q=window.__quiz;if(q&&q.wrap&&q.wrap.isConnected){const c=q.wrap.querySelector('.chs');if(c&&c.children[q.ans])c.children[q.ans].click();}}};
@@ -14952,7 +14959,12 @@ function bandRound(st,key,r){st=ensure(st);const n=r.n|0;if(n<1)return null;cons
   if(a>=.9&&med<BAND_FAST){to=Math.min(r.max,from+1);e.w=0;}
   else if(a<.6){e.w=(e.w|0)+1;if(e.w>=2){to=Math.max(1,from-1);e.w=0;}}
   else e.w=0;
+  if(r.bonus){to=Math.min(r.max,Math.max(to,from+1));e.w=0;}/* #3394 an accepted bonus question answered right: at least one level up */
   e.a=to-r.base1;st.pt=nowFn();return {from,to,acc:a,med};}
+/* #3394 one step on the same band offset outside a round: an 'easy' answer (friend.js ezSet) and an accepted bonus question (talents.js hero) move it up (dir 1), 'hard' down (-1);
+   base = the star level now, max = the top; the weak-rounds count starts again */
+function bandMove(st,key,base,max,dir){st=ensure(st);const e=(st.ad=st.ad||{})[key]||(st.ad[key]={a:0,w:0});const from=Math.max(1,Math.min(max,base+(e.a|0)));
+  const to=Math.max(1,Math.min(max,from+(dir<0?-1:1)));e.a=to-base;e.w=0;st.pt=nowFn();return {from,to};}
 
 /* ---------- "what next?" ----------
    candidate: {skill, step, dom, topic, frontier, ext:{n,acc,lv,due}}  (ext = what another part of the game knows, when the engine has no record)
@@ -15300,7 +15312,7 @@ const S=()=>BIND.state?BIND.state():(BIND._st=ensure(BIND._st));
 const DRILL_IDS=['mm-ten','mm-dbl','mm-comp','mm-skip','mm-pv','wp','ch'];
 const drillCands=st=>DRILL_IDS.map(sk=>({skill:sk,step:'ln-math',dom:'math',topic:sk==='wp'?'word':sk==='ch'?'chal':'mental',frontier:!(st.k[sk]||{}).n,name:PAR[sk]}));
 const candsOf=dom=>BIND.cands?BIND.cands(dom):drillCands(S());
-const core={adjLevel,bandRound,blank,ensure,record,done,start,setLevel,setPrefs,pick,plan,merge,summary,applyPlacement,seen,pickItem,runwayOf};
+const core={adjLevel,bandRound,bandMove,blank,ensure,record,done,start,setLevel,setPrefs,pick,plan,merge,summary,applyPlacement,seen,pickItem,runwayOf};
 return {core,
   /* "what next?" for a domain ('math', a group id, or nothing for anything) */
   next:(dom,o)=>pick(S(),o&&o.cands||candsOf(dom),o),
@@ -15316,6 +15328,7 @@ return {core,
   state:()=>S(),
   adjLevel:(key,base,max)=>adjLevel(S(),key,base,max),
   bandRound:(key,r)=>{const x=bandRound(S(),key,r);BIND.after&&BIND.after();return x;},
+  bandMove:(key,base,max,dir)=>{const x=bandMove(S(),key,base,max,dir);BIND.after&&BIND.after();return x;},
   bind:o=>{Object.assign(BIND,o);},
   seen:(bank,key,ok,helped)=>{if(HELD[bank])HELD[bank].delete(key);const r=seen(S(),bank,key,ok,helped);BIND.after&&BIND.after();return r;},
   pickItem:(bank,items,o)=>{const hd=held(bank);const r=pickItem(S(),bank,items,Object.assign({},o,{held:new Set([...hd.keys(),...((o&&o.held)||[])])}));if(r)hd.set(r.item.k,nowFn());return r;},hash,
