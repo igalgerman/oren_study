@@ -53,7 +53,7 @@ core_conflict_rate = 1.0        # #903: +1 only while conflict rounds per merged
 canary_slot = 1                 # #910: lanes reserved for the canary, outside express and outside the governor count; the canary never waits behind express (0 = off)
 model_start_limit = 6           # #1259/#3674: agent runs per task (every path counts before it runs, kept on disk); at the cap: blocked + diagnosis issue + one planner re-spec, a second failure parks for good; 0 = off. The governor tightens it when over pace
 run_cap_min = 3                 # #3674: the tightest cap the governor sets when over pace
-token_ceiling_mult = 3          # #3674: per-task token ceiling = this x the median tokens of a task merged in the last 7 days (0 = off); tightened x0.75 when over pace
+token_ceiling_mult = 3          # #3674, #3754: per-task token ceiling = max(this x p50, p95, this x p50 of all) of the tasks merged in the last 7 days with the same (effort, model, area) (group of 20+, else (effort, model), (effort), all); 0 = off; x0.75 on the result when over pace
 stall_park_hours = 6            # #3674: the watchdog parks an in-progress task with no state change for this long
 merge_ok_hold = true            # #1259: a PR waiting for the owner's merge-OK is held for its head (no retry loop); false = the old retry next pass
 worktree_prefix = "C:/work/Oren_study/wt-"
