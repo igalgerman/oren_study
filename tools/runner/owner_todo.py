@@ -10,6 +10,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
   fam-switch-on (#2785: the marker file fam_switch_on in the private folder exists)
+  console-login (#3732: the console's own site answers its sign-in start with a redirect to Google = the Google login is set up; asked with no key, no login)
   console-own-site (#3730: console.json points to the console's own site AND >= 1 phone has notifications on there; a count, never a key)
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
   canary-cookie (#3151: the private folder's canary_cookie holds the test device's cookie; present / missing only)
@@ -26,6 +27,7 @@ import argparse, hashlib, json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor   # #2803: the item checks run side by side
 from pathlib import Path
 from urllib.parse import quote
+import urllib.error, urllib.request
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import console_mirror as CM
@@ -93,6 +95,17 @@ def _cf(path):
     try:
         with urllib.request.urlopen(req, timeout=20) as r: return 0, json.loads(r.read().decode("utf-8"))
     except Exception: return 1, None
+
+def _login_probe(url):
+    """#3732 -> (status, Location) of GET url WITHOUT following the redirect; (0, "") when there is no answer. Replaced by a fake in tests."""
+    CM.TGD.http("console login probe")
+    class _No(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k): return None
+    try:
+        with urllib.request.build_opener(_No).open(urllib.request.Request(url, headers={"user-agent": "owner-todo"}), timeout=10) as r: return r.status, r.headers.get("location", "")
+    except urllib.error.HTTPError as e: return e.code, e.headers.get("location", "")
+    except Exception: return 0, ""
+
 
 def run_check(check, repo, ctx):
     """-> True (done) | False (missing) | None (could not tell: the item stays open) | 'unknown' (owner confirms)."""
@@ -169,6 +182,12 @@ def run_check(check, repo, ctx):
             return None if p.returncode or not p.stdout.strip().isdigit() else since > int(p.stdout.strip())
         if name == "drop-key-stored":  # #2420: the marker file that 2415_drop_key.py writes exists
             return (Path(__import__("playlog").HOME) / "drop_key_stored").is_file()   # the private data folder, as tools/playlog.py
+        if name == "console-login":  # #3732: the sign-in start of the console's own site redirects to Google (the redirect is not followed; no key, no cookie, nothing about the owner is sent)
+            try: c = json.loads(CM.CONF.read_text(encoding="utf-8"))
+            except (OSError, ValueError): return False
+            if not (c.get("old_url") and c.get("url") and c["old_url"].rstrip("/") != c["url"].rstrip("/")): return False
+            code, loc = _login_probe(c["url"].rstrip("/") + "/api/console/auth/start")
+            return None if not code else code == 302 and loc.startswith("https://accounts.google.com/")
         if name == "console-own-site":  # #3730: console.json points to the console's own site (old address kept as old_url) AND the owner turned notifications on THERE (>= 1 subscription on the new site: he opened the new address on his phone); a count only, never a key; the new site unreadable = stays open
             try: c = json.loads(CM.CONF.read_text(encoding="utf-8"))
             except (OSError, ValueError): return False

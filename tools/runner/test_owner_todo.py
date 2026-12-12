@@ -113,6 +113,17 @@ assert T.run_check("console-own-site", "o/a", ctx()) is False and _pc["urls"][-1
 _pc["n"] = 1; assert T.run_check("console-own-site", "o/a", ctx()) is True, "one phone subscribed on the new site: done"
 _pc["code"] = 500; assert T.run_check("console-own-site", "o/a", ctx()) is None, "the new site unreadable: stays open"
 T.CM.CONF, T.CM.http = _CM_conf, _CM_http
+# #3732: console-login = the console's own site answers its sign-in start with a redirect to Google (the login is set up); asked with no key and no login, redirect not followed
+_cj.write_text(json.dumps({"url": "https://old.test", "push_key": "p"})); _lp = {"urls": [], "ans": (302, "https://accounts.google.com/o/oauth2/v2/auth?client_id=x")}; _CM_conf2 = T.CM.CONF; T.CM.CONF = _cj
+T._login_probe = lambda u: (_lp["urls"].append(u) or _lp["ans"])
+assert T.run_check("console-login", "o/a", ctx()) is False and not _lp["urls"], "the console is not on its own site yet: nothing is asked"
+_cj.write_text(json.dumps({"url": "https://new.test", "old_url": "https://old.test", "read_key": "RK"}))
+assert T.run_check("console-login", "o/a", ctx()) is True and _lp["urls"][-1] == "https://new.test/api/console/auth/start", "start redirects to Google: done"
+_lp["ans"] = (503, ""); assert T.run_check("console-login", "o/a", ctx()) is False, "the site says login is off: stays open"
+_lp["ans"] = (302, "https://evil.test/"); assert T.run_check("console-login", "o/a", ctx()) is False, "a redirect somewhere else is not Google"
+_lp["ans"] = (0, ""); assert T.run_check("console-login", "o/a", ctx()) is None, "no answer: unknown, stays open"
+T.CM.CONF = _CM_conf2
+_i = _seed["console-login-3732"]; assert _i["issue"] == 3732 and _i["check"] == "console-login" and "3732_console_login.py" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3, "the owner to-do card: the script is its step, at most three steps, a done check"
 # #2635: cf-read-token = the file cf_read.token in the private folder holds a token (fake value)
 _cf = Path(tempfile.mkdtemp(prefix="cf-")); _PL.HOME = _cf
 assert T.run_check("cf-read-token", "o/a", ctx()) is False, "no file: missing"
