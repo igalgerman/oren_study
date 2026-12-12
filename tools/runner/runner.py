@@ -729,11 +729,11 @@ def pr_issues(body):
     """Pure (#636): the issues a PR body names with Fixes/Closes/Resolves/Refs/Part of #n (#3060) (a batch PR names several), in order."""
     return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|part\s+of)\s*:?\s+(?:#|" + re.escape(REPO) + r"#)(\d+)", body or "")]   # #843: also `Fixes: #n` and the full ref
 
-def gate_refusal(body, check):
+def gate_refusal(body, check, pr=None, head=None):
     """Pure (#636): check(n) -> none|open|closed|error (owner_q.merge_state). An owner-gated issue whose gate is CLOSED, or an
     unreadable gate, refuses the merge ('' = fine). #557 was merged while the owner's #64 question was unanswered."""
     for n in pr_issues(body):
-        st = check(n)
+        st = check(n) if pr is None else check(n, pr, head)     # #3520: the approver gate needs the PR and head
         if st == "closed": return f"the owner gate of #{n} is CLOSED (`owner_q.py gate #{n}`: no owner_q answer yet)"
         if st not in ("none", "open"): return f"cannot read the owner gate of #{n}"
     return ""
@@ -741,6 +741,9 @@ def gate_refusal(body, check):
 def _gate(n):
     import owner_q; return owner_q.merge_gate(n)
 GATE = _gate          # tests swap in a fake
+def _gate_approved(n, pr=None, head=None):
+    import owner_q; return owner_q.merge_gate(n, approver_ok=True, pr=pr, head=head)   # #3520
+GATE_APPROVED = _gate_approved          # tests swap in a fake
 
 def unreadable_gate(why):
     """Pure (#908): True when merge_block's refusal only means 'the gate could not be read' (never a reason to BLOCK)."""
@@ -921,7 +924,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     eff, bad = effective_labels(with_patches(pr, d, log), lambda n: ISSUE_LABELS(n, log), log)   # #1390: the issue's no-automerge / owner-merge and Tier R paths count without a PR label
     if bad: return bad
     d["labels"] = eff; js = json.dumps(d)
-    allow = False
+    allow = False; by_approver = False
     if merge_ok_labels(d.get("labels")):                        # #904: Tier R: only the owner's merge-OK for THIS head lets it through
         head = sha or d.get("headRefOid") or ""
         st = MERGE_OK(pr, head, pr_issues(body))
@@ -929,7 +932,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         allow = st == "open"
         if not allow and AUTO_OK(pr, head, d) and model_gate_cleared(pr, head, pr_issues(body)) and not owner_question_open_or_answered(pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card; #2837: not when an owner question gates the issue (an answer to another question is no merge-OK)
         if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
-            allow = True
+            allow = by_approver = True
     elif merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
@@ -938,7 +941,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     if why: return why
     why = stack_refusal(pr_issues(body))                         # #3047: a PR stacked on a blocker's unmerged PR waits for it
     if why: return why
-    return gate_refusal(body, GATE)
+    return gate_refusal(body, GATE_APPROVED, pr, sha or d.get("headRefOid") or "") if by_approver else gate_refusal(body, GATE)   # #3520: an approver-approved head ignores an unanswered merge-OK card of an older head
 
 def checks_green(checks):
     """Pure (#904): `gh pr checks --json name,bucket` -> True when there are checks and every one passed (or was skipped)."""
@@ -4852,7 +4855,7 @@ def mech_update(pr, br, log=None):
         if new and not rc and old_head:                          # #1784: main merged forward and none of the PR files changed: the verdict and the merge-OK stay (no new card, no model)
             try:
                 git = lambda a: run(["git", *a], cwd=wt)
-                if mechsync.pr_files_unchanged(git, old_head, new, f"{REMOTE}/{BRANCH}"):
+                if mechsync.pr_files_unchanged(git, old_head, new, f"{REMOTE}/{BRANCH}") or mechsync.pr_diff_unchanged(git, old_head, new, f"{REMOTE}/{BRANCH}"):      # #3596: main may change other lines of a PR file
                     import merge_ok
                     if merge_ok.carry(pr, old_head, new): log_to(log, f"[runner] #1784 #{pr}: main merged forward, PR files unchanged: merge-OK of {old_head[:7]} carries to {new[:7]}")
             except Exception as e: log_to(log, f"[runner] #1784 #{pr}: carry skipped ({e!r})")
@@ -6064,11 +6067,11 @@ def run_pass():
         cf = bool(rdy) and all("core" in i["labels"] for i in rdy) and core_held() >= core_limit_now()
         rs = reason.classify(gv, len(rdy), dict(REFUSED), list(SKIPPED), diskwatch.stop_text(diskwatch.free_gb_now(), CFG) if diskwatch.stop_lanes_now(RUNS) else "",
                              dw, pw, reason.pc_blocks(pcload.busy(RUNS), LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state())), cf,      # #3136: PC-LOAD only for a wanted local start
-                             busy=len(busy), picked=picked, dropped=dropped, results=results)      # #3206: the pass's own lane count (#3062) and what emptied the picks
+                             busy=len(busy), picked=picked, dropped=dropped, results=results, busy_list=lane_count.busy_kinds(busy, issues, RUNS, time.time()) if busy and all(isinstance(n, int) for n in busy) else None)      # #3206: the pass's own lane count (#3062) and what emptied the picks
         line += f" | starts nothing: {rs['code']}: {rs['text']}"
     log_line(f"{now()} {line}")
     if not DRY:
-        import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, rs.get("text") or "no ready issue could start", code=rs.get("code", ""), issues=rs.get("issues", []))      # #2276: ready count + idle cause for board.json; #2747: + code
+        import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, rs.get("text") or "no ready issue could start", code=rs.get("code", ""), issues=rs.get("issues", []), picked=picked, dropped=dropped, free=max(0, gv["lanes"] - len(busy)) if isinstance(gv.get("lanes"), int) else None)      # #2276, #3643: ready count + idle cause for board.json; #2747: + code
     notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)   # #279, #1513
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0

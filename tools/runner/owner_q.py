@@ -13,6 +13,7 @@ Usage:
   python tools/runner/owner_q.py replace <KEY> "<question>"      # #2589: retire an open card (ANSWERED record) and post a new one for its window, same gates
   python tools/runner/owner_q.py drop <KEY> "<reason>"           # #1117: remove one pending (unposted) question and log why; flush_pending also drops those of closed issues
   python tools/runner/owner_q.py archive [--apply]               # #912: move answered questions older than a month out of the pinned issue (dry-run without --apply)
+  python tools/runner/owner_q.py notgate <KEY> "<reason>"       # #3607: mark a card as NOT a gate card (an answer recorded on the wrong card): it counts for no gate; the answer stays as history; unknown key or a merge-ok / approver-reject card = exit 2
   python tools/runner/owner_q.py gate <#n>                      # #608: the owner's answers for issue n (exit 0 = gate open, 1 = closed)
   python tools/runner/owner_q.py gate <project|owner/repo>#<n>  # #977: the same for issue n of another console project's repo
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
@@ -257,15 +258,32 @@ def local_chat():
 
 ANSWER_REACTIONS = ("THUMBS_UP", "THUMBS_DOWN")     # #2980: any other reaction (EYES, CONFUSED, ...) is not an answer: it neither opens the gate nor changes an earlier yes or no
 
+NOTGATE_RE = re.compile(r"(?m)^\s*NOTGATE owner-q:([0-9a-f]{12})\b")
+
+def notgate_body(key, reason):
+    """#3607: the visible record that card `key` is not a gate card (written by the App bot only, like ANSWERED)."""
+    return f"NOTGATE owner-q:{key} {reason}".strip() + "\n" + MARK
+
+def is_protected_card(body):
+    """#3607: a merge-ok card (machine marker) or an approver-reject card (merge_ok.WHY_REJECTED) is a real gate: NOTGATE never applies to it."""
+    import merge_ok as MO
+    return bool(MERGE_MARK_RE.search(body or "") or MO.WHY_REJECTED in (body or ""))
+
+def notgate_keys(question_comments):
+    """Pure (#3607): keys of the cards marked not-a-gate by an App-bot NOTGATE record; a merge-ok or approver-reject card is never in it."""
+    protected = {m[1] for c in question_comments or [] if (m := KEY_RE.search(c.get("body") or "")) and is_protected_card(c.get("body"))}
+    return {k for c in trust.only(question_comments) if trust.answer_ok(c) for k in NOTGATE_RE.findall(c.get("body") or "")} - protected
+
 def gate(n, issue_comments, question_comments, local=None):
     """Pure (#608): the owner's answers to the owner questions about issue n, oldest first (#2965: by the time of each answer, across records,
     chat, local chat and reactions); [] = the owner gate is closed.
     A #n question = asked from #n's window, or one that gates #n (#630, any window).
     Counts only an answer record on issue n with the key of a #n question in the questions issue, or a reaction on that question."""
     keys, items = {}, []                              # items: (time, answer, is_reaction) in source order
+    ng = notgate_keys(question_comments)              # #3607: a card marked not-a-gate is no card of any gate
     for c in trust.only(question_comments):
         b = c.get("body") or ""; m = KEY_RE.search(b)
-        if m and (re.search(rf"\*\*#{n}\*\*", b) or n in gates_of(b)): keys[m[1]] = c   # #630: or it gates #n
+        if m and m[1] not in ng and (re.search(rf"\*\*#{n}\*\*", b) or n in gates_of(b)): keys[m[1]] = c   # #630: or it gates #n
     for c in issue_comments or []:                   # #800: an answer record counts only from the App bot (or the owner login before trust_since)
         if not trust.answer_ok(c): continue
         r = record_answer(c.get("body"))
@@ -336,14 +354,26 @@ def yes_gate(n):
 class GateUnreadable(Exception):
     """#1679: the gate child failed or could not be decoded: callers say 'could not be read', never 'CLOSED'."""
 
-def merge_state(n, issue_comments, question_comments, local=None):
+def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts; a plain worker question (access, how-to) does not. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
     'hold' parks the issue anyway, 'merge-safe' merges by design."""
     if issue_comments is None or question_comments is None: return "error"
-    gq = [c for c in question_comments if KEY_RE.search(c.get("body") or "") and n in gates_of(c.get("body"))]   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
+    ng = notgate_keys(question_comments)               # #3607
+    gq = [c for c in question_comments if (m := KEY_RE.search(c.get("body") or "")) and m[1] not in ng and n in gates_of(c.get("body"))]   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
     qs = [c for c in gq if f"`review-{n}`" not in (c.get("body") or "")]
     if not qs: return "none"
+    if approver_ok and pr is not None and head:     # #3520: the Opus approver approved the current head: an unanswered merge-OK card of the SAME PR and an OLDER head (not carried forward to this head) is no gate; the current head's card, a no, or any other open owner question still is
+        import merge_ok as MO
+        keep = MO.chain(pr, head, MO.carry_map())
+        def _old(c):
+            m = MO.MARK_RE.search(c.get("body") or "")
+            return bool(m) and m[1] == str(pr) and m[2] != head and m[2] not in keep
+        other = [c for c in qs if not _old(c)]
+        ans = gate(n, issue_comments, question_comments, local)
+        if not other and not ans: return "none"
+        if other and not approved(gate(n, issue_comments, other, local)): return "closed"
+        return "open" if approved(ans) or not ans else "closed"
     # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
     # #2114: the answer may sit on a question with only the '**#n**' header (no gates marker): match like gate() does, on all questions
     return "open" if approved(gate(n, issue_comments, question_comments, local)) else "closed"     # #2838: a 'no' / 'not now' keeps the held work held
@@ -374,10 +404,10 @@ def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
         if i + 1 < len(tries): sleep(backoff[min(i, len(backoff) - 1)] if backoff else 0)
     return ics, qcs
 
-def merge_gate(n, **kw):
+def merge_gate(n, approver_ok=False, pr=None, head=None, **kw):
     """#636: merge_state of issue n read from GitHub (the questions issue + issue n). #908: reads retried before 'error'."""
     ics, qcs = gate_read(n, **kw)
-    return merge_state(n, ics, qcs, local_chat())
+    return merge_state(n, ics, qcs, local_chat(), approver_ok=approver_ok, pr=pr, head=head)
 
 def open_questions(comments):
     """Pure: unanswered question comments, oldest first -> [{key, window, text, en, url}]. en = the English original (the body() fold), else ''."""
@@ -503,7 +533,7 @@ READ_TRIES = 3                                       # #2093: a failed GraphQL r
 
 def _read_retry(call, args, tries=None):
     """#2093: call('api', *args) up to READ_TRIES times with a short sleep; each failure logs the gh return code and the first line of stderr once. -> (rc, text) of the last try."""
-    tries = tries or READ_TRIES
+    tries = 1 if ghcache.tick_cap() else (tries or READ_TRIES)      # #3632: inside a watchdog tick one try, no 1 s + 2 s sleeps (the next loop retries)
     for i in range(tries):
         rc, txt = call("api", *args)
         if not rc: return rc, txt
@@ -534,8 +564,12 @@ def comments(n, gh=None, why=None):
     LAST_WHY = ""
     hit = _cached(n)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
+    if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
+        LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
+        if why is not None: why.append(LAST_WHY)
+        return None
     call = gh or GH
-    if _is_real_gh(call): call = _api                 # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
+    if _is_real_gh(call): call = _api               # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
     owner, name = repo_now().split("/", 1)
     out, cur = [], ""
     for _ in range(MAX_PAGES):
@@ -794,7 +828,6 @@ def _busy_text(why=None):
     kind = "GitHub is busy (rate limit)" if re.search(r"rate limit|secondary|abuse", why, re.I) else "GitHub refused it"
     return f"{kind} ({why}): queued, the watchdog posts it within a minute or two"
 
-MERGE_MARK_RE = re.compile(r"merge-ok PR #\d+ head [0-9a-f]{40}")      # the machine marker of a merge card (merge_ok.MARK_RE)
 def _bare(q): return re.sub(r"^\s*QUESTION:\s*", "", q or "").strip()
 
 def replace(key, question, tail="", gh=None, gates=()):
@@ -803,7 +836,7 @@ def replace(key, question, tail="", gh=None, gates=()):
     q = next((x for x in (open_list(gh) or []) if x["key"] == key), None)
     if not q: return None, f"no open card with key {key}"
     window = q["window"]
-    question = _bare(question) if MERGE_MARK_RE.search(question or "") else "QUESTION: " + _bare(question)      # #3015: a merge card keeps its own first words (a QUESTION: prefix made merge_ok.is_merge_ok False)
+    question = _bare(question) if __import__("merge_ok").MARK_RE.search(question or "") else "QUESTION: " + _bare(question)      # #3015: a merge card keeps its own first words (a QUESTION: prefix made merge_ok.is_merge_ok False)
     if non_decision(question, window) or not _bare(question):
         return Refused(""), "the new text is no owner decision (empty or placeholder); old card kept"
     if key_of(window, question) == key: question += "\n(card re-posted)"      # same text -> same key: salt it so the dedup does not return the old card
@@ -830,6 +863,15 @@ def mark_answered(key, answer="", gh=None):
     with ghcache.quick(LONG_S):                       # #912: answer-record write, longer timeout
         n = find_issue(gh)
         return bool(n) and post_or_queue(n, f"ANSWERED owner-q:{key} {answer}".strip() + "\n" + MARK, gh)
+
+def mark_notgate(key, reason, gh=None):
+    """#3607: record (as the App, like ANSWERED) that card `key` is not a gate card. None = unknown key (nothing written), True = posted, False = queued."""
+    with ghcache.quick(LONG_S):
+        n = find_issue(gh)
+        cs = comments(n, gh) if n else None
+        cards = [c for c in question_comments(gh) or [] if (m := KEY_RE.search(c.get("body") or "")) and m[1] == key]
+        if cs is None or not cards or any(is_protected_card(c.get("body")) for c in cards): return None   # unknown key, or a merge-ok / reject card: refused, nothing written
+        return post_or_queue(n, notgate_body(key, reason), gh)
 
 def post_app(n, text, gh=None):
     """#800: an owner-answer record / ANSWERED line is written ONLY by the App bot. gh=None: R.gh as the App with no owner fallback
@@ -1063,6 +1105,11 @@ def main(argv):
     if len(argv) in (2, 3) and argv[0] == "answered":
         ok = mark_answered(argv[1], argv[2] if len(argv) == 3 else "")
         print("marked answered" if ok else "could not mark now (no App token or gh failed): queued, the watchdog posts it as the App"); return 0 if ok else 1
+    if argv[:1] == ["notgate"]:                              # #3607: owner_q.py notgate KEY "reason"
+        if len(argv) != 3 or not re.fullmatch(r"[0-9a-f]{12}", argv[1]) or not argv[2].strip(): print('usage: owner_q.py notgate <KEY> "<reason>"'); return 2
+        r = mark_notgate(argv[1], argv[2].strip())
+        if r is None: print(f"unknown card key {argv[1]}: nothing written"); return 2
+        print("marked not a gate card" if r else "queued: the watchdog posts it as the App"); return 0
     if argv[:1] == ["sweep"] and set(argv[1:]) <= {"--apply"}:          # #2379: python3 tools/runner/owner_q.py sweep [--apply]: close open cards that are no owner decision
         r = sweep("--apply" in argv)
         print("unreadable, retry" if r is None else (f"{len(r)} card(s) not an owner decision: " + " ".join(r) if r else "no open card is a non-decision")); return 1 if r is None else 0
