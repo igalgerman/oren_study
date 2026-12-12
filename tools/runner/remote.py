@@ -128,9 +128,8 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     fixed = [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
     task = cap_prompt(task, task_budget(fixed))                  # #2570: a long prompt is capped to what is left of the whole command line, never refused
     task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
-    if not desk:                                                 # #1259: every issue start counts; at the limit nothing starts (the issue is parked)
-        try: starts.take(n, name)
-        except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
+    try: starts.take(n, name)                                    # #1259: every issue start counts, a named one too (approver-<pr>, test-<n>: #3674); take() skips a desk (n is no issue number)
+    except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([*fixed, task])                                # model: #303
     if rc:

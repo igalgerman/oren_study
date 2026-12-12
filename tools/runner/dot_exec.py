@@ -6,7 +6,7 @@
  - ADD TASK: the `add_task` op (tools/file.py: duplicate check, label needs-triage, never owner-order); the answer is its link.
  - a hard stop (money, secrets, force push, merge, gate records, settings...) is refused with the reason, in code (dot_ops.hard_stop) and alarms the inspector once.
  - no owner word: nothing here carries a sender id, so no owner answer or order can come from a dot request."""
-import re, sys
+import json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dot_ops as D
@@ -14,11 +14,70 @@ import dot_ops as D
 # #2356: an ADD TASK that names the owner, a priority, an approval or a decision is not a plain track-this ask: the inspector must see it (it is still filed).
 OWNER_WORDS = re.compile(r"\b(owner|priority|prioriti[sz]e|urgent|P[0-3]|approv\w*|decision|decide|decid\w*)\b", re.I)
 VERB = re.compile(r"(ASK|STATUS|ADD TASK)(?:\s+(\S.*))?", re.S)
+# #3352 typed verbs: each runs the matching dot_ops op, the answer is FACTORY OK|NO, no inspector turn. Text: (op, usage, parser of the text -> args | None)
+UNTRUSTED = "(untrusted text from the Dot) "
+def _num(t): return int(t) if t.isdigit() else None
+def _issue_text(t):
+    p = t.split(None, 1); return {"number": _num(p[0]), "text": UNTRUSTED + p[1]} if len(p) == 2 and _num(p[0]) is not None else None
+def _issue_label(t):
+    p = t.split(); return {"number": _num(p[0]), "label": p[1]} if len(p) == 2 and _num(p[0]) is not None else None
+def _tell(t): return {"text": UNTRUSTED + t} if t else None
+def _ask_owner(t):
+    p = [x.strip() for x in t.split("|")]; head = p[0].split() if p else []
+    return {"window": head[0], "keep": head[1], "why": p[1], "question": p[2]} if len(p) == 3 and len(head) == 2 and p[1] and p[2] else None
+def _todo(t):
+    p = [x.strip() for x in t.split("|")]
+    if not 3 <= len(p) <= 5 or not all(p[:3]): return None
+    a = {"project": p[0], "title": p[1], "steps": p[2]}
+    if len(p) > 3 and p[3]: a["why"] = p[3]
+    if len(p) > 4 and p[4]: a["why_you"] = p[4]
+    return a
+def _none(t): return {} if not t else None
+def _card(t): return {"number": _num(t)} if _num(t) is not None else None
+def _ci(t): return {} if not t else {"number": _num(t)} if _num(t) is not None else None
+TYPED = {"COMMENT": ("issue_comment", "COMMENT <issue> <text>", _issue_text), "LABEL": ("issue_label", "LABEL <issue> <label>", _issue_label),
+         "UNLABEL": ("issue_unlabel", "UNLABEL <issue> <label>", _issue_label), "TELL ORCHESTRATOR": ("task_orchestrator", "TELL ORCHESTRATOR <text>", _tell),
+         "TELL EXECUTOR": ("task_executor", "TELL EXECUTOR <text>", _tell), "ASK OWNER": ("ask_owner", "ASK OWNER <window> <keep> | <why> | <question>", _ask_owner),
+         "TODO ADD": ("owner_todo_add", "TODO ADD <project> | <title> | <steps> [| <why> [| <why_you>]]", _todo),
+         "CI": ("ci_state", "CI [<pr>]", _ci), "CARD": ("task_card", "CARD <issue>", _card), "BUGS": ("open_bugs", "BUGS", _none),
+         "QUESTIONS": ("owner_questions_open", "QUESTIONS", _none), "USAGE": ("usage_line", "USAGE", _none), "THROUGHPUT": ("throughput", "THROUGHPUT", _none),
+         "CUTOVER": ("cutover_state", "CUTOVER", _none)}
+TYPED_RE = re.compile("(" + "|".join(sorted((re.escape(k) for k in TYPED), key=len, reverse=True)) + r")(?:\s+(\S.*))?", re.S)
+ALARM_EVERY = 3600       # one inspector alarm per refusal kind and hour
+
+def _alarm_once(kind, alarm, home, now):
+    import tiers as TI
+    p = TI.home(home) / "audit" / "dot_exec_alarm.json"
+    try: seen = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError): seen = {}
+    if not isinstance(seen, dict): seen = {}
+    if now - seen.get(kind, 0) < ALARM_EVERY: return False
+    seen[kind] = now
+    try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(seen), encoding="utf-8")
+    except OSError: pass
+    alarm(f"DOT REQUEST REFUSED (#3352): a typed verb hit {kind}; see the private audit log"); return True
+
+def typed(m, call, alarm, home, clock):
+    """-> ('ok'|'no', text). The refusals (wrong arguments, hard stop) are one audit line each, never the text."""
+    verb, text = m[1], " ".join((m[2] or "").split()); op, usage, parse = TYPED[verb]
+    args = parse(text)
+    if args is None:
+        D._audit(op, {}, "refused", "wrong arguments", home, clock()); _alarm_once("wrong_arguments", alarm, home, clock())
+        return "no", _line("wrong arguments: use " + usage)
+    kind = D.hard_stop(op, args)
+    if kind:
+        D._audit(op, args, "denied", "hard stop " + kind, home, clock()); _alarm_once(kind, alarm, home, clock())
+        return "no", _line(D.DENIED_MSG.format(kind=kind))
+    r = call(op, args)
+    return ("ok", _line(r["out"] or "done")) if r["ok"] else ("no", _line(r["out"] or r["reason"]))
+
 ANSWER_MAX = 500          # the snapshot text is a few short parts, #2279
 
 def _line(s): return " ".join(str(s).split())[:ANSWER_MAX]
 
-def execute(body, call=None, alarm=None, rid=None, home=None):
+def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time):
+    t = TYPED_RE.fullmatch((body or "").strip())
+    if t: return typed(t, call or D.call, alarm or (lambda msg: D._run(["hc", "send", "inspector", msg])), home, clock)      # #3352
     m = VERB.fullmatch((body or "").strip())
     if not m: return None
     verb, text = m[1], " ".join((m[2] or "").split())

@@ -1220,3 +1220,53 @@ dl = G.DIRTY.read_text(encoding="utf-8")
 assert "@issue" in dl and "@pr" not in dl, dl
 G.read_allowed = _ra
 print("ok #2290 issue reads and writes by REST, no GraphQL")
+
+# ---------- #3643: partial GraphQL error (rc 1 + data + errors) keeps the data; a real failure raises ----------
+_data = {"repository": {"open": {"nodes": [], "pageInfo": {}}, "closed": {"nodes": []}}, "game": None, "rateLimit": {"cost": 1}}
+_partial = json.dumps({"data": _data, "errors": [{"type": "NOT_FOUND", "path": ["game"], "message": "Could not resolve to a Repository"}]})
+_r = G._query(lambda cmd: (1, _partial), True)
+assert "open" in _r, _r
+_le = G.last_error(); assert "Could not resolve" in _le and "rateLimit" not in _le and len(_le) <= 200, _le
+# real gh output: JSON on stdout, then a `gh: ...` stderr line (runner.run appends it)
+_real = _partial + "\ngh: Could not resolve to a Repository with the name 'x/y'."
+_r = G._query(lambda cmd: (1, _real), True); assert "open" in _r, _r
+_le = G.last_error(); assert "Could not resolve" in _le and "rateLimit" not in _le and not _le.endswith("'x/y'."), _le
+try: G._query(lambda cmd: (1, json.dumps({"data": None, "errors": [{"message": "boom"}]})), True); assert False, "must raise"
+except RuntimeError as e: assert "boom" in str(e), e
+try: G._query(lambda cmd: (1, "HTTP 502"), True); assert False, "must raise"
+except RuntimeError as e: assert "502" in str(e)
+# stale-cache alarm: quiet under 15 min, ONE line after, names the last error, re-arms when fresh
+_st = {}
+assert G.stale_alarm(_st, NOW - 600, NOW, "x") is None
+_m = G.stale_alarm(_st, NOW - 7200, NOW, "err text"); assert "120 min" in _m and "err text" in _m, _m
+assert G.stale_alarm(_st, NOW - 7200, NOW + 60, "err text") is None, "one per episode"
+assert G.stale_alarm(_st, NOW, NOW + 120) is None and not _st
+print("ok #3643 partial GraphQL error and stale-cache alarm")
+
+# ---------- #3643 (reopened): RESOURCE_LIMITS_EXCEEDED answer: null nodes never raise, never wipe good cached entries ----------
+G.refresh(fake_gh, now=NOW + 300)                                       # good cache first: PR 20 with its comment
+_good = G.load(); assert _good["prs"][0]["comments"], _good["prs"][0]
+_pr_cut = {**PRS[0], "comments": None}                                  # GitHub refused the comments of this PR: comments null
+_limit = {"data": {"repository": {"open": conn([OPEN[0], None, {**OPEN[1], "comments": None}]), "closed": conn([None] + CLOSED),
+                                  "prs": {"nodes": [None, _pr_cut, {**PRS[1], "comments": {"nodes": None}}]}, "openPrs": {"totalCount": 1}, "refs": conn(REFS)}},
+          "errors": [{"type": "RESOURCE_LIMITS_EXCEEDED", "path": ["game", "prs", "nodes", 5, "comments", "nodes"], "message": "Resource limits for this query exceeded " + "x" * 400}]}
+def limit_gh(cmd):
+    if cmd[:3] == ["gh", "api", "graphql"]: return 1, json.dumps(_limit) + "\ngh: Resource limits for this query exceeded"
+    return fake_gh(cmd)
+c = G.refresh(limit_gh, now=NOW + 360)                                  # must not raise
+_p20 = [p for p in c["prs"] if p["number"] == 20][0]
+assert _p20["comments"] and _p20["comments"][0]["body"] == "VERDICT: PASS", "good cached comments kept: " + str(_p20)
+_i8 = [i for i in c["open"] if i["number"] == 8][0]
+assert "_nocomments" not in _i8 and _i8["comments"] == [], _i8
+_new = G._heal([G._flat({**OPEN[1], "number": 99, "comments": None})], _good["open"])[0]
+assert _new.get("comments_cut") and "_nocomments" not in _new, "never cached + refused -> cut -> real read"
+assert [i["number"] for i in c["closed"] if i["number"] == 7], c["closed"]
+_le = G.last_error(); assert "RESOURCE_LIMITS" in _le and len(_le) <= 200 and "VERDICT" not in _le, _le
+# the query itself stays light: PR comments last:10, files first:50
+assert "comments(last:10)" in G._PRS and "files(first:50)" in G._PRS, G._PRS
+print("ok #3643 RESOURCE_LIMITS_EXCEEDED answer shape")
+
+# #3643 review: a null entry INSIDE comments.nodes never reaches the cache (readers call .get on every comment)
+_fc = G._flat({**PRS[0], "comments": {"totalCount": 2, "nodes": [None, {"body": "VERDICT: PASS", "createdAt": "2026-11-26T10:50:00Z", "author": {"login": "o"}}]}})
+assert None not in _fc["comments"] and len(_fc["comments"]) == 1 and _fc.get("comments_cut"), _fc["comments"]
+print("ok #3643 null entry inside comments.nodes")
