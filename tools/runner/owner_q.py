@@ -420,7 +420,8 @@ def open_questions(comments):
         src = re.search(r"חלון `([^`]+)`", b)                       # #220: the asking window (remote-<n> gets its answer sent)
         window = (w[1] or w[2]) if w else ""
         en = re.search(r"<details><summary>English original</summary>\s*(.*?)\s*</details>", b, re.S)   # #1233: the factory board shows this line
-        out.append({"key": m[1], "window": window, "source": src[1] if src else window,
+        mk = re.search(r"merge-ok PR #(\d+) head ([0-9a-f]{40})", b)           # #3553 the machine marker of a merge-OK card (exact PR and head), so the Dot route binds a yes to it
+        out.append({"key": m[1], "window": window, "source": src[1] if src else window, **({"mark": [int(mk[1]), mk[2]]} if mk else {}),
                     "text": q[1].strip() if q else "", "round": (ROUND_RE.search(b) or [""])[0].strip(), "en": en[1].strip() if en else "", "gates": gates_of(b), "url": c.get("url", ""), "at": c.get("createdAt", "")})
     return out
 
