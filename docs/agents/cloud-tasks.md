@@ -94,16 +94,16 @@ HANDOFF-ORCHESTRATOR:
 (#2434, owner decision 5 Dec: A) NOT a claude.ai scheduled task: a session cannot create one (the API refuses with 401) and the cloud has no play-log key. The watchdog
 (`tools/runner/game_retro.py`, step `game_retro_tick`) starts ONE headless read-only Opus run (effort medium) on the PC at 23:30 Asia/Jerusalem, after the Factory retro.
 The run reads the private play summaries (`python3 tools/playlog.py day <date>`, play-review skill) and the FULL report goes ONLY to the private drop `game-retro-<date>`
-(`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment), readable by the inspector with the Dot read key. No GitHub issue, no Slack with data (play data never goes to GitHub, #786).
-The inspector files the action items as neutral tasks (`tools/file.py`) and tells the owner or Roy only what they need. A failed run is retried every 6 h.
+(`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment), readable by the inspector with the Dot read key; the same report is saved under the private `HOME/reports/` (outside the repo). No GitHub issue for the report itself, no Slack with data (play data never goes to GitHub, #786).
+The report ends with at most 3 closed-form lines `ACTION: <check id> | <area id> | <kind>`; Python (`game_health_file.file_report`, #3305) files each valid line as a neutral task through `tools/file.py` (duplicate check, at most 3 new issues a day shared with the game-health red filer); a line that does not fit the closed lists is dropped and never reaches GitHub; no ACTION line = nothing filed. A failed run is retried every 6 h.
 No report in the drop 26 h after the last report's 23:30 slot (or after the watchdog first saw the step; never while a run is going) = a watchdog alarm `GAME-RETRO-IDLE` to the orchestrator/inspector (never the owner).
 Evidence of a run: the watchdog.log line `game retro <date>: the report is in the private drop game-retro-<date>` and `tools/runner/.runs/game_retro.json` (`last_drop`, `last_date`).
 The weekly game health (#1851) runs the same way, see the next section.
 
 ## Game health weekly
-(#1851, owner decision 5 Dec: A) NOT a claude.ai scheduled task, no GitHub issue. The watchdog (`tools/runner/game_health_weekly.py`, step `game_health_weekly_tick`) starts ONE headless
+(#1851, owner decision 5 Dec: A) NOT a claude.ai scheduled task, no GitHub issue for the report. The watchdog (`tools/runner/game_health_weekly.py`, step `game_health_weekly_tick`) starts ONE headless
 read-only Opus run (effort high, a fresh session) on the PC every Sunday 20:30 Asia/Jerusalem; this section is its prompt (the design is `docs/design/1069-game-health.md` section 9).
-The FULL report goes ONLY to the private drop `game-health-<date>` (`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment) for the inspector. Play data never goes to GitHub (#786).
+The FULL report goes ONLY to the private drop `game-health-<date>` (`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment) and to the private `HOME/reports/` (outside the repo). Play data never goes to GitHub (#786). Its ACTION lines (step 5) are filed by Python (#3305).
 A failed run is retried every 6 h. No report in the drop by Monday 12:00 = ONE alarm `GAME-HEALTH-WEEKLY-MISSING` to the orchestrator/inspector (never the owner, #899); a week with a report sends no 'silent' note.
 Evidence of a run: the watchdog.log line `game health weekly <week>: the report is in the private drop game-health-<date>` and the runner state file `game_health_weekly.json` in `.runs` (`last_drop`, `last_date`).
 You are the WEEKLY GAME-HEALTH VERIFIER of the study game. Read-only: never edit, merge, label, close or open anything. Say 'the kid', never the real name.
@@ -111,12 +111,12 @@ You are the WEEKLY GAME-HEALTH VERIFIER of the study game. Read-only: never edit
 2. For each flag read its raw events (`python3 tools/playlog.py day <date> --all`, the private play log) and answer ONE question per flag: is this a real problem in the game,
    or an artefact (a test device, a parent playing, a sleeping tab)? Answer `confirmed` or `dismissed`.
 3. Your output is the report: English, with details allowed (it goes only to the private drop), and ONE paragraph of Hebrew for the owner with no numbers (the #1172 / #784 shape: findings,
-   recommendation, proposals NOT filed).
+   recommendation).
 4. Include exactly ONE line, on its own line:
    `RESULT: GAME HEALTH <ISO week, e.g. 2026-W49> confirmed: <ids>; dismissed: <ids>`
    Ids only: a check id (`E1`) or `check/area` (`E1/sHome`), separated by `, `; the word `none` for an empty list. Never a number, a percentage, a time, a session id,
    a family id, a word the kid said or a sentence: the PC tells ONLY this line to the orchestrator and flags any line that is not ids only.
-5. Only a confirmed RED flag whose neutral issue does not exist yet is handed to the filer by the inspector or orchestrator by the same ids (`tools/game_health_file.py`), never by free text; the filer drops anything the engine state does not list as red. A confirmed yellow flag stays on the weekly page and is not filed. Nothing else.
+5. Only a confirmed RED flag gets a task: after the RESULT line, at most 3 lines, each on its own line, ids only: `ACTION: <check id> | <area id> | <kind>` (kind from the closed list of `tools/game_health_file.py`; the area id is an id of the game's `universe.json`). Never a number, a sentence or a word of the kid: Python files each valid line as a neutral task (duplicate check, 3 a day shared) and drops any other line. A confirmed yellow flag stays on the weekly page and gets no ACTION line. Nothing else.
 
 ## Report registry (#2435)
 `tools/runner/reports.toml` lists every scheduled report: period, producer proof (issue title or file + age), the consumer (owner of the action) and the consumer proof (issue closed, answer lines, or a read marker). The watchdog step `report_registry_tick` checks both; a miss = ONE alarm per report and period through `alerts.raise_alarm` (orchestrator / inspector; a watchdog finding never becomes an owner question), never Telegram. `pending = "#n"` lists a report whose job is not built yet (`game_health_weekly`, #1851: PC-side runner job per the owner decision of 5 Dec); the PC-side jobs write `last_drop` into their `.runs/*.json`. After acting on a marker report the consumer runs `python3 tools/runner/report_registry.py read <name>`. A new scheduled report gets its block in the same PR. Generalizes `GAME-RETRO-IDLE` / `GAME-RETRO-ANSWERS`.

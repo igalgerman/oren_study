@@ -730,3 +730,4 @@ for r in rc.CONTROL:
 assert rc.control_role({"name": rc.RC_PREFIX + "inspector-next", "state": "live"}) is None
 assert rc.control_role({"name": None, "state": "live", "argv": ["claude", "--remote-control", rc.RC_PREFIX + "inspector-next"]}) is None
 print("#3554 ok")
+assert "file.py issue --owner-order" in rc.INSPECTOR_PROMPT and "(#3359)" in rc.INSPECTOR_PROMPT   # #3359: one command instead of lane + eta.py + message by hand
