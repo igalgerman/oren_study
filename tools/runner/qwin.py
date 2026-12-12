@@ -166,7 +166,7 @@ def _answer(key, text, records, via):
         s = session_of(n)
         done["remote"] = bool(s) and _send_remote(s, f"OWNER ANSWER to your QUESTION on #{n}: {text}\nContinue the issue with this answer.").get("ok", False)
     _hc("send", "orchestrator", f"OWNER ANSWERED (console or chat, {src or key}{', repo ' + OQ.repo_now() if other else ''}): {info.get('text', '')[:200]} -> {text}\n"
-        + ("The runner resumes the cloud session with it (#135). " if resumes else "The cloud session got it (remote.py send). " if done.get("remote") else f"Relay it to {src or 'the asker'} (hc send / the menu option). ")
+        + ("The runner resumes the cloud session with it (#135). " if resumes else "The cloud session got it (remote.py send). " if done.get("remote") else f"Relay it to {src or 'the asker'} (`msg.py send` / the menu option). ")
         + "Unpark the issue if it was parked.", timeout=30)
     if not other:                                        # remembered for owner_q.answered_elsewhere (an answer in another channel whose record is not on GitHub yet)
         st.setdefault(key, {"name": win_name({**info, "key": key}), "issue": n, "source": src, "text": info.get("text", ""), "gates": info.get("gates", [])})["answered"] = True; save(st)
