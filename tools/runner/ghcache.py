@@ -493,7 +493,7 @@ def stale_report(t0, t1):
 
 _COMMENTS = "comments(last:20){totalCount nodes{body createdAt updatedAt url author{login}}}"   # #911: no reaction users (owner_q.comments reads them itself), the last 20 only (more -> comments_cut -> real gh)
 _PRS = (" prs:pullRequests(first:100,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$full){nodes{number url title headRefName body state isDraft"
-      " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable mergeStateStatus autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} files(first:100){totalCount nodes{path additions deletions}} comments(last:20){totalCount nodes{body createdAt url author{login}}}}}"   # #911: headRefOid for the CI wait; slim comments
+      " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable mergeStateStatus autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} files(first:50){totalCount nodes{path additions deletions}} comments(last:10){totalCount nodes{body createdAt url author{login}}}}}"   # #3643: lighter (RESOURCE_LIMITS_EXCEEDED); more -> *_cut -> real gh. #911: headRefOid for the CI wait; slim comments
       " openPrs:pullRequests(states:OPEN)@include(if:$full){totalCount}"
       " refs(refPrefix:\"refs/heads/lane/\",first:100,orderBy:{field:TAG_COMMIT_DATE,direction:DESC})@include(if:$full){pageInfo{hasNextPage} nodes{name target{... on Commit{committedDate}}}}")
 _DEPLOYS = (" deploys:defaultBranchRef@include(if:$full){target{... on Commit{history(first:10){nodes{oid messageHeadline"   # #815: the deploy result
@@ -506,22 +506,72 @@ _Q = ("query($o:String!,$r:String!,$oc:String,$cc:String,$wo:Boolean!,$wc:Boolea
       " nodes{number title url state createdAt updatedAt closedAt labels(first:30){nodes{name}}}}"
       " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state contexts(first:60){nodes{__typename ... on CheckRun{name conclusion status} ... on StatusContext{context state}}}}}}}" + _DEPLOYS + "}" + _GAME_Q + " rateLimit{cost remaining limit resetAt}}")   # #911: the cost of every refresh is logged
 
+def _nn(conn):
+    """#3643, pure: the nodes of a GraphQL connection without the nulls GitHub returns for a part it refused (RESOURCE_LIMITS_EXCEEDED)."""
+    return [n for n in ((conn or {}).get("nodes") or []) if isinstance(n, dict)]
+
+def _heal(new, prev):
+    """#3643, pure: an entry whose comments GitHub refused (flag _nocomments) takes the comments of the cached entry with the same number
+    (or stays comments_cut -> readers go to gh); good cached data is never replaced by empty."""
+    old = {p.get("number"): p for p in prev or [] if isinstance(p, dict)}
+    for d in new:
+        if not d.pop("_nocomments", False): continue
+        o = old.get(d.get("number"))
+        if o and "comments" in o: d["comments"] = o["comments"]; d.pop("comments_cut", None); o.get("comments_cut") and d.update(comments_cut=True)
+    return new
+
 def _flat(node):
     d = dict(node)
-    if isinstance(d.get("labels"), dict): d["labels"] = [{"name": l["name"]} for l in d["labels"].get("nodes") or []]
+    if isinstance(d.get("labels"), dict): d["labels"] = [{"name": l["name"]} for l in _nn(d["labels"])]
+    if "comments" in d and (d["comments"] is None or (isinstance(d["comments"], dict) and d["comments"].get("nodes") is None)):
+        d["comments"] = {"nodes": [], "totalCount": 1}; d["_nocomments"] = True      # refused part: cut, healed from the cache
     if isinstance(d.get("comments"), dict):
-        cs = d["comments"]; d["comments"] = cs.get("nodes") or []
+        cs = d["comments"]; d["comments"] = _nn(cs)             # #3643: a null entry inside the list is dropped too
         if cs.get("totalCount", 0) > len(d["comments"]): d["comments_cut"] = True   # #637: only the last ones cached -> reads of comments go to gh
     if isinstance(d.get("commits"), dict):
-        nodes = d["commits"].get("nodes") or []
+        nodes = _nn(d["commits"])
         d["commits"] = [{"committedDate": (c.get("commit") or {}).get("committedDate", "")} for c in nodes]
         st = ((nodes[-1].get("commit") or {}).get("statusCheckRollup") or {}).get("state") if nodes else None   # panel: CI red = FAILURE/ERROR
         d["statusCheckRollup"] = [{"state": st, "conclusion": st}] if st else []   # watchdog green checks read conclusion (review #341)
     if isinstance(d.get("files"), dict):                                 # #2289: the files of a PR (merge scan, conflicts, mergegap): more than cached -> files_cut -> real read
-        fs = d["files"]; d["files"] = fs.get("nodes") or []
+        fs = d["files"]; d["files"] = _nn(fs)
         if fs.get("totalCount", 0) > len(d["files"]): d["files_cut"] = True
-    if isinstance(d.get("closingIssuesReferences"), dict): d["closingIssuesReferences"] = d["closingIssuesReferences"].get("nodes") or []
+    if isinstance(d.get("closingIssuesReferences"), dict): d["closingIssuesReferences"] = _nn(d["closingIssuesReferences"])
     return d
+
+def lead_json(out):
+    """#3643, pure: the leading JSON value of `out` (anything after it, e.g. stderr text, is ignored); None when there is none."""
+    try: return json.JSONDecoder().raw_decode((out or "").lstrip())[0]
+    except ValueError: return None
+
+def errors_text(ans, n=200):
+    """#3643, pure: the first n chars of the GraphQL `errors` list of an answer ('' when none): the error text, never the data."""
+    errs = (ans or {}).get("errors")
+    return json.dumps(errs, ensure_ascii=False)[:n] if errs else ""
+
+def note_error(text, now=None):
+    """#3643: remember the last refresh error (.runs/gh_cache_error.json) so the stale-cache alarm can name it. Never raises."""
+    try: (RUNS / "gh_cache_error.json").write_text(json.dumps({"at": time.time() if now is None else now, "text": str(text)[:200]}), encoding="utf-8")
+    except Exception: pass
+
+def last_error():
+    try: return json.loads((RUNS / "gh_cache_error.json").read_text(encoding="utf-8")).get("text", "")
+    except Exception: return ""
+
+STALE_ALARM_S = 15 * 60
+
+def stale_alarm(st, cache_ts, now, err=""):
+    """#3643, pure: cache older than 15 min while the watchdog runs -> ONE alarm line per episode naming the last error; None otherwise. st = dict the caller keeps."""
+    age = now - (cache_ts or 0)
+    if age <= STALE_ALARM_S: st.clear(); return None
+    if st.get("alarmed"): return None
+    st["alarmed"] = True
+    return f"GH CACHE STALE: not refreshed for {int(age // 60)} min · last error: {err or 'none recorded'}"
+
+def cache_stale(now=None, max_age=STALE_ALARM_S):
+    """#3643: True when .runs/gh_cache.json is missing or older than max_age (readers then fall back to live gh)."""
+    c = load()
+    return not c or (time.time() if now is None else now) - c.get("ts", 0) > max_age
 
 def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_closed=True):
     o, r = REPO.split("/", 1)
@@ -531,9 +581,13 @@ def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_close
     if open_cur: cmd += ["-f", f"oc={open_cur}"]
     if closed_cur: cmd += ["-f", f"cc={closed_cur}"]
     rc, out = run(cmd)
-    if rc: raise RuntimeError(f"gh graphql rc {rc}: {out.strip()[:200]}")
+    if rc:                                                              # #3643: rc 1 with data = a partial GraphQL error: keep the data, log the errors
+        ans = lead_json(out)                                            # real gh output: the JSON, then a `gh: <message>` line from stderr
+        if not (isinstance(ans, dict) and (ans.get("data") or {}).get("repository")):
+            raise RuntimeError(f"gh graphql rc {rc}: {(errors_text(ans) if isinstance(ans, dict) else '') or out.strip()[:200]}")
+        note_error(errors_text(ans) or f"rc {rc} with data")
     try:
-        data = json.loads(out)["data"]
+        data = (lead_json(out) or {})["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
         observe_gql(data)
         log_cost("refresh", cost)                                       # #911: measured, `ghcache.py graphql` shows it
@@ -658,11 +712,12 @@ def _refresh(run, now=None, run_owner=None):
     #363: run_owner (set when the GitHub App is on) reads the owner's own budget too -> c['rate_owner']."""
     now = time.time() if now is None else now
     repo = _query(run, True)
-    opn, cur = [_flat(i) for i in repo["open"]["nodes"]], repo["open"]["pageInfo"]
+    prev = load() or {}
+    opn, cur = _heal([_flat(i) for i in _nn(repo["open"])], prev.get("open")), repo["open"]["pageInfo"]
     for _ in range(4):                                                  # > 100 open issues: next pages (issues only)
         if not cur.get("hasNextPage"): break
         page = _query(run, False, open_cur=cur["endCursor"], want_closed=False)["open"]
-        opn += [_flat(i) for i in page["nodes"]]; cur = page["pageInfo"]
+        opn += _heal([_flat(i) for i in _nn(page)], prev.get("open")); cur = page["pageInfo"]
     open_nums = {i["number"] for i in opn}
     gated = gated_issues(opn)
     if gated:                                                           # #911: reaction users only where an owner gate reads them
@@ -673,23 +728,22 @@ def _refresh(run, now=None, run_owner=None):
                 i["comments"] = f["comments"]
                 if f.get("comments_cut"): i["comments_cut"] = True
                 else: i.pop("comments_cut", None)
-    prev = load() or {}
-    closed = merge_closed(prev.get("closed") or [], [_flat(i) for i in repo["closed"]["nodes"]], open_nums)
+    closed = merge_closed(prev.get("closed") or [], [_flat(i) for i in _nn(repo["closed"])], open_nums)
     total, ccur = repo["closed"].get("totalCount", len(closed)), repo["closed"]["pageInfo"]
     for _ in range(2):                                                  # first run: fill the closed list once (later: one page a minute)
         if len(closed) >= min(CLOSED_KEEP, total) or not ccur.get("hasNextPage"): break
         page = _query(run, False, closed_cur=ccur["endCursor"], want_open=False)["closed"]
-        closed = merge_closed(closed, [_flat(i) for i in page["nodes"]], open_nums); ccur = page["pageInfo"]
+        closed = merge_closed(closed, [_flat(i) for i in _nn(page)], open_nums); ccur = page["pageInfo"]
     refs = repo.get("refs") or {}
     c = {"ts": now, "open": opn, "open_complete": not cur.get("hasNextPage"), "closed": closed, "closed_total": total,
-         "prs": [_flat(p) for p in (repo.get("prs") or {}).get("nodes") or []], "open_prs": (repo.get("openPrs") or {}).get("totalCount", 0),
+         "prs": _heal([_flat(p) for p in _nn(repo.get("prs"))], prev.get("prs")), "open_prs": (repo.get("openPrs") or {}).get("totalCount", 0),
          "prs_complete": len((repo.get("prs") or {}).get("nodes") or []) < 100,
-         "lanes": {n["name"]: (n.get("target") or {}).get("committedDate", "") for n in refs.get("nodes") or []},
+         "lanes": {n["name"]: (n.get("target") or {}).get("committedDate", "") for n in _nn(refs)},
          "lanes_complete": not (refs.get("pageInfo") or {}).get("hasNextPage"), "rate": dict(prev.get("rate") or {})}
     if GAME and repo.get("game"):                                       # #792: GAME's PRs ride in the same query; PR numbers are GAME's own (they restart at 1)
-        g = repo["game"]; gn = (g.get("prs") or {}).get("nodes") or []; gr = g.get("refs") or {}
-        c["game"] = {"prs": [_flat(p) for p in gn], "open_prs": (g.get("openPrs") or {}).get("totalCount", 0), "prs_complete": len(gn) < 100,
-                     "lanes": {n["name"]: (n.get("target") or {}).get("committedDate", "") for n in gr.get("nodes") or []},
+        g = repo["game"]; gn = _nn(g.get("prs")); gr = g.get("refs") or {}
+        c["game"] = {"prs": _heal([_flat(p) for p in gn], (prev.get("game") or {}).get("prs")), "open_prs": (g.get("openPrs") or {}).get("totalCount", 0), "prs_complete": len(gn) < 100,
+                     "lanes": {n["name"]: (n.get("target") or {}).get("committedDate", "") for n in _nn(gr)},
                      "lanes_complete": not (gr.get("pageInfo") or {}).get("hasNextPage")}
     c["deploys"] = {REPO: deploys_of(repo)}                              # #815: deploy results of INFRA and GAME (same call)
     if GAME and repo.get("game"): c["deploys"][GAME] = deploys_of(repo["game"])
