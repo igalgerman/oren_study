@@ -141,6 +141,11 @@ const { DatabaseSync } = require('node:sqlite');
     ok('sign out: with the Origin it revokes the session at once (row gone, cookie cleared, the old cookie is refused)', r.status === 200 && sessions().length === 0 && /Max-Age=0/i.test(cookie(r, 'con_sess')) && (await meOk(s1.sess)) === 403); }
   ok('sign out of nothing is harmless', (await post('/api/console/auth/logout', {}, { ...O })).status === 200);
 
+  // ---- the page itself holds no key at all (its source)
+  { const html = await (await w('/console')).text();
+    ok('the page source: no key input, no key header, no key kept in the browser, one sign-in link (test: the page has no key input)', !/type="password"/.test(html) && !/x-console-key/i.test(html) && !/LS\.(get|set)\('con(Read|Ans)'/.test(html) && !/id="(rk|ak|ck)"/.test(html) && /\/api\/console\/auth\/start/.test(html) && !/accounts\.google\.com|gsi\/client/.test(html));
+    ok('the page source: no Google script or secret (the whole flow is server-side)', !/<script[^>]+src=/i.test(html.replace(/<script>/g, '')) && !html.includes(CSEC) && !html.includes(CID)); }
+
   // ---- 7. rate limit
   reset();
   { const codes2 = []; for (let i = 0; i < 25; i++) codes2.push((await w('/api/console/auth/start')).status);
