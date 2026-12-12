@@ -111,8 +111,8 @@ a.link,button.link{background:none;border:0;color:var(--blue);font:inherit;font-
 </defs></svg>
 
 <div class="page">
-<h1>הקונסולה והפאנל - דוגמה (#3400)</h1>
-<p>שישה מסכים עם נתונים בדויים בלבד. ליד כל מספר יש "?" (נגיעה) ובמחשב גם מעבר עכבר: משפט אחד, מאז מתי ובן כמה המספר. הצבעים תמיד באים עם סמל או מילה.</p>
+<h1>הקונסולה והפאנל - דוגמה (#3400, #3729)</h1>
+<p>הפאנל ושבעה מסכים, בכל אחד שורה אחת של מתג פרויקטים, עם נתונים בדויים בלבד. ליד כל מספר יש "?" (נגיעה) ובמחשב גם מעבר עכבר: משפט אחד, מאז מתי ובן כמה המספר. הצבעים תמיד באים עם סמל או מילה.</p>
 <div class="grid">
 
 <!-- 1. panel -->
@@ -228,15 +228,19 @@ a.link,button.link{background:none;border:0;color:var(--blue);font:inherit;font-
 </div>
 <div class="card"><div class="row"><b>תקציב שבועי</b><span class="sp"></span><span class="mut"><bdi>62%</bdi></span></div><div class="prog" style="margin-top:8px"><i></i></div><div class="mut" style="margin-top:6px">בקצב: 57 אחוז מהשבוע עבר</div></div>
 <div class="card"><b>לא בשבילך</b><div class="mut">4 התראות של סוכנים. הסוכנים מטפלים.</div></div>
+<div class="card"><b>נושאים</b>
+<div class="item"><svg class="ico"><use href="#i-play"/></svg><span>משחק</span><span class="sp"></span><span class="pill s-green">תקין</span></div>
+<div class="item"><svg class="ico"><use href="#i-pc"/></svg><span>מפעל</span><span class="sp"></span><span class="pill s-amber">דורש אותך</span></div>
+<div class="item"><svg class="ico"><use href="#i-look"/></svg><span>קונסולה</span><span class="sp"></span><span class="pill s-blue">בבנייה</span></div></div>
 <div class="card"><div class="row"><svg class="ico"><use href="#i-check"/></svg><span>הדוח השבועי</span><span class="sp"></span><svg class="ico" style="transform:scaleX(-1)"><use href="#i-back"/></svg></div></div>
 <div class="foot">נתונים מ-<bdi>14:05</bdi> · מתעדכן לבד</div>
 </div></section>
 
 <!-- 6. timeline -->
-<section data-screen="timeline" id="timeline"><h2>6. ציר הזמן</h2>
+<section data-screen="diary" id="timeline"><h2>6. יומן</h2>
 <div class="dev">
 <button class="back"><svg class="ico" style="transform:scaleX(-1)"><use href="#i-back"/></svg> ראשי</button>
-<h3>ציר הזמן</h3>
+<h3>יומן</h3>
 <div class="chips" data-range><button aria-pressed="false">6 שעות</button><button aria-pressed="true">24 שעות</button><button aria-pressed="false">7 ימים</button></div>
 <div class="tl"><svg viewBox="0 0 360 150" data-tl role="img" aria-label="ציר זמן"></svg></div>
 <div class="card" data-card2></div>
@@ -244,10 +248,51 @@ a.link,button.link{background:none;border:0;color:var(--blue);font:inherit;font-
 <div data-events></div>
 </div></section>
 
+<!-- 7. done today -->
+<section data-screen="done"><h2>7. הסתיימו היום</h2>
+<div class="dev">
+<button class="back"><svg class="ico" style="transform:scaleX(-1)"><use href="#i-back"/></svg> ראשי</button>
+<h3>9 משימות הסתיימו היום</h3>
+<div class="card">
+<div class="item"><svg class="ico"><use href="#i-merge"/></svg><span>תיקון קול</span><span class="sp"></span><span class="mut"><bdi>13:20</bdi></span></div>
+<div class="item"><svg class="ico"><use href="#i-merge"/></svg><span>שיפור צליל</span><span class="sp"></span><span class="mut"><bdi>12:45</bdi></span></div>
+<div class="item"><svg class="ico"><use href="#i-merge"/></svg><span>מסך הגדרות</span><span class="sp"></span><span class="mut"><bdi>11:30</bdi></span></div>
+<div class="item"><svg class="ico"><use href="#i-merge"/></svg><span>סמלים חדשים</span><span class="sp"></span><span class="mut"><bdi>10:55</bdi></span></div>
+<div class="item"><svg class="ico"><use href="#i-merge"/></svg><span>דוח שבועי</span><span class="sp"></span><span class="mut"><bdi>09:40</bdi></span></div>
+<div class="item"><svg class="ico"><use href="#i-merge"/></svg><span>מסך המשחק</span><span class="sp"></span><span class="mut"><bdi>08:15</bdi></span></div>
+<div class="item"><svg class="ico"><use href="#i-merge"/></svg><span>רעיון לשיעור</span><span class="sp"></span><span class="mut"><bdi>07:50</bdi></span></div>
+<button class="link">עוד 2</button></div>
+<div class="foot">נתונים מ-<bdi>14:05</bdi> · מתעדכן לבד</div>
+</div></section>
+
+<!-- 8. projects -->
+<section data-screen="projects"><h2>8. פרויקטים</h2>
+<div class="dev">
+<button class="back"><svg class="ico" style="transform:scaleX(-1)"><use href="#i-back"/></svg> ראשי</button>
+<h3>שני פרויקטים</h3>
+<div class="card" data-proj="game"><div class="row"><svg class="ico"><use href="#i-play"/></svg><b>משחק</b><span class="sp"></span><span class="pill s-green">תקין</span></div>
+<div class="mut" style="margin-top:6px">1 מחכה לך · 1 עובד</div></div>
+<div class="card" data-proj="infra"><div class="row"><svg class="ico"><use href="#i-warn"/></svg><b>מפעל</b><span class="sp"></span><span class="pill s-red">נכשל</span></div>
+<div class="mut" style="margin-top:6px">2 מחכות לך · 1 עובד</div></div>
+<div class="foot">נתונים מ-<bdi>14:05</bdi> · מתעדכן לבד</div>
+</div></section>
+
 </div></div>
 <script>
 (function(){
 var $=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+// project switcher (#3729): one row on every screen: all + one button per project, kept in the URL (?p=)
+var PR=[['','הכול'],['game','משחק'],['infra','מפעל']];
+function setP(p,keep){$('.dev').forEach(function(d){$('[data-switch] button',d).forEach(function(b){b.setAttribute('aria-pressed',b.getAttribute('data-p')===p?'true':'false');});});
+$('[data-proj]').forEach(function(c){c.hidden=!!p&&c.getAttribute('data-proj')!==p;});
+ if(!keep){try{history.replaceState(null,'',p?'?p='+p:location.pathname);}catch(e){}}}
+ $('[data-proj]').forEach(function(c){c.setAttribute('role','button');c.setAttribute('tabindex','0');c.addEventListener('click',function(){setP(c.getAttribute('data-proj'));});
+ c.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();setP(c.getAttribute('data-proj'));}});});
+$('.dev').forEach(function(d){var r=document.createElement('div');r.className='chips';r.setAttribute('data-switch','');
+ r.innerHTML=PR.map(function(x){return '<button data-p="'+x[0]+'" aria-pressed="false">'+x[1]+'</button>';}).join('');
+ var h=$('h3',d)[0]||d.firstChild;(h&&h.parentNode===d?d.insertBefore(r,h.nextSibling):d.insertBefore(r,d.firstChild));
+ $('button',r).forEach(function(b){b.addEventListener('click',function(){setP(b.getAttribute('data-p'));});});});
+var q=(location.search.match(/[?&]p=([a-z]+)/)||[])[1]||'';setP(PR.some(function(x){return x[0]===q;})?q:'',true);
 // why: hover shows title, tap on "?" opens a bubble under the tiles of that screen
 $('.why').forEach(function(w){w.addEventListener('click',function(e){e.stopPropagation();
  var b=w.closest('.dev').querySelector('.bubble');b.textContent=w.getAttribute('data-why');b.classList.add('on');});
