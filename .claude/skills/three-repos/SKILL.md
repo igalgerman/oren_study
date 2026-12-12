@@ -7,7 +7,7 @@ description: The move to three repos (infra, the game, private data): what each 
 
 Slack talk with the dot (Roy) during the move follows `docs/agents/dot-protocol.md` (receipt, ETA, nudge, read-back, numbered parts).
 
-Owner, 4 Dec 2026, exact words: "infra, the game and private data. this is the repos". The game is meant to LEAVE this repo. The move must be finished, never dropped, and it has the owner's deadline.
+Owner, 4 Dec 2026, exact words: "infra, the game and private data. this is the repos". The game is meant to LEAVE this repo. The move must be finished, never dropped. It is paused (6 Dec) and starts on the GO line plus the owner's one time answer, not on a date.
 
 ## Live status (script, never notes)
 Run `python3 tools/runner/three_repos.py` (every step, its issue, status; `unknown` where no tool shows it). `python3 tools/runner/startup.py state` prints one `three repos:` line of it. Do not copy a status into notes or a comment: it is old at once. Not an issue state, so read it yourself: proof run and mirror lag `python3 tools/split/mirror.py --status`, the watch day `python3 tools/runner/cutover_watch.py`, access `python3 tools/runner/repo_access.py`, owner gate `python3 tools/runner/owner_q.py gate #n`.
@@ -49,7 +49,8 @@ T4 must NOT start during the watch day (`cutover_watch.py` would count it as a f
 - The cutover sitting (#796): new Cloudflare token, the flip commands.
 - The merge OK of every `no-automerge` PR: #796, #797 clean-up, #1636, #1637 (`owner_q.py gate #n` must print OPEN).
 - The #797 old-token deletion; the cloud-environment re-select for the new repo (#1636); phone bookmarks.
-- The ready scripts of T3 and T5 (create repo, privatise click): he runs them, agents never do.
+- Making the old repo private (T5): owner-only, a ready script he runs.
+- The ready scripts of T3 (create repo + settings, remote switch) are not owner-only (owner order 4 Dec, recorded on #796): agents run them only through `tools/runner/script_gate.py` after the independent Opus approver approves; no approval = the owner to-do card stays.
 Everything else the roles decide and say what they decided. A role that finds the move idle starts or unblocks it at once (CLAUDE.md "Be proactive").
 
 ## Rules for roles
