@@ -81,6 +81,9 @@ for w in ("no", "yes do it", "yes if it is cheap", "כן אבל מחר", "?"):
     dot_yes(b7, "q-hard1", w, ts="7." + str(len(w))); assert not counted(o7), f"not a plain yes: {w!r}"
 dot_yes(b7, "q-hard1", "yes", user=OTHER, ts="7.9"); dot_yes(b7, "q-hard1", "yes", user="U0DUET001", ts="7.8"); assert not counted(o7), "another sender / Duet is not the verified dot id"
 dot_yes(b7, "q-hard1", "כן"); assert not counted(o7), "a relayed / plain Dot yes alone NEVER approves a hard stop (owner answer 12 Dec, #3553 re-spec)"
+def noted(o): return [x for x in o.posted if "Noted, not yet counted" in x[1]]
+n7 = noted(o7); assert len(n7) == 1 and n7[0][0] == OCH and "pay the monthly invoice" in n7[0][1] and "console card" in n7[0][1] and not readbacks(o7), "never silent: the owner is told at once that his Dot yes is not counted yet and to answer yes on the console card: " + str(o7.posted)
+dot_yes(b7, "q-hard1", "כן", ts="8.15"); assert len(noted(o7)) == 1 and not counted(o7), "told once, not on every repeat"
 assert not b7.approvals.owner_tap("q-hard1", "duet", "כן") and not counted(o7), "Duet / relayed text is not the owner route"
 assert DA.OWNER_ROUTE and "console" in DA.OWNER_ROUTE and DA.CONSOLE_VIA == ("console", "chat-card"), "the supported owner-authenticated route is named"
 assert b7.approvals.owner_tap("q-hard1", "chat-card", "כן"); c7 = counted(o7)
@@ -89,7 +92,7 @@ rb7 = readbacks(o7); assert len(rb7) == 1 and rb7[0][0] == OCH and "pay the mont
 assert any(e["action"] == "dot_approval" and e["result"] == "done" for e in audit(H7)), "audit line"
 dot_yes(b7, "q-hard1", "yes", ts="8.2"); assert len(counted(o7)) == 1, "one use"
 # the other order: the owner's console yes first, then the Dot yes
-bo, oo, Ho = mk(); bo.approvals.expect("q-hard1b", "B", action="pay it"); assert bo.approvals.owner_tap("q-hard1b", "console", "yes") is not None and not counted(oo)
+bo, oo, Ho = mk(); bo.approvals.expect("q-hard1b", "B", action="pay it"); assert bo.approvals.owner_tap("q-hard1b", "console", "yes") is True and not counted(oo), "the console yes is taken; nothing counts yet"
 dot_yes(bo, "q-hard1b"); assert len(counted(oo)) == 1, "console yes then dot yes counts"
 b8, o8, H8 = mk(); b8.approvals.expect("q-hard2", "B"); now[0] += DA.APPROVE_S + 1; dot_yes(b8, "q-hard2"); assert not counted(o8), "expired"; now[0] = 1000.0
 b9, o9, H9 = mk(); assert not b9.approvals.owner_tap("q-none-1", "console", "כן"), "unknown question"
@@ -183,6 +186,9 @@ eb = [o for o in exp if o["cls"] == "B"]
 assert sorted(o["key"][3:15] for o in eb) == ["bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee"] and all(not o.get("kind") and o["action"] and o["qkey"] == o["key"][3:15] for o in eb), eb
 assert not [o for o in exp if "ffffffffffff" in o["key"] or "111111111111" in o["key"]] and "ROY APPROVE" not in p[5] and "ROY APPROVE" not in p[6], "options card and a card with no stored text: console-only"
 for pushed in p[:5]: assert "ROY APPROVE oq-" in pushed, "the push tells the Dot the exact line to relay"
+assert "read back to him" in p[0] and "hard stop" not in p[0].split("ANSWER ROUTE:")[1], "class A (merge card): his Dot yes counts and is read back"
+for pushed in p[1:5]:
+    r = pushed.split("ANSWER ROUTE:")[1]; assert "counts ONLY together with his yes on the console card" in r and "noted, not counted" in r and "read back to him" not in r, "class B: the Dot is told it counts only with his console yes: " + r
 # without the private store a merge card is still a merge card (marker), the other cards are not registered at all
 q2, p2 = [], []
 RP.push_tick(_oq.open_questions(cs), {}, 1000.0, lambda t: p2.append(t) or True, lambda k, m: None, close=lambda k: None, route=lambda c, rev, pid: q2.append(RP.route_op(c, rev, pid)), private=True)
@@ -191,6 +197,7 @@ assert [o["cls"] for o in q2 if o] == ["A"] and q2[0]["ref"] == FULL, "no stored
 b13, o13, H13 = mk()
 for o in exp: assert b13.outbox({"by": "inspector", **o}) == "queued", o
 mk_b = next(o["key"] for o in eb if "bbbbbbbbbbbb" in o["key"]); b13.handle(msg(f'ROY APPROVE {mk_b} "yes"')); assert not counted(o13), "relayed plain yes does not approve the class B card"
+assert [x for x in o13.posted if "Noted, not yet counted" in x[1] and "console card" in x[1]], "the owner is told his Dot yes waits for the console yes"
 assert b13.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "bbbbbbbbbbbb", "via": "console", "answer": "כן"}) == "queued" and len(counted(o13)) == 1 and mk_b in counted(o13)[0][1], "his console yes on the card completes it"
 mk_c = next(o["key"] for o in eb if "cccccccccccc" in o["key"])
 assert b13.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "cccccccccccc", "via": "console", "answer": "לא"}) == "dropped"; b13.handle(msg(f'ROY APPROVE {mk_c} "yes"', ts="9.3")); assert len(counted(o13)) == 1, "his console no closes it"

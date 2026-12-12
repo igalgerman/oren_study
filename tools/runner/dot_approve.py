@@ -177,9 +177,11 @@ class Approvals:
                 self._audit("dot", "dot_approve", "refused", "several options: a plain yes names none")
                 self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: it has several options and a plain yes names none. Use the code for one option (ROY CODE <code> \"yes, answer ... option N\"). The owner is asked again.")
                 return True
-            rec.update(dot_ok=True, quote=quote)
+            was = rec["dot_ok"]; rec.update(dot_ok=True, quote=quote)
             if not rec["owner_ok"]:      # #3553 (owner answer 12 Dec, #3553 re-spec) a hard stop (class B): a relayed or plain Dot yes NEVER counts alone; it waits for the owner's own console answer (OWNER_ROUTE)
-                self._audit("dot", "dot_approve", "waiting", "hard stop: the dot yes is noted, it counts only with the owner's own console answer"); self.br.save(); return True
+                self._audit("dot", "dot_approve", "waiting", "hard stop: the dot yes is noted, it counts only with the owner's own console answer")
+                if not was: self._noted(key, rec)      # #3553 review: never silent; the owner is told once that it is not counted yet and what to do
+                self.br.save(); return True
             self._audit("dot", "dot_approve", "done", "counted without a second step"); self._count(key, rec, via="dot chat"); self.br.save(); return True
         if rec["state"] != "confirming": self._audit("dot", "dot_confirm", "refused", "no approval to confirm"); return True
         if self.clock() - rec["asked"] > CONFIRM_S: return self._fail(key, rec, "no answer in 10 min")
@@ -227,6 +229,12 @@ class Approvals:
         if not ch or not self.br.post: return
         what = rec.get("answer") or rec.get("action") or f"question {key}"
         self.br.post(ch, f"Counted: your yes for {what}{' (ref ' + rec['ref'] + ')' if rec.get('ref') else ''}, from your words: \"{rec['quote']}\" (via {via or 'dot chat'}). One use. If this was not you, say so in the console now.")
+    def _noted(self, key, rec):
+        """#3553 a hard stop's Dot yes is NOT counted yet: tell the owner at once (private channel, else the dot chat) that it waits for his yes on the console card."""
+        ch = self.br.owner_channel or self.br.dot_channel
+        if not ch or not self.br.post: return
+        what = rec.get("action") or f"question {key}"
+        self.br.post(ch, f"Noted, not yet counted: your yes for {what} is a hard stop. It counts only with your yes on the console card (the console page or the card in the Claude chat). Answer yes there within {APPROVE_S // 60} min of the question; nothing happens until then.")
     def _fail(self, key, rec, why):
         rec["state"] = "failed"; self._audit("dot", "dot_confirm", "refused", why)
         self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: {why}. The owner is asked again.")

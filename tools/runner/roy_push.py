@@ -72,12 +72,20 @@ def route_op(c, rev, pid):
         t = real_text(c)
         if not t or OPTION_RE.search(t): return None
         return {"op": "approval_expect", "key": pid[:40], "cls": "B", "action": plain(c)[0].replace('"', "'")[:80], **({"qkey": c["key"]} if re.fullmatch(r"[0-9a-f]{12}", str(c.get("key") or "")) else {})}
-    if str(c.get("kind") or "") in DA.HARD_KINDS: return None
     mark = _mark(c)
     if mark: pr, r = str(mark[0]), str(mark[1]).lower()
     else: _, r, pr = ident(c)
     if not pr or not re.fullmatch(r"[0-9a-f]{6,40}", r): return None      # no exact PR head in the card: nothing to bind a yes to
     return {"op": "approval_expect", "key": pid[:40], "cls": "A", "kind": "merge_ok", "ref": r, "action": f"merge PR {pr} head {r}"}
+
+def _route_line(c, rev, pid, private):
+    """#3553 what the Dot tells the owner: class A counts on his Dot yes; class B (a hard stop) counts ONLY with his yes on the console card, the Dot yes alone is noted, not counted."""
+    op = route_op(c, rev, pid) if private and pid else None
+    if not op: return "owner console card"
+    if op["cls"] == "B":
+        return (f"hard stop: the owner's yes in the Dot counts ONLY together with his yes on the console card (page or Claude chat card); the Dot relays exactly: ROY APPROVE {pid} \"<his words>\" "
+                "(one use, 2 h); the Dot yes alone is noted, not counted, and he is told so")
+    return f"owner says yes in the Dot chat, the Dot relays exactly: ROY APPROVE {pid} \"<his words>\" (one use, 2 h, read back to him); or the owner console card"
 
 def brief(c, rev, pr, private, pid=""):
     raw = c.get("en") or c.get("text") or ""
@@ -89,7 +97,7 @@ def brief(c, rev, pr, private, pid=""):
              "TRADE-OFFS: approving moves the work on now; deferring or no change keeps it blocked, nothing is lost; waiting only costs time and a stuck lane",
              f"FACTORY RECOMMENDATION: {_safe(rec[1], 160) if rec else 'none recorded, the owner decides'}",
              f"DOT RECOMMENDATION: {_safe(dot[1], 160) if dot else 'Dot adds its own when it reviews this'}",
-             "ANSWER ROUTE: " + (f"owner says yes in the Dot chat, the Dot relays exactly: ROY APPROVE {pid} \"<his words>\" (one use, 2 h, read back to him); or the owner console card" if private and pid and route_op(c, rev, pid) else "owner console card"),
+             "ANSWER ROUTE: " + _route_line(c, rev, pid, private),
              f"SCOPE: {ref}, revision {rev}"]
     return " | ".join(parts)[:TEXT_MAX]
 
