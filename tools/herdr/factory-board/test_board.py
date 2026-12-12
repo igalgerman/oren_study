@@ -1,10 +1,12 @@
 """board.py unit tests: synthetic fixtures, no network (#1119). Run: python3 tools/herdr/factory-board/test_board.py"""
 import atexit, json, os, shutil, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
 os.environ.setdefault("OREN_TEST", "1")
 import board as B
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import console_mirror as CM
 from ghcache import main_ci_of   # #1327: the tests build main_ci.json with the writer's own function
 
 _TMPS = []
@@ -27,6 +29,16 @@ def mk(files):
     d = Path(tempfile.mkdtemp())
     for k, v in files.items(): (d / k).write_text(json.dumps(v), encoding="utf-8")
     return d
+
+SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+def put_deploy(d, ago, state="success", sha=SHA, run=111, conclusion=None, older=()):
+    """#3725: the deploy facts as the watchdog's one GitHub read caches them: gh_cache.json `deploys` (the `deploy` commit status of the newest main commits, with its own
+    time and the deploy.yml run in its url) and `deploy_runs` (the deploy.yml runs with their conclusion). `older` = more (ago, state, sha, run, conclusion) rows, older ones."""
+    rows = [(ago, state, sha, run, conclusion or ("success" if state == "success" else "failure"))] + list(older)
+    p = d / "gh_cache.json"; c = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"ts": NOW}
+    c["deploys"] = {"o/r": [{"oid": o, "title": "t", "ctx": {"deploy": {"state": st.upper(), "description": "deployed", "url": f"https://github.com/o/r/actions/runs/{r}", "at": iso(a)}}} for a, st, o, r, _ in rows]}
+    c["deploy_runs"] = {"o/r": [{"id": r, "status": "completed", "conclusion": cc} for *_, r, cc in rows]}
+    p.write_text(json.dumps(c), encoding="utf-8")
 
 class T(unittest.TestCase):
     def test_missing_everything_is_unknown(self):
@@ -351,6 +363,17 @@ class T(unittest.TestCase):
         qs = [{"text": "אישור מיזוג: PR #1351", "en": "", "window": "#1351", "url": "https://x/1"}, {"text": "שאלה", "en": "Which?", "window": "remote-31", "url": "https://x/2"}, {"text": "שאלה", "en": "", "window": "", "url": ""}]
         out = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": {"at": NOW, "owner_q": 3, "todos": [], "qs": qs}}), NOW)["owner_qs"]
         self.assertEqual([(q["title"], q["merge"]) for q in out], [("Calm board", True), ("Toy colour", False), ("", False)])
+    def test_3409_a_question_carries_its_key_and_the_console_card_link_from_the_local_config(self):
+        qs = [{"text": "שאלה", "en": "", "window": "#1", "url": "https://x/1", "key": "ab cd"}, {"text": "שאלה", "en": "", "window": "#2", "url": "https://x/2"}]
+        d = mk({"inspector_mod.json": {"at": NOW, "owner_q": 2, "todos": [], "qs": qs}})
+        conf = Path(tempfile.mkdtemp()) / "console.json"; conf.write_text(json.dumps({"url": "https://console.test/", "push_key": "SECRET-PUSH", "read_key": "SECRET-READ"}), encoding="utf-8")
+        with mock.patch.object(CM, "CONF", conf): out = B.build(d, NOW)["owner_qs"]
+        self.assertEqual([(q.get("key"), q.get("console")) for q in out], [("ab cd", "https://console.test/console#ab%20cd"), (None, None)])   # no key = neither field
+        self.assertNotIn("SECRET", json.dumps(out))   # only the address is read, never a key
+        with mock.patch.object(CM, "CONF", conf.parent / "none.json"): out = B.build(d, NOW)["owner_qs"]
+        self.assertEqual([q.get("console") for q in out], [None, None])   # no local config: no link, the dialog says so in words
+        conf.write_text(json.dumps({"url": "http://plain.test"}), encoding="utf-8")
+        with mock.patch.object(CM, "CONF", conf): self.assertEqual([q.get("console") for q in B.build(d, NOW)["owner_qs"]], [None, None])   # not https
     def test_3404_a_question_says_when_it_was_asked(self):
         qs = [{"text": "שאלה", "en": "", "window": "#1", "url": "", "at": "2027-01-15T07:20:00Z"}, {"text": "שאלה", "en": "", "window": "#2", "url": ""}]
         out = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 2, "todos": [], "qs": qs}}), NOW)["owner_qs"]
@@ -1025,20 +1048,20 @@ class Panel2786(unittest.TestCase):
         self.assertEqual(B.build(runs, NOW)["input_at"], {"lanes": NOW - 10, "github": NOW - 100, "usage": NOW - 50, "ci": NOW - 30})
         e = B.build(mk({}), NOW)["input_at"]; self.assertEqual(e, {"lanes": None, "github": None, "usage": None, "ci": None})
 
-    def test_watchdog_writes_the_board_between_the_other_steps(self):
+    def test_the_board_is_written_by_the_fast_thread_only_not_between_steps(self):
+        """#3747 (replaces the #2786 between-steps write): a slow tick never writes the board; board_tick is a fast step, not a tail step."""
         runs = tempfile.mkdtemp(prefix="runs-test-")
         code = ("import os, sys\n"
                 f"os.environ['RUNNER_RUNS'] = {runs!r}; os.environ['OREN_TEST'] = '1'; sys.argv.append('--dry-run')\n"
                 f"sys.path.insert(0, {str(Path(__file__).resolve().parents[2] / 'runner')!r})\n"
                 "import watchdog as W\n"
                 "seen = []\n"
-                "W.board_tick = lambda: (seen.append('board'), W._bd.__setitem__('last', __import__('time').time()))\n"
-                "W.step('x_tick', lambda: seen.append('x'))\n"
+                "W.board_tick = lambda: seen.append('board')\n"
                 "W._in_tick['on'] = True; W._bd['last'] = 0.0\n"
                 "W.step('a_tick', lambda: seen.append('a')); W.step('b_tick', lambda: seen.append('b'))\n"
-                "print(','.join(seen))\n")
+                "print(','.join(seen), 'board' in [n for g in W.TAIL_GROUPS for n, _ in g], [n for n, _ in W.FAST_STEPS])\n")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("x,board,a,b", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("a,b False ['lane_count_tick', 'board_tick']", r.stdout)
 
     def test_watchdog_between_steps_flag_is_reset_when_interrupted(self):
         runs = tempfile.mkdtemp(prefix="runs-test-")
@@ -1121,7 +1144,7 @@ class Snapshot3397(unittest.TestCase):
         if finished:
             for n in (1, 2):
                 (d / str(n)).mkdir(); (d / str(n) / "worker1.out").write_text("RESULT: DONE https://x/pull/1\n", encoding="utf-8")
-        (d / "stats.jsonl").write_text(json.dumps({"ts": NOW - 600, "event": "deploy", "ok": True, "issue": 0}) + "\n", encoding="utf-8")
+        put_deploy(d, 600)   # #3725: the deploy fact comes from the GitHub cache, never from stats.jsonl
         (d / "watchdog.beat").write_text(str(NOW - 20), encoding="utf-8")      # #3401: this PC alive
         (d / "live_check.json").write_text(json.dumps({"checked": NOW - 120, "told": {}}), encoding="utf-8")      # #3401: the game site
         return d
@@ -1328,12 +1351,12 @@ class Snapshot3397(unittest.TestCase):
         d = self.ok_fixture()
         ci = lambda at, commit: json.dumps({"state": "FAILURE", "oid": commit, "committedDate": iso(NOW - at)[:19] + "Z", "at": NOW, "run": "tests"})
         (d / "main_ci.json").write_text(ci(NOW - 3600, "a"), encoding="utf-8")
-        (d / "stats.jsonl").write_text(json.dumps({"ts": NOW - 3000, "event": "deploy", "ok": False, "issue": 0}) + "\n", encoding="utf-8")
+        put_deploy(d, 3000, "failure")
         b1 = B.build(d, NOW); r1 = {r["key"]: r for r in b1["health"]}
         self.assertEqual((r1["main_tests"]["since"], r1["deploy"]["since"]), (NOW - 3600, NOW - 3000))
         T2 = NOW + 600   # a newer commit, still red, and a second failed deploy
         (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "committedDate": iso(-300)[:19] + "Z", "at": T2, "run": "tests"}), encoding="utf-8")
-        (d / "stats.jsonl").write_text("\n".join(json.dumps({"ts": t, "event": "deploy", "ok": False, "issue": 0}) for t in (NOW - 3000, NOW + 300)) + "\n", encoding="utf-8")
+        put_deploy(d, -300, "failure", "b" * 40, 222, older=[(3000, "failure", SHA, 111, "failure")])
         (d / "watchdog.beat").write_text(str(T2), encoding="utf-8")
         r2 = {r["key"]: r for r in B.build(d, T2, prev_health=b1["health"])["health"]}
         self.assertEqual((r2["main_tests"]["state"], r2["main_tests"]["since"]), ("failing", NOW - 3600))
@@ -1381,12 +1404,12 @@ class Snapshot3397(unittest.TestCase):
         for k in ("this_pc", "game_site", "main_tests", "usage"): self.assertEqual(by[k]["state"], "unknown", k)
         h = {x["key"]: x for x in b["tiles"]}["health"]
         self.assertTrue(h["unknown"]); self.assertIsNone(h["value"]); self.assertTrue(h["why"].startswith("לא ידוע"))   # unknown rows and nothing failing: the tile is unknown, not green
-        (d / "stats.jsonl").unlink()
+        c = json.loads((d / "gh_cache.json").read_text(encoding="utf-8")); c.pop("deploys"); c.pop("deploy_runs"); (d / "gh_cache.json").write_text(json.dumps(c), encoding="utf-8")
         self.assertEqual({r["key"]: r for r in B.build(d, NOW)["health"]}["deploy"]["state"], "unknown")
 
     def test_3401_failing_rows_name_their_cause_and_count_in_the_tile(self):
         d = self.ok_fixture()
-        (d / "stats.jsonl").write_text(json.dumps({"ts": NOW - 900, "event": "deploy", "ok": False, "issue": 0}) + "\n", encoding="utf-8")
+        put_deploy(d, 900, "failure")
         (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "told": {"build:abc": NOW - 1200, "voice:abc": NOW - 600}}), encoding="utf-8")
         u = json.loads((d / "usage.json").read_text(encoding="utf-8")); u["at"] = NOW; u["read_at"] = NOW - 3 * 3600; (d / "usage.json").write_text(json.dumps(u), encoding="utf-8")
         b = B.build(d, NOW); by = {r["key"]: r for r in b["health"]}
@@ -1467,5 +1490,57 @@ class Snapshot3397(unittest.TestCase):
         B.write(d, d / "board.json", T2, None)
         again = {r["key"]: r for r in json.loads((d / "board.json").read_text(encoding="utf-8"))["health"]}["no_worker"]
         self.assertEqual((again["state"], again["since"]), ("failing", NOW))   # the condition began at the first snapshot, not now
+
+    # ---- #3725: the deploy fact comes from the GitHub cache (deploy.yml), never from the old local stats.jsonl
+    def test_3725_the_deploy_is_the_newest_one_in_the_github_cache_not_the_old_local_record(self):
+        d = self.ok_fixture()
+        (d / "stats.jsonl").write_text(json.dumps({"ts": NOW - 16 * 86400, "event": "deploy", "ok": True, "issue": 0}) + "\n", encoding="utf-8")   # 16 days old, must not count
+        put_deploy(d, 300)
+        b = B.build(d, NOW)
+        self.assertEqual((b["deploy"]["at"], b["deploy"]["ok"], b["deploy"]["sha"]), (NOW - 300, True, SHA[:7]))
+        row = {r["key"]: r for r in b["health"]}["deploy"]
+        self.assertEqual((row["state"], row["since"]), ("ok", NOW - 300)); self.assertIn(B._hhmm(NOW - 300), row["text"]); self.assertIn(SHA[:7], row["text"])
+        c = json.loads((d / "gh_cache.json").read_text(encoding="utf-8")); c.pop("deploys"); c.pop("deploy_runs"); (d / "gh_cache.json").write_text(json.dumps(c), encoding="utf-8")
+        self.assertIsNone(B.build(d, NOW)["deploy"])   # no GitHub data = unknown, never the 16-day-old local record
+        self.assertEqual({r["key"]: r for r in B.build(d, NOW)["health"]}["deploy"]["state"], "unknown")
+
+    def test_3725_a_cancelled_run_is_not_a_deploy_and_an_older_success_stays_the_last_deploy(self):
+        d = self.ok_fixture()
+        put_deploy(d, 200, "failure", "c" * 40, 222, conclusion="cancelled", older=[(5000, "success", SHA, 111, "success")])   # a cancelled job still posts a failed status
+        b = B.build(d, NOW)
+        self.assertEqual((b["deploy"]["at"], b["deploy"]["ok"], b["deploy"]["sha"]), (NOW - 5000, True, SHA[:7]))
+        self.assertEqual({r["key"]: r for r in b["health"]}["deploy"]["state"], "ok")
+        put_deploy(d, 200, "success", "c" * 40, 222, conclusion="cancelled", older=[(5000, "success", SHA, 111, "success")])   # a SUCCESS status counts even when its run is listed cancelled
+        b = B.build(d, NOW); self.assertEqual((b["deploy"]["at"], b["deploy"]["ok"], b["deploy"]["sha"]), (NOW - 200, True, "c" * 7))
+        put_deploy(d, 200, "failure", "c" * 40, 222, conclusion="failure", older=[(5000, "success", SHA, 111, "success")])   # a real failure counts
+        b = B.build(d, NOW); self.assertEqual((b["deploy"]["at"], b["deploy"]["ok"]), (NOW - 200, False))
+        self.assertEqual({r["key"]: r for r in b["health"]}["deploy"]["state"], "failing")
+
+    def test_3725_a_time_older_than_today_shows_its_date(self):
+        d = self.ok_fixture()
+        for ago, dated in ((600, False), (16 * 86400, True)):
+            put_deploy(d, ago); b = B.build(d, NOW)
+            day = time.strftime("%d.%m", time.localtime(NOW - ago))
+            row = {r["key"]: r for r in b["health"]}["deploy"]["text"]
+            self.assertEqual(day in row, dated, row); self.assertIn(B._hhmm(NOW - ago), row)
+            hr = {r["key"]: r for r in b["health"]}["deploy"]
+            self.assertEqual(day in hr["since_local"], dated, hr["since_local"]); self.assertIn(B._hhmm(NOW - ago), hr["since_local"])   # the "since" time of every Health row too
+            done = {t["key"]: t for t in b["tiles"]}["done_today"]["why"]
+            self.assertEqual(day in done, dated, done)
+
+    def test_3725_the_game_site_check_names_the_commit_it_compared_and_must_match_the_last_deploy(self):
+        d = self.ok_fixture(); put_deploy(d, 300)
+        gs = lambda: {r["key"]: r for r in B.build(d, NOW)["health"]}["game_site"]
+        (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "read": True, "told": {}, "ok": {"sha": SHA[:7]}}), encoding="utf-8")
+        self.assertEqual(gs()["state"], "ok"); self.assertIn(SHA[:7], gs()["text"])
+        (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "read": True, "told": {}, "ok": {"sha": "9999999"}}), encoding="utf-8")   # the check compared an older commit
+        self.assertEqual(gs()["state"], "unknown"); self.assertIn(SHA[:7], gs()["text"])
+        (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "read": True, "told": {"build:" + SHA[:7]: NOW - 100}}), encoding="utf-8")
+        self.assertEqual(gs()["state"], "failing")
+
+    def test_3725_board_writes_make_no_github_call(self):
+        d = self.ok_fixture(); put_deploy(d, 300)
+        with mock.patch("subprocess.run", side_effect=AssertionError("gh called")), mock.patch("subprocess.Popen", side_effect=AssertionError("gh called")):
+            self.assertEqual(B.build(d, NOW)["deploy"]["sha"], SHA[:7])
 
 if __name__ == "__main__": unittest.main()

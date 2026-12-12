@@ -6,6 +6,7 @@ sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath
 import watchdog as W
 from loopclock import Clock   # #2080: the loop's own clock (never the global time.sleep)
 calls = []
+W.start_fast = lambda: None   # #3747: the fast thread would log real lane_count_tick lines into calls
 W.tick = lambda: calls.append("old")
 W.log = lambda m: calls.append(m)
 real_reload = importlib.reload
@@ -61,6 +62,7 @@ def run_loop(touch_name):
         if k[0] == 1: return base
         return {**base, touch_name: base.get(touch_name, 0) + 5}
     W2.stamps = stamps
+    W2.start_fast = lambda: None      # #3747: the fast thread would run the real lane_count_tick and log into `out`
     n = [0]
     def sleep(_):
         n[0] += 1
@@ -70,8 +72,19 @@ def run_loop(touch_name):
     except SystemExit: pass
     finally: W2.time = real_t2
     return [l for l in out if l == "reloaded watchdog.py"]
-orig = (real_wd.log, real_wd.tick, real_wd.reload_all, real_wd.reload_self, real_wd.stamps, real_wd.SRC_HASH)
+orig = (real_wd.log, real_wd.tick, real_wd.reload_all, real_wd.reload_self, real_wd.stamps, real_wd.SRC_HASH, real_wd.start_fast)
 assert run_loop("stats.py") == [], "another runner file changed: no 'reloaded watchdog.py'"
 assert run_loop("watchdog.py") == ["reloaded watchdog.py"], "watchdog.py changed: exactly one line"
-real_wd.log, real_wd.tick, real_wd.reload_all, real_wd.reload_self, real_wd.stamps, real_wd.SRC_HASH = orig
+real_wd.log, real_wd.tick, real_wd.reload_all, real_wd.reload_self, real_wd.stamps, real_wd.SRC_HASH, real_wd.start_fast = orig
 print("ok reloaded-watchdog log only on a real change")
+
+# #3747: the fast thread runs the RELOADED code: once a 'watchdog' module exists, _fast_module() is it, not the __main__ boot copy
+import types
+boot = types.ModuleType("boot_copy"); fake = types.ModuleType("watchdog")
+saved = sys.modules.get("watchdog")
+try:
+    sys.modules["watchdog"] = fake
+    assert real_wd._fast_module() is fake, "the fast pass does not follow the reloaded module"
+finally:
+    if saved is not None: sys.modules["watchdog"] = saved
+print("ok fast pass follows the reloaded watchdog")

@@ -131,7 +131,22 @@ def _window_n(window):
     m = re.match(r"(?:issue|review|intake|remote)-(\d+)", window or "") or re.match(r"#(\d+)$", window or "")
     return int(m[1]) if m else None
 
-def _questions(items, by=None):
+def _console_base():
+    """#3409: the console address of the LOCAL config (the file console_mirror reads: console_mirror.CONF, env OREN_CONSOLE_JSON), or None. Only the `url` is read, never a key; nothing from it is kept in the repo."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import console_mirror as CM
+        c = json.loads(Path(CM.CONF).read_text(encoding="utf-8"))
+        u = c.get("url") if isinstance(c, dict) else None
+        return u if isinstance(u, str) and u.startswith("https://") else None
+    except (OSError, ValueError, ImportError): return None
+
+def _card_link(base, key):
+    """#3409: the console link of ONE card (console_mirror.card_link: `<base>/console#<key>`); None without an address or a key."""
+    if not base or not key: return None
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import console_mirror as CM
+    return CM.card_link(base, key)
+
+def _questions(items, by=None, base=None):
     """The panel's rows = every item of the one needs-you list (#3726; #3277: no cap): a question or merge card (Hebrew text, English original en, window, link, title of the
     issue the window names from the cache, merge), or a to-do step (todo, text = its title, old = waits over 7 days). #1233 owner round: title + merge give a Hebrew-only question one line."""
     if items is None: return None
@@ -144,6 +159,7 @@ def _questions(items, by=None):
         q = i["q"]
         out.append({"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url"),   # #1233: en = the English original (owner_q.open_questions)
                     "title": title(s(q, "window")), "merge": i["kind"] == "merge", "since": i["at"],   # #3404: since = when it was asked (None = unknown): the row says how long it waits
+                    **({"key": q["key"], "console": _card_link(base, q["key"])} if isinstance(q.get("key"), str) and q["key"] else {}),   # #3409: the card key and its console link (the panel dialog's buttons open it); console None = no console address here. An old file with no key: neither field
                     **({"why": q["why"]} if isinstance(q.get("why"), dict) and q["why"] else {})})      # #3399: why / why-you / keep / blocks, already scrubbed by modcache.qs_of
     return out
 
@@ -841,8 +857,30 @@ def _unknown(key, label, last):
 def _known(key, value, why, at):
     return {"key": key, "value": value, "why": why, "at": int(at), "at_local": _hhmm(at), "unknown": False}
 
-def _deploys(runs):
-    return [e for e in _jsonl(Path(runs) / "stats.jsonl") if e.get("event") == "deploy" and isinstance(e.get("ts"), (int, float))]
+DEPLOY_RUN_ID = re.compile(r"/actions/runs/(\d+)")
+NOT_A_DEPLOY = ("cancelled", "skipped", "startup_failure", "neutral", "stale", "action_required")   # #3725: a deploy.yml run that ended like this did not deploy anything
+
+def _deploys(gh):
+    """#3725: the deploys that really ran, from the watchdog's GitHub cache (gh_cache.json, no new gh call): the `deploy` commit status of the newest main commits (its time =
+    when the deploy job posted its result) -> [{ts, ok, sha}]. A run still going (PENDING) is no result yet; a status whose deploy.yml run was cancelled (a cancelled job still posts a
+    failed status) is not a deploy, so an older success stays the last one. No cache = [] (unknown): the local stats.jsonl is never read (it stopped at the last PC deploy)."""
+    out = []
+    concl = {r.get("id"): str(r.get("conclusion") or "").lower() for rs in ((gh or {}).get("deploy_runs") or {}).values() for r in rs or [] if isinstance(r, dict)}
+    for commits in ((gh or {}).get("deploys") or {}).values():
+        for c in commits or []:
+            x = ((c or {}).get("ctx") or {}).get("deploy")
+            st = str((x or {}).get("state") or "").upper()
+            ts = _epoch(str((x or {}).get("at") or ""))
+            m = DEPLOY_RUN_ID.search(str((x or {}).get("url") or ""))
+            if st not in ("SUCCESS", "FAILURE", "ERROR") or ts is None or str(c.get("oid") or "") == "": continue
+            if st != "SUCCESS" and m and concl.get(int(m[1])) in NOT_A_DEPLOY: continue   # only a FAILED status of a cancelled run is no deploy; a success is a deploy whatever the run list says
+            out.append({"ts": ts, "ok": st == "SUCCESS", "sha": str(c["oid"])[:7]})
+    return out
+
+def _when(t, now):
+    """#3725: HH:MM for a time today, 'DD.MM HH:MM' for any earlier day: an old time never shows only HH:MM."""
+    a, b = time.localtime(t), time.localtime(now)
+    return _hhmm(t) if a[:3] == b[:3] else time.strftime("%d.%m ", a) + _hhmm(t)
 
 def _fix_issue(gh, run, part_of):
     """The open issue that fixes a red main CI: its title names the failed check, or says main CI is red. -> 'fix issue #n (<its state>)' or 'no fix issue open'."""
@@ -876,7 +914,7 @@ def _health(runs, now, c, prev=None):
         p = prev.get(key) or {}
         kept = p["since"] if p.get("state") == state and _num_of(p.get("since")) is not None and p["since"] <= now else None   # the same condition went on since the previous snapshot
         since = now if begin is None and kept is None else min(x for x in (begin, kept) if x is not None)   # the OLDEST start wins: a newer failing commit or deploy never moves "since" forward
-        rows[key] = {"key": key, "label": HEALTH_LABEL[key], "state": state, "text": text, "since": int(since), "since_local": _hhmm(since)}
+        rows[key] = {"key": key, "label": HEALTH_LABEL[key], "state": state, "text": text, "since": int(since), "since_local": _when(since, now)}   # #3725: a condition that began on an earlier day shows its date
     # main tests
     ci, st = c["ci"], c["ci_state"]
     if ci is None or st is None: put("main_tests", "unknown", "אין נתון עדכני מהבדיקות של הענף הראשי")
@@ -887,9 +925,9 @@ def _health(runs, now, c, prev=None):
     else: put("main_tests", "ok", "הבדיקות של הענף הראשי עוברות" if st == "pass" else "הבדיקות של הענף הראשי רצות עכשיו")
     # last deploy
     dep = c["dep"]
-    if dep is None: put("deploy", "unknown", "אין רישום של פריסה")
-    elif dep.get("ok") is False: put("deploy", "failing", f"הפריסה האחרונה ב-{_hhmm(dep['ts'])} נכשלה", dep["ts"])
-    else: put("deploy", "ok", f"הפריסה האחרונה ב-{_hhmm(dep['ts'])} הצליחה", dep["ts"])
+    if dep is None: put("deploy", "unknown", "אין נתון על פריסה מ-GitHub")
+    elif dep.get("ok") is False: put("deploy", "failing", f"הפריסה האחרונה ב-{_when(dep['ts'], now)} ({dep['sha']}) נכשלה", dep["ts"])
+    else: put("deploy", "ok", f"הפריסה האחרונה ב-{_when(dep['ts'], now)} ({dep['sha']}) הצליחה", dep["ts"])
     # this PC alive: the watchdog beat
     try: beat = int((Path(runs) / "watchdog.beat").read_text(encoding="utf-8").strip())
     except (OSError, ValueError): beat = None
@@ -901,7 +939,11 @@ def _health(runs, now, c, prev=None):
     elif lc.get("read") is False: put("game_site", "unknown", "אתר המשחק לא נקרא בבדיקה האחרונה")      # the live page could not be fetched: no evidence either way
     else:
         told = [t for t in (lc.get("told") or {}).values() if _num_of(t) is not None] if isinstance(lc.get("told"), dict) else []
+        seen = str((lc.get("ok") or {}).get("sha") or "") if isinstance(lc.get("ok"), dict) else ""   # #3725: the commit the live check compared the site with
+        good = c.get("dep_ok")                                                                        # the newest deploy that succeeded: the one that should be live
         if told: put("game_site", "failing", "האתר באוויר לא תואם לפריסה האחרונה", min(told))
+        elif seen and good and good["sha"] != seen: put("game_site", "unknown", f"בדיקת האתר השוותה את {seen} ולא את הפריסה האחרונה {good['sha']}")   # the check is still behind the newest deploy
+        elif seen: put("game_site", "ok", f"האתר באוויר תואם לפריסה {seen}")
         else: put("game_site", "ok", "האתר באוויר תואם לפריסה האחרונה")
     # usage reading
     u = c["usage"]
@@ -953,8 +995,8 @@ def _tiles(runs, now, c):
     else:
         last = None if (c["merged"] or {}).get("last_age_s") is None else now - c["merged"]["last_age_s"]
         dep = c["dep"]
-        live = "לא ידוע אם זה באוויר" if dep is None else f"באוויר מאז הפריסה ב-{_hhmm(dep['ts'])}" if dep.get("ok") is not False and (last is None or dep["ts"] >= last) else \
-               f"הפריסה האחרונה ב-{_hhmm(dep['ts'])} נכשלה" if dep.get("ok") is False else f"עדיין לא באוויר (הפריסה האחרונה ב-{_hhmm(dep['ts'])} ישנה מהמיזוג האחרון)"
+        live = "לא ידוע אם זה באוויר" if dep is None else f"באוויר מאז הפריסה ב-{_when(dep['ts'], now)}" if dep.get("ok") is not False and (last is None or dep["ts"] >= last) else \
+               f"הפריסה האחרונה ב-{_when(dep['ts'], now)} נכשלה" if dep.get("ok") is False else f"עדיין לא באוויר (הפריסה האחרונה ב-{_when(dep['ts'], now)} ישנה מהמיזוג האחרון)"
         out.append(_known("done_today", mt[0], f"אתמול {mt[1]}; מיזוג אחרון " + (_hhmm(last) if last is not None else "לא רשום") + f"; {live}", c["gh_at"]))
     # 5 health (#3401: the fixed list of six rows, never the alarms)
     rows = [r for r in c["health"] if r["key"] in HEALTH_SHOWN]   # #3404: the tile counts the five rows the panel and the console list; no_worker is the strip's red mark
@@ -1054,9 +1096,11 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
-    dep = max(_deploys(runs), key=lambda e: e["ts"], default=None)
+    deploys = _deploys(gh)    # #3725: from the GitHub cache the watchdog already reads
+    dep = max(deploys, key=lambda e: e["ts"], default=None)
+    dep_ok = max((e for e in deploys if e["ok"]), key=lambda e: e["ts"], default=None)
     why_no = _why_no_worker(runs, now, plan, counts, wk)   # #3404: ONE call per build; the no-worker row, the workers tile and the panel sentence read the same text
-    health = _health(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u}, prev_health)
+    health = _health(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "dep_ok": dep_ok, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u}, prev_health)
     tiles = _tiles(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
@@ -1074,7 +1118,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
             "queue": _queue(runs, gh, now, base),
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
             "owner_q": oq if isinstance(oq, int) else None,   # #2967: all open cards (modcache owner_q); never the qs list, which modcache.qs_of cuts to 5
-            "owner_qs": _questions(ny, _by_number(gh)),   # #3726: questions, merge cards and steps, oldest first
+            "owner_qs": _questions(ny, _by_number(gh), _console_base()),   # #3726: questions, merge cards and steps, oldest first
             "health": health, "agent_alarms": agent_alarms, "split_check": split,
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
@@ -1082,7 +1126,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
             "projects": proj_rows,
             "today": today,
             "counts": counts, "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now
-            "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False},   # #3397
+            "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False, "sha": dep["sha"]},   # #3397
             "credit": credit,
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
             "topics": _topics(runs, now, proj_rows, moving, base)}

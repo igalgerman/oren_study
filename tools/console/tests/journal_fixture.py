@@ -37,6 +37,19 @@ PCOFF = len(sys.argv) > 2 and sys.argv[2] == "pcoff"       # #3564 a PC that sle
 if PCOFF:
     import pc_down as PD
     PD._save([(NOW - 6 * 86400 + i * 3 * 3600, NOW - 6 * 86400 + i * 3 * 3600 + 1800) for i in range(25)], TMP)
+TL = len(sys.argv) > 2 and sys.argv[2] == "tl"             # #3407 the timeline: real `sample` events through the real writer, 15-min buckets counted back from B0 (k = how many buckets before the newest)
+if TL:
+    import pc_down as PD
+    B0 = NOW // 900 * 900
+    def smp(k, **v):
+        d = {"workers": 3, "allowed": 3, "can_start": 2, "waits_you": 1, "blocked": 4, "prs": 2, "merged": 0, "problems": 0, "why": "governor"}; d.update(v)
+        JE.record_sample(Path(TMP), B0 - k * 900 + (0 if k == 0 else 60), **d)
+    smp(0)                                                                         # all 3 allowed work
+    smp(1, workers=2, can_start=4, blocked=3, merged=2, waits_you=2)                # 2 of 3: one place free, two merges
+    smp(2, workers=0, can_start=0, blocked=5, why="none ready"); smp(3, workers=0, can_start=0, blocked=5, why="none ready")      # 30 min with no worker: nothing ready
+    smp(12, workers=1, problems=1, why="governor")                                  # a problem is open
+    smp(13, workers=0, allowed=0, why="governor")                                   # no worker allowed at all
+    PD._save([(B0 - 11 * 900, B0 - 3 * 900)], TMP)                                  # the PC was off for buckets 4..11: no samples there
 rows = [{"n": 10, "title": "Running one", "state": "running", "prio": "P1", "blockers": []},
         {"n": 11, "title": "Ready one", "state": "ready", "prio": "P1", "blockers": []},
         {"n": 12, "title": "Waits for 11", "state": "waiting", "prio": "P2", "blockers": [11]},

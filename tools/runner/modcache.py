@@ -19,6 +19,7 @@ def qs_of(qs):
     if qs is None: return None
     import owner_why as OW                            # #3399: the card's why / why-you / keep / blocks go into board.json too (scrubbed; an old card has none: nothing invented)
     return [{"text": q.get("text") or "", "en": q.get("en") or "", "window": q.get("window") or "", "url": q.get("url") or "",
+             **({"key": q["key"]} if isinstance(q.get("key"), str) and q["key"] else {}),   # #3409: the card key: the panel dialog follows the card, and the console link is built from it
              **({"at": q["at"]} if q.get("at") else {}),   # #3397: `at` (when it was asked) gives the needs-you tile its oldest wait; the list is oldest first
              **({"why": OW.scrubbed(q)} if OW.scrubbed(q) else {})} for q in qs]
 

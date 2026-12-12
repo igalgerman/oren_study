@@ -128,9 +128,8 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     fixed = [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
     task = cap_prompt(task, task_budget(fixed))                  # #2570: a long prompt is capped to what is left of the whole command line, never refused
     task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
-    if not desk:                                                 # #1259: every issue start counts; at the limit nothing starts (the issue is parked)
-        try: starts.take(n, name)
-        except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
+    try: starts.take(n, name)                                    # #1259: every issue start counts, a named one too (approver-<pr>, test-<n>: #3674); take() skips a desk (n is no issue number)
+    except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([*fixed, task])                                # model: #303
     if rc:
@@ -378,6 +377,14 @@ def _json(rc, out, default):
 class ReadRefused(Exception):
     """#2075: a GitHub read failed (budget guard, rate limit, timeout; rc != 0) and nothing was found: not 'no open PR'. Transient: retry later, never BLOCKED."""
 
+class StepCancelled(Exception):
+    """#3719: the watchdog step that makes this read was abandoned: it must end now (no retry, no sleep, no next issue). Not a ReadRefused: callers that
+    swallow a refused read must let this one through."""
+
+def step_cancelled():
+    c = getattr(ghcache._TICK, "cancel", None)
+    return c is not None and c.is_set()
+
 RETRY_GAP, RETRIES = 15, 3                        # #2075: the budget guard's gap between two reads of one reader; tries before 'read refused'
 _sleep = time.sleep
 
@@ -473,6 +480,7 @@ def pr_where(n, run=sh, state="open", repo=None, merged_since=None):
         except ValueError as e:
             log_line(f"#{n}: {e}"); return None, None, None
         except ReadRefused as e:
+            if step_cancelled(): raise StepCancelled(f"#{n}: step abandoned (#3719)")   # #3719: an abandoned step neither retries nor sleeps
             if k == RETRIES - 1: log_line(f"#{n}: {e} ({RETRIES} tries)"); raise
             _sleep(retry_in(e))                   # #2185: wait the stated seconds, not a flat gap (two processes share the slot)
     return (p["number"], p.get("headRefName"), rp) if p and p.get("number") else (None, None, None)

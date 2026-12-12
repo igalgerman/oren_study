@@ -1,5 +1,5 @@
 // node test_board.mjs : synthetic fixtures, no network (#1119)
-import { layout, STALE_S, visual, ageHe } from './board.js'
+import { layout, STALE_S, visual, visualStats, ageHe } from './board.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -74,7 +74,7 @@ t('3404: every tile, row, pill and bar part has a hover text with the why and th
   const missing = []
   const need = (where, x) => { if (!x || typeof x.hover !== 'string' || !x.hover.trim()) missing.push(where) }
   const cover = (name, l) => {
-    l.tiles.forEach(x => need(`${name} tile ${x.key}`, x)); need(`${name} strip`, l.strip); l.strip.points.forEach((p, i) => need(`${name} strip point ${i}`, p))
+    l.tiles.forEach(x => need(`${name} tile ${x.key}`, x)); need(`${name} strip`, l.strip); l.strip.runs.forEach((p, i) => need(`${name} strip run ${i}`, p))
     need(`${name} needs`, l.needs); l.needs.rows.forEach((r, i) => { need(`${name} needs row ${i}`, r); need(`${name} needs pill ${i}`, r.pill) })
     need(`${name} working`, l.working); l.working.rows.forEach((r, i) => { need(`${name} working row ${i}`, r); need(`${name} working pill ${i}`, r.pill) })
     need(`${name} bar`, l.bar); l.bar.parts.forEach(p => need(`${name} bar part ${p.key}`, p))
@@ -89,7 +89,8 @@ t('3404: every tile, row, pill and bar part has a hover text with the why and th
 t('3404: the strip: busy, no data, zero workers while work could start, idle; a click leads to the console topic link', () => {
   const s = L().strip
   assert.equal(s.points.length, 96); const kinds = new Set(s.points.map(p => p.kind)); assert.deepEqual([...kinds].sort(), ['busy', 'none', 'zero'])
-  assert.deepEqual(s.points.slice(0, 11).map(p => p.kind), [...Array(10).fill('none'), 'busy']); assert.equal(s.points[65].kind, 'zero'); assert.ok(s.points[65].hover.includes('4 משימות מוכנות') && s.points[65].hover.includes('גיל הנתון'))
+  assert.deepEqual(s.points.slice(0, 11).map(p => p.kind), [...Array(10).fill('none'), 'busy']); assert.equal(s.points[65].kind, 'zero'); const zr = s.runs.find(r => r.kind === 'zero'); assert.ok(zr.hover.includes('4 משימות מוכנות') && zr.hover.includes('גיל הנתון') && zr.hover.includes('–') && zr.n === 10, zr.hover)
+  assert.equal(s.runs.reduce((a, r) => a + r.n, 0), 96, 'the runs cover every quarter'); assert.ok(s.runs.length < 20 && s.runs.every(r => r.n > 0), 'neighbouring quarters of one state are one run (#3591)')   // #3591: one block and one hover per run, not 96
   assert.equal(s.url, 'https://github.com/o/r/console')
   assert.equal(L({ ...full, history: full.history.map(p => ({ ...p, running: 0, can_start: 0, unknown: 0 })) }).strip.points[0].kind, 'idle')
   assert.equal(L({ ...full, topics: [] }).strip.url, null, 'no link when the console address is not known')
@@ -143,6 +144,67 @@ t('3404: Health: five rows with a word and a mark, the no-worker row is the stri
   const unk = L({ ...full, health: withRow('deploy', 'unknown', 'אין רישום של פריסה') }).health.rows[1]; assert.deepEqual([unk.pill.text, unk.pill.tone], ['אין נתון', 'unknown'])
   const none = L({ ...full, health: null, agent_alarms: null }).health; assert.deepEqual(none.rows, []); assert.equal(none.alarm.tone, 'unknown')
 })
+// #3409 (fallback: step 0, the parent-process proof, needs the PC, so the dialog SHOWS the card and every button opens that exact card in the console)
+const CON = 'https://console.test/console#'   // made-up console address
+const QD = [{ key: 'k1', console: CON + 'k1', text: 'להעלות את התקרה? 1) כן (מומלץ) 2) לא\nעוד שורה של פרטים', en: '', window: '#31', url: 'https://github.com/x/y/issues/1#c1', title: '', merge: false, since: now - 2400,
+    why: { why: 'התקרה נמוכה מדי', why_you: 'כסף או מגבלת תשלום', keep: 'money', blocks: { n: 2, titles: ['#5 משהו', '#6 עוד'] } } },
+  { key: 'k2', console: CON + 'k2', text: 'אישור מיזוג: PR #32 - תיקון. בדיקה עצמאית: PASS. בדיקות אוטומטיות: עברו. 1) אשר מיזוג 2) לא עכשיו', en: '', window: '#32', url: 'https://github.com/x/y/issues/2#c2', title: 'Fix the voice', merge: true, since: now - 600 },
+  { text: 'שאלה בלי כפתורים', en: '', window: '', url: '', title: '', merge: false, since: null }]
+const DB = { ...full, owner_q: 3, owner_qs: QD }
+t('3409: no dialog unless one is asked for; a bad index, a stale board or no question gives none', () => {
+  assert.equal(L(DB).dialog, null); assert.equal(L(DB, {}).dialog, null)
+  for (const d of [-1, 3, 1.5, '0', 'gone', null, NaN]) assert.equal(L(DB, { dialog: d }).dialog, null, String(d))
+  assert.equal(L({ ...DB, owner_q: 0, owner_qs: [] }, { dialog: 0 }).dialog, null); assert.equal(L({ ...DB, owner_q: null, owner_qs: null }, { dialog: 0 }).dialog, null)
+  assert.equal(layout({ ...DB, at: now - 700 }, now, { dialog: 0 }).dialog, null, 'a stale board shows no old question')
+})
+t('3409: the dialog has the card fields of the console: kind, wait, position, title, ask, recommended, why, why-you, blocks, options with the recommended first', () => {
+  const d = L(DB, { dialog: 0 }).dialog
+  assert.deepEqual([d.kind, d.position, d.waits], ['שאלה', '1 מתוך 3', 'מחכה 40 דקות'])
+  assert.equal(d.title, 'להעלות את התקרה?'); assert.deepEqual(d.details, ['עוד שורה של פרטים'])
+  assert.deepEqual(d.options.map(o => [o.n, o.text, o.recommended]), [[1, 'כן', true], [2, 'לא', false]])
+  assert.equal(d.recommended.text, 'כן'); assert.equal(d.why.text, 'התקרה נמוכה מדי'); assert.equal(d.whyYou.text, 'כסף או מגבלת תשלום')
+  assert.ok(d.blocks.text.includes('2 משימות') && d.blocks.text.includes('#5 משהו'), d.blocks.text)
+  assert.deepEqual([d.recommended.label, d.why.label, d.whyYou.label, d.blocks.label], ['מומלץ', 'למה', 'למה זה אצלך (לא מאושר אוטומטית)', 'מה זה חוסם'])
+  const m = L(DB, { dialog: 1 }).dialog
+  assert.equal(m.kind, 'אישור מיזוג'); assert.deepEqual(m.options.map(o => o.text), ['אשר מיזוג', 'לא עכשיו']); assert.equal(m.position, '2 מתוך 3')
+  assert.ok(m.hover.includes('גיל הנתון'), m.hover)
+})
+t('3409: a recommended option is listed first; nothing is invented for a card with no why, no options or no address', () => {
+  const rec2 = L({ ...DB, owner_qs: [{ ...QD[0], text: 'מה לעשות? 1) לא 2) כן (מומלץ)' }, QD[1], QD[2]] }, { dialog: 0 }).dialog
+  assert.deepEqual(rec2.options.map(o => [o.n, o.text, o.recommended]), [[2, 'כן', true], [1, 'לא', false]], 'recommended first, own number kept')
+  const bare = L(DB, { dialog: 2 }).dialog
+  assert.deepEqual(bare.options, []); assert.equal(bare.recommended.text, 'אין המלצה רשומה'); assert.equal(bare.why.text, 'אין סיבה רשומה'); assert.equal(bare.whyYou.text, 'אין סיבה רשומה'); assert.equal(bare.blocks.text, 'לא רשום מה זה חוסם')
+  assert.equal(bare.url, null); assert.equal(bare.waits, 'לא ידוע כמה זמן מחכה')
+  assert.equal(L({ ...DB, owner_qs: [{ ...QD[0], console: 'http://x.test' }, QD[1], QD[2]] }, { dialog: 0 }).dialog.url, null, 'a non-https address is no link'); assert.equal(L({ ...DB, owner_qs: [{ ...QD[0], console: null }, QD[1], QD[2]] }, { dialog: 0 }).dialog.url, null, 'no console address: plain text and a notice')
+  assert.ok(bare.notice.includes('אין כרגע קישור'), bare.notice)
+})
+t('3409: the dialog follows the card by its key: a refresh that moves or removes the list never shows another card', () => {
+  assert.equal(L(DB, { dialog: 'k2' }).dialog.title, 'אישור מיזוג ל-Fix the voice (#32)')
+  const moved = { ...DB, owner_qs: [QD[2], QD[0], QD[1]] }; assert.equal(L(moved, { dialog: 'k2' }).dialog.kind, 'אישור מיזוג'); assert.equal(L(moved, { dialog: 'k2' }).dialog.position, '3 מתוך 3')
+  assert.equal(L({ ...DB, owner_qs: [QD[0]] }, { dialog: 'k2' }).dialog, null, 'its card is gone: no dialog'); assert.equal(L(DB).needs.rows[0].dialog, 'k1'); assert.equal(L(DB).needs.rows[2].dialog, 2)
+  assert.equal(tile(L(DB), 'needs').dialog, 'k1', 'the Needs you tile opens the first question'); assert.equal(tile(L({ ...DB, owner_q: 0, owner_qs: [] }), 'needs').dialog, undefined)
+})
+t('3409: the recommended mark is the console one: (מומלץ), [מומלץ], מומלץ and recommended, any case', () => {
+  for (const mark of ['(מומלץ)', '[מומלץ]', 'מומלץ', '(Recommended)', '[recommended]']) {
+    const d = L({ ...DB, owner_qs: [{ ...QD[0], text: `מה? 1) לא 2) כן ${mark}` }, QD[1], QD[2]] }, { dialog: 0 }).dialog
+    assert.deepEqual(d.options.map(o => [o.text, o.recommended]), [['כן', true], ['לא', false]], mark) }
+})
+t('3409: previous / next stay inside the list; every button opens the exact card in the console (no answer is recorded from the panel)', () => {
+  assert.deepEqual([L(DB, { dialog: 'k1' }).dialog.prev, L(DB, { dialog: 'k1' }).dialog.next], [null, 'k2']); assert.deepEqual([L(DB, { dialog: 'k2' }).dialog.prev, L(DB, { dialog: 'k2' }).dialog.next], ['k1', 2]); assert.deepEqual([L(DB, { dialog: 2 }).dialog.prev, L(DB, { dialog: 2 }).dialog.next], ['k2', null], 'a card with no key is followed by its place')
+  const d = L(DB, { dialog: 'k1' }).dialog
+  assert.equal(d.url, CON + 'k1', 'the console card, not the GitHub comment'); assert.ok(!JSON.stringify(d).includes('issues/1#c1')); assert.ok(d.options.every(o => o.url === d.url), 'an option opens the card'); assert.equal(d.other.url, d.url); assert.equal(d.detailsLink.url, d.url)
+  assert.ok(d.notice.includes('הקונסולה') && d.notice.includes('התשובה'), d.notice)
+  const keys = JSON.stringify(Object.keys(d)); for (const bad of ['answer', 'command', 'token', 'key', 'run', 'received']) assert.ok(!keys.includes(bad), 'no ' + bad)
+})
+t('3409: the dialog text is all Hebrew (no Latin letter except names from data)', () => {
+  const bad = []
+  for (const i of [0, 1, 2]) { const d = L(DB, { dialog: i }).dialog; const strs = [d.kind, d.position, d.waits, d.title, ...d.details, d.recommended.label, d.recommended.text, d.why.label, d.why.text, d.whyYou.label, d.whyYou.text, d.blocks.label, d.blocks.text, d.notice, d.other.text, d.detailsLink.text, d.prevText, d.nextText, d.closeText, d.hover, ...d.options.map(o => o.text)]
+    for (const s of strs) if (typeof s !== 'string' || !s.trim()) bad.push(`${i}: empty ${s}`); else if (LATIN.test(s.replace(/PR|PASS|#\d+|Fix the voice/g, ''))) bad.push(`${i}: ${s}`) }
+  assert.deepEqual(bad, [])
+})
+t('3409: asking for a dialog changes nothing else and the board is not touched', () => {
+  const before = flat(DB); const a = L(DB), b2 = L(DB, { dialog: 1 }); assert.equal(flat(DB), before); assert.deepEqual({ ...b2, dialog: null }, a)
+})
 t('3404: a click on a tile opens its list in place; the owner\'s topic rows stay', () => {
   const l_opens = () => L().tiles.filter(x => x.opens).map(x => x.key)
   assert.equal(L().list, null)
@@ -160,7 +222,7 @@ t('3404: all visible text is Hebrew: no Latin letter in the header, titles, tile
     const l = L(b)
     check('header', l.header.title); check('header', l.header.fresh); l.sections.forEach(s => check('menu', s.title))
     l.tiles.forEach(x => ['label', 'value', 'sub', 'hover'].forEach(k => check(`${name} tile ${x.key} ${k}`, x[k])))
-    check('strip', l.strip.title); check('strip', l.strip.hover); l.strip.points.forEach(p => check('strip point', p.hover))
+    check('strip', l.strip.title); check('strip', l.strip.hover); l.strip.runs.forEach(p => check('strip run', p.hover))
     check('needs', l.needs.title); check('needs', l.needs.hover); check('needs', l.needs.more); check('needs', l.needs.note && l.needs.note.text); l.needs.rows.forEach(r => { check('needs pill', r.pill.text); check('needs hover', r.hover) })
     check('working', l.working.title); check('working', l.working.why && l.working.why.text); l.working.rows.forEach(r => { check('working pill', r.pill.text.replace(/\d+/g, '')); check('working hover', r.hover) })
     check('bar', l.bar.title); l.bar.legend.forEach(x => check('legend', x.text)); l.bar.parts.forEach(p => check('part', p.hover))
@@ -183,7 +245,7 @@ t('3404: all visible text is Hebrew also in the open fold bodies (credit and top
 t('3404 review: the question row age is the GitHub read time, not its wait; the can-start rows, the alarm line and the strip cells say their age', () => {
   const r = L().needs.rows[0].hover; assert.ok(r.includes('מחכה 40 דקות') && r.includes('גיל הנתון: לפני 2 דקות') && !r.includes('גיל הנתון: לפני 40'), r)
   const l = L(full, { tile: 'start' }); assert.ok(l.list.rows.every(x => x.hover.includes('גיל הנתון: לפני 2 דקות')), 'can-start rows'); assert.ok(l.list.rows[0].pill.hover.includes('גיל הנתון'))
-  assert.ok(L().health.alarm.hover.includes('גיל הנתון: לפני 5 שניות')); assert.ok(L().strip.points.every(p => p.hover.includes('גיל הנתון')))
+  assert.ok(L().health.alarm.hover.includes('גיל הנתון: לפני 5 שניות')); assert.ok(L().strip.runs.every(p => p.hover.includes('גיל הנתון')))
 })
 t('3404 review: Working now counts only the rows that stay (finished work leaves the N too)', () => {
   const b = { ...full, counts: { working: 3, allowed: 3, can_start: 7 }, running: [...full.running, { n: 103, title: 'Done one', url: '', state: 'running', pr: null, since: null }], done: [103] }
@@ -288,6 +350,11 @@ t('main.js: read-only guard, theme tokens (ansi2 green, no t.done), listed insta
   assert.ok(main.includes('t.ansi2')); assert.ok(!main.includes('t.done')); assert.ok(!main.includes('t.blocked')); assert.match(main, /export default class \w+ extends View/)
   assert.deepEqual(readdirSync(new URL('.', import.meta.url)).filter(f => ['board.js', 'main.js', 'mod.json'].includes(f)).sort(), ['board.js', 'main.js', 'mod.json'])
 })
+t('3409: the mod holds no key, token or answer command (the fallback dialog only shows the card and opens it in the console)', () => {
+  const all = (main + readFileSync(new URL('./board.js', import.meta.url), 'utf8') + readFileSync(new URL('./mod.json', import.meta.url), 'utf8'))
+  for (const bad of ['panel-answer', 'qwin', 'owner_q.py', 'push_key', 'read_key']) assert.ok(!all.includes(bad), bad)
+  assert.ok(!/authorization|bearer|api[_-]?key|secret|password|(?<!theme )tokens?\b/i.test(all), 'no key, token or secret (theme tokens are colours)')
+})
 t('3404: main.js raises nothing by itself: no toast, sound, window, notification or run call', () => {
   for (const bad of ['toast', 'beep', 'sound', 'popup', 'openWindow', 'open_window', 'showMessage', 'Notification', 'notify_user', 'spawnTerminal', 'terminal.open', 'openUrl', 'H.open', 'shell('])
     assert.ok(!main.includes(bad), bad)
@@ -306,12 +373,13 @@ await (async () => {
     for (const gone of ['סוכנים', 'שימוש', 'היום', 'Pull requests', 'Board history', '‹', '›']) assert.ok(!s.split(' | ').some(x => x === gone), `removed: ${gone}`)
   })
   await run('3404 main.js: every tile, row, pill and bar part carries its hover text (tooltip) with the age', async () => {
-    const hovers = (l) => [...l.tiles.map(x => x.hover), l.strip.hover, ...l.strip.points.map(p => p.hover), l.needs.hover, ...l.needs.rows.flatMap(r => [r.hover, r.pill.hover]), l.working.hover, ...l.working.rows.flatMap(r => [r.hover, r.pill.hover]),
+    const hovers = (l) => [...l.tiles.map(x => x.hover), l.strip.hover, ...l.strip.runs.map(p => p.hover), l.needs.hover, ...l.needs.rows.flatMap(r => [r.hover, r.pill.hover]), l.working.hover, ...l.working.rows.flatMap(r => [r.hover, r.pill.hover]),
       l.bar.hover, ...l.bar.parts.map(p => p.hover), l.health.hover, ...l.health.rows.flatMap(r => [r.hover, r.pill.hover]), l.health.alarm.hover]
     const { v } = await mount(); const board = JSON.parse(globalThis.__boardText)
-    const l0 = layout(board, Date.now() / 1000), drawn = new Set(calls(v.render(), 'tooltip').map(c => c[1])), l1 = layout(board, Date.now() / 1000)   // the clock may tick between the two
+    for (let i = 0, k = -1; i < 30 && k !== calls(v.render(), 'tooltip').length; i++) k = calls(v.render(), 'tooltip').length   // #3591: a slow first pass may leave the NEW hovers to the next pass
+    const l0 = v.layoutNow(), drawn = new Set(calls(v.render(), 'tooltip').map(c => c[1])), l1 = l0   // #3591: the view draws the layout its refresh built (its ages are those of that moment)
     const h0 = hovers(l0), h1 = hovers(l1)
-    assert.ok(h0.length >= 6 + 96 + 3 + 2 + 5 + 5, String(h0.length)); assert.ok(h0.every(h => h && h.includes('גיל הנתון')), 'every hover says how old the number is')
+    assert.ok(h0.length >= 6 + 3 + 3 + 2 + 5 + 5, String(h0.length)); assert.ok(h0.every(h => h && h.includes('גיל הנתון')), 'every hover says how old the number is')
     const missing = h0.filter((h, i) => !drawn.has(visual(h)) && !drawn.has(visual(h1[i])))
     assert.deepEqual(missing, [], 'hover texts that the view does not attach')
   })
@@ -353,11 +421,40 @@ await (async () => {
     const { v } = await mount()
     const hrefs = []; const walk = (e) => { if (e && typeof e === 'object') { if (e.tag === 'link') hrefs.push([e.linkId, e.calls.find(c => c[0] === 'href')[1]]); (e.kids || []).forEach(walk) } }; walk(v.render())
     const urls = hrefs.map(h => h[1])
-    for (const u of ['https://github.com/x/y/issues/1#c1', 'https://github.com/x/y/issues/2#c2', 'https://github.com/o/r/issues/101', 'https://github.com/o/r/pull/55', 'https://github.com/o/r/console']) assert.ok(urls.includes(u), u)
-    assert.ok(urls.filter(u => u === 'https://github.com/x/y/issues/1#c1').length >= 2, 'the row and "one by one"')
+    for (const u of ['https://github.com/x/y/issues/1#c1', 'https://github.com/o/r/issues/101', 'https://github.com/o/r/pull/55', 'https://github.com/o/r/console']) assert.ok(urls.includes(u), u)
+    assert.ok(urls.filter(u => u === 'https://github.com/x/y/issues/1#c1').length >= 1, '"one by one" (a question row opens the dialog since #3409)')
     assert.equal(new Set(hrefs.map(h => h[0])).size, hrefs.length, 'every link has its own id')
     for (const l of (function f(e, o = []) { if (e && typeof e === 'object') { if (e.tag === 'link') o.push(e); (e.kids || []).forEach(k => f(k, o)) } return o })(v.render())) assert.ok(texts(l).includes('↗') || texts(l).includes(visual('אחד אחד')) || l.kids.length, 'a link has content')
     const plain = await mount({ link: false }); assert.ok(shown(plain.v).includes('Calm the board (#101)')); assert.equal(anyLink(plain.v.render()), undefined)
+  })
+  await run('3409 main.js: a click on a question row opens the dialog over the panel; previous / next / close; the option buttons open the card in the console; nothing is written or sent', async () => {
+    const { v, cx } = await mount({ board: JSON.stringify(shift({ ...fresh(), owner_qs: QD, owner_q: 3 })) }); const n0 = cx.n
+    assert.ok(!shown(v).includes('למה זה אצלך')); assert.ok(find(v.render(), 'needs-row-k1') && find(v.render(), 'needs-row-2'), 'a row per question is clickable')
+    find(v.render(), 'needs-row-k1').handlers.click(); assert.ok(cx.n > n0)
+    let s = shown(v)
+    for (const w of ['שאלה', '1 מתוך 3', 'מחכה 40 דקות', 'להעלות את התקרה?', 'עוד שורה של פרטים', 'מומלץ', 'כן', 'למה', 'התקרה נמוכה מדי', 'למה זה אצלך (לא מאושר אוטומטית)', 'כסף או מגבלת תשלום', 'מה זה חוסם', '2 משימות', 'לא', 'הקודם', 'תשובה אחרת', 'פרטים', 'הבא', 'סגור']) assert.ok(s.includes(w), w)
+    assert.ok(!s.includes('עובדים עכשיו'), 'the dialog is over the panel')
+    const hrefs = []; (function w(e) { if (e && typeof e === 'object') { if (e.tag === 'link') hrefs.push(e.calls.find(c => c[0] === 'href')[1]); (e.kids || []).forEach(w) } })(v.render())
+    assert.ok(hrefs.filter(u => u === CON + 'k1').length === 4, 'option 1, option 2, other answer, details all open the console card: ' + hrefs.length)
+    assert.equal(find(v.render(), 'dialog-prev'), undefined, 'no previous on the first card'); find(v.render(), 'dialog-next').handlers.click(); s = shown(v)
+    assert.ok(s.includes('אישור מיזוג') && s.includes('2 מתוך 3') && s.includes('אשר מיזוג')); find(v.render(), 'dialog-prev').handlers.click(); assert.ok(shown(v).includes('1 מתוך 3'))
+    find(v.render(), 'dialog-close').handlers.click(); assert.ok(shown(v).includes('עובדים עכשיו') && !shown(v).includes('למה זה אצלך'))
+    assert.equal(globalThis.__shared, null, 'the open dialog is not saved, nothing is written')
+  })
+  await run('3409 main.js: the "Needs you" tile opens the first question; a tile with no question opens nothing; a shorter list after a refresh keeps a valid card', async () => {
+    const { v } = await mount({ board: JSON.stringify(shift({ ...fresh(), owner_qs: QD, owner_q: 3 })) })
+    find(v.render(), 'tile-needs').handlers.click(); assert.ok(shown(v).includes('1 מתוך 3'))
+    globalThis.__boardText = JSON.stringify(shift({ ...fresh(), owner_qs: QD.slice(0, 1), owner_q: 1 })); v.refresh(v.cx); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r))
+    assert.ok(shown(v).includes('1 מתוך 1'), 'a shorter list: still a valid card')
+    const none = await mount({ board: JSON.stringify({ ...fresh(), owner_qs: [], owner_q: 0 }) }); find(none.v.render(), 'tile-needs').handlers.click(); assert.ok(!shown(none.v).includes('למה זה אצלך'), 'no question: no dialog')
+    // the card goes away (answered elsewhere): back to the panel, and it does not reopen when the list grows back
+    assert.ok(shown(v).includes('1 מתוך 1'))
+    globalThis.__boardText = JSON.stringify(shift({ ...fresh(), owner_qs: [], owner_q: 0 })); v.refresh(v.cx); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r)); assert.ok(shown(v).includes('עובדים עכשיו'))
+    globalThis.__boardText = JSON.stringify(shift({ ...fresh(), owner_qs: QD, owner_q: 3 })); v.refresh(v.cx); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r)); assert.ok(shown(v).includes('עובדים עכשיו') && !shown(v).includes('למה זה אצלך'), 'not reopened unasked')
+  })
+  await run('3409 main.js: no Link API = the buttons are plain text', async () => {
+    const { v } = await mount({ link: false, board: JSON.stringify(shift({ ...fresh(), owner_qs: QD, owner_q: 3 })) }); find(v.render(), 'needs-row-k1').handlers.click()
+    assert.ok(shown(v).includes('מומלץ')); assert.equal(anyLink(v.render()), undefined)
   })
   await run('1362 main.js: Topics fold is drawn with title, status in words and a link only for an https topic', async () => {
     const { v } = await mount({ board: JSON.stringify({ ...fresh(), topics, input_at: undefined }), shared: { open: { topics: true }, hidden: {} } }); const s = shown(v)
@@ -553,5 +650,82 @@ await (async () => {
   assert.equal(visual('a / - b'), 'a / - b')
   assert.equal(visual('נתיב v1 - - v2 פועל'), 'לעופ v1 - - v2 ביתנ')
   n++; console.log('ok 3561 very long text: visual() is cut and linear; render still draws every block')
+})()
+// #3588: the panel still ended 'interrupted' (host time budget) after #3561: render draws every text through visual() again on every pass. Fix: visual() is cached per text, so a repeat render does no word work.
+await (async () => {
+  const words = ['שלום', '/', 'abc', ',', '12', '->', 'עולם', 'כ-$19', 'בדיקה.', 'GitHub']
+  const card = (i) => Array.from({ length: 60 }, (_, j) => words[(i + j) % words.length]).join(' ')
+  const a = card(1), c0 = visualStats.computed
+  const first = visual(a); assert.equal(visualStats.computed, c0 + 1, 'first call computes'); assert.equal(visual(a), first); assert.equal(visualStats.computed, c0 + 1, 'same text again: from the cache, no word work')
+  assert.equal(visual('a / - b'), 'a / - b'); assert.equal(visual(null), ''); assert.equal(visual(undefined), '')
+  for (let i = 0; i < 5000; i++) visual(card(i))   // the cache is bounded: it never grows without limit and stays correct after a reset
+  assert.ok(visualStats.size <= 2000, 'cache is bounded: ' + visualStats.size); assert.equal(visual(a), first, 'same answer after the cache was reset')
+  // the real long cards: the mounted panel renders twice; the second render computes nothing new and both fit well inside the budget
+  const board = fresh(); let i = 0
+  for (const k of Object.keys(board)) if (Array.isArray(board[k])) for (const r of board[k]) if (r && typeof r === 'object') for (const f of ['title', 'name', 'why', 'hover']) if (typeof r[f] === 'string') r[f] = card(i++)
+  const { v } = await mount({ board: JSON.stringify(board) })
+  const t0 = performance.now(); v.render(); const r1 = performance.now() - t0
+  const c1 = visualStats.computed, t1 = performance.now(); v.render(); const r2 = performance.now() - t1
+  assert.equal(visualStats.computed, c1, 'second render: no visual() work at all'); assert.ok(r1 < 300 && r2 < 300, `render within budget: ${r1.toFixed(1)} / ${r2.toFixed(1)} ms`)
+  n++; console.log(`ok 3588 visual() cached per text: repeat render does no word work (${r1.toFixed(1)} ms first, ${r2.toFixed(1)} ms second)`)
+})()
+// #3591: the host still stopped the render ('interrupted') after the whole-text cache of #3588: the FIRST pass after a start or a data change computes ~100 hover texts (the strip), each word with several regexes.
+// Fix: a word cache (a word is classified once), no regex per letter in flipH, and a per-pass limit on NEW hover texts (the rest is drawn by the next pass from the cache). Proved on the real board.json of this PC when it exists.
+await (async () => {
+  // 1. the faster visual() gives the very same text as the plain reference (the #3561 algorithm, kept here word by word)
+  const ref = (text) => {
+    let t = String(text == null ? '' : text); if (t.length > 400) t = t.slice(0, 399) + '…'
+    const items = [], hebrew = /[\u0590-\u05FF]/.test(t)
+    for (const w of t.split(/\s+/).filter(Boolean)) {
+      if (!/[\u0590-\u05FF]/.test(w)) { const m = hebrew && /^(.*[A-Za-z0-9%])([,.:;!?]+)$/.exec(w); if (m) { items.push({ t: m[1], k: 'L', glue: false }, { t: m[2], k: 'H', glue: true }); continue } items.push({ t: w, k: /[A-Za-z0-9]/.test(w) ? 'L' : 'N', glue: false }); continue }
+      let at = 0, first = true; const put = (x, k) => { if (x) { items.push({ t: x, k, glue: !first }); first = false } }
+      for (const m of w.matchAll(/[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g)) { put(w.slice(at, m.index), 'H'); put(m[0], 'L'); at = m.index + m[0].length }
+      put(w.slice(at), 'H')
+    }
+    items.forEach((it, i) => { if (it.k === 'N') { let j = i + 1; while (j < items.length && items[j].k === 'N') j++; const a = items[i - 1] && items[i - 1].k; it.k = a === 'L' && items[j] && items[j].k === 'L' ? 'L' : 'H' } })
+    const runs = []; for (const it of items) { const r = runs[runs.length - 1]; if (r && r.k === it.k) r.t += (it.glue ? '' : ' ') + it.t; else runs.push({ k: it.k, t: it.t, glue: it.glue }) }
+    const flip = (x) => { const cl = []; for (const c of Array.from(x)) { if (/[\u0591-\u05C7]/.test(c) && cl.length) cl[cl.length - 1] += c; else cl.push(c) } return cl.reverse().join('') }
+    let out = ''; for (let i = runs.length - 1; i >= 0; i--) { const r = runs[i]; out += (out && !runs[i + 1].glue ? ' ' : '') + (r.k === 'H' ? flip(r.t) : r.t) }
+    return out
+  }
+  const pool = ['שלום', '/', 'abc', ',', '12', '->', 'עולם', 'כ-$19', 'בדיקה.', 'GitHub', 'שָׁלוֹם', '(x)', 'a,', 'ב-29.1,', '12%', '--', '↗', '\n', '#123', 'v1']
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+  let bad = 0; for (let i = 0; i < 3000; i++) { const x = Array.from({ length: 1 + Math.floor(rnd() * 14) }, () => pool[Math.floor(rnd() * pool.length)]).join(rnd() < .85 ? ' ' : ''); if (visual(x) !== ref(x) || visual(x) !== ref(x)) bad++ }
+  assert.equal(bad, 0, 'visual() equals the reference on 3000 mixed texts')
+
+  // 2. the real board of this PC (else the full fixture): a COLD first render (a fresh module copy = empty caches) and a second one
+  const realFile = new URL('../../runner/.runs/panel/board.json', import.meta.url)
+  const isReal = existsSync(realFile), text = isReal ? readFileSync(realFile, 'utf8') : JSON.stringify(fresh())
+  const { v, cx } = await mount({ board: text })
+  const t0 = performance.now(); const r1 = v.render(); const m1 = performance.now() - t0
+  const tips1 = calls(r1, 'tooltip').length
+  let t1 = performance.now(); let tipsN = tips1, passes = 1
+  for (; passes < 20; passes++) { const before = cx.n; const r = v.render(); tipsN = calls(r, 'tooltip').length; if (tipsN === calls(v.render(), 'tooltip').length) break }
+  const t2 = performance.now(); const r3 = v.render(); const m3 = performance.now() - t2
+  assert.ok(tips1 > 20, 'the first pass draws hover texts: ' + tips1); assert.ok(calls(r3, 'tooltip').length >= tips1)
+  // the time budget of the host is not published; the whole first pass must be far inside one second and the warm pass a few ms
+  assert.ok(m1 < 400, `cold render on ${isReal ? 'the real board' : 'the fixture'}: ${m1.toFixed(1)} ms`); assert.ok(m3 < 150, `warm render: ${m3.toFixed(1)} ms`)
+
+  // 3. the per-pass limit: a board with NEW hover texts that refresh() did not warm (the cache was lost): with a slow clock a pass draws at least TIP_MIN new hovers and asks for another pass; the passes converge to the same drawing as with a fast clock
+  // every text of the view is new (the caches were lost), as after the cache reached its limit: this is the case the per-pass limit is for
+  const lost = async (m) => { const B = await import(pathToFileURL(path.join(m.dir, 'board.js')).href); B.visualStats.clear(); return m }
+  const fast = await lost(await mount({ board: text }))
+  let full = -1; for (let i = 0; i < 80; i++) { const k = calls(fast.v.render(), 'tooltip').length; if (k === full) break; full = k }
+  const slow = await lost(await mount({ board: text })); const realNow = Date.now; let clock = realNow()
+  Date.now = () => (clock += 40)   // every call costs 40 ms: the budget is gone after the minimum
+  try {
+    let spawned = 0; const spawn = slow.cx.spawn; slow.cx.spawn = (f) => { spawned++; return spawn(f) }
+    const first = calls(slow.v.render(), 'tooltip').length
+    assert.ok(first >= 12 && first < full, `slow pass: some hovers (${first} of ${full}), not all`); assert.ok(spawned > 0, 'a slow pass asks for another pass')
+    let last = first, p = 1; for (; p < 80; p++) { const k = calls(slow.v.render(), 'tooltip').length; if (k === last) break; last = k }
+    assert.equal(last, full, `the passes converge to every hover (${p} passes)`)
+    assert.ok(texts(slow.v.render()).map(visual).join('|') === texts(fast.v.render()).map(visual).join('|'), 'visible text is never skipped')
+  } finally { Date.now = realNow }
+  // 4. a render that was stopped by the host (it never reached its end) makes the next one light: no hovers, no folds; the next board read makes it full again
+  const lite = await mount({ board: text }); const fullTips = calls(lite.v.render(), 'tooltip').length; lite.v.rendering = true
+  const lr = lite.v.render(); assert.equal(calls(lr, 'tooltip').length, 0, 'light render: no hovers'); assert.ok(lite.v.lite && fullTips > 0)
+  lite.timers[0][1](lite.cx); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 20))   // the 20 s timer reads the board again
+  assert.ok(!lite.v.lite && calls(lite.v.render(), 'tooltip').length === fullTips, 'the next board read makes the panel full again')
+  n++; console.log(`ok 3591 render on ${isReal ? 'the real board' : 'the fixture'}: cold ${m1.toFixed(1)} ms, warm ${m3.toFixed(1)} ms, ${full} hovers; slow-clock passes converge`)
 })()
 console.log(`${n} board tests passed`)

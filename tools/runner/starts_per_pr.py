@@ -63,7 +63,9 @@ def comment_once(date, gh, events=None, now=None, repo=None):
     except ValueError: have = False
     now = time.time() if now is None else now
     evs = _events() if events is None else events
-    body = f"{marker}\n{usage_line(date)}\n{line(evs, now)}"
+    try: import run_cap; cap_line = "\n" + run_cap.summary_line(RUNS, now)       # #3674: tasks at the run cap (rounds per task) + the downgrade rate; the only place a task parked for good shows
+    except Exception: cap_line = ""
+    body = f"{marker}\n{usage_line(date)}\n{line(evs, now)}{cap_line}"
     if not have:
         rc, _ = gh("api", "-X", "POST", path, "-f", f"body={body}")
         if rc != 0: return None

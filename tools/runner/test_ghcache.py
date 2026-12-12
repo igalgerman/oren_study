@@ -1242,3 +1242,46 @@ _m = G.stale_alarm(_st, NOW - 7200, NOW, "err text"); assert "120 min" in _m and
 assert G.stale_alarm(_st, NOW - 7200, NOW + 60, "err text") is None, "one per episode"
 assert G.stale_alarm(_st, NOW, NOW + 120) is None and not _st
 print("ok #3643 partial GraphQL error and stale-cache alarm")
+
+# ---------- #3643 (reopened): RESOURCE_LIMITS_EXCEEDED answer: null nodes never raise, never wipe good cached entries ----------
+G.refresh(fake_gh, now=NOW + 300)                                       # good cache first: PR 20 with its comment
+_good = G.load(); assert _good["prs"][0]["comments"], _good["prs"][0]
+_pr_cut = {**PRS[0], "comments": None}                                  # GitHub refused the comments of this PR: comments null
+_limit = {"data": {"repository": {"open": conn([OPEN[0], None, {**OPEN[1], "comments": None}]), "closed": conn([None] + CLOSED),
+                                  "prs": {"nodes": [None, _pr_cut, {**PRS[1], "comments": {"nodes": None}}]}, "openPrs": {"totalCount": 1}, "refs": conn(REFS)}},
+          "errors": [{"type": "RESOURCE_LIMITS_EXCEEDED", "path": ["game", "prs", "nodes", 5, "comments", "nodes"], "message": "Resource limits for this query exceeded " + "x" * 400}]}
+def limit_gh(cmd):
+    if cmd[:3] == ["gh", "api", "graphql"]: return 1, json.dumps(_limit) + "\ngh: Resource limits for this query exceeded"
+    return fake_gh(cmd)
+c = G.refresh(limit_gh, now=NOW + 360)                                  # must not raise
+_p20 = [p for p in c["prs"] if p["number"] == 20][0]
+assert _p20["comments"] and _p20["comments"][0]["body"] == "VERDICT: PASS", "good cached comments kept: " + str(_p20)
+_i8 = [i for i in c["open"] if i["number"] == 8][0]
+assert "_nocomments" not in _i8 and _i8["comments"] == [], _i8
+_new = G._heal([G._flat({**OPEN[1], "number": 99, "comments": None})], _good["open"])[0]
+assert _new.get("comments_cut") and "_nocomments" not in _new, "never cached + refused -> cut -> real read"
+assert [i["number"] for i in c["closed"] if i["number"] == 7], c["closed"]
+_le = G.last_error(); assert "RESOURCE_LIMITS" in _le and len(_le) <= 200 and "VERDICT" not in _le, _le
+# the query itself stays light: PR comments last:10, files first:50
+assert "comments(last:10)" in G._PRS and "files(first:50)" in G._PRS, G._PRS
+print("ok #3643 RESOURCE_LIMITS_EXCEEDED answer shape")
+
+# #3643 review: a null entry INSIDE comments.nodes never reaches the cache (readers call .get on every comment)
+_fc = G._flat({**PRS[0], "comments": {"totalCount": 2, "nodes": [None, {"body": "VERDICT: PASS", "createdAt": "2026-11-26T10:50:00Z", "author": {"login": "o"}}]}})
+assert None not in _fc["comments"] and len(_fc["comments"]) == 1 and _fc.get("comments_cut"), _fc["comments"]
+print("ok #3643 null entry inside comments.nodes")
+
+# #3725: the deploy time (status createdAt) and the deploy.yml run conclusions ride in the same refresh
+assert "createdAt" in G._DEPLOYS, G._DEPLOYS
+_dn = {"deploys": {"target": {"history": {"nodes": [{"oid": "a" * 40, "messageHeadline": "m", "status": {"contexts": [{"context": "deploy", "state": "SUCCESS", "description": "deployed", "targetUrl": "https://x/actions/runs/7", "createdAt": "2026-12-12T11:32:00Z"}]}}]}}}}
+assert G.deploys_of(_dn)[0]["ctx"]["deploy"]["at"] == "2026-12-12T11:32:00Z", G.deploys_of(_dn)
+_dr = G.deploy_runs_of({"workflow_runs": [{"id": 9, "status": "completed", "conclusion": "cancelled", "name": "deploy"}, {"id": 8, "status": "completed", "conclusion": "success"}, {"id": "bad"}, None]})
+assert _dr == [{"id": 9, "status": "completed", "conclusion": "cancelled"}, {"id": 8, "status": "completed", "conclusion": "success"}], _dr
+assert G.deploy_runs_of(None) == [] and G.deploy_runs_of({"workflow_runs": None}) == [] and G.deploy_runs_of("x") == []
+_calls = []
+def _fake(cmd): _calls.append(cmd); return (0, json.dumps({"workflow_runs": [{"id": 5, "status": "completed", "conclusion": "success"}]})) if "deploy.yml" in " ".join(cmd) else (1, "")
+_got = G._deploy_runs(_fake, {})
+assert _got[G.REPO] == [{"id": 5, "status": "completed", "conclusion": "success"}] and len(_calls) == len({x for x in (G.REPO, G.GAME) if x}), (_got, _calls)
+_keep = G._deploy_runs(lambda cmd: (1, "boom"), {G.REPO: [{"id": 1, "status": "completed", "conclusion": "success"}]})
+assert _keep[G.REPO][0]["id"] == 1, "a failed read keeps the previous list"
+print("ok #3725 deploy time and deploy.yml run conclusions in the cache")

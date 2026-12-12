@@ -4,7 +4,7 @@ acknowledgement fails). Fake console API, fake freeze/hc. Run: python3 tools/run
 import os, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
-import json
+import json, time
 import console_now as CN, runner as R
 
 NOW = 1_800_000_000
@@ -27,7 +27,8 @@ def mkruns(n_each=1, long_titles=False, finished=True):
         for _ in range(n_each):
             body = "Blocked by: #1" if labels[0] == "blocked" else ""
             op.append({"number": k, "title": ti(k), "body": body, "labels": lab(*labels)}); k += 1
-    (d / "gh_cache.json").write_text(json.dumps({"ts": NOW, "open_complete": True, "open": op, "prs": [], "closed": []}), encoding="utf-8")
+    (d / "gh_cache.json").write_text(json.dumps({"ts": NOW, "open_complete": True, "open": op, "prs": [], "closed": [],
+        "deploys": {"o/r": [{"oid": "a" * 40, "title": "t", "ctx": {"deploy": {"state": "SUCCESS", "description": "deployed", "url": "https://x/actions/runs/1", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 100))}}}]}}), encoding="utf-8")   # #3725: the deploy fact is read from the GitHub cache
     (d / "governor.json").write_text(json.dumps({"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes | rule: ok"}), encoding="utf-8")
     if finished:
         for i in op:
@@ -39,7 +40,6 @@ def mkruns(n_each=1, long_titles=False, finished=True):
     (d / "usage.json").write_text(json.dumps({"at": NOW, "buckets": [{"kind": "seven_day", "pct": 30}]}), encoding="utf-8")
     (d / "usage_alarms.json").write_text(json.dumps({"at": NOW, "active": [], "sent": {}}), encoding="utf-8")
     (d / "main_ci.json").write_text(json.dumps({"state": "SUCCESS", "oid": "a", "committedDate": "2026-12-10T10:00:00Z", "at": NOW}), encoding="utf-8")
-    (d / "stats.jsonl").write_text(json.dumps({"ts": NOW - 100, "event": "deploy", "ok": True, "issue": 0}) + "\n", encoding="utf-8")
     return d, logs[0]
 
 def snap(n_each=1, **kw):
