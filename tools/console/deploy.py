@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#3730 deploy the console's own Pages site (project sw-factory, D1 database sw-factory). Separate from the game deploy (oren2/cf/tools/deploy.sh).
+"""#3730 deploy the console's own Pages site (project sw-factory, D1 database sw-factory). Separate from the game deploy (the game folder's own deploy script).
 Steps: build the console worker (make_console_worker.py) -> apply the console migrations to ITS database (CREATE ... IF NOT EXISTS, safe each time)
 -> upload the worker as a Pages deployment. The project and the database are made once by the owner script (tools/owner_scripts/3730_console_project.py);
 until then this is a green no-op ("not set up yet"). It never touches the game project or the game database: the names come from CONSOLE_PROJECT / CONSOLE_DB
