@@ -22,7 +22,7 @@ class Fake:
             if needle in self.calls[-1]: return 0, json.dumps(out)
         return 0, "[]"
 
-CONSOLE_SITE_FILES = {"tools/runner/console_copy.py", "tools/owner_scripts/3730_console_project.py", "tools/console/worker_part.js", "tools/console/deploy.py", ".github/workflows/console-deploy.yml",
+CONSOLE_SITE_FILES = {"tools/runner/console_copy.py", "tools/owner_scripts/3730_console_project.py", "tools/owner_scripts/3732_console_login.py", "tools/console/worker_part.js", "tools/console/deploy.py", ".github/workflows/console-deploy.yml",
                       "tools/console/make_console_worker.py", "tools/owner_scripts/registry.json"}   # by PATH, not by bare name (a same-named file elsewhere is still checked)
 # ---- the config names, repo = INFRA, no hardcoded name anywhere else (rename readiness)
 def test_no_hardcoded_repo():
