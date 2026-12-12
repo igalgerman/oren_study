@@ -1052,6 +1052,7 @@ function maze(back){const n=[5,6,7,8][Math.min(3,plays('think-maze'))];const W=g
 const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.piece?CHESS.piece('N'):'<span style="font-size:34px">♞</span>',run:b=>window.CHESS&&CHESS.runMap?CHESS.runMap(b):null},
   {id:'checkers',name:'דָּמָה',icon:()=>window.CHECKERS?CHECKERS.icon():'<span style="font-size:34px">⚪</span>',run:b=>window.CHECKERS?CHECKERS.run(b):null},
   {id:'backgammon',name:'שֵׁשׁ-בֵּשׁ',icon:()=>window.BGM&&BGM.piece?BGM.piece():'<span style="font-size:34px">🎲</span>',run:b=>window.BGM&&BGM.runMap?BGM.runMap(b):null},
+  {id:'four',name:'אַרְבַּע בְּשׁוּרָה',icon:()=>window.FOUR?FOUR.icon():'<span style="font-size:34px">🟡</span>',run:b=>window.FOUR?FOUR.run(b):null},/* #3395 */
   /* #3392 the puzzles that already exist: same act, same run, they stay in the thinking tower too (T.ACT is filled by the time a tile is tapped) */
   ...[['code','code-maze'],['sudoku','think-sudoku'],['maze','think-maze'],['memory','think-mem']].map(([id,act])=>({id,act,name:null,icon:()=>T.ACT[act].icon(),run:b=>T.ACT[act].run(b)}))];
 function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה');O.sayNow='עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה. בַּחֲרוּ מִשְׂחָק.';

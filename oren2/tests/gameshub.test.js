@@ -1,6 +1,6 @@
 // #3392 The thinking games hub also shows the puzzles that already exist (coding maze, picture sudoku, maze, memory) beside chess, checkers and backgammon.
 // Browser only. Synthetic data only. Usage: node tests/gameshub.test.js
-// A. the hub tiles (7, at most 8, Hebrew names with nikud, one name each)   B. no scrolling at 960x450, 1280x550 and phone 390x844
+// A. the hub tiles (8, at most 8, Hebrew names with nikud, one name each)   B. no scrolling at 960x450, 1280x550 and phone 390x844
 // C. each new tile opens its game and one Back returns to the hub           D. the games also stay where they are today (the thinking tower, the same act ids)
 // E. the hub is walked on every viewport (tests/walk.js, #745): the failure line lists the screens that break the rule
 const { chromium } = require('playwright');
@@ -9,7 +9,7 @@ const W = require('./walk.js');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת]/g) || []).length > 1 && !/[ְ-ׇ]/.test(w));
 const NEW = { 'game:code': 'code-maze', 'game:sudoku': 'think-sudoku', 'game:maze': 'think-maze', 'game:memory': 'think-mem' };
-const OLD = ['game:chess', 'game:checkers', 'game:backgammon'];
+const OLD = ['game:chess', 'game:checkers', 'game:backgammon', 'game:four'];
 const VIEWS = [['960x450', { width: 960, height: 450 }], ['1280x550', { width: 1280, height: 550 }], ['phone 390x844', { width: 390, height: 844 }]];
 
 (async () => {
@@ -36,8 +36,8 @@ const VIEWS = [['960x450', { width: 960, height: 450 }], ['1280x550', { width: 1
   const A = await open({ width: 1366, height: 768 }, false); const p = A.p;
   await showHub(p);
   const h0 = await hubInfo(p);
-  ok('A1 the hub shows chess, checkers, backgammon, the coding maze, the picture sudoku, the maze and memory', [...OLD, ...Object.keys(NEW)].every(id => h0.ids.includes(id)), h0.ids.join());
-  ok('A2 at most 8 tiles, the three old ones keep the first places', h0.n <= 8 && h0.n === 7 && OLD.every((id, i) => h0.ids[i] === id), h0.ids.join());
+  ok('A1 the hub shows chess, checkers, backgammon, four in a row (#3395), the coding maze, the picture sudoku, the maze and memory', [...OLD, ...Object.keys(NEW)].every(id => h0.ids.includes(id)), h0.ids.join());
+  ok('A2 at most 8 tiles, the old games and four in a row keep the first places', h0.n <= 8 && h0.n === 8 && OLD.every((id, i) => h0.ids[i] === id), h0.ids.join());
   ok('A3 each tile has one name in Hebrew with nikud, all names different', h0.names.every(t => t.trim() && !hebBad(t) && !/\d/.test(t)) && new Set(h0.names).size === h0.n, h0.names.join('|'));
 
   // ---- C. each new tile opens its game, one Back returns to the hub ----
@@ -74,7 +74,7 @@ const VIEWS = [['960x450', { width: 960, height: 450 }], ['1280x550', { width: 1
       await showHub(q);
       if (id !== 'hub') { await q.click(`#sTal .gameshub .actc[data-act="${id}"]`); await L.sleep(300); }
     }, async id => {
-      if (id === 'hub') { const x = await hubInfo(q); return (!x.vScroll && !x.hScroll && x.n === 7) || 'hub scrolls or has ' + x.n + ' tiles'; }
+      if (id === 'hub') { const x = await hubInfo(q); return (!x.vScroll && !x.hScroll && x.n === 8) || 'hub scrolls or has ' + x.n + ' tiles'; }
       const left = await q.evaluate(() => !document.querySelector('#sTal .gameshub'));
       await q.evaluate(() => { document.querySelector('#ov').hidden = true; }); await q.click('#btnBack'); await L.sleep(250);
       const back = await q.evaluate(() => !!document.querySelector('#sTal .gameshub'));
