@@ -293,7 +293,7 @@ function fakeD1() {
   { await push('mcard', { text_he: 'אישור מיזוג: PR #3583 - x. 1) מאשר מיזוג 2) לא עכשיו\nmerge-ok PR #3583 head ' + 'b'.repeat(40), options: ['מאשר מיזוג', 'לא עכשיו'], recommended: 'מאשר מיזוג', gates: ['3520'], issue: 3520, merge: { pr: 3583, head: 'b'.repeat(40), link: 'https://example.test/console#mcard' } });
     const AK = env.CONSOLE_ANSWER_KEY; delete env.CONSOLE_ANSWER_KEY;
     const mc = () => p.locator('.q[data-k="mcard"]');
-    const open3589 = async () => { await p.reload(); await p.waitForSelector('.q'); await p.evaluate(() => { showAll = true; draw(); }); await p.waitForSelector('.q[data-k="mcard"]'); };
+    const open3589 = async () => { await p.reload(); await p.waitForSelector('.q'); await p.evaluate(() => { showAll = true; draw(); }); await expand('mcard'); };
     await open3589();
     ok('#3589 real card: a merge card row exists (pr 3583, this head)', D1.db.prepare("SELECT pr FROM merge_cards WHERE key='mcard'").get().pr === 3583);
     await mc().locator('button[data-a="מאשר מיזוג"]').click(); await p.waitForFunction(() => /לא הוגדר בשרת/.test((document.querySelector('.q[data-k="mcard"] .err') || {}).innerText || ''));
