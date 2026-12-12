@@ -63,7 +63,7 @@ def owner_order_ok(src, owner_id):
     if via == "chat": return ""
     relay = via == "dot" and bool(src.get("relay_switch"))      # #3353 the verified Dot id stands for the owner only while his private switch is on (dot_do.relay_ok)
     if relay:
-        import dot_do; why = dot_do.relay_ok(src.get("user"))
+        import dot_do; why = dot_do.relay_ok(src.get("user"), task=src.get("task"), quote=src.get("quote"), thread=src.get("thread"))
         if why: return why
     elif not owner_id or src.get("user") != owner_id: return "author is not the owner (no verified owner Slack user id)"
     if not src.get("thread") or src.get("thread") != src.get("order_thread"): return "not the same thread as the order"

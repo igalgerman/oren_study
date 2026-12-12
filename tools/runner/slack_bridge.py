@@ -367,6 +367,22 @@ class Bridge:
         if key not in ths: ths.append(key); del ths[:-THREADS_MAX]
         self.save()
 
+    def owner_said(self, channel, quote, before_ts):
+        """#3353 True only when the channel history has a message typed by the verified OWNER id (a human message: client_msg_id, no app/bot marker, not edited), posted before the request,
+        whose text holds the quote. Text the Dot quotes or writes itself never counts."""
+        q = _flat(quote).lower()
+        if not q or not self.owner_id or not self.history: return False
+        try:
+            for m in self.history(channel) or ():
+                if not isinstance(m, dict) or m.get("user") != self.owner_id or not m.get("client_msg_id") or m.get("app_id") or m.get("bot_profile") or m.get("edited"): continue
+                if ROY_REQ.fullmatch((m.get("text") or "").strip()): continue
+                try: older = float(m.get("ts")) < float(before_ts)
+                except (TypeError, ValueError): continue
+                if not older: continue
+                if q in _flat(m.get("text")).lower(): return True
+        except Exception: return False
+        return False
+
     def _do_threads(self):
         """#3353 the threads of Dot DO workers still waiting for their result line may be answered even after 50 newer dot threads."""
         try: import dot_do; return dot_do.thread_keys(self.home)
@@ -485,7 +501,7 @@ class Bridge:
         if self.proto is not None and not why: self.proto.received(rid, body)      # #2076 the quick receipt first: FACTORY ACK <id>
         if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; _L.stamp(rec, "answered", self.clock()); self._post_answer(rid)
         elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
-            try: res = self.dot_run(body, rid=rid, **({"sender": ev.get("user"), "channel": ch, "thread": ts} if re.match(r"DO\b", body) else {}))      # #3353 DO needs the verified sender and the thread
+            try: res = self.dot_run(body, rid=rid, **({"sender": ev.get("user"), "channel": ch, "thread": ts, "owner_said": lambda q, _c=ch, _t=ts: self.owner_said(_c, q, _t)} if re.match(r"DO\b", body) else {}))      # #3353 DO needs the verified sender and the thread
             except Exception: res = None; self.flag("out:dot-exec-failed")
             if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else ""); return True
             self._intake_receipt(rid, ch, ts)                                   # #2354 an owner-word ADD TASK is filed and goes on to the inspector: the sender still gets its receipt

@@ -28,7 +28,7 @@ def refuse(task, quote, src, owner_id, where=DEFAULT_WHERE):
     import fast_path as F
     if not (task or "").strip(): return "no task text"
     if where not in WHERES: return f"where must be local or cloud, not {where!r}"
-    s = dict(src or {}); s.setdefault("via", "chat"); s["quote"] = quote or s.get("quote") or ""
+    s = dict(src or {}); s["task"] = task; s.setdefault("via", "chat"); s["quote"] = quote or s.get("quote") or ""
     return F.owner_order_ok(s, owner_id)
 
 def issue_body(task, quote, where):

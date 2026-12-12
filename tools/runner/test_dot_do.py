@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#3353 `ROY REQUEST <id> DO <task> "<owner words>"` starts an owner worker (owner_task.py start --via dot) only while the private switch dot/relay_owner_order
 is on, under its daily cap. Fakes only (no shell, no Slack, no GitHub). Run: python3 tools/runner/test_dot_do.py"""
-import json, os, sys, tempfile
+import json, os, sys, tempfile, time
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"
 HERE = Path(__file__).resolve().parent
@@ -18,9 +18,9 @@ def switch(h, **v):
 def audit(h):
     p = Path(h) / "audit" / "dot_do.jsonl"
     return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
-def go(body, h, ran, alarms=None, sender=DOT, out="owner worker #77 started: herdr tab owner-task-77"):
+def go(body, h, ran, alarms=None, sender=DOT, out="owner worker #77 started: herdr tab owner-task-77", said=True):
     def run(cmd, timeout=None): ran.append(cmd); return 0, out
-    return X.execute(body, rid="req-1", home=h, clock=lambda: now[0], alarm=(alarms if alarms is not None else []).append, sender=sender, channel=CH, thread=TS, run=run)
+    return X.execute(body, rid="req-1", home=h, clock=lambda: now[0], alarm=(alarms if alarms is not None else []).append, sender=sender, channel=CH, thread=TS, run=run, owner_said=(lambda q: said) if said is not None else None)
 
 TASK = 'DO make the start screen button bigger "please make the start button bigger"'
 
@@ -78,14 +78,14 @@ assert all(a["result"] in ("refused", "denied", "started") and set(a) <= {"at", 
 # 8. the failed start is not counted and not recorded
 h = home(); ids(h); switch(h, on=True, daily_cap=1); ran = []
 def bad(cmd, timeout=None): ran.append(cmd); return 2, "refused: boom"
-r = X.execute(TASK, rid="r9", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=bad)
+r = X.execute(TASK, rid="r9", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=bad, owner_said=lambda q: True)
 assert r[0] == "no" and DO.pending(h) == {}, r
 r = go(TASK, h, []); assert r[0] == "ok", "a failed start did not use the cap"
 
 # 8b. owner_task says rc!=0 but made issue #91 (the tab did not open, the runner picks it up): counted against the cap, recorded, result line later
 h = home(); ids(h); switch(h, on=True, daily_cap=1); ran = []
 tab = lambda cmd, timeout=None: (ran.append(cmd) or (2, "issue #91 made but the herdr tab did not open (spawn-failed rc=1); the runner picks it up as a normal fast task"))
-r = X.execute(TASK, rid="r10", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=tab)
+r = X.execute(TASK, rid="r10", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=tab, owner_said=lambda q: True)
 assert r[0] == "ok" and "#91" in r[1], r
 assert "91" in DO.pending(h) and DO.used(h, now[0]) == 1, "recorded and counted"
 assert "rc 2" in audit(h)[-1]["why"] and audit(h)[-1]["result"] == "started"
@@ -98,16 +98,18 @@ h = home(); ids(h); switch(h, on=True, daily_cap=5)
 for rc_, out_ in ((2, "issue not created (2): duplicate of #1234 (open): Owner task: make the start button bigger"), (1, "issue not created (1): duplicate of #1234"),
                   (0, "see #1234 for the old attempt"), (2, "refused: author is not the owner (no verified owner Slack user id); compare #12"), (0, "issue #55 made but the tab did not open")):
     dup = lambda cmd, timeout=None, o=out_, c=rc_: (c, o)
-    n_a = len(audit(h)); r = X.execute(TASK, rid="r11", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=dup)
+    n_a = len(audit(h)); r = X.execute(TASK, rid="r11", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=dup, owner_said=lambda q: True)
     assert r[0] == "no" and DO.used(h, now[0]) == 0 and DO.pending(h) == {}, (rc_, out_, r)
     a = audit(h); assert len(a) == n_a + 1 and a[-1]["result"] == "failed", a[n_a:]
 assert DO.used(h, now[0]) == 0
 
 # 9. fast_path.owner_order_ok: --via dot from the verified Dot id passes only with the relay flag and the switch on; otherwise it is as before
 h = home(); ids(h); os.environ["OREN_HOME"] = h
-src = {"via": "dot", "quote": "q", "user": DOT, "thread": TS, "order_thread": TS, "relay_switch": True}
+src = {"via": "dot", "quote": "q", "user": DOT, "thread": TS, "order_thread": TS, "relay_switch": True, "task": "make the button bigger"}
 assert "owner" in F.owner_order_ok(src, OWNER), "switch off"
-switch(h, on=True, daily_cap=1); assert F.owner_order_ok(src, OWNER) == ""
+switch(h, on=True, daily_cap=1)
+assert "not verified" in F.owner_order_ok(src, OWNER), "side path: nobody verified this quote as the owner's message"
+DO._mark_verified(h, TS, "q", time.time()); assert F.owner_order_ok(src, OWNER) == ""
 assert "owner" in F.owner_order_ok({**src, "relay_switch": False}, OWNER), "no flag = as before"
 assert "Dot id" in F.owner_order_ok({**src, "user": "UOTHER"}, OWNER), "wrong user"
 assert "thread" in F.owner_order_ok({**src, "order_thread": "9.9"}, OWNER)
@@ -118,7 +120,32 @@ Path(h, "dot", "relay_owner_order").write_text(json.dumps({"on": True, "daily_ca
 assert F.owner_order_ok({**src, "via": "slack"}, OWNER) != "", "slack is not widened"
 # owner_task.refuse goes the same way
 switch(h, on=True, daily_cap=1)
-assert OT.refuse("t", "q", src, OWNER) == ""
+assert OT.refuse("make the button bigger", "q", src, OWNER) == ""
+
+# 9b. #3353 fix round: EVERY start path (do(), the side path owner_order_ok / owner_task.refuse = the rc!=0 / CLI path) refuses a forbidden task and an over-cap request
+src_v = {**src}
+for bad_task in ("edit CLAUDE.md", "pay the invoice", "change the settings", "approve this", "open the gate for the pr", "owner-merge it"):
+    assert "forbidden" in F.owner_order_ok({**src_v, "task": bad_task}, OWNER), ("owner_order_ok", bad_task)
+    assert "forbidden" in OT.refuse(bad_task, "q", src_v, OWNER), ("owner_task.refuse", bad_task)
+    ran_ = []; one_line("do() forbidden", h, f'DO {bad_task} "q"', ran_)
+assert "no task" in F.owner_order_ok({**src_v, "task": ""}, OWNER) or "task" in OT.refuse("", "q", src_v, OWNER)
+assert "no task text" in F.owner_order_ok({**src_v, "task": None}, OWNER), "the side path without a task cannot skip the check"
+DO._count(h, time.time())      # cap 1 reached (both clocks: the side path uses real time, the fake-clock do() now[0])
+assert "cap" in F.owner_order_ok(src_v, OWNER) and "cap" in OT.refuse("make the button bigger", "q", src_v, OWNER), "over cap on the side path"
+DO._count(h, now[0]); ran_ = []; one_line("do() over cap", h, TASK, ran_)
+# a verified record is for ITS thread and quote only
+switch(h, on=True, daily_cap=9)
+assert "not verified" in F.owner_order_ok({**src_v, "quote": "other words"}, OWNER) and "not verified" in F.owner_order_ok({**src_v, "thread": "9.9", "order_thread": "9.9"}, OWNER)
+
+# 9c. the Dot quotes owner words with NO verified owner message: refused, one audit line without the text, no worker, not counted, no verified record
+h = home(); ids(h); switch(h, on=True, daily_cap=5); ran = []
+for said_ in (False, None):
+    one_line("unverified quote", h, TASK, ran, said=said_)
+assert audit(h)[-1]["why"] == "quote not verified" and DO.used(h, now[0]) == 0 and DO._verified(h) == {} and DO.pending(h) == {}
+assert X.execute(TASK, rid="r", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=lambda c, t=None: 1 / 0, owner_said=lambda q: 1 / 0)[0] == "no", "a failing check is a refusal"
+# the plain-word deny list (DO only)
+for t_ in ("change the settings of the game", "approve the pr", "open the approval gate", "אשר את זה", "שנה הגדרות"):
+    one_line("plain word", h, f'DO {t_} "q"', ran)
 
 # 10. the CLI flag exists (owner_task start --relay-switch parses; an unknown flag still exits 2)
 import subprocess
@@ -154,12 +181,24 @@ for on in (False, True):
     h = home(); ids(h); sw = switch(h, on=on, daily_cap=1); ran = []; replies, sent = [], []
     br = B.Bridge(OWNER, send=lambda r_, m: sent.append((r_, m)) or 0, flag=lambda *a: None, names=["Dummy"], clock=lambda: 1000.0, roy_id=DOT,
                   reply=lambda ch, th, t: replies.append((ch, th, t)))
+    br.history = lambda ch, limit=200: [{"user": OWNER, "ts": "1699999999.000100", "client_msg_id": "c-1", "text": "bigger button please, thanks"}] if on else []
     br.roy_channels = lambda: {CH}; br.tiers = TI.Tiers(h, {"owner": OWNER, "dot": DOT, "roy": DOT}, alarm=lambda m: None, clock=lambda: 1000.0)
     br.dot_run = lambda body, rid=None, **kw: X.execute(body, rid=rid, home=h, clock=lambda: now[0], alarm=lambda m: None, run=lambda c, t=None: (ran.append(c) or (0, "owner worker #88 started: herdr tab owner-task-88")), **kw)
     br.handle({"envelope_id": "E1", "type": "events_api", "payload": {"event": {"type": "message", "user": DOT, "text": 'ROY REQUEST do0001 DO make the start button bigger "bigger button please"', "channel": CH, "ts": TS}}})
     assert len(replies) == 1 and replies[0][:2] == (CH, TS), replies
     if on: assert replies[0][2].startswith("FACTORY OK do0001 owner worker #88 started") and ran and DO.pending(h)["88"]["thread"] == TS, replies
     else: assert replies[0][2].startswith("FACTORY NO do0001") and "switch" in replies[0][2] and not ran and not sent, (replies, sent)
+# 13b. the bridge check itself: only the owner's own typed message BEFORE the request counts
+def mk(hist):
+    b = B.Bridge(OWNER, send=lambda r_, m: 0, flag=lambda *a: None, names=["Dummy"], clock=lambda: 1000.0, roy_id=DOT); b.history = lambda ch, limit=200: hist; return b
+m0 = {"user": OWNER, "ts": "1699999999.000100", "client_msg_id": "c", "text": "Please make the start button BIGGER"}
+assert mk([m0]).owner_said(CH, "make the start button bigger", TS)
+for label, m in (("the Dot's own post", {**m0, "user": DOT}), ("owner account via an app", {**m0, "client_msg_id": None, "app_id": "A1"}), ("bot profile", {**m0, "bot_profile": {"id": "B1"}}),
+                 ("edited", {**m0, "edited": {"ts": "1"}}), ("after the request", {**m0, "ts": "1700000001.000100"}), ("other words", {**m0, "text": "something else"}),
+                 ("a ROY REQUEST line", {**m0, "text": 'ROY REQUEST xid01 DO make the start button bigger "make the start button bigger"'})):
+    assert not mk([m]).owner_said(CH, "make the start button bigger", TS), label
+assert not mk([m0]).owner_said(CH, "", TS) and not mk([]).owner_said(CH, "x", TS)
+b = mk([m0]); b.history = None; assert not b.owner_said(CH, "make the start button bigger", TS)
 print("test_dot_do bridge: OK")
 
 # 14. #3353 the result line is not refused once 50+ newer dot threads pushed the DO thread out of the bridge's last-50 list

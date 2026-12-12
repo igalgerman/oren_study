@@ -7,7 +7,7 @@ tools/owner_scripts/3321_dot_powers.py (--undo = off again); no agent runs it.
   no task / no quote, a hard-stop word in the task (dot_ops.hard_stop: money, secrets, settings, merge, approvals ...), cap reached.
   tick(...) -> the result line (PR link, or why it stopped) in the same thread when the worker ends; each record is posted once.
 The worker keeps its hard stops, opens a PR and never merges; owner-only areas and Tier R still reach the owner card. Docs: docs/agents/dot-protocol.md ('DO')."""
-import json, re, sys, time
+import hashlib, json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -17,6 +17,8 @@ SWITCH = "dot/relay_owner_order"           # in the private folder
 DEFAULT_CAP = 3
 RESULT_AFTER = 3 * 86400                   # no result line after this long: one line saying so, the record is dropped
 QUOTE = re.compile(r'(.*\S)\s+(?:"([^"]*)"|“([^”]*)”)', re.S)
+# #3353 DO-only deny words (plain words for settings / approvals / gates), on top of dot_ops.hard_stop
+DO_DENY = re.compile(r"(?i)(\bsettings?\b|\bapprov\w*|\bgates?\b|\bowner[- ]?(merge|order|q)\b|\bsign[- ]?off\b|\bswitch\b|\bauthori[sz]\w*|הגדרות|הגדרה|אישור|לאשר|אשר\b|שער אישור)")
 USAGE = 'usage: DO <task> "<the owner\'s words>"'
 
 def _path(home, name): return TI.home(home) / name
@@ -44,13 +46,38 @@ def _count(home, now):
     p = _path(home, "dot/relay_owner_order_count.json"); p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps({"day": _day(now), "n": used(home, now) + 1}), encoding="utf-8")
 
-def relay_ok(user, home=None, now=None):
-    """'' when the author `user` of an owner_task start --via dot --relay-switch may stand for the owner's request (fast_path.owner_order_ok), else why not."""
+def relay_ok(user, home=None, now=None, task=None, quote=None, thread=None):
+    """'' when the author `user` of an owner_task start --via dot --relay-switch may stand for the owner's request (fast_path.owner_order_ok), else why not.
+    The SAME gate as do(): switch, verified Dot id, forbidden list on the task, daily cap, and the quote must be one the bridge verified as the owner's own message (do() records it)."""
+    now = time.time() if now is None else now
     on, cap = switch(home)
     if not on: return "the Dot owner-order switch (dot/relay_owner_order) is off"
     if not user or user != dot_id(home): return "author is not the verified Dot id"
-    if used(home, time.time() if now is None else now) >= cap: return f"the Dot owner-order daily cap ({cap}) is reached"
+    if not (task or "").strip(): return "no task text to check against the forbidden list"
+    k = forbidden(task)
+    if k: return f"forbidden request ({k})"
+    v = _verified(home).get(str(thread or ""))
+    if not isinstance(v, dict) or v.get("q") != _qh(quote) or now - float(v.get("at", 0)) > 3600: return "the quote is not verified as the owner's own message"
+    if used(home, now) >= cap: return f"the Dot owner-order daily cap ({cap}) is reached"
     return ""
+
+def _qh(quote): return hashlib.sha256(" ".join(str(quote or "").split()).encode("utf-8")).hexdigest()[:16]
+
+def forbidden(task):
+    """'' or the kind of the forbidden request in the task text: dot_ops hard stops + the DO-only plain-word deny list. ONE check for every start path."""
+    kind = D.hard_stop("dot_do", {"task": task or ""})
+    if kind: return kind
+    return "plain-word settings/approval/gate" if DO_DENY.search(task or "") else ""
+
+def _verified(home): 
+    try: d = json.loads(_path(home, "dot/relay_owner_order_verified.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return d if isinstance(d, dict) else {}
+
+def _mark_verified(home, thread, quote, now):
+    d = {k: v for k, v in _verified(home).items() if isinstance(v, dict) and now - float(v.get("at", 0)) < 3600}
+    d[str(thread)] = {"q": _qh(quote), "at": now}
+    p = _path(home, "dot/relay_owner_order_verified.json"); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(d), encoding="utf-8")
 
 def thread_keys(home=None):
     """'<channel>:<thread>' (normalised like the bridge's dot_threads) of every started DO worker still waiting for its result line: the bridge lets these replies through."""
@@ -95,8 +122,9 @@ def _started(rc, out):
         if m: return next(g for g in m.groups() if g)
     return None
 
-def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=time.time, alarm=None, run=None):
-    """-> ('ok', receipt) | ('no', reason). Order: sender, switch, parse, hard stop, cap, start."""
+def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=time.time, alarm=None, run=None, owner_said=None):
+    """-> ('ok', receipt) | ('no', reason). Order: sender, switch, parse, forbidden, verified owner message, cap, start.
+    owner_said(quote) -> True only when the BRIDGE found the owner's own typed message with these words (never the Dot's text); None = not verified = refused."""
     now = clock(); run = run or D._run; alarm = alarm or (lambda m: D._run(["hc", "send", "inspector", m]))
     def no(why, kind="refused", word=None):
         _audit(rid, kind, word or why.split(":")[0][:60], home, now); return "no", why
@@ -106,11 +134,16 @@ def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=ti
     task, quote, why = parse(text)
     if why: return no("refused: " + why, word="no quote" if "quote" in why else "usage")
     kind = D.hard_stop("dot_do", {"task": task})
+    if not kind and DO_DENY.search(task): _audit(rid, "denied", "plain-word settings/approval/gate", home, now); return "no", D.DENIED_MSG.format(kind="settings/approval/gate")
     if kind:
         import dot_exec as X; X._alarm_once("do_" + kind, alarm, home, now)
         _audit(rid, "denied", "hard stop " + kind, home, now); return "no", D.DENIED_MSG.format(kind=kind)
     if not channel or not thread: return no("refused: no thread to answer in", word="no thread")
+    try: said = bool(owner_said and owner_said(quote))
+    except Exception: said = False
+    if not said: return no("refused: no verified owner message with these words (the quote must be the owner's own message, not text the Dot wrote)", word="quote not verified")
     if used(home, now) >= cap: return no(f"refused: the Dot owner-order daily cap ({cap}) is reached; try tomorrow", word="cap reached")
+    _mark_verified(home, thread, quote, now)
     cmd = [sys.executable, str(HERE / "owner_task.py"), "start", "--via", "dot", "--relay-switch", f"--user={sender}", f"--thread={thread}",
            f"--order-thread={thread}", f"--quote={quote}", "--", task]
     rc, out = run(cmd, 180)

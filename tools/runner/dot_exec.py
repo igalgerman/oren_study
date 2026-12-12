@@ -78,11 +78,11 @@ def _line(s): return " ".join(str(s).split())[:ANSWER_MAX]
 
 DO_RE = re.compile(r"DO(?:\s+(\S.*))?", re.S)      # #3353 DO <task> "<owner words>": an owner worker, behind the owner's private switch (dot_do.py)
 
-def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, sender=None, channel=None, thread=None, run=None):
+def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, sender=None, channel=None, thread=None, run=None, owner_said=None):
     d = DO_RE.fullmatch((body or "").strip())
     if d:
         import dot_do
-        r = dot_do.do(d[1], rid=rid, sender=sender, channel=channel, thread=thread, home=home, clock=clock, alarm=alarm, run=run)
+        r = dot_do.do(d[1], rid=rid, sender=sender, channel=channel, thread=thread, home=home, clock=clock, alarm=alarm, run=run, owner_said=owner_said)
         return r[0], _line(r[1])
     t = TYPED_RE.fullmatch((body or "").strip())
     if t: return typed(t, call or D.call, alarm or (lambda msg: D._run(["hc", "send", "inspector", msg])), home, clock)      # #3352
