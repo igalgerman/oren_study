@@ -138,3 +138,15 @@ m = D.model([], [], ev, now, "")
 assert m["truth"]["red_escalated"] == 2, m["truth"]
 assert "to the orchestrator after 3 RED reviews: 2" in D.text(m)
 print("ok dashboard count")
+# #3348: a wait block keeps the rung, a model failure climbs; the start event + upgrade comment name the cause
+(r.RUNS / str(n_)).mkdir(parents=True, exist_ok=True)
+(r.RUNS / str(n_) / "rung.blocked").write_text("wait"); assert r.read_rung(n_) == ("sonnet", "high") and r.read_block_kind(n_) == "wait"
+(r.RUNS / str(n_) / "rung.blocked").write_text("model"); assert r.read_block_kind(n_) == "model"
+(r.RUNS / str(n_) / "rung.blocked").unlink(); assert r.read_block_kind(n_) is None
+src2 = inspect.getsource(r.process_locked)
+assert 'upgrade = "blocked restart (model failure)"' in src2 and 'kept = "blocked restart (kept rung' in src2 and "block_cause" in src2
+assert "if upgrade: gh(" in src2 and "if kept" not in src2.split("Runner: upgraded to {rung_name(wm, eff)}")[0].rsplit("\n", 1)[-1]   # a kept rung writes no upgrade comment
+print("ok kept rung")
+# #3348 fix: block_cause comes only from the rung.blocked kind, never from a budget-shift upgrade
+assert "bk = None" in src2 and '**({"block_cause": bk} if bk else {})' in src2 and '"wait" if kept else "model"' not in src2
+print("ok block_cause")
