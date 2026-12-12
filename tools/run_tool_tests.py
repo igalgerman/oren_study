@@ -2,7 +2,7 @@
 """Run the python tool tests in parallel and print seconds per file (#2127).
 
 Usage: python3 tools/run_tool_tests.py [--label TEXT]
-Runs tools/runner/test_*.py, tools/split/test_*.py, tools/test_*.py, tools/ask/test/*_test.py,
+Runs tools/runner/test_*.py, tools/split/test_*.py, tools/test_*.py,
 each as its own process (4 at a time). A file's output is printed in one block when it ends,
 with `== <file> (<n>s)`. Failed files print `FAILED<label>: <file>`; the exit code is 1 then.
 At the end the 8 slowest files are listed.
@@ -12,7 +12,7 @@ At the end the 8 slowest files are listed.
 import glob, os, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
-PATTERNS = ["tools/runner/test_*.py", "tools/split/test_*.py", "tools/test_*.py", "tools/ask/test/*_test.py"]
+PATTERNS = ["tools/runner/test_*.py", "tools/split/test_*.py", "tools/test_*.py"]
 NIGHTLY_ONLY = ("tools/runner/test_bench.py",)
 GAME_WORDS = (bytes((111, 114, 101, 110, 50)).decode(), "game_tree")   # game-tree-ok: the game folder name, spelled in bytes so this file does not carry it
 JOBS = int(os.environ.get("TOOLS_JOBS", "4"))

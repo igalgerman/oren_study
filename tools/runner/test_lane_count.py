@@ -67,12 +67,23 @@ assert any("CLEAR" in l for l in logs) and alarms[-1][1].startswith("CLEARED"), 
 logs.clear(); L.tick(T + 60 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress"), iss(4, "in-progress")], d, logs.append, lambda *a: alarms.append(a), off_lane=lambda n: n == 4); assert "working 3" in logs[0], logs
 # reading them failed (None) = poller down, no warning, logged
 logs.clear(); tick(T + 90 * M, None); assert len(logs) == 1 and "poller down" in logs[0], logs
+# #3374: tell once per change of state: no "STILL" repeat every 30 min while nothing changed, one line when the limiting factor changes
+d_keep, alarms_keep = d, alarms; logs, alarms = [], []
+d = Path(tempfile.mkdtemp()); (d / "governor.json").write_text(json.dumps(gate | {"lanes": 3}), encoding="utf-8")
+tick(T); tick(T + 10 * M); assert len(alarms) == 1 and alarms[0][1].startswith("WARN under-use"), alarms
+for k in (11, 45, 90, 400): tick(T + k * M)
+assert len(alarms) == 1 and not any("STILL" in a[1] for a in alarms), alarms
+(d / "governor.json").write_text(json.dumps(gate | {"lanes": 3, "ci_gate": {"reason": "9 PRs waiting"}}), encoding="utf-8")
+tick(T + 401 * M); assert len(alarms) == 2 and alarms[-1][1].startswith("CHANGED") and "9 PRs waiting" in alarms[-1][1], alarms[-1]
+tick(T + 402 * M); tick(T + 500 * M); assert len(alarms) == 2, alarms
+tick(T + 501 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress")]); assert len(alarms) == 3 and alarms[-1][1].startswith("CLEARED"), alarms[-1]
+d, alarms = d_keep, alarms_keep; logs = []
 # 5) #2614: ONE count for the governor log, alarm and panel: tick writes working.json (local + cloud split), governor.tick reads it
 import governor as G
 wc = L.read_working(d, T + 90 * M + 10); assert wc is None, wc            # poller down: unknown, never a stale number
 for n_, w_ in ((1, "local"), (2, "remote"), (3, "remote")): (d / str(n_)).mkdir(exist_ok=True); (d / str(n_) / "where").write_text(w_, encoding="utf-8")      # #2961: the run's record, no label
 L.tick(T + 100 * M, [iss(1, "in-progress"), iss(2, "in-progress"), iss(3, "in-progress", "manual"), iss(4, "ready-for-agent")], d, logs.append, lambda *a: None)
-wc = L.read_working(d, T + 100 * M + 30); assert wc == {"n": 2, "local": 1, "cloud": 1, "labels": [1, 2], "at": T + 100 * M}, wc
+wc = L.read_working(d, T + 100 * M + 30); assert wc == {"n": 2, "local": 1, "cloud": 1, "labels": [1, 2], "at": T + 100 * M, "ready": 1, "ready_nums": [4], "held": {}}, wc   # #3397: the can-start list is in the same record
 assert L.read_working(d, T + 100 * M + 1000) is None                      # stale = unknown
 assert "cloud 1" in logs[-1] and "local 1" in logs[-1], logs[-1]
 e = G.entry(gate | {"lanes": 3}, T, {"n": wc["n"], "labels": wc["labels"]}); assert e["running"] == 2
@@ -270,3 +281,10 @@ pf = Path(tempfile.mkdtemp()); (pf / "fixlock").mkdir()
 (pf / "fixlock" / "51-bbbbbbbbbbbb.json").write_text(json.dumps({"who": "by hand", "at": T, "started": True}), encoding="utf-8")
 assert L.fix_rounds(pf, T + 60) == {51}, L.fix_rounds(pf, T + 60)
 print("lane_count #3137 ok")
+assert L.state_line([3], 2, ready=26) == "lanes: working 1 (#3), allowed 2, 26 startable"   # #3643
+# #3643: busy kinds for the GOV-LANES busy list
+import tempfile, json as _j, time as _t
+_rd = tempfile.mkdtemp(); (__import__("pathlib").Path(_rd) / "fixlock").mkdir()
+(__import__("pathlib").Path(_rd) / "fixlock" / "3353-abc.json").write_text(_j.dumps({"at": _t.time()}))
+_iss = [{"number": 3353, "labels": ["in-progress"]}, {"number": 9, "labels": ["manual", "in-progress"]}, {"number": 5, "labels": ["in-progress"]}]
+assert L.busy_kinds([5, 9, 3353], _iss, _rd, _t.time()) == [(5, "lane"), (9, "owner worker"), (3353, "fix round")], L.busy_kinds([5, 9, 3353], _iss, _rd, _t.time())

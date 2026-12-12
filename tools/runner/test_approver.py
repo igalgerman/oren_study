@@ -15,21 +15,22 @@ for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/app
           "tools/runner/runner.py", "tools/runner/trust.py", "CLAUDE.md", "tools/runner/test_approver.py",
           "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
-# #1753: FLOW.md alone is no longer owner-only; CLAUDE.md and .claude/hooks/ still are
+# #1753: FLOW.md alone is no longer owner-only; CLAUDE.md and .claude/hooks/ still are (#3295: FLOW.md goes to the approver, kind working-rules)
 assert A.needs_owner(F("FLOW.md")) == ""
 assert A.needs_owner(F("FLOW.md", "tools/runner/watchdog.py")) == ""
 assert "approval rules" in A.needs_owner(F("FLOW.md", "CLAUDE.md")) and "approval rules" in A.needs_owner(F("FLOW.md", ".claude/hooks/x.py"))
 # secrets / money / privacy (incl. the privacy scrub and the play-data guard) / deletes / unknown -> owner
-for p in ("tools/kid_name_secret.py", "tools/runner/api_credit.py", "tools/playlog.py", "tools/runner/scrub.py", "tools/runner/test_scrub.py",
-          "tools/test_no_playdata_to_github.py"):
-    assert "privacy" in A.needs_owner(F(p)), p
+for p in ("tools/kid_name_secret.py", "tools/runner/api_credit.py"):
+    assert "secrets, keys, logins or money" in A.needs_owner(F(p)), p
+for p in ("tools/playlog.py", "tools/runner/scrub.py", "tools/runner/test_scrub.py", "tools/test_no_playdata_to_github.py"):      # #3295: the kid's privacy files go to the approver
+    assert A.needs_owner(F(p)) == "" and A.approver_first(F(p)) == "privacy", p
 assert A.needs_owner([{"path": "tools/x.py", "status": "removed"}]) and A.needs_owner([]) and A.needs_owner(None) and A.needs_owner([{"path": ""}])
 assert A.needs_owner(F("tools/x.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
 # a rename counts by its OLD path too: moving a rule file away is still the owner's
 mv = lambda old, new: [{"path": new, "previous": old, "status": "renamed"}]
 assert "approval rules" in A.needs_owner(mv("tools/runner/merge_ok.py", "tools/runner/old/m.py"))
 assert "approval rules" in A.needs_owner(mv("tools/runner/trust.py", "tools/x.py"))
-assert "privacy" in A.needs_owner(mv("tools/runner/scrub.py", "tools/runner/s.py"))
+assert A.needs_owner(mv("tools/runner/scrub.py", "tools/runner/s.py")) == "" and A.approver_first(mv("tools/runner/scrub.py", "tools/runner/s.py")) == "privacy"
 assert "approval rules" in A.needs_owner(mv(".claude/hooks/guard.py", "tools/g.py"))
 assert A.needs_owner(mv("tools/runner/a.py", "tools/runner/b.py")) == ""
 # the full file list: GitHub rows -> list only when the count matches the PR's changed_files (>100 files, a missing page -> owner)
@@ -96,12 +97,22 @@ PR = {"labels": [{"name": "no-automerge"}], "body": "Fixes #5", "isDraft": False
 R.gh = lambda *a, **k: (0, json.dumps(PR)) if a[:2] == ("pr", "view") else (0, "")
 R.ISSUE_LABELS = lambda n, log=None: []
 R.MERGE_OK = lambda pr, head, issues: "closed"
-R.GATE = lambda n: "none"
+R.GATE = lambda n: "none"; R.GATE_APPROVED = lambda n, pr=None, head=None: "none"
 R.AUTO_OK = lambda pr, head, d: False          # #1910: the no-card rule is tested in test_merge_actions
 R.APPROVER_OK = lambda pr, head, d: False
 assert "no-automerge" in R.merge_block(7)
 R.APPROVER_OK = lambda pr, head, d: True
 assert R.merge_block(7) == "", R.merge_block(7)
+# #3520: an approver-approved head is checked with the approver gate (old unanswered merge-OK card ignored); a human-allowed one is not
+_g, _ga = R.GATE, R.GATE_APPROVED
+R.GATE = lambda n: "closed"; R.GATE_APPROVED = lambda n, pr=None, head=None: "none"
+assert R.merge_block(7) == "", "approver approved this head: an older head's unanswered card does not refuse"
+R.GATE_APPROVED = lambda n, pr=None, head=None: "closed"
+assert "CLOSED" in R.merge_block(7), "a no / other open owner question (approver gate closed) still refuses"
+_seen = []
+R.GATE_APPROVED = lambda n, pr=None, head=None: (_seen.append((n, pr, head)), "none")[1]
+assert R.merge_block(7) == "" and _seen == [(5, 7, H1)], _seen   # #3520: pr and head reach the approver gate
+R.GATE, R.GATE_APPROVED = _g, _ga
 R.APPROVER_OK = R._approver_ok
 # the real reader: refuses what it cannot read, and refuses without the runner's own approver start (marker with the code)
 R.run = lambda *a, **k: (1, "")

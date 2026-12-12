@@ -16,6 +16,7 @@ NAME = "gov_rules.json"
 KINDS = ("cap", "boost")
 OWNER, GOVERNOR = "owner", "governor"
 PARAM_MAX_H = 48.0
+SHARE_DEFAULTS = {"on_share": 0.45, "off_share": 0.30}      # #3543: only for the range check of the pair; the reader (config budget_on_share / budget_off_share) owns the real default
 # name: (lowest, highest, what it does). The default lives with its reader (config.toml / the code), never here.
 PARAMS = {
     "day_max": (8.0, 24.0, "the most one day may use, points of the week (default 18)"),
@@ -24,6 +25,8 @@ PARAMS = {
     "base_scale": (0.5, 2.0, "factor on the measured base burn, to calibrate the forecast (default 1)"),
     "cost_scale": (0.5, 2.0, "factor on the measured cost of a lane-hour (default 1)"),
     "margin_scale": (0.5, 2.0, "factor on the points kept for the owner's busy days (default 1): raise it when the history shows they use more"),
+    "on_share": (0.35, 0.70, "#3543: share of the week's spare (one worker's cost for all hours left) at which a worker starts again after a budget 0 (default 0.45)"),
+    "off_share": (0.20, 0.50, "#3543: share below which the running worker gets no new starts (default 0.30); always below on_share"),
     "orch_notes_minutes": (30.0, 90.0, "non-urgent notes to the orchestrator are batched this long: fewer wake-ups of a long session (config)"),
 }
 
@@ -94,6 +97,11 @@ def set_param(st, name, value, hours, reason, by, now, week_reset=None, quote=""
     if by != OWNER and st["vetoes"].get(name, 0) > now: return st, False, f"refused: the owner undid {name}; not again before its old end"
     cur = st["params"].get(name)
     if by != OWNER and cur and cur.get("by") == OWNER: return st, False, f"refused: {name} was set by the owner"
+    if name in SHARE_DEFAULTS:      # #3543: stop always below start, against the other dial as it stands now
+        other = "off_share" if name == "on_share" else "on_share"
+        ov = param(other, SHARE_DEFAULTS[other], now, st=st)
+        if (name == "on_share" and value <= ov) or (name == "off_share" and ov <= value):
+            return st, False, f"refused: the stop share must stay below the start share (now {other} = {ov:g})"
     v = {"value": value, "start": now, "end": _end(now, hours, by, week_reset), "reason": " ".join(str(reason).split())[:160], "by": by}
     return {**st, "params": {**st["params"], name: v}}, True, f"applied: {name} = {value:g} for {(v['end'] - now) / 3600:.1f} h"
 
@@ -117,6 +125,14 @@ def param(name, default, now=None, runs=None, st=None):
         return min(hi, max(lo, float(v["value"])))
     except Exception: return default
 
+def shares(on, off, now=None, runs=None, st=None):
+    """#3543: (start share, stop share) in force: the unexpired dials inside their range, else the given defaults; a crossed pair (stop not below start) -> both defaults. Never raises."""
+    try:
+        st = st or load(runs)
+        a, b = param("on_share", on, now, st=st), param("off_share", off, now, st=st)
+        return (a, b) if b < a else (on, off)
+    except Exception: return on, off
+
 def apply(gv, st, now, floor=1, ceiling=24):
     """pure: the governor decision after every other step -> with the active rules obeyed. gv["gov_rules"] says which rules bind."""
     rs = active(st, now)
@@ -130,7 +146,7 @@ def apply(gv, st, now, floor=1, ceiling=24):
     if boosts and not gv.get("pace_brake"):
         b = max(boosts, key=lambda r: (r.get("by") == OWNER, r["lanes"]))
         if not (held_by_owner_cap and b.get("by") != OWNER):
-            want = min(b["lanes"], ceiling, int(gv["n_hi"]) if gv.get("n_hi") is not None else ceiling)
+            want = min(b["lanes"], ceiling, max(int(gv["n_hi"]), floor) if gv.get("n_hi") is not None else ceiling)     # #3289: the floor is applied after the n_hi clamp
             if want > n: n = want; used.append(b)
     caps = [r for r in rs if r["kind"] == "cap"]
     if caps:

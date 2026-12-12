@@ -10,4 +10,4 @@ A plan with several steps -> follow docs/agents/skills/to-tickets.md (small end-
 Every new issue is written the way docs/agents/skills/writing-for-agents.md says.
 Tell the owner in one line: the window name, and that issues appear in the backlog when it's done.
 
-Questions to the owner: in Hebrew, through tools/ask/ask.py (browser page), one round at a time; never ask in the terminal when the owner prefers Hebrew.
+Questions to the owner: in Hebrew, one round at a time, through the console card or the inspector chat (#875: no browser page); never ask in the terminal when the owner prefers Hebrew.

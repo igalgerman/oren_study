@@ -14,13 +14,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-import stats, localcfg   # localcfg: #1837
+import stats, localcfg, pc_down as PD   # localcfg: #1837
 
 STEP_S = 300                    # one tick per 5 min
 RAW_KEEP_S, ROLL_KEEP_S = 7 * 86400, 120 * 86400
 MIN_N = 5                       # a median over fewer than 5 samples is "no data" (grey), never red
 HOUR, DAY = 3600, 86400
 RUNS_EVERY_S, PROBE_EVERY_S = 600, 300
+RUNS_MAX_PAGES, RUNS_WINDOW_S = 10, 25 * 3600   # #2027: pages of 100 runs, newest first, until one is older than the 24 h window + 1 h
 TEST_WORKFLOW, DEPLOY_WORKFLOW = "tests", "deploy"  # .github/workflows/tests.yml / deploy.yml (by their `name:`)
 OWNER_ONLY = {"owner-merge", "no-automerge"}
 GROUPS = ["FLOW", "THROUGHPUT", "QUALITY", "CAPACITY", "STUCK", "INFRA", "OWNER", "GAME"]
@@ -247,9 +248,10 @@ def t3(c):
     if "open" not in ca: return None
     items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + (ca.get("closed") or []) if labels(i) & {"P0", "P1", "P2"}]
     pts = [(k, sum(1 for a, b in items if a <= c["now"] - (7 - k) * DAY < b)) for k in range(8)]
-    mx, my = sum(k for k, _ in pts) / 8, sum(y for _, y in pts) / 8
-    s = sum((k - mx) * (y - my) for k, y in pts) / sum((k - mx) ** 2 for k, _ in pts)
-    return round(s, 2) + 0.0
+    # #1730: mean daily change WITHOUT the single largest day, so one burst of filings (a batch, an audit) is not a trend; a steady rise still is
+    d = [pts[k + 1][1] - pts[k][1] for k in range(7)]
+    d.remove(max(d))
+    return round(sum(d) / len(d), 2) + 0.0
 
 # ---------- H3: QUALITY + OWNER + GAME ----------
 def _done(c, **kw):
@@ -461,14 +463,14 @@ def s1(c):
         l = labels(i)
         if "in-progress" not in l or "manual" in l: continue
         t = _issue_signs(i, ca.get("prs") or [])
-        if t: worst = max(worst, (c["now"] - t) / 60)
+        if t: worst = max(worst, PD.up_age(t, c["now"], PD.load()) / 60)   # #3564
     return worst
 
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
     ca = c.get("cache")
     if not ca or "prs" not in ca: return None          # no list = no data (grey)
-    ages = [(c["now"] - iso(p.get("createdAt"))) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not labels(p) & OWNER_ONLY and iso(p.get("createdAt"))]
+    ages = [PD.up_age(iso(p.get("createdAt")), c["now"], PD.load()) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not labels(p) & OWNER_ONLY and iso(p.get("createdAt"))]
     return max(ages) if ages else 0.0
 
 @metric("S3", "STUCK", "conflicting PR: minutes since first seen (worst)", th=(0.001, 30))
@@ -557,8 +559,12 @@ def fetch_runs(st, now, repo, gh, allow, every=RUNS_EVERY_S):
     if not ok: st["runs_skip"] = why; return st.get("runs") or []
     st["runs_at"] = now; st.pop("runs_skip", None)
     try:
-        data = json.loads(gh(f"repos/{repo}/actions/runs?per_page=100"))
-        st["runs"] = [{k: r.get(k) for k in SLIM} for r in (data.get("workflow_runs") or [])][:150]; st.pop("runs_err", None)
+        runs = []
+        for page in range(1, RUNS_MAX_PAGES + 1):     # #2027: Q2 is a 24 h rate, so read every page back to 25 h (the newest 100 were only ~20 min)
+            got = (json.loads(gh(f"repos/{repo}/actions/runs?per_page=100&page={page}")) or {}).get("workflow_runs") or []
+            runs += [{k: r.get(k) for k in SLIM} for r in got]
+            if len(got) < 100 or iso(got[-1].get("created_at")) < now - RUNS_WINDOW_S: break
+        st["runs"] = [r for r in runs if r.get("name") in (TEST_WORKFLOW, DEPLOY_WORKFLOW)]; st.pop("runs_err", None)
     except Exception as e: st["runs_err"] = repr(e)[:200]
     return st.get("runs") or []
 
@@ -722,8 +728,12 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         ctx["ready"] = ready_numbers(ctx["cache"], R) if ctx["cache"] else []
         if ctx["cache"]: track(st, ctx, now)
     def p_lanes():
-        busy = sum(1 for i in (ctx.get("cache") or {}).get("open") or [] if "in-progress" in labels(i) and "manual" not in labels(i))
-        allowed = (R or __import__("runner")).total_lanes()
+        Rr = R or __import__("runner")
+        cache = ctx.get("cache") or {}
+        iss = [{**i, "labels": labels(i)} for i in cache.get("open") or []]
+        import lane_count      # #3574: the ONE lane count (#3422) the IDLE alarm uses; the raw in-progress count showed 2 of 1 lanes while IDLE (counted < lanes) was red
+        busy = len(lane_count.counted(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
+        allowed = Rr.total_lanes()
         ctx["lanes_allowed"], ctx["lanes_busy"] = allowed, busy
         free = bool(allowed) and busy < allowed      # #1832 (one rule for F1 and F5): no free lane (brake, lanes=0/full) = nothing is waiting for the runner, the clock restarts
         rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}

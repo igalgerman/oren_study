@@ -385,9 +385,8 @@ import credit_jobs as CJ
 assert CJ.A is CRV and CJ.A._sdk_query is CRV._sdk_query                                # the credit jobs use the same stream (one fix covers both)
 
 # #2007: the guard covers EVERY window-opening start in tools/ (not only tools/runner/*.py): subprocess (also an alias), os.system / os.popen,
-# the SDK's anyio.open_process, asyncio subprocesses. Allow-list: only reviewed exceptions, each with its reason (a ask.py page is meant to open).
+# the SDK's anyio.open_process, asyncio subprocesses. Allow-list: only reviewed exceptions, each with its reason (owner-started tools only).
 ALLOW_TOOLS = {
-    "ask/ask.py": "the Hebrew question page is meant to open in the browser",
     "runner/dashboard.py": "the owner's own dashboard page is meant to open (webbrowser)",
     "runner/bench.py": "test harness: runs only in CI / from a console",
     "file.py": "kw: gets the flag via setdefault in the same file", "utf8run.py": "kw: gets the flag via setdefault",

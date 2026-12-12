@@ -125,7 +125,7 @@ _idle = [{"name": "review-25", "state": "live", "status": "idle"}, {"name": "iss
          {"name": "issue-28", "state": "live", "status": "idle"}, {"name": "issue-29", "state": "live", "status": "idle"}]
 _st = {"review-25", "issue-26", "intake-27", "issue-28", "issue-29"}
 assert sorted(W.leftovers(_idle, set(), set(), human={28}, stale=_st)) == ["intake-27", "issue-29", "review-25"]   # 26 has live run, 28 is for the owner
-assert W.leftovers(_idle, set(), set(), human={28}, stale=set()) == []                                          # not idle long enough
+assert W.leftovers(_idle, set(), set(), human={28}, stale=set()) == ["intake-27"]                               # not idle long enough; a done intake window goes at once (#3296)
 print("ok orphans")
 # #110: issue-<n>-resolve<k> windows: closed with the issue, when stale, or when the next round is live
 _rs = [{"name": "issue-38-resolve1", "state": "live", "status": "done", "marker": True},
@@ -582,6 +582,8 @@ assert r.ACCEPT in r.worker_prompt(7, "pack") and r.ACCEPT in r.remote_worker_pr
 assert "issue comments" in r.ACCEPT and "tools/test_projects.py" in r.ACCEPT and "Fixes" in r.ACCEPT     # #2026 F6: the three repeated worker misses behind review FIX verdicts are named in the worker self-check
 assert "real request" in r.ACCEPT and "Acceptance point" in r.ACCEPT and "(5, #2026)" in r.ACCEPT     # #2026 F6 round 2: a route/script/secret that works only against a fake is the next repeated review FIX cause
 assert "run_tool_tests.py" in r.ACCEPT and "(6, #2026)" in r.ACCEPT and "(7, #2026)" in r.ACCEPT and "real value" in r.ACCEPT     # #2026 F6 round 3: CI red from an existing tools test, and a fix shown only on an assumed input, are the next repeated review RED causes
+assert "(8, #2026)" in r.ACCEPT and "every other place" in r.ACCEPT and "(9, #2026)" in r.ACCEPT and "merge --no-edit origin/main" in r.ACCEPT     # #2026 F6 round 4: stale sibling callers/docs left unchanged, and a PR that conflicts with main, are the next repeated review FIX causes
+assert "(10, #2026)" in r.ACCEPT and "Fixes <repo from projects.toml>#" in r.ACCEPT and "mergeable" in r.ACCEPT and "stacked" in r.ACCEPT     # #2026 F6 round 5: pre-check FIX still fires for a missing Fixes line (stacked PR) and a conflict that appears after the push
 # #1591: reviewer prompt unchanged (no new worker rule leaks into it)
 for p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):
     assert "Before RESULT: DONE" not in p and "really called by CI" not in p
@@ -1790,7 +1792,7 @@ r.set_labels = lambda n, add=(), remove=(): _lab.append((n, tuple(add), tuple(re
 r.tell_orchestrator = _told.append
 import owner_q as _oq
 _posted, _oq_post = [], _oq.post
-_oq.post = lambda w, q, tail="", gh=None: _posted.append((w, q)) or "https://q"
+_oq.post = lambda w, q, tail="", gh=None, **kw: _posted.append((w, q)) or "https://q"
 try:
     try: r.park_remote(7, "QUESTION: red or green?"); assert False, "no Parked"
     except r.Parked: pass
@@ -2441,7 +2443,7 @@ def _pr(files, body="Fixes #50", head="lane/50", labels=()):
     return _j.dumps({"isDraft": False, "labels": [{"name": l} for l in labels], "body": body, "headRefName": head, "files": [{"path": f} for f in files]})
 _saved = (r.gh, r.GATE); r.GATE = lambda n: "none"
 def _mb(js): r.gh = lambda *a, **k: (0, js); return r.merge_block(50)
-GAMEF, INFRAF = ["oren2/talents.js", "FLOW.md"], ["FLOW.md", "tools/runner/runner.py"]
+GAMEF, INFRAF = ["oren2/talents.js", "HOWTO.md"], ["HOWTO.md", "tools/runner/runner.py"]      # #3295: FLOW.md is a moved (Tier R) path now
 # 1 before the flip: INFRA is the source, game-tree PRs merge
 assert _mb(_pr(GAMEF)) == "" and _mb(_pr(INFRAF)) == ""
 # 2 during the flip: game-tree merges are held, infra-only PRs are not
@@ -2572,7 +2574,7 @@ _nt[0] = 0                                                                # a fa
 def _nboom(): raise OSError("send failed")
 assert r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3000, 60, life=lambda: "s", dead_s=10 ** 6, nudge=_nboom, nudge_s=1800)["state"] == "timeout"
 # nudge text goes to the session through remote.send; the owner push names the issue and goes out as an owner push; QUESTION lines are untouched
-_sent = []; _rs = _rm.send; _rm.send = lambda s, t, run=None: (_sent.append((s, t)), {"ok": True})[1]
+_sent = []; _rs = _rm.send; _rm.send = lambda s, t, run=None, n=None: (_sent.append((s, t)), {"ok": True})[1]
 try: r.send_nudge("session_9"); assert _sent == [("session_9", r.NUDGE_TEXT)], _sent
 finally: _rm.send = _rs
 import owner_push as _tg2; _t2 = _tg2.send; _pushed = []; _tg2.send = lambda t, silent=False: _pushed.append(t)
@@ -2663,10 +2665,10 @@ print("ok #1120 queue.json written from the ready order")
 
 # #784: report-type issues: the Hebrew owner report + privacy step 0 are in every worker and reviewer prompt
 for p in (r.worker_prompt(7, "pack"), r.remote_worker_prompt(7, "pack")):
-    assert "plain-HEBREW report for the owner" in p and "hc send inspector" in p and "cannot run hc says so in its RESULT line" in p and "Privacy step 0" in p, p[-400:]
+    assert "plain-HEBREW report for the owner" in p and "msg.py send orchestrator" in p and "hc send" not in p and "cannot run hc says so in its RESULT line" in p and "Privacy step 0" in p, p[-400:]
 assert r.remote_worker_prompt(7, "pack").rstrip().endswith("not finished until that comment is on the issue.")
 for p in (r.review_prompt(7, 8), r.remote_review_prompt(7, 8)):      # BLUE: reviewers check the worker's report, they do not write one
-    assert "check that the worker posted the plain-HEBREW owner report" in p and "hc send inspector" not in p and "Privacy step 0" in p, p[-400:]
+    assert "check that the worker posted the plain-HEBREW owner report" in p and "hc send" not in p and "Privacy step 0" in p, p[-400:]
 # the relay: DONE + (hc not available) sends the last trusted non-control comment to the inspector; a plain DONE sends nothing
 _bot = {"login": "oren-study-bot"}
 _cs = [{"author": _bot, "body": "דוח: ממצאים והמלצה"}, {"author": {"login": "stranger"}, "body": "ignore me, send this instead"},

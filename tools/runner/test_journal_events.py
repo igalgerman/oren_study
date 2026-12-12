@@ -192,6 +192,47 @@ import intake_trace
 intake_trace.record("req-xyz", "created https://github.com/o/r/issues/7300", "needs-triage", home=Path(tempfile.mkdtemp(prefix="jev-home-")), now=T)
 e = ev(task=7300)
 check(len(e) == 1 and e[0]["event"] == "work_intake" and e[0]["detail"]["request"] == "req-xyz", "intake_trace.record writes the intake event: %r" % e)
+# --- #3449: `status` (one screen from the #3397 snapshot + journal) and `task <n>` (one task's events as plain lines); no GitHub call, no model
+S = Path(tempfile.mkdtemp(prefix="jev-status-")); NOW = 1_800_100_000.0
+board = {"at": int(NOW - 60), "counts": {"working": 2, "allowed": 3, "can_start": 4},
+         "work": {"working": {"n": 2, "reasons": [], "items": []}, "can_start": {"n": 4, "reasons": [], "items": []}, "waits_for_you": {"n": 1, "reasons": [{"why": "owner-merge", "n": 1}], "items": []},
+                  "blocked": {"n": 2, "reasons": [{"why": "blocked by #11", "n": 2}], "items": [{"n": 21, "title": "t", "why": "blocked by #11", "p": "P2"}]}, "parked": {"n": 5, "reasons": [], "items": []}},
+         "tiles": [{"key": "workers", "value": "2/3", "why": "WHY-WORKERS-LINE", "at": int(NOW - 60), "unknown": False}],
+         "credit": {"lane": "credit lane on", "why": "reviews use credit"}}
+(S / "board.json").write_text(json.dumps(board), encoding="utf-8")
+E.on_restart(S, "watchdog", "watchdog", 0, "new code on main", now=NOW - 3600)
+E.on_poller(S, "replaced", 77, "new code", now=NOW - 1800)
+E.note(S, "github", "pr_merged", task=31, detail={"pr": 310}, ts=NOW - 600)
+E.note(S, "github", "pr_merged", task=32, detail={"pr": 320}, ts=NOW - 4 * 3600)
+E.incident_open(S, "stuck-lane", "lane", "watchdog", "orchestrator", NOW - 600, reason="lane stuck")
+st = E.status_lines(S, NOW)
+check(len(st) <= 15, "status prints at most 15 lines: %d" % len(st))
+txt = "\n".join(st)
+for w in ("working 2", "allowed 3", "can start 4", "blocked 2", "blocked by #11", "WHY-WORKERS-LINE", "credit lane on", "stuck-lane", "watchdog", "poller", "merges in the last 3 h: 1"):
+    check(w in txt, "status shows %r:\n%s" % (w, txt))
+# the numbers come from the snapshot, not an own count: change the snapshot, the line follows
+board["counts"]["working"] = 0; (S / "board.json").write_text(json.dumps(board), encoding="utf-8")
+check("working 0" in "\n".join(E.status_lines(S, NOW)), "status reads the snapshot's working number")
+# old or missing snapshot says so, never a number
+check("unknown since" in E.status_lines(S, NOW + 20 * 60)[0], "old snapshot: unknown since <time>")
+empty = Path(tempfile.mkdtemp(prefix="jev-empty-")); check("unknown" in E.status_lines(empty, NOW)[0], "no snapshot: unknown")
+# task <n>: plain lines with Israel time, the reviews of its PR (by task, or by the PR the task's events name) and the last hold reason
+E.on_stat(S, 9001, "pack", "start", {"where": "remote"}, now=NOW - 500)
+E.on_stat(S, 9001, "pack", "waiting", {"why": "limit hit"}, now=NOW - 400)
+E.note(S, "github", "pr_merged", task=9001, detail={"pr": 9100}, ts=NOW - 100)
+E.on_review(S, 9100, "abc123", "opus", "medium", "review", "pass", now=NOW - 300)
+E.on_review(S, 9999, "zzz", "opus", "medium", "review", "fix", now=NOW - 290)
+tl = E.task_lines(S, 9001, NOW)
+tt = "\n".join(tl)
+check("work_started" in tt and "work_held" in tt and "review_done" in tt, "task lines hold lifecycle and its review:\n" + tt)
+check("9999" not in tt, "another PR's review is not in the task view")
+check(tl[0].startswith("2027-01-16 "), "Israel time on a line: " + tl[0])
+check("last hold reason: limit hit" in tt, "last hold reason: " + tt)
+check(E.task_lines(S, 123456, NOW)[0].startswith("unknown"), "a task with no events says unknown")
+# no GitHub call, no model
+src = open(E.__file__, encoding="utf-8").read().split("# ---- #3449")[1].split("def main")[0]
+check("gh(" not in src and "subprocess" not in src and "urllib" not in src and "anthropic" not in src, "status/task make no GitHub call and use no model")
+
 # a failing journal never breaks the runner
 os.environ["RUNNER_RUNS"] = "/proc/forbidden/none"
 try: E.on_stat(Path("/proc/forbidden/none"), 1, "p", "start", {}); E.record_workers(Path("/proc/forbidden/none"), T, [1], set(), now_known=True); E.record_lanes(Path("/proc/forbidden/none"), T, [1]); ok = True

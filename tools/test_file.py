@@ -68,7 +68,7 @@ def run_all(kind, extra=()):
         else: out = "[]"
         return subprocess.CompletedProcess(args, 0, out, "")
     F.gh = g
-    rc = F.main([kind, "--title", "T-1484 " + kind, "--body", "b", "--path", "tools/file.py", "--label", "P2", *extra])
+    rc = F.main([kind, "--title", "T-1484 " + kind, "--body", "b", "--path", "tools/file.py", "--label", "P2", *(["--why", "בדיקה", "--keep", "judgment"] if kind == "question" else []), *extra])
     assert rc == 0, (kind, rc, calls)
     assert calls and all(c[0] == "api" for c in calls), calls                                     # only `gh api`
     return calls
@@ -99,7 +99,7 @@ def dry(kind, title, existing):
     F.gh = g; F._DRY_N = 0; F.cached_duplicates = lambda repo, title: None
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        rc = F.main([kind, "--title", title, "--body", "b", "--path", "tools/file.py", "--label", "P2", "--dry-run"])
+        rc = F.main([kind, "--title", title, "--body", "b", "--path", "tools/file.py", "--label", "P2", *(["--why", "בדיקה", "--keep", "judgment"] if kind == "question" else []), "--dry-run"])
     return rc, out.getvalue(), calls
 rc, out, calls = dry("issue", "dup", [{"number": 3, "title": "dup", "state": "closed"}])
 d = json.loads(out)                                                                              # exactly one JSON object

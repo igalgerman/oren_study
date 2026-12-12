@@ -51,6 +51,9 @@ def request(key, cls, text, ref="", post=None, queue=None, seen=None, names=None
     _journal(key if re.fullmatch(r"[A-Za-z0-9_-]{4,40}", key or "") else "bad", cls if cls in ("A", "B") else "bad", kind, r)
     return r
 
+KEEP_OF = {"secret": "secret", "key": "secret", "login": "secret", "money": "money", "delete": "delete", "permission": "account-click", "settings": "account-click"}      # #3399 dot kind -> KEEP kind (plain kinds: judgment)
+DOT_WHY = "בקשה מהדוט שמחכה להחלטה שלך"
+
 def _request(key, cls, text, ref="", post=None, queue=None, seen=None, names=None, log=None, action="", kind="", options=()):
     """-> 'ok' (card + Slack queued), 'refused' (bad key/class/empty text), 'blocked' (#1968: the text has a secret, the name or play data: nothing posted, nothing queued, the log has the kind only). A card that could not be posted now is queued by owner_q (never lost);
     the Slack side still goes, so the owner has one route at least."""
@@ -63,7 +66,7 @@ def _request(key, cls, text, ref="", post=None, queue=None, seen=None, names=Non
         (log or (lambda m: R.log_to(LOG, m)))(f"blocked key={key} kind={why}"); return "blocked"
     window = f"dot-{ref or key}"; own = seen is None; seen = _load_seen() if own else seen
     if window not in seen:      # #1968 one card per ref (a new text for the same head makes no second card; a moved head is a new ref)
-        (post or owner_q.post)(window, text); seen[window] = 1
+        (post or owner_q.post)(window, text, why=DOT_WHY, keep=KEEP_OF.get(kind, "judgment")); seen[window] = 1
         if own: _save_seen(seen)
     (queue or (lambda i: slack_io.queue_as(i, "inspector")))({"op": "approval_expect", "key": key, "cls": cls, "text": text, "ref": ref, **({"action": action} if action else {}), **({"kind": kind} if kind else {}), **({"options": list(options)} if options else {})})
     return "ok"

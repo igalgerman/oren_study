@@ -38,10 +38,10 @@ def fill_message(text):
             "Quality gates stay as they are (Acceptance, Opus reviewers). Ask the owner only about a KEEP item or a real option, with one recommended choice. "
             "Then report one line: 'WEEK FILL: forecast N%, startable N, created M'.")
 
-def tick(now, fc, startable, allowed, st, send_fill, send_alarm, why="", running=0, log=print):
+def tick(now, fc, startable, allowed, st, send_fill, send_alarm, why="", running=0, log=print, held=False):
     """-> 'fill' | 'alarm' | 'recovered' | None. fc = forecast.view(...) dict (recent, target) or None (unknown: nothing counts, clocks restart).
     st is changed in place (plain json). send_fill(text) / send_alarm(text) deliver; a send that raises is retried at the next tick."""
-    under = bool(fc) and fc["recent"] < fc["target"]
+    under = bool(fc) and fc["recent"] < fc["target"] and not held      # #3501 held = the governor's budget 0 keeps the workers away on purpose: the forecast under target is the plan, no fill request, no alarm
     starved = under and allowed > 0 and startable < allowed
     out = None
     created = max(0, startable - st["fill_startable"]) if "fill_startable" in st else 0

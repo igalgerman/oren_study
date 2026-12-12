@@ -73,8 +73,8 @@ R = U.RUNS; R.mkdir(exist_ok=True)
 (R / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist(0.5)), encoding="utf-8")
 sent_msgs = []
 snd = lambda x: sent_msgs.append(x)
-def tk(now): return U.tick(tell=snd, send=snd, now=now, hist=hist(0.5, now), live=(0, 0, 0))   # fresh samples every time
-a = tk(T0); assert len(a) == 1 and len(sent_msgs) == 2 and a[0].startswith("UNDERUSE"), a
+def tk(now): return U.tick(tell=snd, send=snd, now=now, hist=hist(0.5, now), live=(0, 0, 0), wake=lambda k, t: sent_msgs.append(f"{k}: {t}"))   # #3311: a governor kind wakes the governor (one line), no owner push; fresh samples every time
+a = tk(T0); assert len(a) == 1 and len(sent_msgs) == 1 and a[0].startswith("UNDERUSE"), a
 assert U.line() == " · ALARM: UNDERUSE", U.line()
 assert tk(T0 + 2 * H) == []
 assert len(tk(T0 + 3 * H + 5)) == 1
@@ -85,7 +85,7 @@ print("usage_alarms ok")
 # #1288: frozen time never counts for the STOPPED and IDLE clocks, and nothing is sent while frozen
 def tkz(now, live, frozen=False, span=None, h=None):
     fs = lambda a, b: (b - a) if frozen else (max(0, min(b, span[1]) - max(a, span[0])) if span else 0)
-    return U.tick(tell=snd, send=snd, now=now, hist=hist(0.5, now), live=live, frozen=frozen, frozen_s=fs)
+    return U.tick(tell=snd, send=snd, now=now, hist=hist(0.5, now), live=live, frozen=frozen, frozen_s=fs, wake=lambda k, t: sent_msgs.append(f"{k}: {t}"))
 (R / "governor.json").write_text(json.dumps(gv(week_pct=53.0)), encoding="utf-8")
 (R / U.STATE).unlink(missing_ok=True); sent_msgs[:] = []
 T1 = T0 + 100 * H
@@ -215,3 +215,17 @@ assert {"BEHIND", "PACE"} <= {x[0] for x in f3}, f3                             
 f3, _ = U.evaluate({**_g3, "week_projected": 101.0}, 4, _h3, _t3, {})
 assert {"BEHIND", "PACE"} <= {x[0] for x in f3}, f3                                     # no measured forecast (no rates): both fire
 print("ok #3042 behind/slow pace follow the forecast")
+
+# #3401 an alarm whose condition ended closes its journal incident (not only after 24 h of quiet), so "open incidents" is what is true now
+import journal_events as _JE
+_rn = __import__("pathlib").Path(tempfile.mkdtemp(prefix="runs-3401-"))
+_JE.incident_open(_rn, "USAGE-IDLE|", "alarm", "alerts", "orchestrator", T0)
+_JE.incident_open(_rn, "USAGE-STOPPED|", "alarm", "alerts", "orchestrator", T0)
+assert [i["key"] for i in _JE.incidents_view(_rn, T0)["open"]] == ["USAGE-IDLE", "USAGE-STOPPED"]
+U.resolve_ended(["IDLE", "STOPPED"], ["STOPPED"], T0 + 600, _rn)                 # IDLE ended, STOPPED still fires
+assert [i["key"] for i in _JE.incidents_view(_rn, T0 + 600)["open"]] == ["USAGE-STOPPED"]
+U.resolve_ended(["STOPPED"], ["STOPPED"], T0 + 1200, _rn); U.resolve_ended(None, [], T0 + 1200, _rn); U.resolve_ended(["NEVER"], [], T0 + 1200, _rn)   # nothing ended / nothing known / no incident: no change, no error
+assert [i["key"] for i in _JE.incidents_view(_rn, T0 + 1200)["open"]] == ["USAGE-STOPPED"]
+tk(T0 + 7 * H)                                                                    # tick keeps the rules that fire in its state file
+assert isinstance(json.loads((U.RUNS / U.STATE).read_text(encoding="utf-8")).get("firing"), list)
+print("ok #3401 a usage alarm whose condition ended closes its incident")

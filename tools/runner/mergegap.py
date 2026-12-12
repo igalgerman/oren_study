@@ -14,6 +14,7 @@ from pathlib import Path
 import conflicts, pr_list, tester, trust
 import merge_rules as MR
 import runner as R
+import pc_down as PD
 
 MERGE_AFTER_MIN = 30
 OWNER_ONLY = {"owner-merge", "no-automerge", "keep-owner"}
@@ -42,6 +43,14 @@ def _head_comments(p):
     return [(_ts(c.get("createdAt")), c.get("body") or "") for c in trust.only(p.get("comments") or [])
             if R._on_head(c.get("body", ""), c.get("createdAt", ""), head, p.get("headRefOid", ""))], _ts(head)
 
+def _ready_since(p, info):
+    """-> (tester passed, time of the last of: the review, the tester's PASS, the head commit)."""
+    cs, head_t = _head_comments(p)
+    verdict_t = max([t for t, b in cs if VERDICT.search(b)] or [head_t])
+    passed = tester.parse_result(info["test"])[0] == "pass"
+    test_t = max([t for t, b in cs if re.search(r"^\s*TEST:\s*PASS\b", b, re.M)] or [0.0])
+    return passed, max(verdict_t, head_t, test_t if passed else 0.0)
+
 def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN):
     """Pure: open PRs that are reviewed (PASS / PASS-NOTES for the head), green, not draft, not conflicting and have waited `minutes`+
     since the last of: the review, the tester's PASS, the head commit. -> [{pr, n, sha, p0, held, since}] P0 first, then the oldest wait.
@@ -54,18 +63,49 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN):
         n = conflicts.issue_of(p)
         L = _labels(p) | set((issue_labels or {}).get(n, ()))
         if _path_owner(p): L = L | {"owner-merge"}                      # #2855: path-derived Tier R = the owner's merge-OK, like the guard
-        cs, head_t = _head_comments(p)
-        verdict_t = max([t for t, b in cs if VERDICT.search(b)] or [head_t])
-        passed = tester.parse_result(info["test"])[0] == "pass"
-        test_t = max([t for t, b in cs if re.search(r"^\s*TEST:\s*PASS\b", b, re.M)] or [0.0])
-        since = max(verdict_t, head_t, test_t if passed else 0.0)
-        if now - since < minutes * 60: continue
+        passed, since = _ready_since(p, info)
+        if PD.up_age(since, now, PD.load()) < minutes * 60: continue      # #3564
         needs_test = tester.needs_test(level_of(p, info["review"]))
         held = "tier-r" if L & OWNER_ONLY else "blocked" if "blocked" in L else "tester" if needs_test and not passed else ""
         out.append({"pr": p["number"], "n": n, "sha": p.get("headRefOid") or "", "p0": "P0" in L, "held": held, "since": since,
                     "auto": p.get("autoMergeRequest") is not None, "labels": sorted(L), "untested": needs_test and not passed,
                     "title": p.get("title") or "", "verdict": info["verdict"], "body": p.get("body") or ""})
     return sorted(out, key=lambda r: (not r["p0"], r["since"], r["pr"]))
+
+SNAP = "mergegap_prs.json"       # #3448: what the last tick saw: {at, rows}; `journal_events.py prs` prints it (no GitHub call)
+
+def snapshot(prs, issue_labels=None, refused=None):
+    """Pure (#3448): one row per open PR with a review PASS / PASS-NOTES for its head, red, conflicting, draft and held ones too (stalled() skips them).
+    -> [{pr, n, sha, since, reason, who}], oldest wait first. refused = {pr: the merge guard's refusal line}."""
+    out = []
+    for p in prs:
+        info = R.pr_resume_info({**p, "mergeable": p.get("mergeable", "")})
+        red = [] if p.get("isDraft") else info.get("ci_red") or []      # #3492: a failed check on the head: listed with or without a PASS, held for an OK or not
+        if not red and R.parse_verdict(info["verdict"])[0] not in ("pass", "notes"): continue
+        n = conflicts.issue_of(p)
+        L = _labels(p) | set((issue_labels or {}).get(n, ()))
+        if _path_owner(p): L = L | {"owner-merge"}
+        passed, since = _ready_since(p, info)
+        needs_test = tester.needs_test(level_of(p, info["review"]))
+        k = str(p["number"])
+        if p.get("isDraft"): why, who = "draft", "worker"
+        elif red: why, who = "red check: " + ", ".join(red[:3]), "runner (fix run)" + (", not the owner: his OK waits for green" if L & OWNER_ONLY else "")
+        elif conflicts.is_dirty(p): why, who = "conflict with main", "worker (resolve run)"
+        elif not green(p): why, who = "pending check", "CI"
+        elif L & OWNER_ONLY: why, who = "owner merge OK", "owner"
+        elif "blocked" in L: why, who = "blocked label", "orchestrator"
+        elif needs_test and not passed: why, who = "waits for tester", "tester"
+        elif p.get("autoMergeRequest") is not None: why, who = "auto-merge armed", "GitHub (orchestrator if it stays)"
+        elif (refused or {}).get(k): why, who = "merge refused: " + " ".join(str(refused[k]).split())[:200], "orchestrator"
+        else: why, who = "ready, merge not done yet", "runner / orchestrator"
+        out.append({"pr": p["number"], "n": n, "sha": p.get("headRefOid") or "", "since": since, "reason": why, "who": who})
+    return sorted(out, key=lambda r: (r["since"], r["pr"]))
+
+def _write_snapshot(path, now, rows):
+    try:
+        f = Path(path).parent / SNAP
+        f.write_text(json.dumps({"at": now, "rows": rows}), encoding="utf-8")
+    except OSError: pass
 
 HOLD_TEXT = {"tier-r": "waits for the owner's merge-OK (Tier R, owner-merge / no-automerge)",
              "blocked": "is held: its PR or issue is labelled blocked (usage hold, start limit or a parked issue)",
@@ -138,13 +178,18 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
                 if state.get(k, {}).get("ahead") != r["sha"]:
                     state[k] = {**state.get(k, {}), "ahead": r["sha"]}
                     alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#3049): PR #{r['pr']} ({kind}) has the Opus approver's approval for this head but the merge was refused: {line.strip()[:300]}")
-            elif kind and not stuck(r): continue                    # #3049: one of the moved kinds: the Opus approver decides, no owner card and no 2 h alarm while it works (a card once it rejected / never started / never answered)
+            elif kind and (st := stuck(r)) not in R.CARD_STUCK:
+                if st != "not started": continue                    # #3049: the Opus approver works on this head: no owner card, no alarm while it works
+                if state.get(k, {}).get("nshead") != r["sha"]:      # #3615: no card, but a head whose approver cannot be started is never a silent wait: ONE alarm per head (the start is retried every pass)
+                    state[k] = {**state.get(k, {}), "nshead": r["sha"]}
+                    alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#3615): PR #{r['pr']} ({kind}) head {r['sha'][:7]}: the Opus approver could not be started (retried each pass); no owner card is posted for a head it never decided.")
+                continue                    # #3049: one of the moved kinds: the Opus approver decides, no owner card and no 2 h alarm while it works (a card once it rejected / never started / never answered)
             else: card(r)
         except Exception as e:
             if state.get(k, {}).get("chead") != r["sha"]:         # #2855: the card could not be made: ONE alarm per head
                 state[k] = {**state.get(k, {}), "chead": r["sha"]}
                 alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2855): PR #{r['pr']} waits for the owner's merge-OK and its card could not be made: {str(e)[:200]}")
-        if now - r["since"] >= wait_min * 60 and state.get(k, {}).get("rhead") != r["sha"]:
+        if PD.up_age(r["since"], now, PD.load()) >= wait_min * 60 and state.get(k, {}).get("rhead") != r["sha"]:
             try: rj = rejected(r)
             except Exception: rj = False
             if rj: continue                                           # #3015: the approver rejected this head: no 'PASS, waiting' alarm
@@ -160,12 +205,12 @@ def owner_refusal(line):
     t = line or ""
     return bool(re.search(r"PR has label (no-automerge|owner-merge)\b|the owner gate of #\d+ is CLOSED", t))
 
-def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", card=None, gate=None):
+def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", card=None, gate=None, read_prs=None):
     """One pass: merge what is due (P0 first) or name the blocker once per head. -> the list of rows acted on. A gh error does nothing.
     #862: where == "actions" (config merge_where): the merge workflow merges, this pass never merges.
     #2272: it still names the PR once per head after `minutes` (30) min, in plain words, with who must act (the owner's 5 Dec bottleneck)."""
     now = time.time() if now is None else now
-    prs = pr_list.read(gh, FIELDS)                                                # #3274: a refused (too large) read retries on the small form
+    prs = read_prs() if read_prs else pr_list.read(gh, FIELDS)                    # #3632: read_prs = the watchdog's one PR snapshot; #3274: a refused (too large) read retries on the small form
     if prs is None: return []
     rc2, out2 = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
     try: issue_labels = {i["number"]: {l["name"] for l in i["labels"]} for i in json.loads(out2)} if rc2 == 0 else {}
@@ -174,6 +219,13 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
     open_ = {str(p["number"]) for p in prs}
     state = {k: v for k, v in state.items() if k in open_}                        # merged / closed PRs drop out
     rows = stalled(prs, now, issue_labels, minutes)
+    refused = {}
+    try:                                                                          # #3448: a refusal seen on the same head earlier stays in the list
+        old = json.loads((Path(path).parent / SNAP).read_text(encoding="utf-8"))
+        for o in old.get("rows") or []:
+            if str(o.get("reason", "")).startswith("merge refused: "): refused[str(o["pr"])] = (o["sha"], o["reason"][len("merge refused: "):])
+    except (OSError, ValueError, AttributeError, KeyError, TypeError): pass
+    refused = {k: v[1] for k, v in refused.items() if any(str(p["number"]) == k and (p.get("headRefOid") or "") == v[0] for p in prs)}
     if where != "actions": tier_r_step(stalled(prs, now, issue_labels, 0), state, merge, alarm, now, card, gate)      # #2132: Tier R has its own step (card, gate, 2 h alarm)
     for r in rows:
         if r["held"] == "tier-r": continue
@@ -188,7 +240,8 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
         code, line = merge(str(r["pr"]))
         if code and owner_refusal(line):                                          # #2855: only the owner's merge-OK is missing: the Tier R path, no alarm
             tier_r_step([{**r, "held": "tier-r"}], state, merge, alarm, now, card, gate)
-        elif code: name(f"the merge guard / GitHub refused it: {line.strip()[:300]}")
+        elif code: refused[k] = line; name(f"the merge guard / GitHub refused it: {line.strip()[:300]}")
+    _write_snapshot(path, now, snapshot(prs, issue_labels, refused))              # #3448 (after the pass: a refusal of this tick is in it)
     try:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(json.dumps(state), encoding="utf-8")

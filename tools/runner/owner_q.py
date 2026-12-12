@@ -3,14 +3,17 @@ Every question from any window (worker, reviewer, intake, remote QUESTION commen
 issue link, the question, options if any, and a hidden key `<!-- owner-q:KEY -->` (no duplicates per window+question).
 A question is answered when its comment has a reaction, or a comment `ANSWERED owner-q:KEY ...` exists.
 Usage:
-  python tools/runner/owner_q.py ask <window|#n> "<question>" [--gates 64,65]   # the orchestrator's own question (prints the url);
+  python tools/runner/owner_q.py ask <window|#n> "<question>" --why "<one or two sentences>" --keep <kind> [--gates 64,65]   # the orchestrator's own question (prints the url);
+                                                                # #3399: --keep = money|secret|privacy|delete|account-click|merge-system|judgment (the KEEP kinds of CLAUDE.md 'Owner load');
+                                                                # no kind = refused, exit 2, 'not an owner question: the orchestrator decides'; --why says why he is asked (shown on the card with why it is his and what it blocks)
                                                                 # #630: --gates = the issues whose owner gate this answer opens
-  python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>"   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
+  python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>" --why "..." --keep <kind>   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
   python tools/runner/owner_q.py open                           # open questions: key, window, text, url
   python tools/runner/owner_q.py answered <KEY> "<answer>"       # mark answered (after relaying the answer)
   python tools/runner/owner_q.py replace <KEY> "<question>"      # #2589: retire an open card (ANSWERED record) and post a new one for its window, same gates
   python tools/runner/owner_q.py drop <KEY> "<reason>"           # #1117: remove one pending (unposted) question and log why; flush_pending also drops those of closed issues
   python tools/runner/owner_q.py archive [--apply]               # #912: move answered questions older than a month out of the pinned issue (dry-run without --apply)
+  python tools/runner/owner_q.py notgate <KEY> "<reason>"       # #3607: mark a card as NOT a gate card (an answer recorded on the wrong card): it counts for no gate; the answer stays as history; unknown key or a merge-ok / approver-reject card = exit 2
   python tools/runner/owner_q.py gate <#n>                      # #608: the owner's answers for issue n (exit 0 = gate open, 1 = closed)
   python tools/runner/owner_q.py gate <project|owner/repo>#<n>  # #977: the same for issue n of another console project's repo
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
@@ -255,15 +258,32 @@ def local_chat():
 
 ANSWER_REACTIONS = ("THUMBS_UP", "THUMBS_DOWN")     # #2980: any other reaction (EYES, CONFUSED, ...) is not an answer: it neither opens the gate nor changes an earlier yes or no
 
+NOTGATE_RE = re.compile(r"(?m)^\s*NOTGATE owner-q:([0-9a-f]{12})\b")
+
+def notgate_body(key, reason):
+    """#3607: the visible record that card `key` is not a gate card (written by the App bot only, like ANSWERED)."""
+    return f"NOTGATE owner-q:{key} {reason}".strip() + "\n" + MARK
+
+def is_protected_card(body):
+    """#3607: a merge-ok card (machine marker) or an approver-reject card (merge_ok.WHY_REJECTED) is a real gate: NOTGATE never applies to it."""
+    import merge_ok as MO
+    return bool(MO.MARK_RE.search(body or "") or MO.WHY_REJECTED in (body or ""))
+
+def notgate_keys(question_comments):
+    """Pure (#3607): keys of the cards marked not-a-gate by an App-bot NOTGATE record; a merge-ok or approver-reject card is never in it."""
+    protected = {m[1] for c in question_comments or [] if (m := KEY_RE.search(c.get("body") or "")) and is_protected_card(c.get("body"))}
+    return {k for c in trust.only(question_comments) if trust.answer_ok(c) for k in NOTGATE_RE.findall(c.get("body") or "")} - protected
+
 def gate(n, issue_comments, question_comments, local=None):
     """Pure (#608): the owner's answers to the owner questions about issue n, oldest first (#2965: by the time of each answer, across records,
     chat, local chat and reactions); [] = the owner gate is closed.
     A #n question = asked from #n's window, or one that gates #n (#630, any window).
     Counts only an answer record on issue n with the key of a #n question in the questions issue, or a reaction on that question."""
     keys, items = {}, []                              # items: (time, answer, is_reaction) in source order
+    ng = notgate_keys(question_comments)              # #3607: a card marked not-a-gate is no card of any gate
     for c in trust.only(question_comments):
         b = c.get("body") or ""; m = KEY_RE.search(b)
-        if m and (re.search(rf"\*\*#{n}\*\*", b) or n in gates_of(b)): keys[m[1]] = c   # #630: or it gates #n
+        if m and m[1] not in ng and (re.search(rf"\*\*#{n}\*\*", b) or n in gates_of(b)): keys[m[1]] = c   # #630: or it gates #n
     for c in issue_comments or []:                   # #800: an answer record counts only from the App bot (or the owner login before trust_since)
         if not trust.answer_ok(c): continue
         r = record_answer(c.get("body"))
@@ -334,14 +354,26 @@ def yes_gate(n):
 class GateUnreadable(Exception):
     """#1679: the gate child failed or could not be decoded: callers say 'could not be read', never 'CLOSED'."""
 
-def merge_state(n, issue_comments, question_comments, local=None):
+def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts; a plain worker question (access, how-to) does not. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
     'hold' parks the issue anyway, 'merge-safe' merges by design."""
     if issue_comments is None or question_comments is None: return "error"
-    gq = [c for c in question_comments if KEY_RE.search(c.get("body") or "") and n in gates_of(c.get("body"))]   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
+    ng = notgate_keys(question_comments)               # #3607
+    gq = [c for c in question_comments if (m := KEY_RE.search(c.get("body") or "")) and m[1] not in ng and n in gates_of(c.get("body"))]   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
     qs = [c for c in gq if f"`review-{n}`" not in (c.get("body") or "")]
     if not qs: return "none"
+    if approver_ok and pr is not None and head:     # #3520: the Opus approver approved the current head: an unanswered merge-OK card of the SAME PR and an OLDER head (not carried forward to this head) is no gate; the current head's card, a no, or any other open owner question still is
+        import merge_ok as MO
+        keep = MO.chain(pr, head, MO.carry_map())
+        def _old(c):
+            m = MO.MARK_RE.search(c.get("body") or "")
+            return bool(m) and m[1] == str(pr) and m[2] != head and m[2] not in keep
+        other = [c for c in qs if not _old(c)]
+        ans = gate(n, issue_comments, question_comments, local)
+        if not other and not ans: return "none"
+        if other and not approved(gate(n, issue_comments, other, local)): return "closed"
+        return "open" if approved(ans) or not ans else "closed"
     # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
     # #2114: the answer may sit on a question with only the '**#n**' header (no gates marker): match like gate() does, on all questions
     return "open" if approved(gate(n, issue_comments, question_comments, local)) else "closed"     # #2838: a 'no' / 'not now' keeps the held work held
@@ -372,10 +404,10 @@ def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
         if i + 1 < len(tries): sleep(backoff[min(i, len(backoff) - 1)] if backoff else 0)
     return ics, qcs
 
-def merge_gate(n, **kw):
+def merge_gate(n, approver_ok=False, pr=None, head=None, **kw):
     """#636: merge_state of issue n read from GitHub (the questions issue + issue n). #908: reads retried before 'error'."""
     ics, qcs = gate_read(n, **kw)
-    return merge_state(n, ics, qcs, local_chat())
+    return merge_state(n, ics, qcs, local_chat(), approver_ok=approver_ok, pr=pr, head=head)
 
 def open_questions(comments):
     """Pure: unanswered question comments, oldest first -> [{key, window, text, en, url}]. en = the English original (the body() fold), else ''."""
@@ -393,13 +425,50 @@ def open_questions(comments):
     return out
 
 # ---------- GitHub side ----------
+_SEEN_BAD = set()                      # #3278: (path, sha) of unreadable state files already copied aside and alarmed in this process
+
+def state_alarm(msg):
+    """#3278: one alarm to the inspector through alerts.py (INSPECTOR_ONLY, the route the file already uses). Tests swap this."""
+    import alerts
+    try: alerts.raise_alarm("owner-q-state-unreadable", "owner_q", msg)
+    except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
+
+def _read_state():
+    """-> (state, ok). A missing file is a normal first start (empty state, ok). An unreadable one (bad JSON, partial file, OSError) is not ok:
+    its bytes are copied aside once and one alarm goes out (#3278)."""
+    path = _state_path(); empty = {"issue": 0, "posted": []}
+    try: return json.loads(path.read_text(encoding="utf-8")), True
+    except FileNotFoundError: return empty, True
+    except Exception as e:
+        try: raw = path.read_bytes()
+        except Exception: raw = None
+        key = (str(path), hashlib.sha1(raw or b"").hexdigest()[:12])
+        if key not in _SEEN_BAD:                                   # once per file content, not once per call
+            _SEEN_BAD.add(key)
+            aside = path.with_name(f"{path.name}.unreadable-{key[1]}")
+            if not aside.exists():                                 # also once across processes: the copy is the memory
+                if raw is not None:
+                    try: aside.write_bytes(raw)
+                    except Exception as ce: _log(f"state copy aside failed: {type(ce).__name__}: {ce}")
+                state_alarm(f"owner_q state file {path.name} is unreadable ({type(e).__name__}); it is left untouched"
+                            + (f", a copy is kept as {aside.name}" if raw is not None else "") + ". Saves are blocked until it is fixed.")
+        return empty, False
+
 def _state():
-    try: return json.loads(_state_path().read_text(encoding="utf-8"))
-    except Exception: return {"issue": 0, "posted": []}
+    return _read_state()[0]
 
 def _save(s):
+    """#3278: temp file in the same folder, then os.replace; never overwrites a state file that cannot be read (no empty state replaces the real one)."""
     R.RUNS.mkdir(parents=True, exist_ok=True)
-    _state_path().write_text(json.dumps(s), encoding="utf-8")
+    path = _state_path()
+    if not _read_state()[1]: return
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(s)); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        with contextlib.suppress(OSError): tmp.unlink()
 
 def find_issue(gh=None):
     """Number of the open 'Questions for the owner' issue; created (assigned to the owner, pinned) when missing. 0 if gh fails."""
@@ -464,7 +533,7 @@ READ_TRIES = 3                                       # #2093: a failed GraphQL r
 
 def _read_retry(call, args, tries=None):
     """#2093: call('api', *args) up to READ_TRIES times with a short sleep; each failure logs the gh return code and the first line of stderr once. -> (rc, text) of the last try."""
-    tries = tries or READ_TRIES
+    tries = 1 if ghcache.tick_cap() else (tries or READ_TRIES)      # #3632: inside a watchdog tick one try, no 1 s + 2 s sleeps (the next loop retries)
     for i in range(tries):
         rc, txt = call("api", *args)
         if not rc: return rc, txt
@@ -495,8 +564,12 @@ def comments(n, gh=None, why=None):
     LAST_WHY = ""
     hit = _cached(n)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
+    if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
+        LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
+        if why is not None: why.append(LAST_WHY)
+        return None
     call = gh or GH
-    if _is_real_gh(call): call = _api                 # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
+    if _is_real_gh(call): call = _api               # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
     owner, name = repo_now().split("/", 1)
     out, cur = [], ""
     for _ in range(MAX_PAGES):
@@ -559,18 +632,21 @@ def non_decision(question, window=""):
 class Refused(str):
     """#2379: post() result for a refused question: falsy like '' (callers treat it as nothing posted), but the CLI can tell it apart from 'already posted'."""
 
-def post(window, question, tail="", gh=None, gates=()):
-    """Post the question once per window+question. -> comment url when posted now, '' when already there, None when gh failed:
+def post(window, question, tail="", gh=None, gates=(), why="", keep=""):
+    """Post the question once per window+question. #3399: `why` (one or two sentences) and `keep` (a KEEP kind, owner_why.KEEP) are kept in the private state with
+    the 'what it blocks' list; a merge card gets them by itself from its own text. The CLI refuses a question with no kind; this function never does (old queued entries). -> comment url when posted now, '' when already there, None when gh failed:
     then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
     #1329: the Hebrew translation (up to TR_TIMEOUT_S) runs BEFORE the quick GitHub budget and is kept with the queued entry."""
-    why = non_decision(question, window)
-    if not why and not _bare(question) and not (tail or "").strip(): why = "no question text"   # #2589: a text-less card is never shown
-    if why:
-        nd_alarm(f"#2379: no owner card for {window}: {why}: {question[:120]!r}. Orchestrator: handle it (re-deliver the text, or answer the worker).", window)
+    nd = non_decision(question, window)
+    if not nd and not _bare(question) and not (tail or "").strip(): nd = "no question text"   # #2589: a text-less card is never shown
+    if nd:
+        nd_alarm(f"#2379: no owner card for {window}: {nd}: {question[:120]!r}. Orchestrator: handle it (re-deliver the text, or answer the worker).", window)
         return Refused("")
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
+    try: _note_why(key, question, gates, why, keep)
+    except Exception as e: _log(f"why fields not kept: {type(e).__name__}: {e}")      # #3399: the fields never stop a question from being asked
     if not old and key not in s.get("posted", []):      # #2895: a NEW question in the factory journal (window + key only, never the text); never raises
         try: import journal_events; journal_events.on_owner_question(R.RUNS, window, key)
         except Exception: pass
@@ -585,6 +661,14 @@ def post(window, question, tail="", gh=None, gates=()):
                                "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False)})
     if pend != s.get("pending", []): s["pending"] = pend[-50:]; _save(s)
     return r
+
+def _note_why(key, question, gates, why, keep):
+    """#3399: remember the card's fields in the private state: given why/keep, plus the tasks behind its gate, plus (merge card) why / why-you read from its own text."""
+    import owner_why as OW
+    blocks = (meta_of(key).get("blocks") or OW.blocks_of(gates, _issue_title)) if gates else {}      # a repeat post reads no GitHub again
+    mw, my = OW.merge_fields(question)
+    meta = OW.make(mw or why, "merge-system" if mw else keep, my, blocks) if (mw or why or keep) else OW.make(blocks=blocks)
+    if meta: _set_meta(key, meta)
 
 def _in_comments(key):
     """#2927: True when a trusted comment of the questions issue already holds this key (a read failure -> False: translate as before)."""
@@ -634,7 +718,7 @@ def _flush_one(gh=None):
             s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s)
 
 def answered_elsewhere(key):
-    """#902: True when an answer to this key exists in another channel (page, console, chat) whose GitHub record is not there."""
+    """#902: True when an answer to this key exists in another channel (console, chat) whose GitHub record is not there."""
     try: st = json.loads((R.RUNS / "qwin.json").read_text(encoding="utf-8"))
     except Exception: st = {}
     try: chat = json.loads(CHAT_STATE.read_text(encoding="utf-8"))
@@ -690,6 +774,21 @@ def _store_text(key, question, tail, he, window):
     if len(s["texts"]) > 300: s["texts"] = dict(list(s["texts"].items())[-300:])
     _save(s)
 
+def _issue_title(n):
+    """#3399: the title of issue n for the 'what it blocks' line ('' when it cannot be read now: left out, never invented)."""
+    rc, out = _g(None)("issue", "view", str(n), "--json", "title")
+    try: return (json.loads(out).get("title") or "") if not rc else ""
+    except (ValueError, AttributeError): return ""
+
+def meta_of(key):
+    """#3399: the why / keep / why-you / blocks fields of a card, from the PRIVATE state (never the public pinned issue); {} for an old card."""
+    return (_state().get("why") or {}).get(key) or {}
+
+def _set_meta(key, meta):
+    s = _state(); w = s.setdefault("why", {}); w[key] = {**w.get(key, {}), **meta}
+    if len(w) > 300: s["why"] = dict(list(w.items())[-300:])
+    _save(s)
+
 def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
     raw = gh or GH; gh = _g(raw)                          # #977: gh aims at repo_now(); `raw` is for the graphql reads (they name their repo)
     key = key_of(window, question or tail[-600:])
@@ -729,7 +828,6 @@ def _busy_text(why=None):
     kind = "GitHub is busy (rate limit)" if re.search(r"rate limit|secondary|abuse", why, re.I) else "GitHub refused it"
     return f"{kind} ({why}): queued, the watchdog posts it within a minute or two"
 
-MERGE_MARK_RE = re.compile(r"merge-ok PR #\d+ head [0-9a-f]{40}")      # the machine marker of a merge card (merge_ok.MARK_RE)
 def _bare(q): return re.sub(r"^\s*QUESTION:\s*", "", q or "").strip()
 
 def replace(key, question, tail="", gh=None, gates=()):
@@ -738,11 +836,13 @@ def replace(key, question, tail="", gh=None, gates=()):
     q = next((x for x in (open_list(gh) or []) if x["key"] == key), None)
     if not q: return None, f"no open card with key {key}"
     window = q["window"]
-    question = _bare(question) if MERGE_MARK_RE.search(question or "") else "QUESTION: " + _bare(question)      # #3015: a merge card keeps its own first words (a QUESTION: prefix made merge_ok.is_merge_ok False)
+    question = _bare(question) if __import__("merge_ok").MARK_RE.search(question or "") else "QUESTION: " + _bare(question)      # #3015: a merge card keeps its own first words (a QUESTION: prefix made merge_ok.is_merge_ok False)
     if non_decision(question, window) or not _bare(question):
         return Refused(""), "the new text is no owner decision (empty or placeholder); old card kept"
     if key_of(window, question) == key: question += "\n(card re-posted)"      # same text -> same key: salt it so the dedup does not return the old card
     mark_answered(key, "replaced by a new card (#2589)", gh)
+    old = meta_of(key); nk = key_of(window, question)
+    if old: _set_meta(nk, {k: v for k, v in old.items() if k in ("why", "keep", "why_you")})     # #3399: the new card keeps the old card's reason
     return post(window, question, tail, gh, tuple(gates) or tuple(q.get("gates") or ())), ""      # the new card keeps the old card's gates (#630)
 
 def open_list(gh=None):
@@ -753,7 +853,8 @@ def open_list(gh=None):
     if cs is None: return None
     qk = queued_keys()                                # #897: answered, record queued: not open (no popup, no second ask)
     tx = _state().get("texts", {})                    # #877: the text is not on GitHub: it comes from the private local store (no entry: the pointer line stays)
-    return [{**q, "issue": n, **({"text": tx[q["key"]]["text"], "en": tx[q["key"]].get("en", "")} if q["key"] in tx else {})}
+    wy = _state().get("why") or {}                    # #3399: why / keep / why_you / blocks: private, from the local state
+    return [{**q, "issue": n, **({"text": tx[q["key"]]["text"], "en": tx[q["key"]].get("en", "")} if q["key"] in tx else {}), **(wy.get(q["key"]) or {})}
             for q in open_questions(cs) if q["key"] not in qk]
 
 def mark_answered(key, answer="", gh=None):
@@ -762,6 +863,15 @@ def mark_answered(key, answer="", gh=None):
     with ghcache.quick(LONG_S):                       # #912: answer-record write, longer timeout
         n = find_issue(gh)
         return bool(n) and post_or_queue(n, f"ANSWERED owner-q:{key} {answer}".strip() + "\n" + MARK, gh)
+
+def mark_notgate(key, reason, gh=None):
+    """#3607: record (as the App, like ANSWERED) that card `key` is not a gate card. None = unknown key (nothing written), True = posted, False = queued."""
+    with ghcache.quick(LONG_S):
+        n = find_issue(gh)
+        cs = comments(n, gh) if n else None
+        cards = [c for c in question_comments(gh) or [] if (m := KEY_RE.search(c.get("body") or "")) and m[1] == key]
+        if cs is None or not cards or any(is_protected_card(c.get("body")) for c in cards): return None   # unknown key, or a merge-ok / reject card: refused, nothing written
+        return post_or_queue(n, notgate_body(key, reason), gh)
 
 def post_app(n, text, gh=None):
     """#800: an owner-answer record / ANSWERED line is written ONLY by the App bot. gh=None: R.gh as the App with no owner fallback
@@ -914,12 +1024,12 @@ def retire_merge_ok(gh=None):
     for repo in all_repos():
         try:
             with in_repo(repo):
-                out += MO.retire_stale(open_list(gh) or [], MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected,
+                out += MO.retire_stale(open_list(gh) or [], MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working,
                                      escalate=lambda q, pr, head: MO.escalate_rejected(q, pr, head, gh=gh))      # #3015: a rejected head's PASS card is replaced by the card that says the approver rejected
         except Exception as e: _log(f"retire_merge_ok {repo}: {type(e).__name__}: {e}")
     return out
 
-def answers_tick(tell, gh=None):
+def answers_tick(tell, gh=None, alarm=None):
     """Watchdog: the owner replied in the questions issue -> tell the orchestrator (reply + open questions) so it relays the answer."""
     flush_pending(gh)                                # gh=None here: queued answer records go out as the App only (#800), never via R.gh's owner fallback
     retire_merge_ok(gh)                              # #1389
@@ -933,11 +1043,9 @@ def answers_tick(tell, gh=None):
         tell(f"ALARM: owner question not posted after {ALARM_TRIES} ticks: " + "; ".join(f"{p['window']}" for p in stuck))
     now = time.time(); s = _state(); late = [p for p in s.get("pending_answers", []) if now - p.get("at", now) >= ALARM_S and not p.get("alarmed")]
     for p in s.get("pending_answers", []): p.setdefault("at", now)          # records queued by an older runner get their clock now
-    if late:                                         # #897: ONE alarm per record, to the orchestrator and the inspector
+    if late:                                         # #897: ONE alarm per record, to the orchestrator
         msg = f"ALARM: an owner answer record has waited {ALARM_S // 60}+ min in the queue ({len(late)}): the GitHub App cannot write ({app_why()}). The answer already counts (the gate reads the local chat record, #2634). Nothing is posted under the owner login (#800, #897); the question is not asked again."
-        tell(msg)
-        try: R.hc("send", "inspector", msg, timeout=30)
-        except Exception: pass
+        (alarm or tell)(msg)                         # #3356: alarm = alerts.py route (orchestrator, the inspector only as its fallback)
         for p in late: p["alarmed"] = True
     _save(s)
     with ghcache.quick(LONG_S):
@@ -968,6 +1076,11 @@ def main(argv):
         repo = repo_of(m[1])
         if not repo: print(f"unknown project '{m[1]}'; known: {', '.join(console_projects())}"); return 2
         with in_repo(repo): return main(["gate", f"#{m[2]}"])
+    why = keep = ""
+    if argv[:1] == ["ask"]:      # #3399: --why "<one or two sentences>" --keep money|secret|privacy|delete|account-click|merge-system|judgment
+        import owner_why as OW
+        argv, why, keep = OW.split_flags(argv)
+        if OW.check(keep): print(OW.REFUSAL); return 2                         # the Owner load rule in code: no KEEP kind = the orchestrator decides
     gates = []
     if argv[:1] == ["ask"] and "--gates" in argv:     # #630: ask ... --gates 64,65
         i = argv.index("--gates"); gates = [int(x) for x in re.findall(r"\d+", argv[i + 1])] if i + 1 < len(argv) and re.fullmatch(r"#?\d+(,#?\d+)*", argv[i + 1].replace(" ", "")) else []
@@ -981,7 +1094,7 @@ def main(argv):
         try: rnd = " " + ORD.marker(kind, int(mins) if mins is not None else None)
         except ValueError as e: print(e); return 2
     if len(argv) == 3 and argv[0] == "ask":
-        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates)
+        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep)
         if isinstance(url, Refused): print("refused: not an owner decision, sent to the orchestrator"); return 0
         print(url or ("already posted" if url == "" else _busy_text())); return 0
     if argv == ["open"]:
@@ -992,6 +1105,11 @@ def main(argv):
     if len(argv) in (2, 3) and argv[0] == "answered":
         ok = mark_answered(argv[1], argv[2] if len(argv) == 3 else "")
         print("marked answered" if ok else "could not mark now (no App token or gh failed): queued, the watchdog posts it as the App"); return 0 if ok else 1
+    if argv[:1] == ["notgate"]:                              # #3607: owner_q.py notgate KEY "reason"
+        if len(argv) != 3 or not re.fullmatch(r"[0-9a-f]{12}", argv[1]) or not argv[2].strip(): print('usage: owner_q.py notgate <KEY> "<reason>"'); return 2
+        r = mark_notgate(argv[1], argv[2].strip())
+        if r is None: print(f"unknown card key {argv[1]}: nothing written"); return 2
+        print("marked not a gate card" if r else "queued: the watchdog posts it as the App"); return 0
     if argv[:1] == ["sweep"] and set(argv[1:]) <= {"--apply"}:          # #2379: python3 tools/runner/owner_q.py sweep [--apply]: close open cards that are no owner decision
         r = sweep("--apply" in argv)
         print("unreadable, retry" if r is None else (f"{len(r)} card(s) not an owner decision: " + " ".join(r) if r else "no open card is a non-decision")); return 1 if r is None else 0

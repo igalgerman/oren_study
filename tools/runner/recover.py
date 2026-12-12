@@ -29,7 +29,7 @@ ORCH_PROMPT = ("Read ORCHESTRATOR.md and continue as the orchestrator. Open the 
 ORCH_PROMPT += FREE_RULE
 EXECUTOR_PROMPT = "Read docs/roles/EXECUTOR.md and follow it."   # cwd = the main checkout
 INSPECTOR_PROMPT = ("You are the INSPECTOR of the Oren game multi-agent system. Run `python tools/runner/handoff.py show inspector` first, "
-                    "then read C:/work/Oren_study/INSPECTOR_HANDOFF.md and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; code, PRs and runner work go to the orchestrator; non-code tasks (checks, reports, investigations) go straight to the executor as TASK <id> [mode]: ... with no FYI to the orchestrator unless it needs an action (#1096, #1513). OWNER ORDERS (#1860): label `owner-order`; triage each into lane A (read-only investigation: + label review), B (owner script: + label manual, to the executor) or C (repo code) in ONE message with the ETA and its basis from `python3 tools/runner/eta.py <issue>` (docs/agents/flow-runner.md 'Owner orders').")
+                    "then read INSPECTOR_HANDOFF.md (the path is `inspector_handoff` in tools/runner/config.toml) and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; code, PRs and runner work go to the orchestrator; non-code tasks (checks, reports, investigations) go straight to the executor as TASK <id> [mode]: ... with no copy to the orchestrator (FLOW.md, Task and report rule). OWNER ORDERS (#1860): label `owner-order`; triage each into lane A (read-only investigation: + label review), B (owner script: + label manual, to the executor) or C (repo code) in ONE message with the ETA and its basis from `python3 tools/runner/eta.py <issue>` (docs/agents/flow-runner.md 'Owner orders').")
 INBOX_PROMPT += FREE_RULE
 INSPECTOR_PROMPT += FREE_RULE
 WAIT_PROMPT = ("Read your handoff (python {handoff} show {role}), reply READY in one line, and then do NOTHING until you are told you are the {role} now: "
@@ -60,7 +60,17 @@ def control_models(R):
 # `--remote-control` itself (phone access) opens nothing and stays.
 NO_TAB_ENV = {"CLAUDE_CODE_ARTIFACT_AUTO_OPEN": "1"}
 
-def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False, passive=False):
+RC_PREFIX = "o" "ren-"   # the remote-control title prefix; kept split because the public repo never spells it in new lines (#3554, name_guard)
+STAMP_RE = re.compile(r"-\d{4}-\d{4}$")   # #3554: the start stamp DDMM-HHMM at the end of a session title
+
+def rc_name(role, passive=False, now=None):
+    """#3554: the --remote-control title of a new control session: <prefix><role>-<DDMM-HHMM> in Israel time, so two starts never share a title.
+    The passive hand-over copy keeps <prefix><role>-next. A running session keeps its old title until its next restart."""
+    if passive: return f"{RC_PREFIX}{role}-next"
+    import israel_time
+    return f"{RC_PREFIX}{role}-{israel_time.now_il(now).strftime('%d%m-%H%M')}"
+
+def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False, passive=False, role_env=False):
     """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]. #1215: subagent_model (config control_subagent_model, "" = off) sets CLAUDE_CODE_SUBAGENT_MODEL for the
     orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md).
     #1382 passive: the fresh copy of an overlap hand-over: a waiting prompt (WAIT_PROMPT) and the temporary remote-control name oren-<role>-next, so it neither acts as the role nor takes the owner's chat name."""
@@ -73,12 +83,13 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
         model, effort = role_model(role, models)
         env = dict(NO_TAB_ENV) if no_tab else {}        # #1514: no claude.ai tab / focus steal on the owner PC when a control session (re)starts
         if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = subagent_model
+        if role_env: env["OREN_ROLE"] = role        # #3344: msg.py names the sender from it (the hc name of this session); start_control turns it on
         st = {"env": env} if env else {}
         if role == "executor":     # #1482: its sub-agents run on Sonnet unless the task carries `owner-opus` (the hook denies the rest; docs/roles/EXECUTOR.md)
             guard = str(Path(mc) / "tools" / "runner" / "executor_guard.py")
             st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": f'"{python}" "{guard}"'}]}]}
         sa = ["--settings", json.dumps(st)] if st else []
-        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", f"oren-{role}-next" if passive else f"oren-{role}", *rest]
+        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", rc_name(role, passive), *rest]
     if passive:     # every Claude control role incl. the executor (#1382 re-review: an executor-next must not run the queue twice); the watchdog has no prompt
         hl = lambda r, p: WAIT_PROMPT.format(role=r, handoff=hpy)
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
@@ -124,6 +135,7 @@ def _role(x, roles):
     """#820: 'inspector' or 'oren-inspector' -> 'inspector' when it is a role, else None."""
     x = str(x or "").strip()
     x = x[5:] if x.startswith("oren-") else x
+    x = STAMP_RE.sub("", x)      # #3554: <prefix><role>-DDMM-HHMM is the same role as <prefix><role>
     return x if x in roles else None
 
 def control_role(t, roles=CONTROL):
@@ -368,7 +380,7 @@ def start_control(R, name, space_id=None, as_name=None):
     models = control_models(R)
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
                              R.pythonw(), R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
-                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, passive=bool(as_name))
+                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, passive=bool(as_name), role_env=True)
     start_control.last_sid = sid
     if sid and not as_name:
         changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models))
@@ -579,7 +591,7 @@ def refresh(role, d):
     # #2356: "restarted" goes to the watchdog log only (the line above); REFRESH FAILED still goes to the inspector
     return (0 if rc == 0 else 1), line
 
-def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False, progress=None):
+def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False, progress=None, wait_scale=1):
     """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)
     #1654 mid_turn: a never-idle role (config handoff_never_idle_roles) whose HANDOFF NOW was sent at sent_at is refreshed while 'working'."""
     import handoff
@@ -592,7 +604,8 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
         handoff._log(R.RUNS, m)
     return refresh(role, dict(hc=lambda *a: R.hc(*a, timeout=60), find=find, start=lambda r: start_control(R, r),
         live_file=handoff.live_path(role, R.RUNS), queue=R.CFG.get("executor_queue", ""),
-        patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)),
+        patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)) * max(1, wait_scale),      # #3350: a retry after a failed (rc 124) refresh waits longer
+        
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
         state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
         mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress))

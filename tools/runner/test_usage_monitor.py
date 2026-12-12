@@ -21,6 +21,19 @@ r = run_hook({"hook_event_name": "Stop", "session_id": "s1", "transcript_path": 
 assert r.returncode == 0 and r.stdout == "", r
 (l,) = lines(); assert l["event"] == "Stop" and l["role"] == "#7 local" and l["model"] == "claude-sonnet-5-5" and l["context"] == 1010 and l["tokens"] > 0, l
 assert "SECRET" not in (Path(RUNS) / "usage_sessions.jsonl").read_text()
+# #3331: first_ctx = the FIRST assistant turn of the session itself (a sub-agent's sidechain turn and later turns never count); a SessionStart of a resumed
+# session sees the old transcript (context = its last turn) but first_ctx stays the start-up size; a new session has no turn yet = 0
+assert l["first_ctx"] == 1010, l
+tr2 = Path(RUNS) / "t2.jsonl"
+tr2.write_text("\n".join(json.dumps(d) for d in [
+    {"type": "assistant", "isSidechain": True, "message": {"id": "s", "usage": {"input_tokens": 7}}},
+    {"type": "assistant", "message": {"id": "a", "usage": {"input_tokens": 5, "cache_creation_input_tokens": 40000, "cache_read_input_tokens": 12000}}},
+    {"type": "assistant", "message": {"id": "b", "usage": {"input_tokens": 5, "cache_read_input_tokens": 320000}}}]))
+run_hook({"hook_event_name": "SessionStart", "session_id": "s9", "transcript_path": str(tr2), "source": "resume"})
+run_hook({"hook_event_name": "SessionStart", "session_id": "s10", "transcript_path": str(Path(RUNS) / "none.jsonl"), "source": "startup"})
+r9, r10 = [x for x in lines() if x["session"] in ("s9", "s10")]
+assert r9["context"] == 320005 and r9["first_ctx"] == 52005 and r10["context"] == 0 and r10["first_ctx"] == 0, (r9, r10)
+(Path(RUNS) / "usage_sessions.jsonl").write_text("\n".join(json.dumps(x) for x in lines() if x["session"] == "s1") + "\n")   # leave only the first record for the tests below
 # fails open on junk, and the two switches stop it
 assert run_hook(None, raw="not json{").returncode == 0
 assert run_hook({"session_id": "s2"}, OREN_USAGE_HOOKS="0").returncode == 0 and len(lines()) == 1

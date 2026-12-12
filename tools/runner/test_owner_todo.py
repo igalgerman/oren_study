@@ -50,6 +50,12 @@ assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx(mh("rule ... `to
 assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx(mh("old rule"))) is False
 assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx()) is None                      # unreadable = stays open
 assert T.run_check("main-has:CLAUDE.md=", "o/a", ctx(mh("x"))) is False
+# #3295: the CLAUDE.md owner script has its owner to-do item (script step + main-has done check)
+import json as _json
+_seed = {i["slug"]: i for i in _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "owner_todo_seed.json"), encoding="utf-8"))}
+_i = _seed["claude-md-owner-merge-3295"]
+assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "3295_owner_load.py" in _i["steps_he"][0] and "--check" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
+assert T.run_check(_i["check"], "o/a", ctx(mh("rule ... (#3295)"))) is True and T.run_check(_i["check"], "o/a", ctx(mh("old rule"))) is False
 # #1837: local-config = the PC's main checkout has config.local.toml and a clean config.toml (real git, temp repo)
 import subprocess
 lc = Path(tempfile.mkdtemp(prefix="lc-")); (lc / "tools" / "runner").mkdir(parents=True)
@@ -163,12 +169,18 @@ assert sent == ["✓ אחד"], sent
 assert fk.rows[a["key"]]["status"] == "done" and fk.rows[a["key"]]["done_by"] == "check"
 assert fk.rows[b["key"]]["status"] == "open" and fk.rows[c3["key"]]["status"] == "open"          # error / owner-confirm items stay open
 assert T.tick(now=NOW + 60, send=sent.append, ctx=ctx(G), c=C) is False and sent == ["✓ אחד"]     # not again
+# #875: the retired check "ask-page-off" passes at once: a card still open from #3303 closes with NO '✓' notice, and the seed no longer makes it
+rt = T.build("infra", "o/i", 3303, "לכבות את דף השאלות", "x", "ask-page-off"); T.push(C, rt); sent.clear()
+assert T.run_check("ask-page-off", "o/i", ctx(G)) is True
+T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C)
+assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "retired" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
+assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no longer makes the card"
 # a new item after the first pass raises ONE count ping
 T.push(C, T.build("data", "o/d", 4, "ארבע", "", "")); sent.clear()
-T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ מחכה לך (3)"], sent
+T.tick(now=NOW + 180, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ מחכה לך (3)"], sent
 # a tapped item whose check still fails says what is missing
 fk.rows[b["key"]]["tap_at"] = NOW * 1000; sent.clear()
-T.tick(now=NOW + 180, send=sent.append, ctx=ctx({"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": []})}), c=C)
+T.tick(now=NOW + 240, send=sent.append, ctx=ctx({"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": []})}), c=C)
 assert fk.rows[b["key"]].get("missing") and fk.rows[b["key"]]["status"] == "open"
 
 # ---- #2116: the tick seeds by itself: a new slug in the seed file appears, once, never again, with ONE ping ----
@@ -208,6 +220,19 @@ T.tick(now=sun - 4 * 3600, send=sent.append, ctx=ctx(), c=C, notices=note); asse
 T.tick(now=sun, send=sent.append, ctx=ctx(), c=C, notices=note)
 w = [s for s in sent if "סיכום" in s]; assert len(w) == 1 and "לשנות" in w[0] and "בחרתי" in w[0] and "אישור מיזוג" in w[0], sent
 T.tick(now=sun + 600, send=sent.append, ctx=ctx(), c=C, notices=note); assert len([s for s in sent if "סיכום" in s]) == 1
+
+# #3390 idle alarm: ONE line "N changes still unseen in play" in the weekly round, never repeated inside the week; none when nothing is idle
+fk.rows.clear(); T._save({"seen": [], "daily": sun}); sent.clear()
+T.tick(now=sun, send=sent.append, ctx=ctx(), c=C, notices=[], unseen="👁 3 שינויים עדיין לא נראו במשחק")
+w = [s for s in sent if "סיכום" in s]; assert len(w) == 1 and w[0].count("לא נראו במשחק") == 1, sent
+T.tick(now=sun + 600, send=sent.append, ctx=ctx(), c=C, notices=[], unseen="👁 3 שינויים עדיין לא נראו במשחק"); assert len([s for s in sent if "לא נראו" in s]) == 1, "not repeated inside a week"
+assert "לא נראו" not in T.weekly_text([], [{"text_he": "x"}], unseen="")
+assert T.weekly_text([], [], unseen="👁 שינוי אחד עדיין לא נראה במשחק").endswith("שינוי אחד עדיין לא נראה במשחק")
+nxt = sun + 7 * DAY; T.tick(now=nxt, send=sent.append, ctx=ctx(), c=C, notices=[], unseen="👁 3 שינויים עדיין לא נראו במשחק")
+assert len([s for s in sent if "לא נראו" in s]) == 2, "next week the line comes again while lines are still idle"
+import seen_in_play as _SP, time as _t                                     # the default source: the real list + the private presence date
+_h2 = Path(tempfile.mkdtemp()); _lst = _h2 / "l.md"; _lst.write_text("| #1 | A works? | waiting | 2026-11-01 |\n", encoding="utf-8")
+assert "שינוי אחד" in _SP.weekly_line(sun, home=_h2, path=_lst)
 
 # #1899: slack-dot-ids = the three private files exist (own OREN_HOME, no value read out)
 _h = Path(tempfile.mkdtemp()); _old = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_h)

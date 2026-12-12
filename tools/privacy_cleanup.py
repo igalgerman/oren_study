@@ -24,7 +24,7 @@ PLAY = {"first_comment": 7237624010, "issues": {670: "all", 734: "all", 205: "co
 WRITE_GAP = 1.0                  # at most 1 write per second
 GH = lambda *a: R.run(["gh", *a])
 GATE = lambda: owner_q.yes_gate(ISSUE)         # #1381: a real yes (same rule as move_to_data), not any answer
-def ASK(text): subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE)])
+def ASK(text): subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE), "--why", "הניקוי מוחק לצמיתות טקסט מ-GitHub ואי אפשר להחזיר אותו", "--keep", "delete"])   # #3399
 
 def plan_path(): return scrub.HOME / "privacy_cleanup_plan.txt"
 def plan_json_path(): return scrub.HOME / "privacy_cleanup_plan.json"

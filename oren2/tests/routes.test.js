@@ -4,8 +4,8 @@
 // when a route that is not listed breaks, and when a listed one is reachable again (so the list stays true). Synthetic profile only (#786).
 const L = require('./lib'); const W = require('./walk');
 const { chromium } = require('playwright'); const sleep = L.sleep;
-const HUB = 'the city hub (every building and all its activities)', HUBONLY = 'activities only the hub menu shows (not in the daily pool)';
-const KNOWN = { [HUB]: '#3241', [HUBONLY]: '#3241' };   // route id -> issue that fixes it (A1 findings)
+const HUBONLY = 'free drawing, the gallery and free build (art and blocks menus, from the tiles of something else)';
+const KNOWN = {};   // route id -> issue that fixes it (A1 findings)
 (async () => {
   const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
   const b = await chromium.launch(); const errs = [];
@@ -38,13 +38,17 @@ const KNOWN = { [HUB]: '#3241', [HUBONLY]: '#3241' };   // route id -> issue tha
     'the arcade hall': async () => { await more(); await tap('#sTal [data-act="o:arcade"]'); return (await vis('#sTal .cab')) || 'no cabinets'; },
     'playing with a parent (together)': async () => { await more(); await tap('#sTal [data-act="o:tog"]'); return (await here()) !== 'sHome' && ((await ran()).length > 0 || (await here()) !== 'sTal' || (await vis('#sTal'))) || 'nothing started'; },
     'three minutes': async () => { await more(); await tap('#sTal [data-act="o:three"]'); return (await ran()).length > 0 || 'no mission started'; },
-    [HUB]: async () => {   // any tile or home button that lands on the hub doors
-      await more(); const tiles = await p.evaluate(() => [...document.querySelectorAll('#sTal [data-act^="o:"]')].map(e => e.dataset.act));
-      for (const t of tiles) { await more(); await tap('#sTal [data-act="' + t + '"]'); if (await vis('#sTal .gdoors')) return true; }
-      return 'no tile of "something else" opens the hub'; },
-    // a menu activity of a building that no tile starts: the tile starts one random mission of the daily pool. mind-* come after the feeling check, chess has its own hub tile.
-    [HUBONLY]: async () => { const ids = await p.evaluate(() => { const T = window.TAL, pool = T.dailyPool(); return Object.keys(T.ACT).filter(id => { const a = T.ACT[id]; return T.bState(a.b) === 'on' && !a.noMenu && !a.peer && !pool.includes(id) && !/^(mind-|chess-)/.test(id); }); });
-      return ids.length === 0 || ids.join(' '); },
+    // #3241 the art tile and the blocks tile open their own menu: free drawing, the gallery and free build (not in the daily pool) are in it
+    [HUBONLY]: async () => { const miss = [];
+      for (const [bid, acts] of [['art', ['art-draw', 'art-gal']], ['blocks', ['blk-free']]]) {
+        await more(); const g = await p.evaluate(() => [...document.querySelectorAll('#sTal [data-act^="o:g:"]')].map(e => e.dataset.act)); let found = false;
+        for (const t of g) { await more(); await tap('#sTal [data-act="' + t + '"]'); const sel = '#sTal [data-act="o:b:' + bid + '"]';
+          for (let pg = 0; pg < 4 && !await vis(sel); pg++) { const mo = '#sTal [data-act^="o:more:"]'; if (!await vis(mo)) break; await tap(mo); }
+          if (!await vis(sel)) continue; await tap(sel); found = true;
+          for (const a of acts) if (!await vis('#sTal [data-act="a:' + a + '"]')) miss.push(a + ' not in the ' + bid + ' menu');
+          break; }
+        if (!found) miss.push('no tile for ' + bid); }
+      return miss.length === 0 || miss.join(', '); },
   };
   const w1 = await W.walkScreens(Object.keys(fixed), async () => {}, async id => { await sleep(0); const r = await fixed[id](); return r === true ? true : String(r); });
   // 2. every building: its tile is on a door the kid can tap, and the tap starts one of its activities
@@ -55,7 +59,7 @@ const KNOWN = { [HUB]: '#3241', [HUBONLY]: '#3241' };   // route id -> issue tha
     for (const t of g) { await more(); await tap('#sTal [data-act="' + t + '"]');
       const sel = '#sTal [data-act="o:b:' + id + '"]';
       for (let pg = 0; pg < 4 && !await vis(sel); pg++) { const mo = '#sTal [data-act^="o:more:"]'; if (!await vis(mo)) break; await tap(mo); }   // #3179 the "עוֹד" tile shows the next 3 topics
-      if (await vis(sel)) { await tap(sel); reach[id] = (await ran()).map(x => x); return; }
+      if (await vis(sel)) { await tap(sel); reach[id] = (await ran()).map(x => x); if (!reach[id].length && await vis('#sTal .acts .actc')) reach[id] = ['menu']; return; }   // #3241 art / blocks: the tile opens the building's menu
       const r = await ran(); if (r.length && await p.evaluate((a, id) => a.some(x => window.TAL.ACT[x] && window.TAL.ACT[x].b.id === id), r, id)) { reach[id] = r; return; } }
   }, async id => reach[id] && reach[id].length ? true : reach[id] ? 'tile found but no activity started' : 'no door leads to this building');
   const typing = on.includes('type'), stories = on.includes('stories');

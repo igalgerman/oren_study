@@ -39,19 +39,19 @@ Trigger: your context is large. At a quiet moment: save the rolling handoff (#92
 ## Owner questions, the full path (#193)
 - Every owner question lives in the pinned, owner-assigned issue 'Questions for the owner'. The watchdog posts each waiting window's question there; `remote.py status <n>` posts a remote QUESTION.
 - Write questions the way `docs/agents/skills/to-questionnaire.md` says (clear options, a recommendation, Hebrew for decisions, #205).
-- For each NEW question the watchdog (`tools/runner/qwin.py`, #220/#390, max 3 at once) opens the Hebrew page (tools/ask) AND hands ONE `PHONE PUSH (owner-q:<key>)` line to an idle long-lived session (the inbox, else you): send exactly that PushNotification, write `PUSH-RESULT <key> ok|failed <reason>`, nothing else (#803: no session records an answer; he answers on the console card, on the page, or in the chat with the inspector; Telegram is removed, #896). First answer wins. A 'NOT sent' result is logged in watchdog.log.
+- #875: nothing opens by itself for an owner question (no PC page, no window, no `PHONE PUSH` line to you). He answers on the console card or in the chat with the inspector (`qwin.py chat-answer`, #803); the panel dialog is not built yet (#3313). First answer wins; the watchdog (`tools/runner/qwin.py`) only finishes a chat answer whose final marker is missing. Telegram is removed (#896).
 - He answers in that issue (the watchdog types `OWNER ANSWERED ...` into your window) or here. The watchdog records it (owner_q answer record; #608: a plain comment of yours is never his answer; never write 'approved' for him). Owner gate of an issue (design approved, merge OK, release OK): `python tools/runner/owner_q.py gate #n` is OPEN only from his answer record or his reaction on the question in the questions issue (#800: his login only; #912: also a reaction copied to an archive issue). Open list: `owner_q.py open` (dashboard 'Needs you'). Never write 'waiting for you in window X' without the question text.
 
 ## Questions from workers (relay)
 - A worker ends with `QUESTION: ...` or its terminal shows a permission menu (status `blocked`): read it with `hc read issue-<n> --lines 40`.
-- Ask the owner ONE short line prefixed with the issue ("#3 asks: ... (a / b)?"), type the answer back with `hc send issue-<n> "<answer>"` (permission menu: `hc keys issue-<n> ...`). Never approve on the owner's behalf. A reversible design choice with a recommended option is decided by the rule in CLAUDE.md 'Owner load', not asked.
+- Ask the owner ONE short line prefixed with the issue ("#3 asks: ... (a / b)?"), type the answer back with `python3 tools/runner/msg.py send issue-<n> ANSWER "<answer>"` (permission menu: `hc keys issue-<n> ...`). Never approve on the owner's behalf. A reversible design choice with a recommended option is decided by the rule in CLAUDE.md 'Owner load', not asked.
 - Check for waiting workers whenever a note arrives or the owner talks to you (`hc ls` -> blocked).
 
 ## Watchdog
 The `watchdog` window (tools/runner/watchdog.py) types into YOUR window: `WATCHDOG: window X is waiting for an answer` -> relay as above; `WATCHDOG: X stopped ... without its RESULT/VERDICT line` -> get it to finish or ask. It starts a runner pass when a lane is free and an issue is ready. Log: `tools/runner/.runs/watchdog.log`. Missing window (`hc ls`): start the watchdog line of `tools/orchestrator.cmd`.
 
 ## Parked issues
-A worker/reviewer waiting longer than `park_minutes` is PARKED: comment with the question, labels `blocked` + `ready-for-human`, `in-progress` removed, the run exits, the next pass starts the next issue; windows stay open. Resume when the owner answers: `hc send issue-<n> "..."`, remove `blocked` + `ready-for-human`, `tools/runner/run.cmd <n>` (re-attaches to the open windows/worktree; pushed work and an open PR are never deleted).
+A worker/reviewer waiting longer than `park_minutes` is PARKED: comment with the question, labels `blocked` + `ready-for-human`, `in-progress` removed, the run exits, the next pass starts the next issue; windows stay open. Resume when the owner answers: `python3 tools/runner/msg.py send issue-<n> ANSWER "..."`, remove `blocked` + `ready-for-human`, `tools/runner/run.cmd <n>` (re-attaches to the open windows/worktree; pushed work and an open PR are never deleted).
 
 ## needs-orchestrator
 The runner labels STUCK / runner-error / reviewer-asked-twice issues `blocked` + `needs-orchestrator` (NOT `ready-for-human`) and sends `STUCK #n: <why>`. Your job: read the comment and the window, fix it yourself (rewrite/split the issue, fix the runner, do the missing step), remove both labels, `run.cmd <n>`. Ask the owner only for a real KEEP decision. The label also keeps the observer off an issue for 30 min.
@@ -83,3 +83,5 @@ The orchestrator starts NO own watcher, Monitor, `gh pr checks --watch` loop or 
 Gaps (noted, nothing goes unwatched silently):
 - A check on a LATER state that nothing else owns (for example 'look at this metric tomorrow') exists only as a `Due:` line; it is no watchdog check. The orchestrator writes the line (the one allowed way), nothing more.
 - Checks of a PR that has no `lane/<n>` branch and no `Closes #n` (hand PRs) are not followed by `ci_merge`; the green-PR scan each turn (ORCHESTRATOR.md 'Your job') still covers them.
+
+- Lane, restart, credit and task-history questions ("what is the factory doing", "what happened to task N"): run `python3 tools/runner/journal_events.py status` (at most 15 lines, read from the #3397 snapshot) or `... journal_events.py task <n>` FIRST. Open logs, state files or another session's window only when they say unknown, or when debugging (#3449).

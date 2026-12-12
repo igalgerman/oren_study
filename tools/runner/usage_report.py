@@ -3,7 +3,10 @@ usage_tick, so it also runs while the runner is frozen. The five measures (a mis
   1. week points used since the pace day began (pace.day_bounds, #1387; 'last 24 h' when no weekly reset is known) against DAILY_BUDGET (14)   (usage_hist `week`)
   2. points per busy agent-hour                                    (usage_hist `busy` x time between samples)
   3. share of the control sessions in the recorded tokens          (usage_sessions.jsonl hook records + cloud proxy estimate from stats.jsonl, #1285)
-  4. size of the start-up prompt (mean `context` at SessionStart)
+  4. size of the start-up prompt (#3331): the mean of the FIRST assistant turn of each session in the window (input + cache read + cache creation
+     tokens, `first_ctx` on the hook records; one reading per session). It never reads the `context` of a SessionStart record: that is the OLD
+     transcript of a resumed or compacted session (314k-367k) or 0 for a new one. It is never 'unknown': no reading shows the last known value
+     with its age, or the named reason (no session in the window, or sessions without a first-turn record = an ALARM on the line)
   5. local (non-cloud) tokens per 1 point
 Output: .runs/usage_report.txt (one line appended per day) + the line to the orchestrator. Off: config `usage_report = false`."""
 import json, os, time
@@ -35,7 +38,7 @@ def window(week_reset, now):
     start = pace.day_bounds(week_reset, now)[0]
     return start, "since " + time.strftime("%m-%d %H:%M", time.localtime(start))
 
-def measures(hist, sess, now, week_reset=None):
+def measures(hist, sess, now, week_reset=None, roles=None):
     """pure: usage_hist samples + usage_sessions records -> the five numbers (None = unknown) + `window` (the label of the week-points window)."""
     start, label = window(week_reset, now)
     pts = M.week_burn(hist, now, now - start)
@@ -43,27 +46,54 @@ def measures(hist, sess, now, week_reset=None):
     day = [r for r in sess if r.get("ts", 0) >= start]       # every measure of the line uses the same window
     by = M.session_tokens(day)
     total = sum(t for _, t in by.values())
-    ctx = [r["context"] for r in day if r.get("event") == "SessionStart" and (r.get("context") or 0) > 0]
+    first = {}      # #3331: one reading per session: its first assistant turn (the largest first_ctx a line of it carries)
+    for r in day:
+        if (r.get("first_ctx") or 0) > 0: first[r.get("session") or "?"] = max(first.get(r.get("session") or "?", 0), r["first_ctx"])
+    ctx = list(first.values())
     origin = {}
     for r in day: origin[r.get("session") or "?"] = r.get("origin") or origin.get(r.get("session") or "?", "")
     local = sum(t for s, (_, t) in by.items() if origin.get(s) == "local")
-    return {"week_pts": pts, "window": label,
+    cs, ins, note = 100.0 * sum(t for r, t in by.values() if r in CONTROL) / total if total else None, \
+        100.0 * sum(t for r, t in by.values() if r == "inspector") / total if total else None, None
+    w = __import__("usage_roles").week(roles or {})      # #3332: the hook records miss the inspector; the per-role tokens (the ROLES line) are the better source
+    tot = sum(a["tokens"] for a in w.values())
+    if tot > 0:
+        cr = sorted(r for r in w if r in CONTROL and w[r]["tokens"] > 0)
+        cs, ins = 100.0 * sum(w[r]["tokens"] for r in cr) / tot, 100.0 * w.get("inspector", {}).get("tokens", 0) / tot
+        note = f"{len(roles['days'])}d role tokens, counted: " + ", ".join(cr or ["none"])
+    return {"week_pts": pts, "window": label, "control_note": note,
             "pts_per_busy_h": burn_per_agent_h(hist, now, now - start),
-            "control_share": 100.0 * sum(t for r, t in by.values() if r in CONTROL) / total if total else None,
-            "inspector_share": 100.0 * sum(t for r, t in by.values() if r == "inspector") / total if total else None,   # #1338: target <= 10%
-            "prompt_size": sum(ctx) / len(ctx) if ctx else None,
+            "control_share": cs,
+            "inspector_share": ins,   # #1338: target <= 10%
+            "prompt_size": sum(ctx) / len(ctx) if ctx else None, "prompt_n": len(ctx),
+            "sessions": len({r.get("session") or "?" for r in day if r.get("event") in ("Stop", "SubagentStop", "SessionStart") and not r.get("proxy")}),
             "local_per_pt": local / pts if pts and pts > 0 and total else None}
+
+def ago(secs):
+    """pure (#3331): 'N h ago' under two days, else 'N days ago'."""
+    return f"{max(1, round(secs / 3600))} h ago" if secs < 2 * DAY else f"{round(secs / DAY)} days ago"
+
+def prompt_text(m, now):
+    """pure (#3331): the start-up prompt part of the line. A reading (what is counted), else the last known value with its age, else a named reason.
+    Sessions that ran without any first-turn record = ALARM (the hook or the transcript is not recording)."""
+    k = lambda v: f"{v / 1000:.0f}k"
+    last = m.get("prompt_last")
+    if m.get("prompt_size") is not None:
+        return f"start-up prompt {k(m['prompt_size'])} (first turn of each session, input+cache, {m.get('prompt_n', 0)} sessions)"
+    why = (f"ALARM {m['sessions']} session{'s' if m['sessions'] != 1 else ''} without a first-turn record" if m.get("sessions")
+           else "no session started in this window")
+    if last: return f"start-up prompt {k(last[0])} (last reading {ago(now - last[1])}; none now: {why})"
+    return f"start-up prompt no reading yet ({why})"
 
 def line(m, now):
     f = lambda k, fmt: "unknown" if m.get(k) is None else fmt(m[k])
     return (f"USAGE {time.strftime('%Y-%m-%d', time.localtime(now))}: week points " + m.get("window", "last 24 h") + " " + f("week_pts", lambda v: f"{v:.1f}/{DAILY_BUDGET:g}")
             + " | per busy agent-hour " + f("pts_per_busy_h", lambda v: f"{v:.2f}")
-            + " | control share " + f("control_share", lambda v: f"{v:.0f}% of recorded tokens incl. cloud estimate (#1285)")      # #1387/#1285
+            + " | control share " + f("control_share", lambda v: f"{v:.0f}% of " + (f"{m['control_note']}" if m.get("control_note") else "recorded tokens incl. cloud estimate (#1285)"))      # #1387/#1285
             + ("" if m.get("control_share") is None or m.get("inspector_share") is None else f" (inspector {m['inspector_share']:.0f}%)")   # #1338
-            + " | start-up prompt " + f("prompt_size", lambda v: f"{v / 1000:.0f}k")
+            + " | " + prompt_text(m, now)
             + " | local tokens per point " + f("local_per_pt", lambda v: f"{v:.0f}")
             + ("" if m.get("empty_wakeups") is None else f" | empty orchestrator wake-ups {m['empty_wakeups']} (last 24 h)")      # #1751
-            + ("" if m.get("page_answers") is None else f" | question page answers {m['page_answers']} (last 24 h)")      # #2562
             + ("" if m.get("waiting") is None else " | " + __import__("waitcp").line(m["waiting"]))      # #2471
             + ("" if "wasted" not in m else " | " + __import__("wasted").text(m["wasted"])))      # #1756: dead / stuck / restarted runs
 
@@ -82,12 +112,15 @@ def tick(tell=print, now=None, enabled=True, report=None):
         if now - st.get("at", 0) < DAY: return None
         try: wr = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("week_reset")
         except (OSError, ValueError, AttributeError): wr = None
-        m = measures(M.jsonl("usage_hist.jsonl", now - DAY), M.records_with_cloud(now - DAY), now, wr)
+        m = measures(M.jsonl("usage_hist.jsonl", now - DAY), M.records_with_cloud(now - DAY), now, wr, __import__("usage_roles").load(RUNS))
+        try:        # #3331: the last known reading lives in its own file (the daily state file has only the time of the last report)
+            lp = RUNS / "usage_prompt_last.json"
+            if m.get("prompt_size") is not None: lp.write_text(json.dumps({"value": m["prompt_size"], "at": now}), encoding="utf-8")
+            else:
+                d = json.loads(lp.read_text(encoding="utf-8")); m["prompt_last"] = (d["value"], d["at"])
+        except (OSError, ValueError, KeyError): pass
         try:
             import wakeups; m["empty_wakeups"] = wakeups.count(now, 24, RUNS)      # #1751
-        except Exception: pass
-        try:
-            import qwin; m["page_answers"] = qwin.page_answers(now, 24, RUNS)      # #2562
         except Exception: pass
         try:
             import waitcp, stats; ev = stats.read_events()      # #2471: tokens burned inside a wait window, per kind (last 24 h)
@@ -115,4 +148,4 @@ def tick(tell=print, now=None, enabled=True, report=None):
     except Exception: return None
 
 if __name__ == "__main__":
-    t = time.time(); print(line(measures(M.jsonl("usage_hist.jsonl", t - DAY), M.records_with_cloud(t - DAY), t), t))
+    t = time.time(); print(line(measures(M.jsonl("usage_hist.jsonl", t - DAY), M.records_with_cloud(t - DAY), t, roles=__import__("usage_roles").load(RUNS)), t))

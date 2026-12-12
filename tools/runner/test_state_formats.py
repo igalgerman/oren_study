@@ -115,6 +115,7 @@ STATE_FILES = {
     "gov_agent.json": lambda: m("gov_agent").may_run(m("gov_agent")._json(RUNS / "gov_agent.json"), NOW, m("gov_agent").settings({})),
     "gov_decisions.jsonl": lambda: m("gov_agent").check(m("gov_agent").load_decisions(RUNS), {"hist": [], "reset": None, "gv": {"lanes": 2}}, NOW),
     "owner_days.json": lambda: m("owner_days").extras(m("owner_days").load(RUNS), {}),
+    "away.json": lambda: m("away").active(1.0e9, RUNS),
     "credit_skips.jsonl": lambda: m("credit_review").note_skip(RUNS, NOW, "plan first"),
     "pace.json": _pace,
     "pc.json": _pc,
@@ -153,6 +154,7 @@ STATE_FILES = {
     "mission.json": call("mission", "load_state"),
     "goals.json": call("goal", "load_state"),
     "mergegap.json": lambda: m("mergegap")._load(RUNS / "mergegap.json"),
+    "mergegap_prs.json": lambda: m("journal_events").prs_lines(RUNS, NOW),      # #3448
     "red_stale.json": lambda: m("red_stale")._load(RUNS / "red_stale.json"),
     "live_check.json": lambda: m("live_check")._load(RUNS / "live_check.json"),
     "automerge_check.json": lambda: m("automerge_check")._load(RUNS / "automerge_check.json"),
@@ -178,6 +180,7 @@ STATE_FILES = {
     "usage_monitor.json": call("usage_monitor", "_read", "usage_monitor.json", {}),
     "usage_alarms.json": _read_json("usage_alarms.json"),
     "usage_report.json": _read_json("usage_report.json"),
+    "usage_prompt_last.json": _read_json("usage_prompt_last.json"),      # #3331
     "progress_alarm.json": _read_json("progress_alarm.json"),
     "week_fill.json": lambda: m("week_fill").load(RUNS),          # #3121
     "remote_refused.json": _refused,
@@ -198,7 +201,8 @@ STATE_FILES = {
     "alerts.json": call("alerts", "load"),
     "parked-at.json": lambda: m("parked")._last_at({}, disk=True),
     "asks.json": call("ask_registry", "load", RUNS),
-    "dot_tasks.json": call("dot_reminder", "load", RUNS),
+    "dot_tasks.json": lambda: (m("tiers").split_dot_state(RUNS), m("tiers").DotTasks.load(RUNS / "dot_tasks.json"), m("dot_reminder").load(RUNS)),      # #3367 the mixed old shape is split, never crashes
+    "dot_reminders.json": call("dot_reminder", "load", RUNS),      # #3367 the reminder's own file
     "ask_ledger.json": call("ask_ledger", "tick", lambda *a: None, RUNS, NOW),
     "intake_trace.json": lambda: m("intake_trace").due({"open": [{"number": 5, "labels": []}, {"number": 6, "labels": []}]}, m("intake_trace").load(RUNS), {}, NOW),
     "cloud_probe.json": lambda: m("repo_access")._probe(NOW),
@@ -226,17 +230,15 @@ STATE_FILES = {
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
     "starts_per_pr.json": _spp,
     "three_repos.json": _three,
+    "deploy_go.json": lambda: m("three_repos").deploy_go_line(),   # #3364 (written by tools/split/go_line.py)
     "main_idle.json": _main_idle,
     "pool_wait.json": _pool_wait,
     "wait_checkpoint.json": _waitcp,
     "orch_wakeups.json": lambda: m("wakeups").tick(RUNS / "none.jsonl", True, now=NOW, runs=RUNS),
     "role_answer.json": lambda: (m("role_answer").late(m("role_answer").load(RUNS).get("open", {}), NOW), m("role_answer").slow(m("role_answer").load(RUNS).get("lat", [])),
                                  m("role_answer").tick(RUNS, {"orchestrator": None}, lambda *a: None, now=NOW)),      # #3205
+    "msg_open.json": lambda: (m("msg").load(RUNS), m("msg").tick(RUNS, lambda *a: None, now=NOW)),      # #3344
     "express_cap.json": lambda: m("express_cap").tick([], now=NOW, state=RUNS / "express_cap.json"),
-    "qwin_flags.json": lambda: m("qwin").st_flag("x"),
-    "qwin_nopush.json": lambda: m("qwin").nopush(),
-    "qwin_paged.json": lambda: m("qwin").paged(),
-    "qwin_page_answers.json": lambda: m("qwin").page_answers(NOW, runs=RUNS),
     "remote.json": _remote,
     "gh_cache.json": lambda: m("ghcache").load(),
     "owner_q_comments.json": lambda: m("owner_q")._cache_load(),
@@ -277,12 +279,18 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {}
+OTHER["dot_exec_alarm.json"] = "#3352: {refusal kind: epoch of its last inspector alarm}, read with a default; a missing or bad file means the alarm may fire again"
+OTHER["pc_down.json"] = "#3564: {gaps:[{start,end}]}, read with a default; a missing or bad file means no gaps"
+OTHER["pc_heartbeat"] = "#3564: one epoch number; a missing or bad file means no heartbeat yet"
+OTHER["gh_cache_error.json"] = "#3643: {at, text} of the last gh cache refresh error, read with a default; a missing or bad file means no error text in the stale alarm"
 def _other(reason, names): OTHER.update({n: reason for n in names.split()})
 _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl disk_stops.jsonl")
+_other("rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)", "gov_route.json")
 _other("one date a day; an unreadable file means the canary is sent once more (#3151)", "game_canary_day.json")
+_other("rotation memory (issue -> last intake open time); unreadable = empty, every issue counts as never tried (#3296)", "intake_tried.json")
 _other("set of finding keys; an unreadable file means an empty set (the finding is reported once more) (#3068)", "models_seen.json")
 _other("config: per-step time budget in seconds (read-only, committed)", "step_budget.json")
 _other("lock or heartbeat file: its content is not read",
@@ -301,7 +309,7 @@ GAP = {}         # #2566: every state file has a reader call; a new file with no
 GAP_MAX = 0
 
 _other("another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it",
-       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json gate_refused.json .meta.json wait.json rename_backup.json presence.json")
+       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json owner_run_alarm.json gate_refused.json .meta.json wait.json rename_backup.json presence.json")
 
 NAME_RE = re.compile(r"""["']([A-Za-z0-9_\-.]+\.(?:json|jsonl|lock|beat|blocked))["']""")
 

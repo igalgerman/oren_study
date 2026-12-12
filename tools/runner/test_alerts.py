@@ -62,7 +62,7 @@ assert A.clean("run 12: Hello World!") == "run-12:-Hello-World"[:30].replace("!"
 # night line: one count per rule, reset after
 line = A.night_line(P)
 assert line.startswith("ALARMS") and "STUCK" in line and "IDLE 4" in line, line
-assert A.night_line(P) == "ALARMS (since last report): none"
+assert A.night_line(P) == "ALARMS (since last report, opened/acted on): none"
 
 # usage alarms move onto the same function (rules unchanged: still once per rule per 3 h in due())
 import usage_alarms as U
@@ -71,7 +71,7 @@ gv = {"week_pct": 50.0, "week_reset": T0 + 50 * 3600, "need": 0.5, "n_hi": 1, "l
 (Path(os.environ["RUNNER_RUNS"]) / "governor.json").write_text(__import__("json").dumps(gv))
 U.tick(tell=lambda t: seen.append(("tell", t)), now=T0, hist=[], busy=4, send=lambda t: seen.append(("tg", t)),
        alarm=lambda r, s, t, info=False: seen.append((r, t)))
-assert seen and all(k == "USAGE-UNDERUSE" for k, _ in seen), seen
+assert seen == [], seen      # #3311: a usage warning goes to the governor (gov_route), not to an alarm or the owner; test_gov_route.py covers the follow-up alarm
 # ---- the watchdog wiring (reviewer #945): W.alarm, sync_tick, WAITING ----
 import time, watchdog as W, mainsync
 A.state_of = lambda n: "live"; A.R.RUNS = Path(tempfile.mkdtemp(prefix="runs-w-"))
@@ -141,7 +141,7 @@ def gd(f, rule, subj, now, text, digest_h=3, orch="live"):
     return A.raise_alarm(rule, subj, text, now=now, path=P2, orch_state=orch, health={}, tell=f.tell, inspector=f.inspector,
                          push=f.push, inspector_state="live", digest_h=digest_h)
 f = Fake()
-assert gd(f, "REVIEW-GAP", "pr-1", T0, "WATCHDOG: green PR #1 had no review") == "digested"
+assert gd(f, "WAITING-FIX", "pr-1", T0, "WATCHDOG: green PR #1 had no review") == "digested"
 assert gd(f, "SYNC", "", T0 + 20 * M, "SYNC: main behind") == "digested"
 notices = []
 assert A.raise_alarm("USAGE-IDLE", "", "ALARM (usage): IDLE: 2 of 4 lanes busy", now=T0 + 30 * M, path=P2, orch_state="live", health={}, tell=f.tell,
@@ -251,3 +251,26 @@ print(f"test_alerts: #3255 orchestrator wake-ups on the fixture night: before {b
 assert before >= 30 and after <= 8 and after < before / 4, (before, after)
 A.R.CFG.pop("alarm_unchanged_hold_h", None)
 print("test_alerts: ok (#3255 unchanged alarms)")
+
+# ---------- #3374: an alarm with no action in 7 days is removed ----------
+REMOVED = ("REVIEW-GAP", "startup-over-cap", "CONTEXT-OVER", "lane-cap-old", "PANEL-VIEW-OLD", "MERGE-ACTIONS", "LIVE-BUILD", "REPORT-UNREAD", "REPORT-MISSING", "graphql-calls")
+assert set(A.REMOVED_RULES) == set(REMOVED), set(A.REMOVED_RULES) ^ set(REMOVED)
+assert all(A.REMOVED_RULES[r].strip() for r in REMOVED), "each removed rule names why"
+for r in ("SOS", "STUCK", "STARVE", "LANES-COUNT", "WAITING-REVIEW", "MERGE-GAP", "main-red", "MAIN-RED"): assert r not in A.REMOVED_RULES, r     # SOS and main-red are untouched
+f = Fake(); p = fresh()
+for r in REMOVED:
+    assert A.raise_alarm(r, "x", f"{r} something", now=T0, path=p, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live") == "dropped", r
+assert f.told == [] and f.ins == [] and f.tg == [] and A.load(p) == {}, (f.told, f.ins, f.tg, A.load(p))     # nothing sent, no state, no count
+assert A.raise_alarm("STUCK", "x", "STUCK #7", now=T0, path=p, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live") == "told"      # a kept rule still goes
+print("test_alerts: ok (#3374 removed rules)")
+
+# ---------- #3374: the nightly line says per rule: opened / acted on (a send to someone; held repeats and the digest are not acted on) ----------
+P3 = fresh(); f = Fake()
+def g3(rule, subj, now, text): return A.raise_alarm(rule, subj, text, now=now, path=P3, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", digest_h=3)
+assert g3("STUCK", "a", T0, "STUCK #1: waits 1 min") == "told"
+for k in range(1, 4): assert g3("STUCK", "a", T0 + k * M, f"STUCK #1: waits {k + 1} min") == "suppressed"
+assert g3("SYNC", "", T0, "SYNC: main behind") == "digested"
+line = A.night_line(P3, reset=False)
+assert "STUCK 4/1" in line and "SYNC 1/0" in line and line.startswith("ALARMS (since last report, opened/acted on):"), line
+A.night_line(P3); assert A.night_line(P3) == "ALARMS (since last report, opened/acted on): none"
+print("test_alerts: ok (#3374 night line)")

@@ -1,7 +1,6 @@
-"""#1825 (usage review #1807): model starts per merged PR, after batch 1797 against the baseline before it. No model, counts only.
+"""#1825 (usage review #1807): model starts per merged PR; since #3332 a rolling window (last 3 days vs the 3 days before), no fixed batch. No model, counts only.
 Starts of an issue = its count in .runs/<n>/model_starts.json (starts.py, all restart paths); a merged PR = a `merged` event in
-.runs/stats.jsonl. per_pr = starts of the issues merged in the window / merged PRs (None = unknown, never 0). Window: 3 days after the
-batch merge and the 3 days before it. Once a day (watchdog nightly_tick) ONE comment on 'Daily retro <date>' with this line + the
+.runs/stats.jsonl. per_pr = starts of the issues merged in the window / merged PRs (None = unknown, never 0). Once a day (watchdog nightly_tick) ONE comment on 'Daily retro <date>' with this line + the
 daily USAGE line (usage_report.txt: week points, wasted-run minutes), deduplicated by the marker `<!-- usage-line <date> -->`.
 No play data, no kid name. `python3 tools/runner/starts_per_pr.py` prints the line now."""
 import json, os, time
@@ -9,8 +8,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-BATCH_ISSUE = 1797
-BATCH_TS = 1796303054      # 2026-12-03 13:04:14 UTC: when batch PR 1797 merged (used when stats.jsonl has no merged event for it)
 WINDOW_D = 3
 DAY = 86400
 
@@ -25,17 +22,12 @@ def compute(events, lo, hi):
     s = sum(_starts(n) for n in seen)
     return {"prs": len(seen), "starts": s, "per_pr": s / len(seen) if seen else None}
 
-def batch_ts(events):
-    ts = [e["ts"] for e in events if isinstance(e, dict) and e.get("event") == "merged" and e.get("issue") == BATCH_ISSUE and isinstance(e.get("ts"), (int, float))]
-    return min(ts) if ts else BATCH_TS
-
-def line(events, now, batch_ts=...):
-    b = globals()["batch_ts"](events) if batch_ts is ... else batch_ts
-    if b is None or now < b: return f"STARTS: batch {BATCH_ISSUE} not merged yet, no measurement"
+def line(events, now):
+    """#3332: a rolling window, the last WINDOW_D days before `now`, against the WINDOW_D days before that (it was frozen on batch 1797)."""
     f = lambda w: ("unknown" if w["per_pr"] is None else f"{w['per_pr']:.1f}") + f" ({w['prs']} PRs)"
-    end = min(now, b + WINDOW_D * DAY)
-    return (f"STARTS: model starts per merged PR, {WINDOW_D} days after batch {BATCH_ISSUE}: " + f(compute(events, b, end))
-            + f" | baseline {WINDOW_D} days before: " + f(compute(events, b - WINDOW_D * DAY, b)))
+    lo = now - WINDOW_D * DAY
+    return (f"STARTS: model starts per merged PR, last {WINDOW_D} days: " + f(compute(events, lo, now))
+            + f" | baseline {WINDOW_D} days before that: " + f(compute(events, lo - WINDOW_D * DAY, lo)))
 
 def usage_line(date, runs=None):
     try: rows = (Path(runs or RUNS) / "usage_report.txt").read_text(encoding="utf-8").splitlines()
@@ -51,7 +43,7 @@ def _events():
     except OSError: pass
     return out
 
-def comment_once(date, gh, events=None, now=None, batch_ts=..., repo=None):
+def comment_once(date, gh, events=None, now=None, repo=None):
     """Post the day's comment on 'Daily retro <date>' once. -> the posted text, or None (done already, no retro issue yet, or a gh error)."""
     stf = RUNS / "starts_per_pr.json"
     try: st = json.loads(stf.read_text(encoding="utf-8"))
@@ -71,7 +63,9 @@ def comment_once(date, gh, events=None, now=None, batch_ts=..., repo=None):
     except ValueError: have = False
     now = time.time() if now is None else now
     evs = _events() if events is None else events
-    body = f"{marker}\n{usage_line(date)}\n{line(evs, now, batch_ts)}"
+    try: import run_cap; cap_line = "\n" + run_cap.summary_line(RUNS, now)       # #3674: tasks at the run cap (rounds per task) + the downgrade rate; the only place a task parked for good shows
+    except Exception: cap_line = ""
+    body = f"{marker}\n{usage_line(date)}\n{line(evs, now)}{cap_line}"
     if not have:
         rc, _ = gh("api", "-X", "POST", path, "-f", f"body={body}")
         if rc != 0: return None

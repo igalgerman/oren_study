@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Owner runner (#2547, #1486, #1673): the PERMANENT way the owner applies owner scripts. Agents never run THIS file (an agent runs an agent-kind script
 through tools/runner/script_gate.py after the Opus approver, #2422).
-The list is tools/owner_scripts/registry.json: per script id, file, status (pending / done / blocked / standing: on-demand tool, never part of a run), kind ('agent' by default; 'owner-only' needs a
+The list is tools/owner_scripts/registry.json: per script id, file, status (pending / done / blocked / retired: not needed any more / standing: on-demand tool, never part of a run), kind ('agent' by default; 'owner-only' needs a
 named KEEP reason or reason 'gate' (the gate refused it; run-time refusals live in gate_refused.json in the private home, #2648): money, secret, privacy, delete, force-push, or settings = edits CLAUDE.md or settings), secret (own prompted step), needs (id of a script that must be applied first, #3021: it runs after that one as its own step, or stays pending with the reason printed), added (UTC).
 Every script in tools/owner_scripts/ must be in the registry (CI: tools/test_owner_run.py). A new script = one registry entry.
 Run: step 1 runs --check of every pending script and prints a table; a failed check stops it (nothing changed). Step 2: ONE y/n for the routine pending
@@ -20,7 +20,7 @@ REGISTRY = SCRIPTS / "registry.json"
 sys.path.insert(0, str(SCRIPTS)); import _py   # #2431: the python path to print
 KEEP = ("money", "secret", "privacy", "delete", "force-push", "settings")   # the only reasons for kind owner-only (CLAUDE.md "Owner load")
 GATE = "gate"     # #2648: reason of a script the script gate refused (the text is in gate_reason)
-STATUS = ("pending", "done", "blocked", "standing")   # standing (#2799) = a use-only-when-you-want tool: registered, never listed, checked, run or alarmed as a pending task
+STATUS = ("pending", "done", "blocked", "standing", "retired")   # retired (#875) = not needed any more: registered (its file stays), never listed, checked, run or alarmed; standing (#2799) = a use-only-when-you-want tool: registered, never listed, checked, run or alarmed as a pending task
 ALARM_H = 2
 SKIP_FILES = ("TEMPLATE.py",)
 
@@ -212,10 +212,18 @@ def alarm_text(stale):
     return t
 
 def alarm_tick(alarm, now=None, registry=None, backup_root=None):
-    """Watchdog hook: ONE alarm (alerts.py repeats it only every alert_repeat_minutes) while a script is pending over 2 h. -> the text or ''."""
+    """Watchdog hook: ONE alarm per change of state (#3374): told when the set of scripts pending over 2 h changes (and the first time), never repeated while it stays
+    the same; an empty set re-arms it. The told set is kept in owner_run_alarm.json next to the backups. -> the text when told, else ''."""
     try: reg = load_registry(registry); hd = home_dir(backup_root=backup_root); done = read_state(hd); refused = read_refused(hd)
     except (OSError, ValueError, KeyError): return ""
     st = stale_pending(reg, done, now or time.time(), refused=refused)
+    key = ",".join(sorted(str(e["id"]) for e in st))
+    sp = Path(hd) / "owner_run_alarm.json"
+    try: told = json.loads(sp.read_text(encoding="utf-8")).get("told", "")
+    except (OSError, ValueError, AttributeError): told = ""
+    if key == told: return ""
+    try: Path(hd).mkdir(parents=True, exist_ok=True); sp.write_text(json.dumps({"told": key}), encoding="utf-8")
+    except OSError: pass
     if not st: return ""
     text = alarm_text(st); alarm("OWNER-RUN-PENDING", "owner_run", text); return text
 

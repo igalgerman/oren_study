@@ -17,7 +17,10 @@ gate.set()
 for _ in range(50):
     if not W._bg_alive("slow_x"): break
     time.sleep(0.1)
-W.bg_step("slow_x", lambda: calls.append(2)); time.sleep(0.3)
+W.bg_step("slow_x", lambda: calls.append(2))
+for _ in range(100):      # #3554: poll (a fixed 0.3 s sleep flaked on a loaded CI box)
+    if calls == [1, 2]: break
+    time.sleep(0.1)
 assert calls == [1, 2], calls
 
 # 2. the known slow steps are the background ones

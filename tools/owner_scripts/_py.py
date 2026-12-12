@@ -9,14 +9,13 @@ DEFAULT = "C:/Users/97254/miniforge3/python.exe"
 def python(cfg=None):
     """The python path to print: config `owner_python`, else DEFAULT. cfg=None reads the runner config (tools/runner/localcfg)."""
     if cfg is None:
-        rd = str(Path(__file__).resolve().parents[1] / "runner")
+        # #3259: sys.path is never changed here (taking an entry away while another thread imports made its import miss the stdlib): localcfg is loaded by file
         try:
-            sys.path.insert(0, rd)
-            import localcfg
-            cfg = localcfg.load()
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("_py_localcfg", Path(__file__).resolve().parents[1] / "runner" / "localcfg.py")
+            lc = importlib.util.module_from_spec(spec); spec.loader.exec_module(lc)
+            cfg = lc.load()
         except Exception: cfg = {}
-        finally:      # remove only the one entry added here (a runner dir already on the path must stay)
-            if sys.path and sys.path[0] == rd: del sys.path[0]
     return str(cfg.get("owner_python") or DEFAULT)
 
 def cmd(args, python=None):

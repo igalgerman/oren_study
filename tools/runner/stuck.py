@@ -2,7 +2,7 @@
 batch, an open owner question (#193), or one of the other reasons of parked.reason (#282). The watchdog checks every 10 min:
 - no live state for STUCK_H+ (since its last update) -> ONE 'STUCK ISSUES' note to the orchestrator (#1287: no owner push; the orchestrator handles it),
   with the missing label; again only after the issue was live in between.
-- an owner question unanswered REPUSH_H -> pushed again once (its question window sends one more push; else the orchestrator);
+- an owner question unanswered REPUSH_H -> reminded once through the console notice (#875: no phone push through a PC session any more);
   at AUTO_H: the recommended option is applied when the question says 'skip is safe', else it is listed as 'waiting for owner Nh'.
 The list goes to .runs/stuck.json; the dashboard counts the same leftovers() as 'not triaged'.
 Usage: python3 tools/runner/stuck.py [--hours H]   print the stuck issues now (read-only)"""
@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
 import parked as PK
+import pc_down as PD
 
 STUCK_H, REPUSH_H, AUTO_H, EVERY_S = 6, 4, 24, 600
 STATE = R.RUNS / "stuck.json"
@@ -33,7 +34,7 @@ def stuck(issues, prs, qs, now, hours=STUCK_H):
     """-> [(n, hours without an update, missing label)] for leftovers older than `hours`."""
     out = []
     for i in leftovers(issues, prs, qs, now):
-        h = int((now - (PK.epoch(i.get("updatedAt")) or now)) // 3600)
+        h = int(PD.up_age(PK.epoch(i.get("updatedAt")) or now, now, PD.load()) // 3600)      # #3564: PC-off hours do not count
         if h >= hours: out.append((i["number"], h, missing(i)))
     return out
 
@@ -56,7 +57,7 @@ def recommended(text):
     m = REC_RE.search(text or "")
     return m[1].strip() if m and m[1].strip() else None
 
-def _age_h(q, now): return int((now - (PK.epoch(q.get("at")) or now)) // 3600)
+def _age_h(q, now): return int(PD.up_age(PK.epoch(q.get("at")) or now, now, PD.load()) // 3600)      # #3564: an owner card is not older for the PC-off hours
 
 def autoable(q): return skip_safe(q.get("text")) and recommended(q.get("text")) is not None
 
@@ -85,12 +86,6 @@ def mark(key, text):
     import owner_q
     return owner_q.mark_answered(key, text)
 
-def push(q, text):
-    """One more phone push through the session that sent the first one (qwin, #390). -> False when there is none."""
-    import qwin
-    via = (qwin.load().get(q["key"]) or {}).get("via")
-    return bool(via) and R.hc("send", via, R.one_line(text + " " + qwin.push_message(q)), timeout=30)[0] == 0
-
 def _load():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except Exception: return {}
@@ -99,7 +94,7 @@ def _save(d):
     R.RUNS.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
 
-def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, mark=mark, push=push, owner=None, alarm=True, claim=None):
+def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, mark=mark, owner=None, alarm=True, claim=None):
     """Watchdog, every EVERY_S: STUCK alarm (once per issue), owner question re-push and 24 h rule. Any gh error: nothing is done.
     #860: alarm=False = cloud-watch raises the STUCK alarm now: the memory ('alarmed') is still kept, only the note is not sent, so
     a later cloud gap does not alarm the same issues again. claim(n, h, missing) (cloudwatch.claim_stuck, cloud_watch on): the
@@ -124,10 +119,8 @@ def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, m
     for kind, q, opt in question_actions(ql, now, st):
         ref = q.get("window") or q.get("source") or q["key"]
         if kind == "repush":
-            t = f"WATCHDOG REMINDER: {REPUSH_H} hours without an answer (#280). Send ONE PushNotification reminder now, then wait again."
-            if not push(q, t):      # #1587: the orchestrator has no push tool: the reminder goes to the console notice (#879), never to the orchestrator
-                if not owner(f"⏰ תזכורת (#280): שאלה {ref} ממתינה {REPUSH_H} שעות: {q['text'][:200]} {q.get('url', '')}", silent=True):
-                    log(f"stuck: OWNER REMINDER NOT DELIVERED {ref}: no console push is set up, so no push exists for it")
+            if not owner(f"⏰ תזכורת (#280): שאלה {ref} ממתינה {REPUSH_H} שעות: {q['text'][:200]} {q.get('url', '')}", silent=True):     # #875: the console notice only (#879)
+                log(f"stuck: OWNER REMINDER NOT DELIVERED {ref}: no console push is set up, so no push exists for it")
             log(f"stuck: re-push {ref}")
         else:
             ans = f"No answer in {AUTO_H} h and the question said skip is safe: the recommended option is applied: {opt} (#280)."

@@ -64,9 +64,9 @@ assert Q.split_round("x? " + O.marker("screen")) == ("x?", "<!-- round:screen --
 # file.py question --round appends the marker to the issue body (dry run); a bad kind or a non-question is refused (exit 2)
 import sys, json, io, contextlib; sys.path.insert(0, str(O.HERE.parent)); import file as F
 buf = io.StringIO()
-with contextlib.redirect_stdout(buf): rc = F.main(["question", "--title", "t", "--body", "b", "--round", "story", "--min", "7", "--dry-run"])
+with contextlib.redirect_stdout(buf): rc = F.main(["question", "--title", "t", "--body", "b", "--round", "story", "--min", "7", "--why", "בדיקה", "--keep", "judgment", "--dry-run"])
 assert rc == 0 and "round:story min:7" in buf.getvalue(), buf.getvalue()
-with contextlib.redirect_stderr(io.StringIO()): assert F.main(["question", "--title", "t", "--round", "money", "--dry-run"]) == 2 and F.main(["issue", "--title", "t", "--round", "voice", "--dry-run"]) == 2
+with contextlib.redirect_stderr(io.StringIO()): assert F.main(["question", "--title", "t", "--round", "money", "--why", "בדיקה", "--keep", "judgment", "--dry-run"]) == 2 and F.main(["issue", "--title", "t", "--round", "voice", "--dry-run"]) == 2
 # the cap comes from config.toml, and the repo's own config sets it
 import tomllib
 assert tomllib.loads(O.Path(O.__file__).with_name("config.toml").read_text(encoding="utf-8"))["owner_round_week_min"] > 0

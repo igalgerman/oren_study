@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#2195 reminder for tasks the dot created (add_task): a task blocked or waiting for the owner for 4 h gets ONE neutral line (ids and counts only), then at most one per 24 h,
 never in quiet hours (config progress_quiet_hours), none once the task is done or unblocked. Reads the watchdog cache only (never gh).
-State (private folder, never GitHub): <home>/dot_tasks.json = {"tasks": {number: created_ts}, "since": {number: first seen waiting}, "sent": {number: ts}}."""
+State (private folder, never GitHub): <home>/dot_reminders.json (#3367: not dot_tasks.json, that is tiers.DotTasks) = {"tasks": {number: created_ts}, "since": {number: first seen waiting}, "sent": {number: ts}}."""
 import json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -9,7 +9,7 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import dot_reads as DR, eta as E, ghcache, tiers as TI, localcfg, israel_time, progress_alarm
 FIRST_S, GAP_S = 4 * 3600, 24 * 3600
 
-def _file(home=None): return TI.home(home) / "dot_tasks.json"
+def _file(home=None): TI.split_dot_state(home); return TI.home(home) / "dot_reminders.json"
 
 def load(home=None):
     try: d = json.loads(_file(home).read_text(encoding="utf-8"))
