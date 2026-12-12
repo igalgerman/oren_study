@@ -70,7 +70,7 @@ def rc_name(role, passive=False, now=None):
     import israel_time
     return f"{RC_PREFIX}{role}-{israel_time.now_il(now).strftime('%d%m-%H%M')}"
 
-def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False, passive=False):
+def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False, passive=False, role_env=False):
     """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]. #1215: subagent_model (config control_subagent_model, "" = off) sets CLAUDE_CODE_SUBAGENT_MODEL for the
     orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md).
     #1382 passive: the fresh copy of an overlap hand-over: a waiting prompt (WAIT_PROMPT) and the temporary remote-control name oren-<role>-next, so it neither acts as the role nor takes the owner's chat name."""
@@ -83,6 +83,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
         model, effort = role_model(role, models)
         env = dict(NO_TAB_ENV) if no_tab else {}        # #1514: no claude.ai tab / focus steal on the owner PC when a control session (re)starts
         if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = subagent_model
+        if role_env: env["OREN_ROLE"] = role        # #3344: msg.py names the sender from it (the hc name of this session); start_control turns it on
         st = {"env": env} if env else {}
         if role == "executor":     # #1482: its sub-agents run on Sonnet unless the task carries `owner-opus` (the hook denies the rest; docs/roles/EXECUTOR.md)
             guard = str(Path(mc) / "tools" / "runner" / "executor_guard.py")
@@ -381,7 +382,7 @@ def start_control(R, name, space_id=None, as_name=None):
     models = control_models(R)
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
                              R.pythonw(), R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
-                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, passive=bool(as_name))
+                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, passive=bool(as_name), role_env=True)
     start_control.last_sid = sid
     if sid and not as_name:
         changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models), title=next(iter(_rc_names(argv)), ""))

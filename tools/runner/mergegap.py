@@ -200,12 +200,12 @@ def owner_refusal(line):
     t = line or ""
     return bool(re.search(r"PR has label (no-automerge|owner-merge)\b|the owner gate of #\d+ is CLOSED", t))
 
-def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", card=None, gate=None):
+def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", card=None, gate=None, read_prs=None):
     """One pass: merge what is due (P0 first) or name the blocker once per head. -> the list of rows acted on. A gh error does nothing.
     #862: where == "actions" (config merge_where): the merge workflow merges, this pass never merges.
     #2272: it still names the PR once per head after `minutes` (30) min, in plain words, with who must act (the owner's 5 Dec bottleneck)."""
     now = time.time() if now is None else now
-    prs = pr_list.read(gh, FIELDS)                                                # #3274: a refused (too large) read retries on the small form
+    prs = read_prs() if read_prs else pr_list.read(gh, FIELDS)                    # #3632: read_prs = the watchdog's one PR snapshot; #3274: a refused (too large) read retries on the small form
     if prs is None: return []
     rc2, out2 = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
     try: issue_labels = {i["number"]: {l["name"] for l in i["labels"]} for i in json.loads(out2)} if rc2 == 0 else {}
