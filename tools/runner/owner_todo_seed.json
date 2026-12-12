@@ -540,18 +540,5 @@
   ],
   "check": "main-has:CLAUDE.md=#3295",
   "kind": "step"
- },
- {
-  "slug": "console-answer-key-3589",
-  "project": "infra",
-  "issue": 3589,
-  "title_he": "סוד CONSOLE_ANSWER_KEY בקונסולה (בלעדיו אף תשובה בקונסולה לא נשמרת)",
-  "steps_he": [
-   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/3589_console_answer_key.py --check (לא משנה כלום)",
-   "אם נראה בסדר: python3 tools/owner_scripts/3589_console_answer_key.py (יוצר את הסוד ב-Pages, מפרסם מחדש, בודק, ומדפיס את המפתח פעם אחת). לבטל: אותו סקריפט עם --revoke",
-   "בקונסולה: ללחוץ על תשובה ולהדביק את המפתח פעם אחת (לא ב-Slack ולא בקובץ). הכרטיס נסגר לבד כשהסוד קיים"
-  ],
-  "check": "pages-secret:CONSOLE_ANSWER_KEY",
-  "kind": "step"
  }
 ]

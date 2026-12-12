@@ -205,9 +205,9 @@ async function answer(q,a,el){
  if(r&&r.s===200){const d=dkey(q);delete drafts[d];recent[d]=1;el.classList.remove('wait');el.innerHTML='<p class="ans">✓ התקבל</p>';await load();return;}
  el.classList.remove('wait');
  if(r&&r.s===409){m.textContent=q.todo?'כבר נסגר':'כבר נענה ('+(r.j.via||'')+', '+(r.j.answered_at?hm(r.j.answered_at):'')+')';setTimeout(load,2500);}
-  else if(r&&r.s===404){await load();}/* #3589 the card is gone or was replaced: reload, never a dead card */
-  else if(r&&r.s===503){const k=el.querySelector('.keyask');if(k)k.remove();m.textContent=NOSECRET;}/* #3589 the key is kept, no key field */
-  else if(r&&r.s===403){LS.del('conAns');m.remove();askKey(q,a,el,had?'מפתח התשובות לא נכון':NEEDKEY);}
+ else if(r&&r.s===404){await load();}/* #3589 the card is gone or was replaced: reload, never a dead card */
+ else if(r&&r.s===503){const k=el.querySelector('.keyask');if(k)k.remove();m.textContent=NOSECRET;}/* #3589 the key is kept, no key field */
+ else if(r&&r.s===403){LS.del('conAns');m.remove();askKey(q,a,el,had?'מפתח התשובות לא נכון':NEEDKEY);}
  else m.textContent='לא נשמר, נסו שוב';
 }
 /* #3035 a link holds only the card id in the fragment (#<id>): that exact card is shown. Not open any more = its state (answered, closed, replaced by a newer head), never another card's buttons. Reading the fragment answers nothing. */
