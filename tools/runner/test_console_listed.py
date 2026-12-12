@@ -2,7 +2,7 @@
 plus the open to-do steps. One fixture with a held question and a note open: tile = the console's rows. Run: python3 tools/runner/test_console_listed.py"""
 import os, sys, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
-os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
+os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Qqdummyname"
 import contextlib, json
 from pathlib import Path
 sys.argv.append("--dry-run")
@@ -25,7 +25,7 @@ def http(method, url, key, body=None):
     if p == "questions": return 200, {"questions": [dict(r, answered_at=None) for r in pushed.values()]}
     return 200, {}
 CM.http = http; CM.conf = lambda: CONF
-OQ.console_projects = lambda c=None: {"oren": "o/r", "two": "o/two"}
+OQ.console_projects = lambda c=None: {"main": "o/r", "two": "o/two"}
 OQ.in_repo = lambda repo: contextlib.nullcontext()
 cur = {"repo": None}
 OQ.in_repo = lambda repo: (cur.__setitem__("repo", repo) or contextlib.nullcontext())
