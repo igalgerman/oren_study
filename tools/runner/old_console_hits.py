@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#3733 how often the OLD console routes of the game site were hit (the count the 7-day removal waits for).
-The game worker answers /console (302) and every other old console door (410) and writes one journal_adds row (source old-console) per route kind and hour; the kind only,
+The game worker answers /console (302) and every other old console door (410) and writes one old_console_hits row per route kind and hour (its own table, not the journal's added entries); the kind only,
 never a path, a query or a key. This reads that count from the game database, read only (a SELECT through the Cloudflare API, needs env CLOUDFLARE_API_TOKEN).
   python3 tools/runner/old_console_hits.py [--days N]     (default 7)
 Prints ONE line: `QUIET no hit in the last N days` (exit 0), `HITS n (last <utc time>) in the last N days` (exit 1) or `UNKNOWN <why>` (exit 2). Numbers of hits only.
@@ -26,7 +26,7 @@ def main(argv, cf=None, env=None, now=None):
         try:
             db = X.database(cf)
             since = int(((now if now is not None else time.time()) - days * 86400) * 1000)
-            r = X.select(cf, db, f"SELECT COUNT(*) AS n, MAX(at) AS last FROM journal_adds WHERE source='old-console' AND at>{since}")[0]
+            r = X.select(cf, db, f"SELECT COUNT(*) AS n, MAX(at) AS last FROM old_console_hits WHERE at>{since}")[0]
         except X.Failed: raise
         except Exception: raise X.Failed("the database could not be read")   # no detail: it may carry an id
     except X.Failed as e:

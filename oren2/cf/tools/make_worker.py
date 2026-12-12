@@ -675,14 +675,14 @@ async function list(req,env){
 /*PARENTPUSH_PART*/
 /* #3733 the console left this site (#3730: its own Pages project). The old addresses stay for a while so a bookmark, the home-screen icon or a connector finds the new one:
    the PAGE answers 302 to the console address, every other console door (api, mcp + OAuth, the GitHub hook) answers 410 with a short JSON hint. Nothing of the console is served here.
-   Each hit is counted in the journal (journal_adds, source old-console): one row per route kind and hour, the kind only (never a path, a query or a key). After 7 days with no row
+   Each hit is counted (table old_console_hits, migration 0020): one row per route kind and hour, the kind only (never a path, a query or a key). After 7 days with no row
    a follow-up removes the console paste from this builder and deploy.sh (tools/runner/old_console_hits.py reads the count). The target is the CONSOLE_URL variable (a https pages.dev address), else the default. */
 const OC_HOME='https://sw-factory.pages.dev';
 function ocKind(p){if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return 'page';if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return 'mcp';if(p==='/api/gh-webhook'||p==='/api/gh-events')return 'hook';if(p.startsWith('/api/console/'))return 'api';return '';}
 function ocBase(env,u){try{const x=new URL(String(env&&env.CONSOLE_URL||'').trim());if(x.protocol==='https:'&&x.pathname==='/'&&x.hostname.endsWith('.pages.dev')&&x.hostname!==u.hostname)return x.origin;}catch(e){}return OC_HOME;}
-async function ocCount(env,k){if(!env||!env.DB)return;const now=Date.now(),t='old console route hit: '+k;
- if(await env.DB.prepare("SELECT 1 AS x FROM journal_adds WHERE source='old-console' AND text=? AND at>? LIMIT 1").bind(t,now-36e5).first())return;
- await env.DB.prepare("INSERT INTO journal_adds(at,source,kind,text) VALUES(?,'old-console','note',?)").bind(now,t).run();}
+async function ocCount(env,k){if(!env||!env.DB)return;const now=Date.now();
+ if(await env.DB.prepare("SELECT 1 AS x FROM old_console_hits WHERE kind=? AND at>? LIMIT 1").bind(k,now-36e5).first())return;
+ await env.DB.prepare("INSERT INTO old_console_hits(at,kind) VALUES(?,?)").bind(now,k).run();}
 async function oldConsole(req,env,u,ctx){const k=ocKind(u.pathname),base=ocBase(env,u);
  const rec=Promise.resolve().then(()=>ocCount(env,k)).catch(()=>{});if(ctx&&ctx.waitUntil)ctx.waitUntil(rec);else await rec;
  if(k==='page')return new Response(null,{status:302,headers:{location:base+(u.pathname==='/console.webmanifest'?'/console.webmanifest':'/console'),'cache-control':'no-store'}});

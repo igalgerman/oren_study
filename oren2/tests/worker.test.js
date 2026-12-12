@@ -413,7 +413,7 @@ const path = require('path');
     ok('no console folder: /api/console/*, /mcp + OAuth and the GitHub hook answer 410 (#3733)', st2.every(s => / 410$/.test(s)), st2.join(', '));
     ok('no console folder: the game page is still served', (await g('/')).status === 200 && (await (await g('/')).text()).includes('window.OREN')); }
   // #3733 the old console address on the game site: the page redirects (302) to the console's own address, every console door answers 410 with a short JSON hint,
-  // nothing of the console is served here any more, and each hit is counted in the journal (at most one row per route kind and hour; the kind only, never a path or a key)
+  // nothing of the console is served here any more, and each hit is counted (old_console_hits) (at most one row per route kind and hour; the kind only, never a path or a key)
   { const NEW = 'https://sw-factory.pages.dev', rows = [];
     const DBx = { prepare: q => ({ bind: (...a) => ({ first: async () => /SELECT/.test(q) ? (rows.find(r => r.text === a[0] && r.at > a[1]) ? { x: 1 } : null) : null,
       run: async () => { rows.push({ at: a[0], text: a[1] }); return {}; } }) }) };
@@ -431,7 +431,7 @@ const path = require('path');
       ok('#3733 ' + u + ' answers 410 with a JSON hint and no data', r.status === 410 && /json/.test(r.headers.get('content-type')) && j.error === 'moved' && j.use === NEW + u && t.length < 300 && !/key|abc|readkey|pushkey/.test(t.replace('"use"', '')), r.status + ' ' + t); }
     ok('#3733 the game keeps /api/mcp, its page and its saves (not touched by the redirect)', (await h('/api/mcp', { method: 'POST', body: '{}' })).status !== 410 && (await h('/')).status === 200 && (await h('/api/save/xyz')).status === 400);
     const n = rows.length;
-    ok('#3733 hits are counted in the journal: one row per route kind and hour, kind only', n === 4 && rows.every(r => /^old console route hit: (page|api|mcp|hook)$/.test(r.text)) && new Set(rows.map(r => r.text)).size === 4, JSON.stringify(rows));
+    ok('#3733 hits are counted: one row per route kind and hour, kind only', n === 4 && rows.every(r => /^(page|api|mcp|hook)$/.test(r.text)) && new Set(rows.map(r => r.text)).size === 4, JSON.stringify(rows));
     await h('/console'); await h('/api/console/now');
     ok('#3733 a second hit in the same hour adds no row', rows.length === n);
     ok('#3733 no database (a preview) = still redirects and answers', (await loc('/console', { ...env })) === '302 ' + NEW + '/console' && (await h('/api/console/now', {}, { ...env })).status === 410);

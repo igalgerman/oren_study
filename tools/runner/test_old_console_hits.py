@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#3733 the count of hits on the OLD console routes of the game site (the game worker writes one journal_adds row per route kind and hour, source old-console).
+"""#3733 the count of hits on the OLD console routes of the game site (the game worker writes one old_console_hits row per route kind and hour).
 tools/runner/old_console_hits.py reads it (read only) and prints ONE line: QUIET (no hit in the window), HITS n (last hit time) or UNKNOWN <why>. A fake Cloudflare, no network.
 Run: python3 tools/runner/test_old_console_hits.py"""
 import os
@@ -14,7 +14,7 @@ import old_console_hits as H
 NOW = 1_800_000_000.0   # a fixed clock
 
 class Fake:
-    """The Cloudflare API: the game database bound to the Pages project, a journal_adds table with the given rows (at in ms). Refuses any call that could write."""
+    """The Cloudflare API: the game database bound to the Pages project, an old_console_hits table with the given rows (at in ms). Refuses any call that could write."""
     def __init__(self, rows, db="id-1", bound="id-1"):
         self.rows, self.db, self.bound, self.calls = rows, db, bound, []
     def __call__(self, method, path, body=None):
@@ -23,7 +23,7 @@ class Fake:
         if method == "GET" and path.startswith("/pages/projects/"): return {"result": {"deployment_configs": {"production": {"d1_databases": {"DB": {"id": self.bound}}}}}}
         if method == "POST" and path.endswith("/query"):
             sql = body["sql"]; assert sql.lstrip().upper().startswith("SELECT"), "write attempt: " + sql
-            assert "journal_adds" in sql and "old-console" in sql, sql
+            assert "old_console_hits" in sql and "journal" not in sql, sql
             since = int(sql.split("at>")[1].split()[0].rstrip(")"))
             hit = [r for r in self.rows if r > since]
             return {"result": [{"results": [{"n": len(hit), "last": max(hit) if hit else None}]}]}
