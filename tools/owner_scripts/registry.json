@@ -377,29 +377,13 @@
    "added": "2026-12-10T17:20:00Z"
   },
   {
-   "id": "1635a",
-   "file": "../split/owner_create_repo.py",
-   "status": "standing",
-   "kind": "agent",
-   "added": "2026-12-12T06:00:00Z",
-   "note": "needs --repo; gate-eligible (owner order 4 Dec, #796); #3366"
-  },
-  {
-   "id": "1635b",
-   "file": "../split/owner_switch_remote.py",
-   "status": "standing",
-   "kind": "agent",
-   "added": "2026-12-12T06:00:00Z",
-   "note": "needs --old/--new; gate-eligible (owner order 4 Dec, #796); #3366"
-  },
-  {
    "id": "1637",
    "file": "../split/owner_archive_old_repo.py",
    "status": "standing",
    "kind": "owner-only",
    "reason": "privacy",
    "added": "2026-12-12T06:00:00Z",
-   "note": "point of no return, deletes secrets; never auto-run; #3366"
+   "note": "point of no return; never auto-run; #3366"
   }
  ]
 }
