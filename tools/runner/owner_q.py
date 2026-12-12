@@ -503,7 +503,7 @@ READ_TRIES = 3                                       # #2093: a failed GraphQL r
 
 def _read_retry(call, args, tries=None):
     """#2093: call('api', *args) up to READ_TRIES times with a short sleep; each failure logs the gh return code and the first line of stderr once. -> (rc, text) of the last try."""
-    tries = tries or READ_TRIES
+    tries = 1 if ghcache.tick_cap() else (tries or READ_TRIES)      # #3632: inside a watchdog tick one try, no 1 s + 2 s sleeps (the next loop retries)
     for i in range(tries):
         rc, txt = call("api", *args)
         if not rc: return rc, txt
@@ -534,8 +534,12 @@ def comments(n, gh=None, why=None):
     LAST_WHY = ""
     hit = _cached(n)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
+    if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
+        LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
+        if why is not None: why.append(LAST_WHY)
+        return None
     call = gh or GH
-    if _is_real_gh(call): call = _api                 # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
+    if _is_real_gh(call): call = _api               # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
     owner, name = repo_now().split("/", 1)
     out, cur = [], ""
     for _ in range(MAX_PAGES):
