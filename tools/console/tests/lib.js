@@ -1,4 +1,4 @@
-// Helpers for the owner console suites (#1379). The console lives in INFRA (tools/console/); #3730: it is its OWN worker (make_console_worker.py, project sw-factory), built
+// Helpers for the owner console suites (#1379). The console lives in INFRA (tools/console/); #3730: it is its OWN worker (make_console_worker.py), built
 // here into tests/.tmp/_worker.js (CONSOLE_WORKER_OUT; run.sh builds it first).
 const path = require('path'), fs = require('fs'), { execFileSync } = require('child_process');
 const G = require('../../../oren2/tests/lib');           // game-tree-ok: run.sh exits 0 before any suite when the game tree is absent. The game's test helpers: #284 guard (CI / cloud only), silent browsers, finish(), viewports
