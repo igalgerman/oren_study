@@ -83,7 +83,8 @@ def token_block(n, d=None, runs=None):
 def refused(n, labels, runs=None, lim=None):
     """'' (may start) or why the dispatcher must not start an agent run for task n."""
     d = starts._read(n, runs)
-    if d.get("rereview_grant") and d.get("stage") != "parked-final" and not token_block(n, d, runs): return ""   # #3699: the one free re-review of a new head
+    if d.get("rereview_grant") and d.get("stage") != "parked-final" and not token_block(n, d, runs):   # #3699: the one free re-review of a new head skips the cap, never a manual hold
+        return "manual" if "manual" in (labels or ()) else ""
     if "blocked" in (labels or ()): return "blocked"
     if d.get("stage") == "parked-final": return "parked for good (second failure at the cap)"
     lim = starts.limit() if lim is None else lim

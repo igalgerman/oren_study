@@ -274,6 +274,22 @@ d = starts._read(903, RUNS); d["rereview_grant"] = ""; starts._write(903, d, RUN
 RN.rereview_free(903, info, "review", note=lambda k, t: notes.append(t), runs=RUNS); RN.rereview_free(903, info, "review", note=lambda k, t: notes.append(t), runs=RUNS)
 check(len(notes) == 1, f"#3699: a waiting PR that cannot be re-reviewed is shown ONCE, got {len(notes)}")
 
+# ---------- 6. #3699 the real path: blocked at-cap task with an earlier PASS -> auto_resume -> run_cap.refused -> starts.take(review-N) starts ONCE
+review_log.record(88, "hA", "opus", "medium", "review", "pass", RUNS)
+d = {"count": 9, "parked": 1, "stage": "replanned", "released": 1}; starts._write(910, d, RUNS)
+RN._resume_file(910, "resumes").parent.mkdir(parents=True, exist_ok=True); RN._resume_file(910, "resumes").write_text("2")   # auto-resumes used up
+lab, said = {}, []
+iss = [{"number": 910, "labels": ["blocked"]}]
+info = {"pr": 88, "sha": "hB", "mergeable": "MERGEABLE", "verdict": "", "lane": 910}
+out = RN.auto_resume(iss, lambda n: info, lambda n, add=(), remove=(): lab.setdefault(n, (add, remove)), lambda n, t: said.append(t), lambda t: None)
+check(out == [(910, "review")], f"#3699: at-cap task with used-up auto-resumes still resumes at review, got {out}")
+check(run_cap.refused(910, iss[0]["labels"], RUNS, 6) == "", "#3699: refused() lets the granted re-review through")
+check(run_cap.refused(910, ["manual"], RUNS, 6) == "manual", "#3699: a manual hold is still refused with a grant")
+try: starts.take(910, "review-910", runs=RUNS, lim=6); check(starts.count(910, RUNS) == 10, "#3699: the review is counted")
+except starts.LimitHit: check(False, "#3699: the granted review must start")
+try: starts.take(910, "review-910", runs=RUNS, lim=6); check(False, "#3699: second review of the same head must not start")
+except starts.LimitHit: pass
+
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok: test_run_cap")

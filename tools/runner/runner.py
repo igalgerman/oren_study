@@ -2950,14 +2950,14 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
         step, red = resume_of(info)
         if not step: continue
+        rereview_free(n, info, step, note=comment)                  # #3699: before the auto-resume cap: a PR with an earlier PASS needs its one free re-review even when the auto-resumes are used up
         k = _count(n, "resumes")
-        if k >= AUTO_RESUMES:
+        if k >= AUTO_RESUMES and not starts.has_grant(n):
             if not _resume_file(n, "resume_capped").exists():
                 _resume_file(n, "resume_capped").write_text("1")
                 comment(n, f"Runner: auto-resumed {k} times, still blocked; stays blocked + needs-orchestrator (PR #{info['pr']}).")
                 tell(f"#{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
             continue
-        rereview_free(n, info, step, note=comment)
         set_resume(n, step, red, info.get("sha", ""))
         _resume_file(n, "resumes").write_text(str(k + 1))
         set_labels(n, add=["ready-for-agent"], remove=["blocked", "needs-orchestrator"])
@@ -3115,7 +3115,6 @@ def open_pr_resumes(chosen, lookup, gate=None):
         if info and info.get("pr"):
             step, red = resume_of(info)
             if not step: continue
-            rereview_free(n, info, step, note=lambda k, t: gh("issue", "comment", str(k), "--body", t))
             set_resume(n, step, red, info.get("sha", ""))
         out.append(c)
     return out
