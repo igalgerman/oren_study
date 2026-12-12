@@ -564,5 +564,17 @@
   ],
   "check": "console-own-site",
   "kind": "step"
+ },
+ {
+  "slug": "console-login-3732",
+  "project": "infra",
+  "issue": 3732,
+  "title_he": "כניסה לקונסולה עם Google: להריץ סקריפט הגדרה (חשבון Firebase חינמי, בלי כרטיס אשראי) ואז להיכנס פעם אחת בטלפון",
+  "steps_he": [
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/3732_console_login.py --check; אם בסדר, להריץ בלי --check (ביטול: --undo; חלון Google: ללחוץ פעם אחת)",
+   "בטלפון: לפתוח את הקונסולה וללחוץ \"כניסה עם Google\" פעם אחת, ולענות על כרטיס אחד. הכרטיס נסגר לבד כשהכניסה מוגדרת; ללחוץ עשיתי"
+  ],
+  "check": "console-login",
+  "kind": "step"
  }
 ]

@@ -417,6 +417,15 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-12T18:30:00Z"
+  },
+  {
+   "id": "3732",
+   "file": "3732_console_login.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "privacy",
+   "needs": "3730",
+   "added": "2026-12-12T19:00:00Z"
   }
  ]
 }
