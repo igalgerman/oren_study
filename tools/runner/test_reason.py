@@ -155,7 +155,7 @@ g1 = {"why": "auto lanes", "stop": False, "lanes": 1}
 r = X.classify(**{**base, "gv": g1, "ready": 26, "refused": {3572: "pr-wait"}, "busy": 1, "busy_list": [(3353, "fix round")]})
 assert r["code"] == "GOV-LANES" and "#3353 (fix round)" in r["text"], r
 r = X.classify(**{**base, "gv": g1, "ready": 26, "refused": {3572: "pr-wait"}, "busy": 0})
-assert r["code"] != "GOV-LANES", r          # a free lane and 26 startable: the real next step, not hidden
+assert r["code"] not in ("GOV-LANES", "PR-WAIT"), r          # a free lane and 26 startable: the real next step, not hidden
 assert X.classify(**{**base, "gv": g1, "ready": 1, "refused": {3572: "pr-wait"}, "busy": 0})["code"] == "PR-WAIT", "only the refused is ready"
 assert X.classify(**{**base, "gv": g1, "ready": 1, "refused": {5: "stale-session"}, "busy": 1})["code"] == "GOV-LANES"
 # #3643: pass.json keeps picked, dropped (with reason) and free slots

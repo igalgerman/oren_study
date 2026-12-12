@@ -1227,6 +1227,10 @@ _partial = json.dumps({"data": _data, "errors": [{"type": "NOT_FOUND", "path": [
 _r = G._query(lambda cmd: (1, _partial), True)
 assert "open" in _r, _r
 _le = G.last_error(); assert "Could not resolve" in _le and "rateLimit" not in _le and len(_le) <= 200, _le
+# real gh output: JSON on stdout, then a `gh: ...` stderr line (runner.run appends it)
+_real = _partial + "\ngh: Could not resolve to a Repository with the name 'x/y'."
+_r = G._query(lambda cmd: (1, _real), True); assert "open" in _r, _r
+_le = G.last_error(); assert "Could not resolve" in _le and "rateLimit" not in _le and not _le.endswith("'x/y'."), _le
 try: G._query(lambda cmd: (1, json.dumps({"data": None, "errors": [{"message": "boom"}]})), True); assert False, "must raise"
 except RuntimeError as e: assert "boom" in str(e), e
 try: G._query(lambda cmd: (1, "HTTP 502"), True); assert False, "must raise"

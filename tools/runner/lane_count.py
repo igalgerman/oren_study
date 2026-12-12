@@ -84,6 +84,11 @@ def hand_started(issues):
     """#3311: hand-started and express runs (label `manual` + `in-progress`, e.g. owner-task) hold a lane's worth of burn; the lane line ignores them, the governor's running figure counts them."""
     return sorted(i["number"] for i in issues or [] if "manual" in i["labels"] and "in-progress" in i["labels"])
 
+def busy_kinds(nums, issues, runs, now, heads=None):
+    """#3643, pure: [(issue, kind)] of the busy lanes `nums`: 'fix round' (live cloud fix round), 'owner worker' (manual + in-progress), else 'lane'."""
+    fx = set(fix_rounds(runs, now, heads=heads)); hand = set(hand_started(issues))
+    return [(n, "fix round" if n in fx else "owner worker" if n in hand else "lane") for n in sorted(nums)]
+
 def cloud_nums(runs, nums, fix=()):
     """#2961: which of the working lanes `nums` are cloud workers: the run's own record `.runs/<n>/where` == `remote` (runner.where_of / remote.where; the runner never
     puts a `cloud` label on its runs), or a live cloud fix round (`fix` = fix_rounds). The ONE place the log line, working.json and the journal read."""
