@@ -52,7 +52,7 @@ def short_head(head):
     """#2869: the short head id the owner sees on the card (7 characters of the head sha)."""
     return (head or "")[:7]
 
-PLAIN_AREAS = (("oren2/", "המשחק של הילד"), ("tools/console/", "הקונסולה שלך"), ("tools/runner/", "כלי העבודה של המערכת"), (".github/", "בדיקות ופריסה אוטומטיות"),
+PLAIN_AREAS = (("oren2/", "המשחק של הילד"), ("tools/console/", "הקונסולה שלך"), ("tools/runner/", "כלי העבודה של המערכת"), (".github/", "בדיקות ופריסה אוטומטיות"),      # game-tree-ok: a path prefix that classifies a PR's files, nothing is read from the game tree
                ("tools/", "כלי עבודה"), ("docs/", "מסמכים"), (".claude/", "הוראות העבודה של הסוכנים"))
 DOCS_ONLY = "משנה רק מסמכים, בלי שינוי במשחק או בכלים"
 
