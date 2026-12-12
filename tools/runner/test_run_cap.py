@@ -246,6 +246,34 @@ before = (len(W.issues), len(W.planner))
 run_cap.watchdog_tick([{**i, "labels": sorted(W.labels.get(i["number"], set()) | set(i["labels"]))} for i in issues], **{**W.kw(), 'now': NOW + 60}, stall_h=6, lim=6)
 check((len(W.issues), len(W.planner)) == before, "a second watchdog tick on the same state does nothing")
 
+# ---------- 5. #3699: a PR that had a PASS gets ONE free re-review per new head at the cap; a PR that cannot is noted once
+import review_log, runner as RN
+review_log.record(900, "h1", "opus", "medium", "review", "pass", RUNS)
+for _ in range(9): starts.take(900, "worker", runs=RUNS, lim=6) if starts.count(900, RUNS) < 6 else None
+d = starts._read(900, RUNS); d["count"] = 9; starts._write(900, d, RUNS)
+try: starts.take(901, "review-901", runs=RUNS, lim=6); check(True, "")
+except starts.LimitHit: check(False, "fresh task must start")
+check(starts.grant_rereview(900, "h2", True, RUNS) == "granted", "#3699: first grant for a new head")
+check(run_cap.refused(900, ["blocked"], RUNS, 6) == "", "#3699: a granted re-review is not refused at the cap")
+try: starts.take(900, "review-900", runs=RUNS, lim=6); check(starts.count(900, RUNS) == 10, "#3699: free review counted")
+except starts.LimitHit: check(False, "#3699: the granted re-review must start at the cap")
+try: starts.take(900, "review-900", runs=RUNS, lim=6); check(False, "#3699: only ONE free review per head")
+except starts.LimitHit: pass
+check(starts.grant_rereview(900, "h2", True, RUNS) == "used", "#3699: same head, no second grant")
+check(starts.grant_rereview(900, "h3", True, RUNS) == "granted", "#3699: a new head gets its own")
+check(starts.grant_rereview(902, "h2", False, RUNS) == "none", "#3699: no earlier PASS, no grant")
+try: starts.take(900, "worker", runs=RUNS, lim=6); check(False, "#3699: a worker start is never free")
+except starts.LimitHit: pass
+notes = []
+info = {"pr": 77, "sha": "h2"}
+review_log.record(77, "h0", "opus", "medium", "review", "pass", RUNS)
+starts.grant_rereview(903, "h2", True, RUNS)
+check(RN.rereview_free(903, info, "review", note=lambda k, t: notes.append(t), runs=RUNS) == "have", "#3699: already granted")
+check(RN.rereview_free(903, info, "merge", note=lambda k, t: notes.append(t), runs=RUNS) == "none", "#3699: only the review step")
+d = starts._read(903, RUNS); d["rereview_grant"] = ""; starts._write(903, d, RUNS)   # the free one was used
+RN.rereview_free(903, info, "review", note=lambda k, t: notes.append(t), runs=RUNS); RN.rereview_free(903, info, "review", note=lambda k, t: notes.append(t), runs=RUNS)
+check(len(notes) == 1, f"#3699: a waiting PR that cannot be re-reviewed is shown ONCE, got {len(notes)}")
+
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok: test_run_cap")

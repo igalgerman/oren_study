@@ -2957,6 +2957,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
                 comment(n, f"Runner: auto-resumed {k} times, still blocked; stays blocked + needs-orchestrator (PR #{info['pr']}).")
                 tell(f"#{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
             continue
+        rereview_free(n, info, step, note=comment)
         set_resume(n, step, red, info.get("sha", ""))
         _resume_file(n, "resumes").write_text(str(k + 1))
         set_labels(n, add=["ready-for-agent"], remove=["blocked", "needs-orchestrator"])
@@ -3085,6 +3086,22 @@ def held_merge_ok(n, info, gate=None):
     if st == "open": f.unlink(missing_ok=True)
     return False
 
+def rereview_free(n, info, step, note=None, runs=None):
+    """#3699: a PR that had a review PASS and now needs a re-check (step review, e.g. main was merged in) gets ONE review start per new head even
+    when its task is at the run cap (starts.grant_rereview; the token ceiling still holds). When it cannot get one, `note(n, text)` says why, once per head. -> the grant state."""
+    if step != "review" or not info or not info.get("pr"): return "none"
+    try:
+        import review_log
+        st = starts.grant_rereview(n, info.get("sha", ""), review_log.had_pass(info["pr"], runs), runs)
+    except Exception: return "none"
+    if st in ("used", "none") and note and info.get("sha") and review_log.had_pass(info["pr"], runs):
+        d = starts._read(n, runs)
+        if d.get("rereview_noted") != info["sha"]:
+            d["rereview_noted"] = info["sha"]; starts._write(n, d, runs)
+            note(n, f"Runner (#3699): PR #{info['pr']} had a review PASS and needs a re-check of its new head, but it cannot get one "
+                    f"({'its one free re-review for this head was already used' if st == 'used' else 'parked for good or over its token ceiling'}). It waits for the owner or the orchestrator.")
+    return st
+
 def open_pr_resumes(chosen, lookup, gate=None):
     """#295: before a pass starts issue n, look up its open PR (lookup(n) -> pr_resume_info or None). PR open -> no new worker:
     store the resume step (review/fix/resolve/merge, #264 path); a PURPLE owner question -> not started. A stored step or a
@@ -3098,6 +3115,7 @@ def open_pr_resumes(chosen, lookup, gate=None):
         if info and info.get("pr"):
             step, red = resume_of(info)
             if not step: continue
+            rereview_free(n, info, step, note=lambda k, t: gh("issue", "comment", str(k), "--body", t))
             set_resume(n, step, red, info.get("sha", ""))
         out.append(c)
     return out

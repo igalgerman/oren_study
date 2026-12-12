@@ -74,6 +74,13 @@ def take(n, what, head="", runs=None, lim=None, now=None):
     d = _read(k, runs)
     c = int(d.get("count", 0) or 0)
     over = ""
+    if what.startswith("review") and has_grant(k, runs) and c >= lim:       # #3699: the one free re-review of a new head (a PR that had a PASS), granted by grant_rereview; the token ceiling still holds
+        try: import run_cap; over = run_cap.token_block(k, d, runs)
+        except Exception: over = ""
+        if not over and d.get("stage") != "parked-final":
+            d["count"] = c + 1; d["rereview_grant"] = ""
+            d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": "rereview-free", "head": (head or "")[:12]})
+            _write(k, d, runs); return
     if c < lim:                                                  # #3674: the token ceiling holds like the cap (2x the median task of the last 7 days)
         try: import run_cap; over = run_cap.token_block(k, d, runs)
         except Exception: over = ""
@@ -91,6 +98,27 @@ def take(n, what, head="", runs=None, lim=None, now=None):
     d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": (head or "")[:12]})
     d["log"] = d["log"][-50:]
     _write(k, d, runs)
+
+def has_grant(n, runs=None):
+    """#3699: a free re-review of the current head is granted and not yet used."""
+    return bool(_read(n, runs).get("rereview_grant"))
+
+def grant_rereview(n, head, had_pass, runs=None):
+    """#3699: a PR that already had a review PASS on an earlier head and now needs a re-check (main was merged in) may take ONE review start past the run cap,
+    once per head (bounded; the token ceiling still holds in take()). -> 'granted' | 'have' (already granted, unused) | 'used' (this head had its free one) | 'none' (no earlier PASS / parked for good / token ceiling)."""
+    k = issue_of(n)
+    if k is None or not had_pass or not head: return "none"
+    d = _read(k, runs)
+    if d.get("stage") == "parked-final": return "none"
+    try: import run_cap; over = run_cap.token_block(k, d, runs)
+    except Exception: over = ""
+    if over: return "none"
+    if d.get("rereview_grant") == head: return "have"
+    if head in d.get("rereview_heads", []): return "used"
+    d["rereview_grant"] = head
+    d["rereview_heads"] = (d.get("rereview_heads", []) + [head])[-20:]
+    _write(k, d, runs)
+    return "granted"
 
 def refund(n, base, runs=None, why="waiting"):
     """#1662: a run that only WAITED (an open PR waits for the owner's merge OK, a review, a tester or a running fix round) did no
