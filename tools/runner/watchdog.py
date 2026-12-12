@@ -1304,7 +1304,7 @@ def reload_self(W):
 def parse_args(argv):
     """#229: unknown flags (and --help) end here, before the loop."""
     p = argparse.ArgumentParser(prog="watchdog.py", description="Oren runner watchdog: checks windows, lanes and alarms every minute.")
-    p.add_argument("--once", action="store_true", help="one pass, then exit")
+    p.add_argument("--once", action="store_true", help="one pass, then exit (the fast steps, lane count and board, run only in the endless loop, #3747)")
     p.add_argument("--lock", action="store_true", help="who holds the merge lock, then exit")
     p.add_argument("--alarms-once", action="store_true", help="print idle/stuck alarms, then exit")
     p.add_argument("--dry-run", action="store_true", help=argparse.SUPPRESS)
@@ -1466,9 +1466,13 @@ def fast_pass():
     """#3747: run the fast steps once, each through step() (its own limit; an error is logged once per hour and the next one still runs)."""
     for name, fn in globals()["FAST_STEPS"]: step(name, fn)
 
+def _fast_module():
+    """#3747: the module whose code the fast pass runs. The watchdog boots as __main__; reload_self loads a separate 'watchdog' module, so once it exists it is the newer code."""
+    return sys.modules.get("watchdog") or sys.modules[__name__]
+
 def _fast_loop(stop):
     while not stop.is_set():
-        try: sys.modules[__name__].fast_pass()      # the newest loaded code (reload_self reloads the module in place)
+        try: _fast_module().fast_pass()      # the newest loaded code
         except Exception as e: log(f"fast pass error: {e!r}")
         stop.wait(FAST_EVERY_S)
 
@@ -2793,7 +2797,7 @@ def names_alarm_send(text):
             dot_digest.slack_post(R.run, text)
         except Exception as e: log(f"names alarm to Slack/Dot failed: {e!r}")
 def board_tick():
-    """#1119: every minute (also between the other steps, #2786) write .runs/board.json (the factory herdr board reads only this file) from the local .runs files; no network."""
+    """#1119: every minute (from the fast thread, #3747: the only writer; no longer between the other steps, #2786) write .runs/board.json (the factory herdr board reads only this file) from the local .runs files; no network."""
     if time.time() - _bd["last"] < 60: return
     _bd["last"] = time.time()
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
