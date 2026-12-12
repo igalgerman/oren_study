@@ -6,7 +6,7 @@
 import * as kit from "gpui-kit";
 import * as base from "gpui-base";
 import * as H from "herdr";
-import { layout, visual, isCached } from "./board.js";
+import { layout, visual, isCached, TILE_W, TILE_PAD, LABEL_SIZE } from "./board.js";
 const BOARD = "__BOARD_JSON__";
 const BOARD_DIR = BOARD.replace(/[\\/][^\\/]*$/, "");   // the folder that holds only board.json (#3398)
 const UI_KEY = "factory-board.ui";
@@ -137,9 +137,10 @@ export default class FactoryBoard extends View {
 
     // 1. six tiles in 3 x 2: icon, big number, label; a click opens the tile's list in place
     const tileEl = (x) => {
-      const inner = S(vflex(), ["w", 92], ["min_h", 84], ["flex_none"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", this.tile === x.key ? t.border : t.hover],
-        ["child", S(hrow(), ["items_center"], ["gap", 4], ["child", icon(x.icon, x.tone, 15)], ["child", text(x.label, "mute", { size: 12 })])],
-        ["child", text(x.value, x.tone, { size: 22, bold: true })],
+      // #3602: the label has its own full-width row (it used to share a row with the icon and spill over the tile edge); the icon sits with the number
+      const inner = S(vflex(), ["w", TILE_W], ["min_h", 84], ["flex_none"], ["p", TILE_PAD], ["gap", 2], ["rounded", 10], ["overflow_hidden"], ["bg", this.tile === x.key ? t.border : t.hover],
+        ["child", text(x.label, "mute", { size: LABEL_SIZE })],
+        ["child", S(hrow(), ["items_center"], ["gap", 4], ["child", icon(x.icon, x.tone, 15)], ["child", text(x.value, x.tone, { size: 22, bold: true })])],
         ["child", text(x.sub, "mute", { size: 11.5 })]);
       return tip(x.opens ? clickable(inner, "tile-" + x.key, () => (x.dialog != null ? this.openDialog(x.dialog) : this.openTile(x.key))) : inner, x.hover);   // done and week have no list: only the hover
     };

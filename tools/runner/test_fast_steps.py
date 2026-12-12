@@ -5,10 +5,11 @@ sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath
 import watchdog as W, runner as R
 
 W.log = lambda *_a, **_k: None
+_real_tile_age = W.tile_age_tick   # section 3 needs the real one (section 2 stubs every fast step)
 
 # 1. the fast pass holds the two every-minute steps, and the slow tail does not hold them a second time (so the fast thread is the only board writer)
 names = [n for n, _ in W.FAST_STEPS]
-assert names == ["lane_count_tick", "board_tick"], names
+assert names == ["lane_count_tick", "board_tick", "tile_age_tick"], names
 tail = {n for g in W.TAIL_GROUPS for n, _ in g}
 assert not (set(names) & tail), sorted(set(names) & tail)
 
@@ -40,3 +41,14 @@ time.sleep(0.4)
 assert len(ran["board_tick"]) > n_ok, "board_tick stopped after lane_count_tick failed"
 W.stop_fast()
 print("test_fast_steps: ok")
+
+# 3. #3748: tile_age_tick raises ONE alarm per change of the stale set, and none while every tile is fresh
+import json as _j, pathlib as _p
+_b = {"tiles": [{"key": "week", "value": 5, "unknown": False, "at": time.time() - 7200, "stale": True}, {"key": "needs_you", "value": 0, "unknown": False, "at": time.time()}]}
+(_p.Path(R.RUNS) / "board.json").write_text(_j.dumps(_b), encoding="utf-8")
+_al = []; W.alarm = lambda *a, **k: _al.append(a)
+W._ta["keys"] = ""; _real_tile_age(); _real_tile_age()
+assert len(_al) == 1 and "week" in _al[0][-1], _al
+_b["tiles"][0]["stale"] = False; _b["tiles"][0]["at"] = time.time(); (_p.Path(R.RUNS) / "board.json").write_text(_j.dumps(_b), encoding="utf-8")
+_real_tile_age(); assert len(_al) == 1 and W._ta["keys"] == "", "fresh tiles: no alarm, and the set is cleared"
+print("tile_age_tick ok")
