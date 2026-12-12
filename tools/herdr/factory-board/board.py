@@ -825,13 +825,24 @@ def _work(gh, working, ready, held):
         out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX]}
     return {"total": len(op), "parts": out}, part_of
 
+IDLE_HE = (("core limit", "מגבלת משימות הליבה הושגה"), ("start failed", "ההתחלה נכשלה"), ("no ready", "אין משימה מוכנה"), ("budget", "תקציב השבוע לא מספיק"), ("stop", "המווסת עצר עבודה חדשה"), ("paused", "ההפעלה מושהית"))
+
+def _idle_he(cause):
+    """#3728: the runner pass's idle cause is English text; the owner sees a short Hebrew phrase (a known cause by its key words, else a neutral line), never the English."""
+    c = str(cause or "").lower()
+    return next((he for key, he in IDLE_HE if key in c), "הריצה האחרונה לא התחילה עבודה")
+
 def _why_no_worker(runs, now, plan, counts, work):
-    """#3397: the ONE call site of 'why no more workers' (#3373 writes the real reason and replaces the body of this function). Today: the runner pass's idle cause."""
-    w, a = counts.get("working"), counts.get("allowed")
+    """#3397: the ONE call site of 'why no more workers'. #3728: names a reason from the lane state and the runner pass whenever one exists; 'unknown' only when every source is unknown."""
+    w, a, cs = counts.get("working"), counts.get("allowed"), counts.get("can_start")
     if w is not None and a is not None and w >= a: return "אין עוד: כל הנתיבים המותרים תפוסים."
-    if counts.get("can_start") == 0: return "אין עוד: אין משימה מוכנה להתחלה."
+    if cs == 0: return "אין עוד: אין משימה מוכנה להתחלה."
     p = _pass(runs)
-    if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {p['idle_cause']}."
+    if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])}."
+    if w is not None and a is not None and cs:
+        since = f": מאז {_when(p['at'], now)}" if p else ""
+        return f"אין עוד: הנתיבים פנויים והריצה לא התחילה עבודה{since}."
+    if p and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])} (נכון ל־{_when(p['at'], now)})."
     return "למה אין עוד: הסיבה עדיין לא ידועה."
 
 RULE_HE = (("budget zero", "תקציב השבוע לא מספיק: אין עובדים חדשים עד החזרה האוטומטית"), ("ci gate", "שער ה־CI: המצב הרע הוריד נתיבים"), ("behind", "מאחורי הקצב, נוספו נתיבים"), ("pace", "בלם הקצב היומי"), ("use it or lose it", "ניצול התקציב שנשאר"),
@@ -1012,17 +1023,47 @@ def _tiles(runs, now, c):
     else:
         pr = (c["plan"] or {}).get("projected")
         why = "הקצב לא ידוע" if pr is None else f"בקצב (צפי {pr}% באיפוס)" if pr <= 100 else f"מעל הקצב (צפי {pr}% באיפוס)"
+        ra_min = u.get("read_age_min")
+        if ra_min is not None: why += f"; הקריאה בת {_age_text(ra_min * 60)}"      # #3728: the tile says how old the reading is
         out.append(_known("week", round(u["week"]), why, c["at_usage"]))
     return [_fresh_or_unknown(t, now) for t in out]
 
 TILE_FRESH_S = 900       # #3546: while the factory is on, no tile number is older than 15 min: an older source says "unknown since <time>", never the old value as current
 TILE_SOURCE_HE = {"needs_you": "קובץ המפקח", "workers": "שורת הנתיבים", "can_start": "שורת הנתיבים", "done_today": "קריאת GitHub", "health": "מקורות הבריאות", "week": "קריאת השימוש"}
 
-def _fresh_or_unknown(t, now):
-    if t["unknown"] or t.get("at") is None or now - t["at"] <= TILE_FRESH_S: return t
-    return _unknown(t["key"], TILE_SOURCE_HE.get(t["key"], t["key"]), t["at"])
+def _tile_limit(key): return USAGE_READ_MAX_MIN * 60 if key == "week" else TILE_FRESH_S
 
-def build(runs, now=None, alive=None, windows=None, prev_health=None):
+def _fresh_or_unknown(t, now):
+    """#3602 (owner 12 Dec, over #3546): a source older than its limit keeps its LAST value on the tile, marked `stale` (the view shows the value with its age); 'no data' only when there never was a value."""
+    if t["unknown"] or t.get("at") is None or now - t["at"] <= _tile_limit(t["key"]): return t   # #3728: the week tile uses the usage reading's own limit
+    return {**t, "stale": True}
+
+def _last_of(t):
+    """#3602: the last value a tile had: a known tile's own value (stale or not), or the `last` an unknown tile carries. None = there never was one."""
+    if not isinstance(t, dict): return None
+    if not t.get("unknown") and t.get("value") is not None and isinstance(t.get("at"), (int, float)): return {k: t.get(k) for k in ("value", "why", "at", "at_local")}
+    l = t.get("last")
+    return l if isinstance(l, dict) and l.get("value") is not None and isinstance(l.get("at"), (int, float)) else None
+
+def carry_last(tiles, prev):
+    """#3602: an unknown tile (its source is gone or too old) gets `last` = the last value the PREVIOUS board.json had for it, so the view can show it with its age."""
+    pb = {x.get("key"): x for x in prev or [] if isinstance(x, dict)}
+    for t in tiles:
+        l = _last_of(pb.get(t["key"])) if t.get("unknown") else None
+        if l: t["last"] = l
+    return tiles
+
+def stale_tiles(b, now):
+    """#3602: [(key, age_s)] of the tiles whose source is older than its limit (TILE_FRESH_S): a stale value, or an unknown tile (age since its source was last written; no time = skipped).
+    The watchdog raises ONE alarm per change of this list; the tile itself keeps the last value and its age."""
+    out = []
+    for t in (b or {}).get("tiles") or []:
+        if not isinstance(t, dict): continue
+        at = t.get("at") if isinstance(t.get("at"), (int, float)) else (t.get("last") or {}).get("at")
+        if (t.get("stale") or t.get("unknown")) and isinstance(at, (int, float)) and now - at > _tile_limit(t.get("key")): out.append((t.get("key"), int(now - at)))
+    return out
+
+def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S)
     reg = _registry(); base = _base_url(reg)
@@ -1044,7 +1085,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
         ages = [a for a in (read - ts[-1] if ts else None, None if local is None else now - local) if a is not None]
         merged = {"last_age_s": max(0, int(min(ages))) if ages else None,
                   "last24": sum(1 for t in ts if now - 86400 <= t <= now), "prev24": _prev(ts, now)}
-    usage = _src(runs, "usage.json", now, "at")
+    usage = _src(runs, "usage.json", now, "at", USAGE_READ_MAX_MIN * 60)   # #3728: the same limit as the usage health row
     insp = _src(runs, "inspector_mod.json", now, "at", LOOP_STALE_S)
     ci = _src(runs, "main_ci.json", now, "at", LOOP_STALE_S)
     rate = (gh or {}).get("rate") or {}
@@ -1105,6 +1146,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
                                "health": health, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
+    tiles = carry_last(tiles, prev_tiles)   # #3602: the last known value of a tile that is unknown now
     for r in running or []: r["since"] = _lock_since(runs, r["n"])   # #3404: the panel row says how long a task has run (the PC lock's start; a cloud lane has none = None)
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
@@ -1181,9 +1223,9 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
         import board_topics as BT
         BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
     except Exception: pass
-    try: prev = json.loads(out.read_text(encoding="utf-8")).get("health")
-    except Exception: prev = None
-    b = build(runs, now, alive, windows, prev if isinstance(prev, list) else None)
+    try: old = json.loads(out.read_text(encoding="utf-8")); prev, prev_t = old.get("health"), old.get("tiles")
+    except Exception: prev, prev_t = None, None
+    b = build(runs, now, alive, windows, prev if isinstance(prev, list) else None, prev_t if isinstance(prev_t, list) else None)
     body = json.dumps(_strip(runs, _name_gap(out, b)), ensure_ascii=False)
     tmp.write_text(body, encoding="utf-8"); os.replace(tmp, out)
     try:   # #3398: the view reads the mirror in its own folder (a file watch on a folder that holds only this file)

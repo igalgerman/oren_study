@@ -105,20 +105,32 @@ function freshness(b, now) {   // -> 'טרי' | 'הנתון הישן ביותר:
 // 1. the six tiles, from the ONE snapshot (board.py `tiles`: value + why + source time). Hover = the why + the age of the number.
 const TILE_DEF = [['needs_you', 'needs', 'דורש אותך', 'bell'], ['workers', 'workers', 'עובדים', 'work'], ['can_start', 'start', 'אפשר להתחיל', 'play'],
   ['done_today', 'done', 'הסתיימו היום', 'check'], ['health', 'health', 'בריאות', 'heart'], ['week', 'week', 'שבוע', 'meter']]
+// #3602 (owner 12 Dec): a tile never says 'no data' while it ever had a value. A tile whose source is old shows its LAST value in the grey 'mute' tone with its age
+// (`stale`: the value is kept, or `last` on an unknown tile); 'אין נתון' only when there never was a value. The label sits on its own row and must fit the tile (labelFits).
+export const TILE_W = 96, TILE_PAD = 8, LABEL_SIZE = 11.5
+export const labelFits = (label, size = LABEL_SIZE, width = TILE_W - 2 * TILE_PAD) => [...String(label)].length * size * 0.55 <= width   // 0.55 em per Hebrew letter (sans fonts average 0.5): a cautious estimate; three tiles + gaps = 304 px in the 320 px dock
 function tilesOf(b, now) {
   const by = new Map((Array.isArray(b.tiles) ? b.tiles : []).map(x => [x.key, x]))
   const cn = b.counts || {}
   return TILE_DEF.map(([src, key, label, icon]) => {
-    const t = by.get(src), known = t && !t.unknown && t.value != null
+    const t = by.get(src)
+    const last = t && t.unknown && t.last && t.last.value != null && isN(t.last.at) ? t.last : null
+    const known = t && !t.unknown && t.value != null
+    const old = known ? t.stale === true || (isN(t.at) && now - t.at > 900) : !!last      // a stale value, or the last value of an unknown tile
+    const s = known ? t : last ? { ...t, ...last, unknown: false } : null
     const o = { key, label, icon, value: 'אין נתון', tone: 'unknown', sub: '', hover: hov(now, t && t.at, t ? t.why : `${label}: אין נתון בתמונת המצב`), opens: ['needs', 'workers', 'start', 'health'].includes(key) ? key : null }   // a click opens a list only where there is a list; done and week have just their hover
-    if (!known) return { ...o, icon: 'q' }
-    const v = t.value
-    if (key === 'needs') return { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain', sub: v > 0 ? 'ממתינות' : 'שום דבר' }
-    if (key === 'workers') return { ...o, value: isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}` : String(v), tone: 'run', sub: 'רצים' }
-    if (key === 'start') return { ...o, value: String(v), tone: v > 0 ? 'done' : 'plain', sub: 'מוכנות' }
-    if (key === 'done') return { ...o, value: String(v), tone: 'done', sub: 'מוזגו' }
-    if (key === 'health') return typeof v === 'number' ? { ...o, icon: 'warn', value: String(v), tone: 'stuck', sub: v === 1 ? 'בעיה אחת' : `${v} בעיות` } : { ...o, value: 'תקין', tone: 'done', sub: 'הכול עובד' }
-    return { ...o, value: `${v}%`, tone: 'plain', sub: 'מהתקציב' }   // the week is never red (#1116)
+    if (!s) return { ...o, icon: 'q' }
+    const v = s.value
+    let r
+    if (key === 'needs') r = { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain', sub: v > 0 ? 'ממתינות' : 'שום דבר' }
+    else if (key === 'workers') r = { ...o, value: !old && isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}` : String(v).replace(/^(\d+) מתוך (\d+)$/, '$1/$2'), tone: 'run', sub: 'רצים' }
+    else if (key === 'start') r = { ...o, value: String(v), tone: v > 0 ? 'done' : 'plain', sub: 'מוכנות' }
+    else if (key === 'done') r = { ...o, value: String(v), tone: 'done', sub: 'מוזגו' }
+    else if (key === 'health') r = typeof v === 'number' ? { ...o, icon: 'warn', value: String(v), tone: 'stuck', sub: v === 1 ? 'בעיה אחת' : `${v} בעיות` } : { ...o, value: 'תקין', tone: 'done', sub: 'הכול עובד' }
+    else r = { ...o, value: `${v}%`, tone: 'plain', sub: 'מהתקציב' }   // the week is never red (#1116)
+    if (!old) return r
+    const age = ageHe(Math.max(0, now - s.at))
+    return { ...r, tone: 'mute', sub: age, hover: hov(now, s.at, s.why, `הנתון ישן: זה הערך האחרון שנקרא, ${age}`) }
   })
 }
 

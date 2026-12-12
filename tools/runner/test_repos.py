@@ -22,6 +22,8 @@ class Fake:
             if needle in self.calls[-1]: return 0, json.dumps(out)
         return 0, "[]"
 
+CONSOLE_SITE_FILES = {"tools/runner/console_copy.py", "tools/owner_scripts/3730_console_project.py", "tools/console/worker_part.js", "tools/console/deploy.py", ".github/workflows/console-deploy.yml",
+                      "tools/console/make_console_worker.py", "tools/owner_scripts/registry.json"}   # by PATH, not by bare name (a same-named file elsewhere is still checked)
 # ---- the config names, repo = INFRA, no hardcoded name anywhere else (rename readiness)
 def test_no_hardcoded_repo():
     names = {I, G, repos.DATA, I.split("/")[1], G.split("/")[1], repos.DATA.split("/")[1], "sw-factory", "learn-quest", "family-vault"}
@@ -31,6 +33,7 @@ def test_no_hardcoded_repo():
         for f in root.rglob("*"):
             if not f.is_file() or ".runs" in f.parts or "node_modules" in f.parts or f.suffix in (".png", ".pyc", ".ico", ".jpg"): continue
             if "split" in f.relative_to(ROOT).parts or f.name in ("move_to_data.py", "owner_todo_seed.json"): continue     # the repo-split and data-move tools (and the owner to-do steps that run them) name the repos on purpose
+            if f.relative_to(ROOT).as_posix() in CONSOLE_SITE_FILES: continue     # #3730: "sw-factory" is also the NAME of the console's own Cloudflare Pages project and D1 database (not a repo): these files name it on purpose
             if f.name == "config.toml" or (f.name.startswith("test_") and f.name != "test_garden.py") or f.name == "gh_cache.json": continue     # config = the one place; tests hold fake data
             try: text = f.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError): continue

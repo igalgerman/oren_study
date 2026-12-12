@@ -1,5 +1,5 @@
 // node test_board.mjs : synthetic fixtures, no network (#1119)
-import { layout, STALE_S, visual, visualStats, ageHe } from './board.js'
+import { layout, STALE_S, visual, visualStats, ageHe, labelFits, TILE_W } from './board.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -49,6 +49,25 @@ const LATIN = /[A-Za-z]/
 const CONSOLE_ICONS = [...readFileSync(new URL('../../console/console_page.html', import.meta.url), 'utf8').matchAll(/<symbol id="i-(\w+)"/g)].map(m => m[1])
 
 // ---- #3404: the screen, block by block
+t('3602: a tile never says no data while it ever had a value: a stale value or the last value of an unknown tile is shown grey with its age; no data only when there never was one', () => {
+  const old = now - 7200
+  const stale = L({ ...full, tiles: full.tiles.map(x => x.key === 'week' ? { ...x, stale: true, at: old } : x) })
+  const w = tile(stale, 'week'); assert.equal(w.value, '62%'); assert.equal(w.tone, 'mute'); assert.equal(w.sub, 'לפני 2 שעות'); assert.ok(w.hover.includes('הנתון ישן'), w.hover)
+  const lastKnown = L({ ...full, tiles: full.tiles.map(x => ({ ...x, value: null, unknown: true, why: 'לא ידוע מאז 12:00: אין נתון', last: { value: x.key === 'workers' ? '2 מתוך 3' : 7, why: 'הערך האחרון', at: old, at_local: '12:00' } })) })
+  assert.deepEqual(lastKnown.tiles.map(x => x.value), ['7', '2/3', '7', '7', '7', '7%'], 'every tile shows its last value'); assert.ok(lastKnown.tiles.every(x => x.tone === 'mute' && x.sub === 'לפני 2 שעות' && x.icon !== 'q'))
+  const none = L({ ...full, tiles: full.tiles.map(x => ({ ...x, value: null, unknown: true })) })
+  assert.ok(none.tiles.every(x => x.value === 'אין נתון' && x.tone === 'unknown'), 'no value ever = no data')
+  // the walk: every tile of every board shape that has a value (fresh, stale, last) must show it; the list of empty ones is the failure
+  const shapes = { fresh: full, stale: { ...full, tiles: full.tiles.map(x => ({ ...x, stale: true, at: old })) }, last: lastKnown && { ...full, tiles: full.tiles.map(x => ({ ...x, value: null, unknown: true, last: { value: 4, why: 'x', at: old } })) } }
+  const empty = []; for (const [name, b] of Object.entries(shapes)) for (const x of L(b).tiles) if (x.value === 'אין נתון') empty.push(`${name}:${x.key}`)
+  assert.deepEqual(empty, [], 'tiles empty while a value exists: ' + empty.join(', '))
+})
+t('3602: tile labels fit their box: no label spills over the tile edge (the walk fails with the list of tiles whose label is too wide)', () => {
+  const tooWide = L().tiles.filter(x => !labelFits(x.label)).map(x => x.key)
+  assert.deepEqual(tooWide, [], 'labels too wide for a ' + TILE_W + ' px tile: ' + tooWide.join(', '))
+  assert.equal(labelFits('הסתיימו היום'), true); assert.equal(labelFits('תווית ארוכה מאוד שלא נכנסת בקופסה'), false, 'the check can fail')
+  assert.ok(3 * TILE_W + 2 * 8 <= 320, 'three tiles and their gaps fit the 320 px dock')
+})
 t('3404: the first screen has the seven blocks in order: header, six tiles, strip, Needs you, Working now, All open tasks, Health', () => {
   const l = L()
   assert.equal(l.view, 'fresh'); assert.equal(l.header.title, 'המפעל'); assert.equal(l.header.fresh, 'נתונים 14:05, טרי')
@@ -411,7 +430,7 @@ await (async () => {
     const hdr = v.render().kids.find(k => k.kids.some(c => c._id === 'factory-menu'))
     assert.equal(hdr.kids[0]._id, 'factory-menu', 'menu button on the left (first)'); assert.deepEqual(texts(hdr.kids[hdr.kids.length - 1]), [visual(l.header.title)], 'title on the right (last)')
     const tilesRow = (function f(e) { return e && typeof e === 'object' ? ((e.kids || []).length === 6 && e.calls.some(c => c[0] === 'flex_wrap') ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
-    assert.deepEqual(tilesRow.kids.map(k => texts(k)[1]), l.tiles.map(x => visual(x.label)), 'six tiles in source order'); assert.ok(tilesRow.calls.some(c => c[0] === 'flex_row_reverse'), 'first tile on the right')
+    assert.deepEqual(tilesRow.kids.map(k => texts(k)[0]), l.tiles.map(x => visual(x.label)), 'six tiles in source order'); assert.ok(tilesRow.calls.some(c => c[0] === 'flex_row_reverse'), 'first tile on the right')
     assert.deepEqual(tilesRow.kids.map(k => k._id).filter(Boolean), l.tiles.filter(x => x.opens).map(x => 'tile-' + x.key))
     const rowOf = (needle) => (function f(e) { return e && typeof e === 'object' ? (e.calls.some(c => c[0] === 'flex_row_reverse') && texts(e).includes(visual(needle)) && e.kids.length >= 2 ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
     assert.ok(rowOf('Calm the board (#101)') && rowOf('בדיקות הענף הראשי'), 'rows run right to left')

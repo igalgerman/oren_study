@@ -2259,6 +2259,18 @@ def lane_count_tick():
                     paused=lambda: R.pause_why(R.refusal_state(), time.time()),
                     open_prs=None if not c else len([p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]))      # #3402: the sample's PR count; #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
 
+_ta = globals().get("_ta") or {"keys": ""}   # survives reload_self (a reload must not tell the same stale tiles again)
+def tile_age_tick():
+    """#3602: a panel tile whose source is older than its limit raises ONE alarm per change of the stale set (the tile itself keeps the last value and says its age)."""
+    sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board")) if str(R.ROOT / "tools" / "herdr" / "factory-board") not in sys.path else None
+    import board; importlib.reload(board)
+    try: b = json.loads((R.RUNS / "board.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return
+    stale = board.stale_tiles(b, time.time()); keys = ",".join(k for k, _ in stale)
+    if keys == _ta["keys"]: return
+    _ta["keys"] = keys
+    if stale: alarm("TILE-STALE", "tiles", "WATCHDOG (#3602): panel tiles with a source older than its limit: " + ", ".join(f"{k} ({int(a / 60)} min)" for k, a in stale) + ". The tiles show the last value with its age.", info=True, every=60)
+
 _ualarm = {"last": 0.0}
 def usage_alarm_tick():
     """#710: every 5 min the usage alarms (UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED): watchdog tell + owner push, once per rule per 3 h."""
@@ -2294,6 +2306,16 @@ def ramp_check_tick():
     ramp_check.run(time.time(), gv, live_idle_data(), say, lambda why: AG.maybe_start(gv, time.time(), force=why) if R.CFG.get("ai_governor", False) else None, dec_at)
 
 _useit = {"last": 0.0, "st": {}}
+_urep = {"st": {}}
+def usage_repair_tick(usage, now):
+    """#3749: the usage read repairs itself. Judged by checked_at (usage_repair.read_at_of), never read_at: stale over 30 min -> write .runs/usage_reread.request
+    (the panel reader honours it), at most 3 asks 5 min apart, then ONE alarm USAGE-READ-STUCK; a fresh read clears it. Called by use_it_tick (own step, #445)."""
+    import usage_repair as UR; importlib.reload(UR)
+    action, st = UR.step(usage if usage else None, now, _urep["st"])
+    _urep["st"] = st
+    if action == "retry": UR.ask(R.RUNS, now, st); log(f"usage read stale: re-read asked ({st.get('asks')}/{UR.ASKS})")
+    elif action == "alarm": alarm("USAGE-READ-STUCK", "usage", "ALARM: " + UR.why(st) + "; asked the reader 3 times, still no new read")
+    return action
 _cig = {"last": 0.0, "hour": 0, "idle": None}
 def ci_gate_tick():
     """#2358: every 5 min the CI/merge-backlog signals (.runs/ci_signals.json; the runner's governor reads them), the alarms (cap older than 6 h, lanes far
@@ -2345,7 +2367,9 @@ def use_it_tick():
         try: return json.loads((R.RUNS / n).read_text(encoding="utf-8"))
         except (OSError, ValueError): return {}
     gv, usage, live = rj("governor.json"), rj("usage.json"), live_idle_data()
-    read_at = R._ts(usage.get("at")) if usage.get("at") is not None else None
+    import usage_repair as UR
+    read_at = UR.read_at_of(usage)     # #3749: checked_at (the reader's last good read), an older file: its write time; never read_at
+    usage_repair_tick(usage, now)
     st = _useit["st"]
     if live and use_it.window(gv, now, live[0], R.CFG):
         try: (R.RUNS / "use_it_owner.json").write_text(json.dumps({"until": now + 120}), encoding="utf-8")
@@ -2941,7 +2965,7 @@ except Exception: _BUDGET = {"default_s": 20, "steps": {}}
 def budget_of(name): return _BUDGET.get("steps", {}).get(name, _BUDGET["default_s"])
 def over_budget(): return sorted(((n, v) for n, v in _times.items() if v > budget_of(n)), key=lambda kv: -kv[1])
 
-FAST_STEPS = (("lane_count_tick", lane_count_tick), ("board_tick", board_tick))   # #3747
+FAST_STEPS = (("lane_count_tick", lane_count_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick))   # #3747, #3748
 
 if __name__ == "__main__":
     main()

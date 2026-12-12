@@ -10,6 +10,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
   fam-switch-on (#2785: the marker file fam_switch_on in the private folder exists)
+  console-own-site (#3730: console.json points to the console's own site AND >= 1 phone has notifications on there; a count, never a key)
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
   canary-cookie (#3151: the private folder's canary_cookie holds the test device's cookie; present / missing only)
   app-key-present (#2634: the file named by github_app_key in the config exists and is a PEM private key; present / missing only)
@@ -168,6 +169,12 @@ def run_check(check, repo, ctx):
             return None if p.returncode or not p.stdout.strip().isdigit() else since > int(p.stdout.strip())
         if name == "drop-key-stored":  # #2420: the marker file that 2415_drop_key.py writes exists
             return (Path(__import__("playlog").HOME) / "drop_key_stored").is_file()   # the private data folder, as tools/playlog.py
+        if name == "console-own-site":  # #3730: console.json points to the console's own site (old address kept as old_url) AND the owner turned notifications on THERE (>= 1 subscription on the new site: he opened the new address on his phone); a count only, never a key; the new site unreadable = stays open
+            try: c = json.loads(CM.CONF.read_text(encoding="utf-8"))
+            except (OSError, ValueError): return False
+            if not (c.get("old_url") and c.get("url") and c["old_url"].rstrip("/") != c["url"].rstrip("/")): return False
+            code, d = CM.http("GET", c["url"].rstrip("/") + "/api/console/push-count", c.get("read_key") or "")
+            return int(d.get("n") or 0) >= 1 if code == 200 and isinstance(d, dict) else None
         if name == "fam-switch-on":  # #2785: the marker file that 2785_fam_switch.py writes (and removes on --off) exists
             return (Path(__import__("playlog").HOME) / "fam_switch_on").is_file()
         if name == "cf-read-token":  # #2635: the file the owner script saves holds something that looks like a token (the value is never read out)
@@ -310,7 +317,7 @@ def merge_ok_items(project=None):
 
 # ---------- #2469: the merge-OK cards as ONE batched list at fixed Israel hours (the gate and who approves stay as they are) ----------
 MERGE_OK_SLOTS = (9, 13, 17, 21)
-CARD_RE = re.compile(r"PR #(\d+) - (.*?)\. בדיקה", re.S)
+CARD_RE = re.compile(r"PR #(\d+) - (.*?)\. (?:בדיקה|סקירת הקוד:)", re.S)      # #3500: the review is named 'סקירת הקוד' now; cards posted before say 'בדיקה עצמאית'
 
 def merge_ok_slots(cfg):
     """Hours (Israel) of the batched list: config `merge_ok_slots = "9,13,17,21"`; bad value -> the default."""

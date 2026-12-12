@@ -289,9 +289,9 @@ const issueRow=(x,extra)=>'<section class="row t"><div class="ln"><bdi>#'+x.n+'<
 const cnt=v=>v==null?'?':v;/* #3397: an unknown count is '?', never 0 */
 /* #1982 the Dot sync state as ONE Hebrew line (the PC's text is English: 'Dot sync: last sync N min ago, <state>' + ' | STALE: <why>'); red and 'תקוע' when it is stale, never the raw English */
 function dotLine(t){
- const m=String(t).match(/last sync (\d+) min ago/),ago=m?': לפני '+m[1]+' דק׳':'';
+ const m=String(t).match(/last sync (\d+) min ago/),jn=/last sync just now/.test(t),ago=m?': לפני '+m[1]+' דק׳':jn?': עכשיו':'';
  if(/STALE/.test(t))return '<p class="bad" id="dot">הסנכרון עם <bdi>Dot</bdi> תקוע'+ago+'</p>';
- return '<p class="sm" id="dot">סנכרון עם <bdi>Dot</bdi>: '+(m?'לפני '+m[1]+' דק׳':/none yet/.test(t)?'עוד לא היה':'לא ידוע')+'</p>';
+ return '<p class="sm" id="dot">סנכרון עם <bdi>Dot</bdi>: '+(m?'לפני '+m[1]+' דק׳':jn?'עכשיו':/none yet/.test(t)?'עוד לא היה':'לא ידוע')+'</p>';
 }
 function drawWorkers(app){
  const d=nowD;
