@@ -22,7 +22,7 @@ def go(body, h, ran, alarms=None, sender=DOT, out="owner worker #77 started: her
     def run(cmd, timeout=None): ran.append(cmd); return 0, out
     return X.execute(body, rid="req-1", home=h, clock=lambda: now[0], alarm=(alarms if alarms is not None else []).append, sender=sender, channel=CH, thread=TS, run=run, owner_said=(lambda q: said) if said is not None else None)
 
-TASK = 'DO make the start screen button bigger "please make the start button bigger"'
+TASK = 'DO make the start screen button bigger "please make the start screen button bigger"'
 
 # 1. switch off (no file): refused with the reason, one audit line, no worker
 h = home(); ids(h); ran = []
@@ -40,7 +40,7 @@ def one_line(label, h, body, ran, **kw):
 h = home(); ids(h); switch(h, on=True, daily_cap=2); ran = []
 r = go(TASK, h, ran); assert r[0] == "ok" and "#77" in r[1], r
 cmd = ran[0]; assert "owner_task.py" in " ".join(cmd) and "start" in cmd and "--via" in cmd and cmd[cmd.index("--via") + 1] == "dot", cmd
-assert "--quote=please make the start button bigger" in cmd and "--relay-switch" in cmd and f"--user={DOT}" in cmd and f"--thread={TS}" in cmd and f"--order-thread={TS}" in cmd, cmd
+assert "--quote=please make the start screen button bigger" in cmd and "--relay-switch" in cmd and f"--user={DOT}" in cmd and f"--thread={TS}" in cmd and f"--order-thread={TS}" in cmd, cmd
 assert cmd[-2:] == ["--", "make the start screen button bigger"], cmd
 assert DO.pending(h) == {"77": {"channel": CH, "thread": TS, "rid": "req-1", "at": now[0]}}, DO.pending(h)
 assert audit(h)[-1]["result"] == "started"
@@ -143,6 +143,12 @@ for said_ in (False, None):
     one_line("unverified quote", h, TASK, ran, said=said_)
 assert audit(h)[-1]["why"] == "quote not verified" and DO.used(h, now[0]) == 0 and DO._verified(h) == {} and DO.pending(h) == {}
 assert X.execute(TASK, rid="r", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=lambda c, t=None: 1 / 0, owner_said=lambda q: 1 / 0)[0] == "no", "a failing check is a refusal"
+# #3353 fix round: the task itself must be the owner's own recent message
+for label, body in (("one-word quote", 'DO make the start button bigger "yes"'), ("two-word quote", 'DO bigger "bigger please"'),
+                    ("quote lacks the task", 'DO make the start button bigger "please make the screen nicer today"')):
+    ran = []; n = len(audit(h)); r = go(body, h, ran, said=True)
+    assert r[0] == "no" and r[1].startswith("refused:") and "quote" in r[1] and not ran and len(audit(h)) == n + 1 and "bigger" not in json.dumps(audit(h)[-1]), (label, r)
+ran = []; assert go('DO make the start button bigger "Please make the start button bigger now"', h, ran, said=True)[0] == "ok" and ran, "quote holds the task: accepted"
 # the plain-word deny list (DO only)
 for t_ in ("change the settings of the game", "approve the pr", "open the approval gate", "אשר את זה", "שנה הגדרות"):
     one_line("plain word", h, f'DO {t_} "q"', ran)
@@ -181,10 +187,10 @@ for on in (False, True):
     h = home(); ids(h); sw = switch(h, on=on, daily_cap=1); ran = []; replies, sent = [], []
     br = B.Bridge(OWNER, send=lambda r_, m: sent.append((r_, m)) or 0, flag=lambda *a: None, names=["Dummy"], clock=lambda: 1000.0, roy_id=DOT,
                   reply=lambda ch, th, t: replies.append((ch, th, t)))
-    br.history = lambda ch, limit=200: [{"user": OWNER, "ts": "1699999999.000100", "client_msg_id": "c-1", "text": "bigger button please, thanks"}] if on else []
+    br.history = lambda ch, limit=200: [{"user": OWNER, "ts": "1699999999.000100", "client_msg_id": "c-1", "text": "please make the start button bigger, thanks"}] if on else []
     br.roy_channels = lambda: {CH}; br.tiers = TI.Tiers(h, {"owner": OWNER, "dot": DOT, "roy": DOT}, alarm=lambda m: None, clock=lambda: 1000.0)
     br.dot_run = lambda body, rid=None, **kw: X.execute(body, rid=rid, home=h, clock=lambda: now[0], alarm=lambda m: None, run=lambda c, t=None: (ran.append(c) or (0, "owner worker #88 started: herdr tab owner-task-88")), **kw)
-    br.handle({"envelope_id": "E1", "type": "events_api", "payload": {"event": {"type": "message", "user": DOT, "text": 'ROY REQUEST do0001 DO make the start button bigger "bigger button please"', "channel": CH, "ts": TS}}})
+    br.handle({"envelope_id": "E1", "type": "events_api", "payload": {"event": {"type": "message", "user": DOT, "text": 'ROY REQUEST do0001 DO make the start button bigger "please make the start button bigger"', "channel": CH, "ts": TS}}})
     assert len(replies) == 1 and replies[0][:2] == (CH, TS), replies
     if on: assert replies[0][2].startswith("FACTORY OK do0001 owner worker #88 started") and ran and DO.pending(h)["88"]["thread"] == TS, replies
     else: assert replies[0][2].startswith("FACTORY NO do0001") and "switch" in replies[0][2] and not ran and not sent, (replies, sent)
@@ -198,6 +204,10 @@ for label, m in (("the Dot's own post", {**m0, "user": DOT}), ("owner account vi
                  ("a ROY REQUEST line", {**m0, "text": 'ROY REQUEST xid01 DO make the start button bigger "make the start button bigger"'})):
     assert not mk([m]).owner_said(CH, "make the start button bigger", TS), label
 assert not mk([m0]).owner_said(CH, "", TS) and not mk([]).owner_said(CH, "x", TS)
+# #3353 fix round: the owner's message must be at most 10 minutes old
+assert B.Bridge.OWNER_SAID_WINDOW == 600
+assert mk([{**m0, "ts": "1699999500.000100"}]).owner_said(CH, "make the start button bigger", TS), "9 min 20 s old: accepted"
+assert not mk([{**m0, "ts": "1699999300.000100"}]).owner_said(CH, "make the start button bigger", TS), "older than 10 minutes: refused"
 b = mk([m0]); b.history = None; assert not b.owner_said(CH, "make the start button bigger", TS)
 print("test_dot_do bridge: OK")
 

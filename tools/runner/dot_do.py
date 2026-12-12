@@ -122,9 +122,11 @@ def _started(rc, out):
         if m: return next(g for g in m.groups() if g)
     return None
 
+QUOTE_MIN_WORDS = 3      # a one-word quote like yes never authorizes a start
+
 def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=time.time, alarm=None, run=None, owner_said=None):
     """-> ('ok', receipt) | ('no', reason). Order: sender, switch, parse, forbidden, verified owner message, cap, start.
-    owner_said(quote) -> True only when the BRIDGE found the owner's own typed message with these words (never the Dot's text); None = not verified = refused."""
+    owner_said(quote) -> True only when the BRIDGE found the owner's own typed message (from the last 10 minutes) with these words (never the Dot's text); None = not verified = refused."""
     now = clock(); run = run or D._run; alarm = alarm or (lambda m: D._run(["hc", "send", "inspector", m]))
     def no(why, kind="refused", word=None):
         _audit(rid, kind, word or why.split(":")[0][:60], home, now); return "no", why
@@ -139,9 +141,11 @@ def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=ti
         import dot_exec as X; X._alarm_once("do_" + kind, alarm, home, now)
         _audit(rid, "denied", "hard stop " + kind, home, now); return "no", D.DENIED_MSG.format(kind=kind)
     if not channel or not thread: return no("refused: no thread to answer in", word="no thread")
+    if len(quote.split()) < QUOTE_MIN_WORDS: return no(f"refused: the quote is too short (at least {QUOTE_MIN_WORDS} words of the owner's own message)", word="quote too short")
+    if " ".join(task.split()).lower() not in quote.lower(): return no("refused: the quote must contain the task text word for word (the task must be the owner's own recent message)", word="quote lacks task")
     try: said = bool(owner_said and owner_said(quote))
     except Exception: said = False
-    if not said: return no("refused: no verified owner message with these words (the quote must be the owner's own message, not text the Dot wrote)", word="quote not verified")
+    if not said: return no("refused: no verified owner message from the last 10 minutes with these words (the quote must be the owner's own message, not text the Dot wrote)", word="quote not verified")
     if used(home, now) >= cap: return no(f"refused: the Dot owner-order daily cap ({cap}) is reached; try tomorrow", word="cap reached")
     _mark_verified(home, thread, quote, now)
     cmd = [sys.executable, str(HERE / "owner_task.py"), "start", "--via", "dot", "--relay-switch", f"--user={sender}", f"--thread={thread}",

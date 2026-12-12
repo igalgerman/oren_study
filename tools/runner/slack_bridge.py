@@ -367,6 +367,8 @@ class Bridge:
         if key not in ths: ths.append(key); del ths[:-THREADS_MAX]
         self.save()
 
+    OWNER_SAID_WINDOW = 600      # #3353 the owner's message must be at most 10 minutes older than the request
+
     def owner_said(self, channel, quote, before_ts):
         """#3353 True only when the channel history has a message typed by the verified OWNER id (a human message: client_msg_id, no app/bot marker, not edited), posted before the request,
         whose text holds the quote. Text the Dot quotes or writes itself never counts."""
@@ -378,7 +380,7 @@ class Bridge:
                 if ROY_REQ.fullmatch((m.get("text") or "").strip()): continue
                 try: older = float(m.get("ts")) < float(before_ts)
                 except (TypeError, ValueError): continue
-                if not older: continue
+                if not older or float(before_ts) - float(m.get("ts")) > self.OWNER_SAID_WINDOW: continue
                 if q in _flat(m.get("text")).lower(): return True
         except Exception: return False
         return False
