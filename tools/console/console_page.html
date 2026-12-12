@@ -11,8 +11,8 @@
 <link rel="apple-touch-icon" href="/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <style>
-:root{color-scheme:light dark;--bg:#fbf8f1;--card:#fff;--tx:#222;--mut:#666;--ln:#e3ddd0;--need:#b86e00;--needbg:#fff4dc;--ac:#2d7ff9;--ok:#1f7a3a;--bad:#c62828}
-@media(prefers-color-scheme:dark){:root{--bg:#1d1d1f;--card:#2a2a2d;--tx:#eee;--mut:#aaa;--ln:#3c3c40;--need:#f0b45a;--needbg:#3a2f18;--ok:#6cc58a;--bad:#ff8a80}}
+:root{color-scheme:light dark;--okbg:#e4f4e8;--bg:#fbf8f1;--card:#fff;--tx:#222;--mut:#666;--ln:#e3ddd0;--need:#b86e00;--needbg:#fff4dc;--ac:#2d7ff9;--ok:#1f7a3a;--bad:#c62828}
+@media(prefers-color-scheme:dark){:root{--okbg:#1f3626;--bg:#1d1d1f;--card:#2a2a2d;--tx:#eee;--mut:#aaa;--ln:#3c3c40;--need:#f0b45a;--needbg:#3a2f18;--ok:#6cc58a;--bad:#ff8a80}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,Arial,sans-serif;padding:16px;padding-bottom:40px;overflow-x:hidden}
 main{max-width:560px;margin-inline:auto}
@@ -38,7 +38,12 @@ a.strip,button.strip{display:block;width:100%;font:inherit;color:inherit;text-al
 .bars{direction:ltr;display:flex;align-items:flex-end;gap:2px;height:44px;margin:6px 0 0}.bars b{flex:1;background:var(--ac);border-radius:2px 2px 0 0;min-height:3px}.bars b.z{background:var(--ln)}.bars b.off{background:repeating-linear-gradient(45deg,var(--ln),var(--ln) 2px,transparent 2px,transparent 4px)}
 .q,.row{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:10px 0}
 .q.wait{opacity:.5}
-.gate{display:inline-block;background:var(--needbg);color:var(--need);border:1px solid var(--need);border-radius:99px;padding:0 10px;font-size:14px;margin-bottom:4px}
+.kd{display:flex;align-items:center;gap:8px;font-weight:600}.kd .sp{flex:1}
+.pill{background:var(--needbg);color:var(--need);border-radius:99px;padding:0 10px;font-size:14px;font-weight:600;white-space:nowrap}
+.box{border-radius:10px;padding:8px 10px;margin:8px 0;font-size:15px;background:var(--bg);border:1px solid var(--ln)}.box b{display:block;font-size:14px}
+.box.g{background:var(--okbg);border-color:var(--ok)}.box.g b{color:var(--ok)}.box.a{background:var(--needbg);border-color:var(--need)}.box.a b{color:var(--need)}
+.links{display:flex;flex-wrap:wrap;gap:4px 14px}button.link{font:inherit;min-height:44px;background:none;border:0;color:var(--ac);cursor:pointer;padding:0 4px}
+.rc{border-color:var(--ok)}.st2{margin:6px 0;padding-inline-start:22px}
 .tx{margin:2px 0 8px;font-size:18px;overflow-wrap:anywhere}
 .sm{font-size:14px;color:var(--mut)}
 .bt{display:flex;flex-direction:column;gap:8px;margin:8px 0}
@@ -58,7 +63,20 @@ select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10p
 .old{color:var(--need);font-weight:600}.big{font-size:20px;font-weight:600;margin:4px 0}.ln{margin:4px 0;overflow-wrap:anywhere}.mode.on{background:var(--ac);border-color:var(--ac);color:#fff}.bad{color:var(--bad);font-weight:600}.grp{font-size:15px;color:var(--mut);margin:14px 0 2px}.row.t{padding:8px 12px;margin:6px 0}.ctl{display:flex;flex-direction:column;gap:8px;margin:8px 0}
 .jf{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.jf select{flex:1 1 40%;min-width:0}
 .ev{padding:0;margin:6px 0}.ev>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto auto 1fr auto;gap:2px 10px;align-items:center;padding:8px 12px}.ev>summary::-webkit-details-marker{display:none}.ev .tm{font-variant-numeric:tabular-nums;color:var(--mut);font-size:14px}.ev .ty{font-weight:600;white-space:nowrap}.ev .tx{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut);font-size:14px}.ev .wr{font-size:13px;color:var(--mut)}.ev .sv{justify-self:start;font-weight:700;font-size:13px;border:1px solid currentColor;border-radius:99px;padding:0 8px;white-space:nowrap}.ev.error .sv,.ev.critical .sv{color:var(--bad)}.ev.warn .sv{color:var(--need)}.ev .more{padding:0 12px 10px;border-top:1px solid var(--ln)}.ev[open]>summary .tx{white-space:normal}
+/* #3407 the timeline (screen 6 of docs/console/mock.html): five bands on one time axis, left to right, and the card of the tapped moment */
+.tlsec{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:10px 0}.tlsec h2{font-size:18px;margin:0 0 4px}
+.tlsec .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tlsec .chips button{font:inherit;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--ln);background:var(--card);color:var(--tx);cursor:pointer}.tlsec .chips button[aria-pressed=true]{border-color:var(--ac);color:var(--ac);font-weight:700}
+.tlbox{direction:ltr;border-radius:10px;padding:4px 2px}.tlbox svg{display:block;width:100%;height:auto;touch-action:manipulation}.tlbox svg:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.tlbox text{fill:var(--mut);font-size:10px;font-family:inherit}.tlbox .nod{fill:url(#tlh);stroke:var(--mut);stroke-dasharray:3 3;stroke-width:1}.tlbox .hat{stroke:var(--mut);stroke-width:1;opacity:.55}.tlbox text.nt{fill:var(--tx);font-weight:700}
+.tlbox .w{fill:var(--ac)}.tlbox .al{stroke:var(--mut);stroke-width:1.5;stroke-dasharray:3 2}.tlbox .cs{fill:var(--ok)}.tlbox .bk{fill:var(--bad);opacity:.75}.tlbox .mg{fill:var(--ok)}.tlbox .pb{fill:var(--bad);opacity:.85}.tlbox .zw{fill:var(--bad)}
+.tlbox .sel{fill:none;stroke:var(--tx);stroke-width:2;pointer-events:none}.tlbox .hit{fill:transparent;cursor:pointer}
+#tlcard{margin:8px 0;padding:10px 12px;border:1px solid var(--ln);border-radius:12px;background:var(--bg)}.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:15px;margin-top:6px}.kv span{color:var(--mut)}.kv b{text-align:end}
+.lg{display:flex;flex-wrap:wrap;gap:2px 14px;margin:4px 0 0}.lg i.hx{background:repeating-linear-gradient(45deg,var(--mut) 0 1px,transparent 1px 4px);border:1px dashed var(--mut)}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline-end:4px;vertical-align:baseline}
 .fc{border-style:dashed;border-width:2px}.fc h2{font-size:18px;margin:0 0 4px}.fc .it{margin:6px 0;padding-top:6px;border-top:1px solid var(--ln)}
+/* #3406 the switch 'הכול יחד' / 'אחד אחד' (screen 3 of docs/console/mock.html), the progress dashes and the previous / skip row */
+.seg{display:flex;background:var(--ln);border-radius:12px;padding:3px;margin:0 0 12px}.seg button{flex:1;min-height:44px;border:0;border-radius:10px;background:none;color:var(--mut);font:inherit;font-weight:600;cursor:pointer}.seg button[aria-pressed=true]{background:var(--card);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.dash{display:flex;gap:4px;margin:0 0 6px}.dash i{flex:1;height:5px;border-radius:3px;background:var(--ln)}.dash i.on{background:var(--ac)}
+.nav{display:flex;gap:8px;margin:10px 0}.nav .sp{flex:1}.nav button:disabled{opacity:.4;cursor:default}
 #pn{margin-top:18px}
 #st{margin-top:18px;font-size:14px;color:var(--mut)}#st.old{color:var(--need);font-weight:600}
 form#setup label{display:block;margin:10px 0 4px}
@@ -88,12 +106,13 @@ form#setup input{width:100%;font:inherit;min-height:44px;border:1px solid var(--
 </main>
 <script>
 const sorted=/*SORT*/;
-const whyLines=/*WHY*/;      /* #3399 why / why it is his / what it blocks; none = אין סיבה רשומה */
+const facts=/*FACTS*/;      /* #3399/#3405 the card facts: kind, recommendation, why, why it is his, what it blocks; none = אין סיבה רשומה (the same function the chat card uses) */
+const todoQ=/*TODOQ*/;      /* a to-do row shown like a question (the chat card's mapper) */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',pendingCmd=null,at=0,showAll=false,issueFilter='',projFilter='',drafts={},busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={time:'86400',event:'',severity:'',writer:''};
-const FIRST=5,NEEDKEY='נדרש מפתח תשובות (פעם אחת)';
+let recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',pendingCmd=null,at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={time:'86400',event:'',severity:'',writer:''};
+const FIRST=5,NEEDKEY='נדרש מפתח תשובות (פעם אחת)',NOSECRET='מפתח התשובות לא הוגדר בשרת';
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
 const dt=t=>new Date(t).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -112,6 +131,9 @@ async function load(){
  if(r.s===403){LS.del('conRead');setup('המפתח לא נכון');return;}
  if(r.s!==200){loadErr='שגיאה';draw();return;}
  loadErr='';rows=r.j.questions||[];
+ const td=await api('todos?state=all',rk).catch(()=>null);todoErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so */
+ if(!todoErr)rows=rows.concat((td.j.todos||[]).map(todoQ));
+ const live=new Set(rows.filter(q=>q.answered_at==null).map(dkey));for(const k in drafts)if(!live.has(k))delete drafts[k];      /* #3406 a draft of a card that is answered or gone is dropped */
  if(!pushDone){pushDone=true;pushInit();}
  const n=await api('notices',rk).catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
  const nw=await api('now',rk).catch(()=>null);if(nw&&nw.s===200)nowD=nw.j.at?nw.j:null;
@@ -120,25 +142,59 @@ async function load(){
  if(['journal','home'].includes(route()))await loadJournal(rk);/* #3403 the home strip reads the same journal row */
  at=Date.now();draw();
 }
-function openCard(q){
- const rec=q.recommended,opts=(q.options||[]).slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
- const gates=(q.gates||[]).map(g=>String(g).includes('#')?g:'#'+g);
- const gate=gates.length>0;
- const el=document.createElement('section');el.className='q';el.dataset.k=q.key;el.dataset.d=(q.repo||'')+'|'+q.key;
- el.innerHTML=(gate?'<span class="gate">שער מיזוג</span>':'')+'<p class="tx">'+esc(short(q.text_he))+'</p>'+whyLines(q).map(x=>'<p class="sm why">'+esc(x)+'</p>').join('')+
-  ('<div class="bt">'+opts.map(o=>'<button class="o'+(o===rec?' main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'<button class="o" data-other="1">תשובה אחרת</button></div>'+
-  '<div class="free" hidden><textarea rows="2" maxlength="2000" aria-label="תשובה אחרת"></textarea><button class="o send main" data-free="1">שליחה</button></div>')+
-  '<details><summary>פרטים נוספים</summary><p class="full">'+esc(q.text_he)+'</p>'+(gh(q)?'<a href="'+esc(gh(q))+'" target="_blank" rel="noopener"><bdi>'+esc(q.repo)+'#'+q.issue+'</bdi></a>':'')+'</details>'+
-  '<div class="sm">'+(gate?'חוסם: <bdi>'+gates.map(esc).join(', ')+'</bdi> · ':'')+'מחכה '+ago(Date.now()-q.asked_at)+'</div>';
- {const free=el.querySelector('.free');
- el.querySelector('[data-other]').onclick=()=>{free.hidden=false;free.querySelector('textarea').focus();};
+/* #3405 ONE list for questions, merge approvals and to-do steps. A card: kind + wait, plain title, what is asked, the recommendation (green), why, why it is his (amber), what it blocks, buttons (recommended first), 'תשובה אחרת…', 'לא עכשיו', details.
+   In the list it is folded to title + the recommended button + 'עוד'; 'עוד' opens that card in the one-by-one view (#3406). A linked card (#<id>), the one-by-one card and a card with a half-typed answer are always open. 'לא עכשיו' is this browser's own: the card goes to the end of the list for 4 hours, nothing is sent. */
+const SNOOZE_MS=4*36e5,dkey=q=>(q.repo||'')+'|'+q.key;
+const snoozeMap=()=>{try{return JSON.parse(LS.get('conSnooze')||'{}');}catch(e){return {};}};
+const isSnoozed=q=>(snoozeMap()[dkey(q)]||0)>Date.now();
+function snooze(q){const m=snoozeMap(),n=Date.now();for(const k in m)if(m[k]<=n)delete m[k];m[dkey(q)]=n+SNOOZE_MS;LS.set('conSnooze',JSON.stringify(m));
+ if(mode==='one'&&route()!=='card'){const l=openList(sorted(rows,Date.now())),x=l[pos];if(x&&dkey(x)!==dkey(q))oneKey=dkey(x);else{oneKey='';pos=l.length;}}      /* one by one: the next card comes (the snoozed one went to the end) */
+ draw();}
+const isChecking=q=>!!(q.todo&&q.tap_at&&q.check&&!q.missing);
+function openCard(q,full){
+ const f=facts(q),d=dkey(q),rec=q.recommended,opts=(q.options||[]).slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
+ const open=full||!!drafts[d],el=document.createElement('section');el.className='q';el.dataset.k=q.key;el.dataset.d=d;el.dataset.kind=f.kind.k;
+ const sn=isSnoozed(q);
+ let h='<div class="kd"><svg class="ico" aria-hidden="true"><use href="#i-'+f.kind.ic+'"/></svg><span class="kw">'+esc(f.kind.word)+'</span><span class="sp"></span><span class="pill">'+(sn?'לא עכשיו · ':'')+'מחכה '+ago(Date.now()-q.asked_at)+'</span></div><p class="tx">'+esc(f.title)+'</p>';
+ if(open){
+  if(f.asked)h+='<p class="ask">'+esc(f.asked)+'</p>';
+  h+=f.boxes.map(x=>'<div class="box'+(x.c?' '+x.c:'')+'" data-b="'+x.k+'"><b>'+esc(x.l)+'</b>'+esc(x.t)+'</div>').join('');
+  if(q.todo&&(q.steps||[]).length)h+='<ol class="st2">'+q.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol>';}
+ if(q.todo){
+  if(q.missing)h+='<p class="err" data-b="missing">'+esc(q.missing)+'</p>';
+  if(isChecking(q))h+='<p class="sm chk">התקבל, בודק…</p>';else h+='<div class="bt"><button class="o main" data-todo="1">עשיתי, לבדוק</button></div>';
+ }else{
+  const shown=open?opts:opts.filter(o=>o===rec);
+  if(shown.length)h+='<div class="bt">'+shown.map(o=>'<button class="o'+(o===rec?' main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ ':'')+esc(o)+'</button>').join('')+'</div>';}
+ if(open){
+  h+='<div class="links">'+(q.todo?'':'<button class="link" data-other="1">תשובה אחרת…</button>')+((q.todo||!opts.includes('לא עכשיו'))?'<button class="link" data-snooze="1">לא עכשיו</button>':'')+'</div>';
+  if(!q.todo)h+='<div class="free" hidden><textarea rows="2" maxlength="2000" aria-label="תשובה אחרת"></textarea><button class="o send main" data-free="1">שליחה</button></div>';
+  const g=(q.gates||[]).map(x=>String(x).includes('#')?x:'#'+x);
+  h+='<details><summary>פרטים</summary><p class="full">'+esc(q.text_he)+'</p>'+(q.project?'<div class="sm"><bdi>'+esc(q.project)+'</bdi></div>':'')+(g.length?'<div class="sm">חוסם: <bdi>'+g.map(esc).join(', ')+'</bdi></div>':'')+(gh(q)?'<a href="'+esc(gh(q))+'" target="_blank" rel="noopener"><bdi>'+esc(q.repo)+'#'+q.issue+'</bdi></a>':'')+'</details>';}
+ if(!full&&!open)h+='<button class="link" data-fold="1">עוד</button>';
+ el.innerHTML=h;
+ const free=el.querySelector('.free'),oth=el.querySelector('[data-other]');
+ if(oth)oth.onclick=()=>{free.hidden=false;free.querySelector('textarea').focus();};
  el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>answer(q,b.dataset.a,el));
- el.querySelector('[data-free]').onclick=()=>{const v=free.querySelector('textarea').value.trim();if(v)answer(q,v,el);};}
+ const fr=el.querySelector('[data-free]');if(fr)fr.onclick=()=>{const v=free.querySelector('textarea').value.trim();if(v)answer(q,v,el);};
+ const td=el.querySelector('[data-todo]');if(td)td.onclick=()=>answer(q,'done',el);
+ const sz=el.querySelector('[data-snooze]');if(sz)sz.onclick=()=>snooze(q);
+ const fd=el.querySelector('[data-fold]');if(fd)fd.onclick=()=>openOne(q);
+ const ta=el.querySelector('textarea');if(ta)ta.oninput=saveDrafts;
  return el;
 }
-/* #1238 a half-typed free answer survives every redraw (auto-refresh, tab change): text, open box, focus and cursor are kept per question */
+/* the line of an answered card: 'התקבל' at once; a merge card then says מוזג or נדחה (the receipt the watchdog writes) */
+function receiptLine(q){
+ if(q.merge)return sorted([q],Date.now(),1e15).answered[0].line;
+ if(q.todo)return '✓ התקבל · הצעד נסגר'+(q.via==='check'?' (נבדק)':'');
+ return '✓ התקבל: '+q.answer;
+}
+/* #1238 a half-typed free answer survives every redraw (auto-refresh, tab change): text, open box, focus and cursor are kept per question.
+   #3406 it also survives a move between cards (previous / skip) and a reload: the text is kept in this browser (localStorage 'conDrafts'), the card is open again. */
+function loadDrafts(){try{const o=JSON.parse(LS.get('conDrafts')||'{}'),r={};for(const k in o)if(o[k]&&typeof o[k].v==='string')r[k]={v:o[k].v,s:o[k].v.length,e:o[k].v.length,f:false};return r;}catch(e){return {};}}
 function saveDrafts(){document.querySelectorAll('.q').forEach(el=>{const t=el.querySelector('textarea');if(!t)return;const k=el.dataset.d;
- if(t.value||!el.querySelector('.free').hidden)drafts[k]={v:t.value,s:t.selectionStart,e:t.selectionEnd,f:document.activeElement===t};else delete drafts[k];});}
+ if(t.value||!el.querySelector('.free').hidden)drafts[k]={v:t.value,s:t.selectionStart,e:t.selectionEnd,f:document.activeElement===t};else delete drafts[k];});
+ const o={};for(const k in drafts)o[k]={v:drafts[k].v};if(Object.keys(o).length)LS.set('conDrafts',JSON.stringify(o));else LS.del('conDrafts');}
 function restoreDraft(el,k){const d=drafts[k],t=el.querySelector('textarea');if(!d||!t)return;el.querySelector('.free').hidden=false;t.value=d.v;if(d.f){t.focus();try{t.setSelectionRange(d.s,d.e);}catch(e){}}}
 function askKey(q,a,el,msg){
  el.classList.remove('wait');let k=el.querySelector('.keyask');if(k)k.remove();
@@ -147,16 +203,20 @@ function askKey(q,a,el,msg){
  el.appendChild(k);const inp=k.querySelector('input');inp.focus();
  k.querySelector('button').onclick=()=>{const v=inp.value.trim();if(!v)return;LS.set('conAns',v);k.remove();answer(q,a,el);};
 }
+/* #3589 a tap is sent even with no saved key: a site without the answer secret says so (503) and never asks for a key that cannot work */
 async function answer(q,a,el){
- if(!LS.get('conAns')){askKey(q,a,el);return;}
  if(busy)return;busy=true;el.classList.add('wait');
- const r=await api('answer',LS.get('conAns'),{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,answer:a,via:'console'})}).catch(()=>null);
+ const had=!!LS.get('conAns');
+ /* a to-do tap is not an answer: it asks the done check (the twin of the chat card's tap_todo, #3405); a question goes through the answer API as before */
+ const r=await (q.todo?api('todo-tap',LS.get('conAns')||'',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key})}):api('answer',LS.get('conAns')||'',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,answer:a,via:'console'})})).catch(()=>null);
  busy=false;
  let m=el.querySelector('.err');if(!m){m=document.createElement('p');m.className='err';el.appendChild(m);}
- if(r&&r.s===200){delete drafts[(q.repo||'')+'|'+q.key];await load();return;}
+ if(r&&r.s===200){const d=dkey(q);delete drafts[d];recent[d]=1;el.classList.remove('wait');el.innerHTML='<p class="ans">✓ התקבל</p>';await load();return;}
  el.classList.remove('wait');
- if(r&&r.s===409){m.textContent='כבר נענה ('+(r.j.via||'')+', '+(r.j.answered_at?hm(r.j.answered_at):'')+')';setTimeout(load,2500);}
- else if(r&&r.s===403){LS.del('conAns');m.remove();askKey(q,a,el,'מפתח התשובות לא נכון');}
+ if(r&&r.s===409){m.textContent=q.todo?'כבר נסגר':'כבר נענה ('+(r.j.via||'')+', '+(r.j.answered_at?hm(r.j.answered_at):'')+')';setTimeout(load,2500);}
+ else if(r&&r.s===404){await load();}/* #3589 the card is gone or was replaced: reload, never a dead card */
+ else if(r&&r.s===503){const k=el.querySelector('.keyask');if(k)k.remove();m.textContent=NOSECRET;}/* #3589 the key is kept, no key field */
+ else if(r&&r.s===403){LS.del('conAns');m.remove();askKey(q,a,el,had?'מפתח התשובות לא נכון':NEEDKEY);}
  else m.textContent='לא נשמר, נסו שוב';
 }
 /* #3035 a link holds only the card id in the fragment (#<id>): that exact card is shown. Not open any more = its state (answered, closed, replaced by a newer head), never another card's buttons. Reading the fragment answers nothing. */
@@ -164,20 +224,47 @@ const linkKey=()=>{try{return decodeURIComponent(location.hash.slice(1));}catch(
 function drawLinked(app,key){
  const q=rows.find(r=>r.key===key);
  const back=document.createElement('button');back.className='o';back.textContent='כל הכרטיסים';back.onclick=()=>{history.replaceState(null,'',location.pathname+location.search+'#/open');onRoute();};
- if(q&&q.answered_at==null){const el=openCard(q);app.appendChild(el);restoreDraft(el,el.dataset.d);app.appendChild(back);return;}
+ if(q&&q.answered_at==null){const el=openCard(q,true);app.appendChild(el);restoreDraft(el,el.dataset.d);app.appendChild(back);return;}
  const d=document.createElement('section');d.className='row';
  let line;
  if(!q)line='הכרטיס לא נמצא';
  else{const m=q.merge,nw=m&&rows.find(r=>r.answered_at==null&&r.merge&&r.merge.pr===m.pr&&r.merge.head!==m.head&&r.repo===q.repo);
-  line=q.via==='closed-local'?(nw?'הכרטיס הוחלף בכרטיס חדש יותר (גרסה אחרת של אותו PR)':'הכרטיס נסגר'):m?sorted([q],Date.now(),1e15).answered[0].line:'✓ נענה: '+q.answer;}
+  line=q.via==='closed-local'?(nw?'הכרטיס הוחלף בכרטיס חדש יותר (גרסה אחרת של אותו PR)':'הכרטיס נסגר'):receiptLine(q);}
  d.innerHTML='<p class="tx">'+esc(q?short(q.text_he):key)+'</p><div><span class="ans">'+esc(line)+'</span></div>';
  app.appendChild(d);app.appendChild(back);
 }
+/* #3406 the open cards in the order of the list ('לא עכשיו' last), filtered by project: the ONE list both modes draw from (so the weekly cap on judgment items, applied before a card is pushed here (#1079), holds in both) */
+function openList(v){const flt=projFilter?v.open.filter(q=>(q.project||q.repo||'')===projFilter):v.open;return flt.filter(q=>!isSnoozed(q)).concat(flt.filter(isSnoozed));}
+function setMode(m){if(m===mode)return;mode=m;LS.set('conMode',m);oneKey='';pos=0;draw();}
+function openOne(q){mode='one';LS.set('conMode','one');oneKey=dkey(q);draw();window.scrollTo(0,0);}
+function modeSwitch(app){const s=document.createElement('div');s.className='seg';s.setAttribute('role','group');s.setAttribute('aria-label','תצוגה');
+ s.innerHTML=[['all','הכול יחד'],['one','אחד אחד']].map(([m,t])=>'<button type="button" data-mode="'+m+'" aria-pressed="'+(mode===m)+'">'+t+'</button>').join('');
+ s.querySelectorAll('button').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));app.appendChild(s);}
+/* one by one: progress dashes, 'N מתוך M', ONE full card, 'הקודם' and 'דלג'. The place is kept by the card's key, so an answered card (gone from the list) hands over to the next open one at the same place; past the last: the 'all done' screen. */
+function drawOne(app,all){
+ const i=all.findIndex(q=>dkey(q)===oneKey);
+ pos=i>=0?i:Math.min(pos,all.length);oneKey=pos<all.length?dkey(all[pos]):'';
+ if(!all.length){app.insertAdjacentHTML('beforeend','<p class="none" id="empty">אין מה לעשות ✓</p>');return;}      /* #3406 an empty list (also an empty project filter) is the normal empty state, never 'done with 0 left' */
+ if(pos>=all.length){      /* the end of the list with open cards left (skipped): NOT 'all done' */
+  app.insertAdjacentHTML('beforeend','<p class="none" id="endlist">הגעת לסוף הרשימה</p><p class="sm" id="left">נשארו '+all.length+' שדילגת עליהם</p><div class="bt"><button class="o main" type="button" id="again">מההתחלה</button></div>');
+  app.querySelector('#again').onclick=()=>{pos=0;oneKey=all.length?dkey(all[0]):'';draw();};return;}
+ app.insertAdjacentHTML('beforeend','<div class="dash" aria-hidden="true">'+all.map((x,j)=>'<i'+(j===pos?' class="on"':'')+'></i>').join('')+'</div><p class="sm" id="pos">'+(pos+1)+' מתוך '+all.length+'</p>');
+ const el=openCard(all[pos],true);app.appendChild(el);restoreDraft(el,el.dataset.d);
+ const nav=document.createElement('div');nav.className='nav';nav.innerHTML='<button class="o" type="button" data-prev'+(pos?'':' disabled')+'>הקודם</button><span class="sp"></span><button class="o" type="button" data-skip>דלג</button>';app.appendChild(nav);
+ nav.querySelector('[data-prev]').onclick=()=>{pos=Math.max(0,pos-1);oneKey=dkey(all[pos]);draw();};
+ nav.querySelector('[data-skip]').onclick=()=>{pos++;oneKey=pos<all.length?dkey(all[pos]):'';draw();};
+}
 function drawOpen(app,v){
- const doneBtn=()=>{const b=document.createElement('button');b.className='o dn';b.dataset.go='done';b.textContent='נענו';app.appendChild(b);};/* #3403 the answered list lives behind this one button (the tab is gone) */
- if(!v.count){app.insertAdjacentHTML('beforeend','<p class="none">אין מה לעשות ✓</p>');doneBtn();return;}
- if(v.projects.length>1){const s=document.createElement('select');s.id='pf';s.setAttribute('aria-label','סינון לפי פרויקט');s.innerHTML='<option value="">כל הפרויקטים</option>'+v.projects.map(p=>'<option value="'+esc(p)+'"'+(p===projFilter?' selected':'')+'>'+esc(p)+'</option>').join('');s.onchange=()=>{projFilter=s.value;showAll=false;draw();};app.appendChild(s);}
- const all=projFilter?v.open.filter(q=>(q.project||q.repo||'')===projFilter):v.open;
+ const doneBtn=()=>{const b=document.createElement('button');b.className='o dn';b.dataset.go='done';b.textContent='נענו לאחרונה: '+v.answered.length;app.appendChild(b);};/* #3403/#3405 the answered list lives behind this one link (the tab is gone) */
+ if(v.count)modeSwitch(app);
+ /* an answer given here: the card says 'התקבל' at once, then the result (merged / refused, step checked) until the page is reloaded */
+ rows.filter(q=>q.answered_at!=null&&q.via!=='closed-local'&&recent[dkey(q)]).sort((a,b)=>b.answered_at-a.answered_at).forEach(q=>{const d=document.createElement('section');d.className='row rc';d.dataset.k=q.key;d.innerHTML='<p class="tx">'+esc(short(q.text_he))+'</p><div><span class="ans">'+esc(receiptLine(q))+'</span></div>';app.appendChild(d);});
+ if(todoErr)app.insertAdjacentHTML('beforeend','<p class="err" id="terr">לא הצלחתי לקרוא את הצעדים שלך</p>');
+ if(!v.count){app.insertAdjacentHTML('beforeend',mode==='one'?'<p class="none" id="alldone">✓ סיימת: אין מה לעשות</p>':'<p class="none">אין מה לעשות ✓</p>');doneBtn();return;}
+ if(v.projects.length>1){const s=document.createElement('select');s.id='pf';s.setAttribute('aria-label','סינון לפי פרויקט');s.innerHTML='<option value="">כל הפרויקטים</option>'+v.projects.map(p=>'<option value="'+esc(p)+'"'+(p===projFilter?' selected':'')+'>'+esc(p)+'</option>').join('');s.onchange=()=>{projFilter=s.value;showAll=false;oneKey='';pos=0;draw();};app.appendChild(s);}
+ if(projFilter&&!v.projects.includes(projFilter))projFilter='';/* a filter whose project has no open card any more is dropped */
+ const all=openList(v);/* 'לא עכשיו' cards go last, they are still counted and listed */
+ if(mode==='one'){drawOne(app,all);doneBtn();return;}
  const list=showAll?all:all.slice(0,FIRST);
  list.forEach(q=>{const el=openCard(q);app.appendChild(el);restoreDraft(el,el.dataset.d);});
  if(all.length>FIRST&&!showAll){const b=document.createElement('button');b.className='more';b.textContent='עוד '+(all.length-FIRST);b.onclick=()=>{showAll=true;draw();};app.appendChild(b);}
@@ -190,7 +277,7 @@ function drawDone(app){
  const list=done.filter(q=>!issueFilter||String(q.issue)===issueFilter);
  if(!list.length){const p=document.createElement('p');p.className='sm';p.textContent='עוד לא נענו שאלות';app.appendChild(p);return;}
  list.forEach(q=>{const d=document.createElement('section');d.className='row';
-  d.innerHTML='<p class="tx">'+esc(short(q.text_he))+'</p>'+(q.merge?'<div><span class="ans">'+esc(sorted([q],Date.now(),1e15).answered[0].line)+'</span></div>':'<div>תשובה: <span class="ans">'+esc(q.answer)+'</span></div>')+'<div class="sm">נשאלה '+dt(q.asked_at)+' · נענתה '+dt(q.answered_at)+' · דרך '+esc(q.via)+' · חיכתה '+ago(q.answered_at-q.asked_at)+(q.issue?' · <bdi>#'+q.issue+'</bdi>':'')+'</div>';app.appendChild(d);});
+  d.innerHTML='<p class="tx">'+esc(short(q.text_he))+'</p>'+(q.merge||q.todo?'<div><span class="ans">'+esc(receiptLine(q))+'</span></div>':'<div>תשובה: <span class="ans">'+esc(q.answer)+'</span></div>')+'<div class="sm">נשאלה '+dt(q.asked_at)+' · נענתה '+dt(q.answered_at)+' · דרך '+esc(q.via)+' · חיכתה '+ago(q.answered_at-q.asked_at)+(q.issue?' · <bdi>#'+q.issue+'</bdi>':'')+'</div>';app.appendChild(d);});
 }
 function drawNotices(app){
  if(!notices.length){app.innerHTML='<p class="sm">אין עדכונים</p>';return;}
@@ -202,9 +289,9 @@ const issueRow=(x,extra)=>'<section class="row t"><div class="ln"><bdi>#'+x.n+'<
 const cnt=v=>v==null?'?':v;/* #3397: an unknown count is '?', never 0 */
 /* #1982 the Dot sync state as ONE Hebrew line (the PC's text is English: 'Dot sync: last sync N min ago, <state>' + ' | STALE: <why>'); red and 'תקוע' when it is stale, never the raw English */
 function dotLine(t){
- const m=String(t).match(/last sync (\d+) min ago/),ago=m?': לפני '+m[1]+' דק׳':'';
+ const m=String(t).match(/last sync (\d+) min ago/),jn=/last sync just now/.test(t),ago=m?': לפני '+m[1]+' דק׳':jn?': עכשיו':'';
  if(/STALE/.test(t))return '<p class="bad" id="dot">הסנכרון עם <bdi>Dot</bdi> תקוע'+ago+'</p>';
- return '<p class="sm" id="dot">סנכרון עם <bdi>Dot</bdi>: '+(m?'לפני '+m[1]+' דק׳':/none yet/.test(t)?'עוד לא היה':'לא ידוע')+'</p>';
+ return '<p class="sm" id="dot">סנכרון עם <bdi>Dot</bdi>: '+(m?'לפני '+m[1]+' דק׳':jn?'עכשיו':/none yet/.test(t)?'עוד לא היה':'לא ידוע')+'</p>';
 }
 function drawWorkers(app){
  const d=nowD;
@@ -247,7 +334,7 @@ async function ctlSend(body){
  const r=await api('cmd',LS.get('conAns'),{method:'POST',body:JSON.stringify(body)}).catch(()=>null);
  if(r&&r.s===403){LS.del('conAns');pendingCmd=body;}
  await load();
- ctlMsg=r&&r.s===200?'נשלח ✓ מחכה למחשב':r&&r.s===403?'מפתח התשובות לא נכון':'לא נשמר, נסו שוב';
+ ctlMsg=r&&r.s===200?'נשלח ✓ מחכה למחשב':r&&r.s===403?'מפתח התשובות לא נכון':r&&r.s===503?NOSECRET:'לא נשמר, נסו שוב';
  clearTimeout(ctlSend.t);ctlSend.t=setTimeout(()=>{ctlMsg='';if(route()==='ctl')draw();},10000);draw();
 }
 /* #2760 the Factory journal view: ONE row (project journal) read only while this tab is open. Filters (time, source, severity, worker, task, event) work on the pushed events in the page;
@@ -258,7 +345,7 @@ async function loadJournal(rk){
  if(r&&r.s===200){const j=r.j;
   /* entries ADDED through the API sit in the same list, marked with their source and the server's time (read only here: the page never adds) */
   const add=(j.added||[]).map(a=>({t:Math.floor(a.at/1000),s:a.source,v:'info',e:a.kind,c:'add-'+a.id,...(a.task!=null?{k:a.task}:{}),d:a.text}));
-  journal=j.state==='unknown'?null:{at:j.pushed_at,s:{store:j.store,events:[...j.events,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items,pc_off:j.pc_off||[]}};}
+  journal=j.state==='unknown'?null:{at:j.pushed_at,built:j.built_at,s:{day:j.day||null,week:j.week||null,store:j.store,events:[...j.events,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items,pc_off:j.pc_off||[]}};}
 }
 const SEVW={debug:'ניפוי',info:'מידע',warn:'אזהרה',error:'שגיאה',critical:'קריטי'},SEVI={debug:'·',info:'ℹ',warn:'⚠',error:'✖',critical:'‼'};   /* severity = word + glyph, never colour alone; it is stored in the journal (v), not derived */
 const TYI=[['incident','🚨'],['work','🛠'],['worker','👷'],['lane','🛤'],['task','📌'],['deploy','🚀']];
@@ -289,6 +376,82 @@ function jRow(e){
  return '<details class="row ev '+esc(e.v)+'"><summary><span class="tm">'+hmS(e.t)+'</span><span class="ty"><span aria-hidden="true">'+tyIcon(e.e)+'</span> <bdi>'+esc(e.e)+'</bdi></span><span class="sv"><span aria-hidden="true">'+(SEVI[e.v]||'')+'</span> '+esc(SEVW[e.v]||e.v)+'</span><span class="wr">'+(w?'<bdi>'+esc(w)+'</bdi>':'לא ידוע')+'</span><span class="tx">'+(e.d?'<bdi>'+esc(e.d)+'</bdi>':'אין תיאור')+'</span></summary>'
   +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.k!=null?'משימה <bdi>#'+esc(e.k)+'</bdi>':'משימה: לא ידוע')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'+jItem(e.k)+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')+'</div></details>';
 }
+/* #3407 the journal timeline: five bands (workers with the allowed line, can start, blocked, merged, problems) on ONE time axis, left to right; the buckets are the ones of #3402 (day = 96 x 15 min, week = 168 x 1 h),
+   a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag, (#3407) most waiting for you, why word]; a bucket with no sample is hatched 'אין נתונים', nothing is filled in. Inline SVG, no library, no request of its own. */
+let tlR='24',tlSel=null,tlCtx=null;
+const TLC={'6':['day',24,900],'24':['day',96,900],'7':['week',168,3600]};
+const TLW={poller:'לא הצלחתי לקרוא את רשימת המשימות','none ready':'אין משימות מוכנות להתחלה',paused:'ההפעלה בענן מושהית','ci gate':'הבדיקות הראשיות נכשלו, אז העבודה מוגבלת','day limit':'המכסה היומית נגמרה'};      /* 'governor' is the catch-all of lane_count.factor (any other cause lands there): no word for it, the card says the reason is not known */
+const tlNoData=b=>b.slice(0,6).every(x=>x==null)&&b[7]==null&&b[8]==null;
+const tlV=x=>x==null?'לא ידוע':String(x);
+/* pure: the pushed buckets + the build time (epoch s) + the range -> the slots to draw [{t0,t1,b,nd}], the newest last; null when the row has no buckets */
+function tlSlots(d,built,r){
+ const c=TLC[r]||TLC['24'],a=d&&d[c[0]];
+ if(!Array.isArray(a)||!a.length||built==null)return null;
+ const step=c[2],last=Math.floor(built/step),first=last-a.length+1;
+ return a.map((b,i)=>({t0:(first+i)*step,t1:Math.min((first+i+1)*step,built),b,nd:tlNoData(b)})).slice(-c[1]);
+}
+/* pure: the whole no-data stretch around slot i -> {from,to} (the slots next to it with no data too) */
+function tlStretch(sl,i){let a=i,z=i;while(a>0&&sl[a-1].nd)a--;while(z<sl.length-1&&sl[z+1].nd)z++;return {from:sl[a].t0,to:sl[z].t1};}
+/* pure: why no worker works, in words (never a number, never an invented reason) */
+function tlWhy(b){return b[1]===0?'אף עובד לא מותר כרגע':'אף עובד לא עובד: '+(TLW[b[8]]||'הסיבה לא ידועה');}
+/* pure: ONE sentence for a bucket */
+function tlSentence(b){
+ const w=b[0],a=b[1];
+ if(w==null)return 'מספר העובדים לא ידוע בזמן הזה';
+ if(w===0)return tlWhy(b);
+ if(a==null)return w+' עובדים (כמה מותרים: לא ידוע)';
+ if(w>a)return w+' עובדים, יותר מהמותר ('+a+')';
+ if(w===a)return a===1?'העובד היחיד המותר עובד':'כל '+a+' העובדים המותרים עובדים';
+ const f=a-w;return w+' מתוך '+a+' עובדים: '+(f===1?'מקום אחד פנוי':f+' מקומות פנויים');
+}
+function tlCard(sl,i,r,pc){
+ const x=sl[i],b=x.b,when=r==='7'?dtS(x.t0)+'–'+hmS(x.t1):hmS(x.t0)+'–'+hmS(x.t1);
+ if(x.nd){const g=tlStretch(sl,i),f=r==='7'?dtS:hmS,off=pc.map(o=>({from:Math.max(o.from,g.from),to:Math.min(o.to,g.to)})).filter(o=>o.from<o.to).sort((a,b)=>a.from-b.from);      /* only the verified part of the stretch is 'PC off' (clipped to it); the rest stays no data */
+  return '<b>אין נתונים</b><div class="sm">מ-<bdi>'+f(g.from)+'</bdi> עד <bdi>'+f(g.to)+'</bdi></div>'+off.map(o=>'<div class="sm">המחשב היה כבוי: מ-<bdi>'+f(o.from)+'</bdi> עד <bdi>'+f(o.to)+'</bdi></div>').join('');}
+ return '<b><bdi>'+when+'</bdi></b><div>'+esc(tlSentence(b))+'</div><div class="kv"><span>עובדים מתוך מותרים</span><b><bdi>'+(tlV(b[0])+'/'+tlV(b[1]))+'</bdi></b><span>אפשר להתחיל</span><b>'+tlV(b[2])+'</b><span>חסומות</span><b>'+tlV(b[3])+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+tlV(b[4])+'</b><span>בעיות פתוחות</span><b>'+(b[5]==null?'לא ידוע':b[5]?'יש':'אין')+'</b><span>מחכות לך</span><b>'+tlV(b[7])+'</b></div>'
+  +(b[6]?'<div class="sm">חלק מהמספרים לא ידועים בזמן הזה</div>':'');
+}
+function tlHtml(d,built){
+ const sl=tlSlots(d,built,tlR),chips='<div class="chips" role="group" aria-label="טווח זמן">'+[['6','6 שעות'],['24','24 שעות'],['7','7 ימים']].map(([k,t])=>'<button type="button" data-r="'+k+'" aria-pressed="'+(tlR===k)+'">'+t+'</button>').join('')+'</div>';
+ if(!sl){tlCtx=null;return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<p class="sm" id="tlnone"><span class="old">לא ידוע</span>: אין עוד נתוני ציר זמן בשורת היומן</p></section>';}
+ const N=sl.length,L=66,R=354,sw=(R-L)/N,X=i=>L+i*sw,pc=d.pc_off||[];
+ const si=sl.findIndex(x=>x.t0===tlSel),sel=si<0?N-1:si;      /* the tapped time stays; not in this range (or none yet): the newest */
+ const wM=Math.max(1,...sl.map(x=>Math.max(x.b[0]||0,x.b[1]||0))),cM=Math.max(1,...sl.map(x=>x.b[2]||0)),kM=Math.max(1,...sl.map(x=>x.b[3]||0));
+ let g='<defs><pattern id="tlh" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hat" x1="0" y1="0" x2="0" y2="6"/></pattern></defs>';
+ [['עובדים',20],['אפשר להתחיל',50],['חסומות',80],['מוזגו',108],['בעיות',134]].forEach(([t,y])=>{g+='<text class="bl" x="'+(L-4)+'" y="'+(y+4)+'" text-anchor="end">'+t+'</text>';});
+ for(let i=0;i<N;){      /* a no-data stretch is ONE hatched block over the five bands, with its words when it is wide enough */
+  if(!sl[i].nd){i++;continue;}let z=i;while(z+1<N&&sl[z+1].nd)z++;
+  g+='<rect class="nod" x="'+X(i)+'" y="8" width="'+(X(z+1)-X(i))+'" height="132"/>'+((z-i+1)*sw>=48?'<text class="nt" x="'+(X(i)+X(z+1))/2+'" y="76" text-anchor="middle">אין נתונים</text>':'');i=z+1;}
+ sl.forEach((x,i)=>{if(x.nd)return;const b=x.b,xx=X(i),bw=Math.max(sw-(N>100?.4:1),.8);let t='<g class="sl">';
+  if(b[0]!=null)t+='<rect class="w" x="'+(xx+.2)+'" y="'+(29-18*b[0]/wM)+'" width="'+bw+'" height="'+Math.max(18*b[0]/wM,b[0]?1.5:0)+'"/>';
+  if(b[0]===0)t+='<rect class="zw" x="'+(xx+.2)+'" y="25" width="'+bw+'" height="4"/>';
+  if(b[1]!=null)t+='<line class="al" x1="'+xx+'" x2="'+(xx+sw)+'" y1="'+(29-18*b[1]/wM)+'" y2="'+(29-18*b[1]/wM)+'"/>';
+  if(b[2]!=null)t+='<rect class="cs" x="'+(xx+.2)+'" y="'+(59-18*b[2]/cM)+'" width="'+bw+'" height="'+Math.max(18*b[2]/cM,b[2]?1.5:0)+'"/>';
+  if(b[3]!=null)t+='<rect class="bk" x="'+(xx+.2)+'" y="'+(89-18*b[3]/kM)+'" width="'+bw+'" height="'+Math.max(18*b[3]/kM,b[3]?1.5:0)+'"/>';
+  if(b[4])t+='<circle class="mg" cx="'+(xx+sw/2)+'" cy="108" r="'+(2+Math.min(b[4],6)*.6)+'"/>';
+  if(b[5]===1)t+='<rect class="pb" x="'+xx+'" y="126" width="'+sw+'" height="16"/>';
+  g+=t+'</g>';});
+ const tk=[0,Math.round((N-1)/4),Math.round((N-1)/2),Math.round(3*(N-1)/4),N-1],lab=x=>tlR==='7'?new Date(x.t0*1000).toLocaleDateString('he-IL',{day:'numeric',month:'numeric',timeZone:IL}):hmS(x.t0);
+ tk.forEach((i,k)=>{g+='<text x="'+(X(i)+(k===0?0:k===4?sw:sw/2))+'" y="152" text-anchor="'+(k===0?'start':k===4?'end':'middle')+'">'+lab(sl[i])+'</text>';});
+ g+='<rect class="sel" x="'+X(sel)+'" y="4" width="'+sw+'" height="140" rx="2"/>';
+ sl.forEach((x,i)=>{g+='<rect class="hit" data-s="'+x.t0+'" x="'+X(i)+'" y="4" width="'+sw+'" height="140"/>';});
+ tlCtx={sl,pc};
+ return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<div class="tlbox"><svg viewBox="0 0 360 158" role="img" tabindex="0" aria-label="ציר זמן: עובדים, אפשר להתחיל, חסומות, מוזגו ובעיות">'+g+'</svg></div><p class="sm lg"><span><i style="background:var(--ac)"></i>עובדים (קו מקווקו: כמה מותר)</span><span><i style="background:var(--ok)"></i>אפשר להתחיל · מוזגו</span><span><i style="background:var(--bad)"></i>חסומות · בעיות · אין עובדים</span><span><i class="hx"></i>אין נתונים</span></p><div id="tlcard" aria-live="polite">'+tlCard(sl,sel,tlR,pc)+'</div></section>';
+}
+/* a tap or a hover only moves the outline and the card (no redraw: the page keeps its place) */
+function tlPick(t0){
+ if(!tlCtx)return;const i=tlCtx.sl.findIndex(x=>x.t0===t0);if(i<0)return;tlSel=t0;
+ const r=document.querySelector('#tl rect.sel'),h=document.querySelector('#tl rect.hit[data-s="'+t0+'"]'),c=document.querySelector('#tlcard');
+ if(r&&h)r.setAttribute('x',h.getAttribute('x'));if(c)c.innerHTML=tlCard(tlCtx.sl,i,tlR,tlCtx.pc);
+}
+function tlWire(app){
+ app.querySelectorAll('#tl .chips button').forEach(b=>{b.onclick=()=>{tlR=b.dataset.r;draw();};});
+ const svg=app.querySelector('#tl svg');if(!svg)return;
+ const at=e=>{const h=e.target.closest&&e.target.closest('rect.hit');return h?Number(h.dataset.s):null;};
+ svg.addEventListener('click',e=>{const t=at(e);if(t!=null)tlPick(t);});
+ svg.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse')return;const t=at(e);if(t!=null&&t!==tlSel)tlPick(t);});
+ svg.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();if(!tlCtx)return;const sl=tlCtx.sl,i=sl.findIndex(x=>x.t0===tlSel),j=Math.min(sl.length-1,Math.max(0,(i<0?sl.length-1:i)+(e.key==='ArrowLeft'?-1:1)));tlPick(sl[j].t0);});
+}
 function drawJournal(app){
  const d=journal&&journal.s;
  jItems=d&&d.items||null;
@@ -297,6 +460,7 @@ function drawJournal(app){
  const now=Date.now(),old=now-journal.at>18e5;
  let h='';
  if(old)h+='<p class="old">ישן: אולי המחשב כבוי</p>';
+ h+=tlHtml(d,journal.built!=null?journal.built:Math.floor(journal.at/1000));      /* #3407 the journal opens on the timeline; the event list and the forecast follow */
  const st=d.store;
  h+='<p class="sm" id="jstore">'+(st.state==='unknown'?'<span class="old">לא ידוע: עוד לא נרשם אף אירוע (זה לא "הכול שקט")</span>':st.state==='stale'?'<span class="old">ישן: האירוע האחרון לפני '+agoS(st.newest_age_s)+'</span>':'האירוע האחרון לפני '+agoS(st.newest_age_s))+'</p>';
  if(st.routine_from)h+='<p class="sm" id="jroutine">אירועים רגילים מוצגים מ-'+hmS(st.routine_from)+' (תקלות: כל 48 השעות)</p>';
@@ -322,6 +486,7 @@ function drawJournal(app){
  if(!f.items.length&&f.state!=='unknown')h+='<p class="sm">אין משימות בתור</p>';
  h+='</section>';
  app.insertAdjacentHTML('beforeend',h);
+ tlWire(app);
  app.querySelectorAll('.jf select').forEach(el=>{el.onchange=()=>{jf[el.dataset.f]=el.value;draw();};});
 }
 /* #1084 the ONE weekly page: four short sections (system health, game health, the play report link, what fixed itself). Read-only: no button, no input. Private: the read key only. */

@@ -92,6 +92,15 @@ async function consoleApi(req,env,u){
   const q=env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos'+(st==='open'?" WHERE status='open'":st==='all'?" WHERE status='open' OR done_at>?":'')+' ORDER BY created_at DESC LIMIT 400');
   const wm=await conWhyMap(env);
   return J({todos:conTodoRows(((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[]).map(t=>wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t)});}
+/* #3405 the owner taps "עשיתי, לבדוק" on the console page: the same effect as the chat card's tap_todo (a to-do with a done check waits for the watchdog's check, one without is closed). Answer key; it is not an answer and writes no question. */
+ if(p==='/api/console/todo-tap'){
+  if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer: a to-do tap never loops on a key field */
+  if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
+  if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
+  const t=await conTapTodo(env,o.repo,o.key);
+  if(!t)return J({error:'already closed'},409);
+  return J({ok:true,checking:!!t.ck});}
  /* #971 safeguard: an answer that did NOT come from the owner's own tap on the card (inspector chat #803) is shown on the card for 10 min with בטל / אשר.
     The watchdog pushes it (state pending), reads the owner's tap (decision) and clears it (final|undone|closed). It never writes a question. */
  if(p==='/api/console/pending'){
@@ -108,6 +117,7 @@ async function consoleApi(req,env,u){
   return J({pending:((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision,decided_at FROM pending_answers WHERE state='pending' ORDER BY at LIMIT 100").all()).results)||[]});}
  if(p==='/api/console/answer'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 the secret is missing on this site: no key can answer, so say that (not 403 'wrong key', which sends the owner pasting in a loop) */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key)||!conStr(o.answer,2000)||!conStr(o.via,30))return J({error:'bad request'},400);
   if(o.via!=='console'&&await env.DB.prepare('SELECT 1 AS x FROM merge_cards WHERE repo=? AND key=?').bind(o.repo,o.key).first())return J({error:'a merge card is answered only from the owner console'},403);/* #2869 */
@@ -162,6 +172,7 @@ async function consoleApi(req,env,u){
     Commands: mode fast|normal|save, freeze (stop), unfreeze (continue), undo (needs confirm:true = the page's second tap). There is no release command. */
  if(p==='/api/console/cmd'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conCmdOk(o))return J({error:'bad request'},400);
   if(o.cmd==='undo'&&o.confirm!==true)return J({error:'undo needs the second confirm'},400);
@@ -210,7 +221,7 @@ async function consoleApi(req,env,u){
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
    return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,events:v?v.events:[],workers:v?v.workers:null,lanes:v?v.lanes:null,
-    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,pc_off:v?(v.pc_off||[]):[],added});}
+    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,built_at:v?v.at:null,pc_off:v?(v.pc_off||[]):[],added});}
   if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
   const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
   if(t.corrects!=null&&!(await env.DB.prepare('SELECT 1 AS x FROM journal_adds WHERE id=?').bind(t.corrects).first()))return J({error:'bad request'},400);
@@ -348,8 +359,24 @@ async function conMergeCards(env){const m={};for(const x of(((await env.DB.prepa
 const conWhyIn=w=>{if(!w||typeof w!=='object')return null;const t=(x,n)=>typeof x==='string'?x.replace(/\s+/g,' ').trim().slice(0,n):'';const b=w.blocks&&Number.isInteger(w.blocks.n)&&w.blocks.n>0?{n:w.blocks.n,titles:(Array.isArray(w.blocks.titles)?w.blocks.titles:[]).slice(0,8).map(x=>t(x,100)).filter(Boolean)}:null;const r={why:t(w.why,400),keep:/^(money|secret|privacy|delete|account-click|merge-system|judgment)$/.test(w.keep||'')?w.keep:'',why_you:t(w.why_you,400),blocks:b};return r.why||r.why_you||r.keep||r.blocks?r:null;};
 async function conSaveWhy(env,repo,key,w){const r=conWhyIn(w);if(!r)return;await env.DB.prepare('INSERT OR REPLACE INTO question_why(repo,key,why,keep,why_you,blocks) VALUES(?,?,?,?,?,?)').bind(repo,key,r.why||null,r.keep||null,r.why_you||null,r.blocks?JSON.stringify(r.blocks):null).run();}
 async function conWhyMap(env){const m={};for(const x of(((await env.DB.prepare('SELECT repo,key,why,keep,why_you,blocks FROM question_why ORDER BY rowid DESC LIMIT 800').all()).results)||[])){const v={};if(x.why)v.why=x.why;if(x.keep)v.keep=x.keep;if(x.why_you)v.why_you=x.why_you;if(x.blocks){try{v.blocks=JSON.parse(x.blocks);}catch(e){}}m[x.repo+'|'+x.key]=v;}return m;}
-/* the lines a card shows (pure; also in the page and the chat card): why, why it is his, what it blocks; none = 'אין סיבה רשומה' (nothing invented) */
-function conWhyLines(q){const w=(q&&q.why)||{},o=[];if(w.why)o.push('למה: '+w.why);if(w.why_you)o.push('למה אצלך: '+w.why_you);const b=w.blocks;if(b&&b.n)o.push('חוסם: '+(b.n===1?'משימה אחת':b.n+' משימות')+((b.titles||[]).length?': '+b.titles.join('; '):''));return o.length?o:['אין סיבה רשומה'];}
+/* #3405 the facts of ONE card, the same for the page and the chat card (pure, self-contained: it is injected as source): the kind (word + icon id), the recommended answer, why, why it is his, what it blocks.
+   A card with no why record says 'אין סיבה רשומה' (nothing invented); 'לא חוסם כלום' only when a record exists and names no blocked work. */
+function conCardFacts(q){
+ const w=q.why||null,NR='אין סיבה רשומה',g=(q.gates||[]).map(x=>String(x).includes('#')?String(x):'#'+x),b=w&&w.blocks;
+ const kind=w&&w.keep==='money'?['money','כסף','meter']:q.todo?(q.kind==='merge-ok'?['merge','אישור מיזוג','check']:['step','צעד שרק אתה יכול','work']):(q.merge||g.length)?['merge','אישור מיזוג','check']:['question','שאלה','bell'];
+ const blocks=b&&b.n?(b.n===1?'משימה אחת מחכה לזה':b.n+' משימות מחכות לזה')+((b.titles||[]).length?': '+b.titles.join('; '):''):g.length?'חוסם: '+g.join(', '):w?'לא חוסם כלום':NR;
+ /* the plain title: the first line without a '#n' and cut to 90; a merge-ok line (merge_ok.question: 'אישור מיזוג: PR #n - <title>. בדיקה עצמאית: PASS. בדיקות אוטומטיות: עברו. גרסה abc1234. [אצלך כי: …] 1) … 2) …')
+    loses its kind prefix and 'PR #n - ', and its review / tests / version tail goes to 'what is asked'. The link and the machine marker lines are not shown. */
+ const lines=String(q.text_he||'').split('\n').map(x=>x.trim()).filter(Boolean),rest=lines.slice(1).filter(x=>!/^https?:\/\/\S+$/.test(x)&&!/^merge-ok /.test(x));
+ let first=lines[0]||'',tail='';
+ const mm=/^אישור מיזוג:\s*PR #\d+\s*-\s*/.exec(first);
+ if(mm){first=first.slice(mm[0].length);const i=first.indexOf('. בדיקה עצמאית');if(i>=0){tail=first.slice(i+2).replace(/\s*1\)\s.*$/,'').replace(/PASS-NOTES/g,'עבר עם הערות').replace(/PASS/g,'עבר').trim();first=first.slice(0,i);}else first=first.replace(/\s*1\)\s.*$/,'');}
+ first=first.replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').replace(/\s+/g,' ').trim();
+ const title=first.length>90?first.slice(0,87)+'…':first,asked=[tail].concat(rest).filter(Boolean).join(' ').replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').slice(0,400);
+ const why=(w&&w.why)||NR,whyYou=(w&&w.why_you)||NR;
+ /* the boxes, in order: ONE list for the page and the chat card (c = colour class) */
+ const boxes=(q.recommended?[{k:'rec',c:'g',l:'ההמלצה',t:q.recommended}]:[]).concat([{k:'why',c:'',l:'למה',t:why},{k:'you',c:'a',l:'למה זה צריך אותך (ולא אושר אוטומטית)',t:whyYou},{k:'blocks',c:'',l:'מה זה חוסם',t:blocks}]);
+ return {kind:{k:kind[0],word:kind[1],ic:kind[2]},title,asked,rec:q.recommended||'',why,whyYou,blocks,boxes};}
 /* ---- ONE pure function: which questions show, in which order, what collapses (also for #873's page) ---- */
 function conSortCollapse(qs,now,keepMs){
  keepMs=keepMs||864e5;now=now||Date.now();
@@ -363,6 +390,13 @@ function conSortCollapse(qs,now,keepMs){
  const groups=[];
  for(const q of open){const p=q.project||q.repo||'';let g=groups.find(x=>x.project===p);if(!g){g={project:p,count:0,items:[]};groups.push(g);}g.count++;g.items.push(q);}
  return {count:open.length,title:'מחכה לך ('+open.length+')',open,answered,groups,projects:groups.map(g=>g.project)};}
+/* #3405 the owner's tap on a to-do (the chat card's tap_todo and the page's todo-tap): a step with a done check waits for the watchdog's check (tap_at), one without is closed. null = no open step. */
+async function conTapTodo(env,repo,key){
+ const t=await env.DB.prepare("SELECT \"check\" AS ck FROM todos WHERE repo=? AND key=? AND status='open'").bind(repo,key).first();
+ if(!t)return null;
+ if(t.ck)await env.DB.prepare('UPDATE todos SET tap_at=?,missing=NULL WHERE repo=? AND key=?').bind(Date.now(),repo,key).run();
+ else await env.DB.prepare("UPDATE todos SET status='done',done_at=?,done_by='owner' WHERE repo=? AND key=? AND status='open'").bind(Date.now(),repo,key).run();
+ return t;}
 function conTodoRows(rows){return rows.map(r=>({...r,steps_he:JSON.parse(r.steps_he||'[]')}));}
 /* a to-do shown like a question row (the pure sort/group above handles both); its answered line is '✓ title' */
 const conTodoQ=t=>({repo:t.repo,key:t.key,project:t.project,issue:t.issue,gates:[],text_he:t.title_he,options:[],recommended:null,asked_at:t.created_at,answer:t.title_he,answered_at:t.status==='open'?null:(t.done_at||0),via:t.done_by,todo:true,steps:t.steps_he,check:t.check,missing:t.missing,tap_at:t.tap_at,kind:t.kind,why:t.why});
@@ -385,16 +419,20 @@ const rpc=(method,params)=>new Promise(r=>{const i=++id;pend[i]=r;parent.postMes
 const call=(name,args)=>rpc('tools/call',{name,arguments:args});`;
 const CON_CARD_JS=`
 let code=window.__CODE__,D=null,P=[],filter='all',busy=false;try{filter=localStorage.getItem('conFilter')||'all';}catch(e){}
-const sorted=${conSortCollapse.toString()},whyLines=${conWhyLines.toString()};
+const sorted=${conSortCollapse.toString()},facts=${conCardFacts.toString()};
 function ago(t){const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
-function q1(q){const el=document.createElement('section');el.className='q';el.dataset.k=q.repo+'|'+q.key;
- if(q.todo){el.innerHTML='<div class="pj">'+esc(q.project)+' · '+esc(q.repo.split('/')[1]||q.repo)+(q.issue?' · #'+q.issue:'')+' · '+ago(q.asked_at)+'</div><p class="tx">'+esc(q.text_he)+'</p>'+whyLines(q).map(x=>'<p class="mut">'+esc(x)+'</p>').join('')+
+const KEM={money:'💰',merge:'✅',step:'🛠',question:'❓'};
+/* #3405 the card top and the four boxes, the same words as the console page (conCardFacts) */
+function head1(q,f){return '<div class="pj">'+KEM[f.kind.k]+' <b>'+esc(f.kind.word)+'</b> · '+esc(q.project||q.repo)+' · מחכה '+ago(q.asked_at)+'</div><p class="tx">'+esc(f.title)+'</p>'+(f.asked?'<p class="mut">'+esc(f.asked)+'</p>':'');}
+function boxes1(f){return f.boxes.map(b=>'<div class="bx'+(b.c?' '+b.c:'')+'"><b>'+esc(b.l)+'</b>'+esc(b.t)+'</div>').join('');}
+function q1(q){const el=document.createElement('section');el.className='q';el.dataset.k=q.repo+'|'+q.key;const f=facts(q);
+ if(q.todo){el.innerHTML=head1(q,f)+boxes1(f)+
   ((q.steps||[]).length?'<ol class="st">'+q.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol>':'')+
   (q.missing?'<p class="err">'+esc(q.missing)+'</p>':q.tap_at&&q.check?'<p class="mut">בודק…</p>':'')+
-  '<div class="bt"><button class="main" data-todo="1">עשיתי</button></div>';
+  '<div class="bt"><button class="main" data-todo="1">עשיתי, לבדוק</button></div>';
   el.querySelector('button').onclick=()=>send(q,'done',el);return el;}
  const opts=q.options||[];const rec=q.recommended;const ordered=opts.slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
- el.innerHTML='<div class="pj">'+esc(q.project||q.repo)+(q.issue?' · #'+q.issue:'')+' · '+ago(q.asked_at)+'</div><p class="tx">'+esc(q.text_he)+'</p>'+whyLines(q).map(x=>'<p class="mut">'+esc(x)+'</p>').join('')+
+ el.innerHTML=head1(q,f)+boxes1(f)+
   (ordered.length?'<div class="bt">'+ordered.map((o,i)=>'<button class="'+(o===rec?'main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'</div>'
    :'<div class="free"><textarea rows="2" maxlength="2000" placeholder="התשובה שלך"></textarea><button class="main" data-free="1">שלח</button></div>')+
   (q.merge&&q.merge.link?'<p><a class="lk" href="'+esc(q.merge.link)+'" data-open="1">פתח בקונסולה</a></p>':'')+
@@ -429,7 +467,7 @@ async function send(q,a,el){if(busy||!a)return;busy=true;el.classList.add('wait'
 const CON_CARD_CSS=`:root{color-scheme:light dark;--bg:#fbf8f1;--card:#fff;--tx:#222;--mut:#666;--ac:#2d7ff9;--ok:#2a9d4a;--ln:#e3ddd0}@media(prefers-color-scheme:dark){:root{--bg:#1d1d1f;--card:#2a2a2d;--tx:#eee;--mut:#aaa;--ln:#3c3c40}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,Arial,sans-serif;padding:12px;max-width:640px;margin-inline:auto;overflow-x:hidden}
 h1{font-size:22px;margin:0 0 8px}h2{font-size:16px;color:var(--mut);margin:16px 0 6px}.q{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:8px 0}.q.wait{opacity:.5}
-.pj{font-size:13px;color:var(--mut)}.tx{margin:4px 0 10px;font-size:17px;overflow-wrap:anywhere}.bt{display:flex;flex-direction:column;gap:8px}
+.bx{border-radius:10px;padding:8px 10px;margin:6px 0;background:rgba(128,128,128,.12);font-size:15px}.bx b{display:block;font-size:13px;margin-bottom:2px}.bx.g{background:rgba(42,157,74,.15)}.bx.a{background:rgba(184,110,0,.16)}.pj{font-size:13px;color:var(--mut)}.tx{margin:4px 0 10px;font-size:17px;overflow-wrap:anywhere}.bt{display:flex;flex-direction:column;gap:8px}
 button{font:inherit;border:1px solid var(--ln);background:var(--card);color:var(--tx);border-radius:12px;padding:12px;min-height:44px;cursor:pointer;text-align:start}button.main{background:var(--ac);color:#fff;border-color:var(--ac)}
 textarea{width:100%;font:inherit;border:1px solid var(--ln);border-radius:10px;padding:8px;margin-bottom:8px;background:var(--bg);color:var(--tx)}
 #f{display:flex;flex-wrap:wrap;gap:6px}.chip{padding:6px 12px;min-height:36px;border-radius:99px}.chip.on{background:var(--ac);color:#fff}
@@ -659,9 +697,9 @@ function conJournalClean(o){conJWhy='';
    if(!['issue','pr'].includes(i.k)||!sx(i.t,80)||!['open','closed','merged'].includes(i.st)||!arr(i.lb,5)||!i.lb.every(x=>sx(x,30))||!nn(i.u)||!nn(i.r))return conJW('items.fields');
    li.push({n:i.n,k:i.k,t:i.t,st:i.st,lb:i.lb,u:i.u,r:i.r,f:i.f});}
   out.items={at:it.at==null?null:it.at,list:li};}
- /* #3402 the sample buckets: 24 h in 15-min buckets (96) and 7 days in hourly buckets (168); a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag], null = no data. Optional (an older push has none). */
+ /* #3402 the sample buckets: 24 h in 15-min buckets (96) and 7 days in hourly buckets (168); a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag] + (#3407) [most waiting for you, the why word of the last sample] (7 or 9 values), null = no data. Optional (an older push has none). */
  for(const [k,max] of [['day',96],['week',168]]){const a=o[k];if(a==null)continue;
-  if(!arr(a,max)||!a.every(b=>Array.isArray(b)&&b.length===7&&b.slice(0,5).every(x=>x==null||nn(x))&&(b[5]==null||b[5]===0||b[5]===1)&&(b[6]===0||b[6]===1)))return conJW('buckets.'+k);
+  if(!arr(a,max)||!a.every(b=>Array.isArray(b)&&(b.length===7||b.length===9)&&b.slice(0,5).every(x=>x==null||nn(x))&&(b[5]==null||b[5]===0||b[5]===1)&&(b[6]===0||b[6]===1)&&(b.length===7||((b[7]==null||nn(b[7]))&&(b[8]==null||(typeof b[8]==='string'&&b[8].length<=20))))))return conJW('buckets.'+k);
   out[k]=a.map(b=>b.slice());}
  /* #3564 the gaps the PC was off (the last 7 days): [{from,to,label:'PC off'}], at most 20; the page draws them as one 'PC off' block, not as empty buckets. Optional. */
  if(o.pc_off!=null){if(!arr(o.pc_off,20)||!o.pc_off.every(g=>g&&nn(g.from)&&nn(g.to)&&g.to>=g.from&&g.label==='PC off'))return conJW('pc_off');out.pc_off=o.pc_off.map(g=>({from:g.from,to:g.to,label:'PC off'}));}
@@ -793,10 +831,8 @@ async function conTool(name,a,env){
   const fail=m=>conMcpT(m,{error:m},null,1);
   if(!a||!conRepo(a.repo)||!conKey(a.key))return fail('בקשה לא תקינה');
   if(!(await conUseOtc(env,a.code)))return fail('הכרטיס פג תוקף, רענן');
-  const t=await env.DB.prepare("SELECT \"check\" AS ck FROM todos WHERE repo=? AND key=? AND status='open'").bind(a.repo,a.key).first(),meta={code:await conNewOtc(env)};
+  const t=await conTapTodo(env,a.repo,a.key),meta={code:await conNewOtc(env)};
   if(!t)return conMcpT('הפריט כבר סגור',{error:'הפריט כבר סגור'},meta,1);
-  if(t.ck)await env.DB.prepare('UPDATE todos SET tap_at=?,missing=NULL WHERE repo=? AND key=?').bind(Date.now(),a.repo,a.key).run();/* the watchdog runs the check (it has the repo access) and closes it or says what is missing */
-  else await env.DB.prepare("UPDATE todos SET status='done',done_at=?,done_by='owner' WHERE repo=? AND key=? AND status='open'").bind(Date.now(),a.repo,a.key).run();
   return conMcpT(t.ck?'נבדק':'נשמר',{ok:true,checking:!!t.ck},meta);}
  if(name==='answer_question'){
   const fail=m=>conMcpT(m,{error:m},null,1);
@@ -825,11 +861,12 @@ async function conTokens(env,client,txn){const now=Date.now(),a=conRand(32),r=co
  await env.DB.prepare('DELETE FROM con_tokens WHERE exp<?').bind(now).run();
  for(const [k,t] of [['access',a],['refresh',r]])await env.DB.prepare('INSERT INTO con_tokens(hash,kind,client,exp,txn) VALUES(?,?,?,?,?)').bind(await conH(env,k,t),k,client,now+CON_TOKEN_MS,txn).run();
  return {access_token:a,token_type:'Bearer',expires_in:CON_TOKEN_MS/1000,refresh_token:r};}
+const conOff=env=>J({error:'console is off',missing:[!env.DB&&'DB',!env.CONSOLE_SIGN_KEY&&'CONSOLE_SIGN_KEY'].filter(Boolean)},503);
 async function conOauth(req,env,u){
  const p=u.pathname,post=req.method==='POST',o=conOrigin(u);
+ if(!env.DB||!env.CONSOLE_SIGN_KEY)return conOff(env);/* #3586: off = no registration advertised, a readable 503 everywhere */
  const wk=conMeta(u);const pn=p.replace(/\/mcp$/,'');
  if(wk[pn])return J(wk[pn]);
- if(!env.DB||!env.CONSOLE_SIGN_KEY)return J({error:'console is off'},503);
  await conaInit(env);const now=Date.now();
  const oerr=(e,s)=>J({error:e},s||400);
  if(p==='/oauth/register'){if(!post)return J({error:'method'},405);
@@ -893,6 +930,7 @@ const conRpcE=(id,code,message)=>J({jsonrpc:'2.0',id:id==null?null:id,error:{cod
 async function conAuthed(req,env){const m=/^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization')||'');if(!m||!env.DB||!env.CONSOLE_SIGN_KEY)return false;await conaInit(env);
  return !!(await env.DB.prepare("SELECT 1 AS x FROM con_tokens WHERE hash=? AND kind='access' AND exp>?").bind(await conH(env,'access',m[1]),Date.now()).first());}
 async function conMcp(req,env,u){
+ if(!env.DB||!env.CONSOLE_SIGN_KEY)return conOff(env);
  if(!(await conAuthed(req,env)))return new Response(JSON.stringify({error:'unauthorized'}),{status:401,headers:{...JH,'www-authenticate':'Bearer resource_metadata="'+conOrigin(u)+'/.well-known/oauth-protected-resource"'}});
  if(req.method!=='POST')return J({error:'method'},405);
  let b;try{b=JSON.parse(await req.text());}catch(e){return conRpcE(null,-32700,'parse error');}
@@ -915,4 +953,4 @@ async function consoleMcp(req,env,u){const p=u.pathname;if(p==='/mcp')return con
 /*CONSOLE_PAGE*/
 const CON_MAN=JSON.stringify({name:'מחכה לך',short_name:'מחכה לך',lang:'he',dir:'rtl',start_url:'/console',scope:'/console',display:'standalone',background_color:'#fbf8f1',theme_color:'#fbf8f1',icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any maskable'}]});
 function conPage(p){if(p==='/console.webmanifest')return new Response(CON_MAN,{headers:{'content-type':'application/manifest+json'}});
- return new Response(CON_PAGE.replace('/*SORT*/',()=>'('+conSortCollapse.toString()+')').replace('/*WHY*/',()=>'('+conWhyLines.toString()+')'),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});}
+ return new Response(CON_PAGE.replace('/*SORT*/',()=>'('+conSortCollapse.toString()+')').replace('/*FACTS*/',()=>'('+conCardFacts.toString()+')').replace('/*TODOQ*/',()=>'('+conTodoQ.toString()+')'),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});}

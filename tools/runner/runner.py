@@ -9,7 +9,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp, budget_zero   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp, budget_zero, run_cap   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -981,6 +981,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None):
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
         labels, bad = effective_labels(p, issue_labels or ISSUE_LABELS)
         if bad or not merge_ok.owner_labels(labels): continue
+        if p.get("baseRefName") not in (None, "", BRANCH): continue      # #3615: stacked on another open PR: no card until it is retargeted to main
         if not merge_rules.rollup_green(p.get("statusCheckRollup")): continue   # #2893: the one rule, newest run per check
         info = pr_resume_info(p)
         if resume_of(info)[0] != "merge": continue
@@ -988,7 +989,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None):
         if tester.needs_test(level) and tester.parse_result(info.get("test"))[0] != "pass": continue
         issues = pr_issues(p.get("body"))
         if not issues: continue
-        if (first or APPROVER_FIRST)(p["number"], labels) and not approver_first_stuck(p["number"], info["sha"], issues, {"labels": labels, "title": p.get("title") or ""}): continue     # #3049: the Opus approver decides first (started here for a head it never saw); a card only when it rejected, never started or never answered
+        if (first or APPROVER_FIRST)(p["number"], labels) and approver_first_stuck(p["number"], info["sha"], issues, {"labels": labels, "title": p.get("title") or ""}) not in CARD_STUCK: continue     # #3049: the Opus approver decides first (started here for a head it never saw); a card only when it rejected, never started or never answered
         if post(p["number"], info["sha"], issues, p.get("title") or "", info["verdict"]) not in (None, ""): out.append(p["number"])
     return out
 
@@ -1122,11 +1123,14 @@ APPROVER_STUCK = _approver_stuck          # tests swap in a fake (#2644)
 
 def approver_first_stuck(pr, sha, issues, d=None, log=None):
     """#3049 (fix round 4): the ONE check every moved-kind skip uses (_merge_ok_wait, merge_ok_sweep, mergegap.tier_r_step, held_merge_ok): why the Opus approver
-    will NOT clear this head by itself. With d (labels, title) and no approver run of ours for this head, start it now (APPROVER_ASK, once per head: a head that
+    will NOT clear this head by itself ('not started' is never a card (#3615) but the merge-gap watchdog alarms once per head). With d (labels, title) and no approver run of ours for this head, start it now (APPROVER_ASK, once per head: a head that
     moved after the lane ended, a cloud or manual PR). Then APPROVER_STUCK, or 'not started' when this runner still holds no approver code for the head (the start
     was refused or its file read failed): never a silent wait. '' = the approver really works on this head."""
     if d is not None and not _approver_code(pr, sha, issues): APPROVER_ASK(pr, sha, issues, d, log)
-    return APPROVER_STUCK(pr, sha, issues) or ("" if _approver_code(pr, sha, issues) else "not started")
+    st = APPROVER_STUCK(pr, sha, issues) or ("" if _approver_code(pr, sha, issues) else "not started")
+    if st == "not started" and d is not None: _approver_mark(pr, sha, issues).unlink(missing_ok=True)       # #3615: a start that never ran is retried (APPROVER_ASK once the marker is gone), never an owner card; only a caller that can ask again clears it (a status read has no side effect)
+    return st
+CARD_STUCK = ("rejected", "no answer")      # #3615: the only approver states that give an approver-first PR an owner card: it decided or went silent on THIS head. 'not started' = start it again
 
 def model_gate_wait(pr, sha, d, issues, log=None):
     """#2644: a PR with NO owner label whose review was not an Opus medium+ run on this head (docs-only Sonnet, canary, unlogged, old head): a separate Opus
@@ -1170,7 +1174,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
     so the run waits (no BLOCKED, no nag). Open gate / other PRs: returns."""
     import merge_ok
-    rc, out = gh("pr", "view", str(pr), "--json", "labels,body,title,files", log=log)
+    rc, out = gh("pr", "view", str(pr), "--json", "labels,body,title,files,baseRefName", log=log)
     try: d = json.loads(out) if rc == 0 and (out or "").strip() else None
     except ValueError: d = None
     if not isinstance(d, dict):                                 # #1610: an unread label set is not 'no Tier R label': wait, never skip to the guard
@@ -1178,6 +1182,8 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     d["labels"], bad = effective_labels(with_patches(pr, d, log), lambda n: ISSUE_LABELS(n, log), log)   # #1390
     if bad: raise GateUnreadable(bad)
     issues = pr_issues(d.get("body"))
+    if d.get("baseRefName") not in (None, "", BRANCH):           # #3615: stacked on another open PR: no card, no approver; the base merges first
+        raise MergeOkWaiting(f"PR #{pr} is stacked on {d.get('baseRefName')}: waits for its base (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
     if not merge_ok.owner_labels(d.get("labels")):
         if merge_rules_where_pc(): model_gate_wait(pr, sha, d, issues, log)     # #2644: Opus medium+ review on this head, or the Opus approver first
         return
@@ -1193,8 +1199,9 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     kind = APPROVER_FIRST(pr, d.get("labels"), log)
     stuck = ""
     if kind:                                                     # #3049: one of the three moved kinds: the Opus approver decides, NO owner card while it works
-        stuck = approver_first_stuck(pr, sha, issues)            # asked just above; no code for this head = not started (a failed file read), never a silent hold
-        if not stuck: raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver ({kind}, head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True, kind=kind)
+        stuck = approver_first_stuck(pr, sha, issues)            # asked just above; no code for this head = not started (a failed file read): started again next pass, never a card (#3615)
+        if stuck == "not started": _approver_mark(pr, sha, issues).unlink(missing_ok=True)   # #3615: retried by the APPROVER_ASK above on the next pass
+        if stuck not in CARD_STUCK: raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver ({kind}, head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True, kind=kind)
         log_to(log, f"[runner] #3049: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
     elif _approver_code(pr, sha, issues):                        # #2991: an approver run of ours is live for this head (no owner-only reason): wait for it, no card yet
         stuck = APPROVER_STUCK(pr, sha, issues)                  # rejected / never started / never answered -> the owner's card below, with that reason
@@ -1547,17 +1554,29 @@ def lane_plan(W, H, F, h5, L, Q, prev, g, now=None):
     n = max(n_lo, min(n, int(n_hi)))
     return n, {"n_lo": n_lo, "need": need, "n_week": n_week, "n_hi": n_hi, "n_lo": n_lo, "reserve": R, "c": C, "n_5h": n_5h}
 
-def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, busy=0, ready=None):
+def new_week(prev_week_reset, usage_week_reset, now):
+    """Pure (#3740): True when the previous decision belongs to the OLD week: its weekly reset time has passed, or the reading's reset time jumped about a week ahead of it.
+    Then no lane count is carried over (governor(), cost_step()). Unknown previous reset time = False (nothing to compare)."""
+    if prev_week_reset is None: return False
+    return prev_week_reset <= now or (usage_week_reset is not None and usage_week_reset > prev_week_reset + 86400)
+
+def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, busy=0, ready=None, prev_week_reset=None):
     """Pure (#239, #705): usage.json dict (or None) + samples + now -> {lanes, stop, pct, projected, reset, week_pct, week_reset, need, n_hi, mode, why}.
     #705 lane_plan: lanes follow the remaining week budget evenly (W, hours to the reset, busy lanes `busy`, ready issues `ready`), bounded by the
     5h cap when a 5h bucket exists (week-only: no 5h cap, no 5h stop); the 5h stop (pct >= stop) and #698 week stop (week >= week_stop) stay;
     #704 stale reading -> hold prev for hold_s from `stale_since` (returned in the dict, pass it back), then N_lo
-    (1 while the week is below week_stop, else 0); never the config remote_lanes."""
+    (1 while the week is below week_stop, else 0); never the config remote_lanes.
+    #3740: `prev_week_reset` = the reset time of the previous decision. When it is over (new_week) no count is carried over: the first pass of the new week
+    plans from the even pace (prev None) and a missing / stale reading gives the floor, never the old count; an old-week reading whose reset time has passed
+    never allows more than the floor and never raises the count."""
     g = {**GOV, **burn_fit(hist, now, g), **(g or {})}      # #709: fitted b, b0, k (priors with < 2 h of data)
     if usage and usage.get("buckets") is not None:           # #706 shape -> the old fields
         bk = {b.get("kind"): b for b in usage["buckets"] if isinstance(b, dict)}
         usage = {**usage, "five_h_pct": (bk.get("five_hour") or {}).get("pct"), "five_h_reset": (bk.get("five_hour") or {}).get("reset"),
                  "week_pct": (bk.get("seven_day") or {}).get("pct"), "week_reset": (bk.get("seven_day") or {}).get("reset")}
+    newwk = new_week(prev_week_reset, _ts((usage or {}).get("week_reset")) if isinstance(usage, dict) else None, now)
+    prev0 = prev                                             # the count as given (an old-week reading may only lower it)
+    if newwk: prev = None                                    # #3740: the old week's count is not carried over
     if g.get("no_reading_lanes", 0) > 0 and (not usage or _ts(usage.get("at")) is None or now - _ts(usage.get("at")) > g["no_reading_s"]) and not stale_stop(usage, now, g):
         n = g["no_reading_lanes"]                           # #864: no panel (runner off the PC): a configured fixed lane count, within N_hi (ceiling, busy + ready work), the floor and +-step per pass
         hi = min(g["ceiling"], busy + ready if ready is not None else g["ceiling"])
@@ -1575,13 +1594,18 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
         except (TypeError, ValueError): pass
         n_lo = 0 if wk is not None and wk >= g["week_stop"] else 1
         holding = prev is not None and now - since < g["hold_s"]
-        gv = {"lanes": prev if holding else n_lo, "stop": n_lo == 0, "pct": None, "projected": None, "reset": None, "week_projected": None,
+        n_lo_cap = n_lo
+        if newwk or (isinstance(usage, dict) and (_ts(usage.get("week_reset")) or now + 1) <= now): holding, n_lo_cap = False, min(n_lo, g["floor"])      # #3740: a reading from before the weekly reset holds nothing
+        gv = {"lanes": prev if holding else n_lo_cap, "stop": n_lo == 0, "pct": None, "projected": None, "reset": None, "week_projected": None,
               "week_pct": wk, "stale_since": since, "why": "stale reading: hold" if holding else "stale reading: floor"}
         return week_gate(gv, g)
     mode = plan_mode(usage)
     wk, wreset = usage.get("week_pct"), _ts(usage.get("week_reset"))
     if wk is None or wreset is None or wreset <= now:       # no usable week reading: hold the last count (floor 1), never the config
-        gv = {"lanes": prev if prev is not None else 1, "stop": False, "pct": None, "projected": None, "reset": None, "week_projected": None, "mode": mode,
+        lanes = prev if prev is not None else 1
+        if newwk or (wreset is not None and wreset <= now):  # #3740: a reading from before the weekly reset (or a new week with no reset time) never holds or raises the count: at most the floor
+            lanes = g["floor"] if prev0 is None or wreset is None else min(prev0, g["floor"])
+        gv = {"lanes": lanes, "stop": False, "pct": None, "projected": None, "reset": None, "week_projected": None, "mode": mode,
               "week_pct": None if wk is None else float(wk), "why": "no week usage: hold"}
         return week_gate(gv, g)
     wk = float(wk); H = (wreset - now) / 3600
@@ -1855,6 +1879,11 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     slots = min(local_lanes + remote_lanes, max(int(gv.get("lanes") or 0), 1)) if gv.get("lanes") is not None else local_lanes + remote_lanes      # #3422: the cap is the governor's allowed number (the one the lane line and both alarms compare with), not allowed + the local lane on top; floor 1 (rule 1516)
     out, dropped = [], set()
     hold = None
+    if refuse:                                # #3739: every issue is checked at most once per pass (the checks read GitHub; a pick that stays in the next round was asked again before)
+        refuse0, asked = refuse, {}
+        def refuse(n):
+            if n not in asked: asked[n] = refuse0(n)
+            return asked[n]
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
         import pace
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
@@ -1862,7 +1891,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         pool = [i for i in issues if i["number"] not in dropped]
         picks = select(pool, slots, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                        open_nums=pending_nums(issues))   # #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
-        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
+        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", []))}   # #3674: a blocked / at-cap / over-ceiling task is never started
         if not bad: out = picks; break
         dropped |= bad
     chosen = stop_filter(out, gv)
@@ -2065,8 +2094,15 @@ def away_step(gv, now):
         return away.stop_step(gv, now, RUNS)
     except Exception: return gv
 
+def gap_step(gv, now):
+    """#3731: lower the lane count to the gap check's fresh request (gap_check.py); also stamps `gap_uncapped`, the number the check measures its gap against. Never raises."""
+    try:
+        import gap_check
+        return gap_check.apply_cap(gv, RUNS, now)
+    except Exception: return gv
+
 def budget_zero_step(gv, now, prev_zero=False):
-    """#3501: the LAST step of the pass: the week would run out before the reset even with the floor of workers -> 0 workers until the forecast has room again (budget_zero.py).
+    """#3501: the last step that SETS the count (#3731: the gap check's gap_step after it only lowers it to its request): the week would run out before the reset even with the floor of workers -> 0 workers until the forecast has room again (budget_zero.py).
     Automatic lanes only (an owner override of the old rules wins); config `budget_zero = false` is the break-glass off switch. Never raises."""
     try:
         if not auto_on() or not CFG.get("budget_zero", True): return gv
@@ -2133,13 +2169,6 @@ def ci_step(gv, now):
         return out
     except Exception: return gv
 
-def use_it_step(gv, now, ready):
-    """#2282: 'use it or lose it' (use_it.py): budget left and the reset under 3 h away -> lanes up to the ceiling for ready work. Never raises."""
-    try:
-        import use_it
-        return use_it.apply(gv, now, ready, CFG)
-    except Exception: return gv
-
 def behind_step(gv, hist, now, ready):
     """#2228: BEHIND (burn below behind_ratio of the needed rate) raises the lanes toward the shortfall while the GitHub budget guard is open
     (behind_fix.py); guard not open -> no change and ONE reason line an hour. Never raises."""
@@ -2194,17 +2223,21 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     except Exception: prev = None
     try: stale_since = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("stale_since")
     except Exception: stale_since = None
+    try: _pj = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")); prev_wr = float(_pj.get("week_reset_seen") or _pj.get("week_reset"))      # #3740: the weekly reset time of the previous decision
+    except Exception: prev_wr = None
     try: prev_mode = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("mode")
     except Exception: prev_mode = None
     try: prev_zero = bool(json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("budget_zero"))     # #3501: a running budget 0 keeps until the forecast is back at the target
     except Exception: prev_zero = False
     q_eff = ready if ready else (1 if waiting else ready)     # #3289: the core plan's floor must not read 0 ready while the queue has work (the real `ready` stays in the line)
     rates = measured_rates(hist, now)                # #2875: measured burn by cause replaces the fitted constants (priors only while nothing is measured)
-    gv = governor(usage, hist, now, g={"b": rates["cost"], "b0": rates["base_h"]} if rates else None, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=q_eff)
+    gv = governor(usage, hist, now, g={"b": rates["cost"], "b0": rates["base_h"]} if rates else None, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=q_eff, prev_week_reset=prev_wr)
+    newwk = new_week(prev_wr, gv.get("week_reset"), now)       # #3740: first pass of a new week: no count is carried over (the plan below steps from nothing)
+    prev_log, prev = prev, (None if newwk else prev)
     gv = forecast_step(gv, rates, now, hist)
     gv = credit_step(gv, remote_busy, now)
     core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
-    if DRY: return budget_zero_step(away_step(rules_step(floor_clamp(override_step(use_it_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now, ready), now), ready, waiting=waiting), now), now), now, prev_zero)
+    if DRY: return budget_zero_step(away_step(rules_step(floor_clamp(override_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now), ready, waiting=waiting), now), now), now, prev_zero)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", False): AI_ORDER.clear()          # #1137/#2479: off (the default): the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -2218,12 +2251,13 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     gv = lane_stamp(gv, "CI gate", lambda g: ci_step(g, now))                  # #2358: CI health + merge backlog lower the count (before the pace and the owner override)
     gv = lane_stamp(gv, "behind", lambda g: behind_step(g, hist, now, ready))  # #2228: BEHIND raises the lanes (guard open), before the pace and the owner override, which still win
     gv = lane_stamp(gv, "pace", lambda g: pace_step(g, now))                   # #1337: the daily pace target first (fewer lanes / urgent only)
-    gv = lane_stamp(gv, "use it or lose it", lambda g: use_it_step(g, now, ready))   # #2282: after the pace (it lifts the brake), before the owner override
     gv = lane_stamp(gv, "owner override", lambda g: override_step(g, now))     # #712/#1137 the owner's mode (always wins), AFTER the AI, inside the core's bounds
     gv = lane_stamp(gv, "floor", lambda g: floor_clamp(g, ready, waiting=waiting))   # #3289: also after the boost-free steps; #1134: the floor (>= 1 lane for ready work)
     gv = lane_stamp(gv, "governor rule", lambda g: rules_step(g, now))         # #2875: time-limited rules, inside floor..ceiling
     gv = lane_stamp(gv, "away stop", lambda g: away_step(g, now))              # #3528: away and the week at 98 %: no new worker
     gv = lane_stamp(gv, "budget zero", lambda g: budget_zero_step(g, now, prev_zero))   # #3501: the week would run out before the reset: 0 workers until it has room (the one step after the rules; nothing after this changes the lane count)
+    gv = lane_stamp(gv, "gap check", lambda g: gap_step(g, now))               # #3731: the gap check's request (EXPLAINED / HELD) caps the count; fresh for 15 min only
+    gv = run_cap.governor_step(gv)                                             # #3674: over pace (pace_far / budget zero) tightens the per-task run cap and token ceiling (read by starts.limit()); the lane count is untouched
     try:
         RUNS.mkdir(exist_ok=True)
         sp = gv["pct"] if gv["pct"] is not None else (usage or {}).get("five_h_pct")     # #704: samples go on while stale (the frozen check needs them)
@@ -2234,7 +2268,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
                     "models": models or {}, "wlanes": weighted_lanes(models) if models and not GOV["fix_inputs"] else remote_busy}]     # #1220: n_week divides by b with PLAIN busy lanes: the fit's lane column is plain too (old: weighted)
             (RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
             wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
-        (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "line": decision_line(gv, remote_busy, now), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text() + core_text() + governor_stamp_text(), "at": now}), encoding="utf-8")
+        (RUNS / "governor.json").write_text(json.dumps({**gv, "week_reset_seen": gv.get("week_reset") or prev_wr, **eff_fields(wins), "line": decision_line(gv, remote_busy, now), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text() + core_text() + governor_stamp_text(), "at": now}), encoding="utf-8")
         try:                                         # #2414: ONE line per decision + one per change of the allowed lanes (governor.py log --last 2h)
             import governor as GL
             try: ov = json.loads((RUNS / "override.json").read_text(encoding="utf-8"))
@@ -2246,8 +2280,8 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
         except Exception: pass
         pc = plan_change(prev_mode, gv.get("mode"))
         if pc: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {pc}")     # #705: once, at the change
-        if prev is not None and gv["lanes"] != prev:
-            log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: lanes {prev} -> {gv['lanes']} ({decision_line(gv, remote_busy)})")     # #245, #1138: one plain line per change
+        if prev_log is not None and gv["lanes"] != prev_log:
+            log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: lanes {prev_log} -> {gv['lanes']} ({decision_line(gv, remote_busy)})")     # #245, #1138: one plain line per change
     except Exception: pass
     return gv
 
@@ -2281,6 +2315,8 @@ ACCEPT = (PROOF_LINE + "Build exactly the issue's `## Acceptance` list (every po
           "(8, #2026) a rule or behaviour you change: grep the repo for every other place that states or uses it (sibling callers, docs/agents, FLOW.md, role .md files) and update them in the same PR, and write a test line for each; "
           "(9, #2026) just before the push run `git fetch origin main && git merge --no-edit origin/main` (then `python3 build_talents.py` in oren2/ if the game changed), so the PR does not conflict with main. "
           "(10, #2026) the PR body has the exact line `Fixes <repo from projects.toml>#<this issue>` (also a stacked PR: its own issue, never only the base PR's); after the PR is open and CI has run, read `gh api repos/<repo>/pulls/<PR> --jq .mergeable_state`: if it says dirty (conflict), merge origin/main again, rebuild and push before RESULT: DONE. "
+          "(11, #2026) you shorten, trim or rewrite an existing text, rule or script output: diff old against new and list every clause that vanished; keep each rule clause (who decides, the exception, the limit) and pay for room with examples only, then assert the key words in the test; "
+          "(12, #2026) an Acceptance sentence with two halves ('X does not count, and Y stays') needs a test for both halves, one for the case that must pass too; a filter or parser reads only the known lines of the real output, never a number or word found anywhere in it. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
@@ -2387,7 +2423,7 @@ NO_MERGE = remote.NO_MERGE   # #636: in every session prompt
 # #784: report/analysis/retro/research issues end with a plain Hebrew owner report; privacy step 0 for all GitHub text
 PRIVACY0 = "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the orchestrator message.\n"
 REPORT = ("Report issues (#784): for a report, analysis, retro or research issue, finish with a short plain-HEBREW report for the owner "
-          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the orchestrator with `hc send orchestrator \"REPORT #<issue number>: <report>\"` (keep that head: it marks the message as automatic, #3310) "
+          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the orchestrator with `python3 tools/runner/msg.py send orchestrator RESULT \"REPORT #<issue number>: <report>\" --from issue-<issue number>` (the message head `[from>to KIND id]` marks it as automatic, #3310) "
           "(by name; it forwards it to the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
           + PRIVACY0)
 # reviewers do not write a second report: they check the worker's
@@ -2706,8 +2742,11 @@ def silent_dead_s():
     """Silence (s) after which a session counts as dead: nudge + grace when nudging is on, else dead_minutes (#841)."""
     return (NUDGE_MINUTES + NUDGE_GRACE) * 60 if NUDGE_MINUTES > 0 else DEAD_MINUTES * 60
 
-def send_nudge(session):
-    return remote.send(session, NUDGE_TEXT) if session else None
+def send_nudge(session, n=None):
+    """The nudge is a message to a cloud session = an agent run: it counts for task n (#3674); at the cap it is not sent (the task is parked)."""
+    if not session: return None
+    try: return remote.send(session, NUDGE_TEXT, n=n)
+    except starts.LimitHit as e: return {"ok": False, "error": f"LIMIT: {e}"}
 
 def silent_action(resumes):
     """First silence of the issue -> restart; silent again after that restart -> owner push."""
@@ -2938,24 +2977,32 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
     out = []
     for i in issues:
         n, L = i["number"], i["labels"]
-        if "blocked" not in L or {"ready-for-human", "manual", "in-progress"} & set(L): continue
+        if "blocked" not in L or {"ready-for-human", "in-progress"} & set(L): continue
+        cap = "manual" in L and run_cap.cap_hold(n)                # #3699: the run cap's own hold (blocked + manual from on_cap) may leave for its one free re-review
+        if "manual" in L and not cap: continue                     # a hand manual hold is never resumed
         info = lookup(n)
         if not info or not info.get("pr"): continue
         if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
         step, red = resume_of(info)
         if not step: continue
+        st = rereview_free(n, info, step, note=comment if cap else None)   # #3699: before the auto-resume cap: a PR with an earlier PASS needs its one free re-review even when the auto-resumes are used up
+        granted = st in ("granted", "have") and starts.has_grant(n, head=info.get("sha") or "")   # usable now (not over the token ceiling), for this head
+        if cap and not granted: continue                            # #3699: the cap hold stays unless this head got its free re-review
         k = _count(n, "resumes")
-        if k >= AUTO_RESUMES:
+        if k >= AUTO_RESUMES and not granted:                       # #3699: only the granted review of this head skips the auto-resume cap
             if not _resume_file(n, "resume_capped").exists():
                 _resume_file(n, "resume_capped").write_text("1")
                 comment(n, f"Runner: auto-resumed {k} times, still blocked; stays blocked + needs-orchestrator (PR #{info['pr']}).")
                 tell(f"#{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
             continue
+        if cap: run_cap.out_for_rereview(n, info.get("sha", ""))   # #3699: the watchdog must not read the labels going as the planner's release
+        hold = ["blocked", "needs-orchestrator"] + (["manual"] if cap else [])
         set_resume(n, step, red, info.get("sha", ""))
         _resume_file(n, "resumes").write_text(str(k + 1))
-        set_labels(n, add=["ready-for-agent"], remove=["blocked", "needs-orchestrator"])
-        comment(n, f"Runner: auto-resume {k + 1}/{AUTO_RESUMES} at {step} (PR #{info['pr']} is open).")
-        i["labels"] = [l for l in L if l not in ("blocked", "needs-orchestrator")] + ([] if "ready-for-agent" in L else ["ready-for-agent"])
+        set_labels(n, add=["ready-for-agent"], remove=hold)
+        comment(n, f"Runner (#3699): out of the cap hold for its one free re-review of head {info.get('sha', '')[:7]} (PR #{info['pr']} had a review PASS)." if cap
+                   else f"Runner: auto-resume {k + 1}/{AUTO_RESUMES} at {step} (PR #{info['pr']} is open).")
+        i["labels"] = [l for l in L if l not in hold] + ([] if "ready-for-agent" in L else ["ready-for-agent"])
         out.append((n, step))
     return out
 
@@ -3078,6 +3125,23 @@ def held_merge_ok(n, info, gate=None):
         return True
     if st == "open": f.unlink(missing_ok=True)
     return False
+
+def rereview_free(n, info, step, note=None, runs=None):
+    """#3699: a PR that had a review PASS and now needs a re-check (step review, e.g. main was merged in) gets ONE review start per new head even
+    when its task is at the run cap (starts.grant_rereview; the token ceiling still holds). When it cannot get one, `note(n, text)` says why, once per head. -> the grant state."""
+    if step != "review" or not info or not info.get("pr"): return "none"
+    try:
+        import review_log
+        passed = review_log.had_pass(info["pr"], runs)
+        st = starts.grant_rereview(n, info.get("sha", ""), passed, runs)
+    except Exception: return "none"
+    if st in ("used", "none") and note and info.get("sha") and passed:
+        d = starts._read(n, runs)
+        if d.get("rereview_noted") != info["sha"]:
+            d["rereview_noted"] = info["sha"]; starts._write(n, d, runs)
+            note(n, f"Runner (#3699): PR #{info['pr']} had a review PASS and needs a re-check of its new head, but it cannot get one "
+                    f"({'its one free re-review for this head was already used' if st == 'used' else 'parked for good or over its token ceiling'}). It waits for the owner or the orchestrator.")
+    return st
 
 def open_pr_resumes(chosen, lookup, gate=None):
     """#295: before a pass starts issue n, look up its open PR (lookup(n) -> pr_resume_info or None). PR open -> no new worker:
@@ -3450,7 +3514,15 @@ def real_gh_blocked(cmd, env):
     found = shutil.which("gh", path=env.get("PATH", ""))
     return f"BLOCKED (#1161): a test reached the real gh ({found or 'not found'}); put a fake gh in a temp dir on PATH (gh.cmd on Windows)"
 
+def step_cancelled():
+    """#3669: True inside a watchdog step thread that the loop abandoned (watchdog.step sets the flag): it starts no further command."""
+    c = getattr(ghcache._TICK, "cancel", None)
+    return c is not None and c.is_set()
+
+CANCELLED = (124, "skipped: this watchdog step was abandoned (#3669)")
+
 def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
+    if step_cancelled(): return CANCELLED
     if cmd and HC and str(cmd[0]) == HC: testguard.run("hc " + " ".join(map(str, cmd[1:3])))   # #2802
     e = dict(os.environ); e.update(env or {})
     e["PATH"] = CFG["extra_path"].replace("/c/", "C:/", 1) + os.pathsep + e["PATH"]
@@ -3468,6 +3540,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(timeout or left, left) if left is not None else timeout
         def one(cmd_):
+            if step_cancelled(): return CANCELLED                    # #3669: a paged read or a retry inside one call stops too
             if (blocked := real_gh_blocked(cmd_, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
             argv = [test_gh_path(cmd_, env_), *cmd_[1:]] if _test_gh_guarded(cmd_) else cmd_   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
             try:
@@ -3681,6 +3754,13 @@ def pr_size(text):
     try:
         fs = [f for f in json.loads(text or "{}").get("files") or [] if not f["path"].endswith("index.html")]
         return {"lines": sum(f.get("additions", 0) + f.get("deletions", 0) for f in fs), "files": len(fs)}
+    except Exception: return {}
+
+def pr_area(text):
+    """Pure (#3754): `gh pr view --json files` output -> {"area": game|runner|tools|other} by most files (run_cap.area_of_paths); {} when unreadable or no files."""
+    try:
+        a = run_cap.area_of_paths([f["path"] for f in json.loads(text or "{}").get("files") or []])
+        return {"area": a} if a else {}
     except Exception: return {}
 
 TOKENS = {}     # #2051: (issue, role) -> the real tokens a cloud session reported; the next run line of that role takes them
@@ -4282,7 +4362,7 @@ def tester_hooks(n, pr):
     """#1396: what a waiting tester needs from the runner: the issue comment, its signs of life (the issue's and the PR's comment counts: the tester
     posts a STATUS line on the PR), the silence after which it is dead and the one nudge before that (same numbers as the cloud worker, #1057)."""
     return {"comment": lambda b: gh("issue", "comment", str(n), "--body", b), "life": lambda: tester_life(n, pr), "dead_s": silent_dead_s(),
-            "nudge": send_nudge, "nudge_s": NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None}
+            "nudge": lambda session: send_nudge(session, n), "nudge_s": NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None}
 
 def tester_life(n, pr):
     """#1396: signature of the tester's signs of life: comment counts of the issue and the PR. Raises when GitHub cannot be read (no news, never death)."""
@@ -4587,19 +4667,32 @@ def stuck_labels():
     Only a parked owner question (park_issue) or a hand task gets `ready-for-human`."""
     return ["blocked", "needs-orchestrator"]
 
+def cap_adapters():
+    """#3674: the real side effects of the at-cap flow (labels, comment, the diagnosis issue, the planner run), shared by limit_park and the watchdog."""
+    def planner(diag, task, prompt):
+        if os.environ.get("OREN_TEST") == "1": return False                      # a test never starts a real cloud session
+        return bool(remote.launch(diag, prompt, CFG.get("main_checkout", "."), name=f"plan-{task}").get("ok"))   # counted on the diagnosis issue
+    def file_issue(title, body):                                                   # #956: through tools/file.py (duplicate check, lane labels, the registry's repo)
+        rc, out = run([sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body, "--label", "P1", "--label", "manual"], timeout=120)
+        m = re.search(r"/issues/(\d+)\s*$", (out or "").strip())
+        return int(m[1]) if rc == 0 and m else None
+    def labels(k, add=(), remove=()):                                               # blocked also carries manual (no restart path takes it); a task parked for good: blocked + parked-final only
+        set_labels(k, add=[*add, "manual"] if "blocked" in add and "parked-final" not in add else add, remove=remove)
+    return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t))
+
 def limit_park(n, count, what):
-    """#1259 (starts.ON_LIMIT): issue n reached its model start limit: park it (blocked + manual: no auto-resume, no restart path
-    takes it), one comment, ONE alarm to the orchestrator only (#2885). To go on after a look: starts.py reset <n>, then remove the labels."""
+    """#1259 (starts.ON_LIMIT): issue n reached its run cap or token ceiling: the at-cap flow of #3674 (run_cap.on_cap): blocked + manual, ONE
+    diagnosis issue, ONE planner run to re-spec or split; a second failure parks it for good with no alarm (only the daily summary line).
+    The first cap hit still tells the orchestrator (one line). To go on by hand: starts.py reset <n> and remove blocked + manual."""
     try: mpr, _ = remote.pr_for(n, run=run, state="merged")     # #2472: already merged (by hand / auto-merge) = done, not parked
     except Exception: mpr = None
     if mpr:
         stat(n, "-", "ended", cause="already_merged"); return
-    set_labels(n, add=["blocked", "manual"], remove=["in-progress", "ready-for-agent"])
-    run_log_reason(n, f"{count} model starts (limit {starts.limit()}); the {what} was not started")   # #2859
-    gh("issue", "comment", str(n), "--body", f"Runner: {count} model starts on this issue (limit {starts.limit()}, #1259); "
-       f"the {what} was not started and the lane is parked (blocked + manual). No auto-resume.")
-    tell_orchestrator(f"LIMIT #{n}: {count} model starts (limit {starts.limit()}), parked (blocked + manual). Look first; to go on: "
-             f"python3 tools/runner/starts.py reset {n} and remove blocked + manual")
+    why = f"{starts._read(n).get('limit_why') or f'{count} model starts (cap {starts.limit()})'}; the {what} was not started"   # the real cause: the cap or the token ceiling
+    stage = run_cap.on_cap(n, why, **cap_adapters())
+    run_log_reason(n, f"{why} -> {stage}")   # #2859
+    if stage == "replanned":
+        tell_orchestrator(f"LIMIT #{n}: {why}. Blocked, diagnosis issue filed and a planner re-spec started (#3674); a second failure parks it for good (daily summary only). To go on by hand: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
 starts.ON_LIMIT = limit_park
 
 def block_reason(why, tail):
@@ -4860,7 +4953,7 @@ def mech_update(pr, br, log=None):
         if new and not rc and old_head:                          # #1784: main merged forward and none of the PR files changed: the verdict and the merge-OK stay (no new card, no model)
             try:
                 git = lambda a: run(["git", *a], cwd=wt)
-                if mechsync.pr_files_unchanged(git, old_head, new, f"{REMOTE}/{BRANCH}"):
+                if mechsync.pr_files_unchanged(git, old_head, new, f"{REMOTE}/{BRANCH}") or mechsync.pr_diff_unchanged(git, old_head, new, f"{REMOTE}/{BRANCH}"):      # #3596: main may change other lines of a PR file
                     import merge_ok
                     if merge_ok.carry(pr, old_head, new): log_to(log, f"[runner] #1784 #{pr}: main merged forward, PR files unchanged: merge-OK of {old_head[:7]} carries to {new[:7]}")
             except Exception as e: log_to(log, f"[runner] #1784 #{pr}: carry skipped ({e!r})")
@@ -5286,7 +5379,7 @@ def process_locked(issue, where="local"):
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     try:
-        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": bk} if bk else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
+        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": bk} if bk else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
         set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + ").")
         if upgrade: gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(wm, eff)} ({upgrade}).")
         run(["git", "fetch", "-q", REMOTE], cwd=ROOT, log=log)
@@ -5361,7 +5454,7 @@ def process_locked(issue, where="local"):
                                     poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over,
                                     comment=lambda b: gh("issue", "comment", str(n), "--body", b), has_draft=lambda: draft_pr(n),
                                     life=lambda: remote.life(n), dead_s=silent_dead_s(), cwd=rcwd,
-                                    nudge=lambda: send_nudge(saved_session()), nudge_s=NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None,
+                                    nudge=lambda: send_nudge(saved_session(), n), nudge_s=NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None,
                                     prefix=remote.sibling_line(rrepo, rsib, rcwd) if rrepo != repos.INFRA else "", labels=issue["labels"])
                 if remote.wrong_repo(res):                       # #793: no files to change here: flip the route ONCE and restart; twice -> orchestrator
                     fl = repos.flip_route(issue["labels"])
@@ -5612,7 +5705,7 @@ def process_locked(issue, where="local"):
         if outcome[0] == "failed":
             raise Blocked(integrate_failure(outcome[1], outcome[2]))
         with FileLock("integrate", wait=True, note=f"#{n} deploy"):
-            stat(n, lane, "merged", by=merged_by_kind(pr, merged_head(pr, reviewed.get("sha")), [n]), **pr_size(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #717: PR size for the models audit
+            stat(n, lane, "merged", by=merged_by_kind(pr, merged_head(pr, reviewed.get("sha")), [n]), **(lambda t: {**pr_size(t), **pr_area(t)})(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #717: PR size for the models audit
             dep = deploy_main(log) if CFG.get("ci_merge", True) and find_pr_merged(n, started) else deploy_text(log)
         log_runner_fix(n, lane, issue["labels"], started)                # #1137
         pre = start_pregen(log) if dep.startswith("deployed") else ""    # #175: after the lock, in the background; #301: never blocks
@@ -6074,11 +6167,11 @@ def run_pass():
         cf = bool(rdy) and all("core" in i["labels"] for i in rdy) and core_held() >= core_limit_now()
         rs = reason.classify(gv, len(rdy), dict(REFUSED), list(SKIPPED), diskwatch.stop_text(diskwatch.free_gb_now(), CFG) if diskwatch.stop_lanes_now(RUNS) else "",
                              dw, pw, reason.pc_blocks(pcload.busy(RUNS), LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state())), cf,      # #3136: PC-LOAD only for a wanted local start
-                             busy=len(busy), picked=picked, dropped=dropped, results=results)      # #3206: the pass's own lane count (#3062) and what emptied the picks
+                             busy=len(busy), picked=picked, dropped=dropped, results=results, busy_list=lane_count.busy_kinds(busy, issues, RUNS, time.time()) if busy and all(isinstance(n, int) for n in busy) else None)      # #3206: the pass's own lane count (#3062) and what emptied the picks
         line += f" | starts nothing: {rs['code']}: {rs['text']}"
     log_line(f"{now()} {line}")
     if not DRY:
-        import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, rs.get("text") or "no ready issue could start", code=rs.get("code", ""), issues=rs.get("issues", []))      # #2276: ready count + idle cause for board.json; #2747: + code
+        import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, rs.get("text") or "no ready issue could start", code=rs.get("code", ""), issues=rs.get("issues", []), picked=picked, dropped=dropped, free=max(0, gv["lanes"] - len(busy)) if isinstance(gv.get("lanes"), int) else None)      # #2276, #3643: ready count + idle cause for board.json; #2747: + code
     notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)   # #279, #1513
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0

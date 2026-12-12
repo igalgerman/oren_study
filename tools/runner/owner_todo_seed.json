@@ -535,10 +535,21 @@
   "issue": 3295,
   "title_he": "לעדכן את כלל עומס הבעלים ב-CLAUDE.md (אישור מיזוג שלך רק על כסף, מפתחות, מחיקות ומנגנון המיזוג)",
   "steps_he": [
-   "להריץ במחשב, מתיקיית הפרויקט: python3 tools/owner_scripts/3295_owner_load.py --check ואז בלי --check",
-   "ללחוץ Merge על ה-PR שנפתח"
+   "להריץ שוב: python3 tools/owner_scripts/3295_owner_load.py --check ואז בלי --check",
+   "ללחוץ Merge על ה-PR החדש"
   ],
   "check": "main-has:CLAUDE.md=#3295",
+  "kind": "step"
+ },
+ {
+  "slug": "claude-md-privacy-merge-3290",
+  "project": "infra",
+  "issue": 3290,
+  "title_he": "לעדכן ב-CLAUDE.md: פרטיות הילד אינה סיבה לאישור מיזוג שלך (הסקריפט מוכן)",
+  "steps_he": [
+   "להריץ: python3 tools/owner_scripts/3290_claude_privacy_not_merge_reason.py --check ואז בלי --check"
+  ],
+  "check": "main-has:CLAUDE.md=#3290",
   "kind": "step"
  }
 ]
