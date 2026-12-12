@@ -378,6 +378,66 @@ check("ready-for-agent" in W3.labels.get(950, set()) and "blocked" not in W3.lab
 run_cap.NOW = time.time
 (RUNS / "stats.jsonl").unlink()
 
+# ---------- 9. #3754: the ceiling follows similar tasks: max(mult x p50, p95, mult x p50(all)) of the (effort, model, area) group
+def mk(n, tokens, effort="medium", model="sonnet", area="game", ts=NOW - 2 * 86400, later=None):
+    """events of one merged task: its first start (effort, model, area), one run line, the merge; `later` = a later escalated start"""
+    out = [{"ts": ts - 10, "issue": n, "event": "start", "effort": effort, "model": model, "area": area}]
+    if later: out.append({"ts": ts - 5, "issue": n, "event": "start", **later})
+    return out + [{"ts": ts, "issue": n, "event": "worker_done", "role": "worker", "input": tokens, "output": 0}, {"ts": ts + 1, "issue": n, "event": "merged", "area": area}]
+def many(first, k, step, **kw):
+    out = []
+    for i in range(k): out += mk(first + i, step * (i + 1), **kw)
+    return out
+HIGH_G = many(1000, 20, 1000, effort="high", model="opus")      # 1000..20000: p50 10500, p95 19000
+MED_G = many(2000, 20, 100)                                      # 100..2000:  p50 1050,  p95 1900
+EV9 = HIGH_G + MED_G
+KH, KM = ("high", "opus", "game"), ("medium", "sonnet", "game")
+# Acceptance 1: 20+ samples in the group -> max(mult x p50, p95) of that group; a high-effort task gets the higher ceiling
+lim_h, lab_h, k_h = run_cap.ceiling_info(EV9, NOW, 1.0, key=KH)
+check((lim_h, k_h) == (19000, 20) and lab_h == "high/opus/game", f"#3754: group with 20 tasks: max(1 x 10500, p95 19000) = 19000, got {(lim_h, lab_h, k_h)}")
+lim_m = run_cap.ceiling(EV9, NOW, 1.0, key=KM)
+check(lim_m == 1950, f"#3754: medium group: floor mult x p50(all) = 1950 beats its p95 1900, got {lim_m}")
+check(run_cap.ceiling(EV9, NOW, 2.0, key=KH) == 21000, "#3754: mult x p50 wins when it is above p95 (2 x 10500 = 21000)")
+check(lim_h > lim_m, "#3754: a high-effort task gets a higher ceiling than a medium one")
+# Acceptance 2: fewer than 20 -> (effort, model) -> (effort) -> all; fewer than 3 in all -> none
+G19 = many(3000, 19, 1000, effort="high", model="opus", area="runner")
+check(run_cap.ceiling_info(HIGH_G + G19, NOW, 1.0, key=("high", "opus", "runner"))[1:] == ("high/opus", 39), "#3754: 19 in the area group falls back to (effort, model)")
+EV_E2 = many(3100, 10, 1000, effort="high", model="opus") + many(3200, 25, 1000, effort="high", model="sonnet")
+check(run_cap.ceiling_info(EV_E2, NOW, 1.0, key=("high", "opus", "game"))[1:] == ("high", 35), f"#3754: (effort, model) too small falls back to (effort), got {run_cap.ceiling_info(EV_E2, NOW, 1.0, key=('high', 'opus', 'game'))}")
+EV_F = many(3300, 10, 1000, effort="high", model="opus") + many(3400, 12, 100)
+check(run_cap.ceiling_info(EV_F, NOW, 1.0, key=("high", "opus", "game"))[1:] == ("all", 22), "#3754: nothing big enough falls back to all tasks")
+check(run_cap.ceiling_info(EV_F, NOW, 1.0, key=("high", "opus", ""))[1:] == ("all", 22), "#3754: an unknown area skips the area level")
+check(run_cap.ceiling(many(3500, 2, 100), NOW, 3.0, key=KM) == 0, "#3754: fewer than 3 tasks in all: no ceiling")
+check(run_cap.ceiling(EV9, NOW, 0, key=KH) == 0, "#3754: mult 0 = off")
+# Acceptance 3: never below mult x p50(all); over pace x0.75 on the result
+EV_S = many(3600, 20, 10, effort="low", model="haiku") + many(3700, 10, 1000)
+lim_s = run_cap.ceiling(EV_S, NOW, 3.0, key=("low", "haiku", "game"))
+p50_all = run_cap.median([10 * (i + 1) for i in range(20)] + [1000 * (i + 1) for i in range(10)])
+check(lim_s == int(3 * p50_all) and lim_s > 3 * 105, f"#3754: a small group never gets less than mult x p50(all) = {int(3 * p50_all)}, got {lim_s}")
+check(run_cap.ceiling(EV9, NOW, 2.0, key=KH, scale=0.75) == int(21000 * 0.75), "#3754: over pace is x0.75 on the result")
+# the key of a task = its FIRST start (not a later escalated rung); effort without a label = medium
+EV_E = mk(3800, 500, effort="medium", model="sonnet", later={"effort": "high", "model": "opus"}) + [{"ts": 1, "issue": 3801, "event": "start"}]
+check(run_cap.task_key(EV_E, 3800) == ("medium", "sonnet", "game"), f"#3754: key = the first run, got {run_cap.task_key(EV_E, 3800)}")
+check(run_cap.task_key(EV_E, 3801) == ("medium", "sonnet", ""), "#3754: no effort label = medium, no area = unknown")
+# area: most files of the PR, the built index.html copies do not count; issue text: the files it names
+check(run_cap.area_of_paths(["oren2/talents.js", "oren2/arcade.js", "tools/x.py", "oren2/index.html"]) == "game", "#3754: area game")
+check(run_cap.area_of_paths(["tools/runner/a.py", "tools/runner/b.py", "oren2/x.js"]) == "runner", "#3754: area runner")
+check(run_cap.area_of_paths(["tools/file.py", "tools/runner/a.py", "tools/y.py"]) == "tools", "#3754: area tools (outside tools/runner/)")
+check(run_cap.area_of_paths(["docs/a.md", "CLAUDE.md"]) == "other" and run_cap.area_of_paths([]) == "", "#3754: area other / unknown")
+check(run_cap.area_of_text("Change `tools/runner/run_cap.py` and tools/runner/test_run_cap.py") == "runner" and run_cap.area_of_text("no files named") == "", "#3754: area from the files the issue names")
+check(R.pr_area(json.dumps({"files": [{"path": "oren2/a.js"}, {"path": "oren2/index.html"}]})) == {"area": "game"} and R.pr_area("garbage") == {}, "#3754: the merged event gets the area of the PR files")
+# Acceptance 4 + 5: through the real dispatcher check
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in EV9 + [{"ts": NOW - 60, "issue": 3900, "event": "start", "effort": "high", "model": "opus", "area": "game"},
+    {"ts": NOW - 50, "issue": 3900, "event": "worker_done", "role": "worker", "input": 40000, "output": 0}, {"ts": NOW - 60, "issue": 3901, "event": "start", "effort": "high", "model": "opus", "area": "game"}]), encoding="utf-8")
+run_cap.NOW = lambda: NOW
+starts._write(3900, {}, RUNS); starts._write(3901, {"count": 6}, RUNS)
+why = run_cap.refused(3900, [], RUNS, 6)
+check("high/opus/game" in why and "20 tasks" in why and "40000" in why and "31500" in why, f"#3754: refusal names the group, its sample count and the limit (3 x p50 10500 = 31500), got {why!r}")
+check(why.startswith("token ceiling reached"), "#3754: the refusal keeps the 'token ceiling reached' head (the release rule reads it)")
+check(run_cap.refused(3901, [], RUNS, 6).startswith("at the cap"), "#3754: a task at the run cap is refused though far under its token ceiling")
+run_cap.NOW = time.time
+(RUNS / "stats.jsonl").unlink()
+
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok: test_run_cap")
