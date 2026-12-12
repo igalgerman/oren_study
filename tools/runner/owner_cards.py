@@ -62,7 +62,7 @@ def _rows(days=None, state="open"):
     return rows
 
 # ---- #3596 point 4: the merge-OK cards left for the day are ONE table in the owner round, one answer per row ----
-ROW_RE = re.compile(r"PR #(\d+) - (.*?)\. בדיקה עצמאית")
+ROW_RE = re.compile(r"PR #(\d+) - (.*?)\. (?:בדיקה עצמאית|סקירת הקוד)")
 import owner_why
 WHY_RE = owner_why.MERGE_YOU_RE
 
