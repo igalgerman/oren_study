@@ -526,7 +526,7 @@ def _flat(node):
     if "comments" in d and (d["comments"] is None or (isinstance(d["comments"], dict) and d["comments"].get("nodes") is None)):
         d["comments"] = {"nodes": [], "totalCount": 1}; d["_nocomments"] = True      # refused part: cut, healed from the cache
     if isinstance(d.get("comments"), dict):
-        cs = d["comments"]; d["comments"] = cs.get("nodes") or []
+        cs = d["comments"]; d["comments"] = _nn(cs)             # #3643: a null entry inside the list is dropped too
         if cs.get("totalCount", 0) > len(d["comments"]): d["comments_cut"] = True   # #637: only the last ones cached -> reads of comments go to gh
     if isinstance(d.get("commits"), dict):
         nodes = _nn(d["commits"])

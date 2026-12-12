@@ -1265,3 +1265,8 @@ _le = G.last_error(); assert "RESOURCE_LIMITS" in _le and len(_le) <= 200 and "V
 # the query itself stays light: PR comments last:10, files first:50
 assert "comments(last:10)" in G._PRS and "files(first:50)" in G._PRS, G._PRS
 print("ok #3643 RESOURCE_LIMITS_EXCEEDED answer shape")
+
+# #3643 review: a null entry INSIDE comments.nodes never reaches the cache (readers call .get on every comment)
+_fc = G._flat({**PRS[0], "comments": {"totalCount": 2, "nodes": [None, {"body": "VERDICT: PASS", "createdAt": "2026-11-26T10:50:00Z", "author": {"login": "o"}}]}})
+assert None not in _fc["comments"] and len(_fc["comments"]) == 1 and _fc.get("comments_cut"), _fc["comments"]
+print("ok #3643 null entry inside comments.nodes")
