@@ -23,3 +23,6 @@ citywalk desktop
 citywalk phone
 kingwalk desktop
 kingwalk phone
+levelup desktop
+four desktop
+four phone
