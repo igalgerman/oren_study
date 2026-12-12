@@ -2,7 +2,9 @@
 """#3733 the count of hits on the OLD console routes of the game site (the game worker writes one journal_adds row per route kind and hour, source old-console).
 tools/runner/old_console_hits.py reads it (read only) and prints ONE line: QUIET (no hit in the window), HITS n (last hit time) or UNKNOWN <why>. A fake Cloudflare, no network.
 Run: python3 tools/runner/test_old_console_hits.py"""
-import io, os, sys
+import os
+os.environ["OREN_TEST"] = "1"
+import io, sys
 from contextlib import redirect_stdout
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
