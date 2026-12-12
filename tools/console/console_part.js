@@ -95,6 +95,7 @@ async function consoleApi(req,env,u){
 /* #3405 the owner taps "עשיתי, לבדוק" on the console page: the same effect as the chat card's tap_todo (a to-do with a done check waits for the watchdog's check, one without is closed). Answer key; it is not an answer and writes no question. */
  if(p==='/api/console/todo-tap'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer: a to-do tap never loops on a key field */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
   const t=await conTapTodo(env,o.repo,o.key);
