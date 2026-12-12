@@ -2,7 +2,7 @@
 
 - refused(n, labels): the dispatcher's check (a blocked task, a parked-for-good task, a task at the cap or over its token ceiling never starts).
 - ceiling_info / ceiling / task_tokens / token_block: per-task token ceiling (#3754) = max(mult x p50(group), p95(group), mult x p50(all)), mult = token_ceiling_mult (3),
-  over pace x0.75 on the result. group = tasks merged in the last 7 days with the same (effort, model, area) as the task's FIRST run (area: game = oren2/,
+  over pace x0.75 on the result. group = tasks merged in the last 7 days with the same (effort, model, area) as the task's FIRST run (area: game = the game folder,
   runner = tools/runner/, tools, other; by most files of the merged PR, for a task not merged yet by the files its issue names; unknown = skip that level);
   a group needs MIN_GROUP (20) tasks, else (effort, model), then (effort), then all tasks (fewer than 3 = no ceiling).
   tokens = input + output of the run lines in stats.jsonl (#2051; cache reads are not counted). The refusal text names the group, its sample count and the limit.
@@ -61,10 +61,10 @@ def median(xs):
     return 0 if not k else (xs[k // 2] if k % 2 else (xs[k // 2 - 1] + xs[k // 2]) / 2)
 
 MIN_GROUP = 20                  # #3754: a group of similar tasks needs this many to set the ceiling (a constant, not a setting)
-AREAS = (("game", "oren2/"), ("runner", "tools/runner/"), ("tools", "tools/"))
+AREAS = (("game", "oren2/"), ("runner", "tools/runner/"), ("tools", "tools/"))   # game-tree-ok: a path-name prefix match, nothing is read from the game tree
 
 def area_of_paths(paths):
-    """pure (#3754): the area with most files among `paths` (built index.html copies left out): game (oren2/), runner (tools/runner/), tools (other tools/), other. '' = no files."""
+    """pure (#3754): the area with most files among `paths` (built index.html copies left out): game (the game folder), runner (tools/runner/), tools (other tools/), other. '' = no files."""
     cnt = {}
     for p in paths or ():
         p = str(p)
