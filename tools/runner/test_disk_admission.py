@@ -4,7 +4,7 @@ Run: python3 tools/runner/test_disk_admission.py"""
 import os, json, tempfile, time
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 from pathlib import Path
-import runner as R, diskwatch as D, sos as S
+import runner as R, diskwatch as D, sos as S; R.FACTORY_MAX = 100   # #3766: not about the factory cap
 
 ok = lambda n: {"number": n, "labels": ["ready-for-agent"], "title": "t", "body": "do x\n\n## Acceptance\n- done\n",
                 "author": {"login": "oren-study-bot", "is_bot": True}, "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"}

@@ -3,7 +3,7 @@ even cleared issues were refused (no pass started). Each issue is checked once p
 Run: python3 tools/runner/test_3739_refuse_once.py"""
 import os, sys, tempfile, time; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import watchdog as W, runner as R
+import watchdog as W, runner as R; R.FACTORY_MAX = 100   # #3766: not about the factory cap
 
 W.log = lambda m: None
 GV = {"lanes": 20, "stop": False, "pace_far": False}

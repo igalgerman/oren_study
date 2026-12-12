@@ -369,27 +369,45 @@ def side_of(labels):
     l = set(labels or ())
     return "game" if "infra" not in l and ({"core", "game"} & l) else "infra"
 
-def split_order(ready, active=(), share=None, lanes=None):
-    """#1228: queue_key order, then express/P0 first (not counted), then the rest taken so normal lanes run about `share` % game, the rest infra.
-    Soft: each pick goes to the side below its share (counting the running lanes); an empty side gives its slot to the other.
-    Inside a side the queue_key order is unchanged. share None = config game_share; queue_split = false or share outside 1..99 = today's order.
-    #1531: lanes < 2 = today's order too: with one lane both sides count 0 at every pick, the tie went to game and a P3 game issue passed a P1 infra one."""
-    share = GAME_SHARE if share is None else share
+def exempt_labels(labels):
+    """#3766: work that starts at once and is not counted in the factory cap: the owner's order, express, P0, the canary and the fast path (own slots)."""
+    l = set(labels or ())
+    return bool({OWNER_ORDER, "express", "canary"} & l) or priority_of(labels) == 0 or fast_ok(labels)
+
+def side_counts(events, now=None, days=7):
+    """#3766: {'game': n, 'infra': n} = the NEW work (first start of an issue; a restart or fix round is not new) started in the last `days` days,
+    from the stats `start` events that carry a side; exempt starts (`free`) are not counted."""
+    now = time.time() if now is None else now
+    out = {"game": 0, "infra": 0}
+    for e in events or ():
+        if e.get("event") == "start" and e.get("cause") == "first" and e.get("side") in out and not e.get("free") and now - days * 86400 < e.get("ts", 0) <= now:
+            out[e["side"]] += 1
+    return out
+
+def start_history(now=None):
+    """#3766: side_counts of the runner's own stats log (.runs/stats.jsonl)."""
+    try: return side_counts(stats.read_events(RUNS / "stats.jsonl"), now)
+    except Exception: return {"game": 0, "infra": 0}
+
+def split_order(ready, history=None, max_pct=None):
+    """#3766 (owner 12 Dec, replaces the soft #1228 split): queue_key order, then owner order / express / P0 first (never held, not counted), then the rest
+    taken so that at most `max_pct` % (config factory_max_pct, 40) of the newly started work is factory (infra) work, counting the starts of the last 7 days
+    (`history` = side_counts, None = read from stats) and the picks of this pass. Hard: a factory issue that would pass the share is NOT returned (it waits,
+    also when no game issue is ready). Inside a side the queue_key order is unchanged. max_pct >= 100 = no cap (plain order)."""
+    max_pct = FACTORY_MAX if max_pct is None else max_pct
     out = sorted(ready, key=queue_key)
-    if not QUEUE_SPLIT or not 0 < share < 100 or (lanes is not None and lanes < 2):
-        return out
+    if max_pct >= 100: return out
+    h = start_history() if history is None else history
+    n = {"game": h.get("game", 0), "infra": h.get("infra", 0)}
     first = [i for i in out if OWNER_ORDER in i["labels"] or "express" in i["labels"] or priority_of(i["labels"]) == 0]
     rest = [i for i in out if i not in first]
     sides = {"game": [i for i in rest if side_of(i["labels"]) == "game"], "infra": [i for i in rest if side_of(i["labels"]) == "infra"]}
-    n = {"game": 0, "infra": 0}
-    for a in active:
-        if OWNER_ORDER not in a["labels"] and "express" not in a["labels"] and priority_of(a["labels"]) != 0:
-            n[side_of(a["labels"])] += 1
     merged = []
     while sides["game"] or sides["infra"]:
-        if not sides["game"]: k = "infra"
-        elif not sides["infra"]: k = "game"
-        else: k = "game" if n["game"] * 100 <= share * (n["game"] + n["infra"]) else "infra"
+        k = min((s for s in sides if sides[s]), key=lambda s: rest.index(sides[s][0]))       # the side whose head is first in the queue order
+        if k == "infra" and (n["infra"] + 1) * 100 > max_pct * (n["game"] + n["infra"] + 1):
+            if not sides["game"]: break                                                      # the share is full and no game issue is ready: the factory work waits
+            k = "game"
         merged.append(sides[k].pop(0)); n[k] += 1
     return first + merged
 
@@ -411,7 +429,7 @@ def fast_ok(labels):
     """#2596: a fast-path issue that may use the fast slot: label fast-path / owner-now and no game/core label (runner and tooling work only)."""
     return fast_path.is_fast(labels) and fast_path.in_scope_labels(labels)
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -449,7 +467,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         for i in [i for i in sorted(ready, key=queue_key) if fast_ok(i["labels"]) and i not in free][:fast_free]: chosen.append(i); free.append(i)
     if canary_slot > 0:                                                 # #910: the canary starts first, in its own slot
         for i in [i for i in ready if "canary" in i["labels"] and i not in free][:can_free]: chosen.append(i); free.append(i)
-    for i in split_order([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], active, lanes=max_parallel):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
+    for i in split_order([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], history):   # #437: express, P0, tier, bug, P1..P3, oldest; #3766: at most factory_max_pct % of the new starts are factory work
         if glass_ok(i["labels"], glass) and exp_free > 0:
             exp_free -= 1; chosen.append(i); continue
         if slots <= 0:
@@ -5128,8 +5146,7 @@ CANARY_SLOT = int(CFG.get("canary_slot", 0))     # #910: lanes reserved for the 
 EXPRESS = int(CFG.get("express_lanes", 0))
 FAST_LOCAL = int(CFG.get("fast_local", 0))     # #2596: local workers on this PC for the fast path only, even with local_lanes = 0 (the owner script 2596_fast_local.py sets it; 0 = the fast task runs in the cloud)
 FAST_LANES = int(CFG.get("fast_lanes", 1))     # #2596: extra slot(s) for the fast path (labels fast-path / owner-now), outside the governor lane count; 0 = off
-GAME_SHARE = float(CFG.get("game_share", 50))     # #1228: percent of normal lanes for game work (rest infra)
-QUEUE_SPLIT = bool(CFG.get("queue_split", True))   # #1228: false = the old order (tier, bugs, priority, age)
+FACTORY_MAX = float(CFG.get("factory_max_pct", 40))     # #3766 (owner 12 Dec): at most this % of the newly started work is factory (infra) work; 100 = no cap
 BREAK_GLASS = list(CFG.get("express_break_glass", ["P0"]))     # #1261: only these express issues run beyond the budget (extra lane, start on a stop)
 
 def _wait_file(n): return RUNS / str(n) / "core_wait"
@@ -5377,7 +5394,7 @@ def process_locked(issue, where="local"):
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     try:
-        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
+        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, side=side_of(issue["labels"]), **({"free": True} if exempt_labels(issue["labels"]) else {}), **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
         set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + ").")
         if upgrade: gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(wm, eff)} ({upgrade}).")
         run(["git", "fetch", "-q", REMOTE], cwd=ROOT, log=log)

@@ -26,7 +26,7 @@ PR_BEFORE_S, PR_AFTER_S = HOUR, 30 * 60
 CAUSE_WINDOW_S, CONFIG_KEEP_S = 8 * HOUR, DAY
 NEW_PER_DAY, PER_METRIC_S = 3, DAY
 GOV_KEYS = ("max_core", "max_core_min", "max_core_max", "express_lanes", "local_lanes", "governor_floor", "governor_ceiling", "governor_stop",
-            "governor_week_stop", "governor_5h_cap", "governor_reserve", "game_share")      # the governor inputs whose change is a cause (7.3 item 2)
+            "governor_week_stop", "governor_5h_cap", "governor_reserve", "factory_max_pct")      # the governor inputs whose change is a cause (7.3 item 2)
 
 # path -> the metric ids (or id prefixes) such a change can move (design 7.2: ghcache/budget -> C4 and F, runner -> F and C, watchdog -> I and S, merge -> F3 and Q)
 PATH_MAP = {"tools/runner/ghcache.py": ("C4", "F"), "tools/runner/budget.py": ("C4", "F"), "tools/runner/runner.py": ("F", "C"),
