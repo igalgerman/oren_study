@@ -10,7 +10,8 @@ WATCH_OK = {"start": NOW - DAY - 60, "done": NOW - 30}
 def state(private=False, archived=False, actions=True, login="me"):
     return {"user": {"login": login}, f"repos/{OLD}": {"private": private, "archived": archived},
             f"repos/{OLD}/actions/permissions": {"enabled": actions}, f"repos/{OLD}/actions/runs?status=in_progress": {"total_count": 0},
-            f"repos/{OLD}/actions/runs?status=queued": {"total_count": 0}}
+            f"repos/{OLD}/actions/runs?status=queued": {"total_count": 0},
+            f"repos/{OLD}/actions/secrets?per_page=100": {"secrets": [{"name": "CLOUDFLARE_API_TOKEN"}, {"name": "KID_NAME"}, {"name": "MERGE_APP_KEY"}]}}
 def run(argv, st=None, watch=WATCH_OK, infra=NEW):
     st = st or state(); ran = []; buf = []
     A.READ = lambda p: (0, json.dumps(st[p])) if p in st else (1, "HTTP 404")
@@ -40,10 +41,21 @@ for flag in ("--check",):
     assert "actions/permissions" in txt and "archived=true" in txt and "private" not in txt.split("UNDO")[0].replace("--private", ""), txt
 # step 1: backup first, Actions off BEFORE archive, never private
 rc, ran, txt = run(["--old", OLD, "--new", NEW])
-assert rc == 0 and len(list(A.BACKUP_DIR.iterdir())) == 1 and len(ran) == 2, (txt, ran)
-assert "actions/permissions" in ran[0] and "enabled=false" in ran[0] and "archived=true" in ran[1] and not any("private" in c for c in ran), ran
+assert rc == 0 and len(list(A.BACKUP_DIR.iterdir())) == 1 and len(ran) == 4, (txt, ran)
+assert "actions/permissions" in ran[0] and "enabled=false" in ran[0] and "archived=true" in ran[3] and not any("private" in c for c in ran), ran
 b = json.loads(next(A.BACKUP_DIR.iterdir()).read_text()); assert b["found"]["archived"] is False, b
 assert "UNDO" in txt and "unarchive" in txt.lower() or "archived=false" in txt, txt
+# #3366: the freeze deletes the deploy secrets that exist (after Actions off, before archive); backup note = names + date, no values; undo names 796a
+assert len(ran) == 4 and "DELETE" in ran[1] and ran[1].endswith("secrets/CLOUDFLARE_API_TOKEN") and ran[2].endswith("secrets/KID_NAME") and "archived=true" in ran[3], ran
+assert not any("MERGE_APP_KEY" in c for c in ran)
+assert b["secrets_deleted"] == ["CLOUDFLARE_API_TOKEN", "KID_NAME"] and b["date"] and "MERGE_APP_KEY" not in json.dumps(b), b
+assert "796a" in txt and "CLOUDFLARE_API_TOKEN" in txt.split("UNDO secrets")[1], txt
+rc, ran, txt = run(["--old", OLD, "--new", NEW, "--check"])        # --check lists what it would delete, changes nothing
+assert rc == 0 and not ran and "would delete" in txt and "CLOUDFLARE_API_TOKEN, KID_NAME" in txt and "MERGE_APP_KEY" not in txt, txt
+st = state(); st[f"repos/{OLD}/actions/secrets?per_page=100"] = {"secrets": []}      # none to delete: the old 2-step freeze
+rc, ran, txt = run(["--old", OLD, "--new", NEW], st=st); assert rc == 0 and len(ran) == 2 and "none" in txt, (ran, txt)
+st = state(); del st[f"repos/{OLD}/actions/secrets?per_page=100"]                   # unreadable list: refuse, nothing changes
+rc, ran, txt = run(["--old", OLD, "--new", NEW], st=st); assert rc == 2 and not ran and "secrets" in txt, txt
 # step 2 on a frozen repo: private
 frozen = state(archived=True, actions=False)
 rc, ran, txt = run(["--old", OLD, "--new", NEW, "--private"], st=frozen)

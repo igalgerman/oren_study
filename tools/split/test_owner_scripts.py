@@ -86,12 +86,13 @@ for mod, args in ((C, ["--repo", REPO]), (W, ["--old", OLD, "--new", NEW])):
     r = subprocess.run([sys.executable, mod.__file__, *args, "--chec"], capture_output=True, text=True); assert r.returncode == 2, "no abbreviation"
 print("ok #3366 --check")
 
-# #3366 (owner decision 12 Dec): the archive is in registry.json as owner-only (never auto-run); create + switch stay NOT agent-runnable; registry CI rules hold
+# #3366: all three scripts are in registry.json; create + switch are gate-eligible, the archive is owner-only (never auto-run); registry CI rules hold
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "runner")]
 import owner_run as OR, script_gate as G
 reg = OR.load_registry(); by = {e["file"]: e for e in reg}
-assert "../split/owner_archive_old_repo.py" in by and "../split/owner_create_repo.py" not in by and "../split/owner_switch_remote.py" not in by
+for f in ("owner_create_repo", "owner_switch_remote", "owner_archive_old_repo"): assert f"../split/{f}.py" in by, f
 assert OR.problems(reg) == [], OR.problems(reg)
 assert by["../split/owner_archive_old_repo.py"]["kind"] == "owner-only" and by["../split/owner_archive_old_repo.py"]["reason"] in OR.KEEP
+assert G.eligible(C.__file__) == "" and G.eligible(W.__file__) == "", (G.eligible(C.__file__), G.eligible(W.__file__))
 assert G.eligible(str(Path(C.__file__).with_name("owner_archive_old_repo.py"))).startswith("never: owner-only")
 print("ok #3366 registry")
