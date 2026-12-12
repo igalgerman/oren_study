@@ -1061,7 +1061,7 @@ class Panel2786(unittest.TestCase):
                 "W.step('a_tick', lambda: seen.append('a')); W.step('b_tick', lambda: seen.append('b'))\n"
                 "print(','.join(seen), 'board' in [n for g in W.TAIL_GROUPS for n, _ in g], [n for n, _ in W.FAST_STEPS])\n")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("a,b False ['lane_count_tick', 'board_tick']", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("a,b False ['lane_count_tick', 'board_tick', 'tile_age_tick']", r.stdout)
 
     def test_watchdog_between_steps_flag_is_reset_when_interrupted(self):
         runs = tempfile.mkdtemp(prefix="runs-test-")
@@ -1216,17 +1216,39 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual([r["n"] for r in b["running"]], [10])
         self.assertEqual({x["key"]: x for x in b["tiles"]}["workers"]["value"], "1 מתוך 1")
 
-    def test_3546_no_number_older_than_15_min_is_shown_as_current(self):
-        """#3546: a source older than 15 min makes its tile unknown ('unknown since HH:MM'), never the old value; usage counts by when the panel READ it, not by the file time."""
+    def test_3546_old_number_keeps_its_value_and_says_its_age(self):
+        """#3546 -> #3602 (owner 12 Dec): a source older than 15 min keeps the LAST value on its tile, marked stale with its source time (the view shows the age); usage counts by when the panel READ it."""
         d = self.fixture(); self.lane_line(d)
         (d / "usage.json").write_text(json.dumps({"at": NOW, "read_at": NOW - 7200, "buckets": [{"kind": "seven_day", "pct": 41}]}), encoding="utf-8")   # the file is fresh, its numbers are 2 h old
-        (d / "inspector_mod.json").write_text(json.dumps({"at": NOW - 1000, "owner_q": 2, "qs": []}), encoding="utf-8")                                    # 16.7 min old
         by = {x["key"]: x for x in B.build(d, NOW)["tiles"]}
-        for k in ("week", "needs_you"):
-            self.assertTrue(by[k]["unknown"], k); self.assertIsNone(by[k]["value"], k); self.assertIn("לא ידוע מאז", by[k]["why"]); self.assertIsNotNone(by[k]["at"], k)
-        self.assertFalse({x["key"]: x for x in B.build(self.fixture(), NOW)["tiles"]}["week"]["unknown"])
+        self.assertFalse(by["week"]["unknown"]); self.assertEqual(by["week"]["value"], 41); self.assertTrue(by["week"]["stale"]); self.assertEqual(by["week"]["at"], NOW - 7200)
+        self.assertFalse({x["key"]: x for x in B.build(self.fixture(), NOW)["tiles"]}["week"].get("stale"))
         (d / "usage.json").write_text(json.dumps({"at": NOW, "read_at": NOW - 600, "buckets": [{"kind": "seven_day", "pct": 41}]}), encoding="utf-8")
-        self.assertFalse({x["key"]: x for x in B.build(d, NOW)["tiles"]}["week"]["unknown"])      # read 10 min ago = still current
+        self.assertFalse({x["key"]: x for x in B.build(d, NOW)["tiles"]}["week"].get("stale"))      # read 10 min ago = still current
+
+    def test_3602_a_tile_never_says_no_data_while_it_ever_had_a_value(self):
+        """#3602: walk every tile: a source goes old after a good write. The tile must carry its last value (and its age); 'no data' (no value, no `last`) only when there never was one.
+        Fails with the list of tiles that are empty while a value existed, and the alarm list (stale_tiles) names every tile with an old source."""
+        d = self.fixture(); self.lane_line(d); out = d / "board.json"
+        B.write(d, out, NOW)                                                    # a good write: every tile has a value
+        first = json.loads(out.read_text(encoding="utf-8"))["tiles"]
+        self.assertEqual([x["key"] for x in first if x["value"] is None], [], "fixture: every tile has a value at first")
+        later = NOW + 7200                                                      # two hours on, the factory wrote nothing: every source is old
+        B.write(d, out, later)
+        b = json.loads(out.read_text(encoding="utf-8")); by = {x["key"]: x for x in b["tiles"]}
+        empty = [k for k in (x["key"] for x in first) if by[k]["value"] is None and (by[k].get("last") or {}).get("value") is None]
+        self.assertEqual(empty, [], f"tiles empty while a value existed: {empty}")
+        for x in b["tiles"]:
+            v = x["value"] if x["value"] is not None else x["last"]["value"]
+            self.assertEqual(v, {y["key"]: y for y in first}[x["key"]]["value"], x["key"] + ": the last value is the one that was good")
+        B.write(d, out, later + 60); b2 = json.loads(out.read_text(encoding="utf-8"))     # a second old write keeps the SAME last value (it is carried, not lost)
+        self.assertEqual([x["key"] for x in b2["tiles"] if x["value"] is None and not x.get("last")], [])
+        stale = dict(B.stale_tiles(b2, later + 60))
+        self.assertTrue({"needs_you", "workers", "can_start", "done_today", "week"} <= set(stale), stale)   # health is rebuilt from what exists at each write: it has no source of its own
+        self.assertTrue(all(a > B.TILE_FRESH_S for a in stale.values()), stale)
+        self.assertEqual(B.stale_tiles(first and {"tiles": first}, NOW), [], "a fresh board has no stale tile")
+        fresh = B.build(mk({}), NOW)                                            # never had a value: unknown, and no `last`
+        self.assertTrue(all(x["unknown"] and "last" not in x for x in fresh["tiles"]))
 
     def test_six_tiles_value_why_and_source_time(self):
         d = self.fixture(); self.lane_line(d)

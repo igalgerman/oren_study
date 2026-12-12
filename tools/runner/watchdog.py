@@ -2259,6 +2259,18 @@ def lane_count_tick():
                     paused=lambda: R.pause_why(R.refusal_state(), time.time()),
                     open_prs=None if not c else len([p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]))      # #3402: the sample's PR count; #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
 
+_ta = globals().get("_ta") or {"keys": ""}   # survives reload_self (a reload must not tell the same stale tiles again)
+def tile_age_tick():
+    """#3602: a panel tile whose source is older than its limit raises ONE alarm per change of the stale set (the tile itself keeps the last value and says its age)."""
+    sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board")) if str(R.ROOT / "tools" / "herdr" / "factory-board") not in sys.path else None
+    import board; importlib.reload(board)
+    try: b = json.loads((R.RUNS / "board.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return
+    stale = board.stale_tiles(b, time.time()); keys = ",".join(k for k, _ in stale)
+    if keys == _ta["keys"]: return
+    _ta["keys"] = keys
+    if stale: alarm("TILE-STALE", "tiles", "WATCHDOG (#3602): panel tiles with a source older than its limit: " + ", ".join(f"{k} ({int(a / 60)} min)" for k, a in stale) + ". The tiles show the last value with its age.", info=True, every=60)
+
 _ualarm = {"last": 0.0}
 def usage_alarm_tick():
     """#710: every 5 min the usage alarms (UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED): watchdog tell + owner push, once per rule per 3 h."""
@@ -2934,7 +2946,7 @@ except Exception: _BUDGET = {"default_s": 20, "steps": {}}
 def budget_of(name): return _BUDGET.get("steps", {}).get(name, _BUDGET["default_s"])
 def over_budget(): return sorted(((n, v) for n, v in _times.items() if v > budget_of(n)), key=lambda kv: -kv[1])
 
-FAST_STEPS = (("lane_count_tick", lane_count_tick), ("board_tick", board_tick))   # #3747
+FAST_STEPS = (("lane_count_tick", lane_count_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick))   # #3747, #3748
 
 if __name__ == "__main__":
     main()
