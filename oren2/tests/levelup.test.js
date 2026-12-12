@@ -123,6 +123,7 @@ const NO_LEVELS = {
     if (await p.evaluate(() => !!document.querySelector('.frhero'))) {
       await p.evaluate(() => document.querySelector('.frhero .bigbtn').click()); await sleep(300);
       for (let k = 0; k < 3; k++) { await act(); await sleep(1300); }
+      await p.waitForFunction(() => window.__quiz && window.__quiz.i === 6 && window.__quiz.wrap.querySelector('.chs .chb:not([disabled])'), null, { timeout: 15000 });
       await p.evaluate(() => { const q = window.__quiz, c = q.wrap.querySelector('.chs'); c.children[(q.ans + 1) % c.children.length].click(); }); await sleep(200);   /* a wrong first try on the last question */
       for (let k = 0; k < 40 && !(await ovOpen()); k++) { await act(); await sleep(150); }
       const l1 = await p.evaluate(() => window.EXPLORE2.level('yr-gk'));
