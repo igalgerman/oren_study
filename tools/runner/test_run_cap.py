@@ -15,10 +15,10 @@ fails = []
 def check(ok, msg):
     if not ok: fails.append(msg)
 
-# ---------- 4. config: cap 6 and the token ceiling are config settings (defaults 6 and 2x median)
+# ---------- 4. config: cap 6 and the token ceiling are config settings (defaults 6 and 3x median)
 cfg = (HERE / "config.toml").read_text(encoding="utf-8")
 check(re.search(r"^model_start_limit\s*=\s*6\b", cfg, re.M), "config.toml: model_start_limit must be 6 (#3674)")
-check(re.search(r"^token_ceiling_mult\s*=\s*2", cfg, re.M), "config.toml: token_ceiling_mult = 2 missing")
+check(re.search(r"^token_ceiling_mult\s*=\s*3", cfg, re.M), "config.toml: token_ceiling_mult = 3 missing")
 check(re.search(r"^stall_park_hours\s*=\s*6\b", cfg, re.M), "config.toml: stall_park_hours = 6 missing")
 check(starts.DEFAULT_LIMIT == 6, "starts.DEFAULT_LIMIT must be 6")
 
@@ -102,7 +102,7 @@ for _ in range(starts.limit()): starts.take(205, "worker")
 picked = [c["number"] for c, _ in R.pass_choice([it(204), it(205)], 0, 3, GV, 0, lambda n: False, off=lambda n: False)]
 check(picked == [204], f"dispatcher must refuse the at-cap task #205, picked {picked}")
 
-# ---------- 4b. the token ceiling: 2x the median tokens of a merged task in the last 7 days
+# ---------- 4b. the token ceiling: 3x the median tokens of a merged task in the last 7 days
 def tok(n, t, ts): return {"ts": ts, "issue": n, "event": "worker_done", "role": "worker", "input": t, "output": 0, "cache_read": 999}
 def merged(n, ts): return {"ts": ts, "issue": n, "event": "merged"}
 ev = []
@@ -112,7 +112,7 @@ check(run_cap.ceiling(ev, NOW, 2.0) == 400, f"ceiling must be 2 x median(100,200
 check(run_cap.ceiling(ev[:2], NOW, 2.0) == 0, "too little data: no ceiling (0 = off)")
 check(run_cap.task_tokens(ev, 2, 0) == 200, "task tokens = input + output (cache reads are not counted)")
 # take() refuses at the ceiling (stats.jsonl in RUNS)
-(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(300, 450, NOW - 60)]), encoding="utf-8")
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(300, 650, NOW - 60)]), encoding="utf-8")
 run_cap.NOW = lambda: NOW
 try: starts.take(300, "worker", runs=RUNS, lim=6); check(False, "task over the token ceiling was not refused")
 except starts.LimitHit as e: check("token" in str(e), f"refusal must name the token ceiling: {e}")
@@ -205,7 +205,7 @@ check(starts._read(601, RUNS).get("stage") == "replanned" and starts.hit(601, RU
 run_cap.watchdog_tick([{"number": 601, "labels": []}], now=NOW, set_labels=lambda n, add=(), remove=(): None, file_issue=None, start_planner=None, comment=None, runs=RUNS)
 check(starts.hit(601, RUNS), "limit_park + label never added: the next watchdog tick does not release it")
 # a token ceiling hit is named as such
-(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(602, 450, NOW - 60)]), encoding="utf-8")
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(602, 650, NOW - 60)]), encoding="utf-8")
 run_cap.NOW = lambda: NOW
 try: starts.take(602, "worker", runs=RUNS, lim=6)
 except starts.LimitHit: pass
@@ -321,7 +321,7 @@ for _ in range(2):
     out = RN.auto_resume([{"number": 913, "labels": ["blocked", "manual"]}], lambda n: {"pr": 90, "sha": "hE", "mergeable": "MERGEABLE", "verdict": "", "lane": 913}, setl, lambda n, t: said.append(t), lambda t: None)
     check(out == [], f"#3699: a used grant does not resume the hold, got {out}")
 check(len([t for t in said if "#3699" in t]) == 1, f"#3699: the used-up note is posted once, got {said}")
-(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(914, 450, NOW - 60)]), encoding="utf-8")
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(914, 650, NOW - 60)]), encoding="utf-8")
 run_cap.NOW = lambda: NOW
 review_log.record(91, "hF0", "opus", "medium", "review", "pass", RUNS)
 starts._write(914, {"count": 9, "stage": "replanned", "parked": NOW}, RUNS)
@@ -330,7 +330,7 @@ for _ in range(2):
     out = RN.auto_resume([{"number": 914, "labels": ["blocked", "manual"]}], lambda n: {"pr": 91, "sha": "hF", "mergeable": "MERGEABLE", "verdict": "", "lane": 914}, setl, lambda n, t: said.append(t), lambda t: None)
     check(out == [], f"#3699: over the token ceiling, no free re-review, got {out}")
 check(len([t for t in said if "#3699" in t]) == 1, f"#3699: the token-ceiling note is posted once, got {said}")
-(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(914, 450, NOW - 60), tok(915, 450, NOW - 60)]), encoding="utf-8")
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(914, 650, NOW - 60), tok(915, 650, NOW - 60)]), encoding="utf-8")
 starts._write(915, {"count": 9, "stage": "replanned", "parked": NOW, "rereview_grant": "hG", "rereview_heads": ["hG"]}, RUNS)   # granted, then over the ceiling
 out = RN.auto_resume([{"number": 915, "labels": ["blocked", "manual"]}], lambda n: {"pr": 91, "sha": "hG", "mergeable": "MERGEABLE", "verdict": "", "lane": 915}, setl, lambda n, t: None, lambda t: None)
 check(out == [], f"#3699: a grant made before the token ceiling was hit does not take the hold off (no unhold/re-hold loop), got {out}")
@@ -359,6 +359,24 @@ said = []
 info = {"pr": 99, "sha": "hY", "mergeable": "MERGEABLE", "verdict": "VERDICT: FIX do the thing", "lane": 923}
 out = RN.auto_resume([{"number": 923, "labels": ["blocked"]}], lambda n: info, lambda n, add=(), remove=(): None, lambda n, t: said.append(t), lambda t: None)
 check(out == [], f"#3699: a fix step does not skip the auto-resume cap with a grant, got {out}")
+
+# ---------- 8. #3753: a task blocked only by the old (lower) token ceiling is released by the watchdog once it is under the new one
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(950, 450, NOW - 60), tok(951, 650, NOW - 60), tok(952, 450, NOW - 60), tok(953, 450, NOW - 60)]), encoding="utf-8")
+run_cap.NOW = lambda: NOW
+tokwhy = "token ceiling reached (450 of 400); the worker was not started"
+starts._write(950, {"count": 3, "stage": "replanned", "parked": NOW, "seen_blocked": NOW, "why": tokwhy, "limit_why": tokwhy}, RUNS)
+starts._write(951, {"count": 3, "stage": "replanned", "parked": NOW, "seen_blocked": NOW, "why": "token ceiling reached (650 of 400); x"}, RUNS)
+starts._write(952, {"count": 3, "stage": "parked-final", "parked": NOW, "why": tokwhy}, RUNS)
+starts._write(953, {"count": 6, "stage": "replanned", "parked": NOW, "seen_blocked": NOW, "why": "6 model starts (cap 6)"}, RUNS)
+W3 = World()
+got = run_cap.watchdog_tick([{"number": n, "labels": ["blocked", "manual"] + (["parked-final"] if n == 952 else []), "updatedAt": ""} for n in (950, 951, 952, 953)], **W3.kw(), lim=6)
+check(not starts.hit(950, RUNS) and not starts._read(950, RUNS).get("stage") and not run_cap.refused(950, [], RUNS, 6), "#3753: task parked by the old ceiling and now under the new one is released")
+check(not starts._read(952, RUNS).get("stage") and 952 in got, "#3753: a parked-for-good task held only by the token ceiling is released too")
+check(starts._read(951, RUNS).get("stage") == "replanned" and run_cap.refused(951, ["blocked"], RUNS, 6), "#3753: still over the new ceiling: stays held")
+check(starts._read(953, RUNS).get("stage") == "replanned", "#3753: a task held by the run cap (not the tokens) is not released")
+check("ready-for-agent" in W3.labels.get(950, set()) and "blocked" not in W3.labels.get(950, set()) and "manual" not in W3.labels.get(950, set()), "#3753: release puts the task back on ready-for-agent without blocked / manual")
+run_cap.NOW = time.time
+(RUNS / "stats.jsonl").unlink()
 
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
