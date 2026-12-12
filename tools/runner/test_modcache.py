@@ -14,7 +14,7 @@ assert M.waiting_for_owner(prs, set()) == []
 
 d = Path(tempfile.mkdtemp()); f = d / "inspector_mod.json"
 M.write(f, now=1000, owner_q=2, prs_waiting=[1, 2])
-assert json.loads(f.read_text()) == {"at": 1000, "owner_q": 2, "prs_waiting": 2, "qs": None, "todos": None}   # #1233: no list given = unknown, never []
+assert json.loads(f.read_text()) == {"at": 1000, "owner_q": 2, "prs_waiting": 2, "qs": None, "todos": None, "console_qs": None}   # #1233: no list given = unknown, never []
 M.write(f, now=1001, owner_q=None, prs_waiting=[])      # unknown owner_q stays null, never 0
 assert json.loads(f.read_text())["owner_q"] is None
 # #1233: the board's Answer button and "Needs you" fold read the open questions (text, window, url) from this file
@@ -34,5 +34,6 @@ assert M.todos_of(None) is None and M.todos_of([]) == []
 M.write(f, now=1003, owner_q=0, prs_waiting=[], qs=[], todos=td); assert json.loads(f.read_text())["todos"] == td
 src = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
 assert "qs=modcache.qs_of(qs)" in src, "inspector_mod_tick must pass the open questions to modcache.write"
+assert "console_qs=_console_listed()" in src, "inspector_mod_tick must pass the console's own list (#3726)"
 assert "todos=modcache.todos_of(" in src, "inspector_mod_tick must pass the open to-do steps to modcache.write (#3726)"
 print("ok #948 modcache")

@@ -215,6 +215,19 @@ t('3409: previous / next stay inside the list; every button opens the exact card
   assert.ok(d.notice.includes('הקונסולה') && d.notice.includes('התשובה'), d.notice)
   const keys = JSON.stringify(Object.keys(d)); for (const bad of ['answer', 'command', 'token', 'key', 'run', 'received']) assert.ok(!keys.includes(bad), 'no ' + bad)
 })
+t('3726: a to-do step has no question dialog: no row dialog, asking for one gives none, previous / next skip it, the Needs you tile opens the first question', () => {
+  const step = (text, old) => ({ text, en: '', window: '', url: '', title: '', merge: false, todo: true, old, since: now - 3600 })
+  const B3 = { ...full, owner_q: 6, owner_qs: [step('להכניס מפתח', true), QD[0], step('לאשר דומיין', false), QD[1], step('צעד אחרון', false), QD[2]] }
+  const l = L(B3)
+  assert.deepEqual(l.needs.rows.map(r => r.dialog), [undefined, 'k1', undefined, 'k2', undefined], 'only a question row opens a dialog (the panel lists 5 rows)')
+  assert.equal(l.tiles.find(x => x.key === 'needs').dialog, 'k1', 'the tile opens the first question, not the first step')
+  for (const i of [0, 2, 4]) assert.equal(L(B3, { dialog: i }).dialog, null, 'a step is no dialog (place ' + i + ')')
+  const d1 = L(B3, { dialog: 'k1' }).dialog; assert.deepEqual([d1.prev, d1.next, d1.position], [null, 'k2', '1 מתוך 3'])
+  const d2 = L(B3, { dialog: 'k2' }).dialog; assert.deepEqual([d2.prev, d2.next, d2.position], ['k1', 5, '2 מתוך 3'])
+  const d3 = L(B3, { dialog: 5 }).dialog; assert.deepEqual([d3.prev, d3.next, d3.position], ['k2', null, '3 מתוך 3'])
+  const only = L({ ...full, owner_q: 2, owner_qs: [step('צעד', false), step('עוד צעד', false)] })
+  assert.equal(only.tiles.find(x => x.key === 'needs').dialog, undefined, 'only steps: nothing to open as a dialog'); assert.equal(L({ ...full, owner_q: 1, owner_qs: [step('צעד', false)] }, { dialog: 0 }).dialog, null)
+})
 t('3409: the dialog text is all Hebrew (no Latin letter except names from data)', () => {
   const bad = []
   for (const i of [0, 1, 2]) { const d = L(DB, { dialog: i }).dialog; const strs = [d.kind, d.position, d.waits, d.title, ...d.details, d.recommended.label, d.recommended.text, d.why.label, d.why.text, d.whyYou.label, d.whyYou.text, d.blocks.label, d.blocks.text, d.notice, d.other.text, d.detailsLink.text, d.prevText, d.nextText, d.closeText, d.hover, ...d.options.map(o => o.text)]

@@ -36,7 +36,7 @@ def mkruns(n_each=1, long_titles=False, finished=True):
                 (d / str(i["number"])).mkdir(); (d / str(i["number"]) / "worker1.out").write_text("RESULT: DONE x\n", encoding="utf-8")
     logs = []
     LC.tick(NOW, [{"number": i["number"], "labels": [l["name"] for l in i["labels"]]} for i in op], d, logs.append, lambda *a: None)
-    (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 0, "qs": [], "todos": []}), encoding="utf-8")
+    (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 0, "console_qs": [], "todos": []}), encoding="utf-8")
     (d / "usage.json").write_text(json.dumps({"at": NOW, "buckets": [{"kind": "seven_day", "pct": 30}]}), encoding="utf-8")
     (d / "usage_alarms.json").write_text(json.dumps({"at": NOW, "active": [], "sent": {}}), encoding="utf-8")
     (d / "main_ci.json").write_text(json.dumps({"state": "SUCCESS", "oid": "a", "committedDate": "2026-12-10T10:00:00Z", "at": NOW}), encoding="utf-8")
@@ -87,7 +87,7 @@ assert wt["workers"]["value"] == f"{lw} מתוך {la}" and wt["can_start"]["valu
 assert cs["work"]["parts"]["working"]["n"] == lw and cs["work"]["parts"]["can_start"]["n"] == lr
 # #3726: the panel and the console show the same "needs you" number from the same snapshot (one fixture: 1 merge card, 1 question, 3 steps, two of them over 7 days)
 d5, _ = mkruns(1)
-(d5 / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 2, "prs_waiting": 1, "qs": [{"text": "אישור מיזוג #4", "en": "", "window": "#4", "url": "", "at": "2027-01-15T07:20:00Z"}, {"text": "שאלה", "en": "", "window": "#6", "url": ""}],
+(d5 / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 2, "prs_waiting": 1, "console_qs": [{"text": "אישור מיזוג #4", "en": "", "window": "#4", "url": "", "at": "2027-01-15T07:20:00Z"}, {"text": "שאלה", "en": "", "window": "#6", "url": ""}],
                                                   "todos": [{"key": f"t{i}", "kind": "step", "title": f"צעד {i}", "at": NOW - d * 86400} for i, d in enumerate((1, 8, 12))]}), encoding="utf-8")
 b5 = BD.build(d5, NOW); c5 = CN.payload("o/x", b5, "", False, "")["state"]
 tile5 = {x["key"]: x for x in c5["tiles"]}["needs_you"]

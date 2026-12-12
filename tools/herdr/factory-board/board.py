@@ -166,10 +166,10 @@ def _questions(items, by=None, base=None):
 OLD_STEP_S = 7 * 86400   # #3726: an open to-do step older than 7 days is marked old
 
 def needs_you_items(insp, now):
-    """#3726: THE list of what waits for the owner = the open questions + the open merge cards (both in `qs`) + the open to-do steps (`todos`), oldest first.
+    """#3726: THE list of what waits for the owner = the open questions + the open merge cards (both in `console_qs`: the cards the console's Needs-you screen lists) + the open to-do steps (`todos`), oldest first.
     The tile number, the panel's count and its rows are all this list (the console's own list is the same three kinds). None = a part is unknown: never a short count.
     Each item: {kind: question|merge|todo, text, at (epoch or None), old (a step older than 7 days)} plus the question's own fields."""
-    qs, todos = (insp or {}).get("qs"), (insp or {}).get("todos")
+    qs, todos = (insp or {}).get("console_qs"), (insp or {}).get("todos")      # the questions are the console's own list (console_mirror.listed_snapshot): no notes, no held round questions, every console project
     if not isinstance(qs, list) or not isinstance(todos, list): return None
     items = [{"kind": "merge" if str(q["text"]).lstrip().startswith(MERGE_OK) else "question", "at": _epoch(str(q.get("at") or "")), "old": False, "q": q}
              for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
