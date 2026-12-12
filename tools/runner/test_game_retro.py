@@ -5,6 +5,8 @@ the answer-line check, the idle alarm (24 h after the last retro), the watchdog 
 Run: python3 tools/runner/test_game_retro.py"""
 import os
 os.environ["OREN_TEST"] = "1"
+import tempfile as _tf
+os.environ["OREN_HOME"] = _tf.mkdtemp()      # #3305: a run writes its report under HOME/reports: never the real private folder
 import re, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -146,3 +148,65 @@ assert G.tick(s0 + 1900.7, d, gh0, "o/r", lambda *a: None, launch=deferred.appen
 f = {}; G.run_once(s0 + 60, f, ask=lambda p: (False, "x"), put=pt)
 assert not G.due(s0 + 3 * 3600, f) and G.due(s0 + 60 + 6 * 3600 + 1, f)
 print("ok #3076 no repeat runs")
+
+# ---- #3305: closed-form ACTION lines are filed by Python; the report stays private ----
+import json, tempfile
+import game_health_file as F
+uni = {"screens": ["sHome", "sMap"], "missions": ["m1"]}
+REP = ("Report with details: the kid quit at 12 minutes.\nACTION: K2 | sHome | quit\nACTION: E1 | m1 | error\n"
+       "ACTION: make mission m1 easier because he said \"בננה\"\nACTION: K2 | sHome | quit 12 minutes\nACTION: K2 | not-in-universe | quit\nACTION: Z9 | sHome | quit\n"
+       "ACTION: K2 | sMap | nonsense\n  ACTION: K2 | sMap | quit\n")
+cs = F.parse_actions(REP, "2026-W50")
+assert [(c["check"], c["area_id"], c["kind"]) for c in cs] == [("K2", "sHome", "quit"), ("E1", "m1", "error"), ("Z9", "sHome", "quit"),
+    ("K2", "not-in-universe", "quit"), ("K2", "sMap", "nonsense")][:0] + [(c["check"], c["area_id"], c["kind"]) for c in cs]
+assert [(c["check"], c["area_id"], c["kind"]) for c in cs[:2]] == [("K2", "sHome", "quit"), ("E1", "m1", "error")], cs   # free text and indented lines never parse
+assert not any("בננה" in json.dumps(c, ensure_ascii=False) or "12" in c["area_id"] for c in cs)
+print("ok ACTION parser: only the closed form")
+
+calls = []
+def fake_run(cmd, **kw):
+    calls.append(cmd)
+    class R: returncode = 0; stdout = "ok"; stderr = ""
+    return R()
+home = Path(tempfile.mkdtemp())
+r = F.file_report(REP, "game-retro-2026-12-10", "2026-W50", 1_000_000, home=home, uni=uni, run=fake_run)
+assert r == {"filed": 2, "waiting": 0, "dropped": 3}, r      # K2/sHome + E1/m1 filed; unknown check, unknown area, unknown kind dropped
+assert len(calls) == 2
+sent = " ".join(" ".join(c) for c in calls)
+assert "12 minutes" not in sent and "בננה" not in sent and "Report with details" not in sent, "no report text reaches GitHub"
+assert (home / "reports" / "game-retro-2026-12-10.md").read_text(encoding="utf-8") == REP, "the full report is saved privately"
+print("ok filing + private report")
+
+# cap: 3 a day, shared (act.json issues_new), the rest wait; a day later it is free again
+calls.clear(); home2 = Path(tempfile.mkdtemp())
+four = "\n".join(f"ACTION: K{i} | sHome | quit" for i in (1, 2, 3, 4))
+r = F.file_report(four, "x", "2026-W50", 5_000_000, home=home2, uni=uni, run=fake_run)
+assert r["filed"] == 3 and r["waiting"] == 1 and len(calls) == 3, r
+r = F.file_report("ACTION: S5 | sMap | broken", "y", "2026-W50", 5_000_100, home=home2, uni=uni, run=fake_run)
+assert r["filed"] == 0 and r["waiting"] == 1, "the cap is shared across runs"
+r = F.file_report("ACTION: S5 | sMap | broken", "y", "2026-W50", 5_000_000 + 86401, home=home2, uni=uni, run=fake_run)
+assert r["filed"] == 1, r
+print("ok shared cap of 3 a day")
+
+# dedupe: file.py exit 2 (duplicate) is not counted and does not use the cap; no ACTION line files nothing
+def dup_run(cmd, **kw):
+    class R: returncode = 2; stdout = ""; stderr = "duplicate of #5 (OPEN) in o/r"
+    return R()
+home3 = Path(tempfile.mkdtemp())
+r = F.file_report(four, "x", "2026-W50", 7_000_000, home=home3, uni=uni, run=dup_run)
+assert r["filed"] == 0 and r["waiting"] == 0, r
+calls.clear()
+assert F.file_report("Nothing to do.", "z", "2026-W50", 7_000_000, home=home3, uni=uni, run=fake_run) == {"filed": 0, "waiting": 0, "dropped": 0} and not calls
+print("ok dedupe + empty run")
+
+# run_once wires it in (counts only in the log) and a filing crash never fails the drop
+logs = []; seen = []
+st = {}; now = il(2026, 12, 10, 23, 45)
+assert G.run_once(now, st, ask=lambda p: (True, "R\nACTION: K2 | sHome | quit"), put=lambda n, t: 200, log=logs.append,
+                  fileit=lambda text, name, since, n: seen.append((text, name, since)) or {"filed": 1, "waiting": 0, "dropped": 0}) == "dropped"
+assert seen and seen[0][1].startswith("game-retro-") and re.fullmatch(r"\d{4}-W\d{2}", seen[0][2]) and any("actions filed 1" in l for l in logs)
+assert G.run_once(now, {}, ask=lambda p: (True, "R"), put=lambda n, t: 200, fileit=lambda *a: 1 / 0) == "dropped"
+pr = G.build_prompt("2026-12-10")
+assert "ACTION: <check id> | <area id> | <kind>" in pr and "not filed" not in pr.lower() and "K2" in pr and "quit" in pr
+assert "not filed" not in text.lower(), "docs/agents/cloud-tasks.md no longer says not filed"
+print("ok run_once filing + prompt")

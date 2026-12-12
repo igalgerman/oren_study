@@ -163,6 +163,48 @@ def file_trials(conclusions, reg, dry=True, run=None):
         out["filed"].append({"title": it["title"], "rc": r.returncode, "out": (r.stdout or "").strip()[-200:]})
     return out
 
+# ---------- #3305: the game retro and the weekly verifier end with closed-form ACTION lines; Python files them (no model text reaches GitHub) ----------
+ACTION = re.compile(r"^ACTION: ([A-Z]\d) \| ([A-Za-z0-9_.:\-]{1,60}) \| ([a-z]+)[ \t]*$", re.M)
+CAP_DAY = 3   # shared with the red filer (game_health_act.CAP_DAY): `issues_new` of act.json is the one counter
+
+def parse_actions(text, since):
+    """-> conclusions [{check, area_id, kind, since}] of the lines `ACTION: <check> | <area id> | <kind>`. Any other line (free text, numbers, kid words) is ignored here
+    and the values are checked again by validate() against the closed lists."""
+    return [{"check": m[1], "area_id": m[2], "kind": m[3], "since": since} for m in ACTION.finditer(text or "")]
+
+def save_report(name, text, home=None):
+    """The full report, private and outside the repo: HOME/reports/<name>.md (the inspector reads it there). -> the path."""
+    d = Path(home or HOME) / "reports"; d.mkdir(parents=True, exist_ok=True)
+    p = d / f"{name}.md"; p.write_text(text or "", encoding="utf-8")
+    return p
+
+def file_report(text, name, since, now, home=None, uni=None, dry=False, run=None):
+    """Save the report privately, then file its valid ACTION lines through file_all (tools/file.py dedupes), at most CAP_DAY new issues a day shared with the red
+    filer (act.json `issues_new`). -> {filed, waiting, dropped} (counts only, never a value)."""
+    home = Path(home or HOME)
+    if not dry: save_report(name, text, home)
+    cs = parse_actions(text, since)
+    uni = load_universe() if uni is None else uni
+    ap = home / "game_health" / "act.json"
+    try: st = json.loads(ap.read_text(encoding="utf-8")); st = st if isinstance(st, dict) else {}
+    except (OSError, ValueError): st = {}
+    st["issues_new"] = [t for t in st.get("issues_new") or [] if now - t < 86400]
+    out = {"filed": 0, "waiting": 0, "dropped": 0}
+    for c in cs:
+        ok, _ = validate(c, uni)
+        if not ok: out["dropped"] += 1; continue
+        if len(st["issues_new"]) >= CAP_DAY: out["waiting"] += 1; continue
+        r = file_all([c], uni, dry=dry, run=run)
+        if dry: out["filed"] += 1; continue
+        f = (r["filed"] or [{"rc": 1}])[0]
+        if f["rc"] == 0: st["issues_new"].append(int(now)); out["filed"] += 1
+        elif f["rc"] == 2: pass   # a duplicate: file.py commented or refused; it never uses the cap
+        else: out["dropped"] += 1
+    if not dry:
+        try: ap.parent.mkdir(parents=True, exist_ok=True); ap.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        except OSError: pass
+    return out
+
 def main(argv=None):
     a = argparse.ArgumentParser(prog="game_health_file.py")
     a.add_argument("--dry-run", action="store_true"); a.add_argument("--conclusions"); a.add_argument("--universe")
