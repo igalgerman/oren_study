@@ -267,7 +267,7 @@ def notgate_body(key, reason):
 def is_protected_card(body):
     """#3607: a merge-ok card (machine marker) or an approver-reject card (merge_ok.WHY_REJECTED) is a real gate: NOTGATE never applies to it."""
     import merge_ok as MO
-    return bool(MERGE_MARK_RE.search(body or "") or MO.WHY_REJECTED in (body or ""))
+    return bool(MO.MARK_RE.search(body or "") or MO.WHY_REJECTED in (body or ""))
 
 def notgate_keys(question_comments):
     """Pure (#3607): keys of the cards marked not-a-gate by an App-bot NOTGATE record; a merge-ok or approver-reject card is never in it."""
