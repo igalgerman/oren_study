@@ -65,7 +65,7 @@ print("ok qwin #875 the tick opens nothing")
 gh_calls, marked, remote_sent = [], [], []
 QW._gh = lambda *a, **kw: (gh_calls.append(a), (0, json.dumps({"comments": [{"body": "Running in a cloud session: https://claude.ai/code/session_01ABC"}]})))[1]
 OQ.mark_answered = lambda key, answer="", gh=None: (marked.append((key, answer)), True)[1]
-QW._send_remote = lambda s, t: (remote_sent.append((s, t)), {"ok": True})[1]
+QW._send_remote = lambda s, t, n=None: (remote_sent.append((s, t)), {"ok": True})[1]
 h.sent.clear()
 d = QW.answer("k3", "ירוק")
 assert d == {"issue": True, "answered": True, "remote": True}, d
