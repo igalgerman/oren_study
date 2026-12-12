@@ -46,14 +46,19 @@ for w in ("Only these reach the owner (KEEP)", "the orchestrator decides inside 
           "Play data never goes to GitHub", "This is the agents' decision, not his approval; it never covers a KEEP item", "Ask the owner only what only he can decide",
           "Tests of the question channel never ask the real owner", "Original characters and art only", "Simplicity first"): assert w in c, w
 e = (r / "docs/roles/EXECUTOR.md").read_text(encoding="utf-8")
-for w in ("You never talk to the owner directly unless a task says so", "Never merge, never force push, never skip checks", "Opus rule (owner 29 Nov, #1264)", "Never Fable"): assert w in e, w
+for w in ("You never talk to the owner directly unless a task says so", "Never merge, never force push, never skip checks", "Opus rule (owner 29 Nov, #1264)", "Never Fable", "owner priority"): assert w in e, w
+assert "owner priority" in (r / "docs/roles/INSPECTOR_HANDOFF.template.md").read_text(encoding="utf-8"), "inspector: owner priority"
 # the trims cut only parentheticals / issue numbers: the old text minus the new text has no rule words left over
 for f in FILES:
     old, new = (REPO / f).read_text(encoding="utf-8"), (r / f).read_text(encoding="utf-8")
     assert TR.trim(old, Path(f).name) == new.replace("\n" + TR.LINE, "", 1), f
 # --check changes nothing (no file, no backup)
 r = fresh(); before = {f: (r / f).read_bytes() for f in FILES}
-assert talk(r, check=True) == 0 and all((r / f).read_bytes() == before[f] for f in FILES) and not (r / "bak").exists()
+import contextlib, io
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): rc = talk(r, check=True)
+assert "cut examples" in buf.getvalue() and "EXECUTOR.md" in buf.getvalue(), "--check names the cuts"
+assert rc == 0 and all((r / f).read_bytes() == before[f] for f in FILES) and not (r / "bak").exists()
 # run twice: the second run changes nothing more
 r = fresh(); assert talk(r) == 0; once = {f: (r / f).read_bytes() for f in FILES}
 assert talk(r) == 0 and all((r / f).read_bytes() == once[f] for f in FILES)

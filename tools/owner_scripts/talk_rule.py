@@ -22,9 +22,9 @@ LINE = ("- Talk rule (owner 9 Dec 2026): every role (orchestrator, executor, gov
 # (only the example list "(scans, checks, fixes, PR steps)" is gone). A wording that is not there exactly once stays as it is.
 TRIMS = {"CLAUDE.md": ((" (no copyrighted characters/brands, even if the kid likes them)", " (no copyrighted characters or brands)"), (" (the old repo igalgerman/a is history only)", ""),
                        (" (test chat, test key)", ""), (" (Simplicity first)", ""), (" (#1092)", ""), (" (#2052)", ""), (" (#903)", ""), (" (#149)", ""), (" (created lazily)", ""), (" (its `HOME`)", "")),
-         "INSPECTOR_HANDOFF.template.md": ((", owner priority", ""), (" (herdr name `orchestrator`)", ""), (" (#1213)", ""), (" (#608)", ""), (" (#636)", ""), (" (#783)", ""),
+         "INSPECTOR_HANDOFF.template.md": ((" (no CronCreate, no loop, no scheduled task)", ""), (" (herdr name `orchestrator`)", ""), (" (#1213)", ""), (" (#608)", ""), (" (#636)", ""), (" (#783)", ""),
                                            (" (KIND = ASK, ANSWER, TASK, RESULT, ALARM)", ""), (" (#1338)", ""), (" (#2602)", ""), (" (it keeps the long context)", "")),
-         "EXECUTOR.md": ((" (urgent = express)", ""), (", owner priority", ""), (" (it has ~1 GB RAM free)", ""), (" (once per session)", ""), (" (labels, comments, closing done issues)", ""),
+         "EXECUTOR.md": ((" (urgent = express)", ""), (" (checks, causes, evidence, logs, chat-answer records, drafts, real-run tests)", ""), (" (it has ~1 GB RAM free)", ""), (" (once per session)", ""), (" (labels, comments, closing done issues)", ""),
                          (" (herdr name `orchestrator`)", ""), (" (No Enter key is needed.)", ""), (" (#1128)", ""), (" (#1482)", ""), (" (#3449)", ""))}
 JHEAD, JNEXT = "## JARVES: one manager, the workflow ledger decides", "## PRs"
 ROOT = Path(__file__).resolve().parents[2]      # the repo checkout this script lives in
@@ -73,7 +73,7 @@ def main(check=False, targets=None, backup_dir=None):
         print(f"  {t}: {'adds the line' if how == 'add' else 'already has the line'}")
     todo = [p for p in plan if p[3] == "add"]
     if not todo: print("Already done: every file has the Talk rule line. Nothing changed."); return 0
-    if check: print(f"CHECK: would back up {len(todo)} file(s) and add one line to each. Nothing changed."); return 0
+    if check: print(f"CHECK: would back up {len(todo)} file(s), add one line to each and cut examples, issue numbers and parentheticals nearby in CLAUDE.md, EXECUTOR.md and the inspector template (stays within the size caps). Nothing changed."); return 0
     bak = Path(backup_dir or Path.home() / "factory_backups" / f"talk-rule-{time.strftime('%Y%m%d-%H%M%S')}")
     bak.mkdir(parents=True, exist_ok=True)
     undo = []
@@ -96,7 +96,7 @@ def main(check=False, targets=None, backup_dir=None):
             except OSError: bad.append(t)
         if bad: print(f"Stopped half-way ({e}). Not restored: {', '.join(map(str, bad))}. Undo:\n  " + "\n  ".join(undo)); return 2
         print(f"Stopped ({e}); all files are restored. Nothing changed."); return 1
-    print(f"Done. Added the Talk rule line to {len(todo)} file(s). Undo (copy the backups back):\n  " + "\n  ".join(undo))
+    print(f"Done. Added the Talk rule line to {len(todo)} file(s) and cut examples, issue numbers and parentheticals nearby in CLAUDE.md, EXECUTOR.md and the inspector template (no rule clause). Undo (copy the backups back):\n  " + "\n  ".join(undo))
     print("Check again: " + _py.cmd("tools/owner_scripts/talk_rule.py --check"))
     return 0
 
