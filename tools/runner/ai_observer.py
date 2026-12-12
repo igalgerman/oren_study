@@ -177,7 +177,7 @@ def streak_rounds(readable, seen):
     st = load_state(); sk = st.setdefault("streak", {})
     io = STREAK_IO or S.LiveIO()
     for c in new:
-        S.process_round(parse(c.get("body")), sk, io, c.get("html_url") or c.get("url") or f"{R.REPO} {CLOUD_TITLE} {c.get('created_at')}")
+        S.process_round(parse(c.get("body")), sk, io, c.get("html_url") or c.get("url") or f"{R.REPO} {CLOUD_TITLE} {c.get('created_at')}", (c.get("created_at") or "")[:10])
     save_state(st)
 
 def relay(tell, log, now, gh=None, api=None):
