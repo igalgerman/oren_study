@@ -35,7 +35,7 @@ def mkruns(n_each=1, long_titles=False, finished=True):
                 (d / str(i["number"])).mkdir(); (d / str(i["number"]) / "worker1.out").write_text("RESULT: DONE x\n", encoding="utf-8")
     logs = []
     LC.tick(NOW, [{"number": i["number"], "labels": [l["name"] for l in i["labels"]]} for i in op], d, logs.append, lambda *a: None)
-    (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 0, "qs": []}), encoding="utf-8")
+    (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 0, "qs": [], "todos": []}), encoding="utf-8")
     (d / "usage.json").write_text(json.dumps({"at": NOW, "buckets": [{"kind": "seven_day", "pct": 30}]}), encoding="utf-8")
     (d / "usage_alarms.json").write_text(json.dumps({"at": NOW, "active": [], "sent": {}}), encoding="utf-8")
     (d / "main_ci.json").write_text(json.dumps({"state": "SUCCESS", "oid": "a", "committedDate": "2026-12-10T10:00:00Z", "at": NOW}), encoding="utf-8")
@@ -85,6 +85,14 @@ assert (cs["counts"]["running"], cs["counts"]["ready"]) == (lw, lr) and cs["lane
 wt = {x["key"]: x for x in cs["tiles"]}
 assert wt["workers"]["value"] == f"{lw} מתוך {la}" and wt["can_start"]["value"] == lr, wt
 assert cs["work"]["parts"]["working"]["n"] == lw and cs["work"]["parts"]["can_start"]["n"] == lr
+# #3726: the panel and the console show the same "needs you" number from the same snapshot (one fixture: 1 merge card, 1 question, 3 steps, two of them over 7 days)
+d5, _ = mkruns(1)
+(d5 / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 2, "prs_waiting": 1, "qs": [{"text": "אישור מיזוג #4", "en": "", "window": "#4", "url": "", "at": "2027-01-15T07:20:00Z"}, {"text": "שאלה", "en": "", "window": "#6", "url": ""}],
+                                                  "todos": [{"key": f"t{i}", "kind": "step", "title": f"צעד {i}", "at": NOW - d * 86400} for i, d in enumerate((1, 8, 12))]}), encoding="utf-8")
+b5 = BD.build(d5, NOW); c5 = CN.payload("o/x", b5, "", False, "")["state"]
+tile5 = {x["key"]: x for x in c5["tiles"]}["needs_you"]
+assert (tile5["value"], b5["owner_q"], len(b5["owner_qs"])) == (5, 5, 5), (tile5, b5["owner_q"])      # console tile = panel count = panel rows
+assert all(w in tile5["why"] for w in ("1 אישורי מיזוג", "1 שאלות", "3 צעדים", "2 ישנים")), tile5["why"]
 # a stale lane line (working.json older than 5 min) sends None for running / ready, never 0 (#3397 review)
 d3, _ = mkruns(1); w3 = json.loads((d3 / "working.json").read_text(encoding="utf-8")); w3["at"] = NOW - 9000; (d3 / "working.json").write_text(json.dumps(w3), encoding="utf-8")
 c3 = CN.payload("o/x", BD.build(d3, NOW), "", False, "")["state"]

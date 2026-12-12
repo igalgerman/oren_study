@@ -135,6 +135,17 @@ const path = require('path');
         ok('#3035 a link that is not https, or holds a query (key/token), is dropped; a plain question has none', by('lkbad1').merge.link === null && by('lkbad2').merge.link === null && !by('lkplain').merge);
         sq.prepare("DELETE FROM questions WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_cards WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_card_links WHERE key LIKE 'lk%'").run();
         ok('#3035 the chat card draws the link as "פתח בקונסולה" and opens it through the host (ui/open-link), never a plain navigation', /data-open/.test(c1.text) && /פתח בקונסולה/.test(c1.text) && /ui\/open-link/.test(c1.text) && /preventDefault/.test(c1.text)); }
+      // #3726 the console page taps a to-do step with the answer key: a step with no check closes, one with a check is only marked for the watchdog, a closed one is refused
+      { await td('todo', row('tp1')); await td('todo', row('tp2', { check: 'secret:X' }));
+        const AK = 'ak', aenv = { ...tenv, CONSOLE_ANSWER_KEY: AK }, ta = (o, key, m) => w('/api/console/todo-tap', { method: m || 'POST', headers: { 'x-console-key': key }, ...(o ? { body: JSON.stringify(o) } : {}) }, aenv);
+        const tap = (k, key) => ta({ repo: 'igalgerman/a', key: k }, key);
+        const st = k => sq.prepare("SELECT status s, tap_at t FROM todos WHERE key=?").get(k);
+        ok('#3726 todo-tap: no key, the push key and the read key are refused', (await tap('tp1', '')).status === 403 && (await tap('tp1', 'pk')).status === 403 && (await tap('tp1', 'rk')).status === 403 && st('tp1').s === 'open');
+        ok('#3726 todo-tap: a bad body is refused', (await ta({ repo: 'x', key: 'tp1' }, AK)).status === 400 && (await ta(null, AK, 'GET')).status === 405);
+        ok('#3726 todo-tap: a step with no check is closed by the owner', (await tap('tp1', AK)).status === 200 && st('tp1').s === 'done' && sq.prepare("SELECT done_by d FROM todos WHERE key='tp1'").get().d === 'owner');
+        ok('#3726 todo-tap: a step with a check stays open and is marked for the watchdog', (await (await tap('tp2', AK)).json()).checking === true && st('tp2').s === 'open' && st('tp2').t > 0);
+        ok('#3726 todo-tap: a closed step is refused (409)', (await tap('tp1', AK)).status === 409);
+        sq.prepare("DELETE FROM todos WHERE key LIKE 'tp%'").run(); }
       // #3399 why / why-you / keep / what it blocks: a side table (like the merge card link); an old card has none and the page says 'אין סיבה רשומה'
       { const WHY = { why: 'המפתח עולה כסף', keep: 'money', why_you: 'כסף או מגבלת תשלום', blocks: { n: 2, titles: ['#64 א', '#65 ב'] } };
         const wq = (k, why) => ({ repo: 'igalgerman/a', project: 'infra', key: k, text_he: 'שאלה ' + k, options: ['כן', 'לא'], ...(why ? { why } : {}) });

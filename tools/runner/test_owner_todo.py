@@ -178,6 +178,12 @@ assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no
 # a new item after the first pass raises ONE count ping
 T.push(C, T.build("data", "o/d", 4, "ארבע", "", "")); sent.clear()
 T.tick(now=NOW + 180, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ מחכה לך (3)"], sent
+# #3726: the tick saves the open list (key, kind, title, when it was made) for the needs-you tile; an old or missing list is None = unknown, never []
+snap = T.open_snapshot(NOW + 180)
+assert snap is not None and sorted(x["title"] for x in snap) == sorted(r["title_he"] for r in fk.rows.values() if r["status"] == "open"), snap
+assert all(set(x) == {"key", "kind", "title", "at"} and x["kind"] == "step" for x in snap), snap
+assert T.open_snapshot(NOW + 180 + 1201) is None, "a list older than 20 min is unknown"
+_st0 = T._st(); T._save({}); assert T.open_snapshot(NOW + 180) is None, "no list saved = unknown"; T._save(_st0)
 # a tapped item whose check still fails says what is missing
 fk.rows[b["key"]]["tap_at"] = NOW * 1000; sent.clear()
 T.tick(now=NOW + 240, send=sent.append, ctx=ctx({"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": []})}), c=C)

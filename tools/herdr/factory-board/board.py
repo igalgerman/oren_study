@@ -131,18 +131,37 @@ def _window_n(window):
     m = re.match(r"(?:issue|review|intake|remote)-(\d+)", window or "") or re.match(r"#(\d+)$", window or "")
     return int(m[1]) if m else None
 
-def _questions(insp, by=None):
-    """Every open question (#3277: no cap): Hebrew text, English original en, window, link (the comment), title (the issue the window names, from the cache, else ''),
-    merge (a merge-OK question). #1233 owner round: title + merge give a Hebrew-only question one line of what it asks."""
-    qs = (insp or {}).get("qs")
-    if not isinstance(qs, list): return None
+def _questions(items, by=None):
+    """The panel's rows = every item of the one needs-you list (#3726; #3277: no cap): a question or merge card (Hebrew text, English original en, window, link, title of the
+    issue the window names from the cache, merge), or a to-do step (todo, text = its title, old = waits over 7 days). #1233 owner round: title + merge give a Hebrew-only question one line."""
+    if items is None: return None
     s = lambda q, k: q[k] if isinstance(q.get(k), str) else ""
     title = lambda w: str((by or {}).get(_window_n(w), {}).get("title") or "")
-    out = [{"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url"),   # #1233: en = the English original (owner_q.open_questions)
-            "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK), "since": _epoch(str(q.get("at") or "")),   # #3404: since = when it was asked (None = unknown): the row says how long it waits
-            **({"why": q["why"]} if isinstance(q.get("why"), dict) and q["why"] else {})}      # #3399: why / why-you / keep / blocks, already scrubbed by modcache.qs_of
-           for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
+    out = []
+    for i in items:
+        if i["kind"] == "todo":
+            out.append({"text": i["text"], "en": "", "window": "", "url": "", "title": "", "merge": False, "todo": True, "old": i["old"], "since": i["at"]}); continue
+        q = i["q"]
+        out.append({"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url"),   # #1233: en = the English original (owner_q.open_questions)
+                    "title": title(s(q, "window")), "merge": i["kind"] == "merge", "since": i["at"],   # #3404: since = when it was asked (None = unknown): the row says how long it waits
+                    **({"why": q["why"]} if isinstance(q.get("why"), dict) and q["why"] else {})})      # #3399: why / why-you / keep / blocks, already scrubbed by modcache.qs_of
     return out
+
+OLD_STEP_S = 7 * 86400   # #3726: an open to-do step older than 7 days is marked old
+
+def needs_you_items(insp, now):
+    """#3726: THE list of what waits for the owner = the open questions + the open merge cards (both in `qs`) + the open to-do steps (`todos`), oldest first.
+    The tile number, the panel's count and its rows are all this list (the console's own list is the same three kinds). None = a part is unknown: never a short count.
+    Each item: {kind: question|merge|todo, text, at (epoch or None), old (a step older than 7 days)} plus the question's own fields."""
+    qs, todos = (insp or {}).get("qs"), (insp or {}).get("todos")
+    if not isinstance(qs, list) or not isinstance(todos, list): return None
+    items = [{"kind": "merge" if str(q["text"]).lstrip().startswith(MERGE_OK) else "question", "at": _epoch(str(q.get("at") or "")), "old": False, "q": q}
+             for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
+    for t in todos:
+        if not isinstance(t, dict): continue
+        at = t.get("at") if isinstance(t.get("at"), (int, float)) and not isinstance(t.get("at"), bool) else None
+        items.append({"kind": "todo", "at": at, "old": at is not None and now - at > OLD_STEP_S, "text": str(t.get("title") or "צעד פתוח")[:120]})
+    return sorted(items, key=lambda i: (i["at"] is None, i["at"] or 0))     # oldest first; an unknown time last
 
 AGENT_QUIET_S = 3600     # #3401: an agent alarm with no repeat for 60 min is shown as quiet
 
@@ -813,7 +832,7 @@ def _rule_he(rule):
 
 def _age_text(s):
     s = max(0, int(s))
-    return f"{round(s / 60)} דקות" if s < 5400 else f"{round(s / 3600)} שעות"
+    return f"{round(s / 60)} דקות" if s < 5400 else f"{round(s / 3600)} שעות" if s < 172800 else f"{round(s / 86400)} ימים"   # #3726: a step can wait for weeks
 
 def _unknown(key, label, last):
     why = f"לא ידוע מאז {_hhmm(last)}: אין נתון עדכני מ{label}" if last else f"לא ידוע: עוד אין נתון מ{label}"
@@ -905,15 +924,15 @@ def _tiles(runs, now, c):
     part_of = c.get("part_of") or {}
     # 1 needs you
     d = (c["insp"].get("data") or c["insp"]) if c["insp"] is not None else None
-    oq = d.get("owner_q") if d else None
-    if not isinstance(oq, int) or isinstance(oq, bool): out.append(_unknown("needs_you", "קובץ המפקח", _last_at(runs, "inspector_mod.json")))
+    items = needs_you_items(d, now) if d else None
+    if items is None: out.append(_unknown("needs_you", "קובץ המפקח", _last_at(runs, "inspector_mod.json")))
     else:
-        qs = [q for q in (d.get("qs") or []) if isinstance(q, dict)]
-        merge = sum(str(q.get("text") or "").lstrip().startswith(MERGE_OK) for q in qs)
-        at0 = _epoch(str(qs[0].get("at") or "")) if qs else None
-        why = "שום דבר לא מחכה לך" if not oq else f"{oq} פתוחים: {merge} אישורי מיזוג, {len(qs) - merge} שאלות" + (f" (הסוגים לפי {len(qs)} הראשונים)" if oq > len(qs) else "") + \
+        n = lambda k: sum(i["kind"] == k for i in items)
+        at0 = next((i["at"] for i in items if i["at"] is not None), None)     # the list is oldest first
+        old = sum(i["old"] for i in items)
+        why = "שום דבר לא מחכה לך" if not items else f"{len(items)} פתוחים: {n('merge')} אישורי מיזוג, {n('question')} שאלות, {n('todo')} צעדים" + (f" ({old} ישנים)" if old else "") + \
               (f"; הוותיק מחכה {_age_text(now - at0)}" if at0 else "; לא ידוע כמה זמן הוותיק מחכה")
-        out.append(_known("needs_you", oq, why, c["insp"]["at"]))
+        out.append(_known("needs_you", len(items), why, c["insp"]["at"]))
     # 2 workers
     cn = c["counts"]
     if cn["working"] is None or cn["allowed"] is None:
@@ -1002,7 +1021,8 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
         ra = _read_at(usage.get("read_at"))   # #1413: when the panel last READ the numbers (the file's own time can be newer than its numbers)
         u["read_at_local"] = _hhmm(ra) if ra is not None else None
         u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
-    oq = (insp.get("data") or insp).get("owner_q") if insp is not None else None
+    ny = needs_you_items(insp.get("data") or insp, now) if insp is not None else None     # #3726: the one list; the panel's number and rows are this list, like the tile
+    oq = None if ny is None else len(ny)
     lanes = _lanes(runs, now, alive, windows)
     work = _working(gh)    # #2645: every working lane (local and cloud) is in the ONE list; the header, Running now and Agents all read it
     if work: lanes = {"issues": sorted(set((lanes or {}).get("issues") or []) | set(work))}
@@ -1054,7 +1074,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
             "queue": _queue(runs, gh, now, base),
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
             "owner_q": oq if isinstance(oq, int) else None,   # #2967: all open cards (modcache owner_q); never the qs list, which modcache.qs_of cuts to 5
-            "owner_qs": _questions(insp.get("data") or insp, _by_number(gh)) if insp is not None else None,
+            "owner_qs": _questions(ny, _by_number(gh)),   # #3726: questions, merge cards and steps, oldest first
             "health": health, "agent_alarms": agent_alarms, "split_check": split,
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,

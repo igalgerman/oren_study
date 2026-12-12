@@ -84,6 +84,15 @@ async function consoleApi(req,env,u){
   if(had){if(had.status==='open')await env.DB.prepare("UPDATE todos SET title_he=?,steps_he=?,\"check\"=?,issue=?,missing=? WHERE key=? AND status='open'").bind(o.title_he,JSON.stringify(st),o.check||'',o.issue==null?null:o.issue,o.missing==null?null:String(o.missing).slice(0,200),o.key).run();return J({ok:true,created:false});}
   await env.DB.prepare('INSERT INTO todos(key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(o.key,o.project,o.repo,o.issue==null?null:o.issue,o.kind,o.title_he,JSON.stringify(st),o.check||'',seeded,now,seeded==='done'?now:null,seeded==='done'?(o.done_by||'check'):null).run();
   return J({ok:true,created:true});}
+ if(p==='/api/console/todo-tap'){/* #3726 the owner taps "עשיתי" on a to-do step in the console page: the same as the card's tap_todo (a step with a done check is checked by the watchdog, one without is closed) */
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
+  if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
+  const t=await env.DB.prepare("SELECT \"check\" AS ck FROM todos WHERE repo=? AND key=? AND status='open'").bind(o.repo,o.key).first();
+  if(!t)return J({error:'closed'},409);
+  if(t.ck)await env.DB.prepare('UPDATE todos SET tap_at=?,missing=NULL WHERE repo=? AND key=?').bind(Date.now(),o.repo,o.key).run();
+  else await env.DB.prepare("UPDATE todos SET status='done',done_at=?,done_by='owner' WHERE repo=? AND key=? AND status='open'").bind(Date.now(),o.repo,o.key).run();
+  return J({ok:true,checking:!!t.ck});}
  if(p==='/api/console/todos'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);

@@ -2680,6 +2680,13 @@ def slack_bridge_tick():
     except OSError: pass
 
 _imod = {"last": 0.0}
+def _open_todos():
+    """#3726: the open owner to-do steps as the last owner_todo tick saw them; None = unknown (none saved, or older than 20 min)."""
+    try:
+        import owner_todo
+        return owner_todo.open_snapshot(time.time())
+    except Exception: return None
+
 def inspector_mod_tick():
     """#948: every 2 min write .runs/inspector_mod.json (open owner questions, PRs waiting for the owner's OK) from the gh cache for the
     inspector's status line; the mod itself never calls gh (#911)."""
@@ -2692,7 +2699,7 @@ def inspector_mod_tick():
     except Exception: qs = None
     prs = c.get("prs") or []
     nums = {n for n in (modcache._issue(p) for p in prs) if n}
-    modcache.write(R.RUNS / "inspector_mod.json", time.time(), None if qs is None else len(qs), modcache.waiting_for_owner(prs, review_passed(nums)), qs=modcache.qs_of(qs))   # #1233: the board's questions
+    modcache.write(R.RUNS / "inspector_mod.json", time.time(), None if qs is None else len(qs), modcache.waiting_for_owner(prs, review_passed(nums)), qs=modcache.qs_of(qs), todos=modcache.todos_of(_open_todos()))   # #1233: the board's questions; #3726: + the open to-do steps (one needs-you list)
 
 def _windows_or_none():
     try: return windows()
