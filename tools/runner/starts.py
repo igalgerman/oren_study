@@ -82,7 +82,7 @@ def take(n, what, head="", runs=None, lim=None, now=None):
             d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": "rereview-free", "head": (head or "")[:12]})
             d["log"] = d["log"][-50:]
             _write(k, d, runs); return
-    if c < lim:                                                  # #3674: the token ceiling holds like the cap (2x the median task of the last 7 days)
+    if c < lim:                                                  # #3674: the token ceiling holds like the cap (3x the median task of the last 7 days)
         try: import run_cap; over = run_cap.token_block(k, d, runs)
         except Exception: over = ""
     if c >= lim or over or d.get("parked") or d.get("stage") == "parked-final":     # a park flag (#3674: also a stall park below the cap) refuses every path

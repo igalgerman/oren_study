@@ -1,7 +1,7 @@
 """#3674 review severity part 1: every agent run of a task counts (starts.take, cap 6) and has a token ceiling; this module holds the rest.
 
 - refused(n, labels): the dispatcher's check (a blocked task, a parked-for-good task, a task at the cap or over its token ceiling never starts).
-- ceiling / task_tokens / token_block: per-task token ceiling = token_ceiling_mult (2) x the median tokens of a task merged in the last 7 days
+- ceiling / task_tokens / token_block: per-task token ceiling = token_ceiling_mult (3) x the median tokens of a task merged in the last 7 days
   (tokens = input + output of the run lines in stats.jsonl, #2051; cache reads are not counted; too little data = no ceiling).
 - tighten(gv, ...): the governor lowers the cap and the ceiling while over pace (pace_far / budget zero); starts.limit() reads it from governor.json.
 - on_cap(n, why, ...): the at-cap flow. First time: blocked label + park flag, ONE diagnosis issue, ONE planner run (re-spec or split); when the
@@ -65,7 +65,7 @@ def ceiling(events, now, mult, min_tasks=3):
     return int(median(per) * mult) if len(per) >= min_tasks else 0
 
 def mult_now(runs=None):
-    m = _num("token_ceiling_mult", 2)
+    m = _num("token_ceiling_mult", 3)
     t = float(starts.governor(runs).get("token_mult") or 0)
     return min(m, t) if t > 0 else m
 
@@ -111,7 +111,7 @@ def governor_step(gv):
     """The runner's governor pass: the cap and the ceiling of this decision. Never raises."""
     try:
         if int(cfg().get("model_start_limit", starts.DEFAULT_LIMIT)) <= 0: return gv
-        return tighten(gv, int(cfg().get("model_start_limit", starts.DEFAULT_LIMIT)), _num("token_ceiling_mult", 2), int(_num("run_cap_min", 3)))
+        return tighten(gv, int(cfg().get("model_start_limit", starts.DEFAULT_LIMIT)), _num("token_ceiling_mult", 3), int(_num("run_cap_min", 3)))
     except Exception: return gv
 
 # ---------- the at-cap flow
@@ -168,6 +168,15 @@ def release(n, runs=None, now=None):
     starts._write(n, d, runs)
 
 # ---------- the watchdog
+def release_token(n, d, runs=None, lim=None):
+    """#3753: task n was held only because of the token ceiling and is under the (changed) ceiling now: clear the hold flags in its state
+    (the token base and the run counter stay: the ceiling still counts from the last re-spec). True = freed; the caller fixes the labels."""
+    lim = starts.base_limit() if lim is None else lim
+    if int(d.get("count", 0) or 0) >= lim > 0 or token_block(n, d, runs) or not load_events(runs): return False
+    for k in ("stage", "parked", "why", "limit_why", "seen_blocked", "rereview_out", "released"): d.pop(k, None)
+    starts._write(n, d, runs)
+    return True
+
 def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment, runs=None, stall_h=None, lim=None):
     """issues: open issues [{number, labels, updatedAt}]. Parks (on_cap) a task over the cap and an in-progress task with no state change for stall_h hours;
     repairs a park whose blocked label never landed (#3388: a failed label add must not look like 'the planner freed it'); releases a re-specced
@@ -181,6 +190,10 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
         d = starts._read(n, runs)
         stage = d.get("stage", "")
         held = bool(labels & {"blocked", "manual"})
+        if stage in ("replanned", "parked-final") and str(d.get("why", "")).startswith("token ceiling") and held and release_token(n, d, runs, lim):   # #3753
+            set_labels(n, add=["ready-for-agent"], remove=["blocked", "manual", "parked-final", "in-progress"])
+            comment(n, "Runner (#3753): it was held only by the token ceiling and is now under the new one; released.")
+            done.append(n); continue
         if stage == "replanned" and not d.get("released"):
             if held:
                 if not d.get("seen_blocked"): d["seen_blocked"] = int(now); starts._write(n, d, runs)
