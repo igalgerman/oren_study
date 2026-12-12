@@ -143,8 +143,20 @@ def _send_to(who, text):
 
 _alarm_lock = threading.RLock()   # #2803: tail groups alarm/tell from several threads; alerts.json is read-changed-saved with no lock of its own
 
+ALARM_LOCK_S = 30   # #3669: a step waits at most this long for the alarm lock (a step stuck behind a slow send was cut off, then waited on for minutes)
+
+@contextlib.contextmanager
+def _alarm_locked():
+    """#3669: take _alarm_lock for at most ALARM_LOCK_S; busy -> yield False (the caller gives up with one log line)."""
+    got = _alarm_lock.acquire(timeout=ALARM_LOCK_S)
+    try: yield got
+    finally:
+        if got: _alarm_lock.release()
+
 def tell(text):
-    with _alarm_lock: return _tell(text)
+    with _alarm_locked() as ok:
+        if not ok: log("alarm lock busy: tell skipped: " + text[:120]); return None
+        return _tell(text)
 
 def _tell(text):
     """#1216: urgent notes go at once, the rest are batched into one message per orch_notes_minutes (notes.py)."""
@@ -160,7 +172,9 @@ def _tell(text):
 def alarm(rule, subject, text, info=False, every=None):
     """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
     live -> tell, else Hebrew owner push + inspector, see alerts.py)."""
-    with _alarm_lock: return _alarm_send(rule, subject, text, info, every)
+    with _alarm_locked() as ok:
+        if not ok: log(f"alarm lock busy: alarm {rule} {subject} skipped"); return None
+        return _alarm_send(rule, subject, text, info, every)
 
 def _alarm_send(rule, subject, text, info, every):
     import alerts, notes
@@ -1402,7 +1416,9 @@ def step(name, fn, *a, now=None, limit=None, **k):
         _abandoned.pop(name, None)
     limit = limit or STEP_LIMITS.get(name, STEP_LIMIT_S)
     box, down, cap = {}, bool(getattr(R.ghcache._TICK, "gh_down", False)), R.ghcache.tick_cap()   # the thread-local tick cap is copied into the worker
+    cancel = threading.Event()      # #3669: set when the step is abandoned: the thread then starts no further command (it used to go on for minutes, up to the 15 min hung exit)
     def work():
+        R.ghcache._TICK.cancel = cancel
         with R.tick_mode(cap):
             R.ghcache._TICK.gh_down = down                      # one gh timeout in the tick: the later steps' gh calls fail at once (#365)
             try: box["v"] = fn(*a, **k)
@@ -1412,6 +1428,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     t = threading.Thread(target=work, name=f"tick-step-{name}", daemon=True); t.start(); t.join(limit)
     took = time.monotonic() - t0
     if t.is_alive():
+        cancel.set()
         _abandoned[name] = (t, started)
         _times[name] = float(limit)       # #3153: an abandoned step costs its whole limit (the old duration went stale)
         log(f"step {name} abandoned after {limit} s (still running; the loop goes on)")
@@ -1456,6 +1473,7 @@ def loop_alarm(seconds):
     if seconds <= LOOP_LIMIT_S: return None
     top = ", ".join(f"{n} {v:.0f} s" for n, v in slowest(3))
     ob = ", ".join(f"{n} {v:.0f} s (budget {budget_of(n)} s)" for n, v in over_budget()[:3])
+    log(f"loop took {seconds:.0f} s (limit {LOOP_LIMIT_S} s); slowest steps: {top}")   # #3669: every slow loop is in watchdog.log (the live check reads an hour of it); the alarm below is hourly at most
     return alarm("loop-slow", "", f"WATCHDOG (#2803): one loop took {seconds:.0f} s (limit {LOOP_LIMIT_S} s); slowest steps: {top}" + (f"; over budget: {ob}" if ob else ""), info=True, every=60)
 
 def _step_failed(name, e, now):
