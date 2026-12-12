@@ -101,7 +101,8 @@ R.APPROVER_STUCK = real_stuck
 # a stuck 'not started' marker (start never ran) is cleared so it is asked again, never carded
 R.APPROVER_STUCK = lambda pr, sha, issues: "not started"
 mk = R._approver_mark(1690, H7, [5]); mk.parent.mkdir(parents=True, exist_ok=True); mk.write_text("0123456789abcdef", encoding="utf-8")
-assert R.approver_first_stuck(1690, H7, [5]) == "not started" and not mk.exists()
+assert R.approver_first_stuck(1690, H7, [5]) == "not started" and mk.exists()      # a status read (no d) has no side effect
+assert R.approver_first_stuck(1690, H7, [5], {"labels": [], "title": ""}) == "not started" and not mk.exists()   # the asking caller clears it
 R.APPROVER_STUCK = real_stuck
 # the approver PASSED this head: the sweep's no-approver-card rule no longer holds it (stuck == '' with APPROVER_OK is the merge path; a card only for rejected / silent)
 assert "not started" not in R.CARD_STUCK and set(R.CARD_STUCK) == {"rejected", "no answer"}
