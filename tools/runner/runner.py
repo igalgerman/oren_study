@@ -3456,7 +3456,15 @@ def real_gh_blocked(cmd, env):
     found = shutil.which("gh", path=env.get("PATH", ""))
     return f"BLOCKED (#1161): a test reached the real gh ({found or 'not found'}); put a fake gh in a temp dir on PATH (gh.cmd on Windows)"
 
+def step_cancelled():
+    """#3669: True inside a watchdog step thread that the loop abandoned (watchdog.step sets the flag): it starts no further command."""
+    c = getattr(ghcache._TICK, "cancel", None)
+    return c is not None and c.is_set()
+
+CANCELLED = (124, "skipped: this watchdog step was abandoned (#3669)")
+
 def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
+    if step_cancelled(): return CANCELLED
     if cmd and HC and str(cmd[0]) == HC: testguard.run("hc " + " ".join(map(str, cmd[1:3])))   # #2802
     e = dict(os.environ); e.update(env or {})
     e["PATH"] = CFG["extra_path"].replace("/c/", "C:/", 1) + os.pathsep + e["PATH"]
@@ -3474,6 +3482,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(timeout or left, left) if left is not None else timeout
         def one(cmd_):
+            if step_cancelled(): return CANCELLED                    # #3669: a paged read or a retry inside one call stops too
             if (blocked := real_gh_blocked(cmd_, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
             argv = [test_gh_path(cmd_, env_), *cmd_[1:]] if _test_gh_guarded(cmd_) else cmd_   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
             try:
