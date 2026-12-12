@@ -31,12 +31,12 @@ const NO_LEVELS = {
     if (window.EXPLORE2 && window.EXPLORE2.step) window.EXPLORE2.step();
     const g = document.querySelector('#sTal .bigbtn'); if (g) g.click();   /* an intro card: on */
   });
-  async function round(run, n = 200) { await p.evaluate(run); await sleep(150); for (let k = 0; k < n; k++) { if (await ovOpen()) { await closeOv(); return true; } await act(); await sleep(60); } return false; }
+  async function round(run, n = 200) { await p.evaluate(`(${run})()`); await sleep(150); for (let k = 0; k < n; k++) { if (await ovOpen()) { await closeOv(); return true; } await act(); await sleep(60); } return false; }
   const bottom = [];
   /* a family: play rounds until the top (or max rounds); level after 2 rounds must be above the start, the top within `max` rounds */
   async function family(name, run, level, top, max) {
-    const tr = [await p.evaluate(level)];
-    for (let r = 0; r < max && tr[tr.length - 1] < top; r++) { const d = await round(run); tr.push(await p.evaluate(level)); if (!d) { tr.push('stuck'); break; } }
+    const tr = [await p.evaluate(`(${level})()`)];
+    for (let r = 0; r < max && tr[tr.length - 1] < top; r++) { const d = await round(run); tr.push(await p.evaluate(`(${level})()`)); if (!d) { tr.push('stuck'); break; } }
     const after2 = tr[2] == null ? tr[tr.length - 1] : tr[2];
     const rose = after2 > tr[0], atTop = tr[tr.length - 1] >= top;
     if (!rose || !atTop) bottom.push(name + ' [' + tr.join(' ') + ']');
@@ -44,6 +44,7 @@ const NO_LEVELS = {
     ok(atTop, `${name}: the top level ${top} is reached within one day (${max} rounds at most)`);
   }
   const act2 = id => `() => window.TAL.ACT['${id}'].run(() => window.OREN.showMap())`;
+  const lvlOf = f => `(${f})()`;
   await family('reading words (read-pw)', act2('read-pw'), () => window.READBANK2.level('word'), 7, 10);
   await p.evaluate(() => { window.LEARN.state().ad = {}; const S = window.TAL.S(); Object.keys(S.tl).filter(k => /^rb2-/.test(k)).forEach(k => delete S.tl[k]); });
   await family('reading words (read-build)', act2('read-build'), () => window.READBANK2.level('word'), 7, 10);
