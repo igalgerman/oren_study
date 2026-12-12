@@ -93,6 +93,16 @@ one_line("cap after rc!=0", h, TASK, ran)
 posts = []; DO.tick(h, now[0], fetch=lambda n: ("closed", "RESULT: DONE https://github.com/o/r/pull/9"), post=lambda c, t, x: posts.append(x) or True)
 assert posts and "#91 ended: RESULT: DONE" in posts[0], "the result line comes"
 
+# 8c. a failed start whose output only MENTIONS an issue (file.py: duplicate of #1234) is no start: refused, not counted, not recorded, one failed audit line
+h = home(); ids(h); switch(h, on=True, daily_cap=5)
+for rc_, out_ in ((2, "issue not created (2): duplicate of #1234 (open): Owner task: make the start button bigger"), (1, "issue not created (1): duplicate of #1234"),
+                  (0, "see #1234 for the old attempt"), (2, "refused: author is not the owner (no verified owner Slack user id); compare #12"), (0, "issue #55 made but the tab did not open")):
+    dup = lambda cmd, timeout=None, o=out_, c=rc_: (c, o)
+    n_a = len(audit(h)); r = X.execute(TASK, rid="r11", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=dup)
+    assert r[0] == "no" and DO.used(h, now[0]) == 0 and DO.pending(h) == {}, (rc_, out_, r)
+    a = audit(h); assert len(a) == n_a + 1 and a[-1]["result"] == "failed", a[n_a:]
+assert DO.used(h, now[0]) == 0
+
 # 9. fast_path.owner_order_ok: --via dot from the verified Dot id passes only with the relay flag and the switch on; otherwise it is as before
 h = home(); ids(h); os.environ["OREN_HOME"] = h
 src = {"via": "dot", "quote": "q", "user": DOT, "thread": TS, "order_thread": TS, "relay_switch": True}

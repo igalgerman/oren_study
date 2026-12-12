@@ -86,6 +86,15 @@ def _link(n):
         return f"https://github.com/{P.get('infra')['repo']}/issues/{n}"
     except Exception: return f"#{n}"
 
+def _started(rc, out):
+    """The issue number (a string) of owner_task's OWN start line, else None. rc 0: 'owner worker #N started ...'. rc!=0 with an issue made: 'issue #N made but ...' or
+    'owner worker #N is running ...' (the runner picks it up). Any other text (e.g. file.py's 'issue not created (2): duplicate of #M') is no start."""
+    rx = r"owner worker #(\d+) started" if rc == 0 else r"(?:issue #(\d+) made but|owner worker #(\d+) is running)"
+    for ln in (out or "").splitlines():
+        m = re.match(rx, ln.strip())
+        if m: return next(g for g in m.groups() if g)
+    return None
+
 def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=time.time, alarm=None, run=None):
     """-> ('ok', receipt) | ('no', reason). Order: sender, switch, parse, hard stop, cap, start."""
     now = clock(); run = run or D._run; alarm = alarm or (lambda m: D._run(["hc", "send", "inspector", m]))
@@ -106,13 +115,13 @@ def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=ti
            f"--order-thread={thread}", f"--quote={quote}", "--", task]
     rc, out = run(cmd, 180)
     line = " ".join((out or "").split())
-    m = re.search(r"#(\d+)", line)
-    if not m:
+    n = _started(rc, out)
+    if not n:
         _audit(rid, "failed", f"rc {rc}", home, now); return "no", "refused: " + (line[-200:] or f"the worker did not start (rc {rc})")
     _count(home, now)      # an issue exists (also when owner_task says rc!=0, e.g. the tab did not open and the runner picks it up): it counts and its result is posted
-    p = pending(home); p[m[1]] = {"channel": channel, "thread": thread, "rid": rid, "at": now}; _save_pending(home, p)
-    _audit(rid, "started", f"issue {m[1]}" + (f" rc {rc}" if rc else ""), home, now)
-    return "ok", line[:300] + " | " + _link(m[1])
+    p = pending(home); p[n] = {"channel": channel, "thread": thread, "rid": rid, "at": now}; _save_pending(home, p)
+    _audit(rid, "started", f"issue {n}" + (f" rc {rc}" if rc else ""), home, now)
+    return "ok", line[:300] + " | " + _link(n)
 
 def _fetch(n):
     """-> (state, the last RESULT:/VERDICT: line of the issue's comments) or None when GitHub does not answer."""
