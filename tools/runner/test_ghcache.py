@@ -1220,3 +1220,21 @@ dl = G.DIRTY.read_text(encoding="utf-8")
 assert "@issue" in dl and "@pr" not in dl, dl
 G.read_allowed = _ra
 print("ok #2290 issue reads and writes by REST, no GraphQL")
+
+# ---------- #3643: partial GraphQL error (rc 1 + data + errors) keeps the data; a real failure raises ----------
+_data = {"repository": {"open": {"nodes": [], "pageInfo": {}}, "closed": {"nodes": []}}, "game": None, "rateLimit": {"cost": 1}}
+_partial = json.dumps({"data": _data, "errors": [{"type": "NOT_FOUND", "path": ["game"], "message": "Could not resolve to a Repository"}]})
+_r = G._query(lambda cmd: (1, _partial), True)
+assert "open" in _r, _r
+_le = G.last_error(); assert "Could not resolve" in _le and "rateLimit" not in _le and len(_le) <= 200, _le
+try: G._query(lambda cmd: (1, json.dumps({"data": None, "errors": [{"message": "boom"}]})), True); assert False, "must raise"
+except RuntimeError as e: assert "boom" in str(e), e
+try: G._query(lambda cmd: (1, "HTTP 502"), True); assert False, "must raise"
+except RuntimeError as e: assert "502" in str(e)
+# stale-cache alarm: quiet under 15 min, ONE line after, names the last error, re-arms when fresh
+_st = {}
+assert G.stale_alarm(_st, NOW - 600, NOW, "x") is None
+_m = G.stale_alarm(_st, NOW - 7200, NOW, "err text"); assert "120 min" in _m and "err text" in _m, _m
+assert G.stale_alarm(_st, NOW - 7200, NOW + 60, "err text") is None, "one per episode"
+assert G.stale_alarm(_st, NOW, NOW + 120) is None and not _st
+print("ok #3643 partial GraphQL error and stale-cache alarm")

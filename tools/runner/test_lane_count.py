@@ -281,3 +281,4 @@ pf = Path(tempfile.mkdtemp()); (pf / "fixlock").mkdir()
 (pf / "fixlock" / "51-bbbbbbbbbbbb.json").write_text(json.dumps({"who": "by hand", "at": T, "started": True}), encoding="utf-8")
 assert L.fix_rounds(pf, T + 60) == {51}, L.fix_rounds(pf, T + 60)
 print("lane_count #3137 ok")
+assert L.state_line([3], 2, ready=26) == "lanes: working 1 (#3), allowed 2, 26 startable"   # #3643

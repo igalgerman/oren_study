@@ -149,3 +149,18 @@ logs = []; lane_count.tick(5000, iss, runs, logs.append, lambda *a: None, off_la
 assert nums == [1] and f"working {len(nums)}" in logs[0], (nums, logs)      # the lane line and the starve alarm count the same
 assert lane_count.read_working(runs, 5001)["n"] == len(nums)
 print("ok #3136 starve reason age, no pass, pc-load, one count")
+
+# #3643: refusal codes apply only when NO free startable lane is left besides the refused ones
+g1 = {"why": "auto lanes", "stop": False, "lanes": 1}
+r = X.classify(**{**base, "gv": g1, "ready": 26, "refused": {3572: "pr-wait"}, "busy": 1, "busy_list": [(3353, "fix round")]})
+assert r["code"] == "GOV-LANES" and "#3353 (fix round)" in r["text"], r
+r = X.classify(**{**base, "gv": g1, "ready": 26, "refused": {3572: "pr-wait"}, "busy": 0})
+assert r["code"] != "GOV-LANES", r          # a free lane and 26 startable: the real next step, not hidden
+assert X.classify(**{**base, "gv": g1, "ready": 1, "refused": {3572: "pr-wait"}, "busy": 0})["code"] == "PR-WAIT", "only the refused is ready"
+assert X.classify(**{**base, "gv": g1, "ready": 1, "refused": {5: "stale-session"}, "busy": 1})["code"] == "GOV-LANES"
+# #3643: pass.json keeps picked, dropped (with reason) and free slots
+import dot_snapshot as DS
+DS.write_pass(os.environ["RUNNER_RUNS"], 3, 0, "x", code="NO-START", issues=[7], picked=[7, 8], dropped={8: "open-pr"}, free=1)
+_p = json.loads((Path(os.environ["RUNNER_RUNS"]) / "pass.json").read_text())
+assert _p["picked"] == [7, 8] and _p["dropped"] == {"8": "open-pr"} and _p["free"] == 1, _p
+print("ok #3643 reason and pass.json")

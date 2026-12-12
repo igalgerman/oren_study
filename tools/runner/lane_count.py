@@ -157,8 +157,9 @@ def plan(gv, nums, extra=0):
     n, m = len(nums), allowed_of(gv or {})
     return {"working": n, "allowed": m, "warn": n != m and not (n > m and n <= m + extra), "stop": bool((gv or {}).get("stop"))}
 
-def state_line(nums, allowed, extra=0):
-    return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "")
+def state_line(nums, allowed, extra=0, ready=None):
+    """#3643: `ready` = the startable count (ready_nums with a ready_hold split), the same number the lane line and the lanes alarm use; None = not shown."""
+    return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
 
 def factor(gv, n_ready, poller_ok, paused=""):
     """Pure: the plain limiting factor. Order: poller down, no ready work, cloud starts paused (#3334: the E kind of the scoreboard), CI gate, day limit, governor."""

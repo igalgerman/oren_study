@@ -523,6 +523,35 @@ def _flat(node):
     if isinstance(d.get("closingIssuesReferences"), dict): d["closingIssuesReferences"] = d["closingIssuesReferences"].get("nodes") or []
     return d
 
+def errors_text(ans, n=200):
+    """#3643, pure: the first n chars of the GraphQL `errors` list of an answer ('' when none): the error text, never the data."""
+    errs = (ans or {}).get("errors")
+    return json.dumps(errs, ensure_ascii=False)[:n] if errs else ""
+
+def note_error(text, now=None):
+    """#3643: remember the last refresh error (.runs/gh_cache_error.json) so the stale-cache alarm can name it. Never raises."""
+    try: (RUNS / "gh_cache_error.json").write_text(json.dumps({"at": time.time() if now is None else now, "text": str(text)[:200]}), encoding="utf-8")
+    except Exception: pass
+
+def last_error():
+    try: return json.loads((RUNS / "gh_cache_error.json").read_text(encoding="utf-8")).get("text", "")
+    except Exception: return ""
+
+STALE_ALARM_S = 15 * 60
+
+def stale_alarm(st, cache_ts, now, err=""):
+    """#3643, pure: cache older than 15 min while the watchdog runs -> ONE alarm line per episode naming the last error; None otherwise. st = dict the caller keeps."""
+    age = now - (cache_ts or 0)
+    if age <= STALE_ALARM_S: st.clear(); return None
+    if st.get("alarmed"): return None
+    st["alarmed"] = True
+    return f"GH CACHE STALE: not refreshed for {int(age // 60)} min · last error: {err or 'none recorded'}"
+
+def cache_stale(now=None, max_age=STALE_ALARM_S):
+    """#3643: True when .runs/gh_cache.json is missing or older than max_age (readers then fall back to live gh)."""
+    c = load()
+    return not c or (time.time() if now is None else now) - c.get("ts", 0) > max_age
+
 def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_closed=True):
     o, r = REPO.split("/", 1)
     go, gr = (GAME or "x/x").split("/", 1)
@@ -531,7 +560,12 @@ def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_close
     if open_cur: cmd += ["-f", f"oc={open_cur}"]
     if closed_cur: cmd += ["-f", f"cc={closed_cur}"]
     rc, out = run(cmd)
-    if rc: raise RuntimeError(f"gh graphql rc {rc}: {out.strip()[:200]}")
+    if rc:                                                              # #3643: rc 1 with data = a partial GraphQL error: keep the data, log the errors
+        try: ans = json.loads(out)
+        except ValueError: ans = None
+        if not (isinstance(ans, dict) and (ans.get("data") or {}).get("repository")):
+            raise RuntimeError(f"gh graphql rc {rc}: {(errors_text(ans) if isinstance(ans, dict) else '') or out.strip()[:200]}")
+        note_error(errors_text(ans) or f"rc {rc} with data")
     try:
         data = json.loads(out)["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
