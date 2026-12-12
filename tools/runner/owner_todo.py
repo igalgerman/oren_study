@@ -10,6 +10,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
   fam-switch-on (#2785: the marker file fam_switch_on in the private folder exists)
+  console-own-site (#3730: console.json points to the console's own site, the old address kept as old_url; present / missing only)
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
   canary-cookie (#3151: the private folder's canary_cookie holds the test device's cookie; present / missing only)
   app-key-present (#2634: the file named by github_app_key in the config exists and is a PEM private key; present / missing only)
@@ -168,6 +169,10 @@ def run_check(check, repo, ctx):
             return None if p.returncode or not p.stdout.strip().isdigit() else since > int(p.stdout.strip())
         if name == "drop-key-stored":  # #2420: the marker file that 2415_drop_key.py writes exists
             return (Path(__import__("playlog").HOME) / "drop_key_stored").is_file()   # the private data folder, as tools/playlog.py
+        if name == "console-own-site":  # #3730: console.json (the private folder) points to the console's own site and keeps the old address as old_url; present / missing only, never a key
+            try: c = json.loads(CM.CONF.read_text(encoding="utf-8"))
+            except (OSError, ValueError): return False
+            return bool(c.get("old_url") and c.get("url") and c["old_url"].rstrip("/") != c["url"].rstrip("/"))
         if name == "fam-switch-on":  # #2785: the marker file that 2785_fam_switch.py writes (and removes on --off) exists
             return (Path(__import__("playlog").HOME) / "fam_switch_on").is_file()
         if name == "cf-read-token":  # #2635: the file the owner script saves holds something that looks like a token (the value is never read out)

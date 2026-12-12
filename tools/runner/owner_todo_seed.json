@@ -551,5 +551,18 @@
   ],
   "check": "main-has:CLAUDE.md=#3290",
   "kind": "step"
+ },
+ {
+  "slug": "console-own-site",
+  "project": "infra",
+  "issue": 3730,
+  "title_he": "לתת לקונסולה אתר משלה (sw-factory.pages.dev) ומסד נתונים משלה, מחוץ לאתר המשחק",
+  "steps_he": [
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/3730_console_project.py --check",
+   "אם נראה בסדר: להריץ בלי --check (המפתחות נוצרים ונשמרים לבד ולא מוצגים; ביטול: עם --undo)",
+   "בדיקה: הכרטיס נסגר לבד כשקובץ console.json מצביע לכתובת החדשה; ללחוץ עשיתי"
+  ],
+  "check": "console-own-site",
+  "kind": "step"
  }
 ]

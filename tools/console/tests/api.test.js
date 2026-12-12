@@ -249,7 +249,7 @@ const path = require('path');
       const fresh6 = new DatabaseSync(':memory:'), m6 = require('fs').readFileSync(path.join(L.CON, 'migrations', '0006_pending_answers.sql'), 'utf8'); fresh6.exec(m6); fresh6.exec(m6);
       ok('pending migration 0006: runs twice, creates pending_answers', fresh6.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='pending_answers'").get().n === 1); }
     ok('console /mcp: unknown tool and method are plain errors', (await (await mcp(T, 'tools/call', { name: 'x' })).json()).error.code === -32602 && (await (await mcp(T, 'nope')).json()).error.code === -32601);
-    ok('console /api/mcp (#674) is untouched: a console token is not its token', (await w('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + T }, body: '{}' })).status === 401);
+    ok('console worker (#3730): the game /api/mcp route is not here (404), a console token opens nothing of the game', (await w('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + T }, body: '{}' })).status === 404);
     { const sq2 = sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n; await cenv.DB.exec(require('fs').readFileSync(path.join(L.CON, 'migrations', '0003_console_auth.sql'), 'utf8')); await cenv.DB.exec(require('fs').readFileSync(path.join(L.CON, 'migrations', '0002_console.sql'), 'utf8')); ok('console schema: the migrations are idempotent', sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n === sq2); }
     // ----- #887 console messages: a draft, the owner's tap queues it, the watchdog delivers; never an answer -----
     { const menv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
@@ -938,5 +938,28 @@ const path = require('path');
     ok('events: since=<id> returns only newer rows', (await (await evs(got[0].id)).json()).events.length === 1);
     ok('events: wrong read key -> 403', (await evs(0, 'nope')).status === 403);
     ok('webhook: GET on the receiver -> 405', (await m.default.fetch(new Request('https://oren.test/api/gh-webhook'), genv)).status === 405); }
+  // ----- #3730 one-time copy from the old console: POST /api/console/import (push key), idempotent: a second run inserts nothing twice -----
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const ienv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+    const imp = (o, k) => m.default.fetch(new Request('https://sw.test/api/console/import', { method: 'POST', headers: { 'x-console-key': k === undefined ? 'pk' : k }, body: JSON.stringify(o) }), ienv);
+    const rd = async p => (await (await m.default.fetch(new Request('https://sw.test/api/console/' + p, { headers: { 'x-console-key': 'rk' } }), ienv)).json());
+    const data = { questions: [
+        { repo: 'o/r', key: 'q-open', project: 'infra', issue: 5, gates: ['5'], text_he: 'שאלה פתוחה', options: ['כן', 'לא'], recommended: 'כן', asked_at: 1000, answer: null, answered_at: null, via: null, why: { why: 'כי כן' } },
+        { repo: 'o/r', key: 'q-done', project: 'infra', text_he: 'שאלה סגורה', options: [], asked_at: 900, answer: 'כן', answered_at: 950, via: 'console' }],
+      notices: [{ repo: 'o/r', project: 'infra', at: 2000, text_he: 'עדכון א', issue: 5 }, { repo: 'o/r', project: 'infra', at: 2100, text_he: 'עדכון ב' }],
+      todos: [{ key: 't-open', project: 'infra', repo: 'o/r', issue: 7, kind: 'step', title_he: 'צעד', steps_he: ['א', 'ב'], check: 'c:x', status: 'open', created_at: 3000, done_at: null, done_by: null, tap_at: null, missing: null },
+        { key: 't-done', project: 'infra', repo: 'o/r', kind: 'step', title_he: 'נגמר', steps_he: [], check: '', status: 'done', created_at: 3100, done_at: 3200, done_by: 'owner' }] };
+    ok('import: no key / the read key -> 403, nothing written', (await imp(data, '')).status === 403 && (await imp(data, 'rk')).status === 403 && (await rd('notices')).notices.length === 0);
+    ok('import: a bad row -> 400 and the whole call writes nothing', (await imp({ ...data, todos: [...data.todos, { key: 'bad key!' }] })).status === 400 && (await rd('questions?state=all')).questions.length === 0);
+    const r1 = await (await imp(data)).json();
+    ok('import: first run inserts 2 questions, 2 notices, 2 to-dos', r1.ok && r1.questions === 2 && r1.notices === 2 && r1.todos === 2, JSON.stringify(r1));
+    const r2 = await (await imp(data)).json();
+    ok('import: a second run inserts nothing twice', r2.ok && r2.questions === 0 && r2.notices === 0 && r2.todos === 0 && (await rd('notices')).notices.length === 2 && (await rd('questions?state=all')).questions.length === 2 && (await rd('todos?state=full')).todos.length === 2, JSON.stringify(r2));
+    const qs = (await rd('questions?state=all')).questions, qo = qs.find(q => q.key === 'q-open'), qd = qs.find(q => q.key === 'q-done');
+    ok('import: an open question stays open (options, gates, why kept); an answered one keeps its answer and time', qo.answered_at === null && qo.options[1] === 'לא' && qo.gates[0] === '5' && qo.why && qo.why.why === 'כי כן' && qd.answer === 'כן' && qd.answered_at === 950 && qd.via === 'console');
+    const td = (await rd('todos?state=full')).todos, to = td.find(t => t.key === 't-open'), tdn = td.find(t => t.key === 't-done');
+    ok('import: to-dos keep status, steps and times', to.status === 'open' && to.steps_he.length === 2 && to.created_at === 3000 && tdn.status === 'done' && tdn.done_at === 3200 && tdn.done_by === 'owner');
+    ok('import: an answer given on the new site is never overwritten by a later run', (sq.prepare("UPDATE questions SET answer='לא',answered_at=5000,via='console' WHERE key='q-open'").run(), (await imp(data)).status === 200 && sq.prepare("SELECT answer FROM questions WHERE key='q-open'").get().answer === 'לא')); }
   L.finish('api', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT api 0 1'); process.exit(1); });
