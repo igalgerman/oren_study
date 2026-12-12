@@ -4598,22 +4598,23 @@ def cap_adapters():
     def planner(diag, task, prompt):
         if os.environ.get("OREN_TEST") == "1": return False                      # a test never starts a real cloud session
         return bool(remote.launch(diag, prompt, CFG.get("main_checkout", "."), name=f"plan-{task}").get("ok"))   # counted on the diagnosis issue
-    def file_issue(title, body):
-        rc, out = gh("api", "-X", "POST", f"repos/{REPO}/issues", "-f", f"title={title}", "-f", f"body={body}", "-f", "labels[]=P1", "-f", "labels[]=manual")
-        try: return int(json.loads(out)["number"]) if rc == 0 else None
-        except (ValueError, KeyError, TypeError): return None
-    return dict(set_labels=lambda k, add=(), remove=(): set_labels(k, add=[*add, "manual"] if "blocked" in add else add, remove=remove),
-                file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t))
+    def file_issue(title, body):                                                   # #956: through tools/file.py (duplicate check, lane labels, the registry's repo)
+        rc, out = run([sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body, "--label", "P1", "--label", "manual"], timeout=120)
+        m = re.search(r"/issues/(\d+)\s*$", (out or "").strip())
+        return int(m[1]) if rc == 0 and m else None
+    def labels(k, add=(), remove=()):                                               # blocked also carries manual (no restart path takes it); a task parked for good: blocked + parked-final only
+        set_labels(k, add=[*add, "manual"] if "blocked" in add and "parked-final" not in add else add, remove=remove)
+    return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t))
 
 def limit_park(n, count, what):
-    """#1259 (starts.ON_LIMIT): issue n reached its run cap (6) or token ceiling: the at-cap flow of #3674 (run_cap.on_cap): blocked + manual, ONE
+    """#1259 (starts.ON_LIMIT): issue n reached its run cap or token ceiling: the at-cap flow of #3674 (run_cap.on_cap): blocked + manual, ONE
     diagnosis issue, ONE planner run to re-spec or split; a second failure parks it for good with no alarm (only the daily summary line).
     The first cap hit still tells the orchestrator (one line). To go on by hand: starts.py reset <n> and remove blocked + manual."""
     try: mpr, _ = remote.pr_for(n, run=run, state="merged")     # #2472: already merged (by hand / auto-merge) = done, not parked
     except Exception: mpr = None
     if mpr:
         stat(n, "-", "ended", cause="already_merged"); return
-    why = f"{count} model starts (cap {starts.limit()}); the {what} was not started"
+    why = f"{starts._read(n).get('limit_why') or f'{count} model starts (cap {starts.limit()})'}; the {what} was not started"   # the real cause: the cap or the token ceiling
     stage = run_cap.on_cap(n, why, **cap_adapters())
     run_log_reason(n, f"{why} -> {stage}")   # #2859
     if stage == "replanned":

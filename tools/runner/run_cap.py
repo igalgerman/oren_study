@@ -25,7 +25,7 @@ def cfg():
     try: return localcfg.load(HERE)
     except (OSError, ValueError): return {}
 
-def _f(key, default):
+def _num(key, default):
     try: return float(cfg().get(key, default))
     except (TypeError, ValueError): return float(default)
 
@@ -65,22 +65,19 @@ def ceiling(events, now, mult, min_tasks=3):
     return int(median(per) * mult) if len(per) >= min_tasks else 0
 
 def mult_now(runs=None):
-    m = _f("token_ceiling_mult", 2)
-    try:
-        g = json.loads((Path(runs or RUNS) / "governor.json").read_text(encoding="utf-8"))
-        if NOW() - float(g.get("at") or NOW()) < 3 * 3600 and float(g.get("token_mult") or 0) > 0: m = min(m, float(g["token_mult"]))
-    except (OSError, ValueError, TypeError, AttributeError): pass
-    return m
+    m = _num("token_ceiling_mult", 2)
+    t = float(starts.governor(runs).get("token_mult") or 0)
+    return min(m, t) if t > 0 else m
 
 def token_block(n, d=None, runs=None):
     """'' or the reason: task n used its token ceiling (since its last re-spec)."""
     d = starts._read(n, runs) if d is None else d
     ev = load_events(runs)
     if not ev: return ""
-    cl = ceiling(ev, NOW(), mult_now(runs))
-    if not cl: return ""
+    limit = ceiling(ev, NOW(), mult_now(runs))
+    if not limit: return ""
     used = task_tokens(ev, n, int(d.get("tok_since") or 0))
-    return f"token ceiling reached ({used} of {cl})" if used >= cl else ""
+    return f"token ceiling reached ({used} of {limit})" if used >= limit else ""
 
 # ---------- the dispatcher check
 def refused(n, labels, runs=None, lim=None):
@@ -104,7 +101,7 @@ def governor_step(gv):
     """The runner's governor pass: the cap and the ceiling of this decision. Never raises."""
     try:
         if int(cfg().get("model_start_limit", starts.DEFAULT_LIMIT)) <= 0: return gv
-        return tighten(gv, int(cfg().get("model_start_limit", starts.DEFAULT_LIMIT)), _f("token_ceiling_mult", 2), int(_f("run_cap_min", 3)))
+        return tighten(gv, int(cfg().get("model_start_limit", starts.DEFAULT_LIMIT)), _num("token_ceiling_mult", 2), int(_num("run_cap_min", 3)))
     except Exception: return gv
 
 # ---------- the at-cap flow
@@ -156,20 +153,31 @@ def release(n, runs=None, now=None):
 
 # ---------- the watchdog
 def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment, runs=None, stall_h=None, lim=None):
-    """issues: open issues [{number, labels, updatedAt}]. Parks (on_cap) a task over the cap or with a park flag whose blocked label was never added (#3388),
-    and an in-progress task with no state change for stall_h hours. -> the issue numbers acted on."""
-    stall_h = _f("stall_park_hours", 6) if stall_h is None else stall_h
-    lim = starts.limit() if lim is None else lim
+    """issues: open issues [{number, labels, updatedAt}]. Parks (on_cap) a task over the cap and an in-progress task with no state change for stall_h hours;
+    repairs a park whose blocked label never landed (#3388: a failed label add must not look like 'the planner freed it'); releases a re-specced
+    task once its blocked label was seen and is gone. The cap used is the CONFIGURED one: a governor-tightened cap holds new runs only, it never
+    parks the running tasks in one tick. -> the issue numbers parked or repaired."""
+    stall_h = _num("stall_park_hours", 6) if stall_h is None else stall_h
+    lim = starts.base_limit() if lim is None else lim
     done = []
     for i in issues:
         n, labels = i["number"], set(i.get("labels") or [])
         d = starts._read(n, runs)
-        if d.get("stage") == "replanned" and not d.get("released") and not labels & {"blocked", "manual"}:
-            release(n, runs, now); continue                                                 # the planner re-specced it and freed it
+        stage = d.get("stage", "")
+        held = bool(labels & {"blocked", "manual"})
+        if stage == "replanned" and not d.get("released"):
+            if held:
+                if not d.get("seen_blocked"): d["seen_blocked"] = int(now); starts._write(n, d, runs)
+            elif d.get("seen_blocked"): release(n, runs, now)                              # the planner freed it
+            else: set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]); done.append(n)   # the label add never landed: add it again
+            continue
+        if stage == "parked-final":
+            if "blocked" not in labels: set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"]); done.append(n)
+            continue
         if "blocked" in labels or labels & SKIP: continue
         why = ""
-        if d.get("stage") == "parked-final" or d.get("parked"): why = "the park flag was set but the blocked label was missing"
-        elif lim > 0 and int(d.get("count", 0) or 0) >= lim: why = f"{d.get('count')} agent runs (cap {lim})"
+        if d.get("parked"): why = d.get("limit_why") or "the park flag was set but the blocked label was missing"
+        elif lim > 0 and int(d.get("count", 0) or 0) >= lim: why = f"{d.get('count')} model starts (cap {lim})"
         elif "in-progress" in labels:
             last = max(_iso(i.get("updatedAt")), int(d.get("stage_at") or 0), max([int(x.get("ts", 0)) for x in d.get("log", [])] or [0]))
             if last and now - last >= stall_h * 3600: why = f"no state change for {int((now - last) // 3600)} h"

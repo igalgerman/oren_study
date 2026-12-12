@@ -44,6 +44,31 @@ for i, (name, go) in enumerate(paths.items()):
     if starts.count(n, RUNS) != before + 1: bad.append(name)
 check(not bad, f"launch paths that do not count: {bad}")
 
+# the REAL production paths: the approver (runner._approver_ask) and the tester (runner.remote_tester) start through remote.start(name=...),
+# which used to take the desk branch and skip the counter (#3674 review)
+ran = []
+def real_run(cmd, env=None): ran.append(cmd); return 0, ""
+_ostart = remote.start
+remote.start = lambda *a, **k: _ostart(*a, run=real_run, sleep=lambda s_: None, **{**k, "wait_s": None} if False else k)
+import fakegh; fakegh.install()
+sys.argv.append("--dry-run")
+import repos; repos.GAME = ""
+import runner as R, tester
+R._approver_files = lambda pr, log=None: ([{"path": "tools/runner/starts.py", "status": "modified"}], {})
+R._approver_mark = lambda pr, sha, issues: RUNS / "appr-mark" / f"{pr}-{sha}"
+before = starts.count(310, RUNS)
+try: R._approver_ask(777, "a" * 40, [310], {"labels": []})
+except Exception: pass
+check(starts.count(310, RUNS) == before + 1, f"the approver start (remote.start name=approver-<pr>) must count: {starts.count(310, RUNS) - before}")
+before = starts.count(311, RUNS)
+try: R.remote_tester(311, 778, "T2", remote.start, lambda: {}, lambda s_: None, time.time)
+except Exception: pass
+check(starts.count(311, RUNS) == before + 1, f"the tester start (remote.start name={tester.session_name(311)}) must count: {starts.count(311, RUNS) - before}")
+remote.start = _ostart
+# a desk is no issue: it never counts
+before = starts.count(0, RUNS); remote.start("desk-orchestrator", "t", "/tmp", run=real_run, name="desk-orchestrator", sleep=lambda s_: None)
+check(starts.count(0, RUNS) == before and not (RUNS / "desk-orchestrator").exists(), "a desk start must not count")
+
 # static: every call of remote.send() in the runner code passes the issue (n=) unless it is a desk ping; no launch/start passes a PR number
 SRC = {p.name: p.read_text(encoding="utf-8") for p in HERE.glob("*.py") if not p.name.startswith("test_")}
 EXEMPT_SEND = {"desks.py"}   # desk pings: a desk is no issue (n = 0)
@@ -69,10 +94,6 @@ check(not run_cap.refused(203, ["ready-for-agent"], runs=RUNS, lim=7), "task bel
 try: starts.take(203, "review", runs=RUNS, lim=6); check(False, "7th run was not refused")
 except starts.LimitHit: pass
 # the real dispatcher uses it
-import fakegh; fakegh.install()
-sys.argv.append("--dry-run")
-import repos; repos.GAME = ""
-import runner as R
 starts.ON_LIMIT = None      # the at-cap flow is tested directly below (World adapters), not through the real runner hooks
 def it(n, *labels): return {"number": n, "labels": ["ready-for-agent", *labels], "title": f"t{n}", "createdAt": f"2026-12-10T0{n}:00:00Z", "body": "## Acceptance\n- [ ] x\n"}
 GV = {"lanes": 3, "stop": False}
@@ -153,6 +174,52 @@ line = run_cap.summary_line(RUNS, NOW, reviews=reviews)
 check(line.startswith("RUN-CAP:") and "#400" in line and "rounds" in line and "downgrade" in line and "50%" in line, f"daily summary line: {line}")
 check("\n" not in line, "the summary is ONE line")
 
+# ---------- 3a. #3388 through on_cap: the blocked-label add fails silently (gh error); the watchdog must add it again, never release the task
+class Flaky(World):
+    def __init__(s): super().__init__(); s.fail = True
+    def set_labels(s, n, add=(), remove=()):
+        if s.fail: return                     # the gh call failed: nothing changed, nothing raised (runner.set_labels ignores the result)
+        super().set_labels(n, add, remove)
+F = Flaky()
+for _ in range(6): starts.take(600, "worker", runs=RUNS, lim=6)
+try: starts.take(600, "worker", runs=RUNS, lim=6)
+except starts.LimitHit: pass
+check(run_cap.on_cap(600, "6 model starts", **F.kw()) == "replanned" and "blocked" not in F.labels.get(600, set()), "setup: on_cap ran, the label add failed")
+for tick in range(2):
+    got = run_cap.watchdog_tick([{"number": 600, "labels": ["in-progress"], "updatedAt": ""}], **{**F.kw(), "now": NOW + 60 * tick}, lim=6)
+    check(starts.hit(600, RUNS) and starts.count(600, RUNS) == 6, f"tick {tick}: a task whose label never landed must stay parked, not be released")
+F.fail = False
+run_cap.watchdog_tick([{"number": 600, "labels": ["in-progress"], "updatedAt": ""}], **F.kw(), lim=6)
+check("blocked" in F.labels.get(600, set()), "the watchdog adds the blocked label again once gh works")
+run_cap.watchdog_tick([{"number": 600, "labels": ["blocked", "manual"], "updatedAt": ""}], **F.kw(), lim=6)
+run_cap.watchdog_tick([{"number": 600, "labels": ["ready-for-agent"], "updatedAt": ""}], **F.kw(), lim=6)
+check(starts.count(600, RUNS) == 0 and not starts.hit(600, RUNS), "label seen, then freed by the planner: released")
+# the same through the runner's own limit_park (real adapters, a set_labels that fails)
+R.set_labels = lambda *a, **k: None
+R.gh = lambda *a, **k: (0, "")
+R.tell_orchestrator = lambda t: None
+starts.reset(601)
+for _ in range(6): starts.take(601, "worker", runs=RUNS, lim=6)
+R.limit_park(601, 6, "worker")
+check(starts._read(601, RUNS).get("stage") == "replanned" and starts.hit(601, RUNS), "limit_park: parked and replanned even though set_labels did nothing")
+run_cap.watchdog_tick([{"number": 601, "labels": []}], now=NOW, set_labels=lambda n, add=(), remove=(): None, file_issue=None, start_planner=None, comment=None, runs=RUNS)
+check(starts.hit(601, RUNS), "limit_park + label never added: the next watchdog tick does not release it")
+# a token ceiling hit is named as such
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + [tok(602, 450, NOW - 60)]), encoding="utf-8")
+run_cap.NOW = lambda: NOW
+try: starts.take(602, "worker", runs=RUNS, lim=6)
+except starts.LimitHit: pass
+check("token ceiling" in starts._read(602, RUNS).get("limit_why", ""), "the park reason of a token ceiling hit names the ceiling")
+run_cap.NOW = time.time
+# a governor-tightened cap holds new runs only: it never parks running tasks in one tick
+for _ in range(4): starts.take(603, "worker", runs=RUNS, lim=6)
+(RUNS / "governor.json").write_text(json.dumps({"at": time.time(), "run_cap": 4}), encoding="utf-8")
+T = World()
+got = run_cap.watchdog_tick([{"number": 603, "labels": ["in-progress"], "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))}], **{**T.kw(), "now": time.time()})
+check(got == [] and starts.limit() == 4, f"tightened cap 4: a task with 4 runs is not parked by the watchdog, got {got}")
+check(run_cap.refused(603, [], runs=RUNS), "...but it starts no new run (refused at the tightened cap)")
+(RUNS / "governor.json").unlink()
+
 # ---------- 3. watchdog: parks over cap, no state change in 6 h, and a park flag whose label was never added (#3388)
 W = World()
 def issue(n, labels, age_h): return {"number": n, "labels": labels, "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - age_h * H))}
@@ -166,8 +233,6 @@ except starts.LimitHit: pass
 f = starts._read(503, RUNS); f.pop("stage", None); starts._write(503, f, RUNS)
 issues = [issue(500, ["in-progress"], 1), issue(501, ["in-progress"], 7), issue(502, ["in-progress"], 5), issue(503, ["ready-for-agent"], 1),
           issue(504, ["in-progress", "ready-for-human"], 30), issue(505, ["blocked", "manual"], 30)]
-for i in issues:
-    if i["number"] in (500, 503): starts.reset(i["number"]) if False else None
 parked = run_cap.watchdog_tick(issues, **W.kw(), stall_h=6, lim=6)
 check(500 in parked, "watchdog must park the task over the cap")
 check(501 in parked, "watchdog must park a task with no state change in 6 h")

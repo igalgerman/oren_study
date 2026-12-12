@@ -16,16 +16,25 @@ DEFAULT_LIMIT = 6      # #3674: cap 6 agent runs per task (was 10)
 
 def limit():
     """The cap of agent runs per task: config model_start_limit (6), tightened by the governor when over pace (#3674: governor.json run_cap, <= 3 h old)."""
+    base = base_limit()
+    if base <= 0: return base
+    g = governor(RUNS)
+    return min(base, int(g["run_cap"])) if int(g.get("run_cap") or 0) > 0 else base
+
+def base_limit():
+    """The configured cap, never the governor's tightened one (the watchdog park uses it: a tighter cap holds new runs only, #3674)."""
     try: cfg = localcfg.load(HERE)
     except (OSError, ValueError): cfg = {}
-    try: base = int(cfg.get("model_start_limit", DEFAULT_LIMIT))
-    except (TypeError, ValueError): base = DEFAULT_LIMIT
-    if base <= 0: return base
+    try: return int(cfg.get("model_start_limit", DEFAULT_LIMIT))
+    except (TypeError, ValueError): return DEFAULT_LIMIT
+
+def governor(runs=None):
+    """The last governor decision (governor.json) when it is under 3 h old, else {}."""
     try:
-        g = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
-        if time.time() - float(g.get("at") or time.time()) < 3 * 3600 and int(g.get("run_cap") or 0) > 0: return min(base, int(g["run_cap"]))
+        g = json.loads((Path(runs or RUNS) / "governor.json").read_text(encoding="utf-8"))
+        if time.time() - float(g.get("at") or time.time()) < 3 * 3600: return g
     except (OSError, ValueError, TypeError, AttributeError): pass
-    return base
+    return {}
 
 ON_LIMIT = None     # runner.py sets it: on_limit(n, count, what) parks the issue and sends the one alarm
 
@@ -72,6 +81,7 @@ def take(n, what, head="", runs=None, lim=None, now=None):
         first = not d.get("parked")
         if first:
             d["parked"] = time.time() if now is None else now
+            d["limit_why"] = over or f"{c} model starts (cap {lim})"      # the real cause for the park comment / diagnosis issue (#3674: a token ceiling hit is no cap hit)
             _write(k, d, runs)
             if ON_LIMIT:
                 try: ON_LIMIT(k, c, what)
