@@ -106,11 +106,10 @@
   {
    "id": "2251",
    "file": "2251_week_stop.py",
-   "status": "blocked",
+   "status": "done",
    "kind": "owner-only",
-   "note": "own step: a week-stop time, not part of the batch",
-   "reason": "gate",
-   "gate_reason": "never: a secret shown or sent"
+   "note": "superseded by 3765 (week stop 100); the owner does not run it or --restore",
+   "reason": "settings"
   },
   {
    "id": "796a",
@@ -410,6 +409,14 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-12T17:30:00Z"
+  },
+  {
+   "id": "3765",
+   "file": "3765_week_stop_100.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-12T18:30:00Z"
   },
   {
    "id": "3732",

@@ -81,7 +81,7 @@ L.write_state(r5, NEW, {3}, T0, T0); L.queue(r5, {"number": 4})
 rows = {r["name"]: r for r in L.virtual(r5, alive)}
 assert rows["run-3"]["status"] == "working" and rows["run-4"]["status"] == "waiting", rows
 assert L.is_queued(r5, 4) and not L.is_queued(r5, 3)
-import runner as R
+import runner as R; R.FACTORY_MAX = 100   # #3766
 L.queue(R.RUNS, {"number": 90001})
 assert R.off_lane(90001) is False                                 # #2878 review: a queued pick STILL holds a lane for the lane and core limits (lanes.serve has no cap)
 L.take(R.RUNS, 90001)
