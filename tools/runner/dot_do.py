@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""#3353 `ROY REQUEST <id> DO <task> "<owner words>"`: the verified Dot id may start an owner worker (owner_task.py start --via dot), the same as the owner's
+request to the inspector (#2649), but ONLY while the owner's private switch `<private folder>/dot/relay_owner_order` is on, and only under its daily cap.
+The switch is a small json {"on": true, "daily_cap": N}; no file, unreadable or "on" not true = off. The owner turns it on with the ready script
+tools/owner_scripts/3321_dot_powers.py (--undo = off again); no agent runs it.
+  do(text, ...) -> ('ok', receipt line) | ('no', reason). Refused (reason in the thread, ONE audit line without the text, no worker): wrong sender, switch off,
+  no task / no quote, a hard-stop word in the task (dot_ops.hard_stop: money, secrets, settings, merge, approvals ...), cap reached.
+  tick(...) -> the result line (PR link, or why it stopped) in the same thread when the worker ends; each record is posted once.
+The worker keeps its hard stops, opens a PR and never merges; owner-only areas and Tier R still reach the owner card. Docs: docs/agents/dot-protocol.md ('DO')."""
+import json, re, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import dot_ops as D, tiers as TI
+
+SWITCH = "dot/relay_owner_order"           # in the private folder
+DEFAULT_CAP = 3
+RESULT_AFTER = 3 * 86400                   # no result line after this long: one line saying so, the record is dropped
+QUOTE = re.compile(r'(.*\S)\s+(?:"([^"]*)"|“([^”]*)”)', re.S)
+USAGE = 'usage: DO <task> "<the owner\'s words>"'
+
+def _path(home, name): return TI.home(home) / name
+
+def switch(home=None):
+    """-> (on, daily_cap). Anything unexpected is off."""
+    try: d = json.loads(_path(home, SWITCH).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False, 0
+    if not isinstance(d, dict) or d.get("on") is not True: return False, 0
+    cap = d.get("daily_cap", DEFAULT_CAP)
+    return (True, cap) if isinstance(cap, int) and not isinstance(cap, bool) and cap >= 0 else (False, 0)
+
+def dot_id(home=None):
+    """The one verified Dot account (dot_id, else roy_id) from the private folder; '' when none."""
+    i = TI.ids(home); return i.get("dot") or i.get("roy") or ""
+
+def _day(now): return time.strftime("%Y-%m-%d", time.localtime(now))
+
+def used(home, now):
+    try: d = json.loads(_path(home, "dot/relay_owner_order_count.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return 0
+    return d.get("n", 0) if isinstance(d, dict) and d.get("day") == _day(now) and isinstance(d.get("n"), int) else 0
+
+def _count(home, now):
+    p = _path(home, "dot/relay_owner_order_count.json"); p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"day": _day(now), "n": used(home, now) + 1}), encoding="utf-8")
+
+def relay_ok(user, home=None, now=None):
+    """'' when the author `user` of an owner_task start --via dot --relay-switch may stand for the owner's request (fast_path.owner_order_ok), else why not."""
+    on, cap = switch(home)
+    if not on: return "the Dot owner-order switch (dot/relay_owner_order) is off"
+    if not user or user != dot_id(home): return "author is not the verified Dot id"
+    if used(home, time.time() if now is None else now) >= cap: return f"the Dot owner-order daily cap ({cap}) is reached"
+    return ""
+
+def pending(home=None):
+    try: d = json.loads(_path(home, "dot/relay_owner_order_pending.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return d if isinstance(d, dict) else {}
+
+def _save_pending(home, d):
+    p = _path(home, "dot/relay_owner_order_pending.json"); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(d), encoding="utf-8")
+
+def _audit(rid, result, why, home, now):
+    """One line: when, the request id, the result word, the reason word. Never the task or the quote."""
+    p = _path(home, "audit/dot_do.jsonl"); p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a", encoding="utf-8") as f: f.write(json.dumps({"at": now, "rid": str(rid)[:40], "result": result, "why": why}) + "\n")
+
+def parse(text):
+    """-> (task, quote, '') or (None, None, why)."""
+    t = " ".join((text or "").split())
+    if not t: return None, None, USAGE
+    m = QUOTE.fullmatch(t)
+    if not m: return None, None, "no owner quote: the owner's own words must be in quotes after the task. " + USAGE
+    task, quote = m[1].strip(), " ".join((m[2] if m[2] is not None else m[3]).split())
+    if not quote: return None, None, "no owner quote: the quoted owner words are empty. " + USAGE
+    if not task: return None, None, USAGE
+    return task, quote, ""
+
+def _link(n):
+    try:
+        import projects as P
+        return f"https://github.com/{P.get('infra')['repo']}/issues/{n}"
+    except Exception: return f"#{n}"
+
+def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=time.time, alarm=None, run=None):
+    """-> ('ok', receipt) | ('no', reason). Order: sender, switch, parse, hard stop, cap, start."""
+    now = clock(); run = run or D._run; alarm = alarm or (lambda m: D._run(["hc", "send", "inspector", m]))
+    def no(why, kind="refused", word=None):
+        _audit(rid, kind, word or why.split(":")[0][:60], home, now); return "no", why
+    if not sender or sender != dot_id(home): return no("refused: the sender is not the verified Dot id", word="wrong sender")
+    on, cap = switch(home)
+    if not on: return no("refused: the Dot owner-order switch is off (the owner turns it on with his script)", word="switch off")
+    task, quote, why = parse(text)
+    if why: return no("refused: " + why, word="no quote" if "quote" in why else "usage")
+    kind = D.hard_stop("dot_do", {"task": task})
+    if kind:
+        import dot_exec as X; X._alarm_once("do_" + kind, alarm, home, now)
+        _audit(rid, "denied", "hard stop " + kind, home, now); return "no", D.DENIED_MSG.format(kind=kind)
+    if not channel or not thread: return no("refused: no thread to answer in", word="no thread")
+    if used(home, now) >= cap: return no(f"refused: the Dot owner-order daily cap ({cap}) is reached; try tomorrow", word="cap reached")
+    cmd = [sys.executable, str(HERE / "owner_task.py"), "start", "--via", "dot", "--relay-switch", f"--user={sender}", f"--thread={thread}",
+           f"--order-thread={thread}", f"--quote={quote}", "--", task]
+    rc, out = run(cmd, 180)
+    line = " ".join((out or "").split())
+    m = re.search(r"#(\d+)", line)
+    if rc != 0 or not m:
+        _audit(rid, "failed", f"rc {rc}", home, now); return "no", "refused: " + (line[-200:] or f"the worker did not start (rc {rc})")
+    _count(home, now)
+    p = pending(home); p[m[1]] = {"channel": channel, "thread": thread, "rid": rid, "at": now}; _save_pending(home, p)
+    _audit(rid, "started", "issue " + m[1], home, now)
+    return "ok", line[:300] + " | " + _link(m[1])
+
+def _fetch(n):
+    """-> (state, the last RESULT:/VERDICT: line of the issue's comments) or None when GitHub does not answer."""
+    import projects as P
+    g = f"repos/{P.get('infra')['repo']}/issues/{n}"
+    rc, out = D._run(["gh", "api", g]);
+    try: iss = json.loads(out); assert rc == 0 and isinstance(iss, dict)
+    except (ValueError, AssertionError): return None
+    page = max(1, -(-int(iss.get("comments") or 0) // 100))
+    rc, out = D._run(["gh", "api", f"{g}/comments?per_page=100&page={page}"])
+    try: cs = json.loads(out) if rc == 0 else None
+    except ValueError: cs = None
+    if not isinstance(cs, list): return None
+    line = ""
+    for c in cs:
+        for x in str((c or {}).get("body") or "").splitlines():
+            if re.match(r"\s*(RESULT|VERDICT):", x): line = x.strip()
+    return iss.get("state", "open"), line
+
+def _post(channel, thread, text):
+    rc, _ = D._run([sys.executable, str(HERE / "slack_io.py"), "reply", "--channel", channel, "--thread", thread, "--text", text, "--as", "inspector"], 60)
+    return rc in (0, 3)          # 3 = not verified: it may still arrive, so it counts as posted
+
+def tick(home=None, now=None, fetch=None, post=None):
+    """One pass over the started workers: an ended one (a RESULT line, or its issue closed) gets ONE result line in its request thread; after 3 days with
+    nothing, one line saying so. A failed post or fetch keeps the record for the next pass. -> how many lines were posted. Never raises."""
+    now = time.time() if now is None else now; fetch = fetch or _fetch; post = post or _post; n_posted = 0
+    try:
+        p = pending(home)
+        for n, rec in sorted(p.items()):
+            try:
+                r = fetch(n)
+                if r is None: continue
+                state, line = r
+                if line: text = f"owner worker #{n} ended: {line[:300]}"
+                elif state == "closed": text = f"owner worker #{n} ended: the issue is closed with no result line, see {_link(n)}"
+                elif now - float(rec.get("at", now)) > RESULT_AFTER: text = f"owner worker #{n}: no result after 3 days, see {_link(n)}"
+                else: continue
+                if post(rec["channel"], rec["thread"], f"FACTORY INFO {rec['rid']} {text}"): del p[n]; n_posted += 1
+            except Exception: continue
+        _save_pending(home, p) if n_posted else None
+    except Exception: pass
+    return n_posted
+
+if __name__ == "__main__":
+    print(f"{tick()} result line(s) posted")

@@ -375,6 +375,15 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-10T17:20:00Z"
+  },
+  {
+   "id": "3353",
+   "file": "3321_dot_powers.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "gate",
+   "gate_reason": "never: widens what the Dot may start (an owner-only switch, #3353 KEEP); the owner runs it himself",
+   "added": "2026-12-12T02:00:00Z"
   }
  ]
 }

@@ -540,5 +540,18 @@
   ],
   "check": "main-has:CLAUDE.md=#3295",
   "kind": "step"
+ },
+ {
+  "slug": "dot-do-on",
+  "project": "infra",
+  "issue": 3353,
+  "title_he": "לאפשר ל-Dot להפעיל עובד בעלים (מתג, כבוי עד שתריץ)",
+  "steps_he": [
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/3321_dot_powers.py --check",
+   "אם נראה בסדר: להריץ בלי --check (עד 3 הפעלות ביום; ביטול: עם --undo)",
+   "בדיקה: הפריט נסגר לבד כשהמתג דלוק; ללחוץ עשיתי"
+  ],
+  "check": "dot-do-on",
+  "kind": "step"
  }
 ]

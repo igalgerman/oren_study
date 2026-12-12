@@ -5,7 +5,8 @@
  - ASK / STATUS: the answer is the script output of the `snapshot` op (cached files, #2279), never free text; the legacy `status` op (short deadline) only when the snapshot fails.
  - ADD TASK: the `add_task` op (tools/file.py: duplicate check, label needs-triage, never owner-order); the answer is its link.
  - a hard stop (money, secrets, force push, merge, gate records, settings...) is refused with the reason, in code (dot_ops.hard_stop) and alarms the inspector once.
- - no owner word: nothing here carries a sender id, so no owner answer or order can come from a dot request."""
+ - DO <task> "<owner words>" (#3353): dot_do.py, an owner worker, only while the owner's private switch dot/relay_owner_order is on and under its daily cap.
+ - no owner word (except that switch): nothing here carries a sender id, so no owner answer or order can come from a dot request."""
 import json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -75,7 +76,14 @@ ANSWER_MAX = 500          # the snapshot text is a few short parts, #2279
 
 def _line(s): return " ".join(str(s).split())[:ANSWER_MAX]
 
-def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time):
+DO_RE = re.compile(r"DO(?:\s+(\S.*))?", re.S)      # #3353 DO <task> "<owner words>": an owner worker, behind the owner's private switch (dot_do.py)
+
+def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, sender=None, channel=None, thread=None, run=None):
+    d = DO_RE.fullmatch((body or "").strip())
+    if d:
+        import dot_do
+        r = dot_do.do(d[1], rid=rid, sender=sender, channel=channel, thread=thread, home=home, clock=clock, alarm=alarm, run=run)
+        return r[0], _line(r[1])
     t = TYPED_RE.fullmatch((body or "").strip())
     if t: return typed(t, call or D.call, alarm or (lambda msg: D._run(["hc", "send", "inspector", msg])), home, clock)      # #3352
     m = VERB.fullmatch((body or "").strip())

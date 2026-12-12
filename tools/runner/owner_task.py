@@ -383,7 +383,7 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
     return True, f"owner worker #{n} started: herdr tab {term_name(n)}"
 
 def main(argv=None):
-    """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
+    """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed --relay-switch] TASK
     owner_task.py follow-up <issue> --same-task <text> [--dry]   (#2881: only a clarification of the SAME task; new work = its own issue)
     owner_task.py move <running-issue> <new-issue>   (#2916: the running worker drops that part; both issues linked)
     owner_task.py usage [--day|--week]   (no flag = today)"""
@@ -411,7 +411,7 @@ def main(argv=None):
     if a and a[0] == "start":
         ap = argparse.ArgumentParser(prog="owner_task.py start"); ap.add_argument("task"); ap.add_argument("--where", default=DEFAULT_WHERE)
         for k in ("via", "quote", "user", "thread", "order-thread"): ap.add_argument("--" + k, default="")
-        for k in ("from-owner", "unsure", "confirmed", "no-tab"): ap.add_argument("--" + k, action="store_true")
+        for k in ("from-owner", "unsure", "confirmed", "no-tab", "relay-switch"): ap.add_argument("--" + k, action="store_true")
         try: o = ap.parse_args(a[1:])
         except SystemExit: return 2
         import runner as R, fast_path as F
@@ -422,7 +422,7 @@ def main(argv=None):
             R.gh("issue", "edit", m.group(1), "--add-label", ",".join(["ready-for-agent", "pack", *labels]))
             return int(m.group(1))
         src = {"via": o.via or "chat", "quote": o.quote, "user": o.user, "thread": o.thread, "order_thread": o.order_thread,
-               "from_owner": o.from_owner, "unsure": o.unsure, "confirmed": o.confirmed}
+               "from_owner": o.from_owner, "unsure": o.unsure, "confirmed": o.confirmed, "relay_switch": o.relay_switch}      # #3353
         import recover
         run = lambda c: R.run(c, timeout=30)
         space = recover.pick_space(recover.spaces(R), recover.control_space(R))     # #2791: the main space, where the owner is

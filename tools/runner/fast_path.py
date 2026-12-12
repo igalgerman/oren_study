@@ -55,14 +55,19 @@ def owner_order_ok(src, owner_id):
     via 'slack' + user + quote + thread == order_thread      -> Slack text from the owner's verified user id, same thread
     via 'dot' + from_owner + user + quote + same thread      -> Dot relays the owner with the verified Slack user id and the quote;
                                                                 Dot unsure = the owner confirms first (`unsure` + `confirmed`)
+    via 'dot' + relay_switch + the verified Dot id + quote + same thread -> only while the private switch dot/relay_owner_order is on and under its daily cap (#3353, dot_do.py)
     Anything else (Dot ACK or idea, a bot, an agent, text without a quote) is never an owner order (#608)."""
     src = src or {}; via = src.get("via"); quote = (src.get("quote") or "").strip()
     if via not in ("chat", "slack", "dot"): return "not the owner's own words (only chat, verified Slack or a verified Dot relay count)"
     if not quote: return "no owner quote"
     if via == "chat": return ""
-    if not owner_id or src.get("user") != owner_id: return "author is not the owner (no verified owner Slack user id)"
+    relay = via == "dot" and bool(src.get("relay_switch"))      # #3353 the verified Dot id stands for the owner only while his private switch is on (dot_do.relay_ok)
+    if relay:
+        import dot_do; why = dot_do.relay_ok(src.get("user"))
+        if why: return why
+    elif not owner_id or src.get("user") != owner_id: return "author is not the owner (no verified owner Slack user id)"
     if not src.get("thread") or src.get("thread") != src.get("order_thread"): return "not the same thread as the order"
-    if via == "dot":
+    if via == "dot" and not relay:
         if not src.get("from_owner"): return "Dot does not say it is from the owner"
         if src.get("unsure") and not src.get("confirmed"): return "Dot is unsure: the owner confirms first"
     return ""
