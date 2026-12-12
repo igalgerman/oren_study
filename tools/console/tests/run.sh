@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #1379 the owner console suites, next to the console in INFRA (tools/console/); the game's tests/run.sh no longer runs them.
-# Builds the worker WITH this folder into tests/.tmp/_worker.js (the game's cf/tools/make_worker.py, WORKER_OUT), then runs every suite at once;
+# Builds the console's own worker (tools/console/make_console_worker.py, #3730) into tests/.tmp/_worker.js, then runs every suite at once;
 # a suite passes on its line 'RESULT <name> <pass> 0'. CI: the `console` job of .github/workflows/tests.yml.
 # Usage: bash tools/console/tests/run.sh   (SHOTS=1 keeps screenshots in tools/console/tests/.tmp/shots)
 set -uo pipefail
@@ -12,7 +12,7 @@ if [ "${CI:-}" != true ] && [ "${ALLOW_LOCAL_TESTS:-}" != 1 ] && [ "${CLAUDE_COD
 # the suites need the game tree (worker builder, playwright, test helpers): without it (INFRA-only checkout) there is nothing to run
 [ -f ../../../oren2/cf/tools/make_worker.py ] || { echo "no game tree: console suites skipped"; exit 0; }  # game-tree-ok: this is the guard
 rm -rf .tmp && mkdir -p .tmp/logs
-CONSOLE_DIR="$PWD/.." WORKER_OUT="$PWD/.tmp/_worker.js" python3 ../../../oren2/cf/tools/make_worker.py >/dev/null || { echo "worker bundle failed"; exit 1; }  # game-tree-ok: guarded above
+CONSOLE_WORKER_OUT="$PWD/.tmp/_worker.js" python3 ../make_console_worker.py >/dev/null || { echo "worker bundle failed"; exit 1; }  # game-tree-ok: guarded above
 for s in "${SUITES[@]}"; do f="${s%% *}"; a=""; [ "$s" != "$f" ] && a="${s#* }"; k="${s// /-}"
   ( timeout 120 node "$f.test.js" $a >".tmp/logs/$k.log" 2>&1; echo $? >".tmp/logs/$k.code" ) &
 done
