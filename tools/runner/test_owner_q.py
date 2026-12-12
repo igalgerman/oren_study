@@ -1264,7 +1264,7 @@ _o = _Out()
 with contextlib.redirect_stdout(_o): assert OQ.main(["notgate", "0" * 12, "r"]) == 2 and OQ.main(["notgate", "bad"]) == 2 and OQ.main(["notgate", _NK, " "]) == 2
 # #3607: a merge-ok card and an approver-reject card are real gates: NOTGATE is refused and, if one exists anyway, ignored
 import merge_ok as _MO
-for _txt in (_MO.question(3585, "a" * 40, "t", "VERDICT: PASS", "igalgerman/oren_study"), _MO.question(3585, "a" * 40, "t", "VERDICT: PASS", "igalgerman/oren_study", _MO.WHY_REJECTED)):
+for _txt in (_MO.question(3585, "a" * 40, "t", "VERDICT: PASS", "o/r"), _MO.question(3585, "a" * 40, "t", "VERDICT: PASS", "o/r", _MO.WHY_REJECTED)):
     _pk = OQ.key_of("remote-3305", _txt)
     _pq = {"body": OQ.body(_pk, "remote-3305", _txt, gates=[3305]), "reactionGroups": []}
     _png = {"body": OQ.notgate_body(_pk, "x"), "author": {"login": "oren-study-bot"}}
