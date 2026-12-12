@@ -19,32 +19,40 @@ r.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested i
 def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t or f"2026-01-{n:02d}"}
 R = "ready-for-agent"
 def nums(x): return [i["number"] for i in x]
-# #1228: queue split about half game, half infra
+# #3766 (owner 12 Dec): at most 40% of NEWLY STARTED normal work is factory (infra) work; hard, counted over the starts of the last 7 days
 G, N = "core", "infra"   # lane_of: no pack label counts as core, so the core-limit case uses pack infra issues below
-def sp(issues, **k): return nums(r.split_order(issues, **k))
+def sp(issues, **k): return nums(r.select(issues, 20, 20, **k))      # what really starts, lanes and core limit free
+def H(g, f): return {"game": g, "infra": f}
 q = [I(1,[R,N]), I(2,[R,N]), I(3,[R,N]), I(4,[R,G]), I(5,[R,G]), I(6,[R,G])]
-assert sp(q, share=50) == [4,1,5,2,6,3], "alternates game/infra, order kept inside each side"
-assert sp([I(1,[R,N]), I(2,[R,N]), I(3,[R,N])], share=50) == [1,2,3], "empty game side: infra takes the slots"
-assert sp([I(4,[R,G]), I(5,[R,G])], share=50) == [4,5], "empty infra side: game takes the slots"
-assert sp(q, share=50, active=[I(9,["in-progress",G])]) == [1,4,2,5,3,6], "running game lane counts"
-assert sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"])], share=50)[:2] == [8,7] or sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"])], share=50)[:2] == [7,8], "P0/express first"
-assert sp(q + [I(7,[R,N,"P0"])], share=50, active=[I(9,["in-progress",N,"P0"])])[0] == 7, "P0 not counted in the share"
-assert sp(q, share=0) == nums(sorted(q, key=r.queue_key)), "share 0 = old order"
-# #1531: 1 lane, nothing running: a P1 infra issue is not passed by a P3 game issue
+assert sp(q, history=H(0,0)) == [4,5,6,1,2], "40% cap: 3 game start, then 2 infra (2 of 5 = 40%); the 3rd infra waits (3 of 6 = 50%)"
+assert sp([I(1,[R,N]), I(2,[R,N])], history=H(0,0)) == [], "no game start in the window: factory work is held (hard cap, not an empty side giving its slot away)"
+assert sp([I(1,[R,N]), I(2,[R,N])], history=H(6,4)) == [], "10 starts, 4 infra: one more infra would be 5 of 11 = 45%: held"
+assert sp([I(1,[R,N]), I(2,[R,N])], history=H(6,3)) == [1], "exactly 40% is allowed (4 of 10), the next one is not"
+assert sp([I(4,[R,G]), I(5,[R,G])], history=H(0,50)) == [4,5], "game work is never held"
+r.FACTORY_MAX = 100; assert sp(q, history=H(0,0)) == [1,2,3,4,5,6], "100 = cap off: the plain order"; r.FACTORY_MAX = 40
+assert sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"]), I(9,[R,N,"owner-order"])], history=H(0,0))[:3] == [9,8,7], "owner order / express / P0 start at once, cap or not"
+assert sp([I(1,[R,N,"owner-order"]), I(2,[R,N,"express"]), I(3,[R,N,"P0"])], history=H(0,100)) == [1,2,3], "exempt work starts even when the share is blown"
+# the history of the starts: only the first start of an issue counts (a restart or fix round is not new work), last 7 days, exempt starts are not counted
+NOW0 = 1_800_000_000
+ev = lambda **k: {"event": "start", "ts": NOW0 - 3600, "cause": "first", "side": "game", **k}
+assert r.side_counts([ev(), ev(side="infra"), ev(side="infra", cause="review_fix"), ev(free=True), ev(ts=NOW0 - 8 * 86400), {"event": "worker_done", "ts": NOW0 - 60}, {"event": "start", "ts": NOW0 - 60, "cause": "first"}], NOW0) == H(1, 1), "counted: first starts of the last 7 days that carry a side, not free"
+assert r.side_counts([ev(issue=7), ev(issue=7), ev(issue=8, side="infra"), ev(issue=8, side="infra")], NOW0) == H(1, 1), "a refused start that comes back as first again counts the issue once"
+assert r.exempt_labels([R, N, "owner-order"]) and r.exempt_labels([R, N, "express"]) and r.exempt_labels([R, N, "P0"]) and r.exempt_labels([R, N, "canary"]) and r.exempt_labels([R, N, "fast-path"]) and not r.exempt_labels([R, N, "P1"]) and not r.exempt_labels([R, G])
+# select() takes the cap from the history of stats.jsonl; the cap off = the plain order
+r.FACTORY_MAX = 100
+assert nums(r.select(q, 3, 5)) == [1,2,3], "cap off: plain order"
+r.FACTORY_MAX = 40
 q1 = [I(1,[R,N,"P1"]), I(2,[R,N,"P1"]), I(4,[R,G,"P3"]), I(5,[R,G,"P3"])]
-assert sp(q1, share=50, lanes=2)[0] == 4, "2+ lanes keep the split"
-assert sp(q1, share=50, lanes=1) == nums(sorted(q1, key=r.queue_key)), "1 lane: priority order, P1 before P3"
-assert nums(r.select(q1, 1, 5)) == [1], "select with 1 lane and nothing running picks the P1 infra issue"
-for k in range(3): assert nums(r.select(q1, 1, 5))[0] == 1, "several picks with an empty active list"
-assert nums(r.select(q1, 2, 5))[0] == 4, "2 lanes: split as before"
-r.QUEUE_SPLIT = False
-assert sp(q1, share=50, lanes=1) == nums(sorted(q1, key=r.queue_key)), "queue_split false: old order"
-assert sp(q, share=50) == nums(sorted(q, key=r.queue_key)), "switch off = today's order"
-r.QUEUE_SPLIT = True
-assert nums(r.select(q, 2, 5)) == [4,1], "select takes one of each"
+assert nums(r.select(q1, 3, 5, history=H(0,0))) == [4,5,1], "game first, then the first infra issue"
+assert nums(r.select(q1, 1, 5, history=H(0,0))) == [4], "one lane, empty window: the P3 game issue starts, the P1 infra issue waits (cap)"
 qp = [I(1,[R,N,"pack"]), I(2,[R,N,"pack"]), I(4,[R,G]), I(5,[R,G])]
-assert nums(r.select(qp, 3, 1)) == [4,1,2], "core limit: infra takes the free slot"
-r.QUEUE_SPLIT = False   # the older cases below test the plain order rules (tier, bugs, priority, age)
+assert nums(r.select(qp, 3, 1, history=H(0,0))) == [4], "core limit 1: only ONE game issue really starts (1 game of 2 starts = 50%), so no infra issue passes the cap"
+qs = [I(1,[R,N,"pack"]), I(4,[R,G]), I(5,[R,G])]; busy_core = I(9,["in-progress",G])
+assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,4))) == [], "core limit full: no game issue starts, so none is counted and the infra issue waits (5 of 11 = 45%)"
+assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,3))) == [1], "same, 4 of 10 = 40% is allowed"
+assert nums(r.select(qs, 1, 5, history=H(6,3))) == [1] and nums(r.select(qs, 1, 5, history=H(6,4))) == [4], "one lane: the infra issue is first in the queue and allowed at 40%; at 45% the game issue takes the lane"
+assert nums(r.select(qs, 3, 5, history=H(6,3))) == [1,4,5] and nums(r.select(qs, 3, 5, history=H(6,4))) == [4,5,1], "game picks that really start are counted: 8 game, 4 infra -> a 5th infra is 5 of 13 = 38%"
+r.FACTORY_MAX = 100   # the older cases below test the plain order rules (tier, bugs, priority, age)
 # core one at a time, oldest first; pack/review parallel
 assert nums(r.select([I(1,[R,"core"]), I(2,[R,"core"]), I(3,[R,"pack"]), I(4,[R])], 3)) == [1,3]
 # untagged = core

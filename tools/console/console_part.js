@@ -3,9 +3,93 @@
    #866 exception, on purpose: /api/console/pc-watch takes the READ key and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
 /* #3401 an update is owner-facing unless it is an agent alarm (the alarm push line, ALARM / NEEDS-ATTENTION / WATCHDOG lines): the agents handle those, they live in the journal and in the panel's one folded line */
 const CON_AGENT_NOTICE=/^\s*(?:\u26a0\ufe0f?\s*\u05d4\u05ea\u05e8\u05d0\u05d4|ALARM\b|NEEDS-ATTENTION\b|WATCHDOG\b)/;
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
+/* #3732 sign in with Google, the owner's account only. The worker runs the server-side OAuth code flow (state + PKCE in a short cookie), checks Google's ID token itself
+   (RS256 against Google's published keys, aud, issuer, expiry, email_verified, nonce, email = OWNER_EMAIL) and starts a session: a random cookie (HttpOnly, Secure, SameSite=Strict, 30 days),
+   stored only as its hash in D1. A session opens the page's own doors (read and answer, like the read and answer keys did); it never opens a push door, the journal add door or the mcp door.
+   Every POST with a session must carry our own Origin. The machine keys (header) still work for scripts. Secrets (Pages): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, OWNER_EMAIL. */
+const CON_SESS_S=30*86400,CON_OA_S=600,CON_LOGIN_MAX=20,CON_LOGIN_WIN_MS=10*6e4,CON_CERTS_MIN_MS=6e4,CON_CERTS_TTL_MS=36e5;
+const CON_G_AUTH='https://accounts.google.com/o/oauth2/v2/auth',CON_G_TOKEN='https://oauth2.googleapis.com/token',CON_G_CERTS='https://www.googleapis.com/oauth2/v3/certs';
+const conCookie=(req,n)=>{for(const c of (req.headers.get('cookie')||'').split(';')){const i=c.indexOf('=');if(i>0&&c.slice(0,i).trim()===n)return c.slice(i+1).trim();}return '';};
+const conTimeout=ms=>typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(ms):undefined;
+const conSessMemo=new WeakMap();
+function conSession(req,env){/* true when the request carries a live session cookie; asked once per request */
+ if(!conSessMemo.has(req))conSessMemo.set(req,(async()=>{const t=conCookie(req,'con_sess');if(!/^[0-9a-f]{64}$/.test(t)||!env.DB)return false;
+  return !!(await env.DB.prepare('SELECT 1 AS x FROM con_sessions WHERE hash=? AND exp>?').bind(await sha(t),Date.now()).first());})());
+ return conSessMemo.get(req);}
+/* a key in the header is judged by the key alone; with no key, a live session opens the door, and a session POST must come from our own page (Origin) */
+async function conAuthS(req,env,secret){
+ if(req.headers.get('x-console-key'))return conAuth(req,secret);
+ if(!(await conSession(req,env)))return false;
+ if(req.method!=='GET'&&req.method!=='HEAD'&&req.headers.get('origin')!==new URL(req.url).origin)return false;
+ return true;}
+const conEq=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;};
+let conCerts=null;/* {at, keys}: Google's published keys, kept an hour; an unknown key id refetches at most once a minute */
+async function conGKeys(kid){
+ const age=conCerts?Date.now()-conCerts.at:-1,fresh=age>=0&&age<CON_CERTS_TTL_MS,known=conCerts&&conCerts.keys.find(k=>k.kid===kid);/* a clock that went back counts as stale */
+ if(fresh&&(known||age<CON_CERTS_MIN_MS))return known||null;
+ const r=await fetch(CON_G_CERTS,{signal:conTimeout(6000)});if(!r.ok)throw new Error('certs');
+ const j=await r.json();conCerts={at:Date.now(),keys:Array.isArray(j.keys)?j.keys:[]};
+ return conCerts.keys.find(k=>k.kid===kid)||null;}
+/* -> {ok:true} or {ok:false,why}; throws only when Google's keys cannot be read */
+async function conGVerify(env,jwt,nonce){
+ const p=typeof jwt==='string'?jwt.split('.'):[];if(p.length!==3)return {ok:false,why:'shape'};
+ let h,c;try{h=JSON.parse(new TextDecoder().decode(conB64u(p[0])));c=JSON.parse(new TextDecoder().decode(conB64u(p[1])));}catch(e){return {ok:false,why:'shape'};}
+ if(!h||h.alg!=='RS256'||typeof h.kid!=='string'||!c||typeof c!=='object')return {ok:false,why:'alg'};
+ const k=await conGKeys(h.kid);if(!k||k.kty!=='RSA')return {ok:false,why:'kid'};
+ let good=false;try{const key=await crypto.subtle.importKey('jwk',{kty:'RSA',n:k.n,e:k.e,alg:'RS256',ext:true},{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  good=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,conB64u(p[2]),new TextEncoder().encode(p[0]+'.'+p[1]));}catch(e){}
+ if(!good)return {ok:false,why:'signature'};
+ const now=Date.now()/1000;
+ if(c.iss!=='https://accounts.google.com'&&c.iss!=='accounts.google.com')return {ok:false,why:'iss'};
+ if(typeof env.GOOGLE_CLIENT_ID!=='string'||c.aud!==env.GOOGLE_CLIENT_ID)return {ok:false,why:'aud'};
+ if(typeof c.exp!=='number'||c.exp<=now)return {ok:false,why:'exp'};
+ if(typeof c.iat==='number'&&c.iat>now+300)return {ok:false,why:'iat'};
+ if(typeof nonce!=='string'||!conEq(c.nonce||'',nonce))return {ok:false,why:'nonce'};
+ if(c.email_verified!==true&&c.email_verified!=='true')return {ok:false,why:'unverified'};
+ if(typeof c.email!=='string'||typeof env.OWNER_EMAIL!=='string'||!env.OWNER_EMAIL||c.email.trim().toLowerCase()!==env.OWNER_EMAIL.trim().toLowerCase())return {ok:false,why:'account'};
+ return {ok:true};}
+const conLoginPage=(msg,status,extra)=>{const r=conHtml('<h2>'+conEsc(msg)+'</h2><p><a href="/console">חזרה לקונסולה</a></p>',status);r.headers.set('cache-control','no-store');for(const x of extra||[])r.headers.append('set-cookie',x);return r;};
+const CON_OA_CLEAR='con_oa=; Max-Age=0; Path=/api/console/auth; HttpOnly; Secure; SameSite=Lax';
+async function conLogin(req,env,u){
+ const p=u.pathname.slice('/api/console/auth/'.length),now=Date.now();
+ if(p==='logout'){
+  if(req.method!=='POST')return J({error:'method'},405);
+  if(req.headers.get('origin')!==u.origin)return J({error:'forbidden'},403);
+  const t=conCookie(req,'con_sess');if(/^[0-9a-f]{64}$/.test(t))await env.DB.prepare('DELETE FROM con_sessions WHERE hash=?').bind(await sha(t)).run();
+  const r=J({ok:true});r.headers.append('set-cookie','con_sess=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict');return r;}
+ if((p!=='start'&&p!=='callback')||req.method!=='GET')return J({error:'not found'},404);
+ /* the rate limit, per caller (a hash of the address Cloudflare saw, never the address): every start and callback is one row; more than CON_LOGIN_MAX in the window = 429 (old rows are dropped on the way).
+    Per caller, so a stranger who spams the start cannot lock the owner out of his own sign-in. */
+ const ip=await sha('ip|'+(req.headers.get('cf-connecting-ip')||''));
+ await env.DB.prepare('DELETE FROM con_login WHERE at<?').bind(now-36e5).run();
+ const n=await env.DB.prepare('SELECT COUNT(*) AS n FROM con_login WHERE at>? AND ip=?').bind(now-CON_LOGIN_WIN_MS,ip).first();
+ if(n&&n.n>=CON_LOGIN_MAX)return conLoginPage('יותר מדי נסיונות כניסה. נסו שוב בעוד כמה דקות.',429);
+ await env.DB.prepare('INSERT INTO con_login(at,ip) VALUES(?,?)').bind(now,ip).run();
+ const missing=['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','OWNER_EMAIL'].filter(k=>!env[k]);
+ if(missing.length)return conLoginPage('הכניסה עדיין לא הוגדרה באתר הזה.',503);
+ const redirect=u.origin+'/api/console/auth/callback';
+ if(p==='start'){
+  const state=conRand(16),verifier=conRand(32),nonce=conRand(16);
+  const q=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:redirect,response_type:'code',scope:'openid email',state,nonce,code_challenge:await conB64url(verifier),code_challenge_method:'S256'});
+  return new Response(null,{status:302,headers:{location:CON_G_AUTH+'?'+q,'cache-control':'no-store','set-cookie':'con_oa='+state+'.'+verifier+'.'+nonce+'; Max-Age='+CON_OA_S+'; Path=/api/console/auth; HttpOnly; Secure; SameSite=Lax'}});}
+ /* callback: Google answers with ?code&state (or ?error) */
+ const sp=u.searchParams,mine=conCookie(req,'con_oa').split('.');
+ if(sp.get('error'))return conLoginPage('הכניסה בוטלה.',400,[CON_OA_CLEAR]);
+ if(mine.length!==3||!sp.get('code')||!conEq(sp.get('state')||'',mine[0]))return conLoginPage('הכניסה לא תקינה. התחילו שוב.',400,[CON_OA_CLEAR]);
+ let tk;try{
+  const r=await fetch(CON_G_TOKEN,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},signal:conTimeout(8000),
+   body:new URLSearchParams({grant_type:'authorization_code',code:sp.get('code'),redirect_uri:redirect,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,code_verifier:mine[1]}).toString()});
+  if(r.status!==200)return conLoginPage('גוגל לא אישרה את הכניסה. נסו שוב.',r.status<500?403:502,[CON_OA_CLEAR]);
+  tk=(await r.json()).id_token;
+ }catch(e){return conLoginPage('לא הצלחתי לדבר עם גוגל. נסו שוב.',502,[CON_OA_CLEAR]);}
+ let v;try{v=await conGVerify(env,tk,mine[2]);}catch(e){return conLoginPage('לא הצלחתי לבדוק את הכניסה מול גוגל. נסו שוב.',502,[CON_OA_CLEAR]);}
+ if(!v.ok)return conLoginPage(v.why==='account'?'החשבון הזה לא מורשה להיכנס לקונסולה.':'הכניסה נכשלה. נסו שוב.',403,[CON_OA_CLEAR]);
+ const tok=conRand(32);await env.DB.prepare('DELETE FROM con_sessions WHERE exp<?').bind(now).run();
+ await env.DB.prepare('INSERT INTO con_sessions(hash,at,exp) VALUES(?,?,?)').bind(await sha(tok),now,now+CON_SESS_S*1000).run();
+ return new Response(null,{status:302,headers:[['location','/console'],['cache-control','no-store'],['set-cookie',CON_OA_CLEAR],['set-cookie','con_sess='+tok+'; Max-Age='+CON_SESS_S+'; Path=/; HttpOnly; Secure; SameSite=Strict']]});}
 const conStr=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
 const conRepo=x=>conStr(x,100)&&/^[\w.-]+\/[\w.-]+$/.test(x);
 /* #3035 the console link of a merge card: https only, one card id in the fragment, no query (so no key or token); anything else is dropped */
@@ -16,6 +100,7 @@ function conGates(g){if(g==null)return [];if(!Array.isArray(g)||g.length>20)retu
 async function consoleApi(req,env,u){
  if(!env.DB)return J({error:'no db'},503);
  if(!conDbs.has(env.DB)){if(env.DB.exec)await env.DB.exec(CON_SQL);conDbs.add(env.DB);}
+ if(u.pathname.startsWith('/api/console/auth/'))return conLogin(req,env,u);/* #3732 sign in with Google */
  const p=u.pathname,get=req.method==='GET',post=req.method==='POST';
  let o={};if(post){try{o=JSON.parse(await req.text());if(!o||typeof o!=='object'||Array.isArray(o))throw 0;}catch(e){return J({error:'bad request'},400);}}
  if(p==='/api/console/question'||p==='/api/console/notice'){
@@ -41,18 +126,23 @@ async function consoleApi(req,env,u){
  /* #879 Web Push: the page asks the public key, then stores its browser subscription (read key; the page never holds the push or answer key) */
  if(p==='/api/console/vapid-key'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   return J({key:env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY?env.VAPID_PUBLIC_KEY:null});}
+ /* #3730 how many phones are subscribed to notifications on THIS site (a count, never an endpoint or key): the owner to-do 'console-own-site' closes only once the owner turned them on here */
+ if(p==='/api/console/push-count'){
+  if(!get)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  return J({n:((await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subs').first())||{}).n|0});}
  if(p==='/api/console/push-subscribe'){
   if(!post)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   const k=o.keys||{};
   if(!conStr(o.endpoint,600)||!/^https:\/\/[^\s]+$/.test(o.endpoint)||!conStr(k.p256dh,200)||!conStr(k.auth,100))return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO push_subs(endpoint,p256dh,auth,at) VALUES(?,?,?,?)').bind(o.endpoint,k.p256dh,k.auth,Date.now()).run();
   return J({ok:true});}
  if(p==='/api/console/questions'||p==='/api/console/notices'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   if(p==='/api/console/notices')return J({notices:(((await env.DB.prepare('SELECT id,repo,project,at,text_he,issue FROM notices ORDER BY id DESC LIMIT 200').all()).results)||[]).filter(r=>!CON_AGENT_NOTICE.test(r.text_he||''))});/* #3401 the updates list shows owner-facing kinds only */
   const st=u.searchParams.get('state')||'open';if(!/^(open|answered|all)$/.test(st))return J({error:'bad request'},400);
   const W=st==='open'?' WHERE answered_at IS NULL':st==='answered'?' WHERE answered_at IS NOT NULL':'';
@@ -86,17 +176,33 @@ async function consoleApi(req,env,u){
   return J({ok:true,created:true});}
  if(p==='/api/console/todos'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   const st=u.searchParams.get('state')||'open';if(!/^(open|all|full)$/.test(st))return J({error:'bad request'},400);
   /* #2628: open = open rows; all = open OR done in the last 24 h (bounded, what the card shows); full = every row, only for the seed's duplicate check (once an hour) */
   const q=env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos'+(st==='open'?" WHERE status='open'":st==='all'?" WHERE status='open' OR done_at>?":'')+' ORDER BY created_at DESC LIMIT 400');
   const wm=await conWhyMap(env);
   return J({todos:conTodoRows(((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[]).map(t=>wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t)});}
+/* #3730 the one-time copy from the old console site (tools/runner/console_copy.py): push key, rows in the shape of the read lists (questions with their answers, notices, to-dos).
+   INSERT OR IGNORE: a second run inserts nothing twice, and a row already on this site (an answer given here) is never changed. Every row is checked first: one bad row = 400, nothing written.
+   Merge cards are not copied (the watchdog pushes a still-open one again). Returns how many rows were new. */
+ if(p==='/api/console/import'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  const L=k=>Array.isArray(o[k])?o[k]:[],qs=L('questions'),ns=L('notices'),ts=L('todos'),I=Number.isInteger,N=x=>x==null||I(x),S=(x,n)=>x==null||conStr(x,n);
+  if(qs.length>500||ns.length>500||ts.length>1000)return J({error:'too many'},400);
+  for(const q of qs){const g=conGates(q.gates);if(!q||!conRepo(q.repo)||!conKey(q.key)||g===null||!conStr(q.text_he,2000)||!S(q.project,60)||!N(q.issue)||!I(q.asked_at)||!N(q.answered_at)||!S(q.answer,2000)&&q.answer!==''||!S(q.via,30)||!S(q.recommended,200)||(q.options!=null&&(!Array.isArray(q.options)||q.options.length>10)))return J({error:'bad request'},400);}
+  for(const n of ns)if(!n||!conRepo(n.repo)||!conStr(n.text_he,2000)||!S(n.project,60)||!N(n.issue)||!I(n.at))return J({error:'bad request'},400);
+  for(const t of ts){const st=Array.isArray(t.steps_he)?t.steps_he:[];if(!t||!conKey(t.key)||!conStr(t.project,60)||!conRepo(t.repo)||!conStr(t.title_he,300)||!/^(question|step|merge-ok|notice)$/.test(t.kind||'')||!/^(open|done|dropped)$/.test(t.status||'')||st.length>3||!st.every(x=>conStr(x,200))||!N(t.issue)||!I(t.created_at)||!N(t.done_at)||!N(t.tap_at)||(t.check!=null&&!/^[\w:.-]{0,80}$/.test(t.check))||(t.done_by!=null&&!/^(check|owner|agent)$/.test(t.done_by)))return J({error:'bad request'},400);}
+  const add=async(sql,a)=>{const r=await env.DB.prepare(sql).bind(...a).run();return r&&r.meta&&r.meta.changes?1:0;};
+  const c={questions:0,notices:0,todos:0};
+  for(const q of qs){const n=await add('INSERT OR IGNORE INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[q.repo,q.key,q.project||null,q.issue==null?null:q.issue,JSON.stringify(conGates(q.gates)),q.text_he,JSON.stringify(q.options||[]),q.recommended||null,q.asked_at,q.answered_at==null?null:q.answer==null?'':q.answer,q.answered_at==null?null:q.answered_at,q.answered_at==null?null:q.via||null]);c.questions+=n;if(n)await conSaveWhy(env,q.repo,q.key,q.why);}
+  for(const n of ns)c.notices+=await add('INSERT INTO notices(repo,project,at,text_he,issue) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM notices WHERE repo=? AND at=? AND text_he=?)',[n.repo,n.project||null,n.at,n.text_he,n.issue==null?null:n.issue,n.repo,n.at,n.text_he]);
+  for(const t of ts){const n=await add('INSERT OR IGNORE INTO todos(key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[t.key,t.project,t.repo,t.issue==null?null:t.issue,t.kind,t.title_he,JSON.stringify(t.steps_he||[]),t.check||'',t.status,t.created_at,t.done_at==null?null:t.done_at,t.done_by||null,t.tap_at==null?null:t.tap_at,t.missing==null?null:String(t.missing).slice(0,200)]);c.todos+=n;if(n)await conSaveWhy(env,t.repo,t.key,t.why);}
+  return J({ok:true,...c});}
 /* #3405 the owner taps "עשיתי, לבדוק" on the console page: the same effect as the chat card's tap_todo (a to-do with a done check waits for the watchdog's check, one without is closed). Answer key; it is not an answer and writes no question. */
  if(p==='/api/console/todo-tap'){
   if(!post)return J({error:'method'},405);
-  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer: a to-do tap never loops on a key field */
-  if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
+    if(!(await conAuthS(req,env,env.CONSOLE_ANSWER_KEY)))return env.CONSOLE_ANSWER_KEY?J({error:'forbidden'},403):J({error:'answer key not set on server'},503);/* #3589 same as /answer: a to-do tap never loops on a key field */
   if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
   const t=await conTapTodo(env,o.repo,o.key);
   if(!t)return J({error:'already closed'},409);
@@ -113,12 +219,11 @@ async function consoleApi(req,env,u){
    if(had){await env.DB.prepare("UPDATE pending_answers SET answer=?,quote=?,at=?,until=? WHERE repo=? AND key=? AND state='pending'").bind(o.answer,o.quote,o.at,o.until,o.repo,o.key).run();return J({ok:true,created:false});}
    await env.DB.prepare("INSERT INTO pending_answers(repo,key,answer,quote,at,until,state) VALUES(?,?,?,?,?,?,'pending')").bind(o.repo,o.key,o.answer,o.quote,o.at,o.until).run();return J({ok:true,created:true});}
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   return J({pending:((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision,decided_at FROM pending_answers WHERE state='pending' ORDER BY at LIMIT 100").all()).results)||[]});}
  if(p==='/api/console/answer'){
   if(!post)return J({error:'method'},405);
-  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 the secret is missing on this site: no key can answer, so say that (not 403 'wrong key', which sends the owner pasting in a loop) */
-  if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
+    if(!(await conAuthS(req,env,env.CONSOLE_ANSWER_KEY)))return env.CONSOLE_ANSWER_KEY?J({error:'forbidden'},403):J({error:'answer key not set on server'},503);/* #3589 the secret is missing on this site: no key can answer, so say that (not 403 'wrong key', which sends the owner pasting in a loop) */
   if(!conRepo(o.repo)||!conKey(o.key)||!conStr(o.answer,2000)||!conStr(o.via,30))return J({error:'bad request'},400);
   if(o.via!=='console'&&await env.DB.prepare('SELECT 1 AS x FROM merge_cards WHERE repo=? AND key=?').bind(o.repo,o.key).first())return J({error:'a merge card is answered only from the owner console'},403);/* #2869 */
   const now=Date.now();
@@ -163,7 +268,7 @@ async function consoleApi(req,env,u){
  /* #949 topics table + range view: the watchdog (tools/runner/topics.py, a plain script, no model) pushes ONE row; the card reads it */
  if(p==='/api/console/topics'){
   if(!(post||get))return J({error:'method'},405);
-  if(!(await conAuth(req,post?env.CONSOLE_PUSH_KEY:env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await (post?conAuth(req,env.CONSOLE_PUSH_KEY):conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   if(get){const r=await env.DB.prepare('SELECT at,body FROM topics_view WHERE id=1').first();return J(r?{at:r.at,...JSON.parse(r.body)}:{at:null,projects:[],topics:[],events:{merged:[],closed:[],opened:[]}});}
   const v=conTopicsClean(o);if(!v)return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO topics_view(id,at,body) VALUES(1,?,?)').bind(Date.now(),JSON.stringify(v)).run();
@@ -172,8 +277,7 @@ async function consoleApi(req,env,u){
     Commands: mode fast|normal|save, freeze (stop), unfreeze (continue), undo (needs confirm:true = the page's second tap). There is no release command. */
  if(p==='/api/console/cmd'){
   if(!post)return J({error:'method'},405);
-  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer */
-  if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
+    if(!(await conAuthS(req,env,env.CONSOLE_ANSWER_KEY)))return env.CONSOLE_ANSWER_KEY?J({error:'forbidden'},403):J({error:'answer key not set on server'},503);/* #3589 same as /answer */
   if(!conCmdOk(o))return J({error:'bad request'},400);
   if(o.cmd==='undo'&&o.confirm!==true)return J({error:'undo needs the second confirm'},400);
   const now=Date.now();
@@ -183,7 +287,7 @@ async function consoleApi(req,env,u){
   return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null,queued:true});}
  if(p==='/api/console/cmds'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   /* ?queued=1 (the watchdog): only the queued rows, oldest first; plain (the page): the last 20 of any status */
   const q=u.searchParams.get('queued')==='1';
   const rows=((await env.DB.prepare(q?"SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds WHERE status='queued' ORDER BY id LIMIT 20":'SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds ORDER BY id DESC LIMIT 20').all()).results)||[];
@@ -197,13 +301,13 @@ async function consoleApi(req,env,u){
   return J({ok:true});}
  if(p==='/api/console/now'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   const r=(await conStates(env,'now'))[0];return J(r?{at:r.at,repo:r.repo,...r.state}:{at:null});}
  /* #888 per-project status ('מה קורה'): the watchdog pushes ONE small json per project (push key, at most 10 KB), the card reads them (read key).
     Shared with #880 (one table, one push). Only counts and scrubbed issue titles; never play data (#786). `at` = the push time (the card's 'ישן' test). */
  if(p==='/api/console/state'){
   if(!(post||get))return J({error:'method'},405);
-  if(!(await conAuth(req,post?env.CONSOLE_PUSH_KEY:env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await (post?conAuth(req,env.CONSOLE_PUSH_KEY):conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
   if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
   const smax=o.project==='journal'?CON_JOURNAL_MAX:CON_STATE_MAX;if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>smax)return J({error:'too big (max '+smax+' bytes)'},413);
@@ -216,7 +320,7 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/journal'){
   if(!(get||post))return J({error:'method'},405);
   if(get){
-   if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuth(req,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
+   if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
    const r=await env.DB.prepare("SELECT json,at FROM console_state WHERE project='journal'").first(),now=Date.now();
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
@@ -236,7 +340,7 @@ async function consoleApi(req,env,u){
     Removing or replacing the secret revokes the key at once. An unknown part is null / "unknown", never 0. */
  if(p==='/api/console/factory'){
   if(!get)return J({error:'method'},405);
-  if(!((await conAuth(req,env.FACTORY_READ_KEY))||(await conAuth(req,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
+  if(!((await conAuth(req,env.FACTORY_READ_KEY))||(await conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   const q=u.searchParams,sev=q.get('severity'),src=q.get('source'),iss=q.get('issue'),hrs=q.get('hours');
   if((sev!=null&&!/^(debug|info|warn|error|critical)$/.test(sev))||(src!=null&&!/^[\w.-]{1,64}$/.test(src))||(iss!=null&&!/^\d{1,9}$/.test(iss))||(hrs!=null&&!(/^\d{1,2}$/.test(hrs)&&+hrs>=1&&+hrs<=48)))return J({error:'bad request'},400);
   const hours=hrs==null?48:+hrs,now=Date.now();
@@ -370,7 +474,7 @@ function conCardFacts(q){
  const lines=String(q.text_he||'').split('\n').map(x=>x.trim()).filter(Boolean),rest=lines.slice(1).filter(x=>!/^https?:\/\/\S+$/.test(x)&&!/^merge-ok /.test(x));
  let first=lines[0]||'',tail='';
  const mm=/^אישור מיזוג:\s*PR #\d+\s*-\s*/.exec(first);
- if(mm){first=first.slice(mm[0].length);const i=first.indexOf('. בדיקה עצמאית');if(i>=0){tail=first.slice(i+2).replace(/\s*1\)\s.*$/,'').replace(/PASS-NOTES/g,'עבר עם הערות').replace(/PASS/g,'עבר').trim();first=first.slice(0,i);}else first=first.replace(/\s*1\)\s.*$/,'');}
+ if(mm){first=first.slice(mm[0].length);const i=first.search(/\. (?:בדיקה עצמאית|סקירת הקוד):/);/* #3500 the review has two names: older cards say 'בדיקה עצמאית' */if(i>=0){tail=first.slice(i+2).replace(/\s*1\)\s.*$/,'').replace(/PASS-NOTES/g,'עבר עם הערות').replace(/PASS/g,'עבר').trim();first=first.slice(0,i);}else first=first.replace(/\s*1\)\s.*$/,'');}
  first=first.replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').replace(/\s+/g,' ').trim();
  const title=first.length>90?first.slice(0,87)+'…':first,asked=[tail].concat(rest).filter(Boolean).join(' ').replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').slice(0,400);
  const why=(w&&w.why)||NR,whyYou=(w&&w.why_you)||NR;
@@ -883,12 +987,20 @@ async function conOauth(req,env,u){
    if(q.get('response_type')!=='code'||q.get('code_challenge_method')!=='S256'||!/^[\w-]{43,128}$/.test(q.get('code_challenge')||''))return conHtml('<p class="e">בקשה לא תקינה</p>',400);
    const id=conRand(16);await env.DB.prepare('DELETE FROM con_txn WHERE at<?').bind(now-36e5).run();
    await env.DB.prepare('INSERT INTO con_txn(id,client,redirect,challenge,state,at) VALUES(?,?,?,?,?,?)').bind(id,q.get('client_id'),ru,q.get('code_challenge'),q.get('state')||'',now).run();
-   return conHtml('<h1>קונסולה</h1><form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="send"><button>שלח לי קוד</button></form>');}
+   /* #3786 the Google session approves (no mail secrets needed); the mail code stays only where its secrets exist. The approve button is a same-origin POST: the Strict session cookie is not sent on this cross-site GET */
+   const mailOn=!!(env.CONSOLE_OWNER_EMAIL&&env.CONSOLE_MAIL_KEY);
+   return conHtml('<h1>קונסולה</h1><form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="approve"><button>אישור חיבור (כניסה עם Google)</button></form>'+(mailOn?'<form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="send"><button>שלח לי קוד</button></form>':''));}
   if(!post)return J({error:'method'},405);
   const f=new URLSearchParams(await req.text()),txn=f.get('txn')||'';
   const t=await env.DB.prepare('SELECT * FROM con_txn WHERE id=? AND used=0 AND at>?').bind(txn,now-36e5).first();
   if(!t)return conHtml('<p class="e">הבקשה פגה, התחל שוב מהצ׳אט</p>',400);
   const form=(msg)=>conHtml('<h1>קונסולה</h1>'+(msg?'<p class="e">'+msg+'</p>':'<p>נשלח קוד למייל שלך</p>')+'<form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+txn+'"><input type="hidden" name="step" value="check"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus><button>כניסה</button></form>');
+  if(f.get('step')==='approve'){
+   if(!(await conAuthS(req,env,null)))return conHtml('<p class="e">צריך להיכנס קודם עם Google</p><p><a href="/api/console/auth/start">כניסה עם Google</a>, ואז לחזור לצ׳אט ולנסות שוב.</p>',403);
+   const w=await env.DB.prepare('UPDATE con_txn SET used=1 WHERE id=? AND used=0').bind(txn).run();if(!(w&&w.meta&&w.meta.changes===1))return conHtml('<p class="e">הבקשה כבר נוצלה</p>',400);
+   const ac=conRand(24);await env.DB.prepare('INSERT INTO con_tokens(hash,kind,client,exp,txn) VALUES(?,?,?,?,?)').bind(await conH(env,'authcode',ac),'authcode',t.client,now+6e4,txn).run();
+   const ru=new URL(t.redirect);ru.searchParams.set('code',ac);if(t.state)ru.searchParams.set('state',t.state);
+   return new Response(null,{status:302,headers:{location:ru.toString(),'cache-control':'no-store'}});}
   if(f.get('step')==='send'){
    if(!env.CONSOLE_OWNER_EMAIL||!env.CONSOLE_MAIL_KEY)return conHtml('<p class="e">שליחת מייל לא מוגדרת</p>',503);
    await env.DB.prepare('DELETE FROM con_mail WHERE at<?').bind(now-36e5).run();

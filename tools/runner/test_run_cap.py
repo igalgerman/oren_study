@@ -53,7 +53,7 @@ remote.start = lambda *a, **k: _ostart(*a, run=real_run, sleep=lambda s_: None, 
 import fakegh; fakegh.install()
 sys.argv.append("--dry-run")
 import repos; repos.GAME = ""
-import runner as R, tester
+import runner as R, tester; R.FACTORY_MAX = 100   # #3766
 R._approver_files = lambda pr, log=None: ([{"path": "tools/runner/starts.py", "status": "modified"}], {})
 R._approver_mark = lambda pr, sha, issues: RUNS / "appr-mark" / f"{pr}-{sha}"
 before = starts.count(310, RUNS)
