@@ -973,6 +973,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None):
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
         labels, bad = effective_labels(p, issue_labels or ISSUE_LABELS)
         if bad or not merge_ok.owner_labels(labels): continue
+        if p.get("baseRefName") not in (None, "", BRANCH): continue      # #3615: stacked on another open PR: no card until it is retargeted to main
         if not merge_rules.rollup_green(p.get("statusCheckRollup")): continue   # #2893: the one rule, newest run per check
         info = pr_resume_info(p)
         if resume_of(info)[0] != "merge": continue
@@ -980,7 +981,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None):
         if tester.needs_test(level) and tester.parse_result(info.get("test"))[0] != "pass": continue
         issues = pr_issues(p.get("body"))
         if not issues: continue
-        if (first or APPROVER_FIRST)(p["number"], labels) and not approver_first_stuck(p["number"], info["sha"], issues, {"labels": labels, "title": p.get("title") or ""}): continue     # #3049: the Opus approver decides first (started here for a head it never saw); a card only when it rejected, never started or never answered
+        if (first or APPROVER_FIRST)(p["number"], labels) and approver_first_stuck(p["number"], info["sha"], issues, {"labels": labels, "title": p.get("title") or ""}) not in CARD_STUCK: continue     # #3049: the Opus approver decides first (started here for a head it never saw); a card only when it rejected, never started or never answered
         if post(p["number"], info["sha"], issues, p.get("title") or "", info["verdict"]) not in (None, ""): out.append(p["number"])
     return out
 
@@ -1118,7 +1119,10 @@ def approver_first_stuck(pr, sha, issues, d=None, log=None):
     moved after the lane ended, a cloud or manual PR). Then APPROVER_STUCK, or 'not started' when this runner still holds no approver code for the head (the start
     was refused or its file read failed): never a silent wait. '' = the approver really works on this head."""
     if d is not None and not _approver_code(pr, sha, issues): APPROVER_ASK(pr, sha, issues, d, log)
-    return APPROVER_STUCK(pr, sha, issues) or ("" if _approver_code(pr, sha, issues) else "not started")
+    st = APPROVER_STUCK(pr, sha, issues) or ("" if _approver_code(pr, sha, issues) else "not started")
+    if st == "not started": _approver_mark(pr, sha, issues).unlink(missing_ok=True)       # #3615: a start that never ran is retried (APPROVER_ASK once the marker is gone), never an owner card
+    return st
+CARD_STUCK = ("rejected", "no answer")      # #3615: the only approver states that give an approver-first PR an owner card: it decided or went silent on THIS head. 'not started' = start it again
 
 def model_gate_wait(pr, sha, d, issues, log=None):
     """#2644: a PR with NO owner label whose review was not an Opus medium+ run on this head (docs-only Sonnet, canary, unlogged, old head): a separate Opus
@@ -1162,7 +1166,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
     so the run waits (no BLOCKED, no nag). Open gate / other PRs: returns."""
     import merge_ok
-    rc, out = gh("pr", "view", str(pr), "--json", "labels,body,title,files", log=log)
+    rc, out = gh("pr", "view", str(pr), "--json", "labels,body,title,files,baseRefName", log=log)
     try: d = json.loads(out) if rc == 0 and (out or "").strip() else None
     except ValueError: d = None
     if not isinstance(d, dict):                                 # #1610: an unread label set is not 'no Tier R label': wait, never skip to the guard
@@ -1170,6 +1174,8 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     d["labels"], bad = effective_labels(with_patches(pr, d, log), lambda n: ISSUE_LABELS(n, log), log)   # #1390
     if bad: raise GateUnreadable(bad)
     issues = pr_issues(d.get("body"))
+    if d.get("baseRefName") not in (None, "", BRANCH):           # #3615: stacked on another open PR: no card, no approver; the base merges first
+        raise MergeOkWaiting(f"PR #{pr} is stacked on {d.get('baseRefName')}: waits for its base (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
     if not merge_ok.owner_labels(d.get("labels")):
         if merge_rules_where_pc(): model_gate_wait(pr, sha, d, issues, log)     # #2644: Opus medium+ review on this head, or the Opus approver first
         return
@@ -1185,8 +1191,8 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     kind = APPROVER_FIRST(pr, d.get("labels"), log)
     stuck = ""
     if kind:                                                     # #3049: one of the three moved kinds: the Opus approver decides, NO owner card while it works
-        stuck = approver_first_stuck(pr, sha, issues)            # asked just above; no code for this head = not started (a failed file read), never a silent hold
-        if not stuck: raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver ({kind}, head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True, kind=kind)
+        stuck = approver_first_stuck(pr, sha, issues)            # asked just above; no code for this head = not started (a failed file read): started again next pass, never a card (#3615)
+        if stuck not in CARD_STUCK: raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver ({kind}, head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True, kind=kind)
         log_to(log, f"[runner] #3049: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
     elif _approver_code(pr, sha, issues):                        # #2991: an approver run of ours is live for this head (no owner-only reason): wait for it, no card yet
         stuck = APPROVER_STUCK(pr, sha, issues)                  # rejected / never started / never answered -> the owner's card below, with that reason

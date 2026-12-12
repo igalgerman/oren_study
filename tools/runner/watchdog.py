@@ -1781,7 +1781,7 @@ def merge_ok_sweep_tick():
     if os.environ.get("OREN_TEST") == "1": return                  # #2157: a test run never makes the real gh read (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
     if not sweep_due(_sweep_last[0], time.time()): return
     _sweep_last[0] = time.time()
-    rc, out = _pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files")
+    rc, out = _pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName")
     if rc: return
     for n in R.merge_ok_sweep(json.loads(out)): log(f"#1769: merge-OK card asked for PR #{n}")
 

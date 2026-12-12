@@ -136,7 +136,7 @@ def fake_ask(pr_, sha, issues, d, log=None):
     if ASK_WRITES[0]: m = MG.R._approver_mark(pr_, sha, issues); m.parent.mkdir(parents=True, exist_ok=True); m.write_text("0123456789abcdef", encoding="utf-8")
 MG.R.APPROVER_ASK = fake_ask
 g[0] = "closed"
-cards, calls, alarms = tr_tick([tp(180)], g); assert ASKED == [9] and cards == [9] and len(alarms) == 1, (ASKED, cards, alarms)   # a cloud PR / failed read: no code -> the card and the 2 h alarm, never silent
+cards, calls, alarms = tr_tick([tp(180)], g); assert ASKED == [9] and cards == [] and alarms == [], (ASKED, cards, alarms)   # #3615: no code for the head -> the approver is asked again, never a card
 ASKED.clear(); ASK_WRITES[0] = True
 cards, calls, alarms = tr_tick([tp(5)], g); assert ASKED == [9] and cards == [], (ASKED, cards)                                    # a head the lane never asked: the approver is started here, no card
 cards, calls, alarms = tr_tick([tp(5)], g); assert cards == [] and calls == [] and alarms == [], (cards, calls, alarms)           # waits for the approver: no card
