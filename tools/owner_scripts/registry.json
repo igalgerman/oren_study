@@ -400,6 +400,14 @@
    "reason": "privacy",
    "added": "2026-12-12T06:00:00Z",
    "note": "point of no return, deletes secrets; never auto-run; #3366"
+  },
+  {
+   "id": "3596",
+   "file": "3596_merge_system_keep.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-11T21:30:00Z"
   }
  ]
 }
