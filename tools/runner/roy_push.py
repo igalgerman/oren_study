@@ -7,7 +7,7 @@ with a decision brief (scope + revision, background, options incl. defer, trade-
 - Alarm (once per card) when a card has been open over ALARM_S and was not pushed.
 The push is not an approval: the answer stays in owner_q / the private code route. Watchdog hook: `tick()`.
 #3553 With the private owner channel each pushed card is also REGISTERED (`route_op`: an `approval_expect` op, key = the push id) so the owner's plain yes, relayed by the Dot as `ROY APPROVE <push id> "<his words>"`,
-can count (dot_approve.py: verified dot id, one use, 2 h limit, read-back, audit). Only a merge-OK card is registered for a plain Dot yes; a registration older than the 2 h limit while the card is still open on the same head is pushed and registered again with a fresh pid (the old pid is closed). A merge-OK card is registered with kind merge_ok, its PR head as ref and the action `merge PR <n> head <head>`; a head that moves closes the old push id.
+can count (dot_approve.py: verified dot id, one use, 2 h limit, read-back, audit). A merge-OK card is registered as class A, every other card without numbered options as class B (below); a registration older than the 2 h limit while the card is still open on the same head is pushed and registered again with a fresh pid (the old pid is closed). A merge-OK card is registered with kind merge_ok, its PR head as ref and the action `merge PR <n> head <head>`; a head that moves closes the old push id.
 Every other card (a KEEP question: money, keys, privacy, deletes) is never registered as class A (RED1 of the #3553 review). Owner decision 11 Dec 2026 (no console tap): such a card IS registered as
 class B (a hard stop), so his plain yes in the Dot counts on its own with the same rules; a card with numbered options stays console-only (a plain yes names no option)."""
 import hashlib, json, re, sys, time
@@ -54,7 +54,7 @@ def is_merge_card(c):
 def route_op(c, rev, pid):
     """#3553 -> the `approval_expect` op that registers this pushed card so the owner's plain yes through the Dot can count, or None (console only).
     Class A only for a card that is POSITIVELY class A: a merge-OK card with its exact PR head. An owner_q card carries no class or kind (a KEEP question is by definition a money / key /
-    privacy / delete / owner-only decision), so every other card is registered as class B (owner decision 11 Dec: a hard stop counts from the Dot on its own, no code), bound to this push id;
+    privacy / delete / owner-only decision), so every other card is registered as class B (#3553 Acceptance, OWNER DECISION 11 Dec line: a hard stop counts from the Dot on its own, no code), bound to this push id;
     a card with numbered options stays console-only."""
     if not is_merge_card(c):
         if OPTION_RE.search(f"{c.get('en') or ''} {c.get('text') or ''}"): return None
