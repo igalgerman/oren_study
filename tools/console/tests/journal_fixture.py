@@ -37,6 +37,28 @@ PCOFF = len(sys.argv) > 2 and sys.argv[2] == "pcoff"       # #3564 a PC that sle
 if PCOFF:
     import pc_down as PD
     PD._save([(NOW - 6 * 86400 + i * 3 * 3600, NOW - 6 * 86400 + i * 3 * 3600 + 1800) for i in range(25)], TMP)
+TL = "tl" in sys.argv[2:]             # #3407 the timeline: real `sample` events through the real writer, 15-min buckets counted back from B0 (k = how many buckets before the newest)
+if TL:
+    import pc_down as PD
+    B0 = NOW // 900 * 900
+    def smp(k, **v):
+        d = {"workers": 3, "allowed": 3, "can_start": 2, "waits_you": 1, "blocked": 4, "prs": 2, "merged": 0, "problems": 0, "why": "governor"}; d.update(v)
+        JE.record_sample(Path(TMP), B0 - k * 900 + (0 if k == 0 else 60), **d)
+    smp(0)                                                                         # all 3 allowed work
+    smp(1, workers=2, can_start=4, blocked=3, merged=2, waits_you=2)                # 2 of 3: one place free, two merges
+    smp(2, workers=0, can_start=0, blocked=5, why="none ready"); smp(3, workers=0, can_start=0, blocked=5, why="none ready")      # 30 min with no worker: nothing ready
+    smp(12, workers=1, problems=1, why="governor")                                  # a problem is open
+    smp(13, workers=0, allowed=0, why="governor")                                   # no worker allowed at all
+    PD._save([(B0 - 11 * 900, B0 - 3 * 900)], TMP)                                  # the PC was off for buckets 4..11: no samples there
+KINDS = "kinds" in sys.argv[2:]                              # #3408 one real event of each filter chip, written by the real code (merge, question, restart, a failed test, a PC that was off) and one kind with no template
+if KINDS:
+    B1 = NOW // 900 * 900
+    JE.on_stat(Path(TMP), 77, "pack", "merged", extra={"by": "runner"}, now=B1 - 900 + 300)                         # slot 1 before the newest quarter hour
+    JE.on_owner_question(Path(TMP), "win-1", "q-1", now=B1 - 2 * 900 + 100)                                          # slot 2
+    JE.on_restart(Path(TMP), "poller", "lanes", now=B1 - 2 * 900 + 400)                                              # slot 2
+    JE.on_stat(Path(TMP), 78, "pack", "test_fail", now=B1 - 3 * 900 + 50)                                             # slot 3: a failed test of ANOTHER task
+    J.append(source="runner", event="brand_new_kind", worker="w9", task=78, ts=B1 - 3 * 900 + 100, runs=TMP)         # slot 3: no template for it
+    J.append(source="watchdog", event="pc_down", severity="warn", ts=B1 - 5 * 900, runs=TMP, detail={"start": "10:00", "end": "10:21", "minutes": 21})
 rows = [{"n": 10, "title": "Running one", "state": "running", "prio": "P1", "blockers": []},
         {"n": 11, "title": "Ready one", "state": "ready", "prio": "P1", "blockers": []},
         {"n": 12, "title": "Waits for 11", "state": "waiting", "prio": "P2", "blockers": [11]},
