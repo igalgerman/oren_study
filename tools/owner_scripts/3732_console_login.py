@@ -50,7 +50,7 @@ def access_token():
     g = shutil.which("gcloud")
     if g:
         try:
-            r = subprocess.run([g, "auth", "print-access-token"], capture_output=True, text=True, timeout=30)
+            r = subprocess.run([g, "auth", "print-access-token"], capture_output=True, text=True, encoding="utf-8", timeout=30)
             if r.returncode == 0 and r.stdout.strip(): return r.stdout.strip()
         except Exception: pass
     try:
