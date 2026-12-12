@@ -42,9 +42,10 @@ assert br._realtime("dot", DATA + " again") == "dropped"
 assert len([s for s in r.sent if "NOT private" in s[1]]) == 1, "one alarm per channel"
 
 # one config line adds another private channel (by name or id); an unlisted channel drops data
-br, r = mk(listed=("factory-owner",)); assert br._realtime("news", DATA, prefix="<@U0OWNER01> ") != "dropped", "listed by name"
-br, r = mk(listed=(OWN,)); assert br._realtime("owner-ask", DATA) != "dropped", "listed by id"
-br, r = mk(listed=("factory-to-dot",)); assert br._realtime("owner-ask", DATA) == "dropped", "owner channel not listed"
+br, r = mk(listed=("factory-to-dot",)); assert br._realtime("dot", DATA) != "dropped", "listed by name"
+br, r = mk(listed=(TO,)); assert br._realtime("dot", DATA) != "dropped", "listed by id"
+br, r = mk(listed=("factory-owner",)); assert br._realtime("dot", DATA) == "dropped", "#3767 only the dot channel carries owner messages: listing the owner channel does not make the dot channel private"
+br, r = mk(listed=("factory-owner",)); assert br._dest("owner-ask") == "" and br._dest("news", "<@U0OWNER01> ") == "", "#3767 owner-ask and news have no channel of their own any more"
 
 # the public topic channels never get data
 br, r = mk(listed=("factory-to-dot", "factory-from-dot", "factory-owner")); assert br._realtime("inspector", DATA) == "dropped", "a topic (public) channel"

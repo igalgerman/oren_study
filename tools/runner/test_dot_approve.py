@@ -102,7 +102,7 @@ import re as _re, hashlib
 H_OLD = H
 OCH = "C0OWNERCH1"; ACT = "merge PR 123 head abc"; YES = "yes, merge PR 123 head abc"
 def mkc():
-    br, out, H = mk(); br.owner_channel = OCH; return br, out, H
+    br, out, H = mk(); br.owner_channel = OCH; br.approvals.code_post = lambda t: br.post(OCH, t); return br, out, H      # #3767 a test sink: the production code has NO private route for a code (the owner is not on Slack), so none is issued unless a route is set
 def code_of(out):
     m = [_re.search(r"code ([A-Z2-9]{8})\b", p[1]) for p in out.posted if p[0] == OCH]; return m[-1].group(1) if m and m[-1] else None
 def line(code, words, ts="9.1", user=DOT): return msg(f'ROY CODE {code} "{words}"', user=user, ts=ts)
@@ -141,6 +141,8 @@ assert [e for e in audit(H) if e["action"] == "dot_code" and e["result"] == "ref
 br.handle(line("ABCDEFGH", YES)); assert not counted(out)
 br, out, H = mk(); assert br.approvals.expect("q-noch1", "A", action=ACT) and not any(_re.search(r"[A-Z2-9]{8}", p[1]) for p in out.posted), "no private owner channel: no code anywhere else"
 assert br.approvals.s["q-noch1"]["state"] == "waiting", "the old route stays open"
+assert [e for e in audit(H) if e["action"] == "dot_code" and e["result"] == "refused" and "no private route" in e["why"]], "#3767 no code route: the refusal is audited with its reason"
+br, out, H = mk(); br.owner_channel = OCH; br.approvals.expect("q-noch2", "A", action=ACT); assert not [p for p in out.posted if p[0] == OCH] and "out:owner-code-no-route" in out.flags, "#3767 even with an owner channel id set, no code goes there (flagged, not silent)"
 br, out, H = mkc(); br.approvals.expect("q-code6", "A", text="Merge PR 123? Recommended: yes.", action=ACT)
 # a plain relay without a code is not an approval (words alone, wrong shape, the old APPROVE line on a code question)
 for i, t in enumerate([YES, 'ROY CODE "' + YES + '"', f'ROY CODE {code_of(out)} {YES}', 'ROY CODE abc "' + YES + '"']):
