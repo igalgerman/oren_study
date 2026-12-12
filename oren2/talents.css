@@ -599,3 +599,9 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 [data-state=na]{opacity:.55;animation:fshake .3s}
 @keyframes fshake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .rskill{margin:6px 0;font-size:20px}
+
+/* #3391 a short desktop window (fitNow in core.html adds html.fitshort): the world path shows only the section the kid is in; the other worlds and the rest of the path are one window-size away (full screen) */
+html.fitshort .wtrail:has(.pnode.cur) .wsec:not(:has(.pnode.cur)){display:none}
+html.fitshort .worlds{display:none}
+/* #3391 every button of the walked screens is at least 44 px high (the fit test, zoom rule) */
+.dmore,.bwnext,.pchip,.hintbtn,#sTeach button{min-height:44px;box-sizing:border-box}

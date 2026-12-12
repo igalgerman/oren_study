@@ -29,7 +29,7 @@ _tick = W.tick
 def tick():                                                # a tick + the threads it started (ai assessment, ...)
     _tick()
     for t in threading.enumerate():
-        if t is not threading.main_thread(): t.join(60)
+        if t is not threading.main_thread() and t.name != "pc_beater": t.join(60)   # #3651: the pc_beater loops forever
 def errors(): return [m for m in logs if "error" in m.lower() or "Error(" in m or "attribute" in m]
 
 # 1. every tick step, real modules: no exception, nothing logged as an error
