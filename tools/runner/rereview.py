@@ -8,7 +8,8 @@ import os, re, review_log
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a diff, nothing is read
 SHOW_STOPPERS = "wrong behaviour, data loss, secrets, privacy, money, a weakened gate, a broken test or a broken build"
 
-RULES = ("A NEW point blocks (RED) only if it is a show stopper: " + SHOW_STOPPERS + ". Anything else is a BLUE note.")
+RULES = ("Frozen scope (#3675, review round 2+): review only this delta plus the earlier blockers; a new finding on old code is a follow-up unless it is a verified level 1 (with evidence). "
+         "A NEW point blocks (rubric level 1-2) only if it is a show stopper: " + SHOW_STOPPERS + ". Anything else is level 3-5 and never blocks.")
 
 def compare_text(old, new, repo, points=""):
     """Prompt addition for a route that may call `gh api` (the cloud reviewer): re-review of `new` after the reviewed head `old` ('' = full review)."""

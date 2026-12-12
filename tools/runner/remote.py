@@ -507,7 +507,8 @@ def verdict_from(comments):
     for body in reversed(comments):
         hits = VERDICT.findall(body or "")
         if hits:
-            return hits[-1].strip(), body
+            try: import severity; return severity.normalize_verdict(hits[-1].strip(), body), body      # #3675: the verdict agrees with the 1-5 findings (3-5 never block)
+            except Exception: return hits[-1].strip(), body
     return "", ""
 
 def review_status(pr, run=sh, since=None, repo=None):
