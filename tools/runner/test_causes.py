@@ -87,3 +87,15 @@ print("test_causes OK")
 # the watchdog's conflict resolves carry a cause too (100% of fix events)
 import inspect, watchdog
 assert 'by="watchdog", cause="conflict"' in inspect.getsource(watchdog) and 'by="watchdog", cause="conflict"' in inspect.getsource(r), "watchdog resolve cause"
+
+# #3348: a blocked restart climbs a rung only after a model failure (fixture reasons, independent literals)
+for why in ("worker gave no RESULT line", "cloud worker silent 40 min (u); already auto-resumed 2 times", "reviewer gave no VERDICT line",
+            "reviewer still RED after 2 fix rounds; to the orchestrator", "worker said DONE but no open PR for #5 (lane/5)"):
+    assert C.block_kind(why) == "model", why
+for why in ("lane.sh failed twice (see run.log)", "busy", "deploy failed", "runner error: OSError(1)", "cannot check out lane/5",
+            "CI check failed: lint", "waiting for the owner merge-OK", "cannot start terminal x: lock held", ""):
+    assert C.block_kind(why) == "wait", why
+assert C.restart_rung("wait") == "wait" and C.restart_rung("model") == "model" and C.restart_rung("1") == "model" and C.restart_rung("") == "model"
+assert C.start_cause(2, ev("start", "blocked"), "blocked restart (model failure)") == "blocked"
+assert C.start_cause(2, ev("start", "blocked"), "blocked restart (kept rung: wait or infra)") == "blocked"
+print("ok block kind")
