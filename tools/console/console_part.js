@@ -95,6 +95,7 @@ async function consoleApi(req,env,u){
 /* #3405 the owner taps "עשיתי, לבדוק" on the console page: the same effect as the chat card's tap_todo (a to-do with a done check waits for the watchdog's check, one without is closed). Answer key; it is not an answer and writes no question. */
  if(p==='/api/console/todo-tap'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer: a to-do tap never loops on a key field */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
   const t=await conTapTodo(env,o.repo,o.key);
@@ -116,6 +117,7 @@ async function consoleApi(req,env,u){
   return J({pending:((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision,decided_at FROM pending_answers WHERE state='pending' ORDER BY at LIMIT 100").all()).results)||[]});}
  if(p==='/api/console/answer'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 the secret is missing on this site: no key can answer, so say that (not 403 'wrong key', which sends the owner pasting in a loop) */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key)||!conStr(o.answer,2000)||!conStr(o.via,30))return J({error:'bad request'},400);
   if(o.via!=='console'&&await env.DB.prepare('SELECT 1 AS x FROM merge_cards WHERE repo=? AND key=?').bind(o.repo,o.key).first())return J({error:'a merge card is answered only from the owner console'},403);/* #2869 */
@@ -170,6 +172,7 @@ async function consoleApi(req,env,u){
     Commands: mode fast|normal|save, freeze (stop), unfreeze (continue), undo (needs confirm:true = the page's second tap). There is no release command. */
  if(p==='/api/console/cmd'){
   if(!post)return J({error:'method'},405);
+  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer */
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conCmdOk(o))return J({error:'bad request'},400);
   if(o.cmd==='undo'&&o.confirm!==true)return J({error:'undo needs the second confirm'},400);
@@ -218,7 +221,7 @@ async function consoleApi(req,env,u){
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
    return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,events:v?v.events:[],workers:v?v.workers:null,lanes:v?v.lanes:null,
-    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,pc_off:v?(v.pc_off||[]):[],added});}
+    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,built_at:v?v.at:null,pc_off:v?(v.pc_off||[]):[],added});}
   if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
   const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
   if(t.corrects!=null&&!(await env.DB.prepare('SELECT 1 AS x FROM journal_adds WHERE id=?').bind(t.corrects).first()))return J({error:'bad request'},400);
@@ -694,9 +697,9 @@ function conJournalClean(o){conJWhy='';
    if(!['issue','pr'].includes(i.k)||!sx(i.t,80)||!['open','closed','merged'].includes(i.st)||!arr(i.lb,5)||!i.lb.every(x=>sx(x,30))||!nn(i.u)||!nn(i.r))return conJW('items.fields');
    li.push({n:i.n,k:i.k,t:i.t,st:i.st,lb:i.lb,u:i.u,r:i.r,f:i.f});}
   out.items={at:it.at==null?null:it.at,list:li};}
- /* #3402 the sample buckets: 24 h in 15-min buckets (96) and 7 days in hourly buckets (168); a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag], null = no data. Optional (an older push has none). */
+ /* #3402 the sample buckets: 24 h in 15-min buckets (96) and 7 days in hourly buckets (168); a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag] + (#3407) [most waiting for you, the why word of the last sample] (7 or 9 values), null = no data. Optional (an older push has none). */
  for(const [k,max] of [['day',96],['week',168]]){const a=o[k];if(a==null)continue;
-  if(!arr(a,max)||!a.every(b=>Array.isArray(b)&&b.length===7&&b.slice(0,5).every(x=>x==null||nn(x))&&(b[5]==null||b[5]===0||b[5]===1)&&(b[6]===0||b[6]===1)))return conJW('buckets.'+k);
+  if(!arr(a,max)||!a.every(b=>Array.isArray(b)&&(b.length===7||b.length===9)&&b.slice(0,5).every(x=>x==null||nn(x))&&(b[5]==null||b[5]===0||b[5]===1)&&(b[6]===0||b[6]===1)&&(b.length===7||((b[7]==null||nn(b[7]))&&(b[8]==null||(typeof b[8]==='string'&&b[8].length<=20))))))return conJW('buckets.'+k);
   out[k]=a.map(b=>b.slice());}
  /* #3564 the gaps the PC was off (the last 7 days): [{from,to,label:'PC off'}], at most 20; the page draws them as one 'PC off' block, not as empty buckets. Optional. */
  if(o.pc_off!=null){if(!arr(o.pc_off,20)||!o.pc_off.every(g=>g&&nn(g.from)&&nn(g.to)&&g.to>=g.from&&g.label==='PC off'))return conJW('pc_off');out.pc_off=o.pc_off.map(g=>({from:g.from,to:g.to,label:'PC off'}));}

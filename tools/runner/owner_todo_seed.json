@@ -540,5 +540,16 @@
   ],
   "check": "main-has:CLAUDE.md=#3295",
   "kind": "step"
+ },
+ {
+  "slug": "claude-md-privacy-merge-3290",
+  "project": "infra",
+  "issue": 3290,
+  "title_he": "לעדכן ב-CLAUDE.md: פרטיות הילד אינה סיבה לאישור מיזוג שלך (הסקריפט מוכן)",
+  "steps_he": [
+   "להריץ: python3 tools/owner_scripts/3290_claude_privacy_not_merge_reason.py --check ואז בלי --check"
+  ],
+  "check": "main-has:CLAUDE.md=#3290",
+  "kind": "step"
  }
 ]

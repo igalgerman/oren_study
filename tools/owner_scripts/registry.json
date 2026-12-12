@@ -402,6 +402,15 @@
    "note": "point of no return, deletes secrets; never auto-run; #3366"
   },
   {
+   "id": "3572",
+   "file": "3572_archive_cmd.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-11T21:40:00Z",
+   "note": "no scripted archive way exists on the PC yet: run it only once a command that archives a session exists"
+  },
+  {
    "id": "3586",
    "file": "3586_console_sign_key.py",
    "status": "pending",

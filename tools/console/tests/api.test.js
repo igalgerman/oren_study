@@ -185,6 +185,7 @@ const path = require('path');
       { const T2 = { ...tenv, CONSOLE_ANSWER_KEY: 'ak' }, tp = (o, k) => w('/api/console/todo-tap', { method: 'POST', headers: { 'x-console-key': k === undefined ? 'ak' : k }, body: JSON.stringify(o) }, T2);
         await td('todo', row('tp1')); await td('todo', row('tp2', { check: 'secret:X' })); const nq0 = sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n;
         ok('#3405 todo-tap: no key, the read key or the push key is refused, nothing changes', (await tp({ repo: 'igalgerman/a', key: 'tp1' }, '')).status === 403 && (await tp({ repo: 'igalgerman/a', key: 'tp1' }, 'rk')).status === 403 && (await tp({ repo: 'igalgerman/a', key: 'tp1' }, 'pk')).status === 403 && sq.prepare("SELECT status s FROM todos WHERE key='tp1'").get().s === 'open');
+        ok('#3589 todo-tap: the answer secret not set on the site -> 503 for any key (never 403), the to-do stays open', (await w('/api/console/todo-tap', { method: 'POST', headers: { 'x-console-key': 'ak' }, body: JSON.stringify({ repo: 'igalgerman/a', key: 'tp1' }) }, tenv)).status === 503 && (await w('/api/console/todo-tap', { method: 'POST', headers: { 'x-console-key': '' }, body: JSON.stringify({ repo: 'igalgerman/a', key: 'tp1' }) }, tenv)).status === 503 && sq.prepare("SELECT status s FROM todos WHERE key='tp1'").get().s === 'open');
         ok('#3405 todo-tap: a GET and a bad body are refused', (await w('/api/console/todo-tap', { headers: { 'x-console-key': 'ak' } }, T2)).status === 405 && (await tp({ repo: 'bad repo', key: 'tp1' })).status === 400);
         ok('#3405 todo-tap: a step with no check closes at once (done_by owner)', (await (await tp({ repo: 'igalgerman/a', key: 'tp1' })).json()).checking === false && JSON.stringify(sq.prepare("SELECT status,done_by FROM todos WHERE key='tp1'").get()) === '{"status":"done","done_by":"owner"}');
         ok('#3405 todo-tap: a step with a check stays open and waits for it (tap_at set, missing cleared)', (await (await tp({ repo: 'igalgerman/a', key: 'tp2' })).json()).checking === true && sq.prepare("SELECT status,tap_at t,missing m FROM todos WHERE key='tp2'").get().status === 'open' && sq.prepare("SELECT tap_at t FROM todos WHERE key='tp2'").get().t > 0);
@@ -461,6 +462,13 @@ const path = require('path');
         await jp(jrow);
         { const pj = JV(); pj.pc_off = [{ from: 1799900000, to: 1799914400, label: 'PC off' }]; await jp(pj);
           const got = await (await J('jr')).json(); ok('journal api #3564: GET /api/console/journal serves pc_off (the gap), [] when none was pushed', got.pc_off.length === 1 && got.pc_off[0].label === 'PC off' && got.pc_off[0].to === 1799914400);
+        { const pj = JV(); pj.day = [[3, 3, 1, 0, 0, 0, 0, 2, 'paused']]; pj.week = [[null, null, null, null, null, null, 1, null, null]]; await jp(pj);
+          const got = await (await J('jr')).json();
+          ok('journal api #3407: a 9-value bucket (waits for you, why) is stored and served with the time the buckets were built (built_at)', got.day[0][7] === 2 && got.day[0][8] === 'paused' && got.week[0][8] === null && got.built_at === 1800000000, JSON.stringify([got.day, got.built_at]));
+          const bad = async f => { const x = JV(); f(x); return (await jp(x)).status; };
+          ok('journal api #3407: bad extra bucket values are refused (a negative waits count, a long or non-text why, 8 values)', (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, -1, 'a']]; })) === 400 && (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, 1, 'x'.repeat(21)]]; })) === 400
+            && (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, 1, 5]]; })) === 400 && (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, 1]]; })) === 400);
+          await jp(JV()); ok('journal api #3407: no buckets pushed = day and week null, built_at still served', (await (await J('jr')).json()).day === null); await jp(jrow); }
           await jp(JV()); ok('journal api #3564: no pc_off pushed = an empty list', (await (await J('jr')).json()).pc_off.length === 0); await jp(jrow); }
         // deny by default: no key configured, no key sent, a wrong key, another key: nothing is read and nothing is stored
         const noKeys = { ...senv };
@@ -629,6 +637,11 @@ const path = require('path');
         && (await badNow({ ...NOW, counts: { ...NOW.counts, running: -1 } })) === 400);
       const cmd = (o, k, m) => w('/api/console/cmd', { method: m || 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, { ...senv, CONSOLE_ANSWER_KEY: 'ak' });
       const cmds = k => w('/api/console/cmds', { headers: { 'x-console-key': k } }, senv);
+      { const nos = (u, o, k) => w('/api/console/' + u, { method: 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, senv);   // senv: no CONSOLE_ANSWER_KEY (production oren-game today)
+        const before = sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n, cb = sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n;
+        const r1 = await nos('answer', { repo: 'o/r', key: 'k1', answer: 'yes', via: 'console' }, 'any'), r2 = await nos('answer', { repo: 'o/r', key: 'k1', answer: 'yes', via: 'console' }, ''), r3 = await nos('cmd', { cmd: 'freeze' }, 'ak');
+        ok('#3589 answer secret not set on the site: /answer and /cmd say 503 "answer key not set on server" for any key (never 403 "wrong key"), nothing is written',
+          r1.status === 503 && r2.status === 503 && r3.status === 503 && (await r1.json()).error === 'answer key not set on server' && sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n === before && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === cb); }
       ok('cmd api: only the answer key queues (not push, not read, not none)', (await cmd({ cmd: 'freeze' }, 'pk')).status === 403 && (await cmd({ cmd: 'freeze' }, 'rk')).status === 403 && (await cmd({ cmd: 'freeze' }, '')).status === 403 && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === 0);
       ok('cmd api: mode fast|normal|save, freeze, unfreeze are queued', (await (await cmd({ cmd: 'mode', arg: 'fast' }, 'ak')).json()).queued === true && (await cmd({ cmd: 'freeze' }, 'ak')).status === 200 && (await cmd({ cmd: 'unfreeze' }, 'ak')).status === 200 && (await cmd({ cmd: 'mode', arg: 'save' }, 'ak')).status === 200);
       ok('cmd api: the same command queued twice is one row', (await (await cmd({ cmd: 'freeze' }, 'ak')).json()).queued === false && sq.prepare("SELECT COUNT(*) n FROM console_cmds WHERE cmd='freeze'").get().n === 1);
