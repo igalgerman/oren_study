@@ -61,6 +61,8 @@
   "pc_down_tick": 0,
   "journal_view_tick": 0,
   "lane_count_tick": 0,
+  "tile_age_tick": 0,
+  "usage_read_tick": 0,
   "live_check_tick": 0,
   "login_probe_tick": 0,
   "lock_tick": 0,
