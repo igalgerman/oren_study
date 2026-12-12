@@ -31,14 +31,15 @@ on_branch = g(t / "origin.git", "show", f"{S.BRANCH}:CLAUDE.md")
 assert "#3295" in on_branch and S.OLD not in on_branch and on_branch.startswith("# rules\n")
 assert "#3295" not in g(t / "origin.git", "show", "main:CLAUDE.md")                  # main changes only by the PR merge
 assert not (t / "tmp1" / "wt").exists()                                                      # temporary worktree removed
-# a second run: the branch exists -> nothing changed
-assert S.main(w, open_pr=lambda root: prs.append(root) or 0, tmp=t / "tmp2") == 1 and len(prs) == 1
+# a second run: the branch exists -> the next free name, the first branch stays
+assert S.main(w, open_pr=lambda root: prs.append(root) or 0, tmp=t / "tmp2") == 0 and len(prs) == 2
+assert S.BRANCH in g(t / "origin.git", "branch") and S.BRANCH + "-2" in g(t / "origin.git", "branch")
 # merged on main -> 'already on main'
 g(t / "origin.git", "update-ref", "refs/heads/main", f"refs/heads/{S.BRANCH}")
-assert S.main(w, open_pr=lambda root: prs.append(root) or 0, tmp=t / "tmp3") == 0 and len(prs) == 1
+assert S.main(w, open_pr=lambda root: prs.append(root) or 0, tmp=t / "tmp3") == 0 and len(prs) == 2
 # the expected line is not there -> nothing changed, no branch
 t2, w2 = setup("# rules\nsomething else\n")
-assert S.main(w2, open_pr=lambda root: prs.append(root) or 0, tmp=t2 / "tmp") == 1 and len(prs) == 1
+assert S.main(w2, open_pr=lambda root: prs.append(root) or 0, tmp=t2 / "tmp") == 1 and len(prs) == 2
 assert S.BRANCH not in g(t2 / "origin.git", "branch")
 # opening the PR failed -> says what to undo (2)
 t3, w3 = setup("# rules\n" + LINE)
@@ -49,13 +50,17 @@ main_text = subprocess.run(["git", "show", "origin/main:CLAUDE.md"], cwd=root, c
 if S.OLD in main_text:
     new_text = main_text.replace(S.OLD, S.NEW)
     cap = re.search(r'\("CLAUDE.md", (\d+)\)', (HERE / "runner" / "startup.py").read_text(encoding="utf-8")).group(1)
-    assert len(new_text) <= int(cap), (len(new_text), cap)
-for word in ("merge system", "money", "keys", "deletes", "Opus review", "#3295"): assert word in S.NEW, word
-# an old branch (PR 3506, long text) exists -> exit 1 and says how to close it first; --check changes nothing
+    assert len(new_text) <= int(cap) - 30, (len(new_text), cap)   # margin >= 30 chars
+    assert "merge-system PR after its Opus review (#3295)" in new_text
+    assert new_text.replace(S.NEW, S.OLD) == main_text   # ONLY the one asked phrase changed: every other Owner-load sentence and the KEEP list stay as on main
+# an old branch exists (older try, PR 3506) -> the script uses the next free name itself (no manual steps), deletes nothing; --check changes nothing
 t4, w4 = setup("# rules\n" + LINE)
 g(w4, "checkout", "-q", "-b", S.BRANCH); g(w4, "push", "-q", "-u", "origin", S.BRANCH); g(w4, "checkout", "-q", "main")
 import io, contextlib
 buf = io.StringIO()
-with contextlib.redirect_stdout(buf): assert S.main(w4, open_pr=lambda r: 1, tmp=t4 / "tmp", check=True) == 1
-assert "close" in buf.getvalue().lower() and "--delete" in buf.getvalue()
+with contextlib.redirect_stdout(buf): assert S.main(w4, open_pr=lambda r: 1, tmp=t4 / "tmp", check=True) == 0
+assert "-2" in buf.getvalue() and "Nothing is deleted" in buf.getvalue()
+assert S.BRANCH in g(t4 / "origin.git", "branch")
+assert S.main(w4, open_pr=lambda r: 0, tmp=t4 / "tmp2") == 0
+assert S.BRANCH + "-2" in g(t4 / "origin.git", "branch") and S.BRANCH in g(t4 / "origin.git", "branch")
 print("ok #3295 owner script")

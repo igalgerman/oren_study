@@ -535,46 +535,10 @@
   "issue": 3295,
   "title_he": "לעדכן את כלל עומס הבעלים ב-CLAUDE.md (אישור מיזוג שלך רק על כסף, מפתחות, מחיקות ומנגנון המיזוג)",
   "steps_he": [
-   "להריץ שוב: python3 tools/owner_scripts/3295_owner_load.py --check ואז בלי --check (אם כתוב שהענף קיים: קודם לסגור את PR 3506 ב-GitHub ולהריץ git push origin --delete owner/3295-claude-md)",
+   "להריץ שוב: python3 tools/owner_scripts/3295_owner_load.py --check ואז בלי --check",
    "ללחוץ Merge על ה-PR החדש"
   ],
   "check": "main-has:CLAUDE.md=#3295",
-  "kind": "step"
- },
- {
-  "slug": "claude-md-privacy-3290",
-  "project": "infra",
-  "issue": 3290,
-  "title_he": "לעדכן את CLAUDE.md: פרטיות הילד איננה סיבה לאישור מיזוג שלך",
-  "steps_he": [
-   "להריץ: python3 tools/owner_scripts/3290_claude_privacy_not_merge_reason.py --check ואז בלי --check (הסקריפט מקצר מעט ניסוח קרוב כדי שהקובץ לא יחרוג ממגבלת הגודל)",
-   "לעשות commit לקבצים שהשתנו ב-PR ולמזג"
-  ],
-  "check": "main-has:CLAUDE.md=(#3290)",
-  "kind": "step"
- },
- {
-  "slug": "talk-rule-3205",
-  "project": "infra",
-  "issue": 3205,
-  "title_he": "להוסיף את כלל השיחה (Talk rule) לקבצי התפקידים",
-  "steps_he": [
-   "להריץ: python3 tools/owner_scripts/talk_rule.py --check ואז בלי --check (הסקריפט מקצר מעט ניסוח קרוב כדי שהקובץ לא יחרוג ממגבלת הגודל)",
-   "לעשות commit לקבצים שהשתנו ב-PR ולמזג"
-  ],
-  "check": "main-has:CLAUDE.md=Talk rule (owner 9 Dec 2026)",
-  "kind": "step"
- },
- {
-  "slug": "wake-rule-2885",
-  "project": "infra",
-  "issue": 2885,
-  "title_he": "להוסיף את כלל ההערה (מתי להעיר סוכן) ל-FLOW.md",
-  "steps_he": [
-   "להריץ: python3 tools/owner_scripts/2885_wake_rule_text.py --check ואז בלי --check (הסקריפט מקצר מעט ניסוח קרוב כדי שהקובץ לא יחרוג ממגבלת הגודל)",
-   "לעשות commit לקבצים שהשתנו ב-PR ולמזג"
-  ],
-  "check": "main-has:FLOW.md=## When to wake an agent",
   "kind": "step"
  }
 ]

@@ -260,6 +260,25 @@ with contextlib.redirect_stdout(out): rc = OQ.main(["gate", "#64"])
 assert rc == 0 and "OPEN" in out.getvalue(), out.getvalue()
 assert OQ.merge_state(64, [], [{"body": gb, "reactionGroups": []}]) == "closed", "#630+#636: an unanswered --gates 64 question gates the merge"
 assert OQ.merge_state(64, [{"body": OQ.answer_body(GK, "approve")}], [{"body": gb, "reactionGroups": []}]) == "open"
+# #3520: an unanswered merge-OK card of an OLD head must not close the gate once the approver approved the current head
+_MK = "5" * 12; _H = "a" * 40
+_mok = {"body": OQ.body(_MK, "remote-64", "merge-ok card", gates=[64]) + f"\nmerge-ok PR #9 head {_H}", "reactionGroups": []}
+assert OQ.merge_state(64, [], [_mok]) == "closed", "default: an unanswered merge-ok card still closes the gate"
+_OLD = "b" * 40; _mold = {"body": OQ.body(_MK, "remote-64", "merge-ok card", gates=[64]) + f"\nmerge-ok PR #9 head {_OLD}", "reactionGroups": []}
+_mk2 = "6" * 12; _mother = {"body": OQ.body(_mk2, "remote-64", "merge-ok card", gates=[64]) + f"\nmerge-ok PR #8 head {_OLD}", "reactionGroups": []}
+_MO = __import__("merge_ok"); _carry = _MO.carry_map; _MO.carry_map = lambda: {}
+assert OQ.merge_state(64, [], [_mold], approver_ok=True, pr=9, head=_H) == "none", "#3520: older head of the same PR, unanswered: no gate"
+assert OQ.merge_state(64, [], [_mok], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an unanswered card of the CURRENT head still blocks"
+assert OQ.merge_state(64, [], [_mold], approver_ok=True) == "closed", "#3520: no pr/head given: nothing is ignored"
+assert OQ.merge_state(64, [], [_mother], approver_ok=True, pr=9, head=_H) == "closed", "#3520: a card of ANOTHER PR is never ignored"
+assert OQ.merge_state(64, [{"body": OQ.answer_body(_MK, "לא")}], [_mold], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an owner no on the old card still refuses"
+assert OQ.merge_state(64, [], [_mold, {"body": gb, "reactionGroups": []}], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an open non-merge owner question still refuses"
+_MO.carry_map = lambda: {f"9:{_H}": _OLD}
+assert OQ.merge_state(64, [], [_mold], approver_ok=True, pr=9, head=_H) == "closed", "#3520: a card of a head carried forward to this head is no old head: it blocks"
+_MO.carry_map = _carry
+assert OQ.merge_state(64, [], [_mold, _mok], approver_ok=True, pr=9, head=_H) == "closed", "#3520: new head: old card ignored but the new head's card gates"
+assert OQ.merge_state(64, [], [_mok], pr=9, head=_H) == "closed", "default (no approver): unchanged"
+assert "merge_ok" in open(OQ.__file__, encoding="utf-8").read() and "MERGE_MARK_RE" not in open(OQ.__file__, encoding="utf-8").read(), "#3520: one marker regex (merge_ok.MARK_RE)"
 print("ok owner_q #630 gate opens on an answered question that gates #n, whatever its window")
 
 # #696 every owner question is Hebrew and whole: an English text gets a short Hebrew version (the English original stays
@@ -1239,3 +1258,49 @@ print("ok owner_q #3278 atomic save and unreadable state")
 import alerts as _al
 _got = []; assert _al._raise_alarm("owner-q-state-unreadable", "owner_q", "x", path=tmp / "alerts_3278.json", inspector=lambda t: _got.append(t) or 0, tell=lambda t: (_ for _ in ()).throw(AssertionError("must not wake the orchestrator"))) == "inspector" and len(_got) == 1, "#3278: the alarm reaches the inspector only"
 print("ok owner_q #3278 alarm route")
+
+# #3607: `notgate KEY "reason"` marks a card as not a gate card: a refusal on it no longer closes the gates it links to
+_NK = OQ.key_of("remote-3305", "QUESTION: delete old revisions?")
+_nq = {"body": OQ.body(_NK, "remote-3305", "QUESTION: delete old revisions?", gates=[3305]), "reactionGroups": []}
+_nrec = {"body": OQ.answer_body(_NK, "לא, עזוב"), "author": {"login": "oren-study-bot"}}
+_ng = {"body": OQ.notgate_body(_NK, "delete-old-revisions question, not a merge card"), "author": {"login": "oren-study-bot"}}
+assert OQ.merge_state(3305, [_nrec], [_nq]) == "closed", "#3607: a normal refusal still closes the gate"
+assert OQ.gate(3305, [_nrec], [_nq]) == ["לא, עזוב"]
+assert OQ.merge_state(3305, [_nrec], [_nq, _ng]) == "none", "#3607: a refusal on a not-gate card leaves the gate as if the card did not exist"
+assert OQ.gate(3305, [_nrec], [_nq, _ng]) == [], "#3607: the answer stays on the card as history but counts for no gate"
+assert OQ.merge_state(3305, [], [_nq, _ng]) == "none"
+_nother = OQ.key_of("remote-3305", "QUESTION: merge ok?")
+_nq2 = {"body": OQ.body(_nother, "remote-3305", "QUESTION: merge ok?", gates=[3305]), "reactionGroups": []}
+assert OQ.merge_state(3305, [_nrec, {"body": OQ.answer_body(_nother, "כן")}], [_nq, _nq2, _ng]) == "open", "#3607: another card of the gate still counts"
+assert OQ.merge_state(3305, [_nrec], [_nq, {**_ng, "author": {"login": "someone"}}]) == "closed", "#3607: only the App bot's record counts"
+assert "delete-old-revisions" in _ng["body"] and "NOTGATE" in _ng["body"]
+# the command: unknown key -> exit 2; known key -> a visible record posted as the App
+_gn = FakeGH(); _in = OQ.find_issue(_gn); _gn.issues.setdefault(_in, {"title": OQ.TITLE, "comments": []})
+_gn.issues[_in]["comments"].append({"body": _nq["body"], "reactionGroups": []})
+assert OQ.mark_notgate("0" * 12, "r", gh=_gn) is None, "#3607: an unknown key is refused"
+assert OQ.mark_notgate(_NK, "r", gh=_gn) is True and "NOTGATE owner-q:" + _NK in _gn.issues[_in]["comments"][-1]["body"]
+_o = _Out()
+with contextlib.redirect_stdout(_o): assert OQ.main(["notgate", "0" * 12, "r"]) == 2 and OQ.main(["notgate", "bad"]) == 2 and OQ.main(["notgate", _NK, " "]) == 2
+# #3607: a merge-ok card and an approver-reject card are real gates: NOTGATE is refused and, if one exists anyway, ignored
+import merge_ok as _MO
+for _txt in (_MO.question(3585, "a" * 40, "t", "VERDICT: PASS", "o/r"), _MO.question(3585, "a" * 40, "t", "VERDICT: PASS", "o/r", _MO.WHY_REJECTED)):
+    _pk = OQ.key_of("remote-3305", _txt)
+    _pq = {"body": OQ.body(_pk, "remote-3305", _txt, gates=[3305]), "reactionGroups": []}
+    _png = {"body": OQ.notgate_body(_pk, "x"), "author": {"login": "oren-study-bot"}}
+    _pr = {"body": OQ.answer_body(_pk, "לא"), "author": {"login": "oren-study-bot"}}
+    assert _pk not in OQ.notgate_keys([_pq, _png]), "#3607: NOTGATE ignored on a protected card"
+    assert OQ.merge_state(3305, [_pr], [_pq, _png]) == "closed" and OQ.gate(3305, [_pr], [_pq, _png]) == ["לא"], "#3607: the refusal still closes the gate"
+    _gp = FakeGH(); _ip = OQ.find_issue(_gp); _gp.issues.setdefault(_ip, {"title": OQ.TITLE, "comments": []}); _gp.issues[_ip]["comments"].append({"body": _pq["body"], "reactionGroups": []})
+    assert OQ.mark_notgate(_pk, "r", gh=_gp) is None and len(_gp.issues[_ip]["comments"]) == 1, "#3607: mark_notgate refuses a protected card and writes nothing"
+print("ok owner_q #3607 notgate")
+# #3671: gate() with a merge card and an answered card in the comments must not crash (is_protected_card used a removed name)
+_mt = _MO.question(3585, "b" * 40, "t", "VERDICT: PASS", "o/r")
+_mk = OQ.key_of("remote-3671", _mt)
+_mc = {"body": OQ.body(_mk, "remote-3671", _mt, gates=[3671]), "reactionGroups": []}
+_ak = OQ.key_of("remote-3671", "QUESTION: other?")
+_ac = {"body": OQ.body(_ak, "remote-3671", "QUESTION: other?", gates=[3671]), "reactionGroups": []}
+_ar = {"body": OQ.answer_body(_ak, "כן"), "author": {"login": "oren-study-bot"}}
+assert OQ.is_protected_card(_mt) and not OQ.is_protected_card("QUESTION: other?")
+assert OQ.gate(3671, [_ar], [_mc, _ac]) == ["כן"], "#3671: gate() works with a merge card and an answered card"
+assert OQ.merge_state(3671, [_ar], [_mc, _ac]) in ("open", "closed", "none")
+print("ok owner_q #3671 gate with merge card")

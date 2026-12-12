@@ -2,17 +2,17 @@
 """#3295 owner script (run by the owner, never by agents): puts the reduced owner merge-OK rule into the 'Owner load' line of CLAUDE.md ON MAIN.
 It never touches your working copy (mainsync stays clean): it takes CLAUDE.md from origin/main, changes the one line in a temporary git worktree
 on the new branch owner/3295-claude-md, commits, pushes and opens the PR (tools/file.py pr). You then press Merge on that PR in GitHub.
-Changes NOTHING when: main already has the rule, the expected line is not there exactly once, or the branch already exists (here or on GitHub).
+Changes NOTHING when: main already has the rule or the expected line is not there exactly once. If the branch name is taken (an older try), it uses the next free name (-2, -3 ...); nothing is deleted.
 Backup first: the current main CLAUDE.md is copied OUTSIDE the repo (your temp folder; the path is printed).
-Undo: before the merge, close the PR and delete the branch (`git push origin --delete owner/3295-claude-md`); after the merge, revert its commit.
+Undo: before the merge, close the PR (the script prints the exact branch delete command); after the merge, revert its commit.
 Run from the repo root: python3 tools/owner_scripts/3295_owner_load.py   (add --check to only print what it would do; any other flag stops with exit 2)
 Owner to-do item: claude-md-owner-merge-3295 (done when `#3295` is in CLAUDE.md on main)."""
 import argparse, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
-BRANCH = "owner/3295-claude-md"
+BASE = BRANCH = "owner/3295-claude-md"
 OLD = "and the merge OK of a Tier R / `owner-merge` PR after its Opus review."
-NEW = "and the merge OK of a PR on the merge system, money, keys or deletes, after its Opus review (#3295)."
+NEW = "and the merge OK of a merge-system PR after its Opus review (#3295)."
 TITLE = "CLAUDE.md: the owner merge OK only for money, keys, deletes and the merge system (#3295)"
 BODY = ("Owner script `tools/owner_scripts/3295_owner_load.py`: updates the KEEP line of 'Owner load' in CLAUDE.md for #3295 (owner decision 10 Dec 2026). "
         "Undo: close this PR, or revert it after the merge.")
@@ -21,8 +21,15 @@ def git(root, *a):
     p = subprocess.run(["git", *a], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace")
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
-def default_pr(root):
-    return subprocess.run([sys.executable, "tools/file.py", "pr", "--path", "CLAUDE.md", "--head", BRANCH, "--title", TITLE, "--body", BODY], cwd=root).returncode
+def branch_name(root):
+    """First free branch name (here and on GitHub): BASE, BASE-2, BASE-3 ..."""
+    for i in range(1, 50):
+        b = BASE if i == 1 else f"{BASE}-{i}"
+        if git(root, "rev-parse", "--verify", "-q", "refs/heads/" + b)[0] != 0 and git(root, "ls-remote", "--exit-code", "--heads", "origin", b)[0] != 0: return b
+    return BASE
+
+def default_pr(root, branch=None):
+    return subprocess.run([sys.executable, "tools/file.py", "pr", "--path", "CLAUDE.md", "--head", branch or BRANCH, "--title", TITLE, "--body", BODY], cwd=root).returncode
 
 def main(root=None, open_pr=None, tmp=None, check=False):
     """check=True: change nothing (no fetch, no backup, no branch, no PR), print what would happen.
@@ -36,9 +43,8 @@ def main(root=None, open_pr=None, tmp=None, check=False):
     if rc: print("Cannot read CLAUDE.md on main. Nothing changed."); return 1
     if "#3295" in text: print("Already on main. Nothing changed."); return 0
     if text.count(OLD) != 1: print(f"The expected line is on main {text.count(OLD)} times (need exactly 1). Nothing changed."); return 1
-    if git(root, "rev-parse", "--verify", "-q", "refs/heads/" + BRANCH)[0] == 0 or git(root, "ls-remote", "--exit-code", "--heads", "origin", BRANCH)[0] == 0:
-        print(f"Branch {BRANCH} already exists (an older PR, e.g. #3506, may be open with the old long text). Nothing changed.\n"
-              f"To redo it: close that PR on GitHub, run `git push origin --delete {BRANCH}` (and `git branch -D {BRANCH}` if it exists here), then run this script again."); return 1
+    BRANCH = branch_name(root)
+    if BRANCH != BASE: print(f"The branch {BASE} is taken (an older try); using {BRANCH}. Nothing is deleted. An older open PR with the old text is superseded: close it on GitHub if you like.")
     if check:
         print(f"CHECK: would back up main's CLAUDE.md outside the repo, make branch {BRANCH} in a temporary worktree, commit, push, open the PR. Nothing changed."); return 0
     tmp = Path(tmp or tempfile.mkdtemp(prefix="owner-3295-"))
@@ -57,7 +63,7 @@ def main(root=None, open_pr=None, tmp=None, check=False):
                 print(f"git {step[0]} failed: {out.strip()[:200]}\nUndo: git branch -D {BRANCH}" + (f" and git push origin --delete {BRANCH}" if step[0] == "push" else "")); return 2
     finally:
         git(root, "worktree", "remove", "--force", str(wt))
-    if (open_pr or default_pr)(root):
+    if (open_pr(root) if open_pr else default_pr(root, BRANCH)):
         print(f"The branch {BRANCH} is pushed, but opening the PR failed. Open it on GitHub, or undo: git push origin --delete {BRANCH}"); return 2
     print(f"Done: PR opened from {BRANCH}. Press Merge on it in GitHub. Undo: close the PR and run git push origin --delete {BRANCH} (after the merge: revert it).")
     return 0

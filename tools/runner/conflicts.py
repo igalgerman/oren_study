@@ -88,13 +88,15 @@ def _load(path):
 def list_prs(gh):
     return pr_list.read(gh, FIELDS)                                    # #3274: a refused (too large) read retries on the small form; None = unreadable
 
-def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None):
+def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None, read_prs=None):
     """One pass. passed_of(issue numbers) -> set with a review PASS; start(action) -> True when the resolve run started;
     say(text) tells the orchestrator. A gh error does nothing.
     #1376: game = the GAME repo name and in_repo(repo) = the context that sends `gh pr ...` to it: its open PRs are listed too
     (marked with `repo`), a GAME list that fails leaves the INFRA PRs alone."""
-    prs = list_prs(gh)
+    prs = read_prs() if read_prs else list_prs(gh)     # #3632: read_prs = the watchdog's one PR snapshot of this loop (no own list + per-PR reads)
     if prs is None: return []
+    prs = [dict(p) for p in prs]
+    all_prs = prs if read_prs and all("files" in p for p in prs) else None      # INFRA PRs with files: the churn read needs no second list
     if game and in_repo:
         with in_repo(game): gp = list_prs(gh)
         prs += [{**p, "repo": game} for p in gp or []]
@@ -109,7 +111,7 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
         if a["do"] == "start":
             try:                                                           # #2052: why it conflicted (the daily CONFLICTS line)
                 import churn
-                lst = pr_list.read(gh, "number,files")   # not in FIELDS: keeps the cached read exact (#3274: small form when refused)
+                lst = [{"number": q["number"], "files": q.get("files") or []} for q in all_prs] if all_prs is not None else pr_list.read(gh, "number,files")   # #3632: files come with the snapshot; else a read (#3274: small form when refused)
                 fl = [{"number": o["number"], "files": [f.get("path") for f in o.get("files") or []]} for o in lst] if lst is not None else []
                 me = next((o for o in fl if o["number"] == a["pr"]), None)
                 if me is not None and not a.get("repo"): churn.record(a["pr"], churn.cause_of(me, fl), files=churn.shared_files(me, fl))

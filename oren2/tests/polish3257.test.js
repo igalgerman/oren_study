@@ -10,7 +10,8 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   const line = core.split('\n').find(l => l.includes('save.mixIntro=1')) || '';
   ok('#1325 comment sits on the mix line, the #1565 comment on the mixIntro line', !/mixIntro=1;[^\n]*#1325/.test(line) && /save\.mix=m;\}[^\n]*#1325/.test(core.split('\n').find(l => l.includes('STORYMIX.merge')) + '') );
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } });
-  await ctx.addInitScript(() => { try { if (!sessionStorage.getItem('p3257')) { localStorage.clear(); sessionStorage.setItem('p3257', '1'); } } catch (e) {} window.__fast = true; window.__noFamily = true; window.__mixIntro = true; });
+  /* a new context starts with empty storage; clearing it from an init script on every load (guarded by sessionStorage) sometimes ran again after the reload (a flake, #3391) */
+  await ctx.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.__mixIntro = true; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.dismiss());
   const boot = async () => { await p.goto(L.URL); await p.waitForFunction(() => window.TAL && window.OREN, null, { timeout: 20000 }); await L.noCoach(p); };
   await boot();

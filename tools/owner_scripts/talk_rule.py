@@ -19,7 +19,8 @@ LINE = "- Talk rule (owner 9 Dec 2026): stay free to talk; work in background su
 # #3537: CLAUDE.md and EXECUTOR.md have size caps (tools/runner/startup.py), so the same change shortens nearby wording (no rule changes): the file never grows
 TRIMS = {"CLAUDE.md": ((" (no copyrighted characters/brands, even if the kid likes them)", " (no copyrighted characters or brands)"), (" (the old repo igalgerman/a is history only)", ""),
                        (" (test chat, test key)", ""), (" (Simplicity first)", ""), (" (#1092)", "")),
-         "EXECUTOR.md": ((" (urgent = express)", ""), (" (owner priority)", ""), (" (it has ~1 GB RAM free)", ""))}
+         "INSPECTOR_HANDOFF.template.md": ((", owner priority", ""), (" (herdr name `orchestrator`)", ""), (" (#1213)", ""), (" (#608)", ""), (" (#636)", ""), (" (#783)", "")),
+         "EXECUTOR.md": ((" (urgent = express)", ""), (", owner priority", ""), (" (it has ~1 GB RAM free)", ""), (" (once per session)", ""), (" (labels, comments, closing done issues)", ""))}
 JHEAD, JNEXT = "## JARVES: one manager, the workflow ledger decides", "## PRs"
 ROOT = Path(__file__).resolve().parents[2]      # the repo checkout this script lives in
 # (file, heading of the section that gets the line as its last bullet, the heading right after that section)
