@@ -1332,6 +1332,7 @@ def loop(once):
     os.environ[mainsync.BOOT_ENV] = mainsync.boot_head()   # #1877: the checkout head this process's code is from
     W = sys.modules[__name__]
     st, seen = stamps(), set()                # #345: the per-file stamps of the LAST clean reload
+    if not once: start_fast()                 # #3602: lane count, board and usage check on their own thread, whatever a slow step does
     while True:
         try:
             now = stamps()
@@ -1403,7 +1404,9 @@ def step(name, fn, *a, now=None, limit=None, **k):
     #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
     # #2786: one full loop takes minutes, so inside a tick the board (local files only; it throttles itself to 60 s) is also written between steps
-    if _in_tick["on"] and name != "board_tick" and time.time() - _bd["last"] >= 60: step("board_tick", board_tick)
+    fast = threading.current_thread().name == FAST_THREAD   # #3602: the fast pass never moves the loop's beat (a stuck main loop must still show) and needs no between-steps board write
+    beat = (lambda *_: None) if fast else _beat_write
+    if _in_tick["on"] and not fast and name != "board_tick" and time.time() - _bd["last"] >= 60: step("board_tick", board_tick)
     now = now or time.time()
     old, started = _abandoned.get(name) or (None, None)
     if old is not None:
@@ -1429,7 +1432,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
             try: box["v"] = fn(*a, **k)
             except BaseException as e: box["e"] = e
             finally: box["down"] = bool(getattr(R.ghcache._TICK, "gh_down", False))
-    t0, started = time.monotonic(), time.time(); _beat_write(f"{name} {int(started)}")
+    t0, started = time.monotonic(), time.time(); beat(f"{name} {int(started)}")
     t = threading.Thread(target=work, name=f"tick-step-{name}", daemon=True); t.start(); t.join(limit)
     took = time.monotonic() - t0
     if t.is_alive():
@@ -1437,9 +1440,9 @@ def step(name, fn, *a, now=None, limit=None, **k):
         _abandoned[name] = (t, started)
         _times[name] = float(limit)       # #3153: an abandoned step costs its whole limit (the old duration went stale)
         log(f"step {name} abandoned after {limit} s (still running; the loop goes on)")
-        _beat_write("")
+        beat("")
         return None
-    _beat_write("")
+    beat("")
     if box.get("down"): R.ghcache._TICK.gh_down = True
     _times[name] = round(took, 1)
     if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s")
@@ -1450,6 +1453,39 @@ def step(name, fn, *a, now=None, limit=None, **k):
         return box.get("v")
     if not isinstance(e, Exception): raise e
     return _step_failed(name, e, now)
+
+# ---------- #3602: the fast pass ----------
+# One loop took 491 s (conflicts_tick 240 s, sos_tick 240 s), so working.json (the lane count), board.json and the usage check were minutes old and the
+# panel said "no data". The steps that keep those fresh run on their own thread, every FAST_EVERY_S, whatever the main loop and the tail groups are doing.
+FAST_THREAD = "tick-fast"
+FAST_EVERY_S = 20           # lane_count_tick and board_tick throttle themselves to 55 / 60 s
+_fast = globals().get("_fast") or {"thread": None, "stop": threading.Event()}   # survives reload_self (the module's globals are kept)
+
+def _fast_steps():
+    return globals()["FAST_STEPS"]
+
+def fast_pass():
+    """#3602: run the fast steps once, each through step() (its own limit, an error is logged once per hour and the next one still runs)."""
+    for name, fn in _fast_steps(): step(name, fn)
+
+def _fast_loop(stop):
+    while not stop.is_set():
+        try: sys.modules[__name__].fast_pass()      # the newest loaded code (reload_self reloads the module in place)
+        except Exception as e: log(f"fast pass error: {e!r}")
+        stop.wait(FAST_EVERY_S)
+
+def start_fast():
+    """#3602: start the fast thread (never a second one). Idempotent; loop() starts it once, a restart of the watchdog starts it again."""
+    t = _fast["thread"]
+    if t is not None and t.is_alive(): return t
+    _fast["stop"] = threading.Event()
+    t = threading.Thread(target=_fast_loop, args=(_fast["stop"],), name=FAST_THREAD, daemon=True); _fast["thread"] = t; t.start()
+    return t
+
+def stop_fast(timeout=5):
+    _fast["stop"].set()
+    t = _fast["thread"]
+    if t is not None: t.join(timeout)
 
 def _bg_alive(name):
     t = _bg.get(name)
@@ -2216,6 +2252,31 @@ def lane_count_tick():
                     paused=lambda: R.pause_why(R.refusal_state(), time.time()),
                     open_prs=None if not c else len([p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]))      # #3402: the sample's PR count; #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
 
+_ur = {"st": {}}
+def usage_read_tick():
+    """#3602: the usage reading refreshes on its own. usage.json is written by the panel's reader; when its read_at is older than 30 min the reader is asked
+    again (.runs/usage_reread.request, at most every 5 min, 3 asks) and, if it still does not move, ONE alarm. Never raises; a fresh read clears it."""
+    import usage_repair; importlib.reload(usage_repair)
+    try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): usage = None
+    act, _ur["st"] = usage_repair.step(usage, time.time(), _ur["st"])
+    if act == "retry":
+        usage_repair.ask(R.RUNS, time.time(), _ur["st"]); log(f"usage read: {usage_repair.why(_ur['st'])}; asked the reader again (#{_ur['st']['asks']})")
+    elif act == "alarm": alarm("USAGE-READ", "stale", "WATCHDOG (#3602): " + usage_repair.why(_ur["st"]) + ". The reader was asked 3 times and did not move. Fix: open or restart the usage panel (it writes .runs/usage.json).", info=True, every=180)
+    elif act == "clear": log("usage read: fresh again")
+
+_ta = {"keys": ""}
+def tile_age_tick():
+    """#3602: a panel tile whose source is older than its limit raises ONE alarm per change of the stale set (the tile itself keeps the last value and says its age)."""
+    sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board")) if str(R.ROOT / "tools" / "herdr" / "factory-board") not in sys.path else None
+    import board; importlib.reload(board)
+    try: b = json.loads((R.RUNS / "board.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return
+    stale = board.stale_tiles(b, time.time()); keys = ",".join(k for k, _ in stale)
+    if keys == _ta["keys"]: return
+    _ta["keys"] = keys
+    if stale: alarm("TILE-STALE", "tiles", "WATCHDOG (#3602): panel tiles with a source older than its limit: " + ", ".join(f"{k} ({int(a / 60)} min)" for k, a in stale) + ". The tiles show the last value with its age.", info=True, every=60)
+
 _ualarm = {"last": 0.0}
 def usage_alarm_tick():
     """#710: every 5 min the usage alarms (UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED): watchdog tell + owner push, once per rule per 3 h."""
@@ -2862,7 +2923,7 @@ def _tail_steps():
     return list((("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("lane_count_tick", lane_count_tick), ("findwork_tick", findwork_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick)))
 
@@ -2882,6 +2943,8 @@ try: _BUDGET = json.loads((Path(__file__).parent / "step_budget.json").read_text
 except Exception: _BUDGET = {"default_s": 20, "steps": {}}
 def budget_of(name): return _BUDGET.get("steps", {}).get(name, _BUDGET["default_s"])
 def over_budget(): return sorted(((n, v) for n, v in _times.items() if v > budget_of(n)), key=lambda kv: -kv[1])
+
+FAST_STEPS = (("lane_count_tick", lane_count_tick), ("board_tick", board_tick), ("usage_read_tick", usage_read_tick), ("tile_age_tick", tile_age_tick))   # #3602
 
 if __name__ == "__main__":
     main()
