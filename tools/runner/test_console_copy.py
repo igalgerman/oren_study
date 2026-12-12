@@ -12,7 +12,7 @@ N = [{"repo": "o/r", "at": 2000 + i, "text_he": "ע"} for i in range(2)]
 T = [{"key": f"t{i}", "project": "infra", "repo": "o/r", "kind": "step", "title_he": "צ", "steps_he": [], "status": "open", "created_at": 3000 + i} for i in range(250)]
 
 class Net:
-    def __init__(self): self.old = {"questions": Q, "notices": N, "todos": T}; self.have = {"questions": set(), "notices": set(), "todos": set()}; self.calls = []; self.old_ok = True; self.import_code = 200
+    def __init__(self): self.old = {"questions": Q, "notices": N, "todos": T}; self.have = {"questions": set(), "notices": set(), "todos": set()}; self.calls = []; self.old_ok = True; self.old_code = 410; self.import_code = 200
     def __call__(self, method, url, key, body=None):
         self.calls.append((method, url, key, body))
         if url.startswith(OLD):
@@ -20,7 +20,7 @@ class Net:
             if "questions" in url: return 200, {"questions": self.old["questions"]}
             if "notices" in url: return 200, {"notices": self.old["notices"]}
             if "todos" in url: return 200, {"todos": self.old["todos"]}
-            if "cmds" in url: return 200, {}
+            if "cmds" in url: return self.old_code, {}
         if url == NEW + "/api/console/import":
             if key != "PUSH-SECRET": return 403, {}
             if self.import_code != 200: return self.import_code, {}
@@ -43,12 +43,12 @@ n2 = Net(); n2.old_ok = False; rc, r = CC.copy(C, n2); assert rc == 1 and not an
 n3 = Net(); n3.import_code = 500; rc, r = CC.copy(C, n3); assert rc == 1 and "run again" in r
 assert CC.copy({**C, "old_url": NEW}, Net())[0] == 1 and CC.copy({"url": NEW, "push_key": "x"}, Net())[0] == 1, "same address or no old keys: nothing to copy"
 
-# the live check: the new address answers /api/console/now with fresh data, and the old one still works
+# the live check: the new address answers /api/console/now with fresh data, and the old one has moved (410, #3733)
 n4 = Net(); n4.now_at = 1_800_000_000_000
-ok, line = CC.live(C, n4, now=1_800_000_000 + 60); assert ok and "old address still answers" in line, line
+ok, line = CC.live(C, n4, now=1_800_000_000 + 60); assert ok and "answers 410" in line, line
 ok, line = CC.live(C, n4, now=1_800_000_000 + 7200); assert not ok and "min old" in line, line
 n4.now_at = None; ok, line = CC.live(C, n4); assert not ok and "no data yet" in line
-n4.now_at = 1_800_000_000_000; n4.old_ok = False; ok, line = CC.live(C, n4, now=1_800_000_000 + 5); assert not ok and "old one answers" in line
+n4.now_at = 1_800_000_000_000; n4.old_code = 200; ok, line = CC.live(C, n4, now=1_800_000_000 + 5); assert not ok and "old one answers" in line
 assert "SECRET" not in line and "READ" not in line
 
 # the watchdog pushes to the url of console.json: after the switch every push goes to the NEW address, none to the old one

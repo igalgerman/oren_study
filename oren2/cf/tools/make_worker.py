@@ -673,6 +673,20 @@ async function list(req,env){
 /*FAM_PART*/
 /*MCP_PART*/
 /*PARENTPUSH_PART*/
+/* #3733 the console left this site (#3730: its own Pages project). The old addresses stay for a while so a bookmark, the home-screen icon or a connector finds the new one:
+   the PAGE answers 302 to the console address, every other console door (api, mcp + OAuth, the GitHub hook) answers 410 with a short JSON hint. Nothing of the console is served here.
+   Each hit is counted in the journal (journal_adds, source old-console): one row per route kind and hour, the kind only (never a path, a query or a key). After 7 days with no row
+   a follow-up removes the console paste from this builder and deploy.sh (tools/runner/old_console_hits.py reads the count). The target is the CONSOLE_URL variable (a https pages.dev address), else the default. */
+const OC_HOME='https://sw-factory.pages.dev';
+function ocKind(p){if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return 'page';if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return 'mcp';if(p==='/api/gh-webhook'||p==='/api/gh-events')return 'hook';if(p.startsWith('/api/console/'))return 'api';return '';}
+function ocBase(env,u){try{const x=new URL(String(env&&env.CONSOLE_URL||'').trim());if(x.protocol==='https:'&&x.pathname==='/'&&x.hostname.endsWith('.pages.dev')&&x.hostname!==u.hostname)return x.origin;}catch(e){}return OC_HOME;}
+async function ocCount(env,k){if(!env||!env.DB)return;const now=Date.now(),t='old console route hit: '+k;
+ if(await env.DB.prepare("SELECT 1 AS x FROM journal_adds WHERE source='old-console' AND text=? AND at>? LIMIT 1").bind(t,now-36e5).first())return;
+ await env.DB.prepare("INSERT INTO journal_adds(at,source,kind,text) VALUES(?,'old-console','note',?)").bind(now,t).run();}
+async function oldConsole(req,env,u,ctx){const k=ocKind(u.pathname),base=ocBase(env,u);
+ const rec=Promise.resolve().then(()=>ocCount(env,k)).catch(()=>{});if(ctx&&ctx.waitUntil)ctx.waitUntil(rec);else await rec;
+ if(k==='page')return new Response(null,{status:302,headers:{location:base+(u.pathname==='/console.webmanifest'?'/console.webmanifest':'/console'),'cache-control':'no-store'}});
+ return J({error:'moved',use:base+u.pathname,hint:'the console has its own address now: use the address in use'},410);}
 /*CONSOLE_PART*/
 /*GHHOOK_PART*/
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
@@ -684,10 +698,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p.startsWith('/api/tts'))return tts(req,env,u).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
  if(p==='/api/log'&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST','access-control-allow-headers':'content-type','access-control-max-age':'86400'}});/* #1602 a copy of the game on another address (the Claude artifact, a local file) logs to the family site */
  if(p==='/api/log'||p.startsWith('/api/log/')){const r=await evlog(req,env,u).catch(e=>J({error:'log',why:String(e&&e.message||e).slice(0,200)},503));if(p==='/api/log'&&req.method==='POST'){const h=new Headers(r.headers);h.set('access-control-allow-origin','*');return new Response(r.body,{status:r.status,headers:h});}return r;}
- if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return consoleMcp(req,env,u).catch(e=>J({error:'console'},503));/* #885 owner console in the Claude chat */
- if(p==='/api/gh-webhook'||p==='/api/gh-events')return ghHookApi(req,env,u).catch(e=>J({error:'ghhook'},503));/* #1110 */
- if(p.startsWith('/api/console/'))return consoleApi(req,env,u).catch(e=>J({error:'console'},503));
- if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return conPage(p);/* #873 the owner console page (the read key opens the data, the page itself is only html) */
+ if(ocKind(p))return oldConsole(req,env,u,ctx);/* #3733 the old console address: the page redirects, every console door answers 410 (the console has its own site since #3730) */
  if(p.startsWith('/api/pp/'))return parentPush(req,env,u).catch(e=>J({error:'pp'},503));/* #1727 */
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
@@ -706,13 +717,13 @@ MCPT=json.dumps(pa_catalog.mcp_tools(),ensure_ascii=False)
 js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8').replace('/*PA_TOOLS*/[]',MCPT))
 js=js.replace('/*PARENTPUSH_PART*/',(d/'tools'/'parentpush_part.js').read_text(encoding='utf-8'))
 # #1379 the owner console (page, api, github hook) lives in INFRA, tools/console/ (CONSOLE_DIR overrides). A game-only checkout has none: its worker
-# answers the console routes with 404 (tests and previews of the game); deploy.sh refuses to deploy such a build to production.
+# has no console paste (its stub answers 404 if ever reached; the old routes redirect / answer 410 first, #3733) (tests and previews of the game); deploy.sh refuses to deploy such a build to production.
 CON=pathlib.Path(os.environ.get('CONSOLE_DIR') or d.parent.parent/'tools'/'console')
 if (CON/'console_part.js').is_file():
   js=js.replace('/*CONSOLE_PART*/',(CON/'console_part.js').read_text(encoding='utf-8').replace('/*CONSOLE_PAGE*/','const CON_PAGE='+json.dumps((CON/'console_page.html').read_text(encoding='utf-8'),ensure_ascii=False)+';'))
   js=js.replace('/*GHHOOK_PART*/',(CON/'ghhook_part.js').read_text(encoding='utf-8'))
 else:
-  print('worker: no console folder ('+str(CON)+'): console routes answer 404',file=sys.stderr)
+  print('worker: no console folder ('+str(CON)+'): the old console routes still redirect / answer 410 (#3733)',file=sys.stderr)
   js=js.replace('/*CONSOLE_PART*/',"const consoleMcp=async()=>J({error:'no console in this build'},404),consoleApi=consoleMcp,conPage=()=>new Response('Not found',{status:404});")
   js=js.replace('/*GHHOOK_PART*/',"const ghHookApi=async()=>J({error:'no console in this build'},404);")
 js=kidname.fill(js,FORMS)

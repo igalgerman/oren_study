@@ -30,13 +30,6 @@ def conf():
     except (OSError, ValueError): return None
     return c if c.get("url") and c.get("push_key") else None
 
-def old_conf(c):
-    """#3730: after the owner script moved the console to its own site, console.json keeps the old site as old_url / old_read_key / old_push_key. The owner's phone page,
-    chat connector and notifications may still be on the old site until he moves over, so answers given there are still relayed (read-only pull, see pull()) until the
-    old site is removed (a later task: then console.json loses the old_* fields and this goes quiet). -> a conf for the old site, or None."""
-    if not (c and c.get("old_url") and c.get("old_read_key")) or c["old_url"].rstrip("/") == (c.get("url") or "").rstrip("/"): return None
-    return {"url": c["old_url"], "read_key": c["old_read_key"], "push_key": c.get("old_push_key") or "", "old": True}
-
 def _load():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
@@ -158,7 +151,7 @@ def merge_card_answer(c, st, r, mk, opens):
     if k not in opens.get(repo, ()): return True        # answered another way already: no second record
     res = QW.answer(k, ans, via=r["via"], **({} if repo == R.REPO else {"repo": repo}))
     if res.get("question_back"): return False
-    if ans == MOK.OK: st.setdefault("receipts", {})[f"{repo}|{k}"] = {"repo": repo, "key": k, "pr": mk["pr"], "head": mk["head"], "prrepo": mk["prrepo"], "at": time.time(), **({"old": True} if c.get("old") else {})}   # #3730: a tap on the old site gets its receipt on the old site
+    if ans == MOK.OK: st.setdefault("receipts", {})[f"{repo}|{k}"] = {"repo": repo, "key": k, "pr": mk["pr"], "head": mk["head"], "prrepo": mk["prrepo"], "at": time.time()}
     log(f"merge card {repo}|{k}: answer from the console accepted ({ans})"); return True
 
 def receipts(c, st):
@@ -170,10 +163,10 @@ def receipts(c, st):
         if time.time() - e.get("at", 0) > 86400: rec.pop(dk); continue
         out = MOK.receipt_for(MOK.OK, pr_now(e["prrepo"], e["pr"]), e["head"])
         if not out: continue
-        site = old_conf(c) if e.get("old") else c                         # #3730: a tap given on the old site gets its receipt there
-        if not site or not site.get("push_key"): rec.pop(dk); continue    # the old site is gone (or no key kept): nothing to receipt
+        site = None if e.get("old") else c                                # #3733: the old site answers 410 now: a receipt owed to it (a tap from before) is dropped
+        if not site or not site.get("push_key"): rec.pop(dk); continue
         if post_receipt(site, e["repo"], e["key"], *out): rec.pop(dk); log(f"merge card {dk}: receipt {out[0]}")
-        elif not e.get("old"): failed = True                              # the old site never trips the sync alarm
+        else: failed = True
     return failed
 
 def pull_site(opens, c, st):
@@ -205,16 +198,9 @@ def pull_site(opens, c, st):
     return failed
 
 def pull(opens, c, st):
-    """The answers of the console's own site (see pull_site) and, #3730, of the OLD site while console.json still names it (old_conf): an answer the owner gave there before he moved
-    his phone page over is relayed all the same. The old site is read-only here and never counts as a failure (it goes away in a later task): an unreadable one is logged and
-    retried next tick. -> failed? (only the own site's read counts)"""
-    failed = pull_site(opens, c, st)
-    co = old_conf(c)
-    if co:
-        try:
-            if pull_site(opens, co, st): log("the old console site could not be read for answers; retried next tick")
-        except Exception as e: log(f"old console site pull failed: {type(e).__name__}: {e}")
-    return failed
+    """The answers of the console's own site (see pull_site). #3733: the old console site (the game site) answers 410 on every console door, so it is not asked at all
+    (before, #3730, its answers were relayed too). -> failed?"""
+    return pull_site(opens, c, st)
 
 def pr_now(repo, n):
     """-> (state, headRefOid) of PR n now, None when gh failed (then nothing is closed). Replaced by a fake in tests."""
