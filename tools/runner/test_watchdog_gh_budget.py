@@ -44,4 +44,41 @@ CAPS = {"conflicts_tick": (conf, 1), "mergegap_tick": (gap, 3)}
 for name, (fn, cap) in CAPS.items():
     c = run_loop(fn)
     assert c <= cap, f"{name} made {c} gh calls (cap {cap})"
+
+# #3632 Acceptance 2: EVERY tick named in the issue makes at most a fixed number of gh calls per loop, with 40 PRs and 40 issues open.
+# All gh calls end in runner.run (cmd[0] == "gh"), so that is counted; the tick runs inside a loop (_in_tick) with a fresh snapshot.
+def iss(i): return {"number": i, "title": "t", "labels": [{"name": "ready-for-agent"}], "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z", "body": "", "author": {"login": "x"}, "comments": [], "state": "OPEN"}
+raw = []
+def fake_run(cmd, *a, **k):
+    c = [str(x) for x in cmd]
+    if c[:1] != ["gh"]: return 0, "[]"
+    raw.append(" ".join(c[1:4]))
+    if c[1:3] == ["pr", "list"]: return 0, json.dumps([pr(i) for i in range(1, N_PRS + 1)])
+    if c[1:3] == ["pr", "view"]: return 0, json.dumps({"comments": [], "commits": [], "files": [], "statusCheckRollup": []})
+    if c[1:3] == ["issue", "list"]: return 0, json.dumps([iss(i) for i in range(1, 41)])
+    return 0, "[]"
+W._gh_read = lambda *a: fake_run(["gh", *a])          # the REST list reader answers like gh
+real_run, real_test = R.run, os.environ.pop("OREN_TEST")   # some ticks skip themselves under OREN_TEST (they never make the real read)
+R.run = fake_run; R.gh = lambda *a, **k: fake_run(["gh", *a])
+W.tell = lambda *a, **k: None; W.alarm = lambda *a, **k: None
+TICKS = {   # name: (call, cap of gh calls per loop)
+    "sos_tick": (lambda: (setattr(W, "_sos", {**W._sos, "last": 0.0}), W.sos_tick([], now=1e10)), 3),
+    "conflicts_tick": (lambda: W.conflicts_tick([]), 1),
+    "review_gap_tick": (lambda: W.review_gap_tick(now=1e10, ts=[], launch=lambda *a, **k: {"ok": True}, seen_path=pathlib.Path(tempfile.mkdtemp()) / "seen.json"), 3),
+    "console_views_tick": (W.console_views_tick, 2),
+    "mergegap_tick": (gap, 3),
+    "todo_tick": (W.todo_tick, 4),
+    "ci_gate_tick": (lambda: (W._cig.update(last=0), W.ci_gate_tick()), 6),
+    "merge_ok_sweep_tick": (lambda: (W._sweep_last.__setitem__(0, 0), W.merge_ok_sweep_tick()), 1),
+    "issues_stuck_tick": (W.issues_stuck_tick, 6),
+}
+try:
+    for name, (fn, cap) in TICKS.items():
+        raw.clear(); W._pr_snap_reset(); W._in_tick["on"] = True
+        try: fn()
+        except Exception as e: print(f"  note: {name} raised {e!r:.100} after {len(raw)} gh call(s)")
+        finally: W._in_tick["on"] = False
+        assert len(raw) <= cap, f"{name} made {len(raw)} gh calls (cap {cap}): {raw}"
+        print(f"ok {name}: {len(raw)} gh call(s) <= {cap}")
+finally: R.run = real_run; os.environ["OREN_TEST"] = real_test
 print("OK")
