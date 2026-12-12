@@ -117,6 +117,8 @@ timelimit-desktop 90        # #2264 adds a reload/resume regression block (secon
 timelimit-phone 90          # same file on the phone viewport
 checkers-desktop 60        # #2392 checkers: engine on synthetic positions (node) + tutorial and small game in the browser, every screen walked: ~15 s
 checkers-phone 60          # same file on the phone viewport
+four-desktop 90            # #3395 four in a row: engine (node) + tutorial, friend, two players + the fit walk in 4 windows, 3 zooms, 2 left-full-screen sizes
+four-phone 60              # same file on the phone viewport (no fit walk: the windows are desktop sizes)
 flow-desktop 60            # #2387 six flow items on a synthetic profile (~15 s)
 flow-phone 60              # same file on the phone viewport
 famquiet 30                # #3124 quiet tab: slow family pull, no ok-pull log, tap pulls at once
