@@ -49,8 +49,8 @@ Runs after a review PASS and **before merge**, for T2+ only (T0 and, #2481, T1 g
 
 ## Inspector noise (#2356)
 - Executor and orchestrator send the inspector at most 3 lines, each starting `NEEDS OWNER:` / `NEEDS YOU:` / `FYI:`, plus the path of the full report file (never the report itself).
-- Roy: a plain status ask uses `STATUS` (answered by script); a track-this ask uses `ADD TASK` (one naming the owner, a priority, an approval or a decision is filed AND still reaches the inspector, `dot_exec.py`); a do-this ask uses `DO <task> "<owner words>"` (#3353, owner switch). Anything the script cannot answer (analysis, why, plans, free text, `ASK`) reaches the inspector.
-- Moved: `REFRESH ... restarted` -> watchdog log only (`REFRESH FAILED` stays); owner-order-open-2h and relayed cloud worker reports -> orchestrator only.
+- Roy: a plain status ask uses `STATUS` (answered by script); a track-this ask uses `ADD TASK` (one naming the owner, a priority, an approval or a decision is filed AND still reaches the inspector, `dot_exec.py`); a do-this ask uses `DO <task> "<owner words>"` (#3353). Anything the script cannot answer (analysis, why, plans, free text, `ASK`) reaches the inspector.
+- Moved: `REFRESH ... restarted` -> watchdog log only (`REFRESH FAILED` still to the inspector); owner-order-open-2h -> orchestrator only; relayed cloud worker reports -> orchestrator.
 - Never filtered: owner chat and shell, owner Slack text and yes/no, DOT APPROVAL COUNTS, TIERS ALARM, hard-stop refusals, FACTORY NO, ROY REQUEST UNANSWERED, DOT NO ACK, refused posts, instant alarms, REFRESH FAILED, any NEEDS OWNER line.
 
 ## Alarms (#3374)

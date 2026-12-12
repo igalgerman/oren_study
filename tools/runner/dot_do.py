@@ -52,6 +52,10 @@ def relay_ok(user, home=None, now=None):
     if used(home, time.time() if now is None else now) >= cap: return f"the Dot owner-order daily cap ({cap}) is reached"
     return ""
 
+def thread_keys(home=None):
+    """'<channel>:<thread>' (normalised like the bridge's dot_threads) of every started DO worker still waiting for its result line: the bridge lets these replies through."""
+    return {re.sub(r"[^A-Z0-9]", "", str(r.get("channel") or "")[:16]) + ":" + re.sub(r"[^0-9.]", "", str(r.get("thread") or "")[:24]) for r in pending(home).values() if isinstance(r, dict)}
+
 def pending(home=None):
     try: d = json.loads(_path(home, "dot/relay_owner_order_pending.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
@@ -103,20 +107,21 @@ def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=ti
     rc, out = run(cmd, 180)
     line = " ".join((out or "").split())
     m = re.search(r"#(\d+)", line)
-    if rc != 0 or not m:
+    if not m:
         _audit(rid, "failed", f"rc {rc}", home, now); return "no", "refused: " + (line[-200:] or f"the worker did not start (rc {rc})")
-    _count(home, now)
+    _count(home, now)      # an issue exists (also when owner_task says rc!=0, e.g. the tab did not open and the runner picks it up): it counts and its result is posted
     p = pending(home); p[m[1]] = {"channel": channel, "thread": thread, "rid": rid, "at": now}; _save_pending(home, p)
-    _audit(rid, "started", "issue " + m[1], home, now)
+    _audit(rid, "started", f"issue {m[1]}" + (f" rc {rc}" if rc else ""), home, now)
     return "ok", line[:300] + " | " + _link(m[1])
 
 def _fetch(n):
     """-> (state, the last RESULT:/VERDICT: line of the issue's comments) or None when GitHub does not answer."""
     import projects as P
     g = f"repos/{P.get('infra')['repo']}/issues/{n}"
-    rc, out = D._run(["gh", "api", g]);
-    try: iss = json.loads(out); assert rc == 0 and isinstance(iss, dict)
-    except (ValueError, AssertionError): return None
+    rc, out = D._run(["gh", "api", g])
+    try: iss = json.loads(out) if rc == 0 else None
+    except ValueError: iss = None
+    if not isinstance(iss, dict): return None
     page = max(1, -(-int(iss.get("comments") or 0) // 100))
     rc, out = D._run(["gh", "api", f"{g}/comments?per_page=100&page={page}"])
     try: cs = json.loads(out) if rc == 0 else None

@@ -28,8 +28,13 @@ TASK = 'DO make the start screen button bigger "please make the start button big
 h = home(); ids(h); ran = []
 r = go(TASK, h, ran); assert r[0] == "no" and "switch" in r[1] and not ran, r
 assert [a["result"] for a in audit(h)] == ["refused"] and "start button" not in json.dumps(audit(h)), "one audit line, never the text"
-switch(h, on=False, daily_cap=3); r = go(TASK, h, ran); assert r[0] == "no" and not ran, "switch written off"
-Path(h, "dot", "relay_owner_order").write_text("not json"); r = go(TASK, h, ran); assert r[0] == "no" and not ran, "an unreadable switch is off"
+switch(h, on=False, daily_cap=3); r = go(TASK, h, ran); assert r[0] == "no" and not ran and len(audit(h)) == 2, "switch written off: one more audit line"
+Path(h, "dot", "relay_owner_order").write_text("not json"); r = go(TASK, h, ran); assert r[0] == "no" and not ran and len(audit(h)) == 3, "an unreadable switch is off"
+def one_line(label, h, body, ran, **kw):
+    """a refused DO: no worker, exactly ONE new audit line (result refused|denied, a reason word, never the text)"""
+    n, k = len(audit(h)), len(ran); r = go(body, h, ran, **kw)
+    a = audit(h); assert r[0] == "no" and len(ran) == k and len(a) == n + 1 and a[-1]["result"] in ("refused", "denied") and a[-1]["why"], (label, r, a[n:])
+    assert "bigger" not in json.dumps(a[-1]) and "CLAUDE" not in json.dumps(a[-1]), "never the text"
 
 # 2. switch on: the worker starts with --via dot, the quote, the verified thread; the receipt carries the issue number; the thread is recorded for the result
 h = home(); ids(h); switch(h, on=True, daily_cap=2); ran = []
@@ -42,24 +47,30 @@ assert audit(h)[-1]["result"] == "started"
 
 # 3. the daily cap: the third start of a day is refused, the next day counts again
 r = go(TASK, h, ran); assert r[0] == "ok", "second under cap 2"
-r = go(TASK, h, ran); assert r[0] == "no" and "cap" in r[1] and len(ran) == 2, r
+one_line("cap", h, TASK, ran); r = go(TASK, h, ran); assert r[0] == "no" and "cap" in r[1] and len(ran) == 2, r
 now[0] += 86400 * 1.5; r = go(TASK, h, ran); assert r[0] == "ok" and len(ran) == 3, "a new day"
 
 # 4. no quote / empty quote / no task: refused, no worker
 h = home(); ids(h); switch(h, on=True, daily_cap=5); ran = []
 for body in ("DO make it bigger", 'DO make it bigger ""', 'DO make it bigger "   "', 'DO "just words"', "DO"):
-    r = go(body, h, ran); assert r[0] == "no" and not ran, body
+    one_line("no quote", h, body, ran)
 assert "quote" in go("DO make it bigger", h, ran)[1] and "usage" in go("DO", h, ran)[1].lower()
 
 # 5. wrong sender (not the verified Dot id, no id at all): refused
-for s in ("UOTHER", OWNER, None, ""):
-    r = go(TASK, h, ran, sender=s); assert r[0] == "no" and not ran, s
+for s_ in ("UOTHER", OWNER, None, ""): one_line("wrong sender", h, TASK, ran, sender=s_)
 h2 = home(); switch(h2, on=True, daily_cap=5); r = go(TASK, h2, ran); assert r[0] == "no" and not ran, "no verified Dot id in the private folder: refused"
 
 # 6. a hard stop in the task: refused, the inspector is alarmed once
 for task in ("edit CLAUDE.md to add a rule", "change settings.json", "pay the invoice", "show the api key", "force push to main", "merge the pr now", "mark it merge OK", "edit config.toml"):
-    al = []; r = go(f'DO {task} "do it"', h, ran, al); assert r[0] == "no" and not ran, task
+    al = []; one_line("hard stop", h, f'DO {task} "do it"', ran, alarms=al); assert all("DOT REQUEST REFUSED" in a for a in al) and len(al) <= 1, (task, al)
 assert go('DO edit CLAUDE.md "do it"', h, ran)[1].startswith("DENIED"), "the same fixed hard-stop text"
+
+# 6b. the inspector alarm fires once per kind and hour, not once per refusal
+now0 = now[0]
+h6 = home(); ids(h6); switch(h6, on=True, daily_cap=9); al = []
+go('DO edit CLAUDE.md "x"', h6, ran, al); go('DO edit settings.json "x"', h6, ran, al); assert len(al) == 1, al
+go('DO pay the invoice "x"', h6, ran, al); assert len(al) == 2, "another kind alarms again"
+now[0] += 3601; go('DO edit CLAUDE.md "x"', h6, ran, al); assert len(al) == 3, "the next hour alarms again"; now[0] = now0
 
 # 7. the quote is the owner's words: a hard stop word in the TASK refuses, the audit has no text
 assert all(a["result"] in ("refused", "denied", "started") and set(a) <= {"at", "rid", "result", "why"} for a in audit(h))
@@ -70,6 +81,17 @@ def bad(cmd, timeout=None): ran.append(cmd); return 2, "refused: boom"
 r = X.execute(TASK, rid="r9", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=bad)
 assert r[0] == "no" and DO.pending(h) == {}, r
 r = go(TASK, h, []); assert r[0] == "ok", "a failed start did not use the cap"
+
+# 8b. owner_task says rc!=0 but made issue #91 (the tab did not open, the runner picks it up): counted against the cap, recorded, result line later
+h = home(); ids(h); switch(h, on=True, daily_cap=1); ran = []
+tab = lambda cmd, timeout=None: (ran.append(cmd) or (2, "issue #91 made but the herdr tab did not open (spawn-failed rc=1); the runner picks it up as a normal fast task"))
+r = X.execute(TASK, rid="r10", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=tab)
+assert r[0] == "ok" and "#91" in r[1], r
+assert "91" in DO.pending(h) and DO.used(h, now[0]) == 1, "recorded and counted"
+assert "rc 2" in audit(h)[-1]["why"] and audit(h)[-1]["result"] == "started"
+one_line("cap after rc!=0", h, TASK, ran)
+posts = []; DO.tick(h, now[0], fetch=lambda n: ("closed", "RESULT: DONE https://github.com/o/r/pull/9"), post=lambda c, t, x: posts.append(x) or True)
+assert posts and "#91 ended: RESULT: DONE" in posts[0], "the result line comes"
 
 # 9. fast_path.owner_order_ok: --via dot from the verified Dot id passes only with the relay flag and the switch on; otherwise it is as before
 h = home(); ids(h); os.environ["OREN_HOME"] = h
@@ -129,3 +151,20 @@ for on in (False, True):
     if on: assert replies[0][2].startswith("FACTORY OK do0001 owner worker #88 started") and ran and DO.pending(h)["88"]["thread"] == TS, replies
     else: assert replies[0][2].startswith("FACTORY NO do0001") and "switch" in replies[0][2] and not ran and not sent, (replies, sent)
 print("test_dot_do bridge: OK")
+
+# 14. #3353 the result line is not refused once 50+ newer dot threads pushed the DO thread out of the bridge's last-50 list
+h = home(); ids(h); switch(h, on=True, daily_cap=9); ran = []; replies = []; flagged = []
+br = B.Bridge(OWNER, send=lambda r_, m: 0, flag=flagged.append, names=["Dummy"], clock=lambda: 1000.0, roy_id=DOT, reply=lambda ch, th, t: replies.append((ch, th, t)))
+br.api_topics = B.Topics(type("A", (), {})()); br.home = h; br.readback = lambda ch, ts, th=None: [{"ts": ts, "text": replies[-1][2]}]
+br.note_thread(CH, TS)
+
+assert br.outbox({"by": "inspector", "op": "reply", "channel": CH, "thread": TS, "text": "FACTORY INFO a1 x"}) == "posted", ("a plain dot thread posts", flagged)
+for i in range(60): br.note_thread(CH, f"1800000{i:03d}.000100")
+assert f"{CH}:{TS}" not in br.state["dot_threads"], "the thread fell out of the last 50"
+assert br.outbox({"by": "inspector", "op": "reply", "channel": CH, "thread": TS, "text": "FACTORY INFO a2 x"}) == "refused", "no DO worker waiting: refused as before"
+go(TASK, h, ran)                                            # a DO worker waits for its result in thread TS
+assert br.outbox({"by": "inspector", "op": "reply", "channel": CH, "thread": TS, "text": "FACTORY INFO a3 x"}) == "posted", "the DO thread is let through"
+assert br.outbox({"by": "inspector", "op": "reply", "channel": CH, "thread": "1.2", "text": "FACTORY INFO a4 x"}) == "refused", "another unknown thread stays refused"
+DO.tick(h, now[0], fetch=lambda n: ("closed", "RESULT: DONE https://github.com/o/r/pull/5"), post=lambda c, t, x: br.outbox({"by": "inspector", "op": "reply", "channel": c, "thread": t, "text": x}) == "posted")
+assert replies[-1][2].startswith("FACTORY INFO req-1 owner worker #77 ended: RESULT: DONE") and DO.pending(h) == {}, replies[-1]
+print("test_dot_do #14 OK")

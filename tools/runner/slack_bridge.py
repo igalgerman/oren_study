@@ -367,6 +367,11 @@ class Bridge:
         if key not in ths: ths.append(key); del ths[:-THREADS_MAX]
         self.save()
 
+    def _do_threads(self):
+        """#3353 the threads of Dot DO workers still waiting for their result line may be answered even after 50 newer dot threads."""
+        try: import dot_do; return dot_do.thread_keys(self.home)
+        except Exception: return set()
+
     # ---------- #1867: tiers, T2 by reaction, tasks for the dot, Roy's two-way requests ----------
     def _effective_subtype(self, ev):
         """#1883: the event's subtype, where "bot_message" from the ONE trusted id (roy_id, with bot_id) counts as none; every other subtype stays."""
@@ -673,7 +678,7 @@ class Bridge:
                 self.save(); return r["status"]
             if op == "reply":                                                   # #1873 FACTORY OK|NO in the thread of a forwarded roy_id post: at once, no digest
                 ch, th, text = _id(item.get("channel")), _ts(item.get("thread")), _P.tidy(item.get("text"))
-                if self.reply is None or f"{ch}:{th}" not in self.state.get("dot_threads", []): self.flag("out:reply-not-allowed"); self._refuse(f"out:reply-not-allowed (thread {th} in {ch} was never seen as a dot post)" if self.reply else "out:reply-not-allowed (no reply post configured)"); return "refused"      # #3286 the exact reason goes to the sender
+                if self.reply is None or f"{ch}:{th}" not in self.state.get("dot_threads", []) and f"{ch}:{th}" not in self._do_threads(): self.flag("out:reply-not-allowed"); self._refuse(f"out:reply-not-allowed (thread {th} in {ch} was never seen as a dot post)" if self.reply else "out:reply-not-allowed (no reply post configured)"); return "refused"      # #3286 the exact reason goes to the sender
                 if not REPLY_RE.match(text): self.flag("out:reply-form"); self._refuse("out:reply-form (the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED)"); return "refused"
                 why = scan(text, self.names, private=self.data_ok(ch))
                 if why: self._drop(why); return "dropped"
