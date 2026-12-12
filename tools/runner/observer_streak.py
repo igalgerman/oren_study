@@ -53,10 +53,10 @@ def process_round(findings, st, io, feed, day=""):
     done = []
     for k, f in items.items():
         e = ent.setdefault(k, {"hist": [], "issue": 0})
-        if k.startswith("#") and io.declined(int(k[1:])):            # answered `declined` and unchanged since: silent
-            e["hist"] = []; continue
         e["hist"] = (e["hist"] + [1])[-WINDOW:]
         if sum(e["hist"]) < NEED: continue
+        if k.startswith("#") and io.declined(int(k[1:])):            # answered `declined` and unchanged since: silent (read only when it would escalate)
+            e["hist"] = []; continue
         if e.get("issue"):
             if io.issue_state(e["issue"]) != "closed": continue      # its own open issue: nothing more
             e["issue"] = 0; e["hist"] = [1]                          # closed: 3 NEW rounds count from here
