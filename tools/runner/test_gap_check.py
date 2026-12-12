@@ -152,6 +152,20 @@ assert gv["lanes"] == 2 and gv["gap_uncapped"] == 24 and gv["lane_rule"].startsw
 assert G.apply_cap({"lanes": 1, "stop": False}, runs, NOON + 60)["lanes"] == 1                      # never raises the count
 assert G.apply_cap({"lanes": 0, "stop": True}, runs, NOON + 60)["lanes"] == 0
 
+# ---------- a new reasonless task after EXPLAINED: no HELD, no alert, no cap (the check's own cap may be why it did not start) ----------
+e = Env(); e.world = snap(wanted=24, running=1, tasks={1: {"same_file": True}, 2: {"blocked_by": True}})
+e.tick(NOON); assert e.tick(NOON + 300)["mode"] == "EXPLAINED" and G.governor_cap(e.runs, NOON + 300) == 1
+e.world = snap(wanted=24, running=1, tasks={1: {"same_file": True}, 2: {"blocked_by": True}, 3: {}})      # task 3 became startable
+st = e.tick(NOON + 600)
+assert st["mode"] == "OK" and not e.alerts and not e.remedies and G.governor_cap(e.runs, NOON + 600) is None, (st, e.alerts)
+assert "reasons changed" in e.logs[-1]
+st = e.tick(NOON + 900)                                         # judged on the second check, after one uncapped pass: UNKNOWN has no remedy
+assert st["mode"] == "HELD" and len(e.alerts) == 1
+e = Env(); e.world = snap(wanted=24, running=1, tasks={1: {"same_file": True}, 2: {}, 3: {}}, frozen=True)
+e.tick(NOON); assert e.tick(NOON + 300)["mode"] == "EXPLAINED"
+e.world = snap(wanted=24, running=2, tasks={1: {"same_file": True}, 2: {}, 3: {}}, frozen=True)                   # a worker started meanwhile: still explained, no alert
+assert e.tick(NOON + 600)["mode"] != "HELD" and not e.alerts
+
 # ---------- collect(): the real snapshot from the gh cache and the runner files ----------
 import time, runner as R, ghcache
 runs = Path(os.environ["RUNNER_RUNS"]); now = time.time()

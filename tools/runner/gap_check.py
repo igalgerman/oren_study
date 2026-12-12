@@ -132,6 +132,9 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
         if not st.get("reminded") and now - float(st.get("alerted_at") or now) >= REMIND_S:
             st["reminded"] = True; alert(f"Gap check: still HELD after {int((now - st['alerted_at']) // 3600)} h [{', '.join(key)}]: {_why(ex, s)}. Nothing was fixed; the governor request stays at the running count.", not is_night(now))
         save(runs, st); return st
+    if st["mode"] == "EXPLAINED" and key != st.get("codes"):     # our own cap (request = running) may be why a new task did not start: lift it, one uncapped pass, then judge the new set (two checks in a row again)
+        log(f"gap check: reasons changed while EXPLAINED ({', '.join(st.get('codes') or [])} -> {', '.join(key)}): request lifted, judging again at the next check")
+        st.update(mode="OK", request=None, streak=1, codes=[], logged=None); save(runs, st); return st
     if st["streak"] < 2: save(runs, st); return st
     if key != st.get("codes"): st = _fresh_incident(st, key, now)
     if not ex["bad"]:
@@ -207,7 +210,7 @@ def collect(R, now=None, runs=None):
     pause = ""
     try: pause = R.pause_why(R.refusal_state(), now)
     except Exception: pass
-    g = {"gh_read_failed": ghcache.freshness(now, max_age=600)[0] != "ok", "usage_read_failed": usage_age is None or usage_age > 1200,
+    g = {"gh_read_failed": ghcache.freshness(now, max_age=600)[0] != "ok", "usage_read_failed": usage_age is None or usage_age > 7200,
          "poller_dead": bool(wanted and tasks) and not lanes.primary_alive(runs, R.pid_alive), "start_crash": crash,
          "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop"))}
     return {"wanted": wanted, "startable": len(tasks), "running": running, "tasks": tasks, "global": g}

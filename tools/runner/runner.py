@@ -2075,7 +2075,7 @@ def gap_step(gv, now):
     except Exception: return gv
 
 def budget_zero_step(gv, now, prev_zero=False):
-    """#3501: the LAST step of the pass: the week would run out before the reset even with the floor of workers -> 0 workers until the forecast has room again (budget_zero.py).
+    """#3501: the last step that SETS the count (#3731: the gap check's gap_step after it only lowers it to its request): the week would run out before the reset even with the floor of workers -> 0 workers until the forecast has room again (budget_zero.py).
     Automatic lanes only (an owner override of the old rules wins); config `budget_zero = false` is the break-glass off switch. Never raises."""
     try:
         if not auto_on() or not CFG.get("budget_zero", True): return gv
