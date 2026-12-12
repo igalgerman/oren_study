@@ -22,7 +22,7 @@ const MAX_VISUAL = 400, CACHE_MAX = 2000
 const TEXTS = new Map(), WORDS = new Map()
 const HEB = /[\u0590-\u05FF]/, SPACES = /\s+/, NUM_COMMA = /^(.*[A-Za-z0-9%])([,.:;!?]+)$/, LATIN_ANY = /[A-Za-z0-9]/
 const clip = (text) => { const t = String(text == null ? '' : text); return t.length > MAX_VISUAL ? t.slice(0, MAX_VISUAL - 1) + '…' : t }
-export const visualStats = { computed: 0, get size() { return TEXTS.size } }   // read by the tests (#3588)
+export const visualStats = { computed: 0, get size() { return TEXTS.size }, clear() { TEXTS.clear(); WORDS.clear() } }   // read by the tests (#3588); clear() = the caches were lost
 export const isCached = (text) => TEXTS.has(clip(text))
 // the items of one word: { t, k: 'H' | 'L' | 'N', glue: no space before it }; they depend only on the word and on whether the line has Hebrew
 function wordItems(w, hebrew) {

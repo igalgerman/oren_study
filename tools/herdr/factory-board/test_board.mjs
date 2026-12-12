@@ -606,10 +606,11 @@ await (async () => {
   assert.ok(m1 < 400, `cold render on ${isReal ? 'the real board' : 'the fixture'}: ${m1.toFixed(1)} ms`); assert.ok(m3 < 150, `warm render: ${m3.toFixed(1)} ms`)
 
   // 3. the per-pass limit: a board with NEW hover texts that refresh() did not warm (the cache was lost): with a slow clock a pass draws at least TIP_MIN new hovers and asks for another pass; the passes converge to the same drawing as with a fast clock
-  const changed = () => { const b = JSON.parse(text); (b.history || []).forEach((p, i) => { p.at_local = `${i}:07` }); return b }
-  const fast = await mount({ board: text }); fast.v.board = changed(); fast.v.cache = null
-  let full = -1; for (let i = 0; i < 60; i++) { const k = calls(fast.v.render(), 'tooltip').length; if (k === full) break; full = k }
-  const slow = await mount({ board: text }); slow.v.board = changed(); slow.v.cache = null; const realNow = Date.now; let clock = realNow()
+  // every text of the view is new (the caches were lost), as after the cache reached its limit: this is the case the per-pass limit is for
+  const lost = async (m) => { const B = await import(pathToFileURL(path.join(m.dir, 'board.js')).href); B.visualStats.clear(); return m }
+  const fast = await lost(await mount({ board: text }))
+  let full = -1; for (let i = 0; i < 80; i++) { const k = calls(fast.v.render(), 'tooltip').length; if (k === full) break; full = k }
+  const slow = await lost(await mount({ board: text })); const realNow = Date.now; let clock = realNow()
   Date.now = () => (clock += 40)   // every call costs 40 ms: the budget is gone after the minimum
   try {
     let spawned = 0; const spawn = slow.cx.spawn; slow.cx.spawn = (f) => { spawned++; return spawn(f) }
