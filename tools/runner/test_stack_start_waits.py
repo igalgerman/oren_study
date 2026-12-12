@@ -2,7 +2,7 @@
 select, ready_hold.split and start_waits give the same answer. Run: python3 tools/runner/test_stack_start_waits.py"""
 import os, json, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
-import runner as R, ready_hold as RH
+import runner as R, ready_hold as RH; R.FACTORY_MAX = 100   # #3766
 
 def iss(n, *labels, body=""): return {"number": n, "labels": ["ready-for-agent", "pack", *labels], "body": body, "createdAt": "2026-12-01T00:00:00Z", "title": f"t{n}"}
 def hold(n, pr=900):

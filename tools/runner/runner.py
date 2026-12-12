@@ -369,33 +369,32 @@ def side_of(labels):
     l = set(labels or ())
     return "game" if "infra" not in l and ({"core", "game"} & l) else "infra"
 
-def split_order(ready, active=(), share=None, lanes=None):
-    """#1228: queue_key order, then express/P0 first (not counted), then the rest taken so normal lanes run about `share` % game, the rest infra.
-    Soft: each pick goes to the side below its share (counting the running lanes); an empty side gives its slot to the other.
-    Inside a side the queue_key order is unchanged. share None = config game_share; queue_split = false or share outside 1..99 = today's order.
-    #1531: lanes < 2 = today's order too: with one lane both sides count 0 at every pick, the tie went to game and a P3 game issue passed a P1 infra one."""
-    share = GAME_SHARE if share is None else share
-    out = sorted(ready, key=queue_key)
-    if not QUEUE_SPLIT or not 0 < share < 100 or (lanes is not None and lanes < 2):
-        return out
-    first = [i for i in out if OWNER_ORDER in i["labels"] or "express" in i["labels"] or priority_of(i["labels"]) == 0]
-    rest = [i for i in out if i not in first]
-    sides = {"game": [i for i in rest if side_of(i["labels"]) == "game"], "infra": [i for i in rest if side_of(i["labels"]) == "infra"]}
-    n = {"game": 0, "infra": 0}
-    for a in active:
-        if OWNER_ORDER not in a["labels"] and "express" not in a["labels"] and priority_of(a["labels"]) != 0:
-            n[side_of(a["labels"])] += 1
-    merged = []
-    while sides["game"] or sides["infra"]:
-        if not sides["game"]: k = "infra"
-        elif not sides["infra"]: k = "game"
-        else: k = "game" if n["game"] * 100 <= share * (n["game"] + n["infra"]) else "infra"
-        merged.append(sides[k].pop(0)); n[k] += 1
-    return first + merged
+def exempt_labels(labels):
+    """#3766: work that starts at once and is not counted in the factory cap: the owner's order, express, P0, the canary and the fast path (own slots)."""
+    l = set(labels or ())
+    return bool({OWNER_ORDER, "express", "canary"} & l) or priority_of(labels) == 0 or fast_ok(labels)
+
+def side_counts(events, now=None, days=7):
+    """#3766: {'game': n, 'infra': n} = the NEW work (first start of an issue, each issue once; a restart or fix round is not new) started in the last `days` days,
+    from the stats `start` events that carry a side; exempt starts (`free`) are not counted."""
+    now = time.time() if now is None else now
+    out, seen = {"game": 0, "infra": 0}, set()
+    for e in events or ():
+        if e.get("event") == "start" and e.get("cause") == "first" and e.get("side") in out and not e.get("free") and now - days * 86400 < e.get("ts", 0) <= now:
+            if e.get("issue") is not None:
+                if e["issue"] in seen: continue      # a refused start that came back as `first` again is the same issue
+                seen.add(e["issue"])
+            out[e["side"]] += 1
+    return out
+
+def factory_over(n, max_pct=None):
+    """#3766: True when one more factory start would pass max_pct % (config factory_max_pct) of the new starts; n = {'game': g, 'infra': f}. max_pct >= 100 = no cap."""
+    max_pct = FACTORY_MAX if max_pct is None else max_pct
+    return max_pct < 100 and (n["infra"] + 1) * 100 > max_pct * (n["game"] + n["infra"] + 1)
 
 def queue_order(issues):
     """#1120: the numbers of the ready issues in the order select() takes them (pure; no GitHub call)."""
-    return [i["number"] for i in split_order(ready_issues(issues))]
+    return [i["number"] for i in sorted(ready_issues(issues), key=queue_key)]
 
 def write_queue(issues, path=None, now=None):
     """#1120: .runs/queue.json {at, order} for the board, from the issues this pass already read. Never raises."""
@@ -411,7 +410,7 @@ def fast_ok(labels):
     """#2596: a fast-path issue that may use the fast slot: label fast-path / owner-now and no game/core label (runner and tooling work only)."""
     return fast_path.is_fast(labels) and fast_path.in_scope_labels(labels)
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -449,16 +448,24 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         for i in [i for i in sorted(ready, key=queue_key) if fast_ok(i["labels"]) and i not in free][:fast_free]: chosen.append(i); free.append(i)
     if canary_slot > 0:                                                 # #910: the canary starts first, in its own slot
         for i in [i for i in ready if "canary" in i["labels"] and i not in free][:can_free]: chosen.append(i); free.append(i)
-    for i in split_order([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], active, lanes=max_parallel):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
+    n = dict(side_counts(stats.read_events(RUNS / "stats.jsonl")) if history is None else history)     # #3766: the new starts of the last 7 days; only issues that really start are added
+    def start(i):
+        nonlocal slots, core_running, exp_free
         if glass_ok(i["labels"], glass) and exp_free > 0:
-            exp_free -= 1; chosen.append(i); continue
-        if slots <= 0:
-            continue
+            exp_free -= 1; chosen.append(i); return True
+        if slots <= 0: return False
         if lane_of(i["labels"]) == "core":
-            if core_running >= max_core:
-                continue
+            if core_running >= max_core: return False
             core_running += 1
         chosen.append(i); slots -= 1
+        if not exempt_labels(i["labels"]): n[side_of(i["labels"])] += 1
+        return True
+    held = []
+    for i in sorted([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], key=queue_key):   # #437: owner order, express, P0, tier, bug, P1..P3, oldest
+        if side_of(i["labels"]) == "infra" and not exempt_labels(i["labels"]) and factory_over(n): held.append(i); continue      # #3766: a later game start may free it
+        start(i)
+    for i in held:
+        if not factory_over(n): start(i)
     return chosen
 
 def conflict_files(out):
@@ -2309,14 +2316,16 @@ ACCEPT = (PROOF_LINE + "Build exactly the issue's `## Acceptance` list (every po
           "(2) run `python3 tools/test_projects.py` (no hard-coded repo name, read it from projects.toml); "
           "(2b, #2061) a change under tools/: run the static CI rules yourself and fix them before the PR: `python3 tools/test_localcfg_readers.py` (config.toml read without localcfg), "
           "`python3 tools/test_no_gh_bypass.py` (gh write outside R.run/R.gh), `python3 tools/runner/test_quiet.py` (subprocess without no_window), "
-          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`; (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE; (5, #2026) a script, route or workflow step must work on the real path, not only against a fake: send a real request shape (headers, body, method) to your fake and make the fake refuse what the real service refuses, and name every secret or env var the code reads in the workflow or owner to-do that sets it; walk each Acceptance point once more against the diff before RESULT: DONE; "
+          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3, see 10) (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE; (5, #2026) a script, route or workflow step must work on the real path, not only against a fake: send a real request shape (headers, body, method) to your fake and make the fake refuse what the real service refuses, and name every secret or env var the code reads in the workflow or owner to-do that sets it; walk each Acceptance point once more against the diff before RESULT: DONE; "
           "(6, #2026) run `python3 tools/run_tool_tests.py` (or the whole suite the files you changed belong to) and fix every red test, also one that only your pin or config change broke; "
           "(7, #2026) show the fix on the real value of the reported failure (the real size, limit, config or production state from the issue), not an assumed or pinned one; "
           "(8, #2026) a rule or behaviour you change: grep the repo for every other place that states or uses it (sibling callers, docs/agents, FLOW.md, role .md files) and update them in the same PR, and write a test line for each; "
           "(9, #2026) just before the push run `git fetch origin main && git merge --no-edit origin/main` (then `python3 build_talents.py` in oren2/ if the game changed), so the PR does not conflict with main. "
-          "(10, #2026) the PR body has the exact line `Fixes <repo from projects.toml>#<this issue>` (also a stacked PR: its own issue, never only the base PR's); after the PR is open and CI has run, read `gh api repos/<repo>/pulls/<PR> --jq .mergeable_state`: if it says dirty (conflict), merge origin/main again, rebuild and push before RESULT: DONE. "
+          "(10, #2026) the PR body has the exact line `Fixes <repo from projects.toml>#<this issue>` (also a stacked PR: its own issue, never only the base PR's), and `Fixes` only for an issue the PR fully closes, otherwise `Refs`; after the PR is open and CI has run, read `gh api repos/<repo>/pulls/<PR> --jq .mergeable_state`: if it says dirty (conflict), merge origin/main again, rebuild and push before RESULT: DONE. "
           "(11, #2026) you shorten, trim or rewrite an existing text, rule or script output: diff old against new and list every clause that vanished; keep each rule clause (who decides, the exception, the limit) and pay for room with examples only, then assert the key words in the test; "
           "(12, #2026) an Acceptance sentence with two halves ('X does not count, and Y stays') needs a test for both halves, one for the case that must pass too; a filter or parser reads only the known lines of the real output, never a number or word found anywhere in it. "
+          "(13, #2026) new code must be called by the real path (watchdog tick, runner step, route), not only by its own unit test: name the caller in the PR body, and no comment may name code that does not exist; a behaviour you remove or change on purpose: rewrite or delete the old test that checked it; "
+          "(14, #2026) re-read the issue comments right before the push and again once the PR is open: a comment posted after you started can replace Acceptance points. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
@@ -5128,8 +5137,7 @@ CANARY_SLOT = int(CFG.get("canary_slot", 0))     # #910: lanes reserved for the 
 EXPRESS = int(CFG.get("express_lanes", 0))
 FAST_LOCAL = int(CFG.get("fast_local", 0))     # #2596: local workers on this PC for the fast path only, even with local_lanes = 0 (the owner script 2596_fast_local.py sets it; 0 = the fast task runs in the cloud)
 FAST_LANES = int(CFG.get("fast_lanes", 1))     # #2596: extra slot(s) for the fast path (labels fast-path / owner-now), outside the governor lane count; 0 = off
-GAME_SHARE = float(CFG.get("game_share", 50))     # #1228: percent of normal lanes for game work (rest infra)
-QUEUE_SPLIT = bool(CFG.get("queue_split", True))   # #1228: false = the old order (tier, bugs, priority, age)
+FACTORY_MAX = float(CFG.get("factory_max_pct", 40))     # #3766 (owner 12 Dec): at most this % of the newly started work is factory (infra) work; 100 = no cap
 BREAK_GLASS = list(CFG.get("express_break_glass", ["P0"]))     # #1261: only these express issues run beyond the budget (extra lane, start on a stop)
 
 def _wait_file(n): return RUNS / str(n) / "core_wait"
@@ -5377,7 +5385,7 @@ def process_locked(issue, where="local"):
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     try:
-        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
+        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, side=side_of(issue["labels"]), **({"free": True} if exempt_labels(issue["labels"]) else {}), **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
         set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + ").")
         if upgrade: gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(wm, eff)} ({upgrade}).")
         run(["git", "fetch", "-q", REMOTE], cwd=ROOT, log=log)
