@@ -786,6 +786,7 @@ def _gov_catchup():
 
 def pc_down_tick():
     """#3564: heartbeat stamp + one pc_down event after an off gap, ONE note to the orchestrator, then ONE catch-up pass at once: governor, console sync, stuck check."""
+    PD.start_beater()   # #3651: a thread keeps the stamp fresh while a slow step runs
     gap = PD.check()
     if not gap: return
     log("pc_down: " + PD.line(*gap))
