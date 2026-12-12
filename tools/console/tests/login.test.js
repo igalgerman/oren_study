@@ -151,6 +151,7 @@ const { DatabaseSync } = require('node:sqlite');
   { const codes2 = []; for (let i = 0; i < 25; i++) codes2.push((await w('/api/console/auth/start')).status);
     ok('login is rate-limited: after 20 tries in the window the start answers 429 (and does not redirect)', codes2.slice(0, 20).every(c => c === 302) && codes2.slice(20).every(c => c === 429), codes2.join(','));
     const r = await w('/api/console/auth/callback?code=x&state=y'); ok('...the callback shares the same limit', r.status === 429);
+    ok('...and it is per caller: a stranger who spams the start does not lock another caller out', (await w('/api/console/auth/start', { headers: { 'cf-connecting-ip': '203.0.113.9' } })).status === 302 && !JSON.stringify(sq.prepare('SELECT * FROM con_login').all()).includes('203.0.113.9'));
     sq.prepare('UPDATE con_login SET at=at-?').run(11 * 6e4); ok('...and it opens again when the window has passed', (await w('/api/console/auth/start')).status === 302); }
   globalThis.fetch = realFetch;
   L.finish('login', res);
