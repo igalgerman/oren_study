@@ -264,6 +264,32 @@ src = inspect.getsource(_R.process_locked)
 assert src.index("wait_fix_lane(") < src.index("clear_pass(n)                          # #1219: a fix is worker time again"), "the fix round must wait for a lane before clear_pass"
 print("lane count #2977 reopened ok")
 
+# 11) #2977 (12-13 Dec recurrence): the wait for a lane (a) never takes a stale / unknown count as "free" (the watchdog's file older than 5 min), (b) never takes
+# the waiter's OWN entry in the count for a held lane: it sits past PASS (off-lane), so its old entry in a lagging working.json is not the lane it asks for
+wd11 = Path(tempfile.mkdtemp()); g11 = {"lanes": 1}; c11 = [T + 1000]; sl11 = []
+def tick11(s):
+    sl11.append(s); c11[0] += s
+    if len(sl11) == 2: L.write_working(wd11, c11[0], [], 0, 0)          # the watchdog is back and reads 0 working
+L.write_working(wd11, T, [99], 0, 1)                                    # stale (1000 s old): 99 may be long gone, or a new run may hold the lane
+assert L.read_working(wd11, c11[0]) is None
+assert L.wait_for_fix_lane(wd11, 5, [], g11, lambda: c11[0], tick11, poll_s=60, max_wait_s=3600, log=lambda m: None) is True and len(sl11) == 2, sl11   # waits for a fresh count
+sl11.clear(); c11[0] = T + 1000; Path(wd11 / "working.json").unlink()
+sl11b = lambda s: (sl11.append(s), c11.__setitem__(0, c11[0] + s))
+assert L.wait_for_fix_lane(wd11, 6, [], g11, lambda: c11[0], sl11b, poll_s=60, max_wait_s=7200, log=lambda m: None) is True
+assert L.STALE_WAIT_S <= sum(sl11) < L.STALE_WAIT_S + 120, sl11            # a count that never comes back does not hold the fix for ever: it goes after STALE_WAIT_S
+sl11.clear(); assert L.wait_for_fix_lane(wd11, 7, ["express"], g11, lambda: c11[0], sl11b, log=lambda m: None) and not sl11
+# (b) own entry: working.json still lists 5 (counted before it went past PASS) AND 99 holds the only lane: 5 waits
+L.write_working(wd11, T + 5000, [5, 99], 0, 2); c11[0] = T + 5001; sl11.clear()
+def tick11b(s):
+    sl11.append(s); c11[0] += s
+    if len(sl11) == 1: L.write_working(wd11, c11[0], [5], 0, 1)          # 99 ended: only 5's own old entry is left
+assert L.wait_for_fix_lane(wd11, 5, [], g11, lambda: c11[0], tick11b, poll_s=60, max_wait_s=3600, log=lambda m: None) is True and len(sl11) == 1, sl11
+L.write_working(wd11, c11[0], [5], 0, 1)
+assert L.fix_room(wd11, 5, c11[0], [], g11)[0]                            # --cloud-fix of a run that is counted: unchanged, it goes (it holds a lane already)
+L.write_working(wd11, c11[0], [5, 99], 0, 2)
+assert not L.fix_room(wd11, 5, c11[0], [], g11, own=False)[0]            # the waiter is not let through by its own entry
+print("lane count #2977 recurrence ok")
+
 # 10) #3037: floor 1 (#1516): 0 working and 0 allowed, no stop, no pace brake: one hand fix round starts; stop / brake still refuse and say why and until when; 1+ working: cap as before
 fl = Path(tempfile.mkdtemp()); L.write_working(fl, T, [], 0, 0)
 assert L.fix_room(fl, 35, T + 1, ["ready-for-agent"], {"lanes": 0})[0]                                   # floor: nothing works, nothing allowed: the fix goes
