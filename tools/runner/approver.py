@@ -334,7 +334,9 @@ def approval_state(pr, head, comments, code, trusted=lambda c: True):
     if c is None: return "none"
     m = [m for m in RE_APPROVE.finditer(c.get("body") or "") if m[1] == str(pr) and m[2] == head and m[4] == code]
     if len(m) != 1: return "none"
-    return "approved" if m[0][3] == "APPROVE" else "rejected"
+    if m[0][3] == "APPROVE": return "approved"
+    import severity     # #3675: one rubric: a REJECT stands only on a failed check (Acceptance, tests, blockers) or a NEW level 1 finding with evidence; levels 2-5 never reject
+    return "approved" if severity.approver_decision(c.get("body") or "")[0] == "approve" else "rejected"
 
 def allowed(pr, head, files, labels, patches, comments, code, trusted=lambda c: True):
     """Pure: True only when no owner reason exists AND the approver run the runner started approved exactly this head."""
@@ -351,7 +353,7 @@ def prompt(n, pr, head, repo, code, rules="", kind=""):      # kind = one kind o
             "that cannot be brought back (D1/KV rows, repos, releases). Post ONE PR comment: two short plain sentences in Hebrew for the owner (a parent, not a programmer: "
             "no code words, no file names) saying what changes for him or the game, then on its own line exactly "
             f"`approver PR #{pr} head {head} APPROVE {code}` or `approver PR #{pr} head {head} REJECT {code}`. The code {code} is secret until that comment: "
-            "write it nowhere else. Never write 'approved' on the owner's behalf in any other form. " + "".join(KIND_RULES.get(k, "") + " " for k in ([kind] if isinstance(kind, str) else kind or []) if k) + rules).strip()
+            "write it nowhere else. Never write 'approved' on the owner's behalf in any other form. " + __import__("severity").APPROVER_RULES + " " + "".join(KIND_RULES.get(k, "") + " " for k in ([kind] if isinstance(kind, str) else kind or []) if k) + rules).strip()
 
 def plain_words(c):
     """Pure: the approver's plain sentences for the owner = its comment without the approver line, on one line, at most 300 chars."""

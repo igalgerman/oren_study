@@ -9,7 +9,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp, budget_zero, run_cap   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp, budget_zero, run_cap, severity   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -1864,7 +1864,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         pool = [i for i in issues if i["number"] not in dropped]
         picks = select(pool, slots, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                        open_nums=pending_nums(issues))   # #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
-        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", []))}   # #3674: a blocked / at-cap / over-ceiling task is never started
+        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
         if not bad: out = picks; break
         dropped |= bad
     chosen = stop_filter(out, gv)
@@ -4071,7 +4071,7 @@ def review_colours(round1=""):
                "`VERDICT: FIX <points>` (RED). Judge against the issue's `## Acceptance` list (#186). RED ONLY for: a missed Acceptance point, wrong behaviour for the kid or the parent, "
                "a failing or missing test for the change, security, data loss, a broken build. "
                "A flaky check seen in the PR (a note like 'flaky 2 of 3') is `VERDICT: FIX` (#1475), unless it is fixed in the PR, or an issue for it exists AND the check then passed 3 of 3 runs. "
-               "Justify each RED point in one line. Everything else is a BLUE note, never FIX.\n" + TEST_LEVELS)
+               "Justify each RED point in one line. Everything else is a BLUE note, never FIX.\n" + severity.RUBRIC_TEXT + "\n" + TEST_LEVELS)
     if round1:
         colours += ("\nThis is a re-review: check ONLY whether these round-1 RED points are fixed, raise NO new nits and no new points "
                     "(a new RED only if the fix itself broke something):\n---\n" + round1[-3000:] + "\n---")
@@ -4571,6 +4571,88 @@ def post_polish(n, lane, pr, notes):
             if rc3 == 0 and m:
                 try: RUNS.mkdir(exist_ok=True); (RUNS / f"polish-{lane}.num").write_text(m[1])
                 except OSError: pass
+
+def post_followup(n, pr, findings, from_followup=False):
+    """#3675: levels 3-5 of PR `pr` -> ONE deduped low-priority follow-up issue per PR (created, or appended to), never one per finding; a follow-up PR never spawns another;
+    above `followup_limit` open follow-ups levels 4-5 are only logged on the PR. Returns the plan (never raises)."""
+    try:
+        title = severity.followup_title(pr)
+        with _POLISH_LOCK:
+            rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "200", "--json", "number,title,body")
+            rows = json.loads(out) if rc == 0 else None
+            if not isinstance(rows, list):
+                log_line(f"post_followup: follow-up list unreadable (rc {rc}); nothing filed for PR #{pr}"); return None
+            mine = next((x for x in rows if x.get("title") == title), None)
+            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, int(CFG.get("followup_limit", severity.FOLLOWUP_LIMIT)))
+            if plan["pr_log"]:
+                gh("pr", "comment", str(pr), "--body", redact("Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{severity.FOLLOWUP_LIMIT}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"])))
+            if plan["action"] == "create":
+                gh("label", "create", severity.FOLLOWUP_LABEL, "--color", "ededed", "--force")
+                gh("issue", "create", "--title", title, "--label", severity.FOLLOWUP_LABEL + ",P3",
+                   "--body", redact(f"Low-priority review findings (levels 3-5) of PR #{pr} (issue #{n}). One issue per PR; it never spawns another. It runs only on a budget surplus.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n" + "\n".join(plan["issue_lines"])))
+            elif plan["action"] == "append" and mine:
+                gh("issue", "edit", str(mine["number"]), "--body", redact((mine.get("body") or "").rstrip() + "\n" + "\n".join(plan["issue_lines"])))
+        return plan
+    except Exception as e:
+        log_line(f"post_followup: PR #{pr}: {e!r}"); return None
+
+def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), poster=None, last_head="", head="", delta_patch=None, state_runs=None):
+    """#3675: the one severity step of a review round (side = run one more reviewer: side(tag, prompt) -> its comment; poster = post_followup). -> dict
+    {verdict, kind, text, rv, stronger, park}. A comment with no FINDING line passes through unchanged. The verdict follows the findings (3-5 never block); the security
+    exception gets ONE second-reviewer run; from round 2 only the delta + the prior blockers count (old code goes to the follow-up); a repeat blocker escalates (stronger
+    effort + full history, then a binding tie-breaker); levels 3-5 are fixed only alongside a 1-2 fix (once), then they go to the follow-up."""
+    S = severity
+    k0, t0, _ = parse_verdict(verdict)
+    out = {"verdict": verdict, "kind": k0, "text": t0, "rv": rv, "stronger": False, "park": ""}
+    findings = S.parse_findings(rv or "")
+    if not findings or k0 in ("purple", "none"): return out
+    st = S.load_state(n, state_runs)
+    prior = st["rounds"][-1] if st["rounds"] else []
+    full = S.review_scope(rnd, last_head, head, prior)["full"] or delta_patch is None
+    inscope, old = S.scope_filter(findings, S.changed_lines(delta_patch), prior, full=full)
+    second = {}
+    sec = S.needs_second(inscope)
+    if sec and side:
+        try: second = S.parse_second(side("second", S.second_prompt(pr, cur_repo(), sec)))
+        except Exception as e: log_line(f"severity: second reviewer failed for PR #{pr}: {e!r}; the blocker stays")
+    bl = S.blockers(inscope, second)
+    rest = [S.effective(f) for f in inscope + old]
+    accepted = tiefix = ""
+    if bl:
+        fps = sorted({f["fp"] for f in bl})
+        esc = S.escalation(fps, st["rounds"])
+        hist = "\n".join(f"round {i + 1}: " + (", ".join(r) or "no blocker") for i, r in enumerate(st["rounds"] + [fps]))
+        st["rounds"].append(fps)
+        if esc == "tiebreak":
+            try: dec, why = S.parse_tiebreak(side("tiebreak", S.tiebreak_prompt(pr, cur_repo(), S.points(bl), hist + "\n\n" + (rv or "")[-3000:]))) if side else ("park", "no tie-breaker run available")
+            except Exception as e: dec, why = "park", f"the tie-breaker run failed: {e!r}"
+            if dec == "fix": tiefix = why
+            elif dec == "accept": accepted = why; bl = []
+            else: out["park"] = why
+        elif esc == "stronger":
+            out["stronger"] = True
+            out["rv"] = (rv or "") + "\nThis blocker came back after a fix. Full history of the earlier review rounds (blocker fingerprints):\n" + hist
+    else:
+        st["rounds"].append([])
+    rp = S.round_plan(rest if bl else [f for f in rest if f["level"] > 2], st["attempted"])
+    st["attempted"] = rp["attempted"]
+    S.save_state(n, st, state_runs)
+    later = [f for f in (rp["followup"] if bl else rp["followup"] + rp["fix"]) if f["level"] > 2]
+    if later and poster:
+        try: poster(n, pr, later, S.is_followup_pr(title, labels))
+        except Exception as e: log_line(f"severity: follow-up for PR #{pr} not filed: {e!r}")
+    if out["park"]:
+        line = "VERDICT: FIX parked by the tie-breaker: " + out["park"]; out.update(verdict=line, kind="fix", text=line[len("VERDICT: FIX "):])
+    elif tiefix:
+        line = "VERDICT: FIX " + tiefix; out.update(verdict=line, kind="fix", text=tiefix, rv=(rv or "") + "\nTIE-BREAKER (binding): " + tiefix)
+    elif bl:
+        line = "VERDICT: FIX " + S.points(rp["fix"]); out.update(verdict=line, kind="fix", text=line[len("VERDICT: FIX "):])
+    else:
+        decided = [x.strip() for x in re.sub(r"^VERDICT:\s*(PASS-NOTES|PASS|FIX)\s*", "", verdict).split(";") if x.strip().startswith("decided:")]     # #901: owner notices survive
+        if accepted: decided.append(f"decided: accept as it is - {accepted} (tie-break rule), other options: fix again, park")
+        line = "VERDICT: PASS-NOTES " + "; ".join(decided) if decided else "VERDICT: PASS"
+        out.update(verdict=line, kind="notes" if decided else "pass", text="; ".join(decided))
+    return out
 
 def ask_owner(n, pr, question, flag):
     """PURPLE: the question goes to the owner via the orchestrator (never to the worker); on hold the issue is parked."""
@@ -5424,7 +5506,7 @@ def process_locked(issue, where="local"):
             gh("issue", "close", str(n), "--comment", "Review report posted above (runner).")
             set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE report posted"
 
-        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False
+        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False; sev_stronger = [False]
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
             mark_pass(n)
             pr = find_pr(n)
@@ -5471,6 +5553,7 @@ def process_locked(issue, where="local"):
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
+            if sev_stronger[0] and not (rnd == 1 and step == "fix"): plan = {**plan, "effort": severity.stronger_effort(plan["effort"])}      # #3675: the same blocker came back after a fix: the next review runs one effort rung up
             ran = plan if not (rnd == 1 and step == "fix") else {}                               # #2644: the model + effort the review REALLY ran with (the local agent runs rm/reff, a pre-check runs no model)
             rred = __import__("rereview").narrow(model_sha, model_red)     # #2879: narrow (round-1 points + delta) only after a REAL model review of a recorded head; a pre-check bounce never narrows the first review
             if rred and not (rnd == 1 and step == "fix"):
@@ -5478,7 +5561,8 @@ def process_locked(issue, where="local"):
                     _p, _br, _repo = remote.pr_where(n, run=run)
                     _gc = __import__("rereview").git_cwd(wt, ROOT)      # #2950: a remote run has no worktree folder: git runs in the checkout
                     run(["git", "fetch", "-q", REMOTE, BRANCH, _br or branch_of(n)], cwd=_gc, log=log)
-                    plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], __import__("rereview").git_delta(lambda a: run(["git", *a], cwd=_gc)[:2], model_sha, reviewed["sha"], f"{REMOTE}/{BRANCH}"), rred)}
+                    _dp = __import__("rereview").git_delta(lambda a: run(["git", *a], cwd=_gc)[:2], model_sha, reviewed["sha"], f"{REMOTE}/{BRANCH}")
+                    plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], _dp, rred), "delta_patch": _dp}      # #3675: the patch also freezes the scope of the findings
                 except Exception as e: log_to(log, f"[runner] #2879 #{pr}: delta not read ({e!r}): full review"); plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], None)}
                 ran = plan
             if rnd == 1 and step == "fix" and not has_points(red0):     # #2682: a fix round needs a VERDICT with points for the CURRENT head; none -> the review starts
@@ -5500,6 +5584,15 @@ def process_locked(issue, where="local"):
                 rv, verdict = agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, rred, plan), wt, READ_TOOLS,
                                     d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
+            if ran and not (rnd == 1 and step == "fix"):          # #3675: the verdict follows the 1-5 findings; security second run, frozen scope, escalation, follow-up
+                def side_review(tag, prompt):
+                    if where == "remote":
+                        since_ = utc()
+                        return remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since_), poll_sleep, time.time, 3600, 60, ended=over, task=prompt, backoff=time.sleep)[0]
+                    return agent(f"review-{n}-{tag}{rnd}", prompt, wt, READ_TOOLS, d / f"{tag}{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)[0]
+                sv = severity_round(n, pr, rnd, rv, verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup,
+                                    last_head=model_sha, head=reviewed["sha"], delta_patch=plan.get("delta_patch"))
+                rv, verdict = sv["rv"], sv["verdict"]; sev_stronger[0] = sv["stronger"]
             kind, text, extra = parse_verdict(verdict)
             if not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
