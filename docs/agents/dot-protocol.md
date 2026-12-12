@@ -126,7 +126,7 @@ The Dot has no shell and no HTTP client (section 5c): it only posts and reads Sl
 | `ROY REQUEST <id> ADD TASK <text>` | files a task through the intake (needs-triage, never an owner order) | T1 | script (`dot_exec`, `add_task` op); owner words in the text also go to the inspector |
 | `ROY REQUEST <id> COMMENT <issue> <text>` / `LABEL <issue> <label>` / `UNLABEL <issue> <label>` | comment on or (un)label an issue; gate labels are refused | T1 | script (`dot_exec.TYPED`, `issue_*` ops); comment text is marked untrusted |
 | `ROY REQUEST <id> TELL ORCHESTRATOR <text>` / `TELL EXECUTOR <text>` | a message to that role, marked as untrusted text from the Dot | T1 | script (`task_*` ops) |
-| `ROY REQUEST <id> ASK OWNER <window> <keep> \| <why> \| <question>` / `TODO ADD <project> \| <title> \| <steps> [\| <why> [\| <why_you>]]` | an owner question (needs a KEEP kind) / an owner to-do item | T1 | script (`ask_owner`, `owner_todo_add` ops) |
+| `ROY REQUEST <id> ASK OWNER <window> <keep> \| <title> \| <reco> \| <why> \| <yes> \| <no> \| <question>` / `TODO ADD <project> \| <title> \| <steps> [\| <why> [\| <why_you>]]` | an owner question (needs a KEEP kind) / an owner to-do item | T1 | script (`ask_owner`, `owner_todo_add` ops) |
 | `ROY REQUEST <id> CI [<pr>]` / `CARD <issue>` / `BUGS` / `QUESTIONS` / `USAGE` / `THROUGHPUT` / `CUTOVER` | the cached reads | T0 | script (`dot_reads`) |
 
 Typed verbs answer `FACTORY OK|NO <id> <text>` with no inspector turn. Wrong arguments and hard stops (DENY list, gate labels) are `FACTORY NO`, one audit line each (no text), and ONE inspector alarm per refusal kind and hour.

@@ -36,6 +36,7 @@ class FakeGH:
             return 0, cs[-1]["url"] + "\n"
         return 0, ""
 tmp = Path(TMP)
+OQ.CARD_CHECK = False      # #3737: these tests are about older behaviour; the card fields are tested in test_owner_card.py
 OQ.STATE = tmp / "owner_q.json"; OQ.CACHE = tmp / "owner_q_comments.json"; OQ.CACHE_TTL = 0; OQ.READ_SLEEP = lambda s: None
 g = FakeGH(); OQ.GH = g
 OQ._issue_title = lambda n: {64: "Fix the build", 65: "Add the board row"}.get(n, "")      # no GitHub in the test
@@ -142,7 +143,7 @@ assert not bad_docs, "a doc tells the reader to ask without --keep: " + ", ".joi
 tj = json.loads((HERE / "tiers.json").read_text(encoding="utf-8"))["dot_ops"]
 assert {"why", "keep"} <= set(tj["ask_owner"]["args"]) and {"why", "why_you"} <= set(tj["owner_todo_add"]["optional"]), tj["ask_owner"]
 import tiers as TI
-ok_args = {"window": "orchestrator", "question": "q?", "why": "x", "keep": "account-click"}
+ok_args = {"window": "orchestrator", "question": "q?", "why": "x", "keep": "account-click", "title": "t", "reco": "r", "yes": "y", "no": "n"}
 assert all(TI._typed(tj["ask_owner"]["args"][k], v) for k, v in ok_args.items()), "the dot's ask_owner arguments pass the allow-list types"
 assert not TI._typed(tj["ask_owner"]["args"]["keep"], "Not A Word"), "the allow-list still checks the kind"
 

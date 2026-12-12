@@ -187,7 +187,7 @@ function openCard(q,full){
 function receiptLine(q){
  if(q.merge)return sorted([q],Date.now(),1e15).answered[0].line;
  if(q.todo)return '✓ התקבל · הצעד נסגר'+(q.via==='check'?' (נבדק)':'');
- return '✓ התקבל: '+q.answer;
+ return '✓ נשלח '+(q.answered_at?hm(q.answered_at)+': ':': ')+q.answer;      /* #3737 */
 }
 /* #1238 a half-typed free answer survives every redraw (auto-refresh, tab change): text, open box, focus and cursor are kept per question.
    #3406 it also survives a move between cards (previous / skip) and a reload: the text is kept in this browser (localStorage 'conDrafts'), the card is open again. */
@@ -202,7 +202,7 @@ async function answer(q,a,el){
  const r=await (q.todo?api('todo-tap',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key})}):api('answer',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,answer:a,via:'console'})})).catch(()=>null);
  busy=false;
  let m=el.querySelector('.err');if(!m){m=document.createElement('p');m.className='err';el.appendChild(m);}
- if(r&&r.s===200){const d=dkey(q);delete drafts[d];recent[d]=1;el.classList.remove('wait');el.innerHTML='<p class="ans">✓ התקבל</p>';await load();return;}
+ if(r&&r.s===200){const d=dkey(q);delete drafts[d];recent[d]=1;el.classList.remove('wait');el.innerHTML='<p class="ans">✓ נשלח '+hm(Date.now())+'</p>';await load();return;}      /* #3737 'נשלח' with the time */
  el.classList.remove('wait');
  if(r&&r.s===409){m.textContent=q.todo?'כבר נסגר':'כבר נענה ('+(r.j.via||'')+', '+(r.j.answered_at?hm(r.j.answered_at):'')+')';setTimeout(load,2500);}
  else if(r&&r.s===404){await load();}/* #3589 the card is gone or was replaced: reload, never a dead card */

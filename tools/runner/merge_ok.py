@@ -52,11 +52,39 @@ def short_head(head):
     """#2869: the short head id the owner sees on the card (7 characters of the head sha)."""
     return (head or "")[:7]
 
-def question(pr, head, title, verdict, repo, why=""):
+PLAIN_AREAS = (("oren2/", "המשחק של הילד"), ("tools/console/", "הקונסולה שלך"), ("tools/runner/", "כלי העבודה של המערכת"), (".github/", "בדיקות ופריסה אוטומטיות"),
+               ("tools/", "כלי עבודה"), ("docs/", "מסמכים"), (".claude/", "הוראות העבודה של הסוכנים"))
+DOCS_ONLY = "משנה רק מסמכים, בלי שינוי במשחק או בכלים"
+
+def plain_change(files):
+    """#3737 Pure: the plain Hebrew sentence of what a PR changes for the owner, from its file list (not the PR title, which is English and about the code).
+    'משנה את <areas>' (the game first, then the console, then the tools); only documents -> DOCS_ONLY; no readable list -> '' (nothing invented)."""
+    paths = [(f.get("path") if isinstance(f, dict) else f) or "" for f in files or []]
+    paths = [p.replace("\\", "/") for p in paths if p]
+    if not paths: return ""
+    seen = []
+    for p in paths:
+        for pre, he in PLAIN_AREAS:
+            if p.startswith(pre) or (pre == "docs/" and p.endswith(".md") and "/" not in p):
+                if he not in seen: seen.append(he)
+                break
+    if not seen or seen == ["מסמכים"]: return DOCS_ONLY
+    seen = [a for a in seen if a != "מסמכים"][:3]
+    return "משנה את " + (seen[0] if len(seen) == 1 else ", ".join(seen[:-1]) + " ואת " + seen[-1])
+
+def card_plain(pr):
+    """#3737: plain_change of PR `pr` read from GitHub now; never raises ('' = unknown: the card keeps the PR title)."""
+    try:
+        import runner as R
+        files, _pt = R._approver_files(pr)
+        return plain_change(files)
+    except Exception: return ""
+
+def question(pr, head, title, verdict, repo, why="", plain=""):
     """The question text: ONE Hebrew line (what it changes, the reviewer's verdict, the tests, the short head id, the options), then the link and the machine marker of the head.
     #2869: the caller posts it only with a review PASS and green tests on `head`, so the line says the tests passed; the one action 'מאשר מיזוג' merges ONLY this head."""
     v = re.sub(r"^VERDICT:\s*", "", verdict or "PASS").strip()[:120]
-    t = re.sub(r"\s+", " ", title or "").strip()[:100]
+    t = re.sub(r"\s+", " ", plain or title or "").strip()[:100]      # #3737: the plain Hebrew sentence of the change replaces the PR title when it is known
     rej = is_rejection(why)      # #3500: a rejected change lists 'not now' first and marks it recommended; the answer is the option's text, so the order never changes what an answer means
     opts = f"1) {LATER} {RECOMMENDED} 2) {OK}" if rej else f"1) {OK} 2) {LATER}"
     return (f"{PREFIX}: PR #{pr} - {t}. {REVIEW_NAME}: {v}. בדיקות אוטומטיות: עברו. גרסה {short_head(head)}.{(' אצלך כי: ' + re.sub(r'\s+', ' ', why).strip().rstrip('.')[:230 if rej else 120] + '.') if why else ''} {opts}\n"
@@ -380,7 +408,7 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
     for key, oh in old_head_cards(pr, head, cs, carry_map()):       # #1957: the head moved: the card of the old head leaves the list now (an answer to it never counts), ONE card stays: this head's
         try: (retire or (lambda k, t: OQ.mark_answered(k, t)))(key, f"retired: PR #{pr} has a new head")
         except Exception: pass
-    r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, card_reason(pr) if why is None and post is None else (why or "")), gates=tuple(issues))   # #2644: the card names the area
+    r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, card_reason(pr) if why is None and post is None else (why or ""), plain=card_plain(pr) if post is None else ""), gates=tuple(issues))   # #2644: the card names the area; #3737: and says in plain Hebrew what the change does
     if r is not None:                                               # posted or queued: remember it so no other wording or caller asks again
         s = OQ._state(); s.setdefault("merge_ok", {})[rec] = r or "posted"; s["merge_ok"] = dict(list(s["merge_ok"].items())[-200:]); OQ._save(s)
     return r
@@ -433,7 +461,7 @@ def reissue(key, pr, head, title, verdict, repo, live=None, why="", gh=None, iss
     why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)))
     if why_not is None: return None, "the PR could not be read"
     if why_not: return None, why_not
-    r, err = OQ.replace(key, question(pr, head, title, verdict, repo, why or ""), gh=gh)
+    r, err = OQ.replace(key, question(pr, head, title, verdict, repo, why or "", plain=card_plain(pr) if gh is None else ""), gh=gh)
     if r:
         s = OQ._state(); s.setdefault("merge_ok", {})[f"{pr}:{head}"] = r if isinstance(r, str) else "posted"; OQ._save(s)
     return (r or None), err
@@ -465,6 +493,6 @@ def escalate_head(pr, issues, head, title, verdict, repo, post=None, live=None):
         oc = open_card(pr, head)
         if oc is None: return None
         if oc: return ""
-        r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, why), gates=tuple(issues))
+        r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, why, plain=card_plain(pr) if post is None else ""), gates=tuple(issues))
         if r is not None: s = OQ._state(); s.setdefault("merge_ok", {})[f"{pr}:{head}"] = r or "posted"; OQ._save(s)
         return r
