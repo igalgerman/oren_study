@@ -289,6 +289,10 @@ function fakeD1() {
       ok('#3407 card: an open problem shows in the card', /בעיות פתוחות\s*יש/.test(c) && /עובד אחד מתוך 3|1 מתוך 3/.test(c), c);
       await slot(6).click(); c = await card.innerText();
       ok('#3407 card: a no-data stretch says there is no data and from when to when (the whole stretch), and that the PC was off', /אין נתונים/.test(c) && c.includes(hm(B0 - 11 * 900)) && c.includes(hm(B0 - 3 * 900)) && /המחשב היה כבוי/.test(c) && !/עובדים מתוך מותרים/.test(c), c);
+      ok('#3407 card: a PC-off gap that covers only PART of a no-data stretch labels only that part (own from-to); the rest stays no data; a gap outside says nothing',
+        await p.evaluate(() => { const sl = [0, 1, 2, 3].map(i => ({ t0: 1000 + i * 900, t1: 1900 + i * 900, nd: true, b: [] }));
+          const part = tlCard(sl, 0, '24', [{ from: 2800, to: 3000 }]), none = tlCard(sl, 0, '24', [{ from: 9000, to: 9500 }]), all = tlCard(sl, 0, '24', [{ from: 0, to: 99999 }]);
+          return /המחשב היה כבוי/.test(part) && part.includes(hmS(2800)) && part.includes(hmS(3000)) && part.includes(hmS(1000)) && part.includes(hmS(4600)) && !/המחשב היה כבוי/.test(none) && all.includes(hmS(1000)) && all.includes(hmS(4600)) && (all.match(/המחשב היה כבוי/g) || []).length === 1; }));
       await slot(40).click(); c = await card.innerText();
       ok('#3407 card: the time before the first sample is no data too, and the PC-off note is NOT guessed there', /אין נתונים/.test(c) && !/המחשב היה כבוי/.test(c), c);
       ok('#3407 legend: straight under the chart (before the card), with a hatched "אין נתונים" swatch, so the 2 h PC-off stretch (hatched, too narrow for words) is explained on screen', await p.evaluate(() => { const lg = document.querySelector('#tl .lg'), sv = document.querySelector('#tl .tlbox'), cd = document.querySelector('#tlcard'); return !!lg && !!lg.querySelector('i.hx') && /אין נתונים/.test(lg.innerText) && sv.compareDocumentPosition(lg) & 4 && lg.compareDocumentPosition(cd) & 4; })

@@ -403,8 +403,8 @@ function tlSentence(b){
 }
 function tlCard(sl,i,r,pc){
  const x=sl[i],b=x.b,when=r==='7'?dtS(x.t0)+'–'+hmS(x.t1):hmS(x.t0)+'–'+hmS(x.t1);
- if(x.nd){const g=tlStretch(sl,i),f=r==='7'?dtS:hmS,off=pc.some(o=>o.from<g.to&&o.to>g.from);
-  return '<b>אין נתונים</b><div class="sm">מ-<bdi>'+f(g.from)+'</bdi> עד <bdi>'+f(g.to)+'</bdi></div>'+(off?'<div class="sm">המחשב היה כבוי</div>':'');}
+ if(x.nd){const g=tlStretch(sl,i),f=r==='7'?dtS:hmS,off=pc.map(o=>({from:Math.max(o.from,g.from),to:Math.min(o.to,g.to)})).filter(o=>o.from<o.to).sort((a,b)=>a.from-b.from);      /* only the verified part of the stretch is 'PC off' (clipped to it); the rest stays no data */
+  return '<b>אין נתונים</b><div class="sm">מ-<bdi>'+f(g.from)+'</bdi> עד <bdi>'+f(g.to)+'</bdi></div>'+off.map(o=>'<div class="sm">המחשב היה כבוי: מ-<bdi>'+f(o.from)+'</bdi> עד <bdi>'+f(o.to)+'</bdi></div>').join('');}
  return '<b><bdi>'+when+'</bdi></b><div>'+esc(tlSentence(b))+'</div><div class="kv"><span>עובדים מתוך מותרים</span><b><bdi>'+(tlV(b[0])+'/'+tlV(b[1]))+'</bdi></b><span>אפשר להתחיל</span><b>'+tlV(b[2])+'</b><span>חסומות</span><b>'+tlV(b[3])+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+tlV(b[4])+'</b><span>בעיות פתוחות</span><b>'+(b[5]==null?'לא ידוע':b[5]?'יש':'אין')+'</b><span>מחכות לך</span><b>'+tlV(b[7])+'</b></div>'
   +(b[6]?'<div class="sm">חלק מהמספרים לא ידועים בזמן הזה</div>':'');
 }
