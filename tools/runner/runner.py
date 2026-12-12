@@ -9,7 +9,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp, budget_zero   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp, budget_zero, run_cap   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -1864,7 +1864,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         pool = [i for i in issues if i["number"] not in dropped]
         picks = select(pool, slots, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                        open_nums=pending_nums(issues))   # #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
-        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
+        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", []))}   # #3674: a blocked / at-cap / over-ceiling task is never started
         if not bad: out = picks; break
         dropped |= bad
     chosen = stop_filter(out, gv)
@@ -2226,6 +2226,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     gv = lane_stamp(gv, "governor rule", lambda g: rules_step(g, now))         # #2875: time-limited rules, inside floor..ceiling
     gv = lane_stamp(gv, "away stop", lambda g: away_step(g, now))              # #3528: away and the week at 98 %: no new worker
     gv = lane_stamp(gv, "budget zero", lambda g: budget_zero_step(g, now, prev_zero))   # #3501: the week would run out before the reset: 0 workers until it has room (the one step after the rules; nothing after this changes the lane count)
+    gv = run_cap.governor_step(gv)                                             # #3674: over pace (pace_far / budget zero) tightens the per-task run cap and token ceiling (read by starts.limit()); the lane count is untouched
     try:
         RUNS.mkdir(exist_ok=True)
         sp = gv["pct"] if gv["pct"] is not None else (usage or {}).get("five_h_pct")     # #704: samples go on while stale (the frozen check needs them)
@@ -2708,8 +2709,11 @@ def silent_dead_s():
     """Silence (s) after which a session counts as dead: nudge + grace when nudging is on, else dead_minutes (#841)."""
     return (NUDGE_MINUTES + NUDGE_GRACE) * 60 if NUDGE_MINUTES > 0 else DEAD_MINUTES * 60
 
-def send_nudge(session):
-    return remote.send(session, NUDGE_TEXT) if session else None
+def send_nudge(session, n=None):
+    """The nudge is a message to a cloud session = an agent run: it counts for task n (#3674); at the cap it is not sent (the task is parked)."""
+    if not session: return None
+    try: return remote.send(session, NUDGE_TEXT, n=n)
+    except starts.LimitHit as e: return {"ok": False, "error": f"LIMIT: {e}"}
 
 def silent_action(resumes):
     """First silence of the issue -> restart; silent again after that restart -> owner push."""
@@ -4284,7 +4288,7 @@ def tester_hooks(n, pr):
     """#1396: what a waiting tester needs from the runner: the issue comment, its signs of life (the issue's and the PR's comment counts: the tester
     posts a STATUS line on the PR), the silence after which it is dead and the one nudge before that (same numbers as the cloud worker, #1057)."""
     return {"comment": lambda b: gh("issue", "comment", str(n), "--body", b), "life": lambda: tester_life(n, pr), "dead_s": silent_dead_s(),
-            "nudge": send_nudge, "nudge_s": NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None}
+            "nudge": lambda session: send_nudge(session, n), "nudge_s": NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None}
 
 def tester_life(n, pr):
     """#1396: signature of the tester's signs of life: comment counts of the issue and the PR. Raises when GitHub cannot be read (no news, never death)."""
@@ -4589,19 +4593,32 @@ def stuck_labels():
     Only a parked owner question (park_issue) or a hand task gets `ready-for-human`."""
     return ["blocked", "needs-orchestrator"]
 
+def cap_adapters():
+    """#3674: the real side effects of the at-cap flow (labels, comment, the diagnosis issue, the planner run), shared by limit_park and the watchdog."""
+    def planner(diag, task, prompt):
+        if os.environ.get("OREN_TEST") == "1": return False                      # a test never starts a real cloud session
+        return bool(remote.launch(diag, prompt, CFG.get("main_checkout", "."), name=f"plan-{task}").get("ok"))   # counted on the diagnosis issue
+    def file_issue(title, body):                                                   # #956: through tools/file.py (duplicate check, lane labels, the registry's repo)
+        rc, out = run([sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body, "--label", "P1", "--label", "manual"], timeout=120)
+        m = re.search(r"/issues/(\d+)\s*$", (out or "").strip())
+        return int(m[1]) if rc == 0 and m else None
+    def labels(k, add=(), remove=()):                                               # blocked also carries manual (no restart path takes it); a task parked for good: blocked + parked-final only
+        set_labels(k, add=[*add, "manual"] if "blocked" in add and "parked-final" not in add else add, remove=remove)
+    return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t))
+
 def limit_park(n, count, what):
-    """#1259 (starts.ON_LIMIT): issue n reached its model start limit: park it (blocked + manual: no auto-resume, no restart path
-    takes it), one comment, ONE alarm to the orchestrator only (#2885). To go on after a look: starts.py reset <n>, then remove the labels."""
+    """#1259 (starts.ON_LIMIT): issue n reached its run cap or token ceiling: the at-cap flow of #3674 (run_cap.on_cap): blocked + manual, ONE
+    diagnosis issue, ONE planner run to re-spec or split; a second failure parks it for good with no alarm (only the daily summary line).
+    The first cap hit still tells the orchestrator (one line). To go on by hand: starts.py reset <n> and remove blocked + manual."""
     try: mpr, _ = remote.pr_for(n, run=run, state="merged")     # #2472: already merged (by hand / auto-merge) = done, not parked
     except Exception: mpr = None
     if mpr:
         stat(n, "-", "ended", cause="already_merged"); return
-    set_labels(n, add=["blocked", "manual"], remove=["in-progress", "ready-for-agent"])
-    run_log_reason(n, f"{count} model starts (limit {starts.limit()}); the {what} was not started")   # #2859
-    gh("issue", "comment", str(n), "--body", f"Runner: {count} model starts on this issue (limit {starts.limit()}, #1259); "
-       f"the {what} was not started and the lane is parked (blocked + manual). No auto-resume.")
-    tell_orchestrator(f"LIMIT #{n}: {count} model starts (limit {starts.limit()}), parked (blocked + manual). Look first; to go on: "
-             f"python3 tools/runner/starts.py reset {n} and remove blocked + manual")
+    why = f"{starts._read(n).get('limit_why') or f'{count} model starts (cap {starts.limit()})'}; the {what} was not started"   # the real cause: the cap or the token ceiling
+    stage = run_cap.on_cap(n, why, **cap_adapters())
+    run_log_reason(n, f"{why} -> {stage}")   # #2859
+    if stage == "replanned":
+        tell_orchestrator(f"LIMIT #{n}: {why}. Blocked, diagnosis issue filed and a planner re-spec started (#3674); a second failure parks it for good (daily summary only). To go on by hand: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
 starts.ON_LIMIT = limit_park
 
 def block_reason(why, tail):
@@ -5361,7 +5378,7 @@ def process_locked(issue, where="local"):
                                     poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over,
                                     comment=lambda b: gh("issue", "comment", str(n), "--body", b), has_draft=lambda: draft_pr(n),
                                     life=lambda: remote.life(n), dead_s=silent_dead_s(), cwd=rcwd,
-                                    nudge=lambda: send_nudge(saved_session()), nudge_s=NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None,
+                                    nudge=lambda: send_nudge(saved_session(), n), nudge_s=NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None,
                                     prefix=remote.sibling_line(rrepo, rsib, rcwd) if rrepo != repos.INFRA else "", labels=issue["labels"])
                 if remote.wrong_repo(res):                       # #793: no files to change here: flip the route ONCE and restart; twice -> orchestrator
                     fl = repos.flip_route(issue["labels"])

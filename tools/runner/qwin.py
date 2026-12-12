@@ -36,8 +36,10 @@ def _app_post(n, text):
     with R.ghcache.quick(OQ.LONG_S): return OQ.post_or_queue(n, text,   # #912: answer-record write, longer timeout
           _gh if _gh is not _gh_real else None)
 def _run(cmd, **kw): return R.run(cmd, **kw)
-def _send_remote(session, text):
-    import remote; return remote.send(session, text)
+def _send_remote(session, text, n=None):
+    import remote, starts
+    try: return remote.send(session, text, n=n)   # #3674: an agent run, counted for the task
+    except starts.LimitHit as e: return {"ok": False, "error": f"LIMIT: {e}"}
 
 def log(msg):
     R.RUNS.mkdir(parents=True, exist_ok=True)
@@ -164,7 +166,7 @@ def _answer(key, text, records, via):
     resumes = not other and src.startswith("remote-") and n and R.where_of(n) == "remote"   # #135: runner-managed: the watchdog resumes the session from the issue comment
     if not other and src.startswith("remote-") and n and not resumes:
         s = session_of(n)
-        done["remote"] = bool(s) and _send_remote(s, f"OWNER ANSWER to your QUESTION on #{n}: {text}\nContinue the issue with this answer.").get("ok", False)
+        done["remote"] = bool(s) and _send_remote(s, f"OWNER ANSWER to your QUESTION on #{n}: {text}\nContinue the issue with this answer.", n=n).get("ok", False)
     _hc("send", "orchestrator", f"OWNER ANSWERED (console or chat, {src or key}{', repo ' + OQ.repo_now() if other else ''}): {info.get('text', '')[:200]} -> {text}\n"
         + ("The runner resumes the cloud session with it (#135). " if resumes else "The cloud session got it (remote.py send). " if done.get("remote") else f"Relay it to {src or 'the asker'} (`msg.py send` / the menu option). ")
         + "Unpark the issue if it was parked.", timeout=30)
