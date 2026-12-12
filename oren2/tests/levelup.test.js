@@ -25,6 +25,7 @@ const NO_LEVELS = {
   /* one step of the synthetic player: the right answer, at once (choices, tiles, typed number, the explore2 step) */
   const act = () => p.evaluate(() => {
     const q = window.__quiz; if (q && q.wrap.isConnected) { const c = q.wrap.querySelector('.chs'); if (c && c.children[q.ans] && !c.children[q.ans].disabled) c.children[q.ans].click(); return; }
+    const nb = document.querySelector('#sTal .pzskip, #sTal .lnr .hintbox:not([hidden]) .bigbtn'); if (nb) { nb.click(); return; }   /* the optional puzzle: not now; the explanation card: on */
     const l = window.__learn; if (l && l.wrap && l.wrap.isConnected) { const bs = l.wrap.querySelectorAll('.chs .chb'); if (bs[l.ans] && !bs[l.ans].disabled) bs[l.ans].click(); else if (l.type) l.type(l.ans); return; }
     const r = window.__rb2; if (r && r.row && r.row.isConnected) { const t = [...r.row.children].find(x => !x.disabled && x.dataset.t === r.need[r.k]); if (t) t.click(); return; }
     const s = window.__spell; if (s && s.row && s.row.isConnected) { const t = [...s.row.children].find(x => !x.disabled && x.dataset.c === s.need[s.k]); if (t) t.click(); return; }
