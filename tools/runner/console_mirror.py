@@ -182,8 +182,11 @@ def pull_site(opens, c, st):
     (its record exists): no second record. #2869: a merge card goes through merge_card_answer first. -> failed?"""
     rk = c.get("read_key")
     if not rk: log("no read_key in console.json: nothing pulled"); return True
-    code, d = http("GET", c["url"].rstrip("/") + "/api/console/questions?state=answered", rk)
+    pk = "pull_ok_old" if c.get("old") else "pull_ok"        # #3419: only answers newer than the last good pull, with a 24 h margin; lite = no merge cards or why texts (not used here)
+    since = max(0, int(st[pk] * 1000) - 86_400_000) if st.get(pk) else 0
+    code, d = http("GET", c["url"].rstrip("/") + f"/api/console/questions?state=answered&lite=1&since={since}", rk)
     if code != 200: log(f"answers not read (HTTP {code}); retried next tick"); return True
+    t_read = time.time()
     done, failed = set(st.get("pulled", [])), False
     for r in d.get("questions", []):
         k, repo = r.get("key"), r.get("repo")
@@ -202,6 +205,7 @@ def pull_site(opens, c, st):
             import owner_round as ORD; ORD.answered(k, time.time())      # #1079: a judgment answer uses up its minutes of the weekly cap
         log(f"answer for {k} pulled from the console (via {via})")
     st["pulled"] = sorted(done)[-500:]
+    if not failed: st[pk] = t_read
     return failed
 
 def pull(opens, c, st):
@@ -259,7 +263,7 @@ def close_gone(opens, c, st):
     (push key; not an owner answer). Runs every tick, so the rows that piled up before this existed are cleared once, the first time. -> failed?"""
     rk = c.get("read_key")
     if not rk: log("no read_key in console.json: nothing closed"); return False      # no way to list D1 rows: not a failure here, unlike pull() which reports it; the log line is the trace
-    code, d = http("GET", c["url"].rstrip("/") + "/api/console/questions?state=open", rk)
+    code, d = http("GET", c["url"].rstrip("/") + "/api/console/questions?state=open&lite=1", rk)
     if code != 200: log(f"open rows not read (HTTP {code}); retried next tick"); return True
     for r in d.get("questions", []):
         repo, k = r.get("repo"), r.get("key")

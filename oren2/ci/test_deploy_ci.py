@@ -260,6 +260,7 @@ class C(BaseHTTPRequestHandler):
         b = self._body()
         if self.path.endswith("/query"):                     # #1682: D1 query: count(*) of evlog rows of one sid in that database
             db = self.path.split("/d1/database/")[1].split("/")[0]
+            CF.setdefault("sqls", []).append((b["sql"], b["params"]))        # #3419: the count is filtered by at as well as sid (the evlog_at index, no full scan)
             return self._send({"success": True, "result": [{"success": True, "results": [{"n": CF.setdefault("d1", {}).get(db, []).count(b["params"][0])}]}]})
         CF["kvpost"] += 1; x = {"id": "kv-new-%d" % CF["kvpost"], "title": b["title"]}; CF["kv"].append(x)
         self._send({"success": True, "result": x})
@@ -474,6 +475,7 @@ def site(name):
     x = ThreadingHTTPServer(("127.0.0.1", 0), S); x.name = name; threading.Thread(target=x.serve_forever, daemon=True).start(); return "http://127.0.0.1:%d" % x.server_address[1]
 LU, PU = site("live"), site("prev")
 ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert ok_ and all("FAIL" not in l for l in lines) and any(l.startswith("ok log") for l in lines), lines
+assert CF.get("sqls") and all("at>=?" in q and "sid=?" in q and len(p) == 2 and p[1] > 10 ** 12 for q, p in CF["sqls"]), CF.get("sqls")   # #3419: counted with an index (at as well as sid)
 assert not LIVE["saves"] and not PREV["saves"], "the test save is removed again from the preview"
 assert not CF["d1"].get("id1") and CF["d1"].get("idB"), "the log write reached only the preview database"
 SHARE["same"] = True                                                         # the preview wrote to the live database

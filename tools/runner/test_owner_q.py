@@ -779,7 +779,7 @@ class D1Open:
     def __init__(self, rows): self.rows, self.calls, self.get_code = {k: {"repo": k[0], "key": k[1], "answered_at": None} for k in rows}, [], 200
     def __call__(self, method, url, key, body=None):
         p = url.split("/api/console/")[1]; self.calls.append((p, key, body))
-        if p == "questions?state=open":
+        if p.startswith("questions?state=open"):
             return (self.get_code, {"questions": [dict(r) for r in self.rows.values() if r["answered_at"] is None]} if self.get_code == 200 else {})
         if p == "question-close":
             r = self.rows.get((body["repo"], body["key"])); ch = bool(r and r["answered_at"] is None)
