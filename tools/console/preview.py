@@ -13,12 +13,13 @@ import argparse, json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 CON = Path(__file__).resolve().parent
+NOWIN = 0x08000000 if os.name == "nt" else 0      # CREATE_NO_WINDOW: no console window flashes (#284, #2007)
 RUNNER = CON.parent / "runner"
 
 def main_checkout():
     """the folder of the main checkout: the runner state and the local config live there, also when this is a git worktree."""
     try:
-        d = subprocess.run(["git", "-C", str(CON), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, timeout=20).stdout.strip()
+        d = subprocess.run(["git", "-C", str(CON), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=NOWIN).stdout.strip()
         if d: return Path(d).parent
     except (OSError, subprocess.SubprocessError): pass
     return CON.parents[1]
@@ -50,12 +51,12 @@ def serve(port, runs):
     if not node: sys.exit("preview: Node is not installed")
     with tempfile.TemporaryDirectory(prefix="console-preview-") as tmp:
         worker = Path(tmp) / "_worker.mjs"
-        subprocess.run([sys.executable, str(CON / "make_console_worker.py")], env={**os.environ, "CONSOLE_WORKER_OUT": str(worker)}, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([sys.executable, str(CON / "make_console_worker.py")], env={**os.environ, "CONSOLE_WORKER_OUT": str(worker)}, check=True, stdout=subprocess.DEVNULL, creationflags=NOWIN)
         sys.path.insert(0, str(RUNNER))
         import console_mirror as M                                   # where the local config is and which user agent the live console accepts
         env = {**os.environ, "PREVIEW_CONF": str(M.CONF), "PREVIEW_UA": M.UA, "PYTHONUTF8": "1", "RUNNER_RUNS": str(runs), "PREVIEW_WORKER": str(worker), "PREVIEW_PYTHON": sys.executable,
                "PREVIEW_DATA": str(Path(__file__).resolve()), "PREVIEW_PORT": str(port)}
-        try: return subprocess.call([node, "--no-warnings", str(CON / "preview_server.mjs")], env=env)
+        try: return subprocess.call([node, "--no-warnings", str(CON / "preview_server.mjs")], env=env, stdout=sys.stdout, stderr=sys.stderr, creationflags=NOWIN)      # no console window; its lines still come here
         except KeyboardInterrupt: return 0
 
 if __name__ == "__main__":

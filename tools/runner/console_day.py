@@ -67,7 +67,7 @@ def _problem(samples, sub, start, end, off):
     till = next((s["ts"] for s in samples if s["ts"] > last and not bad(s)), None)
     return {"since": int(since), "till": None if till is None else int(till), "off": any(a < end and b > start for a, b in off)}
 
-def _game(p): return any(str(f.get("path") or "").startswith("oren2/") and "/tests/" not in f["path"] for f in p.get("files") or [] if isinstance(f, dict))
+def _game(p): return any(str(f.get("path") or "").startswith("oren2/") and "/tests/" not in f["path"] for f in p.get("files") or [] if isinstance(f, dict))      # game-tree-ok: matches a path in a PR's file list (GitHub cache); nothing is read from the game tree
 
 def _deploys(gh):
     """[(time, sha)] of the successful deploys, oldest first."""

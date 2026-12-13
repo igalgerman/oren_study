@@ -128,7 +128,7 @@ def day(events, gh, texts, todo_rows, now, open_keys=frozenset()):
     for p in prs.values():
         at = _iso(p.get("mergedAt"))
         if at is None or at < first: continue
-        game = any(str(f.get("path") or "").startswith("oren2/") and "/tests/" not in f["path"] for f in p.get("files") or [] if isinstance(f, dict))
+        game = any(str(f.get("path") or "").startswith("oren2/") and "/tests/" not in f["path"] for f in p.get("files") or [] if isinstance(f, dict))      # game-tree-ok: matches a path in a PR's file list (GitHub cache); nothing is read from the game tree
         live = next((d for d in deploys if d >= at), None) if game else None
         if live: add(live, {"t": "live", "title": _clean(p.get("title"), 80), "url": str(p.get("url") or "")})
     samples = samples_by_hour(events, first)

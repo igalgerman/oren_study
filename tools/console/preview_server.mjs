@@ -30,7 +30,7 @@ const buildDay = async () => {
   try { const r = await live('/api/console/todos?state=open'); if (r.status === 200) rows = JSON.parse(r.body).todos; } catch (e) { /* unknown, said so on the page */ }
   try { const r = await live('/api/console/questions?state=open'); if (r.status === 200) cards = JSON.parse(r.body).questions.map(q => ({ key: q.key, repo: q.repo })); } catch (e) { /* no card waits then */ }
   const out = await new Promise((ok, bad) => {
-    const p = spawn(process.env.PREVIEW_PYTHON, [process.env.PREVIEW_DATA, '--data'], { env: process.env, stdio: ['pipe', 'pipe', 'inherit'] });
+    const p = spawn(process.env.PREVIEW_PYTHON, [process.env.PREVIEW_DATA, '--data'], { env: process.env, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
     const chunks = []; p.stdout.on('data', c => chunks.push(c)); p.on('error', bad);
     p.on('close', code => code === 0 ? ok(Buffer.concat(chunks).toString('utf8')) : bad(new Error('day build ended with ' + code)));
     p.stdin.end(JSON.stringify({ todos: rows, cards }));
