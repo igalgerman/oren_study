@@ -18,8 +18,8 @@ R.subprocess.run = fake_sub
 R._test_gh_guarded = lambda c: False; R.real_gh_blocked = lambda c, e: ""
 R.ghcache.call = lambda cmd, raw, **k: raw()
 
-NAMED = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick")
-assert set(NAMED) == set(W.SOFT_BUDGET_STEPS), "the test list and SOFT_BUDGET_STEPS must be the same set"   # check_lanes (budget 120 = its abandon limit) is left out on purpose
+NAMED = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick")
+assert set(NAMED) == set(W.SOFT_BUDGET_STEPS), "the test list and SOFT_BUDGET_STEPS must be the same set"   
 for name in NAMED:
     budget = W.budget_of(name)
     assert name in W.SOFT_BUDGET_STEPS, f"{name} has no soft read budget"
@@ -42,4 +42,11 @@ def nxt(): seen.append(R.run(["gh", "api", "repos/x/y/issues/99"]))
 W.step("health_tick", nxt)
 assert seen and seen[0][0] == 0, f"the next step must still read GitHub: {seen}"
 print("ok soft cut leaves OUTAGE at 0")
+# a step WITHOUT a soft budget is never cut at 20 s: no quiet skip, the old timeout path stays
+spawned.clear(); now[0] = 0.0; R.OUTAGE["until"] = 0
+def other():
+    for i in range(6): R.run(["gh", "api", f"repos/x/y/issues/{i}"])
+W.step("some_other_tick", other)
+assert len(spawned) == 6, f"a non-named step was cut: {len(spawned)} calls"
+print("ok non-named step is not cut")
 print("OK")

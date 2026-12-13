@@ -1377,7 +1377,7 @@ FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary
 STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
 STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min
 STEP_SLOW_S = 5
-SOFT_BUDGET_STEPS = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick")   # #3632: the ticks that went over budget reading GitHub live
+SOFT_BUDGET_STEPS = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick")   # #3632: the ticks that went over budget reading GitHub live
 ABANDON_ALARM_N = 3    # #3855: this many abandons of one step in a row raise ONE alarm (mergegap_tick was cut off 33 times a day, unseen)
 _abandon_n = {}
 # a step still running this long after it started (well above beatcheck's 5 min stale line) is hung for good: the loop exits with
@@ -1437,6 +1437,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     soft = budget_of(name) if name in SOFT_BUDGET_STEPS else None   # #3632: gh reads of these steps end at the step budget (skip, no sleep), not at the abandon limit
     def work():
         R.ghcache._TICK.cancel = cancel
+        R.ghcache._TICK.soft = bool(soft)     # #3632: only these steps get the quiet quick-budget skip in runner.run
         with (R.ghcache.quick(soft) if soft else contextlib.nullcontext()), R.tick_mode(cap):
             R.ghcache._TICK.gh_down = down                      # one gh timeout in the tick: the later steps' gh calls fail at once (#365)
             try: box["v"] = fn(*a, **k)

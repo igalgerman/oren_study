@@ -3556,7 +3556,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
                 p = subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
                                    encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
             except subprocess.TimeoutExpired:
-                if left is not None and (not timeout or left < timeout):   # #3632: cut by the quick()/step budget, not by GitHub: a quiet skip, no gh_down, no OUTAGE
+                if getattr(ghcache._TICK, "soft", False) and left is not None and (not timeout or left < timeout):   # #3632 (only steps with a soft budget): cut by the quick()/step budget, not by GitHub: a quiet skip, no gh_down, no OUTAGE
                     return 124, "skipped: quick budget spent"
                 if not cap and left is None: raise
                 if is_gh and cap: ghcache._TICK.gh_down = True; OUTAGE["until"] = time.time() + OUTAGE_S
