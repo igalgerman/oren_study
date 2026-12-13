@@ -333,6 +333,30 @@ const path = require('path');
       sq.exec('DELETE FROM console_msgs');
       let n20 = 0; for (let i = 0; i < 20; i++) if (!(await call(i % 2 ? 'propose_task' : 'message_inspector', { text_he: 'הודעה ' + i })).isError) n20++;
       ok('msg rate limit: at most 20 messages per hour', n20 === 20 && (await call('propose_task', { text_he: 'אחת יותר מדי' })).isError && sq.prepare('SELECT COUNT(*) n FROM console_msgs').get().n === 20);
+      // ----- #3411 ask the AI about a card: a console message to the inspector carrying the card key; never an answer -----
+      sq.exec("DELETE FROM console_msgs; INSERT OR REPLACE INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at) VALUES('o/r','ask-1','infra',9,'[]','שאלה?','[\"כן\",\"לא\"]','כן',1000),('o/r','ask-2','infra',9,'[]','עוד שאלה?','[]','',1000)");
+      const ask = (o, k) => w('/api/console/ask', { method: 'POST', headers: { 'x-console-key': k === undefined ? 'rk' : k }, body: JSON.stringify(o) }, menv);
+      const asks = async () => (await (await api('asks', null, 'rk')).json()).asks;
+      const qs1 = JSON.stringify(sq.prepare('SELECT * FROM questions ORDER BY repo,key').all()), pa1 = sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='pending_answers'").get().n && JSON.stringify(sq.prepare('SELECT * FROM pending_answers').all());
+      ok('ask: no key and no session is refused, a bad card is refused or unknown', (await ask({ repo: 'o/r', key: 'ask-1', text: 'מה?' }, '')).status === 403 && (await ask({ repo: 'bad', key: 'ask-1', text: 'מה?' })).status === 400 && (await ask({ repo: 'o/r', key: 'nope-1', text: 'מה?' })).status === 404 && (await ask({ repo: 'o/r', key: 'ask-1', text: '  ' })).status === 400 && (await ask({ repo: 'o/r', key: 'ask-1', text: 'א'.repeat(1001) })).status === 400);
+      const a1 = await (await ask({ repo: 'o/r', key: 'ask-1', text: 'מה לא ברור?' })).json();
+      ok('ask: queues ONE inspector row at once (no draft, no tap), with the card key, project and repo of the card', a1.ok === true && row(a1.id).kind === 'inspector' && row(a1.id).status === 'queued' && row(a1.id).project === 'infra' && row(a1.id).repo === 'o/r' && /^\[כרטיס o\/r\|ask-1\] מה לא ברור\?$/.test(row(a1.id).text_he));
+      ok('ask: the watchdog list carries it like any console message', (await (await api('msgs')).json()).msgs.some(x => x.id === a1.id && x.kind === 'inspector'));
+      ok('ask: one question at a time per card (a second is 409), another card is free', (await ask({ repo: 'o/r', key: 'ask-1', text: 'עוד' })).status === 409 && (await ask({ repo: 'o/r', key: 'ask-2', text: 'שאלה על השנייה' })).status === 200);
+      let ls = (await asks()).find(x => x.repo === 'o/r' && x.key === 'ask-1');
+      ok('ask: the card shows waiting (queued) with the text, no reply yet', ls && ls.status === 'queued' && ls.reply === null && ls.text === 'מה לא ברור?');
+      await api('msg-sent', { id: a1.id }); ls = (await asks()).find(x => x.key === 'ask-1');
+      ok('ask: after the tick sent it the card shows sent', ls.status === 'sent' && ls.reply === null && (await ask({ repo: 'o/r', key: 'ask-1', text: 'עוד' })).status === 409);
+      await api('msg-reply', { id: a1.id, reply: 'זה נוגע ל…' }); ls = (await asks()).find(x => x.key === 'ask-1');
+      ok('ask: the reply shows on that card with its time', ls.reply === 'זה נוגע ל…' && ls.replied_at > 0);
+      ok('ask: after the reply a new question on the card is allowed; the card shows the newest', (await ask({ repo: 'o/r', key: 'ask-1', text: 'ושאלה נוספת' })).status === 200 && (await asks()).find(x => x.key === 'ask-1').text === 'ושאלה נוספת');
+      ok('ask: the asks list needs a key or a session', (await api('asks', null, '')).status === 403);
+      ok('ask: never an answer: question rows and pending answers are untouched', JSON.stringify(sq.prepare('SELECT * FROM questions ORDER BY repo,key').all()) === qs1 && (!pa1 || JSON.stringify(sq.prepare('SELECT * FROM pending_answers').all()) === pa1));
+      { const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), blk = /p==='\/api\/console\/ask'[\s\S]*?(?=\n \/\* end ask)/.exec(src);
+        ok('ask: the route code never names an answer table or the answer path', !!blk && !/questions SET|pending_answers|answered_at\s*=|\/answer|conRecord/.test(blk[0])); }
+      sq.exec('DELETE FROM console_msgs');
+      { const qc = (await (await mcp(T, 'resources/read', { uri: 'ui://console/questions.html' })).json()).result.contents[0].text;
+        ok('ask (#3411): the panel question card has the same words "שאל את ה-AI" and leads to the console, with no box and no call of its own', /שאל את ה-AI/.test(qc) && /window\.__CONSOLE__="https:\/\/oren\.test\/console"/.test(qc) && !/call\('ask'|api\/console\/ask/.test(qc)); }
       const mf5 = new DatabaseSync(':memory:'), mig5 = require('fs').readFileSync(path.join(L.CON, 'migrations', '0005_console_msgs.sql'), 'utf8'); mf5.exec(mig5); mf5.exec(mig5);
       ok('msg migration 0005: runs twice, creates both tables', mf5.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name IN ('console_msgs','console_projects')").get().n === 2); }
     // ----- #949 topics table + range view: pushed by a plain script (push key), read by the card; no model, no write from the card -----
