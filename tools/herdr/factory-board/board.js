@@ -301,7 +301,9 @@ function needsSec(b, now) {
   })
   const steps = S ? S.do : qs.filter(x => x.todo).map(x => ({ title: x.text, at: x.since }))
   const todo = steps.map(x => ({ title: String(x.title || 'צעד פתוח'), facts: [['מחכה לזה', x.waits || 'לא רשום מה מחכה לזה'], ['כמה זמן', 'לא רשום'], ...(x.tap ? [['לסגירה', 'אין בדיקה אוטומטית: אחרי הביצוע ללחוץ "עשיתי" בקונסולה']] : [])], url: link(x.url), cmd: x.cmd || '', age: waitText(now, x.at) }))
-  const later = (S ? S.later : []).map(x => ({ title: String(x.title), chip: 'מחכה למשימה', dep: String(x.dep), url: link(x.url) }))
+  // #3954 (owner 13 Dec): a waiting line always says what it waits for and when (a date, an estimate with its basis, or why there is none)
+  const later = [...(Array.isArray(b.owner_waiting) ? b.owner_waiting : []).map(x => ({ title: String(x.title), chip: 'לא אצלך עכשיו', dep: `מחכה ל: ${x.on} · מתי: ${x.when}`, url: link(x.url) })),
+    ...(S ? S.later : []).map(x => ({ title: String(x.title), chip: 'מחכה למשימה', dep: `${x.dep} · מתי: לא ידוע (עוד לא חושב)`, url: link(x.url) }))]
   const first = qs.map(x => link(x.url)).find(Boolean) || null
   const shown = decide.length + todo.length
   return { title: 'דורש אותך', count: q, sub: `${decide.length} להחליט ועוד ${todo.length} לעשות עכשיו`, oneByOne: q > 0 && first ? { t: 'אחד אחד', url: first } : null, decide, todo, later,

@@ -222,6 +222,8 @@ def build(runs, b, gh, now, rule, todos=None):
     def part(fn):
         try: return fn()
         except Exception as e: print(f"board_day: {e!r}", file=sys.stderr); return None
+    held = (_raw(runs, "owner_waiting.json") or {}).get("rows") or {}     # #3954: a waiting step is listed once, in the waiting box
+    if isinstance(todos, list): todos = [t for t in todos if not (isinstance(t, dict) and t.get("key") in held)]
     st = part(lambda: steps(todos, gh, b.get("repo_url"), now))
     texts = {k: str((v or {}).get("text") or "") for k, v in (_raw(runs, "owner_q.json").get("texts") or {}).items() if isinstance(v, dict)}
     open_keys = {q.get("key") for q in b.get("owner_qs") or [] if isinstance(q, dict) and q.get("key")}

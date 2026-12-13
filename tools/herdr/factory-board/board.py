@@ -165,6 +165,22 @@ def _questions(items, by=None, base=None):
 
 OLD_STEP_S = 7 * 86400   # #3726: an open to-do step older than 7 days is marked old
 
+def waiting_of(runs):
+    """(#3954) key -> {on, when}: what the owner cannot act on now (the runner's owner_wait list). {} when there is none."""
+    rows = (_raw(runs, "owner_waiting.json") or {}).get("rows")
+    return rows if isinstance(rows, dict) else {}
+
+def actionable(items, waiting):
+    """The needs-you list split: (what he can act on now, what waits, each with its `wait`). None stays None."""
+    if items is None: return None, []
+    key = lambda i: i.get("key") or (i.get("q") or {}).get("key")
+    return [i for i in items if key(i) not in waiting], [{**i, "wait": waiting[key(i)]} for i in items if key(i) in waiting]
+
+def waiting_rows(items, by=None, base=None):
+    """The panel's waiting rows: {title, on, when, url}."""
+    rows = _questions(items, by, base) or []
+    return [{"title": r.get("title") or str(r["text"]).split("\n")[0][:120], "on": str(i["wait"].get("on") or ""), "when": str(i["wait"].get("when") or ""), "url": r.get("console") or r.get("url") or ""} for i, r in zip(items, rows)]
+
 def needs_you_items(insp, now):
     """#3726: THE list of what waits for the owner = the open questions + the open merge cards (both in `console_qs`: the cards the console's Needs-you screen lists) + the open to-do steps (`todos`), oldest first.
     The tile number, the panel's count and its rows are all this list (the console's own list is the same three kinds). None = a part is unknown: never a short count.
@@ -176,7 +192,7 @@ def needs_you_items(insp, now):
     for t in todos:
         if not isinstance(t, dict): continue
         at = t.get("at") if isinstance(t.get("at"), (int, float)) and not isinstance(t.get("at"), bool) else None
-        items.append({"kind": "todo", "at": at, "old": at is not None and now - at > OLD_STEP_S, "text": str(t.get("title") or "צעד פתוח")[:120]})
+        items.append({"kind": "todo", "key": t.get("key"), "at": at, "old": at is not None and now - at > OLD_STEP_S, "text": str(t.get("title") or "צעד פתוח")[:120]})
     return sorted(items, key=lambda i: (i["at"] is None, i["at"] or 0))     # oldest first; an unknown time last
 
 AGENT_QUIET_S = 3600     # #3401: an agent alarm with no repeat for 60 min is shown as quiet
@@ -1030,7 +1046,7 @@ def _tiles(runs, now, c):
     part_of = c.get("part_of") or {}
     # 1 needs you
     d = (c["insp"].get("data") or c["insp"]) if c["insp"] is not None else None
-    items = needs_you_items(d, now) if d else None
+    items, held = actionable(needs_you_items(d, now) if d else None, c.get("waiting") or {})
     if items is None: out.append(_unknown("needs_you", "קובץ המפקח", _last_at(runs, "inspector_mod.json")))
     else:
         n = lambda k: sum(i["kind"] == k for i in items)
@@ -1038,6 +1054,7 @@ def _tiles(runs, now, c):
         old = sum(i["old"] for i in items)
         why = "שום דבר לא מחכה לך" if not items else f"{len(items)} פתוחים: {n('merge')} אישורי מיזוג, {n('question')} שאלות, {n('todo')} צעדים" + (f" ({old} ישנים)" if old else "") + \
               (f"; הוותיק מחכה {_age_text(now - at0)}" if at0 else "; לא ידוע כמה זמן הוותיק מחכה")
+        if held: why += f"; ועוד {len(held)} מחכים למשהו אחר (לא נספרים)"
         out.append(_known("needs_you", len(items), why, c["insp"]["at"]))
     # 2 workers
     cn = c["counts"]
@@ -1198,7 +1215,8 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         ra = _read_at(usage.get("read_at"))   # #1413: when the panel last READ the numbers (the file's own time can be newer than its numbers)
         u["read_at_local"] = _hhmm(ra) if ra is not None else None
         u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
-    ny = needs_you_items(insp.get("data") or insp, now) if insp is not None else None     # #3726: the one list; the panel's number and rows are this list, like the tile
+    waiting = waiting_of(runs)
+    ny, not_yet = actionable(needs_you_items(insp.get("data") or insp, now) if insp is not None else None, waiting)     # #3726: the one list; #3954: only what he can act on now
     oq = None if ny is None else len(ny)
     lanes = _lanes(runs, now, alive, windows)
     work = _working(gh)    # #2645: every working lane (local and cloud) is in the ONE list; the header, Running now and Agents all read it
@@ -1241,7 +1259,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     dep_ok = max((e for e in deploys if e["ok"]), key=lambda e: e["ts"], default=None)
     why_no = _why_no_worker(runs, now, plan, counts, wk)   # #3404: ONE call per build; the no-worker row, the workers tile and the panel sentence read the same text
     health = _health(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "dep_ok": dep_ok, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u, "reg": reg}, prev_health)
-    tiles = _tiles(runs, now, {"why_no": why_no, "est_note": est_note, "part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
+    tiles = _tiles(runs, now, {"why_no": why_no, "est_note": est_note, "part_of": part_of, "dep": dep, "insp": insp, "waiting": waiting, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
                                "health": health, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
@@ -1260,6 +1278,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
             "owner_q": oq if isinstance(oq, int) else None,   # #2967: all open cards (modcache owner_q); never the qs list, which modcache.qs_of cuts to 5
             "owner_q_by_project": _owner_q_by_project(ny, gh, reg, oq),   # #3734 the same items per project (they add up to owner_q)
+            "owner_waiting": waiting_rows(not_yet, _by_number(gh), _console_base()),
             "owner_qs": _questions(ny, _by_number(gh), _console_base()),   # #3726: questions, merge cards and steps, oldest first
             "health": health, "agent_alarms": agent_alarms, "split_check": split,
             "gh_pct": gh_pct,

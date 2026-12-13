@@ -137,7 +137,9 @@ t('3954 / 3726: needs you: the questions to decide, the steps to do now with the
   const r = L(rdBoard()).panel.needs
   assert.equal(r.todo.length, 5); assert.deepEqual([r.todo[0].title, r.todo[0].cmd, r.todo[0].url, r.todo[0].age], ['צעד מספר 1', 'python x.py', 'https://github.com/o/r/issues/9', 'מחכה 60 דקות'])
   assert.deepEqual(r.todo[0].facts, [['מחכה לזה', 'משימה #4'], ['כמה זמן', 'לא רשום']]); assert.equal(r.todo[1].facts[0][1], 'לא רשום מה מחכה לזה')
-  assert.deepEqual(r.later, [{ title: 'צעד לאחר כך', chip: 'מחכה למשימה', dep: 'מחכה ל-#3', url: 'https://github.com/o/r/issues/8' }])
+  assert.deepEqual(r.later, [{ title: 'צעד לאחר כך', chip: 'מחכה למשימה', dep: 'מחכה ל-#3 · מתי: לא ידוע (עוד לא חושב)', url: 'https://github.com/o/r/issues/8' }])
+  const w = L({ ...full, owner_waiting: [{ title: 'כרטיס', on: 'תיקון (#5)', when: 'בערך מחר 10:00 (2 לפניה)', url: 'https://github.com/o/r/pull/1' }] }).panel.needs.later
+  assert.deepEqual(w[0], { title: 'כרטיס', chip: 'לא אצלך עכשיו', dep: 'מחכה ל: תיקון (#5) · מתי: בערך מחר 10:00 (2 לפניה)', url: 'https://github.com/o/r/pull/1' })
   const none = L({ ...full, owner_q: 0, owner_qs: [] }).panel.needs; assert.deepEqual([none.count, none.oneByOne, none.decide.length, none.note.t], [0, null, 0, 'שום דבר לא מחכה לך'])
   const unk = L({ ...full, owner_q: null, owner_qs: null }).panel.needs; assert.deepEqual([unk.count, unk.note.t, unk.oneByOne], [null, 'אין נתוני שאלות', null])
 })

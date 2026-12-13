@@ -396,6 +396,17 @@ class T(unittest.TestCase):
         src = (Path(B.__file__)).read_text()
         for w in ("urllib", "requests", "socket", "subprocess", "http"): self.assertNotIn("import " + w, src)
 
+    def test_needs_you_counts_only_what_he_can_act_on_now(self):   # #3954 (owner 13 Dec)
+        insp = {"ts": NOW, "at": NOW, "data": {"owner_q": 3, "console_qs": [{"text": "a question?", "key": "q1", "window": "", "at": iso(60)}],
+                "todos": [{"key": "free", "kind": "step", "title": "do it", "at": NOW - 60}, {"key": "held", "kind": "step", "title": "later", "at": NOW - 60}]}}
+        d = mk({"inspector_mod.json": insp, "owner_waiting.json": {"ts": NOW, "rows": {"held": {"on": "the move (#5)", "when": "tomorrow"}, "q1": {"on": "a fix", "when": "unknown: why"}}}})
+        b = B.build(d, NOW)
+        self.assertEqual(b["owner_q"], 1)
+        self.assertEqual([q["text"] for q in b["owner_qs"]], ["do it"])
+        self.assertEqual(sorted((w["title"], w["on"], w["when"]) for w in b["owner_waiting"]), [("a question?", "a fix", "unknown: why"), ("later", "the move (#5)", "tomorrow")])
+        t = next(t for t in b["tiles"] if t["key"] == "needs_you")
+        self.assertEqual(t["value"], 1); self.assertIn("ועוד 2 מחכים", t["why"])
+
     def test_hebrew_title_line_replaces_the_title(self):   # #3954
         gh = {"open": [{"title": "Fix the door", "body": "intro\n\n**שם בעברית:**  לתקן את הדלת \r\nmore"},
                        {"title": "No line", "body": "שם בעברית בתוך משפט"}, {"title": "Empty", "body": "שם בעברית: **"}],

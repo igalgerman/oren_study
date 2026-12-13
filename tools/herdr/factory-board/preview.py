@@ -45,6 +45,16 @@ def todos(out):
         return rows
     except Exception as e: print(f"preview: to-do list not read ({e!r})"); return None
 
+def waits(runs, rows, B):
+    """What waits (the watchdog keeps this file itself after the merge)."""
+    if rows is None: return
+    try:
+        import console_mirror as CM, owner_wait as W
+        m = B._raw(runs, "inspector_mod.json") or {}
+        cards = [q["key"] for q in (m.get("data") or m).get("console_qs") or [] if isinstance(q, dict) and q.get("key")]
+        W.update(rows, cards, CM.R.REPO, runs, time.time())
+    except Exception as e: print(f"preview: waits not computed ({e!r})")
+
 def once(runs):
     """One data write (a new process each minute, so a code change applies by itself)."""
     out = runs / "panel-preview"; (out / "panel").mkdir(parents=True, exist_ok=True)
@@ -58,7 +68,9 @@ def once(runs):
     except (OSError, ValueError): old = {}
     try: done = read("area_done.json")
     except (OSError, ValueError): done = None
-    b = B.build(runs, None, runner.pid_alive, None, old.get("health"), old.get("tiles"), done, todos(out))
+    rows = todos(out)
+    waits(runs, rows, B)
+    b = B.build(runs, None, runner.pid_alive, None, old.get("health"), old.get("tiles"), done, rows)
     done = b.pop("area_done", None)
     if done is not None: (out / "area_done.json").write_text(json.dumps(done), encoding="utf-8")
     body = json.dumps(B._strip(runs, B._name_gap(out / "board.json", b)), ensure_ascii=False)
