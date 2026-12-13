@@ -36,6 +36,25 @@ const path = require('path');
     { const p = await (await w('/oauth/authorize?' + new URLSearchParams({ response_type: 'code', client_id: cl.client_id, redirect_uri: RU, code_challenge: challenge, code_challenge_method: 'S256' }))).text();
       ok('console oauth: authorize page = one button "שלח לי קוד", no address field, no address', /שלח לי קוד/.test(p) && !/type="(email|text)"/.test(p) && !/<input(?![^>]*hidden)/.test(p) && !p.includes('secret.example')); }
     ok('console oauth: unknown redirect_uri refused', (await w('/oauth/authorize?' + new URLSearchParams({ response_type: 'code', client_id: cl.client_id, redirect_uri: 'https://evil.example/', code_challenge: challenge, code_challenge_method: 'S256' }))).status === 400);
+    // #3786 no mail secrets: the owner approves with the Google session (a Strict cookie is not sent on the cross-site GET, so the approve button is a same-origin POST)
+    { const noMail = { ...cenv, CONSOLE_OWNER_EMAIL: undefined, CONSOLE_MAIL_KEY: undefined }, SESS = 'ab'.repeat(32);
+      sq.exec('CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER,exp INTEGER)');
+      sq.prepare('INSERT OR REPLACE INTO con_sessions(hash,at,exp) VALUES(?,?,?)').run(require('crypto').createHash('sha256').update(SESS).digest('hex'), Date.now(), Date.now() + 864e5);
+      const q = new URLSearchParams({ response_type: 'code', client_id: cl.client_id, redirect_uri: RU, code_challenge: challenge, code_challenge_method: 'S256', state: 'st9' });
+      const page = async () => (await (await w('/oauth/authorize?' + q, {}, noMail)).text());
+      const t3 = async () => /name="txn" value="(\w+)"/.exec(await page())[1];
+      const pg = await page();
+      ok('console oauth (#3786): no mail secrets -> the page offers the Google approval, not the mail code', /name="step" value="approve"/.test(pg) && !/שלח לי קוד/.test(pg));
+      const appr = (txn, h) => w('/oauth/authorize', { ...form({ txn, step: 'approve' }), headers: { 'content-type': 'application/x-www-form-urlencoded', ...h } }, noMail);
+      const nos = await appr(await t3(), { origin: 'https://oren.test' }), nosB = await nos.text();
+      ok('console oauth (#3786): approve without a session -> 403 and a link to the Google sign-in, no code', nos.status === 403 && /\/api\/console\/auth\/start/.test(nosB) && !nos.headers.get('location'));
+      const foreign = await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: 'https://evil.example' });
+      ok('console oauth (#3786): approve from another origin is refused', foreign.status === 403 && !foreign.headers.get('location'));
+      const yes = await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' }), yl = new URL(yes.headers.get('location') || 'https://x.test/');
+      ok('console oauth (#3786): approve with the Google session redirects with code + state; no mail was sent', yes.status === 302 && yl.origin + yl.pathname === RU && yl.searchParams.get('state') === 'st9' && !!yl.searchParams.get('code') && mails.length === 0);
+      const used = await t3(); await appr(used, { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' });
+      ok('console oauth (#3786): a used request cannot be approved twice', (await appr(used, { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' })).status === 400);
+      sq.exec('DELETE FROM con_sessions'); }
     const send = async txn => w('/oauth/authorize', form({ txn, step: 'send' })), check = (txn, code) => w('/oauth/authorize', form({ txn, step: 'check', code }));
     // wrong code, then the 6th attempt with the right one
     { const txn = (await authz())[1]; const s = await send(txn); const bodyS = await s.text();
@@ -202,7 +221,7 @@ const path = require('path');
         // a REAL merge-card line (tools/runner/merge_ok.question, the text console_mirror sends): the title is plain, the review tail is "what is asked"
         const real = require('child_process').execFileSync('python3', ['-c', "import sys,json;sys.path.insert(0,'tools/runner');import merge_ok;print(json.dumps(merge_ok.question(3405,'abc1234'+'0'*33,'Console: one list for #3405 and PR #7 with a very long title '+'x'*100,'VERDICT: PASS','o/r','זה שינוי במנגנון המיזוג'),ensure_ascii=False))"], { cwd: path.resolve(L.CON, '..', '..'), encoding: 'utf8' }), rt = JSON.parse(real), rm = fx({ text_he: rt, merge: { pr: 3405, head: 'abc1234' } });
         ok('#3405 a real merge-card line: the title has no #n, no PR, no PASS, no kind prefix, and is cut to 90', rm.title.length <= 90 && !/#\d/.test(rm.title) && !/PASS|PR |אישור מיזוג/.test(rm.title) && /^Console: one list for/.test(rm.title), rm.title);
-        ok('#3405 a real merge-card line: the review, tests and version are "what is asked" (in Hebrew, no PASS), no link, no machine marker, no options line', /בדיקה עצמאית: עבר/.test(rm.asked) && /בדיקות אוטומטיות: עברו/.test(rm.asked) && /גרסה abc1234/.test(rm.asked) && /אצלך כי: זה שינוי/.test(rm.asked) && !/PASS|https?:|merge-ok|1\)|2\)|#\d/.test(rm.asked), rm.asked);
+        ok('#3405 a real merge-card line: the review, tests and version are "what is asked" (in Hebrew, no PASS), no link, no machine marker, no options line', /(?:בדיקה עצמאית|סקירת הקוד): עבר/.test(rm.asked) && /בדיקות אוטומטיות: עברו/.test(rm.asked) && /גרסה abc1234/.test(rm.asked) && /אצלך כי: זה שינוי/.test(rm.asked) && !/PASS|https?:|merge-ok|1\)|2\)|#\d/.test(rm.asked), rm.asked);
         ok('#3405 a real merge-card line is a merge approval card; a short title is not cut', rm.kind.word === 'אישור מיזוג' && fx({ text_he: 'כותרת קצרה #12' }).title === 'כותרת קצרה');
         ok('#3405 facts: the boxes are ONE list (recommendation first and green, then why, why you amber, blocks), used by the page and the chat card', JSON.stringify(a.boxes.map(b => [b.k, b.c])) === JSON.stringify([['rec', 'g'], ['why', ''], ['you', 'a'], ['blocks', '']]) && o.boxes.length === 3 && /f\.boxes/.test(c1.text) && /f\.boxes/.test(await (await w('/console')).text()));
         const pageHtml = await (await w('/console')).text(), icons = [...pageHtml.matchAll(/<symbol id="i-(\w+)"/g)].map(x => x[1]);

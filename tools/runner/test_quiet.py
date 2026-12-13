@@ -5,7 +5,7 @@ os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
 HERE = Path(__file__).resolve().parent
 sys.argv.append("--dry-run"); sys.path.insert(0, str(HERE))
-import runner as R, remote, watchdog as W, ai_observer as A, nightly as N
+import runner as R, remote, watchdog as W, ai_observer as A, nightly as N; R.FACTORY_MAX = 100   # #3766: not about the factory cap
 R.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 
 # 1. one helper: CREATE_NO_WINDOW on Windows, 0 elsewhere
