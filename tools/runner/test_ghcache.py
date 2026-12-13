@@ -80,7 +80,7 @@ def fake_gh(cmd):
     return 1, "unexpected"
 
 c = G.refresh(fake_gh, now=NOW)
-assert sum(x[:3] == ["gh", "api", "graphql"] for x in seen) == 1, "ONE batched GraphQL query per refresh"
+assert sum(x[:3] == ["gh", "api", "graphql"] for x in seen) == 1 + bool(G.GAME), "ONE infra GraphQL query per refresh (+ the light game query when a game repo is set, #3834)"
 assert [i["number"] for i in c["open"]] == [9, 8] and c["open"][0]["labels"] == [{"name": "in-progress"}, {"name": "cloud"}]
 assert c["closed"][0]["number"] == 7 and c["closed_total"] == 1 and c["prs"][0]["commits"] == [{"committedDate": "2026-11-26T10:35:00Z"}]
 assert c["rate"] == {"graphql": [900, 5000], "core": [4900, 5000]} and c["ts"] == NOW
@@ -208,7 +208,7 @@ try:
     G.refresh(fake_gh, now=NOW + 60)
     _n = []
     def flaky(cmd):
-        if cmd[:3] == ["gh", "api", "graphql"]:
+        if cmd[:3] == ["gh", "api", "graphql"] and "game:repository" not in " ".join(cmd):     # #3834: the game query is its own call, not counted here
             _n.append(1)
             if len(_n) == 1: return 1, HTML502
         return fake_gh(cmd)
@@ -216,7 +216,7 @@ try:
     assert len(_n) == 2 and c["ts"] == NOW + 120 and G.load()["ts"] == NOW + 120 and _rec == [2], (len(_n), _rec)
     _rec.clear(); _n.clear()
     def down(cmd):
-        if cmd[:3] == ["gh", "api", "graphql"]: _n.append(1); return 1, HTML502
+        if cmd[:3] == ["gh", "api", "graphql"] and "game:repository" not in " ".join(cmd): _n.append(1); return 1, HTML502
         return fake_gh(cmd)
     try: G.refresh(down, now=NOW + 180); raise SystemExit("must raise")
     except RuntimeError as e: _msg = str(e)
@@ -531,7 +531,7 @@ G.RUNS.joinpath("owner_q.json").write_text(json.dumps({"issue": 8}), encoding="u
 c = G.refresh(gated_gh, now=time.time())
 assert [i["number"] for i in c["open"]] == [9, 8] and c["open"][1]["comments"] == GC and "comments_cut" not in c["open"][1], c["open"][1]
 assert c["open"][0]["comments"][0]["body"].startswith("Runner: started"), "other issues stay slim"
-assert sum(x[:3] == ["gh", "api", "graphql"] for x in seen) == 2, "main query + ONE gated query"
+assert sum(x[:3] == ["gh", "api", "graphql"] for x in seen) == 2 + bool(G.GAME), "main query (+ the game query, #3834) + ONE gated query"
 G.RUNS.joinpath("owner_q.json").unlink()
 print("ok #911 refresh query slim + cost logged")
 # ---------- #911 reopened: GraphQL consumers + reset wait ----------
@@ -1361,6 +1361,64 @@ _g, _i = G._GAME_Q, G._PRS
 assert "first:100,orderBy:{field:UPDATED_AT" not in _g.split("refs(")[0], "the game PR fragment asks for fewer than 100 PRs"
 assert "files(first:20)" in _g and "comments(last:5)" in _g and "files(first:50)" not in _g, "...with fewer files and comments per PR"
 assert "files(first:50)" in G._Q and f"first:{G.GAME_PRS}" in _g, "the infra fragment is unchanged; the page size is one constant"
+assert "game:repository" not in G._Q and "$go" not in G._Q and "$hg" not in G._Q, "#3834: the game part is its own query, not a part of the infra one"
+assert "game:repository(owner:$go,name:$gr)" in _g and "rateLimit{" in _g and _g.startswith("query(") and "$full:Boolean!" in _g.split("{")[0], "own query: variables, game alias, rateLimit"
 _gnodes = [{"number": n, "state": "OPEN", "title": "t", "files": {"totalCount": 30, "nodes": [{"path": "a"}] * 20}} for n in range(G.GAME_PRS)]
 _c = G._flat(_gnodes[0]); assert _c["files_cut"], "more files than cached -> files_cut -> a real read"
 print("ok #3834 lighter game PR fragment, paginated pages are data")
+
+# ---------- #3834 live fix: the game part is a SECOND query; a failed game call keeps the infra data; prs_complete counts null nodes ----------
+def _mk_pr(n, head="lane/9"):
+    return {"number": n, "url": f"https://github.com/x/pull/{n}", "title": "t", "headRefName": head, "body": "", "state": "OPEN", "isDraft": False, "mergedAt": None,
+            "createdAt": "2026-12-13T10:00:00Z", "updatedAt": "2026-12-13T10:00:00Z", "closedAt": None, "labels": {"nodes": []},
+            "commits": {"nodes": [{"commit": {"committedDate": "2026-12-13T10:05:00Z"}}]}, "comments": {"nodes": []}}
+_conn = lambda nodes: {"totalCount": len(nodes), "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}
+_infra = {"open": _conn([]), "closed": _conn([]), "prs": {"nodes": [_mk_pr(31, "lane/5")]}, "openPrs": {"totalCount": 1}, "refs": {"pageInfo": {"hasNextPage": False}, "nodes": []}}
+_RLC = {"cost": 3, "remaining": 4000, "limit": 5000, "resetAt": "2026-12-13T12:00:00Z"}
+def _two_gh(game_rc=0, game_nodes=None, log=None):
+    gnodes = game_nodes if game_nodes is not None else [_mk_pr(5, "lane/6")]
+    def gh(cmd):
+        if cmd[:3] == ["gh", "api", "rate_limit"]: return 0, json.dumps({"resources": {"graphql": {"remaining": 4000, "limit": 5000}, "core": {"remaining": 4000, "limit": 5000}}})
+        if "graphql" not in cmd: return 1, ""
+        q = next(x for x in cmd if x.startswith("query="))
+        if log is not None: log.append(q)
+        if "game:repository" in q:
+            if game_rc: return game_rc, json.dumps({"data": None, "errors": [{"type": "RESOURCE_LIMITS_EXCEEDED", "message": "x"}]}) if game_rc == 1 else "HTTP 502"
+            return 0, json.dumps({"data": {"game": {"prs": {"nodes": gnodes}, "openPrs": {"totalCount": len(gnodes)}, "refs": {"pageInfo": {"hasNextPage": False}, "nodes": []}}, "rateLimit": _RLC}})
+        return 0, json.dumps({"data": {"repository": _infra, "rateLimit": {**_RLC, "cost": 8}}})
+    return gh
+_g0 = G.GAME; G.GAME = "igalgerman/game_x"
+try:
+    _log = []
+    _c = G.refresh(_two_gh(log=_log), now=NOW + 900)
+    assert len(_log) == 2 and "game:repository" not in _log[0] and "game:repository" in _log[1], "infra first, then its own game query"
+    assert [p["number"] for p in _c["prs"]] == [31] and [p["number"] for p in _c["game"]["prs"]] == [5], "both parts land in the cache"
+    assert _c["game"]["prs_complete"] is True
+    # a failed game call keeps the infra data and the previous game section
+    _c2 = G.refresh(_two_gh(game_rc=1), now=NOW + 960)
+    assert [p["number"] for p in _c2["prs"]] == [31], "a failed game call must not discard the infra data"
+    assert [p["number"] for p in _c2["game"]["prs"]] == [5], "the previous game section stays"
+    # a game answer with null nodes (RESOURCE_LIMITS_EXCEEDED) is not complete: nulls count
+    _full = [_mk_pr(n) for n in range(10)] + [None] * (G.GAME_PRS - 10)
+    _c3 = G.refresh(_two_gh(game_nodes=_full), now=NOW + 1020)
+    assert len(_c3["game"]["prs"]) == 10 and _c3["game"]["prs_complete"] is False, "50 nodes with 40 null: not complete, PRs may be missing"
+    # the whole game.prs connection refused (prs: null, rc 1 with the other game parts): the refresh still succeeds, infra stays, prs_complete False
+    _log2 = []
+    def _null_prs_gh(cmd):
+        q = next((x for x in cmd if x.startswith("query=")), "")
+        if "game:repository" in q:
+            _log2.append(1)
+            return 1, json.dumps({"data": {"game": {"prs": None, "openPrs": {"totalCount": 1}, "refs": {"pageInfo": {"hasNextPage": False}, "nodes": []}}},
+                                  "errors": [{"type": "RESOURCE_LIMITS_EXCEEDED", "message": "x", "path": ["game", "prs"]}]})
+        return _two_gh()(cmd)
+    _c4 = G.refresh(_null_prs_gh, now=NOW + 1080)
+    assert _log2 and [p["number"] for p in _c4["prs"]] == [31], "prs: null on the game side must not lose the infra data"
+    assert _c4["game"]["prs_complete"] is False, "a refused connection is not complete"
+    assert isinstance(_c4["game"]["prs"], list), "the game PR list stays a list (previous kept or empty)"
+    # the game query's points are logged under their own label, so the infra refresh rows stay one per minute
+    G.CALLS.write_text("", encoding="utf-8"); _c5 = G.refresh(_two_gh(), now=time.time())   # real time: the refresh trims log lines older than its now
+    _txt = G.CALLS.read_text(encoding="utf-8")
+    assert "cost refresh-game graphql_cost=3" in _txt and _txt.count(" cost refresh graphql_cost=") == 1, _txt
+    assert G.refresh_costs(5, now=time.time()) == [8], "refresh_costs reads only the infra refresh rows"
+finally: G.GAME = _g0
+print("ok #3834 game part is its own query; failed game call keeps infra; prs_complete counts nulls")
