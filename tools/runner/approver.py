@@ -215,6 +215,11 @@ def _new_only(add, rem):
     seen = {re.sub(r"\s+", "", x) for x in rem}
     return [x for x in add if re.sub(r"\s+", "", x) not in seen]
 
+def _is_comment(p, x):
+    """#3771: True only for a clear comment line; _comment_split None (unclear, e.g. a quote before a trailing '#') counts as code (strict side)."""
+    r = _comment_split(p, x)
+    return r is not None and r[0] == "comment"
+
 def _kind_of(f, patch):
     """One file row + its patch -> 'protected-neutral' | 'slack-notify' | 'owner-scripts' | '' (stays with the old rule)."""
     import owner_areas
@@ -224,11 +229,11 @@ def _kind_of(f, patch):
     add, rem, ctx = ch
     if p in TIGHT_CODE + TIGHT_TESTS:      # #3596: a plain modification only (a new, deleted or renamed file stays the owner's)
         if st not in (None, "modified", "changed") or any(_secret_like(x) for x in add): return ""
-        gone = [x for x in rem if x.strip() and _comment_split(p, x)[0] != "comment"]       # a removed or modified line of code (a moved or re-worded one too)
+        gone = [x for x in rem if x.strip() and not _is_comment(p, x)]       # a removed or modified line of code (a moved or re-worded one too)
         if p in TIGHT_TESTS: return "" if any("assert" in x for x in gone) else "approval-tightening"      # a removed assertion makes a test weaker
         # merge system code: ONLY purely added lines (strict, review of #3596): editing an existing line (a threshold, a return value, a condition) can loosen a gate whatever the words
         # on it; an added line must carry no bypass and no early-out (`return ''`, `return True`, `or True`, `continue`, `pass`, `break`, `except`) outside its string literals.
-        if gone or any(RE_BYPASS_ADDED.search(x) or RE_EARLY_RET.search(x.strip()) or RE_LOOSE_ADDED.search(_no_str(x)) for x in add if _comment_split(p, x)[0] != "comment"): return ""
+        if gone or any(RE_BYPASS_ADDED.search(x) or RE_EARLY_RET.search(x.strip()) or RE_LOOSE_ADDED.search(_no_str(x)) for x in add if not _is_comment(p, x)): return ""
         return "approval-tightening"
     if p == CONSOLE_FILE:
         if st == "added" or any(WORDS_APPROVAL.search(x) for x in add + rem + ctx): return ""
