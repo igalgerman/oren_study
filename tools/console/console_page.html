@@ -41,6 +41,7 @@ a.strip,button.strip{display:block;width:100%;font:inherit;color:inherit;text-al
 .kd{display:flex;align-items:center;gap:8px;font-weight:600}.kd .sp{flex:1}
 .pill{background:var(--needbg);color:var(--need);border-radius:99px;padding:0 10px;font-size:14px;font-weight:600;white-space:nowrap}
 .box{border-radius:10px;padding:8px 10px;margin:8px 0;font-size:15px;background:var(--bg);border:1px solid var(--ln)}.box b{display:block;font-size:14px}
+.box.ai{background:var(--bg);border-style:dashed}.askbox{display:flex;flex-direction:column;gap:6px;margin:6px 0}.askbox textarea{font:inherit;width:100%;box-sizing:border-box}
 .box.g{background:var(--okbg);border-color:var(--ok)}.box.g b{color:var(--ok)}.box.a{background:var(--needbg);border-color:var(--need)}.box.a b{color:var(--need)}
 .links{display:flex;flex-wrap:wrap;gap:4px 14px}button.link{font:inherit;min-height:44px;background:none;border:0;color:var(--ac);cursor:pointer;padding:0 4px}
 .rc{border-color:var(--ok)}.st2{margin:6px 0;padding-inline-start:22px}
@@ -123,7 +124,7 @@ const todoQ=/*TODOQ*/;      /* a to-do row shown like a question (the chat card'
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let asks={},askErr='',authed=false,recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={cat:'all',q:'',follow:null},tlFilt=null,workK='',workAll=false,todayAll=false,updAll=false,wkOpen=false;
+let asks={},askErr=null,authed=false,recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={cat:'all',q:'',follow:null},tlFilt=null,workK='',workAll=false,todayAll=false,updAll=false,wkOpen=false;
 const FIRST=5;
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
@@ -150,7 +151,7 @@ async function load(){
  if(!pushDone){pushDone=true;pushInit();}
  const n=await api('notices').catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
  const nw=await api('now').catch(()=>null);if(nw&&nw.s===200)nowD=nw.j.at?nw.j:null;
- const ak=await api('asks').catch(()=>null);if(ak&&ak.s===200){asks={};for(const a of ak.j.asks||[])asks[a.repo+'|'+a.key]=a;}      /* #3411 the AI questions on the cards */
+ const ak=await api('asks').catch(()=>null);if(ak&&ak.s===200){asks={};for(const a of ak.j.asks||[])asks[dkey(a)]=a;}      /* #3411 the AI questions on the cards */
  const cm=await api('cmds').catch(()=>null);if(cm&&cm.s===200)cmds=cm.j.cmds||[];
  const w=await api('state?project=weekly').catch(()=>null);if(w&&w.s===200){const x=(w.j.states||[])[0];weekly=x?{at:x.at,s:x.state}:null;}
  if(['journal','home'].includes(route()))await loadJournal();/* #3403 the home strip reads the same journal row */
@@ -203,9 +204,9 @@ const askWait=q=>{const a=asks[dkey(q)];return !!a&&a.reply==null;};
 const askLink=q=>askWait(q)?'':'<button class="link" data-ask="1">שאל את ה-AI</button>';
 function askHtml(q){
  const a=asks[dkey(q)];let h='';
- if(a)h+='<div class="box ai" data-b="ask"><b>שאלה ל-AI · '+hm(a.created_at)+'</b>'+esc(a.text)+(a.reply==null?'<p class="sm" data-b="ask-st">'+(a.status==='queued'?'ממתין לשליחה':'נשלח, מחכה לתשובה')+'</p>':'<p class="sm" data-b="ask-st">נשלח</p>')+'</div>';
- if(a&&a.reply!=null)h+='<div class="box ai" data-b="ai-reply"><b>תשובת ה-AI · '+hm(a.replied_at)+'</b>'+esc(a.reply)+'<p class="sm">זו לא תשובה לשאלה. כדי לענות לחץ על אחד הכפתורים</p></div>';
- if(!askWait(q)&&askErr&&askErr.k===dkey(q))h+='<p class="err" data-b="ask-err">'+esc(askErr.m)+'</p>';
+ if(a)h+='<div class="box ai" data-b="ask"><b>השאלה שלך · '+hm(a.created_at)+'</b>'+esc(a.text)+(a.reply==null?'<p class="sm" data-b="ask-st">'+(a.status==='queued'?'ממתין לשליחה':'נשלח, מחכה לתשובה')+'</p>':'<p class="sm" data-b="ask-st">נשלח</p>')+'</div>';
+ if(a&&a.reply!=null)h+='<div class="box ai" data-b="ai-reply"><b>ההסבר · '+hm(a.replied_at)+'</b>'+esc(a.reply)+'<p class="sm">זו לא תשובה לשאלה</p></div>';
+ if(askErr&&askErr.k===dkey(q))h+='<p class="err" data-b="ask-err">'+esc(askErr.m)+'</p>';
  return h;}
 function askWire(q,el){      /* the text box is made only when the link is tapped (one more textarea on every card would be noise) */
  const b=el.querySelector('[data-ask]');if(!b)return;
@@ -214,7 +215,7 @@ function askWire(q,el){      /* the text box is made only when the link is tappe
   b.closest('.links').after(box);const t=box.querySelector('textarea');t.focus();
   box.querySelector('button').onclick=async()=>{const v=t.value.trim();if(!v)return;
    const r=await api('ask',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,text:v})}).catch(()=>null);
-   askErr=r&&(r.s===200||r.s===409)?'':{k:dkey(q),m:r&&r.s===403?'לא מחובר':'לא נשלח, נסה שוב'};await load();};};}
+   askErr=r&&(r.s===200||r.s===409)?null:{k:dkey(q),m:r&&r.s===403?'לא מחובר':'לא נשלח, נסה שוב'};await load();};};}
 /* the line of an answered card: 'התקבל' at once; a merge card then says מוזג or נדחה (the receipt the watchdog writes) */
 function receiptLine(q){
  if(q.merge)return sorted([q],Date.now(),1e15).answered[0].line;
@@ -244,7 +245,7 @@ async function answer(q,a,el){
 /* #3035 a link holds only the card id in the fragment (#<id>): that exact card is shown. Not open any more = its state (answered, closed, replaced by a newer head), never another card's buttons. Reading the fragment answers nothing. */
 const linkKey=()=>{try{return decodeURIComponent(location.hash.slice(1));}catch(e){return '';}};
 function drawLinked(app,key){
- const q=rows.find(r=>r.key===key);
+ const q=rows.find(r=>dkey(r)===key)||rows.find(r=>r.key===key);      /* #3411 repo|key from the panel link; a bare key (older links) still works */
  const back=document.createElement('button');back.className='o';back.textContent='כל הכרטיסים';back.onclick=()=>{history.replaceState(null,'',location.pathname+location.search+'#/open');onRoute();};
  if(q&&q.answered_at==null){const el=openCard(q,true);app.appendChild(el);restoreDraft(el,el.dataset.d);app.appendChild(back);return;}
  const d=document.createElement('section');d.className='row';

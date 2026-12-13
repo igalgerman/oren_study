@@ -275,13 +275,13 @@ async function consoleApi(req,env,u){
    for(const r of rs){const x=/^\[כרטיס ([^|\]]+)\|([^\]]+)\] ([\s\S]*)$/.exec(r.text_he);if(x)out[x[1]+'|'+x[2]]={id:r.id,repo:x[1],key:x[2],text:x[3],status:r.status,created_at:r.created_at,sent_at:r.sent_at,reply:r.reply,replied_at:r.replied_at};}
    return J({asks:Object.values(out)});}
   if(!post)return J({error:'method'},405);
-  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,null)))return J({error:'forbidden'},403);/* the owner's own session only: no key (not even the read key) can queue a message */
   const text=typeof o.text==='string'?o.text.trim():'';
   if(!conRepo(o.repo)||!conKey(o.key)||!conStr(text,1000))return J({error:'bad request'},400);
   const card=(await env.DB.prepare('SELECT project FROM questions WHERE repo=? AND key=?').bind(o.repo,o.key).first())||(await env.DB.prepare('SELECT project FROM todos WHERE repo=? AND key=?').bind(o.repo,o.key).first());
   if(!card)return J({error:'no such card'},404);
   const now=Date.now(),tag='[כרטיס '+o.repo+'|'+o.key+'] ';
-  const open=await env.DB.prepare("SELECT 1 AS x FROM console_msgs WHERE kind='inspector' AND substr(text_he,1,?)=? AND status IN ('queued','sent') AND reply IS NULL AND created_at>?").bind(tag.length,tag,now-864e5).first();
+  const open=await env.DB.prepare("SELECT 1 AS x FROM console_msgs WHERE kind='inspector' AND substr(text_he,1,?)=? AND status IN ('queued','sent') AND reply IS NULL").bind(tag.length,tag).first();
   if(open)return J({error:'a question on this card is still open'},409);
   if((await env.DB.prepare('SELECT COUNT(*) AS n FROM console_msgs WHERE created_at>?').bind(now-36e5).first()).n>=CON_MSGS_H)return J({error:'too many messages this hour'},429);
   const r=await env.DB.prepare("INSERT INTO console_msgs(kind,text_he,status,created_at,project,repo) VALUES('inspector',?,'queued',?,?,?)").bind(tag+text,now,card.project||'',o.repo).run();
@@ -552,7 +552,7 @@ const KEM={money:'💰',merge:'✅',step:'🛠',question:'❓'};
 function head1(q,f){return '<div class="pj">'+KEM[f.kind.k]+' <b>'+esc(f.kind.word)+'</b> · '+esc(q.project||q.repo)+' · מחכה '+ago(q.asked_at)+'</div><p class="tx">'+esc(f.title)+'</p>'+(f.asked?'<p class="mut">'+esc(f.asked)+'</p>':'');}
 function boxes1(f){return f.boxes.map(b=>'<div class="bx'+(b.c?' '+b.c:'')+'"><b>'+esc(b.l)+'</b>'+esc(b.t)+'</div>').join('');}
 /* #3411 'שאל את ה-AI' here only leads to the same card in the console (where the box and the reply are); it asks and answers nothing itself */
-const askLk=q=>window.__CONSOLE__?'<p><a class="lk" href="'+esc(window.__CONSOLE__+'#'+encodeURIComponent(q.key))+'" data-open="1" data-ask="1">שאל את ה-AI</a></p>':'';
+const askLk=q=>window.__CONSOLE__?'<p><a class="lk" href="'+esc(window.__CONSOLE__+'#'+encodeURIComponent(q.repo+'|'+q.key))+'" data-open="1" data-ask="1">שאל את ה-AI</a></p>':'';
 function wireOpen(el){el.querySelectorAll('a[data-open]').forEach(a=>a.onclick=e=>{e.preventDefault();rpc('ui/open-link',{url:a.getAttribute('href')});});}/* #3035 the sandboxed app cannot follow a plain link: the host opens it */
 function q1(q){const el=document.createElement('section');el.className='q';el.dataset.k=q.repo+'|'+q.key;const f=facts(q);
  if(q.todo){el.innerHTML=head1(q,f)+boxes1(f)+
