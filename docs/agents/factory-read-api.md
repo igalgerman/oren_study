@@ -4,13 +4,13 @@ Roy used to ask the inspector for status that the console and the journal alread
 
 ## How Roy reads it (Roy: start here)
 - URL: `https://sw-factory.pages.dev/api/console/factory` (the console's own site, #3730)
-- Header: `x-console-key: <the factory key>` (header only; a key in the URL is refused). The key is `FACTORY_READ_KEY`. The owner makes it with ONE ready script (`tools/owner_scripts/3445_factory_read_key.py`, to-do item in the owner list): it replaces the key on the console's site, deploys the console (`console-deploy.yml`), checks it live and shows it once, on the owner's terminal. It goes into Roy's own tool settings. Never into Slack or GitHub; the only file that holds it is the owner's local `console.json` (`factory_key`).
+- Header: `x-console-key: <the factory key>` (header only; a key in the URL is refused). The key is `FACTORY_READ_KEY`. The owner makes it with ONE ready script (`tools/owner_scripts/3445_factory_read_key.py`, to-do item in the owner list): it replaces the key on the console's site, deploys the console (`console-deploy.yml`), checks it live and shows it once, on the owner's terminal. It goes into Roy's own tool settings. Never into Slack or GitHub. On the owner's PC it is also kept in `console.json` (`factory_key`) and in the backups of that file that the script makes in the private folder (the backup before a `--revoke` holds the key being revoked).
 - A harmless sample (the `workers` part only):
   ```
   curl -s -H "x-console-key: $FACTORY_READ_KEY" https://sw-factory.pages.dev/api/console/factory | jq '.workers'
   ```
 - Filters for the events (all optional, any combination): `?hours=` (1 to 48, default 48), `?source=` (e.g. `runner`, `sos`), `?severity=` (`debug|info|warn|error|critical`), `?issue=` (an issue number). A bad value is 400.
-- Poll at most once a minute: the factory pushes new data about once a minute (the answer says when: `pushed_at`), and the server answers from a 60 s copy (header `x-factory-cache: hit`; the filters run on that copy, so changing them does not cost a new read). The database is shared with the game, so a faster poll gains nothing.
+- Poll at most once a minute: the factory pushes new data about once a minute (the answer says when: `pushed_at`), and the server answers from a 60 s copy (header `x-factory-cache: hit`; the filters run on that copy, so changing them does not cost a new read). The console site has its own database (#3730); a faster poll gains nothing.
 
 ## What the answer holds
 | Part | What |
