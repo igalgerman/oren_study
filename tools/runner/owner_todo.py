@@ -341,7 +341,7 @@ def merge_ok_items(project=None):
     try:
         import owner_q as OQ, merge_ok
         project = project or CM.R.CFG.get("console_project", "oren")
-        return [{"status": "open", "kind": "merge-ok", "project": project, "created_at": _iso(q.get("at")) * 1000}
+        return [{"status": "open", "kind": "merge-ok", "key": q.get("key"), "project": project, "created_at": _iso(q.get("at")) * 1000}
                 for q in OQ.open_list() or [] if merge_ok.is_merge_ok(q.get("text")) or merge_ok.mark_of(q.get("text"))]
     except Exception: return []
 
@@ -383,7 +383,8 @@ def merge_ok_due(w, slots, last):
 def merge_ok_cards_now():
     try:
         import owner_q as OQ
-        return merge_ok_cards(OQ.open_list())
+        skip = waiting_now()
+        return merge_ok_cards([q for q in OQ.open_list() or [] if q.get("key") not in skip])   # #3954: a waiting card is not asked for now
     except Exception: return []
 
 def merge_ok_batch(now, send, st):
@@ -429,6 +430,27 @@ def push_dot(items, st, post):
         except Exception as e: log(f"dot push failed: {type(e).__name__}")
 
 CHECKS_PER_TICK = 8      # #3632: owner to-do done checks per pass (8 run side by side)
+
+def waiting_now():
+    """(#3954) key -> {repo, on, when}: the open items the owner cannot act on now, as the last tick computed them (owner_wait). {} when none / unreadable."""
+    try:
+        import owner_wait as OW
+        return OW._read(CM.R.RUNS / OW.OUT).get("rows") or {}
+    except Exception: return {}
+
+def waits_pass(c, items, now, st):
+    """(#3954) compute what waits (to-dos and cards), save it and give the console the whole list when it changed (and once an hour). -> {key: {repo, on, when}}."""
+    try:
+        import owner_wait as OW
+        listed = CM.listed_snapshot(now) or []
+        rows = OW.update(items, [q["key"] for q in listed if isinstance(q, dict) and q.get("key")], CM.R.REPO, CM.R.RUNS, now)
+    except Exception as e:
+        log(f"waits failed: {type(e).__name__}: {e}"); return {}
+    body = [{"repo": v["repo"], "key": k, "on": v["on"], "when": v["when"]} for k, v in sorted(rows.items())]
+    last = st.get("waits_sent") or {}
+    if body != last.get("rows") or now - last.get("at", 0) >= SEED_EVERY_S:
+        if CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0] == 200: st["waits_sent"] = {"rows": body, "at": now}   # not taken: tried again next tick
+    return rows
 
 def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=None):
     """One pass: run every open item's check (a passing one closes with ONE '✓ title' line), answer 'עשיתי' taps, ping on new items,
@@ -479,14 +501,16 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
                 why = "לא מוכר לבדיקה אוטומטית" if r == "unknown" else "עדיין חסר"
                 push(c, dict(it, missing=why))
         items = [i for i in items if i.get("status") == "open"]
+        waits = waits_pass(c, items, now, st)
+        act = [i for i in items if i["key"] not in waits]              # #3954: only what he can act on now counts, pings and reaches the dot
         seen = set(st.get("seen", []))
-        new = [i for i in items if i["key"] not in seen]
-        if new and seen: send(f"➕ מחכה לך ({len(items)})")
-        st["seen"] = sorted({i["key"] for i in items})
+        new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
+        if new and "seen" in st: send(f"➕ מחכה לך ({len(act)})")
+        st["seen"] = sorted({i["key"] for i in act})
         st["open"], st["open_at"] = _open_of(items, now), now                # #3726: the same list, for the needs-you tile
-        if dot: push_dot(items, st, dot)
+        if dot: push_dot(act, st, dot)
         if now - st.get("daily", 0) >= DAY:
-            t = daily_text(items + merge_ok_items(), now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
+            t = daily_text(act + [m for m in merge_ok_items() if m.get("key") not in waits], now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
             if t: send(t); st["daily"] = now
         merge_ok_batch(now, send, st)                                  # #2469
         w = israel_now(now)
@@ -498,7 +522,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
             if unseen is None:   # #3390: lines of docs/agents/seen-in-play.md waiting more than 7 days with no real play (the weekly gate above = once a week)
                 try: import seen_in_play; unseen = seen_in_play.weekly_line(now)
                 except Exception as e: log(f"unseen line failed: {type(e).__name__}"); unseen = ""
-            t = weekly_text(items, notices, unseen)
+            t = weekly_text(act, notices, unseen)
             if t: send(t)
             st["weekly"] = week
         _save(st)
@@ -517,6 +541,9 @@ def main(argv=None):
     a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
     sub.add_parser("done", help="the owner said (chat) that he did it: close the item").add_argument("key")
+    w = sub.add_parser("wait", help="#3954: an item (to-do or card key) he cannot act on now: what it waits for and when")
+    w.add_argument("key"); w.add_argument("--on", default=""); w.add_argument("--issue", type=int); w.add_argument("--until", default="", help="YYYY-MM-DD")
+    w.add_argument("--unknown", default="", help="why no date is known"); w.add_argument("--clear", action="store_true")
     args = ap.parse_args(argv)
     c = CM.conf()
     if not c: print("no ~/.oren/console.json", file=sys.stderr); return 2
@@ -526,6 +553,16 @@ def main(argv=None):
             print(f"console error: {'HTTP ' + str(code) + (' (wrong console key?)' if code in (401, 403) else '') if code else 'no network'}", file=sys.stderr); return 1
         for i in d.get("todos", []): print(f"{i['key']}  [{i['kind']}] {i['title_he']}  check={i.get('check') or '-'}")
         return 0
+    if args.cmd == "wait":
+        import owner_wait as OW
+        items = fetch(c, "open") or []
+        hit = [i["key"] for i in items if args.key in (i["key"], i["key"].split(":")[-1])]
+        key = hit[0] if len(hit) == 1 else args.key
+        if not hit and not re.fullmatch(r"[0-9a-f]{12}", key): print("not an open to-do key (see: list) or a card key; nothing changed", file=sys.stderr); return 1
+        if args.clear: print("cleared " + key if OW.clear_wait(CM.R.RUNS, key) else "no wait was set on " + key); return 0
+        try: OW.set_wait(CM.R.RUNS, key, args.on, args.issue, args.until, args.unknown)
+        except ValueError as e: print(f"{e}; nothing changed", file=sys.stderr); return 1
+        print("waiting " + key); return 0
     if args.cmd == "done":
         items = fetch(c, "open")
         if items is None: print("the console was not read; nothing closed", file=sys.stderr); return 1
