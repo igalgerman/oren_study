@@ -2,7 +2,8 @@
 """#3954: "needs you" is only what the owner can act on now; everything else says what it waits for and when. Run: python3 tools/runner/test_owner_wait.py"""
 import contextlib, io, json, os, sys, tempfile, time
 from pathlib import Path
-os.environ.setdefault("OREN_TEST", "1")
+os.environ["OREN_TEST"] = "1"
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="ow-runs-")   # never the real .runs
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owner_wait as W
 import owner_todo as T
@@ -81,6 +82,15 @@ CACHE["open"][1]["state"] = "closed"; CACHE["closed"].append(CACHE["open"].pop(1
 (runs / "gh_cache.json").write_text(json.dumps(CACHE), encoding="utf-8")
 T.tick(now=NOW + 240, send=sent.append, ctx=ctx, c=conf)
 assert sent == ["➕ מחכה לך (2)"] and fk.waits[-1] == [], (sent, fk.waits)
+
+# ---- a send that fails stops nothing: the pass still saves what it did ----
+_http = CM.http
+def boom(method, url, key, body=None):
+    if url.endswith("/api/console/waits"): raise KeyError("push_key")
+    return _http(method, url, key, body)
+CM.http = boom; T._save({**T._st(), "waits_sent": {}})
+assert T.tick(now=NOW + 360, send=sent.append, ctx=ctx, c=conf) is False and T._st()["open_at"] == NOW + 360, "the pass went on and saved"
+CM.http = _http
 
 # ---- the CLI: set and clear by the short key; an unknown key changes nothing ----
 _conf = CM.conf; CM.conf = lambda: conf
