@@ -613,6 +613,11 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   await setup();await sleep(300);await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(500);
   const b1=await p.evaluate(()=>{const d=window.TAL.S().daily;return {home:!document.querySelector('#sHome').hidden,t:d.t.slice(),q:(d.q||[]).slice(),done:d.done.slice(),st:window.__st3396};});
   ok('#3396 back from the shelf within 5 s counts as not now: home, the story step is deferred for the day, nothing is done or started',b1.home&&!b1.t.includes('story-0')&&b1.q.includes('story-0')&&b1.done.every(x=>x===0)&&!b1.st,JSON.stringify(b1));
+  // #3888 pick a story (it takes the slot), Back to the shelf, Back home within 5 s: the story now in the slot is deferred (not the original id, which left the path)
+  await setup();await sleep(300);await p.evaluate(()=>document.querySelector('#sTal .acts .actc[data-act="story-3"]').click());await sleep(300);
+  await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(400);await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(500);
+  const b3=await p.evaluate(()=>{const d=window.TAL.S().daily;return {home:!document.querySelector('#sHome').hidden,t:d.t.slice(),q:(d.q||[]).slice(),done:d.done.slice()};});
+  ok('#3888 pick, Back to the shelf, Back home within 5 s: the picked story that holds the slot is deferred (recorded, off the path), nothing is done',b3.home&&!b3.t.includes('story-3')&&b3.q.includes('story-3')&&b3.done.every(x=>x===0),JSON.stringify(b3));
   // back from the shelf after 5+ s: home, the step stays as it was
   await setup();await sleep(300);await p.evaluate(()=>{window.__o=20000;document.querySelector('#btnBack').click();});await sleep(500);
   const b2=await p.evaluate(()=>{const d=window.TAL.S().daily;return {home:!document.querySelector('#sHome').hidden,t:d.t.slice(),q:(d.q||[]).slice(),done:d.done.slice()};});

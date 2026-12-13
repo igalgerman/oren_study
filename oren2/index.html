@@ -7039,7 +7039,8 @@ function runBody(i,id,chosen){if(/:/.test(id)){special(i,id);return;}
   /* #388: the result card's "continue" goes on to the next path mission; leaving before it is done goes home */
   const a=ACT[id];if(!a)return;const nDone=()=>T.dailyEnsure().done.filter(Boolean).length,n0=nDone(),t0=Date.now();
   /* #3127 (was #732) left in under QUICK_BACK_MS: moved to the end of the path, twice = the kind is hidden today */
-  const quick=()=>{if(!chosen&&T.quickBack(id,Date.now()-t0))O.persist();};/* #3182 a step he picked himself (replay, practice again) is never a deferral */
+  const slot=()=>{const x=T.dailyEnsure().t[i];return /^story-/.test(id)&&/^story-/.test(x||'')?x:id;};/* #3888 a story picked on the shelf now holds the slot: it is the one deferred */
+  const quick=()=>{if(!chosen&&T.quickBack(slot(),Date.now()-t0))O.persist();};/* #3182 a step he picked himself (replay, practice again) is never a deferral */
   /* #833 the ‹ button / back gesture (O.navBack) after a finished mission goes home; only the result card's continue goes on */
   const back=()=>{if(nDone()>n0&&!O.navBack)nextStep(true);else{quick();O.showMap();}};back.home=1;
   if(/^story-/.test(id)&&!chosen){T.openStories(back,id);return;}/* #3396 a story step opens the story shelf (the existing list, unread first); a story he picked himself (chosen) still opens at once */
