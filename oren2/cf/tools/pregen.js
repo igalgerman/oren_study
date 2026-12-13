@@ -160,15 +160,15 @@ async function collect() {
   console.log('sentences', L.length, 'chars', L.reduce((a, x) => a + txt(x).length, 0), '→', LIST); return L;
 }
 
-/* #3903 a stop on the monthly voice cap must not end green: the FIRST stop of a month fails the step (exit 3), writes an ::error
-   annotation + the job summary, and remembers the month in state.json (saved on every run, restored by the workflow's cache);
-   later runs the same month stay green (one alarm per month). voicemissing.js (the report step after pregen) reads st.capMonth into the
+/* #3903 a stop on the monthly voice cap must not end green: the FIRST stop of a month writes an ::error annotation + the job summary (the step stays
+   green on purpose: a red pregen check on main would make main_red.py file a P0 and start a worker for an owner-only cap), and remembers the month in state.json (saved on every run, restored by the workflow's cache);
+   later runs the same month print no annotation (one alarm per month). The month key is the same slice as in voicemissing.js. voicemissing.js (the report step after pregen) reads st.capMonth into the
    'voice-missing' commit status, which the dashboard and the night report show. No cap = nothing here runs. */
 const capAlarm = (st, save, used, cap) => {
   const month = new Date().toISOString().slice(0, 7); if (st.capMonth === month) { save(); return; }
   st.capMonth = month; save();
   const msg = `monthly voice cap reached (${used}/${cap}): new sentences have NO sound until the cap is raised (TTS_CAP, #3870) or the month turns`;
-  console.log('::error title=Voice pregen stopped on the monthly cap::' + msg); process.exitCode = 3;
+  console.log('::error title=Voice pregen stopped on the monthly cap::' + msg); 
   if (process.env.GITHUB_STEP_SUMMARY) try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Voice pregen: ALARM\n${msg}\n`); } catch (e) {}
 };
 

@@ -22,7 +22,7 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
   const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pcap-'));
   // 1. first stop on the cap this month: alarm (red step + error annotation + job summary), month remembered
   const h = tmp(); const a = await run(h, 'cap');
-  ok(a.code !== 0 && a.code != null, '#3903 first cap stop of the month: the run is not green', 'exit ' + a.code);
+  ok(a.code === 0, '#3903 first cap stop: the step stays green (a red pregen check would start a main-red P0 worker for an owner-only cap)', 'exit ' + a.code);
   ok(/^::error/m.test(a.log) && /cap/i.test(a.log), '#3903 an ::error annotation names the cap', a.log.slice(0, 300));
   ok(/cap/i.test(a.sum), '#3903 the job summary says the cap was reached', a.sum);
   ok(a.state.capMonth === month, '#3903 the state remembers the month (saved on the run)', JSON.stringify(a.state));
@@ -31,7 +31,7 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
   ok(b.code === 0 && !/^::error/m.test(b.log) && /monthly cap reached/.test(b.log), '#3903 same month, cap again: no new alarm', b.code + ' ' + b.log.slice(0, 200));
   // 3. a new month raises again
   const c = await run(tmp(), 'cap', { capMonth: '2020-01', day, newToday: 0, done: {} });
-  ok(c.code !== 0 && c.state.capMonth === month, '#3903 a stale capMonth (another month) alarms again', 'exit ' + c.code);
+  ok(c.code === 0 && /^::error/m.test(c.log) && c.state.capMonth === month, '#3903 a stale capMonth (another month) alarms again', c.log.slice(0, 200));
   // 4. no cap: as before, green, no alarm, no capMonth
   const d = await run(tmp(), 'ok');
   ok(d.code === 0 && !/::error/.test(d.log) && !d.state.capMonth && /done: all 3 sentences exist/.test(d.log), '#3903 no cap: unchanged, green', d.code + ' ' + d.log.slice(0, 200));
