@@ -216,6 +216,40 @@ R.post_followup(7, 6, S.parse_findings("FINDING: 4 @a.py:3 low B\nFINDING: 3 @a.
 cr = [c for c in calls if c[:2] == ("issue", "create")]
 check(len(cr) == 1 and "medium A" in cr[0][-1] and "low B" not in cr[0][-1] and [c for c in calls if c[:2] == ("pr", "comment")], "20 open: level 4 only logged on the PR, level 3 filed")
 
+# ---------- review round 1 fixes: cloud side runs post ONE comment, a tie-breaker PARK applies the run-cap park, the state lands in .runs/
+post_cmd = "gh pr comment 5 --repo o/r --body-file <file>"
+for nm, pl, pr_ in (("second", S.second_prompt(5, "o/r", [sf], post_cmd), S.second_prompt(5, "o/r", [sf])), ("tiebreak", S.tiebreak_prompt(5, "o/r", "x", "h", post_cmd), S.tiebreak_prompt(5, "o/r", "x", "h"))):
+    check("post nothing" not in pl and post_cmd in pl and "ONE comment" in pl, f"{nm}: a cloud run is told to post one PR comment, never 'post nothing'")
+    check("post nothing" in pr_ and "gh pr comment" not in pr_, f"{nm}: a local run still posts nothing")
+seen_post = []
+def mk_post_side(ans):
+    def side(tag, prompt): seen_post.append((tag, prompt)); return ans[tag]
+    return side
+R.severity_round(110, 5, 1, sec_rv, "VERDICT: FIX token in the log", side=mk_post_side({"second": f"SECOND: CONFIRM fp:{fp}\nVERDICT: FIX x"}), poster=poster, state_runs=RD, post=post_cmd)
+check(seen_post and post_cmd in seen_post[0][1] and "post nothing" not in seen_post[0][1], "severity_round hands the post command to the second reviewer prompt")
+
+stages, comments_, flags = [], [], []
+real_on_cap, real_cap_adapters, real_disable = R.run_cap.on_cap, R.cap_adapters, R.disable_auto
+R.run_cap.on_cap = lambda n, why, **ad: (stages.append((n, why)), "replanned")[1]
+R.cap_adapters = lambda: {}
+R.disable_auto = lambda pr, log=None: flags.append(pr) or True
+try:
+    st = R.severity_park(120, 9, "a person must look at the rounding")
+finally:
+    R.run_cap.on_cap, R.cap_adapters, R.disable_auto = real_on_cap, real_cap_adapters, real_disable
+check(st == "replanned" and len(stages) == 1 and stages[0][0] == 120 and "a person must look" in stages[0][1] and flags == [9], f"a tie-breaker PARK applies the run-cap park (on_cap) and takes auto-merge off: {stages} {flags}")
+import inspect
+src = inspect.getsource(R.process_locked)
+check('if sv["park"]:' in src and "severity_park(" in src and "state_runs=RUNS" in src, "process_locked acts on sv['park'] and passes state_runs=RUNS")
+
+# the state file goes to .runs/ with no state_runs and no RUNNER_RUNS
+saved_env = os.environ.pop("RUNNER_RUNS")
+try:
+    pth = S._state_path(130)
+finally:
+    os.environ["RUNNER_RUNS"] = saved_env
+check(pth == Path(S.__file__).resolve().parent / ".runs" / "severity-130.json", f"default state path is .runs/, got {pth}")
+
 # ---------- the runner wiring is there (behavioural entry points, not just the module)
 check(hasattr(R, "severity_round") and hasattr(R, "post_followup"), "runner.severity_round / post_followup exist")
 

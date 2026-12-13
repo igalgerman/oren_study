@@ -86,14 +86,21 @@ def needs_second(findings):
     """The security-exception blockers that need the second reviewer's run (one run for all of them)."""
     return [effective(f) for f in findings or [] if security_exception(effective(f))]
 
-def second_prompt(pr, repo, found):
-    """The task of the second reviewer: confirm or downgrade each security finding in ONE run (read-only)."""
+def _report(post):
+    """How the answer reaches the runner: a cloud run posts ONE PR comment (the runner waits for it); a local run just ends with it."""
+    return (f" Then post ONE comment on the PR (`{post}`, file in your scratch dir) holding exactly those lines: the runner reads ONLY that comment." if post
+            else " Your final message is read by the runner.")
+
+def second_prompt(pr, repo, found, post=""):
+    """The task of the second reviewer: confirm or downgrade each security finding in ONE run (read-only). post = the `gh pr comment ...` command of a cloud
+    run (the runner reads ONLY that comment); empty = a local run whose final message is read."""
+    where = ", post nothing" if not post else ""
     lines = "\n".join(f"- fp:{f['fp']} level {f['level']} [{f['kind']}] @{f['where']} {f['text']}" for f in found)
-    return (f"You are the SECOND reviewer (#3675) of PR #{pr} in {repo}: read-only, change nothing, post nothing. The first reviewer raised these security / data-loss / secrets / migration "
+    return (f"You are the SECOND reviewer (#3675) of PR #{pr} in {repo}: read-only, change nothing{where}. The first reviewer raised these security / data-loss / secrets / migration "
             f"blockers, each with a concrete path:\n{lines}\nFor each, read the code at that file:line and check that the stated input really causes the stated effect. "
             "Answer with ONE line per finding, and nothing else besides a short reason after it: `SECOND: CONFIRM fp:<id>` (the path is real, it blocks) or "
             "`SECOND: DOWNGRADE fp:<id> <3|4|5>` (the path is not real or harmless: it no longer blocks). Final line: `VERDICT: FIX <the confirmed points>` when you confirm any, "
-            "else `VERDICT: PASS-NOTES downgraded: <what>` (a PASS on the head would hide the first review's blocker).")
+            "else `VERDICT: PASS-NOTES downgraded: <what>` (a PASS on the head would hide the first review's blocker)." + _report(post))
 
 def parse_second(text):
     """`SECOND: CONFIRM fp:x` / `SECOND: DOWNGRADE fp:x 4` lines -> {fp: 'confirm' | 'downgrade'}. A finding the second run does not mention stays a blocker."""
@@ -235,11 +242,11 @@ def escalation(blocker_fps, history):
 EFFORT_UP = {"low": "medium", "medium": "high", "high": "xhigh", "xhigh": "max"}
 def stronger_effort(e): return EFFORT_UP.get(e, e)
 
-def tiebreak_prompt(pr, repo, blocker_text, history_text):
-    return (f"You are the TIE-BREAKER (#3675) for PR #{pr} in {repo}: read-only. The same blocking finding came back after two fix rounds. Full history:\n---\n{(history_text or '')[-6000:]}\n---\n"
+def tiebreak_prompt(pr, repo, blocker_text, history_text, post=""):
+    return (f"You are the TIE-BREAKER (#3675) for PR #{pr} in {repo}: read-only{"" if post else ", post nothing"}. The same blocking finding came back after two fix rounds. Full history:\n---\n{(history_text or '')[-6000:]}\n---\n"
             f"Current blockers: {blocker_text}\nDecide ONCE, bindingly, on its own line: `TIEBREAK: FIX <exactly what the worker must do, concrete>` or `TIEBREAK: ACCEPT <why it is fine as it is>` "
             "or `TIEBREAK: PARK <why a person must look>`. Final line, matching your decision: `VERDICT: FIX <what to do>` (FIX or PARK) or `VERDICT: PASS-NOTES accepted: <why>` (ACCEPT). "
-            "Nobody can overrule it.")
+            "Nobody can overrule it." + _report(post))
 
 def parse_tiebreak(text):
     """-> ('fix', instructions) | ('accept', why) | ('park', why); an unreadable answer parks (never loops)."""
@@ -248,7 +255,7 @@ def parse_tiebreak(text):
 
 # ---------- state: the blocker fingerprints per round and the level 3 findings already tried, per issue
 def _state_path(n, runs=None):
-    return Path(runs or os.environ.get("RUNNER_RUNS") or ".") / f"severity-{n}.json"
+    return Path(runs or os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs") / f"severity-{n}.json"
 
 def load_state(n, runs=None):
     try: d = json.loads(_state_path(n, runs).read_text(encoding="utf-8"))
@@ -256,5 +263,6 @@ def load_state(n, runs=None):
     return {"rounds": [list(r) for r in d.get("rounds", [])], "attempted": list(d.get("attempted", []))}
 
 def save_state(n, st, runs=None):
-    try: _state_path(n, runs).write_text(json.dumps(st), encoding="utf-8")
+    try:
+        f = _state_path(n, runs); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
