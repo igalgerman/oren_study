@@ -564,7 +564,7 @@ function fakeD1() {
       ok('#1602 an artifact copy logs its session start to the family site (absolute address, CORS allowed)', seen8.includes('POST /api/log') && o8.status === 204 && o8.headers.get('access-control-allow-origin') === '*', JSON.stringify(seen8.slice(0, 4)));
       await c8.close(); }
     await c3.close(); }
-  // #1604 every event of an automated page carries bot:1 (so a lost session start cannot unmark it); 
+  // #1604 every event of an automated page carries bot:1 (so a lost session start cannot unmark it)
   { for (let k = 0; k < 50 && (await p.evaluate(() => window.OREN.evlog().busy)); k++) await sleep(100);   // let the sends of the blocks above settle first (a batch put back under load is not tracked by this page)
     const r = await p.evaluate(() => { const O = window.OREN; O.track('tap', { s: 'x', tg: '#bot' }); const B = O.evBuf(); const x = B.find(e => e.bot !== 1); return { n: B.length, all: !x, ss: B.some(e => e.k === 'ss'), first: x }; });
     ok('#1604 every buffered event of an automated page carries bot:1 (session start or not)', r.n >= 1 && r.all, JSON.stringify(r));
