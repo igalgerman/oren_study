@@ -581,8 +581,9 @@ def main(argv=None):
         m = re.fullmatch(r"(?:([\w.-]+/[\w.-]+)#)?#?(\d+)", args.issue.strip())
         if args.issue and not m: print("--issue is N or owner/repo#N; nothing changed", file=sys.stderr); return 1
         other = (m[1] or "") if m else ""
-        if m and not other and hit and hit[0].get("repo") not in (None, CM.R.REPO):
-            print(f"this step belongs to another repo: write --issue owner/repo#{m[2]}; nothing changed", file=sys.stderr); return 1
+        of = hit[0] if hit else next((q for q in CM.listed_snapshot(time.time()) or [] if q.get("key") == key), {})   # a card names its repo too
+        if m and not other and of.get("repo") not in (None, CM.R.REPO):
+            print(f"this item belongs to another repo: write --issue owner/repo#{m[2]}; nothing changed", file=sys.stderr); return 1
         try: OW.set_wait(CM.R.RUNS, key, args.on, int(m[2]) if m else None, args.until, args.unknown, "" if other == CM.R.REPO else other, _issue_of(Ctx()))
         except ValueError as e: print(f"{e}; nothing changed", file=sys.stderr); return 1
         print("waiting " + key); return 0
