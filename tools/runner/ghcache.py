@@ -596,10 +596,10 @@ def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_close
 
 def deploys_of(node):
     """#815, pure: a repository node -> [{oid, title, ctx: {context: {state, description, url}}}] of the last main commits, newest first."""
-    hist = ((((node or {}).get("deploys") or {}).get("target") or {}).get("history") or {}).get("nodes") or []
+    hist = _nn(((((node or {}).get("deploys") or {}).get("target") or {}).get("history")))      # #3643: null history nodes dropped
     return [{"oid": c.get("oid", ""), "title": c.get("messageHeadline", ""),
              "ctx": {x.get("context", ""): {"state": x.get("state", ""), "description": x.get("description") or "", "url": x.get("targetUrl") or "", **({"at": x["createdAt"]} if x.get("createdAt") else {})}
-                     for x in ((c.get("status") or {}).get("contexts") or [])}} for c in hist if c.get("oid")]
+                     for x in [x for x in (((c.get("status") or {}).get("contexts")) or []) if isinstance(x, dict)]}} for c in hist if c.get("oid")]
 
 def deploy_runs_of(answer):
     """#3725, pure: the answer of `actions/workflows/deploy.yml/runs` -> [{id, status, conclusion}] newest first (the call asks for 10); [] for anything else.
@@ -623,7 +623,7 @@ def main_ci_of(repo, now=None):
     t = ((repo or {}).get("main") or {}).get("target") or {}
     if not t.get("oid"): return None
     ro = t.get("statusCheckRollup") or {}; st = ro.get("state") or ""; run = None
-    nodes = ((ro.get("contexts") or {}).get("nodes")) or []
+    nodes = _nn(ro.get("contexts"))
     if st in ("FAILURE", "ERROR") and nodes:     # #2599: cancelled / skipped runs are not red: only a real failure counts, and the alarm names the run
         bad = [n.get("name") or n.get("context") or "?" for n in nodes if n.get("conclusion") in ("FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED") or n.get("state") in ("FAILURE", "ERROR")]
         if bad: run = bad[0]
