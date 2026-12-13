@@ -32,7 +32,7 @@ this file from `main`. If this file is not on main: stop at once.
 
 ## PC silence alarm (#866)
 The PC pushes its state to the owner console (D1 `console_state`) at least every 10 min while the factory works, so the newest push time is its beat. The console worker answers
-`GET|POST https://oren-game.pages.dev/api/console/pc-watch` (header `x-console-key` = the console WATCH key `CONSOLE_WATCH_KEY`, no body; the READ key gets 403 here, #3503): it reads that beat and returns `{"action":"send"|"back"|"no","age_min":N}`.
+`GET|POST https://oren-game.pages.dev/api/console/pc-watch` (header `x-console-key` = the console WATCH key `CONSOLE_WATCH_KEY`, no body; the READ key gets 403 here; the owner makes the key with `tools/owner_scripts/3503_console_watch_key.py`, never printed, #3503): it reads that beat and returns `{"action":"send"|"back"|"no","age_min":N}`.
 - `send`: the PC pushed nothing for 30 min -> ONE `pcwatch-silent` notice on the console page and one web push per device (the push has no text; the notice says it). Nothing more inside the episode, however long it lasts.
 - `back`: the PC pushed again after a `send` -> ONE `pcwatch-back` notice and one push. Then it is quiet until the next 30 min silence.
 - `no`: fresh beat, no push ever seen yet, or already told. Never an owner question (#899); it only tells him.
