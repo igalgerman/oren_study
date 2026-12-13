@@ -36,9 +36,9 @@ def mkruns():
     for i in (1, 2):                                            # issues 1 and 2 have a live worker: the lane line counts them as working
         (d / str(i)).mkdir(); (d / str(i) / "worker1.out").write_text("running\n", encoding="utf-8")
     LC.tick(NOW, [{"number": i["number"], "labels": [l["name"] for l in i["labels"]]} for i in op], d, [].append, lambda *a: None)      # the lane line (working.json), like the watchdog's tick
-    # the inspector counts 5 open cards but lists 3: one of the game's issue (#6), one of an infra issue (#7), one with no issue; the other 2 are not listed. (The console holds its own cards: they differ.)
+    # #3726 the needs-you list holds 5: three cards (one of the game's issue #6, one of an infra issue #7, one with no issue) and two open steps (no issue)
     qs = [{"text": "שאלה?", "window": "issue-6", "at": "2030-01-01T00:00:00Z"}, {"text": "שאלה?", "window": "#7", "at": "2030-01-01T00:00:00Z"}, {"text": "שאלה?", "window": "", "at": "2030-01-01T00:00:00Z"}]
-    (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 5, "qs": qs}), encoding="utf-8")
+    (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 5, "qs": qs, "console_qs": qs, "todos": [{"title": "צעד א", "at": NOW - 60}, {"title": "צעד ב", "at": NOW - 30}]}), encoding="utf-8")      # #3726: the tile = the cards + the open steps (3 + 2); a step has no issue
     (d / "usage.json").write_text(json.dumps({"at": NOW, "buckets": [{"kind": "seven_day", "pct": 30}]}), encoding="utf-8")
     (d / "main_ci.json").write_text(json.dumps({"state": "SUCCESS", "oid": "a", "committedDate": "2026-12-10T10:00:00Z", "at": NOW}), encoding="utf-8")
     return d
