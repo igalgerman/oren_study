@@ -589,5 +589,16 @@
   ],
   "check": "console-login",
   "kind": "step"
+ },
+ {
+  "slug": "console-subscribe-key-3424",
+  "project": "infra",
+  "issue": 3424,
+  "title_he": "מפתח ייעודי להרשמה להתראות בקונסולה: להריץ סקריפט אחד (המפתח לא מוצג)",
+  "steps_he": [
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/3424_console_subscribe_key.py --check; אם נראה בסדר להריץ בלי --check (ביטול: --undo)"
+  ],
+  "check": "pages-secret:CONSOLE_SUBSCRIBE_KEY",
+  "kind": "step"
  }
 ]

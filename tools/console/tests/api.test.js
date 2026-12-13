@@ -852,13 +852,18 @@ const path = require('path');
     const sent = []; let pushStatus = 201; const keepFetch = globalThis.fetch;
     globalThis.fetch = async (u, o) => { sent.push({ u: String(u), o: o || {} }); return new Response('', { status: pushStatus }); };
     const SUB = n => ({ endpoint: 'https://push.example.test/send/' + n, keys: { p256dh: 'BP' + n, auth: 'au' + n } });
+    // #3424 the owner's phone subscribes with its login session (cookie + our own Origin); the read key can no longer subscribe
+    const SESS = 'a'.repeat(64); await c('/vapid-key', 'read-k'); sq.prepare('INSERT OR REPLACE INTO con_sessions(hash,at,exp) VALUES(?,?,?)').run(require('crypto').createHash('sha256').update(SESS).digest('hex'), Date.now(), Date.now() + 864e5);
+    const own = (body, e) => m.default.fetch(new Request('https://oren.test/api/console/push-subscribe', { method: 'POST', headers: { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' }, body: JSON.stringify(body) }), e || penv);
     const Q = { repo: 'igalgerman/a', key: 'p1', project: 'game', issue: 879, text_he: 'שאלה?', options: ['כן', 'לא'] };
     ok('push: the page asks the public VAPID key with the read key; a wrong key is refused', (await (await c('/vapid-key', 'read-k')).json()).key === PUB && (await c('/vapid-key', 'bad')).status === 403 && (await c('/vapid-key', 'push-k')).status === 403);
     ok('push: no VAPID secret configured -> key null (the page shows no button), no subscribe', (await (await c('/vapid-key', 'read-k', null, null, { ...penv, VAPID_PRIVATE_KEY: undefined })).json()).key === null);
-    ok('push: subscribe stores the subscription (read key); a bad or missing key is refused', (await c('/push-subscribe', 'read-k', SUB(1))).status === 200 && (await c('/push-subscribe', 'bad', SUB(2))).status === 403 && (await c('/push-subscribe', 'push-k', SUB(2))).status === 403 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
-    await c('/push-subscribe', 'read-k', SUB(1)); await c('/push-subscribe', 'read-k', SUB(2));
+    ok('push: subscribe stores the subscription (the owner session); a bad key, the push key and the READ key are refused (#3424)', (await own(SUB(1))).status === 200 && (await c('/push-subscribe', 'bad', SUB(2))).status === 403 && (await c('/push-subscribe', 'push-k', SUB(2))).status === 403 && (await c('/push-subscribe', 'read-k', SUB(2))).status === 403 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
+    ok('push #3424: the dedicated subscribe key subscribes; with no key set on the site nothing does', (await c('/push-subscribe', 'sub-k', SUB(90), null, { ...penv, CONSOLE_SUBSCRIBE_KEY: 'sub-k' })).status === 200 && (await c('/push-subscribe', 'sub-k', SUB(91))).status === 403 && sq.prepare('SELECT COUNT(*) n FROM push_subs_key').get().n === 1 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
+    sq.exec('DELETE FROM push_subs_key');
+    await own(SUB(1)); await own(SUB(2));
     ok('push: the same endpoint is one row; a second device is a second row', sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 2);
-    ok('push: a bad subscription (http endpoint, missing keys) is refused', (await c('/push-subscribe', 'read-k', { endpoint: 'http://push.example.test/x', keys: { p256dh: 'a', auth: 'b' } })).status === 400 && (await c('/push-subscribe', 'read-k', { endpoint: 'https://push.example.test/x' })).status === 400 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 2);
+    ok('push: a bad subscription (http endpoint, missing keys) is refused', (await own({ endpoint: 'http://push.example.test/x', keys: { p256dh: 'a', auth: 'b' } })).status === 400 && (await own({ endpoint: 'https://push.example.test/x' })).status === 400 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 2);
     sent.length = 0;
     ok('push: a new question is created', (await (await c('/question', 'push-k', Q)).json()).created === true);
     ok('push: one push per subscription for the new question, to its endpoint, no body', sent.length === 2 && sent.map(x => x.u).sort().join() === SUB(1).endpoint + ',' + SUB(2).endpoint && sent.every(x => x.o.method === 'POST' && !x.o.body), JSON.stringify(sent.map(x => x.u)));
@@ -879,8 +884,14 @@ const path = require('path');
     ok('push: a dead endpoint (410) is dropped from the list', sent.length === 2 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 0);
     sent.length = 0; pushStatus = 201; await c('/question', 'push-k', { ...Q, key: 'p3' });
     ok('push: no subscription left -> no call, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p3'").get().n === 1);
-    await c('/push-subscribe', 'read-k', SUB(3)); sent.length = 0; pushStatus = 500;
+    await own(SUB(3)); sent.length = 0; pushStatus = 500;
     ok('push: a failing push service never fails the question', (await c('/question', 'push-k', { ...Q, key: 'p4' })).status === 200 && sent.length === 1 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
+    { // #3424 junk subscriptions (made with the dedicated key) can never crowd the owner out of the limit of 20
+      sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); const kenv = { ...penv, CONSOLE_SUBSCRIBE_KEY: 'sub-k' };
+      await own(SUB(500)); for (let i = 0; i < 30; i++) await c('/push-subscribe', 'sub-k', SUB(600 + i), null, kenv);
+      sent.length = 0; pushStatus = 201; await c('/question', 'push-k', { ...Q, key: 'p7' });
+      ok('push #3424: with 30 junk subscriptions the owner still gets the push, and at most 20 are sent', sent.length === 20 && sent.some(x => x.u.endsWith('/send/500')) && sent[0].u.endsWith('/send/500'));
+      sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); }
     sent.length = 0; const noKeys = { ...penv, VAPID_PRIVATE_KEY: undefined }; await c('/question', 'push-k', { ...Q, key: 'p5' }, null, noKeys);
     ok('push: no VAPID secret -> no push, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p5'").get().n === 1);
     ok('push: the migration file creates the table and is idempotent', (() => { const f = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0008_push_subs.sql'), 'utf8'); sq.exec(f); sq.exec(f); return /push_subs/.test(f); })());
@@ -901,7 +912,7 @@ const path = require('path');
       vm.runInNewContext(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'public', 'sw.js'), 'utf8'), { self, caches: {}, fetch: async () => {}, URL, Response, setTimeout, location: self.location });
       let waited; ev.push({ waitUntil: p => { waited = p; } }); await waited;
       ok('pc-watch push: the line the phone shows for a console push does not say "question" (silent PC / back arrive through it)', shown.length === 1 && !/שאלה/.test(shown[0].t + ' ' + shown[0].o.body) && /קונסולה/.test(shown[0].t + shown[0].o.body) && shown[0].o.data.url === '/console'); }
-    { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await c('/push-subscribe', 'read-k', SUB(1)); await c('/push-subscribe', 'read-k', SUB(2)); sent.length = 0; pushStatus = 201;
+    { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await own(SUB(1)); await own(SUB(2)); sent.length = 0; pushStatus = 201;
       const wd = (key, e) => c('/pc-watch', key, null, null, e), notes = () => sq.prepare("SELECT project,text_he FROM notices WHERE project LIKE 'pcwatch%' ORDER BY id").all();
       const setAt = ms => sq.prepare('UPDATE console_state SET at=?').run(ms);
       ok('pc-watch api: only the read key opens it', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403);
@@ -941,7 +952,7 @@ const path = require('path');
       let closed = 0, w2; ev.notificationclick && ev.notificationclick({ notification: { close: () => { closed++; }, data: { url: '/console' } }, waitUntil: p => { w2 = p; } }); await w2;
       ok('push: tapping the notification closes it and opens /console', closed === 1 && opened[0] === '/console'); }
     { const o = require('child_process').execFileSync('node', [path.join(L.ROOT, 'cf', 'tools', 'vapid_keys.js')], { encoding: 'utf8' }), kv2 = Object.fromEntries(o.trim().split('\n').map(l => l.split('=')));
-      const e2 = { ...penv, VAPID_PUBLIC_KEY: kv2.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: kv2.VAPID_PRIVATE_KEY }; sent.length = 0; pushStatus = 201; await c('/push-subscribe', 'read-k', SUB(4), null, e2);
+      const e2 = { ...penv, VAPID_PUBLIC_KEY: kv2.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: kv2.VAPID_PRIVATE_KEY }; sent.length = 0; pushStatus = 201; await own(SUB(4), e2);
       await c('/question', 'push-k', { ...Q, key: 'p6' }, null, e2);
       ok('push: tools/vapid_keys.js prints a pair the worker signs with (65-byte public, 32-byte private)', Buffer.from(kv2.VAPID_PUBLIC_KEY, 'base64url').length === 65 && Buffer.from(kv2.VAPID_PRIVATE_KEY, 'base64url').length === 32 && sent.some(x => /^vapid t=/.test(String((x.o.headers || {}).authorization))) ); }
     globalThis.fetch = keepFetch; }
