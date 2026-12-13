@@ -354,7 +354,7 @@ async function consoleApi(req,env,u){
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
    return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,events:v?v.events:[],workers:v?v.workers:null,lanes:v?v.lanes:null,
-    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,built_at:v?v.at:null,pc_off:v?(v.pc_off||[]):[],added});}
+    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,nd:v?(v.nd||null):null,pj:v?(v.pj||null):null,built_at:v?v.at:null,pc_off:v?(v.pc_off||[]):[],added});}
   if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
   const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
   if(t.corrects!=null&&!(await env.DB.prepare('SELECT 1 AS x FROM journal_adds WHERE id=?').bind(t.corrects).first()))return J({error:'bad request'},400);
@@ -911,6 +911,13 @@ function conJournalClean(o){conJWhy='';
   out[k]=a.map(b=>b.slice());}
  /* #3564 the gaps the PC was off (the last 7 days): [{from,to,label:'PC off'}], at most 20; the page draws them as one 'PC off' block, not as empty buckets. Optional. */
  if(o.pc_off!=null){if(!arr(o.pc_off,20)||!o.pc_off.every(g=>g&&nn(g.from)&&nn(g.to)&&g.to>=g.from&&g.label==='PC off'))return conJW('pc_off');out.pc_off=o.pc_off.map(g=>({from:g.from,to:g.to,label:'PC off'}));}
+ /* #3738 why a no-data stretch has no data (the last 7 days, the newest 40): [from,to,code] with code 0 = unknown, 1 = the PC was off, 2 = the PC worked but nothing sampled. Optional. */
+ if(o.nd!=null){if(!arr(o.nd,40)||!o.nd.every(x=>Array.isArray(x)&&x.length===3&&nn(x[0])&&nn(x[1])&&x[1]>=x[0]&&(x[2]===0||x[2]===1||x[2]===2)))return conJW('nd');out.nd=o.nd.map(x=>x.slice());}
+ /* #3738 the timeline of one project: {project:{day:[...96],week:[...168]}}, a bucket = ONE whole number (workers + 100 x merged + 10000 x problem flag) or null = no data. Optional, at most 6 projects. */
+ if(o.pj!=null){if(!ob(o.pj)||Object.keys(o.pj).length>6)return conJW('pj');out.pj={};
+  for(const [k,v] of Object.entries(o.pj)){if(!sx(k,30)||!ob(v))return conJW('pj.item');const r={};
+   for(const [t,max] of [['day',96],['week',168]]){const a=v[t];if(a==null)continue;if(!arr(a,max)||!a.every(x=>x===null||(Number.isInteger(x)&&x>=0&&x<=19999)))return conJW('pj.'+t);r[t]=a.slice();}
+   out.pj[k]=r;}}
  out.forecast=fc;return out;}
 /* #1726 the system-health card (project 'health', tools/runner/health_act.py build_card): the word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h.
    Only these fields are kept (no play data can ride along, #786); at most 200 reds, 10 KB in all (checked before). */

@@ -442,6 +442,10 @@ const path = require('path');
       ok('journal api #3564: pc_off is stored and served by the shared API; a bad range or label is refused', (await jb(x => { x.pc_off = [{ from: 1799900000, to: 1799914400, label: 'PC off' }]; })) === 200
         && (await jb(x => { x.pc_off = [{ from: 5, to: 1, label: 'PC off' }]; })) === 400 && (await jb(x => { x.pc_off = [{ from: 1, to: 5, label: 'asleep' }]; })) === 400
         && (await jb(x => { x.pc_off = new Array(21).fill({ from: 1, to: 5, label: 'PC off' }); })) === 400);
+      ok('journal api #3738: nd (the reason of a no-data stretch) and pj (the buckets of a project) are stored; a bad code, a range turned round, a bucket out of range or too many are refused', (await jb(x => { x.nd = [[1799900000, 1799914400, 1], [1799914400, 1799915300, 2], [1799915300, 1799916200, 0]]; x.pj = { game: { day: [null, 10203, 0], week: [5] }, infra: { day: [10100] } }; })) === 200
+        && (await jb(x => { x.nd = [[1, 5, 3]]; })) === 400 && (await jb(x => { x.nd = [[5, 1, 1]]; })) === 400 && (await jb(x => { x.nd = new Array(41).fill([1, 5, 1]); })) === 400
+        && (await jb(x => { x.pj = { game: { day: [20000] } }; })) === 400 && (await jb(x => { x.pj = { game: { day: [1.5] } }; })) === 400 && (await jb(x => { x.pj = { game: { day: new Array(97).fill(1) } }; })) === 400
+        && (await jb(x => { x.pj = { a: {}, b: {}, c: {}, d: {}, e: {}, f: {}, g: {} }; })) === 400);
       { const day = new Array(96).fill([2, 4, 1, 0, 1, 0, 0]), wk = new Array(168).fill([null, null, null, null, null, null, 1]);
         ok('journal api #3402: the 24 h and 7 d sample buckets are stored whole and served by the shared API (null = no data)', (await jb(x => { x.day = day; x.week = wk; })) === 200
           && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).week[167][6] === 1 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).day[0][0] === 2);
