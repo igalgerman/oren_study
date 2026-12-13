@@ -3721,6 +3721,14 @@ def precheck_text(n, pr, log=None):
         if rc or not (out or "").strip(): return None
         d = json.loads(out)
         if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
+        if CFG.get("flaky_rerun", True) and (names := precheck.failed_names(d)):       # #3676: a failed check that passes on ONE rerun is flaky: quarantined, no fix round
+            try: res = flaky_rerun(n, pr, names, log)
+            except Exception as e: log_to(log, f"[runner] #3676 #{pr}: flaky rerun skipped: {e!r}"); res = {}
+            if res.get("flaky"):
+                stat(n, "", "flaky_quarantine", checks=",".join(res["flaky"]), pr=pr)
+                try: gh("pr", "comment", str(pr), "--body", f"Flaky check quarantined (#3676): {', '.join(res['flaky'])} failed, then passed on a rerun of the same head. No fix round; health counts it (Q6).", log=log)
+                except Exception as e: log_to(log, f"[runner] #3676 #{pr}: quarantine comment not posted: {e!r}")
+                d = precheck.without_failed(d, res["flaky"])
         text = precheck.run(d, n, CFG)
         if text:
             log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
@@ -3730,6 +3738,62 @@ def precheck_text(n, pr, log=None):
         return text
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
+
+def tests_gate(n, pr, log=None, sleep=None, max_wait_s=None):
+    """#3676 cheap gates first: no reviewer starts while a test check of the head is pending. -> the pre-check FIX text (a red check or a failed rule: back to the worker, no
+    review) or None (the tests are green: the review starts). Still pending after the wait -> Blocked (auto-resume restarts at the review step); nothing is ever reviewed on unknown-green tests."""
+    if wait_tools_green(n, pr, log=log, sleep=sleep, max_wait_s=max_wait_s) == "timeout":
+        raise Blocked(f"the tests of PR #{pr} are still pending after the wait: no review is started (#3676)")
+    return precheck_text(n, pr, log)
+
+_FLAKY_TRIED = set()          # (pr, head) already rerun once: a head gets ONE rerun
+
+def flaky_rerun(n, pr, names, log=None, sleep=None):
+    """#3676: rerun the failed checks `names` of PR `pr` ONCE (the #2939 rerun, as the owner login) and wait for them -> {flaky: [green on the rerun], real: [still red, or not judged]}.
+    Never raises into the caller (precheck_text catches); a low GitHub budget, a second try on the same head, or a refused rerun = all real."""
+    head = head_oid(pr)
+    if (pr, head) in _FLAKY_TRIED or ghcache.budget.level() != "normal": return {"flaky": [], "real": list(names)}
+    _FLAKY_TRIED.add((pr, head))
+    _p, br, repo = remote.pr_where(n, run=run)
+    repo = repo or cur_repo()
+    def read():
+        rc, out = gh("pr", "view", str(pr), "--json", "statusCheckRollup", log=log)
+        if rc: return True, list(names)                     # unreadable: not judged
+        d = json.loads(out)
+        return any((c.get("status") or c.get("state") or "").upper() not in precheck.DONE for c in d.get("statusCheckRollup") or []), precheck.failed_names(d)
+    stamp, rerun = ci_rerunner(lambda c: run(c, log=log), lambda t: log_to(log, t), repo, br or branch_of(n), lambda: head, lambda rid: rerun_failed(rid, repo, log=log))
+    return severity.rerun_probe(list(names), rerun, stamp, read, sleep or poll_sleep, int(CFG.get("flaky_wait_min", 30)) * 60)
+
+@contextlib.contextmanager
+def repro_checkout(n, pr, log=None):
+    """#3676: a throw-away checkout of the PR head (git worktree of the PR's own repo checkout); yields its folder, or None when it cannot be made."""
+    tmp = Path(tempfile.mkdtemp(prefix=f"repro-{pr}-")); wt = tmp / "head"; cwd = None
+    try:
+        _p, _br, prrepo = remote.pr_where(n, run=run)
+        cwd, err = resolve_cwd(prrepo if prrepo != REPO else "")
+        ok = not err and run(["git", "fetch", "-q", REMOTE, f"pull/{pr}/head"], cwd=cwd, log=log)[0] == 0 and run(["git", "worktree", "add", "-q", "--detach", str(wt), "FETCH_HEAD"], cwd=cwd, log=log)[0] == 0
+        yield wt if ok else None
+    except Exception as e:
+        log_to(log, f"[runner] #3676 #{pr}: repro checkout failed: {e!r}"); yield None
+    finally:
+        if cwd:
+            try: run(["git", "worktree", "remove", "--force", str(wt)], cwd=cwd, log=log)
+            except Exception: pass
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def repro_exec(cwd, log=None):
+    """#3676: run(argv) -> exit code of ONE allowed repro command in the PR-head checkout `cwd`; None = it timed out or could not start (never raises)."""
+    def go(argv):
+        try: rc, _ = run(list(argv), cwd=str(cwd), log=log, timeout=severity.REPRO_TIMEOUT_S)
+        except Exception: return None
+        return None if rc == 124 else rc
+    return go
+
+def repro_results(n, pr, findings, log=None):
+    """#3676: the repro runs of one review round, on the PR head: {fp: fail|pass|error}. Findings that need no repro (or have none) cost no checkout."""
+    if not any(severity.needs_repro(f) and severity.repro_argv(severity.effective(f)) for f in findings or []): return {}
+    with repro_checkout(n, pr, log) as wt:
+        return severity.run_repros(findings, repro_exec(wt, log)) if wt else {fp: "error" for fp in (severity.effective(f)["fp"] for f in findings or [])}
 
 def wait_note(n, kind, waits_for, state=None, model=""):
     """#2471: a session that only waits saves its checkpoint (and a `wait_save` stat). Never raises, never blocks."""
@@ -3756,8 +3820,8 @@ def rebuild_wait(n):
     return {"kind": "parked_question" if "ready-for-human" in names else "idle_review", "model": reviewer_model(names), "state": {}}
 
 def wait_tools_green(n, pr, log=None, sleep=None, max_wait_s=None, step_s=60):
-    """#2061: the review does not start while the `tools` check of the head is pending. Re-reads the live state every step_s (config `precheck_wait_min`, default 20; 0 = off).
-    -> "green" (finished, or unreadable: the review starts as before) or "timeout" (still pending: the review starts, as before #2061). A red check is item 1 of precheck_text."""
+    """#2061/#3676: the review does not start while a test check (precheck.TEST_CHECKS) of the head is pending. Re-reads the live state every step_s (config `precheck_wait_min`, default 20; 0 = off).
+    -> "green" (finished, or unreadable: the review starts as before) or "timeout" (still pending: tests_gate() refuses to start the review, #3676). A red check is item 1 of precheck_text."""
     sleep = sleep or poll_sleep
     max_wait_s = int(CFG.get("precheck_wait_min", 20)) * 60 if max_wait_s is None else max_wait_s
     waited = 0
@@ -3767,7 +3831,7 @@ def wait_tools_green(n, pr, log=None, sleep=None, max_wait_s=None, step_s=60):
             if ghcache.budget.level() != "normal":     # #2162: this poll loop spent the GitHub budget (up to 20 reads per review): below 40% left it does not poll, the review starts (precheck_text still reads once)
                 log_to(log, f"[runner] #2162 #{pr}: GitHub budget {ghcache.budget.level()}, tools wait stops after {waited // 60} min"); return "green"
             rc, out = gh("pr", "view", str(pr), "--json", "statusCheckRollup", log=log)
-            if rc or not (out or "").strip() or not precheck.tools_pending(json.loads(out)): return "green"
+            if rc or not (out or "").strip() or not precheck.tests_pending(json.loads(out)): return "green"
             if waited >= max_wait_s:
                 log_to(log, f"[runner] #2061 #{pr}: tools check still pending after {waited // 60} min, the review starts"); return "timeout"
             sleep(step_s); waited += step_s
@@ -4707,7 +4771,7 @@ def severity_park(n, pr, why):
     run_log_reason(n, f"tie-breaker park -> {stage}")
     return stage
 
-def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), poster=None, last_head="", head="", delta_patch=None, state_runs=None, post=""):
+def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), poster=None, last_head="", head="", delta_patch=None, state_runs=None, post="", repro=None):
     """#3675: the one severity step of a review round (side = run one more reviewer: side(tag, prompt) -> its comment; poster = post_followup). -> dict
     {verdict, kind, text, rv, stronger, park}. A comment with no FINDING line passes through unchanged. The verdict follows the findings (3-5 never block); the security
     exception gets ONE second-reviewer run; from round 2 only the delta + the prior blockers count (old code goes to the follow-up); a repeat blocker escalates (stronger
@@ -4721,6 +4785,10 @@ def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), post
     prior = st["rounds"][-1] if st["rounds"] else []
     full = S.review_scope(rnd, last_head, head, prior)["full"] or delta_patch is None
     inscope, old = S.scope_filter(findings, S.changed_lines(delta_patch), prior, full=full)
+    if repro:                                                       # #3676: a level 1-2 blocker stands only when its repro FAILS on the PR head; repro(findings) -> {fp: fail|pass|error}
+        try: res = repro(inscope)
+        except Exception as e: log_line(f"severity: repro runs failed for PR #{pr}: {e!r}"); res = {}
+        inscope = S.apply_repro(inscope, res)
     second = {}
     sec = S.needs_second(inscope)
     if sec and side:
@@ -5680,7 +5748,7 @@ def process_locked(issue, where="local"):
                 else: step = "review"; log_to(log, f"[runner] #2682 #{pr}: no review points for the current head: no fix round, the review starts")
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0
-            elif (wait_tools_green(n, pr, log=log), pc := precheck_text(n, pr, log))[1] is not None:   # #2061: wait for the tools check first; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
+            elif (pc := tests_gate(n, pr, log)) is not None:   # #2061/#3676: no reviewer starts while a test check is pending; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc; ran = {}
                 stat(n, lane, "precheck_fix", cause="precheck")     # #2054: reviews the pre-check bounced
             elif (api := api_review(n, pr, rred, plan["model"], plan["effort"], d, log, plan=plan)) is not None:   # #1460: the API credit lane (None = credit used up / off: the normal way below)
@@ -5702,7 +5770,8 @@ def process_locked(issue, where="local"):
                     return agent(f"review-{n}-{tag}{rnd}", prompt, wt, READ_TOOLS, d / f"{tag}{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)[0]
                 sv = severity_round(n, pr, rnd, rv, verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup,
                                     last_head=model_sha, head=reviewed["sha"], delta_patch=plan.get("delta_patch"),
-                                    state_runs=RUNS, post=(f"gh pr comment {pr} --repo {cur_repo()} --body-file <file>" if where == "remote" else ""))
+                                    state_runs=RUNS, post=(f"gh pr comment {pr} --repo {cur_repo()} --body-file <file>" if where == "remote" else ""),
+                                    repro=lambda fs_: repro_results(n, pr, fs_, log))
                 rv, verdict = sv["rv"], sv["verdict"]; sev_stronger[0] = sv["stronger"]
                 if sv["park"]:                     # the binding tie-breaker: park (the run-cap park), no more fix rounds
                     severity_park(n, pr, sv["park"]); raise Blocked(f"tie-breaker parked PR #{pr}: {sv['park'][:200]}")

@@ -13,15 +13,33 @@ BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: pat
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 DEFAULT_MAX_LINES = 6000
-TOOLS_CHECK = "tools"       # #2061: the CI job of the python tool tests (.github/workflows/tests.yml); the review waits for it
+TEST_CHECKS = ("tools", "tests", "check")       # #2061/#3676: the CI jobs that are the tests (.github/workflows/tests.yml: python tool tests, game suites, build check); no review starts while one is pending
 DONE = {"COMPLETED", "SUCCESS", "FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "SKIPPED", "NEUTRAL", "STALE", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 
-def tools_pending(pr):
-    """Pure (#2061): True while the `tools` check of the head has not finished (queued or running). A red one is not pending: check() sends it back at once."""
+def tests_pending(pr):
+    """Pure (#2061, #3676): True while any test check of the head (TEST_CHECKS) has not finished (queued or running). A red one is not pending: review_gate sends it back at once."""
     for c in pr.get("statusCheckRollup") or []:
-        if (c.get("name") or c.get("context")) == TOOLS_CHECK:
-            return (c.get("status") or c.get("state") or "").upper() not in DONE
+        if (c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("status") or c.get("state") or "").upper() not in DONE: return True
     return False
+
+def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES):
+    """Pure (#3676, cheap gates first): may a reviewer start on this head? -> ('fix', FIX text) a red check or a failed rule goes to the worker, no reviewer;
+    ('wait', why) a test check is still running; ('start', '') the tests are green and the rules pass."""
+    if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines))
+    if tests_pending(pr): return "wait", "a test check is still running: " + ", ".join(sorted({c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or [] if (c.get("name") or c.get("context")) in TEST_CHECKS}))
+    fails = check(pr, issue, max_lines)
+    return ("fix", verdict_text(fails)) if fails else ("start", "")
+
+def failed_names(pr):
+    """Pure: the names of the CI checks of the PR that failed (a nameless STARTUP_FAILURE cannot be fixed by the worker: left out, #3269)."""
+    return sorted({c.get("name") or c.get("context") or c.get("workflowName") or "unnamed check" for c in pr.get("statusCheckRollup") or []
+                   if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}
+                   and not (not (c.get("name") or c.get("context") or c.get("workflowName")) and (c.get("conclusion") or "").upper() == "STARTUP_FAILURE")})
+
+def without_failed(pr, names):
+    """Pure (#3676): the PR as the pre-check sees it once the checks in `names` were quarantined as flaky (they passed on a rerun): those checks read as green."""
+    return {**pr, "statusCheckRollup": [{**c, "conclusion": "SUCCESS", "status": "COMPLETED"} if (c.get("name") or c.get("context") or c.get("workflowName")) in set(names or ()) else c
+                                       for c in pr.get("statusCheckRollup") or []]}
 
 def ci_rule_fix(text):
     """Pure (#2061): is this FIX text a failed CI check (the share the daily FIX-SHARE line counts)?"""
@@ -41,9 +59,7 @@ GENERIC_HINT = "run the check's own step from .github/workflows locally, or read
 def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass)."""
     out = []
-    bad = sorted({c.get("name") or c.get("context") or c.get("workflowName") or "unnamed check" for c in pr.get("statusCheckRollup") or []
-                  if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}
-                  and not (not (c.get("name") or c.get("context") or c.get("workflowName")) and (c.get("conclusion") or "").upper() == "STARTUP_FAILURE")})   # #3269: a nameless STARTUP_FAILURE cannot be fixed by the worker: skipped (review and merge gate still run)
+    bad = failed_names(pr)
     if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {HINTS.get(b, GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
     if pr.get("mergeable") == "CONFLICTING": out.append("the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push")   # game-tree-ok: message text only
     files = [f for f in pr.get("files") or [] if isinstance(f, dict)]
