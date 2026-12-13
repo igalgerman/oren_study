@@ -63,7 +63,7 @@ def run(day, get=None, send=None):
         get = PL.http_get(key)
     try: ev = PL.fetch_all(get, frm, to)
     except (OSError, ValueError, RuntimeError): return "failed"
-    skip = PL.automated(ev)                              # #1455 tour/preview/test sessions never reach the parent's message
+    skip = PL.automated(ev) | PL.adults(ev)                              # #1455 tour/preview/test sessions never reach the parent's message
     ev = [e for e in ev if e.get("sid", "?") not in skip]
     lines = digest(ev)
     if lines is None: return "no-play"
