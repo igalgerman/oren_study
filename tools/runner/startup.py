@@ -162,7 +162,7 @@ def live_state(cache=None, gh=_gh, runs=None):
         import lane_count
         li = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])]} for i in (c.get("open") or [])] if c else None
         if li is None:
-            rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels"); li = json.loads(out) if rc == 0 else None
+            rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels"); li = json.loads(out) if rc == 0 else None
             if li is not None: li = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in li]
         sp = __import__("health").ready_split(c) if c else None      # #3643: the startable count, the same split as the lane line and the lanes alarm
         L.append(lane_count.state_line(lane_numbers(li, runs, time.time(), (c or {}).get("prs")), lane_count.plan(g, ())['allowed'], ready=len(sp["startable"]) if sp else None) if li is not None and g else "lanes: unknown")
@@ -173,7 +173,7 @@ def live_state(cache=None, gh=_gh, runs=None):
         rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,isDraft")
         try: prs = json.loads(out) if rc == 0 else None
         except ValueError: prs = None
-        rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
+        rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
         try: iss = json.loads(out) if rc == 0 else None
         except ValueError: iss = None
     if prs is None: L.append("open PRs: unknown")

@@ -647,7 +647,7 @@ def batch_tick(send, log, issues=None, now=None):
     if issues is None:
         if now - _batch_chk["at"] < BATCH_CHECK_MIN * 60: return None
         _batch_chk["at"] = now
-        rc, out = gh("issue", "list", "--state", "open", "--limit", "300", "--json", "number,title,labels,body")
+        rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,labels,body")
         if rc: return None
         issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     st = load_state()

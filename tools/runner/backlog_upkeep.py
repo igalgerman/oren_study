@@ -75,7 +75,7 @@ def tick(now, send, alarm, log, lanes=6, hour=UPKEEP_HOUR):
             st["upkeep_alarm"] = st["upkeep_at"]; N.save_state(st)
             alarm("BACKLOG-UPKEEP-IDLE", "backlog-upkeep", f"BACKLOG UPKEEP: no run for {IDLE_H} h (watchdog.log has the reason). The orchestrator checks it. No owner step.")
         if not due(now, st, hour): return None
-        issues = _json("issue", "list", "--state", "open", "--limit", "300", "--json", "number,title,labels,createdAt,body")
+        issues = _json("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,labels,createdAt,body")
         prs = _json("pr", "list", "--state", "merged", "--limit", "100", "--json", "number,mergedAt,body")
         if issues is None or prs is None: return None          # GitHub unreadable: next tick
         tri = triage_list(issues, now)

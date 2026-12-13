@@ -365,6 +365,8 @@ def merge_state(n, issue_comments, question_comments, local=None, approver_ok=Fa
     if not qs: return "none"
     if approver_ok and pr is not None and head:     # #3520: the Opus approver approved the current head: an unanswered merge-OK card of the SAME PR and an OLDER head (not carried forward to this head) is no gate; the current head's card, a no, or any other open owner question still is
         import merge_ok as MO
+        # #3768: a merge card the runner retired (ANSWERED `retired:` / closed as stale; never an owner answer) is no open gate card: the approver decides. A card the owner answered (a 'no') is not dropped.
+        qs = [c for c in qs if not (MO.MARK_RE.search(c.get("body") or "") and MO.closed_stale(c, question_comments) and not gate(n, issue_comments, [c], local))]
         keep = MO.chain(pr, head, MO.carry_map())
         def _old(c):
             m = MO.MARK_RE.search(c.get("body") or "")

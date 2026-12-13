@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """#2108 / #2434: the nightly GAME retro, PC side. No claude.ai scheduled task (it cannot be created from a session, owner decision 5 Dec: A) and no cloud
 play-log key: the watchdog starts ONE headless read-only run at 23:30 Israel (`tick` -> `run_once`) that reads the private play summaries (tools/playlog.py,
-its HOME), and the FULL report goes ONLY to the private drop `game-retro-<date>` (tools/runner/dot_drop.py) for the inspector. No GitHub issue, no Slack.
-The inspector files the action items (neutral tasks, `tools/file.py`) and tells the owner or Roy only what they need. Alarm `GAME-RETRO-IDLE` when no report
+its HOME), and the FULL report goes ONLY to the private drop `game-retro-<date>` (tools/runner/dot_drop.py) and to HOME/reports (private, outside the repo). No Slack.
+#3305: its closed-form `ACTION: <check> | <area id> | <kind>` lines are filed by Python (game_health_file.file_report, duplicate check, 3 a day shared); the report text never reaches GitHub. Alarm `GAME-RETRO-IDLE` when no report
 reached the drop 24 h after the last one. Older `Game retro <date>` issues (the first design, #2108) still get the neutral-text and answer-line checks:
   GAME-RETRO: <recommendation, neutral> | EVIDENCE: <#n> [| ANSWER: <#issue | declined: reason>]
 Helpers:
@@ -18,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import israel_time as IT
+import game_health_file as F   # #3305: closed lists + the ACTION-line filer; it never reads play data
 
 TITLE_PREFIX = "Game retro "
 SLOT_HOUR, SLOT_MIN = 23, 30
@@ -29,9 +30,12 @@ REC = re.compile(r"^GAME-RETRO:\s*(.*?)\s*(?:\|\s*EVIDENCE:\s*(.*?))?\s*(?:\|\s*
 
 PROMPT = """You are the GAME RETRO of the study game ({date}): how the game plays and where it fails. Read-only: you change nothing.
 Use the play-review skill: read the last 24 h of private play summaries with `python3 tools/playlog.py day {date}` (and the game checks if they exist).
-Output ONLY the report, in English, then ONE short paragraph in plain Hebrew for the owner (findings, recommendation, proposals NOT filed). At most 7 lines
-  GAME-RETRO: <recommendation as a task> | EVIDENCE: <check id or what you saw>
-The report goes ONLY to the private drop for the inspector, so details are allowed here, but never copy the kid's real name. Say 'the kid'."""
+Output the report, in English, then ONE short paragraph in plain Hebrew for the owner (findings, recommendation). The report stays private, so details are allowed
+there, but never copy the kid's real name. Say 'the kid'.
+End with at most 3 action lines, each on its own line, ids only, exactly this form:
+  ACTION: <check id> | <area id> | <kind>
+check id from {checks}; area id = an id of the game's universe.json (a screen, world, item or mission); kind from {kinds}.
+Never a number, a sentence or a word of the kid in an ACTION line: Python files each valid line as a neutral task (a line that does not fit is dropped). No ACTION line = nothing is filed."""
 TOOLS = ["Read", "Grep", "Glob", "Bash(python3 tools/playlog.py:*)", "Bash(git log:*)"]
 TIMEOUT_S = 900
 RETRY_S = 6 * 3600
@@ -41,7 +45,7 @@ def drop_name(date):
     return "game-retro-" + date
 
 def build_prompt(date):
-    return PROMPT.format(date=date)
+    return PROMPT.format(date=date, checks=", ".join(F.CHECKS), kinds=", ".join(F.KINDS))
 
 def command(model="opus", effort="medium"):
     import shutil
@@ -73,7 +77,7 @@ def due(now, st):
     if is_done(st, slot): return False
     return now - st.get("tried", 0) >= RETRY_S
 
-def run_once(now, st, ask=None, put=None, log=lambda m: None):
+def run_once(now, st, ask=None, put=None, log=lambda m: None, fileit=None):
     """The report of the slot's day -> the private drop. Logs ONE neutral line (no content). -> 'dropped' | 'failed'."""
     if put is None:
         import dot_drop; put = lambda n, t: dot_drop.call("PUT", n, t)[0]
@@ -86,6 +90,11 @@ def run_once(now, st, ask=None, put=None, log=lambda m: None):
         log(f"game retro {date}: the drop did not take the report (HTTP {status})"); return "failed"
     st["done_slot"] = int(slot); st["last_drop"] = now; st["last_date"] = date
     log(f"game retro {date}: the report is in the private drop {drop_name(date)} ({len(text)} chars)")
+    try:       # #3305: save privately + file the closed-form ACTION lines (counts only in the log)
+        r = (fileit or F.file_report)(text, drop_name(date), IT.now_il(slot).strftime("%G-W%V"), now)
+        log(f"game retro {date}: actions filed {r['filed']}, waiting {r['waiting']}, dropped {r['dropped']}")
+    except Exception as e:
+        log(f"game retro {date}: action filing failed ({type(e).__name__})")
     return "dropped"
 
 def parse_recs(body):
