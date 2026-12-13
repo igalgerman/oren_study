@@ -18,7 +18,7 @@ for f in ["docs/roles/EXECUTOR.md", "docs/roles/INSPECTOR_HANDOFF.template.md", 
         if re.search(r"hc keys[^\n]*enter", line): assert "HANDOFF NOW" in line, (f, line[:100])
 # the executor's report section answers whoever sent the task, not only the orchestrator
 _ex = rd("docs/roles/EXECUTOR.md"); _sec = _ex.split("## How you report")[1].split("\n## ")[0]
-assert "hc send orchestrator" not in _sec and "whoever sent" in _sec and "hc send <sender>" in _sec, _sec
+assert "msg.py send orchestrator" not in _sec and "whoever sent" in _sec and "msg.py send <sender>" in _sec, _sec
 # relay_report docstring names the orchestrator (what the code does)
 src = rd("tools/runner/runner.py"); i = src.index("def relay_report")
 doc = src[i:i + 300]; assert "orchestrator" in doc and "inspector" not in doc.split('"""')[1], doc

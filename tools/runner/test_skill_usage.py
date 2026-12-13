@@ -137,6 +137,10 @@ ft = S.row_from_comments("worker", ["SKILLS-USED: tdd (pr and diagnosing-bugs do
 assert ft["used"] == ["tdd"] and ft["missing"] == ["pr"], ft
 ft2 = S.row_from_comments("worker", ["SKILLS-USED: tdd, pr"], "s", 10**7)
 assert ft2["used"] == ["pr", "tdd"] and ft2["missing"] == [], ft2
+# #2830 (12 Dec alarm): a worker that decorates the line (bold, bullet, backticks, quote) still counts
+for deco in ("**SKILLS-USED:** mp-tdd, mp-pr", "- SKILLS-USED: `mp-tdd`, `mp-pr`", "> SKILLS-USED: mp-tdd, mp-pr", "`SKILLS-USED: mp-tdd, mp-pr`", "SKILLS-USED : mp-tdd, mp-pr"):
+    d_ = S.row_from_comments("worker", ["done\n" + deco + "\nRESULT: DONE u"], "s", 10**7)
+    assert d_["used"] == ["pr", "tdd"] and d_["missing"] == [], (deco, d_)
 # #2830 fix round: every project copy starts with its frontmatter on line 1, named mp-<skill>
 for d in sorted((ROOT / ".claude" / "skills").glob("mp-*")):
     assert (d / "SKILL.md").read_text(encoding="utf-8").startswith(f"---\nname: {d.name}\n"), f"{d.name}: frontmatter must start on line 1"

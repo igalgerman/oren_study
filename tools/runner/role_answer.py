@@ -1,4 +1,5 @@
-"""#3205: every role answers a direct message at once. The first answer is due within FIRST_S (2 min, measured: `lat` + the log line),
+"""#3344: NO LONGER WIRED (runner.hc and the watchdog use msg.py: replies matched by id). Kept for its pure helpers and tests.
+#3205: every role answers a direct message at once. The first answer is due within FIRST_S (2 min, measured: `lat` + the log line),
 an alarm is due when a message has no answer for ALARM_S (5 min). Rolled out one role at a time: TRACKED (the orchestrator first).
 Live wiring:
  - runner.hc('send', role, ...) -> on_send(): a delivered message to a TRACKED role opens an ask (the oldest unanswered one counts).
@@ -12,7 +13,7 @@ from pathlib import Path
 
 FIRST_S = 120
 ALARM_S = 300
-TRACKED = ("orchestrator",)      # roll-out order: orchestrator, then executor, governor, inspector, inbox
+TRACKED = ()      # #3344: replaced by msg.py (replies matched by id, for every role); nothing is tracked by the first-line check any more
 RULE = "ROLE-SILENT"
 STATE, LOG = "role_answer.json", "role_answer.log"
 LAT_MAX = 200

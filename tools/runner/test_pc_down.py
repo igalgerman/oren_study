@@ -83,3 +83,17 @@ assert len(v["pc_off"]) == cap == 20, len(v["pc_off"])
 assert [(g["from"], g["to"]) for g in v["pc_off"]] == [(int(a), int(b)) for a, b in many[-20:]], "the newest 20 are kept"
 assert all(isinstance(g["from"], int) and g["to"] >= g["from"] and g["label"] == "PC off" for g in v["pc_off"])
 print("test_pc_down cap OK")
+
+# 9) #3651: a slow loop with the PC on records no gap; a real sleep still does; false gaps can be dropped
+import tempfile
+r2 = Path(tempfile.mkdtemp(prefix="runs-slow-")); t0 = 1_900_000_000.0
+P.beat(t0, r2)
+for i in range(1, 40):                                   # a 20 min loop: the beater beats every 30 s, no tick runs
+    assert P.beat_guarded(t0 + 30 * i, r2)
+assert P.check(t0 + 1200, r2, journal=False) is None and P.load(r2) == [], "slow loop, PC on: no gap"
+P.beat(t0, r2)                                           # real sleep 15 min: the beater wakes first, must not hide it
+assert P.beat_guarded(t0 + 900, r2) is False
+assert P.check(t0 + 905, r2, journal=False) == (t0, t0 + 905) and P.load(r2) == [(t0, t0 + 905)], "real sleep: recorded"
+assert P.drop(t0 + 100, t0 + 200, r2) == 1 and P.load(r2) == [] and P.drop(0, 1, r2) == 0
+assert P.start_beater(interval=3600) is P.start_beater()  # idempotent
+print("test_pc_down slow loop OK")

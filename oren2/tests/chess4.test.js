@@ -177,14 +177,22 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   for (let k = 0; k < 40 && !(await ovOpen()); k++) await L.sleep(60);
   ok('two players: the kid\'s mate ends the game with "you won", recorded', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('נִצַּחְתָּ') && (window.TAL.S().tl['chess-duo'] || {}).n >= 1));
 
-  // #2686 K1: a game against the friend also ends by itself as a draw after 30 moves each (a saved game at move 58, one more move each)
-  await p.evaluate(() => { document.querySelector('#ov').hidden = true; const z = window.CHESS.ST(); z.rs = { fen: 'k7/8/8/8/8/8/P7/K7 w - -', n: 58 }; window.TAL.ACT['chess-play'].run(() => {}); }); await L.sleep(150);
+  // #3698 K1: a game against the friend also ends by itself as a draw after 20 moves each (a saved game at ply 38, one more move each)
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; const z = window.CHESS.ST(); z.rs = { fen: 'k7/8/8/8/8/8/P7/K7 w - -', n: 38 }; window.TAL.ACT['chess-play'].run(() => {}); }); await L.sleep(150);
   await p.evaluate(() => { const b = document.querySelector('#sTal .czresume button'); if (b) b.click(); }); await L.sleep(150);
-  ok('the friend game: the limit is 60 plies', await p.evaluate(() => window.CHESS.GAME_MAX_PLY === 60));
+  ok('the friend game: the limit is 40 plies; practice stays 200 (100 each), play with Dad/Mom stays 60 (30 each)', await p.evaluate(() => window.CHESS.GAME_MAX_PLY === 40 && window.CHESS.PRAC_MAX_PLY === 200 && window.CHESS.DUO_MAX_PLY === 60));
   await p.evaluate(() => { const C = window.CHESS, E = C.ENG, c = C.cur; c.play(E.legal(c.pos).find(m => E.sqName(m.f) === 'a1' && E.sqName(m.t) === 'b1')); });
   for (let k = 0; k < 60 && !(await ovOpen()); k++) { if (await p.evaluate(() => !!(window.CHESS.cur && window.CHESS.cur.best))) await p.evaluate(() => window.CHESS.solve()); await L.sleep(80); }
-  ok('the friend game: a long game ends by itself as a draw after 30 moves each', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('תֵּיקוּ')));
+  ok('the friend game: a long game ends by itself as a draw after 20 moves each', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('תֵּיקוּ')));
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+  // a saved game already past the new limit (ply 70) resumes and ends as a draw after the next move, no error
+  { const errs = []; const h = e => errs.push(String(e)); p.on('pageerror', h);
+    await p.evaluate(() => { const z = window.CHESS.ST(); z.rs = { fen: 'k7/8/8/8/8/8/P7/K7 w - -', n: 70 }; window.TAL.ACT['chess-play'].run(() => {}); }); await L.sleep(150);
+    await p.evaluate(() => { const b = document.querySelector('#sTal .czresume button'); if (b) b.click(); }); await L.sleep(150);
+    await p.evaluate(() => { const C = window.CHESS, E = C.ENG, c = C.cur; c.play(E.legal(c.pos).find(m => E.sqName(m.f) === 'a1' && E.sqName(m.t) === 'b1')); });
+    for (let k = 0; k < 60 && !(await ovOpen()); k++) { if (await p.evaluate(() => !!(window.CHESS.cur && window.CHESS.cur.best))) await p.evaluate(() => window.CHESS.solve()); await L.sleep(80); }
+    ok('the friend game: a saved game past the limit resumes and ends as a draw after the next move, no error', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('תֵּיקוּ')) && errs.length === 0, errs.join());
+    p.off('pageerror', h); await p.evaluate(() => { document.querySelector('#ov').hidden = true; }); }
 
   // two players: a game cannot drag on, after 30 moves each it ends as a draw (K1 #2585)
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['chess-duo'].run(() => {}); }); await L.sleep(150);

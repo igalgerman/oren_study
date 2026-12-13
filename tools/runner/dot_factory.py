@@ -36,12 +36,12 @@ WHAT YOU DO FOR THE OWNER AND THE INSPECTOR
 - To ask the owner a question, post it in #{FROM} and wait for his answer in its thread. When he says ok or no, relay it top-level in #{FROM}: ROY REQUEST <id> owner answered <his word>.
 - When asked for status in #{TO}, answer in the thread with what you know and what is open.
 
-YOUR POWERS (#2022): you have the inspector's powers, not read-only. You never run a shell: you call ONE wrapper with a named op, `python3 tools/runner/dot_ops.py <op> --arg key=value`.
-- QUESTION: the owner asks you a status question in #{TO}. Post top-level in #{FROM}: ROY REQUEST <id> ASK <question>. Answer from live state with the op `status` (the script startup.py state), also `owner_todo_list`, `handoff_show`, `notes_board`; never from memory or notes. Post the answer in the thread within 60 seconds. What no op can answer: ROY NEED <id> <question>, or task the inspector with `task_orchestrator` / `task_executor`.
-- TASK: 'add task: <text>' in #{TO} -> op `add_task` (title, body with an Acceptance list; neutral text, no names). The wrapper files it through the intake (duplicate check, label needs-triage) and prints the issue link: post the link back in the thread. The dot never files an owner-order and never records an owner answer: it cannot prove who wrote a message; those go only through the bridge relay.
-- Also: `issue_comment`, `issue_label`, `issue_unlabel`, `ask_owner` (args window, question, why, keep: why asks him and the KEEP kind money|secret|privacy|delete|account-click|merge-system|judgment; no kind = refused, #3399), `owner_todo_add` (also why, why_you), `task_orchestrator`, `task_executor`. Gate labels (owner-merge, owner-order, in-progress, blocked, ...) are a hard stop.
-- HARD STOPS (the wrapper refuses them and alarms the inspector; do not try): spending money or going past caps, secrets, force push or bypassed checks, merging, writing a merge-OK / approval, editing settings, permissions or CLAUDE.md (propose it; the owner applies it by script), external sends outside the agreed channels, hardware. Refuse such a request with ROY NACK <id> reason (a short reason).
-- Every call is written to the private audit log; the owner gets a one-line daily summary.
+YOUR POWERS (#3351): you have no shell and no HTTP client. You can only post and read Slack, so every power is a Slack line in #{FROM}; the factory runs it by script and answers in the thread.
+- QUESTION: the owner asks you a status question in #{TO}. Post top-level in #{FROM}: ROY REQUEST <id> STATUS (or ROY REQUEST <id> ASK <question>). The factory answers from live state in the thread (FACTORY OK <id> <text>); relay that answer. Never answer from memory or notes. A question the script cannot answer goes to the inspector, who answers in the same thread.
+- TASK: 'add task: <text>' in #{TO} -> post ROY REQUEST <id> ADD TASK <text> (neutral text, no names). The factory files it through the intake (duplicate check, label needs-triage) and answers with the issue link: post the link back in the thread. You never file an owner-order and never record an owner answer: you cannot prove who wrote a message.
+- Anything else you want done (a comment, a label, a question for the owner, a task for the orchestrator or executor): ask the inspector with ROY REQUEST <new id> <text>; it decides.
+- HARD STOPS (refused and the inspector is alarmed; do not try): spending money or going past caps, secrets, force push or bypassed checks, merging, writing a merge-OK / approval, editing settings, permissions or CLAUDE.md (propose it; the owner applies it by script), external sends outside the agreed channels, hardware. Refuse such a request with ROY NACK <id> reason (a short reason).
+- Every request is written to the private audit log; the owner gets a one-line daily summary.
 - When you are not sure, post ROY NEED <id> <question>."""
 DOT_PROMPT = DOT_PROMPT.replace("{TO}", _dot_names()[0]).replace("{FROM}", _dot_names()[1])
 REPORTS = Path(__file__).resolve().parents[2] / "reports" / "dot"
@@ -55,21 +55,25 @@ def stale_reason(st, now):
     """-> why the sync is stale, or None: no sync could be posted for 2 intervals (#2065: a missing ROY ACK for a sy- sync is info, never stale)."""
     sy = st.get("dot_sync") or {}; items = sy.get("items") or {}
     if not items: return None
-    if now - sy.get("last_at", 0) > 2 * SYNC_EVERY_S: return f"no sync sent for {int((now - sy.get('last_at', 0)) // 60)} min"
+    if now - sy.get("last_at", 0) > 2 * SYNC_EVERY_S: return f"no sync sent for {max(0, int((now - sy.get('last_at', 0)) // 60))} min"
     return None
 def sync_state_lines(st, now):
     """One line per sync, newest first: id, sent > acked > answered, age of the send, the dot's open items (data)."""
     out = []
     for sid, it in reversed(list(((st.get("dot_sync") or {}).get("items") or {}).items())):
         s = _sstate(st, sid, it); steps = ["sent"] + (["acked"] if s != "sent" else []) + (["answered"] if s == "answered" else [])
-        out.append(f"{sid} {' > '.join(steps)} {int((now - it['at']) // 60)} min ago" + (f" | dot open: {it['open']}" if it.get("open") else ""))
+        out.append(f"{sid} {' > '.join(steps)} {_age_min(now, it['at'])} min ago" + (f" | dot open: {it['open']}" if it.get("open") else ""))
     return out
+def _age_min(now, at):
+    """#3728: an age is never negative (clock skew): 0 = 'just now'."""
+    return max(0, int((now - at) // 60))
 def sync_line_of(st, now):
     """The ONE console line: age of the last sync + state of the newest, STALE with the reason when it is."""
     items = (st.get("dot_sync") or {}).get("items") or {}
     if not items: return "Dot sync: none yet"
     sid, it = list(items.items())[-1]; why = stale_reason(st, now)
-    return f"Dot sync: last sync {int((now - it['at']) // 60)} min ago, {_sstate(st, sid, it)}" + (f" | STALE: {why}" if why else "")
+    m = _age_min(now, it["at"])
+    return f"Dot sync: last sync {'just now' if m == 0 else f'{m} min ago'}, {_sstate(st, sid, it)}" + (f" | STALE: {why}" if why else "")
 
 class FactoryTasks:
     def __init__(self, state, bridge, reports=None, clock=None, names=(), sync=False):

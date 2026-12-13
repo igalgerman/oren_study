@@ -1,6 +1,6 @@
 """#1887 the dot as a second executor: FACTORY TASK out, ROY RESULT / ROY NEED back, reports/dot/<id>.md, wake the requester, 30 min no-activity alarm.
 All on fakes (no network, no token, dummy kid name only). Run: python3 tools/runner/test_dot_factory.py"""
-import os, sys, tempfile, time
+import os, re, sys, tempfile, time
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 HERE = Path(__file__).resolve().parent
@@ -160,7 +160,7 @@ now[0] += 30 * 60; br.factory.idle(); assert len(syncs(out)) == 1, "the bridge s
 sid = syncs(out)[0][1].split()[2]
 assert sid.startswith("sy-") and syncs(out)[0][0] == DCH and " questions=0 tasks=0" in syncs(out)[0][1], "top-level in the dot channel, neutral counts only"
 assert acks_of(br)[sid]["state"] == "sent", "a sync uses the existing ack rule"
-assert "sent" in br.factory.sync_line() and "last sync 0 min ago" in br.factory.sync_line(), "state line: sent + age"
+assert "sent" in br.factory.sync_line() and "last sync just now" in br.factory.sync_line(), "state line: sent + age"
 now[0] += 5; br.handle(msg(f"ROY ACK {sid}", ts="s.1"))
 assert acks_of(br)[sid]["state"] == "acked" and "acked" in br.factory.sync_line(), "ROY ACK marks the sync acked"
 now[0] += 5; br.handle(msg(f"ROY RESULT {sid} open items: 1 request waiting for the inspector", ts="s.2"))
@@ -200,6 +200,21 @@ assert len(stale(out)) == 1 and "no sync sent" in stale(out)[0][1], "the idle al
 for kw in ("ROY ACK", "ROY NACK", "ROY RESULT", "ROY NEED", "ROY REQUEST", "ROY STATUS", "FACTORY OK", "FACTORY NO", "FACTORY TASK", "FACTORY CONFIRM", "FACTORY ACTION", "FACTORY SYNC", "late answers are fine", "owner answered", "ROY NACK <id> reason"):
     assert kw in DF.DOT_PROMPT, "the dot prompt covers " + kw
 assert not B.scan(DF.DOT_PROMPT, [KID]) and "xoxb" not in DF.DOT_PROMPT, "no names or secrets in the prompt"
+# #3351 the dot has no shell: the prompt names only Slack verbs the bridge or dot_exec parses, and the protocol doc has the verb table
+import dot_exec as DX; SB = B
+for bad in ("dot_ops", "python3", "shell command", "--arg", "issue_comment", "owner_todo_add", "task_executor"):
+    assert bad not in DF.DOT_PROMPT, "the dot prompt no longer names a command or an op: " + bad
+heads = set(re.findall(r"\bROY ([A-Z]+)\b", DF.DOT_PROMPT))
+parsed = {"ACK": DF.ACK_RE.fullmatch("ROY ACK dt-abc123"), "NACK": DF.ACK_RE.fullmatch("ROY NACK dt-abc123 no"), "RESULT": DF.RESULT_RE.fullmatch("ROY RESULT dt-abc123 x"),
+          "NEED": DF.RESULT_RE.fullmatch("ROY NEED dt-abc123 x"), "REQUEST": SB.ROY_REQ.fullmatch("ROY REQUEST r-1234 hello"), "STATUS": re.search(r"ROY (ACK|NACK|APPROVE|CONFIRM|CODE|STATUS|REQUEST)\b", "ROY STATUS x1234 ok")}
+assert heads and heads <= set(parsed), "a verb in the prompt that no code parses: " + str(sorted(heads - set(parsed)))
+for h in heads: assert parsed[h], "the verb does not parse: ROY " + h
+subs = set(re.findall(r"ROY REQUEST <id> (ASK|STATUS|ADD TASK)\b", DF.DOT_PROMPT)); assert subs == {"ASK", "STATUS", "ADD TASK"}, "the prompt names the three scripted request verbs"
+for v in subs: assert DX.VERB.fullmatch(v + " some text"), "dot_exec parses " + v
+doc = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "dot-protocol.md").read_text(encoding="utf-8")
+assert "| Verb | What it does | Tier | Answered by |" in doc, "dot-protocol.md has the verb table"
+for v in ("ROY ACK", "ROY NACK", "ROY RESULT", "ROY NEED", "ROY STATUS", "ROY REQUEST <id> ASK", "ROY REQUEST <id> STATUS", "ROY REQUEST <id> ADD TASK", "ROY REQUEST <new id>"):
+    assert "`" + v in doc, "the verb table lists " + v
 
 # ---- #2765 ROY CONFIRM / ROY APPROVE for the same id counts as the ack (nothing else changes); an approval already done closes the request ----
 import dot_approve as DA
@@ -242,4 +257,9 @@ br.handle(msg(f"ROY NACK {tid} not now", ts="n.1"))
 now[0] += 31 * 60; br.factory.idle(); br.factory.idle()
 assert not any("DOT TASK IDLE" in s[1] for s in out.sent), "a nacked task is not idle"
 assert br.factory.open_tasks() == [], "a nacked task is not open"
+# #3728: clock skew (the sync is newer than now) never shows a negative age
+_st = {"dot_sync": {"items": {"sy-1": {"at": 1000 + 360}}, "last_at": 1000 + 360}}
+assert "-" not in DF.sync_line_of(_st, 1000).split(",")[0] and "just now" in DF.sync_line_of(_st, 1000), DF.sync_line_of(_st, 1000)
+assert "-" not in DF.sync_state_lines(_st, 1000)[0].split(" | ")[0].replace("sy-1", ""), DF.sync_state_lines(_st, 1000)
+assert DF.stale_reason(_st, 1000) is None
 print("test_dot_factory #2872 OK")

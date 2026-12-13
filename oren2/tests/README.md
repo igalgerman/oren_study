@@ -36,6 +36,7 @@ Needs Node and the `playwright` package with Chromium (no npm install inside the
 | unlock (desktop/tablet) | #403 the first tap unlocks audio (desktop Chrome, Android tablet profile); a small muted mark on the speaker button (no popup) when the browser blocks sound, gone once sound plays |
 | entry | start screen the kid / parent buttons, parent choice (panel, play, or time together) |
 | day-path (desktop/phone) | #677 home level map (story chapters, one big play, an old save keeps its progress), the day's path from enabled parts, something else, together time (parent "I have time now" and kid-led), real-world missions, no tickets / prize / badge toasts, first-time tour, family merge of the new keys |
+| fuzz | #3601 random-tap fuzz runner (`fuzz.js`, how to replay: `FUZZ.md`): same seed = same run; green on a clean build, fails with the seed on an injected error / console error / frozen screen / crash |
 | arcade (desktop/phone) | all arcade cabinets, records, real clicks (no tickets or prize shop) |
 | family-sync | website mode: fresh devices share one fixed family save (no codes or links), old per-device id merged once, settings/progress sync through a fake `/api/save` |
 | health | body breaks (water, toilet, movement, eyes) at the end of an activity, meal pauses by the clock, the once-a-day topic suggestion, parent settings and log, family merge |

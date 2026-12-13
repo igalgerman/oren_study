@@ -129,7 +129,7 @@ class RoyProtocol:
         try: raw = self.status_fn()
         except Exception: self.br.flag("out:status-failed"); return False
         if not raw or "unknown" in raw.splitlines()[0] and len(raw.splitlines()) < 2: return False
-        return self.br.answer(rid, "ok", detail=status_text(raw, self.now())) == "answered"
+        return self.br.answer(rid, "ok", detail=status_text(raw, self.now()), by="script") == "answered"
 
     # ---- #2117 a real answer posted in the dot channel closes the request; one-time cleanup ----
     def posted(self, text):
@@ -138,7 +138,7 @@ class RoyProtocol:
         r = self.br.roy.get(m.group(1)) if m else None
         if not r or r.get("answered"): return ""
         rid = m.group(1)
-        r["state"], r["state_at"], r["answered"], r["nudged"] = "answered", self.now(), True, False; _L.stamp(r, "answered", self.now())
+        r["state"], r["state_at"], r["answered"], r["nudged"] = "answered", self.now(), True, False; _L.stamp(r, "answered", self.now()); _L.set_by(r, "inspector")      # #3355
         self.br.noise.handled(rid); self.st["ids"] = [i for i in self.st["ids"] if i != rid]; self.br.outlog(f"proto closed {rid} by a posted answer line (#2117)")
         return rid
     def migrate(self, now):

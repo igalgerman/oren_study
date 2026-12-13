@@ -56,6 +56,7 @@ _seed = {i["slug"]: i for i in _json.load(open(os.path.join(os.path.dirname(os.p
 _i = _seed["claude-md-owner-merge-3295"]
 assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "3295_owner_load.py" in _i["steps_he"][0] and "--check" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
 assert T.run_check(_i["check"], "o/a", ctx(mh("rule ... (#3295)"))) is True and T.run_check(_i["check"], "o/a", ctx(mh("old rule"))) is False
+_a = _seed["console-answer-key-3589"]; assert _a["issue"] == 3589 and _a["check"] == "pages-secret:CONSOLE_ANSWER_KEY" and len(_a["steps_he"]) <= 3
 # #1837: local-config = the PC's main checkout has config.local.toml and a clean config.toml (real git, temp repo)
 import subprocess
 lc = Path(tempfile.mkdtemp(prefix="lc-")); (lc / "tools" / "runner").mkdir(parents=True)
@@ -100,6 +101,30 @@ import playlog as _PL; _dk = Path(tempfile.mkdtemp(prefix="dk-")); _PL_home, _PL
 assert T.run_check("drop-key-stored", "o/a", ctx()) is False, "no marker: missing"
 (_dk / "drop_key_stored").write_text("2026-12-05 10:00"); assert T.run_check("drop-key-stored", "o/a", ctx()) is True
 _PL.HOME = _PL_home
+# #3730: console-own-site = console.json points to the console's own site AND >= 1 phone has notifications on the NEW site (a count from /api/console/push-count)
+_cj = Path(tempfile.mkdtemp(prefix="cj-")) / "console.json"; _CM_conf, T.CM.CONF = T.CM.CONF, _cj; _CM_http = T.CM.http
+_pc = {"code": 200, "n": 0, "urls": []}
+T.CM.http = lambda m, u, k, b=None: (_pc["urls"].append((u, k)) or (_pc["code"], {"n": _pc["n"]}))
+assert T.run_check("console-own-site", "o/a", ctx()) is False, "no console.json: not switched"
+_cj.write_text(json.dumps({"url": "https://old.test", "push_key": "p"})); assert T.run_check("console-own-site", "o/a", ctx()) is False, "still the old console"
+_cj.write_text(json.dumps({"url": "https://old.test", "old_url": "https://old.test"})); assert T.run_check("console-own-site", "o/a", ctx()) is False, "same address: not switched"
+assert not _pc["urls"], "nothing is asked of any site before the switch"
+_cj.write_text(json.dumps({"url": "https://new.test", "old_url": "https://old.test", "read_key": "RK", "push_key": "p"}))
+assert T.run_check("console-own-site", "o/a", ctx()) is False and _pc["urls"][-1] == ("https://new.test/api/console/push-count", "RK"), "switched, but no phone has notifications on the new site yet: stays open"
+_pc["n"] = 1; assert T.run_check("console-own-site", "o/a", ctx()) is True, "one phone subscribed on the new site: done"
+_pc["code"] = 500; assert T.run_check("console-own-site", "o/a", ctx()) is None, "the new site unreadable: stays open"
+T.CM.CONF, T.CM.http = _CM_conf, _CM_http
+# #3732: console-login = the console's own site answers its sign-in start with a redirect to Google (the login is set up); asked with no key and no login, redirect not followed
+_cj.write_text(json.dumps({"url": "https://old.test", "push_key": "p"})); _lp = {"urls": [], "ans": (302, "https://accounts.google.com/o/oauth2/v2/auth?client_id=x")}; _CM_conf2 = T.CM.CONF; T.CM.CONF = _cj
+T._login_probe = lambda u: (_lp["urls"].append(u) or _lp["ans"])
+assert T.run_check("console-login", "o/a", ctx()) is False and not _lp["urls"], "the console is not on its own site yet: nothing is asked"
+_cj.write_text(json.dumps({"url": "https://new.test", "old_url": "https://old.test", "read_key": "RK"}))
+assert T.run_check("console-login", "o/a", ctx()) is True and _lp["urls"][-1] == "https://new.test/api/console/auth/start", "start redirects to Google: done"
+_lp["ans"] = (503, ""); assert T.run_check("console-login", "o/a", ctx()) is False, "the site says login is off: stays open"
+_lp["ans"] = (302, "https://evil.test/"); assert T.run_check("console-login", "o/a", ctx()) is False, "a redirect somewhere else is not Google"
+_lp["ans"] = (0, ""); assert T.run_check("console-login", "o/a", ctx()) is None, "no answer: unknown, stays open"
+T.CM.CONF = _CM_conf2
+_i = _seed["console-login-3732"]; assert _i["issue"] == 3732 and _i["check"] == "console-login" and "3732_console_login.py" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3, "the owner to-do card: the script is its step, at most three steps, a done check"
 # #2635: cf-read-token = the file cf_read.token in the private folder holds a token (fake value)
 _cf = Path(tempfile.mkdtemp(prefix="cf-")); _PL.HOME = _cf
 assert T.run_check("cf-read-token", "o/a", ctx()) is False, "no file: missing"
@@ -221,6 +246,19 @@ T.tick(now=sun, send=sent.append, ctx=ctx(), c=C, notices=note)
 w = [s for s in sent if "סיכום" in s]; assert len(w) == 1 and "לשנות" in w[0] and "בחרתי" in w[0] and "אישור מיזוג" in w[0], sent
 T.tick(now=sun + 600, send=sent.append, ctx=ctx(), c=C, notices=note); assert len([s for s in sent if "סיכום" in s]) == 1
 
+# #3390 idle alarm: ONE line "N changes still unseen in play" in the weekly round, never repeated inside the week; none when nothing is idle
+fk.rows.clear(); T._save({"seen": [], "daily": sun}); sent.clear()
+T.tick(now=sun, send=sent.append, ctx=ctx(), c=C, notices=[], unseen="👁 3 שינויים עדיין לא נראו במשחק")
+w = [s for s in sent if "סיכום" in s]; assert len(w) == 1 and w[0].count("לא נראו במשחק") == 1, sent
+T.tick(now=sun + 600, send=sent.append, ctx=ctx(), c=C, notices=[], unseen="👁 3 שינויים עדיין לא נראו במשחק"); assert len([s for s in sent if "לא נראו" in s]) == 1, "not repeated inside a week"
+assert "לא נראו" not in T.weekly_text([], [{"text_he": "x"}], unseen="")
+assert T.weekly_text([], [], unseen="👁 שינוי אחד עדיין לא נראה במשחק").endswith("שינוי אחד עדיין לא נראה במשחק")
+nxt = sun + 7 * DAY; T.tick(now=nxt, send=sent.append, ctx=ctx(), c=C, notices=[], unseen="👁 3 שינויים עדיין לא נראו במשחק")
+assert len([s for s in sent if "לא נראו" in s]) == 2, "next week the line comes again while lines are still idle"
+import seen_in_play as _SP, time as _t                                     # the default source: the real list + the private presence date
+_h2 = Path(tempfile.mkdtemp()); _lst = _h2 / "l.md"; _lst.write_text("| #1 | A works? | waiting | 2026-11-01 |\n", encoding="utf-8")
+assert "שינוי אחד" in _SP.weekly_line(sun, home=_h2, path=_lst)
+
 # #1899: slack-dot-ids = the three private files exist (own OREN_HOME, no value read out)
 _h = Path(tempfile.mkdtemp()); _old = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_h)
 try:
@@ -278,9 +316,10 @@ for code, word in ((403, "403"), (0, "network")):
     assert rc != 0 and out.getvalue() == "" and word in err.getvalue() and len(err.getvalue().strip().splitlines()) == 1, (code, rc, out.getvalue(), err.getvalue())
 # ---- #2469: the merge-OK cards come as ONE batched list at fixed Israel hours (the gate itself is untouched) ----
 import datetime as _dt
-qtxt = lambda n, t: f"אישור מיזוג: PR #{n} - {t}. בדיקה עצמאית: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/o/r/pull/{n}\nmerge-ok PR #{n} head {'a' * 40}"
+qtxt = lambda n, t: f"אישור מיזוג: PR #{n} - {t}. סקירת הקוד: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/o/r/pull/{n}\nmerge-ok PR #{n} head {'a' * 40}"
 cards = T.merge_ok_cards([{"text": qtxt(7, "Fix the menu"), "at": 1}, {"text": "other question"}, {"text": qtxt(9, "New map")}])
 assert [(c["pr"], c["title"]) for c in cards] == [(7, "Fix the menu"), (9, "New map")], cards
+assert [c["pr"] for c in T.merge_ok_cards([{"text": qtxt(5, "Old card").replace("סקירת הקוד", "בדיקה עצמאית")}])] == [5], "#3500: a card posted with the old wording is still listed"
 lt = T.merge_ok_list_text(cards)
 assert "PR #7" in lt and "Fix the menu" in lt and "PR #9" in lt and lt.count("\n") == 2, lt        # every card names its PR, one line each
 assert T.merge_ok_list_text([]) == ""

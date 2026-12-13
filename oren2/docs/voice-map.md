@@ -68,6 +68,7 @@ For each sentence the queue picks ONE voice, in this order:
 | `chess.js` | 95, 111, 115, 181, 258 |
 | `english2.js` | 339, 340 (reads `speechSynthesis.speaking` / `__gv.audio`, never speaks), 416, 428, 457 |
 | `explore2.js` | 185, 189, 206, 209, 220, 438, 487 |
+| `four.js` | 84 (`say`: sets `O.sayNow` for each tutorial / game sentence, #3395) |
 | `friend.js` | 48, 59, 65, 67, 68, 71, 86, 138 |
 | `gaps.js` | 46, 86, 90, 92, 114, 149, 255, 261 |
 | `trio.js` | 64 (`say`: every trio line, `O.say(T.spk(t),'he',0,voice)` in the speaker's own voice, #1558; silent while a lock, the tour or a question is on top), called at 80, 84, 98, 99, 101 |

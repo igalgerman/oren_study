@@ -108,6 +108,13 @@ _f = H.snapshot(T0 + 610 * M, _rn, _fs, cache=_fc, conf={}, R=_R(2))
 assert _f["ready_free_seen"][7] == T0 + 610 * M, "brake time between two free stretches not counted in F4"
 _f = H.snapshot(T0 + 620 * M, _rn, _fs, cache={"open": []}, conf={}, R=_R(2))   # issue started: no longer ready
 assert _f["ready_free_seen"][7] == T0 + 610 * M, "entry kept after the start"
+# C1 busy = the ONE lane count (#3422, lane_count.counted): an in-progress issue that holds no lane (off_lane) is not busy, as for the IDLE alarm
+class _RO(_R):
+    def off_lane(s, n): return n == 8
+    CANARY_SLOT = 0
+_oc = {"open": [{"number": 7, "labels": ["in-progress"]}, {"number": 8, "labels": ["in-progress"]}, {"number": 9, "labels": ["in-progress", "manual"]}]}
+_o = H.snapshot(T0, _rn, {}, cache=_oc, conf={}, R=_RO(1))
+assert (_o["lanes_busy"], _o["lanes_allowed"]) == (1, 1), ("C1 busy must equal lane_count.counted, not the raw in-progress count", _o["lanes_busy"])
 # F5: same rule
 _bc = {"open": [{"number": 9, "labels": ["blocked"]}]}
 _bs = {}

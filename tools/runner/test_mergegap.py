@@ -81,6 +81,18 @@ acts, calls, alarms, _ = run_tick([pr(1)], merge_rc={1: (1, "REFUSED: PR #1: tou
 assert alarms == [] and calls == [], (calls, alarms)                                      # same head: not asked again, no repeat
 acts, calls, alarms, _ = run_tick([pr(1, head="b" * 40)], merge_rc={1: (1, "REFUSED: again")}, state=True)
 assert len(alarms) == 1                                                                   # a new head is a new alarm
+# #3632: the step's soft time budget cut the merge (a skipped gh call): no refusal, no MERGE-GAP alarm, no told -> the next pass merges the same head
+for cut in ("skipped: quick budget spent", "skipped: no time left for GitHub (quick budget spent)", "REFUSED: PR #1: cannot read the head commit"):
+    if not cut.startswith("skipped"):
+        q = MG.R.ghcache.quick(0); q.__enter__()                                      # the budget is gone: an unreadable head is a cut, not a refusal
+    try: acts, calls, alarms, path = run_tick([pr(1)], merge_rc={1: (124 if cut.startswith("skipped") else 1, cut)})
+    finally:
+        if not cut.startswith("skipped"): q.__exit__()
+    assert calls == ["1"] and alarms == [], (cut, calls, alarms)
+    assert json.loads(path.read_text(encoding="utf-8")).get("1", {}).get("told") is not True, path.read_text()
+    acts, calls, alarms, _ = run_tick([pr(1)], state=True)
+    assert calls == ["1"] and alarms == [], (cut, calls, alarms)                          # retried on the next pass and merged
+print("ok #3632 a budget-cut merge is retried, no alarm")
 # held PRs: named, never merged by the sweep (tier-r, tester, usage/blocked)
 acts, calls, alarms, _ = run_tick([pr(1, labels=["owner-merge"]), pr(2, level="T2", files=("oren2/a.js",))], issues=[(3, ["blocked"])])
 assert calls == [] and len(alarms) == 1 and "tester" in alarms[0][2], (calls, alarms)     # #2132: Tier R is not named at 30 min any more (own step below)
@@ -136,7 +148,7 @@ def fake_ask(pr_, sha, issues, d, log=None):
     if ASK_WRITES[0]: m = MG.R._approver_mark(pr_, sha, issues); m.parent.mkdir(parents=True, exist_ok=True); m.write_text("0123456789abcdef", encoding="utf-8")
 MG.R.APPROVER_ASK = fake_ask
 g[0] = "closed"
-cards, calls, alarms = tr_tick([tp(180)], g); assert ASKED == [9] and cards == [9] and len(alarms) == 1, (ASKED, cards, alarms)   # a cloud PR / failed read: no code -> the card and the 2 h alarm, never silent
+cards, calls, alarms = tr_tick([tp(180)], g); assert ASKED == [9] and cards == [] and len(alarms) == 1 and "could not be started" in alarms[0][-1], (ASKED, cards, alarms)   # #3615: no code for the head -> the approver is asked again, never a card
 ASKED.clear(); ASK_WRITES[0] = True
 cards, calls, alarms = tr_tick([tp(5)], g); assert ASKED == [9] and cards == [], (ASKED, cards)                                    # a head the lane never asked: the approver is started here, no card
 cards, calls, alarms = tr_tick([tp(5)], g); assert cards == [] and calls == [] and alarms == [], (cards, calls, alarms)           # waits for the approver: no card

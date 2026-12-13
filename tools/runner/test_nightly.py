@@ -176,6 +176,14 @@ l = N.game_line([pr(G)] * 6 + [pr(S)] * 4, NOWG)                       # 6 of 10
 assert l == "GAME: 6 of 10 merged PRs in 24 h were game (60%) \u00b7 7d: 60%", l
 assert "ALARM" not in N.game_line([pr(G)] * 5 + [pr(S)] * 5, NOWG)      # exactly 50% is not under
 assert N.game_line([pr(["oren2/tests/budget.txt"])] * 4 + [pr(G)], NOWG).startswith("GAME: 1 of 5") and "ALARM" in N.game_line([pr(["oren2/tests/budget.txt"])] * 4 + [pr(G)], NOWG)   # budget-only = system
+# #3766: STARTS line: game vs factory starts of the last 7 days, ALARM over 40% factory
+SEV = lambda side, **k: {"event": "start", "ts": NOWG - 3600, "cause": "first", "side": side, **k}
+l = N.starts_line([SEV("game")] * 6 + [SEV("infra")] * 4, NOWG)
+assert l == "STARTS 7d (#3766): game 6, factory 4 (40% factory, limit 40%)", l
+l = N.starts_line([SEV("game")] * 5 + [SEV("infra")] * 5, NOWG)
+assert l == "STARTS 7d (#3766): game 5, factory 5 (50% factory, limit 40%) ALARM", l
+assert N.starts_line([SEV("game"), SEV("infra", free=True), SEV("infra", cause="review_fix"), SEV("infra", ts=NOWG - 9 * 86400)], NOWG) == "STARTS 7d (#3766): game 1, factory 0 (0% factory, limit 40%)"
+assert N.starts_line([], NOWG) == "STARTS 7d (#3766): no counted starts yet"
 assert not N.is_game_pr(["oren2/tests/budget.txt", "docs/x.md", "oren2/README.md", "oren2/docs/a.txt"]) and N.is_game_pr(["oren2/tests/budget.txt", "oren2/arcade.js"])
 assert N.is_game_pr(["anything.py"], in_game_repo=True)                 # after the split (#792) a PR in the GAME repo is game
 l = N.game_line([pr(G, 2)] + [pr(S, 30)] * 3, NOWG)                    # 24 h window vs 7 days

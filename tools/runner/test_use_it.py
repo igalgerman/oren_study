@@ -9,15 +9,11 @@ T = 1_800_000_000.0
 def gv(**k): return {"lanes": 1, "n_hi": 3, "week_pct": 95.0, "week_reset": T + 3600, "stop": False, "why": "core", "rule": "core", **k}
 CFG = {"governor_ceiling": 17}
 
-# 5% left, 60 min to reset, 27 ready -> lanes raised to the ceiling in ONE pass (above n_hi too: the unused budget is lost)
-g = U.apply(gv(), T, 27, CFG); assert g["lanes"] == 17 and g["rule"] == "use it or lose it" and "use it or lose it" in g["why"], g
-assert U.apply(gv(), T, 4, CFG)["lanes"] == 4                                   # never more lanes than ready work
-assert U.apply(gv(lanes=6), T, 3, CFG)["lanes"] == 6                            # never lowers
-g = U.apply(gv(lanes=0, pace_brake=True), T, 9, CFG); assert g["lanes"] == 9 and not g.get("pace_brake")   # the pace brake does not waste the budget
-# untouched: 3 h or more left, stop (5h / week hard stop), no budget left, nothing ready, unknown ready, no week reading
+# #3751: the lane RAISE is deleted: there is no apply(); the window only gates the retry and the alarm
+assert not hasattr(U, "apply")
+assert U.window(gv(), T, 27, CFG) and not U.window(gv(), T, 27, {**CFG, "use_it_h": 0})
 for x, r in [(gv(week_reset=T + 3 * 3600 + 1), 27), (gv(stop=True), 27), (gv(week_pct=100.0), 27), (gv(), 0), (gv(), None), (gv(week_pct=None), 27), (gv(week_reset=T - 5), 27)]:
-    assert U.apply(x, T, r, CFG) == x, x
-assert U.apply(gv(), T, 27, {**CFG, "use_it_h": 0}) == gv()                     # switched off
+    assert not U.window(x, T, r, CFG), x
 
 # the short retry: a skipped pass (rate limit / budget guard) is retried at once, every 60 s while the window is open and lanes are free
 st, calls = {}, []
@@ -28,12 +24,13 @@ st = U.retry_tick(T + 30, gv(lanes=17), lv, st, retry, CFG); assert len(calls) =
 st = U.retry_tick(T + 61, gv(lanes=17), lv, st, retry, CFG); assert len(calls) == 2
 U.retry_tick(T + 200, gv(lanes=17), (27, 17, 17), st, retry, CFG); assert len(calls) == 2  # all lanes busy: nothing to retry
 U.retry_tick(T + 200, gv(week_reset=T + 5 * 3600, lanes=17), lv, {}, retry, CFG); assert len(calls) == 2   # window not open
-# the old governor.json says 0 lanes (pace brake) and 27 are ready: the rule would allow 17 -> retry (gated by the would-be lanes, not the old count)
-U.retry_tick(T + 300, gv(lanes=0, pace_brake=True), (27, 0, 0), {}, retry, CFG); assert len(calls) == 3
-U.retry_tick(T + 300, gv(lanes=2), (27, 2, 2), {}, retry, CFG); assert len(calls) == 4                       # 2 busy of 2 old lanes, the rule allows 17
+# the formula's count gates the retry: 2 busy of 2 lanes -> nothing to retry (no raise above the formula); 0 lanes -> nothing to retry
+U.retry_tick(T + 300, gv(lanes=2), (27, 2, 2), {}, retry, CFG); assert len(calls) == 2
+U.retry_tick(T + 300, gv(lanes=0), (27, 0, 0), {}, retry, CFG); assert len(calls) == 2
+U.retry_tick(T + 300, gv(lanes=3), (27, 2, 3), {}, retry, CFG); assert len(calls) == 3
 # a NEW usage read skips the 60 s wait
-st = U.retry_tick(T + 400, gv(lanes=17), lv, {"retry_at": T + 390}, retry, CFG); assert len(calls) == 4
-U.retry_tick(T + 400, gv(lanes=17), lv, {"retry_at": T + 390}, retry, CFG, new_read=True); assert len(calls) == 5
+st = U.retry_tick(T + 400, gv(lanes=17), lv, {"retry_at": T + 390}, retry, CFG); assert len(calls) == 3
+U.retry_tick(T + 400, gv(lanes=17), lv, {"retry_at": T + 390}, retry, CFG, new_read=True); assert len(calls) == 4
 isn, st = U.new_read(T - 30, {}, T); assert isn and st["read_seen"] == T - 30
 isn, st = U.new_read(T - 30, st, T + 10); assert not isn                                                     # the same read is not new twice
 isn, st = U.new_read(T + 20, st, T + 25); assert isn
@@ -55,7 +52,7 @@ for lv_, x in [((27, 1, 17), gv(lanes=17)), ((5, 0, 17), gv(lanes=17)), ((27, 0,
 assert U.fresh_read(T - 100, T) and not U.fresh_read(T - 130, T)
 print("test_use_it: ok")
 
-# wiring: ONE simulated governor_pass (dry) with a synthetic usage.json: 5% of the week left, 60 min to the reset, 27 ready, the pace brake on -> lanes started in that ONE pass
+# wiring: a dry governor_pass with 5% of the week left, 60 min to the reset, 27 ready, the pace brake on -> the queue never raises the count (#3751)
 sys.argv.append("--dry-run")
 import runner as R, ghcache, json, time
 from datetime import datetime, timezone
@@ -65,13 +62,11 @@ R.RUNS.mkdir(exist_ok=True)
 (R.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": 95.0, "at": iso(now - 30), "week_reset": iso(now + 3600)}))
 R.CFG["governor_ceiling"] = 17
 _pace = R.pace_step
-R.pace_step = lambda gv, now: {**gv, "lanes": 0, "pace_brake": True, "why": "pace brake"}     # the daily pace brake is ON (the stuck case of the owner report)
-g = R.governor_pass(0, now=now, ready=27, models={})
-assert g["lanes"] == 17 and g.get("rule") == "use it or lose it", g
-R.CFG["use_it_h"] = 0                                                                  # switched off: the same input gets the normal plan, not 17 by this rule
 R.pace_step = lambda gv, now: {**gv, "lanes": 0, "pace_brake": True, "why": "pace brake"}
-g0 = R.governor_pass(0, now=now, ready=27, models={}); assert g0.get("rule") != "use it or lose it" and g0["lanes"] == 0, g0
-R.CFG.pop("use_it_h"); R.pace_step = _pace
+g = R.governor_pass(0, now=now, ready=27, models={})
+assert g["lanes"] < 17 and g.get("rule") != "use it or lose it", g
+assert not hasattr(R, "use_it_step")
+R.pace_step = _pace
 # the owner login is NOT global: ghauth does not know the window, only the launch read (ghcache.use_it_read) may use it, and the #911 guard still holds
 import ghauth
 assert not hasattr(ghauth, "use_it_owner")
