@@ -178,7 +178,9 @@ c = G.collect(R, now, runs)
 assert c["wanted"] == 6 and c["running"] == 1 and c["startable"] == 3, c               # the uncapped number, not the capped lanes
 assert c["tasks"][10].get("same_file") and c["tasks"][11].get("wait_review") and not c["tasks"][13], c["tasks"]
 assert c["global"]["usage_read_failed"] and not c["global"]["gh_read_failed"], c["global"]       # no usage.json in the test runs folder
-assert c["global"]["poller_dead"]                                                      # no lanes poller state in the test runs folder
+assert not c["global"]["poller_dead"]                                                  # #3289: an idle-exited poller with nothing queued is not dead
+import lanes; lanes.queue(runs, {"number": 11})
+c = G.collect(R, now, runs); assert c["global"]["poller_dead"]              # a handed-over pick and no live poller = dead
 ex = G.explain(c); assert ex["per_task"] == {10: "SAME-FILE", 11: "WAIT-REVIEW", 13: "POLLER-DEAD"} and ex["codes"] == ["POLLER-DEAD", "USAGE-READ-FAILED"], ex
 (runs / "usage.json").write_text("{}"); assert not G.collect(R, now, runs)["global"]["usage_read_failed"]
 (runs / "frozen").write_text("1"); assert G.collect(R, now, runs)["global"]["frozen"]; (runs / "frozen").unlink()
@@ -186,6 +188,22 @@ os.utime(ghcache.CACHE, None); ghcache._save({**json.loads(ghcache.CACHE.read_te
 assert G.collect(R, now, runs)["global"]["gh_read_failed"]                              # an old cache = the GitHub read failed (the stale list still counts the tasks)
 (runs / "governor.json").write_text(json.dumps({"lanes": 4, "stop": True})); assert G.collect(R, now, runs)["wanted"] == 0
 ghcache.CACHE.unlink(); assert G.collect(R, now, runs) is None                         # no cache at all: no verdict
+
+# ---------- #3289: the request never goes below the floor of 1 ----------
+e = Env(); e.world = snap(running=0, tasks={1: {}}, poller_dead=True)
+for k in range(8): e.tick(NOON + 300 * k)
+st = G.load(e.runs); assert st["mode"] == "HELD" and st["request"] == 1 and G.governor_cap(e.runs, NOON + 3000) == 1, st      # HELD at running 0 holds 1, never 0
+e = Env(); e.world = snap(wanted=24, running=0, tasks={1: {"same_file": True}, 2: {}}, frozen=True)
+e.tick(NOON); st = e.tick(NOON + 300); assert st["mode"] == "EXPLAINED" and st["request"] == 1
+for reason in ("gh_read_failed", "usage_read_failed", "poller_dead"):                  # every reason code
+    e = Env(); e.world = snap(running=0, tasks={1: {}}, **{reason: True})
+    for k in range(8): e.tick(NOON + 300 * k)
+    assert G.governor_cap(e.runs, NOON + 3000) == 1, reason
+assert G.apply_cap({"lanes": 3, "stop": False}, e.runs, NOON + 3000)["lanes"] == 1
+(e.runs / G.STATE).write_text(json.dumps({"mode": "HELD", "request": 0, "at": NOON}))   # an old/odd request of 0 is lifted to the floor at the governor too
+assert G.apply_cap({"lanes": 3, "stop": False}, e.runs, NOON + 60)["lanes"] == 1
+assert G.apply_cap({"lanes": 0, "stop": False}, e.runs, NOON + 60)["lanes"] == 0       # never raises a count (pace brake 0 stays)
+assert G.apply_cap({"lanes": 3, "stop": True}, e.runs, NOON + 60)["lanes"] == 3        # a stop is not touched
 
 # ---------- never raises: a broken read is no verdict ----------
 e = Env(); e.world = None
