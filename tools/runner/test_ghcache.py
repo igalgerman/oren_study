@@ -1271,6 +1271,16 @@ _fc = G._flat({**PRS[0], "comments": {"totalCount": 2, "nodes": [None, {"body": 
 assert None not in _fc["comments"] and len(_fc["comments"]) == 1 and _fc.get("comments_cut"), _fc["comments"]
 print("ok #3643 null entry inside comments.nodes")
 
+# #3643 (null in deploys): a null history node, a null status context and a null rollup context never raise
+_dn2 = {"deploys": {"target": {"history": {"nodes": [None, {"oid": "b" * 40, "messageHeadline": "m", "status": {"contexts": [None, {"context": "deploy", "state": "SUCCESS"}]}}, {"oid": "c" * 40, "status": None}]}}}}
+_d2 = G.deploys_of(_dn2); assert [d["oid"][0] for d in _d2] == ["b", "c"] and list(_d2[0]["ctx"]) == ["deploy"], _d2
+_mc = G.main_ci_of({"main": {"target": {"oid": "a" * 40, "statusCheckRollup": {"state": "FAILURE", "contexts": {"nodes": [None, {"name": "t", "conclusion": "FAILURE"}]}}}}}); assert _mc["run"] == "t", _mc
+_nd = G._flat({**PRS[0], "commits": {"nodes": [None, {"commit": {"committedDate": "2026-12-12T00:00:00Z"}}]}}); assert _nd.get("commits") == [{"committedDate": "2026-12-12T00:00:00Z"}], _nd.get("commits")
+_bad = {"data": {"repository": {"open": conn(OPEN), "closed": conn(CLOSED), "prs": conn(PRS), "openPrs": {"totalCount": 1}, "refs": conn(REFS),
+        "deploys": {"target": {"history": {"nodes": [None]}}}}}}
+G.refresh(lambda cmd: (1, json.dumps(_bad)) if cmd[:3] == ["gh", "api", "graphql"] else fake_gh(cmd), now=NOW + 400)
+print("ok #3643 null deploy history and context nodes")
+
 # #3725: the deploy time (status createdAt) and the deploy.yml run conclusions ride in the same refresh
 assert "createdAt" in G._DEPLOYS, G._DEPLOYS
 _dn = {"deploys": {"target": {"history": {"nodes": [{"oid": "a" * 40, "messageHeadline": "m", "status": {"contexts": [{"context": "deploy", "state": "SUCCESS", "description": "deployed", "targetUrl": "https://x/actions/runs/7", "createdAt": "2026-12-12T11:32:00Z"}]}}]}}}}
