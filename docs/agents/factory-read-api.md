@@ -3,11 +3,11 @@
 Roy used to ask the inspector for status that the console and the journal already hold. He now reads it directly. **One route, one GET, read only.**
 
 ## How Roy reads it (Roy: start here)
-- URL: `https://oren-game.pages.dev/api/console/factory`
-- Header: `x-console-key: <the factory key>` (header only; a key in the URL is refused). The key is `FACTORY_READ_KEY`. The owner makes it with ONE ready script (`tools/owner_scripts/3445_factory_read_key.py`, to-do item in the owner list); it is shown once, to the owner's terminal, and goes into Roy's own tool settings. Never into Slack, GitHub or a file.
+- URL: `https://sw-factory.pages.dev/api/console/factory`
+- Header: `x-console-key: <the factory key>` (header only; a key in the URL is refused). The key is `FACTORY_READ_KEY`. The console's own site (#3730) makes it with the other machine keys in ONE ready script (`tools/owner_scripts/3730_console_project.py`, to-do item `console-own-site`; the older `3445_factory_read_key.py` set it on the game site, which no longer serves the console, #3733); it is shown once, to the owner's terminal, and goes into Roy's own tool settings. Never into Slack, GitHub or a file.
 - A harmless sample (the `workers` part only):
   ```
-  curl -s -H "x-console-key: $FACTORY_READ_KEY" https://oren-game.pages.dev/api/console/factory | jq '.workers'
+  curl -s -H "x-console-key: $FACTORY_READ_KEY" https://sw-factory.pages.dev/api/console/factory | jq '.workers'
   ```
 - Filters for the events (all optional, any combination): `?hours=` (1 to 48, default 48), `?source=` (e.g. `runner`, `sos`), `?severity=` (`debug|info|warn|error|critical`), `?issue=` (an issue number). A bad value is 400.
 - Poll at most once a minute: the factory pushes new data about once a minute (the answer says when: `pushed_at`), and the server answers from a 60 s copy (header `x-factory-cache: hit`; the filters run on that copy, so changing them does not cost a new read). The database is shared with the game, so a faster poll gains nothing.
