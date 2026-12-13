@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS console_waits(repo TEXT NOT NULL,key TEXT NOT NULL,on_he TEXT NOT NULL,when_he TEXT NOT NULL,PRIMARY KEY(repo,key));

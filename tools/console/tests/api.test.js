@@ -504,6 +504,18 @@ const path = require('path');
         ok('journal api: a refusal says which rule (event.c) and nothing of the payload', rb.status === 400 && tb.includes('event.c') && !tb.includes('SECRET'));
         const b2 = await (await jp({ ...JV(), v: 2 })).text(); ok('journal api: a refusal at the top says top', b2.includes('top')); }
       ok('journal api: the list of all projects (status cards) does not include the journal row', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal'));
+      { // ----- #3954 the redesigned console's day (project 'day', tools/runner/console_day.py): only the named fields, short strings, its own size limit -----
+        const DAY = over => ({ v: 1, at: 1799990000, repo_url: 'https://github.com/o/r', game_url: 'https://github.com/o/g', sum: { done: 2, live: 0, prob: 1, open: 0, ans: 0, wait: 0 },
+          hours: [{ t: 1799986800, run: 1, sug: 2, below: 5, gap: 0, ev: [{ k: 'done', items: [{ n: 5, pr: false, g: true, t: 'a title' }], more: 0, prompt: 'secret text' }] }],
+          today: { rows: [{ n: 5, pr: false, g: true, t: 'a title', at: 1799986900 }], more: 0 }, todo: { 'o/r:step': { later: true, dep: 'd'.repeat(300), merge: false, waits: '' } }, ...over });
+        const dp = (st, k = 'pk') => api({ project: 'day', repo: 'o/r', state: st }, k), row = () => JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='day'").get().json);
+        ok('day api #3954: the push key stores it, the read key reads it by project', (await dp(DAY({ junk: 'no such field' }))).status === 200
+          && (await (await api(null, 'rk', 'GET', '?project=day')).json()).states[0].state.hours[0].ev[0].items[0].n === 5 && row().today.rows[0].g === true);
+        ok('day api #3954: unknown fields are dropped, long strings are cut, a wrong type becomes null', !JSON.stringify(row()).includes('secret text') && !JSON.stringify(row()).includes('no such field') && row().todo['o/r:step'].dep.length === 100
+          && (await dp(DAY({ sum: { done: 'many' } }))).status === 200 && row().sum.done === null);
+        ok('day api #3954: the read key cannot push, another version is refused, over the limit is 413', (await dp(DAY(), 'rk')).status === 403 && (await dp(DAY({ v: 2 }))).status === 400 && (await dp(DAY({ junk: 'x'.repeat(50000) }))).status === 413);
+        ok('day api #3954: the status cards never list the day row', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'day'));
+        sq.exec("DELETE FROM console_state WHERE project='day'"); }
       sq.exec("DELETE FROM console_state WHERE project='journal'");
       // ----- #2761 the shared journal API (/api/console/journal): READ and ADD only. Own keys (JOURNAL_READ_KEY, JOURNAL_ADD_KEY), deny by default; no key is created here -----
       { const jenv = { ...senv, JOURNAL_READ_KEY: 'jr', JOURNAL_ADD_KEY: 'ja' };

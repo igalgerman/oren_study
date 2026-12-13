@@ -130,6 +130,7 @@ STATE_FILES = {
     "console_probe.json": call("console_probe", "_load", RUNS / "console_probe.json"),
     "console_now.json": call("console_now", "_load"),
     "journal_view.json": call("journal_view", "_load", RUNS),
+    "console_day.json": call("console_day", "_load", RUNS),             # #3954
     "control_health.json": call("control_health", "load"),
     "crash_issue.json": lambda: m("crash_issue")._load(RUNS / "crash_issue.json"),
     "cutover_watch.json": call("cutover_watch", "load"),

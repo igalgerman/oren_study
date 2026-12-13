@@ -376,7 +376,7 @@ def _runner_only(ev, gh_issues, floor):
             out.append(e["ts"]); known.append((e["issue"], e["ts"]))
     return out
 
-def _today(runs, gh_merged, now, gh_issues=(), floor=None):
+def _today(runs, gh_merged, now, gh_issues=(), floor=None, sink=None):
     """#1233: {merged, started, blocked, tests_failed}, each [today, yesterday] by ISRAEL calendar day. gh_merged = {PR key: merge time} of the gh cache
     (None when it is stale); #2786: stats.jsonl `merged` events add the PRs that fell out of the cache's last-100 list. The rest from stats.jsonl (None
     when the file is missing)."""
@@ -398,7 +398,9 @@ def _today(runs, gh_merged, now, gh_issues=(), floor=None):
         for e in ev or []:
             at = _epoch(e.get("merged_at")) if e.get("event") == "merged" and isinstance(e.get("pr"), int) else None
             if at: every.setdefault(e["pr"], at)
-        merged = pair(list(every.values()) + _runner_only(ev or [], gh_issues, floor))
+        alone = _runner_only(ev or [], gh_issues, floor)
+        merged = pair(list(every.values()) + alone)
+        if sink is not None: sink.extend([*every.items(), *((None, t) for t in alone)])      # #3954: the very merges the count is made of
     out = {"merged": merged, "started": of("start"), "blocked": of("blocked"), "tests_failed": of("test_fail")}
     return out if any(v is not None for v in out.values()) else None
 
@@ -789,7 +791,7 @@ def _batch_of(op):
                 if int(m) != i.get("number"): out[int(m)] = i["number"]
     return out
 
-def _work(gh, working, ready, held):
+def _work(gh, working, ready, held, cap=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
     issue, named in words), parked (put aside on purpose: later, manual, part of a batch, held; plus the rest that is not ready). Each part: n, its top reasons with counts, and the first items.
@@ -822,7 +824,7 @@ def _work(gh, working, ready, held):
     for k, items in parts.items():
         cnt = {}
         for x in items: cnt[x["why"]] = cnt.get(x["why"], 0) + 1
-        out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX]}
+        out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:cap or REASONS_MAX]], "items": items[:cap or ITEMS_MAX]}
     return {"total": len(op), "parts": out}, part_of
 
 IDLE_HE = (("core limit", "מגבלת משימות הליבה הושגה"), ("start failed", "ההתחלה נכשלה"), ("no ready", "אין משימה מוכנה"), ("budget", "תקציב השבוע לא מספיק"), ("stop", "המווסת עצר עבודה חדשה"), ("paused", "ההפעלה מושהית"))
@@ -1077,9 +1079,19 @@ def _areas(runs, gh, part_of, now, prev):
         return mission.area_rows(gh, part_of, ledger, now, known, mission.area_goals(gh, now, cfg)), ledger
     except Exception: return None, None
 
-def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None, prev_done=None):
+HE_TITLE = re.compile(r"^[ \t>*_-]*שם בעברית[*_]*\s*:[*_]*\s*(.+)$", re.M)   # #3954: the panel is Hebrew; an issue / PR body may carry its Hebrew title on one line
+
+def _hebrew_titles(gh):
+    """The title of every issue and PR whose body has a `שם בעברית:` line is that line, everywhere on the board; the others keep the GitHub title."""
+    for key in ("open", "closed", "prs"):
+        for i in (gh or {}).get(key) or []:
+            m = HE_TITLE.search(str(i.get("body") or "")) if isinstance(i, dict) else None
+            if m and m[1].strip(" *_\r"): i["title"] = " ".join(m[1].strip(" *_\r").split())[:100]
+    return gh
+
+def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None, prev_done=None, cap=None):
     now = time.time() if now is None else now
-    gh = _src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S)
+    gh = _hebrew_titles(_src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S))
     reg = _registry(); base = _base_url(reg)
     prs = merged = gh_merged = open_prs = issues_closed = None
     if gh is not None:
@@ -1152,10 +1164,11 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     at_working = ll["at"] if ll_mode == "ok" else (_last_at(runs, "lanes.json") or now) if working_est else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
-    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None)
+    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, cap)   # #3954: console_day asks for every item (cap); board.json keeps the cut
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     areas, area_done = _areas(runs, gh, part_of, now, prev_done)
-    today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
+    sink = [] if cap else None
+    today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh), sink)
     deploys = _deploys(gh)    # #3725: from the GitHub cache the watchdog already reads
     dep = max(deploys, key=lambda e: e["ts"], default=None)
     dep_ok = max((e for e in deploys if e["ok"]), key=lambda e: e["ts"], default=None)
@@ -1171,7 +1184,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
     owner_workers = None if ow is None else {"rows": [{**r, "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
                                              "usage_line": str(ow.get("usage_line") or "")}
-    return {"areas": areas, "area_done": area_done, "owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
+    return {**({"merged_list": sink} if cap and gh_merged is not None else {}), "areas": areas, "area_done": area_done, "owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": plan, "done": sorted(done), "leave_min": LEAVE_S // 60,
             "open_prs": open_prs, "issues_closed": issues_closed, "gh_at": gh_at, "input_at": _input_at(runs, gh_at), "gh_at_local": None if gh_at is None else _hhmm(gh_at), "gh_age_min": None if gh_at is None else max(0, round((now - gh_at) / 60)),
             "five_h_note": _five_h_note(runs, u, now),

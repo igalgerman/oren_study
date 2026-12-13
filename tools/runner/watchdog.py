@@ -795,7 +795,12 @@ def console_now_tick():
 
 def console_views_tick():
     """#2803: console_now_tick then journal_view_tick (it reads that tick's saved model), together in ONE background step."""
-    console_now_tick(); journal_view_tick()
+    console_now_tick(); journal_view_tick(); console_day_tick()
+
+def console_day_tick():
+    """#3954: the redesigned console's day (hour by hour, sub-projects, credit) pushed as project `day` (a plain script, no model, local files only)."""
+    import console_day; importlib.reload(console_day)
+    (BO.failed if console_day.tick() else BO.ok)("console_day", alert=tell)
 
 def console_state_tick():
     """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
