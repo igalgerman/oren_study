@@ -144,9 +144,9 @@ AREA, UNTAGGED = "area:", "none"
 AREA_ITEMS, DONE_KEEP_S = 15, 8 * 86400
 def _config():
     try:
-        import tomllib
-        return tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
-    except (OSError, ValueError, ImportError): return {}
+        import localcfg   # #1837: the one reader of config.toml (the owner's local file wins)
+        return localcfg.load()
+    except Exception: return {}
 
 def areas(cfg=None):
     """The ONE tag list: `[mission.areas]` in config.toml, key = Hebrew name, in panel order. Unreadable or missing = {} (nothing is tagged, filing never fails)."""
