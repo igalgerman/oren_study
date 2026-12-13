@@ -15,6 +15,7 @@ import parked as PK
 import pc_down as PD
 
 STUCK_H, REPUSH_H, AUTO_H, EVERY_S = 6, 4, 24, 600
+CLAIMS_PER_PASS = 4      # #3632: stuck-episode claims (issue view + comment + label = 3 gh calls each) per pass; the rest are claimed by the next pass
 STATE = R.RUNS / "stuck.json"
 REC_RE = re.compile(r"(?:^|[:;|,?]|\d[.)])\s*(?:\d+[.)]\s*)?([^:;|,?]*?)\s*\((?:recommended|מומלץ)\)", re.I)
 
@@ -112,6 +113,10 @@ def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, m
     rows = stuck(issues, prs, qnums, now)
     al = new_alarms(rows, st)                              # always: the memory stays current while cloud-watch alarms (#860)
     by = {n: (n, h, m) for n, h, m in rows}
+    if alarm and claim is not None and len(al) > CLAIMS_PER_PASS:     # #3632: over the limit: not claimed, not remembered as alarmed, so the next pass takes them
+        late = {n for n, _ in al[CLAIMS_PER_PASS:]}
+        al, st["alarmed"] = al[:CLAIMS_PER_PASS], [n for n in st["alarmed"] if n not in late]
+        st["at"] = now - EVERY_S + 60                                  # the rest in one minute, not after the full 10
     al = [] if not alarm else [a for a in al if claim is None or claim(*by[a[0]])]
     if al:
         tell(alarm_text([by[n] for n, _ in al]))

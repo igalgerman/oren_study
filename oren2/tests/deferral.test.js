@@ -15,7 +15,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.showMap();
     window.__off = 0; const r = Date.now; Date.now = () => r() + window.__off; window.__bk = {}; window.__runs = {};
     const ids = Object.keys(T.ACT).filter(i => T.pathPool().includes(i)); window.__ids = ids;
-    ids.forEach(id => { T.ACT[id].run = back => { window.__bk[id] = back; window.__runs[id] = (window.__runs[id] | 0) + 1; }; }); });
+    ids.forEach(id => { T.ACT[id].run = back => { window.__bk[id] = back; window.__runs[id] = (window.__runs[id] | 0) + 1; }; }); const os = T.openStories; T.openStories = (back, step) => { if (step && T.ACT[step]) T.ACT[step].run(back); else os(back, step); };   /* #3396 a story step opens the shelf: the stub counts it as run */ });
   await sleep(300);
   // a path of 4 distinct steps of different kinds; the first is left by Back after 1 s
   const setup = () => p.evaluate(() => { const T = window.TAL, O = window.OREN, kinds = {}, pick = [];
@@ -35,9 +35,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const id1 = s1.t[0]; await backOnce(id1); const s2 = await st();
   ok('#3182 Back twice: both steps are deferred and neither is in the path', [id0, id1].every(x => !s2.t.includes(x) && s2.q.includes(x)), JSON.stringify(s2));
   // 3. a replay he chose stays: picking the deferred step himself runs it, keeps it, and a quick Back from it is not another deferral
-  const r3 = await p.evaluate(id => { const T = window.TAL, O = window.OREN; window.__off = 0; window.__runs[id] = 0; T.pathFirst(id); const ran = window.__runs[id] | 0; const inPath = T.S().daily.t.includes(id);
-    window.__off = 1000; if (window.__bk[id]) window.__bk[id](); const d = T.S().daily; return { ran, inPath, stays: d.t.includes(id), n: (d.quickN || {})[T.kindOf(id)] | 0 }; }, id0);
-  ok('#3182 a replay he chose runs, is kept in the path, and its quick Back is not a deferral', r3.ran === 1 && r3.inPath && r3.stays && r3.n <= 1, JSON.stringify(r3));
+  const r3 = await p.evaluate(id => { const T = window.TAL, O = window.OREN; const qn0 = ((T.S().daily.quickN || {})[T.kindOf(id)]) | 0; window.__off = 0; window.__runs[id] = 0; T.pathFirst(id); const ran = window.__runs[id] | 0; const inPath = T.S().daily.t.includes(id);
+    window.__off = 1000; if (window.__bk[id]) window.__bk[id](); const d = T.S().daily; return { ran, inPath, stays: d.t.includes(id), n: (d.quickN || {})[T.kindOf(id)] | 0, qn0 }; }, id0);
+  ok('#3182 a replay he chose runs, is kept in the path, and its quick Back is not a deferral', r3.ran === 1 && r3.inPath && r3.stays && r3.n === r3.qn0, JSON.stringify(r3));
   // 4. next day: the deferral is gone, the step is offered again
   const r4 = await p.evaluate(id => { const T = window.TAL, O = window.OREN; const d = T.S().daily; d.d = '2000-01-01'; const nd = T.dailyEnsure(); return { q: (nd.q || []).length, pool: T.pathPool().includes(id), hid: T.kindHidden(id) }; }, id0);
   ok('#3182 next day: the step is offered again (deferral does not carry over)', r4.q === 0 && r4.pool && !r4.hid, JSON.stringify(r4));

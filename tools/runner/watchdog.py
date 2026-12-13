@@ -1882,6 +1882,7 @@ def sweep_due(last, now, gap=MERGE_OK_SWEEP_GAP_S):
     """Pure: True when the merge-OK sweep may read the open PRs again."""
     return now - last >= gap
 
+SWEEP_FALLBACK_READS = 3
 def merge_ok_sweep_tick():
     """#1769: a Tier R PR whose head moved has no lane hold any more: post its merge-OK card from here (once per head, ensure_item de-dups)."""
     if os.environ.get("OREN_TEST") == "1": return                  # #2157: a test run never makes the real gh read (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
@@ -1889,7 +1890,16 @@ def merge_ok_sweep_tick():
     _sweep_last[0] = time.time()
     rc, out = _pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName")
     if rc: return
-    for n in R.merge_ok_sweep(json.loads(out)): log(f"#1769: merge-OK card asked for PR #{n}")
+    by = {}                                                        # #3632: the issue labels of ALL PRs from ONE issue list (it was one `issue view` per PR: 40 PRs = 40 reads)
+    rc2, out2 = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
+    try: by = {i["number"]: [l.get("name") for l in i.get("labels") or []] for i in json.loads(out2 or "[]")} if rc2 == 0 else {}
+    except (ValueError, KeyError, TypeError, AttributeError): by = {}
+    fallback = [0]
+    def labels_of(n):
+        if n in by: return by[n]
+        fallback[0] += 1                                           # an issue not in the open list (closed): a few single reads per pass, then it is read next pass
+        return R.ISSUE_LABELS(n) if fallback[0] <= SWEEP_FALLBACK_READS else None
+    for n in R.merge_ok_sweep(json.loads(out), issue_labels=labels_of): log(f"#1769: merge-OK card asked for PR #{n}")
 
 def merge_ok_open(prs, questions):
     """Pure (#542, 1 Dec): -> {PR numbers} that have an OPEN merge-OK question for exactly their current head (headRefOid).
@@ -2326,6 +2336,7 @@ def usage_repair_tick(usage, now):
     elif action == "alarm": alarm("USAGE-READ-STUCK", "usage", "ALARM: " + UR.why(st) + "; asked the reader 3 times, still no new read")
     return action
 _cig = {"last": 0.0, "hour": 0, "idle": None}
+CI_GATE_GET_S = 20
 def ci_gate_tick():
     """#2358: every 5 min the CI/merge-backlog signals (.runs/ci_signals.json; the runner's governor reads them), the alarms (cap older than 6 h, lanes far
     below allowed with ready work) and, hourly, one line: lanes running, allowed, reason. Own step (#445)."""
@@ -2337,7 +2348,7 @@ def ci_gate_tick():
         except (OSError, ValueError): return {}
     ov, gv = rj("override.json"), rj("governor.json")
     def get(path):
-        rc, out = R.run(["gh", "api", f"repos/{R.REPO}/{path}"], timeout=60)
+        rc, out = R.run(["gh", "api", f"repos/{R.REPO}/{path}"], timeout=CI_GATE_GET_S)       # #3632: 4 reads in a row; at 60 s each a slow GitHub took the whole 240 s
         try: return json.loads(out) if rc == 0 else None
         except ValueError: return None
     try:                                                           # #2856: no Actions check suite / startup_failure -> one alarm, state for the runner's CI wait
