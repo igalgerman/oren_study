@@ -102,4 +102,29 @@ check(JV._digest(JV.build(RUNS, T, None, None, {})) == JV._digest(JV.build(RUNS,
 # ---- 6. no play data, no names: only counts and short words in the event
 check(all(set(x["detail"]) <= {"workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems", "why"} for x in samples()), "only the nine count fields")
 
+# ---- 7. #3724 the journal push keeps EVERY source: incidents are folded per incident id, and the cut keeps each source's newest events
+reset()
+SRC = ["runner", "messages", "watchdog", "alerts", "review", "owner_q", "github", "lanes"]
+for i, so in enumerate(SRC):                                                          # routine info events of 8 sources, older than the incidents
+    for j in range(40): J.append(runs=RUNS, source=so, event="tick_done", task=j, ts=T - 40000 + j * 60 + i, detail={"n": j})
+for c in range(200):                                                                  # 200 incidents of the source `alerts`, newer than the routine events
+    cid = f"inc-k{c}-{c:x}"
+    J.append(runs=RUNS, source="alerts", event="incident_open", severity="warn", correlation_id=cid, ts=T - 20000 + c * 10, detail={"kind": "alarm", "reason": f"reason {c}"})
+    if c == 190:
+        for r in range(1, 31): J.append(runs=RUNS, source="alerts", event="incident_repeated", correlation_id=cid, ts=T - 20000 + c * 10 + r, detail={"kind": "alarm", "repeats": r})
+st = JV.build(RUNS, T, None, None, {})
+mine = [e for e in st["events"] if e.get("c") == "inc-k190-be" and e["e"] == "incident_repeated"]
+check(len(mine) == 1 and "repeats=30" in mine[0].get("d", "") and mine[0]["t"] == T - 20000 + 190 * 10 + 30, f"30 repeats of an incident are ONE event (the newest) with its repeat count: {mine}")
+p = JV.payload("r", st)["state"]
+by = {}
+for e in p["events"]: by.setdefault(e["s"], []).append(e)
+check(set(by) == set(SRC), f"every source with events in the window is in the push: {sorted(by)}")
+check(all(len(by.get(so, [])) >= JV.MIN_PER_SOURCE for so in SRC), f"each source keeps at least its newest {JV.MIN_PER_SOURCE}: {({so: len(by.get(so, [])) for so in SRC})}")
+newest = {so: sorted(e["k"] for e in by.get(so, []) if e["e"] == "tick_done")[-JV.MIN_PER_SOURCE:] for so in SRC if so != "alerts"}
+check(all(v == list(range(40 - JV.MIN_PER_SOURCE, 40)) for v in newest.values()), f"the kept routine ones are the NEWEST of each source: {newest}")
+check(p["store"]["routine_from"] is not None, "routine_from is set when routine events exist")
+check(p["store"]["routine_from"] == min(e["t"] for e in p["events"] if not e["e"].startswith("incident_") and e["v"] not in JV.KEPT_SEV), "routine_from is where the routine events start")
+check(JV._size(p) <= JV.MAX_BYTES <= 24576, f"size under the console limit: {JV._size(p)}")
+check(len(p["day"]) == 96 and len(p["week"]) == 168, "the sample arrays are never cut")
+
 print("FAIL" if fails else "OK", len(fails)); sys.exit(1 if fails else 0)
