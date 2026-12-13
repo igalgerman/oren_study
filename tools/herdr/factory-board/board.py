@@ -789,23 +789,27 @@ def _batch_of(op):
                 if int(m) != i.get("number"): out[int(m)] = i["number"]
     return out
 
-def _work(gh, working, ready, held):
+def _work(gh, working, ready, held, cards=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
     issue, named in words), parked (put aside on purpose: later, manual, part of a batch, held; plus the rest that is not ready). Each part: n, its top reasons with counts, and the first items.
+    #3727: an issue is in "waits for you" only when it has an open card (a question or a merge card: `cards` = the issue numbers the console lists, None = unknown: the old rule stands);
+    without one it shows the real reason and its number goes to `no_card`.
     None when the open list is not complete (unknown, never a partial sum). -> (breakdown, part_of): part_of maps EVERY open issue to its part, built before the
     ITEMS_MAX cut (the fix-issue state must not be unknown because its part has more than ITEMS_MAX items)."""
     if not gh or not isinstance(gh.get("open"), list) or not gh.get("open_complete"): return None, {}
     op = [i for i in gh["open"] if isinstance(i, dict) and isinstance(i.get("number"), int)]
     by = {i["number"]: i for i in op}; batch = _batch_of(op); held = held or {}
-    parts = {k: [] for k in PARTS}
+    parts = {k: [] for k in PARTS}; no_card = []
     title = lambda n: str(by[n].get("title") or "")[:70]
     for i in sorted(op, key=lambda i: i["number"]):
         n, L = i["number"], _names(i)
         open_blk = [b for b in _blockers(i.get("body")) if b in by and b != n]
         if n in working: k, why = "working", "סוכן עובד עליה"
-        elif "ready-for-human" in L: k, why = "waits_for_you", "מחכה להחלטה שלך"
-        elif n in set(held.get("owner") or []): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
+        elif "ready-for-human" in L and (cards is None or n in cards): k, why = "waits_for_you", "מחכה להחלטה שלך"
+        elif "ready-for-human" in L: k, why = "parked", "מסומנת כמחכה לך, אבל אין שאלה פתוחה"; no_card.append(n)   # #3727
+        elif n in set(held.get("owner") or []) and (cards is None or n in cards): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
+        elif n in set(held.get("owner") or []): k, why = "parked", "ה-PR שלה מחכה לביקורת (אין עדיין כרטיס מיזוג)"; no_card.append(n)   # #3727
         elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & {"in-progress", "blocked", "manual"}): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
         elif n in batch and not L & {"in-progress"}: k, why = "parked", f"חלק מאצווה #{batch[n]}"
         elif open_blk or "blocked" in L:
@@ -823,7 +827,7 @@ def _work(gh, working, ready, held):
         cnt = {}
         for x in items: cnt[x["why"]] = cnt.get(x["why"], 0) + 1
         out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX]}
-    return {"total": len(op), "parts": out}, part_of
+    return {"total": len(op), "parts": out, "no_card": no_card}, part_of
 
 IDLE_HE = (("core limit", "מגבלת משימות הליבה הושגה"), ("start failed", "ההתחלה נכשלה"), ("no ready", "אין משימה מוכנה"), ("budget", "תקציב השבוע לא מספיק"), ("stop", "המווסת עצר עבודה חדשה"), ("paused", "ההפעלה מושהית"))
 
@@ -1138,7 +1142,8 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     at_working = ll["at"] if ll_mode == "ok" else (_last_at(runs, "lanes.json") or now) if working_est else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
-    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None)
+    cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny if i["kind"] != "todo"}    # #3727: the issues that have an open question or merge card (the console's list)
+    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, cards)
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
     deploys = _deploys(gh)    # #3725: from the GitHub cache the watchdog already reads
@@ -1213,6 +1218,27 @@ def names_alarm(b, now=None):
         return f"NAMES MISSING (board): {n['missing']} listed issue/PR rows have had no cached title for {round((now - n['since']) / 60)} min, so Dot shows 'name not cached'"
     return ""
 
+NOCARD_ALARM_S = 30 * 60   # #3727: an issue that would say "waits for you" with no open card this long raises an alarm (to the orchestrator, never the owner)
+
+def _nocard_gap(out, b):
+    """#3727: b["no_card"] = {issues: the issues that are marked as waiting for the owner but have no open card, since: epoch the gap began (kept from the last board.json while it lasts, else None)}."""
+    iss = sorted(((b.get("work") or {}).get("no_card")) or [])
+    since = None
+    if iss:
+        try: old = (json.loads(Path(out).read_text(encoding="utf-8")).get("no_card") or {}).get("since")
+        except Exception: old = None
+        since = old if isinstance(old, (int, float)) and old <= b["at"] else b["at"]
+    b["no_card"] = {"issues": iss, "since": since}
+    return b
+
+def nocard_alarm(b, now=None):
+    """#3727: the alarm text when an item said "waits for you" with no card for over 30 min, else ''. The watchdog sends it to the orchestrator."""
+    n = b.get("no_card") or {}
+    now = b["at"] if now is None else now
+    if n.get("issues") and isinstance(n.get("since"), (int, float)) and now - n["since"] >= NOCARD_ALARM_S:
+        return f"WAITS-NO-CARD (board): {len(n['issues'])} issue(s) wait for the owner but have no open question or merge card for {round((now - n['since']) / 60)} min: " + ", ".join(f"#{x}" for x in n["issues"][:10]) + ". Action: create the card or correct the label/reason."
+    return ""
+
 def split_alarm(b):
     """#2416: the alarm text (sent like the names alarm: alarm + Slack/Dot by the watchdog) when open game-path issues carry no game label, else ''."""
     s = b.get("split_check") or {}
@@ -1230,14 +1256,14 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
     try: old = json.loads(out.read_text(encoding="utf-8")); prev, prev_t = old.get("health"), old.get("tiles")
     except Exception: prev, prev_t = None, None
     b = build(runs, now, alive, windows, prev if isinstance(prev, list) else None, prev_t if isinstance(prev_t, list) else None)
-    body = json.dumps(_strip(runs, _name_gap(out, b)), ensure_ascii=False)
+    body = json.dumps(_strip(runs, _nocard_gap(out, _name_gap(out, b))), ensure_ascii=False)
     tmp.write_text(body, encoding="utf-8"); os.replace(tmp, out)
     try:   # #3398: the view reads the mirror in its own folder (a file watch on a folder that holds only this file)
         pd = out.parent / PANEL_DIR; pd.mkdir(exist_ok=True); ptmp = pd / "board.tmp"
         ptmp.write_text(body, encoding="utf-8"); os.replace(ptmp, pd / "board.json")
     except OSError: pass
     try:
-        for a in (names_alarm(b), split_alarm(b)):
+        for a in (names_alarm(b), split_alarm(b), nocard_alarm(b)):
             if a and alarm is not None: alarm(a)
     except Exception: pass
     try:   # #3398: an installed copy that differs from the repo is refreshed here (mod folder only), one log line

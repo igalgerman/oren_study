@@ -57,7 +57,7 @@ assert s["governor"].startswith("local 1/3") and s["mode"].startswith("fast") an
 assert s["deploy"] == {"at": NOW - 100, "ok": True}
 assert s["blocked"] and s["tasks"] and len(s["tasks"]) <= CN.MAX_TASKS and all(x["w"].startswith("מחכה ל-#1") for x in s["blocked"]), s["blocked"][:1]   # a blocked item names its blocker in words
 assert {t["s"] for t in s["tasks"]} <= {"needs_you", "ready", "waiting"}      # running + blocked have their own lists
-assert s["counts"] == {"running": 0, "allowed": 2, "needs_you": 60, "blocked": 60, "waiting": 120, "ready": 120}, s["counts"]   # the 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
+assert s["counts"] == {"running": 0, "allowed": 2, "needs_you": 0, "blocked": 60, "waiting": 180, "ready": 120}, s["counts"]   # #3727: the 60 ready-for-human issues have NO open card here (console_qs is empty): they are parked with their real reason, not "needs you". The 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
 assert [x["key"] for x in s["tiles"]] == list(BD.TILE_KEYS) and all(x["why"] for x in s["tiles"]), s["tiles"]
 assert s["work"]["total"] == 360 and sum(v["n"] for v in s["work"]["parts"].values()) == 360, s["work"]
 # #3410 the work screen gives every task row its own reason (w), the health screen gets the fixed rows of the snapshot and the folded agent-alarm count
