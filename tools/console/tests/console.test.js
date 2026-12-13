@@ -270,7 +270,7 @@ function fakeD1() {
     const fc = p.locator('#jfc');
     ok('#2760 forecast: its own section, labelled a forecast that is not an event and not kept in the journal', await fc.count() === 1 && /תחזית ל-24 השעות הבאות/.test(await fc.innerText()) && /לא אירועים: היא לא נשמרת ביומן/.test(await fc.innerText()) && await p.locator('.jev #jfc, #jfc .jev').count() === 0);
     const ft = await fc.innerText();
-    ok('#2760 forecast: priority order, a blocker, the ETA, its source and last-updated time', ft.indexOf('#10') < ft.indexOf('#11') && ft.indexOf('#11') < ft.indexOf('#12') && /חסום על ידי\s+#11/.test(ft) && /מקור:\s+dashboard eta_plan/.test(ft) && /עודכן לפני 2 דק׳/.test(ft) && /צפי:\s+\d\d:\d\d/.test(ft), ft);
+    ok('#2760 forecast: priority order, a blocker, the ETA, its source and last-updated time', ft.indexOf('#10') < ft.indexOf('#11') && ft.indexOf('#11') < ft.indexOf('#12') && /חסום על ידי\s+#11/.test(ft) && /מקור:\s+התור של המפעל/.test(ft) && /עודכן לפני 2 דק׳/.test(ft) && /צפי:\s+\d\d:\d\d/.test(ft), ft);
     ok('#2760 forecast: an ETA the scheduler does not have is shown as unknown with its reason', /צפי:\s+לא ידוע\s+\(no speed measured yet\)/.test(ft), ft);
     ok('#2760 forecast: the next nightly retro is a scheduled window', /סיכום לילי:\s+\d\d:\d\d/.test(ft));
     ok('#2760 journal tab: read-only (no input, textarea, form or write button in the events and the forecast; the only buttons there are "follow this task"), RTL, no sideways scroll', (await p.locator('.jev input, .jev textarea, .jev button:not([data-follow]), #jfc input, #jfc button, #jfc textarea, #app form').count()) === 0 && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
@@ -513,7 +513,7 @@ function fakeD1() {
   ok('#1238 the draft also survives a tab change', await p.evaluate(k => document.querySelector('.q[data-k="' + k + '"] textarea').value, dk) === 'חצי תשובה');
   await push('other1', { project: 'infra' });
   await p.evaluate(() => load()); await p.waitForSelector('#pj button[data-p=infra]');
-  ok('#1238 #3734 open questions can be filtered by project: the one switcher row at the top (הכול + one button per project)', (await p.locator('#pj button').allInnerTexts()).join('|') === 'הכול|game|infra');
+  ok('#1238 #3734 open questions can be filtered by project: the one switcher row at the top (הכול + one button per project)', (await p.locator('#pj button').allInnerTexts()).join('|') === 'הכול|המשחק|המפעל');
   await p.locator('#pj button[data-p=infra]').click();
   ok('#1238 filtering by project shows only that project', (await keys()) === 'other1', await keys());
   await p.locator('#pj button[data-p=""]').click();

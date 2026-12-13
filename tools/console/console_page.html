@@ -298,6 +298,7 @@ textarea,input[type=search],select{background:var(--bg);border:1px solid var(--l
 .st.work{color:var(--run);background:color-mix(in srgb,var(--run) 16%,transparent)}
 .st.you{color:#1b1608;background:var(--need)}
 .st.blkd{color:var(--bad);background:color-mix(in srgb,var(--bad) 15%,transparent)}
+.st.off{color:var(--mute);background:var(--raise)}
 .sp-list .nt{grid-column:2;font-size:12.5px;color:var(--mute)}
 .sp-list .note{display:block;color:var(--mute);font-size:12.5px}
 
@@ -324,7 +325,7 @@ a.o.main{color:#1b1608}
 .ctile .num.s{font-size:26px}
 .ctile.tile .why i{font-style:normal}
 .dc.zero{background:var(--raise)}
-.row>summary{font-weight:700;display:flex;justify-content:space-between}
+.row>summary{font-weight:700;display:flex;justify-content:space-between;align-items:center}
 .pill.quiet.st-grey{color:var(--mute)}
 /* #3734 the project switcher: ONE row under the title of every screen */
 #pj:empty{display:none}
@@ -398,11 +399,16 @@ function setProj(p){projFilter=p;const u=new URL(location.href);if(p)u.searchPar
  oneKey='';pos=0;showAll={};dayAll=false;workAll=false;todayAll=false;updAll=false;tlSel=null;tlFilt=null;jf.follow=null;draw();}
 function drawProj(){const el=$('#pj'),l=projList();
  if(!authed||l.length<2){el.innerHTML='';return;}
- el.innerHTML='<div class="seg" role="group" aria-label="פרויקט">'+[['','הכול']].concat(l.map(x=>[x,x])).map(([k,t])=>'<button type="button" data-p="'+esc(k)+'" aria-pressed="'+(k===projFilter)+'">'+(k?'<bdi>'+esc(t)+'</bdi>':t)+'</button>').join('')+'</div>';
+ el.innerHTML='<div class="seg" role="group" aria-label="פרויקט">'+[['','הכול']].concat(l.map(x=>[x,projName(x)])).map(([k,t])=>'<button type="button" data-p="'+esc(k)+'" aria-pressed="'+(k===projFilter)+'">'+(k?'<bdi>'+esc(t)+'</bdi>':t)+'</button>').join('')+'</div>';
  el.querySelectorAll('button').forEach(b=>b.onclick=()=>setProj(b.dataset.p));}
 /* the numbers of the tiles for the chosen project: the snapshot's per-project counts (they add up to 'all'), the open cards of the project, the health rows that apply to it. The weekly budget is shared by every project: it stays as it is. */
 const inQ=q=>!projFilter||qProj(q)===projFilter;      /* a card of the chosen project */
 function openN(){return nowCards().filter(inQ).length;}
+/* #3954 ONE 'waiting for you' number on every screen: the cards he can act on now. Elsewhere a count of issue labels is shown as those cards, and what is left of it has nothing to do now. null = the cards are not known */
+const mineNow=()=>authed&&!loadErr&&!todoErr?nowCards().filter(inQ):null;
+const NOT_NOW='שלך, אבל אין כרגע מה לעשות';
+const youWait=n=>n===1?'אחת מחכה לך':n+' מחכות לך';
+const mergeCard=q=>q.todo?q.kind==='merge-ok':cardOf(q).kind.k==='merge';
 function tf(k){
  const t=tileOf(k);if(!projFilter||k==='week'||!t||t.unknown)return t;
  const bp=nowD.by_project&&nowD.by_project[projFilter];let v;
@@ -429,7 +435,8 @@ function isolate(root){
   const f=document.createDocumentFragment();let from=0,m;
   while((m=RX.exec(t))){if(m.index>from)f.append(t.slice(from,m.index));const b=document.createElement('bdi');b.dir='ltr';b.textContent=m[0];f.append(b);from=m.index+m[0].length;}
   if(from<t.length)f.append(t.slice(from));
-  n.replaceWith(f);
+  /* inside a flex or grid box every bdi would be its own item (gaps inside one sentence): the sentence stays one piece */
+  if(/flex|grid/.test(getComputedStyle(n.parentElement).display)){const one=document.createElement('t-x');one.append(f);n.replaceWith(one);}else n.replaceWith(f);
  }
 }
 /* #3732 no key in the browser: the owner's Google session (HttpOnly cookie) goes with every call; a refused call (403) means 'not signed in' */
@@ -634,7 +641,7 @@ function drawWaits(app){
   s.appendChild(el);}
 }
 function drawLater(app){
- const l=laterCards().filter(inQ);if(!l.length)return;
+ const l=laterCards().filter(inQ);if(!l.length&&!(dayD&&dayD.todo))return;      /* as in the mockup the group is there with 0 too, once the day says what waits */
  const d=document.createElement('details');d.className='later';d.id='later';d.open=laterOpen;d.ontoggle=()=>{laterOpen=d.open;};
  d.innerHTML='<summary><h3>אחר כך</h3><span class="gh"><span class="n ghost">'+l.length+'</span></span><span class="dim sm">לא נספר · עולה לבד כשמגיע הזמן</span><span class="chev" aria-hidden="true">›</span></summary><ul>'
   +l.map(q=>{const i=todoInfo(q)||{},m=/^(.*?)(?: · (#\d+))?$/.exec(i.dep||'')||[];
@@ -655,6 +662,7 @@ function drawOpen(app,v){
  if(mode==='one')drawOne(app,all);else drawGroups(app,all);
  drawWaits(app);drawLater(app);doneBtn();
 }
+const VIA={console:'הקונסולה',chat:'הצ׳אט','chat-card':'הצ׳אט','inspector-chat':'הצ׳אט',agent:'סוכן',check:'בדיקה אוטומטית',script:'סקריפט'};
 function drawDone(app){
  const done=rows.filter(q=>q.answered_at!=null&&q.via!=='closed-local'&&(!projFilter||qProj(q)===projFilter)).sort((a,b)=>b.answered_at-a.answered_at);
  const issues=[...new Set(done.map(q=>q.issue).filter(x=>x!=null))].sort((a,b)=>a-b);
@@ -663,7 +671,8 @@ function drawDone(app){
  if(!list.length){const p=document.createElement('p');p.className='sm mute';p.textContent='עוד לא נענו שאלות';app.appendChild(p);return;}
  const g=document.createElement('div');g.className='grp';app.appendChild(g);
  list.forEach(q=>{const d=document.createElement('section');d.className='row';
-  d.innerHTML='<p class="tx">'+tx(short(q.text_he))+'</p>'+(q.merge||q.todo?'<div><span class="ans">'+tx(receiptLine(q))+'</span></div>':'<div>תשובה: <span class="ans">'+tx(q.answer)+'</span></div>')+'<div class="meta">נשאלה '+dt(q.asked_at)+' · נענתה '+dt(q.answered_at)+' · דרך '+(q.via==='console'?'הקונסולה':tx(q.via||'לא ידוע'))+' · חיכתה '+ago(q.answered_at-q.asked_at)+(q.issue?' · <bdi>#'+q.issue+'</bdi>':'')+'</div>';g.appendChild(d);});
+  const pr=(/^אישור מיזוג:\s*PR #(\d+)/.exec(q.text_he||'')||[])[1];      /* a merge card reads as in the mockup: its kind and plain title; its PR number goes to the small line */
+  d.innerHTML='<p class="tx">'+tx(pr?short('אישור מיזוג: '+cardOf(q).title):short(q.text_he))+'</p>'+(q.merge||q.todo?'<div><span class="ans">'+tx(receiptLine(q))+'</span></div>':'<div>תשובה: <span class="ans">'+tx(q.answer)+'</span></div>')+'<div class="meta">נשאלה '+dt(q.asked_at)+' · נענתה '+dt(q.answered_at)+' · דרך '+tx(VIA[q.via]||q.via||'לא ידוע')+' · חיכתה '+ago(q.answered_at-q.asked_at)+(q.issue?' · <bdi>#'+q.issue+'</bdi>':'')+(pr?' · <bdi>PR #'+pr+'</bdi>':'')+'</div>';g.appendChild(d);});
 }
 /* #880 the pushed json (project now) feeds the home tiles, the work screens and the control screen; #3954 the pushed day adds what it has no room for */
 const nowOld=()=>!nowD||Date.now()-nowD.at>18e5;
@@ -853,7 +862,8 @@ function tlCard(sl,i,r,pc){
  if(x.nd){const g=tlStretch(sl,i),f=r==='7'?dtS:hmS,off=pc.map(o=>({from:Math.max(o.from,g.from),to:Math.min(o.to,g.to)})).filter(o=>o.from<o.to).sort((a,b)=>a.from-b.from);      /* only the verified part of the stretch is 'PC off' (clipped to it); the rest stays no data */
   return '<b>אין נתונים</b><div class="sm mute">מ-<bdi>'+f(g.from)+'</bdi> עד <bdi>'+f(g.to)+'</bdi></div>'+off.map(o=>'<div class="sm mute">המחשב היה כבוי: מ-<bdi>'+f(o.from)+'</bdi> עד <bdi>'+f(o.to)+'</bdi></div>').join('')+'<div class="sm need">למה: '+(off.length?'המחשב היה כבוי.':'לא ידוע.')+'</div>';}
  const why=b[0]!=null&&b[1]!=null&&b[0]<b[1]?TLW[b[8]]||'לא ידוע':'';
- return '<b><bdi>'+when+'</bdi></b><div>'+esc(tlSentence(b))+'</div>'+(why?'<div class="sm need">למה: '+esc(why)+'</div>':'')+'<div class="kv"><span>עובדים מתוך מומלצים</span><b><bdi>'+(tlV(b[0])+'/'+tlV(b[1]))+'</bdi></b><span>אפשר להתחיל</span><b>'+tlV(b[2])+'</b><span>חסומות</span><b>'+tlV(b[3])+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+tlV(b[4])+'</b><span>בעיות פתוחות</span><b>'+(b[5]==null?'לא ידוע':b[5]?'יש':'אין')+'</b><span>מחכות לך</span><b>'+tlV(b[7])+'</b></div>'
+ const mine=i===sl.length-1&&Date.now()/1000-x.t1<3600?mineNow():null;      /* #3954 the newest moment is now: the headline's number (older moments keep what was sampled then) */
+ return '<b><bdi>'+when+'</bdi></b><div>'+esc(tlSentence(b))+'</div>'+(why?'<div class="sm need">למה: '+esc(why)+'</div>':'')+'<div class="kv"><span>עובדים מתוך מומלצים</span><b><bdi>'+(tlV(b[0])+'/'+tlV(b[1]))+'</bdi></b><span>אפשר להתחיל</span><b>'+tlV(b[2])+'</b><span>חסומות</span><b>'+tlV(b[3])+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+tlV(b[4])+'</b><span>בעיות פתוחות</span><b>'+(b[5]==null?'לא ידוע':b[5]?'יש':'אין')+'</b><span>מחכות לך</span><b>'+tlV(mine?mine.length:b[7])+'</b></div>'
   +(b[6]?'<div class="sm mute">חלק מהמספרים לא ידועים בזמן הזה</div>':'');
 }
 /* #3734 the timeline of one project: only what its own events say (merges, problems) in the same buckets; the worker bands are not split by project, so they say 'unknown', and a stretch the events do not reach (they cover 48 hours) is 'no data' */
@@ -986,8 +996,9 @@ function summaryChips(){
  let s=dayD&&dayD.sum;if(!s)return '';
  if(projFilter){const today=(dhours()||[]).filter(x=>!yday(x)),of=k=>today.reduce((n,x)=>n+x.ev.filter(e=>e.k===k).reduce((m,e)=>m+(k==='done'?e.items.length+(e.more||0):1),0),0);
   s={done:of('done'),live:of('live'),prob:s.prob,open:s.open,ans:of('ans'),wait:of('wait')};}
+ const mine=mineNow();
  const c=(t,n,label,cls)=>'<span class="sumc">'+ic(t,cls)+'<b>'+n+'</b>'+label+'</span>';
- return c('done',s.done,'משימות הסתיימו')+c('live',s.live,'עדכוני משחק עלו לאוויר')+c('prob',s.prob,'בעיות, '+(s.open===0?'אף אחת לא פתוחה':s.open===1?'אחת עוד פתוחה':s.open+' עוד פתוחות'),s.open?'':'fixed')+c('ans',s.ans,'תשובות שלך')+c('wait',s.wait==null?s.wait:projFilter?s.wait:Math.max(0,s.wait-heldToday()),'נוספו היום ומחכות לך');
+ return c('done',s.done,'משימות הסתיימו')+c('live',s.live,'עדכוני משחק עלו לאוויר')+c('prob',s.prob,'בעיות, '+(s.open===0?'אף אחת לא פתוחה':s.open===1?'אחת עוד פתוחה':s.open+' עוד פתוחות'),s.open?'':'fixed')+c('ans',s.ans,'תשובות שלך')+c('wait',mine?mine.filter(q=>dayIL(q.asked_at/1000)===dayIL(Date.now()/1000)).length:s.wait==null?s.wait:projFilter?s.wait:Math.max(0,s.wait-heldToday()),'נוספו היום ומחכות לך');
 }
 const belowWords=()=>{const b=dayD&&dayD.below;return !b?'':b.min?'היום מתחת למומלץ: '+durHe(b.min):'היום לא היה מתחת למומלץ';};
 /* one sentence on the workers now: how many (the same number as the home tile), against the suggested one, and why */
@@ -1059,9 +1070,9 @@ const prio=p=>/^P\d/.test(p||'')?'עדיפות '+p.slice(1):'';
 const STEPW=s=>s==='running'?'בונה':s;
 function workRows(k){      /* the rows of one part: plain title, its own reason; the number and the priority only in the details */
  const p=!projFilter&&dayD&&dayD.parts&&dayD.parts[k];      /* the day's rows are not split by project: a project reads the snapshot's own rows */
- if(p&&k!=='working')return p.rows.map(x=>({t:x.t,w:noNum(x.w),m:'משימה '+num(x.n)+(prio(x.p)?' · '+prio(x.p):'')+(x.w&&noNum(x.w)!==x.w?' · '+tx(x.w):'')}));
+ if(p&&k!=='working')return p.rows.map(x=>({n:x.n,t:x.t,w:noNum(x.w),m:'משימה '+num(x.n)+(prio(x.p)?' · '+prio(x.p):'')+(x.w&&noNum(x.w)!==x.w?' · '+tx(x.w):'')}));
  const d=nowD,l=k==='working'?d.running.filter(inP).map(x=>({n:x.n,t:x.t,w:STEPW(x.step)+(minOf(x)!=null?' · '+minOf(x)+' דק׳':'')})):k==='blocked'?d.blocked.filter(inP):d.tasks.filter(x=>x.s===WS[k]&&inP(x));
- return l.map(x=>({t:x.t,w:noNum(x.w),m:'משימה '+num(x.n)+(prio(x.p)?' · '+prio(x.p):'')+(x.w&&noNum(x.w)!==x.w?' · '+tx(x.w):'')}));
+ return l.map(x=>({n:x.n,t:x.t,w:noNum(x.w),m:'משימה '+num(x.n)+(prio(x.p)?' · '+prio(x.p):'')+(x.w&&noNum(x.w)!==x.w?' · '+tx(x.w):'')}));
 }
 function minOf(x){if(x.min!=null)return x.min;const s=dayD&&dayD.since&&dayD.since[String(x.n)];return s?Math.max(0,Math.round((Date.now()/1000-s)/60)):null;}
 function workersNow(){
@@ -1072,6 +1083,13 @@ function workersNow(){
 /* #3734 the work breakdown of one project: its numbers come from the snapshot's per-project counts, its reasons from its own rows */
 function projWork(d){const w=d.work;if(!projFilter||!w)return w;const bp=d.by_project&&d.by_project[projFilter];if(!bp)return null;
  const parts={};let tot=0;for(const [k] of WP){const n=bp[k];parts[k]={n:n,reasons:[]};tot+=n||0;}return {total:tot,parts};}
+/* the breakdown with 'מחכות לך' = the cards; the rest of the labelled ones move to 'לא בתור כרגע', so no task is lost */
+function yoursWork(w,mine){
+ const a=w&&w.parts.waits_for_you,z=w&&w.parts.parked;if(!mine||!a||!z||a.n==null)return {w,moved:0};
+ const n=mine.length,moved=Math.max(0,a.n-n);
+ return {moved,w:{...w,total:w.total+Math.max(0,n-a.n),parts:{...w.parts,waits_for_you:{...a,n},parked:{...z,n:(z.n||0)+moved}}}};
+}
+const mineRows=mine=>mine.map(q=>({t:cardOf(q).title,w:(mergeCard(q)?'מחכה לאישור המיזוג שלך':q.todo?'מחכה לצעד שלך':'מחכה להחלטה שלך')+', '+ago(Date.now()-q.asked_at),g:isDecide(q)?'מחכות להחלטה שלך':'מחכות לצעד שלך',m:q.issue?'משימה '+num(q.issue):'אין מספר משימה'}));
 const rsnOf=rs=>{const m=new Map();rs.forEach(r=>m.set(r.w,(m.get(r.w)||0)+1));return [...m].map(([w,n])=>({w,n}));};
 function workHead(){if(projFilter){const t=tf('workers');return !nowD?SCREENS.work:t&&!t.unknown?t.value+' עובדים':'מספר העובדים לא ידוע';}      /* #3734 the suggested number is not split by project */
  const w=workersNow();return !nowD?SCREENS.work:w?(w.run===1?'עובד אחד':w.run+' עובדים')+', מתוך '+w.sug+' מומלצים':'מספר העובדים לא ידוע';}
@@ -1084,27 +1102,42 @@ function missingWords(){
 }
 const backWords=()=>{const b=dayD&&dayD.workers&&dayD.workers.back;return b?'חזרה צפויה ב-'+dtS(b):'';};
 const AREA_NAME={panel:'הלוח במחשב (herdr)',factory:'המפעל (הרצה ומיזוג)',none:'בלי תג'};      /* the words of the owner-approved console */
+/* #3954 the table's 'מחכות לך' counts the same cards as the headline, each under its issue's tag (areas.ns: the open issues of each tag); a card with no open task goes under 'בלי תג' */
+function yourAreas(rows,mine){
+ const ns=(dayD.areas&&dayD.areas.ns)||{},repo=String(dayD.repo_url||''),ours=q=>!repo||!q.repo||repo.endsWith('/'+q.repo);
+ const keyOf=q=>{if(q.issue&&ours(q)){const k=Object.keys(ns).find(k=>ns[k].includes(q.issue))||(rows.find(r=>r.items.some(i=>i.n===q.issue))||{}).key;if(k)return k;}
+  return q.project==='game'&&rows.some(r=>r.key==='game')?'game':'none';};
+ const by={};mine.forEach(q=>(by[keyOf(q)]=by[keyOf(q)]||[]).push(q));
+ const out=rows.slice();if(by.none&&!out.some(r=>r.key==='none'))out.push({key:'none',name:'בלי תג',open:0,working:0,waits:0,blocked:0,today:0,d7:0,items:[]});
+ for(const k in by)if(!out.some(r=>r.key===k))by.none=(by.none||[]).concat(by[k]);
+ const has=new Set(mine.filter(ours).map(q=>q.issue));
+ return out.map(r=>{const l=by[r.key]||[],kept=r.items.map(i=>has.has(i.n)?{...i,part:'waits_for_you'}:i.part==='waits_for_you'?{...i,part:'off',nt:NOT_NOW}:i);
+  /* every counted card is in the opened row, also one the push's first tasks do not hold */
+  const more=l.filter(q=>!(q.issue&&ours(q)&&kept.some(i=>i.n===q.issue))).map(q=>({n:ours(q)?q.issue:null,t:cardOf(q).title,part:'waits_for_you',nt:mergeCard(q)?'מחכה לאישור המיזוג שלך':q.todo?'מחכה לצעד שלך':'מחכה להחלטה שלך'}));
+  return {...r,open:Math.max(r.open,l.length),waits:l.length,items:more.concat(kept)};});
+}
 function areaHtml(){
  const every=dayD&&dayD.areas,a=projFilter?every&&every.by_project&&every.by_project[projFilter]:every,head='<div class="gh"><h3 style="color:var(--text)">מצב לפי תת-פרויקט</h3><span class="dim sm">לחיצה על שורה פותחת פרטים</span></div>';
  if(!a||!a.rows.length)return '<section class="grp" id="areas">'+head+'<p class="sm mute">לא ידוע: עוד אין נתונים לפי תת-פרויקט</p></section>';
- const max=Math.max(1,...a.rows.map(r=>r.open)),ST={working:['work','בעבודה'],waits_for_you:['you','מחכה לך'],blocked:['blkd','חסומה']};
+ const mine=mineNow(),list0=mine?yourAreas(a.rows,mine):a.rows;
+ const max=Math.max(1,...list0.map(r=>r.open)),ST={working:['work','בעבודה'],waits_for_you:['you','מחכה לך'],blocked:['blkd','חסומה'],off:['off','לא בתור כרגע']};
  const v=(n,cls)=>n?'<span class="v '+cls+'">'+(cls==='you'?'<span>'+n+'</span>':n)+'</span>':'<span class="v z">0</span>';
  const cells=r=>'<span class="v">'+r.open+'</span>'+v(r.working,'work')+v(r.waits,'you')+v(r.blocked,'blkd')+'<span></span>'+v(r.today,'dn')+v(r.d7,'dn');
  const words=r=>(r.open===0?'אין משימות פתוחות.':r.waits?(r.waits===1?'משימה אחת מחכה לך.':r.waits+' משימות מחכות לך.'):r.working?(r.working===1?'משימה אחת בעבודה.':r.working+' משימות בעבודה.'):r.blocked===r.open?'עצור: כל המשימות חסומות.':'אין מה לעשות מצדך.')+(r.goal&&r.goal.length===2?' שלבי היעד: '+r.goal[0]+' מתוך '+r.goal[1]+'.':'');
- const rowsH=a.rows.map(r=>{
+ const rowsH=list0.map(r=>{
   const full=AREA_NAME[r.key]||r.name,m=/^(.*?)\s*\((.+)\)$/.exec(full),name=m?m[1]:full,sub=m?m[2]:'',rest=Math.max(0,r.open-r.working-r.waits-r.blocked),seg=(n,c)=>n?'<i style="flex:'+n+';background:var('+c+')"></i>':'';
   const bar='<div class="sp-bar" aria-hidden="true"><div style="display:flex;gap:1px;inline-size:'+Math.round(r.open/max*100)+'%">'+seg(r.working,'--run')+seg(r.waits,'--need')+seg(r.blocked,'--bad')+seg(rest,'--dim')+'</div></div>';
-  const list=r.items.map(i=>{const s=ST[i.part]||ST.blocked;return '<li><span class="st '+s[0]+'">'+s[1]+'</span><span>'+tx(i.t)+' <span class="ref">(#'+i.n+')</span></span><span class="nt">'+tx(i.nt||'אין סיבה רשומה')+'</span></li>';}).join('');
+  const list=r.items.map(i=>{const s=ST[i.part]||ST.blocked;return '<li><span class="st '+s[0]+'">'+s[1]+'</span><span>'+tx(i.t)+(i.n?' <span class="ref">(#'+i.n+')</span>':'')+'</span><span class="nt">'+tx(i.nt||'אין סיבה רשומה')+'</span></li>';}).join('');
   return '<details class="sp-row" data-area="'+esc(r.key)+'"'+(spOpen[r.key]?' open':'')+'><summary><span class="nm">'+tx(name)+(sub?'<small>'+tx(sub)+'</small>':'')+'</span>'+cells(r)+'<span class="chev" aria-hidden="true">›</span>'+bar+'</summary><ul class="sp-list"><li class="note"><b style="color:var(--text)">המצב במילים:</b> '+words(r)+'</li>'+list+(r.open>r.items.length?'<li class="note" style="border:0">ועוד '+(r.open-r.items.length)+' פתוחות</li>':'')+'</ul></details>';
  }).join('');
- const sum=k=>a.rows.reduce((x,r)=>x+r[k],0),total={open:sum('open'),working:sum('working'),waits:sum('waits'),blocked:sum('blocked'),today:sum('today'),d7:sum('d7')};
+ const sum=k=>list0.reduce((x,r)=>x+r[k],0),total={open:sum('open'),working:sum('working'),waits:sum('waits'),blocked:sum('blocked'),today:sum('today'),d7:sum('d7')};
  const th='<div class="sp-head"><span>תת-פרויקט</span><span>פתוחות</span><span class="k"><i class="sq run"></i>בעבודה</span><span class="k"><i class="sq" style="background:var(--need)"></i>מחכות לך</span><span class="k"><i class="sq" style="background:var(--bad)"></i>חסומות</span><span></span><span class="k grp2"><b>✓</b>היום</span><span class="k grp2"><b>✓</b><span style="white-space:nowrap">7 ימים</span></span><span></span></div>';
  return '<section class="grp" id="areas">'+head+'<div class="sp">'+th+rowsH+'<div class="sp-total"><span>סך הכול</span>'+cells(total)+'<span></span></div></div>'+(a.partial?'<p class="sm dim">הספירה של 7 ימים עוד לא מלאה.</p>':'')+'</section>';
 }
 function drawWork(app){
  const d=nowD;if(!d){app.insertAdjacentHTML('beforeend',NOD);return;}
  if(projEmpty()){app.insertAdjacentHTML('beforeend','<p class="sm mute" id="pempty">אין כלום פתוח</p>');return;}      /* #3734 */
- const t=tileOf('workers'),w=projWork(d),wn=projFilter?null:workersNow(),miss=projFilter?null:missingWords(),dw=projFilter?null:dayD&&dayD.workers;      /* the worker slots are the whole system's: not shown for one project */
+ const t=tileOf('workers'),mine=mineNow(),{w,moved}=yoursWork(projWork(d),mine),wn=projFilter?null:workersNow(),miss=projFilter?null:missingWords(),dw=projFilter?null:dayD&&dayD.workers;      /* the worker slots are the whole system's: not shown for one project */
  let h=oldBanner();
  if(wn){const under=miss?miss.n:0;
   h+='<div class="hero"><div class="slots" aria-hidden="true">'+squares(wn.run,wn.sug,false,true)+'</div><span class="mute">'+(wn.run===1?'אחד רץ':wn.run+' רצים')+', מתוך '+wn.sug+' מומלצים</span>'+(under?'<span class="pill bad">'+(under===1?'חסר עובד אחד':'חסרים '+under)+'</span>':wn.run>wn.sug?'<span class="pill run">יותר מהמומלץ</span>':'')+'</div>';}
@@ -1121,8 +1154,13 @@ function drawWork(app){
  h+='<div class="grp" id="wrk" style="gap:6px">'+(list||'<p class="sm mute">אין עובדים עכשיו</p>')+'</div>';
  if(!w)h+='<p class="sm mute">אין פירוט על שאר המשימות</p>';
  else{
-  const sel=workK&&w.parts[workK]?workK:(WP.find(([k])=>k!=='working'&&w.parts[k].n>0)||WP[1])[0],nm=WP.find(x=>x[0]===sel)[1],rws=workRows(sel),P=projFilter?{n:w.parts[sel].n,reasons:rsnOf(rws)}:w.parts[sel],shown=workAll?rws:rws.slice(0,FIRST),dp=!projFilter&&dayD&&dayD.parts&&dayD.parts[sel];
-  const reasons=dp?dp.reasons:P.reasons.map(r=>({w:noNum(r.w),n:r.n}));
+  const sel=workK&&w.parts[workK]?workK:(WP.find(([k])=>k!=='working'&&w.parts[k].n>0)||WP[1])[0],nm=WP.find(x=>x[0]===sel)[1],dp=!projFilter&&dayD&&dayD.parts&&dayD.parts[sel];
+  let rws=workRows(sel),reasons=dp?dp.reasons:(projFilter?rsnOf(rws):w.parts[sel].reasons).map(r=>({w:noNum(r.w),n:r.n}));
+  const P={n:w.parts[sel].n};
+  if(mine&&sel==='waits_for_you'){rws=mineRows(mine);reasons=rsnOf(rws.map(r=>({w:r.g})));}
+  else if(sel==='parked'&&moved){const has=new Set(mine.map(q=>q.issue));
+   rws=rws.concat(workRows('waits_for_you').filter(r=>!has.has(r.n)).slice(0,moved).map(r=>({...r,w:NOT_NOW})));reasons=reasons.concat([{w:NOT_NOW,n:moved}]);}
+  const shown=workAll?rws:rws.slice(0,FIRST);
   h+='<section class="row"><b>כל המשימות הפתוחות ('+cnt(w.total)+')</b><div class="bar5">'+WP.map(([k,n,c,old])=>'<button type="button" class="k-'+c+' '+old+'" data-k="'+k+'" style="flex:'+(w.parts[k].n||0)+' 1 0" aria-pressed="'+(k===sel)+'" aria-label="'+n+' '+cnt(w.parts[k].n)+'">'+cnt(w.parts[k].n)+'</button>').join('')+'</div>'
    +'<div class="legend">'+WP.map(([k,n,c,old])=>'<span class="'+old+'"><i class="sq k-'+c+'"></i>'+n+'</span>').join('')+'</div><div id="wpart"><div id="wreason"><p><b>'+nm+' ('+cnt(P.n)+')</b></p><div class="chips">'+(reasons.length?reasons.map(r=>'<span class="chip">'+tx(r.w)+(reasons.length>1?' '+r.n:'')+'</span>').join(''):'<span class="chip">אין משימות כאן</span>')+'</div></div><div id="wrows" style="margin-block-start:8px">'
    +shown.map(r=>'<details class="trow"><summary><span>'+tx(r.t)+'</span><span class="w">'+tx(r.w)+'</span></summary><div class="md">'+r.m+'</div></details>').join('')+'</div>'+(!workAll&&rws.length>FIRST?'<button type="button" class="more" id="wmore">עוד '+(rws.length-FIRST)+'</button>':'')+(P.n>rws.length?'<p class="sm dim" style="padding-block-start:6px">ועוד '+(P.n-rws.length)+' שלא מוצגות</p>':'')+'</div></section>';
@@ -1224,7 +1262,7 @@ function onRoute(){
 const TILES=[['needs_you','מחכה לך','open'],['workers','עובדים עכשיו','work'],['can_start','אפשר להתחיל','work'],['done_today','הסתיימו היום','today'],['health','בריאות','health'],['week','תקציב שבועי','health']];
 const cut=(w,re)=>{const m=String(w||'').match(re);return m?m[1].trim():'';};
 const oldest=l=>l.reduce((a,q)=>q.asked_at&&(!a||q.asked_at<a)?q.asked_at:a,0);
-const handles=who=>who?who+' מטפל':'לא רשום מי מטפל';
+const handles=who=>!who||who==='אין מטפל רשום'?'לא רשום מי מטפל':/^משימה/.test(who)?'מטפל: '+who:who+' מטפל';      /* a fix task is not 'the one who handles' a sentence can name */
 function tileView(k,t){
  const since=nowD&&nowD.at?Math.floor(nowD.at/1000):null,age=at=>Date.now()-at*1000<6e4?'בן פחות מדקה':'בן '+ago(Date.now()-at*1000);
  const own=k==='needs_you'&&authed&&!loadErr&&!todoErr;      /* the page's own live count: the one number of the whole console */
@@ -1241,7 +1279,7 @@ function tileView(k,t){
   else if(dw&&dw.over){o.sub=dw.why_over;o.why=(wn?wn.run+' עובדים רצים, מתוך '+wn.sug+' מומלצים. ':'')+dw.why_over;}
   else if(dw&&dw.allowed===0){o.sub='מומלץ: אפס'+(backWords()?'. '+backWords():'');o.why=dw.why_suggested+(backWords()?' '+backWords()+'.':'');}
   else o.sub=cut(w,/\)\.\s*(.+)$/);}
- else if(k==='can_start'){const p=projFilter?null:dayD&&dayD.p1,more=cut(w,/;\s*(.+)$/);Object.assign(o,{ic:'play',word:'מוכנות',sub:p!=null?(p===1?'אחת מהן בעדיפות ראשונה':p+' מהן בעדיפות ראשונה'):more,why:v+' משימות מוכנות ומחכות לעובד פנוי.'+(p!=null?' '+p+' מהן בעדיפות ראשונה.':more?' '+more+'.':'')});}
+ else if(k==='can_start'){const p=projFilter?null:dayD&&dayD.p1,m=mineNow(),more=m?cut(w,/;\s*(.+)$/).replace(/\d+ מחכות לך/,youWait(m.length)):cut(w,/;\s*(.+)$/);Object.assign(o,{ic:'play',word:'מוכנות',sub:p!=null?(p===1?'אחת מהן בעדיפות ראשונה':p+' מהן בעדיפות ראשונה'):more,why:v+' משימות מוכנות ומחכות לעובד פנוי.'+(p!=null?' '+p+' מהן בעדיפות ראשונה.':more?' '+more+'.':'')});}
  else if(k==='done_today'){const y=cut(w,/אתמול (\d+)/);Object.assign(o,{word:'הסתיימו',sub:y?'אתמול: '+y:''});}
  else if(k==='health'){
   if(v==='תקין')Object.assign(o,{ic:'heart',word:'תקין',sub:cut(w,/^([^,;]+)/)});
@@ -1277,7 +1315,7 @@ function stripProj(d,head,now){
 function stripHtml(){
  const d=journal&&journal.s,now=Date.now()/1000,hs=dhours();let n=null;
  if(d){const from=(d.store&&d.store.routine_from)||0;n=d.events.filter(e=>e.e==='worker_up'&&inE(e)&&e.t>=Math.max(now-86400,from)).length;}
- const head='<span class="hd"><span>עובדים ב-24 השעות האחרונות</span><span class="sp1"></span>'+(n==null?'':'<b class="starts">'+n+'</b><span class="mute sm">התחלות עבודה</span>')+ico('back','fw')+'</span>';
+ const head='<span class="hd"><span>עובדים ב-24 השעות האחרונות</span><span class="sp1"></span>'+(n==null?'':'<b class="starts">'+n+'</b><span class="mute sm">התחלות עבודה'+(d.store&&d.store.routine_from>now-82800?' מאז '+hmS(d.store.routine_from):'')+'</span>')      /* the journal does not reach a full day back: the count says from when */+ico('back','fw')+'</span>';
  if(projFilter)return stripProj(d,head,now);
  if(!hs)return '<button type="button" class="stripb" data-go="journal">'+head+'<span class="sm mute">אין נתונים</span></button>';
  const asc=hs.slice().reverse(),off=(d&&d.pc_off)||[],isOff=x=>off.some(g=>g.from<x.t+3600&&g.to>x.t)&&x.run==null;

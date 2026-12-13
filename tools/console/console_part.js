@@ -822,7 +822,7 @@ const CON_DAY_SHAPE={v:'n',at:'n',repo_url:120,site:120,game_url:120,
  workers:{running:'n',allowed:'n',under:'n',over:'n',why_over:200,why_suggested:240,missing_since:5,why:200,code:20,back:'n'},since:{'*':'n',max:12},
  health:{'*':{who:60,issue:'n'},max:8},todo:{'*':{later:'b',dep:100,merge:'b',waits:130},max:40},p1:'n',
  parts:{'*':{n:'n',reasons:[{w:100,n:'n'},8],rows:[{n:'n',t:80,w:100,p:4},8]},max:5},
- areas:{rows:CON_DAY_AREAS,partial:'b',by_project:{'*':{rows:CON_DAY_AREAS,partial:'b'},max:8}},
+ areas:{rows:CON_DAY_AREAS,partial:'b',ns:{'*':['n',600],max:12},by_project:{'*':{rows:CON_DAY_AREAS,partial:'b'},max:8}},
  credit:{left:'n',spent_24h:'n',need:'n',runs_out:'n',unused:'n',renews:10,lane:30,today_n:'n',today_usd:'n',last_ok:'b',last_at:5},week:{pct:'n',projected:'n',reset:'n'}};
 function conShape(x,f){
  if(x==null)return null;

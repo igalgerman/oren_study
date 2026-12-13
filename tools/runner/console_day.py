@@ -234,6 +234,7 @@ def areas(b, ledger, full, running, since, now, gh=None, proj=None):
     a = b.get("areas")
     if not a: return None
     out = _area_block(a, ledger, full, running, since, now)
+    if isinstance((gh or {}).get("open"), list): out["ns"] = tagged(gh["open"])
     if proj is None or not proj.names or not ledger or not isinstance((gh or {}).get("open"), list): return out
     import mission
     known = mission.areas()
@@ -245,6 +246,14 @@ def areas(b, ledger, full, running, since, now, gh=None, proj=None):
         open_ = [i for i in gh["open"] if isinstance(i, dict) and proj.issue(i.get("number")) == name]
         block = mission.area_rows({**gh, "open": open_}, part_of, mine, now, known, goals)
         out["by_project"][name] = _area_block(block, mine, full, running, since, now)
+    return out
+
+def tagged(open_):
+    """{tag: [open issue numbers]}: the page puts each card that waits for the owner under its issue's row."""
+    import mission
+    known, out = mission.areas(), {}
+    for i in open_:
+        if isinstance(i, dict) and isinstance(i.get("number"), int): out.setdefault(mission.area_of(i.get("labels"), known) or mission.UNTAGGED, []).append(i["number"])
     return out
 
 def _area_block(a, ledger, full, running, since, now):
