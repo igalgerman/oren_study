@@ -412,7 +412,11 @@ class T(unittest.TestCase):
         gh = {"ts": NOW, "open_prs": 0, "open_complete": True, "prs": [], "open": [iss(1, "ready-for-human"), iss(2, "ready-for-human"), iss(3)]}
         insp = {"ts": NOW, "at": NOW, "data": {"owner_q": 2, "console_qs": [], "todos": [{"key": "free", "kind": "step", "title": "do", "issue": 3, "at": NOW}, {"key": "held", "kind": "step", "title": "later", "issue": 2, "at": NOW}]}}
         b = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": insp, "owner_waiting.json": {"rows": {"held": {"on": "x", "when": "y"}}}}), NOW)
-        self.assertEqual([i["n"] for i in b["work"]["parts"]["waits_for_you"]["items"]], [3], "labelled but nothing to act on = not waiting for him")
+        mine = b["work"]["parts"]["waits_for_you"]
+        self.assertEqual((mine["n"], mine["asked"]), (2, 0), "labelled as his, but nothing asks him now")
+        wk = {"parts": {"waits_for_you": {}}}
+        self.assertEqual(B.yours_now(wk, {1: "waits_for_you", 2: "waits_for_you", 3: "parked"}, {2}), {1: "parked", 2: "waits_for_you", 3: "parked"})
+        self.assertEqual(wk["parts"]["waits_for_you"]["asked"], 1)
         self.assertEqual(b["owner_q"], 1)
 
     def test_hebrew_title_line_replaces_the_title(self):   # #3954

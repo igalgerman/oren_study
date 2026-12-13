@@ -372,7 +372,11 @@ const BAR_LABEL = { working: 'בעבודה', can_start: 'מוכנות להתחי
 function tasksFold(b) {
   const W = b.work && b.work.parts ? b.work : null, cn = b.counts || {}
   if (!W) return { summary: [{ t: 'אין נתוני משימות', tone: 'mute' }], bar: [], legend: [], next: null, reasons: [] }
-  const P = W.parts, ready = isN(cn.can_start) ? cn.can_start : P.can_start.n
+  // #3954: "waiting for you" counts only what something asks him now (`asked`); the rest of his labelled tasks are with the not-in-queue ones, said by name
+  const moved = isN(W.parts.waits_for_you.asked) ? Math.max(0, W.parts.waits_for_you.n - W.parts.waits_for_you.asked) : 0
+  const P = moved ? { ...W.parts, waits_for_you: { ...W.parts.waits_for_you, n: W.parts.waits_for_you.n - moved },
+    parked: { ...W.parts.parked, n: W.parts.parked.n + moved, groups: [...(W.parts.parked.groups || W.parts.parked.reasons || []), { why: 'שלך, אבל אין כרגע מה לעשות', n: moved }] } } : W.parts
+  const ready = isN(cn.can_start) ? cn.can_start : P.can_start.n
   const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : '', url: issueUrl(b, x.n) }))
   const all = link(b.repo_url ? `${b.repo_url}/issues` : '')
   return { summary: [{ t: `${W.total} פתוחות · ${ready} מוכנות להתחיל`, tone: 'mute' }],

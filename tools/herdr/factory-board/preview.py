@@ -13,9 +13,11 @@ EVERY_S, TODO_EVERY_S = 60, 120
 
 def app_mod(): return Path(os.environ.get("HERDR_APP_HOME") or Path(os.environ.get("USERPROFILE") or Path.home()) / ".config" / "herdr-app") / "mods" / "factory-board"
 
+def no_window(): return 0x08000000 if os.name == "nt" else 0   # no console window (#2007)
+
 def main_runs():
     """The live runner's folder: the main checkout of this repo (a worktree has none of its own)."""
-    out = subprocess.run(["git", "-C", str(HERE), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, encoding="utf-8").stdout.strip()
+    out = subprocess.run(["git", "-C", str(HERE), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, encoding="utf-8", creationflags=no_window()).stdout.strip()
     return Path(out).parent / "tools" / "runner" / ".runs"
 
 def installed_board(mod):
