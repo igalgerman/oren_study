@@ -70,6 +70,29 @@ assert W.compute([todo("gm", 1, "o/game")], [], CACHE, EVENTS, {}, NOW, R, lambd
 assert W.compute([], [{"key": C, "repo": "o/game"}], CACHE, EVENTS, {C: {"on": "x", "unknown": "y"}}, NOW, R)[C]["repo"] == "o/game"
 assert W.when_issue(2, W.issues_of(CACHE), EVENTS, NOW, None).split(" (")[0].endswith(":00"), "no estimate by the minute"
 
+# ---- more other-repo issues than one pass reads: each is still read in turn, a later change shows, a later explicit wait ends ----
+many = {("o/game", n): {"state": "open", "title": f"g{n}", "body": "Blocked by: #100"} for n in range(1, 13)}
+many[("o/game", 100)] = {"state": "open", "title": "the game blocker", "body": ""}
+many[("o/game", 200)] = {"state": "open", "title": "waited for", "body": ""}
+runs2 = Path(tempfile.mkdtemp(prefix="ow2-")); (runs2 / "gh_cache.json").write_text(json.dumps(CACHE), encoding="utf-8")
+steps = [todo(f"g{n}", n, "o/game") for n in range(1, 13)] + [todo("x", None, "o/game")]
+W._write(runs2 / W.FILE, {"x": {"issue": 200, "repo": "o/game"}})
+asked = []
+def look2(rp, n): asked.append(n); return many[(rp, n)]
+def passes(k, start):
+    for p in range(k):
+        before = len(asked); got = W.update(steps, [], R, runs2, start + p * 120, look2); assert len(asked) - before <= W.LOOKUPS
+    return got
+got = passes(3, NOW)
+assert sorted(got) == sorted(s["key"] for s in steps) and got["g12"]["on"] == "the game blocker (#100)", got
+many[("o/game", 100)]["state"] = "closed"; many[("o/game", 200)]["state"] = "closed"
+assert passes(3, NOW + 1000) == {} and W._read(runs2 / W.FILE) == {}, "every one is read again: nothing stays hidden"
+assert "o/game#200" not in W.issues_seen(runs2), "what is no longer asked for is dropped"
+# a failed read keeps what was known (same text, no extra send)
+many[("o/game", 100)]["state"] = "open"; got = passes(3, NOW + 2000)
+def down(rp, n): raise RuntimeError("offline")
+assert W.update(steps, [], R, runs2, NOW + 3000, down) == got
+
 # ---- the tick: a waiting item is not counted or pinged, the console gets the whole list, and it pings when it stops waiting ----
 class Fake:
     def __init__(s): s.rows, s.waits = {}, []
