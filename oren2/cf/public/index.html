@@ -5459,7 +5459,9 @@ function quickBack(id,ms){const dd=dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.d
     /* every open step of the hidden kind goes, not only this one (a second story already in the path is swapped too) */
     for(let i=dd.t.length-1;i>=0;i--){if(dd.done[i]||kindOf(dd.t[i])!==k||/:/.test(dd.t[i]))continue;if(dd.t[i]!==id&&!dd.q.includes(dd.t[i]))dd.q.push(dd.t[i]);
       const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[i]=fitPick(dd.t.slice(0,i),alt);else{dd.t.splice(i,1);dd.done.splice(i,1);}}}
-  else{dd.t.push(dd.t.splice(j,1)[0]);dd.done.push(dd.done.splice(j,1)[0]);}
+  else{/* #3182 one quick Back = a deferral: the step leaves today's path (another step takes its place) and joins q, so nothing offers it again today; a replay he picks himself (chosen) never gets here */
+    dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
+    const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x)&&!kindHidden(x));if(alt.length)dd.t[j]=fitPick(dd.t.slice(0,j),alt);else{dd.t.splice(j,1);dd.done.splice(j,1);}}
   return true;}
 /* #2214 a swap (left fast, limit hit, parent plan slot) takes a never-played mission before a finished one (like the path engine, #1601); only finished ones left: one of them */
 const fitPick=(seq,pool)=>{const tl=S().tl||{},fresh=pool.filter(x=>!((tl[x]||{}).n|0)),ff=fresh.filter(x=>fits(seq,x));if(ff.length)return pick(ff);/* the variety rule (#358) still goes before "new" */const f=pool.filter(x=>fits(seq,x));return pick(f.length?f:fresh.length?fresh:pool);};
@@ -7020,14 +7022,14 @@ function special(i,id){const [kind,k]=id.split(':');if(kind==='ask'){askScreen(i
   O.sayNow=T.spk(kid);O.later(D(400),()=>{if(box.isConnected)O.say(T.spk(kid));},'q');}
 /* #3127 (a step he picked himself, chosen=1, is never a refusal) math and ask:/tog:/rw: steps have no mission runner: leaving them for home within QUICK_BACK_MS counts as a quick back, too */
 let pathGo=null;function pathLeft(){const g=pathGo;pathGo=null;if(g&&T.quickBack(g.id,Date.now()-g.t0))O.persist();}
-function runStep(i,chosen){const d=T.dailyEnsure();const id=d.t[i];pathGo=!chosen&&(id==='math'||/:/.test(id))?{id,t0:Date.now()}:null;if(window.FRIEND&&window.FRIEND.stepStart(i,()=>runBody(i,id)))return;/* #1571 the Mixer's opening holds the mission back until its button */runBody(i,id);}
-function runBody(i,id){if(/:/.test(id)){special(i,id);return;}
+function runStep(i,chosen){const d=T.dailyEnsure();const id=d.t[i];pathGo=!chosen&&(id==='math'||/:/.test(id))?{id,t0:Date.now()}:null;if(window.FRIEND&&window.FRIEND.stepStart(i,()=>runBody(i,id,chosen)))return;/* #1571 the Mixer's opening holds the mission back until its button */runBody(i,id,chosen);}
+function runBody(i,id,chosen){if(/:/.test(id)){special(i,id);return;}
   if(id==='math'){const lv=(window.FRIEND&&window.FRIEND.ezRep&&window.FRIEND.ezRep())||nextLevel();/* #411 'hard' -> that level again */if(!lv){O.showJourney();return;}if(O.pathLevel)O.pathLevel(lv.id);
     if(!O.save.story[lv.w.id+'-in'])O.showWorld(lv.w);else O.startLevel(lv);return;}
   /* #388: the result card's "continue" goes on to the next path mission; leaving before it is done goes home */
   const a=ACT[id];if(!a)return;const nDone=()=>T.dailyEnsure().done.filter(Boolean).length,n0=nDone(),t0=Date.now();
   /* #3127 (was #732) left in under QUICK_BACK_MS: moved to the end of the path, twice = the kind is hidden today */
-  const quick=()=>{if(T.quickBack(id,Date.now()-t0))O.persist();};
+  const quick=()=>{if(!chosen&&T.quickBack(id,Date.now()-t0))O.persist();};/* #3182 a step he picked himself (replay, practice again) is never a deferral */
   /* #833 the ‹ button / back gesture (O.navBack) after a finished mission goes home; only the result card's continue goes on */
   const back=()=>{if(nDone()>n0&&!O.navBack)nextStep(true);else{quick();O.showMap();}};back.home=1;a.run(back);}
 window.TAL_step=runStep;
