@@ -12,7 +12,7 @@ on the list + list approved + source has `--check`, a backup and an Undo + no ha
 ## Wiring
 The watchdog's `todo_tick` calls `owner_apply.tick()`: every listed script that exists and has not run yet is applied, with no owner action, once the owner approved the list (before that the tick is quiet). A refusal is retried, and its to-do item filed, at most once a day.
 
-## Hard stops (never automated; one owner to-do item with exact steps)
+## Hard stops (never automated; one owner to-do item with the ONE ready command, #3972)
 Settings/permissions files, edits to CLAUDE.md/FLOW.md/HOWTO.md, anything that needs his credentials or logins (Cloudflare dashboard token, `gh secret`, prompts for secrets), spend above caps, force pushes. A script with such text is refused even when listed; the test `tools/runner/test_owner_apply.py` covers it.
 
 ## Refusal, audit

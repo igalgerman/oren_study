@@ -95,6 +95,11 @@ Runner internals that only matter when you work on them (read `docs/agents/flow-
 ## System health (#1068)
 Plain script, zero model tokens, never merges: `tools/runner/health.py`, `health_act.py`, `health_regress.py`, `bench.py`, `health_revert.py`, `health_score.py`; thresholds in `tools/runner/config.toml` `[health]`. Reading the card, regression layers, revert rules: [flow-health](docs/agents/flow-health.md). No owner step.
 
+## Owner scripts: agents run them (#3972, owner 13 Dec 2026)
+- Agents run owner scripts themselves wherever the hard stops allow: once the script is on main the orchestrator runs `python tools/runner/script_gate.py run tools/owner_scripts/<name>.py <role>` (Opus approver first, #2422); the 2 h `OWNER-RUN-PENDING` alarm is the backstop. A new script is registered `kind: agent` unless a hard stop keeps it his.
+- His stays only what a hard stop keeps (a secret, money, privacy, irreversible delete, force push, settings or CLAUDE.md) or what the gate refuses. He gets ONE ready command, never manual steps: `python tools/owner_run.py --cmd <id>` prints it and copies it to his clipboard; to-do cards carry the same command.
+- The hard stops and the gate's rules are unchanged.
+
 ## Owner step after a merge (#1667)
 A merged PR whose issue leaves a step only the owner can do needs one line `OWNER-ACTION: <step in plain words>` (optional `OWNER-SCRIPT: <path>`) in the PR body, the issue body or a comment, or the label `owner-action`. The watchdog (`tools/runner/owner_action.py`) turns it into ONE card in the owner to-do list plus one notice (key per issue, so no duplicates). No marker = no card.
 
