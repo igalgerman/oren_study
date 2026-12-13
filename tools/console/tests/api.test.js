@@ -837,7 +837,7 @@ const path = require('path');
     const kp = cr.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }), jwk = kp.privateKey.export({ format: 'jwk' });
     const b64u = b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const PUB = b64u(Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]));
-    const penv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k', VAPID_PUBLIC_KEY: PUB, VAPID_PRIVATE_KEY: jwk.d, VAPID_SUBJECT: 'mailto:ops@example.test' };
+    const penv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_WATCH_KEY: 'watch-k', CONSOLE_ANSWER_KEY: 'ans-k', VAPID_PUBLIC_KEY: PUB, VAPID_PRIVATE_KEY: jwk.d, VAPID_SUBJECT: 'mailto:ops@example.test' };
     const c = (u, key, body, method, e) => m.default.fetch(new Request('https://oren.test/api/console' + u, { method: method || (body ? 'POST' : 'GET'), headers: key ? { 'x-console-key': key } : {}, body: body ? JSON.stringify(body) : undefined }), e || penv);
     const sent = []; let pushStatus = 201; const keepFetch = globalThis.fetch;
     globalThis.fetch = async (u, o) => { sent.push({ u: String(u), o: o || {} }); return new Response('', { status: pushStatus }); };
@@ -905,34 +905,35 @@ const path = require('path');
     { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await own(SUB(1)); await own(SUB(2)); sent.length = 0; pushStatus = 201;
       const wd = (key, e) => c('/pc-watch', key, null, null, e), notes = () => sq.prepare("SELECT project,text_he FROM notices WHERE project LIKE 'pcwatch%' ORDER BY id").all();
       const setAt = ms => sq.prepare('UPDATE console_state SET at=?').run(ms);
-      ok('pc-watch api: only the read key opens it', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403);
-      ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('read-k')).json()).action === 'no' && sent.length === 0);
+      ok('pc-watch api: only its own watch key opens it (the read key gets 403)', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403 && (await wd('read-k')).status === 403 && (await wd('watch-k', { ...penv, CONSOLE_WATCH_KEY: undefined })).status === 403);
+      { const pw = await m.default.fetch(new Request('https://oren.test/api/console/pc-watch', { method: 'POST', headers: { 'x-console-key': 'watch-k' } }), penv); ok('pc-watch api: a POST with an empty body is not 400', pw.status === 200); }
+      ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0);
       sq.prepare("INSERT INTO console_state(project,repo,json,at) VALUES('infra','o/r','{}',?)").run(Date.now() - 10 * 6e4);
-      ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('read-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
+      ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
       setAt(Date.now() - 31 * 6e4);
-      const r1 = await (await wd('read-k')).json();
+      const r1 = await (await wd('watch-k')).json();
       ok('pc-watch api: 31 min without a push -> ONE notice and one push per device (no body), from outside the PC', r1.action === 'send' && sent.length === 2 && sent.every(x => !x.o.body) && notes().length === 1 && /המחשב/.test(notes()[0].text_he) && !/\d/.test(notes()[0].text_he.replace(/30/g, '')));
       sent.length = 0; setAt(Date.now() - 5 * 36e5);
-      const again = [await (await wd('read-k')).json(), await (await wd('read-k')).json()];
+      const again = [await (await wd('watch-k')).json(), await (await wd('watch-k')).json()];
       ok('pc-watch api: asked again while still silent (also 5 h on) -> no second notice, no push', again.every(x => x.action === 'no') && sent.length === 0 && notes().length === 1);
       setAt(Date.now()); sent.length = 0;
-      const r2 = await (await wd('read-k')).json();
+      const r2 = await (await wd('watch-k')).json();
       ok('pc-watch api: the PC pushes again -> ONE back line and one push', r2.action === 'back' && sent.length === 2 && notes().length === 2 && notes()[1].project === 'pcwatch-back');
-      sent.length = 0; const r3 = await (await wd('read-k')).json();
+      sent.length = 0; const r3 = await (await wd('watch-k')).json();
       ok('pc-watch api: after back nothing repeats', r3.action === 'no' && sent.length === 0 && notes().length === 2);
       setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('read-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
+      ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('watch-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
       sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      const race = await Promise.all([wd('read-k'), wd('read-k')]);
+      const race = await Promise.all([wd('watch-k'), wd('watch-k')]);
       const rj = await Promise.all(race.map(x => x.json()));
       ok('pc-watch api: two callers at once still give ONE notice and one send', notes().length === 1 && rj.filter(x => x.action === 'send').length === 1, JSON.stringify(rj));
       // a real race: the second caller read the table BEFORE the first one inserted (stale read) -> the guarded insert refuses, no push, 'raced'
       { sent.length = 0; let stale = true; const sdb = { ...penv.DB, prepare: q => { const s0 = st(q); return /ORDER BY id DESC LIMIT 1/.test(q) && /pcwatch/.test(q) ? { first: async () => { if (stale) { stale = false; return null; } return s0.first(); } } : s0; } };
-        const rr = await (await wd('read-k', { ...penv, DB: sdb })).json();
+        const rr = await (await wd('watch-k', { ...penv, DB: sdb })).json();
         ok('pc-watch api: a stale read (another caller wrote first) -> the guarded insert writes nothing, no push, says raced', rr.raced === true && rr.action === 'no' && notes().length === 1 && sent.length === 0, JSON.stringify(rr)); }
       ok('pc-watch api: the pc-watch notices are plain notices (listed for the console page)', (await (await c('/notices', 'read-k')).json()).notices.some(n => n.project === 'pcwatch-silent'));
       sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('read-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1); }
+      ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('watch-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1); }
     // the service worker: one visible notification per push (browsers require it), tapping it opens the console
     { const vm = require('vm'), ev = {}, shown = [], opened = [], focused = [];
       const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };
