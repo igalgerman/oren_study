@@ -5459,6 +5459,7 @@ function quickBack(id,ms){const dd=dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.d
     /* every open step of the hidden kind goes, not only this one (a second story already in the path is swapped too) */
     for(let i=dd.t.length-1;i>=0;i--){if(dd.done[i]||kindOf(dd.t[i])!==k||/:/.test(dd.t[i]))continue;if(dd.t[i]!==id&&!dd.q.includes(dd.t[i]))dd.q.push(dd.t[i]);
       const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[i]=fitPick(dd.t.slice(0,i),alt);else{dd.t.splice(i,1);dd.done.splice(i,1);}}}
+  else if(id==='math'){dd.t.push(dd.t.splice(j,1)[0]);dd.done.push(dd.done.splice(j,1)[0]);}/* the journey's own math step is no mission: it only moves to the end (#3127) */
   else{/* #3182 one quick Back = a deferral: the step leaves today's path (another step takes its place) and joins q, so nothing offers it again today; a replay he picks himself (chosen) never gets here */
     dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
     const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x)&&!kindHidden(x));if(alt.length)dd.t[j]=fitPick(dd.t.slice(0,j),alt);else{dd.t.splice(j,1);dd.done.splice(j,1);}}

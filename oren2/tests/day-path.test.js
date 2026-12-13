@@ -599,7 +599,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const b4=await st833();
  ok('#833 back before the mission is finished goes home (phone gesture too), step not done',b4.home&&b4.n===1&&b4.d[0]===0,JSON.stringify(b4));
  { const q4=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t.includes(window.__a833),n:d.t.length};});/* #3127: the early leave moves the mission to the end of the path, it is not swapped out */
-  ok('#833 #3127 back in under 5 s keeps the mission, moved to the end',q4.t,JSON.stringify(q4)); }
+  ok('#833 #3182 back in under 5 s: the mission leaves the path (deferred for the day), the path keeps its length',!q4.t&&q4.n===2,JSON.stringify(q4)); }
  // the daily time limit still stops him: time is up -> continue does not start the next mission, the time-up screen comes
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,s=T.S();s.time=s.time||{};s.time[O.today()]=40*60;s.set.lim={daily:30,bed:0,today:null};});
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);const n0=await p.evaluate(()=>window.__started.length);
@@ -611,12 +611,13 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ids.forEach(id=>{T.ACT[id].run=back=>{window.__bk.push(back);};});T.S().daily={d:O.today(),t:ids.slice(),done:[0,0],claimed:0,ch:'plan',cr:[]};});
  await p.evaluate(()=>window.TAL_step(0));await p.evaluate(()=>window.__bk[0]());
  const q1=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t,q:d.q,id:window.__ids[0],id1:window.__ids[1],done:d.done};});
- ok('#3127 a mission left in under 5 s moves to the end of the path, not skipped, not done',q1.t[1]===q1.id&&q1.t[0]===q1.id1&&q1.done.every(x=>x===0)&&!(q1.q||[]).length,JSON.stringify(q1));
- { // fake clock: the first leave moved it, the second quick leave of the same kind hides the kind for the day
-  await p.evaluate(()=>{window.__off=0;window.TAL_step(1);});await p.evaluate(()=>window.__bk[window.__bk.length-1]());
-  const q3=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily,id=window.__ids[0];return {hidden:T.kindHidden(id),t:d.t.includes(id),pool:T.pathPool().includes(id),all:T.dailyPool().includes(id),next:d.t.map(x=>T.kindOf?T.kindOf(x):x),k:id};});
-  ok('#3127 two quick backs of one kind: the kind is hidden today and gone from the path and the path pool, but still in the full pool (something else)',q3.hidden&&!q3.t&&!q3.pool&&q3.all,JSON.stringify(q3));
-  ok('#3127 after a quick back the next Go offers a step of ANOTHER kind',q3.next.length>0&&q3.next.every(x=>x!==q3.k),JSON.stringify(q3)); }
+ ok('#3182 a mission left in under 5 s leaves today\'s path and joins the deferred list (not done, not coming back today)',!q1.t.includes(q1.id)&&q1.t.includes(q1.id1)&&q1.t.length===2&&q1.done.every(x=>x===0)&&(q1.q||[]).includes(q1.id),JSON.stringify(q1));
+ { // fake clock: two quick backs of one kind (two stories) hide the kind for the day
+  const q3=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,st=T.dailyPool().filter(x=>/^story-/.test(x)),o=T.dailyPool().filter(x=>!/^story-/.test(x));
+   const s1=st[0],s2=st[1];T.S().daily={d:O.today(),t:[s1,o[0],s2,o[1]],done:[0,0,0,0],claimed:0,ch:'plan',cr:[]};
+   T.quickBack(s1,1000);const mid=T.kindHidden(s1);T.quickBack(s2,1000);const d=T.S().daily;
+   return {mid,hidden:T.kindHidden(s1),t:d.t.some(x=>/^story-/.test(x)),pool:T.pathPool().some(x=>/^story-/.test(x)),all:T.dailyPool().some(x=>/^story-/.test(x)),k:s1};});
+  ok('#3127 two quick backs of one kind: the kind is hidden today and gone from the path and the path pool, but still in the full pool (something else)',!q3.mid&&q3.hidden&&!q3.t&&!q3.pool&&q3.all,JSON.stringify(q3)); }
  { // #3127 Acceptance 2: after two quick backs of a story the evening-stories building stays in "something else" and a story picked from there runs
   const r=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,got=[];const ids=Object.keys(T.ACT).filter(i=>/^story-/.test(i));ids.forEach(i=>{T.ACT[i].run=()=>got.push(i);});
    const d=T.S().daily;d.quickKinds=['story'];d.quickN={story:2};
