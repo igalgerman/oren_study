@@ -244,3 +244,19 @@ finally:
     _repos.GAME, R.CFG, _remote.os.path.isdir = _g0, _cfg0, _isdir; _remote.CFG = _cfg0
 assert "game=" in inspect.getsource(W.conflicts_tick) and "in_repo" in inspect.getsource(W.conflicts_tick)
 print("ok #1376 watchdog resolve in the GAME checkout")
+
+# #3808: a dirty PR that gets no resolve run says why, once per change of reason
+sk = {}
+C.decide([pr(7, "claude/github-issue-7-x", body="Fixes #7", comments=["VERDICT: FIX pre-check (no review was started): PR too big"])], set(), set(), {}, now=1000, skips=sk)
+assert "no review PASS" in sk["7"] and "FIX" in sk["7"], sk
+sk = {}
+C.decide([pr(8, "lane/8", comments=["VERDICT: PASS"])], set(), {8}, {"8": {"n": 8, "rounds": 1, "head": "a1", "told": False, "at": 1000}}, now=1500, skips=sk)
+assert "less than" in sk["8"], sk
+sk = {}; C.decide([pr(9, "claude/x", body="none", auto=True)], set(), set(), {}, now=1, skips=sk); assert "no issue number" in sk["9"], sk
+sk = {}; acts = C.decide([pr(10, "lane/10", comments=["VERDICT: PASS"])], set(), {10}, {}, now=1, skips=sk); assert acts and not sk   # started: no skip line
+_d = Path(tempfile.mkdtemp()); notes = []
+_prs = [pr(7, "claude/github-issue-7-x", body="Fixes #7", comments=["VERDICT: FIX too big"])]
+for _ in range(2): C.tick(set(), lambda ns: set(), lambda *a: "", lambda a: True, lambda t: None, _d / "conflicts.json", now=1000, read_prs=lambda: _prs, note=notes.append)
+assert len(notes) == 1 and "PR 7" in notes[0] and "no resolve run" in notes[0], notes          # one line, not one per tick
+assert json.loads((_d / "conflict_skips.json").read_text())["7"]
+print("ok #3808 skipped dirty PR names its reason")
