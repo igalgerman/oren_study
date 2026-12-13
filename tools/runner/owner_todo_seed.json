@@ -600,5 +600,18 @@
   ],
   "check": "pages-secret:CONSOLE_SUBSCRIBE_KEY",
   "kind": "step"
+ },
+ {
+  "slug": "dot-do-on",
+  "project": "infra",
+  "issue": 3321,
+  "title_he": "להפעיל ל-Dot את הפקודה DO (להתחיל עובד לבקשה שלך, עם תקרה יומית)",
+  "steps_he": [
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/3321_dot_powers.py --check",
+   "אם נראה בסדר: להריץ אותו בלי --check (מגבה את המתג לפני; ביטול: אותו סקריפט עם --undo)",
+   "בדיקה: ה-check מדפיס ON; ללחוץ עשיתי"
+  ],
+  "check": "dot-do-on",
+  "kind": "step"
  }
 ]
