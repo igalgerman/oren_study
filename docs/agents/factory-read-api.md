@@ -3,11 +3,11 @@
 Roy used to ask the inspector for status that the console and the journal already hold. He now reads it directly. **One route, one GET, read only.**
 
 ## How Roy reads it (Roy: start here)
-- URL: `https://oren-game.pages.dev/api/console/factory`
-- Header: `x-console-key: <the factory key>` (header only; a key in the URL is refused). The key is `FACTORY_READ_KEY`. The owner makes it with ONE ready script (`tools/owner_scripts/3445_factory_read_key.py`, to-do item in the owner list); it is shown once, to the owner's terminal, and goes into Roy's own tool settings. Never into Slack, GitHub or a file.
+- URL: `https://sw-factory.pages.dev/api/console/factory` (the console's own site, #3730)
+- Header: `x-console-key: <the factory key>` (header only; a key in the URL is refused). The key is `FACTORY_READ_KEY`. The owner makes it with ONE ready script (`tools/owner_scripts/3445_factory_read_key.py`, to-do item in the owner list): it replaces the key on the console's site, deploys the console (`console-deploy.yml`), checks it live and shows it once, on the owner's terminal. It goes into Roy's own tool settings. Never into Slack or GitHub; the only file that holds it is the owner's local `console.json` (`factory_key`).
 - A harmless sample (the `workers` part only):
   ```
-  curl -s -H "x-console-key: $FACTORY_READ_KEY" https://oren-game.pages.dev/api/console/factory | jq '.workers'
+  curl -s -H "x-console-key: $FACTORY_READ_KEY" https://sw-factory.pages.dev/api/console/factory | jq '.workers'
   ```
 - Filters for the events (all optional, any combination): `?hours=` (1 to 48, default 48), `?source=` (e.g. `runner`, `sos`), `?severity=` (`debug|info|warn|error|critical`), `?issue=` (an issue number). A bad value is 400.
 - Poll at most once a minute: the factory pushes new data about once a minute (the answer says when: `pushed_at`), and the server answers from a 60 s copy (header `x-factory-cache: hit`; the filters run on that copy, so changing them does not cost a new read). The database is shared with the game, so a faster poll gains nothing.
@@ -33,7 +33,7 @@ Out of scope: a forecast or ETA view.
 - 403 for a missing, wrong or revoked key, and for every key but this one and the owner's own console read key.
 
 ## Revoke
-`python3 tools/owner_scripts/3445_factory_read_key.py --revoke` deletes the secret and redeploys: the old key stops at once (rotate = `--revoke`, then run it again). `--check` changes nothing.
+`python3 tools/owner_scripts/3445_factory_read_key.py --revoke` deletes the secret and deploys the console again: the old key stops when that deployment is live (rotate = `--revoke`, then run it again). `--check` changes nothing.
 
 ## Under the hood
 `tools/console/console_part.js` (route `/api/console/factory`) answers from the rows the factory already pushes (`now`, `journal` = the shared journal read of #2761/#2760, `health`) and the question and to-do tables; nothing new is pushed per read. D1 budget: `factory_api_read` in `tools/runner/d1_budget.json` (at most one uncached read a minute: merge cards are looked up only for the shown questions). The `now` row carries each worker's lane and PR and the allowed count; the journal push covers 48 h (`journal_view.EVENTS_S`).
