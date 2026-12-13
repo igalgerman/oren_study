@@ -116,7 +116,7 @@ REQUIRED_LABELS = ["core", "pack", "review", "game", "infra", "manual", "canary"
 INFRA_ITEMS = [(("issues on" if n == "issues off" else n), p, (lambda d: d.get("has_issues") is True) if n == "issues off" else f, w) for n, p, f, w in ITEMS]
 
 def _commit_email_ok(repo):
-    """e-mail privacy proof without a secret: the newest commit's author and committer e-mail is a GitHub noreply address. None = unreadable (empty repo too)."""
+    """e-mail privacy proof without a secret (a stand-in: the account-level "keep my email private" setting cannot be read without a user token, so the newest commit's addresses are checked instead): the newest commit's author and committer e-mail is a GitHub noreply address. None = unreadable (empty repo too)."""
     d = _j(RUN(f"repos/{repo}/commits?per_page=1"))
     try: c = d[0]["commit"]; mails = [c["author"]["email"], c["committer"]["email"]]
     except Exception: return None
