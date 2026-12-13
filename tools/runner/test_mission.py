@@ -95,3 +95,64 @@ p = CN.payload("o/r", {}, "", False, "", mission=M.console_text())
 assert p["state"]["mission"].startswith("Alpha: 25%")
 assert CN.payload("o/r", {}, "", False, "")["state"]["mission"] == ""
 print("test_mission ok")
+
+# ---------- #3957: sub-project tags ----------
+import json, scrub
+A = M.areas(_cfg)
+assert list(A) == ["console", "panel", "3-repos", "factory", "dot", "credit", "game"], A
+assert M.areas({}) == {}
+for title, paths, project, want in [
+        ("Console: ask the AI about a card", (), "infra", "console"), ("herdr panel: tile text overflows", (), "infra", "panel"),
+        ("Three repos: cutover step T3", (), "infra", "3-repos"), ("Dot digest misses a line", (), "infra", "dot"), ("Slack flag is lost", (), "infra", "dot"),
+        ("API credit line shows zero", (), "infra", "credit"), ("Lane start fails after a merge", (), "infra", "factory"), ("Watchdog step budget too low", (), "infra", "factory"),
+        ("Parent panel: bigger font", (), "infra", "game"), ("Make the chess lesson easier", (), "infra", "game"), ("Something else", (), "infra", "factory"),
+        ("Something else", (), "game", "game"), ("Something else", ("tools/console/console_page.html",), "infra", "console"),
+        ("Something else", ("tools\\herdr\\factory-board\\board.js",), "infra", "panel")]:
+    assert M.area_for(title, paths, known=A, project=project) == want, (title, paths, M.area_for(title, paths, known=A, project=project))
+assert M.area_for("console thing", labels=["P1", "area:dot"], known=A) == "dot"
+assert M.with_area(["P2"], "Console: x", known=A) == ["P2", "area:console"] and M.with_area(["area:game"], "Console: x", known=A) == ["area:game"]
+for bad in (["area:nope"], ["area:dot", "area:game"]):
+    try: M.with_area(bad, "x", known=A)
+    except ValueError: pass
+    else: raise AssertionError(f"accepted {bad}")
+
+# every automatic filer's create command gets exactly one tag, in each of the three shapes; nothing else changes
+R = {"o/r"}
+def tag(cmd, input=None): return M.tag_cmd(cmd, input, known=A, repos=R)
+assert tag(["gh", "issue", "create", "--repo", "o/r", "--title", "Canary: step 'x' of the flow is broken", "--label", "P0,needs-orchestrator", "--body", "b"])[0][-2:] == ["--label", "area:factory"]
+assert tag(["gh", "issue", "create", "--title=Dot is silent"])[0][-2:] == ["--label", "area:dot"]
+assert tag(["gh", "api", "-X", "POST", "repos/o/r/issues", "-f", "title=Health: T3 red", "-f", "labels[]=P1"])[0][-2:] == ["-f", "labels[]=area:factory"]
+got = json.loads(tag(["gh", "api", "repos/o/r/issues", "--input", "-"], json.dumps({"title": "Console down"}))[1]); assert got["labels"] == ["area:console"], got
+for same in (["gh", "issue", "create", "--title", "x", "--label", "area:game"], ["gh", "issue", "create", "--title", "x", "--label", "a,area:dot"],
+             ["gh", "issue", "create", "--repo", "other/repo", "--title", "x"], ["gh", "issue", "comment", "5", "--body", "b"], ["gh", "pr", "create", "--title", "x"],
+             ["gh", "api", "-X", "POST", "repos/o/r/issues/5/comments", "-f", "body=b"], ["gh", "api", "repos/o/r/issues?state=open"],
+             ["gh", "api", "-X", "PATCH", "repos/o/r/issues/5", "-f", "title=x"]):
+    assert tag(same)[0] == same, (same, tag(same)[0])
+assert M.tag_cmd(["gh", "issue", "create", "--title", "x"], known={})[0] == ["gh", "issue", "create", "--title", "x"]
+# the one door of every gh write applies it (scrub_cmd), with or without a kid name to scrub
+import projects as P
+out = scrub.scrub_cmd(["gh", "issue", "create", "--repo", P.repo_for("infra"), "--title", "herdr panel is blank"], ns=[])[0]
+assert out[-2:] == ["--label", "area:panel"], out
+
+# counts per tag: open / in work / waiting / blocked / done 24 h and 7 d; the untagged row only when an open issue has none
+def ti(n, labels, t=None): return {**op(n, labels), "title": f"T{n}", **({"closedAt": iso(t)} if t else {})}
+gc = {"ts": NOW, "open": [ti(1, ["area:dot"]), ti(2, ["area:dot"]), ti(3, ["area:dot"]), ti(4, ["area:dot"]), ti(5, ["area:game", "area:dot"]), ti(6, ["P1"]), ti(7, ["area:nope"])],
+      "closed": [ti(10, ["area:dot"], NOW - 3600), ti(11, ["area:dot"], NOW - 3 * 86400), ti(12, ["area:dot"], NOW - 9 * 86400), ti(13, [], NOW - 60)], "closed_total": 4}
+led = M.done_ledger(None, gc, NOW, A); assert led["since"] == 0 and set(led["closed"]) == {"10", "11", "13"}, led
+rows = M.area_rows(gc, {1: "working", 2: "waits_for_you", 3: "blocked", 4: "parked"}, led, NOW, A, {"dot": [1, 6]})
+by = {r["key"]: r for r in rows["rows"]}
+assert list(by) == [*A, "none"] and not rows["partial"], by
+assert [by["dot"][k] for k in ("open", "working", "waits", "blocked", "done_24h", "done_7d")] == [5, 1, 1, 1, 1, 2], by["dot"]
+assert by["game"]["open"] == 0 and by["dot"]["goal"] == [1, 6] and [x["n"] for x in by["dot"]["items"]] == [1, 2, 3, 4, 5], "two tags: counted once, under the first of the list"
+assert by["none"]["open"] == 2 and by["none"]["done_24h"] == 1 and by["console"]["open"] == 0
+clean = M.area_rows({**gc, "open": gc["open"][:4]}, {}, led, NOW, A); assert [r["key"] for r in clean["rows"]] == list(A), "no untagged row when the count is 0"
+# the cache reaches only a few days back: the week is partial until the ledger has covered it, and it keeps what the cache drops
+short = {"ts": NOW, "open": [], "closed": [ti(20, ["area:dot"], NOW - 2 * 86400)], "closed_total": 900}
+l1 = M.done_ledger(None, short, NOW, A); assert l1["since"] == NOW - 2 * 86400 and M.area_rows(short, {}, l1, NOW, A)["partial"]
+later = {"ts": NOW + 3600, "open": [], "closed": [ti(21, ["area:dot"], NOW + 1800), ti(20, ["area:dot"], NOW - 2 * 86400)], "closed_total": 901}
+later["closed"] = later["closed"][:1] + [ti(22, [], NOW - 3600)]
+l2 = M.done_ledger(l1, later, NOW + 3600, A); assert set(l2["closed"]) == {"20", "21", "22"} and l2["since"] == l1["since"], l2
+gap = M.done_ledger(l1, {"ts": NOW + 86400, "open": [], "closed": [ti(30, [], NOW + 80000)], "closed_total": 900}, NOW + 86400, A); assert gap["since"] == NOW + 80000, "a gap restarts the window"
+assert "30" not in M.done_ledger(gap, {"ts": NOW, "open": [op(30, [])], "closed": [], "closed_total": 9}, NOW + 86400, A)["closed"], "a reopened issue is not done"
+assert M.area_goals({}, NOW, _cfg) == {"credit": [0, 3], "3-repos": [0, 6], "dot": [0, 6]}
+print("test_mission tags ok")

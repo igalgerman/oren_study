@@ -24,6 +24,10 @@ Every ticket also gets exactly one lane label, so parallel sessions don't collid
 | `pack` | Only inside one pack file + its own test. Many can run in parallel. |
 | `review` | Read-only check (content, clutter, screenshots). Produces a report, no code. |
 
+## Area labels (sub-project tags, #3957)
+
+Every issue gets exactly one `area:<key>` label. The list is ONE config value, `[mission.areas]` in `tools/runner/config.toml`: `area:console`, `area:panel` (herdr panel), `area:3-repos`, `area:factory` (runner, merge, lanes), `area:dot` (Dot and Slack), `area:credit` (usage and credit), `area:game`. The inbox sets it at intake; `tools/file.py` (`--area`) and every automatic filer set one by themselves (from the paths and the title, `mission.area_for`): fix a wrong one by swapping the label. The herdr panel shows one row per tag at its end; open issues with no tag show in an "untagged" row.
+
 ## Routing labels (runner)
 
 | Label | Who acts | Set when |
