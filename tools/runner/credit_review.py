@@ -16,7 +16,7 @@ Rules (issue #1460 Acceptance):
   caller runs the review the normal way. After `retry_minutes` ONE new try is made, so a later grant starts the lane again by itself.
 - A key that is expired, revoked or invalid (authentication error, or past config `key_expires`) is NOT the credit case: the review runs the normal
   way on the plan, the lane stays off until the key file changes, and ONE owner alert says the key needs renewing (a different text from "credit used up", which sends none).
-- Budget limit per run (`max_budget_usd`); one ledger line per run in `.runs/credit_review_ledger.jsonl`.
+- Budget limit per run (`max_budget_usd`); one ledger line per run in `.runs/credit_review_ledger.jsonl` (`compare` writes one line per compared PR, flagged compare=true).
 Run the tests: python3 tools/runner/test_credit_review.py"""
 import asyncio, json, os, re, sys, time
 import credit_cap, pace
