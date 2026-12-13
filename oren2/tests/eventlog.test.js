@@ -171,6 +171,14 @@ function fakeD1() {
     ok('#1455 summary skips the automated session by default (1 session, 1 question)', d0.sessions === 1 && d0.questions === 1, JSON.stringify([d0.sessions, d0.questions]));
     ok('#1455 summary with all=1 counts it too', d1.sessions === 2 && d1.questions === 3, JSON.stringify([d1.sessions, d1.questions]));
     ok('#1455 the raw log keeps the automated session, with its mark', (rw.ev || []).length === 3 && (rw.ev.find(e => e.k === 'ss') || {}).auto === 1, JSON.stringify(rw.ev));
+    // #3895 an adult try-out session (ad:1 on any event) or a bot:1 session is left out of the summary unless all=1, like auto:1 (#3388)
+    D1.db.exec('DELETE FROM evlog');
+    await post({ fam, sid: 'real0002', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'tablet' }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'r1' }] });
+    await post({ fam, sid: 'adlt0001', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'tablet' }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'a1', ad: 1 }] });
+    await post({ fam, sid: 'bot00001', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'tablet' }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'b1', bot: 1 }] });
+    const e0 = ((await (await f('/api/log/summary?days=1', H)).json()).days || [])[0] || {}, e1 = ((await (await f('/api/log/summary?days=1&all=1', H)).json()).days || [])[0] || {};
+    ok('#3895 summary skips adult (ad:1) and bot (bot:1) sessions by default', e0.sessions === 1 && e0.questions === 1, JSON.stringify([e0.sessions, e0.questions]));
+    ok('#3895 summary with all=1 counts them too', e1.sessions === 3 && e1.questions === 3, JSON.stringify([e1.sessions, e1.questions]));
     D1.db.exec('DELETE FROM evlog'); }
   // #612: a save failure on the kid's device (sync, kid 1) comes back with the save (x-sync-fail), so the parent's panel can say "no update since"
   { await f('/api/save/' + fam, { method: 'PUT', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ v: 4, upT: t0 }) });
@@ -755,7 +763,10 @@ function fakeD1() {
     const cA = await b.newContext(L.VIEWPORT); await cA.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.TAL_noHome = true; window.__ssWait = 100; try { sessionStorage.setItem('oren4-adult', '1'); } catch (e) {} });
     const pA = await cA.newPage(); await pA.goto(BASE + '/'); await pA.waitForFunction(() => window.OREN && window.OREN.evBuf().some(e => e.k === 'ss'), null, { timeout: 20000 });
     const ssA = await pA.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'ss').map(e => e.ad)); ok('#3388 the session start carries the adult mark while the switch is on', JSON.stringify(ssA) === '[1]', JSON.stringify(ssA));
+    await p.evaluate(() => { const sw = document.querySelector('#parAdult'); if (sw && !window.OREN.adultOn()) sw.click(); }); /* #3895 the switch is ON in p before pB opens */
+    const onP = await p.evaluate(() => window.OREN.adultOn());
     const pB = await ctx.newPage(); await pB.goto(BASE + '/'); await pB.waitForFunction(() => window.OREN, null, { timeout: 20000 });
+    ok('#3895 the switch is on in the first tab', onP === true);
     ok('#3388 the switch turns itself off in a new tab (tab closed)', await pB.evaluate(() => !window.OREN.adultOn() && !window.OREN.evBuf().some(e => e.ad))); await pA.close(); await cA.close(); await pB.close(); }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
