@@ -357,18 +357,31 @@ T3 = [5, 15]
 # Empty = the initial numbers of docs/design/1069-game-health.md. Tune after 14 days of history: `python3 tools/game_health.py --calibrate` prints each metric's p75/p95 (private output).
 # The orchestrator tunes inside the bounds (one PR); a check with too little data is grey, never red.
 
+[mission.areas]
+# #3957 sub-project tags, the ONE list: every issue gets exactly one label `area:<key>`; the value is the name on the herdr panel. Panel order.
+console = "קונסולה"
+panel = "הלוח (herdr)"
+3-repos = "3 המאגרים"
+factory = "המפעל"
+dot = "Dot ו-Slack"
+credit = "שימוש וקרדיט"
+game = "המשחק"
+
 [mission.topics.credit]
+area = "credit"
 # #2021 owner topics for mission.py (stall step + progress lines): per topic its step issues; add or drop a number here, nothing else.
 name = "Credit lane"
 issues = [1988, 2005, 2006]
 owner = "orchestrator"
 
 [mission.topics.repos]
+area = "3-repos"
 name = "3 repos"
 issues = [796, 797, 1636, 1637, 2011, 2012]
 owner = "orchestrator"
 
 [mission.topics.dot-slack]
+area = "dot"
 name = "Dot and Slack"
 issues = [1963, 1982, 2008, 2010, 2013, 2014]
 owner = "orchestrator"
