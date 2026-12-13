@@ -42,7 +42,7 @@ def data():
     gh = D.B._src(R.RUNS, "gh_cache.json", now, max_age=D.B.LOOP_STALE_S)
     body = D.payload(ghcache.REPO, D.build(R.RUNS, now, b, gh, todos, ledger))
     waits = owner_wait.compute(rows or [], req.get("cards") or [], owner_wait._read(R.RUNS / "gh_cache.json"), stats.read_events(R.RUNS / stats.LOG.name),
-                               owner_wait._read(R.RUNS / owner_wait.FILE), now, ghcache.REPO)      # compute only: nothing is saved
+                               owner_wait._read(R.RUNS / owner_wait.FILE), now, ghcache.REPO, prev=owner_wait.saved(R.RUNS))      # compute only: nothing is saved; another repo's issue keeps the last list's line
     sys.stdout.write(json.dumps({"day": body, "waits": {v["repo"] + "|" + k: {"on": v["on"], "when": v["when"]} for k, v in waits.items()}}, ensure_ascii=False))
 
 def serve(port, runs):
