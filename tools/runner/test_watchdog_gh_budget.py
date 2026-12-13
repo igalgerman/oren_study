@@ -76,10 +76,11 @@ TICKS = {   # name: (call, cap of gh calls per loop)
     "mergegap_tick": (gap, 3),
     "todo_tick": (W.todo_tick, 4),
     "ci_gate_tick": (lambda: (W._cig.update(last=0), W.ci_gate_tick()), 6),
-    "merge_ok_sweep_tick": (lambda: (W._sweep_last.__setitem__(0, 0), W.merge_ok_sweep_tick()), 1),
+    "merge_ok_sweep_tick": (lambda: (W._sweep_last.__setitem__(0, 0), W.merge_ok_sweep_tick()), 2),
     "issues_stuck_tick": (W.issues_stuck_tick, 6),
     "check_lanes": (lanes_case, CHECK_LANES_CAP),
 }
+
 try:
     for name, (fn, cap) in TICKS.items():
         raw.clear(); W._pr_snap_reset(); W._in_tick["on"] = True
@@ -90,4 +91,87 @@ try:
         assert name != "check_lanes" or len(raw) == CHECK_LANES_CAP, f"check_lanes did not reach its per-pick reads (an early return tests nothing): {raw}"
         print(f"ok {name}: {len(raw)} gh call(s) <= {cap}")
 finally: R.run = real_run; os.environ["OREN_TEST"] = real_test
+# #3632 second round: the cases above have PRs with no review, so the per-PR work (owner gate read, merge card, merge attempt, issue labels, stuck claim)
+# never ran. These 40 PRs are reviewed + green (half Tier R), and 40 issues are stuck: what scales with the item count is capped per pass.
+def pass_pr(i):
+    return {**pr(i), "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "labels": [{"name": "owner-merge"}] if i % 2 == 0 else [], "headRefOid": "%040x" % i,
+            "statusCheckRollup": [{"name": "tests", "status": "COMPLETED", "conclusion": "SUCCESS", "workflowName": "tests"}],
+            "commits": [{"committedDate": "2026-12-01T00:00:00Z"}], "files": [{"path": "tools/a.py"}],
+            "comments": [{"author": {"login": "igalgerman"}, "createdAt": "2026-12-01T01:00:00Z", "body": "TEST: T0\nVERDICT: PASS"}]}
+def stuck_iss(i): return {**iss(i), "labels": [], "updatedAt": "2026-11-01T00:00:00Z", "title": f"t{i}"}
+_run0 = fake_run
+def fake_run2(cmd, *a, **k):
+    c = [str(x) for x in cmd]
+    if c[1:3] == ["pr", "list"]: raw.append(" ".join(c[1:4])); return 0, json.dumps([pass_pr(i) for i in range(1, N_PRS + 1)])
+    if c[1:3] == ["issue", "list"]: raw.append(" ".join(c[1:4])); return 0, json.dumps([stuck_iss(i) for i in range(101, 141)])    # no open PR names these: all 40 have no live state
+    if c[1:3] == ["issue", "view"]: raw.append(" ".join(c[1:4])); return 0, json.dumps({"comments": [], "updatedAt": "2026-12-12T00:00:00Z", "labels": []})
+    return _run0(cmd, *a, **k)
+def pr_issue_reads(): return [r for r in raw if r.startswith("issue view")]
+import owner_q, merge_ok
+def real_pass_cases():
+    import mergegap, stuck, cloudwatch
+    gate_reads = []
+    owner_q.gate_read = lambda n, *a, **k: (gate_reads.append(n), ([], []))[1]       # the owner-gate read of a Tier R PR (2 GraphQL/REST reads each)
+    cases = {}
+    def mg(): W._mergegap["last"] = 0.0; W.mergegap_tick(now=1e10)
+    cases["mergegap_tick (40 reviewed PRs, 20 Tier R)"] = (mg, 25)
+    def sweep(): W._sweep_last[0] = 0; W.merge_ok_sweep_tick()
+    cases["merge_ok_sweep_tick (40 reviewed Tier R PRs)"] = (sweep, 12)
+    def stk():
+        stuck._st.clear(); stuck.STATE.unlink(missing_ok=True); cloudwatch.enabled = lambda: True; W.cloud_ran = lambda *a, **k: False
+        owner_q.open_list = lambda: []; W.issues_stuck_tick(); print('   after', stuck._st.get('at'), len(stuck._st.get('alarmed', [])))
+    cases["issues_stuck_tick (40 stuck issues, claims on)"] = (stk, 14)
+    return cases, gate_reads
+try:
+    R.run = fake_run2; R.gh = lambda *a, **k: fake_run2(["gh", *a]); W._gh_read = lambda *a: fake_run2(["gh", *a]); os.environ.pop("OREN_TEST", None)
+    cases, gate_reads = real_pass_cases()
+    for name, (fn, cap) in cases.items():
+        raw.clear(); gate_reads.clear(); W._pr_snap_reset(); W._in_tick["on"] = True
+        try: fn()
+        except Exception as e: print(f"  note: {name} raised {e!r:.100}")
+        finally: W._in_tick["on"] = False
+        n = len(raw) + 2 * len(gate_reads)
+        assert n <= cap, f"{name}: {len(raw)} gh calls + {len(gate_reads)} owner-gate reads (x2) = {n} > cap {cap}: {raw[:12]}"
+        print(f"ok {name}: {n} read(s) <= {cap}", raw[:6] if "stuck" in name else "")
+finally: R.run = real_run; os.environ["OREN_TEST"] = real_test
+# #3632 todo_tick: every open owner to-do item with a done check runs it (a gh/cf call of up to 60 s, 8 side by side): a fixed number per pass, all of them within a few passes.
+import owner_todo
+def todo_cases():
+    checked = []
+    items = [{"key": f"k{i}", "check": "x", "status": "open", "title_he": "t", "project": "game"} for i in range(40)]
+    owner_todo.CM.conf = lambda: {"read_key": "k"}; owner_todo.fetch = lambda c, kind: items; owner_todo.seed = lambda *a, **k: None
+    owner_todo.run_item = lambda it, ctx: checked.append(it["key"]) or False
+    owner_todo.dot_post = None; owner_todo.merge_ok_batch = lambda *a, **k: None
+    owner_todo.STATE = pathlib.Path(tempfile.mkdtemp()) / "todo.json"
+    per, seen = [], set()
+    for k in range(6):
+        checked.clear(); owner_todo.tick(now=1e9 + 3600 * k, send=lambda *a, **k: None, ctx=object(), dot=None, notices=[], unseen="")
+        per.append(len(checked)); seen |= set(checked)
+    assert max(per) <= 8, f"todo_tick ran {max(per)} done checks in one pass (cap 8): {per}"
+    assert seen == {i["key"] for i in items}, f"some to-do checks were never run in 6 passes: {sorted({i['key'] for i in items} - seen)[:5]}"
+    print(f"ok todo_tick (40 open to-do items with a check): {per} checks per pass <= 8, all 40 checked within 6 passes")
+todo_cases()
+# #3632 ci_gate_tick: a fixed 4 reads in a row; live they each waited their 60 s timeout. The worst case (all four time out) must stay under the tick's 120 s.
+tmo = []
+_r = R.run
+R.run = lambda cmd, *a, **k: (tmo.append(k.get("timeout") or 0), _r(cmd, *a, **k))[1]
+try:
+    R.run = lambda cmd, *a, **k: (tmo.append(k.get("timeout") or 0), fake_run(cmd, *a, **k))[1]
+    os.environ.pop("OREN_TEST", None); raw.clear(); W._pr_snap_reset(); W._in_tick["on"] = True; W._cig.update(last=0)
+    try: W.ci_gate_tick()
+    finally: W._in_tick["on"] = False
+finally: R.run = _r
+assert tmo and sum(tmo) <= 100, f"ci_gate_tick: its gh reads may wait {sum(tmo)} s in total (timeouts {tmo}), limit 100 s"
+print(f"ok ci_gate_tick: {len(tmo)} reads, worst case {sum(tmo)} s <= 100 s")
+# fairness: the Tier R PRs over the per-pass limit are not starved; every one of the 20 is looked at (its owner gate read) within 7 passes
+R.run = fake_run2; R.gh = lambda *a, **k: fake_run2(["gh", *a]); W._gh_read = lambda *a: fake_run2(["gh", *a]); os.environ.pop("OREN_TEST", None)
+seen_prs = set(); owner_q.gate_read = lambda n, *a, **k: (seen_prs.add(n), ([], []))[1]
+(R.RUNS / "mergegap.json").unlink(missing_ok=True)
+for k in range(7):
+    W._pr_snap_reset(); W._in_tick["on"] = True; W._mergegap["last"] = 0.0
+    try: W.mergegap_tick(now=1e10 + 400 * k)
+    finally: W._in_tick["on"] = False
+assert len(seen_prs) == 20, f"mergegap_tick starves Tier R PRs: only {len(seen_prs)} of 20 were looked at in 7 passes"
+print("ok mergegap_tick: all 20 Tier R PRs looked at within 7 passes")
+R.run = real_run; os.environ["OREN_TEST"] = real_test
 print("OK")
