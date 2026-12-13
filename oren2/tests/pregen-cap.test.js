@@ -1,3 +1,4 @@
+// clock-ok: the month/day compared are read from the same real clock the tool under test reads
 // #3903: a pregen run that stops on the monthly voice cap is not silently green: ONE alarm per month.
 // The site is a stub (local http server); upload() runs in a child with HOME = a temp dir, so the real ~/.cache is never touched.
 const path = require('path'), fs = require('fs'), os = require('os'), http = require('http'), cp = require('child_process');
