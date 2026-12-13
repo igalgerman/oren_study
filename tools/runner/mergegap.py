@@ -199,6 +199,12 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
             where = "the card is on the owner's list" if op else "no open card for this head could be confirmed on the owner's list: the orchestrator checks it" if op is None else "no open card for this head: the orchestrator reissues it"
             alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): Tier R PR #{r['pr']} is green with PASS for {wait_min // 60}+ h and " + ("the Opus approver approved it, yet it is not merged (look at the merge refusal above)." if ok else f"still has no owner merge-OK ({where})."))
 
+def budget_cut(line):
+    """#3632: True when the merge did not run because the watchdog step's time budget ran out (a gh call skipped or cut by it, or no time left
+    now): that is no refusal of the PR; the next pass tries the same head again."""
+    left = R.ghcache.quick_left()
+    return bool(re.search(r"quick budget spent|no time left for GitHub|step was abandoned", line or "")) or (left is not None and left < 1)
+
 def owner_refusal(line):
     """Pure (#2855): True when the merge guard's refusal only means the owner's merge-OK is missing (a Tier R label from the PR, its issue or
     its paths, or the CLOSED owner gate of its issue). Anything else (draft, blocked, gate path, unreadable, race) alarms as before."""
@@ -240,7 +246,8 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
         if where == "actions" and not r["auto"]: name("the merge workflow (merge-in-Actions) has not merged it; open its latest run for the REFUSED line."); continue
         if r["auto"]: name("GitHub auto-merge is armed but the PR is still open (look at its merge state, e.g. a required review or a stale branch)."); continue
         code, line = merge(str(r["pr"]))
-        if code and owner_refusal(line):                                          # #2855: only the owner's merge-OK is missing: the Tier R path, no alarm
+        if code and budget_cut(line): continue                                     # #3632: the step's time ran out before the merge: no refusal, no alarm, the next pass tries again
+        if code and owner_refusal(line):                                         # #2855: only the owner's merge-OK is missing: the Tier R path, no alarm
             tier_r_step([{**r, "held": "tier-r"}], state, merge, alarm, now, card, gate)
         elif code: refused[k] = line; name(f"the merge guard / GitHub refused it: {line.strip()[:300]}")
     _write_snapshot(path, now, snapshot(prs, issue_labels, refused))              # #3448 (after the pass: a refusal of this tick is in it)

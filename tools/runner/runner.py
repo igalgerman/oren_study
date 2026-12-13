@@ -3545,7 +3545,8 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     def raw(env_=e):
         if cap and is_gh and ghcache._TICK.gh_down: return 124, "skipped: gh timed out earlier in this watchdog tick"
         if cap and is_gh and time.time() < OUTAGE["until"]: return 124, "skipped: GitHub is failing (timeout or 502/503/504), tick calls wait for it to recover"
-        left = ghcache.quick_left() if is_gh else None   # #469: owner questions: every gh wait ends within quick()'s budget
+        soft_write = getattr(ghcache._TICK, "soft", False) and ghcache.is_write(cmd)   # #3632: a step's soft budget is for reads only: a merge/comment write is not cut by it (the abandon limit still holds)
+        left = ghcache.quick_left() if is_gh and not soft_write else None   # #469: owner questions: every gh wait ends within quick()'s budget
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(timeout or left, left) if left is not None else timeout
         def one(cmd_):
@@ -3556,6 +3557,8 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
                 p = subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
                                    encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
             except subprocess.TimeoutExpired:
+                if getattr(ghcache._TICK, "soft", False) and left is not None and (not timeout or left < timeout):   # #3632 (only steps with a soft budget): cut by the quick()/step budget, not by GitHub: a quiet skip, no gh_down, no OUTAGE
+                    return 124, "skipped: quick budget spent"
                 if not cap and left is None: raise
                 if is_gh and cap: ghcache._TICK.gh_down = True; OUTAGE["until"] = time.time() + OUTAGE_S
                 return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd_))[:120]}"

@@ -81,6 +81,18 @@ acts, calls, alarms, _ = run_tick([pr(1)], merge_rc={1: (1, "REFUSED: PR #1: tou
 assert alarms == [] and calls == [], (calls, alarms)                                      # same head: not asked again, no repeat
 acts, calls, alarms, _ = run_tick([pr(1, head="b" * 40)], merge_rc={1: (1, "REFUSED: again")}, state=True)
 assert len(alarms) == 1                                                                   # a new head is a new alarm
+# #3632: the step's soft time budget cut the merge (a skipped gh call): no refusal, no MERGE-GAP alarm, no told -> the next pass merges the same head
+for cut in ("skipped: quick budget spent", "skipped: no time left for GitHub (quick budget spent)", "REFUSED: PR #1: cannot read the head commit"):
+    if not cut.startswith("skipped"):
+        q = MG.R.ghcache.quick(0); q.__enter__()                                      # the budget is gone: an unreadable head is a cut, not a refusal
+    try: acts, calls, alarms, path = run_tick([pr(1)], merge_rc={1: (124 if cut.startswith("skipped") else 1, cut)})
+    finally:
+        if not cut.startswith("skipped"): q.__exit__()
+    assert calls == ["1"] and alarms == [], (cut, calls, alarms)
+    assert json.loads(path.read_text(encoding="utf-8")).get("1", {}).get("told") is not True, path.read_text()
+    acts, calls, alarms, _ = run_tick([pr(1)], state=True)
+    assert calls == ["1"] and alarms == [], (cut, calls, alarms)                          # retried on the next pass and merged
+print("ok #3632 a budget-cut merge is retried, no alarm")
 # held PRs: named, never merged by the sweep (tier-r, tester, usage/blocked)
 acts, calls, alarms, _ = run_tick([pr(1, labels=["owner-merge"]), pr(2, level="T2", files=("oren2/a.js",))], issues=[(3, ["blocked"])])
 assert calls == [] and len(alarms) == 1 and "tester" in alarms[0][2], (calls, alarms)     # #2132: Tier R is not named at 30 min any more (own step below)
