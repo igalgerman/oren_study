@@ -160,7 +160,7 @@ def area_of(labels, known):
 _PATHS = (("game", r"(^|/)oren2?/"), ("panel", r"tools/(herdr|mods)/"), ("console", r"tools/console/"), ("3-repos", r"tools/split/|three-repos"),
           ("dot", r"tools/runner/(test_)?(dot|slack)_"), ("credit", r"tools/runner/(test_)?(credit|api_credit|usage)"))
 _WORDS = (("game", r"oren2|parent (panel|screen|dashboard)"), ("panel", r"herdr|factory[- ]board|\bpanel\b|פאנל"), ("console", r"\bconsole|קונסול"),
-          ("3-repos", r"\b(3|three)[- ]repos?\b|cutover|sw-factory|repo split"), ("dot", r"\bdot(\b|_)|slack"), ("credit", r"credit|\busage\b|quota|(week|token)(ly)? budget|קרדיט"),
+          ("3-repos", r"\b(3|three)[- ]repos?\b|cutover|repo split"), ("dot", r"\bdot(\b|_)|slack"), ("credit", r"credit|\busage\b|quota|(week|token)(ly)? budget|קרדיט"),
           ("factory", r"runner|merg|\blanes?\b|watchdog|governor|canary|\bci\b|worktree|orchestrator|inspector|executor|inbox|observer|retro|handoff|health"),
           ("game", r"\bgame|\bkid\b|arcade|chess|story|lesson|quiz|nikud|משחק"))
 
