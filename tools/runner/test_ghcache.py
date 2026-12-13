@@ -1352,3 +1352,15 @@ G.call(["gh", "api", "graphql", "-f", "query=x"], lambda: (1, _body + "\ngh: API
 assert G.is_limited("app", NOW + 51), "a real refusal with data and a stderr tail marks"
 G.LIMITED.unlink(missing_ok=True); _B34.level = _lvl34
 print("ok #3834 rate limit is read from errors and stderr only when the answer carries data")
+
+# ---------- #3834 fix round: --paginate pages joined; the game PR fragment is lighter than the infra one ----------
+_pg = json.dumps([{"number": 1, "body": "about the rate limit"}]) + json.dumps([{"number": 2, "body": "secondary rate limit text"}])
+assert not G.refused(_pg), "joined pages: later pages are data too, not a stderr tail"
+assert G.refused(_pg + "\ngh: API rate limit already exceeded"), "joined pages + a real refusal in the stderr tail still count"
+_g, _i = G._GAME_Q, G._PRS
+assert "first:100,orderBy:{field:UPDATED_AT" not in _g.split("refs(")[0], "the game PR fragment asks for fewer than 100 PRs"
+assert "files(first:20)" in _g and "comments(last:5)" in _g and "files(first:50)" not in _g, "...with fewer files and comments per PR"
+assert "files(first:50)" in G._Q and f"first:{G.GAME_PRS}" in _g, "the infra fragment is unchanged; the page size is one constant"
+_gnodes = [{"number": n, "state": "OPEN", "title": "t", "files": {"totalCount": 30, "nodes": [{"path": "a"}] * 20}} for n in range(G.GAME_PRS)]
+_c = G._flat(_gnodes[0]); assert _c["files_cut"], "more files than cached -> files_cut -> a real read"
+print("ok #3834 lighter game PR fragment, paginated pages are data")
