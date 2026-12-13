@@ -2937,6 +2937,11 @@ def resume_of(info):
     step = resume_step(info.get("mergeable", ""), info.get("verdict", ""))
     t = info.get("test", "")
     if step == "merge" and tester.parse_result(t)[0] == "fail": return "fix", tester.fail_red(t)
+    if step == "review" and info.get("pr") and info.get("sha"):      # #3494: this exact head already has a review PASS in the log: no second review (a new head is still reviewed)
+        try:
+            import review_log; k = review_log.pass_on_head(info["pr"], info["sha"], RUNS)
+            if k: return "merge", "VERDICT: PASS-NOTES" if k == "notes" else "VERDICT: PASS"
+        except Exception: pass
     return step, info.get("verdict", "")
 
 def fix_resume(red0, info):

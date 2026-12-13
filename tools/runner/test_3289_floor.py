@@ -4,12 +4,14 @@ Run: python3 tools/runner/test_3289_floor.py (CI only)"""
 import os, tempfile; RUNS = tempfile.mkdtemp(prefix="runs-3289-"); os.environ["RUNNER_RUNS"] = RUNS; os.environ["OREN_TEST"] = "1"
 import fakegh; fakegh.install()
 import sys, json, time; sys.argv.append("--dry-run")
+CLOCK = [1_800_000_000.0]      # #3560: code that reads time.time() itself (not the `now` it is given) sees the same pinned clock
+time.time = lambda: CLOCK[0]
 import runner as r
 import gov_rules as G
 import watchdog as W
 
 H = 3600
-now = time.time()
+now = CLOCK[0]      # #3560: a fixed clock (a Friday, 08:00 UTC): the test no longer depends on the hour it runs; section 6 walks every hour of every weekday
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 def reset_runs():
     for f in ("usage.json", "usage_hist.jsonl", "governor.json", "override.json", "gov_rules.json", "pace.json"): (r.RUNS / f).unlink(missing_ok=True)
@@ -20,7 +22,7 @@ r.credit_step = lambda gv, *a, **k: gv
 r.tell_orchestrator = r.log_line = lambda *a, **k: None
 
 # a day whose budget is used up (room <= 0): today's use is above the soft limit
-def used_up_pass(ready, waiting=None):
+def used_up_pass(ready, waiting=None, now=now):
     reset_runs()
     reset = now + 3.5 * 86400      # day start = 12 h ago (not exactly now: float rounding made the pace day flip, so the test failed at some times of day)
     (r.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": 60.0, "at": iso(now - 30), "week_reset": iso(reset)}))
@@ -68,4 +70,15 @@ assert not W.gov_stale({**fresh, "pace_brake": True, "pace": {"brake_until": bu}
 st = G.add_rule({"rules": [], "params": {}} if False else G.load(r.RUNS), "boost", 1, 3, "t", G.GOVERNOR, now)[0]
 out = G.apply({"lanes": 0, "stop": False, "n_hi": 0, "why": "w"}, st, now + 1, 1, 24)
 assert out["lanes"] == 1, out
+# 6. #3560: the same used-up-day pass at every hour (also :00 and :45) of every weekday: always 1 lane, never 0, never 2 (a 24 x 7 x 3 walk of the clock)
+bad = []
+for day in range(7):
+    for hour in range(24):
+        for minute in (0, 30, 45):
+            t = now + day * 86400 + hour * H + minute * 60
+            CLOCK[0] = t
+            g = used_up_pass(ready=0, waiting=4, now=t)
+            if g["lanes"] != 1 or g.get("stop"): bad.append((time.strftime("%a %H:%M", time.gmtime(t)), g["lanes"], g.get("rule")))
+CLOCK[0] = now
+assert not bad, f"{len(bad)} clock times break the floor: {bad[:6]}"
 print("ok")
