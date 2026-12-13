@@ -71,7 +71,7 @@ select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10p
 .tlsec{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:10px 0}.tlsec h2{font-size:18px;margin:0 0 4px}
 .tlsec .chips,.tlsec .pchips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tlsec .chips button,.tlsec .pchips button{font:inherit;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--ln);background:var(--card);color:var(--tx);cursor:pointer}.tlsec .chips button[aria-pressed=true],.tlsec .pchips button[aria-pressed=true]{border-color:var(--ac);color:var(--ac);font-weight:700}
 .tlbox{direction:ltr;border-radius:10px;padding:4px 2px}.tlbox svg{display:block;width:100%;height:auto;touch-action:manipulation}.tlbox svg:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-.tlbox text{fill:var(--mut);font-size:10px;font-family:inherit}.tlbox .nod{fill:url(#tlh);stroke:var(--mut);stroke-dasharray:3 3;stroke-width:1}.tlbox .nod.c2{fill:url(#tlh2)}.tlbox .nod.c0{fill:url(#tlh3)}.tlbox .hat{stroke:var(--mut);stroke-width:1;opacity:.55}.tlbox text.nt{fill:var(--tx);font-weight:700}
+.tlbox text{fill:var(--mut);font-size:10px;font-family:inherit}.tlbox .nod{fill:url(#tlh);stroke:var(--mut);stroke-dasharray:3 3;stroke-width:1}.tlbox .nod,.tlbox text{pointer-events:none}.tlbox .nod.c2{fill:url(#tlh2)}.tlbox .nod.c0{fill:url(#tlh3)}.tlbox .hat{stroke:var(--mut);stroke-width:1;opacity:.55}.tlbox text.nt{fill:var(--tx);font-weight:700}
 .tlbox .w{fill:var(--ac)}.tlbox .al{stroke:var(--mut);stroke-width:1.5;stroke-dasharray:3 2}.tlbox .cs{fill:var(--ok)}.tlbox .bk{fill:var(--bad);opacity:.75}.tlbox .mg{fill:var(--ok)}.tlbox .pb{fill:var(--bad);opacity:.85}.tlbox .zw{fill:var(--bad)}
 .tlbox .sel{fill:none;stroke:var(--tx);stroke-width:2;pointer-events:none}.tlbox .hit{fill:transparent;cursor:pointer}
 #tlcard .o{margin-top:8px}#tlcard{margin:8px 0;padding:10px 12px;border:1px solid var(--ln);border-radius:12px;background:var(--bg)}.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:15px;margin-top:6px}.kv span{color:var(--mut)}.kv b{text-align:end}
@@ -426,7 +426,7 @@ function jRow(e){
   +'<div>אירוע <bdi class="raw">'+esc(e.e)+'</bdi> · חומרה '+esc(SEVW[e.v]||e.v)+'</div>'+jItem(e.k)+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')
   +(e.k!=null?'<button type="button" data-follow="'+esc(e.k)+'">עקוב אחרי המשימה הזו</button>':'')+'</div></details>';
 }
-/* #3408 the list under the chips: the time picked on the timeline and the followed task as two plain lines (each with one button to end it), the count, the events grouped by hour */
+/* #3408 the list under the chips: the followed task as a plain line (with one button to end it), the count, the events grouped by hour; a time on the timeline opens the diary (#3738), it does not filter this list */
 const JSPAN={'6':6*3600,'24':86400,'7':7*86400};
 function jListHtml(){
  const d=journal&&journal.s,evs=d.events.filter(e=>e.e!=='sample'),now=Date.now();
@@ -450,12 +450,16 @@ function jUpdate(){const l=document.querySelector('#jlist');if(!l||!journal)retu
 let tlR='24',tlSel=null,tlCtx=null,tlP='',dAt=null;
 const TLC={'6':['day',24,900],'24':['day',96,900],'7':['week',168,3600]};
 const TLW={poller:'לא הצלחתי לקרוא את רשימת המשימות','none ready':'אין משימות מוכנות להתחלה',paused:'ההפעלה בענן מושהית','ci gate':'הבדיקות הראשיות נכשלו, אז העבודה מוגבלת','day limit':'המכסה היומית נגמרה'};      /* 'governor' is the catch-all of lane_count.factor (any other cause lands there): no word for it, the card says the reason is not known */
-const TLN={1:'המחשב כבוי',2:'אין נתונים מהשומר',0:'לא ידוע'},PNAME={game:'המשחק',infra:'המערכת'};      /* #3738 the three reasons of a no-data stretch: the PC was off / the PC worked but the watchdog's sampler was silent / nothing recorded says */
+const TLN={1:'המחשב כבוי',2:'אין נתונים מהשומר',0:'לא ידוע'},PROJ=[['game','המשחק'],['infra','המערכת']],PNAME=Object.fromEntries(PROJ);      /* the ONE list of project names: the timeline row and the diary row */      /* #3738 the three reasons of a no-data stretch: the PC was off / the PC worked but the watchdog's sampler was silent / nothing recorded says */
 const tlNoData=b=>b.slice(0,6).every(x=>x==null)&&b[7]==null&&b[8]==null;
 const tlV=x=>x==null?'לא ידוע':String(x);
 const tlDec=v=>v==null?null:[v%100,Math.floor(v/100)%100,v>=10000?1:0];      /* #3738 a project bucket is ONE number: workers + 100 x merged + 10000 x problem flag */
-/* pure: the no-data stretches of the row ([from,to,code]); an older push has only the PC-off gaps: those are 'PC off', the rest 'unknown' */
-const tlND=d=>Array.isArray(d.nd)?d.nd:(d.pc_off||[]).map(o=>[o.from,o.to,1]);
+/* pure: the no-data stretches of the row ([from,to,code]) from the 7-day string of the push; an older push has only the PC-off gaps: those are 'PC off', the rest 'unknown' */
+function tlND(d){
+ const n=d.nd;if(!n||typeof n.q!=='string')return (d.pc_off||[]).map(o=>[o.from,o.to,1]);
+ const out=[];for(let i=0;i<n.q.length;i++){const c=n.q[i];if(c==='-')continue;const a=n.from+i*900,l=out[out.length-1];if(l&&l[2]===+c&&l[1]===a)l[1]=a+900;else out.push([a,a+900,+c]);}
+ return out;
+}
 /* pure: [from,to) cut into pieces that each have ONE reason; a part no piece covers is 'unknown' (never an unexplained grey) */
 function tlPieces(nd,from,to){
  const ps=(nd||[]).map(x=>({from:Math.max(x[0],from),to:Math.min(x[1],to),c:x[2]})).filter(x=>x.from<x.to).sort((a,b)=>a.from-b.from),out=[];let t=from;
@@ -463,7 +467,7 @@ function tlPieces(nd,from,to){
  if(t<to)out.push({from:t,to:to,c:0});return out;
 }
 /* pure: the ONE reason of a slot = the piece that covers most of it (a tie: the PC-off one, then the silent sampler) */
-function tlCode(nd,t0,t1){const m={0:0,1:0,2:0};tlPieces(nd,t0,t1).forEach(x=>{m[x.c]+=x.to-x.from;});return [1,2,0].reduce((a,c)=>m[c]>m[a]?c:a,0);}
+function tlCode(nd,t0,t1){const m={0:0,1:0,2:0};tlPieces(nd,t0,t1).forEach(x=>{m[x.c]+=x.to-x.from;});return [2,0].reduce((a,c)=>m[c]>m[a]?c:a,1);}
 /* pure: the pushed buckets + the build time (epoch s) + the range (+ the project) -> the slots to draw [{t0,t1,b,nd,nc,pv}], the newest last; null when the row has no buckets, or none for that project */
 function tlSlots(d,built,r,proj){
  const c=TLC[r]||TLC['24'],a=d&&d[c[0]];
@@ -499,12 +503,12 @@ function tlCard(sl,i,r,nd,proj){
   return '<b>אין נתונים: '+TLN[x.nc]+'</b>'+pn+'<div class="sm">מ-<bdi>'+f(g.from)+'</bdi> עד <bdi>'+f(g.to)+'</bdi></div>'+tlPieces(nd,g.from,g.to).map(o=>'<div class="sm">'+TLN[o.c]+': מ-<bdi>'+f(o.from)+'</bdi> עד <bdi>'+f(o.to)+'</bdi></div>').join('')
    +'<button type="button" class="o" data-diary="'+x.t0+'">פתח ביומן בזמן הזה</button>';}
  const open='<button type="button" class="o" data-diary="'+x.t0+'">פתח ביומן בזמן הזה</button>';
- if(proj){const v=x.pv;return '<b><bdi>'+when+'</bdi></b>'+pn+'<div>'+esc(tlPSentence(v))+'</div><div class="kv"><span>עובדים בפרויקט</span><b>'+(v?v[0]:'לא ידוע')+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+(v?v[1]:'לא ידוע')+'</b><span>בעיות פתוחות</span><b>'+(v?(v[2]?'יש':'אין'):'לא ידוע')+'</b></div><div class="sm">משימה שהפרויקט שלה לא ידוע לא נספרת</div>'+open;}
+ if(proj){const v=x.pv;return '<b><bdi>'+when+'</bdi></b>'+pn+'<div>'+esc(tlPSentence(v))+'</div><div class="kv"><span>עובדים בפרויקט</span><b>'+(v?v[0]:'לא ידוע')+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+(v?v[1]:'לא ידוע')+'</b><span>תקלות בזמן הזה</span><b>'+(v?(v[2]?'יש':'אין'):'לא ידוע')+'</b></div><div class="sm">משימה שהפרויקט שלה לא ידוע לא נספרת</div>'+open;}
  return '<b><bdi>'+when+'</bdi></b><div>'+esc(tlSentence(b))+'</div><div class="kv"><span>עובדים מתוך מותרים</span><b><bdi>'+(tlV(b[0])+'/'+tlV(b[1]))+'</bdi></b><span>אפשר להתחיל</span><b>'+tlV(b[2])+'</b><span>חסומות</span><b>'+tlV(b[3])+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+tlV(b[4])+'</b><span>בעיות פתוחות</span><b>'+(b[5]==null?'לא ידוע':b[5]?'יש':'אין')+'</b><span>מחכות לך</span><b>'+tlV(b[7])+'</b></div>'
   +(b[6]?'<div class="sm">חלק מהמספרים לא ידועים בזמן הזה</div>':'')+open;
 }
 function tlHtml(d,built){
- const pk=Object.keys(d.pj||{}).sort((a,b)=>(a==='game'?0:a==='infra'?1:2)-(b==='game'?0:b==='infra'?1:2)||(a<b?-1:1));if(tlP&&!pk.includes(tlP))tlP='';      /* a project the row no longer has is dropped */
+ const pk=Object.keys(d.pj||{}).sort((a,b)=>{const i=k=>{const x=PROJ.findIndex(y=>y[0]===k);return x<0?PROJ.length:x;};return i(a)-i(b)||(a<b?-1:1);});if(tlP&&!pk.includes(tlP))tlP='';      /* a project the row no longer has is dropped */
  const sl=tlSlots(d,built,tlR,tlP),chips='<div class="chips" role="group" aria-label="טווח זמן">'+[['6','6 שעות'],['24','24 שעות'],['7','7 ימים']].map(([k,t])=>'<button type="button" data-r="'+k+'" aria-pressed="'+(tlR===k)+'">'+t+'</button>').join('')+'</div>'
   +(pk.length?'<div class="pchips" id="tlpj" role="group" aria-label="פרויקט">'+[['','הכול']].concat(pk.map(k=>[k,PNAME[k]||k])).map(([k,t])=>'<button type="button" data-p="'+esc(k)+'" aria-pressed="'+(tlP===k)+'">'+(PNAME[k]||k===''?esc(t):'<bdi>'+esc(t)+'</bdi>')+'</button>').join('')+'</div>':'');
  if(!sl){tlCtx=null;return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<p class="sm" id="tlnone"><span class="old">לא ידוע</span>: '+(tlP?'אין עוד נתוני ציר זמן לפרויקט הזה':'אין עוד נתוני ציר זמן בשורת היומן')+'</p></section>';}
@@ -599,7 +603,7 @@ function drawJournal(app){
 }
 /* #3736 the DIARY screen (#/diary): every event the PC pushed (14 days), read from /api/console/events by page. A search box, the chips of the journal, a project row and a date range; the results are grouped by hour,
    one plain sentence each (the sentence is built once, on the server, with the same wording as the table above); a tap opens the event's details; "עוד" adds the next 50. Nothing is drawn from the 48 h snapshot. */
-const D_CHIPS=J_CHIPS,D_PROJ=[['','כל הפרויקטים'],['game','המשחק'],['infra','המערכת']],D_PAGE=50;
+const D_CHIPS=J_CHIPS,D_PROJ=[['','כל הפרויקטים']].concat(PROJ),D_PAGE=50;
 let dS={q:'',cat:'all',p:'',from:'',to:'',tm:null,rows:[],next:null,busy:false,err:false,seq:0,open:new Set()},dTm=0;
 const dDay=(v,add)=>{const t=new Date(v+'T00:00:00').getTime();return Number.isNaN(t)?null:Math.floor(t/1000)+(add?86400:0);};      /* a picked day = from its first second to the last (the phone's own time zone) */
 function dQueryString(more){
@@ -687,7 +691,7 @@ function onRoute(){
  whyOpen='';if(!authed)return;
  const r=route();
  if(r==='journal'){jLoad=true;draw();loadJournal().then(()=>{if(route()==='journal')draw();});}
- else if(r==='diary'){dS={...dS,q:'',cat:'all',p:dAt?dAt.p:'',from:'',to:'',tm:dAt?{from:dAt.from,to:dAt.to,sum:dAt.sum}:null,rows:[],next:null,err:false,open:new Set()};dAt=null;draw();dLoad(false);}      /* #3736 the diary opens on the newest events, no filter */
+ else if(r==='diary'){dS={...dS,q:'',cat:'all',p:dAt?dAt.p:'',from:'',to:'',tm:dAt?{from:dAt.from,to:dAt.to,sum:dAt.sum}:null,rows:[],next:null,err:false,open:new Set()};dAt=null;draw();dLoad(false);}      /* #3736 the diary opens on the newest events with no filter, or (#3738) on the time and the project of a tap on the timeline */
  else{draw();if(r==='home'&&!journal)loadJournal().then(()=>{if(route()==='home')draw();});}      /* the home strip needs the journal: coming back from a card or another screen must not wait for the 30 s refresh */
 }
 /* #3403 the six tiles: ONE snapshot (the 'tiles' of the pushed json, #3397), same order and words as the panel. Each = icon + big number + label + one short second line + a '?' with its why.

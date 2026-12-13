@@ -911,8 +911,8 @@ function conJournalClean(o){conJWhy='';
   out[k]=a.map(b=>b.slice());}
  /* #3564 the gaps the PC was off (the last 7 days): [{from,to,label:'PC off'}], at most 20; the page draws them as one 'PC off' block, not as empty buckets. Optional. */
  if(o.pc_off!=null){if(!arr(o.pc_off,20)||!o.pc_off.every(g=>g&&nn(g.from)&&nn(g.to)&&g.to>=g.from&&g.label==='PC off'))return conJW('pc_off');out.pc_off=o.pc_off.map(g=>({from:g.from,to:g.to,label:'PC off'}));}
- /* #3738 why a no-data stretch has no data (the last 7 days, the newest 40): [from,to,code] with code 0 = unknown, 1 = the PC was off, 2 = the PC worked but nothing sampled. Optional. */
- if(o.nd!=null){if(!arr(o.nd,40)||!o.nd.every(x=>Array.isArray(x)&&x.length===3&&nn(x[0])&&nn(x[1])&&x[1]>=x[0]&&(x[2]===0||x[2]===1||x[2]===2)))return conJW('nd');out.nd=o.nd.map(x=>x.slice());}
+ /* #3738 why a quarter has no data (the whole last 7 days): {from, q}, q = one character per 15-min quarter, '-' sampled, '1' PC off, '2' PC up but the sampler silent, '0' unknown. Optional. */
+ if(o.nd!=null){if(!ob(o.nd)||!nn(o.nd.from)||typeof o.nd.q!=='string'||o.nd.q.length>672||!/^[-012]*$/.test(o.nd.q))return conJW('nd');out.nd={from:o.nd.from,q:o.nd.q};}
  /* #3738 the timeline of one project: {project:{day:[...96],week:[...168]}}, a bucket = ONE whole number (workers + 100 x merged + 10000 x problem flag) or null = no data. Optional, at most 6 projects. */
  if(o.pj!=null){if(!ob(o.pj)||Object.keys(o.pj).length>6)return conJW('pj');out.pj={};
   for(const [k,v] of Object.entries(o.pj)){if(!sx(k,30)||!ob(v))return conJW('pj.item');const r={};

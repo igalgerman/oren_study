@@ -347,14 +347,25 @@ def _smp(k): JE.record_sample(__import__("pathlib").Path(TMP), B8 - k * 900 + 60
 for k in (0, 5, 6): _smp(k)
 J.append(runs=TMP, source="runner", event="tick_done", ts=B8 - 1 * 900 + 100)                    # k=1: the PC worked (an event), but no sample = the sampler (the watchdog) was silent
 PD._save([(B8 - 4 * 900 - 60, B8 - 1 * 900 + 60)], TMP)                                          # k=2,3,4: the PC was off
-_nd = JV.build(TMP, T8, None, None, {})["nd"]
-_why = lambda k: next((c for a, b, c in _nd if a <= B8 - k * 900 < b), None)
-assert (_why(1), _why(2), _why(3), _why(4)) == (2, 1, 1, 1), f"watchdog silent / PC off: {_nd[-4:]}"
-assert _why(0) is None and _why(5) is None, "a quarter with a sample is not a no-data stretch"
-assert _why(7) == 0, "no sample, no event, no PC-off span: unknown (never filled in with a guess)"
-assert all(len(x) == 3 and x[2] in (0, 1, 2) and x[0] < x[1] for x in _nd) and len(_nd) <= JV.MAX_ND, "stretch = [from, to, code], at most MAX_ND"
+_ndb = JV.build(TMP, T8, None, None, {})["nd"]
+_why = lambda k: _ndb["q"][(B8 - k * 900 - _ndb["from"]) // 900]
+assert (_why(1), _why(2), _why(3), _why(4)) == ("2", "1", "1", "1"), f"watchdog silent / PC off: {_ndb['q'][-6:]}"
+assert _why(0) == "-" and _why(5) == "-" and _why(6) == "-", "a quarter with a sample is not a no-data quarter"
+assert _why(7) == "0", "before the journal has any event nothing was tracked: unknown (never filled in with a guess)"
+assert len(_ndb["q"]) == 672 and set(_ndb["q"]) <= set("-012") and _ndb["from"] == (B8 // 900 - 671) * 900, "the whole 7 days, one character per quarter, no cap"
+# a quarter outside every recorded PC-off gap, after the first event, with no sample and no other event: the PC was up (the beat is tracked), the sampler was silent
+J.append(runs=TMP, source="runner", event="tick_done", ts=B8 - 40 * 900)
+_n2 = JV.build(TMP, T8, None, None, {})["nd"]; assert _n2["q"][(B8 - 20 * 900 - _n2["from"]) // 900] == "2" and _n2["q"][(B8 - 50 * 900 - _n2["from"]) // 900] == "0", "up outside the gaps after the first event, unknown before it"
 _day = JV.build(TMP, T8, None, None, {})["day"]
-assert all((b[6] == 1 and all(x is None for x in b[:6])) == any(a <= B8 - (95 - i) * 900 < bb for a, bb, _ in _nd) for i, b in enumerate(_day)), "every no-data bucket of the day has a reason, and only those"
+assert all((b[6] == 1 and all(x is None for x in b[:6])) == (_ndb["q"][(B8 - (95 - i) * 900 - _ndb["from"]) // 900] != "-") for i, b in enumerate(_day)), "every no-data bucket of the day has a reason, and only those"
+# more than 40 stretches (120 samples, every other quarter) and an OLD PC-off gap: it is still pushed (no cap) and still says PC off
+reset(); PD._save([(B8 - 600 * 900, B8 - 590 * 900)], TMP)
+for k in range(0, 240, 2): _smp(k)
+J.append(runs=TMP, source="runner", event="tick_done", ts=B8 - 671 * 900)
+_n3 = JV.build(TMP, T8, None, None, {})["nd"]
+assert len(__import__("re").findall(r"-+|[^-]+", _n3["q"])) > 40, "more than 40 stretches"
+assert _n3["q"][(B8 - 595 * 900 - _n3["from"]) // 900] == "1", "an old PC-off quarter is labelled even with more than 40 stretches after it"
+assert JV._size(JV.payload("r", JV.build(TMP, T8, None, None, {}))["state"]) <= JV.MAX_BYTES
 print("ok #3738 every no-data stretch carries a reason")
 # per project: workers (worker_up / worker_gone), merges (pr_merged), problems (a warn+ event of one of its tasks), from the cached labels of the task (no cache = no project, never guessed)
 reset(); PD._save([], TMP)

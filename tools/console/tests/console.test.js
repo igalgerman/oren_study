@@ -276,6 +276,7 @@ function fakeD1() {
       const reqs = []; const onReq = r => { if (r.url().startsWith(BASE)) reqs.push(new URL(r.url()).pathname); }; p.on('request', onReq);
       await put(FXT); fresh(); reqs.length = 0; await open(); await p.waitForSelector('#tl svg');
       const tl = p.locator('#tl'), card = p.locator('#tlcard'), slot = k => p.locator('#tl rect.hit[data-s="' + (B0 - k * 900) + '"]');
+      const nodC = async () => p.$$eval('#tl rect.nod', rs => rs.map(r => r.getAttribute('class').replace('nod ', '')));
       ok('#3407 timeline: the journal screen opens on it: five bands on one axis, in Hebrew, above the event list and the forecast', await tl.count() === 1 && await p.evaluate(() => { const a = document.querySelector('#tl').getBoundingClientRect(), b = document.querySelector('#jcount').getBoundingClientRect(); return a.bottom <= b.top && [...document.querySelector('#app').children].find(x => !x.matches('button.back')).id === 'tl'; })
         && /ציר הזמן/.test(await tl.locator('h2').innerText()));
       const svgText = await tl.locator('svg text.bl').allTextContents();
@@ -306,9 +307,9 @@ function fakeD1() {
           const part = tlCard(sl, 0, '24', [[2800, 3000, 1]]), none = tlCard(sl, 0, '24', [[9000, 9500, 1]]), all = tlCard(sl, 0, '24', [[0, 99999, 1]]);
           return /המחשב כבוי: מ-/.test(part) && part.includes(hmS(2800)) && part.includes(hmS(3000)) && part.includes(hmS(1000)) && part.includes(hmS(4600)) && /לא ידוע: מ-/.test(part) && !/המחשב כבוי: מ-/.test(none) && /לא ידוע: מ-/.test(none) && all.includes(hmS(1000)) && all.includes(hmS(4600)) && (all.match(/המחשב כבוי: מ-/g) || []).length === 1 && !/לא ידוע: מ-/.test(all); }));      // #3738 every part of the stretch says why: the recorded PC-off part, the rest 'unknown'
       await slot(40).hover(); c = await card.innerText();
-      ok('#3407 card: the time before the first sample is no data too, and the PC-off note is NOT guessed there', /אין נתונים: לא ידוע/.test(c) && !/המחשב כבוי: מ-/.test(c), c);
+      ok('#3407 card: the time before the first sample is no data too, with a working PC it says the watchdog was silent, and the PC-off note is NOT guessed there', /אין נתונים: אין נתונים מהשומר/.test(c) && !/המחשב כבוי: מ-/.test(c), c);
       ok('#3407 legend: straight under the chart (before the card), with a hatched "אין נתונים" swatch, so the 2 h PC-off stretch (hatched, too narrow for words) is explained on screen', await p.evaluate(() => { const lg = document.querySelector('#tl .lg'), sv = document.querySelector('#tl .tlbox'), cd = document.querySelector('#tlcard'); return !!lg && !!lg.querySelector('i.hx') && /אין נתונים/.test(lg.innerText) && sv.compareDocumentPosition(lg) & 4 && lg.compareDocumentPosition(cd) & 4; })
-        && await tl.locator('text.nt').count() <= await tl.locator('rect.nod').count() && await p.evaluate(() => [...document.querySelectorAll('#tl rect.nod.c1')].every(r => !r.nextElementSibling || r.nextElementSibling.tagName !== 'text' || r.getBoundingClientRect().width > 40)));      // #3738 words only on a block wide enough; the 2 h PC-off one (8 slots) has none
+        && (await tl.locator('text.nt').allTextContents()).join() === 'אין נתונים מהשומר');      // #3738 only the wide block has its reason in words; the 2 h PC-off one (8 slots) has none, the legend explains it
       ok('#3407 card: "governor" is the catch-all of the lane count, so a zero-worker bucket tagged with it never gets an invented reason ("הסיבה לא ידועה"); a real one (nothing ready) keeps its words; no worker allowed stays as is',
         await p.evaluate(() => [tlSentence([0, 3, 2, 4, 0, 0, 0, 1, 'governor']), tlSentence([0, 3, 0, 4, 0, 0, 0, 1, 'none ready']), tlSentence([0, 0, 0, 4, 0, 0, 0, 1, 'governor'])].join('|')) === 'אף עובד לא עובד: הסיבה לא ידועה|אף עובד לא עובד: אין משימות מוכנות להתחלה|אף עובד לא מותר כרגע');
       if (L.variant === 'desktop') { await slot(1).hover(); await p.mouse.move(0, 0); await slot(0).hover();
@@ -334,21 +335,27 @@ function fakeD1() {
         ok('#3407 timeline: no buckets in the row: says "לא ידוע", no empty chart that looks like all quiet', await p.locator('#tl svg').count() === 0 && /ציר הזמן/.test(await p.locator('#tl').innerText()) && /לא ידוע/.test(await p.locator('#tl').innerText())); }
       // ----- #3738 the 24 h / 7 days switch, the project switch, a reason for every no-data stretch, a tap opens the diary at that time -----
       await put(FXT); fresh(); await open(); await p.waitForSelector('#tl svg');
-      const nodC = async () => p.$$eval('#tl rect.nod', rs => rs.map(r => r.getAttribute('class').replace('nod ', '')));
       ok('#3738 range switch: 24 hours = 96 slots, 7 days = 168 slots, the chip pressed follows (24 h / 7 days)', await tl.locator('rect.hit').count() === 96 && await (async () => { await tl.locator('.chips button', { hasText: '7 ימים' }).click(); const n = await tl.locator('rect.hit').count(); await tl.locator('.chips button', { hasText: '24 שעות' }).click(); return n === 168 && await tl.locator('rect.hit').count() === 96; })());
       ok('#3738 every no-data stretch is labelled: each hatched block has one of the three reasons as a class (PC off / watchdog silent / unknown), none is plain grey', (await nodC()).length >= 2 && (await nodC()).every(c => /^c[012]$/.test(c)) && (await nodC()).includes('c1'), (await nodC()).join());
       ok('#3738 the legend names the three reasons in words, each with its own hatch', await p.evaluate(() => { const l = document.querySelector('#tl .lg'); return ['המחשב כבוי', 'אין נתונים מהשומר', 'לא ידוע'].every(w => l.innerText.includes(w)) && l.querySelectorAll('i.hx').length === 3; }));
-      const ndSlot = async code => p.evaluate(c => { const x = tlCtx.sl.find(y => y.nd && y.nc === c); return x ? x.t0 : null; }, code);
-      const pcSlot = await ndSlot(1), unkSlot = await ndSlot(0);
-      ok('#3738 the PC-off stretch of the fixture is found as "המחשב כבוי" (the recorded gap), the time before the first record as "לא ידוע"', pcSlot != null && unkSlot != null);
+      const ndSlot = async code => p.evaluate(c => { const m = tlCtx.sl.filter(y => y.nd && y.nc === c), x = m[m.length >> 1]; return x ? x.t0 : null; }, code);      // the middle one: a 1.7 px slot at the very edge of the plot cannot be hit reliably on a phone
+      await tl.locator('.chips button', { hasText: '7 ימים' }).click(); const unkSlot = await ndSlot(0); await tl.locator('.chips button', { hasText: '24 שעות' }).click(); const pcSlot = await ndSlot(1);
+      ok('#3738 the PC-off stretch of the fixture is found as "המחשב כבוי" (the recorded gap), the 7 days before the journal has any event as "לא ידוע"', pcSlot != null && unkSlot != null);
       await p.locator('#tl rect.hit[data-s="' + pcSlot + '"]').hover(); c = await card.innerText();
       ok('#3738 card of a PC-off moment: "אין נתונים: המחשב כבוי" and the stretch with its reason, never a bare "אין נתונים"', /אין נתונים: המחשב כבוי/.test(c) && /המחשב כבוי: מ-/.test(c), c);
-      await p.locator('#tl rect.hit[data-s="' + unkSlot + '"]').hover(); c = await card.innerText();
+      await tl.locator('.chips button', { hasText: '7 ימים' }).click(); await p.evaluate(t => tlPick(t), unkSlot);      // a 1.7 px slot of the 7 days cannot be hit reliably by a phone-sized pointer: the page's own pick is what a hover calls
+       c = await card.innerText(); await tl.locator('.chips button', { hasText: '24 שעות' }).click();
       ok('#3738 card of an unexplained moment says "לא ידוע" as the reason', /אין נתונים: לא ידוע/.test(c) && /לא ידוע: מ-/.test(c), c);
-      // a push from the watchdog that has a quarter with events but no sample: the sampler was silent
-      { const t2 = JSON.parse(JSON.stringify(FXT)); const q = B0 - 20 * 900; t2.nd = t2.nd.filter(x => x[1] <= q || x[0] >= q + 900); t2.nd.push([q, q + 900, 2]); t2.nd.sort((a, b) => a[0] - b[0]); await put(t2); fresh(); await open(); await p.waitForSelector('#tl svg');
-        await p.evaluate(() => { tlSel = null; }); await p.locator('#tl rect.hit[data-s="' + q + '"]').hover(); c = await card.innerText();
+      // a quarter with a working PC and no sample: the watchdog's sampler was silent
+      { const q = B0 - 20 * 900; await p.locator('#tl rect.hit[data-s="' + q + '"]').hover(); c = await card.innerText();
         ok('#3738 a quarter with no sample but a working PC says "אין נתונים מהשומר"', /אין נתונים: אין נתונים מהשומר/.test(c) && (await nodC()).includes('c2'), c);
+        // more than 40 stretches: the whole 7 days are pushed, an old PC-off stretch is still labelled (before: only the newest 40 were pushed and the page said "לא ידוע")
+        const t2 = JSON.parse(JSON.stringify(FXT)); const L2 = t2.nd.q.length; t2.nd.q = ('1'.repeat(8) + '2'.repeat(8)).repeat(25) + t2.nd.q.slice(400); await put(t2); fresh(); await open(); await p.waitForSelector('#tl svg');
+        await tl.locator('.chips button', { hasText: '7 ימים' }).click();
+        const many = await p.evaluate(() => tlND(journal.s).length), old = await p.evaluate(() => { const m = tlCtx.sl.filter(y => y.nd && y.nc === 1 && y.t0 < tlCtx.sl[tlCtx.sl.length - 1].t0 - 5 * 86400), x = m[m.length >> 1]; return x ? x.t0 : null; });
+        await p.evaluate(t => tlPick(t), old); c = await card.innerText();
+        ok('#3738 7 days with more than 40 stretches: an old PC-off slot still says "המחשב כבוי" (the whole week is pushed, no cap)', L2 === 672 && many > 40 && old != null && /אין נתונים: המחשב כבוי/.test(c), many + ' ' + c);
+        await tl.locator('.chips button', { hasText: '24 שעות' }).click(); await put(FXT); fresh(); await open(); await p.waitForSelector('#tl svg');
         const o = JSON.parse(JSON.stringify(FXT)); delete o.nd; await put(o); fresh(); await open(); await p.waitForSelector('#tl svg');
         ok('#3738 an older push without the reasons: the recorded PC-off gap still says "המחשב כבוי", the rest "לא ידוע" (never an unlabelled grey)', (await nodC()).every(c2 => /^c[012]$/.test(c2)) && (await nodC()).includes('c1') && (await nodC()).includes('c0'), (await nodC()).join());
         await put(FXT); fresh(); await open(); await p.waitForSelector('#tl svg'); }
@@ -385,7 +392,7 @@ function fakeD1() {
       ok('#3738 the button on the card opens the diary at the same time (a phone has no hover)', new RegExp(hm(B0 - 2700)).test((await p.locator('#dtime').innerText()).replace(/‏|‎/g, '')));
       await p.evaluate(() => back()); await p.waitForSelector('#tl svg');
       p.off('request', onReq); await put(FX); fresh(); }
-    // ----- #3408 events as plain Hebrew sentences from one template per kind, grouped by hour, filtered by chips, the search, the time picked on the timeline and "follow this task". Real events of every chip, written by the real code (journal_fixture.py tl kinds) -----
+    // ----- #3408 events as plain Hebrew sentences from one template per kind, grouped by hour, filtered by chips, the search and "follow this task" (the time on the timeline opens the diary, #3738). Real events of every chip, written by the real code (journal_fixture.py tl kinds) -----
     { const FXK = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'tl', 'kinds'], { encoding: 'utf8' }));
       const B0 = Math.floor(nowS / 900) * 900, fresh = () => D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4);
       const real = FXK.events.filter(e => e.e !== 'sample'), tx = async () => await p.locator('.ev .tx').allInnerTexts();

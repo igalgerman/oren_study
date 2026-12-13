@@ -19,8 +19,8 @@ WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in
             The page and the API answer from this; an entry older than 30 min is 'stale' (with its refresh time), one the cache never had is 'missing' (no title invented).
   day, week #3402 the `sample` events (one every 5 min, lane_count) in 15-min buckets over 24 h and hourly buckets over 7 days; a bucket = [most workers, allowed, can start,
             blocked, merges, problem flag, unknown flag, #3407 most waiting for you, why word of the last sample]; no sample in it = [null x6, 1] (no data, never filled in). Both arrays are never cut: the events give way (payload()).
-  nd, pj   #3738 `nd` = the 15-min quarters of the last 7 days with no sample, as [from, to, code] stretches (1 the PC was off, 2 the PC worked but the watchdog's sampler was silent, 0 unknown: only recorded
-            facts, from the PC-off gaps and the other events of the journal); `pj` = per project {day, week} buckets, ONE number each (workers + 100 x merged + 10000 x problem flag; None = no sample),
+  nd, pj   #3738 `nd` = {from, q}: one character per 15-min quarter of the whole 7 days ("-" sampled, 1 the PC was off (recorded gap), 2 the PC was up but the watchdog's sampler was silent, 0 unknown = before
+            the journal has any event); no cap; `pj` = per project {day, week} buckets, ONE number each (workers + 100 x merged + 10000 x problem flag; None = no sample),
             from worker_up / worker_gone / pr_merged / warn+ events and the cached labels of the tasks (no new sample, no new store). Both are never cut (payload()).
 #3736 THE DIARY: the small snapshot above stays for the home strip and the journal tab; EVERY event (not `sample`, not older than 14 days) also goes to the console's `events` table by `events_tick`:
 new events only (a cursor on the append order, key `events` of journal_view.json), at most 200 a push, at most once a minute, none when nothing is new, `purge: true` once a day (the console keeps 14 days).
@@ -45,7 +45,6 @@ MAX_BYTES = 24000             # the console API accepts this much for project `j
 ARRAYS_ROOM = 4000            # #3402 the sample arrays stay whole when this much room is left for the events beside them
 MAX_EVENTS, MAX_INCIDENT_EVENTS, MAX_FORECAST = 120, 80, 12      # routine / incident events (#3004: incidents are kept first)
 MAX_PC_OFF = 20               # #3564 the console API refuses more PC-off gaps than this (arr(o.pc_off,20) in console_part.js): only the newest are sent
-MAX_ND = 40                   # #3738 the newest no-data stretches pushed (older ones are 'unknown' on the page: never an invented reason)
 MIN_PER_SOURCE = 5            # #3724 the cut keeps at least the newest this many events of EVERY source that has events in the window (one constant)
 MAX_WARN_EVENTS, MAX_PUSHED = 40, 200      # #3445 the newest warn+ events that are not incidents (failures); the console takes at most 200 events
 FORECAST_STALE_S = 1800
@@ -172,21 +171,19 @@ def _incident(every):
 
 # ---------- #3738 why a stretch has no data, and the timeline of one project ----------
 def _nodata(evs, gaps, now):
-    """-> [[from, to, code]] the 15-min quarters of the last 7 days with NO `sample` event, neighbours with the same reason joined, the newest MAX_ND stretches.
-    code 1 = the PC was off (a quarter at least half inside a recorded PC-off gap), 2 = the PC worked (the journal has another event in it) but nothing sampled = the watchdog's sampler was silent,
-    0 = unknown (no sample, no event, no recorded PC-off gap). Only recorded facts: nothing is filled in."""
+    """-> {"from": epoch of the first quarter, "q": one character per 15-min quarter of the last 7 days (672 characters, the whole week, never cut)}: "-" the quarter has a `sample`; otherwise why it has none:
+    "1" the PC was off (a quarter at least half inside a recorded PC-off gap), "2" the PC was up (outside every recorded gap, the beat is tracked: pc_down records any gap over 10 min) but nothing sampled = the watchdog's
+    sampler was silent, "0" unknown (before the journal has any event: nothing was tracked yet). Only recorded facts: nothing is filled in."""
     last = int(now // 900); first = last - 7 * 96 + 1
-    sampled, alive = set(), set()
-    for e in evs: (sampled if e.get("event") == "sample" else alive).add(int(e["ts"] // 900))
+    sampled = {int(e["ts"] // 900) for e in evs if e.get("event") == "sample"}
+    tracked = min((int(e["ts"] // 900) for e in evs), default=None)      # the oldest event of the week: before it nothing is known
     out = []
     for q in range(first, last + 1):
-        if q in sampled: continue
+        if q in sampled: out.append("-"); continue
         a, b = q * 900, (q + 1) * 900
         off = sum(max(0, min(b, e) - max(a, s)) for s, e in gaps)
-        code = 1 if off >= 450 else 2 if q in alive else 0
-        if out and out[-1][2] == code and out[-1][1] == a: out[-1][1] = b
-        else: out.append([a, b, code])
-    return out[-MAX_ND:]
+        out.append("1" if off >= 450 else "0" if tracked is None or q < tracked else "2")
+    return {"from": first * 900, "q": "".join(out)}
 
 def _per_project(evs, now, day, week, items, rules):
     """-> {project: {"day": [...], "week": [...]}}, a bucket = ONE whole number, workers + 100 x merged PRs + 10000 x problem flag (small: the arrays are never cut), of the tasks of that project, in the same buckets as `day` / `week`; a bucket with no sample is None (no data).
@@ -257,7 +254,7 @@ def payload(repo, state):
     then the oldest warn+ events (failures, #3445), then the oldest incident events, then the rest of the forecast (#3004: incident events outlast routine ones), the 7 d and 24 h sample arrays (#3402) are never cut, they are left out only when the limit is under 4 KB above them. store.routine_from follows the cut. #3724 the newest MIN_PER_SOURCE events of every source are cut last, so every source stays in the push."""
     s = dict(state); s["events"] = list(s["events"]); fc = dict(s["forecast"]); fc["items"] = list(fc["items"]); s["forecast"] = fc
     s["store"] = dict(s["store"]); s["items"] = dict(s["items"]); s["items"]["list"] = list(s["items"]["list"])
-    if _size({k: s.get(k) for k in ("day", "week", "nd", "pj")}) + ARRAYS_ROOM > MAX_BYTES: s["day"] = s["week"] = s["nd"] = []; s["pj"] = {}      # #3402 only a limit far below the real one (24 KB) drops them (#3738: with the no-data reasons and the project bands)
+    if _size({k: s.get(k) for k in ("day", "week", "nd", "pj")}) + ARRAYS_ROOM > MAX_BYTES: s["day"] = s["week"] = []; s.pop("nd", None); s["pj"] = {}      # #3402 only a limit far below the real one (24 KB) drops them (#3738: with the no-data reasons and the project bands)
     def tier(e): return 2 if e["e"].startswith("incident_") else 1 if e["v"] in KEPT_SEV else 0      # #3445 routine info, then warn+ (failures), then incidents
     protect = {id(e) for e in _newest_per_source(s["events"], MIN_PER_SOURCE, "s")}       # #3724 the newest events of every source are cut last
     newest_rou = next((e for e in reversed(s["events"]) if tier(e) == 0), None)      # #3724 the newest routine event is never cut: routine_from stays set while routine events exist
