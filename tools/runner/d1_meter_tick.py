@@ -48,10 +48,10 @@ def tick(now=None, state_file=None, alarm=None, read=None, token_home=None):
 
 def hourly(now=None, log_file=None, read=None, token_home=None):
     """#3419: ONE line per full hour, `YYYY-MM-DDTHH:00Z rows_read=N rows_written=M`, appended to d1_hourly.log in the private data folder (counts only, never in the repo).
-    The hour is the last full UTC hour (Cloudflare analytics are hourly buckets); an hour already in the file is not written again. `read(end, window)` -> (read, written) or None.
+    The hour is the last full UTC hour that ended at least 15 minutes ago (Cloudflare analytics lag, so a fresher hour would be undercounted); an hour already in the file is not written again. `read(end, window)` -> (read, written) or None.
     -> the line written, or None (no token, unreadable, or already logged)."""
     now = time.time() if now is None else now
-    end = int(now // 3600) * 3600; stamp = time.strftime("%Y-%m-%dT%H:00Z", time.gmtime(end - 3600))
+    end = int((now - 900) // 3600) * 3600; stamp = time.strftime("%Y-%m-%dT%H:00Z", time.gmtime(end - 3600))
     lf = Path(log_file) if log_file else home() / "d1_hourly.log"
     try: seen = lf.read_text(encoding="utf-8")
     except OSError: seen = ""
