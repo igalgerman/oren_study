@@ -71,6 +71,7 @@ _TICK = globals().get("_TICK") or threading.local()
 def tick_cap(): return getattr(_TICK, "cap", None)
 
 _clock = time.monotonic    # tests swap in a fake clock
+_sleep = lambda s: time.sleep(s)   # #3824: tests swap in a recorder
 class quick:
     """#469: inside, gh waits (rate-limit sleeps, timeouts) end by `seconds` from now. Nested: the earlier deadline wins."""
     def __init__(self, seconds): self.s = seconds
@@ -218,12 +219,33 @@ def limited_for(who, cmd, now=None):
 def _switch_log(frm, to):
     _append(RUNS / "ghauth.log", f"{time.strftime('%Y-%m-%d %H:%M:%S')} {frm} rate limited: switched to {to} (#469)")
 
-def with_retry(once, sleep=None, tries=TRIES):
-    """once() -> (rc, out). A rate-limit failure is transient: wait and try again (up to `tries`), never raise."""
+_5XX = re.compile(r"\bHTTP (?:500|502|503|504)\b|<title>\s*(?:500|502|503|504)\b|<html", re.I)
+BACKOFF_5XX = (2, 5, 10)   # #3824: short waits between the tries of a GitHub 5xx answer (an error page)
+def server_error(text):
+    """#3824: True when `text` is a GitHub 5xx answer (`gh: HTTP 502`, or an HTML error page) and not data."""
+    t = (text or "").lstrip()
+    return bool(t) and not t.startswith(("{", "[")) and bool(_5XX.search(t[:2000]))
+
+def short_error(text):
+    """#3824: one short line for a failed answer: no HTML dump in the log."""
+    m = re.search(r"HTTP (\d{3})[^\n<]*|<title>([^<]*)</title>", text or "", re.I)
+    return (m[0] if m else (text or "").strip().splitlines()[0] if (text or "").strip() else "empty answer")[:80]
+
+def with_retry(once, sleep=None, tries=TRIES, rl=True):
+    """once() -> (rc, out). A rate-limit failure (rl=True) or a GitHub 5xx answer (#3824, short backoff, within quick(s)) is transient: wait and try again (up to `tries`), never raise."""
+    n5 = 0
     for k in range(tries):
         rc, out = once()
-        if rc == 0 or not rate_limited(out) or k == tries - 1: return rc, out
-        (sleep or time.sleep)(wait_s(out))
+        if rc == 0 or k == tries - 1: return rc, out
+        if rl and rate_limited(out): w = wait_s(out)
+        elif server_error(out):
+            w = BACKOFF_5XX[min(n5, len(BACKOFF_5XX) - 1)]; n5 += 1
+            left = quick_left()
+            if left is not None:
+                if left <= 0: return rc, out
+                w = min(w, left)
+        else: return rc, out
+        (sleep or _sleep)(w)
 
 # ---------- reads vs writes ----------
 _WRITE_SUB = {"issue": {"edit", "comment", "close", "reopen", "create", "delete", "lock", "unlock", "pin", "unpin", "transfer", "develop"},
@@ -580,7 +602,8 @@ def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_close
            "-F", f"wo={str(want_open).lower()}", "-F", f"wc={str(want_closed).lower()}", "-F", f"full={str(full).lower()}"]
     if open_cur: cmd += ["-f", f"oc={open_cur}"]
     if closed_cur: cmd += ["-f", f"cc={closed_cur}"]
-    rc, out = run(cmd)
+    rc, out = with_retry(lambda: run(cmd), tries=len(BACKOFF_5XX) + 1, rl=False)   # #3824: a 5xx answer is tried again
+    if rc and server_error(out): raise RuntimeError(f"gh graphql rc {rc}: {short_error(out)} (after {len(BACKOFF_5XX) + 1} tries)")
     if rc:                                                              # #3643: rc 1 with data = a partial GraphQL error: keep the data, log the errors
         ans = lead_json(out)                                            # real gh output: the JSON, then a `gh: <message>` line from stderr
         if not (isinstance(ans, dict) and (ans.get("data") or {}).get("repository")):
