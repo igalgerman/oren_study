@@ -1621,4 +1621,41 @@ class Areas3957(unittest.TestCase):
     def test_no_complete_open_list_is_unknown(self):
         self.assertIsNone(B.build(mk({}), NOW)["areas"])
 
+class Redesign3954(unittest.TestCase):
+    """#3954: the data of the redesigned panel (board_day): nothing is invented, what is not recorded stays empty."""
+    def test_steps_do_now_or_later_and_what_waits(self):
+        import board_day as D
+        gh = {"open": [{"number": 1, "title": "Step", "body": ""}, {"number": 2, "title": "Held step", "body": "Blocked by: #3"}, {"number": 3, "title": "Blocker", "body": ""},
+                       {"number": 4, "title": "Waits for step", "body": "Blocked by: #1"}]}
+        rows = [{"title": "one", "issue": 1, "repo": "o/r", "steps": ["להריץ: python x.py"], "at": NOW - 60}, {"title": "two", "issue": 2, "repo": "o/r", "at": NOW - 90}]
+        s = D.steps(rows, gh, "", NOW)
+        self.assertEqual([x["title"] for x in s["do"]], ["one"]); self.assertEqual([x["title"] for x in s["later"]], ["two"])
+        self.assertEqual((s["do"][0]["cmd"], s["do"][0]["url"]), ("python x.py", "https://github.com/o/r/issues/1")); self.assertIn("#4", s["do"][0]["waits"]); self.assertIn("#3", s["later"][0]["dep"])
+        self.assertIsNone(D.steps(None, gh, "", NOW))
+
+    def test_hour_below_and_not_measured(self):
+        import board_day as D
+        smp = lambda w, a, r, why="": {"ts": NOW, "w": w, "a": a, "r": r, "why": why}
+        h = D.hour_workers([smp(1, 3, 5, "ci gate")] * 2 + [smp(3, 3, 5)] * 10, NOW - 3600, NOW)
+        self.assertEqual([h[k] for k in ("run", "sug", "below_min", "gap_min")], [1, 3, 10, 0]); self.assertTrue(h["why"])
+        none = D.hour_workers([], NOW - 3600, NOW)
+        self.assertEqual((none["run"], none["sug"], none["gap_min"]), (None, None, 60))
+        idle = D.hour_workers([smp(0, 3, 0)] * 12, NOW - 3600, NOW)
+        self.assertEqual(idle["below_min"], 0, "nothing to start is not a shortfall")
+
+    def test_workers_say_why_more_or_fewer(self):
+        import board_day as D
+        w = lambda working, allowed, run=(): D.workers([], {"counts": {"working": working, "allowed": allowed, "can_start": 4}, "running": list(run)}, "rule", NOW)
+        over = w(4, 1, [{"labels": ["express"]}])
+        self.assertEqual((over["over"], over["under"]), (3, 0)); self.assertIn("דחופה", over["why_over"]); self.assertTrue(over["short"])
+        self.assertTrue(w(2, 1)["why_over"], "no record: said so")
+        under = w(1, 3); self.assertEqual((under["under"], under["over"]), (2, 0)); self.assertIn("rule", under["why_suggested"])
+        self.assertEqual(w(None, 3)["under"], 0)
+
+    def test_health_row_says_who_or_that_nobody_is_listed(self):
+        import board_day as D
+        rows = [{"key": "usage", "state": "failing", "text": "x"}, {"key": "deploy", "state": "failing", "text": "משימת תיקון #7 (מחכה)"}, {"key": "this_pc", "state": "ok", "text": "y"}]
+        who = D.health_who({"health": rows}, mk({}), NOW)
+        self.assertEqual(who["usage"]["who"], "אין מטפל רשום"); self.assertIn("#7", who["deploy"]["who"]); self.assertNotIn("this_pc", who)
+
 if __name__ == "__main__": unittest.main()

@@ -302,7 +302,8 @@ def open_snapshot(now):
     return ok
 
 def _open_of(items, now):
-    return [{"key": i["key"], "kind": i.get("kind") or "step", "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None} for i in items]
+    return [{"key": i["key"], "kind": i.get("kind") or "step", "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None,
+             **{k: v for k, v in (("issue", i.get("issue")), ("repo", i.get("repo")), ("steps", i.get("steps_he"))) if v}} for i in items]   # #3954: the panel's "do now" card
 
 def daily_text(items, now):
     """ONE line with the count per project; no titles, no secret values. '' when nothing is open over 24 h."""

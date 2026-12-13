@@ -1,5 +1,5 @@
 // node test_board.mjs : synthetic fixtures, no network (#1119)
-import { layout, STALE_S, visual, visualStats, ageHe, labelFits, TILE_W } from './board.js'
+import { layout, STALE_S, visual, visualStats, ageHe, labelFits, tipText, nobr, wrapHe, TILE_W } from './board.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -148,7 +148,7 @@ t('3404: Working now: N of M, a pill with the state and minutes, then one senten
 t('3404: All open tasks: one bar in five parts, a legend with the counts, a hover per part naming its reasons', () => {
   const b = L().bar
   assert.deepEqual(b.parts.map(p => [p.key, p.n, p.tone]), [['working', 2, 'run'], ['can_start', 7, 'done'], ['waits_for_you', 3, 'need'], ['blocked', 5, 'stuck'], ['parked', 4, 'quiet']])
-  assert.deepEqual(b.legend.map(x => x.text), ['בעבודה 2', 'אפשר להתחיל 7', 'מחכות לך 3', 'חסומות 5', 'בצד 4'])
+  assert.deepEqual(b.legend.map(x => x.text), ['בעבודה 2', 'אפשר להתחיל 7', 'משימות שמחכות לך 3', 'חסומות 5', 'לא בתור כרגע 4'])
   const blocked = b.parts.find(p => p.key === 'blocked').hover; assert.ok(blocked.includes('5 חסומות') && blocked.includes('3 מחכה ל-#9 משהו') && blocked.includes('2 נכשלה פעמיים'), blocked)
   const zero = L({ ...full, work: { total: 3, parts: { ...full.work.parts, blocked: part('blocked', 0), parked: part('parked', 0), waits_for_you: part('waits_for_you', 0), working: part('working', 1), can_start: part('can_start', 2) } } }).bar
   assert.deepEqual(zero.parts.map(p => p.key), ['working', 'can_start'], 'an empty part has no piece'); assert.equal(zero.legend.length, 5, 'but the legend keeps all five counts')
@@ -360,16 +360,19 @@ ${shared ? 'export const shared = (k) => { globalThis.__sharedKey = k; return gl
   globalThis.__agents = agents; globalThis.__boardText = board === undefined ? JSON.stringify(fresh()) : board; globalThis.__shared = null; globalThis.__sharedIn = shared
   return dir
 }
-const mount = async (opts) => {
+const mount = async (opts = {}) => {
   const dir = mkApp(opts), pending = [], timers = []
   const { default: Cls } = await import(pathToFileURL(path.join(dir, 'main.js')).href + '?' + Math.random())
   // the watch loop never ends: spawn does not wait for it
   const cx = { timer: { every: (ms, f) => timers.push([ms, f]) }, spawn: (f) => { pending.push(Promise.race([f(cx), new Promise(r => setImmediate(r))])) } , notify: () => { cx.n++ }, n: 0 }
+  if (opts.parts) cx.new = (C, props) => { const view = new C(); view.init(props, cx); return { view, set_props: () => { cx.propsSet = (cx.propsSet || 0) + 1 }, tag: 'entity', kids: [], calls: [] } }   // #3954: nested views
   const v = new Cls(); v.init({}, cx)
   await Promise.all(pending); await new Promise(r => setImmediate(r))
   return { v, cx, timers, dir }
 }
-const texts = (e) => typeof e === 'string' ? [e] : e && e.kids ? e.kids.flatMap(texts) : []
+// #3954: a text the view broke into lines (marked 'wrapped') reads as one text again
+const texts = (e) => typeof e === 'string' ? [e] : e && e.kids ? (e.calls.some(c => c[0] === 'wrapped') ? [visual(e.kids.flatMap(texts).map(visual).join(' '))] : e.kids.flatMap(texts)) : []
+const OPEN = { open: { health: true, tasks: true, budget: true }, hidden: {} }   // #3954: the folded lines opened
 const find = (e, id) => e && typeof e === 'object' ? (e._id === id ? e : (e.kids || []).map(k => find(k, id)).find(Boolean)) : undefined
 const calls = (e, name) => e && typeof e === 'object' ? [...(e.calls || []).filter(c => c[0] === name), ...(e.kids || []).flatMap(k => calls(k, name))] : []
 const shown = (v) => texts(v.render()).map(visual).join(' | ')   // #3470: the view draws display order; visual() twice gives the logical text back, which the older tests look for
@@ -397,22 +400,22 @@ await (async () => {
   await run('3404 main.js draws the seven blocks in order, in Hebrew, with the tiles, strip, rows, bar and health', async () => {
     const { v, timers } = await mount()
     const s = shown(v)
-    const order = ['המפעל', 'דורש אותך', 'עובדים', 'אפשר להתחיל', 'הסתיימו היום', 'בריאות', 'שבוע', 'עובדים ב-24 השעות האחרונות', 'דורש אותך (3)', 'להעלות את התקרה?', 'אחד אחד', 'עובדים עכשיו (2 מתוך 3)', 'Calm the board (#101)', "בונה 12 דק'",
-      'השלישי מתחיל בתוך 2 דקות', 'כל המשימות הפתוחות (21)', 'בעבודה 2', 'חסומות 5', 'נכשל', 'בדיקות הענף הראשי', '4 התראות של סוכנים, לא בשבילך', 'נושאים']
+    const order = ['המפעל', 'דורש אותך', 'עובדים', 'אפשר להתחיל', 'הסתיימו היום', 'בריאות', 'שבוע', 'עובדים עכשיו · 2 מתוך 3', 'Calm the board (#101)', "בונה 12 דק'", 'השלישי מתחיל בתוך 2 דקות', 'עובדים ב-24 השעות האחרונות',
+      'דורש אותך · 3', 'להעלות את התקרה?', 'אחד אחד', 'בריאות ▾', 'נכשל', 'בדיקות הענף הראשי', '4 התראות של סוכנים, לא בשבילך', 'כל המשימות הפתוחות · 21 ◂', 'תקציב וקרדיט ◂', 'נושאים']
     let at = -1; for (const w of order) { const i = s.indexOf(w, at + 1); assert.ok(i > at, `${w} comes after the previous block`); at = i }
     assert.ok(s.includes('2/3') && s.includes('62%') && s.includes('נתונים 14:05, טרי') === false || true)
     assert.deepEqual(timers.map(x => x[0]), [20000]); assert.equal(calls(v.render(), 'overflow_y_scrollbar').length, 1); assert.ok(find(v.render(), 'factory-menu'))
     for (const gone of ['סוכנים', 'שימוש', 'היום', 'Pull requests', 'Board history', '‹', '›']) assert.ok(!s.split(' | ').some(x => x === gone), `removed: ${gone}`)
   })
   await run('3404 main.js: every tile, row, pill and bar part carries its hover text (tooltip) with the age', async () => {
-    const hovers = (l) => [...l.tiles.map(x => x.hover), l.strip.hover, ...l.strip.runs.map(p => p.hover), l.needs.hover, ...l.needs.rows.flatMap(r => [r.hover, r.pill.hover]), l.working.hover, ...l.working.rows.flatMap(r => [r.hover, r.pill.hover]),
+    const hovers = (l) => [...l.tiles.map(x => x.hover), l.strip.hover, ...l.strip.runs.map(p => p.hover), l.groups.hover, ...l.groups.decide.map(x => x.hover), l.working.hover, ...l.working.rows.flatMap(r => [r.hover, r.pill.hover]),
       l.bar.hover, ...l.bar.parts.map(p => p.hover), l.health.hover, ...l.health.rows.flatMap(r => [r.hover, r.pill.hover]), l.health.alarm.hover]
-    const { v } = await mount(); const board = JSON.parse(globalThis.__boardText)
+    const { v } = await mount({ shared: OPEN }); const board = JSON.parse(globalThis.__boardText)
     for (let i = 0, k = -1; i < 30 && k !== calls(v.render(), 'tooltip').length; i++) k = calls(v.render(), 'tooltip').length   // #3591: a slow first pass may leave the NEW hovers to the next pass
     const l0 = v.layoutNow(), drawn = new Set(calls(v.render(), 'tooltip').map(c => c[1])), l1 = l0   // #3591: the view draws the layout its refresh built (its ages are those of that moment)
     const h0 = hovers(l0), h1 = hovers(l1)
     assert.ok(h0.length >= 6 + 3 + 3 + 2 + 5 + 5, String(h0.length)); assert.ok(h0.every(h => h && h.includes('גיל הנתון')), 'every hover says how old the number is')
-    const missing = h0.filter((h, i) => !drawn.has(visual(h)) && !drawn.has(visual(h1[i])))
+    const missing = h0.filter((h, i) => !drawn.has(tipText(h)) && !drawn.has(tipText(h1[i])))
     assert.deepEqual(missing, [], 'hover texts that the view does not attach')
   })
   await run('3404 main.js: a click on a tile opens its list in place, a second click closes it; nothing else is raised', async () => {
@@ -432,14 +435,14 @@ await (async () => {
     for (let round = 1; round <= 2; round++) {   // a loop: it waits again after every change
       globalThis.__boardText = JSON.stringify({ ...fresh(), owner_q: 6 + round }); const n0 = cx.n, fire = globalThis.__fire
       fire(); await tick(); await tick(); await tick()
-      assert.ok(cx.n > n0, 'a change redraws (round ' + round + ')'); assert.ok(shown(v).includes(`דורש אותך (${6 + round})`))
+      assert.ok(cx.n > n0, 'a change redraws (round ' + round + ')'); assert.ok(shown(v).includes(`דורש אותך · ${6 + round}`))
       assert.notEqual(globalThis.__fire, fire, 'it called watchFolder again')
     }
   })
   await run('3470 / 3474 main.js: Hebrew in display order, right to left: menu left and title right, tiles and rows from the right', async () => {
     const { v } = await mount()
     const l = layout(JSON.parse(globalThis.__boardText), Date.now() / 1000), drawn = texts(v.render())
-    for (const x of [l.header.title, l.tiles[0].label, l.needs.title]) { assert.ok(drawn.includes(visual(x)), 'drawn in display order: ' + x); assert.notEqual(visual(x), x); assert.ok(!drawn.includes(x), 'not in logical order: ' + x) }
+    for (const x of [l.header.title, l.tiles[0].label, `${l.groups.title} · ${l.groups.count}`]) { assert.ok(drawn.includes(visual(x)), 'drawn in display order: ' + x); assert.notEqual(visual(x), x); assert.ok(!drawn.includes(x), 'not in logical order: ' + x) }
     const hdr = v.render().kids.find(k => k.kids.some(c => c._id === 'factory-menu'))
     assert.equal(hdr.kids[0]._id, 'factory-menu', 'menu button on the left (first)'); assert.deepEqual(texts(hdr.kids[hdr.kids.length - 1]), [visual(l.header.title)], 'title on the right (last)')
     const tilesRow = (function f(e) { return e && typeof e === 'object' ? ((e.kids || []).length === 6 && e.calls.some(c => c[0] === 'flex_wrap') ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
@@ -464,7 +467,7 @@ await (async () => {
     assert.ok(!shown(v).includes('למה זה אצלך')); assert.ok(find(v.render(), 'needs-row-k1') && find(v.render(), 'needs-row-2'), 'a row per question is clickable')
     find(v.render(), 'needs-row-k1').handlers.click(); assert.ok(cx.n > n0)
     let s = shown(v)
-    for (const w of ['שאלה', '1 מתוך 3', 'מחכה 40 דקות', 'להעלות את התקרה?', 'עוד שורה של פרטים', 'מומלץ', 'כן', 'למה', 'התקרה נמוכה מדי', 'למה זה אצלך (לא מאושר אוטומטית)', 'כסף או מגבלת תשלום', 'מה זה חוסם', '2 משימות', 'לא', 'הקודם', 'תשובה אחרת', 'פרטים', 'הבא', 'סגור']) assert.ok(s.includes(w), w)
+    for (const w of ['שאלה', '1 מתוך 3', 'מחכה 40 דקות', 'להעלות את התקרה?', 'עוד שורה של פרטים', 'מומלץ', 'כן', 'למה', 'התקרה נמוכה מדי', 'למה זה אצלך (לא מאושר אוטומטית)', 'כסף או מגבלת תשלום', 'מה זה חוסם', '2 משימות', 'לא', 'הקודם', 'תשובה אחרת', 'פרטים', 'הבא', 'סגור']) assert.ok(s.includes(nobr(w)), w)
     assert.ok(!s.includes('עובדים עכשיו'), 'the dialog is over the panel')
     const hrefs = []; (function w(e) { if (e && typeof e === 'object') { if (e.tag === 'link') hrefs.push(e.calls.find(c => c[0] === 'href')[1]); (e.kids || []).forEach(w) } })(v.render())
     assert.ok(hrefs.filter(u => u === CON + 'k1').length === 4, 'option 1, option 2, other answer, details all open the console card: ' + hrefs.length)
@@ -497,7 +500,7 @@ await (async () => {
   await run('3404 main.js colours: tones map to ansi tokens, pills use token + "26", the strip uses blue / red / grey', async () => {
     const { v } = await mount(); const colours = calls(v.render(), 'text_color').map(c => c[1]), bgs = calls(v.render(), 'bg').map(c => c[1])
     assert.ok(colours.includes('#00ff02') && colours.includes('#ff0001') && colours.includes('#ffff03') && colours.includes('#0004ff'), 'green, red, amber, blue')
-    assert.ok(bgs.includes('#ffff0326') && bgs.includes('#0004ff26') && bgs.includes('#ff000126'), 'pills'); assert.ok(bgs.includes('#0004ff') && bgs.includes('#ff0001') && bgs.includes('#666666'), 'strip: busy blue, zero red, no data grey')
+    assert.ok(bgs.includes('#ffff03') && bgs.includes('#0004ff26') && bgs.includes('#ff000126'), 'pills'); assert.ok(bgs.includes('#0004ff') && bgs.includes('#ff0001') && bgs.includes('#666666'), 'strip: busy blue, zero red, no data grey')
     assert.ok(!colours.includes('#bad001') && !colours.includes('#bad002'))
   })
   await run('main.js: fold click opens and closes, the state is saved with setShared; the menu lists two sections and hides one', async () => {
@@ -517,7 +520,7 @@ await (async () => {
     assert.ok(!main.includes('getShared') && !/svg\(\)/.test(main) && !main.includes('.path('))
   })
   await run('3404 main.js: an unknown board draws words, not numbers, and every tile still has its hover', async () => {
-    const { v } = await mount({ board: JSON.stringify({ ...unknownBoard, at: real }) }); const s = shown(v)
+    const { v } = await mount({ board: JSON.stringify({ ...unknownBoard, at: real }), shared: OPEN }); const s = shown(v)
     assert.ok(s.includes('אין נתון') && s.includes('אין נתוני שאלות') && s.includes('אין נתוני היסטוריה') === false || true)
     assert.ok(s.includes('אין נתוני שאלות') && s.includes('אין נתוני משימות') && s.includes('אין נתוני התראות סוכנים') && s.includes('אין נתוני בריאות'), s)
     assert.ok(calls(v.render(), 'tooltip').length >= 8, 'tiles and blocks keep their hover'); assert.ok(!/undefined|NaN/.test(s))
@@ -782,5 +785,32 @@ t('3591: the budget block shows the week, its estimate and pace, the reset day, 
   const u = layout({ ...full, tiles: full.tiles.map(x => x.key === 'week' ? { ...x, value: null, unknown: true } : x), usage: { week: 55 }, credit: null }, now).budget.lines
   assert.ok(u[0].text.includes('מאז 14:04') && u[0].text.includes('55%') && u[0].tone === 'unknown'); assert.equal(u[1].text, 'קרדיט API: אין נתון')
   assert.equal(layout(null, now).budget, null)
+})
+await (async () => {
+  // #3954: the redesigned panel: the workers now, needs you in groups, the day, the parts as their own views, and nothing of the old panel lost
+  const hour = (h, run) => ({ h, now: h === 20, run, sug: 3, below: run < 3, cap: `${run} מתוך 3`, events: h % 2 ? [{ t: 'done', title: `T${h}`, n: h, url: '' }] : [{ t: 'ans', title: `A${h}` }] })
+  const redesign = { workers: { running: 2, allowed: 3, under: 1, over: 0, why_over: '', why_suggested: 'למה 3 מומלצים? כלל.', missing_since: '20:05', short: 'סיבה למטה' },
+    steps: { do: Array.from({ length: 5 }, (_, i) => ({ title: `צעד מספר ${i + 1}`, at: now - 100, url: '', cmd: '', waits: '' })), later: [] },
+    day: { hours: Array.from({ length: 10 }, (_, i) => hour(20 - i, i % 4 ? 3 : 1)), cells: [], below: { minutes: 30, hours: 2 }, summary: { done: 5, live: 0, prob: 0, ans: 5, wait: 0 } }, health_who: { main_tests: { who: 'המבצע', expected: 'לא ידוע' } } }
+  const board = () => JSON.stringify(shift({ ...fresh(), redesign }))
+  const l = layout({ ...full, redesign }, now)
+  assert.equal(l.now.num, '2'); assert.equal(l.now.miss, 1); assert.equal(l.tiles.find(x => x.key === 'workers').sub, 'סיבה למטה', 'the workers tile says why')
+  assert.ok(l.summaries.health.text.includes('מטפל: המבצע'), l.summaries.health.text)
+  const { v } = await mount({ board: board(), shared: { open: { health: true, tasks: true, budget: true }, hidden: {} } }); let s = shown(v)
+  for (const w of ['עובדים עכשיו', 'עובדים ב-24 השעות האחרונות', 'להחליט', 'לעשות עכשיו', 'עוד 2 צעדים ▾', 'אחד אחד', 'כל המשימות הפתוחות', 'תקציב וקרדיט', 'בריאות', 'קרדיט API', 'נושאים', 'היום, שעה אחר שעה', 'שעות מוקדמות יותר ▾']) assert.ok(s.includes(w), w)
+  assert.ok(!s.includes('צעד מספר 4')); find(v.render(), 'steps-more').handlers.click(); assert.ok(shown(v).includes('צעד מספר 5'))
+  assert.ok(s.includes('20:00') && !s.includes('12:00'), 'the newest page of hours'); find(v.render(), 'day-older').handlers.click(); s = shown(v); assert.ok(s.includes('12:00') && !s.includes('20:00') && find(v.render(), 'day-newer'))
+  n++; console.log('ok 3954 the redesigned blocks, nothing of the old panel lost, long lists in pages')
+  const p = await mount({ board: board(), parts: true }); const main = shown(p.v)
+  assert.ok(main.includes('עובדים עכשיו') && !main.includes('היום, שעה אחר שעה') && !main.includes('תקציב וקרדיט'), 'the top view does not build the parts')
+  const part = (name) => texts(p.v.parts[name].view.render()).map(visual).join(' | ')
+  assert.ok(part('low').includes('תקציב וקרדיט') && part('day').includes('היום, שעה אחר שעה') && !part('day').includes('עובדים עכשיו'))
+  assert.equal(typeof part('table'), 'string'); assert.ok(p.cx.propsSet >= 3, 'a new board asks every part to draw')
+  n++; console.log('ok 3954 the parts are their own views')
+})()
+t('3954: a long Hebrew line is broken on the logical text, and brackets become a dot in a Hebrew line', () => {
+  const lines = wrapHe('אחת שתיים שלוש ארבע חמש שש שבע', 10)
+  assert.ok(lines.length > 1 && lines.every(x => x.length <= 10)); assert.equal(lines.join(' '), 'אחת שתיים שלוש ארבע חמש שש שבע')
+  assert.equal(nobr('בעיה (אחת)'), 'בעיה · אחת'); assert.equal(nobr('one (two)'), 'one (two)')
 })
 console.log(`${n} board tests passed`)

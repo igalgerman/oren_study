@@ -1077,7 +1077,23 @@ def _areas(runs, gh, part_of, now, prev):
         return mission.area_rows(gh, part_of, ledger, now, known, mission.area_goals(gh, now, cfg)), ledger
     except Exception: return None, None
 
-def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None, prev_done=None):
+def _redesign(runs, b, gh, now, todos):
+    """#3954: the data of the redesigned panel (board_day.py). A broken module never stops the writer: None."""
+    try:
+        import board_day
+        return board_day.build(runs, b, gh, now, _rule_he((b.get("plan") or {}).get("rule")), todos)
+    except Exception as e: print(f"redesign: {e!r}", file=sys.stderr); return None
+
+def _with_needs(b, rd):
+    """#3954 (owner 13 Dec): the big number = decide + do now; a step that waits for something else ("later") is not counted."""
+    later = len(((rd or {}).get("steps") or {}).get("later") or [])
+    if later and isinstance(b.get("owner_q"), int):
+        b["owner_q"] = max(0, b["owner_q"] - later)
+        for t in b.get("tiles") or []:
+            if t.get("key") == "needs_you" and isinstance(t.get("value"), int): t["value"] = max(0, t["value"] - later)
+    return b
+
+def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None, prev_done=None, todos=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S)
     reg = _registry(); base = _base_url(reg)
@@ -1171,7 +1187,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
     owner_workers = None if ow is None else {"rows": [{**r, "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
                                              "usage_line": str(ow.get("usage_line") or "")}
-    return {"areas": areas, "area_done": area_done, "owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
+    out = {"areas": areas, "area_done": area_done, "owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": plan, "done": sorted(done), "leave_min": LEAVE_S // 60,
             "open_prs": open_prs, "issues_closed": issues_closed, "gh_at": gh_at, "input_at": _input_at(runs, gh_at), "gh_at_local": None if gh_at is None else _hhmm(gh_at), "gh_age_min": None if gh_at is None else max(0, round((now - gh_at) / 60)),
             "five_h_note": _five_h_note(runs, u, now),
@@ -1191,6 +1207,9 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "credit": credit,
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
             "topics": _topics(runs, now, proj_rows, moving, base)}
+    labelled = [{**r, "labels": sorted(_names(by_issue.get(r["n"])))} for r in running or []]   # #3954: why more run than the cap (express, manual, owner work); not written to board.json
+    out["redesign"] = _redesign(runs, {**out, "running": labelled}, gh, now, todos)
+    return _with_needs(out, out["redesign"])
 
 def _strip(runs, b):
     """#3402: b["history"] = the 24 h strip, drawn from the journal's `sample` events (journal_events.buckets, one per 5 min since #3402): 96 buckets of 15 min, oldest first. A point = {at (bucket start),
@@ -1202,7 +1221,7 @@ def _strip(runs, b):
         import journal_events as JE
         now = b["at"]; bk = JE.buckets(runs, now, STRIP_SPAN_S, STRIP_STEP_S); first = (int(now) // STRIP_STEP_S - len(bk) + 1) * STRIP_STEP_S
         b["history"] = [{"at": first + i * STRIP_STEP_S, "at_local": _hhmm(first + i * STRIP_STEP_S), "running": x[0], "allowed": x[1], "can_start": x[2], "blocked": x[3],
-                         "merges": x[4], "problem": x[5], "unknown": x[6]} for i, x in enumerate(bk)]
+                         "merges": x[4], "problem": x[5], "unknown": x[6], "why": x[8] if len(x) > 8 else None} for i, x in enumerate(bk)]
     except Exception: b["history"] = None
     return b
 
