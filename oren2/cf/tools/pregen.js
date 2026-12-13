@@ -194,7 +194,8 @@ async function upload(L) {
     made += n; st.newToday += n; used = j.used; i += BATCH; save();
     const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x));
     console.log(`${Math.min(i, todo.length)}/${todo.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${j.cap}${bad.length ? ' · problems: ' + bad.join(',') : ''}`);
-    if (bad.includes('cap')) { console.log('monthly cap reached; stopping.'); capAlarm(st, save, used, j.cap); return; }
+    if (bad.includes('cap') || bad.includes('counter')) { console.log('monthly cap reached; stopping.');   // 'counter' (#3870): the site cannot read its character counter, so it makes nothing: same stop
+      capAlarm(st, save, used, j.cap); return; }
     if (n || bad.length) await sleep(Math.ceil((n + bad.length) * 60000 / PER_MIN));   // ≤15 Google requests a minute
   }
   console.log(`done: all ${L.length} sentences exist. new now ${made} (${chars} chars), new today ${st.newToday}.`);
