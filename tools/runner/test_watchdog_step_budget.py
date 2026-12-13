@@ -35,7 +35,7 @@ for name in NAMED:
 CALL_S[0] = 8.0; spawned.clear(); now[0] = 0.0; R.OUTAGE["until"] = 0
 def eight():
     for i in range(10): R.run(["gh", "api", f"repos/x/y/issues/{i}"])
-W.step("conflicts_tick", eight)      # budget 20 s: calls 1, 2 ok, call 3 gets 4 s and times out
+W.step("conflicts_tick", eight)      # budget 60 s: calls 1-7 ok (56 s), call 8 gets 4 s and times out
 assert R.OUTAGE["until"] == 0, "a soft-budget cut set the shared GitHub OUTAGE"
 seen = []
 def nxt(): seen.append(R.run(["gh", "api", "repos/x/y/issues/99"]))
@@ -49,4 +49,15 @@ def other():
 W.step("some_other_tick", other)
 assert len(spawned) == 6, f"a non-named step was cut: {len(spawned)} calls"
 print("ok non-named step is not cut")
+# a WRITE (gh pr merge) in a soft-budget step is not cut by the read budget: reads used up the 60 s, the merge still runs and returns 0
+CALL_S[0] = 5.0; spawned.clear(); now[0] = 0.0; R.OUTAGE["until"] = 0
+got = []
+def reads_then_merge():
+    for i in range(30): R.run(["gh", "api", f"repos/x/y/pulls/{i}"])               # the reads stop at the 60 s budget
+    got.append(R.run(["gh", "pr", "merge", "7", "--squash", "--match-head-commit", "a" * 40]))
+W.step("mergegap_tick", reads_then_merge)
+merges = [a for a in spawned if list(a[1:3]) == ["pr", "merge"]]
+assert merges and got and got[0][0] == 0, f"the merge write was cut by the read budget: {got} {len(spawned)} calls"
+assert len(spawned) - len(merges) <= math.ceil(W.budget_of("mergegap_tick") / 5.0), f"reads not capped: {len(spawned)}"
+print("ok a merge write is not cut by the soft read budget")
 print("OK")

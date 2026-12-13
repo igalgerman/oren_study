@@ -47,7 +47,7 @@ for name, (fn, cap) in CAPS.items():
 
 # #3632 Acceptance 2: EVERY tick named in the issue makes at most a fixed number of gh calls per loop, with 40 PRs and 40 issues open.
 # All gh calls end in runner.run (cmd[0] == "gh"), so that is counted; the tick runs inside a loop (_in_tick) with a fresh snapshot.
-def iss(i): return {"number": i, "title": "t", "labels": [{"name": "ready-for-agent"}], "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z", "body": "", "author": {"login": "x"}, "comments": [], "state": "OPEN"}
+def iss(i): return {"number": i, "title": "t", "labels": [{"name": "ready-for-agent"}, {"name": "game"}], "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z", "body": "## Acceptance\n- one point (test_x.py)", "author": {"login": "x"}, "comments": [], "state": "OPEN"}
 raw = []
 def fake_run(cmd, *a, **k):
     c = [str(x) for x in cmd]
@@ -61,6 +61,13 @@ W._gh_read = lambda *a: fake_run(["gh", *a])          # the REST list reader ans
 real_run, real_test = R.run, os.environ.pop("OREN_TEST")   # some ticks skip themselves under OREN_TEST (they never make the real read)
 R.run = fake_run; R.gh = lambda *a, **k: fake_run(["gh", *a])
 W.tell = lambda *a, **k: None; W.alarm = lambda *a, **k: None
+LANES = 3       # check_lanes: 3 free lanes (fixed here, not from the PC); it reads the issue list once and checks only the picks (one per free lane)
+CHECK_LANES_CAP = 1 + 4 * LANES     # the issue list + per pick: find its PR (2 list reads), the issue, the open PRs = 13, however many of the 40 issues are ready
+def lanes_case():
+    gv0, loc0 = R.governor_now, R.local_lanes_now
+    g = gv0(); R.governor_now = lambda: {**g, "lanes": LANES, "stop": False}; R.local_lanes_now = lambda *a: LANES
+    try: W.check_lanes([])
+    finally: R.governor_now, R.local_lanes_now = gv0, loc0
 TICKS = {   # name: (call, cap of gh calls per loop)
     "sos_tick": (lambda: (setattr(W, "_sos", {**W._sos, "last": 0.0}), W.sos_tick([], now=1e10)), 3),
     "conflicts_tick": (lambda: W.conflicts_tick([]), 1),
@@ -71,6 +78,7 @@ TICKS = {   # name: (call, cap of gh calls per loop)
     "ci_gate_tick": (lambda: (W._cig.update(last=0), W.ci_gate_tick()), 6),
     "merge_ok_sweep_tick": (lambda: (W._sweep_last.__setitem__(0, 0), W.merge_ok_sweep_tick()), 1),
     "issues_stuck_tick": (W.issues_stuck_tick, 6),
+    "check_lanes": (lanes_case, CHECK_LANES_CAP),
 }
 try:
     for name, (fn, cap) in TICKS.items():
@@ -79,6 +87,7 @@ try:
         except Exception as e: print(f"  note: {name} raised {e!r:.100} after {len(raw)} gh call(s)")
         finally: W._in_tick["on"] = False
         assert len(raw) <= cap, f"{name} made {len(raw)} gh calls (cap {cap}): {raw}"
+        assert name != "check_lanes" or len(raw) == CHECK_LANES_CAP, f"check_lanes did not reach its per-pick reads (an early return tests nothing): {raw}"
         print(f"ok {name}: {len(raw)} gh call(s) <= {cap}")
 finally: R.run = real_run; os.environ["OREN_TEST"] = real_test
 print("OK")
