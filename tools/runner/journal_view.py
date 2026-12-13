@@ -35,7 +35,7 @@ MIN_GAP_S = 300               # a CHANGE is pushed at most this often: at most 1
 WINDOW_S = 86400              # the forecast horizon, and "stale" = the newest event is older than this
 EVENTS_S = 172800             # #3445 the events pushed: the last 48 h (Roy reads them through the factory API; the console tab filters its list to 1 h / 6 h / 24 h)
 KEPT_SEV = ("warn", "error", "critical")      # #3445 events of these severities (failures, refusals) are kept for the whole window (the newest MAX_WARN_EVENTS) next to the incident events; info events are cut first
-MAX_BYTES = 24000             # the console API accepts this much for project `journal` (CON_JOURNAL_MAX in console_part.js)
+MAX_BYTES = 26000             # the console API accepts this much for project `journal` (CON_JOURNAL_MAX in console_part.js); #3734: 2 KB more for the project on every event
 ARRAYS_ROOM = 4000            # #3402 the sample arrays stay whole when this much room is left for the events beside them
 MAX_EVENTS, MAX_INCIDENT_EVENTS, MAX_FORECAST = 120, 80, 12      # routine / incident events (#3004: incidents are kept first)
 MAX_PC_OFF = 20               # #3564 the console API refuses more PC-off gaps than this (arr(o.pc_off,20) in console_part.js): only the newest are sent
@@ -58,11 +58,24 @@ def _cut(t, n):
     return "".join(out)
 def _num(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
-def _event(e):
+def _project_fn(runs):
+    """#3734 -> f(task) = the project name of a task (the game project for a core / game labelled issue, else the registry's default); an event with no task, or a task the GitHub cache does not know,
+    is the default project's. '' when there is no registry. Local files only (the board's reader), never a GitHub call."""
+    try:
+        d = str(HERE.parent / "herdr" / "factory-board")
+        if d not in sys.path: sys.path.insert(0, d)
+        import board
+        dflt, tm = board.task_projects(runs)
+    except Exception: dflt, tm = "", {}
+    return lambda k: tm.get(k, dflt) if isinstance(k, int) and not isinstance(k, bool) else dflt
+
+def _event(e, proj=None):
     d = e.get("detail") or {}
     # #2910 the console wants TEXT for s, e, c, w (the journal also accepts a bare number as a short id: sent as a number, the push got HTTP 400) and a whole number 0..1e12 or text for k
     o = {"t": e["ts"], "s": _cut(e.get("source", ""), 64), "v": e.get("severity", ""), "e": _cut(e.get("event", ""), 64), "c": _cut(e.get("correlation_id", ""), 64) or "-"}
     if e.get("worker") is not None: o["w"] = _cut(e["worker"], 64)
+    pj = proj(e.get("task")) if proj else ""
+    if pj: o["p"] = _cut(pj, 60)      # #3734 every event carries its project (none when there is no registry)
     k = e.get("task")
     if k is not None: o["k"] = k if isinstance(k, int) and not isinstance(k, bool) and 0 <= k <= 10**12 else _cut(k, 64)
     if d:
@@ -101,7 +114,7 @@ def _windows(now, w):
     if w.get("frozen") is True: out.append({"what": "frozen", "state": "ok"})
     return out
 
-def _forecast(now, model, model_at, windows):
+def _forecast(now, model, model_at, windows, proj=None):
     f = {"state": "unknown", "source": SOURCE, "updated_at": None, "items": [], "windows": _windows(now, windows or {})}
     if not isinstance(model, dict) or _num(model_at) is None: return f
     f["updated_at"] = int(model_at)
@@ -115,6 +128,7 @@ def _forecast(now, model, model_at, windows):
         if isinstance(v, (list, tuple)) and len(v) == 2 and all(_num(x) is not None for x in v):
             it["eta"] = {"lo": int(v[0]), "hi": int(v[1])}; it["in24"] = v[0] <= now + WINDOW_S
         else: it["why"] = _cut(v if isinstance(v, str) and v else "no estimate", 60)       # never an empty reason (the console refuses it)
+        if proj and proj(r["n"]): it["j"] = _cut(proj(r["n"]), 60)      # #3734
         f["items"].append(it)
     f["more"] = max(0, len(rows) - MAX_FORECAST)
     return f
@@ -142,6 +156,7 @@ def build(runs, now, model, model_at, windows):
     else:
         age = max(0, int(now - newest))
         st = {"state": "stale" if age > WINDOW_S else "ok", "newest_age_s": age}
+    proj = _project_fn(runs)
     allev = sorted(J.read(since=now - EVENTS_S, runs=runs), key=lambda e: e["ts"])
     inc = [e for e in allev if _is_incident(e)][-MAX_INCIDENT_EVENTS:]          # #3004 every incident of the last 48 h first
     wrn = [e for e in allev if _is_warn(e)][-MAX_WARN_EVENTS:]                   # #3445 then the warn or worse events (failures), then the routine info events fill the rest
@@ -152,9 +167,9 @@ def build(runs, now, model, model_at, windows):
     w = JE.workers_view(runs, now)
     lv = JE.lanes_view(runs, now)
     lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
-    return {"v": 1, "at": int(now), "store": st, "events": [_event(e) for e in evs],
+    return {"v": 1, "at": int(now), "store": st, "events": [_event(e, proj) for e in evs],
             "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
-            "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows),
+            "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows, proj),
             "items": JI.lookup(runs, now),
             "pc_off": [{"from": int(a), "to": int(b), "label": "PC off"} for a, b in [g for g in PD.load(runs) if g[1] >= now - 7 * 86400][-MAX_PC_OFF:]],      # #3564 a PC-off gap is shown as PC off, not as empty samples
             "day": JE.buckets(runs, now, 86400, 900), "week": JE.buckets(runs, now, 7 * 86400, 3600)}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub

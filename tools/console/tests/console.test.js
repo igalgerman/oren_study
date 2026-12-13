@@ -470,11 +470,11 @@ function fakeD1() {
   await p.evaluate(() => document.activeElement.blur()); await screen(p, 'health'); await screen(p, 'open');
   ok('#1238 the draft also survives a tab change', await p.evaluate(k => document.querySelector('.q[data-k="' + k + '"] textarea').value, dk) === 'חצי תשובה');
   await push('other1', { project: 'infra' });
-  await p.evaluate(() => load()); await p.waitForSelector('#pf');
-  ok('#1238 open questions can be filtered by project (one choice per project)', (await p.locator('#pf option').allInnerTexts()).join('|') === 'כל הפרויקטים|game|infra');
-  await p.selectOption('#pf', 'infra');
+  await p.evaluate(() => load()); await p.waitForSelector('#pj button[data-p=infra]');
+  ok('#1238 #3734 open questions can be filtered by project: the one switcher row at the top (הכול + one button per project)', (await p.locator('#pj button').allInnerTexts()).join('|') === 'הכול|game|infra');
+  await p.locator('#pj button[data-p=infra]').click();
   ok('#1238 filtering by project shows only that project', (await keys()) === 'other1', await keys());
-  await p.selectOption('#pf', '');
+  await p.locator('#pj button[data-p=""]').click();
   // #1238 the same key in two repos keeps two separate drafts (#3406: tested through the one-by-one view, where a card is opened by its own repo|key)
   await push('samekey', { repo: 'test-owner/repo-a', project: 'a' }); await push('samekey', { repo: 'test-owner/repo-b', project: 'b' });
   await p.evaluate(() => load()); await p.waitForTimeout(300);
@@ -564,9 +564,9 @@ function fakeD1() {
     // #3406 review: (1) an empty project filter, (2) restart with an empty list does not throw, (3) pending cards are not "all done"
     { await p.evaluate(() => localStorage.removeItem('conSnooze')); D1.db.exec("UPDATE questions SET answer=NULL,answered_at=NULL,via=NULL WHERE key='w2'"); await p.reload(); await p.waitForSelector('.q');
       const errs = []; p.on('pageerror', e => errs.push(String(e)));
-      await p.evaluate(() => { projFilter = 'no-such-project'; mode = 'one'; oneKey = ''; pos = 0; draw(); });
-      ok('#3406 an empty project filter shows the normal empty state, not "done with 0 left"', await p.locator('#alldone').count() === 0 && await p.locator('#left').count() === 0 && await p.locator('.q').count() === 1);
-      await p.evaluate(() => { projFilter = ''; oneKey = ''; pos = 0; draw(); });
+      await p.evaluate(() => { setProj('no-such-project'); mode = 'one'; oneKey = ''; pos = 0; draw(); });
+      ok('#3406 #3734 a project with nothing open shows "אין כלום פתוח", not "done with 0 left"', await p.locator('#alldone').count() === 0 && await p.locator('#left').count() === 0 && await p.locator('.q').count() === 0 && await p.locator('#pempty').count() === 1);
+      await p.evaluate(() => { setProj(''); oneKey = ''; pos = 0; draw(); });
       await p.locator('[data-skip]').click();
       ok('#3406 pending (skipped) cards are not "all done": the end of the list, with restart', await p.locator('#alldone').count() === 0 && await p.locator('#endlist').count() === 1);
       await p.locator('#again').click();
@@ -843,6 +843,91 @@ function fakeD1() {
     ok('#880 control: data older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await np.locator('#app').innerText()));
     D1.db.prepare("UPDATE console_cmds SET status='failed',result='too old, nothing done' WHERE id=(SELECT MAX(id) FROM console_cmds)").run(); await reopen(); await screen(np, 'ctl');
     ok('#880 a command the PC did not carry out says "לא בוצעה" (never בוצעה)', /לא בוצעה/.test(await np.locator('#cm').innerText()), await np.locator('#cm').innerText());
+    // ---- #3734 the console split by project: ONE switcher row on every screen, the choice in the address, every tile / list / the diary / the timeline follow it
+    { const { walkScreens, walkLine } = require('../../../oren2/tests/walk');      // game-tree-ok: run.sh exits 0 before any suite when the game tree is absent (the #745 walk helper)
+      D1.db.exec('DELETE FROM questions; DELETE FROM todos; DELETE FROM notices;');
+      for (const [k, pr] of [['pa1', 'alpha'], ['pa2', 'alpha'], ['pb1', 'beta']]) await push(k, { project: pr, issue: null });
+      await fetch(BASE + '/api/console/notice', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', project: 'alpha', text_he: 'עדכון של אלפא' }) });
+      await fetch(BASE + '/api/console/notice', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', project: 'beta', text_he: 'עדכון של בטא' }) });
+      await push('pa0', { project: 'alpha', issue: null }); await apiAnswer('pa0', 'כן', 'console');      // one answered card of alpha
+      const BP = { alpha: { working: 1, can_start: 4, waits_for_you: 2, blocked: 3, parked: 1, prs: 1, done_today: 5 }, beta: { working: 1, can_start: 3, waits_for_you: 1, blocked: 2, parked: 1, prs: 0, done_today: 4 },
+                   gamma: { working: 0, can_start: 0, waits_for_you: 0, blocked: 0, parked: 0, prs: 0, done_today: 0 } };
+      const PJ = ['alpha', 'beta', 'gamma'], pOf = i => i % 2 ? 'beta' : 'alpha';
+      const mkP = (st, from, n, pre, p, w, pr) => Array.from({ length: n }, (_, k) => ({ n: from + k, t: pre + ' ' + (k + 1), s: st, p, w, project: pr }));
+      const PNOW = { ...nowRow, tiles: FULL, projects: PJ, by_project: BP,
+        running: [{ n: 7, t: 'עובד של אלפא', step: 'בבנייה', min: 3, project: 'alpha' }, { n: 12, t: 'עובד של בטא', step: 'בבדיקה', min: 4, project: 'beta' }],
+        blocked: Array.from({ length: 5 }, (_, k) => ({ n: 50 + k, t: 'תקועה ' + (k + 1), w: 'מחכה ל-#9 משימה אחרת', project: k < 3 ? 'alpha' : 'beta' })),
+        tasks: [...mkP('needs_you', 30, 2, 'שלך אלפא', '-', 'מחכה להחלטה שלך', 'alpha'), ...mkP('needs_you', 32, 1, 'שלך בטא', '-', 'מחכה להחלטה שלך', 'beta'), ...mkP('ready', 20, 4, 'מוכנה אלפא', 'P2', 'מוכנה, מחכה לנתיב פנוי', 'alpha'),
+          ...mkP('ready', 24, 3, 'מוכנה בטא', 'P2', 'מוכנה, מחכה לנתיב פנוי', 'beta'), ...mkP('waiting', 40, 1, 'ממתינה אלפא', 'P3', 'נדחתה בכוונה (later)', 'alpha'), ...mkP('waiting', 41, 1, 'ממתינה בטא', 'P3', 'נדחתה בכוונה (later)', 'beta')],
+        work: { total: 19, parts: { working: { n: 2, reasons: [] }, can_start: { n: 7, reasons: [] }, waits_for_you: { n: 3, reasons: [] }, blocked: { n: 5, reasons: [] }, parked: { n: 2, reasons: [] } } },
+        health: [{ key: 'main_tests', label: 'בדיקות הענף הראשי', state: 'ok', text: 'הבדיקות עוברות', since_local: '09:00', project: '' }, { key: 'deploy', label: 'הפריסה האחרונה', state: 'ok', text: 'הפריסה הצליחה', since_local: '09:00', project: '' },
+          { key: 'game_site', label: 'אתר המשחק', state: 'failing', text: 'האתר לא תואם', since_local: '10:00', project: 'beta' }] };
+      await pushNow(PNOW);
+      // the journal: its events carry the project (p); alpha merged twice today, beta once
+      const FXP = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'kinds'], { encoding: 'utf8' }));
+      const evP = (i, dt, e, p, v = 'info', d) => ({ t: nowS - dt, s: 'runner', v, e, c: 'task-' + (100 + i), k: 100 + i, p, ...(d ? { d } : {}) });
+      FXP.events = [evP(1, 600, 'worker_up', 'alpha'), evP(2, 700, 'worker_up', 'beta'), evP(3, 300, 'work_merged', 'alpha'), evP(4, 1300, 'work_merged', 'alpha'), evP(5, 2500, 'work_merged', 'beta'), evP(6, 900, 'test_result', 'beta', 'warn', 'result=fail')];
+      FXP.store = { ...FXP.store, n: FXP.events.length, routine_from: nowS - 2500 }; FXP.forecast.items.forEach((x, i) => { x.j = pOf(i); });
+      await fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: FXP }) });
+      D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); freshAt();
+      const goP = async (id, pj) => { await np.goto(BASE + '/console' + (pj ? '?p=' + pj : '') + (id === 'home' ? '' : '#/' + id)); await np.waitForSelector('#app[data-screen="' + id + '"]'); await np.waitForSelector('#pj button'); if (['today', 'journal'].includes(id)) await np.waitForFunction(() => !/טוען/.test(document.querySelector('#app').innerText)); await np.waitForTimeout(120); };
+      const nums = () => np.$$eval('.tile', e => Object.fromEntries(e.map(x => [x.dataset.k, x.querySelector('.num').innerText.trim()])));
+      // the switcher row: the same on every screen, one row, 'הכול' first
+      const SC = ['home', 'open', 'done', 'work', 'today', 'health', 'journal', 'ctl'], WHO = ['', ...PJ];
+      const EXP = {      // what each project must show on each screen (the fixture above)
+        open: { '': 'pa1,pa2,pb1', alpha: 'pa1,pa2', beta: 'pb1', gamma: '' }, done: { '': 1, alpha: 1, beta: 0, gamma: 0 }, today: { '': 3, alpha: 2, beta: 1, gamma: 0 }, health: { '': 3, alpha: 2, beta: 3, gamma: 2 },
+        journal: { '': 6 + D1.db.prepare('SELECT COUNT(*) AS n FROM journal_adds').get().n, alpha: 3, beta: 3, gamma: 0 }, work: { '': '2|7|3|5|2', alpha: '1|4|2|3|1', beta: '1|3|1|2|1', gamma: '' } };
+      const rule = async (id, pj) => {
+        const lab = await np.$$eval('#pj button', e => e.map(x => x.innerText.trim() + ':' + x.getAttribute('aria-pressed')));
+        const want = ['הכול', ...PJ].map(x => x + ':' + ((x === 'הכול' ? '' : x) === pj)).join();
+        if ((await np.locator('#pj .seg').count()) !== 1 || lab.join() !== want) return 'the switcher row is wrong: ' + lab.join();
+        if ((await np.evaluate(() => new URLSearchParams(location.search).get('p') || '')) !== pj) return 'the choice is not in the address';
+        const t = await vis(), e = EXP[id] && EXP[id][pj];
+        if (id === 'home') { const n = await nums(), b = BP[pj] || null;
+          const want = pj ? { needs_you: String(b.waits_for_you === 0 && pj === 'gamma' ? 0 : EXP.open[pj].split(',').filter(Boolean).length), workers: String(b.working), can_start: String(b.can_start), done_today: String(b.done_today) } : { needs_you: '3', workers: '2 מתוך 3', can_start: '7', done_today: '9' };
+          for (const k in want) if (n[k] !== want[k]) return 'tile ' + k + ' says ' + n[k] + ', must be ' + want[k]; }
+        if (id === 'open') { const k = (await np.$$eval('.q', x => x.map(y => y.dataset.k))).sort().join(); if (k !== e) return 'cards ' + k + ', must be ' + e; }
+        if (id === 'done') { if ((await np.locator('.row .ans').count()) !== e) return (await np.locator('.row .ans').count()) + ' answered rows, must be ' + e; }
+        if (id === 'today') { if ((await np.locator('.mrow').count()) !== e) return (await np.locator('.mrow').count()) + ' merges, must be ' + e + ' [' + t.slice(0, 160).replace(/\n/g, ' ') + ']'; }
+        if (id === 'health') { if ((await np.locator('.hr').count()) !== e) return (await np.locator('.hr').count()) + ' check rows, must be ' + e; }
+        if (id === 'journal') { const c = await np.locator('#jcount').innerText(); if (!c.startsWith(e + ' מתוך')) return 'the diary says "' + c + '", must start with ' + e; if (!(await np.locator('#tl').count())) return 'no timeline'; }
+        if (id === 'work') { if (e === '') { if (!(await np.locator('#pempty').count())) return 'no empty line'; } else { const w = (await np.$$eval('.bar5 button', x => x.map(y => y.innerText.trim()))).join('|'); if (w !== e) return 'the five parts say ' + w + ', must be ' + e; } }
+        if (id === 'ctl' && (!!pj !== (await np.locator('#pctl').count() === 1))) return 'the control screen must say that the commands are for every project';
+        if (/[?&]p=/.test(await np.evaluate(() => location.hash))) return 'the choice is in the fragment';
+        return true; };
+      const pairs = SC.flatMap(id => WHO.map(pj => id + '@' + (pj || 'הכול')));
+      const w = await walkScreens(pairs, async x => { const [id, pj] = x.split('@'); await goP(id, pj === 'הכול' ? '' : pj); }, async x => { const [id, pj] = x.split('@'); return rule(id, pj === 'הכול' ? '' : pj); });
+      res.push(walkLine('#3734 the project switcher and the project filter hold on every screen (and for every project)', w));
+      // "all" is the sum of the projects (home tiles of the four countable numbers), read from the real home of each choice
+      { const all = {}, sum = { needs_you: 0, workers: 0, can_start: 0, done_today: 0 };
+        await goP('home', ''); Object.assign(all, await nums());
+        for (const pj of PJ) { await goP('home', pj); const n = await nums(); for (const k in sum) sum[k] += Number(n[k]); }
+        ok('#3734 the numbers of "הכול" equal the sum of the projects: waiting for you, workers, can start, done today', Number(all.needs_you) === sum.needs_you && parseInt(all.workers) === sum.workers && Number(all.can_start) === sum.can_start && Number(all.done_today) === sum.done_today, JSON.stringify([all, sum]));
+        const bpw = PNOW.work.parts; ok('#3734 the work parts of "הכול" are the sum of the per-project parts too (blocked, parked, waits for you)', ['blocked', 'parked', 'waits_for_you'].every(k => bpw[k].n === PJ.reduce((a, pj) => a + BP[pj][k], 0))); }
+      // a project with nothing open: the grey line "אין כלום פתוח" on the home, the cards and the work screen, never an empty screen
+      for (const id of ['home', 'open', 'work']) { await goP(id, 'gamma');
+        const g = await np.evaluate(() => { const e = document.querySelector('#pempty'); return e ? { t: e.innerText.trim(), c: getComputedStyle(e).color, m: getComputedStyle(document.querySelector('.sm:not(#pempty)') || e).color } : null; });
+        ok('#3734 ' + id + ': a project with nothing open says "אין כלום פתוח" in grey (not an empty screen)', !!g && g.t === 'אין כלום פתוח' && g.c === (await np.evaluate(() => { const x = document.createElement('p'); x.className = 'sm'; document.body.appendChild(x); const c = getComputedStyle(x).color; x.remove(); return c; })), JSON.stringify(g)); }
+      await goP('home', 'alpha'); await snapN('project-home');
+ok('#3734 a project that has something open does not show the empty line', (await np.locator('#pempty').count()) === 0);
+      // the choice lives in the address: a tap changes it, a reload keeps it, a tile opens its screen with the same choice, "הכול" removes it, and the old dropdown is gone
+      await goP('home', ''); await np.locator('#pj button[data-p=beta]').click(); await np.waitForSelector('#pj button[data-p=beta][aria-pressed=true]');
+      ok('#3734 a tap on a project puts it in the address (?p=beta) and reloading keeps it', (await np.evaluate(() => location.search)) === '?p=beta' && (await (async () => { await np.reload(); await np.waitForSelector('#pj button[data-p=beta][aria-pressed=true]'); return true; })()));
+      await np.locator('.tile[data-k=workers] .go').click(); await np.waitForSelector('#app[data-screen="work"]');
+      ok('#3734 a tile opens its screen with the same project (still ?p=beta), the work screen shows only that project', (await np.evaluate(() => location.search)) === '?p=beta' && /עובד של בטא/.test(await vis()) && !/עובד של אלפא/.test(await vis()));
+      await np.locator('button.back').click(); await np.waitForSelector('#app[data-screen="home"]');
+      ok('#3734 back from a screen keeps the project', (await np.evaluate(() => location.search)) === '?p=beta' && (await np.locator('#pj button[data-p=beta][aria-pressed=true]').count()) === 1);
+      await np.locator('#pj button[data-p=""]').click(); await np.waitForSelector('#pj button[data-p=""][aria-pressed=true]');
+      ok('#3734 "הכול" takes the project out of the address; there is no project dropdown any more', (await np.evaluate(() => location.search)) === '' && (await np.locator('select#pf').count()) === 0);
+      // the diary and the timeline: the merged band follows the project (its own events only); the worker bands are not split by project, so they say unknown, never the other project's numbers
+      { const bandMerges = async pj => { await goP('journal', pj); return np.locator('#tl circle.mg').count(); };
+        const bk = t => Math.floor((nowS - t) / 900), want = pj => new Set([['alpha', 300], ['alpha', 1300], ['beta', 2500]].filter(([p]) => !pj || p === pj).map(([, d]) => bk(d))).size;
+        const a = await bandMerges('alpha'), b2 = await bandMerges('beta'), all2 = await bandMerges('');
+        ok('#3734 the timeline follows the project: its merged band shows only that project\'s merges', a === want('alpha') && b2 === want('beta') && all2 === 0 || (a === want('alpha') && b2 === want('beta')), JSON.stringify([a, b2, all2, want('alpha'), want('beta')]));
+        await goP('journal', 'alpha'); await np.locator('#tl rect.hit').last().click();
+        ok('#3734 with a project chosen the timeline card says the worker numbers are unknown (they are not split by project)', /לא ידוע/.test(await np.locator('#tlcard').innerText()), await np.locator('#tlcard').innerText()); }
+      ok('#3734 the sign-in screen has no switcher row', await (async () => { sessOff(); await np.goto(BASE + '/console'); await np.waitForSelector('#gin'); const n = await np.locator('#pj button').count(); await sessOn(ctx); return n === 0; })());
+    }
     ok('#880 no page error', nerrs.length === 0, nerrs.join('|')); await np.close(); }
   await b.close(); srv.close();
   L.finish('console-' + L.variant, res);

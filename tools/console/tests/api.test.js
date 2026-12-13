@@ -448,8 +448,12 @@ const path = require('path');
         ok('journal api #3402: bad buckets are refused (97 day buckets, a short bucket, a negative count, a flag of 2)', (await jb(x => { x.day = new Array(97).fill(day[0]); })) === 400 && (await jb(x => { x.day = [[1, 2, 3]]; })) === 400
           && (await jb(x => { x.day = [[-1, 0, 0, 0, 0, 0, 0]]; })) === 400 && (await jb(x => { x.week = [[0, 0, 0, 0, 0, 2, 0]]; })) === 400);
         ok('journal api #3402: a push with no buckets (an older sender) is still accepted', (await jb(x => {})) === 200); }
+      ok('journal api #3734: the project of an event (p) and of a forecast row (j) is stored and read back; a project that is not text, or is over 60 characters, is refused (400)',
+        (await jb(x => { x.events[0].p = 'proj-a'; x.forecast.items = [{ n: 5, t: 'x', p: 'P1', st: 'ready', blockers: [], eta: null, in24: false, why: 'x', j: 'proj-b' }]; })) === 200
+        && (j => j.events[0].p === 'proj-a' && j.forecast.items[0].j === 'proj-b')(JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json))
+        && (await jb(x => { x.events[0].p = 7; })) === 400 && (await jb(x => { x.events[0].p = 'p'.repeat(61); })) === 400);
       const big = JV(); big.events = new Array(80).fill({ t: 1799999990, s: 'runner', v: 'warn', e: 'work_held', c: 'task-1234567', k: 1234, w: 'cloud-1234', d: 'x'.repeat(100) });
-      ok('journal api: 80 long events (over 10 KB) fit its own 24 KB limit, 25 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(25000) })).status === 413);
+      ok('journal api: 80 long events (over 10 KB) fit its own 26 KB limit (#3734: the project is on every event), 27 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(27000) })).status === 413);
       ok('journal api: ids up to 64 characters (what the journal itself accepts) are taken, 65 are refused; a float "until" is refused (the sender writes whole seconds)',
         (await jb(x => { x.events[0].s = 's'.repeat(64); x.events[0].e = 'e'.repeat(64); })) === 200 && (await jb(x => { x.events[0].e = 'e'.repeat(65); })) === 400 && (await jb(x => { x.forecast.windows[1].until = 1800007200.5; })) === 400);
       { // #2910 what journal_view builds (title and detail made of 2-unit characters) must pass the validator: the cut counts UTF-16 units like JS does
@@ -656,6 +660,13 @@ const path = require('path');
         && (n => n.tasks[0].w === 'מוכנה, מחכה לנתיב פנוי' && n.health.length === 1 && n.health[0].state === 'failing' && n.health[0].since_local === '13:20' && n.agent_alarms === 4)(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json())
         && (await badNow({ ...NOW, health: [{ key: 'deploy', label: 'x', state: 'red', text: 'x', since_local: '1' }] })) === 400 && (await badNow({ ...NOW, health: new Array(7).fill({ key: 'deploy', label: 'x', state: 'ok', text: 'x', since_local: '1' }) })) === 400
         && (await badNow({ ...NOW, agent_alarms: -1 })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 9, t: 'x', s: 'ready', p: 'P2', w: 'x'.repeat(101) }] })) === 400);
+      ok('now api #3734: every row carries its project (running, blocked, tasks, prs); the projects list and the per-project numbers are stored and read back; a project that is not text or is over 60 characters is refused (400)',
+        (await badNow({ ...NOW, running: [{ n: 7, t: 'רץ', step: 'building', project: 'proj-a' }], blocked: [{ n: 8, t: 'חסום', w: 'x', project: 'proj-b' }], tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2', w: 'x', project: 'proj-a' }],
+          prs: [{ n: 70, t: 'pr', w: 'review', project: 'proj-b' }], projects: ['proj-a', 'proj-b'], by_project: { 'proj-a': { working: 1, can_start: 1, waits_for_you: 0, blocked: 0, parked: 0, prs: 0, done_today: 2 }, 'proj-b': { working: 0, can_start: null, waits_for_you: 0, blocked: 1, parked: 0, prs: 1, done_today: 0 } } })) === 200
+        && (n => n.running[0].project === 'proj-a' && n.blocked[0].project === 'proj-b' && n.tasks[0].project === 'proj-a' && n.prs[0].project === 'proj-b' && n.projects.join() === 'proj-a,proj-b'
+          && n.by_project['proj-a'].done_today === 2 && n.by_project['proj-b'].can_start === null && n.by_project['proj-b'].prs === 1)(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json())
+        && (await badNow({ ...NOW, running: [{ n: 7, t: 'x', step: 's', project: 5 }] })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 9, t: 'x', s: 'ready', p: 'P2', w: 'x', project: 'p'.repeat(61) }] })) === 400
+        && (await badNow({ ...NOW, projects: new Array(9).fill('a') })) === 400 && (await badNow({ ...NOW, by_project: { a: { working: -1 } } })) === 400 && (await badNow({ ...NOW, prs: new Array(11).fill({ n: 1, t: 'x', w: '', project: 'a' }) })) === 400);
       ok('now api #3397 review: an unknown count (null: a stale lane line) is stored as null, never turned into 0; a negative count is refused',
         (await badNow({ ...NOW, counts: { ...NOW.counts, running: null, ready: null } })) === 200 && (c => c.running === null && c.ready === null && c.blocked === 1)((await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()).counts)
         && (await badNow({ ...NOW, counts: { ...NOW.counts, running: -1 } })) === 400);

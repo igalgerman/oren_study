@@ -478,6 +478,43 @@ def _side(r, names):
     game = next((n for n, pr in allp.items() if n != d and pr.get("kind") == "game"), None)
     return game if game and names & GAME_LABELS else d or ""
 
+def _project_names(r):
+    """#3734 the project names of the console's switcher, in the order of the board's project rows (the default first, then the game); [] without a registry."""
+    if not r: return []
+    reg, allp = r; d = reg.get("default")
+    if d not in allp: return []
+    game = next((n for n, pr in allp.items() if n != d and pr.get("kind") == "game"), None)
+    return [d] + ([game] if game else [])
+
+def task_projects(runs, now=None):
+    """#3734 -> (default project name, {issue number: project name}) from the GitHub cache (open and closed issues): the journal's events say their project through it. ('', {}) without a registry."""
+    r = _registry()
+    if not r: return "", {}
+    gh = _raw(runs, "gh_cache.json") or {}
+    return r[0].get("default") or "", {n: _side(r, _names(i)) for n, i in _by_number(gh).items()}
+
+def _game_project(r):
+    """#3734 the name of the registry's game project, None when there is none."""
+    names = _project_names(r)
+    return names[1] if len(names) > 1 else None
+
+def _pr_project(p, by, r):
+    """#3734 a PR goes by its own side label (core / game / infra), else by its issue's labels (closing reference, lane/<n>, `Fixes #n`), else the default project."""
+    own, n = _names(p), _issue_of(p)
+    return _side(r, own if own & SIDE_LABELS or n not in by else _names(by[n]))
+
+def _merged_today_by_project(gh, r, total, now):
+    """#3734 the merges of today (Israel day) per project; they add up to `total` (the tile's number): a merge the cache does not list (the runner's own record) counts for the default project."""
+    names = _project_names(r)
+    if not names or total is None or not isinstance(gh, dict): return None
+    t0, by = _midnight(now), _by_number(gh)
+    out = {nm: 0 for nm in names}
+    for p in gh.get("prs") or []:
+        at = _epoch(p["mergedAt"]) if isinstance(p, dict) and isinstance(p.get("mergedAt"), str) else None
+        if at and t0 <= at <= now and sum(out.values()) < total: out[_pr_project(p, by, r)] += 1
+    out[names[0]] += total - sum(out.values())
+    return out
+
 LANES = ("core", "pack", "review")   # #3445 the lane labels (FLOW.md "Lanes"); the one place the running rows read them (console_now passes the value on)
 
 def _running(lanes, gh, base, prs_raw, proj=None):
@@ -770,7 +807,7 @@ def _batch_of(op):
                 if int(m) != i.get("number"): out[int(m)] = i["number"]
     return out
 
-def _work(gh, working, ready, held):
+def _work(gh, working, ready, held, proj=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
     issue, named in words), parked (put aside on purpose: later, manual, part of a batch, held; plus the rest that is not ready). Each part: n, its top reasons with counts, and the first items.
@@ -798,12 +835,14 @@ def _work(gh, working, ready, held):
         elif "ready-for-agent" in L: k, why = "parked", "מוכנה, אבל כלל מעכב אותה כרגע"
         elif "in-progress" in L: k, why = "parked", "הריצה שלה נגמרה, מחכה למיזוג"
         else: k, why = "parked", "עוד לא מוכנה (צריכה מיון או מידע)"
-        parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i)})
+        parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i), "project": _side(proj, L)})   # #3734 the project of the task (the same rule as the running rows)
+    names = _project_names(proj)
     out, part_of = {}, {x["n"]: k for k, items in parts.items() for x in items}
     for k, items in parts.items():
         cnt = {}
         for x in items: cnt[x["why"]] = cnt.get(x["why"], 0) + 1
-        out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX]}
+        out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX],
+                  "by_project": {nm: sum(1 for x in items if x["project"] == nm) for nm in names}}   # #3734 counted before the cut: the projects add up to `n`
     return {"total": len(op), "parts": out}, part_of
 
 IDLE_HE = (("core limit", "מגבלת משימות הליבה הושגה"), ("start failed", "ההתחלה נכשלה"), ("no ready", "אין משימה מוכנה"), ("budget", "תקציב השבוע לא מספיק"), ("stop", "המווסת עצר עבודה חדשה"), ("paused", "ההפעלה מושהית"))
@@ -886,6 +925,7 @@ def _fix_issue(gh, run, part_of):
 
 HEALTH_KEYS = ("main_tests", "deploy", "this_pc", "game_site", "usage", "no_worker")
 HEALTH_SHOWN = HEALTH_KEYS[:5]   # the rows the owner sees listed (#3404); the sixth, no worker while work waits, shows as the strip's red mark
+HEALTH_PROJECT = {"game_site": "game"}   # #3734 the health rows that belong to one project (by kind); the others are the whole system's
 HEALTH_LABEL = {"main_tests": "בדיקות הענף הראשי", "deploy": "הפריסה האחרונה", "this_pc": "המחשב הזה", "game_site": "אתר המשחק", "usage": "קריאת השימוש", "no_worker": "עובד כשיש עבודה"}
 LIVE_STALE_S = 1800      # the live check runs at most every 10 min: older than this is unknown
 USAGE_READ_MAX_MIN = 30  # the panel's last read of the usage numbers older than this = failing (the file itself is fresh)
@@ -949,6 +989,7 @@ def _health(runs, now, c, prev=None):
     elif cn["working"] == 0 and cn["can_start"] > 0 and cn["allowed"] > 0:
         put("no_worker", "failing", f"אף עובד לא רץ וגם {cn['can_start']} משימות מוכנות. {c['why_no']}")
     else: put("no_worker", "ok", "יש עובדים, או שאין עבודה שיכולה להתחיל")
+    for k, r in rows.items(): r["project"] = HEALTH_PROJECT.get(k) and _game_project(c.get("reg"))   # #3734 a row says its project where it applies (the game site is the game's), else none
     return [rows[k] for k in HEALTH_KEYS]
 
 def _tiles(runs, now, c):
@@ -1053,7 +1094,8 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         cl = [t for t in (_epoch(i.get("closedAt")) for i in gh.get("closed") or [] if isinstance(i, dict)) if t]   # #2862: issues closed in the last 24 h and the 24 h before
         issues_closed = {"last24": sum(1 for t in cl if now - 86400 <= t <= now), "prev24": _prev(cl, now)}
         allp = gh.get("prs") or []
-        prs = [{"n": p.get("number"), "why": pr_why(p), "title": str(p.get("title") or ""), "url": _url(p, base, "pull", p.get("number"))} for p in allp if str(p.get("state", "")).upper() == "OPEN"]
+        by_n = _by_number(gh)
+        prs = [{"n": p.get("number"), "why": pr_why(p), "title": str(p.get("title") or ""), "url": _url(p, base, "pull", p.get("number")), "project": _pr_project(p, by_n, reg)} for p in allp if str(p.get("state", "")).upper() == "OPEN"]   # #3734
         ts = sorted(t for t in (_epoch(p.get("mergedAt")) for p in allp) if t)
         game = gh.get("game") if isinstance(gh.get("game"), dict) else {}
         # #2786: PR numbers of the game repo restart at 1, so its keys are its own
@@ -1115,13 +1157,13 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     at_working = ll["at"] if ll_mode == "ok" else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
-    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None)
+    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
     deploys = _deploys(gh)    # #3725: from the GitHub cache the watchdog already reads
     dep = max(deploys, key=lambda e: e["ts"], default=None)
     dep_ok = max((e for e in deploys if e["ok"]), key=lambda e: e["ts"], default=None)
     why_no = _why_no_worker(runs, now, plan, counts, wk)   # #3404: ONE call per build; the no-worker row, the workers tile and the panel sentence read the same text
-    health = _health(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "dep_ok": dep_ok, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u}, prev_health)
+    health = _health(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "dep_ok": dep_ok, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u, "reg": reg}, prev_health)
     tiles = _tiles(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
@@ -1146,7 +1188,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
             "usage": u,
             "projects": proj_rows,
-            "today": today,
+            "today": today, "done_by_project": _merged_today_by_project(gh, reg, ((today or {}).get("merged") or [None])[0], now),   # #3734 the merges of today per project (they add up to the tile)
             "counts": counts, "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now
             "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False, "sha": dep["sha"]},   # #3397
             "credit": credit,

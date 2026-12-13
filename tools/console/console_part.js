@@ -709,7 +709,7 @@ const CON_TOPICS_CSS=`#sub{margin:-4px 0 12px;color:var(--mut)}#rg{display:flex;
 function conTopicsHtml(){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>נושאים</title><style>'+CON_CARD_CSS+CON_TOPICS_CSS+'</style></head><body><h1 id="t">נושאים</h1><p id="sub"></p><div id="rg"></div><div id="l"><p class="none">טוען…</p></div><p id="fresh" class="mut"></p><script>'+(CON_RPC_JS+CON_TOPICS_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- #888 the status card 'מה קורה': per project what is open, what waits, the last deploy ---- */
 const CON_STATE_MAX=10240;/* bytes of one project's json */
-const CON_JOURNAL_MAX=24576;/* #2760 the journal view (project 'journal') carries up to 120 events and a 24 h forecast */
+const CON_JOURNAL_MAX=26624;/* #2760 the journal view (project 'journal') carries up to 120 events and a 24 h forecast */
 const CON_JOURNAL_ADDS_PER_HOUR=20;/* #2761 D1 budget: at most 20 added rows an hour (one count read + one write each); a read lists at most 50 rows */
 const conFactoryMem=new Map();/* #3445 the 60 s answer cache of /api/console/factory when the platform has no Cache API (per isolate) */
 const CON_NOW_STALE_MS=9e5,CON_JOURNAL_STALE_MS=18e5,CON_JOURNAL_ADD_SOURCE='dot-api';
@@ -745,9 +745,10 @@ function conNowClean(o){
  const out={lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',dot_sync:o.dot_sync||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
  const c=o.counts||{};for(const k of ['running','allowed','needs_you','blocked','waiting','ready']){const v=c[k]==null?null:c[k];if(v!==null&&!nn(v))return null;out.counts[k]=v;}/* #3397: null = unknown (a stale lane line), kept as null, never shown as 0 */
  const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
- if(!list(o.running,12,x=>sx(x.step||'',40)&&(x.min==null||nn(x.min))&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7)))||!list(o.blocked,10,x=>true)||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)&&sx(x.w||'',100)))return null;
- out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min,lane:x.lane||null,pr:x.pr==null?null:x.pr}));/* #3445 lane and PR of each worker, for the read-only factory API */
- out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t,w:typeof x.w==='string'?x.w.slice(0,100):''}));
+ const pj=x=>x==null||(typeof x==='string'&&x.length<=60);/* #3734 the project of a row: a name (text, at most 60), none when the sender has no registry */
+ if(!list(o.running,12,x=>sx(x.step||'',40)&&pj(x.project)&&(x.min==null||nn(x.min))&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7)))||!list(o.blocked,10,x=>pj(x.project))||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)&&sx(x.w||'',100)&&pj(x.project))||!list(o.prs,10,x=>sx(x.w||'',40)&&pj(x.project)))return null;
+ out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min,lane:x.lane||null,pr:x.pr==null?null:x.pr,project:x.project||''}));/* #3445 lane and PR of each worker, for the read-only factory API */
+ out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t,w:typeof x.w==='string'?x.w.slice(0,100):'',project:x.project||''}));
  /* #3397 the six tiles (value + why + source time; an unknown one has value null) and the work breakdown (five parts that sum to the open issues, each with its top reasons): ONE snapshot with the panel. Both optional (an older push has neither). */
  if(o.tiles!=null){if(!Array.isArray(o.tiles)||o.tiles.length>6)return null;out.tiles=[];
   for(const x of o.tiles){if(!x||!/^(needs_you|workers|can_start|done_today|health|week)$/.test(x.key)||!sx(x.why,200)||typeof x.unknown!=='boolean'||!(x.value==null||(Number.isInteger(x.value)&&x.value>=0&&x.value<=1e6)||sx(x.value,20))||!(x.at==null||(Number.isInteger(x.at)&&x.at>=0&&x.at<=4e9)))return null;
@@ -756,10 +757,16 @@ function conNowClean(o){
  if(o.work!=null){const w=o.work,P=['working','can_start','waits_for_you','blocked','parked'];if(typeof w!=='object'||Array.isArray(w)||!(w.total==null||nn(w.total))||!w.parts||typeof w.parts!=='object')return null;
   out.work={total:w.total==null?null:w.total,parts:{}};
   for(const k of P){const x=w.parts[k];if(!x||!nn(x.n)||!Array.isArray(x.reasons)||x.reasons.length>5||x.reasons.some(r=>!r||!sx(r.w,100)||!nn(r.n)))return null;out.work.parts[k]={n:x.n,reasons:x.reasons.map(r=>({w:r.w,n:r.n}))};}}
- out.tasks=(o.tasks||[]).map(x=>({n:x.n,t:x.t,s:x.s,p:x.p||'-',w:x.w||''}));
+ out.tasks=(o.tasks||[]).map(x=>({n:x.n,t:x.t,s:x.s,p:x.p||'-',w:x.w||'',project:x.project||''}));
+ out.prs=(o.prs||[]).map(x=>({n:x.n,t:x.t,w:x.w||'',project:x.project||''}));
+ /* #3734 the switcher: the project names (at most 8, text) and, per project, the numbers that add up to the numbers of 'all' (a count, or null = unknown); both optional (an older push has neither) */
+ if(o.projects!=null){if(!Array.isArray(o.projects)||o.projects.length>8||!o.projects.every(x=>typeof x==='string'&&x.length>0&&x.length<=60))return null;out.projects=o.projects;}
+ if(o.by_project!=null){const b=o.by_project;if(typeof b!=='object'||Array.isArray(b)||Object.keys(b).length>8)return null;out.by_project={};
+  for(const k of Object.keys(b)){const x=b[k];if(!k||k.length>60||!x||typeof x!=='object'||Array.isArray(x))return null;const r={};
+   for(const f of ['working','can_start','waits_for_you','blocked','parked','prs','done_today']){const v=x[f]==null?null:x[f];if(v!==null&&!nn(v))return null;r[f]=v;}out.by_project[k]=r;}}
  /* #3410 the health screen: the fixed checks of #3401 (state word, one sentence, since) and the folded agent alarms (a number only); both optional, null = unknown */
  if(o.health!=null){if(!Array.isArray(o.health)||o.health.length>6)return null;out.health=[];
-  for(const x of o.health){if(!x||!/^[a-z_]{1,20}$/.test(x.key||'')||!/^(ok|failing|unknown)$/.test(x.state)||!sx(x.label,40)||!sx(x.text,200)||!sx(x.since_local,12))return null;out.health.push({key:x.key,label:x.label,state:x.state,text:x.text,since_local:x.since_local});}}
+  for(const x of o.health){if(!x||!/^[a-z_]{1,20}$/.test(x.key||'')||!/^(ok|failing|unknown)$/.test(x.state)||!sx(x.label,40)||!sx(x.text,200)||!sx(x.since_local,12)||!pj(x.project))return null;out.health.push({key:x.key,label:x.label,state:x.state,text:x.text,since_local:x.since_local,project:x.project||''});}}
  if(o.agent_alarms!=null){if(!nn(o.agent_alarms))return null;out.agent_alarms=o.agent_alarms;}
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
@@ -778,13 +785,13 @@ function conJournalClean(o){conJWhy='';
  for(const k of ['requested','cap','actual']){const x=l[k];if(!ob(x)||!ST.includes(x.state)||!nul(x.v,v=>Number.isFinite(v)&&v>=0&&v<=1e6)||!nul(x.age_s,nn))return conJW('lanes.item');out.lanes[k]={v:x.v==null?null:x.v,state:x.state,age_s:x.age_s==null?null:x.age_s};}
  if(!arr(o.events,200))return conJW('events.count');
  for(const e of o.events){
-  const bf=!ob(e)?'not an object':!(Number.isFinite(e.t)&&e.t>=0)?'t':!sx(e.s,64)?'s':!['debug','info','warn','error','critical'].includes(e.v)?'v':!sx(e.e,64)?'e':!sx(e.c,64)?'c':(e.w!=null&&!sx(e.w,64))?'w':(e.k!=null&&!(nn(e.k)||sx(e.k,64)))?'k':(e.d!=null&&!sx(e.d,100,0))?'d':null;if(bf)return conJW('event.'+bf);
-  const r={t:e.t,s:e.s,v:e.v,e:e.e,c:e.c};if(e.w!=null)r.w=e.w;if(e.k!=null)r.k=e.k;if(e.d)r.d=e.d;out.events.push(r);}
+  const bf=!ob(e)?'not an object':!(Number.isFinite(e.t)&&e.t>=0)?'t':!sx(e.s,64)?'s':!['debug','info','warn','error','critical'].includes(e.v)?'v':!sx(e.e,64)?'e':!sx(e.c,64)?'c':(e.w!=null&&!sx(e.w,64))?'w':(e.k!=null&&!(nn(e.k)||sx(e.k,64)))?'k':(e.d!=null&&!sx(e.d,100,0))?'d':(e.p!=null&&!sx(e.p,60))?'p':null;if(bf)return conJW('event.'+bf);
+  const r={t:e.t,s:e.s,v:e.v,e:e.e,c:e.c};if(e.p!=null)r.p=e.p;if(e.w!=null)r.w=e.w;if(e.k!=null)r.k=e.k;if(e.d)r.d=e.d;out.events.push(r);}
  if(!ST.includes(f.state)||!sx(f.source,120)||!nul(f.updated_at,nn)||!arr(f.items,12)||!arr(f.windows,6)||!nul(f.more,nn))return conJW('forecast.head');
  const fc={state:f.state,source:f.source,updated_at:f.updated_at==null?null:f.updated_at,items:[],windows:[],more:f.more||0};
  for(const i of f.items){
-  if(!ob(i)||!nn(i.n)||!sx(i.t,80,0)||!sx(i.p,4)||!['running','ready','waiting','blocked','needs_you'].includes(i.st)||!arr(i.blockers,5)||!i.blockers.every(nn)||typeof i.in24!=='boolean'||(i.why!=null&&!sx(i.why,60))||(i.eta!=null&&!(ob(i.eta)&&nn(i.eta.lo)&&nn(i.eta.hi))))return conJW('forecast.item');
-  const r={n:i.n,t:i.t,p:i.p,st:i.st,blockers:i.blockers,eta:i.eta==null?null:{lo:i.eta.lo,hi:i.eta.hi},in24:i.in24};if(i.why)r.why=i.why;fc.items.push(r);}
+  if(!ob(i)||!nn(i.n)||!sx(i.t,80,0)||!sx(i.p,4)||!['running','ready','waiting','blocked','needs_you'].includes(i.st)||!arr(i.blockers,5)||!i.blockers.every(nn)||typeof i.in24!=='boolean'||(i.why!=null&&!sx(i.why,60))||(i.j!=null&&!sx(i.j,60))||(i.eta!=null&&!(ob(i.eta)&&nn(i.eta.lo)&&nn(i.eta.hi))))return conJW('forecast.item');
+  const r={n:i.n,t:i.t,p:i.p,st:i.st,blockers:i.blockers,eta:i.eta==null?null:{lo:i.eta.lo,hi:i.eta.hi},in24:i.in24};if(i.why)r.why=i.why;if(i.j)r.j=i.j;fc.items.push(r);}
  for(const x of f.windows){
   if(!ob(x)||!['retro','mode','frozen'].includes(x.what)||!ST.includes(x.state)||!nul(x.at,nn)||!nul(x.until,nn)||(x.name!=null&&!sx(x.name,30)))return conJW('forecast.window');
   const r={what:x.what,state:x.state};if(x.at!==undefined)r.at=x.at;if(x.until!==undefined)r.until=x.until;if(x.name)r.name=x.name;fc.windows.push(r);}

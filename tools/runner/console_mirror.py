@@ -67,6 +67,23 @@ def _ms(iso):
     try: return int(datetime.fromisoformat((iso or "").replace("Z", "+00:00")).timestamp() * 1000)
     except ValueError: return None
 
+_TP = [None, None]      # #3734 (mtime of the GitHub cache, its {issue: project} map)
+
+def _issue_project(n, project, repo):
+    """#3734 a question of the main repo says the registry project of its issue (the game side or the default; no issue = the default), read from the local GitHub cache: the console's
+    project switcher needs the real project, not the one console name every question used to carry. A question of another console project (another repo) keeps its own name."""
+    if repo not in (None, R.REPO): return project
+    try:
+        f = Path(R.RUNS) / "gh_cache.json"; m = f.stat().st_mtime if f.exists() else 0
+        if _TP[0] != (m, str(os.environ.get("PROJECTS_TOML"))):
+            d = str(Path(__file__).resolve().parents[1] / "herdr" / "factory-board")
+            if d not in __import__("sys").path: __import__("sys").path.insert(0, d)
+            import board
+            _TP[0], _TP[1] = (m, str(os.environ.get("PROJECTS_TOML"))), board.task_projects(R.RUNS)
+        dflt, tm = _TP[1]
+    except Exception: return project
+    return (tm.get(n, dflt) if n else dflt) or project
+
 def question_payload(q, project, repo=None, base=None):
     """The console row of one open question (the shape of POST /api/console/question).
     #3035: `base` = the console address of the local config (never in the repo): a merge card then carries the link that opens exactly that card."""
@@ -75,7 +92,7 @@ def question_payload(q, project, repo=None, base=None):
     n = QW.issue_no(q)
     if QW.is_merge_ok(q): opts = [__import__("merge_ok").plain_option(o) for o in opts]      # #3500: the console answer is the option's own text ('מאשר מיזוג' / 'לא עכשיו'), the star shows the recommended one
     text, opts = SC.scrub(text or q.get("text") or ""), [SC.scrub(o) for o in opts]     # #971: nothing reaches D1 unscrubbed
-    p = {"repo": repo or R.REPO, "project": project, "key": q["key"], "text_he": text, "options": opts,
+    p = {"repo": repo or R.REPO, "project": _issue_project(n, project, repo), "key": q["key"], "text_he": text, "options": opts,
          "gates": [g for g in q.get("gates", [])], "recommended": rec, "asked_at": _ms(q.get("at"))}
     if n: p["issue"] = n
     import owner_why as OW                                # #3399: why / why-you / keep / what it blocks, scrubbed; a merge card reads them from its own text; an old card sends none
