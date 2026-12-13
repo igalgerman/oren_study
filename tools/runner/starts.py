@@ -148,8 +148,9 @@ def end_run(n, runs=None):
     if k is not None and not hit(k, runs): reset(k, runs)
 
 def reset(n, runs=None):
-    """After a look by hand: the count starts at 0 again (the labels blocked/manual are removed by hand)."""
-    _file(n, runs).unlink(missing_ok=True)
+    """After a look by hand: the count starts at 0 again (the labels blocked/manual are removed by hand).
+    #3831: the token ceiling counts only runs after this moment (tok_since = now), so a rolling issue's old runs do not add up."""
+    _write(n, {"tok_since": int(time.time())}, runs)
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "reset":
