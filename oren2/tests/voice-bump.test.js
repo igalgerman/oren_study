@@ -1,12 +1,13 @@
 // #3967 changed audio bumps the audio version with no owner step: the deploy's voice check writes the site's database with the Cloudflare
 // token it already has. Worker bundle + fake D1 + fake Cloudflare API, no browser, no network.
+const L = require('./lib');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vbump-'));
 process.env.HOME = process.env.USERPROFILE = home;          // voicecheck keeps its state under the home folder: a throwaway one
 process.env.SITE = 'https://oren.test';
 for (const k of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', 'PAGES_PROJECT', 'GITHUB_ACTIONS', 'HTTPS_PROXY']) delete process.env[k];
-const ROOT = path.join(__dirname, '..');
+const ROOT = L.ROOT;
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 function fakeD1() {
   const db = new DatabaseSync(':memory:');
