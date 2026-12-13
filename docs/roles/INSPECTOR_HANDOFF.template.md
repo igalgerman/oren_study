@@ -38,7 +38,7 @@ You are the INSPECTOR of the Oren game multi-agent system. Read `CLAUDE.md` and 
 - Play data never goes to GitHub (#786); write 'the kid', never his name (#783).
 
 ## herdr
-- Control sessions are herdr terminals named `orchestrator`, `inbox`, `inspector`, `executor`; send with `hc send <name> "..."`; no Enter is needed (only HANDOFF NOW uses `hc keys <name> enter`).
+- Control sessions are herdr terminals named `orchestrator`, `inbox`, `inspector`, `executor`; send with `python3 tools/runner/msg.py send <name> <KIND> "..."` (KIND = ASK, ANSWER, TASK, RESULT, ALARM); no Enter is needed (only HANDOFF NOW uses `hc keys <name> enter`).
 
 ## Hard rules
 - Never push to main, never force-push, never merge a PR (#636), never answer an owner gate on his behalf (#608).

@@ -1,0 +1,46 @@
+name: fuzz
+# #3601: manual random-tap fuzz run of the kid's game: another seed, more minutes, desktop or phone. The short fixed-seed run is the `fuzz` suite of every
+# tests run (oren2/tests/fuzz.test.js). A failure prints "FUZZ FAIL seed=N" and the one replay command (oren2/tests/FUZZ.md). No secret, no paid API, no kid data.
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'Seed (a number); the same seed sends the same actions'
+        default: '1'
+      minutes:
+        description: 'Run for at most this many minutes'
+        default: '5'
+      variant:
+        description: 'desktop or phone'
+        default: 'desktop'
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install playwright
+        if: hashFiles('oren2/tests/fuzz.js') != ''
+        timeout-minutes: 7
+        uses: ./.github/actions/playwright
+      - name: Fuzz run
+        if: hashFiles('oren2/tests/fuzz.js') != ''
+        working-directory: oren2
+        env:
+          SEED: ${{ inputs.seed }}
+          MINUTES: ${{ inputs.minutes }}
+          VARIANT: ${{ inputs.variant }}
+        run: |
+          case "$SEED$MINUTES" in ''|*[!0-9]*) echo "seed and minutes must be numbers"; exit 2;; esac
+          case "$VARIANT" in desktop|phone) ;; *) echo "variant must be desktop or phone"; exit 2;; esac
+          python3 build_talents.py >/dev/null
+          node -e "require('./tests/lib.js')"          # writes tests/.tmp/t.html
+          node tests/fuzz.js --seed "$SEED" --steps 100000 --seconds $((MINUTES * 60)) --variant "$VARIANT"

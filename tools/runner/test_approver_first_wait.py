@@ -37,11 +37,16 @@ try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
 except R.MergeOkWaiting as e: assert e.model and not e.unreadable and "approver" in str(e) and "slack-notify" in str(e), e
 assert asked == [7] and posted == [], (asked, posted)
 # the approver rejected / never started / never answered: ONE owner card with that reason
-for why in ("rejected", "not started", "no answer"):
+for why in ("rejected", "no answer"):
     posted.clear(); stuck[0] = why
     try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
     except R.MergeOkWaiting as e: assert not e.model, e
     assert posted == [(7, R.APPROVER_WHY_HE[why])], (why, posted)
+# #3615: 'not started' is never a card: the approver is started again and the PR waits for it
+posted.clear(); stuck[0] = "not started"
+try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
+except R.MergeOkWaiting as e: assert e.model, e
+assert posted == [], posted
 # an ordinary Tier R PR (no moved kind): the owner card at once, as before
 posted.clear(); stuck[0] = ""; R.APPROVER_FIRST = lambda pr, labels, log=None: ""
 R._approver_mark(7, H1, [5]).unlink(missing_ok=True); ask_writes[0] = False   # #2991: with an approver run of ours live for the head, main waits for it (no card yet); here none runs
@@ -68,21 +73,47 @@ print("ok #3049 approver-first wait: no owner card while the approver works")
 # ---- fix round 4: no approver code for the head is never a silent wait (a card, or the approver is started there) ----
 H2, H3, H4, H5 = "b" * 40, "c" * 40, "d" * 40, "e" * 40
 R.APPROVER_FIRST = lambda pr, labels, log=None: "slack-notify"; stuck[0] = ""
-# (c) the first file read in _approver_ask failed: no marker, yet APPROVER_FIRST names a kind -> ONE owner card ("not started"), not a model hold
+# (c) the first file read in _approver_ask failed: no marker, yet APPROVER_FIRST names a kind -> no card (#3615), the approver is asked again
 asked.clear(); posted.clear(); ask_writes[0] = False
 try: R.merge_ok_wait(7, H2); raise SystemExit("must wait")
-except R.MergeOkWaiting as e: assert not e.model and not e.kind, e
-assert asked == [7] and posted == [(7, R.APPROVER_WHY_HE["not started"])], (asked, posted)
+except R.MergeOkWaiting as e: assert e.model and e.kind, e          # #3615: no card for a head the approver never ran on; started again next pass
+assert asked == [7] and posted == [], (asked, posted)
 # (a) a head that moved after the lane ended (main merged in): the sweep starts the approver for it and posts no card while it works
 cards.clear(); asked.clear(); ask_writes[0] = True
 assert R.merge_ok_sweep([sweep_pr(H3)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [] and cards == [] and asked == [1690], (cards, asked)
 assert R.merge_ok_sweep([sweep_pr(H3)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [] and asked == [1690], asked     # once per head
 # (b) a cloud / manual PR whose approver cannot be started here (no code): the owner card, never a silent wait
 cards.clear(); asked.clear(); ask_writes[0] = False
-assert R.merge_ok_sweep([sweep_pr(H4)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [1690] and cards == [1690] and asked == [1690], (cards, asked)
+assert R.merge_ok_sweep([sweep_pr(H4)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [] and cards == [] and asked == [1690], (cards, asked)   # #3615: never a card
 ask_writes[0] = True
 assert R.approver_first_stuck(1690, H5, [5]) == "not started"          # no d: never asks, no code = stuck
-print("ok #3049 fix round 4: no approver code for the head -> the approver is started or the owner card comes")
+print("ok #3049 fix round 4: no approver code for the head -> the approver is started, never a card")
+
+# ---- #3615: head moved after an old-head REJECT -> approver started for the new head, no card; PASS on the new head -> merge path; stacked PR -> no card ----
+H6, H7 = "6" * 40, "7" * 40
+real_stuck = R.APPROVER_STUCK
+R.APPROVER_STUCK = lambda pr, sha, issues: "rejected" if sha == H6 else real_stuck(pr, sha, issues)    # old head REJECT; the new head has no approver row
+cards.clear(); asked.clear(); ask_writes[0] = True
+first = lambda pr, labels: "slack-notify"
+assert R.merge_ok_sweep([sweep_pr(H7)], post=post, issue_labels=nolab, first=first) == [] and cards == [] and asked == [1690], (cards, asked)
+assert R.approver_first_stuck(1690, H7, [5]) == "" and not R.approver_first_stuck(1690, H7, [5]) in R.CARD_STUCK   # started, working
+R.APPROVER_STUCK = real_stuck
+# a stuck 'not started' marker (start never ran) is cleared so it is asked again, never carded
+R.APPROVER_STUCK = lambda pr, sha, issues: "not started"
+mk = R._approver_mark(1690, H7, [5]); mk.parent.mkdir(parents=True, exist_ok=True); mk.write_text("0123456789abcdef", encoding="utf-8")
+assert R.approver_first_stuck(1690, H7, [5]) == "not started" and mk.exists()      # a status read (no d) has no side effect
+assert R.approver_first_stuck(1690, H7, [5], {"labels": [], "title": ""}) == "not started" and not mk.exists()   # the asking caller clears it
+R.APPROVER_STUCK = real_stuck
+# the approver PASSED this head: the sweep's no-approver-card rule no longer holds it (stuck == '' with APPROVER_OK is the merge path; a card only for rejected / silent)
+assert "not started" not in R.CARD_STUCK and set(R.CARD_STUCK) == {"rejected", "no answer"}
+# a PR stacked on another open PR gets no card
+cards.clear(); sp = sweep_pr(H1); sp["baseRefName"] = "lane/9"
+assert R.merge_ok_sweep([sp], post=post, issue_labels=nolab, first=lambda pr, labels: "") == [] and cards == []
+PR["baseRefName"] = "lane/9"
+try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
+except R.MergeOkWaiting as e: assert "stacked" in str(e), e
+PR.pop("baseRefName")
+print("ok #3615 no card on a head the approver never decided; stacked PR no card")
 
 # the notice reads labels, and computes the kind BEFORE it writes its marker (a failed read must not lose the notice)
 import approver as A, owner_push

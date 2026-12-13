@@ -82,6 +82,11 @@ def test_automated_sessions_are_left_out():
     d = Day("bot", auto=1).add("scr", s="sHome").end()
     assert rows_of(d)["sessions"] == []
 
+def test_adult_tryout_sessions_are_left_out():  # #3895 (#3388)
+    d = Day("adult").add("scr", s="sHome").add("mis", m="m1", ad=1).end()
+    k = Day("kid").add("scr", s="sHome").add("mis", m="m1").end()
+    assert [r["sid"] for r in rows_of(d, k)["sessions"]] == ["kid"]
+
 def _pc(sid, os_, plat):
     d = Day(sid).add("scr", s="sHome").add("retry", what="save", n=1).end()
     d.ev[0].update(os=os_, plat=plat, dev="desktop", scw=1920, sch=1080, dpr=1); return d

@@ -93,9 +93,13 @@ def tick(d):
                 if k == "send_old": io["send"](old, save_text(role, io["hpy"], io["sd"]))
                 elif k == "spawn_new": st2["new_sid"] = io["spawn"](role)      # spawn returns the new session id: kept in this role's state, never in a global
                 elif k == "rename": io["rename"](a[1], role + "-old" if a[2] == "old" else role)
-                elif k == "retire_old": io["send"](old, retire_text(role, io["hpy"], io["sd"])); io["record"](role, st2.get("new_sid"))
+                elif k == "retire_old":
+                    if io.get("outgoing"): st2["outgoing"] = io["outgoing"](role, old)      # #3572: the session to archive later, read before the new copy is recorded
+                    io["send"](old, retire_text(role, io["hpy"], io["sd"])); io["record"](role, st2.get("new_sid"))
                 elif k == "tell_new": io["send"](new, tell_new_text(role, io["hpy"], io["act"](role) if io.get("act") else ""))
-                elif k == "close": io["close"](a[1])
+                elif k == "close":
+                    io["close"](a[1])
+                    if st.get("phase") == "retiring" and st.get("outgoing") and io.get("archive_old"): io["archive_old"](role, {**st["outgoing"], "addr": a[1]})      # #3572: the old copy is closed: archive it
                 elif k == "alarm": io["alarm"](role, a[1])
             except Exception as e: out.append(f"overlap: {role} action {k} failed ({e!r})")
             out.append(f"overlap: {role} {k}" + (f" ({a[1]})" if k == "alarm" else ""))

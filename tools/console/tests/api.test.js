@@ -26,7 +26,9 @@ const path = require('path');
     ok('console oauth: metadata (protected resource, S256, registration)', pr.resource === 'https://oren.test/mcp' && as.code_challenge_methods_supported[0] === 'S256' && !!as.registration_endpoint && !!as.token_endpoint);
     const r401 = await mcp(null, 'ping'); ok('console /mcp: no token -> 401 with WWW-Authenticate', r401.status === 401 && /resource_metadata=/.test(r401.headers.get('www-authenticate')));
     ok('console /mcp: bad token -> 401', (await mcp('nope', 'ping')).status === 401);
-    ok('console /mcp: no CONSOLE_SIGN_KEY -> 401, authorize off', (await mcp('x', 'ping', {}, { ...cenv, CONSOLE_SIGN_KEY: undefined })).status === 401 && (await w('/oauth/register', { method: 'POST', body: '{}' }, { ...cenv, CONSOLE_SIGN_KEY: undefined })).status === 503);
+    { const off = { ...cenv, CONSOLE_SIGN_KEY: undefined }, m1 = await mcp('x', 'ping', {}, off), wk = await w('/.well-known/oauth-authorization-server', {}, off), wk2 = await w('/.well-known/oauth-protected-resource/mcp', {}, off);
+      ok('console /mcp: no CONSOLE_SIGN_KEY -> readable 503 (not a bare 401), authorize off', m1.status === 503 && (await m1.json()).missing[0] === 'CONSOLE_SIGN_KEY' && (await w('/oauth/register', { method: 'POST', body: '{}' }, off)).status === 503);
+      ok('console off (#3586): the well-known documents do not advertise registration', wk.status === 503 && wk2.status === 503 && !/registration_endpoint/.test(await wk.text())); }
     // registration + authorize page: one button, no address field
     ok('console oauth: registration refuses a bad redirect', (await w('/oauth/register', { method: 'POST', body: JSON.stringify({ redirect_uris: ['http://evil.example/cb'] }) })).status === 400);
     const cl = await (await w('/oauth/register', { method: 'POST', body: JSON.stringify({ redirect_uris: [RU] }) })).json();
@@ -34,6 +36,30 @@ const path = require('path');
     { const p = await (await w('/oauth/authorize?' + new URLSearchParams({ response_type: 'code', client_id: cl.client_id, redirect_uri: RU, code_challenge: challenge, code_challenge_method: 'S256' }))).text();
       ok('console oauth: authorize page = one button "שלח לי קוד", no address field, no address', /שלח לי קוד/.test(p) && !/type="(email|text)"/.test(p) && !/<input(?![^>]*hidden)/.test(p) && !p.includes('secret.example')); }
     ok('console oauth: unknown redirect_uri refused', (await w('/oauth/authorize?' + new URLSearchParams({ response_type: 'code', client_id: cl.client_id, redirect_uri: 'https://evil.example/', code_challenge: challenge, code_challenge_method: 'S256' }))).status === 400);
+    // #3786 no mail secrets: the owner approves with the Google session (a Strict cookie is not sent on the cross-site GET, so the approve button is a same-origin POST)
+    { const noMail = { ...cenv, CONSOLE_OWNER_EMAIL: undefined, CONSOLE_MAIL_KEY: undefined }, SESS = 'ab'.repeat(32);
+      sq.exec('CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER,exp INTEGER)');
+      sq.prepare('INSERT OR REPLACE INTO con_sessions(hash,at,exp) VALUES(?,?,?)').run(require('crypto').createHash('sha256').update(SESS).digest('hex'), Date.now(), Date.now() + 864e5);
+      const q = new URLSearchParams({ response_type: 'code', client_id: cl.client_id, redirect_uri: RU, code_challenge: challenge, code_challenge_method: 'S256', state: 'st9' });
+      const page = async () => (await (await w('/oauth/authorize?' + q, {}, noMail)).text());
+      const t3 = async () => /name="txn" value="(\w+)"/.exec(await page())[1];
+      const pg = await page();
+      ok('console oauth (#3786): no mail secrets -> the page offers the Google approval, not the mail code', /name="step" value="approve"/.test(pg) && !/שלח לי קוד/.test(pg));
+      const appr = (txn, h) => w('/oauth/authorize', { ...form({ txn, step: 'approve' }), headers: { 'content-type': 'application/x-www-form-urlencoded', ...h } }, noMail);
+      const nos = await appr(await t3(), { origin: 'https://oren.test' }), nosB = await nos.text();
+      ok('console oauth (#3786): approve without a session -> 403 and a link to the Google sign-in, no code', nos.status === 403 && /\/api\/console\/auth\/start/.test(nosB) && !nos.headers.get('location'));
+      const foreign = await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: 'https://evil.example' });
+      ok('console oauth (#3786): approve from another origin is refused', foreign.status === 403 && !foreign.headers.get('location'));
+      const yes = await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' }), yl = new URL(yes.headers.get('location') || 'https://x.test/');
+      ok('console oauth (#3786): approve with the Google session redirects with code + state; no mail was sent', yes.status === 302 && yl.origin + yl.pathname === RU && yl.searchParams.get('state') === 'st9' && !!yl.searchParams.get('code') && mails.length === 0);
+      // #3802 a real browser sends Origin 'null' on a form POST from a page whose referrer-policy is no-referrer; same-origin sends the site origin
+      const pgr = await w('/oauth/authorize?' + q, {}, noMail), pol = pgr.headers.get('referrer-policy'), bOrigin = pol === 'same-origin' || pol === 'same-origin-when-cross-origin' ? 'https://oren.test' : 'null';
+      const real = await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: bOrigin }), rl = new URL(real.headers.get('location') || 'https://x.test/');
+      ok('console oauth (#3802): approve with the Origin a real browser sends from the approval page -> a code is issued', real.status === 302 && !!rl.searchParams.get('code'), 'policy=' + pol + ' origin=' + bOrigin + ' status=' + real.status);
+      ok('console oauth (#3802): a null Origin is still refused', (await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: 'null' })).status === 403);
+      const used = await t3(); await appr(used, { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' });
+      ok('console oauth (#3786): a used request cannot be approved twice', (await appr(used, { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' })).status === 400);
+      sq.exec('DELETE FROM con_sessions'); }
     const send = async txn => w('/oauth/authorize', form({ txn, step: 'send' })), check = (txn, code) => w('/oauth/authorize', form({ txn, step: 'check', code }));
     // wrong code, then the 6th attempt with the right one
     { const txn = (await authz())[1]; const s = await send(txn); const bodyS = await s.text();
@@ -146,8 +172,8 @@ const path = require('path');
         const lt = (await (await td('todos', null, 'rk', 'GET')).json()).todos, tb = k => lt.find(t => t.key === k);
         ok('#3399 a to-do takes the same why and why-you; an old one has none', tb('wyt').why.why === 'כי צריך' && tb('wyt').why.why_you === 'סוד' && tb('wyt0').why === undefined);
         const sh2 = (await call('show_questions', {})).structuredContent.questions;
-        ok('#3399 the chat card gets the fields too, and says "אין סיבה רשומה" for a card without them', sh2.find(q => q.key === 'wy1').why.why_you === 'כסף או מגבלת תשלום' && sh2.find(q => q.key === 'wyold').why === undefined && /אין סיבה רשומה/.test(c1.text) && /למה אצלך/.test(c1.text));
-        ok('#3399 the console page shows the same lines', /whyLines=\(?function conWhyLines/.test(await (await w('/console')).text()));
+        ok('#3399 the chat card gets the fields too, and says "אין סיבה רשומה" for a card without them', sh2.find(q => q.key === 'wy1').why.why_you === 'כסף או מגבלת תשלום' && sh2.find(q => q.key === 'wyold').why === undefined && /אין סיבה רשומה/.test(c1.text) && /למה זה צריך אותך \(ולא אושר אוטומטית\)/.test(c1.text) && /מה זה חוסם/.test(c1.text) && /ההמלצה/.test(c1.text));
+        ok('#3399 the console page shows the same lines', /facts=\(?function conCardFacts/.test(await (await w('/console')).text()) && !/whyLines/.test(await (await w('/console')).text()));
         sq.prepare("DELETE FROM questions WHERE key LIKE 'wy%'").run(); sq.prepare("DELETE FROM todos WHERE key LIKE 'wyt%'").run(); sq.prepare("DELETE FROM question_why WHERE key LIKE 'wy%'").run(); }
       ok('todo api: a push without the key / with the read key is forbidden', (await td('todo', row('t1'), '')).status === 403 && (await td('todo', row('t1'), 'rk')).status === 403 && (await td('todos', null, 'pk', 'GET')).status === 403);
       ok('todo api: more than 3 steps, a bad kind or a bad check is refused', (await td('todo', row('t1', { steps_he: ['1', '2', '3', '4'] }))).status === 400 && (await td('todo', row('t1', { kind: 'x' }))).status === 400 && (await td('todo', row('t1', { check: 'a b' }))).status === 400);
@@ -179,6 +205,33 @@ const path = require('path');
       ok('todo api: a done row is never reopened by a push', (await (await td('todo', row('t1', { title_he: 'שוב' }))).json()).created === false && sq.prepare("SELECT status s,title_he t FROM todos WHERE key='t1'").get().s === 'done' && sq.prepare("SELECT title_he t FROM todos WHERE key='t1'").get().t === 'חדש');
       ok('todo api: the check closes an item (done_by check), once', (await (await td('todo-done', { key: 't2', status: 'done', done_by: 'check' })).json()).changed === true && (await (await td('todo-done', { key: 't2', status: 'done', done_by: 'check' })).json()).changed === false && sq.prepare("SELECT done_by d FROM todos WHERE key='t2'").get().d === 'check');
       ok('todo api: a seeded-done row is created as done', (await td('todo', row('t3', { status: 'done', done_by: 'check' }))).status === 200 && sq.prepare("SELECT status s,done_by d FROM todos WHERE key='t3'").get().d === 'check');
+      // #3405 the console page taps a to-do through its own route (the twin of the chat card's tap_todo): answer key, not an answer, writes no question
+      { const T2 = { ...tenv, CONSOLE_ANSWER_KEY: 'ak' }, tp = (o, k) => w('/api/console/todo-tap', { method: 'POST', headers: { 'x-console-key': k === undefined ? 'ak' : k }, body: JSON.stringify(o) }, T2);
+        await td('todo', row('tp1')); await td('todo', row('tp2', { check: 'secret:X' })); const nq0 = sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n;
+        ok('#3405 todo-tap: no key, the read key or the push key is refused, nothing changes', (await tp({ repo: 'igalgerman/a', key: 'tp1' }, '')).status === 403 && (await tp({ repo: 'igalgerman/a', key: 'tp1' }, 'rk')).status === 403 && (await tp({ repo: 'igalgerman/a', key: 'tp1' }, 'pk')).status === 403 && sq.prepare("SELECT status s FROM todos WHERE key='tp1'").get().s === 'open');
+        ok('#3589 todo-tap: the answer secret not set on the site -> 503 for any key (never 403), the to-do stays open', (await w('/api/console/todo-tap', { method: 'POST', headers: { 'x-console-key': 'ak' }, body: JSON.stringify({ repo: 'igalgerman/a', key: 'tp1' }) }, tenv)).status === 503 && (await w('/api/console/todo-tap', { method: 'POST', headers: { 'x-console-key': '' }, body: JSON.stringify({ repo: 'igalgerman/a', key: 'tp1' }) }, tenv)).status === 503 && sq.prepare("SELECT status s FROM todos WHERE key='tp1'").get().s === 'open');
+        ok('#3405 todo-tap: a GET and a bad body are refused', (await w('/api/console/todo-tap', { headers: { 'x-console-key': 'ak' } }, T2)).status === 405 && (await tp({ repo: 'bad repo', key: 'tp1' })).status === 400);
+        ok('#3405 todo-tap: a step with no check closes at once (done_by owner)', (await (await tp({ repo: 'igalgerman/a', key: 'tp1' })).json()).checking === false && JSON.stringify(sq.prepare("SELECT status,done_by FROM todos WHERE key='tp1'").get()) === '{"status":"done","done_by":"owner"}');
+        ok('#3405 todo-tap: a step with a check stays open and waits for it (tap_at set, missing cleared)', (await (await tp({ repo: 'igalgerman/a', key: 'tp2' })).json()).checking === true && sq.prepare("SELECT status,tap_at t,missing m FROM todos WHERE key='tp2'").get().status === 'open' && sq.prepare("SELECT tap_at t FROM todos WHERE key='tp2'").get().t > 0);
+        ok('#3405 todo-tap: a closed step is a 409, nothing reopened; it never writes an answer', (await tp({ repo: 'igalgerman/a', key: 'tp1' })).status === 409 && (await tp({ repo: 'igalgerman/a', key: 'nope' })).status === 409 && sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n === nq0);
+        sq.prepare("DELETE FROM todos WHERE key LIKE 'tp%'").run(); }
+      // #3405 conCardFacts: ONE pure function for the page and the chat card (kind, recommendation, why, why you, what it blocks; "no reason recorded" for an old card)
+      { const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), fx = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conCardFacts[\s\S]*?\n(?=\/\* ---- ONE pure)/.exec(src)[0]))).default;
+        const W = { why: 'כי כן', why_you: 'כסף', keep: 'money', blocks: { n: 2, titles: ['א', 'ב'] } };
+        const a = fx({ text_he: 'כותרת\nמה שואלים\nעוד', recommended: 'כן', why: W }), o = fx({ text_he: 'שאלה ישנה' }), mg = fx({ text_he: 'מיזוג', merge: { pr: 1 }, why: { why: 'x' } }), gt = fx({ text_he: 'שער', gates: ['873'] }), st = fx({ text_he: 'צעד', todo: true, kind: 'step', why: { why: 'x' } });
+        ok('#3405 facts: title is the first line, what is asked the rest, the recommendation and the three why boxes', a.title === 'כותרת' && a.asked === 'מה שואלים עוד' && a.rec === 'כן' && a.why === 'כי כן' && a.whyYou === 'כסף' && a.blocks === '2 משימות מחכות לזה: א; ב');
+        ok('#3405 facts: an old card with no why record says "אין סיבה רשומה" everywhere, nothing invented (not "לא חוסם כלום")', o.why === 'אין סיבה רשומה' && o.whyYou === 'אין סיבה רשומה' && o.blocks === 'אין סיבה רשומה' && o.rec === '');
+        ok('#3405 facts: a record that names no blocked work says "לא חוסם כלום"; one blocked task says "משימה אחת"; gates name what they block', mg.blocks === 'לא חוסם כלום' && fx({ text_he: 'x', why: { blocks: { n: 1, titles: [] } } }).blocks === 'משימה אחת מחכה לזה' && gt.blocks === 'חוסם: #873');
+        ok('#3405 facts: the kind word + icon: money, merge approval (merge card or gate), step only you can do, plain question', JSON.stringify([a.kind, mg.kind, gt.kind, st.kind, o.kind].map(k => [k.word, k.ic])) === JSON.stringify([['כסף', 'meter'], ['אישור מיזוג', 'check'], ['אישור מיזוג', 'check'], ['צעד שרק אתה יכול', 'work'], ['שאלה', 'bell']]));
+        // a REAL merge-card line (tools/runner/merge_ok.question, the text console_mirror sends): the title is plain, the review tail is "what is asked"
+        const real = require('child_process').execFileSync('python3', ['-c', "import sys,json;sys.path.insert(0,'tools/runner');import merge_ok;print(json.dumps(merge_ok.question(3405,'abc1234'+'0'*33,'Console: one list for #3405 and PR #7 with a very long title '+'x'*100,'VERDICT: PASS','o/r','זה שינוי במנגנון המיזוג'),ensure_ascii=False))"], { cwd: path.resolve(L.CON, '..', '..'), encoding: 'utf8' }), rt = JSON.parse(real), rm = fx({ text_he: rt, merge: { pr: 3405, head: 'abc1234' } });
+        ok('#3405 a real merge-card line: the title has no #n, no PR, no PASS, no kind prefix, and is cut to 90', rm.title.length <= 90 && !/#\d/.test(rm.title) && !/PASS|PR |אישור מיזוג/.test(rm.title) && /^Console: one list for/.test(rm.title), rm.title);
+        ok('#3405 a real merge-card line: the review, tests and version are "what is asked" (in Hebrew, no PASS), no link, no machine marker, no options line', /(?:בדיקה עצמאית|סקירת הקוד): עבר/.test(rm.asked) && /בדיקות אוטומטיות: עברו/.test(rm.asked) && /גרסה abc1234/.test(rm.asked) && /אצלך כי: זה שינוי/.test(rm.asked) && !/PASS|https?:|merge-ok|1\)|2\)|#\d/.test(rm.asked), rm.asked);
+        ok('#3405 a real merge-card line is a merge approval card; a short title is not cut', rm.kind.word === 'אישור מיזוג' && fx({ text_he: 'כותרת קצרה #12' }).title === 'כותרת קצרה');
+        ok('#3405 facts: the boxes are ONE list (recommendation first and green, then why, why you amber, blocks), used by the page and the chat card', JSON.stringify(a.boxes.map(b => [b.k, b.c])) === JSON.stringify([['rec', 'g'], ['why', ''], ['you', 'a'], ['blocks', '']]) && o.boxes.length === 3 && /f\.boxes/.test(c1.text) && /f\.boxes/.test(await (await w('/console')).text()));
+        const pageHtml = await (await w('/console')).text(), icons = [...pageHtml.matchAll(/<symbol id="i-(\w+)"/g)].map(x => x[1]);
+        ok('#3405 facts: every kind icon is in the page\'s ONE icon set (no new icon)', [a, mg, st, o].every(f => icons.includes(f.kind.ic)), icons.join());
+        ok('#3405 the chat card draws the same kind, boxes and a "עשיתי, לבדוק" step button, and no bare issue number in its head', /facts\(q\)/.test(c1.text) && /עשיתי, לבדוק/.test(c1.text) && !/'#'\+q\.issue/.test(c1.text)); }
       const fresh = new DatabaseSync(':memory:'); const mig = require('fs').readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8'); fresh.exec('CREATE TABLE questions(repo,key,project);CREATE TABLE notices(repo,project);INSERT INTO questions VALUES(\'r\',\'k\',NULL)'); fresh.exec(mig); fresh.exec(mig);
       ok('todo migration 0004: runs twice, creates todos, old rows get the infra project', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1 && fresh.prepare('SELECT project p FROM questions').get().p === 'infra');
       // #2721 the todos polls (ORDER BY created_at DESC LIMIT) must use an index: no full scan, no temp sort (each poll read ~136 rows before)
@@ -220,7 +273,7 @@ const path = require('path');
       const fresh6 = new DatabaseSync(':memory:'), m6 = require('fs').readFileSync(path.join(L.CON, 'migrations', '0006_pending_answers.sql'), 'utf8'); fresh6.exec(m6); fresh6.exec(m6);
       ok('pending migration 0006: runs twice, creates pending_answers', fresh6.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='pending_answers'").get().n === 1); }
     ok('console /mcp: unknown tool and method are plain errors', (await (await mcp(T, 'tools/call', { name: 'x' })).json()).error.code === -32602 && (await (await mcp(T, 'nope')).json()).error.code === -32601);
-    ok('console /api/mcp (#674) is untouched: a console token is not its token', (await w('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + T }, body: '{}' })).status === 401);
+    ok('console worker (#3730): the game /api/mcp route is not here (404), a console token opens nothing of the game', (await w('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + T }, body: '{}' })).status === 404);
     { const sq2 = sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n; await cenv.DB.exec(require('fs').readFileSync(path.join(L.CON, 'migrations', '0003_console_auth.sql'), 'utf8')); await cenv.DB.exec(require('fs').readFileSync(path.join(L.CON, 'migrations', '0002_console.sql'), 'utf8')); ok('console schema: the migrations are idempotent', sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n === sq2); }
     // ----- #887 console messages: a draft, the owner's tap queues it, the watchdog delivers; never an answer -----
     { const menv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
@@ -433,6 +486,13 @@ const path = require('path');
         await jp(jrow);
         { const pj = JV(); pj.pc_off = [{ from: 1799900000, to: 1799914400, label: 'PC off' }]; await jp(pj);
           const got = await (await J('jr')).json(); ok('journal api #3564: GET /api/console/journal serves pc_off (the gap), [] when none was pushed', got.pc_off.length === 1 && got.pc_off[0].label === 'PC off' && got.pc_off[0].to === 1799914400);
+        { const pj = JV(); pj.day = [[3, 3, 1, 0, 0, 0, 0, 2, 'paused']]; pj.week = [[null, null, null, null, null, null, 1, null, null]]; await jp(pj);
+          const got = await (await J('jr')).json();
+          ok('journal api #3407: a 9-value bucket (waits for you, why) is stored and served with the time the buckets were built (built_at)', got.day[0][7] === 2 && got.day[0][8] === 'paused' && got.week[0][8] === null && got.built_at === 1800000000, JSON.stringify([got.day, got.built_at]));
+          const bad = async f => { const x = JV(); f(x); return (await jp(x)).status; };
+          ok('journal api #3407: bad extra bucket values are refused (a negative waits count, a long or non-text why, 8 values)', (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, -1, 'a']]; })) === 400 && (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, 1, 'x'.repeat(21)]]; })) === 400
+            && (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, 1, 5]]; })) === 400 && (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, 1]]; })) === 400);
+          await jp(JV()); ok('journal api #3407: no buckets pushed = day and week null, built_at still served', (await (await J('jr')).json()).day === null); await jp(jrow); }
           await jp(JV()); ok('journal api #3564: no pc_off pushed = an empty list', (await (await J('jr')).json()).pc_off.length === 0); await jp(jrow); }
         // deny by default: no key configured, no key sent, a wrong key, another key: nothing is read and nothing is stored
         const noKeys = { ...senv };
@@ -596,11 +656,21 @@ const path = require('path');
         (await badNow({ ...NOW, tiles: [{ key: 'week', value: 5, why: 'x', unknown: true, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: [{ key: 'week', value: null, why: 'x', unknown: false, at: 1 }] })) === 400
         && (await badNow({ ...NOW, tiles: [{ key: 'other', value: 1, why: 'x', unknown: false, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: new Array(7).fill(NOW.tiles[0]) })) === 400
         && (await badNow({ ...NOW, work: { total: 1, parts: { working: { n: 1, reasons: [] } } } })) === 400 && (await badNow({ ...NOW, tiles: undefined, work: undefined })) === 200);
+      ok('now api #3410: a task row keeps its reason (w), the health rows and the agent-alarm number are stored and read back; a bad state, a 7th row or a negative number is refused (400)',
+        (await badNow({ ...NOW, tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2', w: 'מוכנה, מחכה לנתיב פנוי' }], health: [{ key: 'main_tests', label: 'בדיקות', state: 'failing', text: 'נכשלו', since_local: '13:20' }], agent_alarms: 4 })) === 200
+        && (n => n.tasks[0].w === 'מוכנה, מחכה לנתיב פנוי' && n.health.length === 1 && n.health[0].state === 'failing' && n.health[0].since_local === '13:20' && n.agent_alarms === 4)(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json())
+        && (await badNow({ ...NOW, health: [{ key: 'deploy', label: 'x', state: 'red', text: 'x', since_local: '1' }] })) === 400 && (await badNow({ ...NOW, health: new Array(7).fill({ key: 'deploy', label: 'x', state: 'ok', text: 'x', since_local: '1' }) })) === 400
+        && (await badNow({ ...NOW, agent_alarms: -1 })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 9, t: 'x', s: 'ready', p: 'P2', w: 'x'.repeat(101) }] })) === 400);
       ok('now api #3397 review: an unknown count (null: a stale lane line) is stored as null, never turned into 0; a negative count is refused',
         (await badNow({ ...NOW, counts: { ...NOW.counts, running: null, ready: null } })) === 200 && (c => c.running === null && c.ready === null && c.blocked === 1)((await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()).counts)
         && (await badNow({ ...NOW, counts: { ...NOW.counts, running: -1 } })) === 400);
       const cmd = (o, k, m) => w('/api/console/cmd', { method: m || 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, { ...senv, CONSOLE_ANSWER_KEY: 'ak' });
       const cmds = k => w('/api/console/cmds', { headers: { 'x-console-key': k } }, senv);
+      { const nos = (u, o, k) => w('/api/console/' + u, { method: 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, senv);   // senv: no CONSOLE_ANSWER_KEY (production oren-game today)
+        const before = sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n, cb = sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n;
+        const r1 = await nos('answer', { repo: 'o/r', key: 'k1', answer: 'yes', via: 'console' }, 'any'), r2 = await nos('answer', { repo: 'o/r', key: 'k1', answer: 'yes', via: 'console' }, ''), r3 = await nos('cmd', { cmd: 'freeze' }, 'ak');
+        ok('#3589 answer secret not set on the site: /answer and /cmd say 503 "answer key not set on server" for any key (never 403 "wrong key"), nothing is written',
+          r1.status === 503 && r2.status === 503 && r3.status === 503 && (await r1.json()).error === 'answer key not set on server' && sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n === before && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === cb); }
       ok('cmd api: only the answer key queues (not push, not read, not none)', (await cmd({ cmd: 'freeze' }, 'pk')).status === 403 && (await cmd({ cmd: 'freeze' }, 'rk')).status === 403 && (await cmd({ cmd: 'freeze' }, '')).status === 403 && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === 0);
       ok('cmd api: mode fast|normal|save, freeze, unfreeze are queued', (await (await cmd({ cmd: 'mode', arg: 'fast' }, 'ak')).json()).queued === true && (await cmd({ cmd: 'freeze' }, 'ak')).status === 200 && (await cmd({ cmd: 'unfreeze' }, 'ak')).status === 200 && (await cmd({ cmd: 'mode', arg: 'save' }, 'ak')).status === 200);
       ok('cmd api: the same command queued twice is one row', (await (await cmd({ cmd: 'freeze' }, 'ak')).json()).queued === false && sq.prepare("SELECT COUNT(*) n FROM console_cmds WHERE cmd='freeze'").get().n === 1);
@@ -766,7 +836,7 @@ const path = require('path');
     { const pg = await m.default.fetch(new Request('https://oren.test/console'), cenv), h = await pg.text();
       ok('console page: /console serves RTL Hebrew html, no-cache, phone viewport, manifest link', pg.status === 200 && /text\/html/.test(pg.headers.get('content-type')) && /dir="rtl"/.test(h) && /viewport/.test(h) && /rel="manifest" href="\/console.webmanifest"/.test(h) && pg.headers.get('cache-control') === 'no-cache');
       ok('console page: holds no key and no data (keys come from the browser), and has no unreplaced marker', !/push-k|read-k|ans-k/.test(h) && !h.includes('/*SORT*/') && /function conSortCollapse/.test(h));
-      ok('console page: ⭐ מומלץ, תשובה אחרת, פרטים נוספים, שער מיזוג, חוסם, נענו, עדכונים, כבר נענה', ['⭐ מומלץ', 'תשובה אחרת', 'פרטים נוספים', 'שער מיזוג', 'חוסם:', 'נענו', 'עדכונים', 'כבר נענה'].every(t => h.includes(t)));
+      ok('console page: ⭐ מומלץ, תשובה אחרת, פרטים נוספים, שער מיזוג, חוסם, נענו, עדכונים, כבר נענה', ['⭐', 'תשובה אחרת', 'פרטים', 'אישור מיזוג', 'חוסם:', 'נענו', 'עדכונים', 'כבר נענה', 'ההמלצה', 'למה זה צריך אותך (ולא אושר אוטומטית)', 'מה זה חוסם', 'לא עכשיו', 'עשיתי, לבדוק', 'צעד שרק אתה יכול', 'אין סיבה רשומה'].every(t => h.includes(t)));
       ok('console page: the answer goes through /api/console/answer and the list through /api/console/questions', h.includes("api('answer'") && h.includes('questions?state=all'));
       ok('console page: /console/ also works, no extra panels (one page, no external scripts)', (await m.default.fetch(new Request('https://oren.test/console/'), cenv)).status === 200 && !/<script[^>]+src=/.test(h));
       const mn = await m.default.fetch(new Request('https://oren.test/console.webmanifest'), cenv), mj = JSON.parse(await mn.text());
@@ -777,18 +847,23 @@ const path = require('path');
     const kp = cr.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }), jwk = kp.privateKey.export({ format: 'jwk' });
     const b64u = b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const PUB = b64u(Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]));
-    const penv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k', VAPID_PUBLIC_KEY: PUB, VAPID_PRIVATE_KEY: jwk.d, VAPID_SUBJECT: 'mailto:ops@example.test' };
+    const penv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_WATCH_KEY: 'watch-k', CONSOLE_ANSWER_KEY: 'ans-k', VAPID_PUBLIC_KEY: PUB, VAPID_PRIVATE_KEY: jwk.d, VAPID_SUBJECT: 'mailto:ops@example.test' };
     const c = (u, key, body, method, e) => m.default.fetch(new Request('https://oren.test/api/console' + u, { method: method || (body ? 'POST' : 'GET'), headers: key ? { 'x-console-key': key } : {}, body: body ? JSON.stringify(body) : undefined }), e || penv);
     const sent = []; let pushStatus = 201; const keepFetch = globalThis.fetch;
     globalThis.fetch = async (u, o) => { sent.push({ u: String(u), o: o || {} }); return new Response('', { status: pushStatus }); };
     const SUB = n => ({ endpoint: 'https://push.example.test/send/' + n, keys: { p256dh: 'BP' + n, auth: 'au' + n } });
+    // #3424 the owner's phone subscribes with its login session (cookie + our own Origin); the read key can no longer subscribe
+    const SESS = 'a'.repeat(64); await c('/vapid-key', 'read-k'); sq.prepare('INSERT OR REPLACE INTO con_sessions(hash,at,exp) VALUES(?,?,?)').run(require('crypto').createHash('sha256').update(SESS).digest('hex'), Date.now(), Date.now() + 864e5);
+    const own = (body, e) => m.default.fetch(new Request('https://oren.test/api/console/push-subscribe', { method: 'POST', headers: { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' }, body: JSON.stringify(body) }), e || penv);
     const Q = { repo: 'igalgerman/a', key: 'p1', project: 'game', issue: 879, text_he: 'שאלה?', options: ['כן', 'לא'] };
     ok('push: the page asks the public VAPID key with the read key; a wrong key is refused', (await (await c('/vapid-key', 'read-k')).json()).key === PUB && (await c('/vapid-key', 'bad')).status === 403 && (await c('/vapid-key', 'push-k')).status === 403);
     ok('push: no VAPID secret configured -> key null (the page shows no button), no subscribe', (await (await c('/vapid-key', 'read-k', null, null, { ...penv, VAPID_PRIVATE_KEY: undefined })).json()).key === null);
-    ok('push: subscribe stores the subscription (read key); a bad or missing key is refused', (await c('/push-subscribe', 'read-k', SUB(1))).status === 200 && (await c('/push-subscribe', 'bad', SUB(2))).status === 403 && (await c('/push-subscribe', 'push-k', SUB(2))).status === 403 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
-    await c('/push-subscribe', 'read-k', SUB(1)); await c('/push-subscribe', 'read-k', SUB(2));
+    ok('push: subscribe stores the subscription (the owner session); a bad key, the push key and the READ key are refused (#3424)', (await own(SUB(1))).status === 200 && (await c('/push-subscribe', 'bad', SUB(2))).status === 403 && (await c('/push-subscribe', 'push-k', SUB(2))).status === 403 && (await c('/push-subscribe', 'read-k', SUB(2))).status === 403 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
+    ok('push #3424: the dedicated subscribe key subscribes; with no key set on the site nothing does', (await c('/push-subscribe', 'sub-k', SUB(90), null, { ...penv, CONSOLE_SUBSCRIBE_KEY: 'sub-k' })).status === 200 && (await c('/push-subscribe', 'sub-k', SUB(91))).status === 403 && sq.prepare('SELECT COUNT(*) n FROM push_subs_key').get().n === 1 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
+    sq.exec('DELETE FROM push_subs_key');
+    await own(SUB(1)); await own(SUB(2));
     ok('push: the same endpoint is one row; a second device is a second row', sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 2);
-    ok('push: a bad subscription (http endpoint, missing keys) is refused', (await c('/push-subscribe', 'read-k', { endpoint: 'http://push.example.test/x', keys: { p256dh: 'a', auth: 'b' } })).status === 400 && (await c('/push-subscribe', 'read-k', { endpoint: 'https://push.example.test/x' })).status === 400 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 2);
+    ok('push: a bad subscription (http endpoint, missing keys) is refused', (await own({ endpoint: 'http://push.example.test/x', keys: { p256dh: 'a', auth: 'b' } })).status === 400 && (await own({ endpoint: 'https://push.example.test/x' })).status === 400 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 2);
     sent.length = 0;
     ok('push: a new question is created', (await (await c('/question', 'push-k', Q)).json()).created === true);
     ok('push: one push per subscription for the new question, to its endpoint, no body', sent.length === 2 && sent.map(x => x.u).sort().join() === SUB(1).endpoint + ',' + SUB(2).endpoint && sent.every(x => x.o.method === 'POST' && !x.o.body), JSON.stringify(sent.map(x => x.u)));
@@ -809,8 +884,14 @@ const path = require('path');
     ok('push: a dead endpoint (410) is dropped from the list', sent.length === 2 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 0);
     sent.length = 0; pushStatus = 201; await c('/question', 'push-k', { ...Q, key: 'p3' });
     ok('push: no subscription left -> no call, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p3'").get().n === 1);
-    await c('/push-subscribe', 'read-k', SUB(3)); sent.length = 0; pushStatus = 500;
+    await own(SUB(3)); sent.length = 0; pushStatus = 500;
     ok('push: a failing push service never fails the question', (await c('/question', 'push-k', { ...Q, key: 'p4' })).status === 200 && sent.length === 1 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
+    { // #3424 junk subscriptions (made with the dedicated key) can never crowd the owner out of the limit of 20
+      sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); const kenv = { ...penv, CONSOLE_SUBSCRIBE_KEY: 'sub-k' };
+      await own(SUB(500)); for (let i = 0; i < 30; i++) await c('/push-subscribe', 'sub-k', SUB(600 + i), null, kenv);
+      sent.length = 0; pushStatus = 201; await c('/question', 'push-k', { ...Q, key: 'p7' });
+      ok('push #3424: with 30 junk subscriptions the owner still gets the push, and at most 20 are sent', sent.length === 20 && sent.some(x => x.u.endsWith('/send/500')) && sent[0].u.endsWith('/send/500'));
+      sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); }
     sent.length = 0; const noKeys = { ...penv, VAPID_PRIVATE_KEY: undefined }; await c('/question', 'push-k', { ...Q, key: 'p5' }, null, noKeys);
     ok('push: no VAPID secret -> no push, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p5'").get().n === 1);
     ok('push: the migration file creates the table and is idempotent', (() => { const f = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0008_push_subs.sql'), 'utf8'); sq.exec(f); sq.exec(f); return /push_subs/.test(f); })());
@@ -831,37 +912,38 @@ const path = require('path');
       vm.runInNewContext(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'public', 'sw.js'), 'utf8'), { self, caches: {}, fetch: async () => {}, URL, Response, setTimeout, location: self.location });
       let waited; ev.push({ waitUntil: p => { waited = p; } }); await waited;
       ok('pc-watch push: the line the phone shows for a console push does not say "question" (silent PC / back arrive through it)', shown.length === 1 && !/שאלה/.test(shown[0].t + ' ' + shown[0].o.body) && /קונסולה/.test(shown[0].t + shown[0].o.body) && shown[0].o.data.url === '/console'); }
-    { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await c('/push-subscribe', 'read-k', SUB(1)); await c('/push-subscribe', 'read-k', SUB(2)); sent.length = 0; pushStatus = 201;
+    { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await own(SUB(1)); await own(SUB(2)); sent.length = 0; pushStatus = 201;
       const wd = (key, e) => c('/pc-watch', key, null, null, e), notes = () => sq.prepare("SELECT project,text_he FROM notices WHERE project LIKE 'pcwatch%' ORDER BY id").all();
       const setAt = ms => sq.prepare('UPDATE console_state SET at=?').run(ms);
-      ok('pc-watch api: only the read key opens it', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403);
-      ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('read-k')).json()).action === 'no' && sent.length === 0);
+      ok('pc-watch api: only its own watch key opens it (the read key gets 403)', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403 && (await wd('read-k')).status === 403 && (await wd('watch-k', { ...penv, CONSOLE_WATCH_KEY: undefined })).status === 403);
+      { const pw = await m.default.fetch(new Request('https://oren.test/api/console/pc-watch', { method: 'POST', headers: { 'x-console-key': 'watch-k' } }), penv); ok('pc-watch api: a POST with an empty body is not 400', pw.status === 200); }
+      ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0);
       sq.prepare("INSERT INTO console_state(project,repo,json,at) VALUES('infra','o/r','{}',?)").run(Date.now() - 10 * 6e4);
-      ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('read-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
+      ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
       setAt(Date.now() - 31 * 6e4);
-      const r1 = await (await wd('read-k')).json();
+      const r1 = await (await wd('watch-k')).json();
       ok('pc-watch api: 31 min without a push -> ONE notice and one push per device (no body), from outside the PC', r1.action === 'send' && sent.length === 2 && sent.every(x => !x.o.body) && notes().length === 1 && /המחשב/.test(notes()[0].text_he) && !/\d/.test(notes()[0].text_he.replace(/30/g, '')));
       sent.length = 0; setAt(Date.now() - 5 * 36e5);
-      const again = [await (await wd('read-k')).json(), await (await wd('read-k')).json()];
+      const again = [await (await wd('watch-k')).json(), await (await wd('watch-k')).json()];
       ok('pc-watch api: asked again while still silent (also 5 h on) -> no second notice, no push', again.every(x => x.action === 'no') && sent.length === 0 && notes().length === 1);
       setAt(Date.now()); sent.length = 0;
-      const r2 = await (await wd('read-k')).json();
+      const r2 = await (await wd('watch-k')).json();
       ok('pc-watch api: the PC pushes again -> ONE back line and one push', r2.action === 'back' && sent.length === 2 && notes().length === 2 && notes()[1].project === 'pcwatch-back');
-      sent.length = 0; const r3 = await (await wd('read-k')).json();
+      sent.length = 0; const r3 = await (await wd('watch-k')).json();
       ok('pc-watch api: after back nothing repeats', r3.action === 'no' && sent.length === 0 && notes().length === 2);
       setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('read-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
+      ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('watch-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
       sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      const race = await Promise.all([wd('read-k'), wd('read-k')]);
+      const race = await Promise.all([wd('watch-k'), wd('watch-k')]);
       const rj = await Promise.all(race.map(x => x.json()));
       ok('pc-watch api: two callers at once still give ONE notice and one send', notes().length === 1 && rj.filter(x => x.action === 'send').length === 1, JSON.stringify(rj));
       // a real race: the second caller read the table BEFORE the first one inserted (stale read) -> the guarded insert refuses, no push, 'raced'
       { sent.length = 0; let stale = true; const sdb = { ...penv.DB, prepare: q => { const s0 = st(q); return /ORDER BY id DESC LIMIT 1/.test(q) && /pcwatch/.test(q) ? { first: async () => { if (stale) { stale = false; return null; } return s0.first(); } } : s0; } };
-        const rr = await (await wd('read-k', { ...penv, DB: sdb })).json();
+        const rr = await (await wd('watch-k', { ...penv, DB: sdb })).json();
         ok('pc-watch api: a stale read (another caller wrote first) -> the guarded insert writes nothing, no push, says raced', rr.raced === true && rr.action === 'no' && notes().length === 1 && sent.length === 0, JSON.stringify(rr)); }
       ok('pc-watch api: the pc-watch notices are plain notices (listed for the console page)', (await (await c('/notices', 'read-k')).json()).notices.some(n => n.project === 'pcwatch-silent'));
       sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('read-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1); }
+      ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('watch-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1); }
     // the service worker: one visible notification per push (browsers require it), tapping it opens the console
     { const vm = require('vm'), ev = {}, shown = [], opened = [], focused = [];
       const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };
@@ -871,7 +953,7 @@ const path = require('path');
       let closed = 0, w2; ev.notificationclick && ev.notificationclick({ notification: { close: () => { closed++; }, data: { url: '/console' } }, waitUntil: p => { w2 = p; } }); await w2;
       ok('push: tapping the notification closes it and opens /console', closed === 1 && opened[0] === '/console'); }
     { const o = require('child_process').execFileSync('node', [path.join(L.ROOT, 'cf', 'tools', 'vapid_keys.js')], { encoding: 'utf8' }), kv2 = Object.fromEntries(o.trim().split('\n').map(l => l.split('=')));
-      const e2 = { ...penv, VAPID_PUBLIC_KEY: kv2.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: kv2.VAPID_PRIVATE_KEY }; sent.length = 0; pushStatus = 201; await c('/push-subscribe', 'read-k', SUB(4), null, e2);
+      const e2 = { ...penv, VAPID_PUBLIC_KEY: kv2.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: kv2.VAPID_PRIVATE_KEY }; sent.length = 0; pushStatus = 201; await own(SUB(4), e2);
       await c('/question', 'push-k', { ...Q, key: 'p6' }, null, e2);
       ok('push: tools/vapid_keys.js prints a pair the worker signs with (65-byte public, 32-byte private)', Buffer.from(kv2.VAPID_PUBLIC_KEY, 'base64url').length === 65 && Buffer.from(kv2.VAPID_PRIVATE_KEY, 'base64url').length === 32 && sent.some(x => /^vapid t=/.test(String((x.o.headers || {}).authorization))) ); }
     globalThis.fetch = keepFetch; }
@@ -897,5 +979,37 @@ const path = require('path');
     ok('events: since=<id> returns only newer rows', (await (await evs(got[0].id)).json()).events.length === 1);
     ok('events: wrong read key -> 403', (await evs(0, 'nope')).status === 403);
     ok('webhook: GET on the receiver -> 405', (await m.default.fetch(new Request('https://oren.test/api/gh-webhook'), genv)).status === 405); }
+  // ----- #3730 one-time copy from the old console: POST /api/console/import (push key), idempotent: a second run inserts nothing twice -----
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const ienv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+    const imp = (o, k) => m.default.fetch(new Request('https://sw.test/api/console/import', { method: 'POST', headers: { 'x-console-key': k === undefined ? 'pk' : k }, body: JSON.stringify(o) }), ienv);
+    const rd = async p => (await (await m.default.fetch(new Request('https://sw.test/api/console/' + p, { headers: { 'x-console-key': 'rk' } }), ienv)).json());
+    const data = { questions: [
+        { repo: 'o/r', key: 'q-open', project: 'infra', issue: 5, gates: ['5'], text_he: 'שאלה פתוחה', options: ['כן', 'לא'], recommended: 'כן', asked_at: 1000, answer: null, answered_at: null, via: null, why: { why: 'כי כן' } },
+        { repo: 'o/r', key: 'q-done', project: 'infra', text_he: 'שאלה סגורה', options: [], asked_at: 900, answer: 'כן', answered_at: 950, via: 'console' }],
+      notices: [{ repo: 'o/r', project: 'infra', at: 2000, text_he: 'עדכון א', issue: 5 }, { repo: 'o/r', project: 'infra', at: 2100, text_he: 'עדכון ב' }],
+      todos: [{ key: 't-open', project: 'infra', repo: 'o/r', issue: 7, kind: 'step', title_he: 'צעד', steps_he: ['א', 'ב'], check: 'c:x', status: 'open', created_at: 3000, done_at: null, done_by: null, tap_at: null, missing: null },
+        { key: 't-done', project: 'infra', repo: 'o/r', kind: 'step', title_he: 'נגמר', steps_he: [], check: '', status: 'done', created_at: 3100, done_at: 3200, done_by: 'owner' }] };
+    ok('import: no key / the read key -> 403, nothing written', (await imp(data, '')).status === 403 && (await imp(data, 'rk')).status === 403 && (await rd('notices')).notices.length === 0);
+    ok('import: a bad row -> 400 and the whole call writes nothing', (await imp({ ...data, todos: [...data.todos, { key: 'bad key!' }] })).status === 400 && (await rd('questions?state=all')).questions.length === 0);
+    const r1 = await (await imp(data)).json();
+    ok('import: first run inserts 2 questions, 2 notices, 2 to-dos', r1.ok && r1.questions === 2 && r1.notices === 2 && r1.todos === 2, JSON.stringify(r1));
+    const r2 = await (await imp(data)).json();
+    ok('import: a second run inserts nothing twice', r2.ok && r2.questions === 0 && r2.notices === 0 && r2.todos === 0 && (await rd('notices')).notices.length === 2 && (await rd('questions?state=all')).questions.length === 2 && (await rd('todos?state=full')).todos.length === 2, JSON.stringify(r2));
+    const qs = (await rd('questions?state=all')).questions, qo = qs.find(q => q.key === 'q-open'), qd = qs.find(q => q.key === 'q-done');
+    ok('import: an open question stays open (options, gates, why kept); an answered one keeps its answer and time', qo.answered_at === null && qo.options[1] === 'לא' && qo.gates[0] === '5' && qo.why && qo.why.why === 'כי כן' && qd.answer === 'כן' && qd.answered_at === 950 && qd.via === 'console');
+    const td = (await rd('todos?state=full')).todos, to = td.find(t => t.key === 't-open'), tdn = td.find(t => t.key === 't-done');
+    ok('import: to-dos keep status, steps and times', to.status === 'open' && to.steps_he.length === 2 && to.created_at === 3000 && tdn.status === 'done' && tdn.done_at === 3200 && tdn.done_by === 'owner');
+    ok('import: an answer given on the new site is never overwritten by a later run', (sq.prepare("UPDATE questions SET answer='לא',answered_at=5000,via='console' WHERE key='q-open'").run(), (await imp(data)).status === 200 && sq.prepare("SELECT answer FROM questions WHERE key='q-open'").get().answer === 'לא')); }
+  // ----- #3730 push-count: how many phones are subscribed on THIS site (the owner to-do closes only when he turned notifications on here) -----
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const penv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+    const pc = (k, mt) => m.default.fetch(new Request('https://sw.test/api/console/push-count', { method: mt || 'GET', headers: { 'x-console-key': k }, ...(mt ? { body: '{}' } : {}) }), penv);
+    ok('push-count: no key / the push key -> 403, POST -> 405', (await pc('')).status === 403 && (await pc('pk')).status === 403 && (await pc('rk', 'POST')).status === 405);
+    ok('push-count: 0 on a new site', (await (await pc('rk')).json()).n === 0);
+    sq.prepare("INSERT INTO push_subs(endpoint,p256dh,auth,at) VALUES('https://push.example/secret-endpoint','k','a',1)").run();
+    const j = await (await pc('rk')).text(); ok('push-count: counts one subscription and shows no endpoint or key', JSON.parse(j).n === 1 && !/secret-endpoint/.test(j)); }
   L.finish('api', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT api 0 1'); process.exit(1); });

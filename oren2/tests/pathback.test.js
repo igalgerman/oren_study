@@ -18,7 +18,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     return { story: pick(/^story-/), quiz: pick(/^(math-|sci-|world-)/) || ids.find(i => !/^story-|^music|^mus-/.test(i)), music: pick(/^mus/) }; });
   await p.evaluate(k => { window.__kinds = k; }, kinds); const ids = Object.keys(kinds).filter(k => kinds[k]);
   // install a start counter on every walked mission
-  await p.evaluate(k => { const T = window.TAL; window.__starts = {}; Object.values(k).filter(Boolean).forEach(id => { const a = T.ACT[id], r = a.run; a.run = function () { window.__starts[id] = (window.__starts[id] | 0) + 1; return r.apply(this, arguments); }; }); }, kinds);
+  await p.evaluate(k => { const T = window.TAL; window.__starts = {}; Object.values(k).filter(Boolean).forEach(id => { const a = T.ACT[id], r = a.run; a.run = function () { window.__starts[id] = (window.__starts[id] | 0) + 1; return r.apply(this, arguments); }; });
+    /* #3396 a story step opens the story shelf instead of running the story: its start is the shelf opening */
+    const os = T.openStories; T.openStories = function (back, step) { if (step) window.__starts[step] = (window.__starts[step] | 0) + 1; return os.apply(this, arguments); }; }, kinds);
   const where = () => p.evaluate(() => ({ home: !document.querySelector('#sHome').hidden, tal: !document.querySelector('#sTal').hidden }));
   const w = await W.walkScreens(ids, async kind => {
     await p.evaluate(({ id }) => { const T = window.TAL; document.querySelector('#ov').hidden = true; window.__starts[id] = 0; const d = T.dailyEnsure(); d.t = [id, ...d.t.filter(x => x !== id).slice(0, 3)]; d.done = d.t.map(() => 0); window.OREN.showMap(); T.nextStep ? window.TAL_step(0) : 0; }, { id: kinds[kind] });
