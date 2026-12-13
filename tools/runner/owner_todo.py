@@ -447,10 +447,12 @@ def waits_pass(c, items, now, st):
         rows = OW.update(items, [q["key"] for q in listed if isinstance(q, dict) and q.get("key")], CM.R.REPO, CM.R.RUNS, now)
     except Exception as e:
         log(f"waits failed: {type(e).__name__}: {e}"); return {}
-    body = [{"repo": v["repo"], "key": k, "on": v["on"], "when": v["when"]} for k, v in sorted(rows.items())]
-    last = st.get("waits_sent") or {}
-    if body != last.get("rows") or now - last.get("at", 0) >= SEED_EVERY_S:
-        if CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0] == 200: st["waits_sent"] = {"rows": body, "at": now}   # not taken: tried again next tick
+    try:        # sending never stops the pass: a lost send is made again next tick
+        body = [{"repo": v["repo"], "key": k, "on": v["on"], "when": v["when"]} for k, v in sorted(rows.items())]
+        last = st.get("waits_sent") or {}
+        if body != last.get("rows") or now - last.get("at", 0) >= SEED_EVERY_S:
+            if CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0] == 200: st["waits_sent"] = {"rows": body, "at": now}   # not taken: tried again next tick
+    except Exception as e: log(f"waits not sent: {type(e).__name__}")
     return rows
 
 def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=None):
