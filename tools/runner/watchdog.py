@@ -2616,6 +2616,7 @@ def main_idle_tick():
     if r == "alarmed": log("main_idle_tick: alarmed")
 
 _sos = {"last": 0}
+_sos_git = {"at": 0.0, "heads": None}; _SOS_GIT_TTL = 300   # #3632: the branch heads of the stall alarm, refreshed every 5 min
 def _bulk_refuse(issues):
     """#3153: stall_refuse from bulk reads (open PRs of each repo, one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), one ls-remote, one fetch when a head is unknown locally): the calls do not grow with the ready count."""
     import repos
@@ -2631,10 +2632,14 @@ def _bulk_refuse(issues):
             err = R.remote.ReadRefused(f"GitHub read refused: pr list {rp}: {(out or 'no answer').strip()[:100]}")
             def refused(n, err=err): raise err
             return refused
-    try: heads = [(r.removeprefix("refs/heads/"), sha) for r, sha in R.remote.branch_heads("")]
-    except OSError: heads = []
-    mine = [sha for h, sha in heads if h.startswith(("lane/", "claude/github-issue-"))]
-    if any(R.remote.git_run(["cat-file", "-e", sha])[0] != 0 for sha in mine): R.remote.git_run(["fetch", "--no-tags", "--quiet", "origin"])    # one fetch per tick, never per issue
+    now = time.time()
+    if now - _sos_git["at"] < _SOS_GIT_TTL and _sos_git["heads"] is not None: heads = _sos_git["heads"]      # #3632: ls-remote + fetch are network calls (60 s each when GitHub is slow); the stall alarm needs heads minutes fresh, not seconds
+    else:
+        try: heads = [(r.removeprefix("refs/heads/"), sha) for r, sha in R.remote.branch_heads("", git=lambda a: R.remote.git_run(a, timeout=20))]
+        except OSError: heads = []
+        mine = [sha for h, sha in heads if h.startswith(("lane/", "claude/github-issue-"))]
+        if any(R.remote.git_run(["cat-file", "-e", sha])[0] != 0 for sha in mine): R.remote.git_run(["fetch", "--no-tags", "--quiet", "origin"], timeout=20)    # one fetch per refresh, never per issue
+        _sos_git.update(at=now, heads=heads)
     def date(sha):
         rc_, d = R.remote.git_run(["show", "-s", "--format=%cI", sha])
         return d.strip() if rc_ == 0 else ""
