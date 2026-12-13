@@ -594,6 +594,16 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   await p.evaluate(()=>{const c=document.querySelector('#sTal .two .dcard[data-act="nx:'+window.__nx3396+'"]');if(c&&c.offsetParent)c.click();});await sleep(500);/* #678 two big pictures after a mission: the path mission is one of them */
   const f1=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t.slice(),done:d.done.slice(),st:window.__st3396,nx:window.__nx3396,list:document.querySelectorAll('#sTal .acts .actc').length>=20};});
   ok('#3396 finishing the picked story counts the step as done (the story the kid read is on the path) and continue starts the next path mission, not the list',f1.t[0]==='story-3'&&f1.done[0]===1&&f1.done[1]===0&&f1.t.length===2&&f1.st===1&&!f1.list,JSON.stringify(f1));
+  // pick one story, Back to the shelf, pick another and finish it: the step still counts and continue goes on (a second pick is tied to the step too)
+  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;window.__o=0;window.__st3396=0;document.getElementById('ov').hidden=true;T.S().tl={};T.S().daily={d:O.today(),t:['story-0',window.__nx3396],done:[0,0],claimed:0,ch:'plan',cr:[]};O.showMap();window.TAL_step(0);});await sleep(300);
+  await p.evaluate(()=>document.querySelector('#sTal .acts .actc[data-act="story-3"]').click());await sleep(300);
+  await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(400);
+  ok('#3396 Back from a picked story returns to the shelf',await p.evaluate(()=>document.querySelectorAll('#sTal .acts .actc').length>=20),'');
+  await p.evaluate(()=>document.querySelector('#sTal .acts .actc[data-act="story-4"]').click());await sleep(300);
+  await answerStory();await p.evaluate(()=>{const b=document.querySelector('#ov .bigbtn:not(.plain)');if(b)b.click();});await sleep(600);
+  await p.evaluate(()=>{const c=document.querySelector('#sTal .two .dcard[data-act="nx:'+window.__nx3396+'"]');if(c&&c.offsetParent)c.click();});await sleep(500);
+  const f3=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t.slice(),done:d.done.slice(),st:window.__st3396,home:!document.querySelector('#sHome').hidden};});
+  ok('#3396 pick, Back to the shelf, pick another and finish it: the step counts (the second story holds it) and continue starts the next path mission, not home',f3.t[0]==='story-4'&&f3.done[0]===1&&f3.done[1]===0&&f3.t.length===2&&f3.st===1&&!f3.home,JSON.stringify(f3));
   // the picked story is already another open step of the path: the two swap, the day does not hold it twice
   await p.evaluate(()=>{const T=window.TAL,O=window.OREN;window.__o=0;document.getElementById('ov').hidden=true;T.S().tl={};T.S().daily={d:O.today(),t:['story-0',window.__nx3396,'story-4'],done:[0,0,0],claimed:0,ch:'plan',cr:[]};O.showMap();window.TAL_step(0);});await sleep(300);
   await p.evaluate(()=>document.querySelector('#sTal .acts .actc[data-act="story-4"]').click());await sleep(300);await answerStory();await p.evaluate(()=>{const b=document.querySelector('#ov .bigbtn:not(.plain)');if(b)b.click();});await sleep(600);
