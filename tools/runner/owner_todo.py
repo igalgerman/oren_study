@@ -10,6 +10,8 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
   fam-switch-on (#2785: the marker file fam_switch_on in the private folder exists)
+  console-login (#3732: the console's own site answers its sign-in start with a redirect to Google = the Google login is set up; asked with no key, no login)
+  console-own-site (#3730: console.json points to the console's own site AND >= 1 phone has notifications on there; a count, never a key)
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
   canary-cookie (#3151: the private folder's canary_cookie holds the test device's cookie; present / missing only)
   app-key-present (#2634: the file named by github_app_key in the config exists and is a PEM private key; present / missing only)
@@ -25,6 +27,7 @@ import argparse, hashlib, json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor   # #2803: the item checks run side by side
 from pathlib import Path
 from urllib.parse import quote
+import urllib.error, urllib.request
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import console_mirror as CM
@@ -93,6 +96,17 @@ def _cf(path):
         with urllib.request.urlopen(req, timeout=20) as r: return 0, json.loads(r.read().decode("utf-8"))
     except Exception: return 1, None
 
+def _login_probe(url):
+    """#3732 -> (status, Location) of GET url WITHOUT following the redirect; (0, "") when there is no answer. Replaced by a fake in tests."""
+    CM.TGD.http("console login probe")
+    class _No(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k): return None
+    try:
+        with urllib.request.build_opener(_No).open(urllib.request.Request(url, headers={"user-agent": "owner-todo"}), timeout=10) as r: return r.status, r.headers.get("location", "")
+    except urllib.error.HTTPError as e: return e.code, e.headers.get("location", "")
+    except Exception: return 0, ""
+
+
 def run_check(check, repo, ctx):
     """-> True (done) | False (missing) | None (could not tell: the item stays open) | 'unknown' (owner confirms)."""
     name, _, arg = (check or "").partition(":")
@@ -138,8 +152,8 @@ def run_check(check, repo, ctx):
         if name == "cloud-login":   # #2749: done when the 5 min login probe has cleared the revoke (nothing stored = no revoke on record)
             import login_watch
             return not login_watch.active()
-        if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 (the owner script ran); unreadable = stays open
-            try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop") == 99
+        if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 or 100 (the owner script ran, #3765); unreadable = stays open
+            try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop", 0) >= 99
             except (OSError, ValueError): return None
         if name in RETIRED: return True    # #875: not needed any more (the PC question page is deleted): the card closes
         if name == "slack-prefix":  # #1900: every allow-listed topic has its factory- channel (the owner's rename ran); no token / Slack unreadable = stays open
@@ -168,6 +182,18 @@ def run_check(check, repo, ctx):
             return None if p.returncode or not p.stdout.strip().isdigit() else since > int(p.stdout.strip())
         if name == "drop-key-stored":  # #2420: the marker file that 2415_drop_key.py writes exists
             return (Path(__import__("playlog").HOME) / "drop_key_stored").is_file()   # the private data folder, as tools/playlog.py
+        if name == "console-login":  # #3732: the sign-in start of the console's own site redirects to Google (the redirect is not followed; no key, no cookie, nothing about the owner is sent)
+            try: c = json.loads(CM.CONF.read_text(encoding="utf-8"))
+            except (OSError, ValueError): return False
+            if not (c.get("old_url") and c.get("url") and c["old_url"].rstrip("/") != c["url"].rstrip("/")): return False
+            code, loc = _login_probe(c["url"].rstrip("/") + "/api/console/auth/start")
+            return None if not code else code == 302 and loc.startswith("https://accounts.google.com/")
+        if name == "console-own-site":  # #3730: console.json points to the console's own site (old address kept as old_url) AND the owner turned notifications on THERE (>= 1 subscription on the new site: he opened the new address on his phone); a count only, never a key; the new site unreadable = stays open
+            try: c = json.loads(CM.CONF.read_text(encoding="utf-8"))
+            except (OSError, ValueError): return False
+            if not (c.get("old_url") and c.get("url") and c["old_url"].rstrip("/") != c["url"].rstrip("/")): return False
+            code, d = CM.http("GET", c["url"].rstrip("/") + "/api/console/push-count", c.get("read_key") or "")
+            return int(d.get("n") or 0) >= 1 if code == 200 and isinstance(d, dict) else None
         if name == "fam-switch-on":  # #2785: the marker file that 2785_fam_switch.py writes (and removes on --off) exists
             return (Path(__import__("playlog").HOME) / "fam_switch_on").is_file()
         if name == "cf-read-token":  # #2635: the file the owner script saves holds something that looks like a token (the value is never read out)
@@ -298,7 +324,7 @@ def merge_ok_items(project=None):
 
 # ---------- #2469: the merge-OK cards as ONE batched list at fixed Israel hours (the gate and who approves stay as they are) ----------
 MERGE_OK_SLOTS = (9, 13, 17, 21)
-CARD_RE = re.compile(r"PR #(\d+) - (.*?)\. בדיקה", re.S)
+CARD_RE = re.compile(r"PR #(\d+) - (.*?)\. (?:בדיקה|סקירת הקוד:)", re.S)      # #3500: the review is named 'סקירת הקוד' now; cards posted before say 'בדיקה עצמאית'
 
 def merge_ok_slots(cfg):
     """Hours (Israel) of the batched list: config `merge_ok_slots = "9,13,17,21"`; bad value -> the default."""

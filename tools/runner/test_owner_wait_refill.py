@@ -2,7 +2,7 @@
 0 startable because of owner cards -> the backlog refill (find-work groom issue) runs. Run: python3 tools/runner/test_owner_wait_refill.py"""
 import os, json, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
-import runner as R, findwork as FW
+import runner as R, findwork as FW; R.FACTORY_MAX = 100   # #3766
 def iss(n, body=""): return {"number": n, "labels": ["ready-for-agent", "pack"], "body": body, "createdAt": "2026-12-01T00:00:00Z", "title": f"t{n}"}
 (R.RUNS / "10").mkdir(parents=True, exist_ok=True)
 R._resume_file(10, "merge_ok_hold").write_text(json.dumps({"pr": 900, "sha": "a" * 40, "issues": [10]}))

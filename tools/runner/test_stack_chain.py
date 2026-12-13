@@ -2,7 +2,7 @@
 it waits like a plain open blocker, takes no model start, and is released when the grandparent merges. Run: python3 tools/runner/test_stack_chain.py"""
 import os, json, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
-import runner as R, ready_hold as RH, starts
+import runner as R, ready_hold as RH, starts; R.FACTORY_MAX = 100   # #3766
 
 def iss(n, body=""): return {"number": n, "labels": ["ready-for-agent", "pack"], "body": body, "createdAt": "2026-12-01T00:00:00Z", "title": f"t{n}"}
 def hold(n, pr):

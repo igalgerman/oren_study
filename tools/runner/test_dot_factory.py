@@ -160,7 +160,7 @@ now[0] += 30 * 60; br.factory.idle(); assert len(syncs(out)) == 1, "the bridge s
 sid = syncs(out)[0][1].split()[2]
 assert sid.startswith("sy-") and syncs(out)[0][0] == DCH and " questions=0 tasks=0" in syncs(out)[0][1], "top-level in the dot channel, neutral counts only"
 assert acks_of(br)[sid]["state"] == "sent", "a sync uses the existing ack rule"
-assert "sent" in br.factory.sync_line() and "last sync 0 min ago" in br.factory.sync_line(), "state line: sent + age"
+assert "sent" in br.factory.sync_line() and "last sync just now" in br.factory.sync_line(), "state line: sent + age"
 now[0] += 5; br.handle(msg(f"ROY ACK {sid}", ts="s.1"))
 assert acks_of(br)[sid]["state"] == "acked" and "acked" in br.factory.sync_line(), "ROY ACK marks the sync acked"
 now[0] += 5; br.handle(msg(f"ROY RESULT {sid} open items: 1 request waiting for the inspector", ts="s.2"))
@@ -257,4 +257,9 @@ br.handle(msg(f"ROY NACK {tid} not now", ts="n.1"))
 now[0] += 31 * 60; br.factory.idle(); br.factory.idle()
 assert not any("DOT TASK IDLE" in s[1] for s in out.sent), "a nacked task is not idle"
 assert br.factory.open_tasks() == [], "a nacked task is not open"
+# #3728: clock skew (the sync is newer than now) never shows a negative age
+_st = {"dot_sync": {"items": {"sy-1": {"at": 1000 + 360}}, "last_at": 1000 + 360}}
+assert "-" not in DF.sync_line_of(_st, 1000).split(",")[0] and "just now" in DF.sync_line_of(_st, 1000), DF.sync_line_of(_st, 1000)
+assert "-" not in DF.sync_state_lines(_st, 1000)[0].split(" | ")[0].replace("sy-1", ""), DF.sync_state_lines(_st, 1000)
+assert DF.stale_reason(_st, 1000) is None
 print("test_dot_factory #2872 OK")

@@ -9,7 +9,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp, budget_zero, run_cap   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp, budget_zero, run_cap, severity   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -369,33 +369,32 @@ def side_of(labels):
     l = set(labels or ())
     return "game" if "infra" not in l and ({"core", "game"} & l) else "infra"
 
-def split_order(ready, active=(), share=None, lanes=None):
-    """#1228: queue_key order, then express/P0 first (not counted), then the rest taken so normal lanes run about `share` % game, the rest infra.
-    Soft: each pick goes to the side below its share (counting the running lanes); an empty side gives its slot to the other.
-    Inside a side the queue_key order is unchanged. share None = config game_share; queue_split = false or share outside 1..99 = today's order.
-    #1531: lanes < 2 = today's order too: with one lane both sides count 0 at every pick, the tie went to game and a P3 game issue passed a P1 infra one."""
-    share = GAME_SHARE if share is None else share
-    out = sorted(ready, key=queue_key)
-    if not QUEUE_SPLIT or not 0 < share < 100 or (lanes is not None and lanes < 2):
-        return out
-    first = [i for i in out if OWNER_ORDER in i["labels"] or "express" in i["labels"] or priority_of(i["labels"]) == 0]
-    rest = [i for i in out if i not in first]
-    sides = {"game": [i for i in rest if side_of(i["labels"]) == "game"], "infra": [i for i in rest if side_of(i["labels"]) == "infra"]}
-    n = {"game": 0, "infra": 0}
-    for a in active:
-        if OWNER_ORDER not in a["labels"] and "express" not in a["labels"] and priority_of(a["labels"]) != 0:
-            n[side_of(a["labels"])] += 1
-    merged = []
-    while sides["game"] or sides["infra"]:
-        if not sides["game"]: k = "infra"
-        elif not sides["infra"]: k = "game"
-        else: k = "game" if n["game"] * 100 <= share * (n["game"] + n["infra"]) else "infra"
-        merged.append(sides[k].pop(0)); n[k] += 1
-    return first + merged
+def exempt_labels(labels):
+    """#3766: work that starts at once and is not counted in the factory cap: the owner's order, express, P0, the canary and the fast path (own slots)."""
+    l = set(labels or ())
+    return bool({OWNER_ORDER, "express", "canary"} & l) or priority_of(labels) == 0 or fast_ok(labels)
+
+def side_counts(events, now=None, days=7):
+    """#3766: {'game': n, 'infra': n} = the NEW work (first start of an issue, each issue once; a restart or fix round is not new) started in the last `days` days,
+    from the stats `start` events that carry a side; exempt starts (`free`) are not counted."""
+    now = time.time() if now is None else now
+    out, seen = {"game": 0, "infra": 0}, set()
+    for e in events or ():
+        if e.get("event") == "start" and e.get("cause") == "first" and e.get("side") in out and not e.get("free") and now - days * 86400 < e.get("ts", 0) <= now:
+            if e.get("issue") is not None:
+                if e["issue"] in seen: continue      # a refused start that came back as `first` again is the same issue
+                seen.add(e["issue"])
+            out[e["side"]] += 1
+    return out
+
+def factory_over(n, max_pct=None):
+    """#3766: True when one more factory start would pass max_pct % (config factory_max_pct) of the new starts; n = {'game': g, 'infra': f}. max_pct >= 100 = no cap."""
+    max_pct = FACTORY_MAX if max_pct is None else max_pct
+    return max_pct < 100 and (n["infra"] + 1) * 100 > max_pct * (n["game"] + n["infra"] + 1)
 
 def queue_order(issues):
     """#1120: the numbers of the ready issues in the order select() takes them (pure; no GitHub call)."""
-    return [i["number"] for i in split_order(ready_issues(issues))]
+    return [i["number"] for i in sorted(ready_issues(issues), key=queue_key)]
 
 def write_queue(issues, path=None, now=None):
     """#1120: .runs/queue.json {at, order} for the board, from the issues this pass already read. Never raises."""
@@ -411,7 +410,7 @@ def fast_ok(labels):
     """#2596: a fast-path issue that may use the fast slot: label fast-path / owner-now and no game/core label (runner and tooling work only)."""
     return fast_path.is_fast(labels) and fast_path.in_scope_labels(labels)
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -449,16 +448,24 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         for i in [i for i in sorted(ready, key=queue_key) if fast_ok(i["labels"]) and i not in free][:fast_free]: chosen.append(i); free.append(i)
     if canary_slot > 0:                                                 # #910: the canary starts first, in its own slot
         for i in [i for i in ready if "canary" in i["labels"] and i not in free][:can_free]: chosen.append(i); free.append(i)
-    for i in split_order([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], active, lanes=max_parallel):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
+    n = dict(side_counts(stats.read_events(RUNS / "stats.jsonl")) if history is None else history)     # #3766: the new starts of the last 7 days; only issues that really start are added
+    def start(i):
+        nonlocal slots, core_running, exp_free
         if glass_ok(i["labels"], glass) and exp_free > 0:
-            exp_free -= 1; chosen.append(i); continue
-        if slots <= 0:
-            continue
+            exp_free -= 1; chosen.append(i); return True
+        if slots <= 0: return False
         if lane_of(i["labels"]) == "core":
-            if core_running >= max_core:
-                continue
+            if core_running >= max_core: return False
             core_running += 1
         chosen.append(i); slots -= 1
+        if not exempt_labels(i["labels"]): n[side_of(i["labels"])] += 1
+        return True
+    held = []
+    for i in sorted([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], key=queue_key):   # #437: owner order, express, P0, tier, bug, P1..P3, oldest
+        if side_of(i["labels"]) == "infra" and not exempt_labels(i["labels"]) and factory_over(n): held.append(i); continue      # #3766: a later game start may free it
+        start(i)
+    for i in held:
+        if not factory_over(n): start(i)
     return chosen
 
 def conflict_files(out):
@@ -1095,8 +1102,13 @@ def merged_by_kind(pr, sha, issues):
 
 APPROVER_START_MIN = int(CFG.get("approver_start_min", 15))       # #2644: no approver row in the review log this long after the marker = its start failed
 APPROVER_ANSWER_MIN = int(CFG.get("approver_answer_min", 240))    # #2644: a started approver silent this long = no answer
-APPROVER_WHY_HE = {"rejected": __import__("merge_ok").WHY_REJECTED, "not started": "הבודק העצמאי (Opus) לא הצליח להתחיל",
-                   "no answer": "הבודק העצמאי (Opus) לא ענה"}
+_MO = __import__("merge_ok")
+APPROVER_WHY_HE = {"rejected": _MO.WHY_REJECTED, "not started": f"{_MO.APPROVER_NAME} לא הצליח להתחיל",
+                   "no answer": f"{_MO.APPROVER_NAME} לא ענה"}
+
+def approver_why(pr, sha, issues, stuck):
+    """#3500: the card's why for a stuck approver; a rejection also carries the approver's own reason (one plain sentence; none readable = the plain line)."""
+    return _MO.rejection_why(_MO.rejection_reason(pr, sha, issues)) if stuck == "rejected" else APPROVER_WHY_HE[stuck]
 
 def _approver_stuck(pr, sha, issues, now=None):
     """#2644 (review fix): why the Opus approver will NOT clear this head by itself: 'rejected' (it posted REJECT for exactly this head), 'not started'
@@ -1136,7 +1148,7 @@ def model_gate_wait(pr, sha, d, issues, log=None):
     stuck = APPROVER_STUCK(pr, sha, issues)
     if stuck:                                                            # the approver rejected / never started / never answered: ONE owner card with that reason, never parked silently
         log_to(log, f"[runner] #2644: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
-        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=APPROVER_WHY_HE[stuck])
+        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=approver_why(pr, sha, issues, stuck))
         raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
     if not _approver_code(pr, sha, issues):                              # the approver may not decide this one: the owner does, with the reason on the card
         MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
@@ -1203,7 +1215,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
         if not stuck:
             raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True)
     if stuck:
-        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=APPROVER_WHY_HE[stuck])
+        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=approver_why(pr, sha, issues, stuck))
         raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
     raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
@@ -1549,17 +1561,29 @@ def lane_plan(W, H, F, h5, L, Q, prev, g, now=None):
     n = max(n_lo, min(n, int(n_hi)))
     return n, {"n_lo": n_lo, "need": need, "n_week": n_week, "n_hi": n_hi, "n_lo": n_lo, "reserve": R, "c": C, "n_5h": n_5h}
 
-def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, busy=0, ready=None):
+def new_week(prev_week_reset, usage_week_reset, now):
+    """Pure (#3740): True when the previous decision belongs to the OLD week: its weekly reset time has passed, or the reading's reset time jumped about a week ahead of it.
+    Then no lane count is carried over (governor(), cost_step()). Unknown previous reset time = False (nothing to compare)."""
+    if prev_week_reset is None: return False
+    return prev_week_reset <= now or (usage_week_reset is not None and usage_week_reset > prev_week_reset + 86400)
+
+def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, busy=0, ready=None, prev_week_reset=None):
     """Pure (#239, #705): usage.json dict (or None) + samples + now -> {lanes, stop, pct, projected, reset, week_pct, week_reset, need, n_hi, mode, why}.
     #705 lane_plan: lanes follow the remaining week budget evenly (W, hours to the reset, busy lanes `busy`, ready issues `ready`), bounded by the
     5h cap when a 5h bucket exists (week-only: no 5h cap, no 5h stop); the 5h stop (pct >= stop) and #698 week stop (week >= week_stop) stay;
     #704 stale reading -> hold prev for hold_s from `stale_since` (returned in the dict, pass it back), then N_lo
-    (1 while the week is below week_stop, else 0); never the config remote_lanes."""
+    (1 while the week is below week_stop, else 0); never the config remote_lanes.
+    #3740: `prev_week_reset` = the reset time of the previous decision. When it is over (new_week) no count is carried over: the first pass of the new week
+    plans from the even pace (prev None) and a missing / stale reading gives the floor, never the old count; an old-week reading whose reset time has passed
+    never allows more than the floor and never raises the count."""
     g = {**GOV, **burn_fit(hist, now, g), **(g or {})}      # #709: fitted b, b0, k (priors with < 2 h of data)
     if usage and usage.get("buckets") is not None:           # #706 shape -> the old fields
         bk = {b.get("kind"): b for b in usage["buckets"] if isinstance(b, dict)}
         usage = {**usage, "five_h_pct": (bk.get("five_hour") or {}).get("pct"), "five_h_reset": (bk.get("five_hour") or {}).get("reset"),
                  "week_pct": (bk.get("seven_day") or {}).get("pct"), "week_reset": (bk.get("seven_day") or {}).get("reset")}
+    newwk = new_week(prev_week_reset, _ts((usage or {}).get("week_reset")) if isinstance(usage, dict) else None, now)
+    prev0 = prev                                             # the count as given (an old-week reading may only lower it)
+    if newwk: prev = None                                    # #3740: the old week's count is not carried over
     if g.get("no_reading_lanes", 0) > 0 and (not usage or _ts(usage.get("at")) is None or now - _ts(usage.get("at")) > g["no_reading_s"]) and not stale_stop(usage, now, g):
         n = g["no_reading_lanes"]                           # #864: no panel (runner off the PC): a configured fixed lane count, within N_hi (ceiling, busy + ready work), the floor and +-step per pass
         hi = min(g["ceiling"], busy + ready if ready is not None else g["ceiling"])
@@ -1577,13 +1601,18 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
         except (TypeError, ValueError): pass
         n_lo = 0 if wk is not None and wk >= g["week_stop"] else 1
         holding = prev is not None and now - since < g["hold_s"]
-        gv = {"lanes": prev if holding else n_lo, "stop": n_lo == 0, "pct": None, "projected": None, "reset": None, "week_projected": None,
+        n_lo_cap = n_lo
+        if newwk or (isinstance(usage, dict) and (_ts(usage.get("week_reset")) or now + 1) <= now): holding, n_lo_cap = False, min(n_lo, g["floor"])      # #3740: a reading from before the weekly reset holds nothing
+        gv = {"lanes": prev if holding else n_lo_cap, "stop": n_lo == 0, "pct": None, "projected": None, "reset": None, "week_projected": None,
               "week_pct": wk, "stale_since": since, "why": "stale reading: hold" if holding else "stale reading: floor"}
         return week_gate(gv, g)
     mode = plan_mode(usage)
     wk, wreset = usage.get("week_pct"), _ts(usage.get("week_reset"))
     if wk is None or wreset is None or wreset <= now:       # no usable week reading: hold the last count (floor 1), never the config
-        gv = {"lanes": prev if prev is not None else 1, "stop": False, "pct": None, "projected": None, "reset": None, "week_projected": None, "mode": mode,
+        lanes = prev if prev is not None else 1
+        if newwk or (wreset is not None and wreset <= now):  # #3740: a reading from before the weekly reset (or a new week with no reset time) never holds or raises the count: at most the floor
+            lanes = g["floor"] if prev0 is None or wreset is None else min(prev0, g["floor"])
+        gv = {"lanes": lanes, "stop": False, "pct": None, "projected": None, "reset": None, "week_projected": None, "mode": mode,
               "week_pct": None if wk is None else float(wk), "why": "no week usage: hold"}
         return week_gate(gv, g)
     wk = float(wk); H = (wreset - now) / 3600
@@ -1857,6 +1886,11 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     slots = min(local_lanes + remote_lanes, max(int(gv.get("lanes") or 0), 1)) if gv.get("lanes") is not None else local_lanes + remote_lanes      # #3422: the cap is the governor's allowed number (the one the lane line and both alarms compare with), not allowed + the local lane on top; floor 1 (rule 1516)
     out, dropped = [], set()
     hold = None
+    if refuse:                                # #3739: every issue is checked at most once per pass (the checks read GitHub; a pick that stays in the next round was asked again before)
+        refuse0, asked = refuse, {}
+        def refuse(n):
+            if n not in asked: asked[n] = refuse0(n)
+            return asked[n]
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
         import pace
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
@@ -1864,7 +1898,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         pool = [i for i in issues if i["number"] not in dropped]
         picks = select(pool, slots, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                        open_nums=pending_nums(issues))   # #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
-        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", []))}   # #3674: a blocked / at-cap / over-ceiling task is never started
+        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
         if not bad: out = picks; break
         dropped |= bad
     chosen = stop_filter(out, gv)
@@ -2067,8 +2101,15 @@ def away_step(gv, now):
         return away.stop_step(gv, now, RUNS)
     except Exception: return gv
 
+def gap_step(gv, now):
+    """#3731: lower the lane count to the gap check's fresh request (gap_check.py); also stamps `gap_uncapped`, the number the check measures its gap against. Never raises."""
+    try:
+        import gap_check
+        return gap_check.apply_cap(gv, RUNS, now)
+    except Exception: return gv
+
 def budget_zero_step(gv, now, prev_zero=False):
-    """#3501: the LAST step of the pass: the week would run out before the reset even with the floor of workers -> 0 workers until the forecast has room again (budget_zero.py).
+    """#3501: the last step that SETS the count (#3731: the gap check's gap_step after it only lowers it to its request): the week would run out before the reset even with the floor of workers -> 0 workers until the forecast has room again (budget_zero.py).
     Automatic lanes only (an owner override of the old rules wins); config `budget_zero = false` is the break-glass off switch. Never raises."""
     try:
         if not auto_on() or not CFG.get("budget_zero", True): return gv
@@ -2135,13 +2176,6 @@ def ci_step(gv, now):
         return out
     except Exception: return gv
 
-def use_it_step(gv, now, ready):
-    """#2282: 'use it or lose it' (use_it.py): budget left and the reset under 3 h away -> lanes up to the ceiling for ready work. Never raises."""
-    try:
-        import use_it
-        return use_it.apply(gv, now, ready, CFG)
-    except Exception: return gv
-
 def behind_step(gv, hist, now, ready):
     """#2228: BEHIND (burn below behind_ratio of the needed rate) raises the lanes toward the shortfall while the GitHub budget guard is open
     (behind_fix.py); guard not open -> no change and ONE reason line an hour. Never raises."""
@@ -2196,17 +2230,21 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     except Exception: prev = None
     try: stale_since = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("stale_since")
     except Exception: stale_since = None
+    try: _pj = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")); prev_wr = float(_pj.get("week_reset_seen") or _pj.get("week_reset"))      # #3740: the weekly reset time of the previous decision
+    except Exception: prev_wr = None
     try: prev_mode = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("mode")
     except Exception: prev_mode = None
     try: prev_zero = bool(json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("budget_zero"))     # #3501: a running budget 0 keeps until the forecast is back at the target
     except Exception: prev_zero = False
     q_eff = ready if ready else (1 if waiting else ready)     # #3289: the core plan's floor must not read 0 ready while the queue has work (the real `ready` stays in the line)
     rates = measured_rates(hist, now)                # #2875: measured burn by cause replaces the fitted constants (priors only while nothing is measured)
-    gv = governor(usage, hist, now, g={"b": rates["cost"], "b0": rates["base_h"]} if rates else None, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=q_eff)
+    gv = governor(usage, hist, now, g={"b": rates["cost"], "b0": rates["base_h"]} if rates else None, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=q_eff, prev_week_reset=prev_wr)
+    newwk = new_week(prev_wr, gv.get("week_reset"), now)       # #3740: first pass of a new week: no count is carried over (the plan below steps from nothing)
+    prev_log, prev = prev, (None if newwk else prev)
     gv = forecast_step(gv, rates, now, hist)
     gv = credit_step(gv, remote_busy, now)
     core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
-    if DRY: return budget_zero_step(away_step(rules_step(floor_clamp(override_step(use_it_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now, ready), now), ready, waiting=waiting), now), now), now, prev_zero)
+    if DRY: return budget_zero_step(away_step(rules_step(floor_clamp(override_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now), ready, waiting=waiting), now), now), now, prev_zero)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", False): AI_ORDER.clear()          # #1137/#2479: off (the default): the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -2220,12 +2258,12 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     gv = lane_stamp(gv, "CI gate", lambda g: ci_step(g, now))                  # #2358: CI health + merge backlog lower the count (before the pace and the owner override)
     gv = lane_stamp(gv, "behind", lambda g: behind_step(g, hist, now, ready))  # #2228: BEHIND raises the lanes (guard open), before the pace and the owner override, which still win
     gv = lane_stamp(gv, "pace", lambda g: pace_step(g, now))                   # #1337: the daily pace target first (fewer lanes / urgent only)
-    gv = lane_stamp(gv, "use it or lose it", lambda g: use_it_step(g, now, ready))   # #2282: after the pace (it lifts the brake), before the owner override
     gv = lane_stamp(gv, "owner override", lambda g: override_step(g, now))     # #712/#1137 the owner's mode (always wins), AFTER the AI, inside the core's bounds
     gv = lane_stamp(gv, "floor", lambda g: floor_clamp(g, ready, waiting=waiting))   # #3289: also after the boost-free steps; #1134: the floor (>= 1 lane for ready work)
     gv = lane_stamp(gv, "governor rule", lambda g: rules_step(g, now))         # #2875: time-limited rules, inside floor..ceiling
     gv = lane_stamp(gv, "away stop", lambda g: away_step(g, now))              # #3528: away and the week at 98 %: no new worker
     gv = lane_stamp(gv, "budget zero", lambda g: budget_zero_step(g, now, prev_zero))   # #3501: the week would run out before the reset: 0 workers until it has room (the one step after the rules; nothing after this changes the lane count)
+    gv = lane_stamp(gv, "gap check", lambda g: gap_step(g, now))               # #3731: the gap check's request (EXPLAINED / HELD) caps the count; fresh for 15 min only
     gv = run_cap.governor_step(gv)                                             # #3674: over pace (pace_far / budget zero) tightens the per-task run cap and token ceiling (read by starts.limit()); the lane count is untouched
     try:
         RUNS.mkdir(exist_ok=True)
@@ -2237,7 +2275,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
                     "models": models or {}, "wlanes": weighted_lanes(models) if models and not GOV["fix_inputs"] else remote_busy}]     # #1220: n_week divides by b with PLAIN busy lanes: the fit's lane column is plain too (old: weighted)
             (RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
             wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
-        (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "line": decision_line(gv, remote_busy, now), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text() + core_text() + governor_stamp_text(), "at": now}), encoding="utf-8")
+        (RUNS / "governor.json").write_text(json.dumps({**gv, "week_reset_seen": gv.get("week_reset") or prev_wr, **eff_fields(wins), "line": decision_line(gv, remote_busy, now), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text() + core_text() + governor_stamp_text(), "at": now}), encoding="utf-8")
         try:                                         # #2414: ONE line per decision + one per change of the allowed lanes (governor.py log --last 2h)
             import governor as GL
             try: ov = json.loads((RUNS / "override.json").read_text(encoding="utf-8"))
@@ -2249,8 +2287,8 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
         except Exception: pass
         pc = plan_change(prev_mode, gv.get("mode"))
         if pc: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {pc}")     # #705: once, at the change
-        if prev is not None and gv["lanes"] != prev:
-            log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: lanes {prev} -> {gv['lanes']} ({decision_line(gv, remote_busy)})")     # #245, #1138: one plain line per change
+        if prev_log is not None and gv["lanes"] != prev_log:
+            log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: lanes {prev_log} -> {gv['lanes']} ({decision_line(gv, remote_busy)})")     # #245, #1138: one plain line per change
     except Exception: pass
     return gv
 
@@ -2278,12 +2316,16 @@ ACCEPT = (PROOF_LINE + "Build exactly the issue's `## Acceptance` list (every po
           "(2) run `python3 tools/test_projects.py` (no hard-coded repo name, read it from projects.toml); "
           "(2b, #2061) a change under tools/: run the static CI rules yourself and fix them before the PR: `python3 tools/test_localcfg_readers.py` (config.toml read without localcfg), "
           "`python3 tools/test_no_gh_bypass.py` (gh write outside R.run/R.gh), `python3 tools/runner/test_quiet.py` (subprocess without no_window), "
-          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`; (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE; (5, #2026) a script, route or workflow step must work on the real path, not only against a fake: send a real request shape (headers, body, method) to your fake and make the fake refuse what the real service refuses, and name every secret or env var the code reads in the workflow or owner to-do that sets it; walk each Acceptance point once more against the diff before RESULT: DONE; "
+          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3, see 10) (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE; (5, #2026) a script, route or workflow step must work on the real path, not only against a fake: send a real request shape (headers, body, method) to your fake and make the fake refuse what the real service refuses, and name every secret or env var the code reads in the workflow or owner to-do that sets it; walk each Acceptance point once more against the diff before RESULT: DONE; "
           "(6, #2026) run `python3 tools/run_tool_tests.py` (or the whole suite the files you changed belong to) and fix every red test, also one that only your pin or config change broke; "
           "(7, #2026) show the fix on the real value of the reported failure (the real size, limit, config or production state from the issue), not an assumed or pinned one; "
           "(8, #2026) a rule or behaviour you change: grep the repo for every other place that states or uses it (sibling callers, docs/agents, FLOW.md, role .md files) and update them in the same PR, and write a test line for each; "
           "(9, #2026) just before the push run `git fetch origin main && git merge --no-edit origin/main` (then `python3 build_talents.py` in oren2/ if the game changed), so the PR does not conflict with main. "
-          "(10, #2026) the PR body has the exact line `Fixes <repo from projects.toml>#<this issue>` (also a stacked PR: its own issue, never only the base PR's); after the PR is open and CI has run, read `gh api repos/<repo>/pulls/<PR> --jq .mergeable_state`: if it says dirty (conflict), merge origin/main again, rebuild and push before RESULT: DONE. "
+          "(10, #2026) the PR body has the exact line `Fixes <repo from projects.toml>#<this issue>` (also a stacked PR: its own issue, never only the base PR's), and `Fixes` only for an issue the PR fully closes, otherwise `Refs`; after the PR is open and CI has run, read `gh api repos/<repo>/pulls/<PR> --jq .mergeable_state`: if it says dirty (conflict), merge origin/main again, rebuild and push before RESULT: DONE. "
+          "(11, #2026) you shorten, trim or rewrite an existing text, rule or script output: diff old against new and list every clause that vanished; keep each rule clause (who decides, the exception, the limit) and pay for room with examples only, then assert the key words in the test; "
+          "(12, #2026) an Acceptance sentence with two halves ('X does not count, and Y stays') needs a test for both halves, one for the case that must pass too; a filter or parser reads only the known lines of the real output, never a number or word found anywhere in it. "
+          "(13, #2026) new code must be called by the real path (watchdog tick, runner step, route), not only by its own unit test: name the caller in the PR body, and no comment may name code that does not exist; a behaviour you remove or change on purpose: rewrite or delete the old test that checked it; "
+          "(14, #2026) re-read the issue comments right before the push and again once the PR is open: a comment posted after you started can replace Acceptance points. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
@@ -2944,24 +2986,32 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
     out = []
     for i in issues:
         n, L = i["number"], i["labels"]
-        if "blocked" not in L or {"ready-for-human", "manual", "in-progress"} & set(L): continue
+        if "blocked" not in L or {"ready-for-human", "in-progress"} & set(L): continue
+        cap = "manual" in L and run_cap.cap_hold(n)                # #3699: the run cap's own hold (blocked + manual from on_cap) may leave for its one free re-review
+        if "manual" in L and not cap: continue                     # a hand manual hold is never resumed
         info = lookup(n)
         if not info or not info.get("pr"): continue
         if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
         step, red = resume_of(info)
         if not step: continue
+        st = rereview_free(n, info, step, note=comment if cap else None)   # #3699: before the auto-resume cap: a PR with an earlier PASS needs its one free re-review even when the auto-resumes are used up
+        granted = st in ("granted", "have") and starts.has_grant(n, head=info.get("sha") or "")   # usable now (not over the token ceiling), for this head
+        if cap and not granted: continue                            # #3699: the cap hold stays unless this head got its free re-review
         k = _count(n, "resumes")
-        if k >= AUTO_RESUMES:
+        if k >= AUTO_RESUMES and not granted:                       # #3699: only the granted review of this head skips the auto-resume cap
             if not _resume_file(n, "resume_capped").exists():
                 _resume_file(n, "resume_capped").write_text("1")
                 comment(n, f"Runner: auto-resumed {k} times, still blocked; stays blocked + needs-orchestrator (PR #{info['pr']}).")
                 tell(f"#{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
             continue
+        if cap: run_cap.out_for_rereview(n, info.get("sha", ""))   # #3699: the watchdog must not read the labels going as the planner's release
+        hold = ["blocked", "needs-orchestrator"] + (["manual"] if cap else [])
         set_resume(n, step, red, info.get("sha", ""))
         _resume_file(n, "resumes").write_text(str(k + 1))
-        set_labels(n, add=["ready-for-agent"], remove=["blocked", "needs-orchestrator"])
-        comment(n, f"Runner: auto-resume {k + 1}/{AUTO_RESUMES} at {step} (PR #{info['pr']} is open).")
-        i["labels"] = [l for l in L if l not in ("blocked", "needs-orchestrator")] + ([] if "ready-for-agent" in L else ["ready-for-agent"])
+        set_labels(n, add=["ready-for-agent"], remove=hold)
+        comment(n, f"Runner (#3699): out of the cap hold for its one free re-review of head {info.get('sha', '')[:7]} (PR #{info['pr']} had a review PASS)." if cap
+                   else f"Runner: auto-resume {k + 1}/{AUTO_RESUMES} at {step} (PR #{info['pr']} is open).")
+        i["labels"] = [l for l in L if l not in hold] + ([] if "ready-for-agent" in L else ["ready-for-agent"])
         out.append((n, step))
     return out
 
@@ -3084,6 +3134,23 @@ def held_merge_ok(n, info, gate=None):
         return True
     if st == "open": f.unlink(missing_ok=True)
     return False
+
+def rereview_free(n, info, step, note=None, runs=None):
+    """#3699: a PR that had a review PASS and now needs a re-check (step review, e.g. main was merged in) gets ONE review start per new head even
+    when its task is at the run cap (starts.grant_rereview; the token ceiling still holds). When it cannot get one, `note(n, text)` says why, once per head. -> the grant state."""
+    if step != "review" or not info or not info.get("pr"): return "none"
+    try:
+        import review_log
+        passed = review_log.had_pass(info["pr"], runs)
+        st = starts.grant_rereview(n, info.get("sha", ""), passed, runs)
+    except Exception: return "none"
+    if st in ("used", "none") and note and info.get("sha") and passed:
+        d = starts._read(n, runs)
+        if d.get("rereview_noted") != info["sha"]:
+            d["rereview_noted"] = info["sha"]; starts._write(n, d, runs)
+            note(n, f"Runner (#3699): PR #{info['pr']} had a review PASS and needs a re-check of its new head, but it cannot get one "
+                    f"({'its one free re-review for this head was already used' if st == 'used' else 'parked for good or over its token ceiling'}). It waits for the owner or the orchestrator.")
+    return st
 
 def open_pr_resumes(chosen, lookup, gate=None):
     """#295: before a pass starts issue n, look up its open PR (lookup(n) -> pr_resume_info or None). PR open -> no new worker:
@@ -3698,6 +3765,13 @@ def pr_size(text):
         return {"lines": sum(f.get("additions", 0) + f.get("deletions", 0) for f in fs), "files": len(fs)}
     except Exception: return {}
 
+def pr_area(text):
+    """Pure (#3754): `gh pr view --json files` output -> {"area": game|runner|tools|other} by most files (run_cap.area_of_paths); {} when unreadable or no files."""
+    try:
+        a = run_cap.area_of_paths([f["path"] for f in json.loads(text or "{}").get("files") or []])
+        return {"area": a} if a else {}
+    except Exception: return {}
+
 TOKENS = {}     # #2051: (issue, role) -> the real tokens a cloud session reported; the next run line of that role takes them
 VIA = {}        # #2875: issue -> 'credit' | 'script': the next review line used no plan usage (the burn by cause must not count it)
 
@@ -4080,7 +4154,7 @@ def review_colours(round1=""):
                "`VERDICT: FIX <points>` (RED). Judge against the issue's `## Acceptance` list (#186). RED ONLY for: a missed Acceptance point, wrong behaviour for the kid or the parent, "
                "a failing or missing test for the change, security, data loss, a broken build. "
                "A flaky check seen in the PR (a note like 'flaky 2 of 3') is `VERDICT: FIX` (#1475), unless it is fixed in the PR, or an issue for it exists AND the check then passed 3 of 3 runs. "
-               "Justify each RED point in one line. Everything else is a BLUE note, never FIX.\n" + TEST_LEVELS)
+               "Justify each RED point in one line. Everything else is a BLUE note, never FIX.\n" + severity.RUBRIC_TEXT + "\n" + TEST_LEVELS)
     if round1:
         colours += ("\nThis is a re-review: check ONLY whether these round-1 RED points are fixed, raise NO new nits and no new points "
                     "(a new RED only if the fix itself broke something):\n---\n" + round1[-3000:] + "\n---")
@@ -4581,6 +4655,97 @@ def post_polish(n, lane, pr, notes):
                 try: RUNS.mkdir(exist_ok=True); (RUNS / f"polish-{lane}.num").write_text(m[1])
                 except OSError: pass
 
+def post_followup(n, pr, findings, from_followup=False):
+    """#3675: levels 3-5 of PR `pr` -> ONE deduped low-priority follow-up issue per PR (created, or appended to), never one per finding; a follow-up PR never spawns another;
+    above `followup_limit` open follow-ups levels 4-5 are only logged on the PR. Returns the plan (never raises)."""
+    try:
+        title = severity.followup_title(pr)
+        with _POLISH_LOCK:
+            rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "200", "--json", "number,title,body")
+            rows = json.loads(out) if rc == 0 else None
+            if not isinstance(rows, list):
+                log_line(f"post_followup: follow-up list unreadable (rc {rc}); nothing filed for PR #{pr}"); return None
+            mine = next((x for x in rows if x.get("title") == title), None)
+            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, int(CFG.get("followup_limit", severity.FOLLOWUP_LIMIT)))
+            if plan["pr_log"]:
+                gh("pr", "comment", str(pr), "--body", redact("Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{severity.FOLLOWUP_LIMIT}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"])))
+            if plan["action"] == "create":
+                gh("label", "create", severity.FOLLOWUP_LABEL, "--color", "ededed", "--force")
+                gh("issue", "create", "--title", title, "--label", severity.FOLLOWUP_LABEL + ",P3",
+                   "--body", redact(f"Low-priority review findings (levels 3-5) of PR #{pr} (issue #{n}). One issue per PR; it never spawns another. It runs only on a budget surplus.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n" + "\n".join(plan["issue_lines"])))
+            elif plan["action"] == "append" and mine:
+                gh("issue", "edit", str(mine["number"]), "--body", redact((mine.get("body") or "").rstrip() + "\n" + "\n".join(plan["issue_lines"])))
+        return plan
+    except Exception as e:
+        log_line(f"post_followup: PR #{pr}: {e!r}"); return None
+
+def severity_park(n, pr, why):
+    """#3675: the tie-breaker said PARK: the existing run-cap park of #3674 (blocked + manual + park flag, diagnosis issue, one planner run; its ONE comment holds the
+    reason); the PR never auto-merges meanwhile. -> the stage."""
+    try: disable_auto(pr, None)
+    except Exception as e: log_line(f"severity: auto-merge of PR #{pr} not disabled: {e!r}")
+    stage = run_cap.on_cap(n, f"the tie-breaker parked PR #{pr}: {why[:300]}", **cap_adapters())
+    run_log_reason(n, f"tie-breaker park -> {stage}")
+    return stage
+
+def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), poster=None, last_head="", head="", delta_patch=None, state_runs=None, post=""):
+    """#3675: the one severity step of a review round (side = run one more reviewer: side(tag, prompt) -> its comment; poster = post_followup). -> dict
+    {verdict, kind, text, rv, stronger, park}. A comment with no FINDING line passes through unchanged. The verdict follows the findings (3-5 never block); the security
+    exception gets ONE second-reviewer run; from round 2 only the delta + the prior blockers count (old code goes to the follow-up); a repeat blocker escalates (stronger
+    effort + full history, then a binding tie-breaker); levels 3-5 are fixed only alongside a 1-2 fix (once), then they go to the follow-up."""
+    S = severity
+    k0, t0, _ = parse_verdict(verdict)
+    out = {"verdict": verdict, "kind": k0, "text": t0, "rv": rv, "stronger": False, "park": ""}
+    findings = S.parse_findings(rv or "")
+    if not findings or k0 in ("purple", "none"): return out
+    st = S.load_state(n, state_runs)
+    prior = st["rounds"][-1] if st["rounds"] else []
+    full = S.review_scope(rnd, last_head, head, prior)["full"] or delta_patch is None
+    inscope, old = S.scope_filter(findings, S.changed_lines(delta_patch), prior, full=full)
+    second = {}
+    sec = S.needs_second(inscope)
+    if sec and side:
+        try: second = S.parse_second(side("second", S.second_prompt(pr, cur_repo(), sec, post)))
+        except Exception as e: log_line(f"severity: second reviewer failed for PR #{pr}: {e!r}; the blocker stays")
+    bl = S.blockers(inscope, second)
+    rest = [S.effective(f) for f in inscope + old]
+    accepted = tiefix = ""
+    if bl:
+        fps = sorted({f["fp"] for f in bl})
+        esc = S.escalation(fps, st["rounds"])
+        hist = "\n".join(f"round {i + 1}: " + (", ".join(r) or "no blocker") for i, r in enumerate(st["rounds"] + [fps]))
+        st["rounds"].append(fps)
+        if esc == "tiebreak":
+            try: dec, why = S.parse_tiebreak(side("tiebreak", S.tiebreak_prompt(pr, cur_repo(), S.points(bl), hist + "\n\n" + (rv or "")[-3000:], post))) if side else ("park", "no tie-breaker run available")
+            except Exception as e: dec, why = "park", f"the tie-breaker run failed: {e!r}"
+            if dec == "fix": tiefix = why
+            elif dec == "accept": accepted = why; bl = []
+            else: out["park"] = why
+        elif esc == "stronger":
+            out["stronger"] = True
+            out["rv"] = (rv or "") + "\nThis blocker came back after a fix. Full history of the earlier review rounds (blocker fingerprints):\n" + hist
+    else:
+        st["rounds"].append([])
+    rp = S.round_plan(rest if bl else [f for f in rest if f["level"] > 2], st["attempted"])
+    st["attempted"] = rp["attempted"]
+    S.save_state(n, st, state_runs)
+    later = [f for f in (rp["followup"] if bl else rp["followup"] + rp["fix"]) if f["level"] > 2]
+    if later and poster:
+        try: poster(n, pr, later, S.is_followup_pr(title, labels))
+        except Exception as e: log_line(f"severity: follow-up for PR #{pr} not filed: {e!r}")
+    if out["park"]:
+        line = "VERDICT: FIX parked by the tie-breaker: " + out["park"]; out.update(verdict=line, kind="fix", text=line[len("VERDICT: FIX "):])
+    elif tiefix:
+        line = "VERDICT: FIX " + tiefix; out.update(verdict=line, kind="fix", text=tiefix, rv=(rv or "") + "\nTIE-BREAKER (binding): " + tiefix)
+    elif bl:
+        line = "VERDICT: FIX " + S.points(rp["fix"]); out.update(verdict=line, kind="fix", text=line[len("VERDICT: FIX "):])
+    else:
+        decided = [x.strip() for x in re.sub(r"^VERDICT:\s*(PASS-NOTES|PASS|FIX)\s*", "", verdict).split(";") if x.strip().startswith("decided:")]     # #901: owner notices survive
+        if accepted: decided.append(f"decided: accept as it is - {accepted} (tie-break rule), other options: fix again, park")
+        line = "VERDICT: PASS-NOTES " + "; ".join(decided) if decided else "VERDICT: PASS"
+        out.update(verdict=line, kind="notes" if decided else "pass", text="; ".join(decided))
+    return out
+
 def ask_owner(n, pr, question, flag):
     """PURPLE: the question goes to the owner via the orchestrator (never to the worker); on hold the issue is parked."""
     gh("issue", "comment", str(n), "--body", redact(f"Reviewer PURPLE question for the owner ({flag}, PR #{pr}): {question}"))
@@ -5063,8 +5228,7 @@ CANARY_SLOT = int(CFG.get("canary_slot", 0))     # #910: lanes reserved for the 
 EXPRESS = int(CFG.get("express_lanes", 0))
 FAST_LOCAL = int(CFG.get("fast_local", 0))     # #2596: local workers on this PC for the fast path only, even with local_lanes = 0 (the owner script 2596_fast_local.py sets it; 0 = the fast task runs in the cloud)
 FAST_LANES = int(CFG.get("fast_lanes", 1))     # #2596: extra slot(s) for the fast path (labels fast-path / owner-now), outside the governor lane count; 0 = off
-GAME_SHARE = float(CFG.get("game_share", 50))     # #1228: percent of normal lanes for game work (rest infra)
-QUEUE_SPLIT = bool(CFG.get("queue_split", True))   # #1228: false = the old order (tier, bugs, priority, age)
+FACTORY_MAX = float(CFG.get("factory_max_pct", 40))     # #3766 (owner 12 Dec): at most this % of the newly started work is factory (infra) work; 100 = no cap
 BREAK_GLASS = list(CFG.get("express_break_glass", ["P0"]))     # #1261: only these express issues run beyond the budget (extra lane, start on a stop)
 
 def _wait_file(n): return RUNS / str(n) / "core_wait"
@@ -5312,7 +5476,7 @@ def process_locked(issue, where="local"):
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     try:
-        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
+        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, side=side_of(issue["labels"]), **({"free": True} if exempt_labels(issue["labels"]) else {}), **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
         set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + ").")
         if upgrade: gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(wm, eff)} ({upgrade}).")
         run(["git", "fetch", "-q", REMOTE], cwd=ROOT, log=log)
@@ -5433,7 +5597,7 @@ def process_locked(issue, where="local"):
             gh("issue", "close", str(n), "--comment", "Review report posted above (runner).")
             set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE report posted"
 
-        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False
+        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False; sev_stronger = [False]
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
             mark_pass(n)
             pr = find_pr(n)
@@ -5480,6 +5644,7 @@ def process_locked(issue, where="local"):
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
+            if sev_stronger[0] and not (rnd == 1 and step == "fix"): plan = {**plan, "effort": severity.stronger_effort(plan["effort"])}      # #3675: the same blocker came back after a fix: the next review runs one effort rung up
             ran = plan if not (rnd == 1 and step == "fix") else {}                               # #2644: the model + effort the review REALLY ran with (the local agent runs rm/reff, a pre-check runs no model)
             rred = __import__("rereview").narrow(model_sha, model_red)     # #2879: narrow (round-1 points + delta) only after a REAL model review of a recorded head; a pre-check bounce never narrows the first review
             if rred and not (rnd == 1 and step == "fix"):
@@ -5487,7 +5652,8 @@ def process_locked(issue, where="local"):
                     _p, _br, _repo = remote.pr_where(n, run=run)
                     _gc = __import__("rereview").git_cwd(wt, ROOT)      # #2950: a remote run has no worktree folder: git runs in the checkout
                     run(["git", "fetch", "-q", REMOTE, BRANCH, _br or branch_of(n)], cwd=_gc, log=log)
-                    plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], __import__("rereview").git_delta(lambda a: run(["git", *a], cwd=_gc)[:2], model_sha, reviewed["sha"], f"{REMOTE}/{BRANCH}"), rred)}
+                    _dp = __import__("rereview").git_delta(lambda a: run(["git", *a], cwd=_gc)[:2], model_sha, reviewed["sha"], f"{REMOTE}/{BRANCH}")
+                    plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], _dp, rred), "delta_patch": _dp}      # #3675: the patch also freezes the scope of the findings
                 except Exception as e: log_to(log, f"[runner] #2879 #{pr}: delta not read ({e!r}): full review"); plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], None)}
                 ran = plan
             if rnd == 1 and step == "fix" and not has_points(red0):     # #2682: a fix round needs a VERDICT with points for the CURRENT head; none -> the review starts
@@ -5509,6 +5675,18 @@ def process_locked(issue, where="local"):
                 rv, verdict = agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, rred, plan), wt, READ_TOOLS,
                                     d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
+            if ran and not (rnd == 1 and step == "fix"):          # #3675: the verdict follows the 1-5 findings; security second run, frozen scope, escalation, follow-up
+                def side_review(tag, prompt):
+                    if where == "remote":
+                        since_ = utc()
+                        return remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since_), poll_sleep, time.time, 3600, 60, ended=over, task=prompt, backoff=time.sleep)[0]
+                    return agent(f"review-{n}-{tag}{rnd}", prompt, wt, READ_TOOLS, d / f"{tag}{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)[0]
+                sv = severity_round(n, pr, rnd, rv, verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup,
+                                    last_head=model_sha, head=reviewed["sha"], delta_patch=plan.get("delta_patch"),
+                                    state_runs=RUNS, post=(f"gh pr comment {pr} --repo {cur_repo()} --body-file <file>" if where == "remote" else ""))
+                rv, verdict = sv["rv"], sv["verdict"]; sev_stronger[0] = sv["stronger"]
+                if sv["park"]:                     # the binding tie-breaker: park (the run-cap park), no more fix rounds
+                    severity_park(n, pr, sv["park"]); raise Blocked(f"tie-breaker parked PR #{pr}: {sv['park'][:200]}")
             kind, text, extra = parse_verdict(verdict)
             if not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
@@ -5638,7 +5816,7 @@ def process_locked(issue, where="local"):
         if outcome[0] == "failed":
             raise Blocked(integrate_failure(outcome[1], outcome[2]))
         with FileLock("integrate", wait=True, note=f"#{n} deploy"):
-            stat(n, lane, "merged", by=merged_by_kind(pr, merged_head(pr, reviewed.get("sha")), [n]), **pr_size(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #717: PR size for the models audit
+            stat(n, lane, "merged", by=merged_by_kind(pr, merged_head(pr, reviewed.get("sha")), [n]), **(lambda t: {**pr_size(t), **pr_area(t)})(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #717: PR size for the models audit
             dep = deploy_main(log) if CFG.get("ci_merge", True) and find_pr_merged(n, started) else deploy_text(log)
         log_runner_fix(n, lane, issue["labels"], started)                # #1137
         pre = start_pregen(log) if dep.startswith("deployed") else ""    # #175: after the lock, in the background; #301: never blocks

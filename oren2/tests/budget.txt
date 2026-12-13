@@ -117,9 +117,13 @@ timelimit-desktop 90        # #2264 adds a reload/resume regression block (secon
 timelimit-phone 90          # same file on the phone viewport
 checkers-desktop 60        # #2392 checkers: engine on synthetic positions (node) + tutorial and small game in the browser, every screen walked: ~15 s
 checkers-phone 60          # same file on the phone viewport
+four-desktop 90            # #3395 four in a row: engine (node) + tutorial, friend, two players + the fit walk in 4 windows, 3 zooms, 2 left-full-screen sizes
+four-phone 60              # same file on the phone viewport (no fit walk: the windows are desktop sizes)
 flow-desktop 60            # #2387 six flow items on a synthetic profile (~15 s)
 flow-phone 60              # same file on the phone viewport
 famquiet 30                # #3124 quiet tab: slow family pull, no ok-pull log, tap pulls at once
 rewardbuild 60                  # #3188 reward->build walk, two viewports (~10 s)
 arcwalk-desktop 120         # #3299 walk of all 14 arcade screens x 4 rules (~60 s)
 arcwalk-phone 120           # same file on the phone viewport
+levelup-desktop 150         # #3394 a synthetic right-and-fast player through every drill family (reading, nikud, sentences, number drills, lessons), easy answer, bonus question
+fuzz 90                     # #3601 random-tap fuzz: determinism + clean run + 4 injected-fault builds (~35 s)

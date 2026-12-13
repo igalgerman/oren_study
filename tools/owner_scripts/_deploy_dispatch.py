@@ -11,11 +11,11 @@ def gh_token():
     except Exception: return ""
     return r.stdout.strip() if r.returncode == 0 else ""
 
-def dispatch_deploy(http):
-    """http(method, url, headers, body) -> (status, json). Start deploy.yml on main. status 0 = no token / no answer."""
+def dispatch_deploy(http, workflow="deploy.yml", project="game"):
+    """http(method, url, headers, body) -> (status, json). Start a workflow (default deploy.yml) on main of the repo of that project. status 0 = no token / no answer."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import projects
     t = gh_token()
     if not t: return 0, None
-    return http("POST", "https://api.github.com/repos/%s/actions/workflows/deploy.yml/dispatches" % projects.repo_for("game"),
+    return http("POST", "https://api.github.com/repos/%s/actions/workflows/%s/dispatches" % (projects.repo_for(project), workflow),
                 {"Authorization": "Bearer " + t, "Accept": "application/vnd.github+json", "User-Agent": "owner-script-2091"}, {"ref": "main"})

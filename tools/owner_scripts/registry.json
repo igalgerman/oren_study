@@ -106,11 +106,10 @@
   {
    "id": "2251",
    "file": "2251_week_stop.py",
-   "status": "blocked",
+   "status": "done",
    "kind": "owner-only",
-   "note": "own step: a week-stop time, not part of the batch",
-   "reason": "gate",
-   "gate_reason": "never: a secret shown or sent"
+   "note": "superseded by 3765 (week stop 100); the owner does not run it or --restore",
+   "reason": "settings"
   },
   {
    "id": "796a",
@@ -377,6 +376,15 @@
    "added": "2026-12-10T17:20:00Z"
   },
   {
+   "id": "3572",
+   "file": "3572_archive_cmd.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-11T21:40:00Z",
+   "note": "no scripted archive way exists on the PC yet: run it only once a command that archives a session exists"
+  },
+  {
    "id": "3586",
    "file": "3586_console_sign_key.py",
    "status": "pending",
@@ -392,6 +400,32 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-11T21:30:00Z"
+  },
+  {
+   "id": "3730",
+   "file": "3730_console_project.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-12T17:30:00Z"
+  },
+  {
+   "id": "3765",
+   "file": "3765_week_stop_100.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-12T18:30:00Z"
+  },
+  {
+   "id": "3732",
+   "file": "3732_console_login.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "privacy",
+   "needs": "3730",
+   "added": "2026-12-12T19:00:00Z"
   }
  ]
 }

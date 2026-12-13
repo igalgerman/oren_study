@@ -6,7 +6,7 @@
 import * as kit from "gpui-kit";
 import * as base from "gpui-base";
 import * as H from "herdr";
-import { layout, visual, isCached } from "./board.js";
+import { layout, visual, isCached, TILE_W, TILE_PAD, LABEL_SIZE } from "./board.js";
 const BOARD = "__BOARD_JSON__";
 const BOARD_DIR = BOARD.replace(/[\\/][^\\/]*$/, "");   // the folder that holds only board.json (#3398)
 const UI_KEY = "factory-board.ui";
@@ -137,9 +137,10 @@ export default class FactoryBoard extends View {
 
     // 1. six tiles in 3 x 2: icon, big number, label; a click opens the tile's list in place
     const tileEl = (x) => {
-      const inner = S(vflex(), ["w", 92], ["min_h", 84], ["flex_none"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", this.tile === x.key ? t.border : t.hover],
-        ["child", S(hrow(), ["items_center"], ["gap", 4], ["child", icon(x.icon, x.tone, 15)], ["child", text(x.label, "mute", { size: 12 })])],
-        ["child", text(x.value, x.tone, { size: 22, bold: true })],
+      // #3602: the label has its own full-width row (it used to share a row with the icon and spill over the tile edge); the icon sits with the number
+      const inner = S(vflex(), ["w", TILE_W], ["min_h", 84], ["flex_none"], ["p", TILE_PAD], ["gap", 2], ["rounded", 10], ["overflow_hidden"], ["bg", this.tile === x.key ? t.border : t.hover],
+        ["child", text(x.label, "mute", { size: LABEL_SIZE })],
+        ["child", S(hrow(), ["items_center"], ["gap", 4], ["child", icon(x.icon, x.tone, 15)], ["child", text(x.value, x.tone, { size: 22, bold: true })])],
         ["child", text(x.sub, "mute", { size: 11.5 })]);
       return tip(x.opens ? clickable(inner, "tile-" + x.key, () => (x.dialog != null ? this.openDialog(x.dialog) : this.openTile(x.key))) : inner, x.hover);   // done and week have no list: only the hover
     };
@@ -154,7 +155,8 @@ export default class FactoryBoard extends View {
     // 2. the strip: blue = busy, grey = no data, red = no worker while work could start
     const CELL = { busy: "run", none: "dim", zero: "stuck", idle: "quiet" };
     const stripEl = L.strip ? card(L.strip.title, L.strip.hover, L.strip.points.length ? linked(S(hrow(), ["w_full"], ["gap", 0], ["h", 16], ["items_end"],
-      ["children", L.strip.runs.map((p) => tip(S(div(), ["w", 3 * p.n], ["h", p.kind === "idle" ? 4 : 14], ["bg", p.kind === "idle" ? t.hover : col(CELL[p.kind])]), p.hover))]), L.strip.url) : text(L.strip.note.text, L.strip.note.tone, { size: 12.5 })) : null;
+      ["children", L.strip.runs.map((p) => tip(S(div(), ["w", 3 * p.n], ["h", p.kind === "idle" ? 4 : 14], ["bg", p.kind === "idle" ? t.hover : col(CELL[p.kind])]), p.hover))]), L.strip.url) : text(L.strip.note.text, L.strip.note.tone, { size: 12.5 }),
+      L.strip.points.length && L.strip.legend ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap_x", 10], ["gap_y", 2], ["children", L.strip.legend.map((x) => text(x.text, x.tone, { size: 12 }))]) : null) : null;   // #3591: the legend
 
     // 3. Needs you, 4. Working now
     const needsEl = L.needs ? card(L.needs.title, L.needs.hover, ...L.needs.rows.map(row), L.needs.more ? text(L.needs.more, "mute", { size: 12.5 }) : null, L.needs.note ? text(L.needs.note.text, L.needs.note.tone, { size: 13 }) : null,
@@ -165,6 +167,9 @@ export default class FactoryBoard extends View {
     const barEl = L.bar ? card(L.bar.title, L.bar.hover, L.bar.parts.length ? S(hrow(), ["w_full"], ["h", 14], ["rounded", 7], ["overflow_hidden"],
       ["children", L.bar.parts.map((p) => tip(S(div(), ["flex_grow", p.n], ["flex_basis", 0], ["h", 14], ["bg", p.tone === "quiet" ? t.dim : col(p.tone)]), p.hover))]) : null,
       S(hrow(), ["w_full"], ["flex_wrap"], ["gap_x", 10], ["gap_y", 2], ["children", L.bar.legend.map((x) => text(x.text, x.tone === "quiet" ? "mute" : x.tone, { size: 12 }))])) : null;
+
+    // 5b. Budget (#3591): the week with its estimate and pace, the API credit with its pace
+    const budgetEl = L.budget ? card(L.budget.title, L.budget.hover, ...L.budget.lines.map((x) => text(x.text, x.tone, { size: 12.5 }))) : null;
 
     // 6. Health: five rows and one quiet line
     const healthEl = L.health ? card(L.health.title, L.health.hover, ...L.health.rows.map((r) => tip(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 2], ["child", pill(r.pill)], ["child", grow(text(r.text, "plain", { cut: true }))]), r.hover)),
@@ -191,7 +196,7 @@ export default class FactoryBoard extends View {
     };
 
     const footer = L.footer ? S(hflex(), ["items_center"], ["gap", 6], ["pt", 12], ["child", svgIcon("clock", L.footer.tone, 13)], ["child", text(L.footer.text, L.footer.tone, { size: 13 })]) : null;
-    const blocks = [headline, tiles, listEl, stripEl, needsEl, workEl, barEl, healthEl].filter(Boolean);
+    const blocks = [headline, tiles, listEl, stripEl, needsEl, workEl, barEl, budgetEl, healthEl].filter(Boolean);
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 12], ...blocks.map((k) => ["child", k]),
       ...(L.folds.length && !this.lite ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ...(footer ? [["child", footer]] : []));
     // #3409: the question dialog over the panel (FALLBACK: it shows the card; every button opens that exact card in the console, nothing is answered or stored here)

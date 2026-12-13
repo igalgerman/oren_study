@@ -392,6 +392,41 @@ C.setNow(null); C.setRandom(null);
   r = C.bandRound('t-j', { n: 5, ok: 5, ms: fast(5), max: 5, base0: 1, base1: 1, lv: 2 });
   ok(r.from === 2 && r.to === 3 && C.adjLevel('t-j', 1, 5) === 3, '#1733 a perfect round played at level 2 -> level 3', JSON.stringify(r));
 }
+/* ---------- #3394 number drills, engine only: a player who answers everything right and fast, rounds like the game's math training (two skills a round, 4 + 2 questions) ---------- */
+{
+  const st = C.core.blank(), sks = C.DRILL_IDS, top = sk => C.maxLv(sk), t = C.dayNum();
+  const rounds = {}; let r = 0; const lvOf = sk => (st.k[sk] || {}).l || 1;
+  const cs = () => sks.filter(sk => sk !== 'ch' || sks.some(x => lvOf(x) >= 3)).map(sk => ({ skill: sk, step: 'ln-math', dom: 'math', topic: 'x', frontier: !(st.k[sk] || {}).n, max: top(sk) }));
+  for (; r < 24 && !sks.every(sk => lvOf(sk) >= top(sk)); r++) {
+    const a = K.pick(st, cs(), { t }), b = K.pick(st, cs(), { t, exclude: new Set([a.skill]) }), parts = [[a, 4], [b, 2]];
+    parts.forEach(([x, n]) => { K.start(st, x.skill, x.lv); for (let j = 0; j < n; j++) K.record(st, x.skill, true, true, 2500); });
+    parts.forEach(([x]) => { const before = rounds[x.skill] | 0; rounds[x.skill] = before + 1; K.done(st, x.skill); if (rounds[x.skill] === 2) ok(lvOf(x.skill) > 1, `#3394 number drill ${x.skill}: level up after its second round (level ${lvOf(x.skill)})`); });
+  }
+  const low = sks.filter(sk => lvOf(sk) < top(sk));
+  console.log('FAMILIES AT THE BOTTOM (number drills, engine): ' + (low.join(', ') || 'none') + ' after ' + r + ' rounds');
+  ok(!low.length, `#3394 number drills: every skill reaches its top level within ${r} rounds of one day`, low.join(', '));
+}
+/* ---------- #3394 an "easy" answer and an accepted bonus question move the band level up (the same offset the rounds use) ---------- */
+{
+  ok(typeof C.bandMove === 'function', '#3394 LEARN.bandMove exists');
+  let r = C.bandMove && C.bandMove('t-k', 2, 5, 1);
+  ok(r && r.from === 2 && r.to === 3 && C.adjLevel('t-k', 2, 5) === 3, '#3394 an easy answer: level 2 -> 3', JSON.stringify(r));
+  C.bandMove('t-k', 2, 5, 1); C.bandMove('t-k', 2, 5, 1); C.bandMove('t-k', 2, 5, 1);
+  ok(C.adjLevel('t-k', 2, 5) === 5, '#3394 easy answers stop at the top level');
+  ok(C.adjLevel('t-k', 3, 5) === 5, '#3394 the offset follows the base when the stars rise later (3 + 3 = 6, cut at 5)');
+  r = C.bandMove('t-l', 1, 5, -1);
+  ok(r.to === 1 && C.adjLevel('t-l', 1, 5) === 1, '#3394 a hard answer never goes under level 1');
+  C.bandRound('t-m', { n: 5, ok: 2, ms: [1e3, 1e3, 1e3, 1e3, 1e3], max: 5, base0: 3, base1: 3 });/* one weak round: weak count 1 */
+  C.bandMove('t-m', 3, 5, 1);
+  r = C.bandRound('t-m', { n: 5, ok: 2, ms: [1e3, 1e3, 1e3, 1e3, 1e3], max: 5, base0: 3, base1: 3 });
+  ok(r.to === r.from, '#3394 a nudge clears the weak-rounds-in-a-row count (one weak round after it does not step down)', JSON.stringify(r));
+  r = C.bandRound('t-n', { n: 5, ok: 3, ms: [1e3, 1e3, 1e3, 1e3, 1e3], max: 5, base0: 2, base1: 2, lv: 2, bonus: 1 });
+  ok(r.from === 2 && r.to === 3 && C.adjLevel('t-n', 2, 5) === 3, '#3394 an accepted bonus question answered right: level 2 -> 3 even after a 60% round', JSON.stringify(r));
+  r = C.bandRound('t-o', { n: 5, ok: 5, ms: [1e3, 1e3, 1e3, 1e3, 1e3], max: 5, base0: 2, base1: 2, lv: 2, bonus: 1 });
+  ok(r.to === 3, '#3394 a perfect fast round with the bonus question still goes up only one level', JSON.stringify(r));
+  r = C.bandRound('t-p', { n: 5, ok: 5, ms: [1e3, 1e3, 1e3, 1e3, 1e3], max: 3, base0: 3, base1: 3, lv: 3, bonus: 1 });
+  ok(r.to === 3, '#3394 the bonus question stops at the top level', JSON.stringify(r));
+}
 
 async function ui(variant) {
   let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ok(true, 'UI skipped (no playwright)'); return; }
