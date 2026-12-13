@@ -194,6 +194,33 @@ check("blocked" in F.labels.get(600, set()), "the watchdog adds the blocked labe
 run_cap.watchdog_tick([{"number": 600, "labels": ["blocked", "manual"], "updatedAt": ""}], **F.kw(), lim=6)
 run_cap.watchdog_tick([{"number": 600, "labels": ["ready-for-agent"], "updatedAt": ""}], **F.kw(), lim=6)
 check(starts.count(600, RUNS) == 0 and not starts.hit(600, RUNS), "label seen, then freed by the planner: released")
+# ---------- 3b. #3723: the planner frees the task BEFORE the watchdog's first tick: released, not blocked again (the loop speed does not matter)
+class Verified(World):
+    def __init__(s, lands=True): super().__init__(); s.lands = lands
+    def set_labels(s, n, add=(), remove=()):          # the real adapter reads the labels back and returns True only when blocked really is on the issue
+        if s.lands: super().set_labels(n, add, remove)
+        return "blocked" in s.labels.get(n, set())
+V = Verified()
+for _ in range(6): starts.take(610, "worker", runs=RUNS, lim=6)
+try: starts.take(610, "worker", runs=RUNS, lim=6)
+except starts.LimitHit: pass
+run_cap.on_cap(610, "6 model starts", **V.kw())
+check("blocked" in V.labels.get(610, set()), "#3723 setup: the label landed")
+# the planner runs first: it removes blocked + manual, and only then comes the watchdog's first tick
+V.set_labels(610, add=["ready-for-agent"], remove=["blocked", "manual"])
+got = run_cap.watchdog_tick([{"number": 610, "labels": ["ready-for-agent"], "updatedAt": ""}], **V.kw(), lim=6)
+check(610 not in got and "blocked" not in V.labels.get(610, set()), f"#3723: a task freed before the first watchdog tick must not be blocked again, got {got}")
+check(starts.count(610, RUNS) == 0 and not starts.hit(610, RUNS), "#3723: ...it is released (fresh counter)")
+# the label add really failed (the adapter says so): still repaired, never released (#3388)
+VF = Verified(lands=False)
+for _ in range(6): starts.take(611, "worker", runs=RUNS, lim=6)
+try: starts.take(611, "worker", runs=RUNS, lim=6)
+except starts.LimitHit: pass
+run_cap.on_cap(611, "6 model starts", **VF.kw())
+VF.lands = True
+got = run_cap.watchdog_tick([{"number": 611, "labels": ["in-progress"], "updatedAt": ""}], **VF.kw(), lim=6)
+check(611 in got and "blocked" in VF.labels.get(611, set()) and starts.hit(611, RUNS), f"#3723: a label add that failed is repaired, got {got}")
+
 # the same through the runner's own limit_park (real adapters, a set_labels that fails)
 R.set_labels = lambda *a, **k: None
 R.gh = lambda *a, **k: (0, "")

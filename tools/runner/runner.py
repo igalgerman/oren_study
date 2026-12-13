@@ -4865,6 +4865,9 @@ def cap_adapters():
         return int(m[1]) if rc == 0 and m else None
     def labels(k, add=(), remove=()):                                               # blocked also carries manual (no restart path takes it); a task parked for good: blocked + parked-final only
         set_labels(k, add=[*add, "manual"] if "blocked" in add and "parked-final" not in add else add, remove=remove)
+        if "blocked" not in add: return None
+        rc, out = gh("issue", "view", str(k), "--json", "labels", "--jq", "[.labels[].name] | join(\",\")")   # #3723: True only when blocked is really on the issue now
+        return rc == 0 and "blocked" in (out or "").strip().split(",")
     return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t))
 
 def limit_park(n, count, what):
