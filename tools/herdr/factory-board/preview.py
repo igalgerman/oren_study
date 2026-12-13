@@ -69,15 +69,22 @@ def once(runs):
         for n, text in view_files((out / "panel" / "board.json").as_posix()).items():
             if not (mod / n).is_file() or (mod / n).read_text(encoding="utf-8").replace("\r\n", "\n") != text: (mod / n).write_text(text, encoding="utf-8")
 
+def superseded(out):
+    """One writer only: the newest loop owns writer.pid, an older one sees another number there and ends by itself (25 of them once ran side by side)."""
+    try: pid = (out / "writer.pid").read_text(encoding="utf-8").strip()
+    except OSError: return False
+    return bool(pid) and pid != str(os.getpid())
+
 def loop(runs):
     out = runs / "panel-preview"; stop = out / "stop"
     (out / "writer.pid").write_text(str(os.getpid()), encoding="utf-8")
     flags = 0x08000000 if os.name == "nt" else 0   # no console window
-    while not stop.exists() and is_preview(installed_board(app_mod())):
+    over = lambda: stop.exists() or superseded(out)
+    while not over() and is_preview(installed_board(app_mod())):
         with open(out / "writer.log", "w", encoding="utf-8") as log:
             subprocess.run([sys.executable, str(Path(__file__).resolve()), "once", "--runs", str(runs)], stdout=log, stderr=log, creationflags=flags, env={**os.environ, "PYTHONUTF8": "1"})
         for _ in range(EVERY_S):
-            if stop.exists(): break
+            if over(): break
             time.sleep(1)
 
 def on(runs):

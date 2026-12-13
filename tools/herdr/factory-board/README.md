@@ -47,8 +47,8 @@ Where an older note below or above names a block, a fold or an icon of the first
 4. Needs you: questions to decide (the card dialog, #3409), steps to do now (with a copy button for a command), a "later" box.
 5. Three folded lines: health, all tasks, budget (with the paid checks).
 6. Today, hour by hour (the last 24 hours), quiet hours joined; a row opens its details.
-7. Status by sub-project; a row opens its tasks. Topic status words sit in the matching row or under the table.
+7. Status by project (the `area:` label); a row opens its tasks and its sub-projects (`sub:`). Topic status words sit in the matching row or under the table.
 - The `⋯` menu has two switches: the topics' status words, and the paid checks in the budget line.
 - Every section is its own view: herdr-app stops one render pass at about 100 ms.
 - Data beyond the snapshot comes from `board_day.py` (journal samples and events, open owner steps). A value nothing records is said to be not recorded.
-- Review it live before a merge: `python preview.py on` installs this folder's view with its own data file, `python preview.py off` puts the old panel back.
+- Review it live before a merge: `python preview.py on` installs this folder's view with its own data file, `python preview.py off` puts the old panel back. Running `on` again replaces the writer (never two).

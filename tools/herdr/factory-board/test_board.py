@@ -396,6 +396,27 @@ class T(unittest.TestCase):
         src = (Path(B.__file__)).read_text()
         for w in ("urllib", "requests", "socket", "subprocess", "http"): self.assertNotIn("import " + w, src)
 
+    def test_hebrew_title_line_replaces_the_title(self):   # #3954
+        gh = {"open": [{"title": "Fix the door", "body": "intro\n\n**שם בעברית:**  לתקן את הדלת \r\nmore"},
+                       {"title": "No line", "body": "שם בעברית בתוך משפט"}, {"title": "Empty", "body": "שם בעברית: **"}],
+              "prs": [{"title": "PR", "body": "> שם בעברית: בקשת מיזוג"}, {"title": "None", "body": None}]}
+        out = B._hebrew_titles(gh)
+        self.assertEqual([i["title"] for i in out["open"]], ["לתקן את הדלת", "No line", "Empty"])
+        self.assertEqual([i["title"] for i in out["prs"]], ["בקשת מיזוג", "None"])
+        self.assertIsNone(B._hebrew_titles(None))
+
+    def test_a_new_preview_writer_replaces_the_old_one(self):   # #3954: 25 writers once ran side by side
+        import preview as V
+        runs = Path(tempfile.mkdtemp()); out = runs / "panel-preview"; out.mkdir(parents=True)
+        calls = []
+        def one_write(*a, **k):
+            calls.append(1); (out / "writer.pid").write_text("1", encoding="utf-8")   # a newer loop started
+            self.assertLess(len(calls), 3, "the old writer kept running")
+        with mock.patch.object(V.subprocess, "run", one_write), mock.patch.object(V, "installed_board", return_value="x/panel-preview/panel/board.json"), \
+             mock.patch.object(V.time, "sleep", lambda s: None):
+            V.loop(runs)
+        self.assertEqual(len(calls), 1)
+
 @unittest.skipUnless(shutil.which("sh"), "needs sh")
 class Install(unittest.TestCase):
     """#1328: install.sh must not trust a python3 that is on PATH but does not run (Git Bash Store alias)."""
@@ -1613,6 +1634,9 @@ class Areas3957(unittest.TestCase):
         B.write(d, d / "board.json", NOW)
         b = json.loads((d / "board.json").read_text(encoding="utf-8"))
         rows = {r["key"]: r for r in b["areas"]["rows"]}
+        subs = {r["key"]: r for r in rows["dot"]["subs"]}            # the sub-project rows of the config list; these issues name none
+        self.assertEqual([subs["none"][k] for k in ("open", "waits", "done_7d")], [1, 1, 1])
+        self.assertEqual(rows["panel"]["subs"], [])
         self.assertEqual([rows["dot"][k] for k in ("open", "working", "waits", "blocked", "done_24h", "done_7d")], [1, 0, 1, 0, 1, 1])
         self.assertEqual(rows["none"]["open"], 1)
         self.assertNotIn("area_done", b)

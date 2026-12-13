@@ -139,8 +139,8 @@ def il_day(now):
     import israel_time as IL
     return IL.now_il(now).strftime("%Y-%m-%d")
 
-# ---------- #3957: sub-project tags (one `area:<key>` label per issue) and the per-tag status rows ----------
-AREA, UNTAGGED = "area:", "none"
+# ---------- #3957: tags in two levels (project `area:<key>`, sub-project `sub:<slug>` under it) and the per-tag status rows ----------
+AREA, SUB, UNTAGGED = "area:", "sub:", "none"
 AREA_ITEMS, DONE_KEEP_S = 15, 8 * 86400
 def _config():
     try:
@@ -156,6 +156,52 @@ def area_of(labels, known):
     """The first tag of an issue that is on the list; None = untagged (an unknown `area:` label is untagged too)."""
     names = [x["name"] if isinstance(x, dict) else x for x in labels or []]
     return next((k for k in known if AREA + k in names), None)
+
+def sub_list(cfg=None):
+    """The ONE sub-project list: `[mission.subs.<project key>]` in config.toml, `<slug> = {name, words, default}` (or just the name), in panel order.
+    -> {project: {slug: {name, words, default}}}; {} = no second level."""
+    table = (((_config() if cfg is None else cfg).get("mission") or {}).get("subs")) or {}
+    entry = lambda k, v: {"name": v.get("name") or k, "words": v.get("words") or "", "default": bool(v.get("default"))} if isinstance(v, dict) else {"name": str(v), "words": "", "default": False}
+    return {p: {k: entry(k, v) for k, v in t.items()} for p, t in table.items() if isinstance(t, dict) and t}
+
+def sub_of(labels, table):
+    """The first sub-project of an issue that is in `table` (its project's subs); None = none."""
+    names = [x["name"] if isinstance(x, dict) else x for x in labels or []]
+    return next((k for k in table or {} if SUB + k in names), None)
+
+def sub_for(area, title="", labels=(), subs=None):
+    """The sub-project of a new issue of project `area`: the one it has, else the one whose words match EARLIEST in the title (a tie: list order),
+    else the default one. None = the project has no subs, or nothing matches and it has no default (shown as "no sub-project")."""
+    table = (sub_list() if subs is None else subs).get(area) or {}
+    have = sub_of(labels, table)
+    if have: return have
+    hits = []
+    for i, (k, e) in enumerate(table.items()):
+        try: m = re.search(e["words"], str(title), re.I) if e["words"] else None
+        except re.error: m = None                                                    # a bad pattern never stops a filing
+        if m: hits.append((m.start(), i, k))
+    return min(hits)[2] if hits else next((k for k, e in table.items() if e["default"]), None)
+
+def _project_of_sub(labels, subs, known):
+    """The one project that has the issue's `sub:` label; None = no such label, or more than one project has it."""
+    have = [p for p in known if sub_of(labels, subs.get(p))]
+    return have[0] if len(have) == 1 else None
+
+def missing_tags(labels, title="", paths=(), project="infra", known=None, subs=None):
+    """The tag labels a new issue still needs: up to [area:<project>, sub:<slug>]. Never raises."""
+    known = areas() if known is None else known
+    if not known: return []
+    subs = sub_list() if subs is None else subs
+    names = [x["name"] if isinstance(x, dict) else x for x in labels or []]
+    add = []
+    if any(str(x).startswith(AREA) for x in names): a = area_of(names, known)
+    else:
+        a = _project_of_sub(names, subs, known) or area_for(title, paths, names, project, known)
+        add.append(AREA + a)
+    if a and not any(str(x).startswith(SUB) for x in names):
+        s = sub_for(a, title, names, subs)
+        if s: add.append(SUB + s)
+    return add
 
 _PATHS = (("game", r"(^|/)oren2?/"), ("panel", r"tools/(herdr|mods)/"), ("console", r"tools/console/"), ("3-repos", r"tools/split/|three-repos"),
           ("dot", r"tools/runner/(test_)?(dot|slack)_"), ("credit", r"tools/runner/(test_)?(credit|api_credit|usage)"))
@@ -177,15 +223,24 @@ def area_for(title="", paths=(), labels=(), project="infra", known=None):
         if key in known and re.search(pat, str(title), re.I): return key
     return "factory" if "factory" in known else next(iter(known))
 
-def with_area(labels, title="", paths=(), project="infra", known=None):
-    """-> labels with exactly one tag. ValueError = two tags, or a tag that is not on the list."""
+def with_tags(labels, title="", paths=(), project="infra", known=None, subs=None):
+    """-> labels with exactly one project tag and, when that project has sub-projects, one sub-project tag (none only when nothing matches and there
+    is no default). ValueError = two of one level, a tag that is not on the list, or a sub-project of another project."""
     known = areas() if known is None else known
-    given = list(dict.fromkeys(x for x in labels if x.startswith(AREA)))
     if not known: return list(labels)
+    subs = sub_list() if subs is None else subs
+    given = list(dict.fromkeys(x for x in labels if x.startswith(AREA)))
     bad = [x for x in given if x[len(AREA):] not in known]
     if bad: raise ValueError(f"unknown tag {', '.join(bad)}; the tags: {', '.join(known)}")
     if len(given) > 1: raise ValueError(f"one tag per issue, got {', '.join(given)}")
-    return list(labels) if given else [*labels, AREA + area_for(title, paths, labels, project, known)]
+    second = list(dict.fromkeys(x for x in labels if x.startswith(SUB))) if subs else []
+    if len(second) > 1: raise ValueError(f"one sub-project per issue, got {', '.join(second)}")
+    out = [*labels, *missing_tags(labels, title, paths, project, known, subs)]
+    if second:
+        a = area_of(out, known)
+        if not sub_of(second, subs.get(a)):
+            raise ValueError(f"{second[0]} is not a sub-project of {AREA}{a}; its sub-projects: {', '.join(subs.get(a) or {}) or 'none'}")
+    return out
 
 def _our_repos():
     try:
@@ -193,9 +248,10 @@ def _our_repos():
         return {p["repo"].lower() for p in P.projects().values()}
     except Exception: return set()
 
-def tag_cmd(cmd, input=None, known=None, repos=None):
-    """-> (cmd, input): a `gh` command that CREATES an issue in one of our repos and names no tag gets one (from its title). Every gh write passes
-    scrub.scrub_cmd, which calls this, so every automatic filer (and a future one) tags its issues. Any other command is returned unchanged."""
+def tag_cmd(cmd, input=None, known=None, repos=None, subs=None):
+    """-> (cmd, input): a `gh` command that CREATES an issue in one of our repos gets the tags it does not name (project and sub-project, from its
+    title). Every gh write passes scrub.scrub_cmd, which calls this, so every automatic filer (and a future one) tags its issues. Any other command is
+    returned unchanged."""
     known = areas() if known is None else known
     if not known or len(cmd) < 3 or cmd[0] != "gh": return cmd, input
     def values(*flags):
@@ -204,8 +260,9 @@ def tag_cmd(cmd, input=None, known=None, repos=None):
     ours = lambda r: not r or r.lower() in (_our_repos() if repos is None else repos)
     if cmd[1:3] == ["issue", "create"]:
         labels = [x.strip() for v in values("--label", "-l") for x in v.split(",") if x.strip()]
-        if any(x.startswith(AREA) for x in labels) or not ours((values("--repo", "-R") or [""])[0]): return cmd, input
-        return [*cmd, "--label", AREA + area_for((values("--title", "-t") or [""])[0], labels=labels, known=known)], input
+        if not ours((values("--repo", "-R") or [""])[0]): return cmd, input
+        add = missing_tags(labels, (values("--title", "-t") or [""])[0], known=known, subs=subs)
+        return [*cmd, *[x for l in add for x in ("--label", l)]], input
     if cmd[1] != "api" or (values("-X", "--method") or ["POST"])[0].upper() != "POST": return cmd, input
     path = next((m for m in (re.match(r"/?repos/([^/]+/[^/]+)/issues$", a) for a in cmd[2:]) if m), None)
     if not path or not ours(path[1]): return cmd, input
@@ -213,26 +270,28 @@ def tag_cmd(cmd, input=None, known=None, repos=None):
     title = next((f[6:] for f in fields if f.startswith("title=")), None)
     labels = [f.split("=", 1)[1] for f in fields if f.startswith("labels[]=")]
     if title is not None:
-        if any(x.startswith(AREA) for x in labels): return cmd, input
-        return [*cmd, "-f", f"labels[]={AREA}{area_for(title, labels=labels, known=known)}"], input
+        return [*cmd, *[x for l in missing_tags(labels, title, known=known, subs=subs) for x in ("-f", f"labels[]={l}")]], input
     if "-" in values("--input") and isinstance(input, str):
         try: d = json.loads(input)
         except ValueError: return cmd, input
-        if isinstance(d, dict) and d.get("title") and not any(str(x).startswith(AREA) for x in d.get("labels") or []):
-            d["labels"] = [*(d.get("labels") or []), AREA + area_for(d["title"], labels=d.get("labels") or [], known=known)]
+        add = missing_tags(d.get("labels") or [], d["title"], known=known, subs=subs) if isinstance(d, dict) and d.get("title") else []
+        if add:
+            d["labels"] = [*(d.get("labels") or []), *add]
             return cmd, json.dumps(d, ensure_ascii=False)
     return cmd, input
 
 # ---------- #3957: the rows (pure; board.py feeds them from the gh cache) ----------
 def done_ledger(prev, cache, now, known):
-    """The closed issues of the last 8 days (the gh cache keeps only the newest 300, a few days). -> {since, at, closed: {n: [epoch, tag or '']}}.
+    """The closed issues of the last 8 days (the gh cache keeps only the newest 300, a few days). -> {since, at, closed: {n: [epoch, tag or '', sub or '']}}.
     since = from this time on every closed issue is in it (0 = all of them)."""
     prev = prev if isinstance(prev, dict) else {}
     rows = [i for i in cache.get("closed") or [] if isinstance(i, dict) and _iso(i.get("closedAt"))]
     at = cache.get("ts") if isinstance(cache.get("ts"), (int, float)) else now
-    closed = {str(n): v for n, v in (prev.get("closed") or {}).items() if isinstance(v, list) and len(v) == 2 and v[0] >= now - DONE_KEEP_S}
+    closed = {str(n): v for n, v in (prev.get("closed") or {}).items() if isinstance(v, list) and len(v) >= 2 and v[0] >= now - DONE_KEEP_S}
     for i in rows:
-        if _iso(i["closedAt"]) >= now - DONE_KEEP_S: closed[str(i["number"])] = [_iso(i["closedAt"]), area_of(i.get("labels"), known) or ""]
+        if _iso(i["closedAt"]) >= now - DONE_KEEP_S:
+            sub = next((x[len(SUB):] for x in _names(i) if x.startswith(SUB)), "")
+            closed[str(i["number"])] = [_iso(i["closedAt"]), area_of(i.get("labels"), known) or "", sub]
     for i in cache.get("open") or []: closed.pop(str(i.get("number")), None)          # reopened: not done
     oldest = min((_iso(i["closedAt"]) for i in rows), default=now)
     if cache.get("closed_total", len(rows)) <= len(cache.get("closed") or []): since = 0
@@ -240,23 +299,37 @@ def done_ledger(prev, cache, now, known):
     else: since = oldest
     return {"since": since, "at": at, "closed": closed}
 
-def area_rows(cache, part_of, ledger, now, known, goals=None):
-    """One row per tag in list order, then the untagged row when an open issue has no tag: open, in work, waiting for the owner, blocked, done 24 h / 7 d,
-    and the first open issues (working first). part_of = {issue: 'working' | 'waits_for_you' | 'blocked' | ...} (board.py's one work breakdown)."""
+def area_rows(cache, part_of, ledger, now, known, goals=None, subs=None):
+    """One row per project tag in list order, then the untagged row when an open issue has no tag: open, in work, waiting for the owner, blocked, done
+    24 h / 7 d, and the first open issues (working first). `subs` of a row = the same per sub-project of that project (+ "no sub-project" when an open
+    issue has none); [] for a project without sub-projects. part_of = {issue: 'working' | 'waits_for_you' | 'blocked' | ...} (board.py's one work breakdown)."""
+    subs = sub_list() if subs is None else subs
     order = {"working": 0, "waits_for_you": 1, "blocked": 2}
-    rows = {k: {"key": k, "name": v, "open": 0, "working": 0, "waits": 0, "blocked": 0, "done_24h": 0, "done_7d": 0, "goal": (goals or {}).get(k), "items": []}
-            for k, v in [*known.items(), (UNTAGGED, "בלי תגית")]}
+    new = lambda k, v: {"key": k, "name": v, "open": 0, "working": 0, "waits": 0, "blocked": 0, "done_24h": 0, "done_7d": 0, "items": []}
+    rows = {k: {**new(k, v), "goal": (goals or {}).get(k)} for k, v in [*known.items(), (UNTAGGED, "בלי תגית")]}
+    under = {k: {s: new(s, e["name"]) for s, e in subs[k].items()} | {UNTAGGED: new(UNTAGGED, "בלי תת-פרויקט")} for k in known if subs.get(k)}
+    def both(key, sub):                                   # the project row and, when it has sub-projects, the sub row
+        u = under.get(key)
+        return [rows[key]] + ([u[sub if sub in u else UNTAGGED]] if u else [])
     for i in cache.get("open") or []:
-        r, part = rows[area_of(i.get("labels"), known) or UNTAGGED], part_of.get(i.get("number"))
-        r["open"] += 1
-        for field, name in (("working", "working"), ("waits", "waits_for_you"), ("blocked", "blocked")):
-            if part == name: r[field] += 1
-        r["items"].append({"n": i.get("number"), "title": str(i.get("title") or "")[:70], "part": part})
-    for t, key in ledger["closed"].values():
-        r = rows[key if key in rows else UNTAGGED]
-        if now - 7 * 86400 <= t <= now: r["done_7d"] += 1
-        if now - 86400 <= t <= now: r["done_24h"] += 1
-    for r in rows.values(): r["items"] = sorted(r["items"], key=lambda x: (order.get(x["part"], 3), x["n"]))[:AREA_ITEMS]
+        key, part = area_of(i.get("labels"), known) or UNTAGGED, part_of.get(i.get("number"))
+        item = {"n": i.get("number"), "title": str(i.get("title") or "")[:70], "part": part}
+        for r in both(key, sub_of(i.get("labels"), subs.get(key))):
+            r["open"] += 1
+            for field, name in (("working", "working"), ("waits", "waits_for_you"), ("blocked", "blocked")):
+                if part == name: r[field] += 1
+            r["items"].append(item)
+    for t, key, *sub in ledger["closed"].values():
+        for r in both(key if key in rows else UNTAGGED, sub[0] if sub else ""):
+            if now - 7 * 86400 <= t <= now: r["done_7d"] += 1
+            if now - 86400 <= t <= now: r["done_24h"] += 1
+    def done(r):
+        r["items"] = sorted(r["items"], key=lambda x: (order.get(x["part"], 3), x["n"]))[:AREA_ITEMS]
+        return r
+    for k, r in rows.items():
+        u = under.get(k) or {}
+        r["subs"] = [done(x) for s, x in u.items() if s != UNTAGGED or x["open"]]
+        done(r)
     if not rows[UNTAGGED]["open"]: del rows[UNTAGGED]
     return {"rows": list(rows.values()), "since": ledger["since"], "partial": ledger["since"] > now - 7 * 86400}
 

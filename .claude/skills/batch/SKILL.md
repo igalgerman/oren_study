@@ -13,7 +13,7 @@ Goal: fewer runs close more issues. One worker does a whole batch in ONE PR; ind
 4. Group by AREA (same screen, same files or same kind of change: simplicity items, content fixes, parent panel polish, voice text, tests). 5-8 per batch; fewer than 3 = do not batch.
 
 ## Make the batch issue
-Title: `Batch: <area> (#a, #b, #c, ...)`. Labels: `P2` (or `P3` if all members are P3), `ready-for-agent`, the members' lane (`core` if any member is core, else `pack`), `model:sonnet` unless a member needs more, and one `area:` label (the members' most common one).
+Title: `Batch: <area> (#a, #b, #c, ...)`. Labels: `P2` (or `P3` if all members are P3), `ready-for-agent`, the members' lane (`core` if any member is core, else `pack`), `model:sonnet` unless a member needs more, and one `area:` label plus, where that project has sub-projects, one `sub:` label (the members' most common ones). The body gets one line of its own: `שם בעברית: <short Hebrew title in plain words>`.
 Body (keep this text, fill the list):
 ```
 Members (each keeps its own acceptance; read every member issue with --comments):
