@@ -162,6 +162,7 @@ textarea,input[type=search],select{background:var(--bg);border:1px solid var(--l
 .later>summary h3{font-size:14px;font-weight:700;color:var(--mute)}
 .later>summary .chev{margin-inline-start:auto}
 .later ul{display:flex;flex-direction:column;padding:0 12px 6px}
+.later>.in{padding:0 12px 10px}
 .later li{padding:9px 0;border-block-start:1px solid var(--line);display:flex;flex-direction:column;gap:3px}
 .later .w{font-size:12.5px;color:var(--mute);display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
 .later .lf{font-size:12px;color:var(--dim);padding:8px 12px 10px;border-block-start:1px solid var(--line)}
@@ -372,7 +373,7 @@ const ico=(n,c)=>'<svg class="ico'+(c?' '+c:'')+'" aria-hidden="true"><use href=
 const chip=c=>c[0]==='!'?'<span class="chip bad">'+tx(c.slice(1))+'</span>':c[0]==='+'?'<span class="chip ok">'+tx(c.slice(1))+'</span>':'<span class="chip">'+tx(c)+'</span>';
 const chips=a=>a&&a.length?'<div class="chips">'+a.map(chip).join('')+'</div>':'';
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let asks={},askErr=null,authed=false,recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,dayD=null,cmds=[],undoArm=0,ctlMsg='',at=0,showAll={},issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={cat:'all',q:'',follow:null},tlFilt=null,workK='',workAll=false,todayAll=false,updAll=false,wkOpen=false,dayAll=false,laterOpen=false,copied='',spOpen={},hrOpen={};
+let asks={},askErr=null,authed=false,recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,dayD=null,cmds=[],undoArm=0,ctlMsg='',at=0,showAll={},issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={cat:'all',q:'',follow:null},tlFilt=null,workK='',workAll=false,todayAll=false,updAll=false,wkOpen=false,dayAll=false,laterOpen=false,waitsOpen=false,copied='',spOpen={},hrOpen={};
 projFilter=projFromUrl();
 const FIRST=5,IL='Asia/Jerusalem';
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?(Math.round(m/60)===1?'שעה':Math.round(m/60)+' שע׳'):(Math.round(m/1440)===1?'יום':Math.round(m/1440)+' ימים');}
@@ -627,18 +628,19 @@ function drawGroups(app,all){
   if(l.length>FIRST&&!showAll[k]){const b=document.createElement('button');b.type='button';b.className='more';b.textContent='עוד '+(l.length-FIRST);b.onclick=()=>{showAll[k]=true;draw();};g.appendChild(b);}
  }
 }
-/* the one group the mockup does not have: what does not need him now, each with what it waits for and when. A step keeps its 'עשיתי, לבדוק'; the link opens the card. */
+/* the one group the mockup does not have, folded like 'אחר כך': what does not need him now, each with what it waits for and when. A step keeps its 'עשיתי, לבדוק'; the link opens the card. */
 function drawWaits(app){
  const l=waitingCards().filter(inQ);if(!l.length)return;
- const s=document.createElement('section');s.className='grp';s.id='waits';
- s.innerHTML='<div class="gh"><h3>מחכים (לא צריך אותך עכשיו)</h3><span class="n ghost">'+l.length+'</span><span class="dim sm">לא נספר</span></div>';app.appendChild(s);
+ const s=document.createElement('details');s.className='later';s.id='waits';s.open=waitsOpen;s.ontoggle=()=>{waitsOpen=s.open;};
+ s.innerHTML='<summary><h3>מחכים (לא צריך אותך עכשיו)</h3><span class="gh"><span class="n ghost">'+l.length+'</span></span><span class="dim sm">לא נספר</span><span class="chev" aria-hidden="true">›</span></summary>';
+ const box=document.createElement('div');box.className='grp in';s.appendChild(box);app.appendChild(s);
  for(const q of l){const w=waitOf(q),el=document.createElement('section');el.className='row';el.dataset.k=q.key;
   el.innerHTML='<p class="tx">'+tx(cardOf(q).title)+'</p><div class="sm" data-b="on"><b>מחכה ל:</b> '+tx(w.on)+'</div><div class="sm" data-b="when"><b>מתי:</b> '+tx(w.when)+'</div>'
    +(q.todo&&q.missing?'<p class="err" data-b="missing">'+tx(q.missing)+'</p>':'')
    +(q.todo?isChecking(q)?'<p class="sm ok chk">התקבל, בודק…</p>':'<div class="bt"><button class="o" type="button" data-todo="1">עשיתי, לבדוק</button></div>':'')
    +'<a class="lnk" href="#'+esc(encodeURIComponent(dkey(q)))+'">'+(q.todo?'פתח את הצעד':'פתח את השאלה')+' ↗</a>';
   const b=el.querySelector('[data-todo]');if(b)b.onclick=()=>answer(q,'done',el);
-  s.appendChild(el);}
+  box.appendChild(el);}
 }
 function drawLater(app){
  const l=laterCards().filter(inQ);if(!l.length&&!(dayD&&dayD.todo))return;      /* as in the mockup the group is there with 0 too, once the day says what waits */

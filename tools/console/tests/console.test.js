@@ -123,6 +123,8 @@ function fakeD1() {
     ok('#3405 the boxes show the recorded why, why it needs you and what it blocks (count + titles), and the recommendation', bx.length === 4 && /ההמלצה\s+כן/.test(bx[0]) && /כי המפתח עולה כסף/.test(bx[1]) && /כסף או מגבלת תשלום/.test(bx[2]) && /2 משימות מחכות לזה: משימה א; משימה ב/.test(bx[3]), bx.join(' | '));
     const before = await p.title(); await p.locator('.q[data-k=wyc] [data-snooze]').click();
     await listMode();
+    ok('#3954 the waiting group is folded until he opens it', (await p.locator('#waits').getAttribute('open')) === null);
+    await p.locator('#waits > summary').click();
     const held = await p.locator('#waits .row[data-k=wyc]').innerText();
     ok('#3405/#3954 "לא עכשיו": the card leaves the list and the count, sits in the waiting group with "דחית אותו" and when it comes back; nothing is answered', await keys() === 'gated,sz1' && /מחכה ל: דחית אותו/.test(held) && /מתי: חוזר ב-\d/.test(held) && Number(/\d+/.exec(await p.title())[0]) === Number(/\d+/.exec(before)[0]) - 1 && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('wyc','sz1') AND answered_at IS NOT NULL").get().n === 0, await keys() + ' | ' + held);
     D1.db.exec("DELETE FROM questions WHERE key IN ('wyc','sz1')"); D1.db.exec("DELETE FROM question_why WHERE key IN ('wyc','sz1')"); await p.evaluate(() => { localStorage.removeItem('conSnooze'); return load(); }); }
@@ -152,7 +154,8 @@ function fakeD1() {
     await push('wt1', {}); await put('/api/console/todo', { key: 'wtd', project: 'game', repo: 'test-owner/test-repo', kind: 'step', title_he: 'צעד שמחכה', steps_he: ['צעד'], check: '' });
     await p.evaluate(() => load()); await listMode(); await p.waitForSelector('.q[data-k=wtd]'); const was = await n();
     await put('/api/console/waits', { waits: [{ repo: 'test-owner/test-repo', key: 'wt1', on: 'בדיקה של המפקח', when: 'בערך היום' }, { repo: 'test-owner/test-repo', key: 'wtd', on: 'מיזוג', when: 'מחר' }] });
-    await p.evaluate(() => load()); await p.waitForSelector('#waits .row[data-k=wtd]');
+    await p.evaluate(() => load()); await p.waitForSelector('#waits .row[data-k=wtd]', { state: 'attached' });
+    await p.evaluate(() => { document.getElementById('waits').open = true; });
     const one = p.locator('#waits .row[data-k=wt1]'), step = p.locator('#waits .row[data-k=wtd]');
     ok('#3954 waits: the two cards leave the list, the title and the badge', await n() === was - 2 && await lastBadge() === was - 2 && (await p.locator('.q[data-k=wt1], .q[data-k=wtd]').count()) === 0, was + ' -> ' + await n());
     ok('#3954 waits: the group is named "מחכים (לא צריך אותך עכשיו)" and every row says for what and when', (await p.locator('#waits h3').innerText()) === 'מחכים (לא צריך אותך עכשיו)' && (await p.locator('#waits .row').count()) === 2 && /מחכה ל: בדיקה של המפקח/.test(await one.innerText()) && /מתי: בערך היום/.test(await one.innerText()) && /מחכה ל: מיזוג/.test(await step.innerText()) && /מתי: מחר/.test(await step.innerText()));
