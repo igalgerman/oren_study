@@ -35,5 +35,5 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   ok('a wrong key is a gentle retry: the step does not advance', fast.iAfterWrong === 0);
   ok('fast but inaccurate typing does not pass (under 2 stars)', fast.c < 2, 'c=' + fast.c);
   ok('no page errors', errs.length === 0, errs.join('|'));
-  console.log(res.join('\n')); await b.close(); process.exit(res.some(r => r.startsWith('FAIL')) ? 1 : 0);
-})();
+  await b.close(); L.finish('typeladder', res);
+})().catch(e => { console.error(e); process.exit(1); });
