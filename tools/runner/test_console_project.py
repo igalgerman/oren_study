@@ -81,7 +81,9 @@ assert len(json.dumps(s, ensure_ascii=False).encode("utf-8")) <= CN.MAX_BYTES
 # an unknown count is unknown per project too, never 0 (a stale lane line)
 w = json.loads((d / "working.json").read_text(encoding="utf-8")); w["at"] = NOW - 9000; (d / "working.json").write_text(json.dumps(w), encoding="utf-8")
 su = CN.payload("o/x", BD.build(d, NOW), "", False, "")["state"]
-assert all(su["by_project"][p]["working"] is None and su["by_project"][p]["can_start"] is None for p in NAMES), su["by_project"]
+# (the worker count may still be an ESTIMATE from locks and in-progress labels (#3591) on a machine where those show running work: then it is a number for every project, and None for every project when it is not)
+assert all(su["by_project"][p]["can_start"] is None for p in NAMES), su["by_project"]
+assert all((su["by_project"][p]["working"] is None) == (su["counts"]["running"] is None) for p in NAMES), (su["by_project"], su["counts"])
 # no snapshot at all: no projects, no per-project numbers
 e = CN.payload("o/x", {}, "", False, "")["state"]
 assert e["projects"] == [] and e["by_project"] is None and "prs" not in e, (e["projects"], e["by_project"])
