@@ -436,21 +436,34 @@ def waiting_now():
     """(#3954) key -> {repo, on, when}: the open items the owner cannot act on now, as the last tick computed them (owner_wait). {} when none / unreadable."""
     try:
         import owner_wait as OW
-        return OW._read(CM.R.RUNS / OW.OUT).get("rows") or {}
+        return OW.saved(CM.R.RUNS)
     except Exception: return {}
 
-def waits_pass(c, items, now, st):
-    """(#3954) compute what waits (to-dos and cards), save it and give the console the whole list when it changed (and once an hour). -> {key: {repo, on, when}}."""
+def _issue_of(ctx):
+    """(#3954) lookup(repo, n) for an issue of another repo -> the issue or None."""
+    def look(repo, n):
+        rc, d = (ctx or Ctx()).gh(f"repos/{repo}/issues/{int(n)}")
+        return d if not rc and isinstance(d, dict) else None
+    return look
+
+def _steady(rows):
+    """The list without the basis of each estimate: the counts inside it move all the time and are not a change worth a send."""
+    return [(r["repo"], r["key"], r["on"], re.sub(r" \([^()]*\)$", "", r["when"])) for r in rows]
+
+def waits_pass(c, items, now, st, ctx=None):
+    """(#3954) compute what waits (to-dos and cards), save it and give the console the whole list when it changed (and once an hour). -> {key: {repo, on, when}}.
+    A failure returns the last saved list: a waiting item never turns "new" (a ping) just because something could not be read."""
     try:
         import owner_wait as OW
-        listed = CM.listed_snapshot(now) or []
-        rows = OW.update(items, [q["key"] for q in listed if isinstance(q, dict) and q.get("key")], CM.R.REPO, CM.R.RUNS, now)
+        listed = CM.listed_snapshot(now)
+        cards = None if listed is None else [{"key": q["key"], "repo": q.get("repo") or CM.R.REPO} for q in listed if isinstance(q, dict) and q.get("key")]
+        rows = OW.update(items, cards, CM.R.REPO, CM.R.RUNS, now, lookup=_issue_of(ctx))
     except Exception as e:
-        log(f"waits failed: {type(e).__name__}: {e}"); return {}
+        log(f"waits failed: {type(e).__name__}: {e}"); return waiting_now()
     try:        # sending never stops the pass: a lost send is made again next tick
         body = [{"repo": v["repo"], "key": k, "on": v["on"], "when": v["when"]} for k, v in sorted(rows.items())]
         last = st.get("waits_sent") or {}
-        if body != last.get("rows") or now - last.get("at", 0) >= SEED_EVERY_S:
+        if _steady(body) != _steady(last.get("rows") or []) or "rows" not in last or now - last.get("at", 0) >= SEED_EVERY_S:
             if CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0] == 200: st["waits_sent"] = {"rows": body, "at": now}   # not taken: tried again next tick
     except Exception as e: log(f"waits not sent: {type(e).__name__}")
     return rows
@@ -504,7 +517,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
                 why = "לא מוכר לבדיקה אוטומטית" if r == "unknown" else "עדיין חסר"
                 push(c, dict(it, missing=why))
         items = [i for i in items if i.get("status") == "open"]
-        waits = waits_pass(c, items, now, st)
+        waits = waits_pass(c, items, now, st, ctx)
         act = [i for i in items if i["key"] not in waits]              # #3954: only what he can act on now counts, pings and reaches the dot
         seen = set(st.get("seen", []))
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
@@ -545,7 +558,7 @@ def main(argv=None):
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
     sub.add_parser("done", help="the owner said (chat) that he did it: close the item").add_argument("key")
     w = sub.add_parser("wait", help="#3954: an item (to-do or card key) he cannot act on now: what it waits for and when")
-    w.add_argument("key"); w.add_argument("--on", default=""); w.add_argument("--issue", type=int); w.add_argument("--until", default="", help="YYYY-MM-DD")
+    w.add_argument("key"); w.add_argument("--on", default=""); w.add_argument("--issue", default="", help="N of the main repo, or owner/repo#N (required for a step of another repo)"); w.add_argument("--until", default="", help="YYYY-MM-DD")
     w.add_argument("--unknown", default="", help="why no date is known"); w.add_argument("--clear", action="store_true")
     args = ap.parse_args(argv)
     c = CM.conf()
@@ -558,12 +571,19 @@ def main(argv=None):
         return 0
     if args.cmd == "wait":
         import owner_wait as OW
-        items = fetch(c, "open") or []
-        hit = [i["key"] for i in items if args.key in (i["key"], i["key"].split(":")[-1])]
-        key = hit[0] if len(hit) == 1 else args.key
-        if not hit and not re.fullmatch(r"[0-9a-f]{12}", key): print("not an open to-do key (see: list) or a card key; nothing changed", file=sys.stderr); return 1
+        items = fetch(c, "open")
+        hit = [i for i in items or [] if args.key in (i["key"], i["key"].split(":")[-1])]
+        if len(hit) > 1: print("that short key names more than one item; use the full key (see: list); nothing changed", file=sys.stderr); return 1
+        key = hit[0]["key"] if hit else args.key
         if args.clear: print("cleared " + key if OW.clear_wait(CM.R.RUNS, key) else "no wait was set on " + key); return 0
-        try: OW.set_wait(CM.R.RUNS, key, args.on, args.issue, args.until, args.unknown)
+        if not hit and not OW.CARD_KEY.fullmatch(key):
+            print("the console was not read; nothing changed" if items is None else "not an open to-do key (see: list) or a card key; nothing changed", file=sys.stderr); return 1
+        m = re.fullmatch(r"(?:([\w.-]+/[\w.-]+)#)?#?(\d+)", args.issue.strip())
+        if args.issue and not m: print("--issue is N or owner/repo#N; nothing changed", file=sys.stderr); return 1
+        other = (m[1] or "") if m else ""
+        if m and not other and hit and hit[0].get("repo") not in (None, CM.R.REPO):
+            print(f"this step belongs to another repo: write --issue owner/repo#{m[2]}; nothing changed", file=sys.stderr); return 1
+        try: OW.set_wait(CM.R.RUNS, key, args.on, int(m[2]) if m else None, args.until, args.unknown, "" if other == CM.R.REPO else other, _issue_of(Ctx()))
         except ValueError as e: print(f"{e}; nothing changed", file=sys.stderr); return 1
         print("waiting " + key); return 0
     if args.cmd == "done":
