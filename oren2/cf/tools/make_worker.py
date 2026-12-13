@@ -324,8 +324,8 @@ const evDay=(t,tz)=>new Date(t-tz*6e4).toISOString().slice(0,10);
 function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1].tz||0:0,from=evDay(now-(days-1)*864e5,tz0),D={},S={};
  const day=k=>D[k]||(D[k]={day:k,sessions:0,min:0,events:0,taps:0,screens:0,questions:0,right:0,wrong:0,missions:{},help:{},popups:{},errors:0,warnings:0,syncFail:0,retries:0,audioFail:0,longFrames:0,dropped:0,voice:{google:0,browser:0,claude:0,share:null},_s:{}});
  const inc=(o,k)=>{o[k]=(o[k]|0)+1;};
- /* #1455 sessions whose session-start event carries auto:1 (tour, preview, desktop checks) are left out unless all=1 */
- const AUTO={};if(!all)for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}for(const e of L)if(e.k==='ss'&&e.auto)AUTO[e.osid||r.sid]=1;}
+ /* #1455 sessions whose session-start event carries auto:1 (tour, preview, desktop checks) are left out unless all=1; #3895 so are sessions with any ad:1 (adult try-out, #3388) or bot:1 event */
+ const AUTO={};if(!all)for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}for(const e of L)if((e.k==='ss'&&e.auto)||e.ad||e.bot)AUTO[e.osid||r.sid]=1;}
  for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
   for(const e of L){const t=+e.t||r.at,k=evDay(t,+r.tz||0);if(k<from)continue;if(AUTO[e.osid||r.sid])continue;const d=day(k),sid=e.osid||r.sid;d.events++;d._s[sid]=1;(S[sid]=S[sid]||[]).push(t);
    const mi=()=>{const id=String(e.m||'?');return d.missions[id]||(d.missions[id]={open:0,q:0,right:0,wrong:0,ms:0,_ms:0,_n:0});};
