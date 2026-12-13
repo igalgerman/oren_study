@@ -763,7 +763,7 @@ class Net:
 net = Net(); CM.http = net
 assert CM.tick(now=1000, answers=False) is False
 pq = [c[3] for c in net.calls if c[1] == "/api/console/question"]
-assert sorted((p["repo"], p["project"], p["key"]) for p in pq) == sorted([(MAIN, "oren", mkey), (LEARN, "learn", "123456789abc")]), pq
+assert sorted((p["repo"], p["project"], p["key"]) for p in pq) == sorted([(MAIN, "infra", mkey), (LEARN, "learn", "123456789abc")]), pq   # #3734: a question of the main repo carries the registry project of its issue (the default project here), not the console name
 # an answer row of LEARN for an open LEARN question -> qwin.answer(..., repo=LEARN) once; a row of an unconfigured repo or a closed question -> nothing
 got = []; CM.QW.answer = lambda k, t, **kw: got.append((k, t, kw)) or {}
 net.rows = [{"repo": LEARN, "key": "123456789abc", "answer": "ירוק", "via": "chat-card"}, {"repo": "x/other", "key": mkey, "answer": "כן", "via": "console"},
