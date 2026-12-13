@@ -225,6 +225,8 @@ STATE_FILES = {
     "freeze.json": _usage_mon("freeze.json"),
     "plan.json": _usage_mon("plan.json"),
     "owner_todo.json": _usage_mon("owner_todo.json"),
+    "owner_waits.json": lambda: m("owner_wait").update([{"key": "k", "repo": "o/i"}], [], "o/i", RUNS, NOW),        # #3954: the explicit waits (CLI)
+    "owner_waiting.json": lambda: m("owner_todo").waiting_now(),                                                       # #3954: the computed list
     "usage.json": _usage_mon("usage.json"),
     "main_ci.json": lambda: m("dot_reads").ci_state({}, now=NOW),
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
