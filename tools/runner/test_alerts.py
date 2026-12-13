@@ -174,7 +174,7 @@ assert gd(f, "USAGE-ENTITY", "inbox", T0 + 300 * M, "ALARM (usage): inbox 12% of
 f = Fake(); assert gd(f, "USAGE-OVERUSE", "", T0 + 970 * M, "ALARM (usage): OVERUSE: week projected 150%") == "inspector"
 assert f.told == [] and f.tg == [] and len(f.ins) == 1 and "OVERUSE" in f.ins[0], (f.told, f.tg, f.ins)
 assert gd(f, "USAGE-OVERUSE", "", T0 + 975 * M, "ALARM (usage): OVERUSE again") == "suppressed" and len(f.ins) == 1
-A.flush_digest(f.tell, now=T0 + 2000 * M, path=P2, digest_h=3); assert f.told and not any("OVERUSE" in t for t in f.told), f.told   # the OVERUSE text never reaches the orchestrator digest
+assert A.flush_digest(f.tell, now=T0 + 2000 * M, path=P2, digest_h=3) == 1 and len(f.told) == 1 and "inbox 12% of the day" in f.told[0] and "OVERUSE" not in f.told[0], f.told   # the OVERUSE text never reaches the orchestrator digest
 # #2709: a failing inspector send is logged, not swallowed
 import io, contextlib
 f = Fake(); err = io.StringIO(); f.ins_rc = 1

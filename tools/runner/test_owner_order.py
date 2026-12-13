@@ -5,7 +5,7 @@ os.environ["OREN_TEST"] = "1"
 import fakegh; fakegh.install()
 import sys, time; sys.argv.append("--dry-run")
 import repos; repos.GAME = ""
-import runner as r
+import runner as r; r.FACTORY_MAX = 100   # #3766
 import owner_order as O
 
 R, OO = "ready-for-agent", "owner-order"
@@ -15,7 +15,7 @@ def nums(x): return [i["number"] for i in x]
 # --- Lane C: an owner-order issue is picked before an older P0 (and before express); it takes the next free lane without a batch ---
 q = [I(1, [R, "pack", "P0"], "2026-01-01"), I(2, [R, "pack", "express"], "2026-01-02"), I(3, [R, "pack", "P3", OO], "2026-02-01")]
 assert nums(sorted(q, key=r.queue_key)) == [3, 2, 1], "owner-order first, then express, then P0"
-assert nums(r.split_order(q)) == [3, 2, 1] and nums(r.split_order(q, share=50, lanes=3)) == [3, 2, 1], "the game/infra split keeps it in front"
+assert nums(r.select(q, 3, 5, history={"game": 0, "infra": 0})) == [3, 2, 1], "the factory cap keeps it in front (and holds none of them)"
 assert nums(r.select(q, 1)) == [3], "the one free lane goes to the owner order"
 assert sorted(nums(r.select(q + [I(4, [R, "core", OO], "2026-03-01")], 2, max_core=1))) == [3, 4], "two orders, two free lanes (P0 and express wait)"
 assert r.queue_order(q)[0] == 3, "the board queue shows it first"

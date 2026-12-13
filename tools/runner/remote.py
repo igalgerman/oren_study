@@ -242,8 +242,8 @@ def state_from(comments, pr):
     return {"state": "working", "line": "", "pr": pr}
 
 def dropped_questions(comments):
-    """#1579: QUESTION: lines (first line of each, de-duplicated) that sit BEFORE the last RESULT:/QUESTION: marker when that last marker is a
-    RESULT. state_from lets the later RESULT win, so these would never reach the owner questions. A last marker that is a QUESTION is the
+    """#1579: QUESTION: lines (first line of each, de-duplicated) that sit BEFORE the last RESULT:/QUESTION: marker, or are repeated AFTER the RESULT (the repeat is de-duplicated
+    by owner_q), when that last marker is a RESULT. state_from lets the later RESULT win, so these would never reach the owner questions. A last marker that is a QUESTION is the
     normal parked question (park_remote), not dropped."""
     marks = [m[0].strip() for b in comments if (m := MARK.search(b or ""))]
     if not marks or marks[-1].startswith("QUESTION:"): return []
@@ -301,10 +301,10 @@ def status(n, run=sh, since=None, now=None):
         log_line(f"#{n} {BY_PR}: PR #{st['pr'].get('number')} quiet {QUIET_MIN}+ min")
     return st
 
-def git_run(args):
+def git_run(args, timeout=60):
     """#1107: run git in the repo checkout (branch heads and commit data come from git, not the GitHub API). Returns (rc, output)."""
     try:
-        p = utf8run.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, timeout=60,
+        p = utf8run.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, timeout=timeout,
                            creationflags=0x08000000 if os.name == "nt" else 0)   # #284: no_window()
         return p.returncode, (p.stdout or "") + (p.stderr if p.returncode else "")
     except (OSError, subprocess.SubprocessError) as e:
@@ -376,6 +376,14 @@ def _json(rc, out, default):
 
 class ReadRefused(Exception):
     """#2075: a GitHub read failed (budget guard, rate limit, timeout; rc != 0) and nothing was found: not 'no open PR'. Transient: retry later, never BLOCKED."""
+
+class StepCancelled(Exception):
+    """#3719: the watchdog step that makes this read was abandoned: it must end now (no retry, no sleep, no next issue). Not a ReadRefused: callers that
+    swallow a refused read must let this one through."""
+
+def step_cancelled():
+    c = getattr(ghcache._TICK, "cancel", None)
+    return c is not None and c.is_set()
 
 RETRY_GAP, RETRIES = 15, 3                        # #2075: the budget guard's gap between two reads of one reader; tries before 'read refused'
 _sleep = time.sleep
@@ -472,6 +480,7 @@ def pr_where(n, run=sh, state="open", repo=None, merged_since=None):
         except ValueError as e:
             log_line(f"#{n}: {e}"); return None, None, None
         except ReadRefused as e:
+            if step_cancelled(): raise StepCancelled(f"#{n}: step abandoned (#3719)")   # #3719: an abandoned step neither retries nor sleeps
             if k == RETRIES - 1: log_line(f"#{n}: {e} ({RETRIES} tries)"); raise
             _sleep(retry_in(e))                   # #2185: wait the stated seconds, not a flat gap (two processes share the slot)
     return (p["number"], p.get("headRefName"), rp) if p and p.get("number") else (None, None, None)
@@ -507,7 +516,8 @@ def verdict_from(comments):
     for body in reversed(comments):
         hits = VERDICT.findall(body or "")
         if hits:
-            return hits[-1].strip(), body
+            try: import severity; return severity.normalize_verdict(hits[-1].strip(), body), body      # #3675: the verdict agrees with the 1-5 findings (3-5 never block)
+            except Exception: return hits[-1].strip(), body
     return "", ""
 
 def review_status(pr, run=sh, since=None, repo=None):

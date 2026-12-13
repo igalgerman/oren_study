@@ -215,6 +215,11 @@ def _new_only(add, rem):
     seen = {re.sub(r"\s+", "", x) for x in rem}
     return [x for x in add if re.sub(r"\s+", "", x) not in seen]
 
+def _is_comment(p, x):
+    """#3771: True only for a clear comment line; _comment_split None (unclear, e.g. a quote before a trailing '#') counts as code (strict side)."""
+    r = _comment_split(p, x)
+    return r is not None and r[0] == "comment"
+
 def _kind_of(f, patch):
     """One file row + its patch -> 'protected-neutral' | 'slack-notify' | 'owner-scripts' | '' (stays with the old rule)."""
     import owner_areas
@@ -224,11 +229,11 @@ def _kind_of(f, patch):
     add, rem, ctx = ch
     if p in TIGHT_CODE + TIGHT_TESTS:      # #3596: a plain modification only (a new, deleted or renamed file stays the owner's)
         if st not in (None, "modified", "changed") or any(_secret_like(x) for x in add): return ""
-        gone = [x for x in rem if x.strip() and _comment_split(p, x)[0] != "comment"]       # a removed or modified line of code (a moved or re-worded one too)
+        gone = [x for x in rem if x.strip() and not _is_comment(p, x)]       # a removed or modified line of code (a moved or re-worded one too)
         if p in TIGHT_TESTS: return "" if any("assert" in x for x in gone) else "approval-tightening"      # a removed assertion makes a test weaker
         # merge system code: ONLY purely added lines (strict, review of #3596): editing an existing line (a threshold, a return value, a condition) can loosen a gate whatever the words
         # on it; an added line must carry no bypass and no early-out (`return ''`, `return True`, `or True`, `continue`, `pass`, `break`, `except`) outside its string literals.
-        if gone or any(RE_BYPASS_ADDED.search(x) or RE_EARLY_RET.search(x.strip()) or RE_LOOSE_ADDED.search(_no_str(x)) for x in add if _comment_split(p, x)[0] != "comment"): return ""
+        if gone or any(RE_BYPASS_ADDED.search(x) or RE_EARLY_RET.search(x.strip()) or RE_LOOSE_ADDED.search(_no_str(x)) for x in add if not _is_comment(p, x)): return ""
         return "approval-tightening"
     if p == CONSOLE_FILE:
         if st == "added" or any(WORDS_APPROVAL.search(x) for x in add + rem + ctx): return ""
@@ -334,7 +339,9 @@ def approval_state(pr, head, comments, code, trusted=lambda c: True):
     if c is None: return "none"
     m = [m for m in RE_APPROVE.finditer(c.get("body") or "") if m[1] == str(pr) and m[2] == head and m[4] == code]
     if len(m) != 1: return "none"
-    return "approved" if m[0][3] == "APPROVE" else "rejected"
+    if m[0][3] == "APPROVE": return "approved"
+    import severity     # #3675: one rubric: a REJECT stands only on a failed check (Acceptance, tests, blockers) or a NEW level 1 finding with evidence; levels 2-5 never reject
+    return "approved" if severity.approver_decision(c.get("body") or "")[0] == "approve" else "rejected"
 
 def allowed(pr, head, files, labels, patches, comments, code, trusted=lambda c: True):
     """Pure: True only when no owner reason exists AND the approver run the runner started approved exactly this head."""
@@ -349,14 +356,20 @@ def prompt(n, pr, head, repo, code, rules="", kind=""):      # kind = one kind o
             "nothing else, is it safe to go live, are the tests real? You approve ONLY head " + head + ". If anything is unclear or risky, REJECT. Never approve a change to the approval rules, "
             "secrets, keys, logins, money or a workflow's permissions (the runner refuses those anyway), nor anything that deletes data, branches, issues or other things "
             "that cannot be brought back (D1/KV rows, repos, releases). Post ONE PR comment: two short plain sentences in Hebrew for the owner (a parent, not a programmer: "
-            "no code words, no file names) saying what changes for him or the game, then on its own line exactly "
+            "no code words, no file names) saying what changes for him or the game (if you REJECT, the FIRST sentence is the reason, in plain words), then on its own line exactly "
             f"`approver PR #{pr} head {head} APPROVE {code}` or `approver PR #{pr} head {head} REJECT {code}`. The code {code} is secret until that comment: "
-            "write it nowhere else. Never write 'approved' on the owner's behalf in any other form. " + "".join(KIND_RULES.get(k, "") + " " for k in ([kind] if isinstance(kind, str) else kind or []) if k) + rules).strip()
+            "write it nowhere else. Never write 'approved' on the owner's behalf in any other form. " + __import__("severity").APPROVER_RULES + " " + "".join(KIND_RULES.get(k, "") + " " for k in ([kind] if isinstance(kind, str) else kind or []) if k) + rules).strip()
 
 def plain_words(c):
     """Pure: the approver's plain sentences for the owner = its comment without the approver line, on one line, at most 300 chars."""
     t = RE_APPROVE.sub("", (c or {}).get("body") or "")
     return re.sub(r"\s+", " ", t).strip()[:300]
+
+def reason_sentence(c):
+    """Pure (#3500): the approver's reason for the owner = the FIRST plain sentence of its comment (the prompt asks a REJECT to begin with the reason), without a closing dot, at most 160 chars; '' when it wrote none."""
+    t = plain_words(c)
+    m = re.match(r"(.+?[.!?])(?:\s|$)", t)
+    return (m[1] if m else t).strip().rstrip(".!?").strip()[:160]
 
 def notice_text(pr, c, kind=""):
     """Pure: ONE console notice for the owner after an approved PR merged (also listed in the Sunday round as an overridable decision).

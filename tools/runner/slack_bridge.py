@@ -367,6 +367,29 @@ class Bridge:
         if key not in ths: ths.append(key); del ths[:-THREADS_MAX]
         self.save()
 
+    OWNER_SAID_S = 600      # #3714 the owner's message may be at most 10 minutes old
+
+    def owner_said(self, text, channel=None):
+        """#3714 True only when the channel history (default: the dot channel) holds a human message of the owner id (client_msg_id, no app/bot marker, no subtype, not edited),
+        at most 10 minutes old, containing `text` word for word. Text the Dot quotes or writes itself never counts. Anything else, also a failed read: False."""
+        q = _flat(text)
+        ch = channel or self.dot_channel
+        if not q or not self.owner_id or not ch or not self.history: return False
+        try:
+            now = float(self.clock())
+            for m in self.history(ch) or ():
+                if not isinstance(m, dict) or m.get("user") != self.owner_id or not m.get("client_msg_id"): continue
+                if m.get("app_id") or m.get("bot_id") or m.get("bot_profile") or m.get("subtype") or m.get("edited"): continue
+                if not 0 <= now - float(m.get("ts")) <= self.OWNER_SAID_S: continue
+                if q in _flat(m.get("text")): return True
+        except Exception: return False
+        return False
+
+    def _do_threads(self):
+        """#3715 the threads of Dot DO workers still waiting for their result line may be answered even after 50 newer dot threads."""
+        try: import dot_do; return dot_do.thread_keys(self.home)
+        except Exception: return set()
+
     # ---------- #1867: tiers, T2 by reaction, tasks for the dot, Roy's two-way requests ----------
     def _effective_subtype(self, ev):
         """#1883: the event's subtype, where "bot_message" from the ONE trusted id (roy_id, with bot_id) counts as none; every other subtype stays."""
@@ -480,7 +503,7 @@ class Bridge:
         if self.proto is not None and not why: self.proto.received(rid, body)      # #2076 the quick receipt first: FACTORY ACK <id>
         if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; _L.stamp(rec, "answered", self.clock()); _L.set_by(rec, "script"); self._post_answer(rid)
         elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
-            try: res = self.dot_run(body, rid=rid)
+            try: res = self.dot_run(body, rid=rid, **({"sender": ev.get("user"), "channel": ch, "thread": ts, "owner_said": lambda q, _c=ch: self.owner_said(q, _c)} if re.match(r"DO\b", body) else {}))      # #3715 DO needs the verified sender, the thread and the owner check
             except Exception: res = None; self.flag("out:dot-exec-failed")
             if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else "", by="script"); return True
             self._intake_receipt(rid, ch, ts)                                   # #2354 an owner-word ADD TASK is filed and goes on to the inspector: the sender still gets its receipt
@@ -645,7 +668,10 @@ class Bridge:
                 if self.factory is None: return "refused"
                 return "queued" if self.factory.create(str(item.get("kind") or ""), str(item.get("text") or ""), str(item.get("requester") or "")) else "dropped"
             if op == "approval_expect":                                         # #1887 the inspector registers an open owner question (A or B)
-                return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or ""), str(item.get("action") or ""), str(item.get("kind") or ""), item.get("options") if isinstance(item.get("options"), list) else ()) else "dropped"
+                return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or ""), str(item.get("action") or ""), str(item.get("kind") or ""), item.get("options") if isinstance(item.get("options"), list) else (), str(item.get("qkey") or "")) else "dropped"
+            if op == "approval_owner_tap":                                      # #3553 the owner's console tap on a hard-stop card (via console|chat-card only; anything else is dropped)
+                if self.approvals is None or self.approvals.find(str(item.get("key") or "")) is None: return "dropped"      # a console answer to a card with no dot approval: nothing to tap, nothing audited
+                return "queued" if self.approvals.owner_tap(str(item.get("key") or ""), str(item.get("via") or ""), item.get("answer") if isinstance(item.get("answer"), str) else None) else "dropped"
             if op == "approval_close":                                          # #2087 closing a question revokes its one-time code
                 return "queued" if self.approvals is not None and self.approvals.close(str(item.get("key") or "")) else "dropped"
             if op == "t2":                                                     # #1867 a T2 action waits for the owner's reaction on THIS message; the bridge runs nothing
@@ -674,7 +700,7 @@ class Bridge:
                 self.save(); return r["status"]
             if op == "reply":                                                   # #1873 FACTORY OK|NO in the thread of a forwarded roy_id post: at once, no digest
                 ch, th, text = _id(item.get("channel")), _ts(item.get("thread")), _P.tidy(item.get("text"))
-                if self.reply is None or f"{ch}:{th}" not in self.state.get("dot_threads", []): self.flag("out:reply-not-allowed"); self._refuse(f"out:reply-not-allowed (thread {th} in {ch} was never seen as a dot post)" if self.reply else "out:reply-not-allowed (no reply post configured)"); return "refused"      # #3286 the exact reason goes to the sender
+                if self.reply is None or (f"{ch}:{th}" not in self.state.get("dot_threads", []) and f"{ch}:{th}" not in self._do_threads()): self.flag("out:reply-not-allowed"); self._refuse(f"out:reply-not-allowed (thread {th} in {ch} was never seen as a dot post)" if self.reply else "out:reply-not-allowed (no reply post configured)"); return "refused"      # #3286 the exact reason goes to the sender
                 if not REPLY_RE.match(text): self.flag("out:reply-form"); self._refuse("out:reply-form (the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED)"); return "refused"
                 why = scan(text, self.names, private=self.data_ok(ch))
                 if why: self._drop(why); return "dropped"

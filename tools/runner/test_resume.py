@@ -8,7 +8,7 @@ _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
 import sys; sys.argv.append("--dry-run")
 import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
-import runner as r
+import runner as r; r.FACTORY_MAX = 100   # #3766
 import remote
 
 # ---- pure: which step a resumed run starts at ----
@@ -105,6 +105,20 @@ assert r.resume_of(r.pr_resume_info(dict(pj, mergeable="MERGEABLE"))) == ("merge
 old_fail = dict(pj, mergeable="MERGEABLE", comments=[{"body": "TEST: FAIL old head", "createdAt": "2026-11-26T09:00:00Z"}, *pj["comments"]])
 assert r.resume_of(r.pr_resume_info(old_fail))[0] == "merge"      # a FAIL on an older head does not count
 print("ok #618 resume_of: TEST: FAIL for the head -> fix")
+
+# #3494: a head that already has a review PASS in the review log is never reviewed again, even when its VERDICT comment is not found; a new head still is
+import review_log
+nov = {"pr": 3494, "mergeable": "MERGEABLE", "verdict": "", "sha": "head1", "review": "", "test": "", "ci_red": []}
+assert r.resume_of(nov) == ("review", ""), r.resume_of(nov)                                     # no PASS logged: review as before
+review_log.record(3494, "head1", "opus", "medium", "review", "fix", r.RUNS)
+assert r.resume_of(nov)[0] == "review"                                                          # a FIX is not a PASS
+review_log.record(3494, "head1", "opus", "medium", "review", "pass", r.RUNS)
+assert r.resume_of(nov) == ("merge", "VERDICT: PASS"), r.resume_of(nov)                         # same head, already PASS: no new review
+assert r.resume_of({**nov, "sha": "head2"})[0] == "review"                                      # a new head (new commit) is still reviewed
+assert r.resume_of({**nov, "pr": 3495})[0] == "review"                                          # another PR's PASS does not count
+assert r.resume_of({**nov, "mergeable": "CONFLICTING"})[0] == "resolve"                         # a conflict still goes to resolve
+assert r.resume_of({**nov, "verdict": "VERDICT: FIX a; b"})[0] == "fix"                         # an explicit red verdict still wins
+print("ok #3494 no second review of a PASS head")
 
 # ---- ready-for-human only for a real QUESTION ----
 hum = [{"number": 137, "labels": [{"name": "blocked"}, {"name": "ready-for-human"}], "comments": [{"body": "Runner: merge conflicts not resolved after 2 rounds."}]},

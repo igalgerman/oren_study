@@ -55,21 +55,25 @@ def stale_reason(st, now):
     """-> why the sync is stale, or None: no sync could be posted for 2 intervals (#2065: a missing ROY ACK for a sy- sync is info, never stale)."""
     sy = st.get("dot_sync") or {}; items = sy.get("items") or {}
     if not items: return None
-    if now - sy.get("last_at", 0) > 2 * SYNC_EVERY_S: return f"no sync sent for {int((now - sy.get('last_at', 0)) // 60)} min"
+    if now - sy.get("last_at", 0) > 2 * SYNC_EVERY_S: return f"no sync sent for {max(0, int((now - sy.get('last_at', 0)) // 60))} min"
     return None
 def sync_state_lines(st, now):
     """One line per sync, newest first: id, sent > acked > answered, age of the send, the dot's open items (data)."""
     out = []
     for sid, it in reversed(list(((st.get("dot_sync") or {}).get("items") or {}).items())):
         s = _sstate(st, sid, it); steps = ["sent"] + (["acked"] if s != "sent" else []) + (["answered"] if s == "answered" else [])
-        out.append(f"{sid} {' > '.join(steps)} {int((now - it['at']) // 60)} min ago" + (f" | dot open: {it['open']}" if it.get("open") else ""))
+        out.append(f"{sid} {' > '.join(steps)} {_age_min(now, it['at'])} min ago" + (f" | dot open: {it['open']}" if it.get("open") else ""))
     return out
+def _age_min(now, at):
+    """#3728: an age is never negative (clock skew): 0 = 'just now'."""
+    return max(0, int((now - at) // 60))
 def sync_line_of(st, now):
     """The ONE console line: age of the last sync + state of the newest, STALE with the reason when it is."""
     items = (st.get("dot_sync") or {}).get("items") or {}
     if not items: return "Dot sync: none yet"
     sid, it = list(items.items())[-1]; why = stale_reason(st, now)
-    return f"Dot sync: last sync {int((now - it['at']) // 60)} min ago, {_sstate(st, sid, it)}" + (f" | STALE: {why}" if why else "")
+    m = _age_min(now, it["at"])
+    return f"Dot sync: last sync {'just now' if m == 0 else f'{m} min ago'}, {_sstate(st, sid, it)}" + (f" | STALE: {why}" if why else "")
 
 class FactoryTasks:
     def __init__(self, state, bridge, reports=None, clock=None, names=(), sync=False):
