@@ -567,6 +567,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    await sleep(400);};
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;window.__started=[];const a=window.__nx=T.dailyPool().find(id=>!/^(write-trace|math)$/.test(id)&&!/^story-/.test(id));const r=T.ACT[a].run;T.ACT[a].run=bk=>{window.__started.push(a);return r(bk);};
    T.S().daily={d:O.today(),t:['story-0',a],done:[0,0],claimed:0,ch:'plan',cr:[]};O.showMap();window.TAL_step(0);});await sleep(400);
+ await p.evaluate(()=>document.querySelector('#sTal .acts .actc[data-act="story-0"]').click());await sleep(300);/* #3396 a story step opens the shelf first: one tap on a story starts it */
  await answerStory();await p.evaluate(()=>{const b=document.querySelector('#ov .bigbtn:not(.plain)');if(b)b.click();});await sleep(600);
  await p.evaluate(()=>{const c=document.querySelector('#sTal .two .dcard[data-act="nx:'+window.__nx+'"]');if(c&&c.offsetParent)c.click();});await sleep(500);/* #678 two big pictures after a mission: the path mission is one of them */
  const s1=await p.evaluate(()=>({st:window.__started.slice(),nx:window.__nx,d:window.TAL.S().daily.done.slice(),list:!!document.querySelector('#sTal .acts .actc')&&/סִפּוּרֵי עֶרֶב/.test(document.querySelector('#hudT,.hudt')?.textContent||'')}));
@@ -574,6 +575,41 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{const O=window.OREN;document.getElementById('ov').hidden=true;O.showMap();window.TAL.ACT['story-0'].run(()=>window.OREN.showMap());});await sleep(400);
  await answerStory();await p.evaluate(()=>{const b=document.querySelector('#ov .bigbtn:not(.plain)');if(b)b.click();});await sleep(600);
  ok('#832 a story from the building: continue after its questions shows the stories list',await p.evaluate(()=>document.querySelectorAll('#sTal .acts .actc').length>=20));
+ // --- #3396 a story step of the day path opens the story shelf (the existing stories list), unread stories first; the kid picks one; any one finished story counts the step; Back is "not now" (#3127) ---
+ {await p.evaluate(()=>{window.__r0=Date.now;window.__o=0;Date.now=()=>window.__r0()+window.__o;});/* the page's clock: the quick-back window of #3127 */
+  const shelf=()=>p.evaluate(()=>({h:(document.querySelector('#sTal .whead h1')||{}).textContent||'',acts:[...document.querySelectorAll('#sTal .acts .actc')].map(x=>x.dataset.act),reading:!!document.querySelector('#sTal .stgo')||!!window.__quiz&&!!window.__quiz.wrap.isConnected&&document.getElementById('ov').hidden}));
+  const setup=()=>p.evaluate(()=>{const T=window.TAL,O=window.OREN;window.__o=0;document.getElementById('ov').hidden=true;
+   if(!window.__s3396){window.__s3396=1;const a=window.__nx3396=T.dailyPool().find(id=>!/^(write-trace|math)$/.test(id)&&!/^story-/.test(id));const r=T.ACT[a].run;T.ACT[a].run=bk=>{window.__st3396=(window.__st3396||0)+1;return r(bk);};}
+   window.__st3396=0;T.S().tl={};T.S().tl['story-0']={s:2,n:1,b:0};T.S().tl['story-2']={s:1,n:1,b:0};T.S().tl['story-5']={s:3,n:2,b:0};/* read before: stars */
+   T.S().daily={d:O.today(),t:['story-0',window.__nx3396],done:[0,0],claimed:0,ch:'plan',cr:[]};O.showMap();window.TAL_step(0);});
+  await setup();await sleep(400);
+  const sh=await shelf();const nSt=await p.evaluate(()=>window.TAL.STORIES.length);
+  const seen=sh.acts.map(x=>+x.slice(6)),firstRead=seen.findIndex(k=>[0,2,5].includes(k));
+  ok('#3396 a story step opens the existing stories list (same screen as the building), all stories on it, no reading yet',sh.h==='סִפּוּרֵי עֶרֶב'&&sh.acts.length===nSt&&!sh.reading,JSON.stringify(sh));
+  ok('#3396 unread stories first: the ones read before come after every unread one',firstRead===nSt-3&&seen.slice(firstRead).every(k=>[0,2,5].includes(k)),JSON.stringify(seen));
+  // pick one (not the step's own story): one tap starts it, finishing it counts the step, continue goes on to the next path mission
+  await p.evaluate(()=>document.querySelector('#sTal .acts .actc[data-act="story-3"]').click());await sleep(300);
+  ok('#3396 one tap on a story starts reading it',await p.evaluate(()=>!!document.querySelector('#sTal .stgo')),'');
+  await answerStory();await p.evaluate(()=>{const b=document.querySelector('#ov .bigbtn:not(.plain)');if(b)b.click();});await sleep(700);
+  const f1=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t.slice(),done:d.done.slice(),st:window.__st3396,nx:window.__nx3396,list:document.querySelectorAll('#sTal .acts .actc').length>=20};});
+  ok('#3396 finishing the picked story counts the step as done (the story the kid read is on the path) and continue starts the next path mission, not the list',f1.t[0]==='story-3'&&f1.done[0]===1&&f1.done[1]===0&&f1.t.length===2&&f1.st===1&&!f1.list,JSON.stringify(f1));
+  // the picked story is already another open step of the path: the two swap, the day does not hold it twice
+  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;window.__o=0;document.getElementById('ov').hidden=true;T.S().tl={};T.S().daily={d:O.today(),t:['story-0',window.__nx3396,'story-4'],done:[0,0,0],claimed:0,ch:'plan',cr:[]};O.showMap();window.TAL_step(0);});await sleep(300);
+  await p.evaluate(()=>document.querySelector('#sTal .acts .actc[data-act="story-4"]').click());await sleep(300);await answerStory();await p.evaluate(()=>{const b=document.querySelector('#ov .bigbtn:not(.plain)');if(b)b.click();});await sleep(600);
+  const f2=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t.slice(),done:d.done.slice()};});
+  ok('#3396 a picked story that is another open step swaps with the shelf step: one story done, the other still open, no duplicate',f2.t.length===3&&new Set(f2.t).size===3&&f2.done[0]===1&&f2.done.filter(x=>x===1).length===1&&f2.t.includes('story-0'),JSON.stringify(f2));
+  // back from the shelf in under 5 s = not now (#3127): home, the step leaves the path and joins the deferred list; nothing is done
+  await setup();await sleep(300);await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(500);
+  const b1=await p.evaluate(()=>{const d=window.TAL.S().daily;return {home:!document.querySelector('#sHome').hidden,t:d.t.slice(),q:(d.q||[]).slice(),done:d.done.slice(),st:window.__st3396};});
+  ok('#3396 back from the shelf within 5 s counts as not now: home, the story step is deferred for the day, nothing is done or started',b1.home&&!b1.t.includes('story-0')&&b1.q.includes('story-0')&&b1.done.every(x=>x===0)&&!b1.st,JSON.stringify(b1));
+  // back from the shelf after 5+ s: home, the step stays as it was
+  await setup();await sleep(300);await p.evaluate(()=>{window.__o=20000;document.querySelector('#btnBack').click();});await sleep(500);
+  const b2=await p.evaluate(()=>{const d=window.TAL.S().daily;return {home:!document.querySelector('#sHome').hidden,t:d.t.slice(),q:(d.q||[]).slice(),done:d.done.slice()};});
+  ok('#3396 back from the shelf after 5+ s goes home and keeps the story step open',b2.home&&b2.t[0]==='story-0'&&!b2.q.length&&b2.done.every(x=>x===0),JSON.stringify(b2));
+  // a story he picks himself (the building list, "something else": chosen) still opens that story directly
+  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;window.__o=0;T.S().daily={d:O.today(),t:[window.__nx3396],done:[0],claimed:0,ch:'plan',cr:[]};O.showMap();T.pathFirst('story-6');});await sleep(400);
+  ok('#3396 a story picked from "something else" opens that story at once (no shelf)',await p.evaluate(()=>!!document.querySelector('#sTal .stgo')&&!document.querySelector('#sTal .acts .actc')),'');
+  await p.evaluate(()=>{Date.now=window.__r0;document.getElementById('ov').hidden=true;window.OREN.showMap();});}
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;T.S().daily={d:O.today(),t:[window.__started[0],window.__started[1]],done:[0,0],claimed:0,ch:'plan',cr:[]};O.showMap();});
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);await p.click('#btnBack');await sleep(300);
  ok('#388 the back button in a mission still goes home (step not done)',await p.evaluate(()=>!document.querySelector('#sHome').hidden&&window.TAL.S().daily.done[0]===0));
