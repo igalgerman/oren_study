@@ -160,6 +160,18 @@ async function collect() {
   console.log('sentences', L.length, 'chars', L.reduce((a, x) => a + txt(x).length, 0), '→', LIST); return L;
 }
 
+/* #3903 a stop on the monthly voice cap must not end green: the FIRST stop of a month fails the step (exit 3), writes an ::error
+   annotation + the job summary, and remembers the month in state.json (saved on every run, restored by the workflow's cache);
+   later runs the same month stay green (one alarm per month). voicemissing.js (the report step after pregen) reads st.capMonth into the
+   'voice-missing' commit status, which the dashboard and the night report show. No cap = nothing here runs. */
+const capAlarm = (st, save, used, cap) => {
+  const month = new Date().toISOString().slice(0, 7); if (st.capMonth === month) { save(); return; }
+  st.capMonth = month; save();
+  const msg = `monthly voice cap reached (${used}/${cap}): new sentences have NO sound until the cap is raised (TTS_CAP, #3870) or the month turns`;
+  console.log('::error title=Voice pregen stopped on the monthly cap::' + msg); process.exitCode = 3;
+  if (process.env.GITHUB_STEP_SUMMARY) try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Voice pregen: ALARM\n${msg}\n`); } catch (e) {}
+};
+
 /* #815 an empty cache (the first run in a new repo: Actions caches do not move between repos) checks every sentence with the
    site; a sentence already stored there answers 'hit' = done, no recording, no daily count, no wait */
 async function upload(L) {
@@ -182,7 +194,7 @@ async function upload(L) {
     made += n; st.newToday += n; used = j.used; i += BATCH; save();
     const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x));
     console.log(`${Math.min(i, todo.length)}/${todo.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${j.cap}${bad.length ? ' · problems: ' + bad.join(',') : ''}`);
-    if (bad.includes('cap')) { console.log('monthly cap reached; stopping.'); return; }
+    if (bad.includes('cap')) { console.log('monthly cap reached; stopping.'); capAlarm(st, save, used, j.cap); return; }
     if (n || bad.length) await sleep(Math.ceil((n + bad.length) * 60000 / PER_MIN));   // ≤15 Google requests a minute
   }
   console.log(`done: all ${L.length} sentences exist. new now ${made} (${chars} chars), new today ${st.newToday}.`);
