@@ -1,4 +1,4 @@
-"""#3675 review severity part 2: ONE machine-read 1-5 rubric for the reviewer and the approver, a security exception with a second reviewer,
+"""#3675 review severity part 2 (+ #3676 part 3: machine-checked evidence, see the end of this file): ONE machine-read 1-5 rubric for the reviewer and the approver, a security exception with a second reviewer,
 levels 3-5 never get a round of their own, bounded follow-ups, a frozen review scope from round 2 and fingerprinted repeat findings.
 Plain pure functions, no model, never raise on a bad comment. Wiring: runner.review_colours / severity_round / post_followup, remote.verdict_from,
 approver.prompt + approval_state, rereview.RULES. Test: tools/runner/test_severity.py.
@@ -6,13 +6,15 @@ approver.prompt + approval_state, rereview.RULES. Test: tools/runner/test_severi
 The rubric (one for both gates): 1 must-fix, 2 high, 3 medium, 4 low, 5 cosmetic. Only 1-2 block.
 A finding is ONE line in the review comment:
     FINDING: <1-5> [<kind>] @<file:line> <text> [input: <x> effect: <y>] [evidence: <z>] [test: <t>]
-kind = code (default) | security | data-loss | secrets | migration."""
+kind = code (default) | security | data-loss | secrets | migration | acceptance (#3676: an unmet Acceptance point).
+A level 1-2 finding may carry `repro: <command>` (#3676): a test of the repo that must FAIL on the PR head."""
 import hashlib, json, os, re
 from pathlib import Path
 
 LEVELS = {1: "must-fix", 2: "high", 3: "medium", 4: "low", 5: "cosmetic"}
 BLOCKING = (1, 2)
 SECURITY_KINDS = ("security", "data-loss", "secrets", "migration")
+ACCEPTANCE = "acceptance"
 FOLLOWUP_LIMIT = 20                       # open follow-up issues; above it levels 4-5 are only logged on the PR (config key followup_limit)
 FOLLOWUP_LABEL = "followup"
 FOLLOWUP_TITLE = "Follow-up from PR #"
@@ -20,18 +22,21 @@ FP_TOKEN = re.compile(r"\bfp:([0-9a-f]{8})\b")
 
 RUBRIC_TEXT = (
     "ONE severity rubric (#3675), machine-read: every finding is ONE line `FINDING: <1-5> [<kind>] @<file:line> <text>` with 1 = must-fix, 2 = high, 3 = medium, 4 = low, "
-    "5 = cosmetic; kind = code (default), security, data-loss, secrets or migration. Only levels 1 and 2 block (`VERDICT: FIX`); 3-5 never block, never cause a REJECT "
+    "5 = cosmetic; kind = code (default), security, data-loss, secrets, migration or acceptance. Only levels 1 and 2 block (`VERDICT: FIX`); 3-5 never block, never cause a REJECT "
     "and never get a fix round of their own (the runner files them as one follow-up). A security, data-loss, secrets or irreversible-migration finding at level 1-2 blocks "
     "WITHOUT a test only when it states a concrete path in its own text: `@file:line`, `input: <what goes in>` and `effect: <what happens>`; without that path it needs a failing test "
     "(`test: <name>`) or it counts as level 3. A second reviewer then confirms or downgrades it in one run. The `VERDICT:` line must agree with the findings "
-    "(any level 1-2 finding = FIX with those points; none = PASS or PASS-NOTES with the 3-5 notes).")
+    "(any level 1-2 finding = FIX with those points; none = PASS or PASS-NOTES with the 3-5 notes). "
+    "Machine-checked evidence (#3676): a level 1-2 finding blocks only when it ends with `repro: <path>`, the path of ONE test file of the repo (a python tool test tools/<dir>/test_<name>.py "
+    "or a game node test oren2/tests/<name>.test.js, nothing else) that fails on the PR head; the runner runs it there: it fails = confirmed, it passes or cannot run = the finding drops to level 3. An unmet Acceptance point is `[acceptance] @file:line` "
+    "(the line where it is unmet); without a file and line it is not accepted and counts as level 3.")
 
 _FIND = re.compile(r"^\s*(?:[-*•]\s*)?FINDING:\s*([1-5])\b\s*(?:\[([a-z-]+)\])?\s*(?:@(\S+?:\d+(?:-\d+)?))?\s*(.*)$", re.I)
 _PATH = re.compile(r"\S+:\d+")
 
 def _norm(text):
     """The words of a finding without line numbers, digits and case, so the same point worded the same way after a fix matches."""
-    t = re.sub(r"\b(input|effect|evidence|test)\s*:.*$", "", text or "", flags=re.I)
+    t = re.sub(r"\b(input|effect|evidence|test|repro)\s*:.*$", "", text or "", flags=re.I)
     return " ".join(re.sub(r"[^a-z֐-׿ ]+", " ", t.lower()).split())
 
 def fingerprint(f):
@@ -40,7 +45,7 @@ def fingerprint(f):
     return hashlib.sha1(f"{file}|{f.get('kind') or 'code'}|{_norm(f.get('text'))}".encode("utf-8")).hexdigest()[:8]
 
 def _field(text, name):
-    m = re.search(rf"\b{name}\s*:\s*(.+?)(?=\s+\b(?:input|effect|evidence|test)\s*:|$)", text or "", re.I)
+    m = re.search(rf"\b{name}\s*:\s*(.+?)(?=\s+\b(?:input|effect|evidence|test|repro)\s*:|$)", text or "", re.I)
     return m.group(1).strip() if m else ""
 
 def parse_findings(text):
@@ -51,8 +56,8 @@ def parse_findings(text):
         if not m: continue
         kind = (m.group(2) or "code").lower()
         body = m.group(4).strip()
-        f = {"level": int(m.group(1)), "kind": kind if kind in ("code",) + SECURITY_KINDS else "code", "where": m.group(3) or "", "text": body,
-             "input": _field(body, "input"), "effect": _field(body, "effect"), "evidence": _field(body, "evidence"), "test": _field(body, "test")}
+        f = {"level": int(m.group(1)), "kind": kind if kind in ("code", ACCEPTANCE) + SECURITY_KINDS else "code", "where": m.group(3) or "", "text": body,
+             "input": _field(body, "input"), "effect": _field(body, "effect"), "evidence": _field(body, "evidence"), "test": _field(body, "test"), "repro": _field(body, "repro")}
         f["fp"] = fingerprint(f)
         out.append(f)
     return out
@@ -67,8 +72,10 @@ def security_exception(f):
 
 def effective(f):
     """The finding as the gate sees it: a security-kind 1-2 with neither a concrete path nor a test counts as level 3 (a note, never a block)."""
-    if f["kind"] in SECURITY_KINDS and f["level"] in BLOCKING and not concrete_path(f) and not f.get("test"):
+    if f["kind"] in SECURITY_KINDS and f["level"] in BLOCKING and not concrete_path(f) and not f.get("test") and not f.get("repro"):
         return {**f, "level": 3, "downgraded": "security finding without a concrete path or a test"}
+    if f["kind"] == ACCEPTANCE and f["level"] in BLOCKING and not _PATH.fullmatch(f.get("where") or ""):
+        return {**f, "level": 3, "downgraded": "unmet Acceptance without a file and line (#3676)"}
     return f
 
 def blockers(findings, second=None):
@@ -266,3 +273,75 @@ def save_state(n, st, runs=None):
     try:
         f = _state_path(n, runs); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
+
+# ---------- #3676 part 3: machine-checked evidence, cheap gates first
+MAX_REPROS = 5                  # repro runs per review round (each is one test of the repo on the PR head)
+REPRO_TIMEOUT_S = 600
+_REPRO_PY = re.compile(r"^python3 (tools(?:/[\w.-]+)*/test_[\w.-]+\.py)$")
+_REPRO_JS = re.compile(r"^node (oren2/tests(?:/[\w.-]+)*/[\w.-]+\.test\.js)$")   # game-tree-ok: the test folder name is matched, nothing is read
+
+def repro_argv(f):
+    """The argv of a finding's repro, or None. The text comes from a review comment, so ONLY one test file of the repo runs (a python tool test under tools/, a game
+    node test), with no shell, no arguments and no `..`; anything else is no repro."""
+    cmd = " ".join(((f.get("repro") or f.get("test") or "")).split())
+    if cmd.startswith("tools/"): cmd = "python3 " + cmd                     # the bare path of a test file is the short form
+    elif cmd.startswith("oren2/tests/"): cmd = "node " + cmd                 # game-tree-ok: the test folder name is matched, nothing is read
+    m = _REPRO_PY.match(cmd) or _REPRO_JS.match(cmd)
+    if not m or ".." in m.group(1).split("/"): return None
+    return cmd.split(" ")
+
+def needs_repro(f):
+    """A level 1-2 blocker needs a failing repro on the PR head, except the security exception (it states a concrete path) and an unmet Acceptance point
+    (its file:line is its evidence)."""
+    e = effective(f)
+    if e["level"] not in BLOCKING or security_exception(e): return False
+    return not (e["kind"] == ACCEPTANCE and _PATH.fullmatch(e.get("where") or ""))
+
+def run_repros(findings, run):
+    """Run the repro of every finding that needs one (at most MAX_REPROS distinct ones) -> {fp: 'fail' | 'pass' | 'error'}. run(argv) -> exit code, or None when it
+    timed out / could not start. A finding with no allowed repro is not run (apply_repro reads it as 'none'); the ones past the cap are not run either."""
+    out = {}
+    for f in findings or []:
+        e = effective(f)
+        if e["fp"] in out or not needs_repro(e): continue
+        argv = repro_argv(e)
+        if argv is None or len(out) >= MAX_REPROS: continue
+        try: rc = run(argv)
+        except Exception: rc = None
+        out[e["fp"]] = "error" if rc is None else "pass" if rc == 0 else "fail"
+    return out
+
+def apply_repro(findings, results):
+    """The findings as the gate sees them after the repro runs (results = run_repros()). A level 1-2 blocker that needs a repro stays only when its repro FAILED on the
+    PR head (confirmed); it passes, cannot run or is missing -> level 3. Everything else is as `effective` says."""
+    out = []
+    for f in findings or []:
+        e = effective(f)
+        if e["level"] in BLOCKING and needs_repro(e):
+            r = (results or {}).get(e["fp"], "none")
+            e = {**e, "confirmed": True} if r == "fail" else {**e, "level": 3, "downgraded": "repro " + ("passes on the PR head" if r == "pass" else "did not run" if r == "error" else "missing") + " (#3676)"}
+        out.append(e)
+    return out
+
+def resync_scope(touched, merge_files):
+    """After main was merged into the branch: of the files the merge brought, only those the PR itself touched are re-reviewed (`touched` = changed_lines of the delta)."""
+    return sorted(set(touched or ()) & set(merge_files or ()))
+
+def flaky_split(before, after):
+    """-> (flaky, real): of the checks that failed at first, those green after ONE rerun are flaky (quarantined, no fix round); those red again are real."""
+    return [c for c in before if c not in after], [c for c in before if c in after]
+
+def rerun_probe(before, rerun, stamp, read, sleep, max_wait_s=1800, step_s=60):
+    """Rerun the failed checks ONCE and judge them -> {flaky, real}. stamp() = id of the failed run (changes when the rerun starts: the old red is shown for a while),
+    read() -> (pending, failed names); rerun() False = refused. Not finished in time, or refused = real (the worker gets it as before)."""
+    old = stamp()
+    if rerun() is False: return {"flaky": [], "real": list(before)}
+    waited = 0
+    while waited < max_wait_s:
+        sleep(step_s); waited += step_s
+        if stamp() == old: continue
+        pending, failed = read()
+        if pending: continue
+        flaky, real = flaky_split(before, failed)
+        return {"flaky": flaky, "real": real}
+    return {"flaky": [], "real": list(before)}
