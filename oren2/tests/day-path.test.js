@@ -590,7 +590,8 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   // pick one (not the step's own story): one tap starts it, finishing it counts the step, continue goes on to the next path mission
   await p.evaluate(()=>document.querySelector('#sTal .acts .actc[data-act="story-3"]').click());await sleep(300);
   ok('#3396 one tap on a story starts reading it',await p.evaluate(()=>!!document.querySelector('#sTal .stgo')),'');
-  await answerStory();await p.evaluate(()=>{const b=document.querySelector('#ov .bigbtn:not(.plain)');if(b)b.click();});await sleep(700);
+  await answerStory();await p.evaluate(()=>{const b=document.querySelector('#ov .bigbtn:not(.plain)');if(b)b.click();});await sleep(600);
+  await p.evaluate(()=>{const c=document.querySelector('#sTal .two .dcard[data-act="nx:'+window.__nx3396+'"]');if(c&&c.offsetParent)c.click();});await sleep(500);/* #678 two big pictures after a mission: the path mission is one of them */
   const f1=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t.slice(),done:d.done.slice(),st:window.__st3396,nx:window.__nx3396,list:document.querySelectorAll('#sTal .acts .actc').length>=20};});
   ok('#3396 finishing the picked story counts the step as done (the story the kid read is on the path) and continue starts the next path mission, not the list',f1.t[0]==='story-3'&&f1.done[0]===1&&f1.done[1]===0&&f1.t.length===2&&f1.st===1&&!f1.list,JSON.stringify(f1));
   // the picked story is already another open step of the path: the two swap, the day does not hold it twice
