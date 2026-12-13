@@ -16,6 +16,10 @@ tmp = Path(tempfile.mkdtemp())
 A.LAST, A.STATE = tmp / "ai_observer.last", tmp / "ai_observer.state.json"
 A.lock_text = lambda: "merge lock: free"
 OQ.STATE = tmp / "owner_q.json"
+import observer_streak as _S
+class _NoGh:   # #3759: the streak never reaches a real gh in these tests
+    def __getattr__(s, n): return lambda *a, **k: (False if n == 'declined' else 0)
+A.STREAK_IO = _NoGh()
 R.CFG["ai_observer_where"] = "local"     # the local (headless) mode first; #289's cloud relay is tested at the end
 
 class FakeClaude:

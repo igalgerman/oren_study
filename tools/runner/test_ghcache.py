@@ -198,6 +198,43 @@ G.refresh(fake_gh, now=NOW + 60)                                # restore for th
 G.STALE_LOG.write_text("", encoding="utf-8")
 print("ok #1106 stale/missing status file detected and reported")
 
+# ---------- #3824: a GitHub 5xx answer is tried again; all tries fail = old cache stays, one short error line ----------
+HTML502 = "<html>\n<head><title>502 Bad Gateway</title></head>\n<body>" + "x" * 3000 + "</body></html>"
+assert G.server_error("gh: HTTP 502") and G.server_error(HTML502) and G.server_error("HTTP 503: Service Unavailable")
+assert not G.server_error("HTTP 404: Not Found") and not G.server_error('{"data": {}}') and not G.server_error("API rate limit exceeded")
+_rec, _old_sleep = [], G._sleep
+G._sleep = _rec.append
+try:
+    G.refresh(fake_gh, now=NOW + 60)
+    _n = []
+    def flaky(cmd):
+        if cmd[:3] == ["gh", "api", "graphql"]:
+            _n.append(1)
+            if len(_n) == 1: return 1, HTML502
+        return fake_gh(cmd)
+    c = G.refresh(flaky, now=NOW + 120)
+    assert len(_n) == 2 and c["ts"] == NOW + 120 and G.load()["ts"] == NOW + 120 and _rec == [2], (len(_n), _rec)
+    _rec.clear(); _n.clear()
+    def down(cmd):
+        if cmd[:3] == ["gh", "api", "graphql"]: _n.append(1); return 1, HTML502
+        return fake_gh(cmd)
+    try: G.refresh(down, now=NOW + 180); raise SystemExit("must raise")
+    except RuntimeError as e: _msg = str(e)
+    assert G.load()["ts"] == NOW + 120, "old cache stays"
+    assert "\n" not in _msg and len(_msg) < 150 and "<html" not in _msg and "502" in _msg, _msg
+    assert len(_n) == len(G.BACKOFF_5XX) + 1 and _rec == list(G.BACKOFF_5XX), "bounded tries and backoff"
+    _rec.clear(); _n.clear()
+    _fake, _old_clock = [1000.0], G._clock
+    G._clock = lambda: _fake[0]
+    G._sleep = lambda w: (_rec.append(w), _fake.__setitem__(0, _fake[0] + w))
+    with G.quick(1):
+        try: G.refresh(down, now=NOW + 240)
+        except RuntimeError: pass
+    assert sum(_rec) <= 1, f"the waits stay within quick(s): {_rec}"
+finally: G._sleep = _old_sleep; G._clock = _old_clock
+G.refresh(fake_gh, now=NOW + 60)                                # restore for the tests below
+print("ok #3824 5xx retried, old cache kept, short error")
+
 # ---------- call(): the one entry point used by runner.run and remote.sh ----------
 raw_calls = []
 def raw(): raw_calls.append(1); return 0, "done"
@@ -1270,3 +1307,28 @@ print("ok #3643 RESOURCE_LIMITS_EXCEEDED answer shape")
 _fc = G._flat({**PRS[0], "comments": {"totalCount": 2, "nodes": [None, {"body": "VERDICT: PASS", "createdAt": "2026-11-26T10:50:00Z", "author": {"login": "o"}}]}})
 assert None not in _fc["comments"] and len(_fc["comments"]) == 1 and _fc.get("comments_cut"), _fc["comments"]
 print("ok #3643 null entry inside comments.nodes")
+
+# #3643 (null in deploys): a null history node, a null status context and a null rollup context never raise
+_dn2 = {"deploys": {"target": {"history": {"nodes": [None, {"oid": "b" * 40, "messageHeadline": "m", "status": {"contexts": [None, {"context": "deploy", "state": "SUCCESS"}]}}, {"oid": "c" * 40, "status": None}]}}}}
+_d2 = G.deploys_of(_dn2); assert [d["oid"][0] for d in _d2] == ["b", "c"] and list(_d2[0]["ctx"]) == ["deploy"], _d2
+_mc = G.main_ci_of({"main": {"target": {"oid": "a" * 40, "statusCheckRollup": {"state": "FAILURE", "contexts": {"nodes": [None, {"name": "t", "conclusion": "FAILURE"}]}}}}}); assert _mc["run"] == "t", _mc
+_nd = G._flat({**PRS[0], "commits": {"nodes": [None, {"commit": {"committedDate": "2026-12-12T00:00:00Z"}}]}}); assert _nd.get("commits") == [{"committedDate": "2026-12-12T00:00:00Z"}], _nd.get("commits")
+_bad = {"data": {"repository": {"open": conn(OPEN), "closed": conn(CLOSED), "prs": conn(PRS), "openPrs": {"totalCount": 1}, "refs": conn(REFS),
+        "deploys": {"target": {"history": {"nodes": [None]}}}}}}
+G.refresh(lambda cmd: (1, json.dumps(_bad)) if cmd[:3] == ["gh", "api", "graphql"] else fake_gh(cmd), now=NOW + 400)
+print("ok #3643 null deploy history and context nodes")
+
+# #3725: the deploy time (status createdAt) and the deploy.yml run conclusions ride in the same refresh
+assert "createdAt" in G._DEPLOYS, G._DEPLOYS
+_dn = {"deploys": {"target": {"history": {"nodes": [{"oid": "a" * 40, "messageHeadline": "m", "status": {"contexts": [{"context": "deploy", "state": "SUCCESS", "description": "deployed", "targetUrl": "https://x/actions/runs/7", "createdAt": "2026-12-12T11:32:00Z"}]}}]}}}}
+assert G.deploys_of(_dn)[0]["ctx"]["deploy"]["at"] == "2026-12-12T11:32:00Z", G.deploys_of(_dn)
+_dr = G.deploy_runs_of({"workflow_runs": [{"id": 9, "status": "completed", "conclusion": "cancelled", "name": "deploy"}, {"id": 8, "status": "completed", "conclusion": "success"}, {"id": "bad"}, None]})
+assert _dr == [{"id": 9, "status": "completed", "conclusion": "cancelled"}, {"id": 8, "status": "completed", "conclusion": "success"}], _dr
+assert G.deploy_runs_of(None) == [] and G.deploy_runs_of({"workflow_runs": None}) == [] and G.deploy_runs_of("x") == []
+_calls = []
+def _fake(cmd): _calls.append(cmd); return (0, json.dumps({"workflow_runs": [{"id": 5, "status": "completed", "conclusion": "success"}]})) if "deploy.yml" in " ".join(cmd) else (1, "")
+_got = G._deploy_runs(_fake, {})
+assert _got[G.REPO] == [{"id": 5, "status": "completed", "conclusion": "success"}] and len(_calls) == len({x for x in (G.REPO, G.GAME) if x}), (_got, _calls)
+_keep = G._deploy_runs(lambda cmd: (1, "boom"), {G.REPO: [{"id": 1, "status": "completed", "conclusion": "success"}]})
+assert _keep[G.REPO][0]["id"] == 1, "a failed read keeps the previous list"
+print("ok #3725 deploy time and deploy.yml run conclusions in the cache")

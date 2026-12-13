@@ -1,0 +1,37 @@
+# #3730 the owner console has its OWN Cloudflare Pages site (project sw-factory) and its own D1 database. This job deploys it, and ONLY when the console changes:
+# a push to main that touches tools/console/** (not its tests) or this file. It is separate from the game deploy (deploy.yml) and never touches the game project.
+# Until the owner script tools/owner_scripts/3730_console_project.py has made the project and the database, tools/console/deploy.py is a green no-op.
+# workflow_dispatch = a manual run (the owner script starts it once, for the first deploy). Needs the repo secret CLOUDFLARE_API_TOKEN and the repo switch DEPLOY_ENABLED=1.
+name: console-deploy
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/console/**'
+      - '!tools/console/tests/**'
+      - '.github/workflows/console-deploy.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: console-deploy
+  cancel-in-progress: false      # a running deploy is never cancelled; GitHub keeps only the newest pending run
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Console worker builds and answers (no game route)
+        run: python3 tools/test_console_worker.py
+      - name: Deploy the console site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+        run: python3 tools/console/deploy.py
