@@ -54,6 +54,18 @@ def rl_error(text):
     except ValueError: return t.startswith(("gh:", "API rate limit", "You have exceeded", "HTTP "))
     return isinstance(v, dict) and rate_limited(str(v.get("message", "")))
 
+def refused(out):
+    """#3834, pure: is `out` a rate-limit refusal? When the answer carries data (a JSON object with `data`, or a list: gh exits 1 on partial GraphQL errors),
+    only its `errors` list and the text after the JSON (the stderr tail) are tested, never the data (an issue body can say 'rate limit').
+    Anything else (a message-only answer, plain text) is tested whole, as before."""
+    t = (out or "").lstrip()
+    try: ans, end = json.JSONDecoder().raw_decode(t)
+    except ValueError: return rate_limited(out)
+    if isinstance(ans, list) or (isinstance(ans, dict) and ans.get("data")):
+        errs = ans.get("errors") if isinstance(ans, dict) else None
+        return rate_limited(json.dumps(errs, ensure_ascii=False) if errs else "") or rate_limited(t[end:])
+    return rate_limited(out)
+
 def observe_gql(data, who="app", now=None):
     """#1247: feed the guard with the `rateLimit{remaining limit resetAt}` of a real GraphQL answer."""
     rl = (data or {}).get("rateLimit") or {}
@@ -237,7 +249,7 @@ def with_retry(once, sleep=None, tries=TRIES, rl=True):
     for k in range(tries):
         rc, out = once()
         if rc == 0 or k == tries - 1: return rc, out
-        if rl and rate_limited(out): w = wait_s(out)
+        if rl and refused(out): w = wait_s(out)
         elif server_error(out):
             w = BACKOFF_5XX[min(n5, len(BACKOFF_5XX) - 1)]; n5 += 1
             left = quick_left()
@@ -1144,7 +1156,7 @@ def cond_run(cmd, plan, who, fn, now=None, caller=None):
                     else: _etag_drop(f)
                     got = (0, body, hs); break
                 _etag_drop(f)
-                if use and rc != 124 and not rate_limited(out): continue      # an error answer to a condition: ask again without it
+                if use and rc != 124 and not refused(out): continue      # an error answer to a condition: ask again without it
                 got = (rc, body if sp else out, hs); break
             else:
                 got = (rc, body if sp else out, hs)
@@ -1222,7 +1234,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
             else: note_call(now, name, caller, endpoint_of(cmd)); rc, out = fn()
             hd = budget.parse_headers(out) if out[:5] == "HTTP/" else None   # #1104: `gh api -i` answers carry the headers
             if hd: budget.observe(name, *hd, now=now)
-            if rc == 0 or not rate_limited(out): break
+            if rc == 0 or not refused(out): break
             mark_limited(name, out, now, res, caller)
             if j + 1 == len(ids) and late and name == "app" and (owner_pct() is None or owner_pct() > OWNER_MIN_PCT) and not is_limited("owner", now, res):
                 ids.append(("owner", late)); late = None
