@@ -6,7 +6,7 @@
 import * as kit from "gpui-kit";
 import * as base from "gpui-base";
 import * as H from "herdr";
-import { layout, visual, nobr, wrapHe, tipText, isTipCached } from "./board.js";
+import { layout, visual, clip, nobr, wrapHe, tipText, isTipCached } from "./board.js";
 const BOARD = "__BOARD_JSON__";
 const BOARD_DIR = BOARD.replace(/[\\/][^\\/]*$/, "");   // the folder that holds only board.json (#3398)
 const UI_KEY = "factory-board.ui";
@@ -98,7 +98,7 @@ export default class FactoryBoard extends View {
       try { b = JSON.parse(await H.readTextFile(BOARD)); } catch { b = null; }
       // #3591: herdr stops a script that runs ~100 ms without giving control back, render() included: everything heavy happens HERE, in slices with an await between
       try { const L = b ? layout(b, Date.now() / 1000, this.uiNow()) : null; await this.warm(L); this.cache = L ? { board: b, state: this.state, L } : null; } catch { this.cache = null; }
-      this.board = b; this.light = {}; this.stuck = {}; this.lite = false;
+      this.board = b; this.light = {}; this.stuck = {};
       this.redraw();
     });
   }
@@ -203,13 +203,13 @@ export default class FactoryBoard extends View {
     // a text wider than its place is broken into lines here (on the logical text), so the right-to-left order holds
     const T = (s, o = {}) => {
       o = { s: 14, ...o };
-      const parts = o.w ? wrapHe(nobr(s), chars(o.w, o.s, o.bold)) : [nobr(s)];
+      const parts = o.w ? wrapHe(nobr(clip(s)), chars(o.w, o.s, o.bold)) : [nobr(clip(s))];   // #3561: cut before the lines are made
       return parts.length === 1 ? line(parts[0], o) : S(vflex(), ["w_full"], ["wrapped"], ...kids(parts.map((x) => line(x, o))));
     };
     // a paragraph of differently styled pieces
     const rich = (segs, w, size = 14) => {
       const lines = [[]]; let used = 0;
-      for (const g of segs.filter((x) => x && x.t)) for (const word of nobr(g.t).split(/\s+/).filter(Boolean)) {
+      for (const g of segs.filter((x) => x && x.t)) for (const word of nobr(clip(g.t)).split(/\s+/).filter(Boolean)) {
         const len = word.length * (g.bold ? 1.08 : 1), max = chars(w, g.s || size, false);
         if (used && used + 1 + len > max) { lines.push([]); used = 0; }
         const cur = lines[lines.length - 1], last = cur[cur.length - 1];
@@ -250,7 +250,7 @@ export default class FactoryBoard extends View {
       const menuBtn = clickable(S(div(), ["flex_none"], ["px", 6], ["rounded", 8], ["text_color", C.dim], ["text_size", 18], ["child", "⋯"]), "factory-menu", () => { this.menu = !this.menu; this.changed(); });
       const bar = row_([["w_full"], ["px", 14], ["py", 10], ["gap", 10], ["items_center"], ["justify_between"], ["border_b_1"], ["border_color", C.line]],
         S(div(), ["flex_none"], ["child", T(L.header.title, { s: 14, bold: true })]), grow(S(div(), ["child", T(fresh_, { s: 12.5, c: C.mute, w: inner - 90, center: true })])), menuBtn);
-      const menu = this.menu ? col_([["w_full"], ["p", 8], ["gap", 2], ["bg", C.card], ["border_b_1"], ["border_color", C.line]], T("מדורים", { s: 13, c: C.mute, bold: true }),
+      const menu = this.menu ? col_([["w_full"], ["p", 8], ["gap", 2], ["bg", C.card], ["border_b_1"], ["border_color", C.line]], T("להציג", { s: 13, c: C.mute, bold: true }),
         ...L.sections.map((s) => clickable(row_([["gap", 8], ["py", 4]], S(div(), ["w", 14], ["child", s.mark || " "]), T(s.title, { s: 13.5, c: s.shown ? C.text : C.dim })), "section-" + s.id, () => this.toggleSection(s.id)))) : null;
       return done(col_([["w_full"]], bar, menu));
     }

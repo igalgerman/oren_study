@@ -1658,4 +1658,19 @@ class Redesign3954(unittest.TestCase):
         who = D.health_who({"health": rows}, mk({}), NOW)
         self.assertEqual(who["usage"]["who"], "אין מטפל רשום"); self.assertIn("#7", who["deploy"]["who"]); self.assertNotIn("this_pc", who)
 
+    def test_day_covers_the_last_24_hours(self):
+        import board_day as D
+        first = D._floor_hour(NOW) - 23 * 3600
+        merged = lambda t, n: {"ts": t, "event": "pr_merged", "task": n, "detail": {"pr": 100 + n}}
+        day = D.day([merged(first - 60, 1), merged(first + 60, 2), merged(NOW - 1, 3)], {}, {}, [], NOW)
+        hours = day["hours"]
+        self.assertEqual(len(hours), 24)
+        self.assertEqual([h["ts"] for h in hours], [first + i * 3600 for i in range(23, -1, -1)], "newest first, one row per hour")
+        self.assertEqual([h["now"] for h in hours], [True] + [False] * 23)
+        self.assertEqual([e["n"] for h in hours for e in h["events"] if e["t"] == "done"], [3, 2], "older than 24 hours is left out")
+        midnight = D._midnight(NOW)
+        self.assertEqual([h["yday"] for h in hours], [h["ts"] < midnight for h in hours])
+        self.assertEqual(day["summary"]["done"], sum(1 for t in (first + 60, NOW - 1) if D._floor_hour(t) >= midnight), "the sums are today only")
+        self.assertIsNone(D.day(None, {}, {}, [], NOW), "no journal: unknown")
+
 if __name__ == "__main__": unittest.main()
