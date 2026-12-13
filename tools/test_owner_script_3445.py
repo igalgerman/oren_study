@@ -135,6 +135,34 @@ rc, o, _ = run(Fake(game_ok=False)); assert rc == 0 and o.count(KEY) == 1 and "c
 rc, o, _ = run(Fake(game_patch_ok=False)); assert rc == 0 and o.count(KEY) == 1 and "NOT removed" in o and "by hand" in o, o
 f = Fake(game=()); rc, o, _ = run(f); assert rc == 0 and f.writes() == [("PATCH", OWN)], o
 
+# ---- after the key was shown: a plain run still retries the game secret; --check lists it while it is pending; Roy's key stays ----
+f = Fake(game_patch_ok=False); rc, o, home = run(f); assert rc == 0 and o.count(KEY) == 1 and "Try again" in o and m.ME in o and f.p[GAME] == {NAME, "OTHER"}, o
+n, d0 = len(f.writes()), f.p[OWN].copy()
+rc, o, _ = run(f, home=home, check=True)
+assert rc == 0 and len(f.writes()) == n and f.disp.n == 0 and "still there" in o and "would back up and remove" in o and "Nothing changed" in o and len(backups(home)) == 1, o
+rc, o, _ = run(f, home=home, key="fk_AGAIN_" + "a" * 30)
+assert rc == 1 and "NOT removed" in o and "fk_AGAIN" not in o and f.disp.n == 0, o
+f.ok[("PATCH", GAME)] = True; del f.log[:], f.sent[:]
+rc, o, _ = run(f, home=home, key="fk_AGAIN_" + "a" * 30)
+assert rc == 0 and f.writes() == [("PATCH", GAME)] and f.p[GAME] == {"OTHER"} and f.p[OWN] == d0 and f.disp.n == 0 and conf(home)["factory_key"] == KEY and m.shown(home).is_file(), o
+assert "is removed" in o and "fk_AGAIN" not in o and KEY not in o and o.index("Backup") < o.index("is removed"), o
+rc, o, _ = run(f, home=home, check=True); assert rc == 1 and "already" in o and "still there" not in o, o
+f.ok[("GET", GAME)] = False; rc, o, _ = run(f, home=home); assert rc == 1 and "could not be read" in o and "Nothing changed" in o, o
+
+# ---- the real probe: the write checks send a body the server can never apply ----
+calls = []
+def fake_http(method, url, headers=None, body=None):
+    calls.append((method, url, body))
+    if url == m.SITE + "/api/console/factory": return 200, {"state": "ok"}
+    return 403, {"error": "forbidden"}
+real, m.http = m.http, fake_http
+home, lines = newhome(), []
+rc = m.main(call=Fake(), dispatch=Dispatch(), gen=lambda: KEY, home=home, conf=home / "console.json", tok="t", wait=0, tries=3, out=lines.append)
+m.http = real
+assert rc == 0, lines
+assert [(u, b) for meth, u, b in calls if meth != "GET"] == [(m.SITE + "/api/console/answer", {}), (m.SITE + "/api/console/cmd", {})], calls
+assert all(u.startswith(m.SITE + "/") for _, u, _ in calls) and m.PROBE_BODY == {}, "only the console site is asked, and the probe body is empty"
+
 # ---- --revoke: delete on the console site, factory_key removed, console deploy ----
 home = newhome(); f = Fake(); run(f, home=home)
 rc, o, _ = run(f, home=home, revoke=True)

@@ -416,7 +416,7 @@
   "title_he": "מפתח קריאה בלבד לרוי לקונסולה באתר החדש sw-factory (FACTORY_READ_KEY)",
   "steps_he": [
    "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3445",
-   "להדביק את המפתח והכתובת sw-factory.pages.dev בהגדרות הכלי של רוי (לא ב-Slack). לבטל: סקריפט 3445 עם --revoke"
+   "להדביק את המפתח והכתובת sw-factory.pages.dev בהגדרות הכלי של רוי (לא ב-Slack ולא בקובץ)"
   ],
   "check": "factory-key-shown",
   "kind": "step"

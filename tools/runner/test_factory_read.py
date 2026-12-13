@@ -67,8 +67,8 @@ seed = seed["items"] if isinstance(seed, dict) and "items" in seed else seed
 t = [x for x in seed if x.get("issue") == 3445]
 assert len(t) == 1 and t[0]["check"] == "factory-key-shown" and t[0]["slug"] == "factory-read-key-3969" and t[0]["kind"] == "step" and len(t[0]["steps_he"]) <= 3, t
 assert all(len(s) <= 200 for s in t[0]["steps_he"]) and "sw-factory.pages.dev" in " ".join(t[0]["steps_he"]), "the console refuses a longer step"
-assert "owner_run.py --only 3445" in t[0]["steps_he"][0] and "--revoke" in " ".join(t[0]["steps_he"]), "first step is the ONE command (#3972), the undo is named"
-assert not any(x in " ".join(t[0]["steps_he"]) for x in ("&&", "--check")), "PowerShell 5.1 rejects a double ampersand; the runner does the check itself"
+assert "owner_run.py --only 3445" in t[0]["steps_he"][0] and "ולא בקובץ" in t[0]["steps_he"][1], "first step is the ONE command (#3972); Roy's key is not to be put in a file"
+assert not any(x in " ".join(t[0]["steps_he"]) for x in ("&&", "--check", "--revoke")), "PowerShell 5.1 rejects a double ampersand; the runner does the check itself; the one command takes no flag (the script prints the revoke line)"
 assert not re.search(r"fk_[A-Za-z0-9_-]{20,}", json.dumps(t, ensure_ascii=False)), "no key in the to-do item"
 
 # ---- 5. the pushed rows carry what Roy asked for
