@@ -35,9 +35,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const id1 = s1.t[0]; await backOnce(id1); const s2 = await st();
   ok('#3182 Back twice: both steps are deferred and neither is in the path', [id0, id1].every(x => !s2.t.includes(x) && s2.q.includes(x)), JSON.stringify(s2));
   // 3. a replay he chose stays: picking the deferred step himself runs it, keeps it, and a quick Back from it is not another deferral
-  const r3 = await p.evaluate(id => { const T = window.TAL, O = window.OREN; window.__off = 0; window.__runs[id] = 0; T.pathFirst(id); const ran = window.__runs[id] | 0; const inPath = T.S().daily.t.includes(id);
-    window.__off = 1000; if (window.__bk[id]) window.__bk[id](); const d = T.S().daily; return { ran, inPath, stays: d.t.includes(id), n: (d.quickN || {})[T.kindOf(id)] | 0 }; }, id0);
-  ok('#3182 a replay he chose runs, is kept in the path, and its quick Back is not a deferral', r3.ran === 1 && r3.inPath && r3.stays && r3.n <= 1, JSON.stringify(r3));
+  const r3 = await p.evaluate(id => { const T = window.TAL, O = window.OREN; const qn0 = ((T.S().daily.quickN || {})[T.kindOf(id)]) | 0; window.__off = 0; window.__runs[id] = 0; T.pathFirst(id); const ran = window.__runs[id] | 0; const inPath = T.S().daily.t.includes(id);
+    window.__off = 1000; if (window.__bk[id]) window.__bk[id](); const d = T.S().daily; return { ran, inPath, stays: d.t.includes(id), n: (d.quickN || {})[T.kindOf(id)] | 0, qn0 }; }, id0);
+  ok('#3182 a replay he chose runs, is kept in the path, and its quick Back is not a deferral', r3.ran === 1 && r3.inPath && r3.stays && r3.n === r3.qn0, JSON.stringify(r3));
   // 4. next day: the deferral is gone, the step is offered again
   const r4 = await p.evaluate(id => { const T = window.TAL, O = window.OREN; const d = T.S().daily; d.d = '2000-01-01'; const nd = T.dailyEnsure(); return { q: (nd.q || []).length, pool: T.pathPool().includes(id), hid: T.kindHidden(id) }; }, id0);
   ok('#3182 next day: the step is offered again (deferral does not carry over)', r4.q === 0 && r4.pool && !r4.hid, JSON.stringify(r4));
