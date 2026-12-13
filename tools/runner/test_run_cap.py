@@ -438,6 +438,29 @@ check(run_cap.refused(3901, [], RUNS, 6).startswith("at the cap"), "#3754: a tas
 run_cap.NOW = time.time
 (RUNS / "stats.jsonl").unlink()
 
+# ---------- #3831: a rolling issue (the canary) must not add up its old runs: end_run and reset set tok_since = now
+T0 = time.time()
+ev3 = []
+for n, t in ((1, 100), (2, 200), (3, 300)): ev3 += [tok(n, t, T0 - 2 * 86400), merged(n, T0 - 86400)]
+ev3 += [tok(653, 500, T0 - 3600), tok(653, 500, T0 - 1800)]                     # two old runs: 1000 together, over the ceiling 600
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev3), encoding="utf-8")
+check("token ceiling" in run_cap.token_block(653, {}, RUNS), "#3831: old runs over the ceiling block the issue before end_run")
+starts.end_run(653, RUNS)
+check(run_cap.token_block(653, starts._read(653, RUNS), RUNS) == "", "#3831: after end_run the old runs are not counted")
+starts.reset(653, RUNS)
+starts._write(653, {"count": 2, "log": []}, RUNS)
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev3), encoding="utf-8")
+starts.reset(653, RUNS)
+check(run_cap.token_block(653, starts._read(653, RUNS), RUNS) == "" and starts.count(653, RUNS) == 0, "#3831: after reset the old runs are not counted and the count is 0")
+check(starts.count(653, RUNS) == 0 and not starts.hit(653, RUNS), "#3831: reset still clears the count and the park")
+# one run over the ceiling inside the run still blocks
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev3 + [tok(653, 700, time.time() + 1)]), encoding="utf-8")
+time_now = time.time()
+run_cap.NOW = lambda: time_now + 5
+check("token ceiling" in run_cap.token_block(653, starts._read(653, RUNS), RUNS), "#3831: a single run over the ceiling is still blocked")
+run_cap.NOW = time.time
+(RUNS / "stats.jsonl").unlink()
+
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok: test_run_cap")

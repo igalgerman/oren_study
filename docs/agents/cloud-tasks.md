@@ -32,13 +32,13 @@ this file from `main`. If this file is not on main: stop at once.
 
 ## PC silence alarm (#866)
 The PC pushes its state to the owner console (D1 `console_state`) at least every 10 min while the factory works, so the newest push time is its beat. The console worker answers
-`GET|POST https://oren-game.pages.dev/api/console/pc-watch` (header `x-console-key` = the console READ key, no body): it reads that beat and returns `{"action":"send"|"back"|"no","age_min":N}`.
+`GET|POST https://oren-game.pages.dev/api/console/pc-watch` (header `x-console-key` = the console WATCH key `CONSOLE_WATCH_KEY`, no body; the READ key gets 403 here, #3503): it reads that beat and returns `{"action":"send"|"back"|"no","age_min":N}`.
 - `send`: the PC pushed nothing for 30 min -> ONE `pcwatch-silent` notice on the console page and one web push per device (the push has no text; the notice says it). Nothing more inside the episode, however long it lasts.
 - `back`: the PC pushed again after a `send` -> ONE `pcwatch-back` notice and one push. Then it is quiet until the next 30 min silence.
 - `no`: fresh beat, no push ever seen yet, or already told. Never an owner question (#899); it only tells him.
 It does not care WHY the PC is silent: off, asleep, restarted and nobody signed in (9 Dec 2026: a Windows Update restart at 01:29, nobody signed in until 13:16), or a dead watchdog.
 The decision is `conPcSilence` in `tools/console/console_part.js` (one pure function, fake clock in `tools/console/tests/api.test.js`); the episode record is the notice row itself, no new table, no new service.
-Any clock outside the PC can call it. A cloud scheduled task calls it as one step with NO key header: the key is a network secret of the cloud environment (host `oren-game.pages.dev`, header `x-console-key`, value = the console READ key; same way as the log key, docs/agents/remote.md) and the proxy adds it. It is never an environment variable.
+Any clock outside the PC can call it. A cloud scheduled task calls it as one step with NO key header: the key is a network secret of the cloud environment (host `oren-game.pages.dev`, header `x-console-key`, value = the console WATCH key (never the read key); same way as the log key, docs/agents/remote.md) and the proxy adds it. It is never an environment variable.
 `curl -s -o /dev/null -w '%{http_code}' -X POST https://oren-game.pages.dev/api/console/pc-watch` prints 200 = checked (the notice, if any, went out by itself), 403 = no key yet: skip silently, post nothing, ask nothing (the owner to-do card is the reminder). Any other code: skip, one line in the run's own notes.
 The AI observer run above does this as its first step; the worst delay between the 30 min silence and the notice is then one observer period (3 h today, `ai_observer_period_h`). A scheduled task cannot run more often than hourly, so 30 min is not reachable with the clocks that exist (#2482 retired the GitHub cron); an hourly task of its own costs paid usage = an owner money item, not decided here.
 Drill (#866 Acceptance 'Live'): once the owner saved the secret (to-do card) and the route is deployed, the first observer run that meets a beat older than 30 min must answer 200 and show the `pcwatch-silent` notice; post the result as one line on #866. A 403 there can also be the proxy refusing the path, not a missing key: the drill is what tells them apart.
@@ -94,16 +94,16 @@ HANDOFF-ORCHESTRATOR:
 (#2434, owner decision 5 Dec: A) NOT a claude.ai scheduled task: a session cannot create one (the API refuses with 401) and the cloud has no play-log key. The watchdog
 (`tools/runner/game_retro.py`, step `game_retro_tick`) starts ONE headless read-only Opus run (effort medium) on the PC at 23:30 Asia/Jerusalem, after the Factory retro.
 The run reads the private play summaries (`python3 tools/playlog.py day <date>`, play-review skill) and the FULL report goes ONLY to the private drop `game-retro-<date>`
-(`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment), readable by the inspector with the Dot read key. No GitHub issue, no Slack with data (play data never goes to GitHub, #786).
-The inspector files the action items as neutral tasks (`tools/file.py`) and tells the owner or Roy only what they need. A failed run is retried every 6 h.
+(`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment), readable by the inspector with the Dot read key; the same report is saved under the private `HOME/reports/` (outside the repo). No GitHub issue for the report itself, no Slack with data (play data never goes to GitHub, #786).
+The report ends with at most 3 closed-form lines `ACTION: <check id> | <area id> | <kind>`; Python (`game_health_file.file_report`, #3305) files each valid line as a neutral task through `tools/file.py` (duplicate check, at most 3 new issues a day shared with the game-health red filer); a line that does not fit the closed lists is dropped and never reaches GitHub; no ACTION line = nothing filed. A failed run is retried every 6 h.
 No report in the drop 26 h after the last report's 23:30 slot (or after the watchdog first saw the step; never while a run is going) = a watchdog alarm `GAME-RETRO-IDLE` to the orchestrator/inspector (never the owner).
 Evidence of a run: the watchdog.log line `game retro <date>: the report is in the private drop game-retro-<date>` and `tools/runner/.runs/game_retro.json` (`last_drop`, `last_date`).
 The weekly game health (#1851) runs the same way, see the next section.
 
 ## Game health weekly
-(#1851, owner decision 5 Dec: A) NOT a claude.ai scheduled task, no GitHub issue. The watchdog (`tools/runner/game_health_weekly.py`, step `game_health_weekly_tick`) starts ONE headless
+(#1851, owner decision 5 Dec: A) NOT a claude.ai scheduled task, no GitHub issue for the report. The watchdog (`tools/runner/game_health_weekly.py`, step `game_health_weekly_tick`) starts ONE headless
 read-only Opus run (effort high, a fresh session) on the PC every Sunday 20:30 Asia/Jerusalem; this section is its prompt (the design is `docs/design/1069-game-health.md` section 9).
-The FULL report goes ONLY to the private drop `game-health-<date>` (`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment) for the inspector. Play data never goes to GitHub (#786).
+The FULL report goes ONLY to the private drop `game-health-<date>` (`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment) and to the private `HOME/reports/` (outside the repo). Play data never goes to GitHub (#786). Its ACTION lines (step 5) are filed by Python (#3305).
 A failed run is retried every 6 h. No report in the drop by Monday 12:00 = ONE alarm `GAME-HEALTH-WEEKLY-MISSING` to the orchestrator/inspector (never the owner, #899); a week with a report sends no 'silent' note.
 Evidence of a run: the watchdog.log line `game health weekly <week>: the report is in the private drop game-health-<date>` and the runner state file `game_health_weekly.json` in `.runs` (`last_drop`, `last_date`).
 You are the WEEKLY GAME-HEALTH VERIFIER of the study game. Read-only: never edit, merge, label, close or open anything. Say 'the kid', never the real name.
@@ -111,12 +111,12 @@ You are the WEEKLY GAME-HEALTH VERIFIER of the study game. Read-only: never edit
 2. For each flag read its raw events (`python3 tools/playlog.py day <date> --all`, the private play log) and answer ONE question per flag: is this a real problem in the game,
    or an artefact (a test device, a parent playing, a sleeping tab)? Answer `confirmed` or `dismissed`.
 3. Your output is the report: English, with details allowed (it goes only to the private drop), and ONE paragraph of Hebrew for the owner with no numbers (the #1172 / #784 shape: findings,
-   recommendation, proposals NOT filed).
+   recommendation).
 4. Include exactly ONE line, on its own line:
    `RESULT: GAME HEALTH <ISO week, e.g. 2026-W49> confirmed: <ids>; dismissed: <ids>`
    Ids only: a check id (`E1`) or `check/area` (`E1/sHome`), separated by `, `; the word `none` for an empty list. Never a number, a percentage, a time, a session id,
    a family id, a word the kid said or a sentence: the PC tells ONLY this line to the orchestrator and flags any line that is not ids only.
-5. Only a confirmed RED flag whose neutral issue does not exist yet is handed to the filer by the inspector or orchestrator by the same ids (`tools/game_health_file.py`), never by free text; the filer drops anything the engine state does not list as red. A confirmed yellow flag stays on the weekly page and is not filed. Nothing else.
+5. Only a confirmed RED flag gets a task: after the RESULT line, at most 3 lines, each on its own line, ids only: `ACTION: <check id> | <area id> | <kind>` (kind from the closed list of `tools/game_health_file.py`; the area id is an id of the game's `universe.json`). Never a number, a sentence or a word of the kid: Python files each valid line as a neutral task (duplicate check, 3 a day shared) and drops any other line. A confirmed yellow flag stays on the weekly page and gets no ACTION line. Nothing else.
 
 ## Report registry (#2435)
 `tools/runner/reports.toml` lists every scheduled report: period, producer proof (issue title or file + age), the consumer (owner of the action) and the consumer proof (issue closed, answer lines, or a read marker). The watchdog step `report_registry_tick` checks both; a miss = ONE alarm per report and period through `alerts.raise_alarm` (orchestrator / inspector; a watchdog finding never becomes an owner question), never Telegram. `pending = "#n"` lists a report whose job is not built yet (`game_health_weekly`, #1851: PC-side runner job per the owner decision of 5 Dec); the PC-side jobs write `last_drop` into their `.runs/*.json`. After acting on a marker report the consumer runs `python3 tools/runner/report_registry.py read <name>`. A new scheduled report gets its block in the same PR. Generalizes `GAME-RETRO-IDLE` / `GAME-RETRO-ANSWERS`.
@@ -126,3 +126,6 @@ File issues, PRs and questions with `python3 tools/file.py issue|pr|question` (t
 
 ## Usage review (#1483)
 Started by the watchdog (`tools/runner/usage_review.py`, no scheduled task to create): ONE Opus-medium cloud agent, first run 2026-12-03 09:00, then every 7 days (config `usage_review*`). The agent files at most one owner question with `tools/file.py question` (Hebrew), opens the issue `Usage review <date>` with `tools/file.py issue` (label P2; SUMMARY lines, one COST line, at most one `QUESTION: #n`) and posts a plain-Hebrew owner report comment (#784). The watchdog relays the summary once and sends the report to the inspector. No issue 6 h after a launch = a watchdog alarm (#844) and ONE retry launch; after that only an alarm until the next run. Files nothing else without the owner's yes.
+
+## Console push keys (#3424)
+Adding a web-push subscription (`POST /api/console/push-subscribe`) takes its OWN door: the owner's login session (his phone) or the dedicated `CONSOLE_SUBSCRIBE_KEY` (header `x-console-key`, a Pages secret of the console site; the owner makes it with `tools/owner_scripts/3424_console_subscribe_key.py`, never printed). The console READ key is refused. A push goes to at most 20 subscriptions: the owner's session ones first (newest first), key-made ones after, so junk can never push him out of the limit. Test: `tools/console/tests/api.test.js` ('push #3424'), `tools/test_owner_script_3424.py`.
