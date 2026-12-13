@@ -290,17 +290,19 @@ function vary(seq,st,more){const out=[],left=st.slice();let extra=null;
 /* #3127 a step he backs out of within QUICK_BACK_MS counts as not now: it moves to the end of today's path; after two such quick backs of one kind, that kind is not offered by the path again today */
 const QUICK_BACK_MS=5000;
 const kindHidden=id=>{const c=S().daily;return !!(c&&c.d===today()&&(c.quickKinds||[]).includes(kindOf(id)));};
+/* step i of the path is swapped for one of alt that fits, or dropped when alt is empty */
+const swapOut=(dd,i,alt)=>{if(alt.length)dd.t[i]=fitPick(dd.t.slice(0,i),alt);else{dd.t.splice(i,1);dd.done.splice(i,1);}};
 function quickBack(id,ms){const dd=dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||ms>=QUICK_BACK_MS)return false;
   if(/:/.test(id)){dd.t.push(dd.t.splice(j,1)[0]);dd.done.push(dd.done.splice(j,1)[0]);return true;}/* a parent step (rw:, tog:, ask:) only moves to the end: never counted, never hidden, never swapped against a mission (twoNext rule) */
   const k=kindOf(id);dd.quickN=dd.quickN||{};dd.quickN[k]=(dd.quickN[k]|0)+1;
   if(dd.quickN[k]>=2){dd.quickKinds=dd.quickKinds||[];if(!dd.quickKinds.includes(k))dd.quickKinds.push(k);dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
     /* every open step of the hidden kind goes, not only this one (a second story already in the path is swapped too) */
     for(let i=dd.t.length-1;i>=0;i--){if(dd.done[i]||kindOf(dd.t[i])!==k||/:/.test(dd.t[i]))continue;if(dd.t[i]!==id&&!dd.q.includes(dd.t[i]))dd.q.push(dd.t[i]);
-      const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[i]=fitPick(dd.t.slice(0,i),alt);else{dd.t.splice(i,1);dd.done.splice(i,1);}}}
+      const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));swapOut(dd,i,alt);}}
   else if(id==='math'){dd.t.push(dd.t.splice(j,1)[0]);dd.done.push(dd.done.splice(j,1)[0]);}/* the journey's own math step is no mission: it only moves to the end (#3127) */
   else{/* #3182 one quick Back = a deferral: the step leaves today's path (another step takes its place) and joins q, so nothing offers it again today; a replay he picks himself (chosen) never gets here */
     dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
-    const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x)&&!kindHidden(x));if(alt.length)dd.t[j]=fitPick(dd.t.slice(0,j),alt);else{dd.t.splice(j,1);dd.done.splice(j,1);}}
+    const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x)&&!kindHidden(x));swapOut(dd,j,alt);}
   return true;}
 /* #2214 a swap (left fast, limit hit, parent plan slot) takes a never-played mission before a finished one (like the path engine, #1601); only finished ones left: one of them */
 const fitPick=(seq,pool)=>{const tl=S().tl||{},fresh=pool.filter(x=>!((tl[x]||{}).n|0)),ff=fresh.filter(x=>fits(seq,x));if(ff.length)return pick(ff);/* the variety rule (#358) still goes before "new" */const f=pool.filter(x=>fits(seq,x));return pick(f.length?f:fresh.length?fresh:pool);};
