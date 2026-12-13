@@ -1,3 +1,4 @@
+// clock-ok: (#2661) the month the counter uses is read from the same real clock the worker reads; the month-boundary check freezes its own fixed dates
 // #3870 the voice hard block: every Google text-to-speech call is counted, reserved atomically BEFORE the call, in the length actually sent,
 // fails closed, follows Google's billing month (Pacific time), and the stop stays below the free-tier maximum.
 // Worker bundle + a real SQLite as the fake D1 (it yields between steps, so a read-then-write race would show) + a fake Google. No browser.
