@@ -21,6 +21,7 @@ EVERY_S = 300
 REQUEST_TTL_S = 15 * 60
 REMIND_S = 4 * 3600
 MAX_ROUNDS, MAX_DAY = 3, 6
+FLOOR = 1                  # #3289: governor_floor; HELD / EXPLAINED requests are never below it
 NIGHT = (23, 7)            # Israel hours with no phone push
 
 GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET")
@@ -63,6 +64,7 @@ def apply_cap(gv, runs=None, now=None):
         gv = dict(gv); lanes = int(gv.get("lanes") or 0)
         if gv.get("stop"): return gv
         cap = governor_cap(runs, now)
+        if cap is not None: cap = max(cap, FLOOR)       # #3289: a gap-check request never goes below the floor of 1 (0 is only the pace brake or the safety stop, both already in gv)
         gv["gap_uncapped"] = lanes
         if cap is None or cap >= lanes: return gv
         st = load(runs)
@@ -128,7 +130,7 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
             log("gap check: HELD ended (" + ("manual clear" if cleared else "reasons changed" if key != st.get("codes") else "a worker started") + ")")
             st.update(mode="OK", streak=1, request=None, codes=[], rounds=0, reminded=False, alerted_at=None)
             save(runs, st); return st
-        st["request"] = st["held_running"]
+        st["request"] = max(int(st["held_running"]), FLOOR)
         if not st.get("reminded") and now - float(st.get("alerted_at") or now) >= REMIND_S:
             st["reminded"] = True; alert(f"Gap check: still HELD after {int((now - st['alerted_at']) // 3600)} h [{', '.join(key)}]: {_why(ex, s)}. Nothing was fixed; the governor request stays at the running count.", not is_night(now))
         save(runs, st); return st
@@ -139,7 +141,7 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
     if key != st.get("codes"): st = _fresh_incident(st, key, now)
     if not ex["bad"]:
         if st.get("logged") != key: log(f"gap check EXPLAINED: gap {g}, running {s.get('running')}, {_why(ex, s)}"); st["logged"] = key
-        st.update(mode="EXPLAINED", request=int(s.get("running") or 0)); save(runs, st); return st
+        st.update(mode="EXPLAINED", request=max(int(s.get("running") or 0), FLOOR)); save(runs, st); return st
     st["logged"] = None
     todo = [REMEDIES[c] for c in key if c in REMEDIES]
     if todo and st["rounds"] < MAX_ROUNDS and st["day_rounds"] < MAX_DAY:
@@ -158,7 +160,7 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
         else: log(f"gap check: remedy did not fix it yet (round {st['rounds']}/{MAX_ROUNDS})")
         save(runs, st); return st
     why = "no remedy exists for it" if not todo else "3 remedy rounds did not fix it" if st["rounds"] >= MAX_ROUNDS else "the 6 remedies of the day are used"
-    st.update(mode="HELD", held_running=int(s.get("running") or 0), request=int(s.get("running") or 0), alerted_at=now, reminded=False)
+    st.update(mode="HELD", held_running=int(s.get("running") or 0), request=max(int(s.get("running") or 0), FLOOR), alerted_at=now, reminded=False)
     alert(f"Gap check HELD [{', '.join(key)}]: {_why(ex, s)}; {why}. The governor request is held at the running count ({st['request']}) until the reasons change, a worker starts or you clear it (python3 tools/runner/gap_check.py clear).", not is_night(now))
     log(f"gap check HELD: {', '.join(key)} ({why})")
     save(runs, st); return st
@@ -211,7 +213,7 @@ def collect(R, now=None, runs=None):
     try: pause = R.pause_why(R.refusal_state(), now)
     except Exception: pass
     g = {"gh_read_failed": ghcache.freshness(now, max_age=600)[0] != "ok", "usage_read_failed": usage_age is None or usage_age > 7200,
-         "poller_dead": bool(wanted and tasks) and not lanes.primary_alive(runs, R.pid_alive), "start_crash": crash,
+         "poller_dead": bool(wanted and tasks) and bool(lanes.queued(runs)) and not lanes.primary_alive(runs, R.pid_alive), "start_crash": crash,
          "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop"))}
     return {"wanted": wanted, "startable": len(tasks), "running": running, "tasks": tasks, "global": g}
 
