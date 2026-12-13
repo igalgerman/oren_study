@@ -174,4 +174,25 @@ for k in range(7):
 assert len(seen_prs) == 20, f"mergegap_tick starves Tier R PRs: only {len(seen_prs)} of 20 were looked at in 7 passes"
 print("ok mergegap_tick: all 20 Tier R PRs looked at within 7 passes")
 R.run = real_run; os.environ["OREN_TEST"] = real_test
+# #3632 sos_tick: besides gh it ran `git ls-remote` + `git fetch` (60 s each, network) on EVERY pass. Now the branch heads are kept 5 min and the git network calls end at 20 s.
+git_calls = []
+def fake_git(args, timeout=60):
+    git_calls.append((args[0], timeout))
+    if args[0] == "ls-remote": return 0, "%040x\trefs/heads/lane/7\n" % 7
+    if args[0] == "cat-file": return 1, ""
+    return 0, ""
+_g0 = R.remote.git_run; R.remote.git_run = fake_git
+R.run = fake_run2; R.gh = lambda *a, **k: fake_run2(["gh", *a]); W._gh_read = lambda *a: fake_run2(["gh", *a]); os.environ.pop("OREN_TEST", None)
+try:
+    W._sos_git.update(at=0.0, heads=None)
+    for k in range(3):       # three passes inside the 5 min
+        W._pr_snap_reset(); W._in_tick["on"] = True
+        try: W._bulk_refuse([iss(i) for i in range(1, 41)])      # the part of sos_tick that reads branches (sos_tick itself stops early with no lane view)
+        except Exception as e: print(f"  note: sos_tick raised {e!r:.100}")
+        finally: W._in_tick["on"] = False
+    net = [c for c in git_calls if c[0] in ("ls-remote", "fetch")]
+    assert len([c for c in net if c[0] == "ls-remote"]) <= 1 and len([c for c in net if c[0] == "fetch"]) <= 1, f"sos_tick: git network calls in 3 passes: {net}"
+    assert net and all(t <= 20 for _, t in net), f"sos_tick: a git network call may wait over 20 s: {net}"
+    print(f"ok sos_tick: {len(net)} git network call(s) in 3 passes, each <= 20 s")
+finally: R.remote.git_run = _g0; R.run = real_run; os.environ["OREN_TEST"] = real_test
 print("OK")
