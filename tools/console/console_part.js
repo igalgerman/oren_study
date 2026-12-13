@@ -1,9 +1,9 @@
 /* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
    CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door.
-   #866 exception, on purpose: /api/console/pc-watch takes the READ key and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
+   #866 exception, on purpose: /api/console/pc-watch takes only its own CONSOLE_WATCH_KEY (#3503: the READ key gets 403 there) and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
 /* #3401 an update is owner-facing unless it is an agent alarm (the alarm push line, ALARM / NEEDS-ATTENTION / WATCHDOG lines): the agents handle those, they live in the journal and in the panel's one folded line */
 const CON_AGENT_NOTICE=/^\s*(?:\u26a0\ufe0f?\s*\u05d4\u05ea\u05e8\u05d0\u05d4|ALARM\b|NEEDS-ATTENTION\b|WATCHDOG\b)/;
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS push_subs_key(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
 /* #3732 sign in with Google, the owner's account only. The worker runs the server-side OAuth code flow (state + PKCE in a short cookie), checks Google's ID token itself
@@ -102,7 +102,7 @@ async function consoleApi(req,env,u){
  if(!conDbs.has(env.DB)){if(env.DB.exec)await env.DB.exec(CON_SQL);conDbs.add(env.DB);}
  if(u.pathname.startsWith('/api/console/auth/'))return conLogin(req,env,u);/* #3732 sign in with Google */
  const p=u.pathname,get=req.method==='GET',post=req.method==='POST';
- let o={};if(post){try{o=JSON.parse(await req.text());if(!o||typeof o!=='object'||Array.isArray(o))throw 0;}catch(e){return J({error:'bad request'},400);}}
+ let o={};if(post){try{const raw=await req.text();o=raw.trim()===''?{}:JSON.parse(raw);if(!o||typeof o!=='object'||Array.isArray(o))throw 0;}catch(e){return J({error:'bad request'},400);}}
  if(p==='/api/console/question'||p==='/api/console/notice'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
@@ -118,12 +118,12 @@ async function consoleApi(req,env,u){
   if(o.merge&&Number.isInteger(o.merge.pr)&&/^[0-9a-f]{40}$/.test(o.merge.head||'')){await env.DB.prepare('INSERT OR IGNORE INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)').bind(o.repo,o.key,o.merge.pr,o.merge.head,now).run();await env.DB.prepare('INSERT OR IGNORE INTO merge_card_links(repo,key,link) VALUES(?,?,?)').bind(o.repo,o.key,conLink(o.merge.link)).run();}/* #2869 a merge card: tied to this exact head */
   await conPushNew(env,o.repo,o.key,u.origin);/* #879 one push per NEW question (never for an update, a notice or an answered one) */
   return J({ok:true,created:true});}
- /* #866 the silent-PC tick (see conPcSilence): read key, GET or POST, no body */
+ /* #866 the silent-PC tick (see conPcSilence): its own watch key, GET or POST, no body */
  if(p==='/api/console/pc-watch'){
   if(!(get||post))return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuth(req,env.CONSOLE_WATCH_KEY)))return J({error:'forbidden'},403);
   return conPcWatch(env,u);}
- /* #879 Web Push: the page asks the public key, then stores its browser subscription (read key; the page never holds the push or answer key) */
+ /* #879 Web Push: the page asks the public key, then stores its browser subscription (#3424: login session, never the read key) */
  if(p==='/api/console/vapid-key'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
@@ -135,10 +135,12 @@ async function consoleApi(req,env,u){
   return J({n:((await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subs').first())||{}).n|0});}
  if(p==='/api/console/push-subscribe'){
   if(!post)return J({error:'method'},405);
-  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  /* #3424 its own door: the owner's login session (his phone, table push_subs) or the dedicated CONSOLE_SUBSCRIBE_KEY (a script, table push_subs_key). The read key is refused. */
+  if(!(await conAuthS(req,env,env.CONSOLE_SUBSCRIBE_KEY)))return J({error:'forbidden'},403);
+  const tbl=req.headers.get('x-console-key')?'push_subs_key':'push_subs';
   const k=o.keys||{};
   if(!conStr(o.endpoint,600)||!/^https:\/\/[^\s]+$/.test(o.endpoint)||!conStr(k.p256dh,200)||!conStr(k.auth,100))return J({error:'bad request'},400);
-  await env.DB.prepare('INSERT OR REPLACE INTO push_subs(endpoint,p256dh,auth,at) VALUES(?,?,?,?)').bind(o.endpoint,k.p256dh,k.auth,Date.now()).run();
+  await env.DB.prepare('INSERT OR REPLACE INTO '+tbl+'(endpoint,p256dh,auth,at) VALUES(?,?,?,?)').bind(o.endpoint,k.p256dh,k.auth,Date.now()).run();
   return J({ok:true});}
  if(p==='/api/console/questions'||p==='/api/console/notices'){
   if(!get)return J({error:'method'},405);
@@ -399,10 +401,10 @@ async function conPushNew(env,repo,key,origin){
 async function conPushAll(env,origin){
  try{
   if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
-  const subs=((await env.DB.prepare('SELECT endpoint FROM push_subs LIMIT 20').all()).results)||[];
+  const subs=((await env.DB.prepare('SELECT endpoint FROM (SELECT endpoint,0 AS rk,at FROM push_subs UNION ALL SELECT endpoint,1 AS rk,at FROM push_subs_key) ORDER BY rk,at DESC,endpoint LIMIT 20').all()).results)||[];
   await Promise.all(subs.map(async s=>{try{
    const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'3600',urgency:'normal','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
-   if(r.status===404||r.status===410)await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(s.endpoint).run();
+   if(r.status===404||r.status===410){await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(s.endpoint).run();await env.DB.prepare('DELETE FROM push_subs_key WHERE endpoint=?').bind(s.endpoint).run();}
   }catch(e){}}));
  }catch(e){}}
 /* #866 the silent-PC alarm, run from OUTSIDE the PC. The PC pushes its state here at least every 10 min while it works (console_mirror, EVERY_S), so the newest `console_state.at` is its beat.
