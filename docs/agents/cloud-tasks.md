@@ -65,6 +65,7 @@ Then post ONE comment on the open issue labelled `ai-observer` (create it once i
 label `ai-observer`): at most 5 lines, each exactly
 `OBSERVER: <what is wrong, with #n> -> <the fix, who does it (orchestrator / worker / owner)>`
 or the single line `no problems`. "owner" only when it is truly his decision. Nothing else in that comment, except the runner fallback's first line `<!-- fallback #525 -->` (the fallback marker).
+Skip what a rule already owns (a watchdog, checker or alarm that already reports it). Read the retro `ANSWER <n>: #<issue>` / `ANSWER <n>: declined: <reason>` lines (comments on the retro issues, ORCHESTRATOR.md) and do not report an item again that they answered; a finding that stays unchanged is escalated by `tools/runner/observer_streak.py` (#3759: 3 of the last 4 rounds, a comment on the named item, at most 3 a day), not by repeating it louder.
 
 ## Nightly retro
 Play data never goes to GitHub (#786): post only conclusion lines, no play numbers, answers, minutes or kid words.

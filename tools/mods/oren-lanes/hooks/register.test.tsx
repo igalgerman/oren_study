@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from 'claude-code/testing'
 
 import {
-  finishedRuns, parseBlockers, parseWindows, usageJson, planJson, planReadDue, parseGov, parseConfig, parseEvents, panel, statusLine, laneStep, eta, quietArgv,
+  finishedRuns, parseBlockers, parseWindows, usageJson, rereadAskedMs, refreshAction, withTimeout, STUCK_REFRESH_MS, planJson, planReadDue, parseGov, parseConfig, parseEvents, panel, statusLine, laneStep, eta, quietArgv,
 } from './lanes'
 import type { PanelIn, Pr } from './lanes'
 
@@ -38,7 +38,7 @@ test('usage.json for the governor (#239), governor and config parsing', () => {
   const u = usageJson([{ kind: 'five_hour', percentUsed: 23.4, resetsAt: '2026-11-25T19:00:00Z' }, { kind: 'seven_day', percentUsed: 41, resetsAt: '2026-11-27T07:00:00Z' }], Date.parse('2026-11-25T15:00:00Z'))
   expect(u).toEqual({ five_h_pct: 23.4, five_h_reset: '2026-11-25T19:00:00Z', week_pct: 41, week_reset: '2026-11-27T07:00:00Z',
     buckets: [{ kind: 'five_hour', pct: 23.4, reset: '2026-11-25T19:00:00Z' }, { kind: 'seven_day', pct: 41, reset: '2026-11-27T07:00:00Z' }],
-    read_at: '2026-11-25T15:00:00.000Z', at: '2026-11-25T15:00:00.000Z' })
+    read_at: '2026-11-25T15:00:00.000Z', checked_at: '2026-11-25T15:00:00.000Z', at: '2026-11-25T15:00:00.000Z' })
   expect(usageJson([], 0)).toBe(null)
   expect(parseGov('{"lanes": 4, "stop": false, "projected": 90}')!.lanes).toBe(4)
   expect(parseGov('junk')).toBe(null)
@@ -61,6 +61,24 @@ test('#706 week-only limits are written; read_at moves only on change; a Fable b
   expect(u2.at).toBe('2026-11-28T10:05:00.000Z')
   const u3 = usageJson([{ ...wk[0], percentUsed: 31 }, wk[1]], Date.parse('2026-11-28T10:10:00Z'), u2)!
   expect(u3.read_at).toBe('2026-11-28T10:10:00.000Z')
+  // #3602: checked_at moves on EVERY successful read, also when the numbers did not change (a quiet night): the watchdog judges the reader by it
+  expect(u2.checked_at).toBe('2026-11-28T10:05:00.000Z')
+  expect(usageJson(wk, Date.parse('2026-11-28T14:00:00Z'), u2)!.checked_at).toBe('2026-11-28T14:00:00.000Z')
+})
+
+test('#3602 the reader honours the watchdog usage re-read request and cannot hang', async () => {
+  expect(rereadAskedMs('{"at": 1700000000, "n": 2}')).toBe(1700000000000)
+  expect(rereadAskedMs('')).toBe(0); expect(rereadAskedMs('junk')).toBe(0); expect(rereadAskedMs('{"at": "x"}')).toBe(0)
+  const now = 5_000_000
+  expect(refreshAction(false, 0, now, 0, 0)).toBe('run')
+  expect(refreshAction(true, now - 10_000, now, now - 1, 0)).toBe('skip')                       // a young refresh is left alone, also with a request
+  expect(refreshAction(true, now - STUCK_REFRESH_MS - 1, now, 0, 0)).toBe('skip')               // a long refresh with no request: not touched
+  expect(refreshAction(true, now - STUCK_REFRESH_MS - 1, now, now - 1, 0)).toBe('force')        // stuck + asked: a new refresh starts
+  expect(refreshAction(true, now - STUCK_REFRESH_MS - 1, now, now - 1, now - 1)).toBe('skip')   // the request was already honoured: once
+  expect(await withTimeout(Promise.resolve(7), 50)).toBe(7)
+  let timedOut = false
+  try { await withTimeout(new Promise<number>(() => {}), 20) } catch (e) { timedOut = /timeout/.test(String(e)) }
+  expect(timedOut).toBe(true)
 })
 
 test('#706 plan read keeps only subscriptionType', () => {

@@ -232,6 +232,7 @@ STATE_FILES = {
     "three_repos.json": _three,
     "deploy_go.json": lambda: m("three_repos").deploy_go_line(),   # #3364 (written by tools/split/go_line.py)
     "main_idle.json": _main_idle,
+    "gap_check.json": lambda: (m("gap_check").governor_cap(RUNS, NOW), m("gap_check").apply_cap({"lanes": 3}, RUNS, NOW), m("gap_check").status(RUNS, NOW)),     # #3731
     "pool_wait.json": _pool_wait,
     "wait_checkpoint.json": _waitcp,
     "orch_wakeups.json": lambda: m("wakeups").tick(RUNS / "none.jsonl", True, now=NOW, runs=RUNS),

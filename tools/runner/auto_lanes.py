@@ -39,10 +39,12 @@ def shape_fn(bonus):
         return total
     return f
 
-def week_at_day_start(hist, day_start, week_pct, now):
-    """pure: the week % when today started (see module doc). A week meter that dropped inside today (reset) does not occur: today starts at or after the week start."""
+def week_at_day_start(hist, day_start, week_pct, now, week_start=None):
+    """pure: the week % when today started (see module doc). A week meter that dropped inside today (reset) does not occur: today starts at or after the week start.
+    #3740: with `week_start` only samples of THIS week count: none from before the weekly reset, and none higher than the reading now (an old-week value that lagged
+    past the reset), so the first day of a week starts from the new week's own first sample and its use counts against the daily limit."""
     rows = sorted((h for h in hist or [] if isinstance(h, dict) and isinstance(h.get("at"), (int, float)) and isinstance(h.get("week"), (int, float))
-                   and h["at"] <= now), key=lambda h: h["at"])
+                   and h["at"] <= now and (week_start is None or (h["at"] >= week_start and h["week"] <= float(week_pct) + 1e-9))), key=lambda h: h["at"])
     before = [h for h in rows if h["at"] <= day_start]
     if before: return float(before[-1]["week"])
     today = [h for h in rows if h["at"] > day_start]
@@ -75,7 +77,7 @@ def status(week_pct, week_reset, hist, now, target=TARGET, day_max=BAND_HI, marg
     """pure: {limit, used, w0, room, hours_left, kept} for today, or None without a week reading. margin(a, b) = the points kept for the owner between a and b."""
     if week_pct is None or week_reset is None or week_reset <= now: return None
     ds, de = pace.day_bounds(week_reset, now)
-    w0 = week_at_day_start(hist, ds, week_pct, now)
+    w0 = week_at_day_start(hist, ds, week_pct, now, pace.week_start(week_reset))
     end = min(de, week_reset)
     m = margin or (lambda a, b: 0.0)
     limit = soft_limit(w0, week_reset, ds, target, day_max, m(ds, week_reset), m(ds, end), shape)

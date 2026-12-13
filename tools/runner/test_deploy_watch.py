@@ -74,6 +74,6 @@ node = {"deploys": {"target": {"history": {"nodes": [{"oid": "z" * 40, "messageH
     {"context": "deploy", "state": "FAILURE", "description": "deploy or live smoke check failed", "targetUrl": "u"}]}}, {"oid": "y" * 40, "status": None}]}}}}
 assert ghcache.deploys_of(node) == [{"oid": "z" * 40, "title": "t", "ctx": {"deploy": {"state": "FAILURE", "description": "deploy or live smoke check failed", "url": "u"}}},
                                     {"oid": "y" * 40, "title": "", "ctx": {}}]
-assert "deploys:defaultBranchRef" in ghcache._Q and ghcache._Q.count("status{contexts{context state description targetUrl}}") == 2
+assert "deploys:defaultBranchRef" in ghcache._Q and ghcache._Q.count("status{contexts{context state description targetUrl createdAt}}") == 2   # #3725: + createdAt
 assert W.tick({"open": []}, gh=GH(), path=ST) == []                                # an old cache without deploys: nothing
 print("PASS test_deploy_watch")

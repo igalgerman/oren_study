@@ -3,7 +3,7 @@ import type { Register } from 'claude-code'
 
 import type { OrenLanesData, Row } from '../types/index'
 import {
-  finishedRuns, isLive, parseWindows, statusLine, trunc, usageJson, planJson, planReadDue, parseGov, parseConfig, parseEvents, panel, quietArgv, fromCache, modeRecord, GH_CACHE,
+  finishedRuns, isLive, parseWindows, statusLine, trunc, usageJson, planJson, planReadDue, rereadAskedMs, refreshAction, withTimeout, parseGov, parseConfig, parseEvents, panel, quietArgv, fromCache, modeRecord, GH_CACHE,
 } from './lanes'
 import type { CloudLane, Gov, Issue, Limit, Pr, Win } from './lanes'
 
@@ -29,6 +29,8 @@ const LIVE = { plugin: 'oren-lanes', key: 'live' } as const
 export const register: Register = on => {
   let timer: { cancel: () => void } | undefined
   let busy = false
+  let busySince = 0       // #3602: when the running refresh started
+  let handledAsk = 0      // #3602: the newest usage re-read request (ms) already honoured
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'lanes', description: 'Open the Oren lanes pane' })
@@ -44,8 +46,12 @@ export const register: Register = on => {
     }
 
     const refresh = async () => {
-      if (busy) return
-      busy = true
+      // #3602: the watchdog's usage re-read request (.runs/usage_reread.request): a refresh stuck for over 2 min is replaced by a new one; the request is honoured once
+      const asked = rereadAskedMs(await readText(`${RUNS}/usage_reread.request`)), nowMs0 = await $.clock.now()
+      const act = refreshAction(busy, busySince, nowMs0, asked, handledAsk)
+      if (act === 'skip') return
+      if (asked > handledAsk) handledAsk = asked
+      busy = true; busySince = nowMs0
       try {
         const errors: string[] = []
         let windows: Win[] = []
@@ -83,7 +89,7 @@ export const register: Register = on => {
 
         let limits: Limit[] = []
         try {
-          limits = ((await $.session.usage()).rateLimits ?? []) as any
+          limits = ((await withTimeout($.session.usage(), 30000)).rateLimits ?? []) as any   // #3602: a read that never answers gives up after 30 s
           let prevU = null
           try { prevU = JSON.parse(await readText(`${RUNS}/usage.json`)) } catch { /* first write */ }
           const u = usageJson(limits, await $.clock.now(), prevU)

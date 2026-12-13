@@ -21,9 +21,13 @@ function fakeD1() {
   const m = await L.worker();
   const D1 = fakeD1(); const env = { DB: D1, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k', JOURNAL_ADD_KEY: 'jadd-k', VAPID_PUBLIC_KEY: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString('base64url'), VAPID_PRIVATE_KEY: 'x' };
   const srv = http.createServer((q, r) => { const b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
-    const x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : Buffer.concat(b) }), env);
+    const x = await m.default.fetch(new Request('http://' + q.headers.host + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : Buffer.concat(b) }), env);
     const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer())); }); }).listen(0);
   const BASE = 'http://localhost:' + srv.address().port;
+  // #3732 the owner's Google session: a row in D1 (the hash of the cookie value) + the cookie; sessOff() is a sign-out / expiry
+  const SESS = 'a1'.repeat(32), SESSH = require('crypto').createHash('sha256').update(SESS).digest('hex');
+  const sessOn = async c => { D1.db.prepare('INSERT OR REPLACE INTO con_sessions(hash,at,exp) VALUES(?,?,?)').run(SESSH, Date.now(), Date.now() + 30 * 864e5); await c.addCookies([{ name: 'con_sess', value: SESS, url: BASE, httpOnly: true, secure: true, sameSite: 'Strict' }]); };
+  const sessOff = () => D1.db.prepare('DELETE FROM con_sessions').run();
   const push = (key, o) => fetch(BASE + '/api/console/question', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', project: 'game', key, text_he: 'שאלה ' + key + '\nפרטים ארוכים כאן', options: ['כן', 'לא'], recommended: 'לא', issue: 7, ...o }) });
   const apiAnswer = (key, a, via) => fetch(BASE + '/api/console/answer', { method: 'POST', headers: { 'x-console-key': 'ans-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', key, answer: a, via }) });
   const set = (key, ms) => D1.db.prepare('UPDATE questions SET asked_at=? WHERE key=?').run(Date.now() - skew - ms, key);
@@ -45,10 +49,12 @@ function fakeD1() {
   const shotDir = process.env.SHOTDIR || path.join(L.TMP, 'shots');
   const snap = async n => { if (process.env.SHOTS) { require('fs').mkdirSync(shotDir, { recursive: true }); await p.screenshot({ path: path.join(shotDir, 'console-' + n + '-' + L.variant + '.png') }); } };
   await p.goto(BASE + '/console#/open');      // #3403 the console opens on the home; these older suites start on the questions screen (the address keeps the screen)
-  ok('first visit asks for the two keys once (no data shown)', await p.locator('#rk').isVisible() && await p.locator('#ak').isVisible() && (await p.locator('.q').count()) === 0);
-  await p.fill('#rk', 'wrong'); await p.fill('#ak', 'ans-k'); await p.click('#setup button'); await p.waitForSelector('.err');
-  ok('a wrong read key is refused and asked again', /המפתח לא נכון/.test(await p.locator('.err').innerText()) && await p.locator('#rk').isVisible());
-  await p.fill('#rk', 'read-k'); await p.fill('#ak', 'ans-k'); await p.click('#setup button'); await p.waitForSelector('.q');
+  await p.waitForSelector('#gin');
+  ok('#3732 first visit (no session): ONE button "כניסה עם Google", no key field, no data shown', await p.locator('#gin').isVisible() && (await p.locator('#gin').getAttribute('href')) === '/api/console/auth/start' && (await p.locator('input,textarea').count()) === 0 && (await p.locator('.q').count()) === 0);
+  await p.evaluate(() => { localStorage.setItem('conRead', 'old-read'); localStorage.setItem('conAns', 'old-ans'); }); await p.reload(); await p.waitForSelector('#gin');
+  ok('#3732 keys an older version kept in the browser are deleted on load; the page keeps no key at all', await p.evaluate(() => !localStorage.getItem('conRead') && !localStorage.getItem('conAns') && Object.keys(localStorage).every(k => !/key|read|ans/i.test(k))));
+  await sessOn(ctx); await p.reload(); await p.waitForSelector('.q');
+  ok('#3732 with the session the cards load with no key typed anywhere, and the page has no key input', (await p.locator('input[type=password],#rk,#ak,#ck,.keyask').count()) === 0 && (await p.locator('.q').count()) > 0 && await p.locator('#out').isVisible());
   // #879 badge + notifications
   const lastBadge = () => p.evaluate(() => window.__badge[window.__badge.length - 1]);
   ok('app badge: setAppBadge got the open count (4)', await lastBadge() === 4, String(await lastBadge()));
@@ -88,6 +94,11 @@ function fakeD1() {
   await apiAnswer('new', 'כן', 'phone');
   await p.locator('.q[data-k=new] .bt button.o').first().click(); await p.waitForSelector('.q[data-k=new] .err');
   ok('a lost race shows "כבר נענה (via, time)"', /^כבר נענה \(phone, .+\)$/.test(await p.locator('.q[data-k=new] .err').innerText()), await p.locator('.q[data-k=new] .err').innerText());
+  // #3589 a card that was replaced/removed on the server: the tap never leaves a dead card with 'לא נשמר'; the list reloads and the card is gone
+  await push('ghost', {}); await p.reload(); await p.waitForSelector('.q[data-k=ghost]');
+  D1.db.prepare("DELETE FROM questions WHERE key='ghost'").run();
+  await p.locator('.q[data-k=ghost] .bt button.o').first().click(); await p.waitForFunction(() => !document.querySelector('.q[data-k=ghost]'), null, { timeout: 5000 }).catch(() => {});
+  ok('#3589 a tap on a card that no longer exists drops the dead card (no "לא נשמר")', (await p.locator('.q[data-k=ghost]').count()) === 0);
   // a real tap answers through the API
   await p.locator('.q[data-k=old] .bt button.o').first().click();
   await p.waitForFunction(() => !document.querySelector('.q[data-k=old]'));
@@ -257,6 +268,70 @@ function fakeD1() {
     ok('#2760 journal tab: a failed read says so (not "no journal yet"), and keeps the last data', await p.locator('#jerr').count() === 1 && /לא הצלחתי לקרוא את היומן/.test(await txt()) && !/עוד אין יומן/.test(await txt()));
     await p.unroute('**/api/console/journal');
     ok('#2760 journal tab: the other cards never list the journal row (the status card shape is different)', !(await (await fetch(BASE + '/api/console/state', { headers: { 'x-console-key': 'read-k' } })).json()).states.some(x => x.project === 'journal'));
+    // ----- #3407 the journal timeline: five bands on one time axis and a card for any moment. The samples are REAL `sample` events written by the real code (journal_fixture.py tl) and pushed through the real API -----
+    { const FXT = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'tl'], { encoding: 'utf8' }));
+      const B0 = Math.floor(nowS / 900) * 900, hm = t => new Date(t * 1000).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' });
+      const fresh = () => D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4);
+      const reqs = []; const onReq = r => { if (r.url().startsWith(BASE)) reqs.push(new URL(r.url()).pathname); }; p.on('request', onReq);
+      await put(FXT); fresh(); reqs.length = 0; await open(); await p.waitForSelector('#tl svg');
+      const tl = p.locator('#tl'), card = p.locator('#tlcard'), slot = k => p.locator('#tl rect.hit[data-s="' + (B0 - k * 900) + '"]');
+      ok('#3407 timeline: the journal screen opens on it: five bands on one axis, in Hebrew, above the event list and the forecast', await tl.count() === 1 && await p.evaluate(() => { const a = document.querySelector('#tl').getBoundingClientRect(), b = document.querySelector('#jcount').getBoundingClientRect(); return a.bottom <= b.top && [...document.querySelector('#app').children].find(x => !x.matches('button.back')).id === 'tl'; })
+        && /ציר הזמן/.test(await tl.locator('h2').innerText()));
+      const svgText = await tl.locator('svg text.bl').allTextContents();
+      ok('#3407 timeline: the five band names are on the axis', svgText.join('|') === 'עובדים|אפשר להתחיל|חסומות|מוזגו|בעיות', svgText.join('|'));
+      ok('#3407 timeline: range chips 6 שעות / 24 שעות / 7 ימים, 24 hours pressed, 96 quarter-hour slots', (await tl.locator('.chips button').allInnerTexts()).join('|') === '6 שעות|24 שעות|7 ימים' && await tl.locator('.chips button[aria-pressed=true]').innerText() === '24 שעות' && await tl.locator('rect.hit').count() === 96);
+      const reqN = reqs.length;      // everything the page asked for while it opened; from here on a tap, a hover and a range change must ask for nothing
+      ok('#3407 timeline: inline SVG only: no chart library (no external script, no other file), the SVG is in the page', await p.evaluate(() => [...document.scripts].every(x => !x.src) && !document.querySelector('link[rel=stylesheet], img') && document.querySelector('#tl svg') !== null));
+      ok('#3407 timeline: drawn from the buckets: 6 slots with data, the rest hatched "אין נתונים" (the PC-off stretch and the time before the first sample), nothing guessed backwards', await tl.locator('g.sl').count() === 6 && await tl.locator('rect.nod').count() === 2 && /אין נתונים/.test(await tl.locator('svg').textContent()));
+      ok('#3407 timeline: a bucket with no worker has a red mark (3 of them: 2 with nothing ready, 1 with no worker allowed)', await tl.locator('rect.zw').count() === 3);
+      ok('#3407 timeline: dashed line for the allowed count, merges as dots (bigger for more), a red span for the open problem', await tl.locator('line.al').count() === 6 && await tl.locator('circle.mg').count() === 1 && await tl.locator('rect.pb').count() === 1);
+      // the default card is the newest moment; a tap moves it
+      ok('#3407 card: opens on the newest time with the one sentence "כל 3 העובדים המותרים עובדים"', /כל 3 העובדים המותרים עובדים/.test(await card.innerText()));
+      await slot(1).click();
+      let c = await card.innerText();
+      ok('#3407 card: a tap shows the time, the sentence "2 מתוך 3 עובדים: מקום אחד פנוי" and the numbers (workers of allowed, can start, blocked, merged, problems, waits for you)', c.includes(hm(B0 - 900)) && /2 מתוך 3 עובדים: מקום אחד פנוי/.test(c)
+        && /עובדים מתוך מותרים\s*2\/3/.test(c) && /אפשר להתחיל\s*4/.test(c) && /חסומות\s*3/.test(c) && /מוזגו ברבע שעה\s*2/.test(c) && /בעיות פתוחות\s*אין/.test(c) && /מחכות לך\s*2/.test(c), c);
+      ok('#3407 timeline: the tapped time is outlined (the outline sits on that slot)', await p.evaluate(t => { const r = document.querySelector('#tl rect.sel'), h = document.querySelector('#tl rect.hit[data-s="' + t + '"]'); return !!r && r.getAttribute('x') === h.getAttribute('x'); }, B0 - 900));
+      await slot(2).click(); c = await card.innerText();
+      ok('#3407 card: a quarter hour with no worker says WHY in words (nothing ready), not a bare 0', /אף עובד לא עובד/.test(c) && /אין משימות מוכנות להתחלה/.test(c), c);
+      await slot(13).click(); c = await card.innerText();
+      ok('#3407 card: no worker because none is allowed says so', /אף עובד לא מותר/.test(c), c);
+      await slot(12).click(); c = await card.innerText();
+      ok('#3407 card: an open problem shows in the card', /בעיות פתוחות\s*יש/.test(c) && /עובד אחד מתוך 3|1 מתוך 3/.test(c), c);
+      await slot(6).click(); c = await card.innerText();
+      ok('#3407 card: a no-data stretch says there is no data and from when to when (the whole stretch), and that the PC was off', /אין נתונים/.test(c) && c.includes(hm(B0 - 11 * 900)) && c.includes(hm(B0 - 3 * 900)) && /המחשב היה כבוי/.test(c) && !/עובדים מתוך מותרים/.test(c), c);
+      ok('#3407 card: a PC-off gap that covers only PART of a no-data stretch labels only that part (own from-to); the rest stays no data; a gap outside says nothing',
+        await p.evaluate(() => { const sl = [0, 1, 2, 3].map(i => ({ t0: 1000 + i * 900, t1: 1900 + i * 900, nd: true, b: [] }));
+          const part = tlCard(sl, 0, '24', [{ from: 2800, to: 3000 }]), none = tlCard(sl, 0, '24', [{ from: 9000, to: 9500 }]), all = tlCard(sl, 0, '24', [{ from: 0, to: 99999 }]);
+          return /המחשב היה כבוי/.test(part) && part.includes(hmS(2800)) && part.includes(hmS(3000)) && part.includes(hmS(1000)) && part.includes(hmS(4600)) && !/המחשב היה כבוי/.test(none) && all.includes(hmS(1000)) && all.includes(hmS(4600)) && (all.match(/המחשב היה כבוי/g) || []).length === 1; }));
+      await slot(40).click(); c = await card.innerText();
+      ok('#3407 card: the time before the first sample is no data too, and the PC-off note is NOT guessed there', /אין נתונים/.test(c) && !/המחשב היה כבוי/.test(c), c);
+      ok('#3407 legend: straight under the chart (before the card), with a hatched "אין נתונים" swatch, so the 2 h PC-off stretch (hatched, too narrow for words) is explained on screen', await p.evaluate(() => { const lg = document.querySelector('#tl .lg'), sv = document.querySelector('#tl .tlbox'), cd = document.querySelector('#tlcard'); return !!lg && !!lg.querySelector('i.hx') && /אין נתונים/.test(lg.innerText) && sv.compareDocumentPosition(lg) & 4 && lg.compareDocumentPosition(cd) & 4; })
+        && await tl.locator('text.nt').count() === 1);      // only the long stretch has words on it; the 2 h one (8 slots) has none
+      ok('#3407 card: "governor" is the catch-all of the lane count, so a zero-worker bucket tagged with it never gets an invented reason ("הסיבה לא ידועה"); a real one (nothing ready) keeps its words; no worker allowed stays as is',
+        await p.evaluate(() => [tlSentence([0, 3, 2, 4, 0, 0, 0, 1, 'governor']), tlSentence([0, 3, 0, 4, 0, 0, 0, 1, 'none ready']), tlSentence([0, 0, 0, 4, 0, 0, 0, 1, 'governor'])].join('|')) === 'אף עובד לא עובד: הסיבה לא ידועה|אף עובד לא עובד: אין משימות מוכנות להתחלה|אף עובד לא מותר כרגע');
+      if (L.variant === 'desktop') { await slot(1).hover(); await p.mouse.move(0, 0); await slot(0).hover();
+        ok('#3407 card: hovering a time shows its card too (desktop)', /כל 3 העובדים המותרים עובדים/.test(await card.innerText())); }
+      await tl.locator('.chips button', { hasText: '6 שעות' }).click();
+      ok('#3407 range: 6 hours = the newest 24 quarter hours, the chip is pressed, the card stays on a time that is still in the range', await tl.locator('rect.hit').count() === 24 && await tl.locator('.chips button[aria-pressed=true]').innerText() === '6 שעות' && await tl.locator('g.sl').count() === 6);
+      await tl.locator('.chips button', { hasText: '7 ימים' }).click();
+      ok('#3407 range: 7 days = 168 hourly slots from the week buckets, and the card says how many merged "בשעה"', await tl.locator('rect.hit').count() === 168 && await tl.locator('g.sl').count() >= 1);
+      await tl.locator('rect.hit').last().click(); ok('#3407 range: in 7 days the card counts merges per hour', /מוזגו בשעה/.test(await card.innerText()), await card.innerText());
+      await tl.locator('.chips button', { hasText: '24 שעות' }).click();
+      ok('#3407 timeline: no new request: taps, hovers and the three ranges asked for nothing (the same journal row is redrawn)', reqs.length === reqN, reqs.slice(reqN).join());
+      ok('#3407 timeline: RTL page, time runs left to right, only Hebrew words (no English label) and no sideways scroll', await p.evaluate(() => getComputedStyle(document.querySelector('#tl .tlbox')).direction === 'ltr' && document.dir !== 'ltr' && document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)
+        && !/[A-Za-z]{2,}/.test(await tl.innerText()) && await p.evaluate(() => { const r = [...document.querySelectorAll('#tl rect.hit')].map(x => x.getBoundingClientRect().x); return r.every((x, i) => i === 0 || x > r[i - 1]); }));
+      ok('#3407 timeline: the chips and the plot fit the width and the chips are tap-size (44 px)', await p.evaluate(() => { const w = document.documentElement.clientWidth; return [...document.querySelectorAll('#tl .chips button')].every(b => { const r = b.getBoundingClientRect(); return r.height >= 44 && r.right <= w + 1 && r.left >= -1; }) && document.querySelector('#tl svg').getBoundingClientRect().right <= w + 1; }));
+      await p.evaluate(() => document.querySelector('#tl').scrollIntoView()); await snap('timeline');
+      ok('#3407 the existing event list and the forecast stay below the timeline', await p.locator('#jcount').count() === 1 && await p.locator('#jfc').count() === 1);
+      // an older push (7-value buckets, no waits / why): the card says "לא ידוע" for them, never 0; no buckets at all: one honest line
+      await put({ ...FXT, day: FXT.day.map(b => b.slice(0, 7)), week: FXT.week.map(b => b.slice(0, 7)) }); fresh(); await open(); await p.waitForSelector('#tl svg'); await slot(1).click(); c = await card.innerText();
+      ok('#3407 card: a bucket without the waits-for-you value says "לא ידוע", never 0', /מחכות לך\s*לא ידוע/.test(c), c);
+      await slot(2).click(); c = await card.innerText();
+      ok('#3407 card: no worker and the reason was not recorded: says so, no invented reason', /אף עובד לא עובד/.test(c) && /הסיבה לא ידועה/.test(c), c);
+      { const X = { ...FXT }; delete X.day; delete X.week; await put(X); fresh(); await open();
+        ok('#3407 timeline: no buckets in the row: says "לא ידוע", no empty chart that looks like all quiet', await p.locator('#tl svg').count() === 0 && /ציר הזמן/.test(await p.locator('#tl').innerText()) && /לא ידוע/.test(await p.locator('#tl').innerText())); }
+      p.off('request', onReq); await put(FX); fresh(); }
     await screen(p, 'open'); await p.reload(); await p.waitForSelector('.q'); }
   // more than 5 open questions: 5 first, the rest behind "עוד N"
   for (let i = 0; i < 6; i++) await push('x' + i, {});
@@ -265,24 +340,32 @@ function fakeD1() {
   await p.click('button.more'); ok('"עוד N" shows the rest', (await p.locator('.q').count()) === 7);
   ok('data time line "נתונים מ-…" is visible', /^נתונים מ-/.test(await p.locator('#st').innerText()));
   ok('no page errors', errs.length === 0, errs.join(';'));
-  // #1617 the error path: a wrong/missing answer key never wipes the read key nor sends the page back to setup
-  await p.evaluate(() => localStorage.setItem('conAns', 'bad-key')); await p.reload(); await p.waitForSelector('.q');
-  await p.locator('.q').first().locator('button[data-a]').first().click(); await p.waitForSelector('.q .keyask');
-  ok('#1617 a refused answer key: no setup form, the read key is kept, the cards stay, the key is asked again', (await p.locator('#setup').count()) === 0 && await p.evaluate(() => localStorage.getItem('conRead') === 'read-k' && !localStorage.getItem('conAns')) && (await p.locator('.q').count()) > 0 && (await p.locator('.q .keyask input').count()) === 1);
-  await p.evaluate(() => localStorage.removeItem('conAns')); await p.reload(); await p.waitForSelector('.q');
-  ok('#1752 no answer key saved: answer buttons ARE shown and the red card-only line is gone', (await p.locator('#setup').count()) === 0 && (await p.locator('.q button[data-a]').count()) > 0 && !/בכרטיס של Claude/.test(await p.locator('#app').innerText()));
+  // #3732 the error path: a session that ended never wipes the cards' drafts, asks for no key, and shows the one Google button again
+  const nAns = () => D1.db.prepare('SELECT COUNT(*) AS n FROM questions WHERE answered_at IS NOT NULL').get().n, nAns0 = nAns();
+  sessOff(); await p.locator('.q').first().locator('button[data-a]').first().click(); await p.waitForSelector('#gin');
+  ok('#3732 an ended session: the tap shows the Google button again (no key field, no setup form), nothing was answered', (await p.locator('input').count()) === 0 && /הכניסה פגה/.test(await p.locator('#app').innerText()) && nAns() === nAns0);
+  await sessOn(ctx); await p.reload(); await p.waitForSelector('.q');
+  ok('#1752 answer buttons are shown with no key and the red card-only line is gone', (await p.locator('.q button[data-a]').count()) > 0 && !/בכרטיס של Claude/.test(await p.locator('#app').innerText()));
   // #1752 a merge-OK question (Tier R PR): the two options are buttons on the page; the first tap asks the answer key once, then the answer is stored via 'console'
-  { await push('mok', { text_he: 'אישור מיזוג: PR #9 - x. בדיקה עצמאית: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/test-owner/test-repo/pull/9\nmerge-ok PR #9 head ' + 'a'.repeat(40), options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined }); set('mok', 9 * H); }
+  { await push('mok', { text_he: 'אישור מיזוג: PR #9 - x. סקירת הקוד: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/test-owner/test-repo/pull/9\nmerge-ok PR #9 head ' + 'a'.repeat(40), options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined }); set('mok', 9 * H); }
   await p.reload(); await p.waitForSelector('.q');
   await listMode(); await p.evaluate(() => { showAll = true; draw(); });  // #1793: the open tab cuts at FIRST=5 cards: show all so the merge-OK card is in the DOM
   await p.waitForSelector('.q[data-k="mok"]');
   const mk = p.locator('.q[data-k="mok"]');
   await expand('mok');      // #3405 the card is folded in the list: "עוד" opens its two options
   ok('#1752 merge-OK: both options are working buttons on the page, no card-only line', (await mk.locator('button[data-a]').count()) === 2 && !/בכרטיס של Claude/.test(await mk.innerText()));
-  await mk.locator('button[data-a="מאשר מיזוג"]').click(); await p.waitForSelector('.q[data-k="mok"] .keyask input');
-  await p.fill('.q[data-k="mok"] .keyask input', 'ans-k'); await p.click('.q[data-k="mok"] .keyask button'); await p.waitForFunction(() => !document.querySelector('.q[data-k="mok"]'));
-  ok('#1752 merge-OK: the page answer is recorded like any answer (answer + via console), the key is saved, a second answer is refused (first wins)', JSON.stringify(D1.db.prepare("SELECT answer,via FROM questions WHERE key='mok'").get()) === '{"answer":"מאשר מיזוג","via":"console"}' && await p.evaluate(() => localStorage.getItem('conAns') === 'ans-k') && (await apiAnswer('mok', 'לא עכשיו', 'chat-card')).status === 409);
-  await p.evaluate(() => localStorage.setItem('conAns', 'ans-k')); await p.reload(); await p.waitForSelector('.q');
+  await mk.locator('button[data-a="מאשר מיזוג"]').click(); await p.waitForFunction(() => !document.querySelector('.q[data-k="mok"]'));
+  ok('#1752 merge-OK: the page answer is recorded like any answer (answer + via console), one tap with the session, no key, a second answer is refused (first wins)', JSON.stringify(D1.db.prepare("SELECT answer,via FROM questions WHERE key='mok'").get()) === '{"answer":"מאשר מיזוג","via":"console"}' && (await apiAnswer('mok', 'לא עכשיו', 'chat-card')).status === 409);
+  await p.reload(); await p.waitForSelector('.q');
+  // #3589 / #3732 a real merge-gate card (the console_mirror shape: merge pr + head + link, gate, the two merge options) on a site WITHOUT the answer secret: the owner's session answers anyway (the cause of #3589 is gone: no key is needed in the browser)
+  { await push('mcard', { text_he: 'אישור מיזוג: PR #3583 - x. 1) מאשר מיזוג 2) לא עכשיו\nmerge-ok PR #3583 head ' + 'b'.repeat(40), options: ['מאשר מיזוג', 'לא עכשיו'], recommended: 'מאשר מיזוג', gates: ['3520'], issue: 3520, merge: { pr: 3583, head: 'b'.repeat(40), link: 'https://example.test/console#mcard' } });
+    const AK = env.CONSOLE_ANSWER_KEY; delete env.CONSOLE_ANSWER_KEY;
+    const mc = () => p.locator('.q[data-k="mcard"]');
+    await p.reload(); await p.waitForSelector('.q'); await p.evaluate(() => { showAll = true; draw(); }); await expand('mcard');
+    ok('#3589 real card: a merge card row exists (pr 3583, this head)', D1.db.prepare("SELECT pr FROM merge_cards WHERE key='mcard'").get().pr === 3583);
+    await mc().locator('button[data-a="מאשר מיזוג"]').click(); await p.waitForFunction(() => !document.querySelector('.q[data-k="mcard"]'));
+    ok('#3732 answer secret not set on the server: one tap with the session records the answer (via console), no key field; a second answer is refused (final)', JSON.stringify(D1.db.prepare("SELECT answer,via FROM questions WHERE key='mcard'").get()) === '{"answer":"מאשר מיזוג","via":"console"}' && (await p.locator('input').count()) === 0);
+    env.CONSOLE_ANSWER_KEY = AK; ok('#3589 ...and a script with no key and no session still gets the plain refusal', (await fetch(BASE + '/api/console/answer', { method: 'POST', body: '{}' })).status === 403); }
   // #3405 a REAL merge-card line (tools/runner/merge_ok.question): the card is plain: no #n, no PASS, no repeated kind word, the review result is shown in the open card
   { const real = JSON.parse(require('child_process').execFileSync('python3', ['-c', "import sys,json;sys.path.insert(0,'tools/runner');import merge_ok;print(json.dumps(merge_ok.question(3405,'abc1234'+'0'*33,'Console: one list for PR #7 with a very long title '+'x'*100,'VERDICT: PASS','test-owner/test-repo'),ensure_ascii=False))"], { cwd: path.resolve(L.CON, '..', '..'), encoding: 'utf8' }));
     await push('real1', { text_he: real, merge: { pr: 3405, head: 'abc1234' + '0'.repeat(33) }, options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined });
@@ -290,7 +373,7 @@ function fakeD1() {
     const head = await rc.locator('.kd').innerText() + ' ' + await rc.locator('.tx').innerText(), ttl = await rc.locator('.tx').innerText();
     ok('#3405 a real merge card: the title is plain (no #n, no PR, no PASS, no repeated kind word, at most 90)', ttl.length <= 90 && !/#\d|PASS|PR |אישור מיזוג/.test(ttl) && /^Console: one list for/.test(ttl) && (await rc.locator('.kw').innerText()) === 'אישור מיזוג' && !/#\d/.test(head), ttl);
     await expand('real1');
-    ok('#3405 a real merge card: the open card shows the review result and tests in Hebrew, no link line or machine marker', /בדיקה עצמאית: עבר/.test(await rc.locator('.ask').innerText()) && /בדיקות אוטומטיות: עברו/.test(await rc.locator('.ask').innerText()) && !/PASS|merge-ok|https:/.test(await rc.locator('.ask').innerText()));
+    ok('#3405 a real merge card: the open card shows the review result and tests in Hebrew, no link line or machine marker', /(?:בדיקה עצמאית|סקירת הקוד): עבר/.test(await rc.locator('.ask').innerText()) && /בדיקות אוטומטיות: עברו/.test(await rc.locator('.ask').innerText()) && !/PASS|merge-ok|https:/.test(await rc.locator('.ask').innerText()));
     D1.db.exec("DELETE FROM questions WHERE key='real1'"); D1.db.exec("DELETE FROM merge_cards WHERE key='real1'"); await p.evaluate(() => load()); }
   // #3405 a merge card answered here: "התקבל" at once, then "מוזג" or "נדחה: why" when the receipt arrives; it says "עוד" first (folded) and has no recommendation
   { const HD = c => c.repeat(40), mp = (pr, c) => ({ merge: { pr, head: HD(c) }, options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined });
@@ -324,8 +407,7 @@ function fakeD1() {
     ok('#3035 an unknown id shows "not found", no buttons', await btns() === 0);
     // the login first, then the card
     const c2 = await b.newContext(L.VIEWPORT); const p2 = await c2.newPage();
-    await p2.goto(BASE + '/console#lk1'); await p2.waitForSelector('#rk');
-    await p2.fill('#rk', 'read-k'); await p2.fill('#ak', 'ans-k'); await p2.click('#setup button'); await p2.waitForSelector('.q[data-k="lk1"]');
+    await p2.goto(BASE + '/console#lk1'); await p2.waitForSelector('#gin'); await sessOn(c2); await p2.reload(); await p2.waitForSelector('.q[data-k="lk1"]');
     ok('#3035 login entered first, then the same card opens', JSON.stringify(await p2.evaluate(() => [...document.querySelectorAll('.q')].map(e => e.dataset.k))) === '["lk1"]');
     const html = await (await fetch(BASE + '/console')).text();
     ok('#3035 the link holds no key or token and the page served without login holds no data', !/read-k|ans-k|push-k/.test(html) && !/lk1/.test(html));
@@ -521,7 +603,6 @@ function fakeD1() {
     const freshAt = () => D1.db.prepare("UPDATE console_state SET at=? WHERE project='now'").run(Date.now() - skew);
     freshAt();
     const np = await ctx.newPage(); const nerrs = []; np.on('pageerror', e => nerrs.push(e.message));
-    await np.addInitScript(() => { localStorage.setItem('conRead', 'read-k'); if (!sessionStorage.getItem('nokey')) localStorage.setItem('conAns', 'ans-k'); });
     const snapN = async n => { if (process.env.SHOTS) { require('fs').mkdirSync(shotDir, { recursive: true }); await np.screenshot({ path: path.join(shotDir, 'console-' + n + '-' + L.variant + '.png') }); } };
     const reopen = async () => { await np.reload(); await np.waitForSelector('#app[data-screen]'); };
     const view = () => np.$$eval('.tile', e => e.map(x => ({ k: x.dataset.k, cls: x.className.replace('tile ', ''), st: x.querySelector('.st').innerText.trim(), num: x.querySelector('.num').innerText.trim(), nm: x.querySelector('.nm').innerText.trim(), sub: x.querySelector('.sub').innerText.trim(), icon: !!x.querySelector('svg use'), q: !!x.querySelector('button.why') })));
@@ -607,6 +688,9 @@ function fakeD1() {
       await pushNow({ ...nowRow, tiles: FULL, dot_sync: 'Dot sync: last sync 40 min ago, answered | STALE: no ack for 30 min' }); freshAt(); await reopen();
       const stale = await dl();
       ok('#1982 עובדים עכשיו: a STALE Dot sync is one red Hebrew line "הסנכרון עם Dot תקוע: לפני 40 דק׳", the reason text is not shown raw', stale.t === 'הסנכרון עם Dot תקוע: לפני 40 דק׳' && stale.cls === 'bad' && !/sync|STALE|no ack/.test(await np.locator('#app').innerText()), JSON.stringify(stale));
+      await pushNow({ ...nowRow, tiles: FULL, dot_sync: 'Dot sync: last sync just now, acked' }); freshAt(); await reopen();
+      const jn = await dl();
+      ok('#3728 עובדים עכשיו: a sync newer than the clock shows "עכשיו", never unknown or negative', jn.t === 'סנכרון עם Dot: עכשיו' && !/sync|-\d/.test(await np.locator('#app').innerText()), JSON.stringify(jn));
       await pushNow({ ...nowRow, tiles: FULL, dot_sync: '' }); freshAt(); await reopen();
       ok('#1982 עובדים עכשיו: no dot_sync text, no Dot line', (await np.locator('#dot').count()) === 0);
       await pushNow({ ...nowRow, tiles: FULL }); freshAt(); await reopen(); }
@@ -650,13 +734,12 @@ function fakeD1() {
     await np.click('#undo'); await np.click('#undo'); await sentN(3);
     ok('#880 undo: the SECOND tap queues undo with confirm', JSON.stringify(cq()[2]) === JSON.stringify({ cmd: 'undo', arg: null, confirm: 1, status: 'queued' }) && cq().length === 3, JSON.stringify(cq()));
     ok('#880 after the second tap the button is back to the first state', !/בטוח/.test(await np.locator('#undo').innerText()));
-    // continue shows while frozen; a missing answer key asks for it inside the screen (never a pop-up)
-    await pushNow({ ...nowRow, tiles: FULL, frozen: true }); freshAt(); await np.evaluate(() => { sessionStorage.setItem('nokey', '1'); localStorage.removeItem('conAns'); }); await reopen(); await screen(np, 'ctl');
+    // continue shows while frozen
+    await pushNow({ ...nowRow, tiles: FULL, frozen: true }); freshAt(); await reopen(); await screen(np, 'ctl');
     ok('#880 frozen: continue is offered, stop is not; the control screen says it is paused', await np.locator('[data-c=unfreeze]').isVisible() && (await np.locator('[data-c=freeze]').count()) === 0 && /מושהה/.test(await np.locator('#app').innerText()));
     await np.click('[data-c=unfreeze]');
-    ok('#880 no answer key: the screen asks for it, nothing is queued', await np.locator('#ck').isVisible() && cq().length === 3);
-    await np.fill('#ck', 'ans-k'); await np.click('#cks'); await sentN(4);
-    ok('#880 with the key the waiting command goes out once', cq().length === 4 && cq()[3].cmd === 'unfreeze');
+    await sentN(4);
+    ok('#880 the tap goes out at once with the session: no key field, the command is queued once', (await np.locator('input').count()) === 0 && cq().length === 4 && cq()[3].cmd === 'unfreeze');
     D1.db.prepare("UPDATE console_state SET at=? WHERE project='now'").run(Date.now() - skew - 45 * 60000); await reopen(); await screen(np, 'ctl');
     ok('#880 control: data older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await np.locator('#app').innerText()));
     D1.db.prepare("UPDATE console_cmds SET status='failed',result='too old, nothing done' WHERE id=(SELECT MAX(id) FROM console_cmds)").run(); await reopen(); await screen(np, 'ctl');
