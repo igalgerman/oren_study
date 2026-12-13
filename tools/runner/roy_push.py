@@ -7,9 +7,11 @@ with a decision brief (scope + revision, background, options incl. defer, trade-
 - Alarm (once per card) when a card has been open over ALARM_S and was not pushed.
 The push is not an approval: the answer stays in owner_q / the private code route. Watchdog hook: `tick()`.
 #3553 With the private dot channel each pushed card is also REGISTERED (`route_op`: an `approval_expect` op, key = the push id) so the owner's plain yes, relayed by the Dot as `ROY APPROVE <push id> "<his words>"`,
-can count (dot_approve.py: verified dot id, one use, 2 h limit, read-back, audit). A merge-OK card is registered as class A, every other card without numbered options as class B (below); a registration older than the 2 h limit while the card is still open on the same head is pushed and registered again with a fresh pid (the old pid is closed). A merge-OK card is registered with kind merge_ok, its PR head as ref and the action `merge PR <n> head <head>`; a head that moves closes the old push id.
-Every other card (a KEEP question: money, keys, privacy, deletes) is never registered as class A (RED1 of the #3553 review). Owner decision 11 Dec 2026 (no console tap): such a card IS registered as
-class B (a hard stop), so his plain yes in the Dot counts on its own with the same rules; a card with numbered options stays console-only (a plain yes names no option)."""
+can count (dot_approve.py: verified dot id, one use, 2 h limit, read-back, audit). A merge-OK card is registered as class A; a registration older than the 2 h limit while the card is still open on the same head is pushed and registered again with a fresh pid (the old pid is closed). A merge-OK card is registered with kind merge_ok, its PR head as ref and the action `merge PR <n> head <head>`; a head that moves closes the old push id.
+Every other card (a KEEP question: money, keys, privacy, deletes) is never registered as class A (RED1 of the #3553 review): it is registered as class B (a hard stop) with its owner_q key as
+`qkey`, so the Dot yes is noted and counts ONLY together with the owner's own console / chat-card yes on that card (owner answer 12 Dec, #3553 re-spec); his console no closes it.
+A merge card is found by its machine marker (`mark` from owner_q.open_questions), never by its text: on GitHub a card carries only the console pointer (#877). The real text comes from the
+private local store (owner_q state `texts`); a card whose text is not there (only the pointer) is not registered, and a card with numbered options stays console-only (a plain yes names no option)."""
 import hashlib, json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -22,6 +24,7 @@ URL_RE = re.compile(r"<[^>]*>|https?://\S+|www\.\S+|\b[\w.-]+\.(?:com|io|dev|org
 MONEY_RE = re.compile(r"[$€£]\s?\d[\d.,]*|\b\d[\d.,]*\s?(?:dollars?|usd|nis|shekels?)\b|\bdollars?\b", re.I)
 PR_RE = re.compile(r"\bPR\s*#?(\d+)", re.I); HEAD_RE = re.compile(r"\bhead\s+([0-9a-f]{6,40})\b", re.I)
 OPTION_RE = re.compile(r"(?:^|\s)[1-9]\)\s")      # #3553 a numbered option in the card ("1) small 2) big"): a plain yes names none
+CONSOLE_POINTER = "בקונסולה (הטקסט לא נשמר כאן)"      # #877 the text a card carries on GitHub instead of the question (owner_q.body); test: test_owner_approvals_3553 section 11
 REC_RE = re.compile(r"Recommend(?:ed|ation)?:?\s*([^.\n]{1,200})", re.I)
 
 def _safe(t, n=PART_MAX):
@@ -31,7 +34,7 @@ def _safe(t, n=PART_MAX):
 def ident(c):
     """-> (dedupe, rev, pr): one push per dedupe+rev. A PR card dedupes on its PR number and revises on its head; any other card dedupes on its key (rev constant)."""
     txt = f"{c.get('en') or ''} {c.get('text') or ''} {c.get('window') or ''}"
-    if is_merge_card(c) and isinstance(c.get("mark"), (list, tuple)) and len(c["mark"]) == 2: return f"pr{c['mark'][0]}", str(c["mark"][1]).lower()[:12], str(c["mark"][0])      # #3553 the machine marker of the card says which PR and head
+    if _mark(c): return f"pr{c['mark'][0]}", str(c["mark"][1]).lower()[:12], str(c["mark"][0])      # #3553 the machine marker of the card says which PR and head
     pr, h = PR_RE.search(txt), HEAD_RE.search(txt)
     if pr and h: return f"pr{pr[1]}", h[1].lower()[:12], pr[1]
     return c["key"], "1", ""
@@ -46,25 +49,43 @@ def plain(c):
     first, _, rest = t.partition(". ")
     return _safe(first, 80) or "Owner decision", _safe(rest or first, 220)
 
+def _mark(c):
+    m = c.get("mark"); return m if isinstance(m, (list, tuple)) and len(m) == 2 else None
+
 def is_merge_card(c):
-    """A merge-OK card (kind merge_ok, or the merge-OK words the card text starts with; a PR number or head alone does not count, #3125). #3553: it IS pushed to the Dot now (it was not, #3114)."""
+    """A merge-OK card: #3553 its machine marker (`mark`, merge_ok.MARK_RE, the only sure sign: on GitHub the text is the console pointer), else kind merge_ok or the merge-OK words the
+    real card text starts with (a PR number or head alone does not count, #3125). #3553: it IS pushed to the Dot now (it was not, #3114)."""
     txt = f"{c.get('en') or ''} {c.get('text') or ''}".lstrip()
-    return c.get("kind") == "merge_ok" or txt.startswith("Merge OK") or txt.startswith("אישור מיזוג")
+    return bool(_mark(c)) or c.get("kind") == "merge_ok" or txt.startswith("Merge OK") or txt.startswith("אישור מיזוג")
+
+def real_text(c):
+    """#3553 the card's real question text ('' when only the console pointer, or nothing, is known)."""
+    t = f"{c.get('en') or ''} {c.get('text') or ''}".strip()
+    return "" if not t or t.startswith(CONSOLE_POINTER) else t
 
 def route_op(c, rev, pid):
     """#3553 -> the `approval_expect` op that registers this pushed card so the owner's plain yes through the Dot can count, or None (console only).
     Class A only for a card that is POSITIVELY class A: a merge-OK card with its exact PR head. An owner_q card carries no class or kind (a KEEP question is by definition a money / key /
-    privacy / delete / owner-only decision), so every other card is registered as class B (#3553 Acceptance, OWNER DECISION 11 Dec line: a hard stop counts from the Dot on its own, no code), bound to this push id;
-    a card with numbered options stays console-only."""
+    privacy / delete / owner-only decision), so every other card is registered as class B (a hard stop: the Dot yes counts only with his console / chat-card yes on the card `qkey`, no code),
+    bound to this push id; a card with numbered options, or whose real text is unknown, stays console-only."""
     if not is_merge_card(c):
-        if OPTION_RE.search(f"{c.get('en') or ''} {c.get('text') or ''}"): return None
-        return {"op": "approval_expect", "key": pid[:40], "cls": "B", "action": plain(c)[0].replace('"', "'")[:80]}
-    if str(c.get("kind") or "") in DA.HARD_KINDS: return None
-    mark = c.get("mark")
-    if isinstance(mark, (list, tuple)) and len(mark) == 2: pr, r = str(mark[0]), str(mark[1]).lower()
+        t = real_text(c)
+        if not t or OPTION_RE.search(t): return None
+        return {"op": "approval_expect", "key": pid[:40], "cls": "B", "action": plain(c)[0].replace('"', "'")[:80], **({"qkey": c["key"]} if re.fullmatch(r"[0-9a-f]{12}", str(c.get("key") or "")) else {})}
+    mark = _mark(c)
+    if mark: pr, r = str(mark[0]), str(mark[1]).lower()
     else: _, r, pr = ident(c)
     if not pr or not re.fullmatch(r"[0-9a-f]{6,40}", r): return None      # no exact PR head in the card: nothing to bind a yes to
     return {"op": "approval_expect", "key": pid[:40], "cls": "A", "kind": "merge_ok", "ref": r, "action": f"merge PR {pr} head {r}"}
+
+def _route_line(c, rev, pid, private):
+    """#3553 what the Dot tells the owner: class A counts on his Dot yes; class B (a hard stop) counts ONLY with his yes on the console card, the Dot yes alone is noted, not counted."""
+    op = route_op(c, rev, pid) if private and pid else None
+    if not op: return "owner console card"
+    if op["cls"] == "B":
+        return (f"hard stop: the owner's yes in the Dot counts ONLY together with his yes on the console card (page or Claude chat card); the Dot relays exactly: ROY APPROVE {pid} \"<his words>\" "
+                "(one use, 2 h); the Dot yes alone is noted, not counted, and he is told so")
+    return f"owner says yes in the Dot chat, the Dot relays exactly: ROY APPROVE {pid} \"<his words>\" (one use, 2 h, read back to him); or the owner console card"
 
 def brief(c, rev, pr, private, pid=""):
     raw = c.get("en") or c.get("text") or ""
@@ -76,7 +97,7 @@ def brief(c, rev, pr, private, pid=""):
              "TRADE-OFFS: approving moves the work on now; deferring or no change keeps it blocked, nothing is lost; waiting only costs time and a stuck lane",
              f"FACTORY RECOMMENDATION: {_safe(rec[1], 160) if rec else 'none recorded, the owner decides'}",
              f"DOT RECOMMENDATION: {_safe(dot[1], 160) if dot else 'Dot adds its own when it reviews this'}",
-             "ANSWER ROUTE: " + (f"owner says yes in the Dot chat, the Dot relays exactly: ROY APPROVE {pid} \"<his words>\" (one use, 2 h, read back to him); or the owner console card" if private and pid and route_op(c, rev, pid) else "owner console card"),
+             "ANSWER ROUTE: " + _route_line(c, rev, pid, private),
              f"SCOPE: {ref}, revision {rev}"]
     return " | ".join(parts)[:TEXT_MAX]
 
@@ -132,7 +153,8 @@ def tick(now=None):
     try:
         cs = owner_q.question_comments()
         if cs is None: return -1
-        cards = owner_q.open_questions(cs)
+        tx = owner_q._state().get("texts", {})      # #3553 the real text is only in the private local store (#877); GitHub holds the console pointer
+        cards = [{**q, **({"text": tx[q["key"]].get("text") or q["text"], "en": tx[q["key"]].get("en") or ""} if isinstance(tx.get(q["key"]), dict) else {})} for q in owner_q.open_questions(cs)]
         import dot_request
         post = lambda t: __import__("dot_digest").slack_post(R.run, t)
         def alarm(k, m):

@@ -53,7 +53,7 @@ remote.start = lambda *a, **k: _ostart(*a, run=real_run, sleep=lambda s_: None, 
 import fakegh; fakegh.install()
 sys.argv.append("--dry-run")
 import repos; repos.GAME = ""
-import runner as R, tester
+import runner as R, tester; R.FACTORY_MAX = 100   # #3766
 R._approver_files = lambda pr, log=None: ([{"path": "tools/runner/starts.py", "status": "modified"}], {})
 R._approver_mark = lambda pr, sha, issues: RUNS / "appr-mark" / f"{pr}-{sha}"
 before = starts.count(310, RUNS)
@@ -435,6 +435,29 @@ why = run_cap.refused(3900, [], RUNS, 6)
 check("high/opus/game" in why and "20 tasks" in why and "40000" in why and "31500" in why, f"#3754: refusal names the group, its sample count and the limit (3 x p50 10500 = 31500), got {why!r}")
 check(why.startswith("token ceiling reached"), "#3754: the refusal keeps the 'token ceiling reached' head (the release rule reads it)")
 check(run_cap.refused(3901, [], RUNS, 6).startswith("at the cap"), "#3754: a task at the run cap is refused though far under its token ceiling")
+run_cap.NOW = time.time
+(RUNS / "stats.jsonl").unlink()
+
+# ---------- #3831: a rolling issue (the canary) must not add up its old runs: end_run and reset set tok_since = now
+T0 = time.time()
+ev3 = []
+for n, t in ((1, 100), (2, 200), (3, 300)): ev3 += [tok(n, t, T0 - 2 * 86400), merged(n, T0 - 86400)]
+ev3 += [tok(653, 500, T0 - 3600), tok(653, 500, T0 - 1800)]                     # two old runs: 1000 together, over the ceiling 600
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev3), encoding="utf-8")
+check("token ceiling" in run_cap.token_block(653, {}, RUNS), "#3831: old runs over the ceiling block the issue before end_run")
+starts.end_run(653, RUNS)
+check(run_cap.token_block(653, starts._read(653, RUNS), RUNS) == "", "#3831: after end_run the old runs are not counted")
+starts.reset(653, RUNS)
+starts._write(653, {"count": 2, "log": []}, RUNS)
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev3), encoding="utf-8")
+starts.reset(653, RUNS)
+check(run_cap.token_block(653, starts._read(653, RUNS), RUNS) == "" and starts.count(653, RUNS) == 0, "#3831: after reset the old runs are not counted and the count is 0")
+check(starts.count(653, RUNS) == 0 and not starts.hit(653, RUNS), "#3831: reset still clears the count and the park")
+# one run over the ceiling inside the run still blocks
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev3 + [tok(653, 700, time.time() + 1)]), encoding="utf-8")
+time_now = time.time()
+run_cap.NOW = lambda: time_now + 5
+check("token ceiling" in run_cap.token_block(653, starts._read(653, RUNS), RUNS), "#3831: a single run over the ceiling is still blocked")
 run_cap.NOW = time.time
 (RUNS / "stats.jsonl").unlink()
 

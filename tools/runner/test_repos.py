@@ -121,11 +121,11 @@ gh_calls = []
 def fake_gh(cmd):
     gh_calls.append(cmd)
     if cmd[:3] == ["gh", "api", "rate_limit"]: return 0, json.dumps({"resources": {"graphql": {"remaining": 4000, "limit": 5000}, "core": {"remaining": 4000, "limit": 5000}}})
-    return 0, json.dumps({"data": {"repository": INFRA_DATA, "game": GAME_DATA}})
+    return 0, json.dumps({"data": {"repository": INFRA_DATA, "game": GAME_DATA}})   # #3834: the same answer serves both calls (infra reads repository, game reads game)
 NOW = time.time()
 c = GC.refresh(fake_gh, now=NOW)
-assert sum(1 for x in gh_calls if "graphql" in x) == 1, "the second repo adds no second read per minute"
-q = " ".join(next(x for x in gh_calls if "graphql" in x)); assert f"go={G.split('/')[0]}" in q and f"gr={G.split('/')[1]}" in q and "hg=true" in q
+assert sum(1 for x in gh_calls if "graphql" in x) == 2, "#3834: the game repo has its own second query (one read of each part per minute)"
+q = " ".join(x for c_ in gh_calls if "graphql" in c_ for x in c_); assert f"go={G.split('/')[0]}" in q and f"gr={G.split('/')[1]}" in q
 assert [p["number"] for p in c["game"]["prs"]] == [5, 2] and [p["number"] for p in c["prs"]] == [31] and "6" in c["game"]["lanes"]
 raw_calls = []
 def raw(): raw_calls.append(1); return 1, "raw"
@@ -155,7 +155,7 @@ assert GC.endpoint_of(["gh", "pr", "list", "--repo", G]).endswith("@game") and n
 GC.GAME = ""
 gh_calls.clear()
 c1 = GC.refresh(lambda cmd: (gh_calls.append(cmd), (0, json.dumps({"data": {"repository": INFRA_DATA}})) if "graphql" in cmd else (0, "{}"))[1], now=NOW + 100)
-assert "game" not in c1 and "hg=false" in " ".join(next(x for x in gh_calls if "graphql" in x))
+assert "game" not in c1 and sum("graphql" in x for x in gh_calls) == 1 and not any("game:repository" in " ".join(x) for x in gh_calls)   # #3834: no game query in one-repo mode
 GC.GAME = G
 print("ok #792 ghcache: one query, keys per repo, calls per repo")
 

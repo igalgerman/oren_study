@@ -39,14 +39,14 @@ try:
 finally: R.gh = orig
 # the review branch order in the run loop: the pre-check sits before the API lane and the cloud review
 src = open(R.__file__, encoding="utf-8").read()
-assert src.index("precheck_text(n, pr, log))[1] is not None") < src.index("(api := api_review(n, pr, rred") < src.index("elif where == \"remote\":                  # #134"), "pre-check before every review start"
+assert src.index("(pc := tests_gate(n, pr, log)) is not None") < src.index("(api := api_review(n, pr, rred") < src.index("elif where == \"remote\":                  # #134"), "pre-check before every review start"
 
 # ---- #2061: the review waits for the tools check; the worker prompt names the static CI rules; the FIX share line ----
 T_PENDING = {**GOOD, "statusCheckRollup": [{"name": "tools", "status": "IN_PROGRESS", "conclusion": ""}]}
-assert P.tools_pending(T_PENDING) and not P.tools_pending(GOOD) and not P.tools_pending({**GOOD, "statusCheckRollup": []})
-assert P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "QUEUED"}]}), "queued = pending"
-assert not P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]})
-assert not P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
+assert P.tests_pending(T_PENDING) and not P.tests_pending(GOOD) and not P.tests_pending({**GOOD, "statusCheckRollup": []})
+assert P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "QUEUED"}]}), "queued = pending"
+assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]})
+assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
 assert any("CI check failed: tools" in x for x in P.check({**GOOD, "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}, 7))
 orig = R.gh
 try:   # live state: pending -> waits (sleeps), then green -> None; red -> FIX text at once
@@ -67,7 +67,7 @@ try:   # live state: pending -> waits (sleeps), then green -> None; red -> FIX t
         assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=120, step_s=60) == "timeout" and calls
     finally: R.ghcache.budget.level = ob
 finally: R.gh = orig
-assert src.index("wait_tools_green(n, pr, log=log)") < src.index("precheck_text(n, pr, log))[1] is not None"), "the wait comes before the pre-check"
+assert src.index("def tests_gate") < src.index("wait_tools_green(n, pr, log=log, sleep=sleep, max_wait_s=max_wait_s)") < src.index("return precheck_text(n, pr, log)"), "#3676: the wait comes before the pre-check, both inside the tests gate"
 for t in ("test_localcfg_readers", "test_no_gh_bypass", "test_quiet", "test_utf8run", "test_owner_scripts_flags"):
     assert t in R.ACCEPT, f"the worker prompt does not name {t}"
     assert any(os.path.exists(os.path.join(os.path.dirname(R.__file__), d, f"{t}.py")) for d in (".", "..")), f"{t} does not exist"

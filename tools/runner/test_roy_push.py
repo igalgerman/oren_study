@@ -64,7 +64,9 @@ hc = card(); hc["en"] = "אישור מיזוג: PR 5 head abc1234"; sm = Sink();
 # ---- the check stays narrow (#3125): a question that only mentions a PR number or head is a plain KEEP card (no merge_ok kind, no action) ----
 mk = keep(key="d1d2d3d4d5d6"); mk["en"] = "Allow the paid plan to renew? Related to PR 77 head abc1234. Recommended: yes."
 sm = Sink(); run([mk], {}, 1000.0, sm, private=True); assert len(sm.posts) == 1 and "d1d2d3d4d5d6" in sm.posts[0], "a decision question that mentions a PR head is pushed"
-rk = OP.route_op(mk, "abc1234", "oq-d1d2d3d4d5d6-111111"); assert rk and rk["cls"] == "B" and not rk.get("kind") and not rk.get("ref"), "RED1: a KEEP card is never class A; owner decision 11 Dec: it is a hard stop, class B (a plain Dot yes counts on its own)"
+rk = OP.route_op(mk, "abc1234", "oq-d1d2d3d4d5d6-111111"); assert rk and rk["cls"] == "B" and not rk.get("kind") and not rk.get("ref"), "RED1: a KEEP card is never class A; it is a hard stop, class B (the Dot yes counts only with his console yes, qkey = the card key)"
+assert rk["qkey"] == "d1d2d3d4d5d6", rk
+ph = keep(key="e1e2e3e4e5e6"); ph["en"] = ""; ph["text"] = OP.CONSOLE_POINTER + " https://console"; assert OP.route_op(ph, "1", "oq-e1e2e3e4e5e6-111111") is None, "only the console pointer known: not registered"
 rm = OP.route_op(keep(), "1", "oq-a1b2c3d4e5f6-111111"); assert rm["cls"] == "B" and '"' not in rm["action"] and "$" not in rm["action"], rm
 ko = keep(extra="Which one? 1) monthly 2) yearly. "); assert OP.route_op(ko, "1", "oq-a1b2c3d4e5f6-111111") is None, "numbered options: console-only (a plain yes names no option)"
 import owner_q as _oq, slack_io as _sio, dot_digest as _dd, runner as _R

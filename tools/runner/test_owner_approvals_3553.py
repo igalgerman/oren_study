@@ -71,7 +71,7 @@ assert b6.approvals.expect(KEY2, "A", ref=NEW, action=f"merge PR 2197 head {NEW}
 b6.handle(msg(f'ROY APPROVE {KEY} "yes"', ts="9.3")); assert not counted(o6), "the old yes does not approve the new head"
 b6.handle(msg(f'ROY APPROVE {KEY2} "yes"', ts="9.4")); c6 = counted(o6); assert len(c6) == 1 and NEW in c6[0][1] and HEAD not in c6[0][1], "only the new head is approved"
 
-# ---- 7. hard stops (class B), OWNER DECISION 11 Dec 2026 (console-tap question: NO): the owner's plain yes in the Dot counts ON ITS OWN, no console tap, no Slack card;
+# ---- 7. hard stops (class B, owner answer 12 Dec, #3553 re-spec): a Dot yes ALONE never counts; it counts with the owner's own console / chat-card yes (either order); his console no closes it; no Slack card;
 #         the same rules as class A: verified dot id, plain yes, one open question, one use, expiry, read-back, audit ----
 def dot_yes(b, key, words="yes", ts="8.1", user=DOT): b.handle(msg(f'ROY APPROVE {key} "{words}"', ts=ts, user=user))
 b7, o7, H7 = mk(); assert b7.approvals.expect("q-hard1", "B", action="pay the monthly invoice")
@@ -80,12 +80,20 @@ assert not [p for p in o7.posted if "Approval code" in p[1]], "a hard stop never
 for w in ("no", "yes do it", "yes if it is cheap", "כן אבל מחר", "?"):
     dot_yes(b7, "q-hard1", w, ts="7." + str(len(w))); assert not counted(o7), f"not a plain yes: {w!r}"
 dot_yes(b7, "q-hard1", "yes", user=OTHER, ts="7.9"); dot_yes(b7, "q-hard1", "yes", user="U0DUET001", ts="7.8"); assert not counted(o7), "another sender / Duet is not the verified dot id"
-dot_yes(b7, "q-hard1", "כן"); c7 = counted(o7)
-assert len(c7) == 1 and "q-hard1" in c7[0][1] and "class B" in c7[0][1] and "pay the monthly invoice" in c7[0][1], "the dot yes alone counts for a hard stop: " + str(c7)
+dot_yes(b7, "q-hard1", "כן"); assert not counted(o7), "a relayed / plain Dot yes alone NEVER approves a hard stop (owner answer 12 Dec, #3553 re-spec)"
+def noted(o): return [x for x in o.posted if "Noted, not yet counted" in x[1]]
+n7 = noted(o7); assert len(n7) == 1 and n7[0][0] == DCH and "pay the monthly invoice" in n7[0][1] and "console card" in n7[0][1] and not readbacks(o7), "never silent: the owner is told at once that his Dot yes is not counted yet and to answer yes on the console card: " + str(o7.posted)
+dot_yes(b7, "q-hard1", "כן", ts="8.15"); assert len(noted(o7)) == 1 and not counted(o7), "told once, not on every repeat"
+assert not b7.approvals.owner_tap("q-hard1", "duet", "כן") and not counted(o7), "Duet / relayed text is not the owner route"
+assert DA.OWNER_ROUTE and "console" in DA.OWNER_ROUTE and DA.CONSOLE_VIA == ("console", "chat-card"), "the supported owner-authenticated route is named"
+assert b7.approvals.owner_tap("q-hard1", "chat-card", "כן"); c7 = counted(o7)
+assert len(c7) == 1 and "q-hard1" in c7[0][1] and "class B" in c7[0][1] and "pay the monthly invoice" in c7[0][1], "dot yes + the owner's own console yes count: " + str(c7)
 rb7 = readbacks(o7); assert len(rb7) == 1 and rb7[0][0] == DCH and "pay the monthly invoice" in rb7[0][1] and "כן" in rb7[0][1], "read-back to the owner with his words and the exact action"
 assert any(e["action"] == "dot_approval" and e["result"] == "done" for e in audit(H7)), "audit line"
 dot_yes(b7, "q-hard1", "yes", ts="8.2"); assert len(counted(o7)) == 1, "one use"
-assert not b7.approvals.owner_tap("q-hard1", "console", "כן") and len(counted(o7)) == 1, "no tap needed or taken after the count"
+# the other order: the owner's console yes first, then the Dot yes
+bo, oo, Ho = mk(); bo.approvals.expect("q-hard1b", "B", action="pay it"); assert bo.approvals.owner_tap("q-hard1b", "console", "yes") is True and not counted(oo), "the console yes is taken; nothing counts yet"
+dot_yes(bo, "q-hard1b"); assert len(counted(oo)) == 1, "console yes then dot yes counts"
 b8, o8, H8 = mk(); b8.approvals.expect("q-hard2", "B"); now[0] += DA.APPROVE_S + 1; dot_yes(b8, "q-hard2"); assert not counted(o8), "expired"; now[0] = 1000.0
 b9, o9, H9 = mk(); assert not b9.approvals.owner_tap("q-none-1", "console", "כן"), "unknown question"
 b9.approvals.expect("q-hard3", "B"); b9.approvals.close("q-hard3"); dot_yes(b9, "q-hard3"); assert not counted(o9), "closed question"
@@ -93,7 +101,8 @@ b9.approvals.expect("q-hard3", "B"); b9.approvals.close("q-hard3"); dot_yes(b9, 
 for hk in DA.HARD_KINDS:
     bh, oh, Hh = mk(); assert not bh.approvals.expect(f"q-{hk}-a", "A", kind=hk, action="do it"), f"{hk} as class A is refused"
     assert bh.approvals.expect(f"q-{hk}-b", "B", kind=hk, action="do it") and not [p for p in oh.posted if "Approval code" in p[1]], f"{hk} as class B: registered, no code"
-    dot_yes(bh, f"q-{hk}-b"); assert len(counted(oh)) == 1, f"{hk}: the plain dot yes counts"
+    dot_yes(bh, f"q-{hk}-b"); assert not counted(oh), f"{hk}: a plain dot yes alone does not count"
+    assert bh.approvals.owner_tap(f"q-{hk}-b", "console", "yes") and len(counted(oh)) == 1, f"{hk}: dot yes + his console yes count"
 # the owner's own console NO first: the approval is closed, a later dot yes cannot count; a tap from anything but his console login is refused
 b10, o10, H10 = mk(); b10.approvals.expect("q-hard4", "B")
 for via in ("duet", "slack", "dot", "", "relay", "hc", "inspector-chat"):
@@ -142,47 +151,67 @@ run([], st, 1300.0, s, private=True); assert len(s.closed) == 2, "an answered or
 import re
 assert "ROY APPROVE" in s.posts[0] and re.search(r"ROY APPROVE oq-a1b2c3d4e5f6-[0-9a-f]{6}", s.posts[0]), "the push tells the Dot the exact line to relay"
 
-# ---- 11. RED1: the real glue fed by the REAL owner_q.open_questions (a real card carries no class or kind): only a merge-OK card is registered, with the exact full PR head of its
-#         machine marker; money / key / privacy / delete cards are pushed to the Dot but registered for NOTHING (a plain yes cannot count for them) ----
+# ---- 11. the real glue fed by REAL owner_q.body() output (#877: on GitHub a card holds only the console pointer and, for a merge card, the machine marker; the text is in the private
+#         local store `texts`). Orchestrator FIX 12 Dec 05:04: a merge card is found by its marker; other cards get their real text from the store. A merge card registers as class A
+#         bound to its full head; money / key / delete / privacy cards register as class B with their owner_q key (qkey): the Dot yes alone does NOT count (owner answer 12 Dec),
+#         only with his console / chat-card yes; a card with numbered options or with no stored text is not registered ----
 import owner_q as _oq, slack_io as _sio, dot_digest as _dd
 FULL = "c" * 40
-def comment(key, he, en, n): return {"body": f"<!-- owner-q:{key} -->\n**#{n}**\n**שאלה:** {he}\n\n<details><summary>English original</summary>\n{en}\n</details>", "createdAt": "2026-12-11T10:00:00Z", "url": "u", "author": {"login": "igalgerman"}}
-cs = [comment("aaaaaaaaaaaa", MOK.question(2197, FULL, "Tier R rule", "VERDICT: PASS", "o/r"), "Merge OK for PR 2197 - Tier R rule. Recommended: yes", 2197),
-      comment("bbbbbbbbbbbb", "לשלם את החשבון החודשי? כן", "Pay the monthly invoice? This is a money question. Recommended: yes.", 901),
-      comment("cccccccccccc", "לתת הרשאה למפתח הסודי? כן", "Give the secret key permission? Recommended: yes. Key and login.", 902),
-      comment("dddddddddddd", "למחוק את הנתונים לצמיתות? כן", "Delete the data for good? Recommended: no.", 903),
-      comment("eeeeeeeeeeee", "לשתף את המשחק של הילד? כן", "Share the kid's play with a stranger? Privacy. Recommended: no.", 904),
-      comment("ffffffffffff", "איזה כפתור? 1) קטן 2) גדול", "Which button? 1) small 2) big. Recommended: 1.", 905)]
+MQ = MOK.question(2197, FULL, "Tier R rule", "VERDICT: PASS", "o/r")
+SRC = [("aaaaaaaaaaaa", "#2197", MQ, "Merge OK for PR 2197 - Tier R rule. Recommended: yes"),
+       ("bbbbbbbbbbbb", "#901", "לשלם את החשבון החודשי? כן", "Pay the monthly invoice? This is a money question. Recommended: yes."),
+       ("cccccccccccc", "#902", "לתת הרשאה למפתח הסודי? כן", "Give the secret key permission? Recommended: yes. Key and login."),
+       ("dddddddddddd", "#903", "למחוק את הנתונים לצמיתות? כן", "Delete the data for good? Recommended: no."),
+       ("eeeeeeeeeeee", "#904", "לשתף את המשחק של הילד? כן", "Share the kid's play with a stranger? Privacy. Recommended: no."),
+       ("ffffffffffff", "#905", "איזה כפתור? 1) קטן 2) גדול", "Which button? 1) small 2) big. Recommended: 1."),
+       ("111111111111", "#906", "שאלה בלי טקסט שמור", "")]                       # no entry in the private store: only the pointer is known
+_oq.console_link = lambda: ""
+cs = [{"body": _oq.body(k, w, q), "createdAt": "2026-12-11T10:00:00Z", "url": "u", "author": {"login": "igalgerman"}} for k, w, q, en in SRC]
+assert all(RP.CONSOLE_POINTER in c["body"] and "Pay the monthly" not in c["body"] for c in cs), "real cards hold the console pointer, never the text"
+TX = {k: {"text": q, "en": en} for k, w, q, en in SRC if en}
 real = _oq.open_questions(cs)
-assert len(real) == 6 and all("kind" not in c for c in real), "a real card carries no kind: nothing marks a hard stop"
+assert len(real) == 7 and all("kind" not in c for c in real) and all(c["text"].startswith(RP.CONSOLE_POINTER) for c in real), "a real card carries no kind and only the pointer as text"
 assert real[0]["mark"] == [2197, FULL] and not any("mark" in c for c in real[1:]), "the merge card carries its machine marker"
+assert RP.is_merge_card(real[0]) and not any(RP.is_merge_card(c) for c in real[1:]), "merge card found by its marker, not by text"
 q = []; p = []
-_oq.question_comments = lambda *a, **k: cs; _sio.queue_as = lambda op, who: q.append(op); _dd.slack_post = lambda run, t: p.append(t) or True
+_oq.question_comments = lambda *a, **k: cs; _oq._state = lambda: {"texts": TX}; _sio.queue_as = lambda op, who: q.append(op); _dd.slack_post = lambda run, t: p.append(t) or True
 RP._private = lambda: True; RP.tick(now=1000.0)
 exp = [o for o in q if o.get("op") == "approval_expect"]
-assert len(p) == 6, "every card is still pushed so the Dot can show it"
+assert len(p) == 7, "every card is still pushed so the Dot can show it"
+assert "Pay the monthly invoice" in p[1], "the push carries the real text from the private store"
 ea = [o for o in exp if o["cls"] == "A"]
 assert len(ea) == 1 and ea[0]["kind"] == "merge_ok" and ea[0]["ref"] == FULL and ea[0]["action"] == f"merge PR 2197 head {FULL}" and "aaaaaaaaaaaa" in ea[0]["key"], exp
 assert not [o for o in exp if o["cls"] == "A" and not o.get("kind")], "RED1 stays: no class A plain-yes registration for money / key / delete / privacy / option cards"
-eb = [o for o in exp if o["cls"] == "B"]      # owner decision 11 Dec: a hard-stop card counts from the Dot on its own, as class B
-assert sorted(o["key"][3:15] for o in eb) == ["bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee"] and all(not o.get("kind") and o["action"] for o in eb), eb
-assert not [o for o in exp if "ffffffffffff" in o["key"]] and "ROY APPROVE" not in p[5], "a card with numbered options stays console-only: a plain yes names no option"
+eb = [o for o in exp if o["cls"] == "B"]
+assert sorted(o["key"][3:15] for o in eb) == ["bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee"] and all(not o.get("kind") and o["action"] and o["qkey"] == o["key"][3:15] for o in eb), eb
+assert not [o for o in exp if "ffffffffffff" in o["key"] or "111111111111" in o["key"]] and "ROY APPROVE" not in p[5] and "ROY APPROVE" not in p[6], "options card and a card with no stored text: console-only"
 for pushed in p[:5]: assert "ROY APPROVE oq-" in pushed, "the push tells the Dot the exact line to relay"
-# the real ops reach the bridge: a plain Dot yes to the money card counts on its own (class B, no tap), the options card is not registered
+assert "read back to him" in p[0] and "hard stop" not in p[0].split("ANSWER ROUTE:")[1], "class A (merge card): his Dot yes counts and is read back"
+for pushed in p[1:5]:
+    r = pushed.split("ANSWER ROUTE:")[1]; assert "counts ONLY together with his yes on the console card" in r and "noted, not counted" in r and "read back to him" not in r, "class B: the Dot is told it counts only with his console yes: " + r
+# without the private store a merge card is still a merge card (marker), the other cards are not registered at all
+q2, p2 = [], []
+RP.push_tick(_oq.open_questions(cs), {}, 1000.0, lambda t: p2.append(t) or True, lambda k, m: None, close=lambda k: None, route=lambda c, rev, pid: q2.append(RP.route_op(c, rev, pid)), private=True)
+assert [o["cls"] for o in q2 if o] == ["A"] and q2[0]["ref"] == FULL, "no stored text: only the merge card (by its marker) is registered; never class B with an empty ref"
+# the real ops reach the bridge: a plain Dot yes to the money card alone does not count; with his console answer on that card (qkey) it does; the options card is not registered
 b13, o13, H13 = mk()
 for o in exp: assert b13.outbox({"by": "inspector", **o}) == "queued", o
-mk_b = next(o["key"] for o in eb if "bbbbbbbbbbbb" in o["key"]); b13.handle(msg(f'ROY APPROVE {mk_b} "yes"')); assert len(counted(o13)) == 1 and mk_b in counted(o13)[0][1]
+mk_b = next(o["key"] for o in eb if "bbbbbbbbbbbb" in o["key"]); b13.handle(msg(f'ROY APPROVE {mk_b} "yes"')); assert not counted(o13), "relayed plain yes does not approve the class B card"
+assert [x for x in o13.posted if "Noted, not yet counted" in x[1] and "console card" in x[1]], "the owner is told his Dot yes waits for the console yes"
+assert b13.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "bbbbbbbbbbbb", "via": "console", "answer": "כן"}) == "queued" and len(counted(o13)) == 1 and mk_b in counted(o13)[0][1], "his console yes on the card completes it"
+mk_c = next(o["key"] for o in eb if "cccccccccccc" in o["key"])
+assert b13.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "cccccccccccc", "via": "console", "answer": "לא"}) == "dropped"; b13.handle(msg(f'ROY APPROVE {mk_c} "yes"', ts="9.3")); assert len(counted(o13)) == 1, "his console no closes it"
 b13.handle(msg('ROY APPROVE oq-ffffffffffff-123456 "yes"', ts="9.2")); assert len(counted(o13)) == 1, "the unregistered options card does not count"
 
-# ---- 12. a hard stop requested by dot_request (console card + registration, class B): the Dot yes counts without any tap; console_mirror.pull still sends the owner's console answer,
-#         so a console NO given before the Dot yes closes the approval ----
+# ---- 12. a hard stop requested by dot_request (console card + registration, class B): the Dot yes alone does not count; console_mirror.pull sends the owner's console answer
+#         (his yes completes it, a NO closes the approval) ----
 import console_mirror as CM, qwin as QW, contextlib
 ops12 = []; _sio.queue_as = lambda op, who: ops12.append(op)
 b14, o14, H14 = mk(); WIN_TEXT = "Pay the invoice? Recommended: yes."
 dq = []; assert DR.request("q-hard9", "B", WIN_TEXT, "", post=lambda w, t, **kw: 1, queue=dq.append, seen={}) == "ok"
 QK = dq[0]["qkey"]; assert QK == _oq.key_of("dot-q-hard9", WIN_TEXT), "the op carries the console card's key"
 assert b14.outbox({"by": "inspector", **dq[0]}) == "queued"
-dot_yes(b14, "q-hard9"); assert len(counted(o14)) == 1 and "q-hard9" in counted(o14)[0][1], "the Dot yes alone counts for a hard stop (no console tap, no Slack)"
+dot_yes(b14, "q-hard9"); assert not counted(o14), "the Dot yes alone never counts for a hard stop"; assert b14.approvals.owner_tap(QK, "console", "yes") and len(counted(o14)) == 1 and "q-hard9" in counted(o14)[0][1]
 class Net:
     def __init__(s): s.rows = []
     def http(s, method, url, key, body=None): return 200, {"questions": s.rows}

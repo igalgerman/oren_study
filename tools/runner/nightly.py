@@ -517,6 +517,16 @@ def game_line(prs, now):
     alarm = bool(t1) and 100 * g1 < GAME_ALARM_PCT * t1
     return f"GAME: {g1} of {t1} merged PRs in 24 h were game ({pct(g1, t1)}) \u00b7 7d: {pct(g7, t7)}" + (" ALARM" if alarm else "")
 
+def starts_line(events, now, limit=None):
+    """#3766 (owner 12 Dec): `STARTS 7d (#3766): game g, factory f (p% factory, limit 40%)`, ALARM when factory is over the limit (the runner's hard cap keeps it under;
+    an ALARM means the cap leaks). Same count as runner.side_counts (first starts, owner orders / express / P0 not counted). Pure."""
+    c = R.side_counts(events, now)
+    g, f = c["game"], c["infra"]
+    limit = R.FACTORY_MAX if limit is None else limit
+    if not g + f: return "STARTS 7d (#3766): no counted starts yet"
+    pct = round(100 * f / (g + f))
+    return f"STARTS 7d (#3766): game {g}, factory {f} ({pct}% factory, limit {limit:g}%)" + (" ALARM" if 100 * f > limit * (g + f) else "")
+
 def merged_prs(now=None):
     """Merged PRs of the last 7 days from every repo of the registry (GAME and INFRA, one query per distinct repo); None when GitHub is unreadable."""
     import projects
@@ -608,6 +618,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
             try: import owner_push; owner_push.send(gl + " (#849)", silent=True)
             except Exception: pass
     try:
+        import stats; text += "\n" + starts_line(stats.read_events(R.RUNS / "stats.jsonl"), now)      # #3766: game vs factory starts, the weekly check of the 40% cap
+    except Exception as e: text += f"\nSTARTS: unavailable ({e!r})"
+    try:
         import scoreboard; text += "\n" + scoreboard.line_now(now)      # #3334: the one SCOREBOARD line
     except Exception as e: text += "\nSCOREBOARD: unknown"
     ml = merged_list_now(now) if prs is None else merged_list_now(now, prs)      # #1910
@@ -634,7 +647,7 @@ def batch_tick(send, log, issues=None, now=None):
     if issues is None:
         if now - _batch_chk["at"] < BATCH_CHECK_MIN * 60: return None
         _batch_chk["at"] = now
-        rc, out = gh("issue", "list", "--state", "open", "--limit", "300", "--json", "number,title,labels,body")
+        rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,labels,body")
         if rc: return None
         issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     st = load_state()

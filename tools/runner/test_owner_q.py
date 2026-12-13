@@ -1304,3 +1304,23 @@ assert OQ.is_protected_card(_mt) and not OQ.is_protected_card("QUESTION: other?"
 assert OQ.gate(3671, [_ar], [_mc, _ac]) == ["כן"], "#3671: gate() works with a merge card and an answered card"
 assert OQ.merge_state(3671, [_ar], [_mc, _ac]) in ("open", "closed", "none")
 print("ok owner_q #3671 gate with merge card")
+
+# #3768: a merge card the runner retired (ANSWERED `retired:`, never an owner answer) is no gate of an approver-approved head; it is never an approval
+_RH = "c" * 40; _RO = "d" * 40
+_rk = lambda c: "7" * 11 + str(c)
+def _rcard(k, pr, head, n=64): return {"body": OQ.body(k, f"remote-{n}", "merge-ok card", gates=[n]) + f"\nmerge-ok PR #{pr} head {head}", "reactionGroups": []}
+def _rret(k, why="retired: rerouted to the Opus approver (#3295)"): return {"body": f"ANSWERED owner-q:{k} {why}\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
+_MO.carry_map = lambda: {}
+_cur, _oth, _old = _rcard(_rk(1), 9, _RH), _rcard(_rk(2), 8, _RH), _rcard(_rk(3), 9, _RO)
+AP = dict(approver_ok=True, pr=9, head=_RH)
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1))], **AP) == "none", "#3768 case 1: card of the current head retired as rerouted + approver APPROVE: not closed"
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1), _MO.CLOSED_BY_RUNNER)], **AP) == "none", "#3768: also a card closed by the runner (head moved)"
+assert OQ.merge_state(64, [], [_oth, _rret(_rk(2)), _old, _rret(_rk(3))], **AP) == "none", "#3768 case 2: retired cards of another PR / an older head of the same issue hold nothing"
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1))]) == "closed", "#3768: no approver approval: a retired card alone is not an approval (unchanged)"
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1))], approver_ok=True) == "closed", "#3768: no pr/head: nothing is ignored"
+assert OQ.merge_state(64, [{"body": OQ.answer_body(_rk(1), "לא")}], [_cur, _rret(_rk(1))], **AP) == "closed", "#3768: an owner 'no' on a retired card still closes the gate"
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1)), _rcard(_rk(4), 9, _RH)], **AP) == "closed", "#3768: an OPEN card of the current head still closes it"
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1)), {"body": gb, "reactionGroups": []}], **AP) == "closed", "#3768: another open owner question gating the issue still closes it"
+assert OQ.merge_state(64, [{"body": OQ.answer_body(_rk(4), "מאשר מיזוג")}], [_cur, _rret(_rk(1)), _rcard(_rk(4), 9, _RH)], **AP) == "open", "#3768: an owner answer to another card still opens it"
+_MO.carry_map = _carry
+print("ok owner_q #3768 retired merge card is no gate of an approved head")
