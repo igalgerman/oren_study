@@ -394,8 +394,11 @@ async function evlog(req,env,u){const now=Date.now();
  if(u.pathname==='/api/log/health')return ghHealth(req,env,u);
  return J({error:'not found'},404);}
 /* Google voice (game voice: Chirp3-HD Kore at 0.9), every sentence created once and kept forever in KV,
-   plus a monthly character cap far below Google's free tier. */
-const TTS_CAP=250000;const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const VOICES=/^(he-IL-((Standard|Wavenet)-[A-D]|Chirp3-HD-[A-Za-z]+)|en-US-Chirp3-HD-[A-Za-z]+)$/;
+   plus a monthly character cap below Google's free tier.
+   #3870 the HARD BLOCK: the one place that calls Google is synth(); it first RESERVES the characters it will send (the length of the text
+   actually sent) in ONE atomic statement on the D1 counter, and calls Google only if that succeeded. No counter = no call (fail closed).
+   TTS_CAP is the cap the owner sets; TTS_STOP is what is enforced: never above the free tier (TTS_FREE) minus a safety margin. */
+const TTS_CAP=250000;const TTS_FREE=1000000,TTS_MARGIN=50000,TTS_STOP=Math.min(TTS_CAP,TTS_FREE-TTS_MARGIN);const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const VOICES=/^(he-IL-((Standard|Wavenet)-[A-D]|Chirp3-HD-[A-Za-z]+)|en-US-Chirp3-HD-[A-Za-z]+)$/;
 async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
 async function tts(req,env,u){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(!env.GOOGLE_TTS_KEY)return new Response('{"ok":false,"why":"no key"}',{status:503,headers:JH});
  if(u.pathname==='/api/tts/status')return J({ok:true,ver:await ttsVer(env),d1:!!env.DB});/* the game adds &k=ver to its audio URLs: a bump = fresh audio everywhere */
@@ -494,10 +497,8 @@ step();</script></html>`;
  const hit=await kvGet(env,key,'arrayBuffer');if(hit)return new Response(hit,{headers:AH});
  if(req.headers.get('x-cache-only'))return new Response('{"ok":false,"why":"not made yet"}',{status:404,headers:JH});/* "download all voices" never creates new sentences */
  const du=await dayUsed(env);if(du>=dayBudget(env))return overBudget();
- const month=monthKey();const used=+(await kvGet(env,month))||0;
- if(used+text.length>TTS_CAP)return new Response('{"ok":false,"why":"monthly cap"}',{status:429,headers:JH});
- const bin=await synth(env,voice,rate,text);if(!bin.length)return new Response(JSON.stringify({ok:false,why:'google '+bin.status}),{status:502,headers:JH});
- await kvPut(env,key,bin);await kvPut(env,month,String(used+text.length),{expirationTtl:60*60*24*62});
+ const bin=await synth(env,voice,rate,text);if(!bin.length)return synthFail(bin);
+ await kvPut(env,key,bin);
  await dayPut(env,du+1);
  return new Response(bin,{headers:AH});}
 /* English voice for the game's English words: blind "A or B" like /api/tts/final (winner stays, a new voice challenges it) */
@@ -517,7 +518,22 @@ step();</script></html>`;
  return new Response(html,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});}
 const AH={'content-type':'audio/mpeg','cache-control':'public, max-age=31536000, immutable'};/* fixed audio reaches devices through &k=ver (see /api/tts/status) */
 let verV=null,verAt=0;async function ttsVer(env,fresh){if(fresh||verV==null||Date.now()-verAt>FX_TTL){verV=+(await kvGet(env,'ttsver'))||1;verAt=Date.now();}return verV;}
-const monthKey=()=>'ttsuse:'+new Date().toISOString().slice(0,7);
+/* #3870 Google bills by calendar month in Pacific time (not UTC): 1 Jan 00:00 in Los Angeles is 08:00 UTC */
+const monthKey=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit'}).formatToParts(new Date());return 'ttsuse:'+p.find(x=>x.type==='year').value+'-'+p.find(x=>x.type==='month').value;};
+/* #3870 add n (negative = give back) to the month counter in ONE statement, only if the total stays within TTS_STOP and the stored value is a number:
+   D1 runs a statement alone, so two calls at once can never both pass the cap. -> 'ok' | 'cap' (over, or a counter that is not a number) | 'counter' (cannot read or write: fail closed).
+   Without a D1 binding the counter is refused ('counter') unless env.TTS_COUNTER==='kv' (tests only: Workers KV cannot add atomically; one isolate at a time here). */
+let rsvQ=Promise.resolve();
+async function ttsAdd(env,k,n){try{
+  if(env.DB){await dbInit(env);
+   const r=await env.DB.prepare("INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=CAST(CAST(v AS INTEGER)+CAST(?2 AS INTEGER) AS TEXT) WHERE v GLOB '[0-9]*' AND CAST(v AS INTEGER)+CAST(?2 AS INTEGER)<=?3").bind(k,String(n),TTS_STOP).run();
+   return r&&r.meta&&r.meta.changes>0?'ok':'cap';}
+  if(env.TTS_COUNTER!=='kv')return 'counter';
+  const p=rsvQ.then(async()=>{const raw=await kvGet(env,k);if(raw!=null&&!/^[0-9]+$/.test(String(raw)))return 'cap';const u=+raw||0;if(u+n>TTS_STOP)return 'cap';await kvPut(env,k,String(u+n),{expirationTtl:60*60*24*62});return 'ok';});
+  rsvQ=p.catch(()=>{});return await p;
+ }catch(e){return 'counter';}}
+const ttsUsed=async env=>{const v=await kvGet(env,monthKey());return /^[0-9]+$/.test(String(v))?+v:0;};
+const synthFail=b=>J({ok:false,why:b.why||'google '+b.status},b.why?b.status:502);
 /* Daily KV write budget (Workers KV free tier: ~1000 writes a day, shared with the family save). Voice (TTS) writes stop at
    TTS_DAY_BUDGET (env, default 600 new sentences a day; 5000 with D1, #610); the family save (api) never looks at it. State: one KV key 'ttsday:YYYY-MM-DD',
    written once per batch (pregen, queue) and at most every 5th single sentence. When it is used up /api/tts answers 429
@@ -554,14 +570,13 @@ async function fix(req,env){if(req.method==='GET')return J(await fixWords(env,tr
  const W={...await fixWords(env,true)};let changed=false;
  for(const k in words){if(words[k]===null){if(k in W){delete W[k];changed=true;}}else if(W[k]!==words[k]){W[k]=words[k];changed=true;}}
  if(changed){await kvPut(env,'ttsfixw',JSON.stringify(W));fxW=W;fxAt=Date.now();}
- const used=+(await kvGet(env,monthKey()))||0;if(used+t.length>TTS_CAP)return J({ok:false,why:'monthly cap'},429);
  const sent=v.startsWith('he-')?await fixText(env,heNum(noEmoji(t)),only):noEmoji(t);
- const bin=await synth(env,v,rate,t,only);if(!bin.length)return J({ok:false,why:'google '+bin.status},502);
+ const bin=await synth(env,v,rate,t,only);if(!bin.length)return synthFail(bin);
  await kvPut(env,await ttsKey(v,rate,t),bin);await dayPut(env,du+1);
  return J({ok:true,sent,changed,words:Object.keys(W).length});}
 /* a sentence made fresh (with the dictionary) and NOT stored: variants to choose from, checks of a respelling */
-async function tryTts(env,t,v,rt){const used=+(await kvGet(env,monthKey()))||0;if(used+t.length>TTS_CAP)return J({ok:false,why:'monthly cap'},429);
- const bin=await synth(env,v,rt,t);if(!bin.length)return J({ok:false,why:'google '+bin.status},502);
+async function tryTts(env,t,v,rt){
+ const bin=await synth(env,v,rt,t);if(!bin.length)return synthFail(bin);
  return new Response(bin,{headers:{'content-type':'audio/mpeg','cache-control':'public, max-age=86400'}});}
 /* /api/tts/listen: the parent's page. 'ttslisten' = {choose:[{w,s,vars}],sample:[{t,v,r}],sid} (voicecheck.js posts it),
    'ttsvote' = {word: chosen spelling ('' = none is right)}, 'ttsmarks' = [{t,v,r,ok,w:[words],at}] (sent in batches of 5) */
@@ -582,25 +597,27 @@ async function listen(req,env,u){const p=u.pathname;
  return J({error:'not found'},404);}
 /* what the voice must not read aloud: emoji and pictographs (with their variation selectors, joiners, keycaps, flags) and ✓ ✗ */
 const noEmoji=t=>{const c=t.replace(/\\s*[\\u2190-\\u21FF]\\s*/g,', ').replace(/[\\p{Extended_Pictographic}\\p{Regional_Indicator}\\p{Emoji_Modifier}\\u{E0020}-\\u{E007F}\\u200D\\uFE0E\\uFE0F\\u20E3\\u2713\\u2717\\u2714\\u2718]/gu,'').replace(/[ ]{2,}/g,' ').trim();return c||t;};
-async function synth(env,voice,rate,text,only){text=noEmoji(text);if(voice.startsWith('he-'))text=await fixText(env,heNum(text),only);const r=await fetch('https://texttospeech.googleapis.com/v1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
-   body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3',speakingRate:rate}})});
- if(!r.ok)return {length:0,status:r.status};
+async function synth(env,voice,rate,text,only){text=noEmoji(text);if(voice.startsWith('he-'))text=await fixText(env,heNum(text),only);
+ if(!text.length)return {length:0,status:400};
+ const mk=monthKey(),rs=text.length>TTS_STOP?'cap':await ttsAdd(env,mk,text.length);/* #3870 reserve what is sent, then call (the only Google call in this worker) */
+ if(rs==='cap')return {length:0,status:429,why:'monthly cap'};if(rs!=='ok')return {length:0,status:503,why:'counter'};
+ let r=null;try{r=await fetch('https://texttospeech.googleapis.com/v1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
+   body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3',speakingRate:rate}})});}catch(e){}
+ if(!r||!r.ok){await ttsAdd(env,mk,-text.length);return {length:0,status:r?r.status:502};}/* nothing was made: give the characters back */
  const s=atob((await r.json()).audioContent);const bin=new Uint8Array(s.length);for(let i=0;i<s.length;i++)bin[i]=s.charCodeAt(i);return bin;}
 /* Create game sentences in advance: POST {texts:[...]} up to 15, each a text (game voice) or {t,v,r} (e.g. the English voice); cached ones are skipped,
    one KV write per new sentence and the month counter written once per call. */
 async function pregen(req,env){if(req.method!=='POST')return new Response('{"error":"method"}',{status:405,headers:JH});
  let L;try{L=(await req.json()).texts;if(!Array.isArray(L)||L.length>15||L.some(t=>typeof t!=='string'&&!(t&&typeof t==='object'&&typeof t.t==='string')))throw 0;}catch(e){return new Response('{"error":"bad request"}',{status:400,headers:JH});}
- const month=monthKey();let used=+(await kvGet(env,month))||0;const u0=used;const out=[];const du=await dayUsed(env);let made=0;
+ const out=[];const du=await dayUsed(env);let made=0;
  for(const x of L){const c=qClean(x);if(c==null){out.push(typeof x==='string'||!x.t.trim()?'empty':'bad voice');continue;}const i=qItem(c),text=i[0],voice=i[1],rate=+i[2];
   const key=await ttsKey(voice,rate,text);
   if(await kvGet(env,key,'arrayBuffer')){out.push('hit');continue;}
   if(du+made>=bgBudget(env)){out.push('budget');continue;}
-  if(used+text.length>TTS_CAP){out.push('cap');continue;}
-  const bin=await synth(env,voice,rate,text);if(!bin.length){out.push('google '+bin.status);continue;}
-  await kvPut(env,key,bin);used+=text.length;made++;out.push('new');}
- if(used!==u0)await kvPut(env,month,String(used),{expirationTtl:60*60*24*62});
+  const bin=await synth(env,voice,rate,text);if(!bin.length){out.push(bin.why?(bin.why==='monthly cap'?'cap':'counter'):'google '+bin.status);continue;}
+  await kvPut(env,key,bin);made++;out.push('new');}
  if(made)await dayPut(env,du+made);
- return new Response(JSON.stringify({ok:true,res:out,used,cap:TTS_CAP}),{headers:JH});}
+ return new Response(JSON.stringify({ok:true,res:out,used:await ttsUsed(env),cap:TTS_CAP}),{headers:JH});}
 const J=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:JH});
 /* #36 voice stats: the game counts every spoken sentence per day by voice (google / claude / browser) and records each use of the
    browser voice with its reason; it POSTs them in one batch (a beacon, text/plain, also from the Claude artifact) about once a minute.
@@ -651,14 +668,13 @@ async function queue(req,env){
  return J({ok:true,added,left:s.q.length,doneToday:s.n});}
 async function qRun(env){if(!env.GOOGLE_TTS_KEY)return;const now=Date.now();if(now-qAt<QGAP)return;qAt=now;
  const s=await qLoad(env);if(!s.q.length||s.n>=QDAY||now-(s.at||0)<QGAP)return;
- const month=monthKey();let used=+(await kvGet(env,month))||0;const u0=used,done=new Set();let made=0,looked=0;const du=await dayUsed(env);
+ const done=new Set();let made=0,looked=0;const du=await dayUsed(env);
  for(const x of s.q){if(made>=QN||s.n>=QDAY||looked>=4*QN)break;looked++;const i=qItem(x),t=i[0],v=i[1],r=+i[2];
   const key=await ttsKey(v,r,t);
   if(await kvGet(env,key,'arrayBuffer')){done.add(qId(x));continue;}
-  if(du+made>=bgBudget(env)||used+t.length>TTS_CAP)break;
-  const bin=await synth(env,v,r,t);if(!bin.length){if(bin.status===400)done.add(qId(x));else break;continue;}/* 400: Google will never make it */
-  await kvPut(env,key,bin);used+=t.length;made++;s.n++;done.add(qId(x));}
- if(used!==u0)await kvPut(env,month,String(used),{expirationTtl:60*60*24*62});
+  if(du+made>=bgBudget(env))break;
+  const bin=await synth(env,v,r,t);if(!bin.length){if(bin.why)break;if(bin.status===400)done.add(qId(x));else break;continue;}/* cap or counter: stop; 400: Google will never make it */
+  await kvPut(env,key,bin);made++;s.n++;done.add(qId(x));}
  if(made)await dayPut(env,du+made);
  if(!done.size)return;
  const s2=await qLoad(env);/* read again so sentences queued meanwhile are kept */
