@@ -52,4 +52,4 @@ At a milestone (a task done, an owner decision, before a long wait; a later chec
 Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
 
 ## Handoff (nightly)
-Do first: run `journal_events.py prs` and merge or name each blocker; start workers on open P0 owner-order issues; answer any unanswered RETRO line.
+Do first: send the 14 owner-merge PRs as one batched merge-OK round; triage #3810 and #3809 to ready-for-agent; start #3949 and #3830 (P0). [cut: over cap]
