@@ -354,7 +354,7 @@ def check_lanes(ts):
     if freeze.is_frozen(R.RUNS): return     # #139: frozen, start no runner pass
     if any((t.get("name") or "").startswith("run-pass") and t.get("state") == "live" for t in ts):
         mark_pass_live(time.time()); return                      # #1808: a live window = the last start worked
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
@@ -421,7 +421,7 @@ def check_intake(ts):
     """Owner lane: open ONE `intake-<n>` window (grill-me) for the oldest issue that needs the owner; tell the orchestrator."""
     ts = mark_waiting(ts)
     if _intake_busy(ts): return
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,title")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,title")
     if rc: return
     issues = [{**x, "labels": [l["name"] for l in x["labels"]]} for x in json.loads(out)]
     try: tried = {int(k): v for k, v in json.loads(INTAKE_TRIED.read_text(encoding="utf-8")).items()}
@@ -808,7 +808,7 @@ def journal_view_tick():
     (BO.failed if journal_view.tick() else BO.ok)("journal_view", alert=tell)
 
 def _gov_catchup():
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
     if not rc: refresh_governor([{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)])   # gov_stale is true after a pc_down
 
 def pc_down_tick():
@@ -895,7 +895,7 @@ def run_cap_tick():
     import run_cap
     if time.time() - _rcwatch["last"] < 300: return
     _rcwatch["last"] = time.time()
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,updatedAt")
+    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,updatedAt")
     if rc != 0: return
     try: issues = [{"number": i["number"], "labels": [l.get("name") for l in i.get("labels") or []], "updatedAt": i.get("updatedAt")} for i in json.loads(out or "[]")]
     except (ValueError, KeyError, TypeError): return
@@ -1091,7 +1091,7 @@ def owner_wait_prs(prs, state=None):
 
 def alarms_once(now=None):
     now = now or time.time()
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
     rc2, out2 = _gh_read("pr", "list", "--state", "open", "--json", "number,title,updatedAt,headRefOid,headRefName,body")
     if rc or rc2: return None
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
@@ -1754,7 +1754,7 @@ def stuck_runs(ts, mtimes, now, stuck_hours, st, held=None, gaps=()):
 
 def in_progress_nums():
     """#521: open issues labelled in-progress (from the gh cache); None when GitHub can't be read (then nothing is dropped)."""
-    rc, out = R.gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "200", "--json", "number")
+    rc, out = R.gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "5000", "--json", "number")
     try: return None if rc else {int(i["number"]) for i in json.loads(out or "[]")}
     except (ValueError, KeyError, TypeError): return None
 
@@ -1957,7 +1957,7 @@ def orch_idle_tick(now=None, ts=None):
     parked = set()
     live_run = any(t.get("state") == "live" and re.match(r"^run-\d+$", t.get("name") or "") for t in ts)
     if locked or live_run or passed is None or (nums & passed):       # #2633: skip the gh call only when nothing needs `parked` (run_owned AND held_prs, #1165)
-        rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "200", "--json", "number")
+        rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "5000", "--json", "number")
         try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
         except (ValueError, KeyError, TypeError): parked = set()
     owned = run_owned(prs, ts, parked, locked)   # #471: a live run reviews/merges its own PR
@@ -2035,7 +2035,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         raise
     if rc: return
     prs = json.loads(out)
-    rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "200", "--json", "number")
+    rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "5000", "--json", "number")
     try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
     except (ValueError, KeyError, TypeError): parked = set()
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
@@ -2637,7 +2637,7 @@ def sos_tick(rts, now=None):
     lanes, _ids = sos.lane_view(tabs, wk, lambda n: lane_count.finished(R.RUNS, n))
     mt = sos.mismatch(_sos.setdefault("mm", {}), len([t for t in tabs if not re.match(r"run-(\d+)", t) or not lane_count.finished(R.RUNS, int(re.match(r"run-(\d+)", t).group(1)))]), wk["n"] if wk else None, now)
     if mt: log(mt)
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author,comments")      # #3153: comments too (live cloud session), so no per-issue read
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body,author,comments")      # #3153: comments too (live cloud session), so no per-issue read
     if rc:                                           # unreadable: nothing changes, but the row says so
         sos.log_tick(R.RUNS, sos.tick_row(now, tabs, lanes, None, None, "github-unreadable", {}, "")); return
     if lanes is None:                                  # #2750: lane count unknown (stale cache, no tab): no verdict, the idle timer neither starts nor resets

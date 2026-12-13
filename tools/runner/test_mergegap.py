@@ -33,7 +33,7 @@ def ids(rows): return [(r["pr"], r["held"]) for r in rows]
 assert ids(MG.stalled([pr(1)], NOW)) == [(1, "")], MG.stalled([pr(1)], NOW)
 assert ids(MG.stalled([pr(1, verdict="VERDICT: PASS-NOTES polish")], NOW)) == [(1, "")]      # blue merges too
 # younger than 30 min: the runner is still on it
-assert MG.stalled([pr(1, ago=20)], NOW) == []
+assert MG.stalled([pr(1, ago=10)], NOW) == []
 # not eligible at all: draft, red, pending, no review, FIX, conflict (conflicts.py owns that)
 assert MG.stalled([pr(1, draft=True), pr(2, green=False), pr(3, verdict=""), pr(4, verdict="VERDICT: FIX x"), pr(5, mergeable="CONFLICTING")], NOW) == []
 p6 = pr(6); p6["statusCheckRollup"] = [{"conclusion": "", "status": "IN_PROGRESS"}]
@@ -202,8 +202,8 @@ def actions_tick(prs, state=False):
 calls, alarms = actions_tick([pr(1, ago=45)])
 assert calls == [] and len(alarms) == 1, (calls, alarms)
 assert "PR #1" in alarms[0][2] and "orchestrator" in alarms[0][2] and "not merged" in alarms[0][2] and "Fix thing 1" in alarms[0][2], alarms
-calls, alarms = actions_tick([pr(2, ago=20)])
-assert calls == [] and alarms == [], alarms                                                   # under 30 min: quiet
+calls, alarms = actions_tick([pr(2, ago=5)])
+assert calls == [] and alarms == [], alarms                                                   # under 15 min: quiet
 assert "title" in MG.FIELDS.split(","), MG.FIELDS      # #2272: without it every live alarm says "no title"
 # #3022: a PR whose issue has an open owner question raises no IDLE alarm; without a question it still does
 _qs = [{"window": "owner-task-7", "source": "owner-task-7", "gates": []}, {"window": "#9", "gates": ["#12"]}]

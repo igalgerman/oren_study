@@ -16,7 +16,7 @@ import merge_rules as MR
 import runner as R
 import pc_down as PD
 
-MERGE_AFTER_MIN = 30
+MERGE_AFTER_MIN = 15   # #3874: not longer than the canary merge deadline (canary.STEPS, 20 min)
 OWNER_ONLY = {"owner-merge", "no-automerge", "keep-owner"}
 FIELDS = "number,title,isDraft,labels,mergeable,autoMergeRequest,statusCheckRollup,headRefName,headRefOid,body,comments,commits,files,updatedAt"
 VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
@@ -214,7 +214,7 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
     if prs is None:
         if log: log("#3855 merge gap: the open-PR list was unreadable (read failed or the step was cancelled); nothing written this tick")
         return []
-    rc2, out2 = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
+    rc2, out2 = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
     try: issue_labels = {i["number"]: {l["name"] for l in i["labels"]} for i in json.loads(out2)} if rc2 == 0 else {}
     except (ValueError, KeyError, TypeError): issue_labels = {}
     state = _load(path)

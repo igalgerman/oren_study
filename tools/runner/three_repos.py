@@ -117,7 +117,7 @@ def tick(alarm, now=None, gh=None):
     try:
         if gh is None:
             import startup; gh = startup._gh
-        rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,body")
+        rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,body")
         if rc != 0: return []
         iss = [{**i, "labels": [l["name"] for l in i.get("labels") or []]} for i in json.loads(out)]
         runs = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs"); p = runs / "three_repos.json"
