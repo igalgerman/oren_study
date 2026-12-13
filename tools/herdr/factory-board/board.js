@@ -10,7 +10,9 @@ export const STALE_S = 600
 // Words with Hebrew letters are 'H', words with Latin letters or digits only are 'L' (kept as they are), a neutral word (/ , -> ...) between two L words is L, else H.
 // The runs are laid out in reverse order; an H run is mirrored as a whole (word order + letters, brackets left as they are: herdr mirrors them, #3474; a vowel mark stays with its letter).
 const flipH = (t) => { const cl = []; for (const c of t) { const u = c.charCodeAt(0); if (u >= 0x591 && u <= 0x5C7 && cl.length) cl[cl.length - 1] += c; else cl.push(c) }   // #3591: a code compare, not a regex per letter
-  return cl.reverse().join('') }   // #3474: brackets are NOT swapped: herdr already mirrors them in right-to-left text
+  return cl.reverse().join('').replace(BRACKET, c => MIRROR[c]) }   // #3954: a reversed run swaps its brackets; visual() then keeps herdr from mirroring them again
+const BRACKET = /[()\[\]]/g, MIRROR = { '(': ')', ')': '(', '[': ']', ']': '[' }, LRM = '\u200E'
+const more = (t, o, c) => t.split(o).length > t.split(c).length
 // A word with Hebrew letters is split into Hebrew pieces and number / Latin pieces (כ-$19 -> 'כ-' + '$19'), so the number keeps its reading order (#3470 review).
 const LATIN_PIECE = /[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g
 // #3561: the view draws every text through visual() on each render; a long free text (a writer's why_no_more, a hover) must not use up the render time.
@@ -20,7 +22,7 @@ const LATIN_PIECE = /[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g
 // Both caches are cleared whole when they reach CACHE_MAX entries (a day's texts are far fewer; #3588 first cached the finished text, #3591 added the word cache and a code compare in flipH).
 const MAX_VISUAL = 400, CACHE_MAX = 2000
 const TEXTS = new Map(), WORDS = new Map()
-const HEB = /[\u0590-\u05FF]/, SPACES = /\s+/, NUM_COMMA = /^(.*[A-Za-z0-9%])([,.:;!?]+)$/, LATIN_ANY = /[A-Za-z0-9]/
+const HEB = /[\u0590-\u05FF]/, SPACES = /\s+/, PUNCT_END = /[A-Za-z0-9%)\]][,.:;!?]+$/, LATIN_ANY = /[A-Za-z0-9]/
 export const clip = (text) => { const t = String(text == null ? '' : text); return t.length > MAX_VISUAL ? t.slice(0, MAX_VISUAL - 1) + '…' : t }
 export const visualStats = { computed: 0, get size() { return TEXTS.size }, clear() { TEXTS.clear(); WORDS.clear(); TIPS.clear() } }   // read by the tests (#3588); clear() = the caches were lost
 // #3954: a hover is wrapped to short lines (herdr wraps a long Hebrew line in the wrong order); the finished hover is cached, so a repeat render does no work
@@ -28,7 +30,7 @@ const TIPS = new Map()
 export const isTipCached = (text) => TIPS.has(text)
 export function tipText(text, max = 48) {
   let out = TIPS.get(text)
-  if (out === undefined) { if (TIPS.size >= 2000) TIPS.clear(); out = wrapHe(nobr(clip(text)), max).map(visual).join('\n'); TIPS.set(text, out) }
+  if (out === undefined) { if (TIPS.size >= 2000) TIPS.clear(); out = wrapHe(clip(text), max).map(visual).join('\n'); TIPS.set(text, out) }
   return out
 }
 // the items of one word: { t, k: 'H' | 'L' | 'N', glue: no space before it }; they depend only on the word and on whether the line has Hebrew
@@ -38,9 +40,16 @@ function wordItems(w, hebrew) {
   if (r) return r
   r = []
   if (!HEB.test(w)) {
-    const m = hebrew && NUM_COMMA.exec(w)   // #3404: a comma after a number belongs on its left in right-to-left text
-    if (m) r.push({ t: m[1], k: 'L', glue: false }, { t: m[2], k: 'H', glue: true })
-    else r.push({ t: w, k: LATIN_ANY.test(w) ? 'L' : 'N', glue: false })
+    // #3404 / #3954: in a Hebrew line, the punctuation after a number and a bracket whose partner is in another word are their own pieces
+    let core = w
+    const head = [], tail = []
+    while (hebrew && core.length > 1 && (core[0] === '(' && more(core, '(', ')') || core[0] === '[' && more(core, '[', ']'))) { head.push({ t: core[0], k: 'N' }); core = core.slice(1) }
+    while (hebrew && core.length > 1) {
+      const c = core[core.length - 1]
+      if (c === ')' && more(core, ')', '(') || c === ']' && more(core, ']', '[')) tail.unshift({ t: c, k: 'N' }); else if (PUNCT_END.test(core)) tail.unshift({ t: c, k: 'N' }); else break
+      core = core.slice(0, -1)
+    }
+    for (const x of [...head, { t: core, k: LATIN_ANY.test(core) ? 'L' : 'N' }, ...tail]) r.push({ t: x.t, k: x.k, glue: r.length > 0 })
   } else {
     let at = 0, first = true
     const put = (t, k) => { if (t) { r.push({ t, k, glue: !first }); first = false } }
@@ -52,7 +61,7 @@ function wordItems(w, hebrew) {
   return r
 }
 export function visual(text) {
-  const t = clip(text)
+  const t = clip(text).replace(/\u200E/g, '')
   let out = TEXTS.get(t)
   if (out !== undefined) return out
   visualStats.computed++
@@ -67,6 +76,7 @@ export function visual(text) {
   for (const it of items) { const r = runs[runs.length - 1]; if (r && r.k === it.k) r.t += (it.glue ? '' : ' ') + it.t; else runs.push({ k: it.k, t: it.t, glue: it.glue }) }
   out = ''
   for (let i = runs.length - 1; i >= 0; i--) { const r = runs[i]; out += (out && !runs[i + 1].glue ? ' ' : '') + (r.k === 'H' ? flipH(r.t) : r.t) }
+  if (hebrew) out = out.replace(BRACKET, c => LRM + c + LRM)   // #3954: a bracket between two left-to-right marks is drawn as it is
   if (TEXTS.size >= CACHE_MAX) TEXTS.clear()
   TEXTS.set(t, out)
   return out
@@ -84,18 +94,35 @@ const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
 
 // the two hide switches of the menu (their ids are what herdr remembers): the topics' status words in the table, the paid checks in the budget line
 const SWITCHES = [['topics', 'המצב במילים של הנושאים'], ['credit', 'הבדיקות בתשלום בתקציב']]
-const LANE_HE = { on: 'פועל', off: 'כבוי', 'not built': 'לא נבנה', 'credit used up': 'הקרדיט נגמר', 'key problem': 'בעיית מפתח' }
+const LANE_HE = { on: 'פועלות', off: 'כבויות', 'not built': 'לא נבנה', 'credit used up': 'הקרדיט נגמר', 'key problem': 'בעיית מפתח' }
 const LANE_WHY_HE = { 'not built': 'נתיב הבדיקות (#1460) עוד לא ברץ', off: 'כבוי בהגדרות, או שהטעינה האוטומטית לא אושרה ככבויה', 'key problem': 'קובץ המפתח חסר, פג, בוטל או לא תקין', 'credit used up': 'הבדיקות רצות על התוכנית עד המענק הבא' }
 const REVIEW_HE = { ok: 'תקינה', unread: 'לא נקראה' }
 const laneHe = x => LANE_HE[x] || x
-// herdr-app draws a bracket on the wrong side in right-to-left text (#3954): a Hebrew line is drawn without brackets, a middle dot in their place
-export const nobr = s => { const t = String(s == null ? '' : s); return /[\u0590-\u05FF]/.test(t) && /[()]/.test(t) ? t.replace(/\s*\(\s*/g, ' · ').replace(/\)/g, '').replace(/^ · /, '') : t }
 // #3954: the view reorders each string for right-to-left, so a line herdr wraps itself puts the first words on the SECOND line. Lines are therefore broken here, on the logical text.
 export function wrapHe(text, max) {
   const out = []
   for (const w of String(text == null ? '' : text).split(/\s+/).filter(Boolean)) {
     const last = out[out.length - 1]
     if (last !== undefined && last.length + 1 + w.length <= max) out[out.length - 1] = `${last} ${w}`; else out.push(w)
+  }
+  return out.length ? out : ['']
+}
+// #3954: the lines of a text in `px` pixels, by the real widths of Segoe UI (per mille of the size: ASCII from the space, then the Hebrew letters)
+const widths = s => s.split(' ').map(Number)
+const W_REG = widths('274 284 392 591 539 818 800 230 302 302 417 684 217 400 217 390 539 539 539 539 539 539 539 539 539 539 217 217 684 684 684 448 955 645 573 619 701 506 488 686 710 266 357 580 471 898 748 754 560 754 598 531 524 687 621 934 590 553 570 302 379 302 684 415 268 509 588 462 589 523 313 589 566 242 242 497 242 861 566 586 588 589 348 424 339 566 479 723 459 484 452 302 239 302 684 637 570 438 481 678 268 337 674 681 268 559 545 551 694 674 268 399 676 605 611 631 565 585 664 559 785 726')
+const W_BOLD = widths('275 304 438 591 555 840 715 258 332 332 434 694 241 402 241 414 555 402 555 555 576 555 558 536 555 558 241 241 694 694 694 444 955 671 604 621 717 518 502 697 735 292 396 611 489 924 767 756 584 756 623 544 552 703 642 966 619 577 587 332 405 332 694 415 289 522 603 470 603 531 345 603 582 261 261 525 261 886 584 597 603 603 370 431 361 584 507 756 501 508 464 332 278 332 694 658 601 463 526 670 275 342 677 701 275 564 581 568 696 686 278 405 706 605 636 655 574 605 661 556 791 732')
+export function textPx(text, size, bold) {
+  const t = bold ? W_BOLD : W_REG
+  let n = 0
+  for (const c of String(text)) { const u = c.charCodeAt(0); n += u >= 32 && u < 127 ? t[u - 32] : u >= 0x5D0 && u <= 0x5EA ? t[u - 0x5D0 + 95] : u >= 0x591 && u <= 0x5C7 || u === 0x200E ? 0 : 600 }
+  return n * size / 1000
+}
+export function wrapPx(text, px, size, bold) {
+  const out = [], space = textPx(' ', size, bold)
+  let used = 0
+  for (const w of String(text == null ? '' : text).split(/\s+/).filter(Boolean)) {
+    const len = textPx(w, size, bold)
+    if (out.length && used + space + len <= px) { out[out.length - 1] += ` ${w}`; used += space + len } else { out.push(w); used = len }
   }
   return out.length ? out : ['']
 }
@@ -193,7 +220,7 @@ const two = n => String(n).padStart(2, '0')
 const hh = h => `${two(h)}:00`
 const ORDINAL = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שביעי', 'שמיני']
 const dolr = x => `${Math.round(x)} דולר`
-const cents = x => `${x.toFixed(2)} דולר`
+const cents = x => `${x.toFixed(2).replace(/\.00$/, '')} דולר`
 const usdHe = t => String(t).replace(/\$(\d+(?:\.\d+)?)/g, '$1 דולר')
 const dot = s => `${String(s).replace(/[.\s]+$/, '')}.`
 
@@ -225,33 +252,22 @@ function tileRow(b, tiles, needs, health) {
   })
 }
 
-// the last 24 hours, one column per hour; inside a column the four quarter hours stand side by side (the quarter-hour detail stays)
+// the last 24 hours, one column per hour, from the same hours as the day list: missing on top, ran below; an hour not fully measured is hatched
 function stripBars(b, now) {
-  const H = Array.isArray(b.history) ? b.history : []
-  const d = new Date(now * 1000); d.setMinutes(0, 0, 0)
-  const first = d.getTime() / 1000 - 23 * 3600
-  const bars = Array.from({ length: 24 }, (_, i) => ({ ts: String(first + i * 3600), h: new Date((first + i * 3600) * 1000).getHours(), now: i === 23, q: [null, null, null, null] }))
-  for (const p of H) {
-    if (!p || !isN(p.at)) continue
-    const i = Math.floor((p.at - first) / 3600), k = Math.floor(((p.at - first) % 3600) / 900)
-    if (i < 0 || i > 23) continue
-    const none = !isN(p.running), miss = !none && isN(p.allowed) && p.running < p.allowed && isN(p.can_start) && p.can_start > 0 ? p.allowed - p.running : 0
-    bars[i].q[k] = { run: none ? 0 : p.running, miss, none }
-    if (none && p.why === 'poller') bars[i].poller = true
-  }
-  for (const c of bars) {
-    const parts = []   // neighbouring quarters of the same state are one block
-    for (const q of c.q) {
-      const x = q || { run: 0, miss: 0, none: true }, last = parts[parts.length - 1]
-      if (last && last.run === x.run && last.miss === x.miss && last.none === x.none) last.n++; else parts.push({ n: 1, run: x.run, miss: x.miss, none: x.none })
-    }
-    const known = c.q.filter(q => q && !q.none), run = known.reduce((m, q) => Math.max(m, q.run), 0), miss = known.reduce((m, q) => Math.max(m, q.miss), 0)
-    c.hover = `${hh(c.h)}: ${!known.length ? 'לא נמדד' : miss ? `חסרו עד ${miss} מהמומלץ, רצו עד ${run}` : `רצו עד ${run}`}${c.poller ? ' · קריאת GitHub לא התעדכנה' : ''}`
-    c.parts = parts
-    delete c.q; delete c.poller
-  }
-  const ticks = [{ at: 0, t: 'אתמול' }, ...bars.map((c, i) => ({ at: i, t: hh(c.h), h: c.h })).filter(x => x.h % 6 === 0 && x.at >= 3 && x.at <= 17).map(({ at, t }) => ({ at, t })), { at: 20, t: 'עכשיו', now: true }]
-  return { bars, ticks: ticks.map((x, i) => ({ ...x, span: (i + 1 < ticks.length ? ticks[i + 1].at : 24) - x.at })) }
+  const D = b.redesign && b.redesign.day, d = new Date(now * 1000); d.setMinutes(0, 0, 0)
+  const first = d.getTime() / 1000 - 23 * 3600, midnight = new Date(now * 1000).setHours(0, 0, 0, 0) / 1000
+  const hours = D && Array.isArray(D.hours) && D.hours.length ? [...D.hours].reverse()
+    : []
+  while (hours.length < 24) { const ts = hours.length ? hours[0].ts - 3600 : first + 23 * 3600; hours.unshift({ ts, h: new Date(ts * 1000).getHours(), yday: ts < midnight, now: !hours.length, run: null }) }   // always 24 columns: what is not known is hatched
+  const bars = hours.map(x => {
+    const gap = x.run == null || !!x.gap, run = gap ? 0 : x.run, miss = !gap && x.below && x.sug != null ? Math.max(0, x.sug - x.run) : 0
+    const why = gap ? ((x.events || []).find(e => e.t === 'gap') || {}).why : ''
+    const said = x.run == null ? 'לא נמדד' : gap ? 'חלק מהשעה לא נמדד' : x.sug == null ? `רצו ${x.run}` : `${x.run} מתוך ${x.sug} מומלצים`
+    return { ts: String(x.ts), h: x.h, now: !!x.now, gap, run, miss, hover: `${x.yday ? 'אתמול ' : ''}${hh(x.h)}: ${said}${why ? ` · ${why}` : ''}` }
+  })
+  const n = bars.length
+  const ticks = [{ at: 0, t: hours[0].yday ? 'אתמול' : hh(bars[0].h) }, ...bars.map((c, i) => ({ at: i, t: hh(c.h), h: c.h })).filter(x => x.h % 6 === 0 && x.at >= 3 && x.at <= n - 7).map(({ at, t }) => ({ at, t })), { at: n - 4, t: 'עכשיו', now: true }]
+  return { bars, ticks: ticks.map((x, i) => ({ ...x, span: (i + 1 < ticks.length ? ticks[i + 1].at : n) - x.at })) }
 }
 
 function workersSec(b, now) {
@@ -264,7 +280,7 @@ function workersSec(b, now) {
   const rows = (Array.isArray(b.running) ? b.running : []).filter(r => !done.has(r.n)).map(r => {
     const [w, tone] = RUN_WORD[r.state] || RUN_WORD.running
     const mins = isN(r.since) ? Math.max(0, Math.round((now - r.since) / 60)) : null
-    return { title: String(r.title || 'שם לא שמור'), ref: `#${r.n}`, pill: { text: `${w}${mins != null ? `, ${plh(mins, 'דקה', 'דקות')}` : ''}`, tone: tone === 'done' ? 'ok' : tone === 'stuck' ? 'bad' : tone }, url: link(r.pr && r.pr.url) || link(r.url) || issueUrl(b, r.n) }
+    return { title: String(r.title || 'שם לא שמור'), ref: `(#${r.n})`, pill: { text: `${w}${mins != null ? `, ${plh(mins, 'דקה', 'דקות')}` : ''}`, tone: tone === 'done' ? 'ok' : tone === 'stuck' ? 'bad' : tone }, url: link(r.pr && r.pr.url) || link(r.url) || issueUrl(b, r.n) }
   })
   let missing = null
   if (under) {
@@ -287,6 +303,13 @@ function workersSec(b, now) {
   }
 }
 
+// one waiting line: the kind of thing it waits for as a chip, then what (its number apart) and when (#3954: never a bare 'waiting')
+function laterRow(title, on, when, url, task = false) {
+  const m = on.match(/^(.*?)(?:\s*·\s*|\s+)\(?(#\d+)\)?$/), dep = m ? m[1].trim() : on
+  const chip = when.startsWith('עד ') ? 'מחכה לתאריך' : on.startsWith('דחית') ? 'מחכה לשינוי' : m || task ? 'מחכה למשימה' : 'מחכה'
+  return { title: String(title), chip, dep, ref: m ? `(${m[2]})` : '', when: `· מתי: ${when}`, url }
+}
+
 function needsSec(b, now) {
   const q = b.owner_q, qs = Array.isArray(b.owner_qs) ? b.owner_qs : null, S = b.redesign && b.redesign.steps
   if (!qs || !isN(q)) return { title: 'דורש אותך', count: null, sub: '', oneByOne: null, decide: [], todo: [], later: [], more: '', note: { t: 'אין נתוני שאלות', tone: 'mute' } }
@@ -302,12 +325,25 @@ function needsSec(b, now) {
   const steps = S ? S.do : qs.filter(x => x.todo).map(x => ({ title: x.text, at: x.since }))
   const todo = steps.map(x => ({ title: String(x.title || 'צעד פתוח'), facts: [['מחכה לזה', x.waits || 'לא רשום מה מחכה לזה'], ['כמה זמן', 'לא רשום'], ...(x.tap ? [['לסגירה', 'אין בדיקה אוטומטית: אחרי הביצוע ללחוץ "עשיתי" בקונסולה']] : [])], url: link(x.url), cmd: x.cmd || '', age: waitText(now, x.at) }))
   // #3954 (owner 13 Dec): a waiting line always says what it waits for and when (a date, an estimate with its basis, or why there is none)
-  const later = [...(Array.isArray(b.owner_waiting) ? b.owner_waiting : []).map(x => ({ title: String(x.title), chip: 'לא אצלך עכשיו', dep: `מחכה ל: ${x.on} · מתי: ${x.when}`, url: link(x.url) })),
-    ...(S ? S.later : []).map(x => ({ title: String(x.title), chip: 'מחכה למשימה', dep: `${x.dep} · מתי: לא ידוע (עוד לא חושב)`, url: link(x.url) }))]
+  const later = [...(Array.isArray(b.owner_waiting) ? b.owner_waiting : []).map(x => laterRow(x.title, String(x.on), String(x.when), link(x.url))),
+    ...(S ? S.later : []).map(x => laterRow(x.title, String(x.dep), 'לא ידוע (עוד לא חושב)', link(x.url), true))]
   const first = qs.map(x => link(x.url)).find(Boolean) || null
   const shown = decide.length + todo.length
   return { title: 'דורש אותך', count: q, sub: `${decide.length} להחליט ועוד ${todo.length} לעשות עכשיו`, oneByOne: q > 0 && first ? { t: 'אחד אחד', url: first } : null, decide, todo, later,
     more: q > shown ? `ועוד ${q - shown} שלא מוצגות כאן` : '', note: q ? null : { t: 'שום דבר לא מחכה לך', tone: 'done' } }
+}
+
+// the healthy rows in the mockup's short words; the row's own sentence (shared with the console) stays when it has another shape
+const HEALTH_NAME = { deploy: 'ההעלאה האחרונה לאוויר' }
+function healthWords(r, b, Hr) {
+  const t = String(r.text || '')
+  if (r.state !== 'ok') return t
+  if (r.key === 'main_tests') return t.replace(/^הבדיקות של הענף הראשי /, '')
+  if (r.key === 'deploy') { const m = t.match(/^הפריסה האחרונה ב-(.+?) \([^)]*\) הצליחה$/); return m ? `עלתה ב-${m[1]}${Hr.some(x => x.key === 'game_site' && x.state === 'ok') ? ' ועברה בדיקה' : ''}` : t }
+  if (r.key === 'this_pc') return r.since_local ? `פועל ברצף מאז ${r.since_local}` : t
+  if (r.key === 'game_site') return r.checked_local ? `נבדק ב-${r.checked_local}` : t
+  if (r.key === 'usage') { const at = b.usage && b.usage.read_at_local; return typeof at === 'string' ? `נקראה ב-${at}` : t }
+  return t
 }
 
 function healthFold(b) {
@@ -322,7 +358,7 @@ function healthFold(b) {
     const fix = w && String(w.who).match(/#(\d+)/)
     const handler = w && w.who !== 'אין מטפל רשום' ? w.who : ''
     const expected = w && w.expected !== 'לא ידוע' ? w.expected : ''
-    return { pill: failing ? { text: 'נכשל', tone: 'bad' } : r.state === 'ok' ? { text: 'תקין', tone: 'ok' } : { text: 'אין נתון', tone: 'quiet' }, name: r.label, detail: String(r.text || ''), failing, handler, expected,
+    return { pill: failing ? { text: 'נכשל', tone: 'bad' } : r.state === 'ok' ? { text: 'תקין', tone: 'ok' } : { text: 'אין נתון', tone: 'quiet' }, name: HEALTH_NAME[r.key] || r.label, detail: failing ? '' : healthWords(r, b, Hr), failing, handler, expected,
       chips: failing ? [{ t: handler ? `מטפל: ${handler}` : 'אין מטפל רשום', tone: 'mute' }, ...(r.since_local ? [{ t: `מאז ${r.since_local}`, tone: 'mute' }] : []), { t: expected ? `צפוי עד ${expected}` : 'צפוי: לא ידוע', tone: 'bad' }, ...(fix ? [{ t: `תקלה #${fix[1]}`, tone: 'mute' }] : [])] : [] }
   })
   const bad = rows.filter(r => r.failing), unknown = rows.filter(r => r.pill.text === 'אין נתון').length, first = bad[0]
@@ -337,12 +373,12 @@ function tasksFold(b) {
   const W = b.work && b.work.parts ? b.work : null, cn = b.counts || {}
   if (!W) return { summary: [{ t: 'אין נתוני משימות', tone: 'mute' }], bar: [], legend: [], next: null, reasons: [] }
   const P = W.parts, ready = isN(cn.can_start) ? cn.can_start : P.can_start.n
-  const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `#${x.n}`, chip: x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : '', url: issueUrl(b, x.n) }))
+  const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : '', url: issueUrl(b, x.n) }))
   const all = link(b.repo_url ? `${b.repo_url}/issues` : '')
   return { summary: [{ t: `${W.total} פתוחות · ${ready} מוכנות להתחיל`, tone: 'mute' }],
     bar: Object.keys(BAR_TONE).map(k => ({ n: P[k].n, tone: BAR_TONE[k] })).filter(x => x.n > 0), legend: Object.keys(BAR_TONE).map(k => ({ sq: BAR_TONE[k], t: `${BAR_LABEL[k]} ${P[k].n}` })),
     next: next.length ? { title: `הבאות בתור, מתוך ${P.can_start.n} המוכנות`, rows: next, more: P.can_start.n > next.length ? `ועוד ${P.can_start.n - next.length} מוכנות` : '', link: all ? { t: 'כל המוכנות', url: all } : null } : null,
-    reasons: ['blocked', 'parked'].filter(k => P[k].n).map(k => ({ title: k === 'blocked' ? `למה ${P[k].n} חסומות` : `למה ${P[k].n} לא בתור כרגע`, chips: (P[k].reasons || []).map(r => `${cutWord(r.why, 60)}: ${r.n}`) })) }
+    reasons: ['blocked', 'parked'].filter(k => P[k].n).map(k => ({ title: k === 'blocked' ? `למה ${P[k].n} חסומות` : `למה ${P[k].n} לא בתור כרגע`, chips: (P[k].groups || P[k].reasons || []).map(r => `${cutWord(r.why, 60)} ${r.n}`) })) }
 }
 
 function budgetFold(b, showPaid) {
@@ -351,7 +387,9 @@ function budgetFold(b, showPaid) {
   const summary = [{ t: isN(u.week) ? `נוצלו ${Math.round(u.week)}% מהשבוע` : 'השבוע: אין קריאה', tone: 'mute' }]
   const lines = []
   const reset = resetHe(u.week_reset)
-  if (wk && !wk.unknown && isN(wk.value)) lines.push({ t: dot(`השבוע נוצלו ${wk.value}% מהתקציב. ${String(wk.why || '').replace(/[.\s]+$/, '')}${reset ? `. האיפוס ${reset}` : ''}`), tone: 'text' })
+  const ahead = wk && String(wk.why || '').match(/צפי (\d+)%/), resetAt = reset.match(/^(\S+) (\d{1,2}:\d{2})$/)
+  if (wk && !wk.unknown && isN(wk.value) && ahead && resetAt) lines.push({ t: `השבוע נוצלו ${wk.value}% מהתקציב. בקצב הזה ינוצלו כ-${ahead[1]}% עד האיפוס ב${resetAt[1]} ב-${resetAt[2]}. זו הערכה.`, tone: 'text' })
+  else if (wk && !wk.unknown && isN(wk.value)) lines.push({ t: dot(`השבוע נוצלו ${wk.value}% מהתקציב. ${String(wk.why || '').replace(/[.\s]+$/, '')}${reset ? `. האיפוס ${reset}` : ''}`), tone: 'text' })
   else lines.push({ t: dot(`השבוע: אין קריאה עדכנית${wk && isN(wk.at) ? ` מאז ${wk.at_local}` : ''}${isN(u.week) ? `, הקריאה האחרונה ${u.week}%` : ''}`), tone: 'mute' })
   if (P) {
     const used = Math.round(P.left) <= 0, days = P.runs_out_days
@@ -361,16 +399,14 @@ function budgetFold(b, showPaid) {
     else if (soon) summary.push({ t: soon, tone: 'need' })
     lines.push({ t: used ? `קרדיט API: לפי היומן שלנו הקרדיט נוצל. ב-24 השעות האחרונות הוצאו ${cents(P.per_day)}. הקרדיט מתחדש ב-${day(P.ends)}. היתרה האמיתית בקונסולה.` : `קרדיט API: נשארו ${dolr(P.left)}. ב-24 השעות האחרונות הוצאו ${cents(P.per_day)}. הקרדיט מתחדש ב-${day(P.ends)}.`, tone: 'text' })
     if (!used) lines.push({ t: isN(days) ? `כדי שהקרדיט יספיק עד החידוש אפשר להוציא עד ${cents(P.need_per_day)} ליום. בקצב של היום הוא ${soon}, לפני החידוש. זו הערכה.` : `בקצב הזה הקרדיט יספיק עד החידוש${isN(P.unused) ? `, ויישארו כ-${dolr(P.unused)}` : ''}. זו הערכה.`, tone: isN(days) ? 'need' : 'text' })
-    if (P.console_note) lines.push({ t: `לפי המספרים מהקונסולה מ-${day(P.console_note)}, פחות יומן ההוצאות שלנו מאז.`, tone: 'mute' })
   } else if (C && isN(C.balance)) {
     summary.push({ t: `· קרדיט API: נשארו ${dolr(C.balance)}`, tone: 'mute' })
     lines.push({ t: `קרדיט API: נשארו בערך ${dolr(C.balance)}${isN(C.next_refill_days) ? `, מילוי בעוד ${plh(C.next_refill_days, 'יום', 'ימים')}` : ''}. זו הערכה.`, tone: 'text' })
   } else lines.push({ t: 'קרדיט API: אין נתון.', tone: 'mute' })
   const paid = []
   if (showPaid && C && typeof C.lane === 'string') {
-    paid.push({ t: `מצב: ${laneHe(C.lane)}${LANE_WHY_HE[C.lane] ? ` (${LANE_WHY_HE[C.lane]})` : ''}.`, tone: C.lane === 'key problem' ? 'bad' : 'text' })
     const ok = isN(C.today_ok) ? C.today_ok : 0, unread = isN(C.today_unread) ? C.today_unread : 0
-    paid.push({ t: `היום: ${plh(ok + unread, 'בדיקה אחת', 'בדיקות')}, ${cents(isN(C.today_usd) ? C.today_usd : 0)}. ${ok} נקראו ו-${unread} עוד לא.`, tone: 'text' })
+    paid.push({ t: `מצב: ${laneHe(C.lane)}${LANE_WHY_HE[C.lane] ? ` (${LANE_WHY_HE[C.lane]})` : ''}. היום: ${plh(ok + unread, 'בדיקה אחת', 'בדיקות')}, ${cents(isN(C.today_usd) ? C.today_usd : 0)}.${ok + unread ? ` ${ok} נקראו ו${unread === 1 ? 'אחת' : `-${unread}`} עוד לא.` : ''}`, tone: C.lane === 'key problem' ? 'bad' : 'text' })
     const last = C.last && typeof C.last === 'object' ? `הבדיקה האחרונה: ${REVIEW_HE[C.last.status] || (C.last.status === 'credit' ? 'לא רצה, הקרדיט נגמר' : C.last.status)}, ב-${C.last.at_local}${C.last.today === false ? ' ביום קודם' : ''}. ` : 'אין עדיין בדיקה אחרונה. '
     paid.push({ t: `${last}מאז תחילת הרישום: ${plh(isN(C.reviews) ? C.reviews : 0, 'בדיקה אחת', 'בדיקות')}, בערך ${dolr(isN(C.spent) ? C.spent : 0)}.`, tone: 'text' })
     if (!P && Array.isArray(C.grants)) for (const g of C.grants) paid.push({ t: `נשארו בערך ${dolr(g.left)} מתוך ${dolr(g.usd)}, מסתיים ב-${g.expires} שעון ישראל, ${plh(g.days_left, 'יום אחד', 'ימים')} נשארו.`, tone: 'text' })
@@ -385,27 +421,32 @@ function budgetFold(b, showPaid) {
 }
 
 const noRef = t => String(t).replace(/\s*\(#\d+\)\s*$/, '')   // the number is shown on its own, never cut in half
+const asked = t => String(t).replace(/\.?\s*סקירת הקוד:.*$/, '').replace(/^אישור מיזוג: PR (#\d+) - (.*?)\.?$/, 'לאשר מיזוג: $2 (PR $1)')   // the mockup's words; the reviewer's notes are not the question
 function eventLine(e, done) {
   if (e.t === 'done') return { icon: 'done', head: done.length === 1 ? 'הסתיימה:' : `${done.length} הסתיימו:`, headTone: 'text', text: done.slice(0, 2).map(x => cut(noRef(x.title), 48)).join(' · '), tail: done.length > 2 ? `· ועוד ${done.length - 2 === 1 ? 'אחת' : done.length - 2}` : '', chips: [] }
   if (e.t === 'live') { const n = e.items.length; return { icon: 'live', head: `עלה למשחק ב-${e.at}:`, headTone: 'text', text: e.items.slice(0, 2).map(x => cut(noRef(x.title), 48)).join(' · '), tail: n > 2 ? `· ועוד ${n - 2 === 1 ? 'אחד' : n - 2}` : '', chips: [] } }
-  if (e.t === 'ans') return { icon: 'ans', head: 'ענית:', headTone: 'text', text: e.title, tail: '', chips: [] }
-  if (e.t === 'wait') return { icon: 'wait', head: 'מחכה לך:', headTone: 'text', text: e.title, tail: '', chips: [{ t: `מאז ${e.at}`, tone: 'mute' }] }
-  const chips = [...(e.from ? [{ t: e.open ? `מאז ${e.from}` : `מ-${e.from}`, tone: 'mute' }] : []), ...(e.open ? [{ t: 'עוד לא נפתר', tone: 'bad' }] : e.to ? [{ t: `נגמר ב-${e.to}`, tone: 'ok' }] : [])]
+  if (e.t === 'ans') return { icon: 'ans', head: 'ענית על:', headTone: 'text', text: asked(e.title), tail: '', chips: [] }   // the answer itself is not recorded: say it is the question
+  if (e.t === 'wait') return { icon: 'wait', head: 'מחכה לך:', headTone: 'text', text: asked(e.title), tail: '', chips: [{ t: `מאז ${e.at}`, tone: 'mute' }] }
+  const chips = [{ t: e.open ? 'מטפל: לא רשום' : 'טיפל: לא רשום', tone: 'mute' }, ...(e.from ? [{ t: e.open ? `מאז ${e.from}` : `מ-${e.from}`, tone: 'mute' }] : []),
+    ...(e.open ? [{ t: 'צפוי: לא ידוע', tone: 'bad' }] : e.to ? [{ t: e.t === 'gap' ? `המדידה חזרה ב-${e.to}` : `נגמר ב-${e.to}`, tone: 'ok' }] : [])]
   return { icon: 'prob', fixed: !e.open, head: dot(e.title), headTone: e.t === 'gap' ? 'mute' : 'bad', text: e.why ? dot(e.why) : '', tail: '', chips }
 }
-function eventDetail(e, done) {
+function eventDetail(e, done, site) {
   if (e.t === 'done') return { icon: 'done', title: done.length === 1 ? 'הסתיימה' : 'הסתיימו', list: done.map(x => ({ name: x.title, ref: x.n ? `#${x.n}` : '', url: link(x.url) })), dl: [], link: null }
-  if (e.t === 'live') return { icon: 'live', title: `עדכון משחק עלה לאוויר ב-${e.at}`, list: e.items.map(x => ({ name: noRef(x.title), ref: (String(x.url || '').match(/\/pull\/(\d+)/) || [])[1] ? `#${String(x.url).match(/\/pull\/(\d+)/)[1]}` : '', url: link(x.url) })), dl: [['מה זה אומר', `מי שפותח את המשחק רואה את זה מ-${e.at}.`]], link: null }
-  if (e.t === 'ans') return { icon: 'ans', title: 'ענית', list: null, dl: [['השאלה', e.title], ['ענית', `ב-${e.at}. התשובה עצמה לא נשמרת בלוח.`]], link: null }
-  if (e.t === 'wait') return { icon: 'wait', title: 'מחכה לך', list: null, dl: [['מה צריך ממך', e.title], ['מאז', e.at]], link: link(e.url) ? { t: 'פתח', url: link(e.url) } : null }
-  return { icon: 'prob', fixed: !e.open, title: e.open ? 'בעיה פתוחה' : 'בעיה שנגמרה', list: null, dl: [['מה קרה', `${dot(e.title)}${e.why ? ` ${dot(e.why)}` : ''}`], ['מי מטפל', 'לא רשום'], ['מתי', e.from ? (e.open ? `מאז ${e.from}` : `מ-${e.from} עד ${e.to || '?'}`) : 'לא ידוע']], link: null }
+  if (e.t === 'live') return { icon: 'live', title: `עדכון משחק עלה לאוויר ב-${e.at}`, list: null, dl: [['מה השתנה', e.items.map(x => dot(noRef(x.title))).join(' ')], ['מה זה אומר', `מי שפותח את המשחק רואה את זה מ-${e.at}.`], ['גרסה', 'לא רשומה']], link: link(site) ? { t: 'פתח את המשחק', url: link(site) } : null }
+  if (e.t === 'ans') return { icon: 'ans', title: 'ענית', list: null, dl: [['השאלה', asked(e.title)], ['ענית', `ב-${e.at}. התשובה עצמה לא נשמרת בלוח.`], ['מה זה שחרר', 'לא רשום']], link: null }
+  if (e.t === 'wait') return { icon: 'wait', title: 'מחכה לך', list: null, dl: [['מה צריך ממך', asked(e.title)], ['מה מחכה לזה', e.waits || 'לא רשום']], link: link(e.url) ? { t: 'פתח את הצעד', url: link(e.url) } : null }
+  const k = e.missing || 1
+  const means = e.t === 'gap' ? 'לא ידוע כמה עובדים רצו בזמן הזה.' : `${k === 1 ? 'עובד אחד לא עבד' : `${k} עובדים לא עבדו`} בזמן הזה, אף שהיו משימות מוכנות.`
+  return { icon: 'prob', fixed: !e.open, title: e.open ? 'בעיה פתוחה' : 'בעיה שנפתרה', list: null,
+    dl: [['מה קרה', `${dot(e.title)}${e.why ? ` ${dot(e.why)}` : ''}`], ['מה זה אומר', means], [e.open ? 'מי מטפל' : 'מי טיפל', 'לא רשום'], ['מתי', !e.from ? 'לא ידוע' : e.open ? `מאז ${e.from}. מתי ייפתר: לא ידוע.` : `מ-${e.from} עד ${e.to || '?'}.`]], link: null }
 }
 function hourSentence(x) {
   if (x.run == null) return { sq: 'gap', text: 'אין מדידה של העובדים בשעה הזאת.' }
   const gap = x.events.find(e => e.t === 'gap'), prob = x.events.find(e => e.t === 'prob')
   const ran = n => (n === 1 ? 'עובד אחד' : `${n} עובדים`)
-  if (prob) return { sq: 'run', text: `מ-${prob.from} עד ${prob.to} ${x.run === 1 ? 'רץ עובד אחד בלבד' : x.run === 0 ? 'לא רץ אף עובד' : `רצו ${x.run} עובדים בלבד`}.${x.high > x.run ? ` בשאר הזמן רצו עד ${x.high}.` : ''}` }
-  if (gap) return { sq: 'gap', text: `מ-${gap.from} עד ${gap.to} לא ידוע כמה עובדים רצו. בשאר הזמן ${x.run === 1 ? 'רץ' : 'רצו'} ${ran(x.run)}.` }
+  if (prob) return { sq: 'run', text: `מ-${prob.from} עד ${prob.to} ${x.run === 1 ? 'רץ עובד אחד בלבד' : x.run === 0 ? 'לא רץ אף עובד' : `רצו ${x.run} עובדים בלבד`}.${x.high > x.run ? ` בשאר השעה רצו עד ${x.high}.` : ''}` }
+  if (gap) return { sq: 'gap', text: `מ-${gap.from} עד ${gap.to} לא ידוע כמה עובדים רצו. בשאר השעה ${x.run === 1 ? 'רץ' : 'רצו'} ${ran(x.run)}.` }
   return { sq: 'run', text: `${x.run === 0 ? 'אף עובד לא רץ' : `${ran(x.run)} ${x.run === 1 ? 'רץ' : 'רצו'}`} ${x.now ? 'עד עכשיו' : 'כל השעה'}${x.sug != null && x.run === x.sug ? ', כמו המומלץ' : x.sug != null && x.run > x.sug ? `, מעל המומלץ (${x.sug})` : ''}.` }
 }
 function daySec(b, openHours) {
@@ -415,7 +456,9 @@ function daySec(b, openHours) {
   const S = D.summary || {}, open = S.prob_open || 0
   const chips = [['done', S.done, 'משימות הסתיימו'], ['live', S.live, 'עדכוני משחק עלו לאוויר'], ['prob', S.prob, !S.prob ? 'בעיות' : !open ? 'בעיות, אף אחת לא פתוחה' : open === 1 ? 'בעיות, אחת עוד פתוחה' : `בעיות, ${open} עוד פתוחות`], ['ans', S.ans, 'תשובות שלך'], ['wait', S.wait, 'נוספו היום ומחכות לך']]
     .map(([icon, n, label]) => ({ icon, n: String(n || 0), label, fixed: icon === 'prob' && !open }))
-  const squares = x => (x.run == null ? { run: 0, miss: 0, gap: Math.max(1, Math.min(6, x.sug || 1)) } : { run: Math.min(6, x.run), miss: x.below ? Math.max(0, Math.min(6 - Math.min(6, x.run), (x.sug || 0) - x.run)) : 0, gap: 0 })
+  const unmeasured = x => x.run == null || !!x.gap   // part of the hour has no count: hatched, never red
+  const six = n => Math.max(0, Math.min(6, n || 0))
+  const squares = x => (unmeasured(x) ? { run: 0, miss: 0, gap: Math.max(1, six(Math.max(x.run || 0, x.sug || 0))) } : { run: six(x.run), miss: x.below ? Math.max(0, Math.min(6 - six(x.run), (x.sug || 0) - x.run)) : 0, gap: 0 })
   const rows = []
   const quiet = x => !x.events.length && !x.below && !x.now
   for (let i = 0; i < D.hours.length; i++) {   // newest first; a run of quiet hours (same count, same day) is one row
@@ -424,7 +467,7 @@ function daySec(b, openHours) {
       let j = i; while (j + 1 < D.hours.length && quiet(D.hours[j + 1]) && D.hours[j + 1].yday === x.yday && D.hours[j + 1].run === x.run) j++
       const n = j - i + 1, from = D.hours[j].h, to = (x.h + 1) % 24 || 24
       const workers = x.run == null ? 'אין מדידה של העובדים.' : x.run === 0 ? 'אף עובד לא רץ.' : `${x.run === 1 ? 'עובד אחד רץ' : `${x.run} עובדים רצו`}${x.run === x.sug ? ', כמו המומלץ' : ''}.`
-      rows.push({ type: 'quiet', key, hours: D.hours.slice(i, j + 1).map(y => String(y.ts)), time: hh(from), yday: !!x.yday, squares: squares(x), lead: n === 1 ? 'שעה שקטה אחת' : `${n} שעות שקטות`, text: `, מ-${hh(from)} עד ${hh(to)}. ${workers} שום דבר לא הסתיים ושום דבר לא נשבר.`,
+      rows.push({ type: 'quiet', key, hours: D.hours.slice(i, j + 1).map(y => String(y.ts)), time: hh(from), yday: !!x.yday, squares: squares(x), lead: `${n === 1 ? 'שעה שקטה אחת' : `${n} שעות שקטות`},`, text: `מ-${hh(from)} עד ${hh(to)}. ${workers} שום דבר לא הסתיים ושום דבר לא נשבר.`,
         open: !!openHours[key], more: `${x.yday ? 'השעות האלה שייכות לאתמול. ' : ''}אין אירוע רשום בשעות האלה.` })
       i = j; continue
     }
@@ -434,12 +477,13 @@ function daySec(b, openHours) {
     for (const e of x.events.filter(y => y.t === 'live')) { const g = live.find(y => y.at === e.at); if (g) g.items.push(e); else live.push({ ...e, items: [e] }) }
     const list = [...x.events.filter(e => e.t !== 'done' && e.t !== 'live'), ...live, ...(done.length ? [done[0]] : [])].sort((a, c) => rank[a.t] - rank[c.t])
     const isOpen = key in openHours ? !!openHours[key] : !!x.now
-    rows.push({ type: 'hour', key, hours: [key], time: hh(x.h), yday: !!x.yday, now: !!x.now, below: !!x.below, squares: squares(x), cap: x.run == null ? 'לא נמדד' : x.sug == null ? String(x.run) : `${x.run} מתוך ${x.sug}`,
-      events: list.map(e => eventLine(e, done)), open: isOpen, sentence: isOpen ? hourSentence(x) : null, blocks: isOpen ? list.map(e => eventDetail(e, done)) : [] })
+    rows.push({ type: 'hour', key, hours: [key], time: hh(x.h), yday: !!x.yday, now: !!x.now, below: !!x.below && !unmeasured(x), squares: squares(x), cap: unmeasured(x) ? 'לא נמדד' : x.sug == null ? String(x.run) : `${x.run} מתוך ${x.sug}`,
+      events: list.map(e => eventLine(e, done)), open: isOpen, sentence: isOpen ? hourSentence(x) : null, blocks: isOpen ? list.map(e => eventDetail(e, done, b.redesign.site)) : [] })
   }
   return { title, hint, legend, chips, rows, note: '' }
 }
 
+const AREA_WORDS = { panel: 'הלוח הזה (herdr)', factory: 'המפעל (הרצה ומיזוג)', none: 'בלי תג' }   // the mockup's row names
 const AREA_ST = { working: { t: 'בעבודה', tone: 'run' }, waits_for_you: { t: 'מחכה לך', tone: 'need' }, blocked: { t: 'חסומה', tone: 'bad' } }
 function tableSec(b, ui, showTopics) {
   const title = 'מצב לפי תת-פרויקט', hint = 'לחיצה על שורה פותחת את רשימת המשימות'
@@ -461,15 +505,14 @@ function tableSec(b, ui, showTopics) {
     const open = parent ? !!(ui && ui.sub === id) : !!(ui && ui.area === r.key)
     const topic = parent ? null : topics.find(t => t.id === r.key || t.title === r.name)
     if (topic) used.add(topic)
-    const [, nm, small = ''] = String(r.name).match(/^(.*?)(?:\s*\((.*)\))?$/) || [null, r.name]
+    const [, nm, small = ''] = String((!parent && AREA_WORDS[r.key]) || r.name).match(/^(.*?)(?:\s*\((.*)\))?$/) || [null, r.name]
     const o = { key: r.key, id, sub: !!parent, name: nm, small, nums: nums(r), bar: { width: r.open / max, work: r.working, you: r.waits, blocked: r.blocked, rest: Math.max(0, r.open - r.working - r.waits - r.blocked) },
-      untagged: r.key === 'none', open, status: topic && open ? topicRow(topic) : null, items: [], subs: [], note: '', goal: '', more: '', link: null }
+      untagged: r.key === 'none', open, status: topic && open ? topicRow(topic) : null, items: [], subs: [], note: '', more: '', link: null }
     if (!open) return o
-    if (o.untagged) o.note = 'משימות שעוד לא קיבלו תגית.'
-    if (Array.isArray(r.goal)) o.goal = `צעדי היעד: ${r.goal[0]} מתוך ${r.goal[1]}`
+    if (o.untagged) o.note = 'משימות שעוד לא קיבלו תג. מטפל: לא רשום. צפוי: לא ידוע. משימות חדשות מקבלות תג כבר כשהן נפתחות.'
     if (Array.isArray(r.subs) && r.subs.length) o.subs = r.subs.map(s => row(s, r.key))
     else {
-      o.items = (r.items || []).filter(x => AREA_ST[x.part]).slice(0, 4).map(x => ({ st: AREA_ST[x.part], name: cutWord(x.title || 'שם לא שמור', 68), ref: `#${x.n}`, note: cutWord(why.get(x.n), 90) || (x.part === 'waits_for_you' ? 'מחכה לך' : x.part === 'blocked' ? 'הסיבה לא רשומה' : 'בעבודה'), url: issueUrl(b, x.n) }))
+      o.items = (r.items || []).filter(x => AREA_ST[x.part]).slice(0, 4).map(x => ({ st: AREA_ST[x.part], name: cutWord(x.title || 'שם לא שמור', 68), ref: `(#${x.n})`, note: cutWord(why.get(x.n), 90) || (x.part === 'waits_for_you' ? 'מחכה לך' : x.part === 'blocked' ? 'הסיבה לא רשומה' : 'בעבודה'), url: issueUrl(b, x.n) }))
       const left = r.open - o.items.length
       o.more = left > 0 ? `ועוד ${left} פתוחות, מוכנות או לא בתור כרגע` : ''
     }

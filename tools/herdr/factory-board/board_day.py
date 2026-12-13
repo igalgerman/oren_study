@@ -122,7 +122,7 @@ def day(events, gh, texts, todo_rows, now, open_keys=frozenset()):
         elif ev == "owner_answer" and d.get("key") or ev == "owner_question" and d.get("key") in open_keys:   # "waiting for you" = still open
             add(t, {"t": "ans" if ev == "owner_answer" else "wait", "title": _clean(_scrub(texts.get(d["key"]) or ""), 90) or "שאלה שהטקסט שלה לא שמור"})
     for r in todo_rows:
-        if r.get("at") and r["at"] <= now: add(r["at"], {"t": "wait", "title": "צעד שלך: " + r["title"], "url": r.get("url", "")})
+        if r.get("at") and r["at"] <= now: add(r["at"], {"t": "wait", "title": "צעד שלך: " + r["title"], "url": r.get("url", ""), "waits": r.get("waits", "")})
     # game updates that went live: a merged PR that changed the game, at the first successful deploy after it
     deploys = sorted(t for t in _deploy_times(gh) if t >= first)
     for p in prs.values():
@@ -227,6 +227,9 @@ def build(runs, b, gh, now, rule, todos=None):
     st = part(lambda: steps(todos, gh, b.get("repo_url"), now))
     texts = {k: str((v or {}).get("text") or "") for k, v in (_raw(runs, "owner_q.json").get("texts") or {}).items() if isinstance(v, dict)}
     open_keys = {q.get("key") for q in b.get("owner_qs") or [] if isinstance(q, dict) and q.get("key")}
-    return {"workers": part(lambda: workers(events, b, rule, now)), "steps": st,
+    def site():   # the live game page (config health_site_url): the live detail links to it
+        import runner
+        return str(runner.CFG.get("health_site_url") or "")
+    return {"workers": part(lambda: workers(events, b, rule, now)), "steps": st, "site": part(site) or "",
             "day": part(lambda: day(events, gh, texts, (st["do"] + st["later"]) if st else [], now, open_keys)),
             "health_who": part(lambda: health_who(b, runs, now)) or {}}

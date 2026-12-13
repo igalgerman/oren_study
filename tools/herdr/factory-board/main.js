@@ -6,7 +6,7 @@
 import * as kit from "gpui-kit";
 import * as base from "gpui-base";
 import * as H from "herdr";
-import { layout, visual, clip, nobr, wrapHe, tipText, isTipCached } from "./board.js";
+import { layout, visual, clip, wrapPx, textPx, tipText, isTipCached } from "./board.js";
 const BOARD = "__BOARD_JSON__";
 const BOARD_DIR = BOARD.replace(/[\\/][^\\/]*$/, "");   // the folder that holds only board.json (#3398)
 const UI_KEY = "factory-board.ui";
@@ -105,7 +105,7 @@ export default class FactoryBoard extends View {
   async warm(L) {   // slices of at most WARM_MS, an await between them: the display form of every text of the drawn panel
     const strs = [], walk = (o, k) => { if (typeof o === "string") strs.push([o, k === "hover"]); else if (o && typeof o === "object") for (const k in o) walk(o[k], k); };
     walk(L && { panel: L.panel, dialog: L.dialog, header: L.header });
-    for (let i = 0; i < strs.length;) { const c0 = Date.now(); while (i < strs.length && Date.now() - c0 < WARM_MS) { const [s, hover] = strs[i++]; if (hover) tipText(s, 48); else visual(nobr(s)); } await Promise.resolve(); }
+    for (let i = 0; i < strs.length;) { const c0 = Date.now(); while (i < strs.length && Date.now() - c0 < WARM_MS) { const [s, hover] = strs[i++]; if (hover) tipText(s, 48); else visual(s); } await Promise.resolve(); }
   }
   changed() { this.state++; this.redraw(); }
   redraw() {
@@ -196,25 +196,24 @@ export default class FactoryBoard extends View {
       return S(el, ["tooltip", tipText(s, 48)]);
     };
     const done = (el) => { if (later) this.cx.spawn(async (cx) => { if (this.parts && this.parts[name]) this.redrawPart(name); else cx.notify(); }); return el; };
-    const chars = (w, size, bold) => Math.max(4, Math.floor(w / (size * (bold ? 0.56 : 0.52))));
     // one line of text, already broken: drawn right to left
     const line = (s, o) => S(div(), ["text_color", o.c || C.text], ["text_size", o.s], ["line_height", o.lh || LINE], ["whitespace_nowrap"], ...(o.bold ? [["font_bold"], ["font_semibold"]] : []), ...(o.mid ? [["font_medium"]] : []),
       ...(o.center ? [["text_center"]] : o.left ? [] : [["text_right"]]), ["child", visual(s)]);
     // a text wider than its place is broken into lines here (on the logical text), so the right-to-left order holds
     const T = (s, o = {}) => {
       o = { s: 14, ...o };
-      const parts = o.w ? wrapHe(nobr(clip(s)), chars(o.w, o.s, o.bold)) : [nobr(clip(s))];   // #3561: cut before the lines are made
+      const parts = o.w ? wrapPx(clip(s), o.w, o.s, o.bold || o.mid) : [clip(s)];   // #3561: cut before the lines are made
       return parts.length === 1 ? line(parts[0], o) : S(vflex(), ["w_full"], ["wrapped"], ...kids(parts.map((x) => line(x, o))));
     };
     // a paragraph of differently styled pieces
     const rich = (segs, w, size = 14) => {
       const lines = [[]]; let used = 0;
-      for (const g of segs.filter((x) => x && x.t)) for (const word of nobr(clip(g.t)).split(/\s+/).filter(Boolean)) {
-        const len = word.length * (g.bold ? 1.08 : 1), max = chars(w, g.s || size, false);
-        if (used && used + 1 + len > max) { lines.push([]); used = 0; }
+      for (const g of segs.filter((x) => x && x.t)) for (const word of clip(g.t).split(/\s+/).filter(Boolean)) {
+        const len = textPx(word, g.s || size, g.bold || g.mid), space = Math.round(size * 0.27);
+        if (used && used + space + len > w) { lines.push([]); used = 0; }
         const cur = lines[lines.length - 1], last = cur[cur.length - 1];
         if (last && last.g === g) last.words.push(word); else cur.push({ g, words: [word] });
-        used += (used ? 1 : 0) + len;
+        used += (used ? space : 0) + len;
       }
       const one = (runs) => S(hrow(), ["w_full"], ["items_baseline"], ["gap", Math.round(size * 0.27)], ...kids(runs.map(({ g, words }) => S(div(), ["flex_none"], ["text_color", g.c || C.text], ["text_size", g.s || size], ["line_height", LINE],
         ["whitespace_nowrap"], ...(g.bold ? [["font_bold"], ["font_semibold"]] : []), ...(g.mid ? [["font_medium"]] : []), ["child", visual(words.join(" "))]))));
@@ -234,7 +233,7 @@ export default class FactoryBoard extends View {
       return S(div(), ...box, ["bg", kind === "badfill" ? C.bad : col(kind)]);
     };
     const PILL = { run: [C.run, alpha(C.run, 16)], bad: [C.bad, alpha(C.bad, 16)], quiet: [C.mute, C.raise], mute: [C.mute, C.raise], ok: [C.done, alpha(C.done, 14)], need: [C.need, alpha(C.need, 16)] };
-    const pill = (p, h = 22, size = 12) => { const [fg, bg] = PILL[p.tone] || PILL.quiet; return S(div(), ["flex"], ["flex_none"], ["items_center"], ["h", h], ["px", 10], ["rounded", h / 2], ["bg", bg], ["text_color", fg], ["text_size", size], ["font_bold"], ["font_semibold"], ["whitespace_nowrap"], ["child", visual(nobr(p.text))]); };
+    const pill = (p, h = 22, size = 12) => { const [fg, bg] = PILL[p.tone] || PILL.quiet; return S(div(), ["flex"], ["flex_none"], ["items_center"], ["h", h], ["px", 10], ["rounded", h / 2], ["bg", bg], ["text_color", fg], ["text_size", size], ["font_bold"], ["font_semibold"], ["whitespace_nowrap"], ["child", visual(p.text)]); };
     const chip = (c, maxW) => { const [fg, bg] = c.tone === "bad" ? [C.bad, alpha(C.bad, 14)] : c.tone === "ok" ? [C.done, alpha(C.done, 13)] : [C.mute, C.raise];
       return S(div(), ["flex_none"], ["px", 7], ["py", 1], ["rounded", 6], ["bg", bg], ["child", T(c.t, { s: 11.5, c: fg, w: maxW })]); };
     const chips = (list, maxW) => (list && list.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 4], ["mt", 4], ...kids(list.map((c) => chip(c, maxW)))) : null);
@@ -272,8 +271,8 @@ export default class FactoryBoard extends View {
     // ---- the six numbers
     if (name === "tiles") {
       const cols = W >= 528 ? 6 : 3, tw = Math.floor((inner - 6 * (cols - 1)) / cols);
-      const tile = (x) => tip(clickable(col_([["w", tw], ["flex_none"], ["px", 9], ["py", 8], ["gap", 1], ["rounded", 10], ["bg", C.card], ["hover", (s) => S(s, ["bg", C.raise])], ["overflow_hidden"]],
-        T(x.value, { s: String(x.value).length > 5 ? 16 : 22, bold: true, c: x.tone === "text" ? C.text : col(x.tone), lh: 1.15 }), T(x.label, { s: 12, bold: true, w: tw - 18, c: x.tone === "need" || x.tone === "bad" || x.tone === "stuck" ? col(x.tone) : C.text }), T(x.sub, { s: 11, c: C.mute, w: tw - 18, lh: 1.3 })), "tile-" + x.key, () => this.jumpTo(x.to)), x.hover);
+      const tile = (x) => tip(clickable(col_([["w", tw], ["flex_none"], ["px", 7], ["py", 8], ["gap", 1], ["rounded", 10], ["bg", C.card], ["hover", (s) => S(s, ["bg", C.raise])], ["overflow_hidden"]],
+        T(x.value, { s: String(x.value).length > 5 ? 16 : 22, bold: true, c: x.tone === "text" ? C.text : col(x.tone), lh: 1.15 }), T(x.label, { s: 12, bold: true, w: tw - 14, c: x.tone === "need" || x.tone === "bad" || x.tone === "stuck" ? col(x.tone) : C.text }), T(x.sub, { s: 11, c: C.mute, w: tw - 14, lh: 1.3 })), "tile-" + x.key, () => this.jumpTo(x.to)), x.hover);
       return done(row_([["w_full"], ["flex_wrap"], ["items_stretch"], ["gap", 6], ["px", 14], ["py", 12], ["border_b_1"], ["border_color", C.line]], ...P.tiles.map(tile)));
     }
 
@@ -290,20 +289,16 @@ export default class FactoryBoard extends View {
         grow(col_([["w_full"]], rich([{ t: M.lead, bold: true, c: C.bad }, { t: M.text }], inner - 45), chips(M.chips, inner - 70)))) : null;
       const why = K.why ? rich([{ t: K.why.q, bold: true }, { t: K.why.text, c: C.mute }], inner, 13) : null;
       const over = K.over ? T(K.over, { s: 13, c: C.mute, w: inner }) : null;
-      // one column per hour, as in the mockup (missing on top, ran below); inside it the four quarter hours are bands, top = the earliest
+      // one column per hour, as in the mockup: missing on top, ran below; an hour not measured is hatched; the running hour has a white outline
       const column = (c) => {
-        const bands = c.parts.map((p) => {
-          const size = [["w_full"], ["flex_grow", p.n], ["flex_basis", 0], ["min_h", 0]];
-          if (p.none) return hatch(S(div(), ...size), C.dim, 2, 2.5);
-          if (!p.run && !p.miss) return S(div(), ...size, ["border_b_1"], ["border_color", C.line]);
-          if (!p.run || !p.miss) return S(div(), ...size, ["bg", p.miss ? C.bad : C.run]);
-          return S(hrow(), ...size, ["child", S(div(), ["h_full"], ["flex_grow", p.run], ["flex_basis", 0], ["bg", C.run])], ["child", S(div(), ["h_full"], ["flex_grow", p.miss], ["flex_basis", 0], ["bg", C.bad])]);
-        });
-        return tip(clickable(S(vflex(), ["flex_1"], ["min_w", 0], ["h", 26], ["rounded", 3], ["overflow_hidden"], ...(c.now ? [["border_2"], ["border_color", C.text]] : []), ...kids(bands)), "dc-" + c.ts, () => this.jumpHour(c.ts)), c.hover);
+        const piece = (n, bg) => S(div(), ["w_full"], ["flex_grow", n], ["flex_basis", 0], ["min_h", 0], ["bg", bg]);
+        const fill = c.gap ? [hatch(S(div(), ["w_full"], ["h_full"], ["border_1"], ["border_color", C.dim], ["rounded", 3]), C.dim, 2, 2.5)] : [c.miss ? piece(c.miss, C.bad) : null, c.run ? piece(c.run, C.run) : null];
+        const frame = c.now ? [["h", 32], ["my", -3], ["p", 1], ["border_2"], ["border_color", C.text], ["rounded", 5]] : [["h", 26], ["rounded", 3]];
+        return tip(clickable(S(vflex(), ["flex_1"], ["min_w", 0], ["overflow_hidden"], ...frame, ...kids(fill)), "dc-" + c.ts, () => this.jumpHour(c.ts)), c.hover);
       };
       const today = col_([["w_full"], ["p", 11], ["gap", 8], ["rounded", 10], ["bg", C.card]],
         rich([{ t: K.today.lead, s: 13 }, { t: K.today.big, bold: true, c: C.bad, s: 16 }, { t: K.today.tail, c: C.mute, s: 13 }], inner - 22, 13),
-        col_([["w_full"], ["gap", 2]], row_([["w_full"], ["gap", 3]], ...K.strip.map(column)),
+        col_([["w_full"], ["gap", 2]], row_([["w_full"], ["gap", 2], ["items_center"]], ...K.strip.map(column)),
           row_([["w_full"]], ...K.ticks.map((x) => S(div(), ["flex_grow", x.span], ["flex_basis", 0], ["min_w", 0], ["child", T(x.t, { s: 11, c: x.now ? C.text : C.dim, bold: !!x.now, left: !!x.now })])))),
         legend(K.legend, K.note));
       return done(section([], h2(K.title), hero, K.rows.length ? col_([["w_full"], ["gap", 6]], ...K.rows.map(worker)) : null, missing ? S(div(), ["mt", -6], ["w_full"], ["child", missing]) : null, why, over, today));
@@ -311,7 +306,7 @@ export default class FactoryBoard extends View {
 
     // ---- needs you (+ its to-do steps, a few per view)
     const N = P.needs, chunks = Math.min(TODO_CHUNKS, Math.ceil(N.todo.length / TODO_CHUNK));
-    const actBtn = (label, leaves) => S(div(), ["flex"], ["flex_none"], ["items_center"], ["justify_center"], ["min_h", 32], ["px", 14], ["py", 4], ["rounded", 9], ["bg", C.need], ["text_color", C.ink], ["text_size", 13], ["font_bold"], ["whitespace_nowrap"], ["child", leaves ? out(label, { s: 13, c: C.ink, bold: true }) : visual(nobr(label))]);
+    const actBtn = (label, leaves) => S(div(), ["flex"], ["flex_none"], ["items_center"], ["justify_center"], ["min_h", 32], ["px", 14], ["py", 4], ["rounded", 9], ["bg", C.need], ["text_color", C.ink], ["text_size", 13], ["font_bold"], ["whitespace_nowrap"], ["child", leaves ? out(label, { s: 13, c: C.ink, bold: true }) : visual(label)]);
     const item = (...list) => col_([["w_full"], ["px", 11], ["py", 10], ["gap", 6], ["rounded", 10], ["bg", C.card], ["border_r_3"], ["border_color", C.need]], ...list);
     const badge = (n, size, bg, fg) => S(div(), ["flex"], ["flex_none"], ["items_center"], ["justify_center"], ["min_w", size], ["h", size], ["px", size > 24 ? 8 : 4], ["rounded", size / 2], ["bg", bg], ["text_color", fg], ["text_size", size > 24 ? 17 : 12], ["font_bold"], ["child", String(n)]);
     const groupHead = (label, n, extra) => row_([["w_full"], ["items_center"], ["gap", 8]], S(div(), ["flex_none"], ["child", T(label, { s: 13, c: C.need, bold: true })]), badge(n, 20, alpha(C.need, 18), C.need), extra ? grow(S(div(), ["child", T(extra, { s: 12.5, c: C.dim, w: inner - 130 })])) : null);
@@ -329,9 +324,9 @@ export default class FactoryBoard extends View {
       const head = clickable(row_([["w_full"], ["items_center"], ["gap", 8], ["px", 11], ["py", 9]], S(div(), ["flex_none"], ["child", T("אחר כך", { s: 13, c: C.mute, bold: true })]), badge(N.later.length, 20, C.raise, C.mute),
         grow(S(div(), ["child", T("לא נספר · עולה לבד כשמגיע הזמן", { s: 12.5, c: C.dim, w: inner - 130 })])), chev(open)), "fold-later", () => this.toggle("later", open));
       const li = (x, i) => linked(col_([["w_full"], ["py", 8], ["gap", 3], ["border_t_1"], ["border_color", C.line]], T(x.title, { s: 14, w: inner - 30 }),
-        row_([["w_full"], ["items_start"], ["gap", 6]], chip({ t: x.chip }, 120), grow(S(div(), ["child", T(x.dep, { s: 12.5, c: C.mute, w: inner - 160 })])))), x.url, "later" + i);
+        row_([["w_full"], ["items_start"], ["gap", 6]], chip({ t: x.chip }, 120), grow(S(div(), ["child", rich([{ t: x.dep, c: C.mute }, { t: x.ref, c: C.dim, s: 12 }, { t: x.when, c: C.mute }], inner - 36 - textPx(x.chip, 11.5) - 14, 12.5)])))), x.url, "later" + i);
       return col_([["w_full"], ["rounded", 10], ["border_1"], ["border_dashed"], ["border_color", C.line]], head, open ? col_([["w_full"], ["px", 11], ["pb", 6]], ...N.later.map(li)) : null,
-        open ? col_([["w_full"], ["px", 11], ["py", 8], ["border_t_1"], ["border_color", C.line]], T('כשהמשימה מגיעה, הפריט עולה לבד ל"לעשות עכשיו" ונספר. פריט שלא ידוע למה הוא מחכה לא נשאר כאן.', { s: 12, c: C.dim, w: inner - 26 })) : null);
+        open ? col_([["w_full"], ["px", 11], ["pt", 8], ["pb", 10], ["border_t_1"], ["border_color", C.line]], T('כשהמיזוג, המשימה או התאריך מגיעים, הפריט עולה לבד ל"לעשות עכשיו" ונספר. פריט שלא ידוע למה הוא מחכה לא נשאר כאן.', { s: 12, c: C.dim, w: inner - 26 })) : null);
     };
     const needsEnd = (last) => [["w_full"], ["px", 14], ["gap", 6], ...(last ? [["pb", 16], ["border_b_1"], ["border_color", C.line]] : [])];
     if (name === "needs") {
@@ -401,10 +396,11 @@ export default class FactoryBoard extends View {
       if (!r) return null;
       const first = i === 0, last = i === Math.min(D.rows.length, ROWS_MAX) - 1, evW = inner - 2 - 3 - 18 - 42 - 58 - 10 - 30;
       let summary, det = null;
-      const summaryBox = (calls, ...list) => clickable(row_([["w_full"], ["items_start"], ["gap", 10], ["pl", 10], ["pr", 8], ...calls], ...list), "hour-" + r.key, () => this.openHour(r.key, r.open));
+      const summaryBox = (calls, ...list) => clickable(row_([["w_full"], ["items_start"], ["gap", 10], ["pl", 8], ["pr", 10], ...calls], ...list), "hour-" + r.key, () => this.openHour(r.key, r.open));
       const detBox = (...list) => S(div(), ["w_full"], ["px", 12], ["pb", 12], ["child", col_([["w_full"], ["p", 11], ["gap", 10], ["rounded", 10], ["bg", C.panel]], ...list)]);
       if (r.type === "quiet") {
-        summary = summaryBox([["py", 7], ["items_center"], ["bg", mix(C.text, C.card, 2.5)], ["border_r_3"], ["border_color", C.clear]], hourCol(r), squaresCol(r.squares, "", false),
+        const stripes = Array.from({ length: 12 }, (_, k) => S(div(), ["absolute"], ["left", 0], ["right", 0], ["top", 5 + k * 6], ["h", 1], ["bg", alpha(C.text, 2.5)]));   // the mockup's fine lines
+        summary = summaryBox([["py", 7], ["items_center"], ["relative"], ["overflow_hidden"], ["border_r_3"], ["border_color", C.clear], ...kids(stripes)], hourCol(r), squaresCol(r.squares, "", false),
           grow(S(div(), ["child", rich([{ t: r.lead, bold: true, c: C.dim }, { t: r.text, c: C.dim }], evW, 12.5)])), chev(r.open));
         if (r.open) det = detBox(T(r.more, { s: 13, w: inner - 50 }));
       } else {
@@ -432,8 +428,8 @@ export default class FactoryBoard extends View {
     const cellsOf = (list) => [...list.slice(0, 4), S(div(), ["flex_none"], ["w", 8]), ...list.slice(4), S(div(), ["flex_none"], ["w", 10])];
     const cellBox = (el) => S(div(), ["flex"], ["flex_none"], ["justify_center"], ["items_center"], ["w", NW], ["child", el]);
     const TONES = [C.text, C.run, C.need, C.bad, C.done, C.done];
-    const num = (n, i, size) => cellBox(n && i === 2 ? S(div(), ["flex"], ["items_center"], ["justify_center"], ["min_w", 22], ["h", 20], ["px", 5], ["rounded", 10], ["bg", C.need], ["text_color", C.ink], ["text_size", 12.5], ["font_bold"], ["child", String(n)])
-      : S(div(), ["text_size", size], ["text_color", n ? TONES[i] : C.dim], ...(n ? [["font_bold"], ["font_semibold"]] : []), ["child", String(n)]));
+    const num = (n, i, size, total) => cellBox(n && i === 2 ? S(div(), ["flex"], ["items_center"], ["justify_center"], ["min_w", 22], ["h", 20], ["px", 5], ["rounded", 10], ["bg", C.need], ["text_color", C.ink], ["text_size", 12.5], ["font_bold"], ["child", String(n)])
+      : S(div(), ["text_size", size], ["text_color", !n ? C.dim : total && !i ? C.mute : TONES[i]], ...(n ? [["font_bold"], ["font_semibold"]] : []), ["child", String(n)]));
     const boxSides = [["w_full"], ["bg", C.card], ["border_l_1"], ["border_r_1"], ["border_color", C.line]];
     if (name === "thead") {
       const head = (h) => S(vflex(), ["flex_none"], ["w", NW], ["items_center"], ["gap", 4], ...kids([h.sq ? sq(h.sq) : h.mark ? S(div(), ["text_size", 11], ["text_color", C.done], ["font_bold"], ["child", h.mark]) : null, ...h.t.map((x) => T(x, { s: 10, c: h.mark ? C.done : C.mute, center: true, lh: 1.2 }))]));
@@ -458,11 +454,10 @@ export default class FactoryBoard extends View {
         const st = r.status;
         const li = (x, j) => col_([["w_full"], ["py", 7], ["gap", 2], ["border_b_1"], ["border_color", C.line]],
           linked(row_([["w_full"], ["items_start"], ["gap", 8]], S(div(), ["flex_none"], ["px", 7], ["py", 1], ["rounded", 6], ["bg", x.st.tone === "need" ? C.need : alpha(col(x.st.tone), 16)], ["text_color", x.st.tone === "need" ? C.ink : col(x.st.tone)], ["text_size", 11.5], ["font_bold"], ["font_semibold"], ["child", visual(x.st.t)]),
-            grow(S(div(), ["child", rich([{ t: x.name }, { t: x.ref, c: C.dim, s: 12 }], lw - 80, 13)]))), x.url, `it${r.id}-${j}`),
-          S(div(), ["w_full"], ["pr", 72], ["child", T(x.note, { s: 12.5, c: C.mute, w: lw - 80 })]));
+            grow(col_([["w_full"], ["gap", 2]], rich([{ t: x.name }, { t: x.ref, c: C.dim, s: 12 }], lw - 80, 13), T(x.note, { s: 12.5, c: C.mute, w: lw - 80 })))), x.url, `it${r.id}-${j}`));
         return S(div(), ["w_full"], ["px", 10], ["pb", 10], ["child", col_([["w_full"], ["px", 11], ["py", 6], ["rounded", 10], ["bg", C.panel]],
           st ? linked(note([{ t: "המצב במילים:", bold: true }, { t: st.status, c: st.tone === "text" ? C.mute : col(st.tone) }]), st.url, "st" + r.id) : null,
-          r.note ? note([{ t: r.note, c: C.mute }]) : null, r.goal ? note([{ t: r.goal, c: C.mute }]) : null,
+          r.note ? note([{ t: r.note, c: C.mute }]) : null,
           ...r.items.map(li), ...r.subs.map((s) => col_([["w_full"], ["border_b_1"], ["border_color", C.line]], oneRow(s), s.open ? listOf(s) : null)),
           r.more || r.link ? row_([["w_full"], ["items_center"], ["justify_between"], ["gap", 8], ["pt", 8], ["pb", 4]], S(div(), ["child", T(r.more, { s: 12.5, c: C.mute, w: lw - 150 })]),
             r.link ? linked(out(r.link.t, { s: 12.5, c: C.run, bold: true }), r.link.url, "all" + r.id, false) : null) : null)]);
@@ -470,7 +465,7 @@ export default class FactoryBoard extends View {
       return done(col_([["w_full"], ["px", 14]], col_([...boxSides, ["border_b_1"]], oneRow(r0), r0.open ? listOf(r0) : null)));
     }
     if (name === "tfoot") {
-      const total = TB.total ? row_([["w_full"], ["items_center"], ["gap", 3], ["px", 10], ["py", 9], ["bg", C.panel]], grow(S(div(), ["child", T(TB.total.name, { s: 12.5, c: C.mute })])), ...cellsOf(TB.total.nums.map((n, i) => num(n, i, 13)))) : null;
+      const total = TB.total ? row_([["w_full"], ["items_center"], ["gap", 3], ["px", 10], ["py", 9], ["bg", C.panel]], grow(S(div(), ["child", T(TB.total.name, { s: 12.5, c: C.mute })])), ...cellsOf(TB.total.nums.map((n, i) => num(n, i, 13, true)))) : null;
       const extra = TB.extra.length ? col_([["w_full"], ["gap", 4]], ...TB.extra.map((x, i) => linked(rich([{ t: `${x.name}:`, bold: true }, { t: x.status, c: x.tone === "text" ? C.mute : col(x.tone) }], inner, 12.5), x.url, "topic" + i))) : null;
       return done(col_([["w_full"], ["px", 14], ["pb", 16], ["gap", 12]],
         col_([["w_full"], ["border_1"], ["border_color", C.line], ["rounded_b", 12], ["overflow_hidden"], ["mt", -1]], total),

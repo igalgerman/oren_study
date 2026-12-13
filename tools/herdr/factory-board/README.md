@@ -43,7 +43,7 @@ Files: `board.py` (writer -> `board.json`), `board.js` (pure `layout(board, now,
 Where an older note below or above names a block, a fold or an icon of the first screen, this section is what is drawn now (the approved mockup), top to bottom:
 1. Header: name, when it was updated and the oldest source's age, `⋯`.
 2. Six numbers; a tap goes to the section that explains it.
-3. Workers now: the count, a row per running task, the missing worker if any, why this many, today below the recommendation, and the 24 h strip (one column per hour, its four quarters inside; a tap opens that hour in the day list).
+3. Workers now: the count, a row per running task, the missing worker if any, why this many, today below the recommendation, and the 24 h strip (one column per hour: who ran, who was missing above it, hatched where not measured; a tap opens that hour in the day list).
 4. Needs you: questions to decide (the card dialog, #3409), steps to do now (with a copy button for a command), a "later" box.
 5. Three folded lines: health, all tasks, budget (with the paid checks).
 6. Today, hour by hour (the last 24 hours), quiet hours joined; a row opens its details.

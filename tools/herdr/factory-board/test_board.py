@@ -1227,6 +1227,11 @@ class Snapshot3397(unittest.TestCase):
         self.assertIn("#3", p["blocked"]["items"][0]["why"]); self.assertIn("task 3", p["blocked"]["items"][0]["why"]); self.assertTrue(p["blocked"]["items"][0]["why"].startswith("מחכה ל-"))   # the blocker in words
         reasons = {r["why"] for r in p["parked"]["reasons"]}
         self.assertTrue(any("later" in r for r in reasons) and any("מיון" in r for r in reasons), reasons)
+        for k in ("blocked", "parked"):   # #3954: the panel's groups: every item in one, so they add up to the part
+            self.assertEqual(sum(r["n"] for r in p[k]["groups"]), p[k]["n"], k)
+        self.assertEqual(p["blocked"]["groups"], [{"why": "מחכות למשימה אחרת", "n": 1}])
+        self.assertIn("סומנו לאחר כך", {r["why"] for r in p["parked"]["groups"]})
+        self.assertNotIn("groups", p["can_start"])
 
     def test_a_batch_member_is_parked_as_part_of_a_batch(self):
         d = self.fixture()
@@ -1458,6 +1463,19 @@ class Snapshot3397(unittest.TestCase):
         green = [dict(r, state="ok") if r["key"] == "main_tests" else r for r in b1["health"]]
         r3 = {r["key"]: r for r in B.build(d, T2, prev_health=green)["health"]}
         self.assertGreater(r3["main_tests"]["since"], NOW - 3600)
+
+    def test_3954_this_pc_runs_without_a_break_only_while_the_board_kept_looking_and_the_site_row_says_when_it_was_checked(self):
+        d = self.ok_fixture(); out = d / "board.json"
+        (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "told": {}}), encoding="utf-8")
+        rows = lambda: {r["key"]: r for r in json.loads(out.read_text(encoding="utf-8"))["health"]}
+        def old(age):
+            b = B.build(d, NOW); b["at"] = NOW - age
+            for r in b["health"]: r["since"] = NOW - 9000
+            out.write_text(json.dumps(b), encoding="utf-8"); B.write(d, out, NOW)
+            return rows()
+        self.assertEqual(old(60)["this_pc"]["since"], NOW - 9000)
+        self.assertEqual(old(B.LOOP_STALE_S + 60)["this_pc"]["since"], NOW)
+        self.assertTrue(rows()["game_site"]["checked_local"])
 
     def test_3401_game_site_is_unknown_when_the_live_page_could_not_be_read(self):
         d = self.ok_fixture()

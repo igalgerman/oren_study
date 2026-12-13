@@ -854,6 +854,20 @@ def _batch_of(op):
                 if int(m) != i.get("number"): out[int(m)] = i["number"]
     return out
 
+GROUP_HE = (("חלק מאצווה", "חלק מקבוצת משימות"), ("נדחתה בכוונה", "סומנו לאחר כך"), ("עוד לא מוכנה", "עוד לא מוינו"), ("מעוכבת: מכסת", "מעל מגבלת העבודה על הליבה"),
+            ("עבודה ידנית", "עבודה ידנית"), ("הריצה שלה נגמרה", "הריצה הסתיימה, מחכות למיזוג"), ("מוכנה, אבל", "מוכנות, כלל מעכב אותן"), ("מסומנת חסומה", "מסומנות חסומות בלי חוסם ידוע"))
+
+def _groups(items, by):
+    """#3954: every item of a part in one group (the mockup's words), biggest first: unlike the top reasons, the groups add up to the part."""
+    cnt = {}
+    for x in items:
+        g = next((he for start, he in GROUP_HE if x["why"].startswith(start)), None)
+        if g is None:   # waits for an open issue: one that is the owner's own, or any other
+            owner = any("ready-for-human" in _names(by[b]) for b in _blockers(by[x["n"]].get("body")) if b in by)
+            g = "מחכות לתשובה או לצעד שלך" if owner else "מחכות למשימה אחרת"
+        cnt[g] = cnt.get(g, 0) + 1
+    return [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))]
+
 def _work(gh, working, ready, held, proj=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
@@ -888,7 +902,7 @@ def _work(gh, working, ready, held, proj=None):
     for k, items in parts.items():
         cnt = {}
         for x in items: cnt[x["why"]] = cnt.get(x["why"], 0) + 1
-        out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX],
+        out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX], **({"groups": _groups(items, by)} if k in ("blocked", "parked") else {}),
                   "by_project": {nm: sum(1 for x in items if x["project"] == nm) for nm in names}}   # #3734 counted before the cut: the projects add up to `n`
     return {"total": len(op), "parts": out}, part_of
 
@@ -1024,6 +1038,7 @@ def _health(runs, now, c, prev=None):
         elif seen and good and good["sha"] != seen: put("game_site", "unknown", f"בדיקת האתר השוותה את {seen} ולא את הפריסה האחרונה {good['sha']}")   # the check is still behind the newest deploy
         elif seen: put("game_site", "ok", f"האתר באוויר תואם לפריסה {seen}")
         else: put("game_site", "ok", "האתר באוויר תואם לפריסה האחרונה")
+        rows["game_site"]["checked_local"] = _when(chk, now)   # #3954: the panel says when the site was last checked
     # usage reading
     u = c["usage"]
     if u is None: put("usage", "unknown", "אין קריאת שימוש עדכנית")
@@ -1347,6 +1362,8 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
     except Exception: pass
     try: old = json.loads(out.read_text(encoding="utf-8")); prev, prev_t = old.get("health"), old.get("tiles")
     except Exception: prev, prev_t = None, None
+    if isinstance(prev, list) and (time.time() if now is None else now) - (_num_of(old.get("at")) or 0) > LOOP_STALE_S:
+        prev = [r for r in prev if not (isinstance(r, dict) and r.get("key") == "this_pc")]   # #3954: nobody looked meanwhile, so "running without a break since" starts again
     df = out.parent / DONE_FILE
     try: prev_done = json.loads(df.read_text(encoding="utf-8"))
     except (OSError, ValueError): prev_done = None
