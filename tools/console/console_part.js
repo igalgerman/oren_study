@@ -849,7 +849,7 @@ function conNowClean(o){
  const out={lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',dot_sync:o.dot_sync||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
  const c=o.counts||{};for(const k of ['running','allowed','needs_you','blocked','waiting','ready']){const v=c[k]==null?null:c[k];if(v!==null&&!nn(v))return null;out.counts[k]=v;}/* #3397: null = unknown (a stale lane line), kept as null, never shown as 0 */
  const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
- if(!list(o.running,12,x=>sx(x.step||'',40)&&(x.min==null||nn(x.min))&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7)))||!list(o.blocked,10,x=>true)||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)))return null;
+ if(!list(o.running,12,x=>sx(x.step||'',40)&&(x.min==null||nn(x.min))&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7)))||!list(o.blocked,10,x=>true)||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)&&sx(x.w||'',100)))return null;
  out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min,lane:x.lane||null,pr:x.pr==null?null:x.pr}));/* #3445 lane and PR of each worker, for the read-only factory API */
  out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t,w:typeof x.w==='string'?x.w.slice(0,100):''}));
  /* #3397 the six tiles (value + why + source time; an unknown one has value null) and the work breakdown (five parts that sum to the open issues, each with its top reasons): ONE snapshot with the panel. Both optional (an older push has neither). */
@@ -860,7 +860,11 @@ function conNowClean(o){
  if(o.work!=null){const w=o.work,P=['working','can_start','waits_for_you','blocked','parked'];if(typeof w!=='object'||Array.isArray(w)||!(w.total==null||nn(w.total))||!w.parts||typeof w.parts!=='object')return null;
   out.work={total:w.total==null?null:w.total,parts:{}};
   for(const k of P){const x=w.parts[k];if(!x||!nn(x.n)||!Array.isArray(x.reasons)||x.reasons.length>5||x.reasons.some(r=>!r||!sx(r.w,100)||!nn(r.n)))return null;out.work.parts[k]={n:x.n,reasons:x.reasons.map(r=>({w:r.w,n:r.n}))};}}
- out.tasks=(o.tasks||[]).map(x=>({n:x.n,t:x.t,s:x.s,p:x.p||'-'}));
+ out.tasks=(o.tasks||[]).map(x=>({n:x.n,t:x.t,s:x.s,p:x.p||'-',w:x.w||''}));
+ /* #3410 the health screen: the fixed checks of #3401 (state word, one sentence, since) and the folded agent alarms (a number only); both optional, null = unknown */
+ if(o.health!=null){if(!Array.isArray(o.health)||o.health.length>6)return null;out.health=[];
+  for(const x of o.health){if(!x||!/^[a-z_]{1,20}$/.test(x.key||'')||!/^(ok|failing|unknown)$/.test(x.state)||!sx(x.label,40)||!sx(x.text,200)||!sx(x.since_local,12))return null;out.health.push({key:x.key,label:x.label,state:x.state,text:x.text,since_local:x.since_local});}}
+ if(o.agent_alarms!=null){if(!nn(o.agent_alarms))return null;out.agent_alarms=o.agent_alarms;}
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
 const conCmdOk=o=>(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null);
@@ -1058,7 +1062,7 @@ async function conTool(name,a,env){
  if(/^(propose_task|message_inspector|message_status|submit_message|drop_message)$/.test(name))return conMsgTool(name,a,env);
  return conMcpT('unknown tool',null,null,1);}
 /* ---- OAuth 2.1 (authorization code + PKCE S256, dynamic client registration, refresh) ---- */
-const conHtml=(b,s)=>new Response('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>קונסולה</title><style>body{font:18px system-ui,Arial;background:#fbf8f1;color:#222;margin:0;padding:24px;max-width:420px;margin-inline:auto}button,input{font:inherit;width:100%;padding:14px;border-radius:12px;border:1px solid #ccc;margin-top:12px}button{background:#2d7ff9;color:#fff;border:0}input{text-align:center;letter-spacing:6px}.e{color:#c22}</style></head><body>'+b+'</body></html>',{status:s||200,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
+const conHtml=(b,s)=>new Response('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>קונסולה</title><style>body{font:18px system-ui,Arial;background:#fbf8f1;color:#222;margin:0;padding:24px;max-width:420px;margin-inline:auto}button,input{font:inherit;width:100%;padding:14px;border-radius:12px;border:1px solid #ccc;margin-top:12px}button{background:#2d7ff9;color:#fff;border:0}input{text-align:center;letter-spacing:6px}.e{color:#c22}</style></head><body>'+b+'</body></html>',{status:s||200,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'same-origin'}});
 const conEsc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const conRedirOk=x=>{try{const r=new URL(x);return r.protocol==='https:'||(r.protocol==='http:'&&(r.hostname==='localhost'||r.hostname==='127.0.0.1'));}catch(e){return false;}};
 async function conB64url(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}

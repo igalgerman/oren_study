@@ -52,6 +52,11 @@ const path = require('path');
       ok('console oauth (#3786): approve from another origin is refused', foreign.status === 403 && !foreign.headers.get('location'));
       const yes = await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' }), yl = new URL(yes.headers.get('location') || 'https://x.test/');
       ok('console oauth (#3786): approve with the Google session redirects with code + state; no mail was sent', yes.status === 302 && yl.origin + yl.pathname === RU && yl.searchParams.get('state') === 'st9' && !!yl.searchParams.get('code') && mails.length === 0);
+      // #3802 a real browser sends Origin 'null' on a form POST from a page whose referrer-policy is no-referrer; same-origin sends the site origin
+      const pgr = await w('/oauth/authorize?' + q, {}, noMail), pol = pgr.headers.get('referrer-policy'), bOrigin = pol === 'same-origin' || pol === 'same-origin-when-cross-origin' ? 'https://oren.test' : 'null';
+      const real = await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: bOrigin }), rl = new URL(real.headers.get('location') || 'https://x.test/');
+      ok('console oauth (#3802): approve with the Origin a real browser sends from the approval page -> a code is issued', real.status === 302 && !!rl.searchParams.get('code'), 'policy=' + pol + ' origin=' + bOrigin + ' status=' + real.status);
+      ok('console oauth (#3802): a null Origin is still refused', (await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: 'null' })).status === 403);
       const used = await t3(); await appr(used, { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' });
       ok('console oauth (#3786): a used request cannot be approved twice', (await appr(used, { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' })).status === 400);
       sq.exec('DELETE FROM con_sessions'); }
@@ -651,6 +656,11 @@ const path = require('path');
         (await badNow({ ...NOW, tiles: [{ key: 'week', value: 5, why: 'x', unknown: true, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: [{ key: 'week', value: null, why: 'x', unknown: false, at: 1 }] })) === 400
         && (await badNow({ ...NOW, tiles: [{ key: 'other', value: 1, why: 'x', unknown: false, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: new Array(7).fill(NOW.tiles[0]) })) === 400
         && (await badNow({ ...NOW, work: { total: 1, parts: { working: { n: 1, reasons: [] } } } })) === 400 && (await badNow({ ...NOW, tiles: undefined, work: undefined })) === 200);
+      ok('now api #3410: a task row keeps its reason (w), the health rows and the agent-alarm number are stored and read back; a bad state, a 7th row or a negative number is refused (400)',
+        (await badNow({ ...NOW, tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2', w: 'מוכנה, מחכה לנתיב פנוי' }], health: [{ key: 'main_tests', label: 'בדיקות', state: 'failing', text: 'נכשלו', since_local: '13:20' }], agent_alarms: 4 })) === 200
+        && (n => n.tasks[0].w === 'מוכנה, מחכה לנתיב פנוי' && n.health.length === 1 && n.health[0].state === 'failing' && n.health[0].since_local === '13:20' && n.agent_alarms === 4)(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json())
+        && (await badNow({ ...NOW, health: [{ key: 'deploy', label: 'x', state: 'red', text: 'x', since_local: '1' }] })) === 400 && (await badNow({ ...NOW, health: new Array(7).fill({ key: 'deploy', label: 'x', state: 'ok', text: 'x', since_local: '1' }) })) === 400
+        && (await badNow({ ...NOW, agent_alarms: -1 })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 9, t: 'x', s: 'ready', p: 'P2', w: 'x'.repeat(101) }] })) === 400);
       ok('now api #3397 review: an unknown count (null: a stale lane line) is stored as null, never turned into 0; a negative count is refused',
         (await badNow({ ...NOW, counts: { ...NOW.counts, running: null, ready: null } })) === 200 && (c => c.running === null && c.ready === null && c.blocked === 1)((await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()).counts)
         && (await badNow({ ...NOW, counts: { ...NOW.counts, running: -1 } })) === 400);

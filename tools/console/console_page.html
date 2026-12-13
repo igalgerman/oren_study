@@ -81,6 +81,14 @@ select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10p
 .seg{display:flex;background:var(--ln);border-radius:12px;padding:3px;margin:0 0 12px}.seg button{flex:1;min-height:44px;border:0;border-radius:10px;background:none;color:var(--mut);font:inherit;font-weight:600;cursor:pointer}.seg button[aria-pressed=true]{background:var(--card);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.2)}
 .dash{display:flex;gap:4px;margin:0 0 6px}.dash i{flex:1;height:5px;border-radius:3px;background:var(--ln)}.dash i.on{background:var(--ac)}
 .nav{display:flex;gap:8px;margin:10px 0}.nav .sp{flex:1}.nav button:disabled{opacity:.4;cursor:default}
+/* #3410 the work, done-today and health screens: the five-part bar, its legend, the check rows with a pill, the week bar */
+.row.t summary{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;cursor:pointer;list-style:none;color:var(--tx)}.row.t summary::-webkit-details-marker{display:none}.row.t summary .tx{flex:1;margin:0;font-size:16px;font-weight:600}.row.t .more{margin-top:6px}.row.t .pill{background:var(--bg);color:var(--ac);border:1px solid var(--ln)}
+.bar5{display:flex;height:44px;border-radius:12px;overflow:hidden;gap:2px;margin:8px 0;direction:rtl}.bar5 button{min-width:32px;border:0;color:var(--bg);font:inherit;font-weight:700;cursor:pointer;padding:0}.bar5 button[aria-pressed=true]{outline:3px solid var(--tx);outline-offset:-3px}
+.k1{background:var(--ac)}.k2{background:var(--ok)}.k3{background:var(--need)}.k4{background:var(--bad)}.k5{background:var(--mut)}
+.legend{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:14px;color:var(--mut)}.legend span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline-end:4px;background:currentColor}.legend .k1{color:var(--ac);background:none}.legend .k2{color:var(--ok);background:none}.legend .k3{color:var(--need);background:none}.legend .k4{color:var(--bad);background:none}.legend .k5{color:var(--mut);background:none}
+.hr{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--ln)}.hr:first-child{border-top:0}.hr .sp{flex:1;min-width:0;overflow-wrap:anywhere}.c-green{color:var(--ok)}.c-red{color:var(--bad)}.c-grey{color:var(--mut)}
+.pill.st-green,.pill.st-red,.pill.st-grey{background:none;border:1px solid currentColor}.pill.st-green{color:var(--ok)}.pill.st-red{color:var(--bad)}.pill.st-grey{color:var(--mut)}
+.prog{height:10px;border-radius:6px;background:var(--ln);overflow:hidden;margin:8px 0 6px}.prog i{display:block;height:100%;background:var(--ok)}.upd+.upd{border-top:1px solid var(--ln);padding-top:6px}details.row>summary{cursor:pointer;font-weight:600}
 #pn{margin-top:18px}
 #st{margin-top:18px;font-size:14px;color:var(--mut)}#st.old{color:var(--need);font-weight:600}
 </style>
@@ -116,7 +124,7 @@ const todoQ=/*TODOQ*/;      /* a to-do row shown like a question (the chat card'
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let authed=false,recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={cat:'all',q:'',follow:null},tlFilt=null;
+let authed=false,recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={cat:'all',q:'',follow:null},tlFilt=null,workK='',workAll=false,todayAll=false,updAll=false,wkOpen=false;
 const FIRST=5;
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
@@ -275,39 +283,9 @@ function drawDone(app){
  list.forEach(q=>{const d=document.createElement('section');d.className='row';
   d.innerHTML='<p class="tx">'+esc(short(q.text_he))+'</p>'+(q.merge||q.todo?'<div><span class="ans">'+esc(receiptLine(q))+'</span></div>':'<div>תשובה: <span class="ans">'+esc(q.answer)+'</span></div>')+'<div class="sm">נשאלה '+dt(q.asked_at)+' · נענתה '+dt(q.answered_at)+' · דרך '+esc(q.via)+' · חיכתה '+ago(q.answered_at-q.asked_at)+(q.issue?' · <bdi>#'+q.issue+'</bdi>':'')+'</div>';app.appendChild(d);});
 }
-function drawNotices(app){
- if(!notices.length){app.innerHTML='<p class="sm">אין עדכונים</p>';return;}
- notices.forEach(n=>{const d=document.createElement('section');d.className='row';d.innerHTML='<p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+(n.project?' · '+esc(n.project):'')+'</div>';app.appendChild(d);});
-}
 /* #880 the pushed json (project now) feeds the home tiles, the two plain work screens and the control screen; #3403 the tabs 'עכשיו' and 'משימות' are gone: the two work tiles open these lists as plain rows until the work screens replace them */
 const nowOld=()=>!nowD||Date.now()-nowD.at>18e5;
-const issueRow=(x,extra)=>'<section class="row t"><div class="ln"><bdi>#'+x.n+'</bdi> '+esc(x.t)+'</div>'+(extra?'<div class="sm">'+extra+'</div>':'')+'</section>';
 const cnt=v=>v==null?'?':v;/* #3397: an unknown count is '?', never 0 */
-/* #1982 the Dot sync state as ONE Hebrew line (the PC's text is English: 'Dot sync: last sync N min ago, <state>' + ' | STALE: <why>'); red and 'תקוע' when it is stale, never the raw English */
-function dotLine(t){
- const m=String(t).match(/last sync (\d+) min ago/),jn=/last sync just now/.test(t),ago=m?': לפני '+m[1]+' דק׳':jn?': עכשיו':'';
- if(/STALE/.test(t))return '<p class="bad" id="dot">הסנכרון עם <bdi>Dot</bdi> תקוע'+ago+'</p>';
- return '<p class="sm" id="dot">סנכרון עם <bdi>Dot</bdi>: '+(m?'לפני '+m[1]+' דק׳':jn?'עכשיו':/none yet/.test(t)?'עוד לא היה':'לא ידוע')+'</p>';
-}
-function drawWorkers(app){
- const d=nowD;
- if(!d){app.insertAdjacentHTML('beforeend','<p class="sm">עוד אין נתונים</p>');return;}
- let h=nowOld()?'<p class="old">ישן: אולי המחשב כבוי</p>':'';
- h+='<p class="grp">רצים עכשיו ('+cnt(d.counts.running)+')</p>'+(d.running.length?d.running.map(x=>issueRow(x,'<bdi>'+esc(x.step)+'</bdi>'+(x.min!=null?' · '+x.min+' דק׳':''))).join(''):'<p class="sm">אין</p>');
- if(d.dot_sync)h+=dotLine(d.dot_sync);
- h+='<p class="grp">פריסה אחרונה</p>'+(d.deploy?'<p class="'+(d.deploy.ok?'ans':'bad')+'">'+(d.deploy.ok?'הצליחה':'נכשלה')+' · <span class="sm">לפני '+ago(Date.now()-d.deploy.at*1000)+'</span></p>':'<p class="sm">אין נתון</p>');
- app.insertAdjacentHTML('beforeend',h);
-}
-function drawStart(app){
- const d=nowD;
- if(!d){app.insertAdjacentHTML('beforeend','<p class="sm">עוד אין נתונים</p>');return;}
- let h=nowOld()?'<p class="old">ישן: אולי המחשב כבוי</p>':'';
- const at=(k,t)=>{const l=d.tasks.filter(x=>x.s===k);if(!l.length)return;h+='<p class="grp">'+t+' ('+cnt(d.counts[k])+')</p>'+l.map(x=>issueRow(x,x.p&&x.p!=='-'?esc(x.p):'')).join('');};
- at('ready','מוכנות להתחיל');
- h+='<p class="grp">תקועים ('+cnt(d.counts.blocked)+')</p>'+(d.blocked.length?d.blocked.map(x=>issueRow(x,x.w?esc(x.w):'')).join(''):'<p class="sm">אין</p>');
- at('needs_you','מחכות לך');at('waiting','מחכות למשימה אחרת');
- app.insertAdjacentHTML('beforeend',h);
-}
 function drawCtl(app){
  const d=nowD||{},cur=String(d.mode||'').split(' ')[0].toLowerCase(),until=(String(d.mode||'').match(/until (\d\d:\d\d)/)||[])[1];
  let h=(nowD&&nowOld()?'<p class="old">ישן: אולי המחשב כבוי</p>':'')+(nowD?'<p class="big">'+(d.frozen?'⏸ מושהה: לא מתחילה עבודה חדשה':'▶ רץ')+(until?' · עד <bdi>'+until+'</bdi>':'')+'</p>':'')+'<p class="sm">הפקודה נשלחת למחשב והוא מבצע אותה בתוך דקה בערך.</p><p class="grp">קצב העבודה (3 שעות)</p><div class="ctl">'+
@@ -626,36 +604,90 @@ function drawDiary(app){
  app.querySelector('#dto').onchange=e=>{dS.to=e.target.value;dAgain();};
  dUpdate();
 }
-/* #1084 the ONE weekly page: four short sections (system health, game health, the play report link, what fixed itself). Read-only: no button, no input. Private: the read key only. */
-function drawWeek(app){
- const w=weekly&&weekly.s;
- if(!w){app.insertAdjacentHTML('beforeend','<p class="sm">עוד אין עמוד שבועי</p>');return;}
- const old=Date.now()-weekly.at>18e5,col=o=>o==='g'?'g':'y';
- const sec=(t,h)=>'<section class="row wk"><h2>'+t+'</h2>'+h+'</section>';
+/* #3410 the three drill-down screens behind the tiles (screens 4, 5 and 7 of docs/console/mock.html). Everything comes from the ONE pushed snapshot (nowD, #3397) and the journal's merge events; nothing is computed here.
+   An issue number is only ever inside a row's details, never in a sentence. */
+const tileOf=k=>((nowD&&nowD.tiles)||[]).find(x=>x.key===k),NOD='<p class="sm">עוד אין נתונים</p>',OLD=()=>nowD&&nowOld()?'<p class="old">ישן: אולי המחשב כבוי</p>':'';
+const noNum=t=>String(t||'').replace(/#\d+\s*/g,'').trim(),num=n=>'<bdi>#'+n+'</bdi>';
+const WP=[['working','בעבודה','k1'],['can_start','אפשר להתחיל','k2'],['waits_for_you','מחכות לך','k3'],['blocked','חסומות','k4'],['parked','בצד','k5']],WS={can_start:'ready',waits_for_you:'needs_you',parked:'waiting'};
+const rowH=(c,sum,more)=>'<details class="row t '+c+'"><summary>'+sum+'</summary><div class="more sm">'+more+'</div></details>';
+function workRows(k){      /* the rows of one part: plain title, its own reason; the number and the priority only in the details */
+ const d=nowD,l=k==='working'?d.running.map(x=>({n:x.n,t:x.t,w:x.step+(x.min!=null?' · '+x.min+' דק׳':'')})):k==='blocked'?d.blocked:d.tasks.filter(x=>x.s===WS[k]);
+ return l.map(x=>({t:x.t,w:noNum(x.w),m:'משימה '+num(x.n)+(x.p&&x.p!=='-'?' · '+esc(x.p):'')+(x.w&&noNum(x.w)!==x.w?' · '+esc(x.w):'')}));
+}
+function workHead(){const t=tileOf('workers');return !nowD?SCREENS.work:t&&!t.unknown?t.value+' עובדים':'מספר העובדים לא ידוע';}
+function drawWork(app){
+ const d=nowD;if(!d){app.insertAdjacentHTML('beforeend',NOD);return;}
+ const t=tileOf('workers'),why=t?(t.unknown?t.why:cut(t.why,/\)\.\s*(.+)$/)):'',w=d.work;
+ let h=OLD()+(why?'<p class="sm" id="wwhy">'+esc(why)+'</p>':'')+'<section class="row">'+(d.running.length?d.running.map(x=>rowH('wrow','<svg class="ico" aria-hidden="true"><use href="#i-work"/></svg><span class="tx">'+esc(x.t)+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n))).join(''):'<p class="sm">אין עובדים עכשיו</p>')+'</section>';
+ if(!w)h+='<p class="sm">אין פירוט על שאר המשימות</p>';
+ else{
+  const sel=workK&&w.parts[workK]?workK:(WP.find(([k])=>k!=='working'&&w.parts[k].n>0)||WP[1])[0],P=w.parts[sel],nm=WP.find(x=>x[0]===sel)[1],rs=workRows(sel),shown=workAll?rs:rs.slice(0,FIRST);
+  h+='<section class="row"><b>כל המשימות הפתוחות ('+cnt(w.total)+')</b><div class="bar5">'+WP.map(([k,n,c])=>'<button type="button" class="'+c+'" data-k="'+k+'" style="flex:'+w.parts[k].n+' 1 0" aria-pressed="'+(k===sel)+'" aria-label="'+n+' '+w.parts[k].n+'">'+w.parts[k].n+'</button>').join('')+'</div>'
+   +'<div class="legend">'+WP.map(([k,n,c])=>'<span class="'+c+'">'+n+'</span>').join('')+'</div><p id="wreason"><b>'+nm+' ('+P.n+')</b> · '+(P.reasons.length?P.reasons.map(r=>esc(noNum(r.w))+(P.reasons.length>1?' ('+r.n+')':'')).join(' · '):'אין משימות כאן')+'</p><div id="wrows">'
+   +shown.map(r=>rowH('trow','<span class="tx">'+esc(r.t)+'</span><span class="sm">'+esc(r.w)+'</span>',r.m)).join('')+(!workAll&&rs.length>FIRST?'<button type="button" class="more" id="wmore">עוד '+(rs.length-FIRST)+'</button>':'')+(P.n>rs.length?'<p class="sm">ועוד '+(P.n-rs.length)+' שלא מוצגות</p>':'')+'</div></section>';
+ }
+ app.insertAdjacentHTML('beforeend',h);
+ app.querySelectorAll('.bar5 button').forEach(b=>b.onclick=()=>{workK=b.dataset.k;workAll=false;draw();});
+ const m=app.querySelector('#wmore');if(m)m.onclick=()=>{workAll=true;draw();};
+}
+const dayIL=s=>new Date(s*1000).toLocaleDateString('en-CA',{timeZone:IL});
+function todayHead(){const t=tileOf('done_today');if(!nowD)return SCREENS.today;const n=t&&!t.unknown?t.value:null;return n==null?'לא ידוע כמה הסתיימו היום':n===0?'עוד לא הסתיימה אף משימה היום':n===1?'משימה אחת הסתיימה היום':n+' משימות הסתיימו היום';}
+function drawToday(app){
+ if(!nowD){app.insertAdjacentHTML('beforeend',NOD);return;}
+ const t=tileOf('done_today'),y=t&&cut(t.why,/אתמול (\d+)/),dp=nowD.deploy,d=journal&&journal.s;jItems=d&&d.items||null;
+ const ev=d?d.events.filter(e=>(e.e==='work_merged'||e.e==='pr_merged')&&dayIL(e.t)===dayIL(Date.now()/1000)).sort((a,b)=>b.t-a.t):[],shown=todayAll?ev:ev.slice(0,7);
+ const live=e=>!dp?'לא ידוע אם באוויר':dp.at>=e.t?(dp.ok?'באוויר':'הפריסה נכשלה'):'עוד לא באוויר';
+ const tt=e=>{const i=jItems&&jItems.list.find(x=>String(x.n)===String(e.k));return i&&i.f!=='missing'&&i.t?i.t:'משימה בלי שם';};
+ app.insertAdjacentHTML('beforeend',OLD()+(y?'<p class="sm" id="yest">אתמול: <bdi>'+y+'</bdi></p>':'')+(d?'<section class="row">'+(shown.length?shown.map(e=>rowH('mrow','<svg class="ico" aria-hidden="true"><use href="#i-merge"/></svg><span class="tx">'+esc(tt(e))+'</span><span class="sm"><bdi>'+hmS(e.t)+'</bdi> · '+live(e)+'</span>','משימה '+num(e.k)+' · '+dtS(e.t))).join(''):'<p class="sm">לא נרשם מיזוג היום</p>')+(!todayAll&&ev.length>7?'<button type="button" class="more" id="tmore">עוד '+(ev.length-7)+'</button>':'')+'</section>':'<p class="sm">'+(jLoad?'טוען…':'אין נתונים')+'</p>'));
+ const m=app.querySelector('#tmore');if(m)m.onclick=()=>{todayAll=true;draw();};
+}
+const HS={ok:['תקין','green','heart'],failing:['נכשל','red','warn'],unknown:['אין נתון','grey','q']};
+function healthHead(){
+ if(!nowD)return SCREENS.health;const h=nowD.health;if(!h)return 'אין נתונים';
+ const b=h.filter(r=>r.state==='failing').length,u=h.filter(r=>r.state==='unknown').length;
+ return b?(b===1?'בעיה אחת':b+' בעיות'):u?'אין בעיות, '+(u===1?'בדיקה אחת':u+' בדיקות')+' בלי נתון':'הכול תקין';
+}
+function drawHealth(app){
+ const d=nowD,h=d&&d.health,t=tileOf('week'),al=d&&d.agent_alarms,wv=t&&!t.unknown&&Number.isFinite(+t.value)?+t.value:null;
+ let o=OLD();
+ if(!d)o+=NOD;
+ else if(!h)o+='<p class="sm">אין נתוני בדיקות</p>';
+ else o+='<section class="row">'+h.map(r=>{const [w,c,ic]=HS[r.state]||HS.unknown;return '<div class="hr" data-k="'+esc(r.key)+'"><svg class="ico c-'+c+'" aria-hidden="true"><use href="#i-'+ic+'"/></svg><span class="sp"><b>'+esc(r.label)+'</b><br><span class="sm">'+esc(r.text)+' · מאז <bdi>'+esc(r.since_local)+'</bdi></span></span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</section>';
+ if(d)o+='<section class="row"><div class="kd"><b>תקציב שבועי</b><span class="sp"></span><span class="sm">'+(wv==null?'אין נתון':'<bdi>'+wv+'%</bdi>')+'</span></div>'+(wv==null?'':'<div class="prog" id="wkbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+wv+'"><i style="width:'+Math.min(100,wv)+'%"></i></div>')+'<div class="sm">'+esc(t&&!t.unknown?[cut(t.why,/^(מעל הקצב|בקצב|הקצב לא ידוע)/),cut(t.why,/\((.+)\)/)].filter(Boolean).join(' · '):t?t.why:'')+'</div></section>';
+ if(al>0)o+='<section class="row" id="agal"><b>לא בשבילך</b><div class="sm">'+(al===1?'התראה אחת של סוכנים':al+' התראות של סוכנים')+'. הסוכנים מטפלים.</div></section>';
+ o+='<section class="row"><b>עדכונים</b>'+((updAll?notices:notices.slice(0,FIRST)).map(n=>'<div class="upd"><p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+'</div></div>').join('')||'<p class="sm">אין עדכונים</p>')+(!updAll&&notices.length>FIRST?'<button type="button" class="more" id="umore">עוד '+(notices.length-FIRST)+'</button>':'')+'</section>';
+ o+=weekly&&weekly.s?'<details class="row" id="wkr"'+(wkOpen?' open':'')+'><summary>הדוח השבועי</summary>'+weekHtml()+'</details>':'<section class="row" id="wkr0">הדוח השבועי: <span class="sm">עוד אין דוח שבועי</span></section>';
+ app.insertAdjacentHTML('beforeend',o);
+ const m=app.querySelector('#umore');if(m)m.onclick=()=>{updAll=true;draw();};
+ const w=app.querySelector('#wkr');if(w)w.ontoggle=()=>{wkOpen=w.open;};
+}
+/* #1084 the weekly report (project 'weekly'): four short sections, read only; since #3410 a row of the health screen that opens in place */
+function weekHtml(){
+ const w=weekly.s,old=Date.now()-weekly.at>18e5,col=o=>o==='g'?'g':'y';
+ const sec=(t,h)=>'<section class="wk"><h2>'+t+'</h2>'+h+'</section>';
  const reds=(l,st)=>l.length?'<ul>'+l.map(r=>'<li><bdi>'+esc(r.id)+'</bdi> '+esc(r.label)+(st&&r.state?' · <span class="sm">'+esc(r.state)+'</span>':'')+'</li>').join('')+'</ul>':'';
  const sy=w.system,gm=w.game,fx=w.fixed||{items:[],count:0};
- let h='<p class="sm">שבוע <bdi>'+esc(w.week)+'</bdi>'+(old?' · <span class="err">ישן: אולי המחשב כבוי</span>':'')+'</p>';
- h+=sec('בריאות המערכת',sy?'<p class="big '+col(sy.overall)+'">'+esc(sy.word)+'</p>'+(sy.counts?'<p class="sm">'+esc(sy.counts)+'</p>':'')+reds(sy.reds,1)+(sy.more?'<p class="sm">ועוד '+sy.more+'</p>':''):'<p class="sm">אין נתונים</p>');
- h+=sec('בריאות המשחק',gm?'<p class="big '+col(gm.overall)+'">'+esc(gm.word)+'</p>'+reds(gm.reds,0)+(gm.yellow?'<p class="sm">'+gm.yellow+' לתשומת לב</p>':''):'<p class="sm">אין נתונים</p>');
- h+=sec('דוח המשחק',((w.play&&w.play.links)||[]).map(l=>'<p><a href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.label)+'</a></p>').join('')||'<p class="sm">אין קישור</p>');
- h+=sec('מה תוקן לבד',fx.count?'<p class="big g">'+fx.count+'</p><ul>'+fx.items.map(i=>'<li><bdi>'+esc(i.id)+'</bdi> '+esc(i.label)+' · '+i.n+'</li>').join('')+'</ul>':'<p class="sm">לא היה צורך</p>');
- app.insertAdjacentHTML('beforeend',h);
+ return '<p class="sm">שבוע <bdi>'+esc(w.week)+'</bdi>'+(old?' · <span class="err">ישן: אולי המחשב כבוי</span>':'')+'</p>'
+  +sec('בריאות המערכת',sy?'<p class="big '+col(sy.overall)+'">'+esc(sy.word)+'</p>'+(sy.counts?'<p class="sm">'+esc(sy.counts)+'</p>':'')+reds(sy.reds,1)+(sy.more?'<p class="sm">ועוד '+sy.more+'</p>':''):'<p class="sm">אין נתונים</p>')
+  +sec('בריאות המשחק',gm?'<p class="big '+col(gm.overall)+'">'+esc(gm.word)+'</p>'+reds(gm.reds,0)+(gm.yellow?'<p class="sm">'+gm.yellow+' לתשומת לב</p>':''):'<p class="sm">אין נתונים</p>')
+  +sec('דוח המשחק',((w.play&&w.play.links)||[]).map(l=>'<p><a href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.label)+'</a></p>').join('')||'<p class="sm">אין קישור</p>')
+  +sec('מה תוקן לבד',fx.count?'<p class="big g">'+fx.count+'</p><ul>'+fx.items.map(i=>'<li><bdi>'+esc(i.id)+'</bdi> '+esc(i.label)+' · '+i.n+'</li>').join('')+'</ul>':'<p class="sm">לא היה צורך</p>');
 }
 /* #3403 routes: the address keeps the screen. '#/<screen>' = one screen, '#<card id>' = one exact card (#3035), no fragment = the home. A tile opens a screen with a new history entry, so the phone's back returns to the home. */
-const SCREENS={open:'מחכה לך',done:'נענו',notes:'עדכונים',week:'דוח שבועי',journal:'יומן',diary:'חיפוש ביומן',ctl:'בקרה',workers:'עובדים עכשיו',start:'אפשר להתחיל'};
+const SCREENS={open:'מחכה לך',done:'נענו',journal:'יומן',diary:'חיפוש ביומן',ctl:'בקרה',work:'עבודה',today:'הסתיימו היום',health:'בריאות'};
 function route(){const h=linkKey();return !h?'home':h[0]==='/'?(SCREENS[h.slice(1)]?h.slice(1):'home'):'card';}
 function go(k){const h=k?'/'+k:'';if(linkKey()===h){onRoute();return;}pushed++;location.hash=h;}
 function back(){if(pushed>0){pushed--;history.back();}else{history.replaceState(null,'',location.pathname+location.search);onRoute();}}
 function onRoute(){
  whyOpen='';if(!authed)return;
  const r=route();
- if(r==='journal'){jLoad=true;draw();loadJournal().then(()=>{if(route()==='journal')draw();});}
+ if(r==='journal'||r==='today'){jLoad=true;draw();loadJournal().then(()=>{if(route()===r)draw();});}
  else if(r==='diary'){dS={...dS,q:'',cat:'all',p:'',from:'',to:'',rows:[],next:null,err:false,open:new Set()};draw();dLoad(false);}      /* #3736 the diary opens on the newest events, no filter */
  else{draw();if(r==='home'&&!journal)loadJournal().then(()=>{if(route()==='home')draw();});}      /* the home strip needs the journal: coming back from a card or another screen must not wait for the 30 s refresh */
 }
 /* #3403 the six tiles: ONE snapshot (the 'tiles' of the pushed json, #3397), same order and words as the panel. Each = icon + big number + label + one short second line + a '?' with its why.
    Colour is never alone (icon + word). An unknown value is grey with 'אין נתונים מאז <time>', never a number, never green or red. The second line is cut from the snapshot's own why sentence, never computed here. */
-const TILES=[['needs_you','מחכה לך','open'],['workers','עובדים עכשיו','workers'],['can_start','אפשר להתחיל','start'],['done_today','הסתיימו היום','notes'],['health','בריאות','week'],['week','תקציב שבועי','week']];
+const TILES=[['needs_you','מחכה לך','open'],['workers','עובדים עכשיו','work'],['can_start','אפשר להתחיל','work'],['done_today','הסתיימו היום','today'],['health','בריאות','health'],['week','תקציב שבועי','health']];
 const cut=(w,re)=>{const m=String(w||'').match(re);return m?m[1].trim():'';};
 function tileView(k,t){
  const since=nowD&&nowD.at?Math.floor(nowD.at/1000):null;
@@ -676,7 +708,7 @@ function tileEl([k,nm,dest]){
  const o=tileView(k,((nowD&&nowD.tiles)||[]).find(x=>x.key===k)),el=document.createElement('div');
  el.className='tile '+o.cls;el.dataset.k=k;
  el.innerHTML='<button class="why" type="button" aria-label="למה המספר הזה" aria-expanded="false" data-why="'+esc(o.why)+'" title="'+esc(o.why)+'"><i>?</i></button>'+
-  '<button class="go" type="button" data-go="'+dest+'"><span class="st"><svg class="ico" aria-hidden="true"><use href="#i-'+o.ic+'"/></svg>'+esc(o.word)+'</span><span class="num'+(/^\d+%?$/.test(o.num)||o.num==='?'?'':' s')+'"><bdi>'+esc(o.num)+'</bdi></span><span class="nm">'+nm+'</span><span class="sub">'+esc(o.sub)+'</span></button>';
+  '<button class="go" type="button" data-go="'+dest+'"'+(dest==='work'?' data-part="'+(k==='can_start'?k:'')+'"':'')+'><span class="st"><svg class="ico" aria-hidden="true"><use href="#i-'+o.ic+'"/></svg>'+esc(o.word)+'</span><span class="num'+(/^\d+%?$/.test(o.num)||o.num==='?'?'':' s')+'"><bdi>'+esc(o.num)+'</bdi></span><span class="nm">'+nm+'</span><span class="sub">'+esc(o.sub)+'</span></button>';
  return el;
 }
 /* the strip: workers that came up in each of the last 24 hours (the journal's worker_up events). Hours before the journal's routine cut, or no journal at all, are grey: unknown, never 'none'. It opens the journal. */
@@ -707,7 +739,7 @@ function draw(){
  const tl=k=>((nowD&&nowD.tiles)||[]).find(x=>x.key===k),fine=()=>{const h=tl('health');return !!h&&!h.unknown&&h.value==='תקין';};      /* 'הכול בסדר' only when nothing waits AND the health tile is known and fine: an unknown or red health never reads as fine */
  const head=n=>n===0?(sc==='home'&&!fine()?'שום דבר לא מחכה לך':'הכול בסדר'):n===1?'דבר אחד מחכה לך':n+' דברים מחכים לך';
  let n=v.count;if(sc==='home'){const t=tl('needs_you');if(t&&!t.unknown&&Number.isInteger(t.value))n=t.value;}      /* the home headline is the tile's number (one snapshot); without it, the console's own open count */
- $('#h').textContent=sc==='home'||sc==='open'?head(n):sc==='card'?'מחכה לך':SCREENS[sc];
+ $('#h').textContent=sc==='home'||sc==='open'?head(n):sc==='card'?'מחכה לך':sc==='work'?workHead():sc==='today'?todayHead():sc==='health'?healthHead():SCREENS[sc];
  $('#gear').hidden=sc!=='home';
  document.title=v.count?'('+v.count+') מחכה לך':'מחכה לך';
  badge(v.count);
@@ -715,9 +747,9 @@ function draw(){
  saveDrafts();const app=$('#app');app.innerHTML='';app.dataset.screen=sc;
  if(sc!=='home'&&sc!=='card'){const b=document.createElement('button');b.className='back';b.type='button';b.innerHTML='<svg class="ico" aria-hidden="true"><use href="#i-back"/></svg> חזרה';b.onclick=back;app.appendChild(b);}
  if(loadErr){const p=document.createElement('p');p.className='err';p.textContent=loadErr;app.appendChild(p);}
- if(sc==='home')drawHome(app);else if(sc==='card'&&!loadErr)drawLinked(app,linkKey());else if(sc==='card'||sc==='open')drawOpen(app,v);else if(sc==='done')drawDone(app);else if(sc==='workers')drawWorkers(app);else if(sc==='start')drawStart(app);else if(sc==='ctl')drawCtl(app);else if(sc==='week')drawWeek(app);else if(sc==='journal')drawJournal(app);else if(sc==='diary')drawDiary(app);else drawNotices(app);
- app.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
- if(fq){const q=$('#'+fq);if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length);}}
+ if(sc==='home')drawHome(app);else if(sc==='card'&&!loadErr)drawLinked(app,linkKey());else if(sc==='card'||sc==='open')drawOpen(app,v);else if(sc==='done')drawDone(app);else if(sc==='work')drawWork(app);else if(sc==='today')drawToday(app);else if(sc==='health')drawHealth(app);else if(sc==='ctl')drawCtl(app);else if(sc==='journal')drawJournal(app);else if(sc==='diary')drawDiary(app);
+ app.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{if(b.dataset.part!=null){workK=b.dataset.part;workAll=false;}go(b.dataset.go);});      /* a work tile opens its own part: 'אפשר להתחיל' that one, the workers tile the first one with tasks */
+ if(fq){const q=$('#jq');if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length);}}
  drawStamp();
 }
 /* #879 app-icon badge = the open count (iPhone home-screen app 16.4+, Windows PWA; Android shows only a dot) */

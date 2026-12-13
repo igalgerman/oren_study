@@ -263,6 +263,8 @@ async function mission731(p) {
     await p.evaluate(k => { document.querySelector('#ov').hidden = true; window.__next = 0;
       window.TAL.S().daily = { d: window.OREN.today(), t: ['story-' + k, 'read-pw'], done: [0, 0], claimed: 0, ch: 'plan', cr: [] }; window.TAL_step(0); }, k);
     await L.sleep(150);
+    await p.evaluate(k => document.querySelector('#sTal .acts .actc[data-act="story-' + k + '"]').click(), k);   /* #3396 a story step opens the shelf: one tap on the story starts it */
+    await L.sleep(150);
     let n = 0, secs = 0;
     while (n < 3) { secs += await story(); n++;
       await p.evaluate(() => document.querySelector('#ov .bigbtn:not(.plain)').click()); await L.sleep(500);
