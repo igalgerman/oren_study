@@ -131,7 +131,7 @@ assert A.key_file({"USERPROFILE": "C:/u"}) == Path("C:/u") / ".oren" / "anthropi
 assert A.key_file({"OREN_API_KEY_FILE": "/x/k", "USERPROFILE": "C:/u"}) == Path("/x/k") and A.read_key(tmp / "none") == "" and A.read_key(kf) == KEY
 
 # 3b. #1577: the reviewer may run what its prompt names (diff, issue + comments, owner gate) and nothing that writes or pushes
-import fnmatch
+# The SDK has no public rule matcher, so this is a small prefix matcher of our own: `Bash(<prefix>:*)` allows any command that starts with <prefix>.
 def _allowed(cmd, rules): return any(r.startswith("Bash(") and cmd.startswith(r[5:-3]) and r.endswith(":*)") for r in rules)
 for cmd in ["gh pr diff 5 --repo x/y", "python3 tools/runner/view.py issue 7", "python3 tools/runner/owner_q.py gate #7", "gh issue view 7 --comments", "gh pr view 5 --comments", "git diff main"]:
     assert _allowed(cmd, A.TOOLS) and not _allowed(cmd, A.DENY), cmd
