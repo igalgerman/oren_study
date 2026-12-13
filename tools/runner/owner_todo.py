@@ -121,7 +121,9 @@ def run_check(check, repo, ctx):
             rc, d = ctx.gh(f"repos/{repo}/branches/main/protection")
             if rc or not isinstance(d, dict): return False if d is None and rc else None
             rs = d.get("required_status_checks") or {}
-            return "tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))
+            if not ("tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))): return False
+            rc, r = ctx.gh(f"repos/{repo}")   # #3938 phase 2 is the rule AND the auto-merge switch (owner_create_repo.py --settings-only turns on both)
+            return None if rc or not isinstance(r, dict) else r.get("allow_auto_merge") is True
         if name == "interaction-limit":
             import interaction_limit as IL
             rc, d = ctx.gh(f"repos/{repo}/interaction-limits")
