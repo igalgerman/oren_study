@@ -15,7 +15,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.showMap();
     window.__off = 0; const r = Date.now; Date.now = () => r() + window.__off; window.__bk = {}; window.__runs = {};
     const ids = Object.keys(T.ACT).filter(i => T.pathPool().includes(i)); window.__ids = ids;
-    ids.forEach(id => { T.ACT[id].run = back => { window.__bk[id] = back; window.__runs[id] = (window.__runs[id] | 0) + 1; }; }); });
+    ids.forEach(id => { T.ACT[id].run = back => { window.__bk[id] = back; window.__runs[id] = (window.__runs[id] | 0) + 1; }; }); const os = T.openStories; T.openStories = (back, step) => { if (step && T.ACT[step]) T.ACT[step].run(back); else os(back, step); };   /* #3396 a story step opens the shelf: the stub counts it as run */ });
   await sleep(300);
   // a path of 4 distinct steps of different kinds; the first is left by Back after 1 s
   const setup = () => p.evaluate(() => { const T = window.TAL, O = window.OREN, kinds = {}, pick = [];

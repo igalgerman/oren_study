@@ -15,7 +15,7 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
     return p; };
   const ready = async p => { for (let k = 0; k < 100; k++) { if (await p.evaluate(() => !!(window.OREN && window.TAL && window.TAL.S && window.TAL.S().tl)).catch(() => false)) break; await sleep(100); } };
   // a started mission finishes at once (the real result card, the real "continue" button); its id is written down
-  const stub = p => p.evaluate(() => { const T = window.TAL; window.__ran = window.__ran || []; Object.keys(T.ACT).forEach(id => { T.ACT[id].run = function (back, again) { window.__ran.push(id); T.finishAct(id, 0, 1, 0, back, again); }; }); });
+  const stub = p => p.evaluate(() => { const T = window.TAL; window.__ran = window.__ran || []; Object.keys(T.ACT).forEach(id => { T.ACT[id].run = function (back, again) { window.__ran.push(id); T.finishAct(id, 0, 1, 0, back, again); }; }); const os = T.openStories; T.openStories = (back, step) => { if (step && T.ACT[step]) T.ACT[step].run(back); else os(back, step); };   /* #3396 a story step opens the shelf: the stub counts it as run */ });
   const vis = (p, sel) => p.evaluate(sel => [...document.querySelectorAll(sel)].some(e => e.offsetParent !== null && e.getBoundingClientRect().width > 0), sel);
   const tap = async (p, sel) => { if (!await vis(p, sel)) throw new Error('no visible ' + sel); await p.evaluate(sel => [...document.querySelectorAll(sel)].find(e => e.offsetParent !== null).click(), sel); await sleep(350); };
   const more = async p => { await p.evaluate(() => { document.querySelector("#ov").hidden = true; window.TAL.dailyEnsure().f2 = 1; window.OREN.showMap(); }); await sleep(300); await tap(p, '#sHome [data-act="more"]'); };
