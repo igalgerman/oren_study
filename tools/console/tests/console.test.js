@@ -990,6 +990,14 @@ ok('#3734 a project that has something open does not show the empty line', (awai
       ok('#3734 the sign-in screen has no switcher row', await (async () => { sessOff(); await np.goto(BASE + '/console'); await np.waitForSelector('#gin'); const n = await np.locator('#pj button').count(); await sessOn(ctx); return n === 0; })());
     }
     ok('#880 no page error', nerrs.length === 0, nerrs.join('|')); await np.close(); }
+  // #3726: an open to-do step older than 7 days says "ישן" in the open list; a newer one does not
+  { const ins = (key, ageMs) => D1.db.prepare("INSERT INTO todos(key,project,repo,issue,kind,title_he,steps_he,\"check\",status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)").run(key, 'game', 'test-owner/test-repo', null, 'step', 'צעד ' + key, '[]', '', 'open', Date.now() - skew - ageMs);
+    ins('t3726old', 9 * 24 * H); ins('t3726new', 2 * 24 * H);
+    const op = await ctx.newPage(); await op.goto(BASE + '/console#/open'); await op.waitForSelector('.q'); if (await op.locator('.more').count()) await op.click('.more');   // the list shows the first cards, the rest behind one button
+    const card = t => op.locator('.q', { hasText: t });
+    ok('#3726 an open step older than 7 days is marked old in the list', /ישן/.test(await card('צעד t3726old').innerText()));
+    ok('#3726 a newer step is not marked old', !/ישן/.test(await card('צעד t3726new').innerText()));
+    await op.close(); }
   await b.close(); srv.close();
   L.finish('console-' + L.variant, res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exit(1); });   // exit: an open browser or server never holds a crashed run

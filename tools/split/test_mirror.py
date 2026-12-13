@@ -326,6 +326,26 @@ def noon(cmd, input=None):
     return _v(cmd)
 rc, line = F.flip("o/i", "o/g", run=noon, runs=R0, sleep=lambda s: None)
 assert rc == 1 and VARS == {"o/i": "0", "o/g": "0"} and "no switch on" in line, (line, VARS)
+# #1651: the cancel itself fails -> the line says the run could NOT be cancelled
+fresh(); W.update(job=["in_progress"]); t = [0.0]; _w = world
+def nocancel(cmd, input=None): return (1, "HTTP 403") if any(x.endswith("/cancel") for x in cmd) else vgh(cmd)
+rc, line = F.flip("o/i", "o/g", run=nocancel, runs=R0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+assert rc == 1 and "could NOT be cancelled" in line and "timed out" in line and ("cancel", "100") not in ORDER, (line, ORDER)
+# #1651: the run is never seen (no run id) -> timeout line says so and nothing is cancelled
+fresh(); W.update(job=["in_progress"]); t = [0.0]
+def unseen(cmd, input=None):
+    if any("workflow_dispatch" in x for x in cmd) and "-X" not in cmd: return 0, json.dumps({"workflow_runs": []})
+    return vgh(cmd)
+rc, line = F.flip("o/i", "o/g", run=unseen, runs=R0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+assert rc == 1 and "never seen" in line and not any(o[0] == "cancel" for o in ORDER), (line, ORDER)
+# #1651: GAME re-on whose read-back fails (the write is accepted, the read is refused) -> not trusted, 'no switch on'
+fresh(); W.update(conclusion="failure"); _v = vgh
+def noread(cmd, input=None):
+    if "-X" not in cmd and "/actions/variables" in " ".join(cmd) and "o/g" in " ".join(cmd) and W["polls"] >= 2 and VARS.get("o/g") == "1": return 1, "HTTP 502"
+    if "-X" in cmd and "/actions/variables" in " ".join(cmd) and "o/i" in " ".join(cmd) and "value=1" in " ".join(cmd) and W["polls"] >= 2: return 1, "HTTP 403"
+    return _v(cmd)
+rc, line = F.flip("o/i", "o/g", run=noread, runs=R0, sleep=lambda s: None)
+assert rc == 1 and "no switch on" in line, (line, VARS)
 FAIL.clear(); VARS.clear(); ORDER.clear(); world_reset()
 print("ok deploy flip preconditions + GAME deploy (#1372)")
 print("ok deploy flip (#815): refuse on lag, refuse when both on, order, hold released + expires")
