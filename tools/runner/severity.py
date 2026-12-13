@@ -28,7 +28,7 @@ RUBRIC_TEXT = (
     "(`test: <name>`) or it counts as level 3. A second reviewer then confirms or downgrades it in one run. The `VERDICT:` line must agree with the findings "
     "(any level 1-2 finding = FIX with those points; none = PASS or PASS-NOTES with the 3-5 notes). "
     "Machine-checked evidence (#3676): a level 1-2 finding blocks only when it ends with `repro: <path>`, the path of ONE test file of the repo (a python tool test tools/<dir>/test_<name>.py "
-    "or a game node test oren2/tests/<name>.test.js, nothing else) that fails on the PR head; the runner runs it there: it fails = confirmed, it passes or cannot run = the finding drops to level 3. An unmet Acceptance point is `[acceptance] @file:line` "
+    "or a game node test oren2/tests/<name>.test.js, nothing else) that fails on the PR head; the runner runs it there: it fails = confirmed, it passes or cannot run = the finding drops to level 3. An unmet Acceptance point is `[acceptance] @file:line` "   # game-tree-ok: message text only
     "(the line where it is unmet); without a file and line it is not accepted and counts as level 3.")
 
 _FIND = re.compile(r"^\s*(?:[-*•]\s*)?FINDING:\s*([1-5])\b\s*(?:\[([a-z-]+)\])?\s*(?:@(\S+?:\d+(?:-\d+)?))?\s*(.*)$", re.I)
