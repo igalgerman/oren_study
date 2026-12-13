@@ -56,6 +56,7 @@ if KINDS:
     JE.on_stat(Path(TMP), 77, "pack", "merged", extra={"by": "runner"}, now=B1 - 900 + 300)                         # slot 1 before the newest quarter hour
     JE.on_owner_question(Path(TMP), "win-1", "q-1", now=B1 - 2 * 900 + 100)                                          # slot 2
     JE.on_restart(Path(TMP), "poller", "lanes", now=B1 - 2 * 900 + 400)                                              # slot 2
+    JE.on_restart(Path(TMP), "control", "chat", 1, "closed", now=B1 - 4 * 900 + 200)                                 # slot 4: a control session whose restart FAILED (rc 1 = error)
     JE.on_stat(Path(TMP), 78, "pack", "test_fail", now=B1 - 3 * 900 + 50)                                             # slot 3: a failed test of ANOTHER task
     J.append(source="runner", event="brand_new_kind", worker="w9", task=78, ts=B1 - 3 * 900 + 100, runs=TMP)         # slot 3: no template for it
     J.append(source="watchdog", event="pc_down", severity="warn", ts=B1 - 5 * 900, runs=TMP, detail={"start": "10:00", "end": "10:21", "minutes": 21})

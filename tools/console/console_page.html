@@ -341,12 +341,11 @@ async function loadJournal(){
 const SEVW={debug:'ניפוי',info:'מידע',warn:'אזהרה',error:'שגיאה',critical:'קריטי'},SEVI={debug:'·',info:'ℹ',warn:'⚠',error:'✖',critical:'‼'};   /* severity = word + glyph, never colour alone; it is stored in the journal (v), not derived */
 const IL='Asia/Jerusalem',hmS=t=>new Date(t*1000).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit',timeZone:IL}),dtS=t=>new Date(t*1000).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit',timeZone:IL});        /* the journal's times are epoch SECONDS */
 const agoS=s=>s==null?'':ago(s*1000);
-const wrOf=e=>e.w||e.s||null;                      /* who wrote it: the worker if named, else the writing part (source) */
 /* #3408 ONE template per event kind: [chip, icon, sentence(T)] where T = the task as words ('' when the event has no task): its cached title, else 'משימה #n'.
    The chips are exclusive: restarts, questions and merges by kind, problems = an incident or any warn / error / critical event, workers = the other task events; a kind with no template
    (or the generic one) is only under 'הכול'. The raw event name, source and ids are in the details, never in the sentence. */
 const J_CHIPS=[['all','הכול'],['prob','בעיות'],['merge','מיזוגים'],['work','עובדים'],['q','שאלות'],['restart','הפעלות מחדש']];
-const on=(T,w)=>T?' '+w+' '+T:'',of=T=>T||'משימה',rs=e=>((/\bresult=(\w+)/.exec(e.d||'')||[])[1]||'');
+const on=(T,w)=>T?' '+w+' '+T:'',of=T=>T||'משימה',rs=e=>((/\bresult=(\w+)/.exec(e.d||'')||[])[1]||''),dv=(e,k)=>((new RegExp('\\b'+k+'=(\\S+)').exec(e.d||'')||[])[1]||'');
 const EVT={
  work_intake:['work','i-work',T=>'נפתחה משימה חדשה'+(T?': '+T:'')],
  work_started:['work','i-work',T=>'התחילה עבודה'+on(T,'על')],
@@ -368,7 +367,8 @@ const EVT={
  pr_merged:['merge','i-merge',T=>'מוזג וחי באתר'+(T?': '+T:'')],
  owner_question:['q','i-bell',()=>'שאלה חדשה מחכה לך'],
  owner_answer:['q','i-bell',()=>'ענית על שאלה'],
- restarted:['restart','i-redo',()=>'המערכת הופעלה מחדש'],
+ restarted:['restart','i-redo',(T,e)=>{const w=dv(e,'what'),n=dv(e,'name'),rc=dv(e,'rc'),bad=rc!==''&&rc!=='0',who=w==='control'?'חלון בקרה'+(n?' <bdi>'+esc(n)+'</bdi>':''):w==='watchdog'?'השומר':'';   /* #3408 what= and rc= of the detail, like rs() reads result= */
+  return who?(bad?'ההפעלה מחדש של '+who+' נכשלה':who+' הופעל מחדש'):bad?'ההפעלה מחדש נכשלה':'המערכת הופעלה מחדש';}],
  pc_down:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'המחשב היה כבוי '+m[1]+' דקות וחזר לפעול':'המחשב היה כבוי וחזר לפעול';}],
  poller_exit:['restart','i-redo',()=>'מנגנון ההפעלה נעצר'],
  poller_replaced:['restart','i-redo',()=>'מנגנון ההפעלה הוחלף בגרסה חדשה'],
@@ -419,10 +419,10 @@ function jItem(k){
   +(it.f==='stale'?' · <span class="old">ישן: רוענן לפני '+agoS(Math.max(0,Date.now()/1000-it.r))+'</span>':'')+'</div>';
 }
 function jRow(e){
- const w=wrOf(e),I=evInfo(e);
+ const I=evInfo(e);
  return '<details class="row ev '+esc(e.v)+'"><summary><span class="tm">'+hmS(e.t)+'</span><svg class="ico" aria-hidden="true"><use href="#'+I.ic+'"/></svg><span class="tx">'+I.tx+'</span>'+(isBad(e.v)?'<span class="sv"><span aria-hidden="true">'+(SEVI[e.v]||'')+'</span> '+esc(SEVW[e.v]||e.v)+'</span>':'')+'</summary>'
   +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.k!=null?'משימה <bdi>#'+esc(e.k)+'</bdi>':'משימה: לא ידוע')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'
-  +'<div>אירוע <bdi class="raw">'+esc(e.e)+'</bdi> · חומרה '+esc(SEVW[e.v]||e.v)+(w?'':'')+'</div>'+jItem(e.k)+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')
+  +'<div>אירוע <bdi class="raw">'+esc(e.e)+'</bdi> · חומרה '+esc(SEVW[e.v]||e.v)+'</div>'+jItem(e.k)+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')
   +(e.k!=null?'<button type="button" data-follow="'+esc(e.k)+'">עקוב אחרי המשימה הזו</button>':'')+'</div></details>';
 }
 /* #3408 the list under the chips: the time picked on the timeline and the followed task as two plain lines (each with one button to end it), the count, the events grouped by hour */
