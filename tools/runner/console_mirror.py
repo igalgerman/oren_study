@@ -347,7 +347,7 @@ def tick(now=None, answers=None):
             try: import card_push; card_push.tick(shown(qs, sub), sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
             except Exception as e: log(f"card push failed: {type(e).__name__}: {e}")
             opens[repo] = {q["key"] for q in qs if not QW.is_note(q)}
-            listed += listed_of(qs, sub)
+            listed += [{**q, "repo": repo} for q in listed_of(qs, sub)]     # #3954: a waiting card is labelled with its own repo
         if not failed:
             import modcache; st["listed"], st["listed_at"] = modcache.qs_of(listed), now    # #3726: only a complete pass saves the list (the needs-you tile counts it)
         if not failed: failed = close_gone(opens, c, st)       # #1619: D1 never keeps a question that is closed locally

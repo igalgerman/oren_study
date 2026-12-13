@@ -36,18 +36,39 @@ assert list(rows) == [B] and rows[B]["on"] == "דחית: לא עכשיו (12.12)
 
 # ---- explicit waits: an issue, a date, or why no date is known; never bare ----
 runs = Path(tempfile.mkdtemp(prefix="ow-"))
-for bad in ({}, {"on": "Roy"}, {"until": "2030-01-01"}, {"unknown": "x"}, {"on": "x", "until": "soon"}, {"issue": 2, "until": "2030-01-01"}):
+(runs / "gh_cache.json").write_text(json.dumps({**CACHE, "open_complete": True}), encoding="utf-8")
+for bad in ({}, {"on": "Roy"}, {"until": "2030-01-01"}, {"unknown": "x"}, {"on": "x", "until": "soon"}, {"issue": 2, "until": "2030-01-01"},
+            {"issue": 999}, {"issue": 4}, {"on": "x", "until": "2000-01-01"}):      # a mistyped or closed number, a passed date: each would hide the item
     try: W.set_wait(runs, "k", **bad); raise AssertionError(f"accepted {bad}")
     except ValueError: pass
 later = time.strftime("%Y-%m-%d", time.localtime(NOW + 3 * 86400))
 W.set_wait(runs, "a", issue=2); W.set_wait(runs, "b", on="the move", until=later); W.set_wait(runs, "c", on="Roy", unknown="no date from Roy")
-W.set_wait(runs, "d", on="old", until="2000-01-01"); W.set_wait(runs, "e", issue=4)
+stored = W._read(runs / W.FILE); stored["d"] = {"on": "old", "until": "2000-1-5"}; stored["e"] = {"issue": 4}; stored["f"] = {"issue": 999}; W._write(runs / W.FILE, stored)
 ex = W._read(runs / W.FILE)
-rows = W.compute([todo(k) for k in "abcde"], [], CACHE, EVENTS, ex, NOW, R)
+rows = W.compute([todo(k) for k in "abcdef"], [], {**CACHE, "open_complete": True}, EVENTS, ex, NOW, R)
 assert sorted(rows) == ["a", "b", "c"], "a passed date and a closed issue end the wait"
 assert rows["a"]["on"] == "fix the site (#2)" and rows["b"]["when"] == "עד {2}.{1}".format(*later.split("-")) and rows["c"]["when"] == "לא ידוע: no date from Roy", rows
 assert all(r["on"].strip() and r["when"].strip() for r in rows.values())
 assert W.clear_wait(runs, "a") and not W.clear_wait(runs, "a")
+
+# an unpadded date is stored in one shape; a passed wait falls back to "Blocked by"; ended waits are deleted
+y, mo, da = later.split("-"); W.set_wait(runs, "g", on="x", until=f"{y}-{int(mo)}-{int(da)}")
+assert W._read(runs / W.FILE)["g"]["until"] == later
+assert W.compute([todo("h", 1)], [], CACHE, EVENTS, {"h": {"on": "old", "until": "2000-01-01"}}, NOW, R)["h"]["on"] == "fix the site (#2)"
+W.update([todo(k) for k in "bcdef"], [], R, runs, NOW)
+assert sorted(W._read(runs / W.FILE)) == ["b", "c", "g"], W._read(runs / W.FILE)
+# the card list unknown: its last rows stay; no readable cache: the last list stays (nothing turns "new")
+W.update([], [B], R, runs, NOW); assert list(W.update([], None, R, runs, NOW)) == [B]
+(runs / "gh_cache.json").write_text("{broken", encoding="utf-8")
+assert list(W.update([todo("held", 1)], [], R, runs, NOW)) == [B]
+# a step of another repo: its own issue is read; a card of another repo keeps its repo
+GAME = {("o/game", 1): {"state": "open", "body": "Blocked by: #2", "title": "g"}, ("o/game", 2): {"state": "open", "title": "game blocker", "body": ""}}
+look = lambda rp, n: GAME.get((rp, n))
+got = W.compute([todo("gm", 1, "o/game")], [], CACHE, EVENTS, {}, NOW, R, look)["gm"]
+assert got == {"repo": "o/game", "on": "game blocker (#2)", "when": W.OTHER_HE}, got
+assert W.compute([todo("gm", 1, "o/game")], [], CACHE, EVENTS, {}, NOW, R, lambda rp, n: None, {"gm": got}) == {"gm": got}, "unreadable: kept"
+assert W.compute([], [{"key": C, "repo": "o/game"}], CACHE, EVENTS, {C: {"on": "x", "unknown": "y"}}, NOW, R)[C]["repo"] == "o/game"
+assert W.when_issue(2, W.issues_of(CACHE), EVENTS, NOW, None).split(" (")[0].endswith(":00"), "no estimate by the minute"
 
 # ---- the tick: a waiting item is not counted or pinged, the console gets the whole list, and it pings when it stops waiting ----
 class Fake:
@@ -65,7 +86,7 @@ CM.R.RUNS, CM.R.REPO = runs, R
 T.STATE, T.SEED = runs / "owner_todo.json", runs / "seed.json"; T.SEED.write_text("[]", encoding="utf-8")
 T.merge_ok_items = lambda project=None: []
 CM.listed_snapshot = lambda now, st=None: []
-(runs / "gh_cache.json").write_text(json.dumps(CACHE), encoding="utf-8"); (runs / W.FILE).write_text("{}", encoding="utf-8")
+(runs / "gh_cache.json").write_text(json.dumps(CACHE), encoding="utf-8"); (runs / W.FILE).write_text("{}", encoding="utf-8"); (runs / W.OUT).write_text("{}", encoding="utf-8")
 ctx = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={})
 sent = []
 def add(slug, n):
@@ -78,6 +99,10 @@ assert [r["key"] for r in fk.waits[-1]] == [held] and fk.waits[-1][0]["on"] and 
 assert list(T.waiting_now()) == [held]
 sent.clear(); T.tick(now=NOW + 120, send=sent.append, ctx=ctx, c=conf)
 assert sent == [] and len(fk.waits) == 1, "unchanged list: not sent again, no ping"
+_up = W.update
+def broken(*a, **k): raise RuntimeError("boom")
+W.update = broken; sent.clear(); T.tick(now=NOW + 180, send=sent.append, ctx=ctx, c=conf); W.update = _up
+assert sent == [] and list(T.waiting_now()) == [held], "a failed pass keeps the last list: no ping"
 CACHE["open"][1]["state"] = "closed"; CACHE["closed"].append(CACHE["open"].pop(1))
 (runs / "gh_cache.json").write_text(json.dumps(CACHE), encoding="utf-8")
 T.tick(now=NOW + 240, send=sent.append, ctx=ctx, c=conf)
@@ -98,6 +123,9 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
     assert T.main(["wait", "free", "--on", "Roy", "--unknown", "no date"]) == 0 and W._read(runs / W.FILE)[free]["on"] == "Roy"
     assert T.main(["wait", "free", "--on", "Roy"]) == 1, "never a bare wait"
     assert T.main(["wait", "nothing-here", "--issue", "2"]) == 1
+    assert T.main(["wait", "free", "--issue", "999"]) == 1, "an unknown number is refused"
+    T.push(conf, T.build("data", R, 9, "twin", "x", "", "step", "free")); assert T.main(["wait", "free", "--unknown", "x", "--on", "y"]) == 1, "an ambiguous short key is refused"
+    fk.rows.pop(T.make_key("data", R, "free"))
     assert T.main(["wait", "free", "--clear"]) == 0 and W._read(runs / W.FILE) == {}
 CM.conf = _conf
 print("ok")
