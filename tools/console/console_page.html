@@ -89,6 +89,11 @@ select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10p
 .hr{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--ln)}.hr:first-child{border-top:0}.hr .sp{flex:1;min-width:0;overflow-wrap:anywhere}.c-green{color:var(--ok)}.c-red{color:var(--bad)}.c-grey{color:var(--mut)}
 .pill.st-green,.pill.st-red,.pill.st-grey{background:none;border:1px solid currentColor}.pill.st-green{color:var(--ok)}.pill.st-red{color:var(--bad)}.pill.st-grey{color:var(--mut)}
 .prog{height:10px;border-radius:6px;background:var(--ln);overflow:hidden;margin:8px 0 6px}.prog i{display:block;height:100%;background:var(--ok)}.upd+.upd{border-top:1px solid var(--ln);padding-top:6px}details.row>summary{cursor:pointer;font-weight:600}
+#pj{margin:0 0 12px}#pj .seg{margin:0;overflow-x:auto}#pj .seg button{padding:0 10px;white-space:nowrap}#pempty{text-align:center;padding:24px 0;font-size:20px}
+/* #3735 the Projects screen: a project row (a button), the home link, the age line of each part */
+button.pjrow{display:block;width:100%;font:inherit;color:inherit;text-align:start;cursor:pointer;background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:8px 0;min-height:44px}.pjrow .kd{margin-bottom:2px}
+button.golink{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;font:inherit;color:inherit;text-align:start;cursor:pointer;background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:10px 12px;margin:0 0 12px}button.golink .sp{flex:1}
+.age{margin-top:6px}.age.old{color:var(--need);font-weight:600}#usage .kd{margin-top:6px}#usage .kd .sm bdi{font-weight:600;color:var(--tx)}
 #pn{margin-top:18px}
 #st{margin-top:18px;font-size:14px;color:var(--mut)}#st.old{color:var(--need);font-weight:600}
 </style>
@@ -112,6 +117,7 @@ select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10p
 <!-- ICONS:END -->
 <main>
 <div class="top"><h1 id="h">מחכה לך</h1><button class="ic" id="gear" aria-label="בקרה" title="בקרה" hidden><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg></button></div>
+<div id="pj"></div>
 <div id="app"></div>
 <div id="pn"></div>
 <div id="st"></div>
@@ -125,7 +131,36 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
 let asks={},askErr=null,authed=false,recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={cat:'all',q:'',follow:null},tlFilt=null,workK='',workAll=false,todayAll=false,updAll=false,wkOpen=false;
+let pjAll=false,prAll=false,tpAll=false;      /* #3735 'עוד' of the Projects screen's three lists */
+projFilter=projFromUrl();
 const FIRST=5;
+/* #3734 the project switcher: ONE row at the top of every screen, 'הכול' + one button per project. The choice is kept in the address (?p=<name>), and every tile, list, the diary and the timeline follow it.
+   A row says its project in `project` (snapshot rows) or `p` (journal events); a health row with none belongs to the whole system and shows under every project. */
+function projFromUrl(){try{return new URLSearchParams(location.search).get('p')||'';}catch(e){return '';}}
+/* a row with no registry project (a notice or an old answered question of the console's own name, a journal event added by hand) sits under the DEFAULT project, so every row of 'all' is in exactly one project; a project of an open question (another repo) is its own */
+const normP=p=>{const l=(nowD&&nowD.projects)||[];return !l.length||l.includes(p)||rows.some(q=>q.answered_at==null&&(q.project||q.repo)===p)?(p||''):l[0];};
+const qProj=q=>normP(q.project||q.repo||''),inP=x=>!projFilter||normP(x&&x.project)===projFilter,inE=e=>!projFilter||normP(e.p)===projFilter,inH=r=>!projFilter||!r.project||r.project===projFilter;
+function projList(){const s=[],add=x=>{if(x&&!s.includes(x))s.push(x);};
+ ((nowD&&nowD.projects)||[]).forEach(add);rows.filter(q=>q.answered_at==null).map(qProj).sort().forEach(add);
+ ((journal&&journal.s&&journal.s.events)||[]).map(e=>normP(e.p)).sort().forEach(add);add(projFilter);return s;}
+function setProj(p){projFilter=p;const u=new URL(location.href);if(p)u.searchParams.set('p',p);else u.searchParams.delete('p');history.replaceState(null,'',u.pathname+u.search+u.hash);
+ oneKey='';pos=0;showAll=false;workAll=false;todayAll=false;updAll=false;pjAll=false;prAll=false;tpAll=false;tlSel=null;tlFilt=null;jf.follow=null;draw();}
+function drawProj(){const el=$('#pj'),l=projList();
+ if(!authed||l.length<2){el.innerHTML='';return;}
+ el.innerHTML='<div class="seg" role="group" aria-label="פרויקט">'+[['','הכול']].concat(l.map(x=>[x,x])).map(([k,t])=>'<button type="button" data-p="'+esc(k)+'" aria-pressed="'+(k===projFilter)+'">'+(k?'<bdi>'+esc(t)+'</bdi>':t)+'</button>').join('')+'</div>';
+ el.querySelectorAll('button').forEach(b=>b.onclick=()=>setProj(b.dataset.p));}
+/* the numbers of the tiles for the chosen project: the snapshot's per-project counts (they add up to 'all'), the open cards of the project, the health rows that apply to it. The weekly budget is shared by every project: it stays as it is. */
+function openN(){return sorted(rows,Date.now()).open.filter(q=>!projFilter||qProj(q)===projFilter).length;}
+function tf(k){
+ const t=tileOf(k);if(!projFilter||k==='week'||!t||t.unknown)return t;
+ const bp=nowD.by_project&&nowD.by_project[projFilter];let v;
+ if(k==='needs_you')v=bp&&bp.needs_you!=null?bp.needs_you:openN();      /* the tile counts the inspector's cards (by_project.needs_you adds up to it), not the cards the console holds */
+ else if(k==='health'){if(!nowD.health)return {...t,value:null,unknown:true};const b=nowD.health.filter(inH).filter(r=>r.state==='failing').length;v=b||'תקין';}
+ else v=bp?({workers:bp.working,can_start:bp.can_start,done_today:bp.done_today})[k]:null;
+ return {key:k,value:v==null?null:v,why:v==null?'אין פירוט לפי פרויקט':'',unknown:v==null,at:t.at};}
+/* a project with nothing open says so (grey), never an empty screen */
+function projEmpty(){if(!projFilter)return false;const bp=nowD&&nowD.by_project&&nowD.by_project[projFilter];
+ return openN()===0&&!!bp&&['working','can_start','waits_for_you','blocked','parked','prs'].every(k=>bp[k]===0);}
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
 const dt=t=>new Date(t).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -135,7 +170,7 @@ const gh=q=>q.issue?'https://github.com/'+q.repo+'/issues/'+q.issue:'';
 async function api(path,o){const r=await fetch('/api/console/'+path,{...(o||{}),headers:{'content-type':'application/json'}});let j={};try{j=await r.json();}catch(e){}return {s:r.status,j};}
 /* #3732 the ONE thing to do when not signed in: the Google button (a plain link to the server-side sign-in; no Google script on the page, no field) */
 function signin(msg){
- authed=false;$('#h').textContent='מחכה לך';document.title='מחכה לך';$('#out').hidden=true;$('#pn').innerHTML='';$('#st').textContent='';
+ authed=false;$('#h').textContent='מחכה לך';document.title='מחכה לך';$('#out').hidden=true;$('#pj').innerHTML='';$('#pn').innerHTML='';$('#st').textContent='';
  $('#app').innerHTML='<div class="bt"><a class="o main" id="gin" href="/api/console/auth/start">כניסה עם Google</a></div>'+(msg?'<p class="err">'+esc(msg)+'</p>':'');
 }
 async function load(){
@@ -154,7 +189,7 @@ async function load(){
  const ak=await api('asks').catch(()=>null);if(ak&&ak.s===200){asks={};for(const a of ak.j.asks||[])asks[dkey(a)]=a;}      /* #3411 the AI questions on the cards */
  const cm=await api('cmds').catch(()=>null);if(cm&&cm.s===200)cmds=cm.j.cmds||[];
  const w=await api('state?project=weekly').catch(()=>null);if(w&&w.s===200){const x=(w.j.states||[])[0];weekly=x?{at:x.at,s:x.state}:null;}
- if(['journal','home'].includes(route()))await loadJournal();/* #3403 the home strip reads the same journal row */
+ if(['journal','home','today'].includes(route()))await loadJournal();/* #3403 the home strip reads the same journal row */
  at=Date.now();draw();
 }
 /* #3405 ONE list for questions, merge approvals and to-do steps. A card: kind + wait, plain title, what is asked, the recommendation (green), why, why it is his (amber), what it blocks, buttons (recommended first), 'תשובה אחרת…', 'לא עכשיו', details.
@@ -257,7 +292,7 @@ function drawLinked(app,key){
  app.appendChild(d);app.appendChild(back);
 }
 /* #3406 the open cards in the order of the list ('לא עכשיו' last), filtered by project: the ONE list both modes draw from (so the weekly cap on judgment items, applied before a card is pushed here (#1079), holds in both) */
-function openList(v){const flt=projFilter?v.open.filter(q=>(q.project||q.repo||'')===projFilter):v.open;return flt.filter(q=>!isSnoozed(q)).concat(flt.filter(isSnoozed));}
+function openList(v){const flt=projFilter?v.open.filter(q=>qProj(q)===projFilter):v.open;return flt.filter(q=>!isSnoozed(q)).concat(flt.filter(isSnoozed));}
 function setMode(m){if(m===mode)return;mode=m;LS.set('conMode',m);oneKey='';pos=0;draw();}
 function openOne(q){mode='one';LS.set('conMode','one');oneKey=dkey(q);draw();window.scrollTo(0,0);}
 function modeSwitch(app){const s=document.createElement('div');s.className='seg';s.setAttribute('role','group');s.setAttribute('aria-label','תצוגה');
@@ -279,14 +314,13 @@ function drawOne(app,all){
 }
 function drawOpen(app,v){
  const doneBtn=()=>{const b=document.createElement('button');b.className='o dn';b.dataset.go='done';b.textContent='נענו לאחרונה: '+v.answered.length;app.appendChild(b);};/* #3403/#3405 the answered list lives behind this one link (the tab is gone) */
- if(v.count)modeSwitch(app);
+ if(openList(v).length)modeSwitch(app);
  /* an answer given here: the card says 'התקבל' at once, then the result (merged / refused, step checked) until the page is reloaded */
  rows.filter(q=>q.answered_at!=null&&q.via!=='closed-local'&&recent[dkey(q)]).sort((a,b)=>b.answered_at-a.answered_at).forEach(q=>{const d=document.createElement('section');d.className='row rc';d.dataset.k=q.key;d.innerHTML='<p class="tx">'+esc(short(q.text_he))+'</p><div><span class="ans">'+esc(receiptLine(q))+'</span></div>';app.appendChild(d);});
  if(todoErr)app.insertAdjacentHTML('beforeend','<p class="err" id="terr">לא הצלחתי לקרוא את הצעדים שלך</p>');
- if(!v.count){app.insertAdjacentHTML('beforeend',mode==='one'?'<p class="none" id="alldone">✓ סיימת: אין מה לעשות</p>':'<p class="none">אין מה לעשות ✓</p>');doneBtn();return;}
- if(v.projects.length>1){const s=document.createElement('select');s.id='pf';s.setAttribute('aria-label','סינון לפי פרויקט');s.innerHTML='<option value="">כל הפרויקטים</option>'+v.projects.map(p=>'<option value="'+esc(p)+'"'+(p===projFilter?' selected':'')+'>'+esc(p)+'</option>').join('');s.onchange=()=>{projFilter=s.value;showAll=false;oneKey='';pos=0;draw();};app.appendChild(s);}
- if(projFilter&&!v.projects.includes(projFilter))projFilter='';/* a filter whose project has no open card any more is dropped */
+ if(!v.count&&!projFilter){app.insertAdjacentHTML('beforeend',mode==='one'?'<p class="none" id="alldone">✓ סיימת: אין מה לעשות</p>':'<p class="none">אין מה לעשות ✓</p>');doneBtn();return;}
  const all=openList(v);/* 'לא עכשיו' cards go last, they are still counted and listed */
+ if(projFilter&&!all.length){app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');doneBtn();return;}      /* #3734 nothing open for this project */
  if(mode==='one'){drawOne(app,all);doneBtn();return;}
  const list=showAll?all:all.slice(0,FIRST);
  list.forEach(q=>{const el=openCard(q);app.appendChild(el);restoreDraft(el,el.dataset.d);});
@@ -294,7 +328,7 @@ function drawOpen(app,v){
  doneBtn();
 }
 function drawDone(app){
- const done=rows.filter(q=>q.answered_at!=null&&q.via!=='closed-local').sort((a,b)=>b.answered_at-a.answered_at);
+ const done=rows.filter(q=>q.answered_at!=null&&q.via!=='closed-local'&&(!projFilter||qProj(q)===projFilter)).sort((a,b)=>b.answered_at-a.answered_at);
  const issues=[...new Set(done.map(q=>q.issue).filter(x=>x!=null))].sort((a,b)=>a-b);
  if(issues.length){const s=document.createElement('select');s.setAttribute('aria-label','סינון לפי נושא');s.innerHTML='<option value="">הכול</option>'+issues.map(i=>'<option value="'+i+'"'+(String(i)===issueFilter?' selected':'')+'>#'+i+'</option>').join('');s.onchange=()=>{issueFilter=s.value;draw();};app.appendChild(s);}
  const list=done.filter(q=>!issueFilter||String(q.issue)===issueFilter);
@@ -307,7 +341,7 @@ const nowOld=()=>!nowD||Date.now()-nowD.at>18e5;
 const cnt=v=>v==null?'?':v;/* #3397: an unknown count is '?', never 0 */
 function drawCtl(app){
  const d=nowD||{},cur=String(d.mode||'').split(' ')[0].toLowerCase(),until=(String(d.mode||'').match(/until (\d\d:\d\d)/)||[])[1];
- let h=(nowD&&nowOld()?'<p class="old">ישן: אולי המחשב כבוי</p>':'')+(nowD?'<p class="big">'+(d.frozen?'⏸ מושהה: לא מתחילה עבודה חדשה':'▶ רץ')+(until?' · עד <bdi>'+until+'</bdi>':'')+'</p>':'')+'<p class="sm">הפקודה נשלחת למחשב והוא מבצע אותה בתוך דקה בערך.</p><p class="grp">קצב העבודה (3 שעות)</p><div class="ctl">'+
+ let h=(projFilter?'<p class="sm" id="pctl">הפקודות כאן חלות על כל הפרויקטים</p>':'')+(nowD&&nowOld()?'<p class="old">ישן: אולי המחשב כבוי</p>':'')+(nowD?'<p class="big">'+(d.frozen?'⏸ מושהה: לא מתחילה עבודה חדשה':'▶ רץ')+(until?' · עד <bdi>'+until+'</bdi>':'')+'</p>':'')+'<p class="sm">הפקודה נשלחת למחשב והוא מבצע אותה בתוך דקה בערך.</p><p class="grp">קצב העבודה (3 שעות)</p><div class="ctl">'+
   [['fast','מהיר'],['normal','רגיל'],['save','חיסכון']].map(([k,t])=>'<button class="o mode'+(cur===k?' on':'')+'" data-c="mode" data-a="'+k+'">'+t+'</button>').join('')+'</div>'+
   '<div class="ctl">'+(d.frozen?'<button class="o main" data-c="unfreeze">▶ להמשיך</button>':'<button class="o" data-c="freeze">⏸ לעצור</button>')+'</div>'+
   '<p class="grp">ביטול</p><div class="ctl"><button class="o" id="undo">'+(undoArm?'בטוח? לחצו שוב לביטול השינוי האחרון באתר':'↩ ביטול השינוי האחרון באתר')+'</button>'+(undoArm?'<button class="o" id="undono">לא</button>':'')+'</div>';
@@ -430,7 +464,7 @@ function jTime(){      /* the time chosen on the timeline = one slot of the rang
  return x?{from:x.t0,to:x.t0+TLC[tlR][2]}:null;
 }
 function jListHtml(){
- const d=journal&&journal.s,evs=d.events.filter(e=>e.e!=='sample'),tm=jTime(),now=Date.now();
+ const d=journal&&journal.s,evs=d.events.filter(e=>e.e!=='sample'&&inE(e)),tm=jTime(),now=Date.now();
  const rows=journalRows(evs,{span:JSPAN[tlR],cat:jf.cat,q:jf.q,follow:jf.follow,from:tm&&tm.from,to:tm&&tm.to},now);
  let h='';
  if(tm)h+='<p class="jbar sm" id="jtime"><span>מוצגים רק האירועים של <bdi>'+(tlR==='7'?dtS(tm.from)+'–'+hmS(tm.to):hmS(tm.from)+'–'+hmS(tm.to))+'</bdi></span><button type="button" id="jtimeoff">הצג את כל הזמן</button></p>';
@@ -483,6 +517,15 @@ function tlCard(sl,i,r,pc){
  return '<b><bdi>'+when+'</bdi></b><div>'+esc(tlSentence(b))+'</div><div class="kv"><span>עובדים מתוך מותרים</span><b><bdi>'+(tlV(b[0])+'/'+tlV(b[1]))+'</bdi></b><span>אפשר להתחיל</span><b>'+tlV(b[2])+'</b><span>חסומות</span><b>'+tlV(b[3])+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+tlV(b[4])+'</b><span>בעיות פתוחות</span><b>'+(b[5]==null?'לא ידוע':b[5]?'יש':'אין')+'</b><span>מחכות לך</span><b>'+tlV(b[7])+'</b></div>'
   +(b[6]?'<div class="sm">חלק מהמספרים לא ידועים בזמן הזה</div>':'');
 }
+/* #3734 the timeline of one project: only what its own events say (merges, problems) in the same buckets; the worker bands are not split by project, so they say 'unknown', and a stretch the events do not reach (they cover 48 hours) is 'no data' */
+function tlProj(d,built){
+ const out={pc_off:d.pc_off||[]},from=built-172800;
+ for(const [r,c] of [['day',TLC['24']],['week',TLC['7']]]){const n=(d[r]||[]).length;if(!n)continue;const step=c[2],first=Math.floor(built/step)-n+1;
+  const a=Array.from({length:n},(_,i)=>(first+i+1)*step<=from?[null,null,null,null,null,null,1]:[null,null,null,null,0,0,1,null,null]);
+  d.events.forEach(e=>{if(!inE(e)||e.t<from)return;const i=Math.floor(e.t/step)-first;if(i<0||i>=n||a[i].length<9)return;
+   if(e.e==='work_merged'||e.e==='pr_merged')a[i][4]++;if(isBad(e.v)||e.e.indexOf('incident_')===0)a[i][5]=1;});
+  out[r]=a;}
+ return out;}
 function tlHtml(d,built){
  const sl=tlSlots(d,built,tlR),chips='<div class="chips" role="group" aria-label="טווח זמן">'+[['6','6 שעות'],['24','24 שעות'],['7','7 ימים']].map(([k,t])=>'<button type="button" data-r="'+k+'" aria-pressed="'+(tlR===k)+'">'+t+'</button>').join('')+'</div>';
  if(!sl){tlCtx=null;return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<p class="sm" id="tlnone"><span class="old">לא ידוע</span>: אין עוד נתוני ציר זמן בשורת היומן</p></section>';}
@@ -532,7 +575,7 @@ function drawJournal(app){
  const now=Date.now(),old=now-journal.at>18e5;
  let h='';
  if(old)h+='<p class="old">ישן: אולי המחשב כבוי</p>';
- h+=tlHtml(d,journal.built!=null?journal.built:Math.floor(journal.at/1000));      /* #3407 the journal opens on the timeline; the event list and the forecast follow */
+ h+=tlHtml(projFilter?tlProj(d,journal.built!=null?journal.built:Math.floor(journal.at/1000)):d,journal.built!=null?journal.built:Math.floor(journal.at/1000));      /* #3407 the journal opens on the timeline; the event list and the forecast follow */
  const st=d.store;
  h+='<p class="sm" id="jstore">'+(st.state==='unknown'?'<span class="old">לא ידוע: עוד לא נרשם אף אירוע (זה לא "הכול שקט")</span>':st.state==='stale'?'<span class="old">ישן: האירוע האחרון לפני '+agoS(st.newest_age_s)+'</span>':'האירוע האחרון לפני '+agoS(st.newest_age_s))+'</p>';
  if(st.routine_from)h+='<p class="sm" id="jroutine">אירועים רגילים מוצגים מ-'+hmS(st.routine_from)+' (תקלות: כל 48 השעות)</p>';
@@ -545,7 +588,7 @@ function drawJournal(app){
  h+='<section class="row fc" id="jfc"><h2>תחזית ל-24 השעות הבאות</h2><p class="sm">זו תחזית, לא אירועים: היא לא נשמרת ביומן.</p>';
  h+='<p class="sm">'+(f.state==='unknown'?'<span class="old">לא ידוע: אין נתוני תזמון</span>':'מקור: <bdi>'+esc(f.source)+'</bdi> · עודכן '+(f.updated_at?'לפני '+agoS(Math.max(0,now/1000-f.updated_at))+(f.state==='stale'?' <span class="old">(ישן)</span>':''):'לא ידוע'))+'</p>';
  h+=f.windows.map(w=>'<p class="ln">'+(w.what==='retro'?'סיכום לילי: '+(w.at?hmS(w.at):'<span class="old">לא ידוע</span>'):w.what==='mode'?'מצב <bdi>'+esc(w.name||'')+'</bdi>'+(w.until?' עד '+hmS(w.until):''):'⏸ מושהה')+'</p>').join('');
- h+=f.items.map(i=>'<div class="it"><div class="ln"><bdi>#'+i.n+'</bdi> '+esc(i.t)+' · <span class="sm">'+esc(i.p)+' · '+({running:'רץ',ready:'מוכן',waiting:'מחכה למשימה אחרת',blocked:'תקוע',needs_you:'מחכה לך'}[i.st]||esc(i.st))+'</span></div>'
+ h+=f.items.filter(i=>!projFilter||normP(i.j)===projFilter).map(i=>'<div class="it"><div class="ln"><bdi>#'+i.n+'</bdi> '+esc(i.t)+' · <span class="sm">'+esc(i.p)+' · '+({running:'רץ',ready:'מוכן',waiting:'מחכה למשימה אחרת',blocked:'תקוע',needs_you:'מחכה לך'}[i.st]||esc(i.st))+'</span></div>'
    +(i.blockers.length?'<div class="sm">חסום על ידי '+i.blockers.map(b=>'<bdi>#'+b+'</bdi>').join(', ')+'</div>':'')
    +'<div class="sm">'+(i.eta?(i.in24?'צפי: ':'מעבר ל-24 שעות: ')+hmS(i.eta.lo)+(i.eta.hi-i.eta.lo>=900?' – '+hmS(i.eta.hi):''):'צפי: <span class="old">לא ידוע</span>'+(i.why?' ('+esc(i.why)+')':''))+'</div></div>').join('');
  if(f.more)h+='<p class="sm">ועוד '+f.more+'</p>';
@@ -564,19 +607,24 @@ const noNum=t=>String(t||'').replace(/#\d+\s*/g,'').trim(),num=n=>'<bdi>#'+n+'</
 const WP=[['working','בעבודה','k1'],['can_start','אפשר להתחיל','k2'],['waits_for_you','מחכות לך','k3'],['blocked','חסומות','k4'],['parked','בצד','k5']],WS={can_start:'ready',waits_for_you:'needs_you',parked:'waiting'};
 const rowH=(c,sum,more)=>'<details class="row t '+c+'"><summary>'+sum+'</summary><div class="more sm">'+more+'</div></details>';
 function workRows(k){      /* the rows of one part: plain title, its own reason; the number and the priority only in the details */
- const d=nowD,l=k==='working'?d.running.map(x=>({n:x.n,t:x.t,w:x.step+(x.min!=null?' · '+x.min+' דק׳':'')})):k==='blocked'?d.blocked:d.tasks.filter(x=>x.s===WS[k]);
+ const d=nowD,l=k==='working'?d.running.filter(inP).map(x=>({n:x.n,t:x.t,w:x.step+(x.min!=null?' · '+x.min+' דק׳':'')})):k==='blocked'?d.blocked.filter(inP):d.tasks.filter(x=>x.s===WS[k]&&inP(x));
  return l.map(x=>({t:x.t,w:noNum(x.w),m:'משימה '+num(x.n)+(x.p&&x.p!=='-'?' · '+esc(x.p):'')+(x.w&&noNum(x.w)!==x.w?' · '+esc(x.w):'')}));
 }
-function workHead(){const t=tileOf('workers');return !nowD?SCREENS.work:t&&!t.unknown?t.value+' עובדים':'מספר העובדים לא ידוע';}
+/* #3734 the work breakdown of one project: its numbers come from the snapshot's per-project counts, its reasons from its own rows */
+function projWork(d){const w=d.work;if(!projFilter||!w)return w;const bp=d.by_project&&d.by_project[projFilter];if(!bp)return null;
+ const parts={};let tot=0;for(const [k] of WP){const n=bp[k];parts[k]={n:n,reasons:[]};tot+=n||0;}return {total:tot,parts};}
+const rsnOf=rs=>{const m=new Map();rs.forEach(r=>m.set(r.w,(m.get(r.w)||0)+1));return [...m].map(([w,n])=>({w,n}));};
+function workHead(){const t=tf('workers');return !nowD?SCREENS.work:t&&!t.unknown?t.value+' עובדים':'מספר העובדים לא ידוע';}
 function drawWork(app){
  const d=nowD;if(!d){app.insertAdjacentHTML('beforeend',NOD);return;}
- const t=tileOf('workers'),why=t?(t.unknown?t.why:cut(t.why,/\)\.\s*(.+)$/)):'',w=d.work;
- let h=OLD()+(why?'<p class="sm" id="wwhy">'+esc(why)+'</p>':'')+'<section class="row">'+(d.running.length?d.running.map(x=>rowH('wrow','<svg class="ico" aria-hidden="true"><use href="#i-work"/></svg><span class="tx">'+esc(x.t)+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n))).join(''):'<p class="sm">אין עובדים עכשיו</p>')+'</section>';
+ if(projEmpty()){app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');return;}      /* #3734 */
+ const t=tileOf('workers'),why=t&&!projFilter?(t.unknown?t.why:cut(t.why,/\)\.\s*(.+)$/)):'',w=projWork(d);
+ let h=OLD()+(why?'<p class="sm" id="wwhy">'+esc(why)+'</p>':'')+'<section class="row">'+(d.running.filter(inP).length?d.running.filter(inP).map(x=>rowH('wrow','<svg class="ico" aria-hidden="true"><use href="#i-work"/></svg><span class="tx">'+esc(x.t)+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n))).join(''):'<p class="sm">אין עובדים עכשיו</p>')+'</section>';
  if(!w)h+='<p class="sm">אין פירוט על שאר המשימות</p>';
  else{
-  const sel=workK&&w.parts[workK]?workK:(WP.find(([k])=>k!=='working'&&w.parts[k].n>0)||WP[1])[0],P=w.parts[sel],nm=WP.find(x=>x[0]===sel)[1],rs=workRows(sel),shown=workAll?rs:rs.slice(0,FIRST);
-  h+='<section class="row"><b>כל המשימות הפתוחות ('+cnt(w.total)+')</b><div class="bar5">'+WP.map(([k,n,c])=>'<button type="button" class="'+c+'" data-k="'+k+'" style="flex:'+w.parts[k].n+' 1 0" aria-pressed="'+(k===sel)+'" aria-label="'+n+' '+w.parts[k].n+'">'+w.parts[k].n+'</button>').join('')+'</div>'
-   +'<div class="legend">'+WP.map(([k,n,c])=>'<span class="'+c+'">'+n+'</span>').join('')+'</div><p id="wreason"><b>'+nm+' ('+P.n+')</b> · '+(P.reasons.length?P.reasons.map(r=>esc(noNum(r.w))+(P.reasons.length>1?' ('+r.n+')':'')).join(' · '):'אין משימות כאן')+'</p><div id="wrows">'
+  const sel=workK&&w.parts[workK]?workK:(WP.find(([k])=>k!=='working'&&w.parts[k].n>0)||WP[1])[0],rs=workRows(sel),P=projFilter?{n:w.parts[sel].n,reasons:rsnOf(rs)}:w.parts[sel],nm=WP.find(x=>x[0]===sel)[1],shown=workAll?rs:rs.slice(0,FIRST);
+  h+='<section class="row"><b>כל המשימות הפתוחות ('+cnt(w.total)+')</b><div class="bar5">'+WP.map(([k,n,c])=>'<button type="button" class="'+c+'" data-k="'+k+'" style="flex:'+(w.parts[k].n||0)+' 1 0" aria-pressed="'+(k===sel)+'" aria-label="'+n+' '+cnt(w.parts[k].n)+'">'+cnt(w.parts[k].n)+'</button>').join('')+'</div>'
+   +'<div class="legend">'+WP.map(([k,n,c])=>'<span class="'+c+'">'+n+'</span>').join('')+'</div><p id="wreason"><b>'+nm+' ('+cnt(P.n)+')</b> · '+(P.reasons.length?P.reasons.map(r=>esc(noNum(r.w))+(P.reasons.length>1?' ('+r.n+')':'')).join(' · '):'אין משימות כאן')+'</p><div id="wrows">'
    +shown.map(r=>rowH('trow','<span class="tx">'+esc(r.t)+'</span><span class="sm">'+esc(r.w)+'</span>',r.m)).join('')+(!workAll&&rs.length>FIRST?'<button type="button" class="more" id="wmore">עוד '+(rs.length-FIRST)+'</button>':'')+(P.n>rs.length?'<p class="sm">ועוד '+(P.n-rs.length)+' שלא מוצגות</p>':'')+'</div></section>';
  }
  app.insertAdjacentHTML('beforeend',h);
@@ -584,11 +632,11 @@ function drawWork(app){
  const m=app.querySelector('#wmore');if(m)m.onclick=()=>{workAll=true;draw();};
 }
 const dayIL=s=>new Date(s*1000).toLocaleDateString('en-CA',{timeZone:IL});
-function todayHead(){const t=tileOf('done_today');if(!nowD)return SCREENS.today;const n=t&&!t.unknown?t.value:null;return n==null?'לא ידוע כמה הסתיימו היום':n===0?'עוד לא הסתיימה אף משימה היום':n===1?'משימה אחת הסתיימה היום':n+' משימות הסתיימו היום';}
+function todayHead(){const t=tf('done_today');if(!nowD)return SCREENS.today;const n=t&&!t.unknown?t.value:null;return n==null?'לא ידוע כמה הסתיימו היום':n===0?'עוד לא הסתיימה אף משימה היום':n===1?'משימה אחת הסתיימה היום':n+' משימות הסתיימו היום';}
 function drawToday(app){
  if(!nowD){app.insertAdjacentHTML('beforeend',NOD);return;}
- const t=tileOf('done_today'),y=t&&cut(t.why,/אתמול (\d+)/),dp=nowD.deploy,d=journal&&journal.s;jItems=d&&d.items||null;
- const ev=d?d.events.filter(e=>(e.e==='work_merged'||e.e==='pr_merged')&&dayIL(e.t)===dayIL(Date.now()/1000)).sort((a,b)=>b.t-a.t):[],shown=todayAll?ev:ev.slice(0,7);
+ const t=tileOf('done_today'),y=t&&!projFilter&&cut(t.why,/אתמול (\d+)/),dp=nowD.deploy,d=journal&&journal.s;jItems=d&&d.items||null;
+ const ev=d?d.events.filter(e=>(e.e==='work_merged'||e.e==='pr_merged')&&inE(e)&&dayIL(e.t)===dayIL(Date.now()/1000)).sort((a,b)=>b.t-a.t):[],shown=todayAll?ev:ev.slice(0,7);
  const live=e=>!dp?'לא ידוע אם באוויר':dp.at>=e.t?(dp.ok?'באוויר':'הפריסה נכשלה'):'עוד לא באוויר';
  const tt=e=>{const i=jItems&&jItems.list.find(x=>String(x.n)===String(e.k));return i&&i.f!=='missing'&&i.t?i.t:'משימה בלי שם';};
  app.insertAdjacentHTML('beforeend',OLD()+(y?'<p class="sm" id="yest">אתמול: <bdi>'+y+'</bdi></p>':'')+(d?'<section class="row">'+(shown.length?shown.map(e=>rowH('mrow','<svg class="ico" aria-hidden="true"><use href="#i-merge"/></svg><span class="tx">'+esc(tt(e))+'</span><span class="sm"><bdi>'+hmS(e.t)+'</bdi> · '+live(e)+'</span>','משימה '+num(e.k)+' · '+dtS(e.t))).join(''):'<p class="sm">לא נרשם מיזוג היום</p>')+(!todayAll&&ev.length>7?'<button type="button" class="more" id="tmore">עוד '+(ev.length-7)+'</button>':'')+'</section>':'<p class="sm">'+(jLoad?'טוען…':'אין נתונים')+'</p>'));
@@ -596,23 +644,78 @@ function drawToday(app){
 }
 const HS={ok:['תקין','green','heart'],failing:['נכשל','red','warn'],unknown:['אין נתון','grey','q']};
 function healthHead(){
- if(!nowD)return SCREENS.health;const h=nowD.health;if(!h)return 'אין נתונים';
+ if(!nowD)return SCREENS.health;const h=nowD.health&&nowD.health.filter(inH);if(!h)return 'אין נתונים';
  const b=h.filter(r=>r.state==='failing').length,u=h.filter(r=>r.state==='unknown').length;
  return b?(b===1?'בעיה אחת':b+' בעיות'):u?'אין בעיות, '+(u===1?'בדיקה אחת':u+' בדיקות')+' בלי נתון':'הכול תקין';
 }
+const nInP=n=>!projFilter||normP(n.project)===projFilter;
 function drawHealth(app){
- const d=nowD,h=d&&d.health,t=tileOf('week'),al=d&&d.agent_alarms,wv=t&&!t.unknown&&Number.isFinite(+t.value)?+t.value:null;
+ const d=nowD,h=d&&d.health&&d.health.filter(inH),t=tileOf('week'),al=!projFilter&&d&&d.agent_alarms,wv=t&&!t.unknown&&Number.isFinite(+t.value)?+t.value:null;
  let o=OLD();
  if(!d)o+=NOD;
  else if(!h)o+='<p class="sm">אין נתוני בדיקות</p>';
  else o+='<section class="row">'+h.map(r=>{const [w,c,ic]=HS[r.state]||HS.unknown;return '<div class="hr" data-k="'+esc(r.key)+'"><svg class="ico c-'+c+'" aria-hidden="true"><use href="#i-'+ic+'"/></svg><span class="sp"><b>'+esc(r.label)+'</b><br><span class="sm">'+esc(r.text)+' · מאז <bdi>'+esc(r.since_local)+'</bdi></span></span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</section>';
  if(d)o+='<section class="row"><div class="kd"><b>תקציב שבועי</b><span class="sp"></span><span class="sm">'+(wv==null?'אין נתון':'<bdi>'+wv+'%</bdi>')+'</span></div>'+(wv==null?'':'<div class="prog" id="wkbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+wv+'"><i style="width:'+Math.min(100,wv)+'%"></i></div>')+'<div class="sm">'+esc(t&&!t.unknown?[cut(t.why,/^(מעל הקצב|בקצב|הקצב לא ידוע)/),cut(t.why,/\((.+)\)/)].filter(Boolean).join(' · '):t?t.why:'')+'</div></section>';
  if(al>0)o+='<section class="row" id="agal"><b>לא בשבילך</b><div class="sm">'+(al===1?'התראה אחת של סוכנים':al+' התראות של סוכנים')+'. הסוכנים מטפלים.</div></section>';
- o+='<section class="row"><b>עדכונים</b>'+((updAll?notices:notices.slice(0,FIRST)).map(n=>'<div class="upd"><p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+'</div></div>').join('')||'<p class="sm">אין עדכונים</p>')+(!updAll&&notices.length>FIRST?'<button type="button" class="more" id="umore">עוד '+(notices.length-FIRST)+'</button>':'')+'</section>';
+ o+='<section class="row"><b>עדכונים</b>'+((updAll?notices.filter(nInP):notices.filter(nInP).slice(0,FIRST)).map(n=>'<div class="upd"><p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+'</div></div>').join('')||'<p class="sm">אין עדכונים</p>')+(!updAll&&notices.filter(nInP).length>FIRST?'<button type="button" class="more" id="umore">עוד '+(notices.filter(nInP).length-FIRST)+'</button>':'')+'</section>';
  o+=weekly&&weekly.s?'<details class="row" id="wkr"'+(wkOpen?' open':'')+'><summary>הדוח השבועי</summary>'+weekHtml()+'</details>':'<section class="row" id="wkr0">הדוח השבועי: <span class="sm">עוד אין דוח שבועי</span></section>';
  app.insertAdjacentHTML('beforeend',o);
  const m=app.querySelector('#umore');if(m)m.onclick=()=>{updAll=true;draw();};
  const w=app.querySelector('#wkr');if(w)w.ontoggle=()=>{wkOpen=w.open;};
+}
+/* #3735 the Projects screen (screen 8 of docs/console/mock.html + what the PC panel shows that no other screen does): one row per project, the open PRs with their one-word why, the usage with its reset times, the API credit with its pace, the owner's topics.
+   Everything is a cut of the ONE pushed snapshot (nowD, #3397): the numbers are the panel's, nothing is computed here. A part with no data says 'אין נתונים', each part says how old its data is. Usage and credit are shared by every project: with a project chosen the screen says so. */
+const DAY_HE={Sun:'ראשון',Mon:'שני',Tue:'שלישי',Wed:'רביעי',Thu:'חמישי',Fri:'שישי',Sat:'שבת'},PACE_HE={behind:'בפיגור',ahead:'מקדים','on pace':'בקצב'},MAXR=7;
+const resetHe=t=>typeof t==='string'&&t?t.replace(/^[A-Za-z]{3}/,d=>DAY_HE[d]||d):'',latin=t=>/[A-Za-z]/.test(String(t))?'<bdi>'+esc(t)+'</bdi>':esc(t),dm=d=>/^\d{4}-\d\d-\d\d/.test(d)?(+d.slice(8,10))+'.'+(+d.slice(5,7)):'';
+const isNum=v=>typeof v==='number'&&isFinite(v),plr=(n,one,many)=>n===1?one:n+' '+many;
+const secHead=(t,age,old)=>'<b>'+t+'</b>'+'<div class="sm age'+(old?' old':'')+'">'+age+'</div>',NOAGE='נתונים: גיל לא ידוע';
+function drawProjects(app){
+ const d=nowD;if(!d){app.insertAdjacentHTML('beforeend',NOD);return;}
+ const snap='נתונים מ-<bdi>'+hm(d.at)+'</bdi>',bp=d.by_project,sh=(l,all)=>all?l:l.slice(0,MAXR);
+ let h=OLD()+(projFilter?'<p class="sm" id="pshared">השימוש והקרדיט משותפים לכל הפרויקטים</p>':'');
+ /* the projects: open tasks = the five parts of the snapshot added (unknown when one is), stuck = something blocked */
+ const names=(d.projects||[]).filter(n=>!projFilter||n===projFilter),P=['working','can_start','waits_for_you','blocked','parked'];
+ h+='<section class="row" id="pjs">'+secHead('פרויקטים',snap);
+ if(!bp||!names.length)h+='<p class="sm">אין נתונים</p>';
+ else{h+=sh(names,pjAll).map(n=>{const x=bp[n]||{},tot=P.every(k=>isNum(x[k]))?P.reduce((a,k)=>a+x[k],0):null,st=!isNum(x.blocked)?['grey','לא ידוע','q']:x.blocked>0?['red','תקוע','warn']:['green','לא תקוע','check'];
+   return '<button type="button" class="pjrow" data-p="'+esc(n)+'"><span class="kd"><svg class="ico c-'+st[0]+'" aria-hidden="true"><use href="#i-'+st[2]+'"/></svg><b><bdi>'+esc(n)+'</bdi></b><span class="sp"></span><span class="pill st-'+st[0]+'">'+st[1]+'</span></span>'
+    +'<span class="sm">'+(tot==null?'מספר המשימות לא ידוע':plr(tot,'משימה אחת','משימות'))+' · '+(isNum(x.prs)?plr(x.prs,'בקשה אחת','בקשות'):'מספר הבקשות לא ידוע')+(isNum(x.blocked)&&x.blocked>0?' · '+plr(x.blocked,'חסומה אחת','חסומות'):'')+'</span></button>';}).join('');
+  if(!pjAll&&names.length>MAXR)h+='<button type="button" class="more" id="pjmore">עוד '+(names.length-MAXR)+'</button>';}
+ h+='</section>';
+ /* the open PRs: the title, the panel's one-word why; the number only in the details */
+ const pl=d.prs,rs=(pl||[]).filter(inP),tot=projFilter?(bp&&bp[projFilter]&&isNum(bp[projFilter].prs)?bp[projFilter].prs:null):(isNum(d.open_prs)?d.open_prs:null),rest=tot==null?0:Math.max(0,tot-rs.length);
+ h+='<section class="row" id="prs">'+secHead('בקשות מיזוג פתוחות',snap);
+ if(pl==null)h+='<p class="sm">אין נתונים</p>';
+ else if(!rs.length&&!rest)h+='<p class="sm">אין בקשות פתוחות</p>';
+ else{h+=sh(rs,prAll).map(x=>rowH('prrow','<span class="tx">'+esc(x.t)+'</span><span class="pill">'+esc(x.w)+'</span>','בקשה '+num(x.n)+(x.project?' · <bdi>'+esc(x.project)+'</bdi>':''))).join('');
+  if(!prAll&&rs.length>MAXR)h+='<button type="button" class="more" id="prmore">עוד '+(rs.length-MAXR)+'</button>';
+  if(rest)h+='<p class="sm">ועוד '+rest+' שלא מוצגות</p>';}
+ h+='</section>';
+ /* the usage: the 5-hour and the week numbers with their reset times, and the age of the reading (older than 10 minutes is amber) */
+ const u=d.usage,uo=u&&isNum(u.age_min)&&u.age_min>10;
+ h+='<section class="row" id="usage">'+(u?secHead('שימוש במנוי',isNum(u.age_min)?'נתונים בני <bdi>'+u.age_min+'</bdi> דק׳'+(uo?' · ישן':''):NOAGE,uo||!isNum(u.age_min)):secHead('שימוש במנוי',snap));
+ if(!u)h+='<p class="sm">אין נתונים</p>';
+ else h+=[['5 שעות',u.five_h,u.five_h_reset],['שבוע',u.week,resetHe(u.week_reset)]].map(([n,v,r])=>'<div class="kd"><span>'+n+'</span><span class="sp"></span><span class="sm">'+(isNum(v)?'<bdi>'+v+'%</bdi>':'אין נתון')+(r?' · האיפוס <bdi>'+esc(r)+'</bdi>':'')+'</span></div>'
+   +(isNum(v)?'<div class="prog" role="progressbar" aria-label="'+n+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+v+'"><i style="width:'+Math.min(100,Math.max(0,v))+'%"></i></div>':'')).join('');
+ h+='</section>';
+ /* the API credit: the panel's pace line and the line under it (an estimate, not the provider's balance) */
+ const c=d.credit,ok=c&&isNum(c.left)&&isNum(c.per_day)&&isNum(c.need_per_day);
+ h+='<section class="row" id="credit">'+secHead('קרדיט API',snap);
+ if(!ok)h+='<p class="sm">אין נתונים</p>';
+ else h+='<p class="ln">נשארו $'+Math.round(c.left)+'. הוצאו $'+c.per_day.toFixed(2)+' ב-24 שעות, צריך $'+c.need_per_day.toFixed(2)+' ליום: <b>'+esc(PACE_HE[c.status]||c.status)+'</b></p>'
+   +(isNum(c.runs_out_days)?'<p class="sm">בקצב הזה הקרדיט נגמר בעוד כ-'+c.runs_out_days.toFixed(1)+' ימים, לפני '+dm(c.ends)+', הערכה</p>':isNum(c.unused)?'<p class="sm">בקצב הזה יישארו כ-$'+Math.round(c.unused)+' לא מנוצלים בסיום ב-'+dm(c.ends)+', הערכה</p>':'');
+ h+='</section>';
+ /* the owner's topic rows (title, status; 'דורש אותך' when it needs him, 'ישן' when its feed is old) */
+ const tp=d.topics;
+ h+='<section class="row" id="topics">'+secHead('נושאים',snap);
+ if(tp==null)h+='<p class="sm">אין נתונים</p>';
+ else if(!tp.length)h+='<p class="sm">אין נושאים</p>';
+ else{h+=sh(tp,tpAll).map(x=>'<div class="hr tprow"><span class="sp"><b>'+latin(x.title)+'</b><br><span class="sm">'+latin(x.status)+'</span></span>'+(x.needs_owner?'<span class="pill">דורש אותך</span>':x.stale?'<span class="pill st-grey">ישן</span>':'')+'</div>').join('');
+  if(!tpAll&&tp.length>MAXR)h+='<button type="button" class="more" id="tpmore">עוד '+(tp.length-MAXR)+'</button>';}
+ h+='</section>';
+ app.insertAdjacentHTML('beforeend',h);
+ app.querySelectorAll('.pjrow').forEach(b=>b.onclick=()=>setProj(b.dataset.p));
+ [['#pjmore','pjAll'],['#prmore','prAll'],['#tpmore','tpAll']].forEach(([q,k])=>{const m=app.querySelector(q);if(m)m.onclick=()=>{if(k==='pjAll')pjAll=true;else if(k==='prAll')prAll=true;else tpAll=true;draw();};});
 }
 /* #1084 the weekly report (project 'weekly'): four short sections, read only; since #3410 a row of the health screen that opens in place */
 function weekHtml(){
@@ -627,7 +730,7 @@ function weekHtml(){
   +sec('מה תוקן לבד',fx.count?'<p class="big g">'+fx.count+'</p><ul>'+fx.items.map(i=>'<li><bdi>'+esc(i.id)+'</bdi> '+esc(i.label)+' · '+i.n+'</li>').join('')+'</ul>':'<p class="sm">לא היה צורך</p>');
 }
 /* #3403 routes: the address keeps the screen. '#/<screen>' = one screen, '#<card id>' = one exact card (#3035), no fragment = the home. A tile opens a screen with a new history entry, so the phone's back returns to the home. */
-const SCREENS={open:'מחכה לך',done:'נענו',journal:'יומן',ctl:'בקרה',work:'עבודה',today:'הסתיימו היום',health:'בריאות'};
+const SCREENS={open:'מחכה לך',done:'נענו',journal:'יומן',ctl:'בקרה',work:'עבודה',today:'הסתיימו היום',health:'בריאות',projects:'פרויקטים'};
 function route(){const h=linkKey();return !h?'home':h[0]==='/'?(SCREENS[h.slice(1)]?h.slice(1):'home'):'card';}
 function go(k){const h=k?'/'+k:'';if(linkKey()===h){onRoute();return;}pushed++;location.hash=h;}
 function back(){if(pushed>0){pushed--;history.back();}else{history.replaceState(null,'',location.pathname+location.search);onRoute();}}
@@ -657,7 +760,7 @@ function tileView(k,t){
  return o;
 }
 function tileEl([k,nm,dest]){
- const o=tileView(k,((nowD&&nowD.tiles)||[]).find(x=>x.key===k)),el=document.createElement('div');
+ const o=tileView(k,tf(k)),el=document.createElement('div');
  el.className='tile '+o.cls;el.dataset.k=k;
  el.innerHTML='<button class="why" type="button" aria-label="למה המספר הזה" aria-expanded="false" data-why="'+esc(o.why)+'" title="'+esc(o.why)+'"><i>?</i></button>'+
   '<button class="go" type="button" data-go="'+dest+'"'+(dest==='work'?' data-part="'+(k==='can_start'?k:'')+'"':'')+'><span class="st"><svg class="ico" aria-hidden="true"><use href="#i-'+o.ic+'"/></svg>'+esc(o.word)+'</span><span class="num'+(/^\d+%?$/.test(o.num)||o.num==='?'?'':' s')+'"><bdi>'+esc(o.num)+'</bdi></span><span class="nm">'+nm+'</span><span class="sub">'+esc(o.sub)+'</span></button>';
@@ -667,7 +770,7 @@ function tileEl([k,nm,dest]){
 function stripHtml(){
  const d=journal&&journal.s,now=Date.now()/1000;let bars='',n=null;
  if(d){const c=Array(24).fill(0),from=d.store&&d.store.routine_from||0;
-  d.events.forEach(e=>{if(e.e!=='worker_up')return;const a=Math.floor((now-e.t)/3600);if(a>=0&&a<24)c[23-a]++;});
+  d.events.forEach(e=>{if(e.e!=='worker_up'||!inE(e))return;const a=Math.floor((now-e.t)/3600);if(a>=0&&a<24)c[23-a]++;});
   n=0;const mx=Math.max(1,...c);
   const off=d.pc_off||[],isOff=i=>off.some(g=>g.from<now-(23-i)*3600&&g.to>now-(24-i)*3600);      /* #3564 an hour inside a PC-off gap is 'PC off', not an empty hour */
   bars=c.map((x,i)=>{if(isOff(i))return '<b class="off" title="PC off" style="height:3px"></b>';const unk=now-(23-i)*3600<=from;      /* an hour that ended before the routine cut is unknown; one that is cut in the middle still counts what it has */if(!unk)n+=x;return '<b'+(x&&!unk?'':' class="z"')+' style="height:'+(unk?3:Math.max(3,Math.round(44*x/mx)))+'px"></b>';}).join('');}
@@ -675,8 +778,8 @@ function stripHtml(){
 }
 function drawHome(app){
  if(nowD&&nowOld())app.insertAdjacentHTML('beforeend','<p class="old">ישן: אולי המחשב כבוי</p>');
- const g=document.createElement('div');g.className='tiles';TILES.forEach(t=>g.appendChild(tileEl(t)));app.appendChild(g);
- app.insertAdjacentHTML('beforeend','<p class="bubble" id="bub" role="status" hidden></p>'+stripHtml());
+ const g=document.createElement('div');g.className='tiles';TILES.forEach(t=>g.appendChild(tileEl(t)));app.appendChild(g);if(projEmpty())app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');
+ app.insertAdjacentHTML('beforeend','<p class="bubble" id="bub" role="status" hidden></p>'+stripHtml()+'<button class="golink" type="button" data-go="projects"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><b>פרויקטים</b><span class="sp"></span><svg class="ico" style="transform:scaleX(-1)" aria-hidden="true"><use href="#i-back"/></svg></button>');
  const bub=app.querySelector('#bub'),hide=()=>{bub.hidden=true;app.querySelectorAll('.why').forEach(b=>b.setAttribute('aria-expanded','false'));},
   show=(btn,pin)=>{hide();bub.textContent=btn.dataset.why;bub.hidden=false;btn.setAttribute('aria-expanded','true');if(pin)whyOpen=btn.closest('.tile').dataset.k;};
  app.querySelectorAll('.why').forEach(btn=>{const k=btn.closest('.tile').dataset.k;
@@ -688,18 +791,18 @@ function drawHome(app){
 function draw(){
  if(!authed)return;
  const v=sorted(rows,Date.now()),sc=route();
- const tl=k=>((nowD&&nowD.tiles)||[]).find(x=>x.key===k),fine=()=>{const h=tl('health');return !!h&&!h.unknown&&h.value==='תקין';};      /* 'הכול בסדר' only when nothing waits AND the health tile is known and fine: an unknown or red health never reads as fine */
+ const tl=k=>tf(k),fine=()=>{const h=tl('health');return !!h&&!h.unknown&&h.value==='תקין';};      /* 'הכול בסדר' only when nothing waits AND the health tile is known and fine: an unknown or red health never reads as fine */
  const head=n=>n===0?(sc==='home'&&!fine()?'שום דבר לא מחכה לך':'הכול בסדר'):n===1?'דבר אחד מחכה לך':n+' דברים מחכים לך';
- let n=v.count;if(sc==='home'){const t=tl('needs_you');if(t&&!t.unknown&&Number.isInteger(t.value))n=t.value;}      /* the home headline is the tile's number (one snapshot); without it, the console's own open count */
+ let n=sc==='open'&&projFilter?openList(v).length:v.count;if(sc==='home'){const t=tl('needs_you');if(t&&!t.unknown&&Number.isInteger(t.value))n=t.value;}      /* the home headline is the tile's number (one snapshot); without it, the console's own open count */
  $('#h').textContent=sc==='home'||sc==='open'?head(n):sc==='card'?'מחכה לך':sc==='work'?workHead():sc==='today'?todayHead():sc==='health'?healthHead():SCREENS[sc];
- $('#gear').hidden=sc!=='home';
+ $('#gear').hidden=sc!=='home';drawProj();
  document.title=v.count?'('+v.count+') מחכה לך':'מחכה לך';
  badge(v.count);
  const fq=document.activeElement&&document.activeElement.id==='jq';      /* #3408 typing in the search is not cut by the redraw */
  saveDrafts();const app=$('#app');app.innerHTML='';app.dataset.screen=sc;
  if(sc!=='home'&&sc!=='card'){const b=document.createElement('button');b.className='back';b.type='button';b.innerHTML='<svg class="ico" aria-hidden="true"><use href="#i-back"/></svg> חזרה';b.onclick=back;app.appendChild(b);}
  if(loadErr){const p=document.createElement('p');p.className='err';p.textContent=loadErr;app.appendChild(p);}
- if(sc==='home')drawHome(app);else if(sc==='card'&&!loadErr)drawLinked(app,linkKey());else if(sc==='card'||sc==='open')drawOpen(app,v);else if(sc==='done')drawDone(app);else if(sc==='work')drawWork(app);else if(sc==='today')drawToday(app);else if(sc==='health')drawHealth(app);else if(sc==='ctl')drawCtl(app);else if(sc==='journal')drawJournal(app);
+ if(sc==='home')drawHome(app);else if(sc==='card'&&!loadErr)drawLinked(app,linkKey());else if(sc==='card'||sc==='open')drawOpen(app,v);else if(sc==='done')drawDone(app);else if(sc==='work')drawWork(app);else if(sc==='today')drawToday(app);else if(sc==='health')drawHealth(app);else if(sc==='projects')drawProjects(app);else if(sc==='ctl')drawCtl(app);else if(sc==='journal')drawJournal(app);
  app.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{if(b.dataset.part!=null){workK=b.dataset.part;workAll=false;}go(b.dataset.go);});      /* a work tile opens its own part: 'אפשר להתחיל' that one, the workers tile the first one with tasks */
  if(fq){const q=$('#jq');if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length);}}
  drawStamp();

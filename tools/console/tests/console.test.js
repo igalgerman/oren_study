@@ -490,11 +490,11 @@ function fakeD1() {
   await p.evaluate(() => document.activeElement.blur()); await screen(p, 'health'); await screen(p, 'open');
   ok('#1238 the draft also survives a tab change', await p.evaluate(k => document.querySelector('.q[data-k="' + k + '"] textarea').value, dk) === 'חצי תשובה');
   await push('other1', { project: 'infra' });
-  await p.evaluate(() => load()); await p.waitForSelector('#pf');
-  ok('#1238 open questions can be filtered by project (one choice per project)', (await p.locator('#pf option').allInnerTexts()).join('|') === 'כל הפרויקטים|game|infra');
-  await p.selectOption('#pf', 'infra');
+  await p.evaluate(() => load()); await p.waitForSelector('#pj button[data-p=infra]');
+  ok('#1238 #3734 open questions can be filtered by project: the one switcher row at the top (הכול + one button per project)', (await p.locator('#pj button').allInnerTexts()).join('|') === 'הכול|game|infra');
+  await p.locator('#pj button[data-p=infra]').click();
   ok('#1238 filtering by project shows only that project', (await keys()) === 'other1', await keys());
-  await p.selectOption('#pf', '');
+  await p.locator('#pj button[data-p=""]').click();
   // #1238 the same key in two repos keeps two separate drafts (#3406: tested through the one-by-one view, where a card is opened by its own repo|key)
   await push('samekey', { repo: 'test-owner/repo-a', project: 'a' }); await push('samekey', { repo: 'test-owner/repo-b', project: 'b' });
   await p.evaluate(() => load()); await p.waitForTimeout(300);
@@ -584,9 +584,9 @@ function fakeD1() {
     // #3406 review: (1) an empty project filter, (2) restart with an empty list does not throw, (3) pending cards are not "all done"
     { await p.evaluate(() => localStorage.removeItem('conSnooze')); D1.db.exec("UPDATE questions SET answer=NULL,answered_at=NULL,via=NULL WHERE key='w2'"); await p.reload(); await p.waitForSelector('.q');
       const errs = []; p.on('pageerror', e => errs.push(String(e)));
-      await p.evaluate(() => { projFilter = 'no-such-project'; mode = 'one'; oneKey = ''; pos = 0; draw(); });
-      ok('#3406 an empty project filter shows the normal empty state, not "done with 0 left"', await p.locator('#alldone').count() === 0 && await p.locator('#left').count() === 0 && await p.locator('.q').count() === 1);
-      await p.evaluate(() => { projFilter = ''; oneKey = ''; pos = 0; draw(); });
+      await p.evaluate(() => { setProj('no-such-project'); mode = 'one'; oneKey = ''; pos = 0; draw(); });
+      ok('#3406 #3734 a project with nothing open shows "אין כלום פתוח", not "done with 0 left"', await p.locator('#alldone').count() === 0 && await p.locator('#left').count() === 0 && await p.locator('.q').count() === 0 && await p.locator('#pempty').count() === 1);
+      await p.evaluate(() => { setProj(''); oneKey = ''; pos = 0; draw(); });
       await p.locator('[data-skip]').click();
       ok('#3406 pending (skipped) cards are not "all done": the end of the list, with restart', await p.locator('#alldone').count() === 0 && await p.locator('#endlist').count() === 1);
       await p.locator('#again').click();
@@ -819,6 +819,58 @@ function fakeD1() {
     ok('#3410 today: nothing merged yet = "עוד לא הסתיימה אף משימה היום", yesterday\'s count still there', (await np.locator('#h').innerText()) === 'עוד לא הסתיימה אף משימה היום' && /אתמול: 11/.test(await vis()));
     await pushNow({ ...nowRow, tiles: FULL }); freshAt(); await reopen();
     ok('#3410 the work screens fit the width', await fits());
+    // ---- #3735 the Projects screen: everything the PC panel shows that the other screens do not (per project rows, open PRs, usage, API credit, the owner's topics), from the SAME pushed snapshot; made-up numbers only
+    { const BPP = { alpha: { working: 1, can_start: 4, waits_for_you: 2, blocked: 3, parked: 1, prs: 5, done_today: 5, needs_you: 3 }, beta: { working: 1, can_start: 3, waits_for_you: 1, blocked: 0, parked: 1, prs: 4, done_today: 4, needs_you: 2 } };
+      const PRS = Array.from({ length: 9 }, (_, k) => ({ n: 300 + k, t: 'בקשה ' + (k + 1), w: ['טיוטה', 'חסום', 'התנגשות', 'CI אדום', 'מחכה לך', 'CI רץ', 'מתמזג', 'בבדיקה', 'בבדיקה'][k], project: k < 5 ? 'alpha' : 'beta' }));
+      const USG = { five_h: 41, week: 63, five_h_reset: '14:30', week_reset: 'Mon 09:00', age_min: 3 };
+      const CRD = { status: 'behind', left: 123, per_day: 4.5, need_per_day: 6.25, days: 20, ends: '2027-01-04', unused: null, runs_out_days: 12.5 };
+      const TPC = [{ title: 'נושא א', status: 'הכול בסדר', tone: 'plain', stale: false, needs_owner: false }, { title: 'נושא ב', status: 'מחכה לך', tone: 'need', stale: false, needs_owner: true }, { title: 'נושא ג', status: 'ישן', tone: 'unknown', stale: true, needs_owner: false }];
+      const PJS = { ...nowRow, tiles: FULL, projects: ['alpha', 'beta'], by_project: BPP, prs: PRS, open_prs: 9, usage: USG, credit: CRD, topics: TPC };
+      await pushNow(PJS); freshAt(); await reopen(); await screen(np, '');
+      ok('#3735 the home has ONE link to the Projects screen (the strip is still alone)', (await np.locator('.golink[data-go=projects]').count()) === 1 && (await np.locator('button.strip').count()) === 1);
+      await np.locator('.golink[data-go=projects]').click(); await np.waitForSelector('#app[data-screen="projects"]');
+      let pt = await vis();
+      const rowsOf = sel => np.$$eval(sel, e => e.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
+      ok('#3735 the headline is "פרויקטים", one back button, no tab bar, Hebrew only, right to left, fits the width', (await np.locator('#h').innerText()) === 'פרויקטים' && (await np.locator('#app > button.back').count()) === 1 && (await np.locator('nav').count()) === 0 && noEn(pt.replace(/alpha|beta|API/g, '')) && await np.evaluate(() => document.documentElement.dir === 'rtl') && await fits(), pt);      // the project names are the registry's (Latin, in <bdi>); API is the panel's own word for the credit
+      const pr = await rowsOf('.pjrow');
+      ok('#3735 one row per project: its open tasks (the five parts added), its open PRs, and "תקוע" when something is blocked, "לא תקוע" when not', pr.length === 2 && /alpha/.test(pr[0]) && /11 משימות/.test(pr[0]) && /5 בקשות/.test(pr[0]) && /תקוע/.test(pr[0]) && !/לא תקוע/.test(pr[0])
+        && /beta/.test(pr[1]) && /6 משימות/.test(pr[1]) && /4 בקשות/.test(pr[1]) && /לא תקוע/.test(pr[1]), JSON.stringify(pr));
+      const prr = await rowsOf('.prrow');
+      ok('#3735 the open PRs: 7 rows then "עוד 2", each with its plain title and its one-word why (the panel\'s words), no number in the sentence', prr.length === 7 && /בקשה 1\b.*טיוטה/.test(prr[0]) && /בקשה 4\b.*CI אדום/.test(prr[3]) && (await np.locator('#prmore').innerText()).trim() === 'עוד 2' && !/#\d/.test(await np.locator('.prrow').first().innerText().then(t => t.split('\n')[0])), JSON.stringify(prr));
+      await np.locator('.prrow summary').first().click();
+      ok('#3735 the details of a PR row hold its number', /#300\b/.test(await np.locator('.prrow').first().innerText()));
+      await np.click('#prmore');
+      ok('#3735 "עוד 2" shows all 9 PRs and goes away', (await np.locator('.prrow').count()) === 9 && (await np.locator('#prmore').count()) === 0);
+      const ut = await np.locator('#usage').innerText();
+      ok('#3735 usage: 5 hours 41% with its reset time, the week 63% with its reset day in Hebrew, and how old the reading is', /41%/.test(ut) && /14:30/.test(ut) && /63%/.test(ut) && /שני 09:00/.test(ut) && !/Mon/.test(ut) && /3 דק׳/.test(ut) && (await np.locator('#usage [role=progressbar]').count()) === 2
+        && (await np.locator('#usage [role=progressbar]').first().getAttribute('aria-valuenow')) === '41', ut);
+      const ct = await np.locator('#credit').innerText();
+      ok('#3735 credit: the pace line with what is left, the spend of the last 24 hours, what is needed per day and the pace word, and the second line (when it runs out)', /נשארו \$123/.test(ct) && /\$4\.50/.test(ct) && /\$6\.25/.test(ct) && /בפיגור/.test(ct) && /נגמר בעוד כ-12\.5 ימים/.test(ct), ct);
+      const tp = await rowsOf('.tprow');
+      ok('#3735 the owner\'s topics: one row each with its status, "דורש אותך" on the one that needs him, "ישן" on the stale one', tp.length === 3 && /נושא א.*הכול בסדר/.test(tp[0]) && /דורש אותך/.test(tp[1]) && /ישן/.test(tp[2]) && !/דורש אותך/.test(tp[0]), JSON.stringify(tp));
+      const ages = await np.$$eval('#app .age', e => e.map(x => x.innerText.trim()));
+      ok('#3735 every section says how old its data is ("נתונים מ-HH:MM")', ages.length === 5 && ages.every(a => /נתונים/.test(a)) && ages.some(a => /3 דק׳/.test(a)), JSON.stringify(ages));
+      ok('#3735 no money amount outside the credit section and no key anywhere on the page', !/\$\d/.test(pt.replace(ct, '')) && !/sk-ant|Bearer|api[_-]?key/i.test(await np.content()));
+      await snapN('projects');
+      // the usage reading older than 10 minutes is amber and says it is old
+      await pushNow({ ...PJS, usage: { ...USG, age_min: 25 } }); freshAt(); await reopen(); await screen(np, 'projects');
+      ok('#3735 usage: a reading older than 10 minutes says "ישן" in the amber class', /ישן/.test(await np.locator('#usage').innerText()) && (await np.locator('#usage .old').count()) >= 1);
+      // a tap on a project row makes it the chosen project (address ?p=alpha) and the screen shows only it
+      await np.locator('.pjrow').first().click(); await np.waitForSelector('#pj button[data-p=alpha][aria-pressed=true]');
+      ok('#3735 a tap on a project row chooses it (?p=alpha): one project row, only its PRs, and a note that usage and credit are shared', (await np.evaluate(() => location.search)) === '?p=alpha' && (await np.locator('.pjrow').count()) === 1 && (await np.locator('.prrow').count()) === 5 && (await np.locator('#pshared').count()) === 1 && (await np.locator('#usage').count()) === 1);
+      await np.locator('#pj button[data-p=""]').click();
+      // no data: every part says "אין נתונים", never a 0 or an empty list that reads as nothing open
+      { const { prs, open_prs, usage, credit, topics, projects, by_project, ...bare } = PJS; await pushNow({ ...bare, tiles: FULL }); freshAt(); await reopen(); await screen(np, 'projects'); const nt = await vis();
+        ok('#3735 an older push with none of these parts: each part says "אין נתונים" (no rows, no zeros, no invented green)', (await np.locator('.pjrow,.prrow,.tprow').count()) === 0 && (nt.match(/אין נתונים/g) || []).length >= 4 && (await np.locator('#usage [role=progressbar]').count()) === 0, nt); }
+      // no open PR is a fact, not unknown
+      await pushNow({ ...PJS, prs: [], open_prs: 0 }); freshAt(); await reopen(); await screen(np, 'projects');
+      ok('#3735 no open PR says "אין בקשות פתוחות"', /אין בקשות פתוחות/.test(await np.locator('#app').innerText()) && (await np.locator('.prrow').count()) === 0);
+      // more PRs than the push carries: the rest is counted, not hidden
+      await pushNow({ ...PJS, open_prs: 12 }); freshAt(); await reopen(); await screen(np, 'projects'); await np.click('#prmore');
+      ok('#3735 more open PRs than rows: "ועוד 3 שלא מוצגות"', /ועוד 3 שלא מוצגות/.test(await np.locator('#app').innerText()));
+      D1.db.prepare("UPDATE console_state SET at=? WHERE project='now'").run(Date.now() - skew - 45 * 6e4); await reopen(); await screen(np, 'projects');
+      ok('#3735 data older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await vis()));
+      await pushNow({ ...nowRow, tiles: FULL }); freshAt(); await reopen(); }
     await screen(np, ''); await np.click('button.strip'); await np.waitForSelector('#app[data-screen=journal]');
     ok('#3403 the strip opens the journal', (await np.locator('#h').innerText()) === 'יומן');
     // 8. the strip: workers in the last 24 h (the journal's worker_up events); no journal = unknown, never "none"
@@ -863,6 +915,100 @@ function fakeD1() {
     ok('#880 control: data older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await np.locator('#app').innerText()));
     D1.db.prepare("UPDATE console_cmds SET status='failed',result='too old, nothing done' WHERE id=(SELECT MAX(id) FROM console_cmds)").run(); await reopen(); await screen(np, 'ctl');
     ok('#880 a command the PC did not carry out says "לא בוצעה" (never בוצעה)', /לא בוצעה/.test(await np.locator('#cm').innerText()), await np.locator('#cm').innerText());
+    // ---- #3734 the console split by project: ONE switcher row on every screen, the choice in the address, every tile / list / the diary / the timeline follow it
+    { const { walkScreens, walkLine } = require('../../../oren2/tests/walk');      // game-tree-ok: run.sh exits 0 before any suite when the game tree is absent (the #745 walk helper)
+      D1.db.exec('DELETE FROM questions; DELETE FROM todos; DELETE FROM notices;');
+      for (const [k, pr] of [['pa1', 'alpha'], ['pa2', 'alpha'], ['pb1', 'beta']]) await push(k, { project: pr, issue: null });
+      await fetch(BASE + '/api/console/notice', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', project: 'alpha', text_he: 'עדכון של אלפא' }) });
+      await fetch(BASE + '/api/console/notice', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', project: 'beta', text_he: 'עדכון של בטא' }) });
+      await push('pa0', { project: 'alpha', issue: null }); await apiAnswer('pa0', 'כן', 'console');      // one answered card of alpha
+      // #3734 rows with NO registry project (an old answered card and a notice of the console's own name, a journal event added by hand) sit under the default project (alpha, the first), never under none
+      await push('pold', { project: 'legacy-console', issue: null }); await apiAnswer('pold', 'כן', 'console');
+      await fetch(BASE + '/api/console/notice', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', project: 'legacy-console', text_he: 'עדכון בלי פרויקט' }) });
+      const BP = { alpha: { working: 1, can_start: 4, waits_for_you: 2, blocked: 3, parked: 1, prs: 1, done_today: 5, needs_you: 3 }, beta: { working: 1, can_start: 3, waits_for_you: 1, blocked: 2, parked: 1, prs: 0, done_today: 4, needs_you: 2 },
+                   gamma: { working: 0, can_start: 0, waits_for_you: 0, blocked: 0, parked: 0, prs: 0, done_today: 0, needs_you: 0 } };      // needs_you = the inspector's open cards per project (5 in all), NOT the 3 cards the console holds
+      const PJ = ['alpha', 'beta', 'gamma'], pOf = i => i % 2 ? 'beta' : 'alpha';
+      const mkP = (st, from, n, pre, p, w, pr) => Array.from({ length: n }, (_, k) => ({ n: from + k, t: pre + ' ' + (k + 1), s: st, p, w, project: pr }));
+      const PNOW = { ...nowRow, tiles: FULL.map(t => t.key === 'needs_you' ? { ...t, value: 5, why: '5 פתוחים' } : t), projects: PJ, by_project: BP,
+        running: [{ n: 7, t: 'עובד של אלפא', step: 'בבנייה', min: 3, project: 'alpha' }, { n: 12, t: 'עובד של בטא', step: 'בבדיקה', min: 4, project: 'beta' }],
+        blocked: Array.from({ length: 5 }, (_, k) => ({ n: 50 + k, t: 'תקועה ' + (k + 1), w: 'מחכה ל-#9 משימה אחרת', project: k < 3 ? 'alpha' : 'beta' })),
+        tasks: [...mkP('needs_you', 30, 2, 'שלך אלפא', '-', 'מחכה להחלטה שלך', 'alpha'), ...mkP('needs_you', 32, 1, 'שלך בטא', '-', 'מחכה להחלטה שלך', 'beta'), ...mkP('ready', 20, 4, 'מוכנה אלפא', 'P2', 'מוכנה, מחכה לנתיב פנוי', 'alpha'),
+          ...mkP('ready', 24, 3, 'מוכנה בטא', 'P2', 'מוכנה, מחכה לנתיב פנוי', 'beta'), ...mkP('waiting', 40, 1, 'ממתינה אלפא', 'P3', 'נדחתה בכוונה (later)', 'alpha'), ...mkP('waiting', 41, 1, 'ממתינה בטא', 'P3', 'נדחתה בכוונה (later)', 'beta')],
+        work: { total: 19, parts: { working: { n: 2, reasons: [] }, can_start: { n: 7, reasons: [] }, waits_for_you: { n: 3, reasons: [] }, blocked: { n: 5, reasons: [] }, parked: { n: 2, reasons: [] } } },
+        prs: [{ n: 201, t: 'בקשה של אלפא', w: 'CI אדום', project: 'alpha' }], open_prs: 1, usage: { five_h: 41, week: 63, five_h_reset: '14:30', week_reset: 'Mon 09:00', age_min: 2 },      // #3735 the Projects screen: alpha has the one open PR (BP.alpha.prs = 1)
+        credit: { status: 'ahead', left: 90, per_day: 2, need_per_day: 3, days: 30, ends: '2027-01-04', unused: 30, runs_out_days: null }, topics: [{ title: 'נושא א', status: 'הכול בסדר', tone: 'plain', stale: false, needs_owner: false }],
+        health: [{ key: 'main_tests', label: 'בדיקות הענף הראשי', state: 'ok', text: 'הבדיקות עוברות', since_local: '09:00', project: '' }, { key: 'deploy', label: 'הפריסה האחרונה', state: 'ok', text: 'הפריסה הצליחה', since_local: '09:00', project: '' },
+          { key: 'game_site', label: 'אתר המשחק', state: 'failing', text: 'האתר לא תואם', since_local: '10:00', project: 'beta' }] };
+      await pushNow(PNOW);
+      // the journal: its events carry the project (p); alpha merged twice today, beta once
+      const FXP = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'kinds'], { encoding: 'utf8' }));
+      const evP = (i, dt, e, p, v = 'info', d) => ({ t: nowS - dt, s: 'runner', v, e, c: 'task-' + (100 + i), k: 100 + i, p, ...(d ? { d } : {}) });
+      FXP.events = [evP(1, 600, 'worker_up', 'alpha'), evP(2, 700, 'worker_up', 'beta'), evP(3, 300, 'work_merged', 'alpha'), evP(4, 1300, 'work_merged', 'alpha'), evP(5, 2500, 'work_merged', 'beta'), evP(6, 900, 'test_result', 'beta', 'warn', 'result=fail'), evP(7, 1500, 'worker_up', undefined)];      // the last one has no project
+      FXP.store = { ...FXP.store, n: FXP.events.length, routine_from: nowS - 2500 }; FXP.forecast.items.forEach((x, i) => { x.j = pOf(i); });
+      await fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: FXP }) });
+      D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); freshAt();
+      const goP = async (id, pj) => { await np.goto(BASE + '/console' + (pj ? '?p=' + pj : '') + (id === 'home' ? '' : '#/' + id)); await np.waitForSelector('#app[data-screen="' + id + '"]'); await np.waitForSelector('#pj button'); if (['today', 'journal'].includes(id)) await np.waitForFunction(() => !/טוען/.test(document.querySelector('#app').innerText)); await np.waitForTimeout(120); };
+      const nums = () => np.$$eval('.tile', e => Object.fromEntries(e.map(x => [x.dataset.k, x.querySelector('.num').innerText.trim()])));
+      // the switcher row: the same on every screen, one row, 'הכול' first
+      const SC = ['home', 'open', 'done', 'work', 'today', 'health', 'journal', 'ctl', 'projects'], WHO = ['', ...PJ];
+      const EXP = {      // what each project must show on each screen (the fixture above)
+        open: { '': 'pa1,pa2,pb1', alpha: 'pa1,pa2', beta: 'pb1', gamma: '' }, done: { '': 2, alpha: 2, beta: 0, gamma: 0 }, today: { '': 3, alpha: 2, beta: 1, gamma: 0 }, health: { '': 3, alpha: 2, beta: 3, gamma: 2 },
+        journal: { '': 7 + D1.db.prepare('SELECT COUNT(*) AS n FROM journal_adds').get().n, alpha: 4 + D1.db.prepare('SELECT COUNT(*) AS n FROM journal_adds').get().n, beta: 3, gamma: 0 }, projects: { '': '3|1', alpha: '1|1', beta: '1|0', gamma: '1|0' }, work: { '': '2|7|3|5|2', alpha: '1|4|2|3|1', beta: '1|3|1|2|1', gamma: '' } };
+      const rule = async (id, pj) => {
+        const lab = await np.$$eval('#pj button', e => e.map(x => x.innerText.trim() + ':' + x.getAttribute('aria-pressed')));
+        const want = ['הכול', ...PJ].map(x => x + ':' + ((x === 'הכול' ? '' : x) === pj)).join();
+        if ((await np.locator('#pj .seg').count()) !== 1 || lab.join() !== want) return 'the switcher row is wrong: ' + lab.join();
+        if ((await np.evaluate(() => new URLSearchParams(location.search).get('p') || '')) !== pj) return 'the choice is not in the address';
+        const t = await vis(), e = EXP[id] && EXP[id][pj];
+        if (id === 'home') { const n = await nums(), b = BP[pj] || null;
+          const want = pj ? { needs_you: String(b.needs_you), workers: String(b.working), can_start: String(b.can_start), done_today: String(b.done_today) } : { needs_you: '5', workers: '2 מתוך 3', can_start: '7', done_today: '9' };
+          for (const k in want) if (n[k] !== want[k]) return 'tile ' + k + ' says ' + n[k] + ', must be ' + want[k]; }
+        if (id === 'open') { const k = (await np.$$eval('.q', x => x.map(y => y.dataset.k))).sort().join(); if (k !== e) return 'cards ' + k + ', must be ' + e; }
+        if (id === 'done') { if ((await np.locator('.row .ans').count()) !== e) return (await np.locator('.row .ans').count()) + ' answered rows, must be ' + e; }
+        if (id === 'today') { if ((await np.locator('.mrow').count()) !== e) return (await np.locator('.mrow').count()) + ' merges, must be ' + e + ' [' + t.slice(0, 160).replace(/\n/g, ' ') + ']'; }
+        if (id === 'health') { if ((await np.locator('.hr').count()) !== e) return (await np.locator('.hr').count()) + ' check rows, must be ' + e; }
+        if (id === 'journal') { const c = await np.locator('#jcount').innerText(); if (!c.startsWith(e + ' מתוך')) return 'the diary says "' + c + '", must start with ' + e; if (!(await np.locator('#tl').count())) return 'no timeline'; }
+        if (id === 'work') { if (e === '') { if (!(await np.locator('#pempty').count())) return 'no empty line'; } else { const w = (await np.$$eval('.bar5 button', x => x.map(y => y.innerText.trim()))).join('|'); if (w !== e) return 'the five parts say ' + w + ', must be ' + e; } }
+        if (id === 'projects') { const w = (await np.locator('.pjrow').count()) + '|' + (await np.locator('.prrow').count()); if (w !== e) return 'project rows | PR rows say ' + w + ', must be ' + e; if (!!pj !== (await np.locator('#pshared').count() === 1)) return 'the note that usage and credit are shared is missing or shown with no project'; if (!(await np.locator('#usage').count()) || !(await np.locator('#credit').count())) return 'usage or credit missing'; }
+        if (id === 'ctl' && (!!pj !== (await np.locator('#pctl').count() === 1))) return 'the control screen must say that the commands are for every project';
+        if (/[?&]p=/.test(await np.evaluate(() => location.hash))) return 'the choice is in the fragment';
+        return true; };
+      const pairs = SC.flatMap(id => WHO.map(pj => id + '@' + (pj || 'הכול')));
+      const w = await walkScreens(pairs, async x => { const [id, pj] = x.split('@'); await goP(id, pj === 'הכול' ? '' : pj); }, async x => { const [id, pj] = x.split('@'); return rule(id, pj === 'הכול' ? '' : pj); });
+      res.push(walkLine('#3734 the project switcher and the project filter hold on every screen (and for every project)', w));
+      // "all" is the sum of the projects (home tiles of the four countable numbers), read from the real home of each choice
+      { const all = {}, sum = { needs_you: 0, workers: 0, can_start: 0, done_today: 0 };
+        await goP('home', ''); Object.assign(all, await nums());
+        for (const pj of PJ) { await goP('home', pj); const n = await nums(); for (const k in sum) sum[k] += Number(n[k]); }
+        ok('#3734 the numbers of "הכול" equal the sum of the projects: waiting for you (the inspector\'s 5 cards, while the console holds 3), workers, can start, done today', Number(all.needs_you) === sum.needs_you && sum.needs_you === 5 && parseInt(all.workers) === sum.workers && Number(all.can_start) === sum.can_start && Number(all.done_today) === sum.done_today, JSON.stringify([all, sum]));
+        const bpw = PNOW.work.parts; ok('#3734 the work parts of "הכול" are the sum of the per-project parts too (blocked, parked, waits for you)', ['blocked', 'parked', 'waits_for_you'].every(k => bpw[k].n === PJ.reduce((a, pj) => a + BP[pj][k], 0))); }
+      { const seen = {}; for (const pj of ['', 'alpha', 'beta']) { await goP('health', pj); seen[pj] = /עדכון בלי פרויקט/.test(await np.locator('#app').innerText()); }
+        ok('#3734 a notice with no registry project sits under the default project (and under "הכול"), not under the other', seen[''] && seen.alpha && !seen.beta, JSON.stringify(seen)); }
+      // a project with nothing open: the grey line "אין כלום פתוח" on the home, the cards and the work screen, never an empty screen
+      for (const id of ['home', 'open', 'work']) { await goP(id, 'gamma');
+        const g = await np.evaluate(() => { const e = document.querySelector('#pempty'); return e ? { t: e.innerText.trim(), c: getComputedStyle(e).color, m: getComputedStyle(document.querySelector('.sm:not(#pempty)') || e).color } : null; });
+        ok('#3734 ' + id + ': a project with nothing open says "אין כלום פתוח" in grey (not an empty screen)', !!g && g.t === 'אין כלום פתוח' && g.c === (await np.evaluate(() => { const x = document.createElement('p'); x.className = 'sm'; document.body.appendChild(x); const c = getComputedStyle(x).color; x.remove(); return c; })), JSON.stringify(g)); }
+      await goP('home', 'alpha'); await snapN('project-home');
+ok('#3734 a project that has something open does not show the empty line', (await np.locator('#pempty').count()) === 0);
+      // the choice lives in the address: a tap changes it, a reload keeps it, a tile opens its screen with the same choice, "הכול" removes it, and the old dropdown is gone
+      await goP('home', ''); await np.locator('#pj button[data-p=beta]').click(); await np.waitForSelector('#pj button[data-p=beta][aria-pressed=true]');
+      ok('#3734 a tap on a project puts it in the address (?p=beta) and reloading keeps it', (await np.evaluate(() => location.search)) === '?p=beta' && (await (async () => { await np.reload(); await np.waitForSelector('#pj button[data-p=beta][aria-pressed=true]'); return true; })()));
+      await np.locator('.tile[data-k=workers] .go').click(); await np.waitForSelector('#app[data-screen="work"]');
+      ok('#3734 a tile opens its screen with the same project (still ?p=beta), the work screen shows only that project', (await np.evaluate(() => location.search)) === '?p=beta' && /עובד של בטא/.test(await vis()) && !/עובד של אלפא/.test(await vis()));
+      await np.locator('button.back').click(); await np.waitForSelector('#app[data-screen="home"]');
+      ok('#3734 back from a screen keeps the project', (await np.evaluate(() => location.search)) === '?p=beta' && (await np.locator('#pj button[data-p=beta][aria-pressed=true]').count()) === 1);
+      await np.locator('#pj button[data-p=""]').click(); await np.waitForSelector('#pj button[data-p=""][aria-pressed=true]');
+      ok('#3734 "הכול" takes the project out of the address; there is no project dropdown any more', (await np.evaluate(() => location.search)) === '' && (await np.locator('select#pf').count()) === 0);
+      // the diary and the timeline: the merged band follows the project (its own events only); the worker bands are not split by project, so they say unknown, never the other project's numbers
+      { const bandMerges = async pj => { await goP('journal', pj); return np.locator('#tl circle.mg').count(); };
+        const bk = t => Math.floor((nowS - t) / 900), want = pj => new Set([['alpha', 300], ['alpha', 1300], ['beta', 2500]].filter(([p]) => !pj || p === pj).map(([, d]) => bk(d))).size;
+        /* with no project the page draws the journal's own buckets (the fixture has no merge in them), with a project it counts that project's events */
+        const a = await bandMerges('alpha'), b2 = await bandMerges('beta'), all2 = await bandMerges('');
+        ok('#3734 the timeline follows the project: its merged band shows only that project\'s merges', a === want('alpha') && b2 === want('beta') && all2 === 0, JSON.stringify([a, b2, all2, want('alpha'), want('beta')]));
+        await goP('journal', 'alpha'); await np.locator('#tl rect.hit').last().click();
+        ok('#3734 with a project chosen the timeline card says the worker numbers are unknown (they are not split by project)', /לא ידוע/.test(await np.locator('#tlcard').innerText()), await np.locator('#tlcard').innerText()); }
+      ok('#3734 the sign-in screen has no switcher row', await (async () => { sessOff(); await np.goto(BASE + '/console'); await np.waitForSelector('#gin'); const n = await np.locator('#pj button').count(); await sessOn(ctx); return n === 0; })());
+    }
     ok('#880 no page error', nerrs.length === 0, nerrs.join('|')); await np.close(); }
   // #3726: an open to-do step older than 7 days says "ישן" in the open list; a newer one does not
   { const ins = (key, ageMs) => D1.db.prepare("INSERT INTO todos(key,project,repo,issue,kind,title_he,steps_he,\"check\",status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)").run(key, 'game', 'test-owner/test-repo', null, 'step', 'צעד ' + key, '[]', '', 'open', Date.now() - skew - ageMs);
