@@ -415,6 +415,8 @@ DAY_ = 86400
 table("T3", lambda x: {**base, "cache": slope(x)}, [(-1, "g"), (0, "g"), (1, "y"), (5, "y"), (6, "r")], [base])
 burst = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - 2 * DAY_ + 100)) for _ in range(120)], "closed": []}   # #1730: ONE day of 120 filings, nothing else
 assert val("T3", {**base, "cache": burst}) == (0.0, "g"), "a one-day burst of filings is not a trend (the largest daily jump is left out)"
+two = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - d * DAY_ + 100)) for d in (5, 2) for _ in range(120)], "closed": []}   # #1730: TWO burst days (10 and 12 Dec), nothing else
+assert val("T3", {**base, "cache": two}) == (0.0, "g"), "two burst days are not a trend either (the middle daily change decides)"
 assert val("T3", {**base, "cache": slope(20)})[1] == "r", "a steady rise is still red"
 assert val("T3", {**base, "cache": slope(5)})[0] == 5.0 and val("T3", {**base, "cache": slope(-1)})[0] == -1.0
 table("Q2", lambda x: {**base, "runs": prs(x, 20 - x)}, [(3, "g"), (4, "y"), (6, "y"), (7, "r")], [base, {**base, "runs": prs(1, 3)}])
