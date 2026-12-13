@@ -1,6 +1,6 @@
 """#3928: the merge-OK sweep reads ALL open issues (no 200 cap, #3874), so a PR whose issue is older than the newest 200 still gets its labels.
 Run: python3 tools/runner/test_3928_sweep_issue_read.py"""
-import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import inspect, re, sys
 sys.argv.append("--dry-run")
 import watchdog as W
