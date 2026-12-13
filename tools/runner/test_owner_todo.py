@@ -54,7 +54,7 @@ assert T.run_check("main-has:CLAUDE.md=", "o/a", ctx(mh("x"))) is False
 import json as _json
 _seed = {i["slug"]: i for i in _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "owner_todo_seed.json"), encoding="utf-8"))}
 _i = _seed["claude-md-owner-merge-3295"]
-assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "3295_owner_load.py" in _i["steps_he"][0] and "--check" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
+assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "owner_run.py --only 3295" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
 assert T.run_check(_i["check"], "o/a", ctx(mh("rule ... (#3295)"))) is True and T.run_check(_i["check"], "o/a", ctx(mh("old rule"))) is False
 _a = _seed["console-answer-key-3589"]; assert _a["issue"] == 3589 and _a["check"] == "pages-secret:CONSOLE_ANSWER_KEY" and len(_a["steps_he"]) <= 3
 # #3969: factory-key-shown = the marker the key script writes; the first factory-read-key card (game-site check) is retired, so it closes without a key being looked for
@@ -66,6 +66,13 @@ assert T.run_check("factory-key-shown", "o/a", ctx()) is True
 _pl.HOME = _old
 assert "pages-secret:FACTORY_READ_KEY" in T.RETIRED and T.run_check("pages-secret:FACTORY_READ_KEY", "o/a", ctx()) is True
 assert _seed["factory-read-key-3969"]["check"] == "factory-key-shown" and "factory-read-key" not in _seed
+# #3972: a card for a pending owner script holds ONE ready command (never "--check then without"), and the id is a registered one
+_reg = _json.load(open(Path(__file__).resolve().parents[1] / "owner_scripts" / "registry.json", encoding="utf-8"))["scripts"]
+_pending = [e for e in _reg if e["status"] == "pending"]
+for _s in _seed.values():
+    _txt = " ".join(_s["steps_he"])
+    for _id in re.findall(r"owner_run\.py --only (\S+)", _txt): assert any(e["id"] == _id for e in _reg), (_s["slug"], _id)
+    assert not any(e["file"] in _txt for e in _pending), (_s["slug"], "name the ONE command (owner_run.py --only <id>), not the script file")
 # #1837: local-config = the PC's main checkout has config.local.toml and a clean config.toml (real git, temp repo)
 import subprocess
 lc = Path(tempfile.mkdtemp(prefix="lc-")); (lc / "tools" / "runner").mkdir(parents=True)
@@ -133,7 +140,7 @@ _lp["ans"] = (503, ""); assert T.run_check("console-login", "o/a", ctx()) is Fal
 _lp["ans"] = (302, "https://evil.test/"); assert T.run_check("console-login", "o/a", ctx()) is False, "a redirect somewhere else is not Google"
 _lp["ans"] = (0, ""); assert T.run_check("console-login", "o/a", ctx()) is None, "no answer: unknown, stays open"
 T.CM.CONF = _CM_conf2
-_i = _seed["console-login-3732"]; assert _i["issue"] == 3732 and _i["check"] == "console-login" and "3732_console_login.py" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3, "the owner to-do card: the script is its step, at most three steps, a done check"
+_i = _seed["console-login-3732"]; assert _i["issue"] == 3732 and _i["check"] == "console-login" and "owner_run.py --only 3732" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3, "the owner to-do card: the script is its step, at most three steps, a done check"
 # #2635: cf-read-token = the file cf_read.token in the private folder holds a token (fake value)
 _cf = Path(tempfile.mkdtemp(prefix="cf-")); _PL.HOME = _cf
 assert T.run_check("cf-read-token", "o/a", ctx()) is False, "no file: missing"
@@ -160,6 +167,7 @@ class Fake:
             if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
             s.rows[body["key"]] = dict(body, status=body.get("status", "open"), created_at=body.get("created_at", NOW * 1000)); return 200, {"ok": True}
         if p == "/todo-done":
+            if body["done_by"] not in ("check", "owner", "agent"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
             r = s.rows[body["key"]]; r.update(status=body["status"], done_by=body["done_by"]); return 200, {"ok": True}
         if p == "/todos": return 200, {"todos": [r for r in s.rows.values() if "all" in url or "full" in url or r["status"] == "open"]}
         if p == "/notices": return 200, {"notices": s.notices}
@@ -207,7 +215,7 @@ assert T.tick(now=NOW + 60, send=sent.append, ctx=ctx(G), c=C) is False and sent
 rt = T.build("infra", "o/i", 3303, "לכבות את דף השאלות", "x", "ask-page-off"); T.push(C, rt); sent.clear()
 assert T.run_check("ask-page-off", "o/i", ctx(G)) is True
 T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C)
-assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "retired" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
+assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "agent" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
 assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no longer makes the card"
 # a new item after the first pass raises ONE count ping
 T.push(C, T.build("data", "o/d", 4, "ארבע", "", "")); sent.clear()
@@ -294,6 +302,28 @@ try:
 finally:
     os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
 
+# ---- a to-do the owner did goes away by itself: the new checks, the seed reaching an open card, the chat's "done" ----
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": True})})) is True
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": False})})) is False
+assert T.run_check("repo-frozen:old", "o/i", ctx()) is None
+og = Path(tempfile.mkdtemp(prefix="og-")); subprocess.run(["git", "init", "-q"], cwd=og, check=True)
+octx = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={}, main=og)
+assert T.run_check("origin:new-repo", "o/i", octx) is None, "no origin yet: unknown"
+subprocess.run(["git", "remote", "add", "origin", "https://example.invalid/o/old-repo.git"], cwd=og, check=True)
+assert T.run_check("origin:new-repo", "o/i", octx) is False
+subprocess.run(["git", "remote", "set-url", "origin", "git@example.invalid:o/new-repo.git"], cwd=og, check=True)
+assert T.run_check("origin:new-repo", "o/i", octx) is True
+import io, contextlib, credit_review as CR
+fk.rows.clear(); it = T.build("infra", "o/i", 3447, "סבב הקרדיט נעצר", "x", "", "step", "credit-stop-credit"); T.push(C, it)
+assert T.close(C, it, "credit_review") and fk.rows[it["key"]]["status"] == "done", "the credit card closes when the round runs again"
+T.push(C, T.build("infra", "o/i", 1, "להדביק", "x", "", "step", "paste-it")); k = T.make_key("infra", "o/i", "paste-it")
+_conf = CM.conf; CM.conf = lambda: C
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    assert T.main(["done", "no-such"]) == 1 and T.main(["done", "paste-it"]) == 0
+CM.conf = _conf
+assert fk.rows[k]["status"] == "done" and fk.rows[k]["done_by"] == "owner"
+T._save({})
+
 T.SEED = REAL_SEED
 # ---- seed: idempotent; already-done items are seeded as done ----
 fk.rows.clear(); T._save({})
@@ -309,6 +339,10 @@ assert len(fk.rows) == total
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+# ---- #3972: an OPEN card whose seed text changed gets the new text; a done one is left alone ----
+_open = next(r for r in fk.rows.values() if r["status"] == "open"); _done = next(r for r in fk.rows.values() if r["status"] == "done")
+_want = list(_open["steps_he"]); _open["steps_he"] = ["old step"]; _done["steps_he"] = ["old done step"]
+assert T.seed(C, x)["failed"] == 0 and _open["steps_he"] == _want and _done["steps_he"] == ["old done step"], (_open, _done)
 # ---- #1586: console-push-keys: the secret only skips the ask (no auto-close, the owner confirms the live phone notification) ----
 pk = [x for x in json.loads(T.SEED.read_text(encoding="utf-8")) if x["slug"] == "console-push-keys"][0]
 assert pk["check"] == "" and pk["skip_if"] == "pages-secret:VAPID_PRIVATE_KEY" and len(pk["steps_he"]) == 3 and "python3" not in pk["steps_he"][0]

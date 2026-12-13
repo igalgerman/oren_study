@@ -4,7 +4,7 @@ in the worker suite (tools/console/tests/api.test.js, 'factory api #3445'); here
  (1) the D1 budget has an entry for the read and it covers the worst case of the route's own LIMITs, once a minute;
  (2) the key is only compared in the worker; no factory code reads, writes or names it (the owner script and the docs are not factory code);
  (3) the how-to note for Roy exists: the URL, the header, the filters, a harmless sample, what it never shows, how it is revoked;
- (4) the owner script that makes the key: registered, one owner to-do item whose first step is ONE ready command (git pull and the plain run) and a done check; it has --check, a backup, an undo and refuses unknown flags;
+ (4) the owner script that makes the key: registered, one owner to-do item whose first step is the ONE command (owner_run.py --only 3445, #3972) and a done check; it has --check, a backup, an undo and refuses unknown flags;
  (5) the pushed 'now' row carries what Roy asked for (lane and PR of every worker, allowed), and the journal push covers 48 h.
 Run: python3 tools/runner/test_factory_read.py"""
 import os, tempfile
@@ -67,8 +67,8 @@ seed = seed["items"] if isinstance(seed, dict) and "items" in seed else seed
 t = [x for x in seed if x.get("issue") == 3445]
 assert len(t) == 1 and t[0]["check"] == "factory-key-shown" and t[0]["slug"] == "factory-read-key-3969" and t[0]["kind"] == "step" and len(t[0]["steps_he"]) <= 3, t
 assert all(len(s) <= 200 for s in t[0]["steps_he"]) and "sw-factory.pages.dev" in " ".join(t[0]["steps_he"]), "the console refuses a longer step"
-assert re.search(r"git pull && \S+python\.exe tools/owner_scripts/3445_factory_read_key\.py$", t[0]["steps_he"][0]), "first step is ONE ready command: git pull and the plain run (owner rule 13 Dec)"
-assert len(t[0]["steps_he"]) == 2 and "--check" not in " ".join(t[0]["steps_he"]) and "--revoke" in t[0]["steps_he"][1], "agents run --check, not the owner; the undo is named"
+assert "owner_run.py --only 3445" in t[0]["steps_he"][0] and "--revoke" in " ".join(t[0]["steps_he"]), "first step is the ONE command (#3972), the undo is named"
+assert not any(x in " ".join(t[0]["steps_he"]) for x in ("&&", "--check")), "PowerShell 5.1 rejects a double ampersand; the runner does the check itself"
 assert not re.search(r"fk_[A-Za-z0-9_-]{20,}", json.dumps(t, ensure_ascii=False)), "no key in the to-do item"
 
 # ---- 5. the pushed rows carry what Roy asked for
