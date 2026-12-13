@@ -23,18 +23,21 @@ const live = async p => {
   return { status: r.status, body: await r.text(), type: r.headers.get('content-type') || 'application/json' };
 };
 
-// the day: built by preview.py --data from the local runner files + the live open to-do steps, at most once a minute
-let dayAt = 0, dayRun = null;
+// the day and what waits: built by preview.py --data from the local runner files + the live open to-do steps and cards, at most once a minute
+let dayAt = 0, dayRun = null, waits = {};
 const buildDay = async () => {
-  let rows = null;
+  let rows = null, cards = [];
   try { const r = await live('/api/console/todos?state=open'); if (r.status === 200) rows = JSON.parse(r.body).todos; } catch (e) { /* unknown, said so on the page */ }
+  try { const r = await live('/api/console/questions?state=open'); if (r.status === 200) cards = JSON.parse(r.body).questions.map(q => q.key); } catch (e) { /* no card waits then */ }
   const out = await new Promise((ok, bad) => {
     const p = spawn(process.env.PREVIEW_PYTHON, [process.env.PREVIEW_DATA, '--data'], { env: process.env, stdio: ['pipe', 'pipe', 'inherit'] });
     const chunks = []; p.stdout.on('data', c => chunks.push(c)); p.on('error', bad);
     p.on('close', code => code === 0 ? ok(Buffer.concat(chunks).toString('utf8')) : bad(new Error('day build ended with ' + code)));
-    p.stdin.end(JSON.stringify(rows));
+    p.stdin.end(JSON.stringify({ todos: rows, cards }));
   });
-  const r = await call('/api/console/state', { method: 'POST', headers: { 'content-type': 'application/json', 'x-console-key': env.CONSOLE_PUSH_KEY }, body: out });
+  const built = JSON.parse(out);
+  waits = built.waits;
+  const r = await call('/api/console/state', { method: 'POST', headers: { 'content-type': 'application/json', 'x-console-key': env.CONSOLE_PUSH_KEY }, body: JSON.stringify(built.day) });
   if (r.status !== 200) throw new Error('the worker refused the day state: ' + r.status);
 };
 const freshDay = () => {
@@ -59,7 +62,14 @@ http.createServer(async (req, res) => {
         return send(res, r.status, 'application/json', await r.text());
       }
       if (u.pathname.startsWith('/api/console/auth/')) return send(res, 503, 'application/json', '{"error":"preview: read only"}');
+      const list = { '/api/console/questions': 'questions', '/api/console/todos': 'todos' }[u.pathname];
+      if (list) { const p = freshDay(); if (!dayAt) await p; }      // only the first build is waited for (about 10 s); later ones run behind the page
       const r = await live(u.pathname + u.search);
+      if (list && r.status === 200) {      // a row the live console does not mark yet gets the wait computed here
+        const j = JSON.parse(r.body);
+        for (const x of j[list] || []) if (!x.wait && waits[x.repo + '|' + x.key]) x.wait = waits[x.repo + '|' + x.key];
+        r.body = JSON.stringify(j);
+      }
       return send(res, r.status, r.type, r.body);
     }
     const r = await call(u.pathname + u.search, {});

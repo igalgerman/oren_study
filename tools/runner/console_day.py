@@ -29,6 +29,30 @@ def _text(t, n): return _cut(SC.scrub(BD._clean(t, n)), n)
 def _num(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 def _midnight(now): return BD._midnight(now)
 
+# ---------- the project of a row (#3734) ----------
+class Projects:
+    """The console's switcher follows the day too: a row says its project by the board's own rules (the registry names); '' without a registry."""
+    def __init__(self, gh):
+        try: self.reg = B._registry()
+        except Exception: self.reg = None
+        self.names = B._project_names(self.reg) if self.reg else []
+        self.by = B._by_number(gh) if gh else {}
+        self.prs = {p.get("number"): p for p in (gh or {}).get("prs") or [] if isinstance(p, dict)}
+    def issue(self, n):
+        if not self.names: return ""
+        return B._side(self.reg, B._names(self.by[n])) if n in self.by else self.names[0]
+    def pr(self, n):
+        if not self.names: return ""
+        return B._pr_project(self.prs[n], self.by, self.reg) if n in self.prs else self.names[0]
+    def game(self):
+        return (B._game_project(self.reg) if self.reg else None) or (self.names[0] if self.names else "")
+
+def _count(rows):
+    out = {}
+    for r in rows:
+        if r.get("p"): out[r["p"]] = out.get(r["p"], 0) + 1
+    return out
+
 # ---------- the last 24 hours ----------
 def _sample(e):
     d = e.get("detail") or {}
@@ -55,7 +79,7 @@ def _deploys(gh):
             if str(x.get("state") or "").upper() == "SUCCESS" and t is not None: out.append((t, str(c.get("oid") or "")[:7]))
     return sorted(out)
 
-def merged_rows(merged, events, gh):
+def merged_rows(merged, events, gh, proj=None):
     """The merges of the board's own done-today count (board.build(cap=...)["merged_list"]: (PR key, time)) -> [(time, {n, pr, g, t})], oldest first.
     n = the issue the PR closes, else the PR number (pr True); g = the game repo (only when its PR is in the cache)."""
     titles = {i["number"]: str(i.get("title") or "") for k in ("closed", "open") for i in (gh or {}).get(k) or [] if isinstance(i, dict) and isinstance(i.get("number"), int)}
@@ -69,10 +93,11 @@ def merged_rows(merged, events, gh):
         pr = key[1] if game else key
         ref = next((BD._int(x.get("number")) for x in p.get("closingIssuesReferences") or [] if isinstance(x, dict)), None) or (None if game else task.get(pr))
         title = ("" if game else titles.get(ref) or "") or str(p.get("title") or "")
-        out.append((t, {"n": ref or pr, "pr": not ref, "g": game, "t": _text(title, 70)}))
+        side = "" if proj is None else proj.game() if game else proj.pr(pr)
+        out.append((t, {"n": ref or pr, "pr": not ref, "g": game, "t": _text(title, 70), "p": side}))
     return sorted(out, key=lambda x: x[0])
 
-def hours(events, gh, texts, todos, now, open_keys=frozenset(), off=(), merged=None):
+def hours(events, gh, texts, todos, now, open_keys=frozenset(), off=(), merged=None, proj=None):
     """-> (hours newest first, below today, summary of today). events = the journal of the last 24 h; None (no journal) -> (None, None, None)."""
     if events is None: return None, None, None
     cur = now - now % 3600                                                               # whole-hour offsets only (Israel is UTC+2 / +3)
@@ -90,7 +115,7 @@ def hours(events, gh, texts, todos, now, open_keys=frozenset(), off=(), merged=N
             if not (n or pr) or (n or pr) in seen: continue
             seen.add(n or pr)
             title = titles.get(n) or str((prs.get(pr) or {}).get("title") or "")
-            add(t, {"k": "done", "n": n or pr, "pr": not n, "t": _text(title, 70)})
+            add(t, {"k": "done", "n": n or pr, "pr": not n, "t": _text(title, 70), "p": "" if proj is None else proj.issue(n) if n else proj.pr(pr)})
         elif ev == "owner_answer" and d.get("key") or ev == "owner_question" and d.get("key") in open_keys:   # "waiting for you" = still open
             add(t, {"k": "ans" if ev == "owner_answer" else "wait", "src": "q", "key": _cut(d["key"], 80), "t": _text(texts.get(d["key"]) or "", 120)})
     for r in todos or []:
@@ -101,7 +126,7 @@ def hours(events, gh, texts, todos, now, open_keys=frozenset(), off=(), merged=N
         at = BD._iso(p.get("mergedAt"))
         if at is None or at < first - 3600 or not _game(p): continue
         live = next(((t, sha) for t, sha in deploys if t >= at), None)
-        if live: add(live[0], {"k": "live", "t": _text(p.get("title"), 80), "sha": live[1], "url": _cut(p.get("url"), 120)})
+        if live: add(live[0], {"k": "live", "t": _text(p.get("title"), 80), "sha": live[1], "url": _cut(p.get("url"), 120), "p": "" if proj is None else proj.game()})
     samples = [_sample(e) for e in events if e.get("event") == "sample"]
     midnight = _midnight(now)
     out, below = [], {"min": 0, "hours": 0}
@@ -120,7 +145,8 @@ def hours(events, gh, texts, todos, now, open_keys=frozenset(), off=(), merged=N
         done = [e for e in evs if e["k"] == "done"]
         rest = probs + [e for e in evs if e["k"] != "done"][:10]
         if done:
-            rest.append({"k": "done", "items": [{"n": e["n"], "pr": e["pr"], "t": e["t"], **({"g": True} if e.get("g") else {})} for e in done[::-1][:DONE_PER_HOUR]], "more": max(0, len(done) - DONE_PER_HOUR)})
+            rest.append({"k": "done", "items": [{"n": e["n"], "pr": e["pr"], "t": e["t"], **({"g": True} if e.get("g") else {}), **({"p": e["p"]} if e.get("p") else {})} for e in done[::-1][:DONE_PER_HOUR]],
+                         "more": max(0, len(done) - DONE_PER_HOUR), "by": _count(done)})
         out.append({"t": h0, "run": w["run"], "sug": w["sug"], "below": w["below_min"], "gap": w["gap_min"], "ev": rest})
         if h0 >= midnight:
             if w["below_min"]: below["min"] += w["below_min"]; below["hours"] += 1
@@ -203,10 +229,26 @@ def top_priority(work):
     items = ((work or {}).get("parts") or {}).get("can_start", {}).get("items")
     return None if items is None else sum(1 for x in items if x.get("p") in ("P0", "P1"))
 
-def areas(b, ledger, full, running, since, now):
-    """The sub-project rows (mission.area_rows, via board.build): the counts, done since midnight, and the first items with what each waits for."""
+def areas(b, ledger, full, running, since, now, gh=None, proj=None):
+    """The sub-project rows of all, and the same rows for each project of the switcher (by_project): counted by mission.area_rows over that project's issues only."""
     a = b.get("areas")
     if not a: return None
+    out = _area_block(a, ledger, full, running, since, now)
+    if proj is None or not proj.names or not ledger or not isinstance((gh or {}).get("open"), list): return out
+    import mission
+    known = mission.areas()
+    part_of = {x["n"]: k for k, p in ((full or {}).get("parts") or {}).items() for x in p["items"]}
+    goals = {r["key"]: r.get("goal") for r in a["rows"]}
+    out["by_project"] = {}
+    for name in proj.names:
+        mine = {**ledger, "closed": {n: v for n, v in (ledger.get("closed") or {}).items() if proj.issue(int(n)) == name}}
+        open_ = [i for i in gh["open"] if isinstance(i, dict) and proj.issue(i.get("number")) == name]
+        block = mission.area_rows({**gh, "open": open_}, part_of, mine, now, known, goals)
+        out["by_project"][name] = _area_block(block, mine, full, running, since, now)
+    return out
+
+def _area_block(a, ledger, full, running, since, now):
+    """One table: the counts, done since midnight, and the first items with what each waits for."""
     why = {x["n"]: x["why"] for p in ((full or {}).get("parts") or {}).values() for x in p["items"]}
     step = {r.get("n"): str(r.get("state") or "") for r in running or [] if isinstance(r, dict)}
     midnight = _midnight(now)
@@ -256,19 +298,20 @@ def build(runs, now, b, gh, todos=None, ledger=None):
     texts = {k: str((v or {}).get("text") or "") for k, v in (BD._raw(runs, "owner_q.json").get("texts") or {}).items() if isinstance(v, dict)}
     open_keys = {q.get("key") for q in b.get("owner_qs") or [] if isinstance(q, dict) and q.get("key")}
     off = part("pc_off", lambda: [(a, z) for a, z in __import__("pc_down").load(runs)]) or []
-    merged = part("merged", lambda: None if b.get("merged_list") is None else merged_rows(b["merged_list"], events, gh))
-    hs = part("hours", lambda: hours(events, gh, texts, todos, now, open_keys, off, merged)) or (None, None, None)
+    proj = part("projects", lambda: Projects(gh))
+    merged = part("merged", lambda: None if b.get("merged_list") is None else merged_rows(b["merged_list"], events, gh, proj))
+    hs = part("hours", lambda: hours(events, gh, texts, todos, now, open_keys, off, merged, proj)) or (None, None, None)
     full = b.get("work")
     midnight = BD._midnight(now)
     done = None if merged is None else [{**row, "at": int(t)} for t, row in reversed(merged) if midnight <= t <= now]
     since = part("run_since", lambda: run_since(events, b.get("running"))) or {}
     return {"v": 1, "at": int(now), "repo_url": _cut(b.get("repo_url"), 120), "site": part("site", lambda: __import__("live_check").LIVE_URL), "hours": hs[0], "below": hs[1], "sum": hs[2],
             "workers": part("workers", lambda: workers(events, b, now)), "since": since,
-            "today": None if done is None else {"rows": done[:TODAY_MAX], "more": max(0, len(done) - TODAY_MAX)},
+            "today": None if done is None else {"rows": done[:TODAY_MAX], "more": max(0, len(done) - TODAY_MAX), "by": _count(done)},
             "game_url": part("game_url", lambda: game_url(gh)),
             "health": part("health", lambda: health(b, runs, now)) or {}, "todo": part("todo", lambda: steps(todos, gh, b.get("repo_url"), now)),
             "parts": part("parts", lambda: parts(full)), "p1": part("p1", lambda: top_priority(full)),
-            "areas": part("areas", lambda: areas(b, ledger, full, b.get("running"), since, now)), "credit": part("credit", lambda: credit(b)), "week": part("week", lambda: week(b, runs))}
+            "areas": part("areas", lambda: areas(b, ledger, full, b.get("running"), since, now, gh, proj)), "credit": part("credit", lambda: credit(b)), "week": part("week", lambda: week(b, runs))}
 
 def game_url(gh):
     u = next((str(p.get("url") or "") for p in ((gh or {}).get("game") or {}).get("prs") or [] if isinstance(p, dict) and "/pull/" in str(p.get("url") or "")), "")
@@ -280,6 +323,9 @@ def payload(repo, state):
     """-> {"project", "repo", "state"}, cut to MAX_BYTES: the sub-project items go first, then the part rows, then the done titles of the older hours."""
     s = json.loads(json.dumps(state))
     def cuts():
+        for block in ((s.get("areas") or {}).get("by_project") or {}).values():          # the per-project copies lose their items first
+            for r in block.get("rows") or []:
+                while r["items"]: yield lambda r=r: r["items"].pop()
         for r in ((s.get("areas") or {}).get("rows") or []):
             while r["items"]: yield lambda r=r: r["items"].pop()
         t = s.get("today") or {}

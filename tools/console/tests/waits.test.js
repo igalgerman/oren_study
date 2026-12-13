@@ -35,6 +35,7 @@ function fakeD1() {
   const codes = []; for (const b of bad) codes.push((await call('/api/console/waits', 'pk', b)).status);
   ok('waits: a bad shape, a text over 200, an empty on / when, a bad key or repo and 301 rows are 400, and nothing is written', codes.every(c => c === 400) && stored().length === 1 && stored()[0].key === 'a', codes.join());
   ok('waits: 300 rows with texts of 200 characters are accepted', (await waits(Array.from({ length: 300 }, (_, i) => W('k' + i, 'x'.repeat(200), 'y'.repeat(200))))).status === 200 && stored().length === 300);
+  ok('waits: the 200 limit counts characters, as the sender cuts them (200 emoji pass, 201 do not)', (await waits([W('e', '\u{1F6E0}'.repeat(200), 'y')])).status === 200 && (await waits([W('e', '\u{1F6E0}'.repeat(201), 'y')])).status === 400);
   // ---- replace
   ok('waits: a new set REPLACES the old one', (await waits([W('b'), W('c')])).status === 200 && stored().map(r => r.key).join() === 'b,c');
   ok('waits: the same set again writes nothing', (await json('/api/console/waits', 'pk', { waits: [W('c'), W('b')] })).changed === false && (await json('/api/console/waits', 'pk', { waits: [W('c'), W('b', 'דבר אחר')] })).changed === true);

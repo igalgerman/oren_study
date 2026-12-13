@@ -83,5 +83,28 @@ tile = next(x for x in full["tiles"] if x["key"] == "done_today")
 ok("board: asked for every item, it also gives the merges its done-today tile counts", sum(1 for _, t in full["merged_list"] if D._midnight(NOW) <= t <= NOW) == tile["value"] == 3, (tile, full.get("merged_list")))
 ok("board: board.json (no cap) does not carry them", "merged_list" not in plain)
 
+# ---------- the project of every row (#3734), made-up project names ----------
+REG = Path(tempfile.mkdtemp(prefix="reg-")) / "projects.toml"
+REG.write_text('default = "alpha"\n[project.alpha]\nrepo = "a/b"\nkind = "infra"\npaths = ["tools/"]\n[project.beta]\nrepo = "a/c"\nkind = "game"\npaths = ["oren2/"]\n', encoding="utf-8")
+os.environ["PROJECTS_TOML"] = str(REG)
+lab = lambda *ls: [{"name": l} for l in ls]
+GHP = {**GH, "closed": [{"number": 7, "title": "seven", "closedAt": iso(NOW - 100), "labels": lab("core")}],
+       "open": [{"number": 20, "title": "infra one", "body": "", "labels": lab("area:console")}, {"number": 21, "title": "game one", "body": "", "labels": lab("core", "area:console")}]}
+proj = D.Projects(GHP)
+rows = D.merged_rows(merged, [], GHP, proj)
+by = {(r["g"], r["n"]): r["p"] for _, r in rows}
+ok("project: a merge says its project (its PR's / issue's side; the game repo's PR = the game project; else the default)", by[(False, 7)] == "beta" and by[(True, 5)] == "beta" and by[(False, 6)] == "alpha", by)
+hs = D.hours([], GHP, {}, [], NOW, merged=rows, proj=proj)[0]
+done = [e for h in hs for e in h["ev"] if e["k"] == "done"]
+ok("project: a done event counts its merges per project, before any cut", sum(sum(e["by"].values()) for e in done) == 4 and all(i["p"] in ("alpha", "beta") for e in done for i in e["items"]), done)
+ok("project: a live update is the game project's", [e["p"] for h in hs for e in h["ev"] if e["k"] == "live"] == ["beta"])
+b = {"areas": {"rows": [{"key": "console", "name": "c", "open": 2, "working": 1, "waits": 0, "blocked": 1, "done_7d": 0, "goal": None, "items": []}]}}
+full = {"parts": {"working": {"items": [{"n": 20, "why": "w"}]}, "blocked": {"items": [{"n": 21, "why": "waits"}]}}}
+ledger = {"since": 0, "closed": {"7": [NOW - 100, "console"]}}
+a = D.areas(b, ledger, full, [], {}, NOW, GHP, proj)
+pick = lambda name: next(r for r in a["by_project"][name]["rows"] if r["key"] == "console")
+ok("project: the sub-project table has its own rows per project, from that project's issues only", (pick("alpha")["open"], pick("alpha")["working"], pick("alpha")["today"]) == (1, 1, 0)
+   and (pick("beta")["open"], pick("beta")["blocked"], pick("beta")["today"]) == (1, 1, 1) and [i["n"] for i in pick("beta")["items"]] == [21], a["by_project"])
+
 print(f"RESULT console_day {'ok' if not fails else 'FAILED ' + str(len(fails))}")
 raise SystemExit(1 if fails else 0)

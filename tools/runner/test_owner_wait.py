@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""#3954: "needs you" is only what the owner can act on now; everything else says what it waits for and when. Run: python3 tools/runner/test_owner_wait.py"""
+import contextlib, io, json, os, sys, tempfile, time
+from pathlib import Path
+os.environ.setdefault("OREN_TEST", "1")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import owner_wait as W
+import owner_todo as T
+import console_mirror as CM
+
+NOW = 1_800_000_000
+R = "o/i"
+bot = {"login": "oren-study-bot"}
+W.trust.only = lambda cs: list(cs or [])          # the trust rule has its own tests
+card = lambda key, head: {"author": bot, "body": f"<!-- owner-q:{key} -->\n**שאלה:** x\n\nmerge-ok PR #9 head {head}"}
+no = lambda key: {"author": bot, "createdAt": "2026-12-12T19:10:00Z", "body": f"OWNER ANSWER (question window, owner-q:{key} via console): לא עכשיו\n<!-- owner-answer:{key} -->"}
+issue = lambda n, body="", title="", state="open": {"number": n, "title": title or f"title {n}", "body": body, "labels": ["ready-for-agent"], "state": state}
+A, B, C = "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc"
+HEAD, NEW = "1" * 40, "2" * 40
+CACHE = {"open": [issue(1, "Blocked by: #2"), issue(2, title="fix the site"), issue(3, "Blocked by: #4"), {**issue(5), "comments": [card(A, HEAD), no(A), card(B, HEAD), card(C, NEW)]}],
+         "closed": [issue(4, state="closed")]}
+EVENTS = [{"event": "start", "issue": 40, "ts": NOW - 4000, "lane": "pack"}, {"event": "merged", "issue": 40, "ts": NOW - 400}]
+todo = lambda k, n=None, repo=R: {"key": k, "repo": repo, "issue": n}
+
+# ---- an open "Blocked by" = waiting, with the blocker and an estimate with its basis; a closed one = his to do ----
+rows = W.compute([todo("held", 1), todo("free", 3), todo("none"), todo("other", 1, "o/game")], [], CACHE, EVENTS, {}, NOW, R)
+assert list(rows) == ["held"], rows
+assert rows["held"]["on"] == "fix the site (#2)" and rows["held"]["when"].startswith("בערך ") and "מיזוגים בשעה" in rows["held"]["when"], rows
+# no merges = no date, and it says why
+assert W.compute([todo("held", 1)], [], CACHE, [], {}, NOW, R)["held"]["when"].startswith("לא ידוע: "), "never a guessed date"
+
+# ---- a card for a PR version already answered "not now" waits; a new version is his to answer ----
+rows = W.compute([], [B, C], CACHE, EVENTS, {}, NOW, R)
+assert list(rows) == [B] and rows[B]["on"] == "דחית: לא עכשיו (12.12)" and rows[B]["when"].startswith("לא ידוע: "), rows
+
+# ---- explicit waits: an issue, a date, or why no date is known; never bare ----
+runs = Path(tempfile.mkdtemp(prefix="ow-"))
+for bad in ({}, {"on": "Roy"}, {"until": "2030-01-01"}, {"unknown": "x"}, {"on": "x", "until": "soon"}, {"issue": 2, "until": "2030-01-01"}):
+    try: W.set_wait(runs, "k", **bad); raise AssertionError(f"accepted {bad}")
+    except ValueError: pass
+later = time.strftime("%Y-%m-%d", time.localtime(NOW + 3 * 86400))
+W.set_wait(runs, "a", issue=2); W.set_wait(runs, "b", on="the move", until=later); W.set_wait(runs, "c", on="Roy", unknown="no date from Roy")
+W.set_wait(runs, "d", on="old", until="2000-01-01"); W.set_wait(runs, "e", issue=4)
+ex = W._read(runs / W.FILE)
+rows = W.compute([todo(k) for k in "abcde"], [], CACHE, EVENTS, ex, NOW, R)
+assert sorted(rows) == ["a", "b", "c"], "a passed date and a closed issue end the wait"
+assert rows["a"]["on"] == "fix the site (#2)" and rows["b"]["when"] == "עד {2}.{1}".format(*later.split("-")) and rows["c"]["when"] == "לא ידוע: no date from Roy", rows
+assert all(r["on"].strip() and r["when"].strip() for r in rows.values())
+assert W.clear_wait(runs, "a") and not W.clear_wait(runs, "a")
+
+# ---- the tick: a waiting item is not counted or pinged, the console gets the whole list, and it pings when it stops waiting ----
+class Fake:
+    def __init__(s): s.rows, s.waits = {}, []
+    def http(s, method, url, key, body=None):
+        p = url.split("/api/console")[1].split("?")[0]
+        if p == "/todos": return 200, {"todos": [r for r in s.rows.values() if r["status"] == "open"]}
+        if p == "/todo": s.rows[body["key"]] = dict(body, status="open", created_at=NOW * 1000); return 200, {}
+        if p == "/waits": s.waits.append(body["waits"]); return 200, {}
+        if p == "/notices": return 200, {"notices": []}
+        return 404, {}
+fk = Fake(); CM.http = fk.http
+conf = {"url": "https://x.test", "push_key": "p", "read_key": "r"}
+CM.R.RUNS, CM.R.REPO = runs, R
+T.STATE, T.SEED = runs / "owner_todo.json", runs / "seed.json"; T.SEED.write_text("[]", encoding="utf-8")
+T.merge_ok_items = lambda project=None: []
+CM.listed_snapshot = lambda now, st=None: []
+(runs / "gh_cache.json").write_text(json.dumps(CACHE), encoding="utf-8"); (runs / W.FILE).write_text("{}", encoding="utf-8")
+ctx = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={})
+sent = []
+def add(slug, n):
+    it = T.build("infra", R, n, slug, "x", "", "step", slug); T.push(conf, it); return it["key"]
+T._save({"seen": [], "daily": NOW, "seed_at": NOW})
+held, free = add("held", 1), add("free", None)
+T.tick(now=NOW, send=sent.append, ctx=ctx, c=conf)
+assert sent == ["➕ מחכה לך (1)"], sent
+assert [r["key"] for r in fk.waits[-1]] == [held] and fk.waits[-1][0]["on"] and fk.waits[-1][0]["when"] and fk.waits[-1][0]["repo"] == R, fk.waits
+assert list(T.waiting_now()) == [held]
+sent.clear(); T.tick(now=NOW + 120, send=sent.append, ctx=ctx, c=conf)
+assert sent == [] and len(fk.waits) == 1, "unchanged list: not sent again, no ping"
+CACHE["open"][1]["state"] = "closed"; CACHE["closed"].append(CACHE["open"].pop(1))
+(runs / "gh_cache.json").write_text(json.dumps(CACHE), encoding="utf-8")
+T.tick(now=NOW + 240, send=sent.append, ctx=ctx, c=conf)
+assert sent == ["➕ מחכה לך (2)"] and fk.waits[-1] == [], (sent, fk.waits)
+
+# ---- the CLI: set and clear by the short key; an unknown key changes nothing ----
+_conf = CM.conf; CM.conf = lambda: conf
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    assert T.main(["wait", "free", "--on", "Roy", "--unknown", "no date"]) == 0 and W._read(runs / W.FILE)[free]["on"] == "Roy"
+    assert T.main(["wait", "free", "--on", "Roy"]) == 1, "never a bare wait"
+    assert T.main(["wait", "nothing-here", "--issue", "2"]) == 1
+    assert T.main(["wait", "free", "--clear"]) == 0 and W._read(runs / W.FILE) == {}
+CM.conf = _conf
+print("ok")
