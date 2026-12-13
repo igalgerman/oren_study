@@ -15,7 +15,8 @@ import stats, trust
 import merge_ok as MOK
 
 FILE, OUT = "owner_waits.json", "owner_waiting.json"     # in the runner's .runs folder: the explicit waits (CLI) / the computed list (the panel reads it)
-CUT, LOOKUPS = 200, 8                                    # text length; issues of other repos read per pass
+SEEN = "owner_issues.json"                              # issues of other repos already read: {"owner/repo#n": {"at": last try, "issue": {...}}}
+CUT, LOOKUPS = 200, 8                                    # text length; issues of other repos read per pass (the least recently read first, the rest from SEEN)
 LATER_RE = re.compile(r"OWNER ANSWER \([^\n]*?owner-q:([0-9a-f]{12})[^\n]*\):\s*" + MOK.LATER)
 CARD_RE = re.compile(r"owner-q:([0-9a-f]{12})")
 CARD_KEY = re.compile(r"[0-9a-f]{12}")
@@ -36,6 +37,10 @@ def saved(runs):
     """The last computed list {key: {repo, on, when}}; {} when there is none."""
     rows = _read(Path(runs) / OUT).get("rows")
     return rows if isinstance(rows, dict) else {}
+
+def issues_seen(runs):
+    """The saved reads of other repos' issues; entries of an unknown shape are dropped."""
+    return {k: v for k, v in _read(Path(runs) / SEEN).items() if isinstance(v, dict) and isinstance(v.get("at"), (int, float))}
 
 def issues_of(cache):
     """The GitHub cache -> {number: {number, state, title, body, labels}}."""
@@ -166,24 +171,36 @@ def update(todos, cards, repo, runs, now, lookup=None):
     prev, cache = saved(runs), _read(runs / "gh_cache.json")
     if not isinstance(cache.get("open"), list): return prev
     events = stats.read_events(runs / stats.LOG.name)
-    seen, read = {}, []
-    def look(rp, n):
-        if (rp, n) not in seen:
-            if not lookup or len(read) >= LOOKUPS: return None
-            read.append(n)
-            try: seen[(rp, n)] = lookup(rp, n)
-            except Exception: seen[(rp, n)] = None
-        return seen[(rp, n)]
+    explicit = _read(runs / FILE)
+    issues, today = issues_of(cache), IL.now_il(now).strftime("%Y-%m-%d")
+    store, want, done = issues_seen(runs), {}, set()
+    def look(rp, n):                                # from the saved reads only; what was asked for is noted
+        k = f"{rp}#{n}"; want[k] = (rp, n)
+        return (store.get(k) or {}).get("issue")
+    def over_now():
+        return {k for k, w in explicit.items() if ended(w, issues, bool(cache.get("open_complete")), today, look)}
+    while lookup and len(done) < LOOKUPS:           # a second round reads the blockers the first one revealed
+        compute(todos, cards or [], cache, events, explicit, now, repo, look, prev); over_now()
+        pick = sorted((k for k in want if k not in done), key=lambda k: (store.get(k) or {}).get("at", 0))[:LOOKUPS - len(done)]
+        if not pick: break
+        for k in pick:
+            done.add(k)
+            try: i = lookup(*want[k])
+            except Exception: i = None
+            old = (store.get(k) or {}).get("issue")  # a failed read keeps what was known and goes to the back of the line
+            store[k] = {"at": now, "issue": {f: i.get(f) for f in ("state", "title", "body")} if i else old}
+    want.clear()
     def log(k, r):      # the estimate is logged once, when the item first shows it (the nightly retro reports hit / miss)
         if k not in prev: E.log_eta(r, now, runs / E.LOG.name)
-    explicit = _read(runs / FILE)
     rows = compute(todos, cards or [], cache, events, explicit, now, repo, look, prev, log)
     if cards is None: rows.update({k: v for k, v in prev.items() if CARD_KEY.fullmatch(k)})
-    issues, today = issues_of(cache), IL.now_il(now).strftime("%Y-%m-%d")
-    over = {k for k, w in explicit.items() if ended(w, issues, bool(cache.get("open_complete")), today, look)}
-    if over:
-        now_stored = _read(runs / FILE)         # read again: the CLI may have written meanwhile
-        _write(runs / FILE, {k: w for k, w in now_stored.items() if not (k in over and w == explicit[k])})
+    over = over_now()
+    try:
+        if over:
+            now_stored = _read(runs / FILE)         # read again: the CLI may have written meanwhile
+            _write(runs / FILE, {k: w for k, w in now_stored.items() if not (k in over and w == explicit[k])})
+        if want or store: _write(runs / SEEN, {k: v for k, v in store.items() if k in want})
+    except OSError: pass                            # the rows still count; next pass tries again
     try: _write(runs / OUT, {"ts": now, "rows": rows})
-    except OSError: pass                        # the rows still count; the panel reads the older file
+    except OSError: pass                            # the panel reads the older file
     return rows
