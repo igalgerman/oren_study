@@ -8,12 +8,12 @@ GRACE_S = 900
 STALE_S = 1800
 
 def missing_suites(prs, has_suite, now):
-    """-> PR numbers whose head was pushed over GRACE_S ago (pr['_push_at'], epoch) and has no github-actions check suite (has_suite(sha) -> bool)."""
+    """-> PR numbers whose head was pushed over GRACE_S ago (pr['_push_at'], epoch) and has no github-actions check suite (has_suite(sha) -> True/False, or None = unreadable (#3590: unknown is never "no suite"))."""
     out = []
     try:
         for p in prs or []:
             at = p.get("_push_at")
-            if at is not None and now - at > GRACE_S and not has_suite((p.get("head") or {}).get("sha")): out.append(p["number"])
+            if at is not None and now - at > GRACE_S and has_suite((p.get("head") or {}).get("sha")) is False: out.append(p["number"])
     except Exception: pass
     return out
 
@@ -51,16 +51,20 @@ def read(now, get):
         prs = get("pulls?state=open&per_page=30") or []
         live = []
         for p in prs:                                   # GitHub starts no pull_request workflows for a PR with merge conflicts: not an Actions fault
-            d = get(f"pulls/{p['number']}") or {}
+            d = get(f"pulls/{p['number']}")
+            if d is None: continue                      # #3590: an unreadable read is unknown, the PR is left out of this pass
             if d.get("mergeable_state") == "dirty" or d.get("mergeable") is False: continue
             p["updated_at"] = d.get("updated_at") or p.get("updated_at"); live.append(p)
         prs = live
         for p in prs:
-            c = get(f"commits/{p['head']['sha']}") or {}
+            c = get(f"commits/{p['head']['sha']}")
+            if c is None: p["_push_at"] = None; continue  # #3590: unreadable commit read: left out
             at = [t for t in (_epoch(((c.get("commit") or {}).get("committer") or {}).get("date") or ""), _epoch(p.get("updated_at") or "")) if t]
             p["_push_at"] = max(at) if at else None      # the commit may be old when pushed: the later of commit date and PR update
         def has_suite(sha):
-            s = (get(f"commits/{sha}/check-suites") or {}).get("check_suites") or []
+            r = get(f"commits/{sha}/check-suites")
+            if r is None: return None                   # #3590: timed out / skipped read: unknown, not "no suite"
+            s = r.get("check_suites") or []
             return any((x.get("app") or {}).get("slug") == "github-actions" for x in s)
         runs = (get("actions/runs?per_page=20") or {}).get("workflow_runs") or []
         runs = [r for r in runs if (_epoch(r.get("created_at") or "") or 0) > now - 3600]

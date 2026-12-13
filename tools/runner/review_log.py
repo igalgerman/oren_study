@@ -48,6 +48,12 @@ def had_pass(pr, runs=None):
     """#3699: any earlier review PASS / PASS-NOTES row (any head) of this PR."""
     return any(r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES for r in rows(runs))
 
+def pass_on_head(pr, head, runs=None):
+    """#3494: the log verdict of a review PASS / PASS-NOTES on EXACTLY this head ('pass' / 'notes'), '' when there is none (any model, any head but this one: no)."""
+    if not head: return ""
+    got = [r.get("verdict") for r in rows(runs) if r.get("pr") == int(pr) and r.get("head") == head and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES]
+    return got[-1] if got else ""
+
 def opus_pass(pr, head, runs=None):
     """True when the log holds a qualifying Opus medium+ review (not an approver line) with PASS / PASS-NOTES on EXACTLY this head.
     #2901: a narrowed (delta) PASS counts only when a full (not narrowed) model review of the PR was logged before it."""

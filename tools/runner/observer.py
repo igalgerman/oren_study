@@ -53,7 +53,7 @@ def label_times(n):
 
 def snapshot(now=None, st=None):
     now = now or time.time(); st = st if st is not None else load_state()
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "100", "--json", "number,title,labels,body,createdAt,updatedAt,comments")
+    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,labels,body,createdAt,updatedAt,comments")
     issues = []
     for i in (json.loads(out) if rc == 0 else []):
         last = max([ts(c.get("createdAt")) for c in (i.get("comments") or [])] + [ts(i["updatedAt"])])
