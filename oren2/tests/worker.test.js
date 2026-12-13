@@ -61,7 +61,7 @@ const path = require('path');
     ok('diag KV fallback keeps only the newest 200', [...kv.keys()].filter(k => k.startsWith('diag:')).length === 200);
     [...kv.keys()].filter(k => k.startsWith('diag:')).forEach(k => kv.delete(k)); }
   // Google voice: cache, game voice default, pregen (fake Google)
-  env.GOOGLE_TTS_KEY = 'k'; const calls = []; const realFetch = globalThis.fetch;
+  env.GOOGLE_TTS_KEY = 'k'; env.TTS_COUNTER = 'kv'; /* #3870: this suite has no D1; the hard block (tts-cap suite) refuses without an atomic counter unless a test opts in */ const calls = []; const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
   const writes = () => [...kv.keys()].length;
   const a1 = await f('/api/tts?t=' + encodeURIComponent('שָׁלוֹם') + '&r=0.9');
@@ -73,7 +73,7 @@ const path = require('path');
   const n0 = writes();
   const pg = await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['שָׁלוֹם', 'אַחַת', 'שְׁתַּיִם ', ''] }) }); const pj = await pg.json();
   ok('pregen skips cached and creates new', pg.status === 200 && pj.res.join() === 'hit,new,new,empty' && calls.length === 4, JSON.stringify(pj));
-  ok('pregen: one KV write per new sentence, month and day counters once', writes() - n0 === 2 && +kv.get('ttsuse:' + new Date().toISOString().slice(0, 7)) === 'שָׁלוֹם'.length + 1 + 'אַחַת'.length + 'שְׁתַּיִם'.length);
+  ok('pregen: one KV write per new sentence, month and day counters once', writes() - n0 === 2 && +kv.get('ttsuse:' + new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7)) === 'שָׁלוֹם'.length + 1 + 'אַחַת'.length + 'שְׁתַּיִם'.length);
   const a3 = await f('/api/tts?t=' + encodeURIComponent('שְׁתַּיִם') + '&v=he-IL-Chirp3-HD-Kore&r=0.9');
   ok('pregen sentence served from cache with the client key', a3.status === 200 && calls.length === 4);
   ok('pregen rejects >15 texts / GET / bad json', (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: Array(16).fill('a') }) })).status === 400 && (await f('/api/tts/pregen')).status === 405 && (await f('/api/tts/pregen', { method: 'POST', body: 'x' })).status === 400);
@@ -115,7 +115,7 @@ const path = require('path');
   ok('page load schedules background work', (await fc('/')) === 1);
   let q = await qs();
   ok('batch: at most 5 new, cached ones skipped free', calls.length - c0 === 5 && q.left === 4 && q.doneToday === 5, JSON.stringify(q));
-  ok('batch: KV writes = new sentences + queue + month counter + day counter', puts === 8, 'puts ' + puts);
+  ok('batch: KV writes = new sentences + queue + month counter (one per sentence now, #3870: reserved before each Google call) + day counter', puts === 12, 'puts ' + puts);
   c0 = calls.length; now += 5000; await fc('/api/save/' + id);
   ok('no new batch within the gap', calls.length === c0);
   now += 31000; await fc('/api/save/' + id); q = await qs();
@@ -148,11 +148,11 @@ const path = require('path');
   const fx = await (await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: S1, words: { 'עשרות': 'עֲשָׂרוֹת', 'אחדות': 'אֲחָדוֹת' } }) })).json();
   const want = 'יש עֲשָׂרוֹת, אֲחָדוֹת, ועשרות.';
   ok('fix: dictionary applied to whole words only (ועשרות untouched)', fx.ok && fx.sent === want && calls.at(-1).input.text === want, JSON.stringify(fx));
-  ok('fix: 3 KV writes (dictionary + audio + day counter)', puts === 3, 'puts ' + puts);
+  ok('fix: 4 KV writes (dictionary + audio + month counter, #3870 counted now + day counter)', puts === 4, 'puts ' + puts);
   const c1 = calls.length; const a4 = await f(u1);
   ok('fix: game URL now plays the fixed audio from cache', calls.length === c1 && Buffer.from(await a4.arrayBuffer()).toString() === 'MP3' + want);
   puts = 0; await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: S1, words: { 'עשרות': 'עֲשָׂרוֹת' } }) });
-  ok('fix: same words again does not rewrite the dictionary', puts === 2, 'puts ' + puts);
+  ok('fix: same words again does not rewrite the dictionary', puts === 3, 'puts ' + puts);
   await f('/api/tts?t=' + encodeURIComponent('כמה עשרות?') + '&r=0.9');
   ok('new sentences get the dictionary', calls.at(-1).input.text === 'כמה עֲשָׂרוֹת?');
   await f('/api/tts?t=' + encodeURIComponent('three עשרות') + '&v=en-US-Chirp3-HD-Kore&r=0.85');
@@ -273,7 +273,9 @@ const path = require('path');
       first: async () => DG.find(x => x.id === +a[0]) || null,
       all: async () => ({ results: DG.slice().reverse().map(x => ({ id: x.id, fam: x.fam, at: x.at, log: x.log, snapLen: x.snap.length })) }) }) } : ({ bind: (...a) => ({
       first: async () => { const r = T[tb(q)].get(a[0]); return r === undefined ? null : r; },
-      run: async () => { const t = tb(q); if (/^DELETE/.test(q)) { T[t].delete(a[0]); return {}; } T[t].set(a[0], t === 'tts_audio' ? { bin: a[1] } : t === 'saves' ? { data: a[1] } : { v: a[1] }); return {}; } }) }) };
+      run: async () => { const t = tb(q); if (/^DELETE/.test(q)) { T[t].delete(a[0]); return {}; }
+        if (/ON CONFLICT\(k\) DO UPDATE SET v=CAST\(CAST\(v AS INTEGER\)\+CAST/.test(q)) { const cur = T.meta.get(a[0]), u = cur ? +cur.v : 0, n = +a[1]; if (u + n > a[2]) return { meta: { changes: 0 } }; T.meta.set(a[0], { v: String(u + n) }); return { meta: { changes: 1 } }; }   // #3870 the month counter's one atomic statement (the real SQL runs in the tts-cap suite)
+        T[t].set(a[0], t === 'tts_audio' ? { bin: a[1] } : t === 'saves' ? { data: a[1] } : { v: a[1] }); return {}; } }) }) };
     const env2 = { DB, SAVES: { get: async (k, t) => kv2.get(k) || null, put: async (k, v) => { kv2.set(k, v); } }, GOOGLE_TTS_KEY: 'k', DIAG_KEY: 'sekret' };
     const g = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), env2);
     const id2 = 'cd'.repeat(16);

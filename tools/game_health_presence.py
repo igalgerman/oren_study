@@ -31,13 +31,13 @@ def _ord(day): return int(time.mktime(time.strptime(day, "%Y-%m-%d")) // 86400)
 
 def real_days(ev):
     """The dates (sorted) with at least one real (non-automated) session in ev."""
-    auto = playlog.automated(ev)
+    auto = playlog.automated(ev) | playlog.adults(ev)   # #3388 an adult try-out is not kid play
     return sorted({day_of(L[0].get("t", 0)) for sid, L in playlog.sessions(ev).items() if sid not in auto})
 
 def presence(ev, now, prior=None):
     """prior = the dates kept from earlier ticks {first_seen, last_real_day, last_probe_day} (the tick window is only 24 h), or None when ev is the whole history.
     With a prior that has seen less than RED_DAYS days and no real session yet, the answer is grey (c 'n'): too early to say."""
-    auto = playlog.automated(ev)
+    auto = playlog.automated(ev) | playlog.adults(ev)   # #3388 an adult try-out is not kid play: logging works (like a probe), nobody real played
     real, probe = set(), set()
     for sid, L in playlog.sessions(ev).items():
         d = day_of(L[0].get("t", 0))
@@ -78,7 +78,7 @@ def update(home, ev, now, tell=None):
     if day and not prior.get("note_due"): prior["note_due"] = day
     r = presence(ev, now, prior)
     prior["last_real_day"] = r["last_real_day"]
-    probe = [day_of(L[0].get("t", 0)) for sid, L in playlog.sessions(ev).items() if sid in playlog.automated(ev)]
+    probe = [day_of(L[0].get("t", 0)) for sid, L in playlog.sessions(ev).items() if sid in playlog.automated(ev) | playlog.adults(ev)]
     prior["last_probe_day"] = max(probe + ([prior["last_probe_day"]] if prior.get("last_probe_day") else [])) if probe or prior.get("last_probe_day") else None
     r["back"] = bool(prior.get("note_due")); r["note_failed"] = False
     if r["back"] and tell is not None:

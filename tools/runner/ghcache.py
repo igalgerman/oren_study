@@ -54,6 +54,21 @@ def rl_error(text):
     except ValueError: return t.startswith(("gh:", "API rate limit", "You have exceeded", "HTTP "))
     return isinstance(v, dict) and rate_limited(str(v.get("message", "")))
 
+def refused(out):
+    """#3834, pure: is `out` a rate-limit refusal? When the answer carries data (JSON objects with `data`, or lists, also several joined by `--paginate`: gh exits 1
+    on partial GraphQL errors), only their `errors` lists and the text after the last JSON value (the stderr tail) are tested, never the data (an issue body can
+    say 'rate limit'). Anything else (a message-only answer, plain text) is tested whole, as before."""
+    t, errs, data = (out or "").lstrip(), [], False
+    dec = json.JSONDecoder()
+    while t:
+        try: ans, end = dec.raw_decode(t)
+        except ValueError: break
+        if isinstance(ans, list) or (isinstance(ans, dict) and ans.get("data")): data = True
+        elif not data: return rate_limited(out)
+        if isinstance(ans, dict) and ans.get("errors"): errs.append(json.dumps(ans["errors"], ensure_ascii=False))
+        t = t[end:].lstrip()
+    return rate_limited(" ".join(errs)) or rate_limited(t) if data else rate_limited(out)
+
 def observe_gql(data, who="app", now=None):
     """#1247: feed the guard with the `rateLimit{remaining limit resetAt}` of a real GraphQL answer."""
     rl = (data or {}).get("rateLimit") or {}
@@ -237,7 +252,7 @@ def with_retry(once, sleep=None, tries=TRIES, rl=True):
     for k in range(tries):
         rc, out = once()
         if rc == 0 or k == tries - 1: return rc, out
-        if rl and rate_limited(out): w = wait_s(out)
+        if rl and refused(out): w = wait_s(out)
         elif server_error(out):
             w = BACKOFF_5XX[min(n5, len(BACKOFF_5XX) - 1)]; n5 += 1
             left = quick_left()
@@ -514,19 +529,22 @@ def stale_report(t0, t1):
     return ", ".join(f"{k} {v}" for k, v in sorted(n.items())) + " | by reader: " + ", ".join(f"{k} {v}" for k, v in sorted(who.items()))
 
 _COMMENTS = "comments(last:20){totalCount nodes{body createdAt updatedAt url author{login}}}"   # #911: no reaction users (owner_q.comments reads them itself), the last 20 only (more -> comments_cut -> real gh)
-_PRS = (" prs:pullRequests(first:100,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$full){nodes{number url title headRefName body state isDraft"
-      " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable mergeStateStatus autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} files(first:50){totalCount nodes{path additions deletions}} comments(last:10){totalCount nodes{body createdAt url author{login}}}}}"   # #3643: lighter (RESOURCE_LIMITS_EXCEEDED); more -> *_cut -> real gh. #911: headRefOid for the CI wait; slim comments
+GAME_PRS = 50          # #3834: the game part of the cache query asks for fewer PRs / files / comments (RESOURCE_LIMITS_EXCEEDED on game.prs); more -> *_cut / not complete -> real gh
+def _prs(n, files, comments):
+    return (" prs:pullRequests(first:" + str(n) + ",orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$full){nodes{number url title headRefName body state isDraft"
+      " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable mergeStateStatus autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} files(first:" + str(files) + "){totalCount nodes{path additions deletions}} comments(last:" + str(comments) + "){totalCount nodes{body createdAt url author{login}}}}}"   # #3643: lighter (RESOURCE_LIMITS_EXCEEDED); more -> *_cut -> real gh. #911: headRefOid for the CI wait; slim comments
       " openPrs:pullRequests(states:OPEN)@include(if:$full){totalCount}"
       " refs(refPrefix:\"refs/heads/lane/\",first:100,orderBy:{field:TAG_COMMIT_DATE,direction:DESC})@include(if:$full){pageInfo{hasNextPage} nodes{name target{... on Commit{committedDate}}}}")
+_PRS = _prs(100, 50, 10)
 _DEPLOYS = (" deploys:defaultBranchRef@include(if:$full){target{... on Commit{history(first:10){nodes{oid messageHeadline"   # #815: the deploy result
             " status{contexts{context state description targetUrl createdAt}}}}}}}")                                                  # (commit statuses) of the last main commits
-_GAME_Q = ' game:repository(owner:$go,name:$gr)@include(if:$hg){' + _PRS + _DEPLOYS + '}'     # #792: the GAME repo's PRs in the SAME query: no second call a minute
-_Q = ("query($o:String!,$r:String!,$oc:String,$cc:String,$wo:Boolean!,$wc:Boolean!,$full:Boolean!,$go:String!,$gr:String!,$hg:Boolean!){repository(owner:$o,name:$r){"
+_GAME_Q = ("query($go:String!,$gr:String!,$full:Boolean!){game:repository(owner:$go,name:$gr){" + _prs(GAME_PRS, 20, 5) + _DEPLOYS + "} rateLimit{cost remaining limit resetAt}}")   # #3834: the GAME repo's PRs are their OWN query (a second call after the infra one): in one query game.prs hit RESOURCE_LIMITS_EXCEEDED (measured: 1241 errors)
+_Q = ("query($o:String!,$r:String!,$oc:String,$cc:String,$wo:Boolean!,$wc:Boolean!,$full:Boolean!){repository(owner:$o,name:$r){"
       "open:issues(states:OPEN,first:100,after:$oc,orderBy:{field:CREATED_AT,direction:DESC})@include(if:$wo){totalCount pageInfo{hasNextPage endCursor}"
       " nodes{number title body url state author{login} createdAt updatedAt closedAt labels(first:30){nodes{name}} " + _COMMENTS + "}}"
       " closed:issues(states:CLOSED,first:100,after:$cc,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$wc){totalCount pageInfo{hasNextPage endCursor}"
       " nodes{number title url state createdAt updatedAt closedAt labels(first:30){nodes{name}}}}"
-      " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state contexts(first:60){nodes{__typename ... on CheckRun{name conclusion status} ... on StatusContext{context state}}}}}}}" + _DEPLOYS + "}" + _GAME_Q + " rateLimit{cost remaining limit resetAt}}")   # #911: the cost of every refresh is logged
+      " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state contexts(first:60){nodes{__typename ... on CheckRun{name conclusion status} ... on StatusContext{context state}}}}}}}" + _DEPLOYS + "} rateLimit{cost remaining limit resetAt}}")   # #911: the cost of every refresh is logged
 
 def _nn(conn):
     """#3643, pure: the nodes of a GraphQL connection without the nulls GitHub returns for a part it refused (RESOURCE_LIMITS_EXCEEDED)."""
@@ -595,27 +613,38 @@ def cache_stale(now=None, max_age=STALE_ALARM_S):
     c = load()
     return not c or (time.time() if now is None else now) - c.get("ts", 0) > max_age
 
-def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_closed=True):
-    o, r = REPO.split("/", 1)
-    go, gr = (GAME or "x/x").split("/", 1)
-    cmd = ["gh", "api", "graphql", "-f", f"query={_Q}", "-f", f"o={o}", "-f", f"r={r}", "-f", f"go={go}", "-f", f"gr={gr}", "-F", f"hg={str(bool(GAME and full)).lower()}",
-           "-F", f"wo={str(want_open).lower()}", "-F", f"wc={str(want_closed).lower()}", "-F", f"full={str(full).lower()}"]
-    if open_cur: cmd += ["-f", f"oc={open_cur}"]
-    if closed_cur: cmd += ["-f", f"cc={closed_cur}"]
+def _gql(run, cmd, key="repository", label="refresh"):
+    """One GraphQL call: retry on a 5xx, keep the data of a partial answer (rc 1 with data, #3643), raise on no data. -> the answer's `data` dict."""
     rc, out = with_retry(lambda: run(cmd), tries=len(BACKOFF_5XX) + 1, rl=False)   # #3824: a 5xx answer is tried again
     if rc and server_error(out): raise RuntimeError(f"gh graphql rc {rc}: {short_error(out)} (after {len(BACKOFF_5XX) + 1} tries)")
     if rc:                                                              # #3643: rc 1 with data = a partial GraphQL error: keep the data, log the errors
         ans = lead_json(out)                                            # real gh output: the JSON, then a `gh: <message>` line from stderr
-        if not (isinstance(ans, dict) and (ans.get("data") or {}).get("repository")):
+        if not (isinstance(ans, dict) and (ans.get("data") or {}).get(key)):
             raise RuntimeError(f"gh graphql rc {rc}: {(errors_text(ans) if isinstance(ans, dict) else '') or out.strip()[:200]}")
         note_error(errors_text(ans) or f"rc {rc} with data")
     try:
         data = (lead_json(out) or {})["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
         observe_gql(data)
-        log_cost("refresh", cost)                                       # #911: measured, `ghcache.py graphql` shows it
-        return {**data["repository"], "game": data.get("game")} if data.get("game") else data["repository"]   # #792: GAME's PRs ride in the same call
+        log_cost(label, cost)                                           # #911: measured, `ghcache.py graphql` shows it (#3834: the game query has its own label)
+        return data
     except (ValueError, KeyError, TypeError): raise RuntimeError(f"gh graphql: unexpected answer {out.strip()[:200]}")
+
+def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_closed=True):
+    o, r = REPO.split("/", 1)
+    cmd = ["gh", "api", "graphql", "-f", f"query={_Q}", "-f", f"o={o}", "-f", f"r={r}",
+           "-F", f"wo={str(want_open).lower()}", "-F", f"wc={str(want_closed).lower()}", "-F", f"full={str(full).lower()}"]
+    if open_cur: cmd += ["-f", f"oc={open_cur}"]
+    if closed_cur: cmd += ["-f", f"cc={closed_cur}"]
+    try: repo = _gql(run, cmd)["repository"]
+    except (KeyError, TypeError): raise RuntimeError("gh graphql: unexpected answer (no repository)")
+    if GAME and full:                                                   # #3834: the GAME repo's PRs: a second, light query (cost 3); a failure keeps the infra data
+        go, gr = GAME.split("/", 1)
+        try:
+            game = _gql(run, ["gh", "api", "graphql", "-f", f"query={_GAME_Q}", "-f", f"go={go}", "-f", f"gr={gr}", "-F", "full=true"], "game", "refresh-game").get("game")
+            if game: repo = {**repo, "game": game}
+        except RuntimeError as e: note_error(f"game query: {e}")
+    return repo
 
 def deploys_of(node):
     """#815, pure: a repository node -> [{oid, title, ctx: {context: {state, description, url}}}] of the last main commits, newest first."""
@@ -782,11 +811,13 @@ def _refresh(run, now=None, run_owner=None):
          "lanes_complete": not (refs.get("pageInfo") or {}).get("hasNextPage"), "rate": dict(prev.get("rate") or {})}
     if GAME and repo.get("game"):                                       # #792: GAME's PRs ride in the same query; PR numbers are GAME's own (they restart at 1)
         g = repo["game"]; gn = _nn(g.get("prs")); gr = g.get("refs") or {}
-        c["game"] = {"prs": _heal([_flat(p) for p in gn], (prev.get("game") or {}).get("prs")), "open_prs": (g.get("openPrs") or {}).get("totalCount", 0), "prs_complete": len(gn) < 100,
+        c["game"] = {"prs": _heal([_flat(p) for p in gn], (prev.get("game") or {}).get("prs")), "open_prs": (g.get("openPrs") or {}).get("totalCount", 0), "prs_complete": g.get("prs") is not None and len((g.get("prs") or {}).get("nodes") or []) < GAME_PRS,     # #3834: null nodes count (a refused part is a missing PR)
                      "lanes": {n["name"]: (n.get("target") or {}).get("committedDate", "") for n in _nn(gr)},
                      "lanes_complete": not (gr.get("pageInfo") or {}).get("hasNextPage")}
-    c["deploys"] = {REPO: deploys_of(repo)}                              # #815: deploy results of INFRA and GAME (same call)
+    elif GAME and prev.get("game"): c["game"] = prev["game"]            # #3834: the game query failed this minute: keep the last game section
+    c["deploys"] = {REPO: deploys_of(repo)}                              # #815: deploy results of INFRA and GAME
     if GAME and repo.get("game"): c["deploys"][GAME] = deploys_of(repo["game"])
+    elif GAME and (prev.get("deploys") or {}).get(GAME): c["deploys"][GAME] = prev["deploys"][GAME]
     c["deploy_runs"] = _deploy_runs(run, prev.get("deploy_runs"))          # #3725: conclusions of the deploy.yml runs (a cancelled run is not a deploy)
     c["rate"] = _rate(run) or c["rate"]
     budget.observe_rate(c["rate"], "app", now)                          # #1104: per-token budget for the guard
@@ -1144,7 +1175,7 @@ def cond_run(cmd, plan, who, fn, now=None, caller=None):
                     else: _etag_drop(f)
                     got = (0, body, hs); break
                 _etag_drop(f)
-                if use and rc != 124 and not rate_limited(out): continue      # an error answer to a condition: ask again without it
+                if use and rc != 124 and not refused(out): continue      # an error answer to a condition: ask again without it
                 got = (rc, body if sp else out, hs); break
             else:
                 got = (rc, body if sp else out, hs)
@@ -1222,7 +1253,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
             else: note_call(now, name, caller, endpoint_of(cmd)); rc, out = fn()
             hd = budget.parse_headers(out) if out[:5] == "HTTP/" else None   # #1104: `gh api -i` answers carry the headers
             if hd: budget.observe(name, *hd, now=now)
-            if rc == 0 or not rate_limited(out): break
+            if rc == 0 or not refused(out): break
             mark_limited(name, out, now, res, caller)
             if j + 1 == len(ids) and late and name == "app" and (owner_pct() is None or owner_pct() > OWNER_MIN_PCT) and not is_limited("owner", now, res):
                 ids.append(("owner", late)); late = None
