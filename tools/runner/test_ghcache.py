@@ -1332,3 +1332,35 @@ assert _got[G.REPO] == [{"id": 5, "status": "completed", "conclusion": "success"
 _keep = G._deploy_runs(lambda cmd: (1, "boom"), {G.REPO: [{"id": 1, "status": "completed", "conclusion": "success"}]})
 assert _keep[G.REPO][0]["id"] == 1, "a failed read keeps the previous list"
 print("ok #3725 deploy time and deploy.yml run conclusions in the cache")
+
+# ---------- #3834: only a real refusal marks the identity, never issue text that says 'rate limit' ----------
+_body = json.dumps({"data": {"repository": {"open": {"nodes": [{"number": 1, "body": "fix the API rate limit marker, it hits the secondary rate limit"}]}}},
+                    "errors": [{"type": "RESOURCE_LIMITS_EXCEEDED", "message": "Resource limits for this query exceeded."}]})
+assert not G.refused(_body + "\ngh: Resource limits for this query exceeded."), "rc 1 with data: the words inside an issue body are data"
+assert not G.refused(json.dumps([{"number": 1, "body": "about the rate limit"}])), "a data list is not a refusal"
+_rl_data = json.dumps({"data": {"repository": None}, "errors": [{"type": "RATE_LIMITED", "message": "API rate limit already exceeded for user ID 1."}]})
+assert G.refused(_rl_data), "a real refusal in the errors list still counts"
+assert G.refused(_body + "\ngh: API rate limit already exceeded for installation ID 1."), "a real refusal in the stderr tail still counts"
+assert G.refused(RLB + "\ngh: API rate limit exceeded (HTTP 403)"), "a message-only refusal with trailing stderr counts"
+assert G.refused("GraphQL: API rate limit already exceeded") and not G.refused("") and not G.refused("HTTP 404: Not Found")
+# end to end: rc 1 + data with the words in a body does not mark the identity; a real refusal does
+import budget as _B34; _lvl34 = _B34.level; _B34.level = lambda who=None, now=None: "normal"
+G.LIMITED.unlink(missing_ok=True)
+G.call(["gh", "api", "graphql", "-f", "query=x"], lambda: (1, _body + "\ngh: Resource limits for this query exceeded."), now=NOW + 50, alt=None, who="app")
+assert not G.is_limited("app", NOW + 51), "no marker from an issue body"
+G.call(["gh", "api", "graphql", "-f", "query=x"], lambda: (1, _body + "\ngh: API rate limit already exceeded for installation ID 1."), now=NOW + 50, sleep=lambda s: None, who="app")
+assert G.is_limited("app", NOW + 51), "a real refusal with data and a stderr tail marks"
+G.LIMITED.unlink(missing_ok=True); _B34.level = _lvl34
+print("ok #3834 rate limit is read from errors and stderr only when the answer carries data")
+
+# ---------- #3834 fix round: --paginate pages joined; the game PR fragment is lighter than the infra one ----------
+_pg = json.dumps([{"number": 1, "body": "about the rate limit"}]) + json.dumps([{"number": 2, "body": "secondary rate limit text"}])
+assert not G.refused(_pg), "joined pages: later pages are data too, not a stderr tail"
+assert G.refused(_pg + "\ngh: API rate limit already exceeded"), "joined pages + a real refusal in the stderr tail still count"
+_g, _i = G._GAME_Q, G._PRS
+assert "first:100,orderBy:{field:UPDATED_AT" not in _g.split("refs(")[0], "the game PR fragment asks for fewer than 100 PRs"
+assert "files(first:20)" in _g and "comments(last:5)" in _g and "files(first:50)" not in _g, "...with fewer files and comments per PR"
+assert "files(first:50)" in G._Q and f"first:{G.GAME_PRS}" in _g, "the infra fragment is unchanged; the page size is one constant"
+_gnodes = [{"number": n, "state": "OPEN", "title": "t", "files": {"totalCount": 30, "nodes": [{"path": "a"}] * 20}} for n in range(G.GAME_PRS)]
+_c = G._flat(_gnodes[0]); assert _c["files_cut"], "more files than cached -> files_cut -> a real read"
+print("ok #3834 lighter game PR fragment, paginated pages are data")

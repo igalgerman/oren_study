@@ -1375,8 +1375,10 @@ FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary
 # over the limit it is abandoned (ONE log line), the loop goes on and the beat keeps moving. watchdog.step ("<name> <epoch>") names the step that is
 # running (beatcheck's stale line reads it); a step over STEP_SLOW_S logs 'step X took N s'. Limits are under beatcheck's 5 min stale line.
 STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
-STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min
+STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min
 STEP_SLOW_S = 5
+ABANDON_ALARM_N = 3     # #3855: this many abandons of one step in a row raise ONE alarm (mergegap_tick was cut off 33 times a day, unseen)
+_abandon_n = {}
 # a step still running this long after it started (well above beatcheck's 5 min stale line) is hung for good: the loop exits with
 # watchdog.step naming it and the beat stops, so beatcheck restarts the loop (which clears the hang) and names the step in its stale line
 STEP_HUNG_EXIT_S = int(R.CFG.get("watchdog_step_hung_exit_seconds", 900))
@@ -1446,9 +1448,13 @@ def step(name, fn, *a, now=None, limit=None, **k):
         _abandoned[name] = (t, started)
         _times[name] = float(limit)       # #3153: an abandoned step costs its whole limit (the old duration went stale)
         log(f"step {name} abandoned after {limit} s (still running; the loop goes on)")
+        _abandon_n[name] = _abandon_n.get(name, 0) + 1
+        if _abandon_n[name] == ABANDON_ALARM_N:
+            alarm("STEP-ABANDON", name, f"WATCHDOG (#3855): step {name} was abandoned at its {limit} s limit {ABANDON_ALARM_N} runs in a row; its work is not done (raise its STEP_LIMITS entry or find the slow call). Who must act: the orchestrator.")
         beat("")
         return None
     beat("")
+    _abandon_n.pop(name, None)
     if box.get("down"): R.ghcache._TICK.gh_down = True
     _times[name] = round(took, 1)
     if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s")
@@ -2058,7 +2064,7 @@ def mergegap_tick(now=None):
     def snap():
         rc, out = _pl_read(mergegap.FIELDS)      # #3632: the loop's one PR snapshot
         return json.loads(out) if rc == 0 else None
-    rows = mergegap.tick(R.gh, merge.merge_pr, alarm, R.RUNS / "mergegap.json", now=now, where=merge_rules.where(R.CFG), read_prs=snap)   # #862
+    rows = mergegap.tick(R.gh, merge.merge_pr, alarm, R.RUNS / "mergegap.json", now=now, where=merge_rules.where(R.CFG), read_prs=snap, log=log)   # #862
     if rows: log(f"#1472 merge gap: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
 
 def lock_tick(now=None):
