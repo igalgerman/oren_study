@@ -272,13 +272,16 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
     return "added" if push(c, it) else "failed"
 
 def seed(c, ctx, cfg=None):
-    """Idempotent: a second run adds nothing (the keys exist)."""
+    """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
     n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
     have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
         it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
+        old = have.get(it["key"])
+        if old and old.get("status") == "open" and (old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"]):
+            n["exists" if push(c, it) else "failed"] += 1; continue
         n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n
 

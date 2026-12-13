@@ -453,6 +453,14 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-13T17:30:00Z"
+  },
+  {
+   "id": "3972",
+   "file": "3972_owner_scripts_rule.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-13T21:29:00Z"
   }
  ]
 }

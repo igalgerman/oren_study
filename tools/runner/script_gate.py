@@ -114,10 +114,15 @@ def _save_pending(d, home=None):
     f = _pending_file(home); tmp = f.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8"); os.replace(tmp, f)
 
+def _owner_run():
+    sys.path.insert(0, str(ROOT / "tools")); import owner_run as OR
+    return OR
+
 def _add_card(title, reason, script):
     """One owner_todo add. -> (ok, why). Never raises."""
     try:
-        steps = f"לפתוח PowerShell בתיקיית המאגר|להריץ: python tools/owner_scripts/{Path(script).name} --check ואז בלי --check|לראות Done"
+        how = "לפתוח PowerShell כמנהל, להדביק וללחוץ Enter: " if ADMIN.search(reason) else "להדביק ב-PowerShell וללחוץ Enter: "
+        steps = how + _owner_run().one_command(script)     # #3972: ONE ready command, never manual steps
         p = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title} [needs you]: {reason}"[:200],
                             "--steps", steps, "--check", "script:" + Path(script).name],   # a check the console does not know = the owner confirms done
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
@@ -177,6 +182,14 @@ def review(script, who, approver=None, home=None, card=None, args=()):
     audit(home, who, script, head, "APPROVE", f"{reason}; args={list(args)}")
     return {"status": "approved", "head": head, "reason": reason, "who": who}
 
+def _mark_done(script):
+    """#3972: a registered script the gate ran with no flags is done for the owner runner too (not in the owner's next run, no 'pending over 2 h' alarm)."""
+    try:
+        OR = _owner_run()
+        for e in OR.load_registry(script.parent / "registry.json"):
+            if e.get("file") == script.name and e.get("status") == "pending": OR.mark_done(OR.home_dir(), e["id"])
+    except Exception: pass
+
 def run_reviewed(script, args, rev, home=None, card=None):
     """Runs the script only if its hash is the reviewed one. -> {status: ran|failed|refused, readback}."""
     script = Path(script)
@@ -188,6 +201,7 @@ def run_reviewed(script, args, rev, home=None, card=None):
     try: _, back = _exec(script, ["--check"])      # read-back: the script's own dry run says what is now done / still to do
     except (OSError, subprocess.TimeoutExpired) as e: back = f"read-back failed: {e}"
     audit(home, rev.get("who", "?"), script, rev["head"], "RAN" if code == 0 else "FAILED", f"exit {code}; args={list(args)}")
+    if code == 0 and not args: _mark_done(script)
     if code == 2 and ADMIN.search(out or ""):      # #2674: nothing changed, the owner must run it in an administrator terminal: a card says so
         t, w = f"סקריפט {script.name} מחכה לך", "needs an administrator terminal (exit 2); nothing changed"
         card(t, w, script) if card else default_card(t, w, script, home=home)
