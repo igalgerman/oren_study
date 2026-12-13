@@ -2865,7 +2865,7 @@ def refusal_pauses(error, runs=None, now=None):
 def local_lane_free(n):
     """#137: is a local lane free for #n (other in-progress issues running locally < local_lanes)? Any gh error -> False."""
     if LOCAL_LANES <= 0: return False
-    rc, out = gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "200", "--json", "number,labels")
+    rc, out = gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "5000", "--json", "number,labels")
     if rc: return False
     try: busy = [i["number"] for i in json.loads(out) if i["number"] != n and "manual" not in [l["name"] for l in i["labels"]]]
     except (ValueError, KeyError, TypeError): return False
@@ -4744,7 +4744,7 @@ def post_followup(n, pr, findings, from_followup=False):
     try:
         title = severity.followup_title(pr)
         with _POLISH_LOCK:
-            rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "200", "--json", "number,title,body")
+            rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "5000", "--json", "number,title,body")
             rows = json.loads(out) if rc == 0 else None
             if not isinstance(rows, list):
                 log_line(f"post_followup: follow-up list unreadable (rc {rc}); nothing filed for PR #{pr}"); return None
@@ -6278,8 +6278,8 @@ def run_pass():
     with (ghcache.use_it_read() if owner_read else contextlib.nullcontext()):
         if owner_read:
             rc, out = use_it.rest_issues(REPO, run)          # #2282: REST (core pool) with the owner login, past the budget guard
-            if rc: rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
-        else: rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
+            if rc: rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body,author")
+        else: rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body,author")
     if rc: print("gh failed:", out); log_pass_exit(out); return 1
     issues = untrusted_not_ready([{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)])   # #800
     issues, refused = gate(issues)                          # #186: no Acceptance section -> not started
