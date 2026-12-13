@@ -26,3 +26,4 @@ kingwalk phone
 levelup desktop
 four desktop
 four phone
+fuzz
