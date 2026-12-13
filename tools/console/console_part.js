@@ -267,6 +267,28 @@ async function consoleApi(req,env,u){
   if(done(await env.DB.prepare("UPDATE console_msgs SET reply=?,replied_at=? WHERE id=? AND status='sent' AND (reply IS NULL OR reply<>?)").bind(o.reply,Date.now(),o.id,o.reply).run()))return J({ok:true,changed:true});
   const x=await env.DB.prepare("SELECT 1 AS x FROM console_msgs WHERE id=? AND status='sent'").bind(o.id).first();
   return x?J({ok:true,changed:false}):J({error:'no such sent message'},404);}
+ /* #3411 ask the AI about a card: the owner's own session (or the read key) queues ONE console message to the inspector with the card key in its text; the existing
+    tick delivers it and the inspector replies with console.py reply. It is a message, never an answer: this route never reads or writes an answer table or gate. */
+ if(p==='/api/console/ask'||p==='/api/console/asks'){
+  if(p==='/api/console/asks'){
+   if(!get)return J({error:'method'},405);
+   if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+   const rs=((await env.DB.prepare("SELECT id,text_he,status,created_at,sent_at,reply,replied_at FROM console_msgs WHERE kind='inspector' AND text_he LIKE '[כרטיס %' AND status IN ('queued','sent') ORDER BY id").all()).results)||[],out={};
+   for(const r of rs){const x=/^\[כרטיס ([^|\]]+)\|([^\]]+)\] ([\s\S]*)$/.exec(r.text_he);if(x)out[x[1]+'|'+x[2]]={id:r.id,repo:x[1],key:x[2],text:x[3],status:r.status,created_at:r.created_at,sent_at:r.sent_at,reply:r.reply,replied_at:r.replied_at};}
+   return J({asks:Object.values(out)});}
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuthS(req,env,null)))return J({error:'forbidden'},403);/* the owner's own session only: no key (not even the read key) can queue a message */
+  const text=typeof o.text==='string'?o.text.trim():'';
+  if(!conRepo(o.repo)||!conKey(o.key)||!conStr(text,1000))return J({error:'bad request'},400);
+  const card=(await env.DB.prepare('SELECT project FROM questions WHERE repo=? AND key=?').bind(o.repo,o.key).first())||(await env.DB.prepare('SELECT project FROM todos WHERE repo=? AND key=?').bind(o.repo,o.key).first());
+  if(!card)return J({error:'no such card'},404);
+  const now=Date.now(),tag='[כרטיס '+o.repo+'|'+o.key+'] ';
+  const open=await env.DB.prepare("SELECT 1 AS x FROM console_msgs WHERE kind='inspector' AND substr(text_he,1,?)=? AND status IN ('queued','sent') AND reply IS NULL").bind(tag.length,tag).first();
+  if(open)return J({error:'a question on this card is still open'},409);
+  if((await env.DB.prepare('SELECT COUNT(*) AS n FROM console_msgs WHERE created_at>?').bind(now-36e5).first()).n>=CON_MSGS_H)return J({error:'too many messages this hour'},429);
+  const r=await env.DB.prepare("INSERT INTO console_msgs(kind,text_he,status,created_at,project,repo) VALUES('inspector',?,'queued',?,?,?)").bind(tag+text,now,card.project||'',o.repo).run();
+  return J({ok:true,id:r.meta.last_row_id});}
+ /* end ask */
  /* #949 topics table + range view: the watchdog (tools/runner/topics.py, a plain script, no model) pushes ONE row; the card reads it */
  if(p==='/api/console/topics'){
   if(!(post||get))return J({error:'method'},405);
@@ -531,19 +553,22 @@ const KEM={money:'💰',merge:'✅',step:'🛠',question:'❓'};
 /* #3405 the card top and the four boxes, the same words as the console page (conCardFacts) */
 function head1(q,f){return '<div class="pj">'+KEM[f.kind.k]+' <b>'+esc(f.kind.word)+'</b> · '+esc(q.project||q.repo)+' · מחכה '+ago(q.asked_at)+'</div><p class="tx">'+esc(f.title)+'</p>'+(f.asked?'<p class="mut">'+esc(f.asked)+'</p>':'');}
 function boxes1(f){return f.boxes.map(b=>'<div class="bx'+(b.c?' '+b.c:'')+'"><b>'+esc(b.l)+'</b>'+esc(b.t)+'</div>').join('');}
+/* #3411 'שאל את ה-AI' here only leads to the same card in the console (where the box and the reply are); it asks and answers nothing itself */
+const askLk=q=>window.__CONSOLE__?'<p><a class="lk" href="'+esc(window.__CONSOLE__+'#'+encodeURIComponent(q.repo+'|'+q.key))+'" data-open="1" data-ask="1">שאל את ה-AI</a></p>':'';
+function wireOpen(el){el.querySelectorAll('a[data-open]').forEach(a=>a.onclick=e=>{e.preventDefault();rpc('ui/open-link',{url:a.getAttribute('href')});});}/* #3035 the sandboxed app cannot follow a plain link: the host opens it */
 function q1(q){const el=document.createElement('section');el.className='q';el.dataset.k=q.repo+'|'+q.key;const f=facts(q);
  if(q.todo){el.innerHTML=head1(q,f)+boxes1(f)+
   ((q.steps||[]).length?'<ol class="st">'+q.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol>':'')+
   (q.missing?'<p class="err">'+esc(q.missing)+'</p>':q.tap_at&&q.check?'<p class="mut">בודק…</p>':'')+
-  '<div class="bt"><button class="main" data-todo="1">עשיתי, לבדוק</button></div>';
-  el.querySelector('button').onclick=()=>send(q,'done',el);return el;}
+  '<div class="bt"><button class="main" data-todo="1">עשיתי, לבדוק</button></div>'+askLk(q);
+  wireOpen(el);el.querySelector('button').onclick=()=>send(q,'done',el);return el;}
  const opts=q.options||[];const rec=q.recommended;const ordered=opts.slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
  el.innerHTML=head1(q,f)+boxes1(f)+
   (ordered.length?'<div class="bt">'+ordered.map((o,i)=>'<button class="'+(o===rec?'main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'</div>'
    :'<div class="free"><textarea rows="2" maxlength="2000" placeholder="התשובה שלך"></textarea><button class="main" data-free="1">שלח</button></div>')+
   (q.merge&&q.merge.link?'<p><a class="lk" href="'+esc(q.merge.link)+'" data-open="1">פתח בקונסולה</a></p>':'')+
-  ((q.gates||[]).length?'<details><summary>פרטים נוספים</summary><div class="dt">חוסם: '+q.gates.map(g=>esc(String(g).includes('#')?g:'#'+g)).join(', ')+'</div></details>':'');
- el.querySelectorAll('a[data-open]').forEach(a=>a.onclick=e=>{e.preventDefault();rpc('ui/open-link',{url:a.getAttribute('href')});});/* #3035 the sandboxed app cannot follow a plain link: the host opens it */
+  askLk(q)+((q.gates||[]).length?'<details><summary>פרטים נוספים</summary><div class="dt">חוסם: '+q.gates.map(g=>esc(String(g).includes('#')?g:'#'+g)).join(', ')+'</div></details>':'');
+ wireOpen(el);
  el.querySelectorAll('button').forEach(b=>b.onclick=()=>send(q,b.dataset.free?el.querySelector('textarea').value.trim():b.dataset.a,el));return el;}
 function left(t){return Math.max(0,Math.ceil((t-Date.now())/6e4));}
 function pend1(p){const el=document.createElement('section');el.className='q pend';
@@ -578,7 +603,7 @@ button{font:inherit;border:1px solid var(--ln);background:var(--card);color:var(
 textarea{width:100%;font:inherit;border:1px solid var(--ln);border-radius:10px;padding:8px;margin-bottom:8px;background:var(--bg);color:var(--tx)}
 #f{display:flex;flex-wrap:wrap;gap:6px}.chip{padding:6px 12px;min-height:36px;border-radius:99px}.chip.on{background:var(--ac);color:#fff}
 .pend{border-color:#9a6200}.done{color:var(--ok);padding:6px 4px;font-size:15px}.none{text-align:center;color:var(--mut);padding:20px}.err{color:#d33;margin:6px 0 0}details{margin-top:8px;color:var(--mut);font-size:14px}.st{margin:0 0 10px;padding-inline-start:22px}.mut{color:var(--mut);margin:0 0 8px}`;
-function conCardHtml(code){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>מחכה לך</title><style>'+CON_CARD_CSS+'</style></head><body><h1 id="t">מחכה לך</h1><div id="f"></div><div id="l"></div><script>window.__CODE__='+JSON.stringify(code)+';'+(CON_RPC_JS+CON_CARD_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
+function conCardHtml(code,origin){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>מחכה לך</title><style>'+CON_CARD_CSS+'</style></head><body><h1 id="t">מחכה לך</h1><div id="f"></div><div id="l"></div><script>window.__CODE__='+JSON.stringify(code)+';window.__CONSOLE__='+JSON.stringify(origin?origin+'/console':'')+';'+(CON_RPC_JS+CON_CARD_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- #887 messages from the chat: a new task (to the project's inbox) or a note to the inspector. The model writes a DRAFT only; the owner's tap on
    the card (the one-time code of #885) queues it; the watchdog (tools/runner/console.py) delivers it. Never an answer: nothing here touches questions. ---- */
 const CON_MSGS_H=20,CON_LATE_MS=18e5,CON_MSG_URI='ui://console/message.html';
@@ -1067,7 +1092,7 @@ async function conMcp(req,env,u){
  if(m==='resources/list')return conRpcR(id,{resources:[{uri:CON_URI,name:'questions',mimeType:'text/html;profile=mcp-app'},{uri:CON_MSG_URI,name:'message',mimeType:'text/html;profile=mcp-app'},{uri:CON_TOPICS_URI,name:'topics',mimeType:'text/html;profile=mcp-app'},{uri:CON_STATUS_URI,name:'status',mimeType:'text/html;profile=mcp-app'}]});
  if(m==='resources/read'){const uri=b.params&&b.params.uri;if(uri!==CON_URI&&uri!==CON_MSG_URI&&uri!==CON_TOPICS_URI&&uri!==CON_STATUS_URI)return conRpcE(id,-32002,'resource not found');
   const code=await conNewOtc(env);
-  return conRpcR(id,{contents:[{uri,mimeType:'text/html;profile=mcp-app',text:uri===CON_URI?conCardHtml(code):uri===CON_TOPICS_URI?conTopicsHtml():uri===CON_STATUS_URI?conStatusHtml():conMsgHtml(code),_meta:{ui:{prefersBorder:false}}}]});}
+  return conRpcR(id,{contents:[{uri,mimeType:'text/html;profile=mcp-app',text:uri===CON_URI?conCardHtml(code,conOrigin(u)):uri===CON_TOPICS_URI?conTopicsHtml():uri===CON_STATUS_URI?conStatusHtml():conMsgHtml(code),_meta:{ui:{prefersBorder:false}}}]});}
  if(m==='tools/call'){const n=b.params&&b.params.name;if(!CON_TOOLS.some(t=>t.name===n))return conRpcE(id,-32602,'unknown tool');
   return conRpcR(id,await conTool(n,b.params.arguments||{},env));}
  return conRpcE(id,-32601,'method not found');}
