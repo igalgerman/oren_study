@@ -1402,5 +1402,23 @@ try:
     _full = [_mk_pr(n) for n in range(10)] + [None] * (G.GAME_PRS - 10)
     _c3 = G.refresh(_two_gh(game_nodes=_full), now=NOW + 1020)
     assert len(_c3["game"]["prs"]) == 10 and _c3["game"]["prs_complete"] is False, "50 nodes with 40 null: not complete, PRs may be missing"
+    # the whole game.prs connection refused (prs: null, rc 1 with the other game parts): the refresh still succeeds, infra stays, prs_complete False
+    _log2 = []
+    def _null_prs_gh(cmd):
+        q = next((x for x in cmd if x.startswith("query=")), "")
+        if "game:repository" in q:
+            _log2.append(1)
+            return 1, json.dumps({"data": {"game": {"prs": None, "openPrs": {"totalCount": 1}, "refs": {"pageInfo": {"hasNextPage": False}, "nodes": []}}},
+                                  "errors": [{"type": "RESOURCE_LIMITS_EXCEEDED", "message": "x", "path": ["game", "prs"]}]})
+        return _two_gh()(cmd)
+    _c4 = G.refresh(_null_prs_gh, now=NOW + 1080)
+    assert _log2 and [p["number"] for p in _c4["prs"]] == [31], "prs: null on the game side must not lose the infra data"
+    assert _c4["game"]["prs_complete"] is False, "a refused connection is not complete"
+    assert isinstance(_c4["game"]["prs"], list), "the game PR list stays a list (previous kept or empty)"
+    # the game query's points are logged under their own label, so the infra refresh rows stay one per minute
+    G.CALLS.write_text("", encoding="utf-8"); _c5 = G.refresh(_two_gh(), now=time.time())   # real time: the refresh trims log lines older than its now
+    _txt = G.CALLS.read_text(encoding="utf-8")
+    assert "cost refresh-game graphql_cost=3" in _txt and _txt.count(" cost refresh graphql_cost=") == 1, _txt
+    assert G.refresh_costs(5, now=time.time()) == [8], "refresh_costs reads only the infra refresh rows"
 finally: G.GAME = _g0
 print("ok #3834 game part is its own query; failed game call keeps infra; prs_complete counts nulls")

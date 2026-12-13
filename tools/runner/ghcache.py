@@ -613,7 +613,7 @@ def cache_stale(now=None, max_age=STALE_ALARM_S):
     c = load()
     return not c or (time.time() if now is None else now) - c.get("ts", 0) > max_age
 
-def _gql(run, cmd, key="repository"):
+def _gql(run, cmd, key="repository", label="refresh"):
     """One GraphQL call: retry on a 5xx, keep the data of a partial answer (rc 1 with data, #3643), raise on no data. -> the answer's `data` dict."""
     rc, out = with_retry(lambda: run(cmd), tries=len(BACKOFF_5XX) + 1, rl=False)   # #3824: a 5xx answer is tried again
     if rc and server_error(out): raise RuntimeError(f"gh graphql rc {rc}: {short_error(out)} (after {len(BACKOFF_5XX) + 1} tries)")
@@ -626,7 +626,7 @@ def _gql(run, cmd, key="repository"):
         data = (lead_json(out) or {})["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
         observe_gql(data)
-        log_cost("refresh", cost)                                       # #911: measured, `ghcache.py graphql` shows it
+        log_cost(label, cost)                                           # #911: measured, `ghcache.py graphql` shows it (#3834: the game query has its own label)
         return data
     except (ValueError, KeyError, TypeError): raise RuntimeError(f"gh graphql: unexpected answer {out.strip()[:200]}")
 
@@ -641,7 +641,7 @@ def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_close
     if GAME and full:                                                   # #3834: the GAME repo's PRs: a second, light query (cost 3); a failure keeps the infra data
         go, gr = GAME.split("/", 1)
         try:
-            game = _gql(run, ["gh", "api", "graphql", "-f", f"query={_GAME_Q}", "-f", f"go={go}", "-f", f"gr={gr}", "-F", "full=true"], "game").get("game")
+            game = _gql(run, ["gh", "api", "graphql", "-f", f"query={_GAME_Q}", "-f", f"go={go}", "-f", f"gr={gr}", "-F", "full=true"], "game", "refresh-game").get("game")
             if game: repo = {**repo, "game": game}
         except RuntimeError as e: note_error(f"game query: {e}")
     return repo
@@ -811,7 +811,7 @@ def _refresh(run, now=None, run_owner=None):
          "lanes_complete": not (refs.get("pageInfo") or {}).get("hasNextPage"), "rate": dict(prev.get("rate") or {})}
     if GAME and repo.get("game"):                                       # #792: GAME's PRs ride in the same query; PR numbers are GAME's own (they restart at 1)
         g = repo["game"]; gn = _nn(g.get("prs")); gr = g.get("refs") or {}
-        c["game"] = {"prs": _heal([_flat(p) for p in gn], (prev.get("game") or {}).get("prs")), "open_prs": (g.get("openPrs") or {}).get("totalCount", 0), "prs_complete": len(g.get("prs", {}).get("nodes") or []) < GAME_PRS,     # #3834: null nodes count (a refused part is a missing PR)
+        c["game"] = {"prs": _heal([_flat(p) for p in gn], (prev.get("game") or {}).get("prs")), "open_prs": (g.get("openPrs") or {}).get("totalCount", 0), "prs_complete": g.get("prs") is not None and len((g.get("prs") or {}).get("nodes") or []) < GAME_PRS,     # #3834: null nodes count (a refused part is a missing PR)
                      "lanes": {n["name"]: (n.get("target") or {}).get("committedDate", "") for n in _nn(gr)},
                      "lanes_complete": not (gr.get("pageInfo") or {}).get("hasNextPage")}
     elif GAME and prev.get("game"): c["game"] = prev["game"]            # #3834: the game query failed this minute: keep the last game section
