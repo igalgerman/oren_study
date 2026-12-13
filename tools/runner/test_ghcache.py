@@ -198,6 +198,43 @@ G.refresh(fake_gh, now=NOW + 60)                                # restore for th
 G.STALE_LOG.write_text("", encoding="utf-8")
 print("ok #1106 stale/missing status file detected and reported")
 
+# ---------- #3824: a GitHub 5xx answer is tried again; all tries fail = old cache stays, one short error line ----------
+HTML502 = "<html>\n<head><title>502 Bad Gateway</title></head>\n<body>" + "x" * 3000 + "</body></html>"
+assert G.server_error("gh: HTTP 502") and G.server_error(HTML502) and G.server_error("HTTP 503: Service Unavailable")
+assert not G.server_error("HTTP 404: Not Found") and not G.server_error('{"data": {}}') and not G.server_error("API rate limit exceeded")
+_rec, _old_sleep = [], G._sleep
+G._sleep = _rec.append
+try:
+    G.refresh(fake_gh, now=NOW + 60)
+    _n = []
+    def flaky(cmd):
+        if cmd[:3] == ["gh", "api", "graphql"]:
+            _n.append(1)
+            if len(_n) == 1: return 1, HTML502
+        return fake_gh(cmd)
+    c = G.refresh(flaky, now=NOW + 120)
+    assert len(_n) == 2 and c["ts"] == NOW + 120 and G.load()["ts"] == NOW + 120 and _rec == [2], (len(_n), _rec)
+    _rec.clear(); _n.clear()
+    def down(cmd):
+        if cmd[:3] == ["gh", "api", "graphql"]: _n.append(1); return 1, HTML502
+        return fake_gh(cmd)
+    try: G.refresh(down, now=NOW + 180); raise SystemExit("must raise")
+    except RuntimeError as e: _msg = str(e)
+    assert G.load()["ts"] == NOW + 120, "old cache stays"
+    assert "\n" not in _msg and len(_msg) < 150 and "<html" not in _msg and "502" in _msg, _msg
+    assert len(_n) == len(G.BACKOFF_5XX) + 1 and _rec == list(G.BACKOFF_5XX), "bounded tries and backoff"
+    _rec.clear(); _n.clear()
+    _fake, _old_clock = [1000.0], G._clock
+    G._clock = lambda: _fake[0]
+    G._sleep = lambda w: (_rec.append(w), _fake.__setitem__(0, _fake[0] + w))
+    with G.quick(1):
+        try: G.refresh(down, now=NOW + 240)
+        except RuntimeError: pass
+    assert sum(_rec) <= 1, f"the waits stay within quick(s): {_rec}"
+finally: G._sleep = _old_sleep; G._clock = _old_clock
+G.refresh(fake_gh, now=NOW + 60)                                # restore for the tests below
+print("ok #3824 5xx retried, old cache kept, short error")
+
 # ---------- call(): the one entry point used by runner.run and remote.sh ----------
 raw_calls = []
 def raw(): raw_calls.append(1); return 0, "done"
