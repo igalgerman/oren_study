@@ -63,7 +63,7 @@ def inbox_line(i, text, name, repo):
 
 def inspector_line(i, text, name, main_checkout):
     return (f"הודעה מהקונסולה, לא תשובה לשאלה (פרויקט {name}) [console:{i}]: {text} — Not an answer: never record it as one "
-            f"(no chat-answer). Reply to the card: python {main_checkout}/tools/runner/console.py reply {i} \"...\"")
+            f"(no chat-answer). A text that starts with [כרטיס repo|key] is a question about that card (key): answer the question. Reply to the card: python {main_checkout}/tools/runner/console.py reply {i} \"...\"")
 
 # ---------- issues ----------
 def issues(repo, state, run):

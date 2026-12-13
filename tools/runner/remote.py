@@ -242,8 +242,8 @@ def state_from(comments, pr):
     return {"state": "working", "line": "", "pr": pr}
 
 def dropped_questions(comments):
-    """#1579: QUESTION: lines (first line of each, de-duplicated) that sit BEFORE the last RESULT:/QUESTION: marker when that last marker is a
-    RESULT. state_from lets the later RESULT win, so these would never reach the owner questions. A last marker that is a QUESTION is the
+    """#1579: QUESTION: lines (first line of each, de-duplicated) that sit BEFORE the last RESULT:/QUESTION: marker, or are repeated AFTER the RESULT (the repeat is de-duplicated
+    by owner_q), when that last marker is a RESULT. state_from lets the later RESULT win, so these would never reach the owner questions. A last marker that is a QUESTION is the
     normal parked question (park_remote), not dropped."""
     marks = [m[0].strip() for b in comments if (m := MARK.search(b or ""))]
     if not marks or marks[-1].startswith("QUESTION:"): return []
