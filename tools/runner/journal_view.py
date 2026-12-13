@@ -7,7 +7,7 @@ So the cloud side adds no table and no read of its own; the page reads ONE row, 
 the open page reads that one row every 30 s while the tab is open).
 
 WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in backwards):
-  events    the last 48 h (#3445) of the ONE journal (factory_journal.read, #2757-#2759), every kept event (incident_* and every warn / error / critical one, newest MAX_INCIDENT_EVENTS) plus the newest MAX_EVENTS routine (info) ones, cut to fit (routine first, #3004); store.routine_from = where the routine events start; a cut detail ends with an ellipsis; the page filters them (time, source, severity,
+  events    the last 48 h (#3445) of the ONE journal (factory_journal.read, #2757-#2759), every kept event (incident_* and every warn / error / critical one, newest MAX_INCIDENT_EVENTS) plus the newest MAX_EVENTS routine (info) ones, cut to fit (routine first, #3004); store.routine_from = where the routine events start; #3724 repeated incident events of one incident are folded to the newest with its repeat count, and the newest MIN_PER_SOURCE events of every source (and the newest routine one) are cut last; a cut detail ends with an ellipsis; the page filters them (time, source, severity,
             worker, task, event). Fields are short: t time, s source, v severity, e event, w worker, k task, c correlation id, d detail line.
   store     ok | stale (the newest event is over 24 h old) | unknown (nothing was ever recorded: an empty store is NOT 'all quiet')
   workers / lanes / incidents_open   journal_events.workers_view / lanes_view / incidents_view (requested, cap and actual stay three values)
@@ -81,7 +81,7 @@ def _is_warn(e):
     return not _is_incident(e) and e.get("severity") in KEPT_SEV
 
 def _fold_incidents(evs):
-    """#3724 the `incident_repeated` events of one incident (correlation id) are folded to the NEWEST one, with the repeat count (the largest `repeats` recorded, else how many there were).
+    """#3724 the `incident_repeated` events of one incident (correlation id) are folded to the NEWEST one, with the repeat count (the larger of the biggest `repeats` recorded and how many of them there are).
     The other incident events (open, owner, action, resolved) and every other event pass unchanged (#3004 all of them stay)."""
     last, n, out = {}, {}, []
     for e in evs:
@@ -164,14 +164,15 @@ def build(runs, now, model, model_at, windows):
     else:
         age = max(0, int(now - newest))
         st = {"state": "stale" if age > WINDOW_S else "ok", "newest_age_s": age}
-    allev = _fold_incidents(J.read(since=now - EVENTS_S, runs=runs))              # #3724 one event per incident id (the newest, with its repeat count) before the cut
+    allev = _fold_incidents(J.read(since=now - EVENTS_S, runs=runs))              # #3724 the repeated events of one incident become ONE (the newest, with its repeat count) before the cut
     inc = [e for e in allev if _is_incident(e)][-MAX_INCIDENT_EVENTS:]          # #3004 every incident of the last 48 h first
     wrn = [e for e in allev if _is_warn(e)][-MAX_WARN_EVENTS:]                   # #3445 then the warn or worse events (failures), then the routine info events fill the rest
     rou = [e for e in allev if not _is_incident(e) and not _is_warn(e)][-MAX_EVENTS:]
     keep = {id(e): e for e in inc + wrn + rou + _newest_per_source(allev, MIN_PER_SOURCE)}      # #3724 every source keeps its newest events, whatever the others fill
     evs = sorted(keep.values(), key=lambda e: e["ts"])
     st["n"] = len(evs)
-    st["routine_from"] = int(rou[0]["ts"]) if rou else None   # #2910 a WHOLE number: the journal stamps float seconds, the console refuses a fraction (rule top); routine events are shown from this time on (None: none)
+    kept_rou = [e for e in evs if not _is_incident(e) and not _is_warn(e)]      # #3724 the routine events really in the push (the per-source floor can add older ones than rou[0])
+    st["routine_from"] = int(kept_rou[0]["ts"]) if kept_rou else None   # #2910 a WHOLE number: the journal stamps float seconds, the console refuses a fraction (rule top); routine events are shown from this time on (None: none)
     w = JE.workers_view(runs, now)
     lv = JE.lanes_view(runs, now)
     lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
@@ -192,18 +193,19 @@ def payload(repo, state):
     if _size({"day": s.get("day"), "week": s.get("week")}) + ARRAYS_ROOM > MAX_BYTES: s["day"] = s["week"] = []      # #3402 only a limit far below the real one (24 KB) drops them
     def tier(e): return 2 if e["e"].startswith("incident_") else 1 if e["v"] in KEPT_SEV else 0      # #3445 routine info, then warn+ (failures), then incidents
     protect = {id(e) for e in _newest_per_source(s["events"], MIN_PER_SOURCE, "s")}       # #3724 the newest events of every source are cut last
+    newest_rou = next((e for e in reversed(s["events"]) if tier(e) == 0), None)      # #3724 the newest routine event is never cut: routine_from stays set while routine events exist
     def drop_oldest(t, hard=False):
         for i, e in enumerate(s["events"]):
-            if tier(e) == t and (hard or id(e) not in protect): s["events"].pop(i); return True
+            if tier(e) == t and e is not newest_rou and (hard or id(e) not in protect): s["events"].pop(i); return True
         return False
-    def drop_routine(): return drop_oldest(0)
+    def drop_any(): return any(drop_oldest(t) for t in (0, 1, 2)) or any(drop_oldest(t, True) for t in (0, 1, 2))      # unprotected routine, failure, incident; then the protected ones in the same order
     def routine_n(): return sum(1 for e in s["events"] if tier(e) == 0)
-    while len(s["events"]) > MAX_PUSHED and (drop_oldest(0) or drop_oldest(1) or drop_oldest(2) or drop_oldest(0, True) or drop_oldest(1, True) or drop_oldest(2, True)): pass
+    while len(s["events"]) > MAX_PUSHED and drop_any(): pass
     while _size(s) > MAX_BYTES and s["items"]["list"]: s["items"]["list"].pop()          # #2782 cached item info goes first: the events are the journal
     while _size(s) > MAX_BYTES and (routine_n() > 10 or len(fc["items"]) > 3 or s["events"]):
-        if routine_n() > 10 and drop_routine(): pass      # (#3724 False: only protected ones are left, go on to the forecast rows)
-        elif len(fc["items"]) > 3: fc["items"].pop(); fc["more"] = fc.get("more", 0) + 1
-        elif not (drop_oldest(0) or drop_oldest(1) or drop_oldest(2) or drop_oldest(0, True) or drop_oldest(1, True) or drop_oldest(2, True)): break      # routine first, then the oldest failure, the incidents last; the newest events of each source (#3724) only when nothing else is left
+        if routine_n() > 10 and drop_oldest(0): continue                                  # an unprotected routine event (none left: on to the forecast rows)
+        if len(fc["items"]) > 3: fc["items"].pop(); fc["more"] = fc.get("more", 0) + 1; continue
+        if not drop_any(): break      # routine first, then the oldest failure, the incidents last; the newest events of each source (#3724) only when nothing else is left
     r = [e["t"] for e in s["events"] if tier(e) == 0]
     if "routine_from" in s["store"]: s["store"]["routine_from"] = int(min(r)) if r else None
     while _size(s) > MAX_BYTES and (fc["items"] or fc["windows"]): (fc["items"] or fc["windows"]).pop()      # last resort: the push must never be refused for size (HTTP 413 every tick)
