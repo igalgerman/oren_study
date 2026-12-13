@@ -3,7 +3,7 @@ plus the open to-do steps. One fixture with a held question and a note open: til
 import os, sys, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Qqdummyname"
-import contextlib, json
+import contextlib, json, time
 from pathlib import Path
 sys.argv.append("--dry-run")
 HERE = Path(__file__).resolve().parent
@@ -13,7 +13,7 @@ import board as B
 
 NOW = 1_800_000_000
 CONF = {"url": "https://c.test", "push_key": "PK", "read_key": "RK"}
-iso = lambda s: __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime(NOW - s))
+iso = lambda s: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - s))
 Q = lambda k, text, **x: {"key": k, "text": text, "en": "", "window": "#1", "url": "https://x/" + k, "at": iso(3600), "gates": [], **x}
 BY_REPO = {"o/r": [Q("q1", "שאלה אחת"), Q("held1", "שאלה שמחכה לסבב"), Q("note1", "PR #9 waits for your merge", source="ai-observer-x"), Q("m1", "אישור מיזוג: PR #5")],
            "o/two": [Q("q2", "שאלה בפרויקט אחר", at=iso(7200))]}
@@ -26,7 +26,6 @@ def http(method, url, key, body=None):
     return 200, {}
 CM.http = http; CM.conf = lambda: CONF
 OQ.console_projects = lambda c=None: {"main": "o/r", "two": "o/two"}
-OQ.in_repo = lambda repo: contextlib.nullcontext()
 cur = {"repo": None}
 OQ.in_repo = lambda repo: (cur.__setitem__("repo", repo) or contextlib.nullcontext())
 OQ.open_list = lambda *a, **k: list(BY_REPO[cur["repo"]])
