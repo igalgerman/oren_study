@@ -1891,7 +1891,7 @@ def merge_ok_sweep_tick():
     rc, out = _pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName")
     if rc: return
     by = {}                                                        # #3632: the issue labels of ALL PRs from ONE issue list (it was one `issue view` per PR: 40 PRs = 40 reads)
-    rc2, out2 = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
+    rc2, out2 = R.gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
     try: by = {i["number"]: [l.get("name") for l in i.get("labels") or []] for i in json.loads(out2 or "[]")} if rc2 == 0 else {}
     except (ValueError, KeyError, TypeError, AttributeError): by = {}
     fallback = [0]
