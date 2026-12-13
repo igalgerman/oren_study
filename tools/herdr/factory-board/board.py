@@ -1074,7 +1074,7 @@ def _areas(runs, gh, part_of, now, prev):
         cfg = mission._config(); known = mission.areas(cfg)
         if not known: return None, None
         ledger = mission.done_ledger(prev, gh, now, known)
-        return mission.area_rows(gh, part_of, ledger, now, known, mission.area_goals(gh, now, cfg)), ledger
+        return mission.area_rows(gh, part_of, ledger, now, known, mission.area_goals(gh, now, cfg), mission.sub_list(cfg)), ledger
     except Exception: return None, None
 
 def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None, prev_done=None):

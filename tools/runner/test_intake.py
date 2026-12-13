@@ -34,7 +34,11 @@ for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-leve
     assert step in c[-1], (step, c[-1])
 W.check_intake([{"name": "intake-3", "state": "live"}])
 assert len(runs) == 1
+assert "sub: label" in c[-1] and "never create it yourself" in c[-1], c[-1]          # #3957: two tags; a new project only after the owner's OK
 import recover as RC                    # #29: the inbox prompt and the commands that make issues say the same
+for need in ("area:<key>", "sub:<slug>", "[mission.subs.<key>]", "On EVERY new task also check whether a new project or sub-project is needed",
+             "propose it to the owner", "Never create a project, a sub-project or an area: or sub: label on your own: only after his OK"):
+    assert need in RC.INBOX_PROMPT, need                                                  # #3957
 for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check"):
     assert step in RC.INBOX_PROMPT, (step, RC.INBOX_PROMPT)
 _cmds = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".claude", "commands")

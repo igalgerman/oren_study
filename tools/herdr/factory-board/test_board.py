@@ -1613,6 +1613,9 @@ class Areas3957(unittest.TestCase):
         B.write(d, d / "board.json", NOW)
         b = json.loads((d / "board.json").read_text(encoding="utf-8"))
         rows = {r["key"]: r for r in b["areas"]["rows"]}
+        subs = {r["key"]: r for r in rows["dot"]["subs"]}            # the sub-project rows of the config list; these issues name none
+        self.assertEqual([subs["none"][k] for k in ("open", "waits", "done_7d")], [1, 1, 1])
+        self.assertEqual(rows["panel"]["subs"], [])
         self.assertEqual([rows["dot"][k] for k in ("open", "working", "waits", "blocked", "done_24h", "done_7d")], [1, 0, 1, 0, 1, 1])
         self.assertEqual(rows["none"]["open"], 1)
         self.assertNotIn("area_done", b)

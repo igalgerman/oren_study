@@ -155,3 +155,24 @@ with contextlib.redirect_stdout(io.StringIO()): F.main(["issue", "--title", "x",
 post = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
 assert [a for a in post if a.startswith("labels[]=area:")] == ["labels[]=area:credit"], post
 print("ok: tags")
+
+# 10 (#3957 level 2): --sub; every issue of a project with sub-projects gets one (a FAKE list), one of a project without gets none
+import mission as M
+real_subs = M.sub_list
+fake = {"console": {"s1": {"name": "S1", "words": "ask", "default": False}, "s2": {"name": "S2", "words": "", "default": True}}, "credit": {"s3": {"name": "S3", "words": "", "default": True}}}
+M.sub_list = lambda cfg=None: fake
+def subs_of(labels): return [l for l in labels if l.startswith(("area:", "sub:"))]
+assert subs_of(F.plan("issue", "infra", "Console: ask", "b")["labels"]) == ["area:console", "sub:s1"]
+assert subs_of(F.plan("issue", "infra", "Console: x", "b")["labels"]) == ["area:console", "sub:s2"]
+assert subs_of(F.plan("issue", "infra", "herdr panel", "b")["labels"]) == ["area:panel"]
+assert subs_of(F.plan("pr", "infra", "Console: x", "b", head="h")["labels"]) == []
+for bad in (["--sub", "nope"], ["--area", "console", "--sub", "s3"], ["--sub", "s1", "--label", "sub:s2"]):
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err): rc = F.main(["issue", "--title", "x", "--body", "b", *bad])
+    assert rc == 2 and "sub" in err.getvalue(), (bad, rc, err.getvalue())
+calls.clear()
+with contextlib.redirect_stdout(io.StringIO()): F.main(["issue", "--title", "x", "--body", "b", "--sub", "s3"])
+post = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
+assert sorted(a for a in post if a.startswith(("labels[]=area:", "labels[]=sub:"))) == ["labels[]=area:credit", "labels[]=sub:s3"], post
+M.sub_list = real_subs
+print("ok: sub-projects")

@@ -97,7 +97,7 @@ assert CN.payload("o/r", {}, "", False, "")["state"]["mission"] == ""
 print("test_mission ok")
 
 # ---------- #3957: sub-project tags ----------
-import json, scrub
+import json, re, scrub
 A = M.areas(_cfg)
 assert list(A) == ["console", "panel", "3-repos", "factory", "dot", "credit", "game"], A
 assert M.areas({}) == {}
@@ -110,15 +110,15 @@ for title, paths, project, want in [
         ("Something else", ("tools\\herdr\\factory-board\\board.js",), "infra", "panel")]:
     assert M.area_for(title, paths, known=A, project=project) == want, (title, paths, M.area_for(title, paths, known=A, project=project))
 assert M.area_for("console thing", labels=["P1", "area:dot"], known=A) == "dot"
-assert M.with_area(["P2"], "Console: x", known=A) == ["P2", "area:console"] and M.with_area(["area:game"], "Console: x", known=A) == ["area:game"]
+assert M.with_tags(["P2"], "Console: x", known=A, subs={}) == ["P2", "area:console"] and M.with_tags(["area:game"], "Console: x", known=A, subs={}) == ["area:game"]
 for bad in (["area:nope"], ["area:dot", "area:game"]):
-    try: M.with_area(bad, "x", known=A)
+    try: M.with_tags(bad, "x", known=A, subs={})
     except ValueError: pass
     else: raise AssertionError(f"accepted {bad}")
 
 # every automatic filer's create command gets exactly one tag, in each of the three shapes; nothing else changes
 R = {"o/r"}
-def tag(cmd, input=None): return M.tag_cmd(cmd, input, known=A, repos=R)
+def tag(cmd, input=None): return M.tag_cmd(cmd, input, known=A, repos=R, subs={})
 assert tag(["gh", "issue", "create", "--repo", "o/r", "--title", "Canary: step 'x' of the flow is broken", "--label", "P0,needs-orchestrator", "--body", "b"])[0][-2:] == ["--label", "area:factory"]
 assert tag(["gh", "issue", "create", "--title=Dot is silent"])[0][-2:] == ["--label", "area:dot"]
 assert tag(["gh", "api", "-X", "POST", "repos/o/r/issues", "-f", "title=Health: T3 red", "-f", "labels[]=P1"])[0][-2:] == ["-f", "labels[]=area:factory"]
@@ -139,13 +139,14 @@ def ti(n, labels, t=None): return {**op(n, labels), "title": f"T{n}", **({"close
 gc = {"ts": NOW, "open": [ti(1, ["area:dot"]), ti(2, ["area:dot"]), ti(3, ["area:dot"]), ti(4, ["area:dot"]), ti(5, ["area:game", "area:dot"]), ti(6, ["P1"]), ti(7, ["area:nope"])],
       "closed": [ti(10, ["area:dot"], NOW - 3600), ti(11, ["area:dot"], NOW - 3 * 86400), ti(12, ["area:dot"], NOW - 9 * 86400), ti(13, [], NOW - 60)], "closed_total": 4}
 led = M.done_ledger(None, gc, NOW, A); assert led["since"] == 0 and set(led["closed"]) == {"10", "11", "13"}, led
-rows = M.area_rows(gc, {1: "working", 2: "waits_for_you", 3: "blocked", 4: "parked"}, led, NOW, A, {"dot": [1, 6]})
+rows = M.area_rows(gc, {1: "working", 2: "waits_for_you", 3: "blocked", 4: "parked"}, led, NOW, A, {"dot": [1, 6]}, subs={})
+assert all(r["subs"] == [] for r in rows["rows"]), "no sub-project list: rows as before"
 by = {r["key"]: r for r in rows["rows"]}
 assert list(by) == [*A, "none"] and not rows["partial"], by
 assert [by["dot"][k] for k in ("open", "working", "waits", "blocked", "done_24h", "done_7d")] == [5, 1, 1, 1, 1, 2], by["dot"]
 assert by["game"]["open"] == 0 and by["dot"]["goal"] == [1, 6] and [x["n"] for x in by["dot"]["items"]] == [1, 2, 3, 4, 5], "two tags: counted once, under the first of the list"
 assert by["none"]["open"] == 2 and by["none"]["done_24h"] == 1 and by["console"]["open"] == 0
-clean = M.area_rows({**gc, "open": gc["open"][:4]}, {}, led, NOW, A); assert [r["key"] for r in clean["rows"]] == list(A), "no untagged row when the count is 0"
+clean = M.area_rows({**gc, "open": gc["open"][:4]}, {}, led, NOW, A, subs={}); assert [r["key"] for r in clean["rows"]] == list(A), "no untagged row when the count is 0"
 # the cache reaches only a few days back: the week is partial until the ledger has covered it, and it keeps what the cache drops
 short = {"ts": NOW, "open": [], "closed": [ti(20, ["area:dot"], NOW - 2 * 86400)], "closed_total": 900}
 l1 = M.done_ledger(None, short, NOW, A); assert l1["since"] == NOW - 2 * 86400 and M.area_rows(short, {}, l1, NOW, A)["partial"]
@@ -156,3 +157,72 @@ gap = M.done_ledger(l1, {"ts": NOW + 86400, "open": [], "closed": [ti(30, [], NO
 assert "30" not in M.done_ledger(gap, {"ts": NOW, "open": [op(30, [])], "closed": [], "closed_total": 9}, NOW + 86400, A)["closed"], "a reopened issue is not done"
 assert M.area_goals({}, NOW, _cfg) == {"credit": [0, 3], "3-repos": [0, 6], "dot": [0, 6]}
 print("test_mission tags ok")
+
+# ---------- #3957 level 2: sub-projects (a FAKE list here; the real one is checked for shape only) ----------
+F = M.sub_list({"mission": {"subs": {
+    "dot": {"a": {"name": "A", "words": "alpha"}, "b": {"name": "B", "words": "beta|owner"}, "d": {"name": "D", "default": True}},
+    "game": {"voice": "Voice"},                       # the short form: just the name; no words, no default
+    "credit": {"x": {"words": "("}},                  # a broken pattern never stops a filing
+    "panel": {}}}})
+assert set(F) == {"dot", "game", "credit"} and F["game"]["voice"] == {"name": "Voice", "words": "", "default": False} and F["credit"]["x"]["name"] == "x"
+assert M.sub_list({}) == {} and M.sub_list({"mission": {"subs": {}}}) == {}
+assert M.sub_for("dot", "Beta then alpha", subs=F) == "b", "the earliest match in the title wins, not the list order"
+assert M.sub_for("dot", "nothing", subs=F) == "d" and M.sub_for("game", "nothing", subs=F) is None and M.sub_for("credit", "x (", subs=F) is None
+assert M.sub_for("dot", "alpha", ["sub:b"], F) == "b" and M.sub_for("panel", "alpha", subs=F) is None
+tags = lambda labels, title="Dot: alpha", subs=F: M.with_tags(labels, title, known=A, subs=subs)
+assert tags(["P2"]) == ["P2", "area:dot", "sub:a"]
+assert tags(["area:dot", "sub:b"]) == ["area:dot", "sub:b"]
+assert tags(["sub:b"], "Lane start fails") == ["sub:b", "area:dot"], "a sub-project alone names its project"
+assert tags(["P2"], "Dot: alpha", {}) == ["P2", "area:dot"] and tags(["sub:zz"], "Dot: x", {}) == ["sub:zz", "area:dot"], "empty list: as before"
+assert tags(["P2"], "herdr panel is blank") == ["P2", "area:panel"], "a project with no sub-projects needs none"
+assert tags(["area:game"], "nothing") == ["area:game"], "no match and no default: none (the panel counts it)"
+for bad in (["sub:a", "sub:b"], ["area:game", "sub:a"], ["area:panel", "sub:a"], ["sub:nope"]):
+    try: tags(bad)
+    except ValueError: pass
+    else: raise AssertionError(f"accepted {bad}")
+
+# the chokepoint adds what is missing, in each command shape
+def tag2(cmd, input=None): return M.tag_cmd(cmd, input, known=A, repos=R, subs=F)
+assert tag2(["gh", "issue", "create", "--title", "Dot: alpha"])[0][-4:] == ["--label", "area:dot", "--label", "sub:a"]
+assert tag2(["gh", "issue", "create", "--title", "Dot: alpha", "--label", "area:dot"])[0][-2:] == ["--label", "sub:a"]
+assert tag2(["gh", "api", "-X", "POST", "repos/o/r/issues", "-f", "title=Dot is silent"])[0][-4:] == ["-f", "labels[]=area:dot", "-f", "labels[]=sub:d"]
+assert json.loads(tag2(["gh", "api", "repos/o/r/issues", "--input", "-"], json.dumps({"title": "Dot beta", "labels": ["P1"]}))[1])["labels"] == ["P1", "area:dot", "sub:b"]
+same = ["gh", "issue", "create", "--title", "x", "--label", "area:dot,sub:a"]; assert tag2(same)[0] == same
+
+# counts per sub-project: the same counts as the project row, "no sub-project" only when not 0, done kept per sub
+gc = {"ts": NOW, "open": [ti(1, ["area:dot", "sub:a"]), ti(2, ["area:dot", "sub:a"]), ti(3, ["area:dot", "sub:b"]), ti(4, ["area:dot", "sub:voice"]), ti(5, ["area:panel"])],
+      "closed": [ti(10, ["area:dot", "sub:a"], NOW - 3600), ti(11, ["area:dot"], NOW - 3 * 86400)], "closed_total": 2}
+led = M.done_ledger(None, gc, NOW, A); assert led["closed"]["10"] == [NOW - 3600, "dot", "a"] and led["closed"]["11"][2] == ""
+by = {r["key"]: r for r in M.area_rows(gc, {1: "working", 2: "waits_for_you", 3: "blocked"}, led, NOW, A, subs=F)["rows"]}
+sub = {r["key"]: r for r in by["dot"]["subs"]}
+assert list(sub) == ["a", "b", "d", "none"], "list order, empty ones shown, 'no sub-project' last"
+FIELDS = ("open", "working", "waits", "blocked", "done_24h", "done_7d")
+assert [sub["a"][k] for k in FIELDS] == [2, 1, 1, 0, 1, 1] and [x["n"] for x in sub["a"]["items"]] == [1, 2], sub["a"]
+assert [sub["b"][k] for k in FIELDS] == [1, 0, 0, 1, 0, 0] and [sub["d"][k] for k in FIELDS] == [0] * 6
+assert [sub["none"][k] for k in FIELDS] == [1, 0, 0, 0, 0, 1] and sub["none"]["name"] == "בלי תת-פרויקט" and [x["n"] for x in sub["none"]["items"]] == [4]
+assert [by["dot"][k] for k in FIELDS] == [sum(r[k] for r in sub.values()) for k in FIELDS], "the sub rows add up to the project row"
+assert by["panel"]["subs"] == [] and by["panel"]["open"] == 1, "no sub-projects: nothing to flag"
+full = M.area_rows({**gc, "open": gc["open"][:3], "closed": []}, {}, M.done_ledger(None, {"ts": NOW, "open": [], "closed": [], "closed_total": 0}, NOW, A), NOW, A, subs=F)
+assert "none" not in [r["key"] for r in next(r for r in full["rows"] if r["key"] == "dot")["subs"]]
+assert M.area_rows(gc, {}, {"since": 0, "closed": {"1": [NOW - 60, "dot"]}}, NOW, A, subs=F)["rows"], "an older two-field ledger entry is still read"
+
+# the real list (config.toml): every table is a project; slugs are unique; each project with a table has exactly ONE default (so an automatic filer
+# always gets a sub-project); the patterns compile; names are Hebrew
+S = M.sub_list(_cfg)
+assert S and set(S) <= set(A) and "panel" not in S, S.keys()
+slugs = [k for t in S.values() for k in t]; assert len(slugs) == len(set(slugs)), slugs
+for project, t in S.items():
+    assert sum(e["default"] for e in t.values()) == 1, project
+    for k, e in t.items():
+        re.compile(e["words"]); assert re.search("[\u0590-\u05ff]", e["name"]), (project, k)
+# the titles the automatic filers use get the intended sub-project
+import canary, severity, deploy_watch, trends, owner_q, desks
+for title, want in [(severity.followup_title(9), ["area:factory", "sub:leftovers"]), ("Polish backlog (core)", ["area:factory", "sub:leftovers"]),
+                    ("Polish backlog (pack)", ["area:factory", "sub:leftovers"]), ("Diagnosis: #7 hit the agent-run cap", ["area:factory", "sub:backlog"]),
+                    ("Daily retro 2026-12-13", ["area:factory", "sub:backlog"]), (canary.TITLE, ["area:factory", "sub:health"]),
+                    (canary.p0_title("merge"), ["area:factory", "sub:health"]), ("Health: T3 merge time is red", ["area:factory", "sub:health"]),
+                    (deploy_watch.TITLE, ["area:factory", "sub:merge"]), (trends.TITLE + "review", ["area:factory", "sub:alarms"]),
+                    (owner_q.TITLE, ["area:factory", "sub:owner-steps"])]:
+    got = M.with_tags([], title, known=A, subs=S)
+    assert got == want, (title, got)
+print("test_mission sub-projects ok")

@@ -1,4 +1,4 @@
-"""#956: the one filing helper. `python3 tools/file.py issue|pr|question [--project NAME] [--path PATH ...] [--area TAG] --title T --body B [--head BRANCH] [--dry-run]` (question: --why "..." --keep <KEEP kind> is required, #3399)
+"""#956: the one filing helper. `python3 tools/file.py issue|pr|question [--project NAME] [--path PATH ...] [--area TAG] [--sub SLUG] --title T --body B [--head BRANCH] [--dry-run]` (question: --why "..." --keep <KEEP kind> is required, #3399)
 Repo comes from projects.toml; files under a project's tree map to it (--path), else the default (INFRA). Issues get a duplicate check first."""
 import argparse, json, os, subprocess, sys
 from pathlib import Path
@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import projects as P
 sys.path.insert(0, str(Path(__file__).resolve().parent / "runner"))
 import scrub
-import mission   # #3957: the sub-project tag list
+import mission   # #3957: the project and sub-project tag lists
 import utf8run   # #1111: one UTF-8 helper
 
 def gh(args, **kw):
@@ -34,7 +34,7 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=()):
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
     pr = P.get(project, reg); repo = pr["repo"]
     lab = list(dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]))
-    if kind != "pr": lab = mission.with_area(lab, title, paths, project)   # #3957: exactly one `area:` tag on every new issue
+    if kind != "pr": lab = mission.with_tags(lab, title, paths, project)   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
     else:
@@ -100,7 +100,8 @@ def main(argv=None):
     a.add_argument("--project"); a.add_argument("--path", action="append", default=[])
     a.add_argument("--title", required=True); a.add_argument("--body", default=""); a.add_argument("--label", action="append", default=[])
     a.add_argument("--head"); a.add_argument("--dry-run", action="store_true")
-    a.add_argument("--area", default="", help="issue / question (#3957): the sub-project tag (a key of [mission.areas] in tools/runner/config.toml); none = picked from the paths and the title")
+    a.add_argument("--area", default="", help="issue / question (#3957): the project tag (a key of [mission.areas] in tools/runner/config.toml); none = picked from --sub, the paths and the title")
+    a.add_argument("--sub", default="", help="issue / question (#3957): the sub-project tag (a slug of [mission.subs.<area>]); none = picked from the title, else the project's default")
     a.add_argument("--round", help="question only (#1079): voice|story|screen|weekly-report, a judgment item for the owner round"); a.add_argument("--min", type=int, help="with --round: minutes it takes")
     a.add_argument("--why", default="", help="question only (#3399): one or two sentences: why he is asked")
     a.add_argument("--keep", default="", help="question only (#3399): money|secret|privacy|delete|account-click|merge-system|judgment; none = refused")
@@ -118,6 +119,7 @@ def main(argv=None):
     proj, warn = resolve(o.project, o.path)
     if warn: print(warn, file=sys.stderr)
     if o.area: o.label = [*o.label, mission.AREA + o.area]
+    if o.sub: o.label = [*o.label, mission.SUB + o.sub]
     try: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path)
     except ValueError as e: print(e, file=sys.stderr); return 2
     if o.kind != "pr":

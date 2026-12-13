@@ -540,7 +540,17 @@ t('3957: one row per sub-project at the end, an untagged row, a tap opens the li
   assert.ok(l.areas.rows.every(r => !r.open && r.hover))
   const o = L({ ...full, areas }, { area: 'dot' }).areas.rows[0]
   assert.equal(o.open, true); assert.equal(o.items[0].pill.text, 'מחכה לך'); assert.equal(o.more, 'ועוד 16'); assert.equal(o.goal, 'צעדי היעד: 1 מתוך 6')
-  assert.equal(L({ ...full, areas: null }).areas.note.text, 'אין נתוני תת-פרויקטים')
+  assert.equal(L({ ...full, areas: null }).areas.note.text, 'אין נתוני פרויקטים')
+  // level 2: an open project row holds its sub-project rows (same counts, "no sub-project" included) and no list of its own; a sub row opens its issues
+  const subs = [row('a', 'להגיע אליך', { open: 2, working: 1, items: [{ n: 8, title: 'Voice link', part: 'working' }, { n: 9, title: 'x', part: null }] }), row('none', 'בלי תת-פרויקט', { open: 1 })]
+  const two = { ...areas, partial: false, rows: [{ ...areas.rows[0], subs }, areas.rows[1]] }
+  assert.deepEqual(L({ ...full, areas: two }).areas.rows[0].subs, [])
+  const p = L({ ...full, areas: two }, { area: 'dot' }).areas.rows[0]
+  assert.deepEqual(p.subs.map(r => [r.key, r.name, r.open]), [['dot/a', 'להגיע אליך', false], ['dot/none', 'בלי תת-פרויקט', false]])
+  assert.equal(p.items.length, 0); assert.equal(p.goal, 'צעדי היעד: 1 מתוך 6'); assert.ok(p.subs.every(r => r.hover && r.items.length === 0))
+  assert.equal(p.subs[0].line, 'פתוחות 2, בעבודה 1, מחכות לך 0, חסומות 0. הסתיימו: 0 ביממה, 0 בשבוע')
+  const q = L({ ...full, areas: two }, { area: 'dot', sub: 'dot/a' }).areas.rows[0].subs[0]
+  assert.equal(q.open, true); assert.deepEqual(q.items.map(i => i.pill && i.pill.text), ['בעבודה', null]); assert.equal(q.more, '')
 })
 t('board.py end to end on fixtures (no network)', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'board-'))
