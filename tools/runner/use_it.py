@@ -54,9 +54,9 @@ def owner_route(runs, now):
 
 def rest_issues(repo, run):
     """#2282: the pass's launch issue list by REST (`gh api repos/<repo>/issues`, the core pool), in the shape of `gh issue list --json`. run(cmd) -> (rc, out).
-    -> (rc, json text). Pull requests are dropped; 2 pages of 100 = the same 200 limit."""
+    -> (rc, json text). Pull requests are dropped; all open issues, 100 per page (#3874)."""
     out = []
-    for page in (1, 2):
+    for page in range(1, 51):
         rc, txt = run(["gh", "api", f"repos/{repo}/issues?state=open&per_page=100&page={page}"])
         if rc: return rc, txt
         try: items = json.loads(txt)
@@ -64,7 +64,7 @@ def rest_issues(repo, run):
         out += [{"number": i["number"], "labels": [{"name": l["name"]} for l in i.get("labels") or []], "createdAt": i.get("created_at"), "updatedAt": i.get("updated_at"),
                  "title": i.get("title"), "body": i.get("body") or "", "author": {"login": (i.get("user") or {}).get("login", "")}} for i in items if "pull_request" not in i]
         if len(items) < 100: break
-    return 0, json.dumps(out[:200])
+    return 0, json.dumps(out)
 
 def idle_tick(now, gv, live, read_at, st, alarm):
     """-> new state. alarm(rule, text) once per idle spell: lanes allowed > 3, ready > 5, busy = 0 for over 10 min."""

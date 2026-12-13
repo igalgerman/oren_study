@@ -367,6 +367,24 @@ class Bridge:
         if key not in ths: ths.append(key); del ths[:-THREADS_MAX]
         self.save()
 
+    OWNER_SAID_S = 600      # #3714 the owner's message may be at most 10 minutes old
+
+    def owner_said(self, text, channel=None):
+        """#3714 True only when the channel history (default: the dot channel) holds a human message of the owner id (client_msg_id, no app/bot marker, no subtype, not edited),
+        at most 10 minutes old, containing `text` word for word. Text the Dot quotes or writes itself never counts. Anything else, also a failed read: False."""
+        q = _flat(text)
+        ch = channel or self.dot_channel
+        if not q or not self.owner_id or not ch or not self.history: return False
+        try:
+            now = float(self.clock())
+            for m in self.history(ch) or ():
+                if not isinstance(m, dict) or m.get("user") != self.owner_id or not m.get("client_msg_id"): continue
+                if m.get("app_id") or m.get("bot_id") or m.get("bot_profile") or m.get("subtype") or m.get("edited"): continue
+                if not 0 <= now - float(m.get("ts")) <= self.OWNER_SAID_S: continue
+                if q in _flat(m.get("text")): return True
+        except Exception: return False
+        return False
+
     # ---------- #1867: tiers, T2 by reaction, tasks for the dot, Roy's two-way requests ----------
     def _effective_subtype(self, ev):
         """#1883: the event's subtype, where "bot_message" from the ONE trusted id (roy_id, with bot_id) counts as none; every other subtype stays."""
@@ -645,7 +663,10 @@ class Bridge:
                 if self.factory is None: return "refused"
                 return "queued" if self.factory.create(str(item.get("kind") or ""), str(item.get("text") or ""), str(item.get("requester") or "")) else "dropped"
             if op == "approval_expect":                                         # #1887 the inspector registers an open owner question (A or B)
-                return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or ""), str(item.get("action") or ""), str(item.get("kind") or ""), item.get("options") if isinstance(item.get("options"), list) else ()) else "dropped"
+                return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or ""), str(item.get("action") or ""), str(item.get("kind") or ""), item.get("options") if isinstance(item.get("options"), list) else (), str(item.get("qkey") or "")) else "dropped"
+            if op == "approval_owner_tap":                                      # #3553 the owner's console tap on a hard-stop card (via console|chat-card only; anything else is dropped)
+                if self.approvals is None or self.approvals.find(str(item.get("key") or "")) is None: return "dropped"      # a console answer to a card with no dot approval: nothing to tap, nothing audited
+                return "queued" if self.approvals.owner_tap(str(item.get("key") or ""), str(item.get("via") or ""), item.get("answer") if isinstance(item.get("answer"), str) else None) else "dropped"
             if op == "approval_close":                                          # #2087 closing a question revokes its one-time code
                 return "queued" if self.approvals is not None and self.approvals.close(str(item.get("key") or "")) else "dropped"
             if op == "t2":                                                     # #1867 a T2 action waits for the owner's reaction on THIS message; the bridge runs nothing

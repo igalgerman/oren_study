@@ -385,6 +385,15 @@
    "note": "no scripted archive way exists on the PC yet: run it only once a command that archives a session exists"
   },
   {
+   "id": "3424",
+   "file": "3424_console_subscribe_key.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-13T00:30:00Z"
+  },
+  {
    "id": "3586",
    "file": "3586_console_sign_key.py",
    "status": "pending",
@@ -392,6 +401,15 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-12T03:00:00Z"
+   },
+   {
+   "id": "3589",
+   "file": "3589_console_answer_key.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-12T00:00:00Z"
   },
   {
    "id": "3596",

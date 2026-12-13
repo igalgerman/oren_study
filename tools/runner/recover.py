@@ -696,7 +696,7 @@ def main():
         return 0
     def issues():
         for k in range(10):                           # at logon the network may come up late
-            rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
+            rc, out = R.gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
             if rc == 0:
                 try: return [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
                 except (ValueError, KeyError): pass

@@ -136,8 +136,8 @@ function fakeD1() {
   await p.selectOption('select', '7');
   ok('נענו: filter by issue keeps matching ones', (await p.locator('.row').count()) === 3);
   await p.selectOption('select', '');
-  await screen(p, 'notes');
-  ok('עדכונים: the notice is listed and not counted as a question', /הודעה שלא שאלה/.test(await p.locator('#app').innerText()) && (await p.title()) === '(1) מחכה לך');
+  await screen(p, 'health');
+  ok('#3410 בריאות: the owner-facing update is listed under "עדכונים" and not counted as a question', /עדכונים[\s\S]*הודעה שלא שאלה/.test(await p.locator('#app').innerText()) && (await p.locator('.upd').count()) === 1 && (await p.title()) === '(1) מחכה לך');
   await snap('updates');
   // #1084 the weekly owner page (tab 'שבועי'): four short sections from fake data, read-only, private (read key), RTL, no sideways scroll
   { const WK = { v: 1, week: '2026-W49',
@@ -146,27 +146,27 @@ function fakeD1() {
       play: { links: [{ label: 'דוח המשחק השבועי', url: 'https://example.test/api/log/health' }] },
       fixed: { days: 7, count: 3, items: [{ src: 'system', id: 'Q3', label: 'בדיקות על main', n: 3 }] } };
     const put = o => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'weekly', repo: 'o/r', state: o }) });
-    await screen(p, 'notes'); await p.reload(); await p.waitForSelector('#app[data-screen]');
-    await screen(p, 'week');
-    ok('#1084 weekly tab: no page yet says so, nothing invented', /עוד אין עמוד שבועי/.test(await p.locator('#app').innerText()) && (await p.locator('.wk').count()) === 0);
+    const wk = async () => { await p.reload(); await p.waitForSelector('#app[data-screen]'); await screen(p, 'health'); const d = p.locator('#wkr'); if (await d.count()) { await d.locator('summary').click(); await p.waitForSelector('.wk'); } };
+    await screen(p, 'health'); await p.reload(); await p.waitForSelector('#app[data-screen]'); await screen(p, 'health');
+    ok('#1084 weekly report row: no page yet says so, nothing invented', /עוד אין דוח שבועי/.test(await p.locator('#app').innerText()) && (await p.locator('.wk').count()) === 0);
     ok('#1084 weekly tab: the push is accepted', (await put(WK)).status === 200);
     D1.db.prepare("UPDATE console_state SET at=? WHERE project='weekly'").run(Date.now() - skew - 2 * 6e4);   // pushed 2 min ago on the browser's clock
-    await p.reload(); await p.waitForSelector('#app[data-screen]'); await screen(p, 'week'); await p.waitForSelector('.wk');
+    await wk();
     const wt = await p.locator('#app').innerText(), heads = await p.locator('.wk h2').allInnerTexts();
     ok('#1084 weekly tab: exactly the four sections in order (system health, game health, play report, fixed by itself)', JSON.stringify(heads) === JSON.stringify(['בריאות המערכת', 'בריאות המשחק', 'דוח המשחק', 'מה תוקן לבד']), heads.join('|'));
     ok('#1084 weekly tab: system word + count + red with its state; game word; fixed count', /יש בעיות/.test(wt) && /8 מתוך 12 תקינים/.test(wt) && /Q3.*מתקן/.test(wt) && /הכל תקין/.test(wt) && /2 לתשומת לב/.test(wt) && /3\s+Q3/.test(wt), wt);
     ok('#1084 weekly tab: the play report is a link (https, new tab, noopener), no numbers of play on the page', (await p.locator('.wk a[href="https://example.test/api/log/health"][target=_blank][rel=noopener]').count()) === 1);
-    ok('#1084 weekly tab: read-only (no input, textarea, form or button inside the page) and RTL, no sideways scroll', (await p.locator('.wk input, .wk textarea, .wk form, .wk button').count()) === 0 && (await p.evaluate(() => document.documentElement.dir)) === 'rtl' && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
-    ok('#1084 weekly screen: the back button is there and there is no tab bar (#3403)', (await p.locator('#app > button.back').count()) === 1 && (await p.locator('nav').count()) === 0);
+    ok('#1084 weekly tab: read-only (no input, textarea, form or button inside the page) and RTL, no sideways scroll', (await p.locator('.wk input, .wk textarea, .wk form, .wk button').count()) === 0 && (await p.evaluate(() => location.hash)) === '#/health' && (await p.evaluate(() => document.documentElement.dir)) === 'rtl' && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    ok('#3410 the weekly report is a row of the health screen (address #/health), not a screen of its own: the back button is there and there is no tab bar', (await p.locator('#app > button.back').count()) === 1 && (await p.locator('nav').count()) === 0);
     ok('#1084 weekly tab: a page pushed 2 min ago has no stale line', !/ישן/.test(await p.locator('#app').innerText()));
     await snap('weekly');
     // older than 30 min: the stale line; same data
     D1.db.prepare("UPDATE console_state SET at=? WHERE project='weekly'").run(Date.now() - skew - 45 * 6e4);
-    await p.reload(); await p.waitForSelector('#app[data-screen]'); await screen(p, 'week'); await p.waitForSelector('.wk');
+    await wk();
     ok('#1084 weekly tab: older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await p.locator('#app').innerText()));
     // green everywhere and nothing fixed: short, calm
     await put({ ...WK, system: { word: 'הכל תקין', overall: 'g', counts: '12 מתוך 12 תקינים', reds: [], more: 0 }, fixed: { days: 7, count: 0, items: [] } });
-    await p.reload(); await p.waitForSelector('#app[data-screen]'); await screen(p, 'week'); await p.waitForSelector('.wk');
+    await wk();
     ok('#1084 weekly tab: all green and nothing fixed = no red list, "לא היה צורך"', (await p.locator('.wk li').count()) === 0 && /לא היה צורך/.test(await p.locator('#app').innerText()));
     await screen(p, 'open'); await p.reload(); await p.waitForSelector('.q'); }
   // #2760 the Factory journal view (tab 'יומן'): ONE real stall from the real code (journal_fixture.py drives sos.tick), pushed through the real API, filtered on the page
@@ -194,35 +194,36 @@ function fakeD1() {
     await open();
     const txt = async () => await p.locator('#app').innerText();
     ok('#2760 journal tab: the seven real events show, newest first', await evN() === 7 && /7 מתוך 7 אירועים/.test(await txt()));
-    const names = await p.locator('.ev .ty bdi').allInnerTexts();
-    ok('#2760 journal tab: the stall is visible end to end: open, owner, action, resolved (one id), then the task events', names.join() === 'work_held,worker_up,work_started,incident_resolved,incident_action,incident_owner,incident_open', names.join());
+    const raws = async () => await p.locator('.ev .more .raw').allTextContents();      // #3408 the raw event name is in the details only
+    ok('#2760 journal tab: the stall is visible end to end: open, owner, action, resolved (one id), then the task events', (await raws()).join() === 'work_held,worker_up,work_started,incident_resolved,incident_action,incident_owner,incident_open', (await raws()).join());
     const ids = await p.locator('.ev', { hasText: 'incident_' }).evaluateAll(l => [...new Set(l.map(x => x.querySelector('.more div:nth-child(3) bdi').textContent))]);
     ok('#2760 journal tab: the whole stall carries ONE correlation id', ids.length === 1 && /^inc-sos-/.test(ids[0]), ids.join());
     ok('#2760 journal tab: severity is a word, not only a colour; the error shows "שגיאה"', /שגיאה/.test(await p.locator('.ev.error').innerText()));
     ok('#2760 journal tab: requested / cap / actual of an unknown source say "לא ידוע", never 0', /מבוקש\s+לא ידוע\s+·\s+מותר\s+לא ידוע\s+·\s+בפועל\s+לא ידוע/.test(await p.locator('#jlanes').innerText()) && /עובדים: לא ידוע/.test(await p.locator('#jlanes').innerText()));
-    // the filters: time, type, severity, writer (the worker if named, else the writing part)
-    const sel = async (f, v) => { await p.selectOption('.jf select[data-f=' + f + ']', v); await p.waitForTimeout(80); };
-    await sel('writer', 'sos'); ok('#2888 filter by writer (source)', await evN() === 4 && /4 מתוך 7/.test(await txt()));
-    await sel('severity', 'error'); ok('#2888 filter by severity (with the writer)', await evN() === 1 && /incident_open/.test(await txt()));
-    await sel('severity', ''); await sel('writer', '');
-    await sel('event', 'work_held'); ok('#2888 filter by type; the short line shows in the row', await evN() === 1 && /waits for 76/.test(await p.locator('.ev .tx').first().innerText()));
-    await sel('event', '');
-    await sel('time', '3600'); ok('#2760 filter by time: nothing in the last hour says so (not "all quiet")', await evN() === 0 && /אין אירועים שמתאימים למסננים/.test(await txt()) && /0 מתוך 7/.test(await txt()));
-    await sel('time', '21600'); ok('#2760 filter by time: 6 hours show all seven', await evN() === 7);
-    await sel('time', '86400');
-    const wk = await p.locator('.jf select[data-f=writer] option').allInnerTexts();
-    ok('#2888 writer filter: options come from the data (worker name when given, else source)', /כל הכותבים/.test(wk[0]) && wk.includes('cloud-77') && wk.includes('sos') && wk.includes('runner') && !wk.includes('watchdog'), wk.join('|'));
-    await sel('writer', 'cloud-77'); ok('#2888 filter by writer: only that worker\'s event shows', await evN() === 1 && /worker_up/.test(await txt()) && /1 מתוך 7/.test(await txt()));
-    await sel('writer', ''); ok('#2888 filter by writer: cleared shows all again', await evN() === 7);
-    // #2888 the clean row: time, icon + type, severity (word + glyph), one short line, writer; the rest opens on demand
+    // #3408 the filters are chips (all, problems, merges, workers, questions, restarts) plus a search by task number or word; the old dropdowns are gone
+    const chip = async c => { await p.click('#jfilters .jchips button[data-c=' + c + ']'); await p.waitForTimeout(80); };
+    const search = async v => { await p.fill('#jq', v); await p.waitForTimeout(80); };
+    ok('#3408 filters: six chips in Hebrew, "הכול" pressed, plus one search field; no dropdown filter and no old filter bar is left', (await p.locator('#jfilters .jchips button').allInnerTexts()).join('|') === 'הכול|בעיות|מיזוגים|עובדים|שאלות|הפעלות מחדש'
+      && await p.locator('#jfilters .jchips button[aria-pressed=true]').innerText() === 'הכול' && await p.locator('#jq').count() === 1 && await p.locator('#app select, .jf').count() === 0 && !/[A-Za-z]/.test(await p.locator('#jfilters').innerText()));
+    await chip('prob'); ok('#3408 chip problems: the four events of the stall (open, owner, action, resolved), the count follows', await evN() === 4 && /4 מתוך 7 אירועים/.test(await txt()) && await p.locator('#jfilters .jchips button[aria-pressed=true]').innerText() === 'בעיות');
+    await chip('work'); ok('#3408 chip workers: the three task events', await evN() === 3 && /3 מתוך 7/.test(await txt()));
+    await chip('merge'); ok('#3408 chip merges: nothing matches in this fixture, and it says so in words, not "all quiet"', await evN() === 0 && (await p.locator('#jempty').innerText()) === 'אין אירועים שמתאימים למסנן');
+    await chip('all');
+    await search('77'); ok('#3408 search by task number: the three events of task 77', await evN() === 3 && /3 מתוך 7/.test(await txt()));
+    await search('#77'); ok('#3408 search "#77" is the same as "77"', await evN() === 3);
+    await search('zzzz'); ok('#3408 search with no match: the empty line', await evN() === 0 && (await p.locator('#jempty').innerText()) === 'אין אירועים שמתאימים למסנן');
+    await chip('prob'); await search('77'); ok('#3408 chip + search together: both must match (no problem event is of task 77)', await evN() === 0);
+    await search(''); await chip('all');
+    ok('#3408 filters: the chip and the search survive the redraw of the page', await (async () => { await chip('work'); await search('77'); await p.evaluate(() => load()); await p.waitForTimeout(250); return (await p.locator('#jfilters .jchips button[aria-pressed=true]').innerText()) === 'עובדים' && (await p.inputValue('#jq')) === '77' && await evN() === 3; })());
+    await search(''); await chip('all'); ok('#3408 filters: cleared, all seven show again', await evN() === 7);
+    // #3408 the row: time, icon, ONE plain Hebrew sentence; the raw event name, source and ids are in the details only
     { const r = p.locator('.ev', { hasText: 'incident_open' }).first();
-      const cells = await r.evaluate(x => ({ tm: x.querySelector('.tm').innerText, ty: x.querySelector('.ty').innerText, sv: x.querySelector('.sv').innerText, wr: x.querySelector('.wr').innerText, tx: x.querySelector('.tx').innerText, open: x.open, moreShown: x.querySelector('.more').checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }), txH: x.querySelector('.tx').getBoundingClientRect().height, txLH: parseFloat(getComputedStyle(x.querySelector('.tx')).lineHeight) || 20 }));
-      ok('#2888 row: time (Israel hh:mm), icon + type, severity word + glyph, writer, one short line', /^\d\d:\d\d$/.test(cells.tm) && /🚨\s*incident_open/.test(cells.ty) && /✖\s*שגיאה/.test(cells.sv) && cells.wr === 'sos' && cells.tx.length > 0, JSON.stringify(cells));
-      ok('#2888 row: task, PR, blockers and full text are hidden until opened', !cells.open && !cells.moreShown && cells.txH < 1.6 * cells.txLH, JSON.stringify(cells));
+      const cells = await r.evaluate(x => ({ tm: x.querySelector('.tm').innerText, ic: !!x.querySelector('summary svg.ico use'), sv: x.querySelector('.sv') ? x.querySelector('.sv').innerText : '', tx: x.querySelector('.tx').innerText, sum: x.querySelector('summary').innerText, open: x.open, moreShown: x.querySelector('.more').checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }), txH: x.querySelector('.tx').getBoundingClientRect().height, txLH: parseFloat(getComputedStyle(x.querySelector('.tx')).lineHeight) || 20 }));
+      ok('#3408 row: time (Israel hh:mm), an icon, the severity word for an error and ONE Hebrew sentence; no raw event name, source or id in the row', /^\d\d:\d\d$/.test(cells.tm) && cells.ic && /שגיאה/.test(cells.sv) && cells.tx === 'נפתחה בעיה שדורשת טיפול' && !/incident_|sos|inc-/.test(cells.sum), JSON.stringify(cells));
+      ok('#2888 row: task, PR, blockers and full text are hidden until opened', !cells.open && !cells.moreShown && cells.txH < 2.2 * cells.txLH, JSON.stringify(cells));
       await r.locator('summary').click(); await p.waitForTimeout(60);
-      ok('#2888 row: opening shows the date, source, task, worker and id; a missing value says "לא ידוע"', await r.evaluate(x => x.open && /מקור\s+sos/.test(x.querySelector('.more').innerText) && /משימה: לא ידוע/.test(x.querySelector('.more').innerText) && /עובד לא ידוע/.test(x.querySelector('.more').innerText)));
+      ok('#3408 row: opening shows the date, the source, the task, the worker, the id and the raw event name; a missing value says "לא ידוע"', await r.evaluate(x => x.open && /מקור\s+sos/.test(x.querySelector('.more').innerText) && /משימה: לא ידוע/.test(x.querySelector('.more').innerText) && /עובד לא ידוע/.test(x.querySelector('.more').innerText) && x.querySelector('.more .raw').innerText === 'incident_open'));
       await r.locator('summary').click(); }
-    ok('#2888 row: a missing short line shows "אין תיאור", never 0 or a guess', /אין תיאור/.test(await txt()) && !/(^|\s)0(\s|$)/m.test(await p.locator('.ev .tm, .ev .sv, .ev .wr, .ev .tx').allInnerTexts().then(a => a.join('\n'))));
     // the forecast: its own dashed section, apart from the events
     const fc = p.locator('#jfc');
     ok('#2760 forecast: its own section, labelled a forecast that is not an event and not kept in the journal', await fc.count() === 1 && /תחזית ל-24 השעות הבאות/.test(await fc.innerText()) && /לא אירועים: היא לא נשמרת ביומן/.test(await fc.innerText()) && await p.locator('.ev #jfc, #jfc .ev').count() === 0);
@@ -230,16 +231,16 @@ function fakeD1() {
     ok('#2760 forecast: priority order, a blocker, the ETA, its source and last-updated time', ft.indexOf('#10') < ft.indexOf('#11') && ft.indexOf('#11') < ft.indexOf('#12') && /חסום על ידי\s+#11/.test(ft) && /מקור:\s+dashboard eta_plan/.test(ft) && /עודכן לפני 2 דק׳/.test(ft) && /צפי:\s+\d\d:\d\d/.test(ft), ft);
     ok('#2760 forecast: an ETA the scheduler does not have is shown as unknown with its reason', /צפי:\s+לא ידוע\s+\(no speed measured yet\)/.test(ft), ft);
     ok('#2760 forecast: the next nightly retro is a scheduled window', /סיכום לילי:\s+\d\d:\d\d/.test(ft));
-    ok('#2760 journal tab: read-only (no input, textarea, form or button in the page), RTL, no sideways scroll', (await p.locator('.ev input, .ev button, #jfc input, #jfc button, #jfc textarea, #app form').count()) === 0 && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
-    ok('#2760 journal tab: a filter survives the auto-refresh redraw', await (async () => { await sel('writer', 'runner'); await p.evaluate(() => load()); await p.waitForTimeout(250); return (await p.locator('.jf select[data-f=writer]').inputValue()) === 'runner' && await evN() === 2; })());
-    await sel('writer', ''); await p.evaluate(() => document.querySelector('.ev').scrollIntoView()); await snap('journal');
+    ok('#2760 journal tab: read-only (no input, textarea, form or write button in the events and the forecast; the only buttons there are "follow this task"), RTL, no sideways scroll', (await p.locator('.ev input, .ev textarea, .ev button:not([data-follow]), #jfc input, #jfc button, #jfc textarea, #app form').count()) === 0 && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    ok('#3408 forecast: unchanged, still its own folded section, apart from the event list', await p.locator('#jfc').count() === 1 && await p.locator('#jlist #jfc').count() === 0);
+    await p.evaluate(() => document.querySelector('.ev').scrollIntoView()); await snap('journal');
     // #2761 an entry added through the shared API shows in the same list, marked with its source (set by the server) and time; the page itself has no way to add
     { const r = await fetch(BASE + '/api/console/journal', { method: 'POST', headers: { 'x-console-key': 'jadd-k' }, body: JSON.stringify({ text: 'the stall was the cloud queue', kind: 'note', task: 77 }) });
       ok('#2761 journal tab: the add key adds an entry through the API', r.status === 200);
-      await open(); await sel('writer', 'dot-api');
+      await open(); await search('cloud queue');
       ok('#2761 journal tab: the added entry shows in the list with its source "dot-api", its text and the task, and the source filter finds it (1 of 8)', await evN() === 1 && /dot-api/.test(await p.locator('#app').textContent()) && /the stall was the cloud queue/.test(await p.locator('#app').textContent()) && /#77/.test(await p.locator('#app').textContent()) && /1 מתוך 8 אירועים/.test(await p.locator('#app').textContent()));
-      await sel('writer', ''); await p.evaluate(() => { jf.writer = ''; draw(); });
-      ok('#2761 journal tab: still read only after an add (no input or button for adding)', (await p.locator('.ev input, .ev button, #jfc input, #jfc button, #jfc textarea, #app form').count()) === 0); }
+      await search('');
+      ok('#2761 journal tab: still read only after an add (no input or button for adding)', (await p.locator('.ev input, .ev textarea, .ev button:not([data-follow]), #jfc input, #jfc button, #jfc textarea, #app form').count()) === 0); }
     // stale and unknown are shown as such
     // #2782 cached item info: the row's task shows title, state and labels from the pushed row; stale says when it was refreshed; missing says unknown (never a GitHub request from the page)
     { const gh = []; p.on('request', r => { if (/github\.com/.test(r.url())) gh.push(r.url()); });
@@ -260,7 +261,7 @@ function fakeD1() {
     ok('#3004 journal tab: no routine_from, no #jroutine line', await p.locator('#jroutine').count() === 0);
     const U = { ...FX, events: [], store: { state: 'unknown', newest_age_s: null, n: 0 }, forecast: { ...FX.forecast, state: 'unknown', updated_at: null, items: [], windows: [] } };
     await put(U); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
-    ok('#2760 journal tab: an empty store is "לא ידוע", not "all quiet"; the forecast is unknown too', /לא ידוע: עוד לא נרשם אף אירוע/.test(await txt()) && /לא ידוע: אין נתוני תזמון/.test(await p.locator('#jfc').innerText()) && await evN() === 1 && /dot-api/.test(await p.locator('.ev').innerText()));   // only the one entry added through the API (#2761), no event invented
+    ok('#2760 journal tab: an empty store is "לא ידוע", not "all quiet"; the forecast is unknown too', /לא ידוע: עוד לא נרשם אף אירוע/.test(await txt()) && /לא ידוע: אין נתוני תזמון/.test(await p.locator('#jfc').innerText()) && await evN() === 1 && /dot-api/.test(await p.locator('.ev').textContent()));   // only the one entry added through the API (#2761), no event invented
     const S = { ...FX, store: { state: 'stale', newest_age_s: 40 * 3600, n: 0 }, events: [], forecast: { ...FX.forecast, state: 'stale' } };
     await put(S); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
     ok('#2760 journal tab: a stale store says how old the newest event is; a stale forecast says "(ישן)"', /ישן: האירוע האחרון לפני/.test(await txt()) && /\(ישן\)/.test(await p.locator('#jfc').innerText()));
@@ -332,6 +333,52 @@ function fakeD1() {
       { const X = { ...FXT }; delete X.day; delete X.week; await put(X); fresh(); await open();
         ok('#3407 timeline: no buckets in the row: says "לא ידוע", no empty chart that looks like all quiet', await p.locator('#tl svg').count() === 0 && /ציר הזמן/.test(await p.locator('#tl').innerText()) && /לא ידוע/.test(await p.locator('#tl').innerText())); }
       p.off('request', onReq); await put(FX); fresh(); }
+    // ----- #3408 events as plain Hebrew sentences from one template per kind, grouped by hour, filtered by chips, the search, the time picked on the timeline and "follow this task". Real events of every chip, written by the real code (journal_fixture.py tl kinds) -----
+    { const FXK = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'tl', 'kinds'], { encoding: 'utf8' }));
+      const B0 = Math.floor(nowS / 900) * 900, fresh = () => D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4);
+      const real = FXK.events.filter(e => e.e !== 'sample'), tx = async () => await p.locator('.ev .tx').allInnerTexts();
+      await put(FXK); fresh(); await open(); await p.waitForSelector('#tl svg');
+      ok('#3408 sample events are the timeline\'s data, not events: the list has the 14 real ones and the one note added through the API (#2761) earlier in this run: 15', await evN() === 15 && real.length === 14 && /15 מתוך 15 אירועים/.test(await txt()));
+      const T = await tx(), has = s => T.includes(s);
+      ok('#3408 sentences: one plain Hebrew sentence per kind with the cached task title ("עובד סיים", "מוזג וחי באתר: <title>", "הבדיקות של … נכשלו", a question, a restart, a PC that was off)',
+        has('מוזג וחי באתר: Pack task seventy seven') && has('התחילה עבודה על Pack task seventy seven') && has('עובד התחיל לעבוד על Pack task seventy seven') && has('העבודה על Pack task seventy seven נעצרה וממתינה')
+        && has('הבדיקות של משימה #78 נכשלו') && has('שאלה חדשה מחכה לך') && has('המערכת הופעלה מחדש') && has('ההפעלה מחדש של חלון בקרה chat נכשלה') && has('המחשב היה כבוי 21 דקות וחזר לפעול') && has('נפתחה בעיה שדורשת טיפול') && has('הבעיה נפתרה'), T.join(' | '));
+      ok('#3408 sentences: a kind with no template ("brand_new_kind") still shows, as a generic Hebrew sentence; its raw name is only in the details', has('אירוע במערכת (משימה #78)') && !T.join(' ').includes('brand_new_kind') && (await raws()).includes('brand_new_kind'), T.join(' | '));
+      ok('#3408 sentences: a restart reads what= and rc= of its detail: control (with its name) and watchdog restarted, a failed one (rc not 0) says it failed, an unknown part stays the generic sentence', await p.evaluate(() => { const tx = d => evInfo({ t: 1, e: 'restarted', s: 'watchdog', v: 'info', c: 'x', d }).tx.replace(/<[^>]+>/g, ''); return tx('what=control name=chat rc=0') === 'חלון בקרה chat הופעל מחדש' && tx('what=control rc=0') === 'חלון בקרה הופעל מחדש' && tx('what=watchdog name=watchdog rc=0') === 'השומר הופעל מחדש' && tx('what=control name=chat rc=1') === 'ההפעלה מחדש של חלון בקרה chat נכשלה' && tx('what=watchdog rc=2') === 'ההפעלה מחדש של השומר נכשלה' && tx('what=poller name=lanes') === 'המערכת הופעלה מחדש'; }));
+      ok('#3408 sentences: no raw event name, source or id in any row, and no event name with an underscore anywhere on the visible rows', await p.locator('.ev').evaluateAll(l => l.every(x => !/[a-z]+_[a-z]+|inc-sos|task-\d/.test(x.querySelector('summary').innerText))));
+      // grouped by hour: one header per Israel hour, newest hour first, each followed by its events
+      const hrs = [...new Set((await p.evaluate(() => journal.s.events.filter(e => e.e !== 'sample').map(e => e.t))).map(t => Math.floor(t / 3600)))].sort((a, b) => b - a), hdr = await p.locator('#jlist .hour').allInnerTexts();
+      ok('#3408 grouped by hour: one header per hour with events, newest hour first', hdr.length === hrs.length && hdr.length >= 2 && hdr.every(h => /\d\d:00/.test(h)) && hdr[0].includes(await p.evaluate(t => hmS(t).slice(0, 2), hrs[0] * 3600)), hdr.join() + ' | ' + hrs.join());
+      ok('#3408 grouped by hour: every event sits under the header of its own hour', await p.evaluate(() => { const l = [...document.querySelectorAll('#jlist > .hour, #jlist > .ev')]; return l.length > 0 && l[0].classList.contains('hour') && l.filter(x => x.classList.contains('ev')).length === 15; }));
+      // the chips (exclusive: every event is under at most one chip)
+      const cnt = async c => { await chip(c); return await evN(); };
+      const cs = { prob: await cnt('prob'), merge: await cnt('merge'), work: await cnt('work'), q: await cnt('q'), restart: await cnt('restart') }; await chip('all');
+      ok('#3408 chips: problems 5 (the stall + the failed test; the failed restart is under restarts), merges 1, workers 3, questions 1, restarts 3 (restarted + failed restart + PC off); the unknown kind is only under "הכול"', JSON.stringify(cs) === JSON.stringify({ prob: 5, merge: 1, work: 3, q: 1, restart: 3 }), JSON.stringify(cs));
+      await chip('merge'); ok('#3408 chip merges: the merge sentence', (await tx()).join() === 'מוזג וחי באתר: Pack task seventy seven'); await chip('all');
+      // the search: task number or a word of the sentence / the task title
+      await search('78'); ok('#3408 search by task number: the 2 events of task 78', await evN() === 2); await search('Pack'); ok('#3408 search by a word of the task title: the 4 events that show it', await evN() === 4); await search('כבוי'); ok('#3408 search by a Hebrew word of the sentence', await evN() === 1); await search('');
+      // the time chosen on the timeline filters the list; the chip works on top of it; one button clears it
+      const slot = k => p.locator('#tl rect.hit[data-s="' + (B0 - k * 900) + '"]');
+      ok('#3408 timeline time: nothing is chosen by default, so there is no time line and all 15 show', await p.locator('#jtime').count() === 0 && await evN() === 15);
+      await slot(2).click(); await p.waitForTimeout(80);
+      ok('#3408 timeline time: a tap on a time keeps the events of that quarter hour only (the question and the restart; the note added through the API has the server\'s own time, so it is not counted on), and says which time', await evN() < 15 && (await tx()).includes('שאלה חדשה מחכה לך') && (await tx()).includes('המערכת הופעלה מחדש') && !(await tx()).some(x => /נכשלו|מוזג|כבוי/.test(x)) && (await p.locator('#jtime').innerText()).includes(await p.evaluate(t => hmS(t), B0 - 1800)), await txt());
+      await chip('restart'); ok('#3408 timeline time + chip: the restart of that quarter hour (1)', await evN() === 1 && (await tx())[0] === 'המערכת הופעלה מחדש'); await chip('all');
+      await slot(3).click(); await p.waitForTimeout(80); ok('#3408 timeline time: another quarter hour changes the list (the failed test and the unknown kind)', (await tx()).some(x => /נכשלו/.test(x)) && (await tx()).includes('אירוע במערכת (משימה #78)') && !(await tx()).includes('שאלה חדשה מחכה לך'));
+      await p.click('#jtimeoff'); await p.waitForTimeout(80); ok('#3408 timeline time: "הצג את כל הזמן" clears it', await p.locator('#jtime').count() === 0 && await evN() === 15);
+      await p.evaluate(t => { tlFilt = t; draw(); }, B0 - 2 * 900); await p.waitForTimeout(80); ok('#3408 timeline time: it survives the redraw of the page', await evN() < 15 && (await tx()).includes('שאלה חדשה מחכה לך'));
+      await p.evaluate(() => { tlFilt = 12345; draw(); }); ok('#3408 timeline time: a time that is not a slot of the drawn range filters nothing', await p.locator('#jtime').count() === 0 && await evN() === 15);
+      await p.evaluate(() => { tlFilt = null; draw(); });
+      ok('#3408 range: the pure filter keeps what the range chip says (6 hours drops an event 7 hours old)', await p.evaluate(() => { const n = Date.now(); const e = [{ t: n / 1000 - 7 * 3600, e: 'x', s: 's', v: 'info', c: '1' }, { t: n / 1000 - 3600, e: 'y', s: 's', v: 'info', c: '2' }]; return journalRows(e, { span: 6 * 3600 }, n).length === 1 && journalRows(e, { span: 24 * 3600 }, n).length === 2; }));
+      // follow this task: the chain of that task's events
+      ok('#3408 follow: the details of an event with a task have a "עקוב אחרי המשימה הזו" button; an event with no task has none', await p.locator('.ev .more button[data-follow="77"]').count() === 5 && await p.locator('.ev', { hasText: 'incident_open' }).locator('button[data-follow]').count() === 0);
+      const w = p.locator('.ev', { hasText: 'worker_up' }); await w.locator('summary').click(); await w.locator('button[data-follow]').click(); await p.waitForTimeout(80);
+      ok('#3408 follow: the list is that task\'s chain only (work started, worker up, held, merged and the note added for it: 5 of 15), in order, and the page says which task', await evN() === 5 && /5 מתוך 15/.test(await txt()) && /עוקב אחרי משימה #77/.test(await p.locator('#jfollow').innerText()) && (await raws()).sort().join() === 'note,work_held,work_merged,work_started,worker_up', (await raws()).join());
+      await chip('merge'); ok('#3408 follow + chip together: only the merge of that task', await evN() === 1); await chip('all');
+      await p.click('#jfollowoff'); await p.waitForTimeout(80); ok('#3408 follow: "הצג הכול" ends it', await p.locator('#jfollow').count() === 0 && await evN() === 15);
+      // text, direction, phone fit
+      ok('#3408 the screen: right to left, all the visible chips and headers are Hebrew, no sideways scroll, chips and the search are tap size (44 px)', await p.evaluate(() => { const w = document.documentElement.clientWidth; return document.dir !== 'ltr' && document.documentElement.scrollWidth <= w + 1 && [...document.querySelectorAll('#jfilters .jchips button, #jq')].every(b => { const r = b.getBoundingClientRect(); return r.height >= 44 && r.right <= w + 1 && r.left >= -1; }); }));
+      ok('#3408 the old first-view list and the dropdowns are deleted (no select, no "כל הסוגים", no "כל החומרות", no "כל הכותבים")', await p.locator('#app select').count() === 0 && !/כל הסוגים|כל החומרות|כל הכותבים|שעה אחרונה/.test(await txt()));
+      await p.evaluate(() => document.querySelector('#jfilters').scrollIntoView()); await snap('journal-events'); await put(FX); fresh(); }
     await screen(p, 'open'); await p.reload(); await p.waitForSelector('.q'); }
   // more than 5 open questions: 5 first, the rest behind "עוד N"
   for (let i = 0; i < 6; i++) await push('x' + i, {});
@@ -420,7 +467,7 @@ function fakeD1() {
   await p.evaluate(() => load()); await p.waitForTimeout(300);
   const st = await p.evaluate(k => { const t = document.querySelector('.q[data-k="' + k + '"] textarea'); return { v: t.value, f: document.activeElement === t, s: t.selectionStart, e: t.selectionEnd, vis: !t.closest('.free').hidden }; }, dk);
   ok('#1238 auto-refresh keeps a half-typed free answer: text, open box, focus and cursor', st.v === 'חצי תשובה' && st.f && st.s === 2 && st.e === 4 && st.vis, JSON.stringify(st));
-  await p.evaluate(() => document.activeElement.blur()); await screen(p, 'notes'); await screen(p, 'open');
+  await p.evaluate(() => document.activeElement.blur()); await screen(p, 'health'); await screen(p, 'open');
   ok('#1238 the draft also survives a tab change', await p.evaluate(k => document.querySelector('.q[data-k="' + k + '"] textarea').value, dk) === 'חצי תשובה');
   await push('other1', { project: 'infra' });
   await p.evaluate(() => load()); await p.waitForSelector('#pf');
@@ -595,9 +642,16 @@ function fakeD1() {
       T('health', 1, 'ה-CI הראשי אדום: בדיקות הליבה מאז 13:20; אין משימת תיקון פתוחה'),
       T('week', 62, 'בקצב (צפי 80% באיפוס)')];
     const UNK = FULL.map((t, i) => ({ key: t.key, value: null, why: i % 2 ? 'לא ידוע מאז 13:20: אין נתון עדכני מהקובץ' : 'לא ידוע: עוד אין נתון מהקובץ', unknown: true, at: i % 2 ? nowS - 3600 : null }));
-    const nowRow = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', dot_sync: 'Dot sync: last sync 4 min ago, answered', frozen: false, counts: { running: 1, needs_you: 1, blocked: 1, waiting: 1, ready: 1 },
-      running: [{ n: 7, t: 'משימה שרצה', step: 'בבנייה', min: 12 }], blocked: [{ n: 8, t: 'משימה תקועה' }],
-      tasks: [{ n: 10, t: 'שאלה שמחכה לך', s: 'needs_you', p: '-' }, { n: 9, t: 'משימה מוכנה', s: 'ready', p: 'P2' }, { n: 11, t: 'משימה ממתינה', s: 'waiting', p: 'P3' }], deploy: { at: nowS - 3 * 60, ok: true } };
+    const mkT = (st, from, n, pre, p, w) => Array.from({ length: n }, (_, k) => ({ n: from + k, t: pre + ' ' + (k + 1), s: st, p, w }));
+    const PW = { working: [2, 'סוכן עובד עליה'], can_start: [7, 'מוכנה, מחכה לנתיב פנוי'], waits_for_you: [3, 'מחכה להחלטה שלך'], blocked: [5, 'מחכה למשימה אחרת שתסתיים'], parked: [4, 'עוד לא מוכנה (צריכה מיון או מידע)'] };
+    const HL = [{ key: 'main_tests', label: 'בדיקות הענף הראשי', state: 'failing', text: 'הבדיקה של הליבה נכשלה בענף הראשי; אין משימת תיקון פתוחה', since_local: '13:20' }, { key: 'deploy', label: 'הפריסה האחרונה', state: 'ok', text: 'הפריסה האחרונה ב-14:05 הצליחה', since_local: '14:05' },
+      { key: 'this_pc', label: 'המחשב הזה', state: 'ok', text: 'המחשב הזה פעיל, השומר דופק', since_local: '09:00' }, { key: 'game_site', label: 'אתר המשחק', state: 'ok', text: 'האתר באוויר תואם לפריסה האחרונה', since_local: '09:00' },
+      { key: 'usage', label: 'קריאת השימוש', state: 'unknown', text: 'אין קריאת שימוש עדכנית', since_local: '11:30' }];
+    const nowRow = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', dot_sync: 'Dot sync: last sync 4 min ago, answered', frozen: false, counts: { running: 2, allowed: 3, needs_you: 3, blocked: 5, waiting: 4, ready: 7 },
+      running: [{ n: 7, t: 'משימה שרצה', step: 'בבנייה', min: 12 }, { n: 12, t: 'משימה שנייה', step: 'בבדיקה', min: 4 }],
+      blocked: Array.from({ length: 5 }, (_, k) => ({ n: 50 + k, t: 'משימה תקועה ' + (k + 1), w: 'מחכה ל-#9 משימה אחרת' })),
+      tasks: [...mkT('needs_you', 30, 3, 'שאלה שמחכה לך', '-', PW.waits_for_you[1]), ...mkT('ready', 20, 7, 'משימה מוכנה', 'P2', PW.can_start[1]), ...mkT('waiting', 40, 4, 'משימה ממתינה', 'P3', PW.parked[1])],
+      work: { total: 21, parts: Object.fromEntries(Object.entries(PW).map(([k, [n, w]]) => [k, { n, reasons: [{ w, n }] }])) }, health: HL, agent_alarms: 4, deploy: { at: nowS - 3 * 60, ok: true } };
     const pushNow = st => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'now', repo: 'o/r', state: st }) });
     ok('#880 the watchdog push (with the six tiles) is accepted', (await pushNow({ ...nowRow, tiles: FULL })).status === 200);
     const freshAt = () => D1.db.prepare("UPDATE console_state SET at=? WHERE project='now'").run(Date.now() - skew);
@@ -658,48 +712,93 @@ function fakeD1() {
       const used = await np.$$eval('use', e => e.map(u => u.getAttribute('href'))); const known = new Set(syms.map(x => '#' + x));
       ok('#3403 every icon on the home (and the gear) is in the set', used.length >= 8 && used.every(h => known.has(h)), used.join()); }
     // 6. a tile opens its own screen; back returns; the address keeps the screen
-    const dest = { needs_you: 'open', workers: 'workers', can_start: 'start', done_today: 'notes', health: 'week', week: 'week' };
+    const dest = { needs_you: 'open', workers: 'work', can_start: 'work', done_today: 'today', health: 'health', week: 'health' };
     for (const [k, d] of Object.entries(dest)) {
       await screen(np, ''); await np.click('.tile[data-k=' + k + '] .go'); await np.waitForSelector('#app[data-screen="' + d + '"]');
       const hash = await np.evaluate(() => location.hash), hd = await np.locator('#h').innerText();
       await np.click('#app > button.back'); await np.waitForSelector('#app[data-screen=home]');
       ok('#3403 tile ' + k + ' opens "' + d + '" (address #/' + d + '), the back button returns to the home (address without the screen)', hash === '#/' + d && (await np.evaluate(() => location.hash)).replace('#', '') === '' && hd.length > 0, hash + ' / ' + hd);
     }
-    await np.click('.tile[data-k=workers] .go'); await np.waitForSelector('#app[data-screen=workers]'); await reopen();
-    ok('#3403 the address keeps the screen: a reload stays on it', (await np.locator('#app').getAttribute('data-screen')) === 'workers');
+    await np.click('.tile[data-k=workers] .go'); await np.waitForSelector('#app[data-screen=work]'); await reopen();
+    ok('#3403 the address keeps the screen: a reload stays on it', (await np.locator('#app').getAttribute('data-screen')) === 'work');
     await np.goBack(); await np.waitForSelector('#app[data-screen=home]');
     ok('#3403 the phone\'s own back button returns to the home too', (await np.locator('.tile').count()) === 6);
     await np.evaluate(() => { location.hash = '/now'; }); await np.waitForSelector('#app[data-screen=home]');
     await np.evaluate(() => { location.hash = '/tasks'; }); await np.waitForSelector('#app[data-screen=home]');
-    ok('#3403 the tabs "now" and "tasks" are deleted: their addresses fall back to the home, no tab bar, no code for them', (await np.locator('nav, [data-t]').count()) === 0 && !/function drawNow|function drawTasks|data-t=/.test(await (await fetch(BASE + '/console')).text()));
+    for (const old of ['notes', 'week', 'workers', 'start']) { await np.evaluate(o => { location.hash = '/' + o; }, old); await np.waitForSelector('#app[data-screen=home]'); }
+    ok('#3403 #3410 the old tabs "now", "tasks", "updates" and "weekly" (and the first work lists) are deleted: their addresses fall back to the home, no tab bar, no code for them', (await np.locator('nav, [data-t]').count()) === 0 && !/function drawNow|function drawTasks|function drawNotices|function drawWeek|function drawWorkers|function drawStart|function dotLine|data-t=/.test(await (await fetch(BASE + '/console')).text()));
     // the existing link to one exact card still opens that card (#3035), from any screen, and its back goes to the list
     await push('card3403', {}); await np.evaluate(() => load()); await np.waitForTimeout(400); await np.evaluate(() => { location.hash = 'card3403'; }); await np.waitForSelector('.q[data-k="card3403"]');
     ok('#3403 the link to one exact card still opens exactly that card, from any screen', JSON.stringify(await np.evaluate(() => [...document.querySelectorAll('.q')].map(e => e.dataset.k))) === '["card3403"]' && (await np.locator('button[data-a]').count()) === 2);
     await np.click('button.o:has-text("כל הכרטיסים")'); await np.waitForSelector('#app[data-screen=open]');
     ok('#3403 the card\'s back goes to the questions screen (address #/open, the list, not the one card)', (await np.evaluate(() => location.hash)) === '#/open' && (await np.locator('.q[data-k="card3403"]').count()) === 1 && (await np.locator('#app > button.back').count()) === 1);
     await screen(np, '');
-    // 7. the plain screens behind the work tiles show the snapshot's lists; nothing of the old tabs is lost
-    await screen(np, 'workers'); const wt = await np.locator('#app').innerText();
-    ok('#3403 עובדים עכשיו: the running issue and its step, the last deploy', /#7.*משימה שרצה/s.test(wt) && /בבנייה/.test(wt) && /פריסה אחרונה/.test(wt) && /הצליחה/.test(wt) && !/ישן/.test(wt) && !/lanes|governor|Dot sync/.test(wt), wt);
-    // #1982 the Dot sync state is ONE Hebrew line on the work screen: fresh = plain, STALE = red; never the raw English text
-    { const dl = async () => ({ t: (await np.locator('#dot').innerText()).replace(/\s+/g, ' '), cls: await np.locator('#dot').getAttribute('class') });
-      const fresh = await dl();
-      ok('#1982 עובדים עכשיו: fresh Dot sync is one Hebrew line "סנכרון עם Dot: לפני 4 דק׳", not red, no raw English', fresh.t === 'סנכרון עם Dot: לפני 4 דק׳' && fresh.cls === 'sm' && !/sync|answered|STALE/.test(await np.locator('#app').innerText()), JSON.stringify(fresh));
-      await pushNow({ ...nowRow, tiles: FULL, dot_sync: 'Dot sync: last sync 40 min ago, answered | STALE: no ack for 30 min' }); freshAt(); await reopen();
-      const stale = await dl();
-      ok('#1982 עובדים עכשיו: a STALE Dot sync is one red Hebrew line "הסנכרון עם Dot תקוע: לפני 40 דק׳", the reason text is not shown raw', stale.t === 'הסנכרון עם Dot תקוע: לפני 40 דק׳' && stale.cls === 'bad' && !/sync|STALE|no ack/.test(await np.locator('#app').innerText()), JSON.stringify(stale));
-      await pushNow({ ...nowRow, tiles: FULL, dot_sync: 'Dot sync: last sync just now, acked' }); freshAt(); await reopen();
-      const jn = await dl();
-      ok('#3728 עובדים עכשיו: a sync newer than the clock shows "עכשיו", never unknown or negative', jn.t === 'סנכרון עם Dot: עכשיו' && !/sync|-\d/.test(await np.locator('#app').innerText()), JSON.stringify(jn));
-      await pushNow({ ...nowRow, tiles: FULL, dot_sync: '' }); freshAt(); await reopen();
-      ok('#1982 עובדים עכשיו: no dot_sync text, no Dot line', (await np.locator('#dot').count()) === 0);
-      await pushNow({ ...nowRow, tiles: FULL }); freshAt(); await reopen(); }
-    await screen(np, 'start'); const st = await np.locator('#app').innerText();
-    ok('#3403 אפשר להתחיל: ready first, then blocked, then what waits for him, then waiting; with the priority', st.indexOf('משימה מוכנה') < st.indexOf('משימה תקועה') && st.indexOf('משימה תקועה') < st.indexOf('שאלה שמחכה לך') && st.indexOf('שאלה שמחכה לך') < st.indexOf('משימה ממתינה') && /P2/.test(st), st);
-    ok('#3403 the work screens fit the width', await np.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    // 7. #3410 the three screens behind the tiles (screens 4, 5 and 7 of docs/console/mock.html): work, health, done today. All from the ONE snapshot; Hebrew, right to left; issue numbers only in the details.
+    const vis = () => np.locator('#app').innerText(), noEn = t => !/[A-Za-z]{3,}/.test(t), fits = () => np.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    await screen(np, 'work'); let wt = await vis();
+    ok('#3410 work: the headline "2 מתוך 3 עובדים", one sentence why not more, the worker rows with plain title, minutes and state', (await np.locator('#h').innerText()) === '2 מתוך 3 עובדים' && /אין עוד: כל הנתיבים המותרים תפוסים/.test(wt) && (await np.locator('.wrow').count()) === 2
+      && /משימה שרצה/.test(wt) && /12 דק׳/.test(wt) && /בבנייה/.test(wt) && /משימה שנייה/.test(wt) && /4 דק׳/.test(wt) && /בבדיקה/.test(wt), wt);
+    ok('#3410 work: no issue number anywhere on the page (only in the details of a row), no raw English line (lanes, governor, Dot sync), all Hebrew, right to left, fits the width, no tab bar',
+      !/#\d/.test(wt) && !/lanes|governor|Dot|sync/.test(wt) && noEn(wt) && await np.evaluate(() => document.documentElement.dir === 'rtl') && await fits() && (await np.locator('nav').count()) === 0 && (await np.locator('#app > button.back').count()) === 1, wt);
+    await np.locator('.wrow summary').first().click();
+    ok('#3410 work: the details of a row hold the issue number', /#7\b/.test(await np.locator('.wrow').first().innerText()));
+    ok('#3410 work: "כל המשימות הפתוחות (21)" with the five-part bar in order (בעבודה 2, אפשר להתחיל 7, מחכות לך 3, חסומות 5, בצד 4), wider for more tasks', /כל המשימות הפתוחות \(21\)/.test(wt) && JSON.stringify(await np.$$eval('.bar5 button', e => e.map(b => b.innerText.trim()))) === '["2","7","3","5","4"]'
+      && JSON.stringify(await np.$$eval('.legend span', e => e.map(b => b.innerText.trim()))) === '["בעבודה","אפשר להתחיל","מחכות לך","חסומות","בצד"]'
+      && await np.evaluate(() => { const w = [...document.querySelectorAll('.bar5 button')].map(b => b.getBoundingClientRect().width); return w[1] > w[0] && w[1] > w[2] && w[3] > w[2]; }));
+    const part = async k => { await np.click('.bar5 button:nth-child(' + k + ')'); return { why: await np.locator('#wreason').innerText(), rows: await np.locator('#wrows .trow').count(), t: await np.locator('#wrows').innerText(), pr: await np.locator('.bar5 button:nth-child(' + k + ')').getAttribute('aria-pressed') }; };
+    let g = await part(2);
+    ok('#3410 work: a tap on "אפשר להתחיל" shows its reason, at most 5 rows each with its own reason, then "עוד 2"; no issue number', g.pr === 'true' && /אפשר להתחיל \(7\)/.test(g.why) && /מוכנה, מחכה לנתיב פנוי/.test(g.why) && g.rows === 5 && /משימה מוכנה 1/.test(g.t) && !/משימה מוכנה 6/.test(g.t) && (g.t.match(/מוכנה, מחכה לנתיב פנוי/g) || []).length === 5 && /עוד 2/.test(g.t) && !/#\d/.test(g.t), g.t);
+    await np.click('#wmore');
+    ok('#3410 work: "עוד 2" shows the other two rows and goes away', (await np.locator('#wrows .trow').count()) === 7 && (await np.locator('#wmore').count()) === 0 && /משימה מוכנה 7/.test(await np.locator('#wrows').innerText()));
+    g = await part(4);
+    ok('#3410 work: "חסומות" shows its reason and each row says what it waits for in words ("מחכה ל…"); a row\'s details hold its number', /חסומות \(5\)/.test(g.why) && /מחכה למשימה אחרת שתסתיים/.test(g.why) && g.rows === 5 && (g.t.match(/מחכה ל-/g) || []).length >= 5 && !/#\d/.test(g.t) && !/עוד/.test(g.t) && (await np.locator('#wrows .trow summary').first().click(), /#50\b/.test(await np.locator('#wrows .trow').first().innerText())), g.t);
+    g = await part(1); ok('#3410 work: "בעבודה" lists the running tasks as rows', g.rows === 2 && /משימה שרצה/.test(g.t) && /סוכן עובד עליה/.test(g.why), g.t);
+    g = await part(3); ok('#3410 work: "מחכות לך" and "בצד" have their reason and rows', g.rows === 3 && /מחכה להחלטה שלך/.test(g.t) && (await part(5)).rows === 4);
     await snapN('work');
-    await screen(np, 'notes');
-    ok('#3403 הסתיימו היום opens the updates; the weekly report and the journal are reachable from the tiles / the strip', /הודעה שלא שאלה/.test(await np.locator('#app').innerText()));
+    // the tile "אפשר להתחיל" opens the same screen with that part open
+    await screen(np, ''); await np.click('.tile[data-k=can_start] .go'); await np.waitForSelector('#app[data-screen=work]');
+    ok('#3410 work: the tile "אפשר להתחיל" opens it on "אפשר להתחיל"', (await np.locator('.bar5 button[aria-pressed=true]').count()) === 1 && /אפשר להתחיל \(7\)/.test(await np.locator('#wreason').innerText()));
+    // an old push shows the old-data line; no data says so; no work breakdown still shows the workers
+    D1.db.prepare("UPDATE console_state SET at=? WHERE project='now'").run(Date.now() - skew - 45 * 6e4); await reopen(); await screen(np, 'work');
+    ok('#3410 work: older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await vis())); freshAt();
+    { const { work, ...noWork } = nowRow; await pushNow({ ...noWork, tiles: FULL }); freshAt(); await reopen(); await screen(np, 'work');
+      ok('#3410 work: an older push without the breakdown still shows the workers and says the rest is unknown, never a bar of zeros', (await np.locator('.wrow').count()) === 2 && (await np.locator('.bar5').count()) === 0 && /אין פירוט/.test(await vis()));
+      await pushNow({ ...nowRow, tiles: FULL }); freshAt(); await reopen(); }
+    // ---- health
+    await screen(np, 'health'); let ht = await vis();
+    ok('#3410 health: the headline names the problem ("בעיה אחת"), the five fixed checks in order, each with a mark, its sentence, since, and a pill נכשל / תקין / אין נתון', (await np.locator('#h').innerText()) === 'בעיה אחת' && JSON.stringify(await np.$$eval('.hr', e => e.map(r => r.dataset.k))) === '["main_tests","deploy","this_pc","game_site","usage"]'
+      && JSON.stringify(await np.$$eval('.hr .pill', e => e.map(r => r.innerText.trim()))) === '["נכשל","תקין","תקין","תקין","אין נתון"]' && (await np.locator('.hr svg use').count()) === 5
+      && /הבדיקה של הליבה נכשלה בענף הראשי/.test(ht) && /מאז 13:20/.test(ht) && /מאז 11:30/.test(ht) && /אין קריאת שימוש עדכנית/.test(ht), ht);
+    ok('#3410 health: the week budget row with its bar ("62%", "בקצב")', /תקציב שבועי/.test(ht) && /62%/.test(ht) && /בקצב/.test(ht) && (await np.locator('#wkbar').getAttribute('aria-valuenow')) === '62');
+    ok('#3410 health: "לא בשבילך": the folded agent alarms, one row with their number and "הסוכנים מטפלים"', /לא בשבילך[\s\S]*4 התראות של סוכנים/.test(ht) && /הסוכנים מטפלים/.test(ht) && (await np.locator('#agal').count()) === 1);
+    ok('#3410 health: the owner-facing updates and the weekly report row are on the same screen; no tab bar; all Hebrew; no raw English; fits the width', /עדכונים[\s\S]*הודעה שלא שאלה/.test(ht) && (await np.locator('#wkr summary').count()) === 1 && /הדוח השבועי/.test(ht)
+      && (await np.locator('nav').count()) === 0 && noEn(ht) && !/lanes|governor|Dot|sync/.test(ht) && await fits() && (await np.locator('#app > button.back').count()) === 1, ht);
+    await snapN('health');
+    await pushNow({ ...nowRow, tiles: FULL, health: HL.map(r => ({ ...r, state: 'ok' })), agent_alarms: 0 }); freshAt(); await reopen(); await screen(np, 'health'); ht = await vis();
+    ok('#3410 health: all five fine = "הכול תקין", no agent-alarm row (nothing to fold)', (await np.locator('#h').innerText()) === 'הכול תקין' && (await np.locator('#agal').count()) === 0);
+    await pushNow({ ...nowRow, tiles: FULL, health: HL.map(r => ({ ...r, state: r.key === 'usage' ? 'unknown' : 'ok' })), agent_alarms: 1 }); freshAt(); await reopen(); await screen(np, 'health');
+    ok('#3410 health: no failing check but one with no data is not "all fine"; one agent alarm reads "התראה אחת של סוכנים"', (await np.locator('#h').innerText()) === 'אין בעיות, בדיקה אחת בלי נתון' && /התראה אחת של סוכנים/.test(await vis()));
+    { const { health, ...noH } = nowRow; await pushNow({ ...noH, tiles: FULL }); freshAt(); await reopen(); await screen(np, 'health');
+      ok('#3410 health: a push without the check rows says "אין נתוני בדיקות", no invented green', /אין נתוני בדיקות/.test(await vis()) && (await np.locator('.hr').count()) === 0 && (await np.locator('#h').innerText()) === 'אין נתונים'); }
+    await pushNow({ ...nowRow, tiles: FULL }); freshAt(); await reopen();
+    // ---- done today (the journal's merge events of today, plain titles, with the time and live or not)
+    { const { execFileSync } = require('child_process');
+      const FXM = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'kinds', 'merges'], { encoding: 'utf8' }));
+      await fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: FXM }) });
+      D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4);
+      await pushNow({ ...nowRow, tiles: FULL, deploy: { at: nowS - 3600, ok: true } }); freshAt(); await reopen();      // the last deploy was an hour ago: the newest merge (minutes ago) is not live yet, the ones from 2+ hours ago are
+      await screen(np, 'today'); await np.waitForSelector('.mrow');
+      const tt = await vis(), mr = await np.$$eval('.mrow', e => e.map(x => x.querySelector('summary').innerText.replace(/\s+/g, ' ').trim()));
+      ok('#3410 today: the headline "9 משימות הסתיימו היום" (the tile), yesterday\'s count, the merged tasks as plain titles newest first with the time and "באוויר" or not, 7 rows then "עוד 2"', (await np.locator('#h').innerText()) === '9 משימות הסתיימו היום' && /אתמול: 11/.test(tt) && mr.length === 7 && /Pack task seventy seven/.test(mr[0]) && /Merge task 91/.test(mr[1]) && /Merge task 96/.test(mr[6]) && mr.every(r => /\d\d:\d\d/.test(r) && /באוויר/.test(r)) && /עוד לא באוויר/.test(mr[0]) && !/עוד לא באוויר/.test(mr[1]) && /עוד 2/.test(tt) && !/#\d/.test(tt) && noEn(tt.replace(/Merge task \d+|Pack task seventy seven/g, '')), mr.join(' | ') + ' // ' + tt);
+      await np.click('#tmore');
+      ok('#3410 today: "עוד 2" shows all 9 and goes away; the details of a row hold its number', (await np.locator('.mrow').count()) === 9 && (await np.locator('#tmore').count()) === 0 && (await np.locator('.mrow summary').last().click(), /#98\b/.test(await np.locator('.mrow').last().innerText())));
+      await snapN('today');
+      D1.db.prepare("DELETE FROM console_state WHERE project='journal'").run(); await reopen(); await screen(np, 'today');
+      ok('#3410 today: without the journal the headline stays (the tile) and the list says "אין נתונים", never an empty "nothing merged"', (await np.locator('#h').innerText()) === '9 משימות הסתיימו היום' && /אין נתונים/.test(await vis()) && (await np.locator('.mrow').count()) === 0); }
+    await pushNow({ ...nowRow, tiles: FULL.map(t => t.key === 'done_today' ? { ...t, value: 0, why: 'אתמול 11; מיזוג אחרון לא רשום; לא ידוע אם זה באוויר' } : t) }); freshAt(); await reopen(); await screen(np, 'today');
+    ok('#3410 today: nothing merged yet = "עוד לא הסתיימה אף משימה היום", yesterday\'s count still there', (await np.locator('#h').innerText()) === 'עוד לא הסתיימה אף משימה היום' && /אתמול: 11/.test(await vis()));
+    await pushNow({ ...nowRow, tiles: FULL }); freshAt(); await reopen();
+    ok('#3410 the work screens fit the width', await fits());
     await screen(np, ''); await np.click('button.strip'); await np.waitForSelector('#app[data-screen=journal]');
     ok('#3403 the strip opens the journal', (await np.locator('#h').innerText()) === 'יומן');
     // 8. the strip: workers in the last 24 h (the journal's worker_up events); no journal = unknown, never "none"

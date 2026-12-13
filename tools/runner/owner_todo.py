@@ -417,6 +417,8 @@ def push_dot(items, st, post):
             if post(it): done.append(it["key"])
         except Exception as e: log(f"dot push failed: {type(e).__name__}")
 
+CHECKS_PER_TICK = 8      # #3632: owner to-do done checks per pass (8 run side by side)
+
 def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=None):
     """One pass: run every open item's check (a passing one closes with ONE '✓ title' line), answer 'עשיתי' taps, ping on new items,
     the daily reminder, the Sunday 20:00 (Israel) weekly round,
@@ -439,6 +441,10 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if items is None: return True
         st, failed = _st(), False
         todo = [it for it in items if it.get("check")]
+        if len(todo) > CHECKS_PER_TICK:                                # #3632: each check can be a gh/cf call of up to 60 s: a fixed number per pass, the longest unchecked first
+            at = st.get("chk_at") if isinstance(st.get("chk_at"), dict) else {}
+            todo = sorted(todo, key=lambda it: (at.get(it["key"], 0), it["key"]))[:CHECKS_PER_TICK]
+            st["chk_at"] = {**{k: v for k, v in at.items() if k in {i["key"] for i in items}}, **{it["key"]: now for it in todo}}
         # #2803: each check can wait on a gh/cf call; run them side by side, handle results in order. The watchdog's tick mode is
         # thread-local, so it is copied into every worker (as watchdog.step does): bounded calls, one try, no rate-limit sleeps.
         G = CM.R.ghcache; cap, down = G.tick_cap(), bool(getattr(G._TICK, "gh_down", False)); downs = []

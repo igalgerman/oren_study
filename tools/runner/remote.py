@@ -301,10 +301,10 @@ def status(n, run=sh, since=None, now=None):
         log_line(f"#{n} {BY_PR}: PR #{st['pr'].get('number')} quiet {QUIET_MIN}+ min")
     return st
 
-def git_run(args):
+def git_run(args, timeout=60):
     """#1107: run git in the repo checkout (branch heads and commit data come from git, not the GitHub API). Returns (rc, output)."""
     try:
-        p = utf8run.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, timeout=60,
+        p = utf8run.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, timeout=timeout,
                            creationflags=0x08000000 if os.name == "nt" else 0)   # #284: no_window()
         return p.returncode, (p.stdout or "") + (p.stderr if p.returncode else "")
     except (OSError, subprocess.SubprocessError) as e:
@@ -516,7 +516,8 @@ def verdict_from(comments):
     for body in reversed(comments):
         hits = VERDICT.findall(body or "")
         if hits:
-            return hits[-1].strip(), body
+            try: import severity; return severity.normalize_verdict(hits[-1].strip(), body), body      # #3675: the verdict agrees with the 1-5 findings (3-5 never block)
+            except Exception: return hits[-1].strip(), body
     return "", ""
 
 def review_status(pr, run=sh, since=None, repo=None):
