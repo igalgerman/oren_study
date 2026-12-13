@@ -171,13 +171,17 @@ function needsOf(b, now) {
   const at = b.input_at && b.input_at.github
   if (!isN(q)) return { title: 'דורש אותך', rows: [], oneByOne: null, note: seg('אין נתוני שאלות', 'unknown'), hover: hov(now, null, 'אין נתון על שאלות פתוחות') }
   const rows = (qs || []).slice(0, 5).map((x, i) => {
+    if (x.todo) {   // #3726: an open to-do step: its title, "old" when it waits over 7 days
+      const h = hov(now, at, 'צעד שרק אתה יכול לעשות', waitText(now, x.since), x.old ? 'ממתין יותר משבוע' : '')
+      return { icon: 'work', text: cut(String(x.text || ''), 60) + (x.old ? ' (ישן)' : ''), pill: pill('עשה', 'need', h), url: null, hover: h }   // #3726: a step opens no question dialog
+    }
     const merge = !!x.merge
     const text = rowTitle(x)
     const why = merge ? 'ה-PR מוכן וממתין לאישור המיזוג שלך' : 'החלטה שרק אתה יכול לקבל'
     const h = hov(now, at, merge ? 'אישור מיזוג' : 'שאלה', waitText(now, x.since), why)
     return { icon: merge ? 'play' : 'bell', text, pill: pill(merge ? 'אשר' : 'ענה', 'need', h), url: link(x.url), hover: h, dialog: refOf(x, i) }   // #3409: a click opens the card dialog at this question
   })
-  const first = qs && qs[0] ? link(qs[0].url) : null
+  const first = qs ? (qs.map(x => link(x.url)).find(Boolean) || null) : null   // the first row that has a link (a step has none)
   return { title: `דורש אותך (${q})`, rows, more: qs && q > rows.length ? `ועוד ${q - rows.length}` : '', oneByOne: q > 0 && first ? { text: 'אחד אחד', url: first } : null, note: null,
     hover: hov(now, at, q === 0 ? 'שום דבר לא מחכה לך' : `${plh(q, 'שאלה אחת', 'שאלות')} מחכות להחלטה שלך`) }
 }
@@ -247,7 +251,8 @@ const NO_REASON = 'אין סיבה רשומה'
 function dialogOf(b, now, ref) {   // ref = a card key (follows the card over refreshes) or a place in the list (a card with no key)
   const qs = Array.isArray(b.owner_qs) ? b.owner_qs : null
   const idx = !qs ? -1 : typeof ref === 'string' ? qs.findIndex(q => q && q.key === ref && ref) : ref
-  if (!qs || !Number.isInteger(idx) || idx < 0 || idx >= qs.length) return null
+  if (!qs || !Number.isInteger(idx) || idx < 0 || idx >= qs.length || qs[idx].todo) return null   // #3726: a to-do step is no question: no dialog
+  const places = qs.map((q, i) => i).filter(i => !qs[i].todo), at0 = places.indexOf(idx)   // previous / next and the position count the questions only
   const x = qs[idx], at = b.input_at && b.input_at.github, merge = !!x.merge, url = link(x.console), W = x.why && typeof x.why === 'object' ? x.why : {}   // url = the console card (#3409): `<console>#<key>`, never the GitHub comment
   const [first, ...rest] = String(x.text || '').trim().split(/\n/)
   const [stem, opts] = splitOptions(first)
@@ -257,11 +262,11 @@ function dialogOf(b, now, ref) {   // ref = a card key (follows the card over re
   const bl = W.blocks && isN(W.blocks.n) && W.blocks.n > 0 ? `${plh(W.blocks.n, 'משימה אחת', 'משימות')}${Array.isArray(W.blocks.titles) && W.blocks.titles.length ? ': ' + W.blocks.titles.join('; ') : ''}` : 'לא רשום מה זה חוסם'
   const kind = merge ? 'אישור מיזוג' : 'שאלה', waits = waitText(now, x.since)
   const details = [...(merge && stem ? [cut(stem, 300)] : []), ...rest.filter(l => !hexy(l)).map(clean).filter(Boolean)]
-  return { index: idx, kind, position: `${idx + 1} מתוך ${qs.length}`, waits, title: merge ? rowTitle(x) : cut(clean(stem), 200) || rowTitle(x), details,
+  return { index: idx, kind, position: `${at0 + 1} מתוך ${places.length}`, waits, title: merge ? rowTitle(x) : cut(clean(stem), 200) || rowTitle(x), details,
     recommended: { label: 'מומלץ', text: rec ? rec.text : 'אין המלצה רשומה' }, why: { label: 'למה', text: typeof W.why === 'string' && W.why ? W.why : NO_REASON },
     whyYou: { label: 'למה זה אצלך (לא מאושר אוטומטית)', text: typeof W.why_you === 'string' && W.why_you ? W.why_you : NO_REASON }, blocks: { label: 'מה זה חוסם', text: bl },
     options, url, other: { text: 'תשובה אחרת', url }, detailsLink: { text: 'פרטים', url },
-    prev: idx > 0 ? refOf(qs[idx - 1], idx - 1) : null, next: idx < qs.length - 1 ? refOf(qs[idx + 1], idx + 1) : null, prevText: 'הקודם', nextText: 'הבא', closeText: 'סגור',
+    prev: at0 > 0 ? refOf(qs[places[at0 - 1]], places[at0 - 1]) : null, next: at0 < places.length - 1 ? refOf(qs[places[at0 + 1]], places[at0 + 1]) : null, prevText: 'הקודם', nextText: 'הבא', closeText: 'סגור',
     notice: url ? 'התשובה ניתנת רק בכרטיס של הקונסולה: כל כפתור כאן פותח אותו' : 'התשובה ניתנת רק בכרטיס של הקונסולה: אין כרגע קישור לכרטיס הזה',
     hover: hov(now, at, kind, waits) }
 }
@@ -330,7 +335,7 @@ export function layout(board, now = Date.now() / 1000, ui = null) {
   }
   const V = { tiles: tilesOf(b, now), strip: stripOf(b, now), needs: needsOf(b, now), working: workingOf(b, now), bar: barOf(b, now), health: healthOf(b, now) }
   const bodies = foldBodies(b)
-  const first = (Array.isArray(b.owner_qs) ? b.owner_qs : []).slice(0, 1).map((q, i) => refOf(q, i))
+  const first = (Array.isArray(b.owner_qs) ? b.owner_qs : []).map((q, i) => (q.todo ? null : refOf(q, i))).filter(r => r != null).slice(0, 1)   // #3726: the first QUESTION (a step has no dialog)
   V.tiles = V.tiles.map(x => x.key === 'needs' && first.length ? { ...x, dialog: first[0] } : x)   // #3409: the Needs you tile opens the first question
   const folds = FOLDS.filter(([id]) => !hidden[id]).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
   const openTile = ui && typeof ui.tile === 'string' ? V.tiles.find(x => x.key === ui.tile && x.opens) : null

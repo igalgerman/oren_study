@@ -292,6 +292,18 @@ def _save(s):
     try: STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(s), encoding="utf-8")
     except OSError: pass
 
+OPEN_FRESH_S = 1200   # #3726: the saved open list is current for 20 min (the watchdog loop can take 10 min); an older one is unknown, never a short count
+def open_snapshot(now):
+    """#3726: the open to-do steps the last tick read from the console -> [{key, kind, title, at}] (at = when it was made, epoch s or None); None when there is none or it is older than OPEN_FRESH_S.
+    The factory board counts these with the open questions and merge cards as ONE needs-you list (board.needs_you_items)."""
+    st = _st()
+    ok, at = st.get("open"), st.get("open_at")
+    if not isinstance(ok, list) or not isinstance(at, (int, float)) or now - at > OPEN_FRESH_S: return None
+    return ok
+
+def _open_of(items, now):
+    return [{"key": i["key"], "kind": i.get("kind") or "step", "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None} for i in items]
+
 def daily_text(items, now):
     """ONE line with the count per project; no titles, no secret values. '' when nothing is open over 24 h."""
     old = [i for i in items if i.get("status") == "open" and now * 1000 - (i.get("created_at") or 0) > DAY * 1000]
@@ -454,6 +466,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         new = [i for i in items if i["key"] not in seen]
         if new and seen: send(f"➕ מחכה לך ({len(items)})")
         st["seen"] = sorted({i["key"] for i in items})
+        st["open"], st["open_at"] = _open_of(items, now), now                # #3726: the same list, for the needs-you tile
         if dot: push_dot(items, st, dot)
         if now - st.get("daily", 0) >= DAY:
             t = daily_text(items + merge_ok_items(), now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
