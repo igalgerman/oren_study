@@ -1093,9 +1093,19 @@ def _with_needs(b, rd):
             if t.get("key") == "needs_you" and isinstance(t.get("value"), int): t["value"] = max(0, t["value"] - later)
     return b
 
+HE_TITLE = re.compile(r"^[ \t>*_-]*שם בעברית[*_]*\s*:[*_]*\s*(.+)$", re.M)   # #3954: the panel is Hebrew; an issue / PR body may carry its Hebrew title on one line
+
+def _hebrew_titles(gh):
+    """The title of every issue and PR whose body has a `שם בעברית:` line is that line, everywhere on the board; the others keep the GitHub title."""
+    for key in ("open", "closed", "prs"):
+        for i in (gh or {}).get(key) or []:
+            m = HE_TITLE.search(str(i.get("body") or "")) if isinstance(i, dict) else None
+            if m and m[1].strip(" *_\r"): i["title"] = " ".join(m[1].strip(" *_\r").split())[:100]
+    return gh
+
 def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None, prev_done=None, todos=None):
     now = time.time() if now is None else now
-    gh = _src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S)
+    gh = _hebrew_titles(_src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S))
     reg = _registry(); base = _base_url(reg)
     prs = merged = gh_merged = open_prs = issues_closed = None
     if gh is not None:
