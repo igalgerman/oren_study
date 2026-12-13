@@ -127,7 +127,7 @@ const NIK = /[ְ-ׇּׁׂ]/;
 
   // ---------- 5. #678 after a mission: two big pictures, the next path mission or another one that fits ----------
   // Activities are stubbed (made-up ids only): a stub logs its start, records itself as played and shows the result card with its own 'continue'.
-  const STUB = () => { const T = window.TAL, O = window.OREN; window.__ran = []; T.dailyPool().forEach(id => { T.ACT[id].run = back => { window.DAYLOG.begin(id); window.__ran.push(id); T.record(id, 2); T.result({ title: 'ok', stars: 2, back }); }; }); };
+  const STUB = () => { const T = window.TAL, O = window.OREN; window.__ran = []; T.dailyPool().forEach(id => { T.ACT[id].run = back => { window.DAYLOG.begin(id); window.__ran.push(id); T.record(id, 2); T.result({ title: 'ok', stars: 2, back }); }; }); const os = T.openStories; T.openStories = (back, step) => { if (step && T.ACT[step]) T.ACT[step].run(back); else os(back, step); }; /* #3396 a story step opens the shelf: here the step counts as run */ };
   const PATH = () => { const T = window.TAL, O = window.OREN, seen = new Set(), ids = []; T.dailyPool().forEach(id => { const b = T.ACT[id].b.id; if (!seen.has(b) && ids.length < 4) { seen.add(b); ids.push(id); } });
     const d = T.dailyEnsure(); d.t = ids.slice(0, 3); d.done = [0, 0, 0]; d.ch = 'plan'; d.cr = []; d.q = []; d.bs = 0; delete d.f2; O.persist(); return ids; };
   { const p = await open();

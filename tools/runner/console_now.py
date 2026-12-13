@@ -29,6 +29,7 @@ MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
 MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
 SHOWN = (("waits_for_you", "needs_you"), ("can_start", "ready"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
 MAX_REASONS = 3
+BD_HEALTH_SHOWN = ("main_tests", "deploy", "this_pc", "game_site", "usage")      # board.HEALTH_SHOWN (a test keeps them equal): the five rows the owner sees listed
 STEP_HE = {"running": "רץ", "draft": "טיוטה", "blocked": "חסום", "conflict": "התנגשות", "ci-red": "CI אדום", "owner": "מחכה לך", "ci": "CI רץ", "review": "בבדיקה", "merging": "מתמזג"}   # the running row's word (board pr_why), kid-free parent text in Hebrew
 STATE = R.RUNS / "console_now.json"
 MODES = ("fast", "normal", "save")
@@ -60,17 +61,20 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
                 "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
     blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
-    for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-"} for x in (parts.get(part) or {}).get("items", [])]
+    for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(scrub(x.get("why") or ""), 70)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
     num = lambda v: "?" if v is None else v
     tiles = [{"key": x["key"], "value": x["value"] if x["value"] is None or isinstance(x["value"], int) else CS.cut(scrub(str(x["value"])), 20), "why": CS.cut(scrub(x["why"]), 200),
               "unknown": bool(x["unknown"]), "at": x.get("at")} for x in b.get("tiles") or []]
     work = {"total": (b.get("work") or {}).get("total"), "parts": {k: {"n": v["n"], "reasons": [{"w": CS.cut(scrub(r["why"]), 90), "n": r["n"]} for r in v["reasons"][:MAX_REASONS]]} for k, v in parts.items()}} if parts else None
     ld = b.get("deploy")
+    hl = [{"key": r["key"], "label": CS.cut(scrub(r["label"]), 40), "state": r["state"], "text": CS.cut(scrub(r["text"]), 160), "since_local": CS.cut(str(r["since_local"]), 12)}
+          for r in b.get("health") or [] if r.get("key") in BD_HEALTH_SHOWN] or None      # #3410: the fixed checks of #3401 with why and since (the sixth, no worker, is the strip's red mark, not a row)
+    al = (b.get("agent_alarms") or {}).get("count")      # #3410: the folded agent alarms: only their number, never their names
     s = {"lanes": CS.cut(f"עובדים {num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
          "dot_sync": CS.cut(scrub(dot_sync or ""), 160),      # #1982 one neutral line: last sync age + sent/acked/answered, STALE when it is
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
          "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
-         "tiles": tiles, "work": work,
+         "tiles": tiles, "work": work, "health": hl, "agent_alarms": al if isinstance(al, int) and not isinstance(al, bool) else None,
          "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS],
          "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None}
     while len(json.dumps(s, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:

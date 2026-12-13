@@ -290,14 +290,19 @@ function vary(seq,st,more){const out=[],left=st.slice();let extra=null;
 /* #3127 a step he backs out of within QUICK_BACK_MS counts as not now: it moves to the end of today's path; after two such quick backs of one kind, that kind is not offered by the path again today */
 const QUICK_BACK_MS=5000;
 const kindHidden=id=>{const c=S().daily;return !!(c&&c.d===today()&&(c.quickKinds||[]).includes(kindOf(id)));};
+/* step i of the path is swapped for one of alt that fits, or dropped when alt is empty */
+const swapOut=(dd,i,alt)=>{if(alt.length)dd.t[i]=fitPick(dd.t.slice(0,i),alt);else{dd.t.splice(i,1);dd.done.splice(i,1);}};
 function quickBack(id,ms){const dd=dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||ms>=QUICK_BACK_MS)return false;
   if(/:/.test(id)){dd.t.push(dd.t.splice(j,1)[0]);dd.done.push(dd.done.splice(j,1)[0]);return true;}/* a parent step (rw:, tog:, ask:) only moves to the end: never counted, never hidden, never swapped against a mission (twoNext rule) */
   const k=kindOf(id);dd.quickN=dd.quickN||{};dd.quickN[k]=(dd.quickN[k]|0)+1;
   if(dd.quickN[k]>=2){dd.quickKinds=dd.quickKinds||[];if(!dd.quickKinds.includes(k))dd.quickKinds.push(k);dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
     /* every open step of the hidden kind goes, not only this one (a second story already in the path is swapped too) */
     for(let i=dd.t.length-1;i>=0;i--){if(dd.done[i]||kindOf(dd.t[i])!==k||/:/.test(dd.t[i]))continue;if(dd.t[i]!==id&&!dd.q.includes(dd.t[i]))dd.q.push(dd.t[i]);
-      const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[i]=fitPick(dd.t.slice(0,i),alt);else{dd.t.splice(i,1);dd.done.splice(i,1);}}}
-  else{dd.t.push(dd.t.splice(j,1)[0]);dd.done.push(dd.done.splice(j,1)[0]);}
+      const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));swapOut(dd,i,alt);}}
+  else if(id==='math'){dd.t.push(dd.t.splice(j,1)[0]);dd.done.push(dd.done.splice(j,1)[0]);}/* the journey's own math step is no mission: it only moves to the end (#3127) */
+  else{/* #3182 one quick Back = a deferral: the step leaves today's path (another step takes its place) and joins q, so nothing offers it again today; a replay he picks himself (chosen) never gets here */
+    dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
+    const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x)&&!kindHidden(x));swapOut(dd,j,alt);}
   return true;}
 /* #2214 a swap (left fast, limit hit, parent plan slot) takes a never-played mission before a finished one (like the path engine, #1601); only finished ones left: one of them */
 const fitPick=(seq,pool)=>{const tl=S().tl||{},fresh=pool.filter(x=>!((tl[x]||{}).n|0)),ff=fresh.filter(x=>fits(seq,x));if(ff.length)return pick(ff);/* the variety rule (#358) still goes before "new" */const f=pool.filter(x=>fits(seq,x));return pick(f.length?f:fresh.length?fresh:pool);};
@@ -314,7 +319,9 @@ function dailyEnsure(){const s=S();if(s.daily&&s.daily.d===today()){const d=s.da
   if(plan&&plan.length){const used=new Set(),hist=[];const slot=sp=>{if(sp==='math'&&!kindHidden('math'))return 'math';if(sp==='math')sp='any';if(String(sp).startsWith('act:')){const aid=sp.slice(4);if(ACT[aid]&&pathPool().includes(aid)&&!used.has(aid)){used.add(aid);return aid;}sp='any';}const pool=pathPool().filter(id=>!used.has(id)&&(sp==='any'||ACT[id].b.id===sp));const id=pool.length?fitPick(hist,pool):pick(pathPool().filter(x=>!used.has(x)));used.add(id);return id||'math';};/* the history of the variety rule holds every earlier slot, 'math' too */t=plan.map(sp=>{const r=slot(sp);hist.push(r);return r;}).concat(cr);}
   s.daily={d:today(),t,done:t.map(()=>0),claimed:0,ch:t.length?'plan':0,cr:t.length?[]:cr};O.persist();return s.daily;}
 /* the finished mission is marked first: dailyEnsure may swap an open mission whose domain just hit its limit, and a played one must not be swapped out (it would repeat) */
-function dailyMark(id){const c=S().daily;if(c&&c.d===today()){const j=c.t.indexOf(id);if(j>=0)c.done[j]=1;}const d=dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);/* #634 #811 q = missions not to offer again today: played (also outside the path) or quit fast */const i=d.t.indexOf(id);if(i>=0&&!d.done[i]){d.done[i]=1;}}
+/* #3396 the story shelf of a path step: the story he picks takes the step's place (one that is another open step swaps with it), so finishing it counts the step */
+function storyStepPick(step,id){const d=dailyEnsure(),j=d.t.findIndex((x,i)=>x===step&&!d.done[i]);if(j<0||step===id)return;const j2=d.t.findIndex((x,i)=>x===id&&!d.done[i]);if(j2>=0)d.t[j2]=step;d.t[j]=id;O.persist();}
+function dailyMark(id){const c=S().daily;if(c&&c.d===today()){const j=c.t.findIndex((x,i)=>x===id&&!c.done[i]);if(j>=0)c.done[j]=1;}/* #3396 the open step of that id (the same story may also stand finished or put aside earlier in the path) */const d=dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);/* #634 #811 q = missions not to offer again today: played (also outside the path) or quit fast */const i=d.t.indexOf(id);if(i>=0&&!d.done[i]){d.done[i]=1;}}
 O.on('levelDone',(lv)=>{if(!lv||lv.type==='train')return;S().last={id:'math',d:today()};const d=dailyEnsure();const i=d.t.findIndex((x,k)=>x==='math'&&!d.done[k]);if(i>=0){d.done[i]=1;O.persist();}});
 /* ---------- map integration ---------- */
 O.on('kingdomScene',sc=>{if(!window.TAL_noHome&&!sc.querySelector('.kmine')){const r=h('div','kmine');const a=h('button','tool',`<span class="ti">${O.AV()}</span><span>הַגִּבּוֹר שֶׁלִּי</span>`);a.onclick=()=>O.studio(false,O.kingdom);r.append(a);sc.prepend(r);}const s=S();if(s.kpic!=null&&s.art[s.kpic]){const f=h('div','kpic',artSVG(s.art[s.kpic]));(sc.querySelector('.kmine')||sc).appendChild(f);}});
@@ -328,7 +335,7 @@ O.timeTick=timeTick;setInterval(timeTick,15000);
 const breakTime=()=>window.HEALTH&&window.HEALTH.breakNow();
 
 /* exports for other chunks */
-window.TAL={FREE_B,dry,endQ,setQ,kindOf,quickBack,QUICK_BACK_MS,kindHidden,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,pathPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
+window.TAL={FREE_B,storyStepPick,dry,endQ,setQ,kindOf,quickBack,QUICK_BACK_MS,kindHidden,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,pathPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
 function artSVG(str){return window.TAL_artSVG?window.TAL_artSVG(str):'';}
 
 })();
@@ -498,10 +505,11 @@ function storyScreen(o){/* o: {act (activity id for the day log), id (quiz id), 
   chapter(0);
   if(help.band!=='read'&&window.FRIEND&&FRIEND.readFirst){O.sayNow=T.spk(FRIEND.READFIRST);FRIEND.readFirst();}else O.sayNow=STORY_SAY;}   /* read to him: no "try alone first" */
 T.addSay([STORY_SAY]);T.storyScreen=storyScreen;T.READ_HELP=READ_HELP;T.helpOf=helpOf;T.storyHelp=storyHelp;window.__story={get ss(){return SS;}};
-function readStory(k,back){const st=STORIES[k];storyScreen({act:'story-'+k,id:'story-'+k,title:st.t,name:st.t,tp:T.plainHe(st.t),goal:st.goal,spr:st.spr.map(x=>ALLSPR(x)),lines:st.s,hw:st.hw,
-  q:st.q.map(([pr,a,ds])=>({pr,a,ds})),back,qback:back&&back.home?back:()=>openStories(back)});}/* #832: a story that is a path step goes on along the path; from the building or 'something else' it goes to the list */
-function openStories(back){O.setScreen('sTal','final',back);T.hudT('סִפּוּרֵי עֶרֶב');const s=$('#sTal');s.innerHTML='';s.appendChild(h('div','whead',`<span class="gd">${X.moon}</span><h1>סִפּוּרֵי עֶרֶב</h1>`));
-  const g=h('div','acts');STORIES.forEach((st,k)=>{const n=(T.S().tl['story-'+k]||{}).s|0;const c=h('button','actc',`<span class="ai">${ALLSPR(st.spr[0])}</span><span class="an">${st.t}</span><span class="st">${[0,1,2].map(j=>j<n?SPR.star:SPR.starOff).join('')}</span>`);T.newDot(c,T.actTried('story-'+k));c.onclick=()=>{T.markVisit('v:story-'+k);O.evVia&&O.evVia('stories-list');O.evMission&&O.evMission('story-'+k);readStory(k,()=>openStories(back));};g.appendChild(c);});s.appendChild(g);}
+function readStory(k,back,qb){const st=STORIES[k];storyScreen({act:'story-'+k,id:'story-'+k,title:st.t,name:st.t,tp:T.plainHe(st.t),goal:st.goal,spr:st.spr.map(x=>ALLSPR(x)),lines:st.s,hw:st.hw,
+  q:st.q.map(([pr,a,ds])=>({pr,a,ds})),back,qback:qb||(back&&back.home?back:()=>openStories(back))});}/* #832: a story that is a path step goes on along the path; from the building or 'something else' it goes to the list; #3396 qb: from the shelf of a path step the questions' end goes on along the path too */
+/* #3396 step = the story step of the day path that opened the shelf: unread stories first, the picked story takes the step's place, its finish goes on along the path (back = the path's back) */
+function openStories(back,step){O.setScreen('sTal','final',back);T.hudT('סִפּוּרֵי עֶרֶב');const s=$('#sTal');s.innerHTML='';s.appendChild(h('div','whead',`<span class="gd">${X.moon}</span><h1>סִפּוּרֵי עֶרֶב</h1>`));
+  const g=h('div','acts');const ord=STORIES.map((x,k)=>k);if(step)ord.sort((a,b)=>T.actTried('story-'+a)-T.actTried('story-'+b));/* stable: the unread ones first, each group in the list's order */ord.forEach(k=>{const st=STORIES[k];const n=(T.S().tl['story-'+k]||{}).s|0;const c=h('button','actc',`<span class="ai">${ALLSPR(st.spr[0])}</span><span class="an">${st.t}</span><span class="st">${[0,1,2].map(j=>j<n?SPR.star:SPR.starOff).join('')}</span>`);c.dataset.act='story-'+k;T.newDot(c,T.actTried('story-'+k));c.onclick=()=>{T.markVisit('v:story-'+k);O.evVia&&O.evVia('stories-list');O.evMission&&O.evMission('story-'+k);if(step){T.storyStepPick(step,'story-'+k);step='story-'+k;}/* the story now holds the step's slot: Back to the shelf and a second pick swap from there */readStory(k,()=>openStories(back,step),step?back:undefined);};g.appendChild(c);});s.appendChild(g);}
 T.STORIES=STORIES;T.readStory=readStory;
 building({id:'stories',name:'סִפּוּרֵי עֶרֶב',color:'#6c4fc1',bg:'clock',icon:()=>X.moon,blurb:'סִפּוּרִים קְצָרִים לִקְרִיאָה, עִם שְׁאֵלוֹת בַּסּוֹף.',acts:STORIES.map((st,k)=>({id:'story-'+k,name:st.t,icon:()=>ALLSPR(st.spr[0]),run:back=>readStory(k,back)}))});
 T.openStories=openStories;
@@ -1305,6 +1313,7 @@ function panel(tab){if(O.isParentPlay)O.parentPlay(false);const dl=$('#dlg');if(
   if(curTab==='day'){const v=h('div','pday');body.appendChild(v);if(window.PDAY)window.PDAY.view(v,{sec,nowTop});{const pic=window.BW&&window.BW.parentPic();if(pic)body.appendChild(pic);const shw=window.BW&&window.BW.parentShows&&window.BW.parentShows();if(shw)body.appendChild(shw);}
     const mr=h('div','btnrow');const mb=h('button','bigbtn plain sm pdmore','⚙️ <span>הגדרות ועוד</span>');mb.onclick=()=>{openSec=null;panel('more');};mr.appendChild(mb);body.appendChild(mr);}
   else{const bk=h('button','pchip pdback','→ חזרה ליום');bk.onclick=()=>panel('day');body.appendChild(bk);warns(body);
+    {/* #3388 ONE switch: while it is on, the session is marked as an adult try-out in the play log (the tab only: it is off again when the tab closes); the save is not changed */const ar=h('div','btnrow');const ab=h('button','pchip','');ab.id='parAdult';const paint=()=>{const on=O.adultOn();ab.textContent=(on?'✓ ':'')+'אני מנסה את המשחק';ab.setAttribute('aria-pressed',on?'true':'false');ab.classList.toggle('on',on);};paint();ab.onclick=()=>{O.adultSet(!O.adultOn());paint();};ar.appendChild(ab);body.appendChild(ar);}
     MORE.filter(([id])=>!HAS[id]||HAS[id]()).forEach(([id,n])=>{const d=document.createElement('details');d.className='pdet';const sm=document.createElement('summary');sm.textContent=n;d.appendChild(sm);const inner=h('div','pdin');d.appendChild(inner);let done=false;
     const fill=()=>{if(done)return;done=true;FN[id](inner);};d.addEventListener('toggle',()=>{if(d.open){openSec=id;fill();}});if(openSec===id){d.open=true;fill();}body.appendChild(d);});}
   const out=h('div','btnrow');const bb=h('button','bigbtn plain sm',ICON.home+'<span>יציאה מלוח ההורים</span>');bb.onclick=exitParent;out.appendChild(bb);s.appendChild(out);window.__par=curTab;parLiveOn();
@@ -1858,16 +1867,19 @@ function special(i,id){const [kind,k]=id.split(':');if(kind==='ask'){askScreen(i
   O.sayNow=T.spk(kid);O.later(D(400),()=>{if(box.isConnected)O.say(T.spk(kid));},'q');}
 /* #3127 (a step he picked himself, chosen=1, is never a refusal) math and ask:/tog:/rw: steps have no mission runner: leaving them for home within QUICK_BACK_MS counts as a quick back, too */
 let pathGo=null;function pathLeft(){const g=pathGo;pathGo=null;if(g&&T.quickBack(g.id,Date.now()-g.t0))O.persist();}
-function runStep(i,chosen){const d=T.dailyEnsure();const id=d.t[i];pathGo=!chosen&&(id==='math'||/:/.test(id))?{id,t0:Date.now()}:null;if(window.FRIEND&&window.FRIEND.stepStart(i,()=>runBody(i,id)))return;/* #1571 the Mixer's opening holds the mission back until its button */runBody(i,id);}
-function runBody(i,id){if(/:/.test(id)){special(i,id);return;}
+function runStep(i,chosen){const d=T.dailyEnsure();const id=d.t[i];pathGo=!chosen&&(id==='math'||/:/.test(id))?{id,t0:Date.now()}:null;if(window.FRIEND&&window.FRIEND.stepStart(i,()=>runBody(i,id,chosen)))return;/* #1571 the Mixer's opening holds the mission back until its button */runBody(i,id,chosen);}
+function runBody(i,id,chosen){if(/:/.test(id)){special(i,id);return;}
   if(id==='math'){const lv=(window.FRIEND&&window.FRIEND.ezRep&&window.FRIEND.ezRep())||nextLevel();/* #411 'hard' -> that level again */if(!lv){O.showJourney();return;}if(O.pathLevel)O.pathLevel(lv.id);
     if(!O.save.story[lv.w.id+'-in'])O.showWorld(lv.w);else O.startLevel(lv);return;}
   /* #388: the result card's "continue" goes on to the next path mission; leaving before it is done goes home */
   const a=ACT[id];if(!a)return;const nDone=()=>T.dailyEnsure().done.filter(Boolean).length,n0=nDone(),t0=Date.now();
   /* #3127 (was #732) left in under QUICK_BACK_MS: moved to the end of the path, twice = the kind is hidden today */
-  const quick=()=>{if(T.quickBack(id,Date.now()-t0))O.persist();};
+  const slot=()=>{const x=T.dailyEnsure().t[i];return /^story-/.test(id)&&/^story-/.test(x||'')?x:id;};/* #3888 a story picked on the shelf now holds the slot: it is the one deferred */
+  const quick=()=>{if(!chosen&&T.quickBack(slot(),Date.now()-t0))O.persist();};/* #3182 a step he picked himself (replay, practice again) is never a deferral */
   /* #833 the ‹ button / back gesture (O.navBack) after a finished mission goes home; only the result card's continue goes on */
-  const back=()=>{if(nDone()>n0&&!O.navBack)nextStep(true);else{quick();O.showMap();}};back.home=1;a.run(back);}
+  const back=()=>{if(nDone()>n0&&!O.navBack)nextStep(true);else{quick();O.showMap();}};back.home=1;
+  if(/^story-/.test(id)&&!chosen){T.openStories(back,id);return;}/* #3396 a story step opens the story shelf (the existing list, unread first); a story he picked himself (chosen) still opens at once */
+  a.run(back);}
 window.TAL_step=runStep;
 /* #388: the next path mission, straight away. A break / meal / topic screen that is due comes first; home only at the end of
    the path, when today's time is up (the time-up screen follows), or when he taps something else on that screen. */

@@ -367,6 +367,24 @@ class Bridge:
         if key not in ths: ths.append(key); del ths[:-THREADS_MAX]
         self.save()
 
+    OWNER_SAID_S = 600      # #3714 the owner's message may be at most 10 minutes old
+
+    def owner_said(self, text, channel=None):
+        """#3714 True only when the channel history (default: the dot channel) holds a human message of the owner id (client_msg_id, no app/bot marker, no subtype, not edited),
+        at most 10 minutes old, containing `text` word for word. Text the Dot quotes or writes itself never counts. Anything else, also a failed read: False."""
+        q = _flat(text)
+        ch = channel or self.dot_channel
+        if not q or not self.owner_id or not ch or not self.history: return False
+        try:
+            now = float(self.clock())
+            for m in self.history(ch) or ():
+                if not isinstance(m, dict) or m.get("user") != self.owner_id or not m.get("client_msg_id"): continue
+                if m.get("app_id") or m.get("bot_id") or m.get("bot_profile") or m.get("subtype") or m.get("edited"): continue
+                if not 0 <= now - float(m.get("ts")) <= self.OWNER_SAID_S: continue
+                if q in _flat(m.get("text")): return True
+        except Exception: return False
+        return False
+
     # ---------- #1867: tiers, T2 by reaction, tasks for the dot, Roy's two-way requests ----------
     def _effective_subtype(self, ev):
         """#1883: the event's subtype, where "bot_message" from the ONE trusted id (roy_id, with bot_id) counts as none; every other subtype stays."""

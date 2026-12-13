@@ -61,6 +61,13 @@ def test_zoomed_out_pc_session_is_real():  # #3387
     r = GP.presence([ss, {"sid": "z", "i": 2, "t": t + 5000, "k": "scr", "s": "sHome"}], NOW)
     assert r["c"] == "g" and r["last_real_day"] == "2026-12-09" and r["probes_arriving"] is False, r
 
+def test_adult_tryout_is_not_kid_play():  # #3388
+    ad = sess("ad", 0)
+    for e in ad: e["ad"] = 1
+    r = GP.presence(ad + sess("old", 3), NOW)
+    assert r["c"] == "r" and r["last_real_day"] == "2026-12-06" and r["verdict"] == "no_play", r   # only an adult played today: no kid play, but events arrive
+    assert GP.presence(ad + sess("kid", 0), NOW)["c"] == "g"
+
 # ---- #3390: ONE "real play is back" note per episode (fake clock, fake send) ----
 def at(now, sid, auto=False):
     """a session that starts at the fake clock `now` (ms)"""
@@ -145,6 +152,11 @@ def test_note_text_and_state_hold_dates_and_flags_only():
         _tick(h, at(mid(6, 9), "b"), mid(6, 9), [], ok=False)                            # a pending note: its day and the try count
         st = json.loads((Path(h) / "game_health" / "presence.json").read_text())
         assert set(st) <= {"first_seen", "last_real_day", "last_probe_day", "note_due", "note_tries"} and all(v is None or isinstance(v, int) or len(str(v)) == 10 for v in st.values()), st
+
+def test_real_days_leaves_adult_out():  # #3388
+    ad = sess("ad", 0)
+    for e in ad: e["ad"] = 1
+    assert GP.real_days(ad + sess("k", 2)) == [GP.day_of(NOW - 2 * DAY)]
 
 if __name__ == "__main__":
     n = 0

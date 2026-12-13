@@ -27,3 +27,5 @@ levelup desktop
 four desktop
 four phone
 fuzz
+deferral
+pregen-cap

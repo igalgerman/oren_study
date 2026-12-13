@@ -542,6 +542,19 @@
   "kind": "step"
  },
  {
+  "slug": "console-answer-key-3589",
+  "project": "infra",
+  "issue": 3589,
+  "title_he": "סוד CONSOLE_ANSWER_KEY בקונסולה (בלעדיו אף תשובה בקונסולה לא נשמרת)",
+  "steps_he": [
+   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/3589_console_answer_key.py --check (לא משנה כלום)",
+   "אם נראה בסדר: python3 tools/owner_scripts/3589_console_answer_key.py (יוצר את הסוד ב-Pages, מפרסם מחדש, בודק, ומדפיס את המפתח פעם אחת). לבטל: אותו סקריפט עם --revoke",
+   "בקונסולה: ללחוץ על תשובה ולהדביק את המפתח פעם אחת (לא ב-Slack ולא בקובץ). הכרטיס נסגר לבד כשהסוד קיים"
+  ],
+  "check": "pages-secret:CONSOLE_ANSWER_KEY",
+  "kind": "step"
+ },
+ {
   "slug": "claude-md-privacy-merge-3290",
   "project": "infra",
   "issue": 3290,
@@ -575,6 +588,17 @@
    "בטלפון: לפתוח את הקונסולה וללחוץ \"כניסה עם Google\" פעם אחת, ולענות על כרטיס אחד. הכרטיס נסגר לבד כשהכניסה מוגדרת; ללחוץ עשיתי"
   ],
   "check": "console-login",
+  "kind": "step"
+ },
+ {
+  "slug": "console-subscribe-key-3424",
+  "project": "infra",
+  "issue": 3424,
+  "title_he": "מפתח ייעודי להרשמה להתראות בקונסולה: להריץ סקריפט אחד (המפתח לא מוצג)",
+  "steps_he": [
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/3424_console_subscribe_key.py --check; אם נראה בסדר להריץ בלי --check (ביטול: --undo)"
+  ],
+  "check": "pages-secret:CONSOLE_SUBSCRIBE_KEY",
   "kind": "step"
  }
 ]
