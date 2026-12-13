@@ -166,3 +166,23 @@ try:
     assert r["status"] == "failed" and len(got) == 1 and "administrator" in got[0], got
 finally: subprocess.run = _run; os.environ.pop("OREN_HOME", None)
 print("ok #2674 pending cards")
+
+# #3972: a registered script the gate ran with no flags is marked done for the owner runner (not in his next run); with flags, or failed, it is not
+os.environ["OREN_HOME"] = str(T / "ohome4")
+d = T / "reg3972"; d.mkdir(); (d / "ag.py").write_text(GOOD, encoding="utf-8")
+(d / "registry.json").write_text(json.dumps({"scripts": [{"id": "ag1", "file": "ag.py", "status": "pending", "kind": "agent", "added": "2026-12-13T00:00:00Z"}]}), encoding="utf-8")
+try:
+    rev = {"status": "approved", "head": G.sha(d / "ag.py"), "who": "w"}
+    assert G.run_reviewed(d / "ag.py", ["--check"], rev, home=HOME)["status"] == "ran" and OR.read_state(OR.home_dir()) == {}
+    assert G.run_reviewed(d / "ag.py", [], rev, home=HOME)["status"] == "ran" and list(OR.read_state(OR.home_dir())) == ["ag1"]
+finally: os.environ.pop("OREN_HOME", None)
+# #3972: the owner card holds ONE ready command, no manual steps
+import subprocess
+_run = subprocess.run; got = []
+class _R: returncode = 0
+subprocess.run = lambda cmd, **k: (got.append(cmd), _R())[1]
+try: assert G._add_card("T", "approver said no", d / "ag.py") == (True, "") and G._add_card("T", "needs an administrator terminal", d / "ag.py") == (True, "")
+finally: subprocess.run = _run
+steps = [c[c.index("--steps") + 1] for c in got]
+assert all("|" not in s and "ag.py" in s and "--check" not in s and len(s) <= 200 for s in steps) and "כמנהל" in steps[1] and "כמנהל" not in steps[0], steps
+print("ok #3972 gate")

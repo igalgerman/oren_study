@@ -32,7 +32,8 @@ Say the count once ("5 items, first: ...") and start. No long list.
 - Owner_q question: `python tools/runner/qwin.py chat-answer <key> "<answer>" --quote "<his exact words>"` (#803; only the inspector may run it). It counts at once; check with `python tools/runner/owner_q.py gate #n`.
 - NEVER write an `owner-answer` record, an `ANSWERED` line, "approved" or a reaction yourself. No session approves on his behalf (#608/#800); free comment text never counts.
 - A merge OK: only his own merge click or a gate answer. Never merge for him. `chat-answer` itself refuses a moot merge-OK card (PR merged, closed or head moved, #3358): no hand recheck of the head.
-- A manual step for him (secret, account, device): give at most 3 exact steps in Hebrew, then a check command that proves it is done without showing the value, e.g. `gh api repos/igalgerman/oren_study/actions/secrets/<NAME> --jq .name` (existence only). Run the check yourself after he says done.
+- An owner script (#3972): an agent-kind one is not his, run it through `tools/runner/script_gate.py`. One that is his: run `python tools/owner_run.py --cmd <id>` (it prints the ONE command and copies it to his clipboard) and give him that line, no other steps.
+- A manual step for him that no script can do (account, device, a click only his account can make): give at most 3 exact steps in Hebrew, then a check command that proves it is done without showing the value, e.g. `gh api repos/igalgerman/oren_study/actions/secrets/<NAME> --jq .name` (existence only). Run the check yourself after he says done.
 - A ready-for-human issue with no question: put one in the normal channel (`owner_q.py ask #n "<question>" --why "<why>" --keep <kind> --gates n`; no KEEP kind = it is not his, #3399) and move on; do not answer it yourself.
 - His answer needs no key (a decision in plain words)? Do the work it unlocks, and say what you did.
 
