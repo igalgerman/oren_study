@@ -781,6 +781,7 @@ function fakeD1() {
     await screen(np, '');
     // 7. #3410 the three screens behind the tiles (screens 4, 5 and 7 of docs/console/mock.html): work, health, done today. All from the ONE snapshot; Hebrew, right to left; issue numbers only in the details.
     const vis = () => np.locator('#app').innerText(), noEn = t => !/[A-Za-z]{3,}/.test(t), fits = () => np.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    for (const k of ['card3410a', 'card3410b']) await push(k, {}); await np.evaluate(() => load()); await np.waitForTimeout(300);      // #3954 as many open cards as the snapshot's labelled 'waits for you' (3)
     await screen(np, 'work'); let wt = await vis();
     ok('#3410 work: the headline "2 עובדים, מתוך 3 מומלצים", one sentence why not more, the worker rows with plain title, minutes and state', (await np.locator('#h').innerText()) === '2 עובדים, מתוך 3 מומלצים' && /אין עוד: כל הנתיבים המותרים תפוסים/.test(wt) && (await np.locator('.wrow').count()) === 2
       && /משימה שרצה/.test(wt) && /12 דק׳/.test(wt) && /בבנייה/.test(wt) && /משימה שנייה/.test(wt) && /4 דק׳/.test(wt) && /בבדיקה/.test(wt), wt);
@@ -800,6 +801,10 @@ function fakeD1() {
     ok('#3410 work: "חסומות" shows its reason and each row says what it waits for in words ("מחכה ל…"); a row\'s details hold its number', /חסומות \(5\)/.test(g.why) && /מחכה למשימה אחרת שתסתיים/.test(g.why) && g.rows === 5 && (g.t.match(/מחכה ל-/g) || []).length >= 5 && !/#\d/.test(g.t) && (await np.locator('#wmore').count()) === 0 && (await np.locator('#wrows .trow summary').first().click(), /#50\b/.test(await np.locator('#wrows .trow').first().innerText())), g.t);
     g = await part(1); ok('#3410 work: "בעבודה" lists the running tasks as rows', g.rows === 2 && /משימה שרצה/.test(g.t) && /סוכן עובד עליה/.test(g.why), g.t);
     g = await part(3); ok('#3410 work: "מחכות לך" and "לא בתור כרגע" have their reason and rows', g.rows === 3 && /מחכה להחלטה שלך/.test(g.t) && (await part(5)).rows === 4);
+    { D1.db.exec("UPDATE questions SET answer='x',answered_at=1,via='t' WHERE key IN ('card3410a','card3410b')"); await np.evaluate(() => load()); await np.waitForTimeout(300);
+      const bar = await np.$$eval('.bar5 button', e => e.map(b => b.innerText.trim())), one = await part(3), rest = await part(5);
+      ok('#3954 work: "מחכות לך" is the number of cards he can act on, as in the headline; the other labelled tasks are not lost, they are in "לא בתור כרגע" with why', JSON.stringify(bar) === '["2","7","1","5","6"]' && /מחכות לך \(1\)/.test(one.why) && one.rows === 1
+        && /לא בתור כרגע \(6\)/.test(rest.why) && /שלך, אבל אין כרגע מה לעשות/.test(rest.why) && rest.rows === 5 && (await np.locator('#wmore').innerText()) === 'עוד 1', JSON.stringify([bar, one, rest])); }
     await snapN('work');
     // the tile "אפשר להתחיל" opens the same screen with that part open
     await screen(np, ''); await np.click('.tile[data-k=can_start] .go'); await np.waitForSelector('#app[data-screen=work]');
