@@ -52,6 +52,11 @@ const path = require('path');
       ok('console oauth (#3786): approve from another origin is refused', foreign.status === 403 && !foreign.headers.get('location'));
       const yes = await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' }), yl = new URL(yes.headers.get('location') || 'https://x.test/');
       ok('console oauth (#3786): approve with the Google session redirects with code + state; no mail was sent', yes.status === 302 && yl.origin + yl.pathname === RU && yl.searchParams.get('state') === 'st9' && !!yl.searchParams.get('code') && mails.length === 0);
+      // #3802 a real browser sends Origin 'null' on a form POST from a page whose referrer-policy is no-referrer; same-origin sends the site origin
+      const pgr = await w('/oauth/authorize?' + q, {}, noMail), pol = pgr.headers.get('referrer-policy'), bOrigin = pol === 'same-origin' || pol === 'same-origin-when-cross-origin' ? 'https://oren.test' : 'null';
+      const real = await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: bOrigin }), rl = new URL(real.headers.get('location') || 'https://x.test/');
+      ok('console oauth (#3802): approve with the Origin a real browser sends from the approval page -> a code is issued', real.status === 302 && !!rl.searchParams.get('code'), 'policy=' + pol + ' origin=' + bOrigin + ' status=' + real.status);
+      ok('console oauth (#3802): a null Origin is still refused', (await appr(await t3(), { cookie: 'con_sess=' + SESS, origin: 'null' })).status === 403);
       const used = await t3(); await appr(used, { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' });
       ok('console oauth (#3786): a used request cannot be approved twice', (await appr(used, { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' })).status === 400);
       sq.exec('DELETE FROM con_sessions'); }
@@ -853,18 +858,23 @@ const path = require('path');
     const kp = cr.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }), jwk = kp.privateKey.export({ format: 'jwk' });
     const b64u = b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const PUB = b64u(Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]));
-    const penv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k', VAPID_PUBLIC_KEY: PUB, VAPID_PRIVATE_KEY: jwk.d, VAPID_SUBJECT: 'mailto:ops@example.test' };
+    const penv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_WATCH_KEY: 'watch-k', CONSOLE_ANSWER_KEY: 'ans-k', VAPID_PUBLIC_KEY: PUB, VAPID_PRIVATE_KEY: jwk.d, VAPID_SUBJECT: 'mailto:ops@example.test' };
     const c = (u, key, body, method, e) => m.default.fetch(new Request('https://oren.test/api/console' + u, { method: method || (body ? 'POST' : 'GET'), headers: key ? { 'x-console-key': key } : {}, body: body ? JSON.stringify(body) : undefined }), e || penv);
     const sent = []; let pushStatus = 201; const keepFetch = globalThis.fetch;
     globalThis.fetch = async (u, o) => { sent.push({ u: String(u), o: o || {} }); return new Response('', { status: pushStatus }); };
     const SUB = n => ({ endpoint: 'https://push.example.test/send/' + n, keys: { p256dh: 'BP' + n, auth: 'au' + n } });
+    // #3424 the owner's phone subscribes with its login session (cookie + our own Origin); the read key can no longer subscribe
+    const SESS = 'a'.repeat(64); await c('/vapid-key', 'read-k'); sq.prepare('INSERT OR REPLACE INTO con_sessions(hash,at,exp) VALUES(?,?,?)').run(require('crypto').createHash('sha256').update(SESS).digest('hex'), Date.now(), Date.now() + 864e5);
+    const own = (body, e) => m.default.fetch(new Request('https://oren.test/api/console/push-subscribe', { method: 'POST', headers: { cookie: 'con_sess=' + SESS, origin: 'https://oren.test' }, body: JSON.stringify(body) }), e || penv);
     const Q = { repo: 'igalgerman/a', key: 'p1', project: 'game', issue: 879, text_he: 'שאלה?', options: ['כן', 'לא'] };
     ok('push: the page asks the public VAPID key with the read key; a wrong key is refused', (await (await c('/vapid-key', 'read-k')).json()).key === PUB && (await c('/vapid-key', 'bad')).status === 403 && (await c('/vapid-key', 'push-k')).status === 403);
     ok('push: no VAPID secret configured -> key null (the page shows no button), no subscribe', (await (await c('/vapid-key', 'read-k', null, null, { ...penv, VAPID_PRIVATE_KEY: undefined })).json()).key === null);
-    ok('push: subscribe stores the subscription (read key); a bad or missing key is refused', (await c('/push-subscribe', 'read-k', SUB(1))).status === 200 && (await c('/push-subscribe', 'bad', SUB(2))).status === 403 && (await c('/push-subscribe', 'push-k', SUB(2))).status === 403 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
-    await c('/push-subscribe', 'read-k', SUB(1)); await c('/push-subscribe', 'read-k', SUB(2));
+    ok('push: subscribe stores the subscription (the owner session); a bad key, the push key and the READ key are refused (#3424)', (await own(SUB(1))).status === 200 && (await c('/push-subscribe', 'bad', SUB(2))).status === 403 && (await c('/push-subscribe', 'push-k', SUB(2))).status === 403 && (await c('/push-subscribe', 'read-k', SUB(2))).status === 403 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
+    ok('push #3424: the dedicated subscribe key subscribes; with no key set on the site nothing does', (await c('/push-subscribe', 'sub-k', SUB(90), null, { ...penv, CONSOLE_SUBSCRIBE_KEY: 'sub-k' })).status === 200 && (await c('/push-subscribe', 'sub-k', SUB(91))).status === 403 && sq.prepare('SELECT COUNT(*) n FROM push_subs_key').get().n === 1 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
+    sq.exec('DELETE FROM push_subs_key');
+    await own(SUB(1)); await own(SUB(2));
     ok('push: the same endpoint is one row; a second device is a second row', sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 2);
-    ok('push: a bad subscription (http endpoint, missing keys) is refused', (await c('/push-subscribe', 'read-k', { endpoint: 'http://push.example.test/x', keys: { p256dh: 'a', auth: 'b' } })).status === 400 && (await c('/push-subscribe', 'read-k', { endpoint: 'https://push.example.test/x' })).status === 400 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 2);
+    ok('push: a bad subscription (http endpoint, missing keys) is refused', (await own({ endpoint: 'http://push.example.test/x', keys: { p256dh: 'a', auth: 'b' } })).status === 400 && (await own({ endpoint: 'https://push.example.test/x' })).status === 400 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 2);
     sent.length = 0;
     ok('push: a new question is created', (await (await c('/question', 'push-k', Q)).json()).created === true);
     ok('push: one push per subscription for the new question, to its endpoint, no body', sent.length === 2 && sent.map(x => x.u).sort().join() === SUB(1).endpoint + ',' + SUB(2).endpoint && sent.every(x => x.o.method === 'POST' && !x.o.body), JSON.stringify(sent.map(x => x.u)));
@@ -885,8 +895,14 @@ const path = require('path');
     ok('push: a dead endpoint (410) is dropped from the list', sent.length === 2 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 0);
     sent.length = 0; pushStatus = 201; await c('/question', 'push-k', { ...Q, key: 'p3' });
     ok('push: no subscription left -> no call, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p3'").get().n === 1);
-    await c('/push-subscribe', 'read-k', SUB(3)); sent.length = 0; pushStatus = 500;
+    await own(SUB(3)); sent.length = 0; pushStatus = 500;
     ok('push: a failing push service never fails the question', (await c('/question', 'push-k', { ...Q, key: 'p4' })).status === 200 && sent.length === 1 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
+    { // #3424 junk subscriptions (made with the dedicated key) can never crowd the owner out of the limit of 20
+      sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); const kenv = { ...penv, CONSOLE_SUBSCRIBE_KEY: 'sub-k' };
+      await own(SUB(500)); for (let i = 0; i < 30; i++) await c('/push-subscribe', 'sub-k', SUB(600 + i), null, kenv);
+      sent.length = 0; pushStatus = 201; await c('/question', 'push-k', { ...Q, key: 'p7' });
+      ok('push #3424: with 30 junk subscriptions the owner still gets the push, and at most 20 are sent', sent.length === 20 && sent.some(x => x.u.endsWith('/send/500')) && sent[0].u.endsWith('/send/500'));
+      sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); }
     sent.length = 0; const noKeys = { ...penv, VAPID_PRIVATE_KEY: undefined }; await c('/question', 'push-k', { ...Q, key: 'p5' }, null, noKeys);
     ok('push: no VAPID secret -> no push, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p5'").get().n === 1);
     ok('push: the migration file creates the table and is idempotent', (() => { const f = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0008_push_subs.sql'), 'utf8'); sq.exec(f); sq.exec(f); return /push_subs/.test(f); })());
@@ -907,37 +923,38 @@ const path = require('path');
       vm.runInNewContext(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'public', 'sw.js'), 'utf8'), { self, caches: {}, fetch: async () => {}, URL, Response, setTimeout, location: self.location });
       let waited; ev.push({ waitUntil: p => { waited = p; } }); await waited;
       ok('pc-watch push: the line the phone shows for a console push does not say "question" (silent PC / back arrive through it)', shown.length === 1 && !/שאלה/.test(shown[0].t + ' ' + shown[0].o.body) && /קונסולה/.test(shown[0].t + shown[0].o.body) && shown[0].o.data.url === '/console'); }
-    { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await c('/push-subscribe', 'read-k', SUB(1)); await c('/push-subscribe', 'read-k', SUB(2)); sent.length = 0; pushStatus = 201;
+    { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await own(SUB(1)); await own(SUB(2)); sent.length = 0; pushStatus = 201;
       const wd = (key, e) => c('/pc-watch', key, null, null, e), notes = () => sq.prepare("SELECT project,text_he FROM notices WHERE project LIKE 'pcwatch%' ORDER BY id").all();
       const setAt = ms => sq.prepare('UPDATE console_state SET at=?').run(ms);
-      ok('pc-watch api: only the read key opens it', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403);
-      ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('read-k')).json()).action === 'no' && sent.length === 0);
+      ok('pc-watch api: only its own watch key opens it (the read key gets 403)', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403 && (await wd('read-k')).status === 403 && (await wd('watch-k', { ...penv, CONSOLE_WATCH_KEY: undefined })).status === 403);
+      { const pw = await m.default.fetch(new Request('https://oren.test/api/console/pc-watch', { method: 'POST', headers: { 'x-console-key': 'watch-k' } }), penv); ok('pc-watch api: a POST with an empty body is not 400', pw.status === 200); }
+      ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0);
       sq.prepare("INSERT INTO console_state(project,repo,json,at) VALUES('infra','o/r','{}',?)").run(Date.now() - 10 * 6e4);
-      ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('read-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
+      ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
       setAt(Date.now() - 31 * 6e4);
-      const r1 = await (await wd('read-k')).json();
+      const r1 = await (await wd('watch-k')).json();
       ok('pc-watch api: 31 min without a push -> ONE notice and one push per device (no body), from outside the PC', r1.action === 'send' && sent.length === 2 && sent.every(x => !x.o.body) && notes().length === 1 && /המחשב/.test(notes()[0].text_he) && !/\d/.test(notes()[0].text_he.replace(/30/g, '')));
       sent.length = 0; setAt(Date.now() - 5 * 36e5);
-      const again = [await (await wd('read-k')).json(), await (await wd('read-k')).json()];
+      const again = [await (await wd('watch-k')).json(), await (await wd('watch-k')).json()];
       ok('pc-watch api: asked again while still silent (also 5 h on) -> no second notice, no push', again.every(x => x.action === 'no') && sent.length === 0 && notes().length === 1);
       setAt(Date.now()); sent.length = 0;
-      const r2 = await (await wd('read-k')).json();
+      const r2 = await (await wd('watch-k')).json();
       ok('pc-watch api: the PC pushes again -> ONE back line and one push', r2.action === 'back' && sent.length === 2 && notes().length === 2 && notes()[1].project === 'pcwatch-back');
-      sent.length = 0; const r3 = await (await wd('read-k')).json();
+      sent.length = 0; const r3 = await (await wd('watch-k')).json();
       ok('pc-watch api: after back nothing repeats', r3.action === 'no' && sent.length === 0 && notes().length === 2);
       setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('read-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
+      ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('watch-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
       sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      const race = await Promise.all([wd('read-k'), wd('read-k')]);
+      const race = await Promise.all([wd('watch-k'), wd('watch-k')]);
       const rj = await Promise.all(race.map(x => x.json()));
       ok('pc-watch api: two callers at once still give ONE notice and one send', notes().length === 1 && rj.filter(x => x.action === 'send').length === 1, JSON.stringify(rj));
       // a real race: the second caller read the table BEFORE the first one inserted (stale read) -> the guarded insert refuses, no push, 'raced'
       { sent.length = 0; let stale = true; const sdb = { ...penv.DB, prepare: q => { const s0 = st(q); return /ORDER BY id DESC LIMIT 1/.test(q) && /pcwatch/.test(q) ? { first: async () => { if (stale) { stale = false; return null; } return s0.first(); } } : s0; } };
-        const rr = await (await wd('read-k', { ...penv, DB: sdb })).json();
+        const rr = await (await wd('watch-k', { ...penv, DB: sdb })).json();
         ok('pc-watch api: a stale read (another caller wrote first) -> the guarded insert writes nothing, no push, says raced', rr.raced === true && rr.action === 'no' && notes().length === 1 && sent.length === 0, JSON.stringify(rr)); }
       ok('pc-watch api: the pc-watch notices are plain notices (listed for the console page)', (await (await c('/notices', 'read-k')).json()).notices.some(n => n.project === 'pcwatch-silent'));
       sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('read-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1); }
+      ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('watch-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1); }
     // the service worker: one visible notification per push (browsers require it), tapping it opens the console
     { const vm = require('vm'), ev = {}, shown = [], opened = [], focused = [];
       const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };
@@ -947,7 +964,7 @@ const path = require('path');
       let closed = 0, w2; ev.notificationclick && ev.notificationclick({ notification: { close: () => { closed++; }, data: { url: '/console' } }, waitUntil: p => { w2 = p; } }); await w2;
       ok('push: tapping the notification closes it and opens /console', closed === 1 && opened[0] === '/console'); }
     { const o = require('child_process').execFileSync('node', [path.join(L.ROOT, 'cf', 'tools', 'vapid_keys.js')], { encoding: 'utf8' }), kv2 = Object.fromEntries(o.trim().split('\n').map(l => l.split('=')));
-      const e2 = { ...penv, VAPID_PUBLIC_KEY: kv2.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: kv2.VAPID_PRIVATE_KEY }; sent.length = 0; pushStatus = 201; await c('/push-subscribe', 'read-k', SUB(4), null, e2);
+      const e2 = { ...penv, VAPID_PUBLIC_KEY: kv2.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: kv2.VAPID_PRIVATE_KEY }; sent.length = 0; pushStatus = 201; await own(SUB(4), e2);
       await c('/question', 'push-k', { ...Q, key: 'p6' }, null, e2);
       ok('push: tools/vapid_keys.js prints a pair the worker signs with (65-byte public, 32-byte private)', Buffer.from(kv2.VAPID_PUBLIC_KEY, 'base64url').length === 65 && Buffer.from(kv2.VAPID_PRIVATE_KEY, 'base64url').length === 32 && sent.some(x => /^vapid t=/.test(String((x.o.headers || {}).authorization))) ); }
     globalThis.fetch = keepFetch; }

@@ -53,4 +53,20 @@ def fake2(path):
     if path == "pulls/4": return {"mergeable_state": "clean", "mergeable": True, "updated_at": fresh}
     return fake(path)
 ns, sf, ok = A.read(T, fake2); assert ns == [], ns
+# 7) #3590: a timed-out gh read (get returns None) is "unknown", never "no check suite"
+def fake_t(bad):
+    def f(path):
+        if any(b in path for b in bad): return None
+        return fake(path)
+    return f
+def fake_suite(path):                                                                   # PR 2: clean, suite read answers; PR 3 (head c): suite read times out
+    if path.startswith("pulls?"): return [{"number": 2, "head": {"sha": "b"}}, {"number": 3, "head": {"sha": "c"}}]
+    if path.startswith("commits/c/check-suites"): return None
+    return fake(path)
+assert A.read(T, fake_t(["check-suites"]))[0] == [], "all suite reads timed out: nothing is 'no suite'"
+assert A.read(T, fake_suite)[0] == [2], A.read(T, fake_suite)                          # mix: only the truly empty one
+assert A.read(T, fake_t(["pulls/2", "pulls/3"]))[0] == [], "pull read failed: left out"
+assert A.read(T, (lambda p: None if (p.startswith("commits/") and "check-suites" not in p) else fake(p)))[0] == [], "commit read failed: left out"
+assert A.missing_suites([pr(1, 901)], lambda sha: None, T) == []                       # has_suite unknown -> not listed
+assert A.read(T, fake)[0] == [2, 3]                                                    # successful empty read: alarm as before
 print("ok")
