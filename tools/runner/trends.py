@@ -97,7 +97,7 @@ def act(f, now, st, gh, tell, existing):
 
 def gather(now):
     log = (R.RUNS / "runner.log").read_text(encoding="utf-8", errors="replace") if (R.RUNS / "runner.log").exists() else ""
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "300", "--json", "number,title,labels")
+    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,labels")
     if rc: return None, {}
     iss = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     rc, out = R.gh("issue", "list", "--state", "all", "--search", f'in:title "{TITLE.strip(": ")}"', "--limit", "100", "--json", "number,title,state")

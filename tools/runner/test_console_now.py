@@ -60,11 +60,18 @@ assert {t["s"] for t in s["tasks"]} <= {"needs_you", "ready", "waiting"}      # 
 assert s["counts"] == {"running": 0, "allowed": 2, "needs_you": 60, "blocked": 60, "waiting": 120, "ready": 120}, s["counts"]   # the 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
 assert [x["key"] for x in s["tiles"]] == list(BD.TILE_KEYS) and all(x["why"] for x in s["tiles"]), s["tiles"]
 assert s["work"]["total"] == 360 and sum(v["n"] for v in s["work"]["parts"].values()) == 360, s["work"]
+# #3410 the work screen gives every task row its own reason (w), the health screen gets the fixed rows of the snapshot and the folded agent-alarm count
+assert all(x["w"] for x in s["tasks"]), s["tasks"][:1]
+assert [x["key"] for x in s["health"]] == list(BD.HEALTH_SHOWN) and all(x["state"] in ("ok", "failing", "unknown") and x["text"] and x["since_local"] for x in s["health"]), s["health"]
+assert CN.BD_HEALTH_SHOWN == BD.HEALTH_SHOWN
+assert s["agent_alarms"] is None or isinstance(s["agent_alarms"], int)
+assert CN.payload("o/x", {}, "", False, "")["state"]["health"] is None and CN.payload("o/x", {}, "", False, "")["state"]["agent_alarms"] is None, "no snapshot: unknown, never an empty list"
 big, _ = snap(150, long_titles=True)
 bigp = CN.payload("o/x", big, "g" * 1000, frozen=True, mode="m" * 500)
 assert len(json.dumps(bigp["state"], ensure_ascii=False).encode("utf-8")) <= CN.MAX_BYTES, "cut to fit"
 assert bigp["state"]["frozen"] is True and len(bigp["state"]["governor"]) <= 300 and len(bigp["state"]["mode"]) <= 60
 assert [x["key"] for x in bigp["state"]["tiles"]] == list(BD.TILE_KEYS), "the six tiles are never cut away"
+assert len(bigp["state"]["health"]) == 5, "the health rows are never cut away"
 # #1982 the factory-dot sync is ONE neutral line in the pushed state (cut to 160, '' when there is none)
 dl = CN.payload("o/x", m, "g", frozen=False, mode="", dot_sync="Dot sync: last sync 3 min ago, acked")["state"]["dot_sync"]
 assert dl == "Dot sync: last sync 3 min ago, acked", "dot sync line pushed"

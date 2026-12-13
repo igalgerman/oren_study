@@ -60,6 +60,10 @@ if KINDS:
     JE.on_stat(Path(TMP), 78, "pack", "test_fail", now=B1 - 3 * 900 + 50)                                             # slot 3: a failed test of ANOTHER task
     J.append(source="runner", event="brand_new_kind", worker="w9", task=78, ts=B1 - 3 * 900 + 100, runs=TMP)         # slot 3: no template for it
     J.append(source="watchdog", event="pc_down", severity="warn", ts=B1 - 5 * 900, runs=TMP, detail={"start": "10:00", "end": "10:21", "minutes": 21})
+MERGES = "merges" in sys.argv[2:]                            # #3410 eight more merges of today (2 to 3.5 hours ago, titles cached) for the done-today screen: nine with the one of the kinds
+if MERGES:
+    for k in range(8): JE.on_stat(Path(TMP), 91 + k, "pack", "merged", extra={"by": "runner"}, now=NOW - 7200 - k * 1500)
+    JI.refresh(TMP, NOW - 3600, cache={"ts": NOW - 3630, "open": [{"number": 77, "title": "Pack task seventy seven", "state": "OPEN", "updatedAt": "2027-01-15T06:00:00Z", "labels": [{"name": "pack"}]}] + [{"number": 91 + k, "title": "Merge task " + str(91 + k), "state": "OPEN", "updatedAt": "2027-01-15T06:00:00Z", "labels": [{"name": "pack"}]} for k in range(8)]})
 rows = [{"n": 10, "title": "Running one", "state": "running", "prio": "P1", "blockers": []},
         {"n": 11, "title": "Ready one", "state": "ready", "prio": "P1", "blockers": []},
         {"n": 12, "title": "Waits for 11", "state": "waiting", "prio": "P2", "blockers": [11]},
