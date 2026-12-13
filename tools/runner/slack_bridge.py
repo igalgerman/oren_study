@@ -385,6 +385,11 @@ class Bridge:
         except Exception: return False
         return False
 
+    def _do_threads(self):
+        """#3715 the threads of Dot DO workers still waiting for their result line may be answered even after 50 newer dot threads."""
+        try: import dot_do; return dot_do.thread_keys(self.home)
+        except Exception: return set()
+
     # ---------- #1867: tiers, T2 by reaction, tasks for the dot, Roy's two-way requests ----------
     def _effective_subtype(self, ev):
         """#1883: the event's subtype, where "bot_message" from the ONE trusted id (roy_id, with bot_id) counts as none; every other subtype stays."""
@@ -498,7 +503,7 @@ class Bridge:
         if self.proto is not None and not why: self.proto.received(rid, body)      # #2076 the quick receipt first: FACTORY ACK <id>
         if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; _L.stamp(rec, "answered", self.clock()); _L.set_by(rec, "script"); self._post_answer(rid)
         elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
-            try: res = self.dot_run(body, rid=rid)
+            try: res = self.dot_run(body, rid=rid, **({"sender": ev.get("user"), "channel": ch, "thread": ts, "owner_said": lambda q, _c=ch: self.owner_said(q, _c)} if re.match(r"DO\b", body) else {}))      # #3715 DO needs the verified sender, the thread and the owner check
             except Exception: res = None; self.flag("out:dot-exec-failed")
             if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else "", by="script"); return True
             self._intake_receipt(rid, ch, ts)                                   # #2354 an owner-word ADD TASK is filed and goes on to the inspector: the sender still gets its receipt
@@ -695,7 +700,7 @@ class Bridge:
                 self.save(); return r["status"]
             if op == "reply":                                                   # #1873 FACTORY OK|NO in the thread of a forwarded roy_id post: at once, no digest
                 ch, th, text = _id(item.get("channel")), _ts(item.get("thread")), _P.tidy(item.get("text"))
-                if self.reply is None or f"{ch}:{th}" not in self.state.get("dot_threads", []): self.flag("out:reply-not-allowed"); self._refuse(f"out:reply-not-allowed (thread {th} in {ch} was never seen as a dot post)" if self.reply else "out:reply-not-allowed (no reply post configured)"); return "refused"      # #3286 the exact reason goes to the sender
+                if self.reply is None or (f"{ch}:{th}" not in self.state.get("dot_threads", []) and f"{ch}:{th}" not in self._do_threads()): self.flag("out:reply-not-allowed"); self._refuse(f"out:reply-not-allowed (thread {th} in {ch} was never seen as a dot post)" if self.reply else "out:reply-not-allowed (no reply post configured)"); return "refused"      # #3286 the exact reason goes to the sender
                 if not REPLY_RE.match(text): self.flag("out:reply-form"); self._refuse("out:reply-form (the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED)"); return "refused"
                 why = scan(text, self.names, private=self.data_ok(ch))
                 if why: self._drop(why); return "dropped"
