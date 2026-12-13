@@ -67,21 +67,29 @@ def _ms(iso):
     try: return int(datetime.fromisoformat((iso or "").replace("Z", "+00:00")).timestamp() * 1000)
     except ValueError: return None
 
-_TP = [None, None]      # #3734 (mtime of the GitHub cache, its {issue: project} map)
+_TP = [None, ("", {})]      # #3734 (key of the GitHub cache read, its (default project, {issue: project}) map)
+
+def board():
+    """#3734 the factory board's module (tools/herdr/factory-board/board.py): the ONE place that finds it (console_now's builder, the journal and the question rows all use it)."""
+    d = str(Path(__file__).resolve().parents[1] / "herdr" / "factory-board")
+    if d not in __import__("sys").path: __import__("sys").path.insert(0, d)
+    import board as B
+    return B
+
+def task_projects(runs=None):
+    """#3734 -> (default project name, {issue number: project name}) from the local GitHub cache and the registry, read again only when the cache file or the registry changes. ('', {}) when the board cannot be read."""
+    runs = Path(runs or R.RUNS)
+    try:
+        f = runs / "gh_cache.json"; key = (str(runs), f.stat().st_mtime if f.exists() else 0, str(os.environ.get("PROJECTS_TOML")))
+        if _TP[0] != key: _TP[0], _TP[1] = key, board().task_projects(runs)
+        return _TP[1]
+    except Exception: return "", {}
 
 def _issue_project(n, project, repo):
-    """#3734 a question of the main repo says the registry project of its issue (the game side or the default; no issue = the default), read from the local GitHub cache: the console's
-    project switcher needs the real project, not the one console name every question used to carry. A question of another console project (another repo) keeps its own name."""
+    """#3734 a question or notice of the main repo says the registry project of its issue (the game side or the default; no issue = the default), from the local GitHub cache: the console's
+    project switcher needs the real project, not the one console name every row used to carry. A row of another console project (another repo) keeps its own name."""
     if repo not in (None, R.REPO): return project
-    try:
-        f = Path(R.RUNS) / "gh_cache.json"; m = f.stat().st_mtime if f.exists() else 0
-        if _TP[0] != (m, str(os.environ.get("PROJECTS_TOML"))):
-            d = str(Path(__file__).resolve().parents[1] / "herdr" / "factory-board")
-            if d not in __import__("sys").path: __import__("sys").path.insert(0, d)
-            import board
-            _TP[0], _TP[1] = (m, str(os.environ.get("PROJECTS_TOML"))), board.task_projects(R.RUNS)
-        dflt, tm = _TP[1]
-    except Exception: return project
+    dflt, tm = task_projects()
     return (tm.get(n, dflt) if n else dflt) or project
 
 def question_payload(q, project, repo=None, base=None):
@@ -115,7 +123,7 @@ def merge_ref(text):
 
 def notice_payload(q, project, repo=None):
     n = QW.issue_no(q)
-    p = {"repo": repo or R.REPO, "project": project, "text_he": SC.scrub(q.get("text") or "")}
+    p = {"repo": repo or R.REPO, "project": _issue_project(n, project, repo), "text_he": SC.scrub(q.get("text") or "")}   # #3734 a notice sits under its issue's registry project, like a question
     if n: p["issue"] = n
     return p
 

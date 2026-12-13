@@ -28,6 +28,7 @@ import factory_journal as J
 import pc_down as PD
 import journal_events as JE
 import journal_items as JI
+import console_mirror as CM
 
 PROJECT = "journal"
 PUSH_EVERY_S = 600            # pushed when it changed, and at least this often (the page calls data older than 30 min 'old')
@@ -61,13 +62,8 @@ def _num(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool)
 
 def _project_fn(runs):
     """#3734 -> f(task) = the project name of a task (the game project for a core / game labelled issue, else the registry's default); an event with no task, or a task the GitHub cache does not know,
-    is the default project's. '' when there is no registry. Local files only (the board's reader), never a GitHub call."""
-    try:
-        d = str(HERE.parent / "herdr" / "factory-board")
-        if d not in sys.path: sys.path.insert(0, d)
-        import board
-        dflt, tm = board.task_projects(runs)
-    except Exception: dflt, tm = "", {}
+    is the default project's. '' when there is no registry. Local files only (console_mirror.task_projects, the board's reader), never a GitHub call."""
+    dflt, tm = CM.task_projects(runs)
     return lambda k: tm.get(k, dflt) if isinstance(k, int) and not isinstance(k, bool) else dflt
 
 def _event(e, proj=None):

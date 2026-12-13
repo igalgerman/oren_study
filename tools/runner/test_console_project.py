@@ -36,7 +36,9 @@ def mkruns():
     for i in (1, 2):                                            # issues 1 and 2 have a live worker: the lane line counts them as working
         (d / str(i)).mkdir(); (d / str(i) / "worker1.out").write_text("running\n", encoding="utf-8")
     LC.tick(NOW, [{"number": i["number"], "labels": [l["name"] for l in i["labels"]]} for i in op], d, [].append, lambda *a: None)      # the lane line (working.json), like the watchdog's tick
-    (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 0, "qs": []}), encoding="utf-8")
+    # the inspector counts 5 open cards but lists 3: one of the game's issue (#6), one of an infra issue (#7), one with no issue; the other 2 are not listed. (The console holds its own cards: they differ.)
+    qs = [{"text": "שאלה?", "window": "issue-6", "at": "2030-01-01T00:00:00Z"}, {"text": "שאלה?", "window": "#7", "at": "2030-01-01T00:00:00Z"}, {"text": "שאלה?", "window": "", "at": "2030-01-01T00:00:00Z"}]
+    (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 5, "qs": qs}), encoding="utf-8")
     (d / "usage.json").write_text(json.dumps({"at": NOW, "buckets": [{"kind": "seven_day", "pct": 30}]}), encoding="utf-8")
     (d / "main_ci.json").write_text(json.dumps({"state": "SUCCESS", "oid": "a", "committedDate": "2026-12-10T10:00:00Z", "at": NOW}), encoding="utf-8")
     return d
@@ -59,12 +61,18 @@ assert b["done_by_project"] == {"alpha": 1, "beta": 1} and sum(b["done_by_projec
 # ---- the console payload: the rows carry the project, and the per-project numbers sum to the numbers of "all"
 s = CN.payload("o/x", b, "gov", False, "")["state"]
 assert s["projects"] == ["alpha", "beta"], s["projects"]
-for key in ("running", "blocked", "tasks", "prs"): assert s[key] and all(x["project"] in NAMES for x in s[key]), (key, s[key][:1])
+assert "prs" not in s, "only the per-project count of PRs is sent, never the rows"
+for key in ("running", "blocked", "tasks"): assert s[key] and all(x["project"] in NAMES for x in s[key]), (key, s[key][:1])
 bp, cn = s["by_project"], s["counts"]
 assert set(bp) == NAMES
 for k, c in (("working", "running"), ("can_start", "ready"), ("waits_for_you", "needs_you"), ("blocked", "blocked"), ("parked", "waiting")):
     assert sum(bp[p][k] for p in NAMES) == cn[c], (k, c, bp, cn)
-assert sum(bp[p]["prs"] for p in NAMES) == len(s["prs"]) == 3
+assert sum(bp[p]["prs"] for p in NAMES) == len(b["prs"]) == 3 and bp["beta"]["prs"] == 2
+# the 'needs you' tile is the inspector's number of open cards (5), NOT the work part of issues (2): its per-project numbers come from the same cards and add up to the tile
+assert b["owner_q_by_project"] == {"alpha": 4, "beta": 1}, b["owner_q_by_project"]
+assert cn["needs_you"] == 2 and sum(bp[p]["waits_for_you"] for p in NAMES) == 2 and {t["key"]: t["value"] for t in s["tiles"]}["needs_you"] == 5
+assert sum(bp[p]["needs_you"] for p in NAMES) == 5 == {t["key"]: t["value"] for t in s["tiles"]}["needs_you"], bp
+assert b["owner_q_by_project"]["beta"] == bp["beta"]["needs_you"] and bp["alpha"]["needs_you"] == 4
 assert {r["key"]: r["project"] for r in s["health"]} == {"main_tests": "", "deploy": "", "this_pc": "", "game_site": "beta", "usage": ""}, s["health"]   # the game site is the game's; the rest belong to the whole system
 tv = {t["key"]: t["value"] for t in s["tiles"]}
 assert sum(bp[p]["done_today"] for p in NAMES) == tv["done_today"], (bp, tv)
@@ -76,7 +84,7 @@ su = CN.payload("o/x", BD.build(d, NOW), "", False, "")["state"]
 assert all(su["by_project"][p]["working"] is None and su["by_project"][p]["can_start"] is None for p in NAMES), su["by_project"]
 # no snapshot at all: no projects, no per-project numbers
 e = CN.payload("o/x", {}, "", False, "")["state"]
-assert e["projects"] == [] and e["by_project"] is None and e["prs"] == [], (e["projects"], e["by_project"])
+assert e["projects"] == [] and e["by_project"] is None and "prs" not in e, (e["projects"], e["by_project"])
 # a big backlog still fits, and the lists are cut before the per-project numbers
 big = Path(tempfile.mkdtemp(prefix="cp-big-")); g = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
 g["open"] = [{"number": 1000 + i, "title": "t" * 90, "body": "", "labels": [{"name": "ready-for-agent"}] + ([{"name": "core"}] if i % 2 else [])} for i in range(300)]
@@ -106,4 +114,10 @@ qp = lambda n, **k: CM.question_payload({"key": f"k{n}", "text": f"שאלה על
 assert qp(6)["project"] == "beta" and qp(7)["project"] == "alpha", (qp(6).get("project"), qp(7).get("project"), qp(6).get("issue"))
 assert CM.question_payload({"key": "free", "text": "שאלה בלי משימה? 1) כן 2) לא"}, "console-main")["project"] == "alpha", "no task: the default project"
 assert qp(6, repo="other/private-repo")["project"] == "console-main", "a question of another console project keeps that project's name"
+# a notice sits under its issue's registry project too (it used to carry the console's own name: it vanished under every project)
+assert CM.notice_payload({"key": "n6", "text": "עדכון על משימה #6", "window": "issue-6"}, "console-main")["project"] == "beta"
+assert CM.notice_payload({"key": "n0", "text": "עדכון"}, "console-main")["project"] == "alpha"
+assert CM.notice_payload({"key": "n6", "text": "עדכון על משימה #6", "window": "issue-6"}, "console-main", repo="other/private-repo")["project"] == "console-main"
+# ONE loader of the board and of the issue -> project map (console_mirror): the journal and the questions read it, and it reads the cache again only when the cache or the registry changes
+assert CM.task_projects(TMP)[0] == "alpha" and CM.task_projects(TMP)[1][6] == "beta" and JV._project_fn(TMP)(6) == "beta" and JV._project_fn(TMP)(None) == "alpha"
 print("ok: console_project")

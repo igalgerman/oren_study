@@ -515,6 +515,19 @@ def _merged_today_by_project(gh, r, total, now):
     out[names[0]] += total - sum(out.values())
     return out
 
+def _owner_q_by_project(insp, gh, r, oq):
+    """#3734 the inspector's open cards (`owner_q`, the 'needs you' tile) per project: a card whose window names an issue goes to that issue's project, the rest (no issue, an issue the cache does not know,
+    and the cards the inspector counts but does not list) to the default project, so they add up to `oq`. None when the total is unknown or there is no registry."""
+    names = _project_names(r)
+    if not names or not isinstance(oq, int) or isinstance(oq, bool): return None
+    by, out = _by_number(gh), {nm: 0 for nm in names}
+    qs = [q for q in ((insp or {}).get("qs") or []) if isinstance(q, dict)][:max(oq, 0)]
+    for q in qs:
+        n = _window_n(q.get("window") if isinstance(q.get("window"), str) else "")
+        out[_side(r, _names(by[n])) if n in by else names[0]] += 1
+    out[names[0]] += oq - len(qs)
+    return out
+
 LANES = ("core", "pack", "review")   # #3445 the lane labels (FLOW.md "Lanes"); the one place the running rows read them (console_now passes the value on)
 
 def _running(lanes, gh, base, prs_raw, proj=None):
@@ -1182,6 +1195,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "queue": _queue(runs, gh, now, base),
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
             "owner_q": oq if isinstance(oq, int) else None,   # #2967: all open cards (modcache owner_q); never the qs list, which modcache.qs_of cuts to 5
+            "owner_q_by_project": _owner_q_by_project(insp.get("data") or insp if insp is not None else None, gh, reg, oq),   # #3734 the same cards per project (they add up to owner_q)
             "owner_qs": _questions(insp.get("data") or insp, _by_number(gh), _console_base()) if insp is not None else None,
             "health": health, "agent_alarms": agent_alarms, "split_check": split,
             "gh_pct": gh_pct,

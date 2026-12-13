@@ -26,7 +26,7 @@ PUSH_EVERY_S = 300            # #3397: at least every 5 min, even when nothing c
 MIN_GAP_S = 60                # #3397: and on a change at most once a minute (the watchdog ticks every minute; a flapping number never pushes faster)
 BUILD_EVERY_S = 600
 MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
-MAX_TASKS, MAX_RUNNING, MAX_BLOCKED, MAX_PRS = 30, 12, 10, 10
+MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
 SHOWN = (("waits_for_you", "needs_you"), ("can_start", "ready"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
 MAX_REASONS = 3
 BD_HEALTH_SHOWN = ("main_tests", "deploy", "this_pc", "game_site", "usage")      # board.HEALTH_SHOWN (a test keeps them equal): the five rows the owner sees listed
@@ -48,16 +48,18 @@ def _save(st):
     except OSError: pass
 
 # ---------- pure: the factory snapshot (board.build) -> the pushed json ----------
-def by_project_of(names, parts, b, cn, prs):
+def by_project_of(names, parts, b, cn):
     """#3734 the numbers of each project, counted BEFORE any list is cut, so they add up to the numbers of 'all': working / can start / waits for you / blocked / parked
-    (work parts, `by_project`), open PRs and merged today. An unknown total (a stale lane line, no GitHub read) is unknown (None) for every project, never 0."""
+    (work parts, `by_project`), open PRs, merged today and the inspector's open cards (`needs_you`, the tile's own source: the work part `waits_for_you` counts issues, the tile counts cards). An unknown total (a stale lane line, no GitHub read) is unknown (None) for every project, never 0."""
     run = {nm: sum(1 for r in b.get("running") or [] if isinstance(r, dict) and r.get("project") == nm) for nm in names}
-    done = b.get("done_by_project") or {}
+    done, nq = b.get("done_by_project") or {}, b.get("owner_q_by_project") or {}
+    prs = b.get("prs")
     out = {}
     for nm in names:
         pn = lambda k: ((parts.get(k) or {}).get("by_project") or {}).get(nm) if parts else None
         out[nm] = {"working": run[nm] if cn.get("working") is not None else None, "can_start": pn("can_start") if cn.get("can_start") is not None else None, "waits_for_you": pn("waits_for_you"),
-                   "blocked": pn("blocked"), "parked": pn("parked"), "prs": sum(1 for x in prs if x["project"] == nm) if b.get("prs") is not None else None, "done_today": done.get(nm) if done else None}
+                   "blocked": pn("blocked"), "parked": pn("parked"), "prs": sum(1 for x in prs if isinstance(x, dict) and x.get("project") == nm) if prs is not None else None,
+                   "done_today": done.get(nm) if done else None, "needs_you": nq.get(nm) if nq else None}
     return out
 
 def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
@@ -75,9 +77,8 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
     blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
     for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(scrub(x.get("why") or ""), 70), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
-    prs = [{"n": x["n"], "t": t(x, 60), "w": CS.cut(scrub(str(x.get("why") or "")), 40), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (b.get("prs") or []) if isinstance(x, dict) and isinstance(x.get("n"), int)]
     names = [x["name"] for x in b.get("projects") or [] if isinstance(x, dict) and x.get("name")]      # #3734 the switcher's buttons: the registry's names (a private project's name comes from the data at run time, never from this repo)
-    by_project = by_project_of(names, parts, b, cn, prs) if names else None
+    by_project = by_project_of(names, parts, b, cn) if names else None
     num = lambda v: "?" if v is None else v
     tiles = [{"key": x["key"], "value": x["value"] if x["value"] is None or isinstance(x["value"], int) else CS.cut(scrub(str(x["value"])), 20), "why": CS.cut(scrub(x["why"]), 200),
               "unknown": bool(x["unknown"]), "at": x.get("at")} for x in b.get("tiles") or []]
@@ -91,10 +92,10 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
          "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
          "tiles": tiles, "work": work, "health": hl, "agent_alarms": al if isinstance(al, int) and not isinstance(al, bool) else None,
-         "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS], "prs": prs[:MAX_PRS], "projects": names, "by_project": by_project,
+         "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS], "projects": names, "by_project": by_project,
          "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None}
     while len(json.dumps(s, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:
-        for k in ("prs", "tasks", "blocked", "running"):
+        for k in ("tasks", "blocked", "running"):
             if s[k]: s[k] = s[k][:-1]; break
         else:
             if work and any(v["reasons"] for v in work["parts"].values()):
@@ -111,9 +112,7 @@ def stable(body):
 
 def board_build(now):
     """The ONE builder: board.build() (tools/herdr/factory-board), local files only, no gh, no model. The panel's writer (board_tick) uses the same function."""
-    d = str(R.ROOT / "tools" / "herdr" / "factory-board")
-    if d not in sys.path: sys.path.insert(0, d)
-    import board
+    board = CM.board()
     return board.build(R.RUNS, now, R.pid_alive)
 
 # ---------- local, cheap parts ----------

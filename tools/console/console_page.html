@@ -131,10 +131,12 @@ const FIRST=5;
 /* #3734 the project switcher: ONE row at the top of every screen, 'הכול' + one button per project. The choice is kept in the address (?p=<name>), and every tile, list, the diary and the timeline follow it.
    A row says its project in `project` (snapshot rows) or `p` (journal events); a health row with none belongs to the whole system and shows under every project. */
 function projFromUrl(){try{return new URLSearchParams(location.search).get('p')||'';}catch(e){return '';}}
-const qProj=q=>q.project||q.repo||'',inP=x=>!projFilter||(x&&x.project)===projFilter,inE=e=>!projFilter||e.p===projFilter,inH=r=>!projFilter||!r.project||r.project===projFilter;
+/* a row with no registry project (a notice or an old answered question of the console's own name, a journal event added by hand) sits under the DEFAULT project, so every row of 'all' is in exactly one project; a project of an open question (another repo) is its own */
+const normP=p=>{const l=(nowD&&nowD.projects)||[];return !l.length||l.includes(p)||rows.some(q=>q.answered_at==null&&(q.project||q.repo)===p)?(p||''):l[0];};
+const qProj=q=>normP(q.project||q.repo||''),inP=x=>!projFilter||normP(x&&x.project)===projFilter,inE=e=>!projFilter||normP(e.p)===projFilter,inH=r=>!projFilter||!r.project||r.project===projFilter;
 function projList(){const s=[],add=x=>{if(x&&!s.includes(x))s.push(x);};
  ((nowD&&nowD.projects)||[]).forEach(add);rows.filter(q=>q.answered_at==null).map(qProj).sort().forEach(add);
- ((journal&&journal.s&&journal.s.events)||[]).map(e=>e.p).sort().forEach(add);add(projFilter);return s;}
+ ((journal&&journal.s&&journal.s.events)||[]).map(e=>normP(e.p)).sort().forEach(add);add(projFilter);return s;}
 function setProj(p){projFilter=p;const u=new URL(location.href);if(p)u.searchParams.set('p',p);else u.searchParams.delete('p');history.replaceState(null,'',u.pathname+u.search+u.hash);
  oneKey='';pos=0;showAll=false;workAll=false;todayAll=false;updAll=false;tlSel=null;tlFilt=null;jf.follow=null;draw();}
 function drawProj(){const el=$('#pj'),l=projList();
@@ -146,7 +148,7 @@ function openN(){return sorted(rows,Date.now()).open.filter(q=>!projFilter||qPro
 function tf(k){
  const t=tileOf(k);if(!projFilter||k==='week'||!t||t.unknown)return t;
  const bp=nowD.by_project&&nowD.by_project[projFilter];let v;
- if(k==='needs_you')v=openN();
+ if(k==='needs_you')v=bp&&bp.needs_you!=null?bp.needs_you:openN();      /* the tile counts the inspector's cards (by_project.needs_you adds up to it), not the cards the console holds */
  else if(k==='health'){if(!nowD.health)return {...t,value:null,unknown:true};const b=nowD.health.filter(inH).filter(r=>r.state==='failing').length;v=b||'תקין';}
  else v=bp?({workers:bp.working,can_start:bp.can_start,done_today:bp.done_today})[k]:null;
  return {key:k,value:v==null?null:v,why:v==null?'אין פירוט לפי פרויקט':'',unknown:v==null,at:t.at};}
@@ -561,7 +563,7 @@ function drawJournal(app){
  h+='<section class="row fc" id="jfc"><h2>תחזית ל-24 השעות הבאות</h2><p class="sm">זו תחזית, לא אירועים: היא לא נשמרת ביומן.</p>';
  h+='<p class="sm">'+(f.state==='unknown'?'<span class="old">לא ידוע: אין נתוני תזמון</span>':'מקור: <bdi>'+esc(f.source)+'</bdi> · עודכן '+(f.updated_at?'לפני '+agoS(Math.max(0,now/1000-f.updated_at))+(f.state==='stale'?' <span class="old">(ישן)</span>':''):'לא ידוע'))+'</p>';
  h+=f.windows.map(w=>'<p class="ln">'+(w.what==='retro'?'סיכום לילי: '+(w.at?hmS(w.at):'<span class="old">לא ידוע</span>'):w.what==='mode'?'מצב <bdi>'+esc(w.name||'')+'</bdi>'+(w.until?' עד '+hmS(w.until):''):'⏸ מושהה')+'</p>').join('');
- h+=f.items.filter(i=>!projFilter||i.j===projFilter).map(i=>'<div class="it"><div class="ln"><bdi>#'+i.n+'</bdi> '+esc(i.t)+' · <span class="sm">'+esc(i.p)+' · '+({running:'רץ',ready:'מוכן',waiting:'מחכה למשימה אחרת',blocked:'תקוע',needs_you:'מחכה לך'}[i.st]||esc(i.st))+'</span></div>'
+ h+=f.items.filter(i=>!projFilter||normP(i.j)===projFilter).map(i=>'<div class="it"><div class="ln"><bdi>#'+i.n+'</bdi> '+esc(i.t)+' · <span class="sm">'+esc(i.p)+' · '+({running:'רץ',ready:'מוכן',waiting:'מחכה למשימה אחרת',blocked:'תקוע',needs_you:'מחכה לך'}[i.st]||esc(i.st))+'</span></div>'
    +(i.blockers.length?'<div class="sm">חסום על ידי '+i.blockers.map(b=>'<bdi>#'+b+'</bdi>').join(', ')+'</div>':'')
    +'<div class="sm">'+(i.eta?(i.in24?'צפי: ':'מעבר ל-24 שעות: ')+hmS(i.eta.lo)+(i.eta.hi-i.eta.lo>=900?' – '+hmS(i.eta.hi):''):'צפי: <span class="old">לא ידוע</span>'+(i.why?' ('+esc(i.why)+')':''))+'</div></div>').join('');
  if(f.more)h+='<p class="sm">ועוד '+f.more+'</p>';
@@ -621,7 +623,7 @@ function healthHead(){
  const b=h.filter(r=>r.state==='failing').length,u=h.filter(r=>r.state==='unknown').length;
  return b?(b===1?'בעיה אחת':b+' בעיות'):u?'אין בעיות, '+(u===1?'בדיקה אחת':u+' בדיקות')+' בלי נתון':'הכול תקין';
 }
-const nInP=n=>!projFilter||n.project===projFilter;
+const nInP=n=>!projFilter||normP(n.project)===projFilter;
 function drawHealth(app){
  const d=nowD,h=d&&d.health&&d.health.filter(inH),t=tileOf('week'),al=!projFilter&&d&&d.agent_alarms,wv=t&&!t.unknown&&Number.isFinite(+t.value)?+t.value:null;
  let o=OLD();
