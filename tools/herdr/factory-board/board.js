@@ -300,7 +300,7 @@ function needsSec(b, now) {
     return { kind: merge ? 'אישור מיזוג:' : 'שאלה:', title, meta, action: merge ? 'אשר' : 'ענה', dialog: refOf(x, i) }
   })
   const steps = S ? S.do : qs.filter(x => x.todo).map(x => ({ title: x.text, at: x.since }))
-  const todo = steps.map(x => ({ title: String(x.title || 'צעד פתוח'), facts: [['מחכה לזה', x.waits || 'לא רשום מה מחכה לזה'], ['כמה זמן', 'לא רשום']], url: link(x.url), cmd: x.cmd || '', age: waitText(now, x.at) }))
+  const todo = steps.map(x => ({ title: String(x.title || 'צעד פתוח'), facts: [['מחכה לזה', x.waits || 'לא רשום מה מחכה לזה'], ['כמה זמן', 'לא רשום'], ...(x.tap ? [['לסגירה', 'אין בדיקה אוטומטית: אחרי הביצוע ללחוץ "עשיתי" בקונסולה']] : [])], url: link(x.url), cmd: x.cmd || '', age: waitText(now, x.at) }))
   const later = (S ? S.later : []).map(x => ({ title: String(x.title), chip: 'מחכה למשימה', dep: String(x.dep), url: link(x.url) }))
   const first = qs.map(x => link(x.url)).find(Boolean) || null
   const shown = decide.length + todo.length

@@ -29,7 +29,7 @@ def todos_of(items):
     import scrub
     return [{"key": str(t.get("key") or ""), "kind": str(t.get("kind") or "step"), "title": scrub.scrub(str(t.get("title") or ""))[:120],
              "at": t["at"] if isinstance(t.get("at"), (int, float)) and not isinstance(t.get("at"), bool) else None,
-             **({"issue": t["issue"]} if isinstance(t.get("issue"), int) else {}), **({"repo": str(t["repo"])} if t.get("repo") else {}),
+             **({"issue": t["issue"]} if isinstance(t.get("issue"), int) else {}), **({"repo": str(t["repo"])} if t.get("repo") else {}), **({"auto": t["auto"]} if isinstance(t.get("auto"), bool) else {}),
              **({"steps": [scrub.scrub(str(s))[:200] for s in t["steps"]][:3]} if isinstance(t.get("steps"), list) else {})} for t in items if isinstance(t, dict)]
 
 def write(path, now, owner_q, prs_waiting, qs=None, todos=None, console_qs=None):

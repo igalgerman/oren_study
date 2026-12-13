@@ -9,7 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FILES = ("main.js", "board.js", "mod.json")
-EVERY_S, TODO_EVERY_S = 60, 600
+EVERY_S, TODO_EVERY_S = 60, 120
 
 def app_mod(): return Path(os.environ.get("HERDR_APP_HOME") or Path(os.environ.get("USERPROFILE") or Path.home()) / ".config" / "herdr-app") / "mods" / "factory-board"
 
@@ -29,7 +29,7 @@ def view_files(board_path):
     return {"main.js": main, **{n: (HERE / n).read_text(encoding="utf-8").replace("\r\n", "\n") for n in ("board.js", "mod.json")}}
 
 def todos(out):
-    """The open to-do rows with their issue and steps (read only, at most every 10 min). After the merge the watchdog keeps these itself. None = not read."""
+    """The open to-do rows with their issue and steps (read only, at most every 2 min). After the merge the watchdog keeps these itself. None = not read."""
     f = out / "todos.json"
     try:
         d = json.loads(f.read_text(encoding="utf-8"))
