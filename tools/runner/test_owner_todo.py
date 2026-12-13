@@ -151,6 +151,7 @@ class Fake:
             if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
             s.rows[body["key"]] = dict(body, status=body.get("status", "open"), created_at=body.get("created_at", NOW * 1000)); return 200, {"ok": True}
         if p == "/todo-done":
+            if body["done_by"] not in ("check", "owner", "agent"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
             r = s.rows[body["key"]]; r.update(status=body["status"], done_by=body["done_by"]); return 200, {"ok": True}
         if p == "/todos": return 200, {"todos": [r for r in s.rows.values() if "all" in url or "full" in url or r["status"] == "open"]}
         if p == "/notices": return 200, {"notices": s.notices}
@@ -198,7 +199,7 @@ assert T.tick(now=NOW + 60, send=sent.append, ctx=ctx(G), c=C) is False and sent
 rt = T.build("infra", "o/i", 3303, "לכבות את דף השאלות", "x", "ask-page-off"); T.push(C, rt); sent.clear()
 assert T.run_check("ask-page-off", "o/i", ctx(G)) is True
 T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C)
-assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "retired" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
+assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "agent" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
 assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no longer makes the card"
 # #3967: the DIAG_KEY secret step is retired: the open card passes with no secret set, and the seed no longer makes it
 assert T.run_check("secret:DIAG_KEY", "o/a", ctx()) is True and "secret:DIAG_KEY" in T.RETIRED
@@ -287,6 +288,28 @@ try:
     (_h / "slack" / "dot_from_channel").write_text("Y\n"); assert T.run_check("slack-dot-channels", "o/a", lctx()) is True
 finally:
     os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
+
+# ---- a to-do the owner did goes away by itself: the new checks, the seed reaching an open card, the chat's "done" ----
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": True})})) is True
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": False})})) is False
+assert T.run_check("repo-frozen:old", "o/i", ctx()) is None
+og = Path(tempfile.mkdtemp(prefix="og-")); subprocess.run(["git", "init", "-q"], cwd=og, check=True)
+octx = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={}, main=og)
+assert T.run_check("origin:new-repo", "o/i", octx) is None, "no origin yet: unknown"
+subprocess.run(["git", "remote", "add", "origin", "https://example.invalid/o/old-repo.git"], cwd=og, check=True)
+assert T.run_check("origin:new-repo", "o/i", octx) is False
+subprocess.run(["git", "remote", "set-url", "origin", "git@example.invalid:o/new-repo.git"], cwd=og, check=True)
+assert T.run_check("origin:new-repo", "o/i", octx) is True
+import io, contextlib, credit_review as CR
+fk.rows.clear(); it = T.build("infra", "o/i", 3447, "סבב הקרדיט נעצר", "x", "", "step", "credit-stop-credit"); T.push(C, it)
+assert T.close(C, it, "credit_review") and fk.rows[it["key"]]["status"] == "done", "the credit card closes when the round runs again"
+T.push(C, T.build("infra", "o/i", 1, "להדביק", "x", "", "step", "paste-it")); k = T.make_key("infra", "o/i", "paste-it")
+_conf = CM.conf; CM.conf = lambda: C
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    assert T.main(["done", "no-such"]) == 1 and T.main(["done", "paste-it"]) == 0
+CM.conf = _conf
+assert fk.rows[k]["status"] == "done" and fk.rows[k]["done_by"] == "owner"
+T._save({})
 
 T.SEED = REAL_SEED
 # ---- seed: idempotent; already-done items are seeded as done ----
