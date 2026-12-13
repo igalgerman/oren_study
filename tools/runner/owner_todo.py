@@ -19,6 +19,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
+  secret:DIAG_KEY (#3967: retired, no owner step is needed for the audio version: passes and closes the card from #2088 the same way)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick
@@ -37,7 +38,7 @@ SEED = HERE / "owner_todo_seed.json"
 STATE = CM.R.RUNS / "owner_todo.json"
 KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
-RETIRED = ("ask-page-off",)     # #875: checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
+RETIRED = ("ask-page-off", "secret:DIAG_KEY")     # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
 
 def log(m): CM.log("todo: " + m)
 
@@ -111,6 +112,7 @@ def run_check(check, repo, ctx):
     """-> True (done) | False (missing) | None (could not tell: the item stays open) | 'unknown' (owner confirms)."""
     name, _, arg = (check or "").partition(":")
     try:
+        if check in RETIRED: return True    # #875: not needed any more: the card closes
         if name == "secret":
             rc, d = ctx.gh(f"repos/{repo}/actions/secrets?per_page=100")
             return None if rc or not isinstance(d, dict) else arg in [s.get("name") for s in d.get("secrets", [])]
@@ -155,7 +157,6 @@ def run_check(check, repo, ctx):
         if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 or 100 (the owner script ran, #3765); unreadable = stays open
             try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop", 0) >= 99
             except (OSError, ValueError): return None
-        if name in RETIRED: return True    # #875: not needed any more (the PC question page is deleted): the card closes
         if name == "slack-prefix":  # #1900: every allow-listed topic has its factory- channel (the owner's rename ran); no token / Slack unreadable = stays open
             import slack_bridge as SB, slack_io as SIO
             conf = SB.load_conf()
