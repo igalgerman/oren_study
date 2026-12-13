@@ -176,6 +176,14 @@ def actionable(items, waiting):
     key = lambda i: i.get("key") or (i.get("q") or {}).get("key")
     return [i for i in items if key(i) not in waiting], [{**i, "wait": waiting[key(i)]} for i in items if key(i) in waiting]
 
+def asked_issues(items, base):
+    """(#3954) the issues that ask the owner for something he can act on now: the work part "waits for you" is these, so the table and the top number follow one rule.
+    None = the list is unknown. A step of another repo has its own numbers and is left out."""
+    if items is None: return None
+    here = lambda i: not i.get("repo") or str(base or "").rstrip("/").endswith("/" + i["repo"])
+    ns = (i.get("issue") if i["kind"] == "todo" and here(i) else _window_n(str((i.get("q") or {}).get("window") or "")) if i["kind"] != "todo" else None for i in items)
+    return {int(n) for n in ns if str(n or "").isdigit()}
+
 def waiting_rows(items, by=None, base=None):
     """The panel's waiting rows: {title, on, when, url}."""
     rows = _questions(items, by, base) or []
@@ -192,7 +200,7 @@ def needs_you_items(insp, now):
     for t in todos:
         if not isinstance(t, dict): continue
         at = t.get("at") if isinstance(t.get("at"), (int, float)) and not isinstance(t.get("at"), bool) else None
-        items.append({"kind": "todo", "key": t.get("key"), "at": at, "old": at is not None and now - at > OLD_STEP_S, "text": str(t.get("title") or "צעד פתוח")[:120]})
+        items.append({"kind": "todo", "key": t.get("key"), "issue": t.get("issue"), "repo": t.get("repo"), "at": at, "old": at is not None and now - at > OLD_STEP_S, "text": str(t.get("title") or "צעד פתוח")[:120]})
     return sorted(items, key=lambda i: (i["at"] is None, i["at"] or 0))     # oldest first; an unknown time last
 
 AGENT_QUIET_S = 3600     # #3401: an agent alarm with no repeat for 60 min is shown as quiet
@@ -868,7 +876,7 @@ def _groups(items, by):
         cnt[g] = cnt.get(g, 0) + 1
     return [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))]
 
-def _work(gh, working, ready, held, proj=None):
+def _work(gh, working, ready, held, proj=None, asks=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
     issue, named in words), parked (put aside on purpose: later, manual, part of a batch, held; plus the rest that is not ready). Each part: n, its top reasons with counts, and the first items.
@@ -883,10 +891,11 @@ def _work(gh, working, ready, held, proj=None):
         n, L = i["number"], _names(i)
         open_blk = [b for b in _blockers(i.get("body")) if b in by and b != n]
         if n in working: k, why = "working", "סוכן עובד עליה"
-        elif "ready-for-human" in L: k, why = "waits_for_you", "מחכה להחלטה שלך"
-        elif n in set(held.get("owner") or []): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
+        elif (asks is None or n in asks) and "ready-for-human" in L: k, why = "waits_for_you", "מחכה להחלטה שלך"
+        elif (asks is None or n in asks) and n in set(held.get("owner") or []): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
         elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & {"in-progress", "blocked", "manual"}): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
         elif n in batch and not L & {"in-progress"}: k, why = "parked", f"חלק מאצווה #{batch[n]}"
+        elif asks is not None and n in asks: k, why = "waits_for_you", "יש צעד או שאלה שלך שמחכים"
         elif open_blk or "blocked" in L:
             k = "blocked"
             why = "מחכה ל-" + " ול-".join(f"#{b} {title(b)}" for b in open_blk[:2]) if open_blk else "מסומנת חסומה, בלי חוסם פתוח ששמו ידוע"
@@ -1265,7 +1274,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     at_working = ll["at"] if ll_mode == "ok" else (_last_at(runs, "lanes.json") or now) if working_est else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
-    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg)
+    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, asks=asked_issues(ny, base))
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     areas, area_done = _areas(runs, gh, part_of, now, prev_done)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))

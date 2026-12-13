@@ -407,6 +407,14 @@ class T(unittest.TestCase):
         t = next(t for t in b["tiles"] if t["key"] == "needs_you")
         self.assertEqual(t["value"], 1); self.assertIn("ועוד 2 מחכים", t["why"])
 
+    def test_waiting_for_you_is_the_same_rule_as_the_top_number(self):   # #3954: two different numbers were a complaint
+        iss = lambda n, *l: {"number": n, "title": f"t{n}", "labels": list(l), "body": ""}
+        gh = {"ts": NOW, "open_prs": 0, "open_complete": True, "prs": [], "open": [iss(1, "ready-for-human"), iss(2, "ready-for-human"), iss(3)]}
+        insp = {"ts": NOW, "at": NOW, "data": {"owner_q": 2, "console_qs": [], "todos": [{"key": "free", "kind": "step", "title": "do", "issue": 3, "at": NOW}, {"key": "held", "kind": "step", "title": "later", "issue": 2, "at": NOW}]}}
+        b = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": insp, "owner_waiting.json": {"rows": {"held": {"on": "x", "when": "y"}}}}), NOW)
+        self.assertEqual([i["n"] for i in b["work"]["parts"]["waits_for_you"]["items"]], [3], "labelled but nothing to act on = not waiting for him")
+        self.assertEqual(b["owner_q"], 1)
+
     def test_hebrew_title_line_replaces_the_title(self):   # #3954
         gh = {"open": [{"title": "Fix the door", "body": "intro\n\n**שם בעברית:**  לתקן את הדלת \r\nmore"},
                        {"title": "No line", "body": "שם בעברית בתוך משפט"}, {"title": "Empty", "body": "שם בעברית: **"}],
