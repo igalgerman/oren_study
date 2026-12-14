@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""#4144 keep Claude Code and Codex updated: up to date, update applied, health fails -> rollback + alarm, busy skipped, behind > 3 days,
+check idle > 2 days, new models recorded. Run: python3 tools/runner/test_tool_update.py"""
+import os, sys, tempfile, time
+os.environ["OREN_TEST"] = "1"
+os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tool_update as T
+
+def check(c, msg):
+    if not c: print("FAIL:", msg); sys.exit(1)
+
+DAY = 86400
+class Sys:
+    def __init__(self, installed="1.0.0", latest="1.1.0", busy=False, health_ok=True, models=("m1",)):
+        self.v, self.latest, self.busy_, self.health_ok, self.models, self.calls = installed, latest, busy, health_ok, list(models), []
+    def installed(self, i): return self.v
+    def latest_of(self, i): return self.latest
+    def busy(self, i): return self.busy_
+    def install(self, i, version): self.calls.append(("install", version)); self.v = version; return True
+    def health(self, i): self.calls.append(("health", self.v)); return self.health_ok if self.v == self.latest else True
+    def model_list(self, i): return self.models
+
+INST = [{"name": "owner-claude", "tool": "claude"}]
+def run(s, now, st=None, installs=INST):
+    alarms, logs = [], []
+    st = T.tick(now, s, lambda rule, subj, text: alarms.append((rule, subj, text)), logs.append, installs=installs, state=st if st is not None else {}, force=True)
+    return st, alarms, logs
+
+T0 = time.time()
+# up to date: nothing installed, no alarm
+s = Sys(installed="1.1.0"); st, al, _ = run(s, T0)
+check(not [c for c in s.calls if c[0] == "install"] and not al, "up to date installs nothing")
+check(st["owner-claude"]["version"] == "1.1.0", "version recorded")
+
+# update applied after a green health check, the new version is recorded
+s = Sys(); st, al, _ = run(s, T0)
+check(s.calls == [("install", "1.1.0"), ("health", "1.1.0")] and s.v == "1.1.0" and not al, f"update applied {s.calls}")
+check(st["owner-claude"]["version"] == "1.1.0" and st["owner-claude"]["result"].startswith("updated"), "status shows the update")
+
+# health check fails: previous version restored, alarm raised
+s = Sys(health_ok=False); st, al, _ = run(s, T0)
+check(s.v == "1.0.0" and ("install", "1.0.0") in s.calls, "rolled back to the previous version")
+check(len(al) == 1 and al[0][0] == "TOOL-UPDATE-FAILED" and "owner-claude" in al[0][1], f"alarm on failed health {al}")
+check(st["owner-claude"]["result"].startswith("rolled back"), "status says rolled back")
+
+# busy tool: skipped, never touched
+s = Sys(busy=True); st, al, _ = run(s, T0)
+check(not s.calls and s.v == "1.0.0", "busy tool is not touched")
+check(st["owner-claude"]["result"].startswith("skipped"), "status says skipped")
+
+# behind for more than 3 days: alarm; not before
+st = {}; s = Sys(busy=True)
+st, al, _ = run(s, T0, st); check(not al, "no alarm on day 0")
+st, al, _ = run(s, T0 + 2 * DAY, st); check(not al, "no alarm on day 2")
+st, al, _ = run(s, T0 + 3.5 * DAY, st)
+check([a[0] for a in al] == ["TOOL-BEHIND"], f"alarm after 3 days behind {al}")
+s.busy_ = False; st, al, _ = run(s, T0 + 4 * DAY, st)
+check(st["owner-claude"]["behind_since"] is None and s.v == "1.1.0", "behind clock resets once updated")
+
+# the check itself has not run for 2 days
+st = {"_last_run": T0 - 3 * DAY}
+alarms = []; T.watch(T0, st, lambda *a: alarms.append(a))
+check(alarms and alarms[0][0] == "TOOL-UPDATE-IDLE", "idle alarm after 2 days without a run")
+alarms = []; T.watch(T0, {"_last_run": T0 - DAY}, lambda *a: alarms.append(a)); check(not alarms, "no idle alarm after 1 day")
+
+# new models are recorded (Codex model list)
+s = Sys(installed="1.1.0", models=("a", "b")); st, _, _ = run(s, T0)
+s.models = ["a", "b", "c"]; st, _, logs = run(s, T0 + DAY, st)
+check(st["owner-claude"]["new_models"] == ["c"], f"new model recorded {st['owner-claude']}")
+
+# a failing latest lookup is not an update and not a crash
+s = Sys(); s.latest_of = lambda i: None; st, al, _ = run(s, T0); check(not s.calls, "unknown latest: nothing installed")
+
+# status text for the owner
+check("owner-claude" in T.status_text({"owner-claude": {"version": "1.1.0", "latest": "1.1.0", "result": "up to date"}}), "status text names the install")
+print("PASS")
