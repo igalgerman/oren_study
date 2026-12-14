@@ -102,7 +102,7 @@ subprocess.run = lambda cmd, **k: (seen.append(cmd), _P())[1] if "owner_todo.py"
 try:
     assert G.default_card("T", "why", good) is True
     t = seen[0][seen[0].index("--title") + 1]; assert "[needs you]" in t and "auto-run" not in t and "--script" not in seen[0], t
-    assert seen[0][seen[0].index("--check") + 1] == "script:good.py"
+    assert seen[0][seen[0].index("--check") + 1] == "script-done:good.py"
     os.environ["OREN_HOME"] = str(T / "ohome1")       # fresh home: the first card above recorded good.py as refused
     _P.returncode = 1; al = []; assert G.default_card("T", "why", good, alarm=al.append, home=T / "ohome1") is False and len(al) == 1 and "NOT added" in al[0]
     # approver DENY on an eligible script, real default_card: the card title says "needs you"
