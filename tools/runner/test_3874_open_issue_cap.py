@@ -28,6 +28,7 @@ assert rc == 0 and len(got) == 250 and 751 in got and 9999 not in got, len(got)
 issues = [{"number": n, "labels": ["ready-for-agent"]} for n in range(1, 251)]       # #1 is the 250th newest
 H = "b" * 40
 R.merge_ok_hold  # exists
+R.BEHIND_BY = lambda pr, sha: 0      # #3830: a held model head asks GitHub if main moved; not in this test
 f = R._resume_file(1, "merge_ok_hold"); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps({"sha": H, "pr": 7, "model": "opus", "kind": "x", "issues": [1]}), encoding="utf-8")
 approved = [False]
 R._approved_for = lambda pr, sha, iss: approved[0]; R.approver_first_stuck = lambda *a, **k: False

@@ -541,16 +541,16 @@ const HOME=['ש','ד','ג','כ','ע','י','ח','ל','ך','ף'];
 const plainK=s=>String(s).replace(/[֑-ׇ]/g,'').replace(/[^א-ת ]/g,' ').replace(/\s+/g,' ').trim();
 const mixSet=(set,n,rev)=>{const out=[];let pool=[];while(out.length<n){if(!pool.length)pool=O.shuffle(set.concat(set,set));let c=pool.pop();if(rev&&rev.length&&out.length>2&&Math.random()<.25)c=pick(rev);if(c===out[out.length-1])continue;out.push(c);}return out;};
 const wordsFrom=n=>O.shuffle(WL.filter(x=>x.length<=4)).slice(0,n).join(' ').split('');
-const sentences=()=>{let out=[];try{(T.STORIES||[]).forEach(st=>(st.s||[]).forEach(l=>{if(typeof l!=='string')return;const p=plainK(l);const wc=p.split(' ').length;if(p.length>=8&&p.length<=22&&wc>=2&&wc<=4)out.push(p);}));}catch(e){}
-  if(out.length<3)out=['הכלב רץ בגן','אני אוהב ספרים','השמש עולה בבוקר'];return O.shuffle(out).slice(0,3).join(' ').split('');};
-const nameSeq=()=>{const nm=plainK('{{KID_NAME}}')||'ילד';return (nm+' '+nm+' '+nm).split('');};
+const sentences=(n=3)=>{let out=[];try{(T.STORIES||[]).forEach(st=>(st.s||[]).forEach(l=>{if(typeof l!=='string')return;const p=plainK(l);const wc=p.split(' ').length;if(p.length>=8&&p.length<=22&&wc>=2&&wc<=4)out.push(p);}));}catch(e){}
+  if(out.length<3)out=['הכלב רץ בגן','אני אוהב ספרים','השמש עולה בבוקר'];return O.shuffle(out).slice(0,n).join(' ').split('');};
+const nameSeq=(n=3)=>{const nm=plainK('{{KID_NAME}}')||'ילד';return Array(n).fill(nm).join(' ').split('');};
 const C=(t,set,extra)=>Object.assign({t,k:'blocks',set,mk:()=>mixSet(set,12,extra&&extra.rev)},extra||{});
 const COURSE=[
   {t:'הַמִּקְלֶדֶת',k:'keys',mk:()=>[' ','Enter','Backspace','כ','ח']},   /* the big keys, then the two bumps: on a Hebrew layout they are on כ and ח (the F and J keys) */
   C('ש ד ג כ',['ש','ד','ג','כ']),C('ע י ח ל',['ע','י','ח','ל'],{rev:['ש','ד','ג','כ']}),C('ך ף',['ך','ף','כ','ח','ל'],{rev:HOME}),
   C('ק ר א ט',['ק','ר','א','ט'],{rev:HOME}),C('ו ן ם פ',['ו','ן','ם','פ'],{rev:HOME}),
   C('ז ס ב ה',['ז','ס','ב','ה'],{rev:HOME}),C('נ מ צ ת ץ',['נ','מ','צ','ת','ץ'],{rev:HOME}),
-  {t:'מִלִּים',k:'words',mk:()=>wordsFrom(5)},{t:'הַשֵּׁם שֶׁלִּי',k:'words',mk:nameSeq},{t:'מִשְׁפָּטִים',k:'words',mk:sentences}];
+  {t:'מִלִּים',k:'words',mk:()=>wordsFrom(5)},{t:'הַשֵּׁם שֶׁלִּי',k:'words',mk:nameSeq,mk1:()=>nameSeq(1)},{t:'מִשְׁפָּטִים',k:'words',mk:sentences,mk1:()=>sentences(1)}];
 const learnedAt=n=>{const s=new Set();COURSE.slice(0,n+1).forEach(L=>(L.set||[]).forEach(c=>s.add(c)));if(n>=8)ROWS.flat().forEach(c=>s.add(c));return [...s];};
 const tySt=()=>{const ty=T.S().typ;if(!ty.c||typeof ty.c!=='object')ty.c={};if(!ty.days||typeof ty.days!=='object')ty.days={};return ty;};
 const curLevel=()=>{const c=tySt().c;const n=COURSE.findIndex((_,k)=>(c[k]|0)<2);return n<0?COURSE.length-1:n;};   /* level-up after 2+ stars */
@@ -587,6 +587,31 @@ function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).conca
   T.setKey(e=>{const k=keyOf2(e);if(!k)return;e.preventDefault();if(!t0)t0=Date.now();if(!tyS){tyS=1;O.track('tystart',{rid});}
     if(k===seq[i]){i++;sfx.key();if(i%4===0&&O.floatText)O.floatText(stage,pick(['יוֹפִי!','מְצֻיָּן!','כׇּל הַכָּבוֹד!']));if(i>=seq.length){finish();return;}draw();O.say&&O.say(say1(seq[i]));}
     else{err++;const t=kb.querySelector('.tgt');if(t){t.classList.remove('again');void t.offsetWidth;t.classList.add('again');}}});}   /* a mistake is soft: the key lights up again, no buzz */
+/* #3198 the typing workshop: a broken kite (original art); each right key of the ladder step he is on (keys, words or a short sentence, #3187) mends the next piece.
+   Accuracy decides, never speed: a wrong key mends nothing and the same key stays; a try with too many wrong keys quietly starts again (no stars lost, no card). Nothing typed is stored. */
+const SHOP_PARTS=['#e4572e','#f28c28','#e9b949','#4fae4f','#3a8fc4','#b065c9'],SHOP_AGAIN='נְנַסֶּה עוֹד פַּעַם, לְאַט וּבְדִיּוּק!',SHOP_WIN='תִּקַּנְתָּ אֶת הָעֲפִיפוֹן!';
+const SHOP_PATHS=['M100 10 L100 100 L30 100 Z','M100 10 L170 100 L100 100 Z','M30 100 L100 100 L100 150 Z','M100 100 L170 100 L100 150 Z','M100 150 C80 170 120 180 100 200 L106 200 C124 180 84 170 106 150 Z','M92 188 L72 180 L72 200 Z M108 188 L128 180 L128 200 Z'];
+const shopSvg=f=>`<svg class="wkite" viewBox="0 0 200 210" aria-hidden="true">${SHOP_PATHS.map((d,k)=>`<path class="wpart${k<f?' fixed':''}" d="${d}" fill="${SHOP_PARTS[k]}"/>`).join('')}</svg>`;
+/* #3198 a words step gives whole words only: the name or one sentence (mk1), else whole words up to 12 letters; never a word cut in the middle */
+const wholeWords=(seq,max)=>{if(seq.length<=max)return seq;const cut=seq.slice(0,max+1).lastIndexOf(' ');return cut>0?seq.slice(0,cut):seq.slice(0,max);};
+function shopSeq(L){return L.k!=='words'?L.mk().slice(0,8):L.mk1?L.mk1():wholeWords(L.mk(),12);}
+/* #3198 how many wrong keys a try may have and still mend the kite: about 15%, but always at least one, so one slip on a short step (the 5 big keys, the name) never undoes it */
+const shopSlack=len=>Math.max(1,Math.ceil(len*0.15));
+function shopLevel(n){n=n==null?curLevel():n;return {n,seq:shopSeq(COURSE[n])};}
+function workshop(back){const {n,seq}=shopLevel(),L=COURSE[n],allow=learnedAt(n).concat(KEYS_ROW);let i=0,err=0,done=0;
+  O.setScreen('sTal','city',()=>{T.setKey(null);back();});T.hudT('סַדְנַת הַתִּקּוּנִים');const s=$('#sTal');s.innerHTML='';
+  const stage=h('div','tstage'),hand=h('div',''),kb=h('div','');s.append(stage,hand,kb);
+  const fixedN=()=>Math.floor(i*SHOP_PARTS.length/seq.length);
+  const draw=()=>{const t=seq[i];stage.innerHTML=`<div class="wshop">${shopSvg(fixedN())}</div><div class="tfield"><div class="tc cur tblk" data-k="${t}">${t===' '?'רֶוַח':SPL[t]||t}</div></div>`;hand.innerHTML=handHTML(t);kb.innerHTML=kbHTML(t,L.k==='keys'?null:allow);};
+  draw();O.sayNow=say1(seq[0]);takeFocus();
+  const W=window.__shop={get cur(){return seq[i];},get seq(){return seq;},get i(){return i;},fixed:false};
+  T.setKey(e=>{const k=keyOf2(e);if(!k||done)return;e.preventDefault();
+    if(k===seq[i]){i++;sfx.key();if(i>=seq.length){done=1;T.setKey(null);const acc=Math.round(100*seq.length/(seq.length+err));
+      if(err>shopSlack(seq.length)){stage.innerHTML=`<div class="wshop">${shopSvg(0)}</div><div class="lsent">${SHOP_AGAIN}</div>`;O.say&&O.say(SHOP_AGAIN);setTimeout(()=>{if(stage.isConnected)workshop(back);},O.D?O.D(1500):1500);return;}
+      W.fixed=true;stage.innerHTML=`<div class="wshop">${shopSvg(SHOP_PARTS.length)}</div>`;const st=acc>=95?3:2;O.addGems(5+st*2);T.record('type-workshop',st);
+      T.result({title:SHOP_WIN,stars:st,gems:5+st*2,back,again:()=>workshop(back)});return;}
+      draw();O.say&&O.say(say1(seq[i]));}
+    else{err++;const t=kb.querySelector('.tgt');if(t){t.classList.remove('again');void t.offsetWidth;t.classList.add('again');}}});}   /* a mistake is soft: the key lights up again, no buzz */
 /* one big button: the course level he is on (level-up after 2+ stars) */
 function lessonsMenu(back){O.setScreen('sTal','city',back);T.hudT('לוֹמְדִים לְהַקְלִיד');O.sayNow=START_LINE;const s=$('#sTal');s.innerHTML='';const n=curLevel();
   const b=h('button','bigbtn lvgo',ICON.play+`<span>${START_LINE}</span>`);b.onclick=()=>playLevel(n,()=>lessonsMenu(back));s.appendChild(b);}
@@ -600,7 +625,7 @@ function typeInvite(onward){const v=invOf();v.n++;v.t=Date.now();tySt().inv=v;O.
   const box=h('div','tinv',`<h1>${COURSE_LINE}</h1>${kbHTML(null,null)}`);const no=h('button','bigbtn plain sm',`<span>${NOTNOW}</span>`);
   no.onclick=()=>{go=0;noteLeave();onward();};box.appendChild(no);s.appendChild(box);O.sayNow=COURSE_LINE;O.say&&O.say(COURSE_LINE);
   setTimeout(()=>{if(go&&box.isConnected){go=0;playLevel(n,onward);}},O.D?O.D(2000):2000);}
-T.typeInviteDue=inviteDue;T.typeInvite=typeInvite;T.addSay([COURSE_LINE,START_LINE,...Object.values(SPN),...ROWS.flat()]);
+T.typeInviteDue=inviteDue;T.typeInvite=typeInvite;T.addSay([COURSE_LINE,START_LINE,SHOP_AGAIN,SHOP_WIN,...Object.values(SPN),...ROWS.flat()]);
 function rainGame(back){const ty=T.S().typ;let top=0;Object.keys(ty.best).forEach(k=>{top=Math.max(top,+k);});const cl=new Set(learned(Math.max(1,top)));Object.keys(ty.c||{}).forEach(k=>{if((ty.c[k]|0)>=1)learnedAt(+k).forEach(c=>cl.add(c));});const al=[...cl];
   O.setScreen('sTal','city',back);T.hudT('גֶּשֶׁם אוֹתִיּוֹת');O.sayNow='לְחַץ בַּמִּקְלֶדֶת עַל הָאוֹת שֶׁנּוֹפֶלֶת, לִפְנֵי שֶׁהִיא נוֹגַעַת בַּדֶּשֶׁא!';const s=$('#sTal');s.innerHTML='';const field=h('div','rainf');const sc=h('div','score','⭐ 0');s.append(h('div','lsent','לְחַץ בַּמִּקְלֶדֶת עַל הָאוֹת שֶׁנּוֹפֶלֶת, לִפְנֵי שֶׁהִיא נוֹגַעַת בַּדֶּשֶׁא!'),sc,field);
   let score=0,blocks=[],t0=performance.now(),last=t0,spawn=0,alive=true,end=t0+60000;const H=()=>field.clientHeight;
@@ -614,8 +639,9 @@ function rainGame(back){const ty=T.S().typ;let top=0;Object.keys(ty.best).forEac
   requestAnimationFrame(loop);}
 building({id:'type',needsKeys:true,name:'מִגְדַּל הַמִּקְלֶדֶת',color:'#5a5f66',bg:'city',icon:()=>X.keys,blurb:'לוֹמְדִים לְהַקְלִיד בְּעִבְרִית בְּעֶשֶׂר אֶצְבָּעוֹת.',acts:[
   {id:'type-lessons',name:'לוֹמְדִים לְהַקְלִיד',icon:()=>X.keys,run:lessonsMenu,offPath:leftTwice},
+  {id:'type-workshop',name:'סַדְנַת הַתִּקּוּנִים',icon:()=>X.keys,run:workshop},
   {id:'type-rain',name:'גֶּשֶׁם אוֹתִיּוֹת',icon:()=>X.cloud,run:rainGame}]});
-T.TYPE={CODE,LESSONS,lessonText,learned,keyOf,COURSE,FINGER,curLevel,leftTwice};
+T.TYPE={shopLevel,shopSlack,WL,CODE,LESSONS,lessonText,learned,keyOf,COURSE,FINGER,curLevel,leftTwice};
 })();
 
 /* ===== MUSIC: notes, durations, ear, rhythm, piano ===== */
@@ -886,6 +912,8 @@ function stopAmb(){if(amb){try{amb.stop();}catch(e){}amb=null;}}
 const quiet=()=>{O.musicStop();O.hush&&O.hush();};
 const leave=back=>()=>{clearT();stopAmb();if((O.save.snd|0)>=2)O.musicStart();back();};
 function soft(f,dur,vol){const a=O.audio();if(!a||(O.save.snd|0)<1)return;O.tone(f,a.ctx.currentTime+.02,dur,{type:'sine',vol:vol||.12,rel:dur*.6,bus:a.sfxBus});}
+const DONE_SAY='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';/* #3938 one faces row for the breath and sounds done screens; the screen's spoken line now matches what is shown */
+function moodRow(s,bk){O.sayNow=DONE_SAY;const row=h('div','faces sm');['calm','happy','tired','sad'].forEach(k=>{const b=h('button','face',`${FACES[k].s}<span>${FACES[k].n}</span>`);b.onclick=()=>{logMood(k);sfx.pop(3);bk();};row.appendChild(b);});s.appendChild(row);}
 /* --- breathing --- */
 function breath(back,cycles){cycles=cycles||5;clearT();const bk=leave(back);O.setScreen('sTal','forest',bk);quiet();T.hudT('נְשִׁימַת בּוּעָה');O.sayNow='נוֹשְׁמִים יַחַד עִם הַבּוּעָה.';const s=$('#sTal');s.innerHTML='';
   const v=h('div','breathv','<div class="bub"><span class="bt"></span></div><div class="bc"></div>');const lab=h('div','lsent blab','נוֹשְׁמִים יַחַד עִם הַבּוּעָה');s.append(v,lab);
@@ -896,7 +924,7 @@ function breath(back,cycles){cycles=cycles||5;clearT();const bk=leave(back);O.se
     later(()=>{bub.className='bub grow hold';lab.textContent='הַחְזֵק';later(()=>{bub.style.transitionDuration=OUT+'ms';bub.className='bub';lab.textContent='נְשֹׁף...';soft(196,OUT/1000,.06);later(()=>{c++;step();},OUT);},HOLD);},IN);};
   later(step,D(600));
   function done(){bc.innerHTML='';bt.textContent='😊';lab.innerHTML='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';sfx.star(0);T.record('mind-breath',3);O.addGems(4);
-    const row=h('div','faces sm');['calm','happy','tired','sad'].forEach(k=>{const b=h('button','face',`${FACES[k].s}<span>${FACES[k].n}</span>`);b.onclick=()=>{logMood(k);sfx.pop(3);bk();};row.appendChild(b);});s.appendChild(row);}
+    moodRow(s,bk);}
   window.__breath={finish:()=>{clearT();c=cycles;done();}};}
 /* --- calm sounds --- */
 const AMB={rain:['גֶּשֶׁם','🌧️'],waves:['גַּלִּים','🌊'],wind:['רוּחַ','🍃'],birds:['צִפּוֹרִים','🐦']};
@@ -916,7 +944,7 @@ function sounds(back){clearT();stopAmb();const bk=leave(back);O.setScreen('sTal'
   O.sayNow='בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.'+T.choiceSay(g,'.ambb span:last-child');const tm=h('div','lcap');tm.textContent='🕰️ 1:00';s.append(g,tm);
   const done=()=>{if(fin)return;fin=true;stopAmb();clearInterval(iv);tm.textContent='🕰️ 0:00';sfx.star(0);{const first=!(T.S().tl['mind-sounds']||{}).n;T.record('mind-sounds',3);if(first)O.addGems(3);}/* #2728 every play is recorded (so today's list d.q has it and the feel offer does not repeat it); gems only the first time */
     s.querySelector('.lsent').innerHTML='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';g.remove();
-    const row=h('div','faces sm');['calm','happy','tired','sad'].forEach(k=>{const b=h('button','face',`${FACES[k].s}<span>${FACES[k].n}</span>`);b.onclick=()=>{logMood(k);sfx.pop(3);bk();};row.appendChild(b);});s.appendChild(row);};
+    moodRow(s,bk);};
   const left=()=>t0?Math.max(0,SOUND_SEC-(((Date.now()-t0)/1000)|0)):SOUND_SEC;
   const iv=setInterval(()=>{if($('#sTal').hidden){clearInterval(iv);stopAmb();return;}if(t0&&cur&&!fin){const r=left();tm.textContent=`🕰️ ${Math.floor(r/60)}:${String(r%60).padStart(2,'0')}`;if(r<=0)done();}},1000);timers.push(iv);
   window.__sounds={sec:SOUND_SEC,get left(){return left();},get text(){return tm.textContent;},get fin(){return fin;},finish:done};}
@@ -1463,15 +1491,15 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
   mk(pr,PAB.pause.end,stopNow).classList.add('bad');more.appendChild(pr);
   const ds=sec(pdet(box,'tdaily','🗓️ הגבלה קבועה לכל יום'),'הגבלה קבועה לכל יום','<div class="pnote">נספר רק זמן פעיל. {{KID_NAME}} רואה למעלה כמה נשאר. בסוף הזמן — מסך "נתראה מחר"; אם {{KID_NAME}} באמצע פעילות, הוא מסיים אותה (עד 5 דקות). שינוי מהטלפון שלכם מגיע למכשיר של {{KID_NAME}} תוך כדקה.</div>');
   const dr=h('div','popt','<span>דקות ביום:</span>');[[0,'ללא'],[20,'20'],[30,'30'],[45,'45'],[60,'60'],[90,'90']].forEach(([v,n])=>{const b=h('button','pchip'+((l.daily|0)===v?' on':''),n);b.onclick=()=>{l.daily=v;limLog('daily',v);O.persist();panel('time');};dr.appendChild(b);});ds.appendChild(dr);
-  const br=h('div','popt','<span>לא לשחק אחרי:</span>');[[0,'ללא'],[18,'18:00'],[19,'19:00'],[20,'20:00'],[21,'21:00']].forEach(([v,n])=>{const b=h('button','pchip'+((l.bed|0)===v?' on':''),n);b.onclick=()=>{l.bed=v;O.persist();panel('time');};br.appendChild(b);});ds.appendChild(br);
+  const br=h('div','popt','<span>לא לשחק אחרי:</span>');[[0,'ללא'],[18,'18:00'],[19,'19:00'],[20,'20:00'],[21,'21:00']].forEach(([v,n])=>{const b=h('button','pchip'+((l.bed|0)===v?' on':''),n);b.onclick=()=>{l.bed=v;limLog('bed',v);O.persist();panel('time');};br.appendChild(b);});ds.appendChild(br);
   const fr=h('div','popt','<span>בסוף הזמן:</span>');const fb=h('button','pchip'+(l.nofin?'':' on'),'לסיים את מה שהתחיל');fb.onclick=()=>{if(l.nofin)delete l.nofin;else l.nofin=1;O.persist();panel('time');};fr.appendChild(fb);ds.appendChild(fr);
-  const sr=h('div','popt','<span>כשהמשימות נגמרות:</span>');const sb=h('button','pchip'+(l.stopDone?' on':''),'לעצור אותו כשסיים את משימות היום');sb.onclick=()=>{if(l.stopDone)delete l.stopDone;else l.stopDone=1;pnow();panel('time');};sr.appendChild(sb);ds.appendChild(sr);}
+  const sr=h('div','popt','<span>כשהמשימות נגמרות:</span>');const sb=h('button','pchip'+(l.stopDone?' on':''),'לעצור אותו כשסיים את משימות היום');sb.onclick=()=>{if(l.stopDone)delete l.stopDone;else l.stopDone=1;limLog('stopdone',l.stopDone?1:0);pnow();panel('time');};sr.appendChild(sb);ds.appendChild(sr);}
 /* enforcement on the kid side */
-let warned={},lockEl=null,lockKind='',lockK='',lockT=0,tEnd=0,grace=0,graceEl=null,lastPull=0;
+let warned={},lockEl=null,lockKind='',lockK='',lockT=0,lockSig='',tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
 const amb3247=()=>{try{window.__oren4&&window.__oren4.ambSync();}catch(e){}};
 function unlock(happy,why){if(lockEl){O.track&&O.track('tuend',{kind:lockK,why:why||'sync',ms:Date.now()-lockT});/* #1927 the time-up screen closed: how it was left (parent = he gave time, sync = the limit changed elsewhere) and how long it was up */lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');amb3247();if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
-function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.emit&&O.emit('timeup',kind);lockK=kind;lockT=Date.now();O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
+function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.emit&&O.emit('timeup',kind);lockK=kind;lockT=Date.now();lockSig=JSON.stringify(LIM());/* #4025 tuend 'auto' = the screen ended by itself (new day, bedtime over), 'sync' = the limit itself changed */O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
   const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='ask'?'עָשִׂיתָ הַרְבֵּה הַיּוֹם!':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
   lockEl=h('div','tlock',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${head}</h2><div class="sub">כָּל הַכָּבוֹד הַיּוֹם, {{KID_NAME_NIKUD}}!${n?` סִיַּמְתָּ ${n===1?'מְשִׂימָה אַחַת':`${n} מְשִׂימוֹת`}.`:''}<br>הַמֹּחַ וְהַגּוּף צְרִיכִים גַּם לָנוּחַ וּלְשַׂחֵק בַּחוּץ.<br>הַכֹּל שָׁמוּר. נִתְרָאֶה מָחָר 👋</div></div>`);
   const row=h('div','btnrow');const pb=h('button','bigbtn plain sm tpb','🔒 <span>להורים</span>');/* #8: a small parent button, not a kid button */pb.onclick=()=>login(()=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=kind==='done'||kind==='ask'?'<div class="card"><h2>להמשיך לשחק היום?</h2></div>':'<div class="card"><h2>כמה להוסיף להיום?</h2></div>';const r=h('div','btnrow');
@@ -1494,7 +1522,7 @@ T.askStop=()=>timeUp('ask');
 function limCheck(){const left=T.limLeft(),bed=bedNow();const timeOver=!!(left&&left.min<=0);const byTasks0=!bed&&!timeOver&&doneStop();
   if(byTasks0&&askedDone!==O.today()&&kidSide()&&window.HEALTH&&HEALTH.lockAsk){const n=doneN(),r='סיים '+(n===1?'משימה אחת':n+' משימות');if(HEALTH.lockAsk(r)||HEALTH.lq().some(x=>x.d===O.today()&&x.x===r))askedDone=O.today();}
   const byTasks=false;const over=bed||timeOver;pill(left);
-  if(lockEl&&lockEl.isConnected){if(lockKind==='ask')return;if(!over){const k=lockKind;lockKind='';unlock(k!=='bed'||!bedNow());}return;}
+  if(lockEl&&lockEl.isConnected){if(lockKind==='ask')return;if(!over){const k=lockKind;lockKind='';unlock(k!=='bed'||!bedNow(),JSON.stringify(LIM())===lockSig?'auto':'sync');}return;}
   if(!over){endGrace();graceDone=0;if(left&&kidSide())warn(left);return;}/* #1452 the spoken reminders are for the child side only, never a parent screen */
   if(!kidSide())return;
   if(bed){if($('#sPlay').hidden)timeUp('bed');return;}

@@ -358,6 +358,29 @@ try:
 finally:
     d._req, d.time.sleep = _real_req, _real_sleep
 print("ok preview of main + compare (#815)")
+# #4078: a preview URL that is not ready yet is waited for (bounded), and a failed smoke names the check + last try
+def _late(ready_after):
+    n = {"i": 0}; inner = _fake(True)
+    def req(method, url, body=None, headers=None):
+        n["i"] += 1
+        if n["i"] <= ready_after: d.LAST[0] = "HTTP 404"; return 404, "not ready"
+        return inner(method, url, body, headers)
+    return req
+_real_req, _real_sleep = d._req, d.time.sleep
+d.time.sleep = lambda s: None
+try:
+    d._req = _late(12)                                                                  # 404 for the first calls: more than the old 3 tries
+    assert d.compare("P", "P", fetch=pages.get, wait=0)[0] == 0, "a slow preview URL must be waited for"
+    d._req = _late(10**6)                                                               # never ready: bounded, still fails
+    rc, line = d.compare("P", "P", fetch=pages.get, wait=0)
+    assert rc == 1 and "FAILED" in line and "page loads" in line and "404" in line, line
+    d._req = _fake(False)
+    rc, line = d.compare("P", "P", fetch=pages.get, wait=0); assert rc == 1 and "save round trip" in line, line
+    d._req = _fake(True); assert d.compare("P", "L", fetch=pages.get, wait=0, tries=2)[0] == 1   # a real sentence difference still fails
+finally:
+    d._req, d.time.sleep = _real_req, _real_sleep
+print("ok preview not ready + failed check named (#4078)")
+
 
 
 def test_tour_voice_check_waits_for_slow_clips():

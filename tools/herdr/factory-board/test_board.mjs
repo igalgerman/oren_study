@@ -595,6 +595,28 @@ await (async () => {
     assert.ok(p.cx.propsSet >= p.v.order.length, 'a new board asks every part to draw')
   })
 })()
+t('3957: one row per sub-project at the end, an untagged row, a tap opens the list; unknown is said in words', () => {
+  const row = (key, name, o = {}) => ({ key, name, open: 0, working: 0, waits: 0, blocked: 0, done_24h: 0, done_7d: 0, goal: null, items: [], ...o })
+  const areas = { partial: true, since: now - 3 * 86400, rows: [row('dot', 'Dot ו-Slack', { open: 17, working: 1, waits: 2, blocked: 3, done_24h: 4, done_7d: 9, goal: [1, 6], items: [{ n: 7, title: 'Fix the voice', part: 'waits_for_you' }] }), row('none', 'בלי תגית', { open: 5 })] }
+  const l = L({ ...full, areas })
+  assert.deepEqual(l.areas.rows.map(r => r.name), ['Dot ו-Slack', 'בלי תגית'])
+  assert.equal(l.areas.rows[0].line, 'פתוחות 17, בעבודה 1, מחכות לך 2, חסומות 3. הסתיימו: 4 ביממה, 9 בשבוע')
+  assert.ok(l.areas.note.text.includes('חלקית'))
+  assert.ok(l.areas.rows.every(r => !r.open && r.hover))
+  const o = L({ ...full, areas }, { area: 'dot' }).areas.rows[0]
+  assert.equal(o.open, true); assert.equal(o.items[0].pill.text, 'מחכה לך'); assert.equal(o.more, 'ועוד 16'); assert.equal(o.goal, 'צעדי היעד: 1 מתוך 6')
+  assert.equal(L({ ...full, areas: null }).areas.note.text, 'אין נתוני פרויקטים')
+  // level 2: an open project row holds its sub-project rows (same counts, "no sub-project" included) and no list of its own; a sub row opens its issues
+  const subs = [row('a', 'להגיע אליך', { open: 2, working: 1, items: [{ n: 8, title: 'Voice link', part: 'working' }, { n: 9, title: 'x', part: null }] }), row('none', 'בלי תת-פרויקט', { open: 1 })]
+  const two = { ...areas, partial: false, rows: [{ ...areas.rows[0], subs }, areas.rows[1]] }
+  assert.deepEqual(L({ ...full, areas: two }).areas.rows[0].subs, [])
+  const p = L({ ...full, areas: two }, { area: 'dot' }).areas.rows[0]
+  assert.deepEqual(p.subs.map(r => [r.key, r.name, r.open]), [['dot/a', 'להגיע אליך', false], ['dot/none', 'בלי תת-פרויקט', false]])
+  assert.equal(p.items.length, 0); assert.equal(p.goal, 'צעדי היעד: 1 מתוך 6'); assert.ok(p.subs.every(r => r.hover && r.items.length === 0))
+  assert.equal(p.subs[0].line, 'פתוחות 2, בעבודה 1, מחכות לך 0, חסומות 0. הסתיימו: 0 ביממה, 0 בשבוע')
+  const q = L({ ...full, areas: two }, { area: 'dot', sub: 'dot/a' }).areas.rows[0].subs[0]
+  assert.equal(q.open, true); assert.deepEqual(q.items.map(i => i.pill && i.pill.text), ['בעבודה', null]); assert.equal(q.more, '')
+})
 t('board.py end to end on fixtures (no network)', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'board-'))
   const iso = s => new Date((now - s) * 1000).toISOString().slice(0, 19) + 'Z'

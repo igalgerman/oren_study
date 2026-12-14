@@ -28,6 +28,7 @@ import factory_journal as J
 import pc_down as PD
 import journal_events as JE
 import journal_items as JI
+import run_facts as RF      # #4086
 import console_mirror as CM
 
 PROJECT = "journal"
@@ -75,7 +76,11 @@ def _event(e, proj=None):
     if pj: o["p"] = _cut(pj, 60)      # #3734 every event carries its project (none when there is no registry)
     k = e.get("task")
     if k is not None: o["k"] = k if isinstance(k, int) and not isinstance(k, bool) and 0 <= k <= 10**12 else _cut(k, 64)
-    if d:
+    if e.get("event") == "run_usage":      # #4086 the four facts of a run in the console's one short line: harness, model, effort, usage (unknown = the word unknown)
+        u = RF.usage_fields(d)
+        t = _scrub(f"harness={_cut(d.get('harness') or 'unknown', 12)} model={_cut(d.get('model') or 'unknown', RF.MODEL_MAX)} effort={_cut(d.get('effort') or 'unknown', 12)} in={u['input']} out={u['output']} cache={u['cache_read']}")
+        o["d"] = t if _units(t) <= 100 else _cut(t, 99) + "\u2026"
+    elif d:
         items = sorted(d.items(), key=lambda kv: kv[0] != "reason")         # #3004 the reason first, so a cut takes the end of the line, not the reason
         t = _scrub(" ".join(f"{k}={v}" for k, v in items))
         if _is_incident(e) and "reason" in d and _units(t) > 100:           # #3082 the reason keeps its room: the other keys (kind, rule: the event name says the same) go first
