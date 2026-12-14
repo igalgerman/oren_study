@@ -15,7 +15,7 @@ const KNOWN = {};   // route id -> issue that fixes it (A1 findings)
   await p.goto(L.URL); await L.noCoach(p);
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; O.WORLDS.forEach(w => { O.save.story[w.id + '-in'] = 1; });
     T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; T.S().set.noTrio = 1; O.persist();
-    window.__ran = []; Object.keys(T.ACT).forEach(id => { T.ACT[id].run = function () { window.__ran.push(id); }; }); });   // a started activity is only written down: the walk is about the way in
+    window.__ran = []; Object.keys(T.ACT).forEach(id => { T.ACT[id].run = function () { window.__ran.push(id); }; }); const os = T.openStories; T.openStories = (back, step) => { if (step && T.ACT[step]) T.ACT[step].run(back); else os(back, step); };   /* #3396 a story step opens the shelf: the stub counts it as run */ });   // a started activity is only written down: the walk is about the way in
   const home = async () => { await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.dailyEnsure().f2 = 1; window.OREN.showMap(); window.__ran.length = 0; }); await sleep(300); };
   const here = () => p.evaluate(() => { const s = [...document.querySelectorAll('#screens > *')].find(e => !e.hidden && e.id); return s ? s.id : ''; });
   const vis = sel => p.evaluate(sel => [...document.querySelectorAll(sel)].some(e => e.offsetParent !== null && e.getBoundingClientRect().width > 0), sel);

@@ -157,3 +157,14 @@ assert RH.owner_held(RH.pr_view([{"number": 5, "state": "open", "head": {"ref": 
 assert RH.owner_line_cached(cache={"open": [{"number": 1, "labels": [{"name": "ready-for-agent"}, {"name": "pack"}], "body": ""}], "prs": []}, runner=None).startswith("1 issue can run now of 1")
 assert RH.owner_line_cached(cache=None) == ""
 print("ok6")
+
+# #3643: a stale cache is not a silent STARVE: one alarm that names the last error and says the check is blind
+_al = []; _alarm, _push, _lerr = W.alarm, W.push_idle_slack, ghcache.last_error
+W.alarm = lambda *a: _al.append(a); W.push_idle_slack = lambda m: None; ghcache.last_error = lambda: "boom text"; W._ghstale.clear()
+ghcache.load = lambda *a, **k: {"ts": 1.0, "open": []}
+try:
+    assert W.gh_stale_tick(__import__("time").time()) is True and len(_al) == 1 and "boom text" in _al[0][2] and "cache stale" in _al[0][2], _al
+    W.gh_stale_tick(__import__("time").time()); assert len(_al) == 1, "one per episode"
+finally:
+    W.alarm, W.push_idle_slack, ghcache.last_error, ghcache.load = _alarm, _push, _lerr, _load; W._ghstale.clear()
+print("ok #3643 stale alarm")

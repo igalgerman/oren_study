@@ -15,7 +15,7 @@ def start_path(picked, dropped, results):
     if picked is not None and not picked: return "pass_now picked nothing"
     return ""
 
-def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None):
+def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None):
     """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'} (issues dropped by the start checks).
     #3206: busy = working lanes; picked/dropped/results = what emptied the picks (start_path)."""
     gv = gv or {}
@@ -29,12 +29,15 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     if gv.get("stop"): return out("GOV-STOP", gv.get("why") or "governor stop")
     if pc_busy and not refused: return out("PC-LOAD", "PC load: no local start")
     kinds = set(refused.values())
+    lanes = gv.get("lanes")
+    if refused and busy is not None and isinstance(lanes, int):      # #3643: refusal codes only when no other startable issue is hidden behind them
+        if busy >= lanes: return out("GOV-LANES", (gv.get("why") or "no free lane") + f": {busy} of {lanes} lane(s) busy" + (" (" + ", ".join(f"#{n} ({k})" for n, k in busy_list) + ")" if busy_list else ""))
+        if ready > len(refused): kinds = set()               # free lane + other ready issues: the refused ones are not the reason
     if kinds == {"pr-wait"}: return out("PR-WAIT", "ready issues wait on their PR: " + " ".join(f"#{n}" for n in iss))
     if "start-guard" in kinds: return out("START-GUARD", "the start guard refused: " + " ".join(f"#{n}" for n in iss))
     if "stale-session" in kinds: return out("STALE-SESSION", "ready issues have a fresh branch or live session: " + " ".join(f"#{n}" for n in iss))
     if core_full: return out("CORE-FULL", "core limit full: only core issues are ready")
     if not ready: return out("NO-READY", "no ready issue")
-    lanes = gv.get("lanes")
     free = busy is not None and isinstance(lanes, int) and lanes > busy
     if free or (sp and sp != "pass_now picked nothing"):      # #3206: a free lane (or picks that were emptied) and no refusal recorded: the exact step, never the generic "no free lane"
         return out("NO-START", f"{lanes} lane(s) allowed, {busy} working, {ready} ready issue(s): " + (sp or "no refusal recorded, yet nothing started (unexplained: check the start path)"))

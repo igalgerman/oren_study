@@ -83,4 +83,39 @@ r = req(br, clk, "r-np"); r["sent"] = True; br.answer("r-np", "ok", detail="the 
 clk[0] += L.LIMIT_S * 2
 check("answered without proto never alarms", L.tick(br) == [] and L.is_answered(r))
 
+# 8 #3355 who answered: `by` on each finished request, one daily line with counts and times only
+br, sent, flags, clk = bridge(); sent.clear()
+r = req(br, clk, "r-by1"); br.answer("r-by1", "ok", detail="the board has 3 items")
+check("a plain answer is by the inspector", r.get("by") == "inspector")
+r = req(br, clk, "r-by2"); br.answer("r-by2", "ok", detail="done", by="script")
+check("a scripted answer records script", r.get("by") == "script")
+r = req(br, clk, "r-by3"); br.answer("r-by3", "ok", detail="done", by="bogus")
+check("an unknown answerer is recorded as inspector", r.get("by") == "inspector")
+r = req(br, clk, "r-by4"); br.answer("r-by4", "ok", detail="x"); br.answer("r-by4", "ok", detail="y", by="worker")
+check("first answerer stays", r.get("by") == "inspector")
+r = req(br, clk, "r-by5"); br.answer("r-by5", "eta", "soon", by="worker")
+check("an ETA is not an answer: no by", "by" not in r)
+r = req(br, clk, "r-by6"); br.proto.posted("ANSWER r-by6 hello")
+check("a posted answer line is recorded", r.get("by") == "inspector")
+
+roy = {"a": {"stages": {"received": 0, "answered": 60}, "by": "script"},
+       "b": {"stages": {"received": 0, "answered": 600}, "by": "worker"},
+       "c": {"stages": {"received": 0, "answered": 1200}, "by": "inspector"},
+       "d": {"stages": {"received": 0, "answered": 180}, "by": "answerer"},
+       "e": {"stages": {"received": 0}},
+       "old": {"stages": {"received": 0, "answered": 5}, "by": "script"}}
+line = L.daily_line(roy, now=100000 + 1200, since=100000)
+check("daily line empty window", "0 requests" in L.daily_line(roy, now=10, since=5000))
+roy["old"]["stages"]["answered"] = 5; line = L.daily_line({k: v for k, v in roy.items()}, now=1300, since=10)
+check("daily line counts only answered in the window", "4 requests" in line)
+check("daily line share without the inspector", "75%" in line)
+check("daily line median minutes", "median 6 min" in line)
+check("daily line has no text", "board" not in line and "hello" not in line)
+
+br, sent, flags, clk = bridge(); logs = []; br.outlog = logs.append
+r = req(br, clk, "r-d1"); br.answer("r-d1", "ok", detail="secret words", by="script")
+br.flush(); clk[0] += L.DAY_S + 1; br.flush(); n = len([x for x in logs if "dot daily" in x])
+br.flush(); check("flush logs the daily line once", n == 1 and len([x for x in logs if "dot daily" in x]) == 1)
+check("daily log line has no text", not any("secret words" in x for x in logs))
+
 print("FAILED: " + ", ".join(fails) if fails else "all ok"); sys.exit(1 if fails else 0)

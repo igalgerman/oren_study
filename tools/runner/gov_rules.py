@@ -25,8 +25,8 @@ PARAMS = {
     "base_scale": (0.5, 2.0, "factor on the measured base burn, to calibrate the forecast (default 1)"),
     "cost_scale": (0.5, 2.0, "factor on the measured cost of a lane-hour (default 1)"),
     "margin_scale": (0.5, 2.0, "factor on the points kept for the owner's busy days (default 1): raise it when the history shows they use more"),
-    "on_share": (0.35, 0.70, "#3543: share of the week's spare (one worker's cost for all hours left) at which a worker starts again after a budget 0 (default 0.45)"),
-    "off_share": (0.20, 0.50, "#3543: share below which the running worker gets no new starts (default 0.30); always below on_share"),
+    "on_share": (0.05, 0.70, "#3543/#3994: share of the week's spare (one worker's cost for all hours left) at which a worker starts again after a budget 0 (default 0.45)"),
+    "off_share": (0.03, 0.50, "#3543/#3994: share below which the running worker gets no new starts (default 0.30); always below on_share"),
     "orch_notes_minutes": (30.0, 90.0, "non-urgent notes to the orchestrator are batched this long: fewer wake-ups of a long session (config)"),
 }
 

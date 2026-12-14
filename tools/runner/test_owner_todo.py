@@ -31,9 +31,11 @@ assert T.run_check("secret:X", "o/a", ctx()) is None                      # erro
 ia = lambda sel: {"installation/repositories?per_page=1": (0, {"repository_selection": sel})}
 assert T.run_check("app-all", "o/a", ctx(ia("all"))) is True and T.run_check("app-all", "o/a", ctx(ia("selected"))) is False
 assert T.run_check("app-all", "o/a", ctx()) is None
-br = lambda **kw: {"repos/o/a/branches/main/protection": (0, kw)}
+br = lambda auto=True, **kw: {"repos/o/a/branches/main/protection": (0, kw), "repos/o/a": (0, {"allow_auto_merge": auto})}
 good = {"required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}}
 assert T.run_check("branch-rule", "o/a", ctx(br(**good))) is True
+assert T.run_check("branch-rule", "o/a", ctx(br(auto=False, **good))) is False   # #3938 the rule is there but auto-merge is still off: phase 2 is not done
+assert T.run_check("branch-rule", "o/a", ctx({"repos/o/a/branches/main/protection": (0, good)})) is None   # the repo read failed: stays open
 assert T.run_check("branch-rule", "o/a", ctx(br(required_status_checks={"contexts": ["tests"]}, enforce_admins={"enabled": False}))) is False
 assert T.run_check("branch-rule", "o/a", ctx(br(required_status_checks={"contexts": ["x"]}, enforce_admins={"enabled": True}))) is False
 il = lambda d: {"repos/o/a/interaction-limits": (0, {"expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW + d * DAY))})}
@@ -54,8 +56,16 @@ assert T.run_check("main-has:CLAUDE.md=", "o/a", ctx(mh("x"))) is False
 import json as _json
 _seed = {i["slug"]: i for i in _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "owner_todo_seed.json"), encoding="utf-8"))}
 _i = _seed["claude-md-owner-merge-3295"]
-assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "3295_owner_load.py" in _i["steps_he"][0] and "--check" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
+assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "owner_run.py --only 3295" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
 assert T.run_check(_i["check"], "o/a", ctx(mh("rule ... (#3295)"))) is True and T.run_check(_i["check"], "o/a", ctx(mh("old rule"))) is False
+_a = _seed["console-answer-key-3589"]; assert _a["issue"] == 3589 and _a["check"] == "pages-secret:CONSOLE_ANSWER_KEY" and len(_a["steps_he"]) <= 3
+# #3972: a card for a pending owner script holds ONE ready command (never "--check then without"), and the id is a registered one
+_reg = _json.load(open(Path(__file__).resolve().parents[1] / "owner_scripts" / "registry.json", encoding="utf-8"))["scripts"]
+_pending = [e for e in _reg if e["status"] == "pending"]
+for _s in _seed.values():
+    _txt = " ".join(_s["steps_he"])
+    for _id in re.findall(r"owner_run\.py --only (\S+)", _txt): assert any(e["id"] == _id for e in _reg), (_s["slug"], _id)
+    assert not any(e["file"] in _txt for e in _pending), (_s["slug"], "name the ONE command (owner_run.py --only <id>), not the script file")
 # #1837: local-config = the PC's main checkout has config.local.toml and a clean config.toml (real git, temp repo)
 import subprocess
 lc = Path(tempfile.mkdtemp(prefix="lc-")); (lc / "tools" / "runner").mkdir(parents=True)
@@ -100,6 +110,30 @@ import playlog as _PL; _dk = Path(tempfile.mkdtemp(prefix="dk-")); _PL_home, _PL
 assert T.run_check("drop-key-stored", "o/a", ctx()) is False, "no marker: missing"
 (_dk / "drop_key_stored").write_text("2026-12-05 10:00"); assert T.run_check("drop-key-stored", "o/a", ctx()) is True
 _PL.HOME = _PL_home
+# #3730: console-own-site = console.json points to the console's own site AND >= 1 phone has notifications on the NEW site (a count from /api/console/push-count)
+_cj = Path(tempfile.mkdtemp(prefix="cj-")) / "console.json"; _CM_conf, T.CM.CONF = T.CM.CONF, _cj; _CM_http = T.CM.http
+_pc = {"code": 200, "n": 0, "urls": []}
+T.CM.http = lambda m, u, k, b=None: (_pc["urls"].append((u, k)) or (_pc["code"], {"n": _pc["n"]}))
+assert T.run_check("console-own-site", "o/a", ctx()) is False, "no console.json: not switched"
+_cj.write_text(json.dumps({"url": "https://old.test", "push_key": "p"})); assert T.run_check("console-own-site", "o/a", ctx()) is False, "still the old console"
+_cj.write_text(json.dumps({"url": "https://old.test", "old_url": "https://old.test"})); assert T.run_check("console-own-site", "o/a", ctx()) is False, "same address: not switched"
+assert not _pc["urls"], "nothing is asked of any site before the switch"
+_cj.write_text(json.dumps({"url": "https://new.test", "old_url": "https://old.test", "read_key": "RK", "push_key": "p"}))
+assert T.run_check("console-own-site", "o/a", ctx()) is False and _pc["urls"][-1] == ("https://new.test/api/console/push-count", "RK"), "switched, but no phone has notifications on the new site yet: stays open"
+_pc["n"] = 1; assert T.run_check("console-own-site", "o/a", ctx()) is True, "one phone subscribed on the new site: done"
+_pc["code"] = 500; assert T.run_check("console-own-site", "o/a", ctx()) is None, "the new site unreadable: stays open"
+T.CM.CONF, T.CM.http = _CM_conf, _CM_http
+# #3732: console-login = the console's own site answers its sign-in start with a redirect to Google (the login is set up); asked with no key and no login, redirect not followed
+_cj.write_text(json.dumps({"url": "https://old.test", "push_key": "p"})); _lp = {"urls": [], "ans": (302, "https://accounts.google.com/o/oauth2/v2/auth?client_id=x")}; _CM_conf2 = T.CM.CONF; T.CM.CONF = _cj
+T._login_probe = lambda u: (_lp["urls"].append(u) or _lp["ans"])
+assert T.run_check("console-login", "o/a", ctx()) is False and not _lp["urls"], "the console is not on its own site yet: nothing is asked"
+_cj.write_text(json.dumps({"url": "https://new.test", "old_url": "https://old.test", "read_key": "RK"}))
+assert T.run_check("console-login", "o/a", ctx()) is True and _lp["urls"][-1] == "https://new.test/api/console/auth/start", "start redirects to Google: done"
+_lp["ans"] = (503, ""); assert T.run_check("console-login", "o/a", ctx()) is False, "the site says login is off: stays open"
+_lp["ans"] = (302, "https://evil.test/"); assert T.run_check("console-login", "o/a", ctx()) is False, "a redirect somewhere else is not Google"
+_lp["ans"] = (0, ""); assert T.run_check("console-login", "o/a", ctx()) is None, "no answer: unknown, stays open"
+T.CM.CONF = _CM_conf2
+_i = _seed["console-login-3732"]; assert _i["issue"] == 3732 and _i["check"] == "console-login" and "owner_run.py --only 3732" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3, "the owner to-do card: the script is its step, at most three steps, a done check"
 # #2635: cf-read-token = the file cf_read.token in the private folder holds a token (fake value)
 _cf = Path(tempfile.mkdtemp(prefix="cf-")); _PL.HOME = _cf
 assert T.run_check("cf-read-token", "o/a", ctx()) is False, "no file: missing"
@@ -126,6 +160,7 @@ class Fake:
             if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
             s.rows[body["key"]] = dict(body, status=body.get("status", "open"), created_at=body.get("created_at", NOW * 1000)); return 200, {"ok": True}
         if p == "/todo-done":
+            if body["done_by"] not in ("check", "owner", "agent"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
             r = s.rows[body["key"]]; r.update(status=body["status"], done_by=body["done_by"]); return 200, {"ok": True}
         if p == "/todos": return 200, {"todos": [r for r in s.rows.values() if "all" in url or "full" in url or r["status"] == "open"]}
         if p == "/notices": return 200, {"notices": s.notices}
@@ -173,11 +208,20 @@ assert T.tick(now=NOW + 60, send=sent.append, ctx=ctx(G), c=C) is False and sent
 rt = T.build("infra", "o/i", 3303, "לכבות את דף השאלות", "x", "ask-page-off"); T.push(C, rt); sent.clear()
 assert T.run_check("ask-page-off", "o/i", ctx(G)) is True
 T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C)
-assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "retired" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
+assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "agent" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
 assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no longer makes the card"
+# #3967: the DIAG_KEY secret step is retired: the open card passes with no secret set, and the seed no longer makes it
+assert T.run_check("secret:DIAG_KEY", "o/a", ctx()) is True and "secret:DIAG_KEY" in T.RETIRED
+assert "diag-key-actions-secret" not in REAL_SEED.read_text(encoding="utf-8")
 # a new item after the first pass raises ONE count ping
 T.push(C, T.build("data", "o/d", 4, "ארבע", "", "")); sent.clear()
 T.tick(now=NOW + 180, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ מחכה לך (3)"], sent
+# #3726: the tick saves the open list (key, kind, title, when it was made) for the needs-you tile; an old or missing list is None = unknown, never []
+snap = T.open_snapshot(NOW + 180)
+assert snap is not None and sorted(x["title"] for x in snap) == sorted(r["title_he"] for r in fk.rows.values() if r["status"] == "open"), snap
+assert all(set(x) == {"key", "kind", "title", "at"} and x["kind"] == "step" for x in snap), snap
+assert T.open_snapshot(NOW + 180 + 1201) is None, "a list older than 20 min is unknown"
+_st0 = T._st(); T._save({}); assert T.open_snapshot(NOW + 180) is None, "no list saved = unknown"; T._save(_st0)
 # a tapped item whose check still fails says what is missing
 fk.rows[b["key"]]["tap_at"] = NOW * 1000; sent.clear()
 T.tick(now=NOW + 240, send=sent.append, ctx=ctx({"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": []})}), c=C)
@@ -254,11 +298,33 @@ try:
 finally:
     os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
 
+# ---- a to-do the owner did goes away by itself: the new checks, the seed reaching an open card, the chat's "done" ----
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": True})})) is True
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": False})})) is False
+assert T.run_check("repo-frozen:old", "o/i", ctx()) is None
+og = Path(tempfile.mkdtemp(prefix="og-")); subprocess.run(["git", "init", "-q"], cwd=og, check=True)
+octx = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={}, main=og)
+assert T.run_check("origin:new-repo", "o/i", octx) is None, "no origin yet: unknown"
+subprocess.run(["git", "remote", "add", "origin", "https://example.invalid/o/old-repo.git"], cwd=og, check=True)
+assert T.run_check("origin:new-repo", "o/i", octx) is False
+subprocess.run(["git", "remote", "set-url", "origin", "git@example.invalid:o/new-repo.git"], cwd=og, check=True)
+assert T.run_check("origin:new-repo", "o/i", octx) is True
+import io, contextlib, credit_review as CR
+fk.rows.clear(); it = T.build("infra", "o/i", 3447, "סבב הקרדיט נעצר", "x", "", "step", "credit-stop-credit"); T.push(C, it)
+assert T.close(C, it, "credit_review") and fk.rows[it["key"]]["status"] == "done", "the credit card closes when the round runs again"
+T.push(C, T.build("infra", "o/i", 1, "להדביק", "x", "", "step", "paste-it")); k = T.make_key("infra", "o/i", "paste-it")
+_conf = CM.conf; CM.conf = lambda: C
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    assert T.main(["done", "no-such"]) == 1 and T.main(["done", "paste-it"]) == 0
+CM.conf = _conf
+assert fk.rows[k]["status"] == "done" and fk.rows[k]["done_by"] == "owner"
+T._save({})
+
 T.SEED = REAL_SEED
 # ---- seed: idempotent; already-done items are seeded as done ----
 fk.rows.clear(); T._save({})
 cfg2 = {"projects": {"game": {"repos": ["o/g"]}, "data": {"repos": ["o/d"]}, "infra": {"repos": ["o/i"]}}}
-allok = lambda p: (0, {"secrets": [{"name": n} for n in ("PRIVATE_NAMES",)], "repository_selection": "all", "id": 1, "expires_at": "2099-01-01T00:00:00Z",
+allok = lambda p: (0, {"secrets": [{"name": n} for n in ("PRIVATE_NAMES",)], "repository_selection": "all", "id": 1, "allow_auto_merge": True, "expires_at": "2099-01-01T00:00:00Z",
                        "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}})
 x = T.Ctx(gh=lambda p: allok(p), cf=lambda p: (1, None), now=NOW, cfg={})
 T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
@@ -269,6 +335,10 @@ assert len(fk.rows) == total
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+# ---- #3972: an OPEN card whose seed text changed gets the new text; a done one is left alone ----
+_open = next(r for r in fk.rows.values() if r["status"] == "open"); _done = next(r for r in fk.rows.values() if r["status"] == "done")
+_want = list(_open["steps_he"]); _open["steps_he"] = ["old step"]; _done["steps_he"] = ["old done step"]
+assert T.seed(C, x)["failed"] == 0 and _open["steps_he"] == _want and _done["steps_he"] == ["old done step"], (_open, _done)
 # ---- #1586: console-push-keys: the secret only skips the ask (no auto-close, the owner confirms the live phone notification) ----
 pk = [x for x in json.loads(T.SEED.read_text(encoding="utf-8")) if x["slug"] == "console-push-keys"][0]
 assert pk["check"] == "" and pk["skip_if"] == "pages-secret:VAPID_PRIVATE_KEY" and len(pk["steps_he"]) == 3 and "python3" not in pk["steps_he"][0]
@@ -291,9 +361,10 @@ for code, word in ((403, "403"), (0, "network")):
     assert rc != 0 and out.getvalue() == "" and word in err.getvalue() and len(err.getvalue().strip().splitlines()) == 1, (code, rc, out.getvalue(), err.getvalue())
 # ---- #2469: the merge-OK cards come as ONE batched list at fixed Israel hours (the gate itself is untouched) ----
 import datetime as _dt
-qtxt = lambda n, t: f"אישור מיזוג: PR #{n} - {t}. בדיקה עצמאית: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/o/r/pull/{n}\nmerge-ok PR #{n} head {'a' * 40}"
+qtxt = lambda n, t: f"אישור מיזוג: PR #{n} - {t}. סקירת הקוד: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/o/r/pull/{n}\nmerge-ok PR #{n} head {'a' * 40}"
 cards = T.merge_ok_cards([{"text": qtxt(7, "Fix the menu"), "at": 1}, {"text": "other question"}, {"text": qtxt(9, "New map")}])
 assert [(c["pr"], c["title"]) for c in cards] == [(7, "Fix the menu"), (9, "New map")], cards
+assert [c["pr"] for c in T.merge_ok_cards([{"text": qtxt(5, "Old card").replace("סקירת הקוד", "בדיקה עצמאית")}])] == [5], "#3500: a card posted with the old wording is still listed"
 lt = T.merge_ok_list_text(cards)
 assert "PR #7" in lt and "Fix the menu" in lt and "PR #9" in lt and lt.count("\n") == 2, lt        # every card names its PR, one line each
 assert T.merge_ok_list_text([]) == ""

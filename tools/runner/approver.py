@@ -146,8 +146,19 @@ def file_list(raw, changed_files):
 # The no-card rule (merge_rules.auto_merge_refusal) never merges these on a review alone: `approver_first` makes the approver's approval of the exact head a must.
 CONSOLE_FILE = "tools/console/console_part.js"
 REGISTRY_FILE = "tools/owner_scripts/registry.json"
+# #3596 kind 4 'approval-tightening' (owner, 11 Dec 2026): of the merge system only a change that LOOSENS a gate stays the owner's card. Tightening, tests, alarms and docs go to the
+# approver first. The floor reads the patch: a removed line with a gate word (refusal, check, gate, owner, label, trust, answer, verdict ...) that is not re-added, or an added bypass
+# (merge call, --admin, --no-verify, auto-merge, skip-ci, `or True`, an 'approved' / 'OPEN' literal, an answer-forging call, force) = loosening = the owner. trust.py, ghauth.py, runner.py,
+# config.toml, guards.py, CLAUDE.md and hooks are never narrowed (identity, the gate itself, settings): `needs_owner` keeps them.
+TIGHT_CODE = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py")
+TIGHT_TESTS = ("tools/runner/test_approver.py", "tools/runner/test_merge_ok.py")
+RE_GATE_GONE = re.compile(r"refus|reject|require|must|block|deny|forbid|check|gate|trust|verif|valid|assert|raise|owner|label|login|answer|\bOK\b|approv|verdict|green|\bPASS\b|\bOPEN\b|\bsha\b|\bhead\b|review|\btest|limit|guard|unsafe|stale|expire", re.I)
+RE_LOOSE_ADDED = re.compile(r"\bTrue\b|\bFalse\b|\bor\b|\bcontinue\b|\bpass\b|\bbreak\b|\bexcept\b|\belse\b|\bwhile\b|\bglobal\b|\bexec\b|\beval\b|\breturn\s+(True|False|None)\b")      # on a line without its string literals
+RE_EARLY_RET = re.compile(r"\breturn(\s+(\"\"|''|True|False|None|0|1|\[\]|\{\}|\(\)))?\s*(#.*)?$")      # on the raw line: a bare or empty/true/false return is an early-out of a refusal
+def _no_str(x): return re.sub(r"\"[^\"]*\"|'[^']*'", "''", x).strip()      # an added line without its string literals; a bare `return ''` stays `return ''` and is caught below
+RE_BYPASS_ADDED = re.compile(r"\bgh\b.{0,40}\bmerge|--admin|--no-verify|auto.?merge|skip.?ci|bypass|\bor\s+True\b|\bapproved\b|['\"]OPEN['\"]|-X['\s,]*PUT|/merge\b|post_app|owner.?answer|\bforce|--no-gpg|\bdelete\b|rmtree|os\.remove|\bunlink\b", re.I)
 RE_KIND_OWNER = re.compile(r'"kind"\s*:\s*"owner-only"')
-KIND_HE = {"protected-neutral": "קובץ מוגן בלי שינוי באישורים", "slack-notify": "כלי סלאק והתראות", "owner-scripts": "סקריפטים של הבעלים",
+KIND_HE = {"approval-tightening": "מנגנון המיזוג: חיזוק, בדיקות או התראות", "protected-neutral": "קובץ מוגן בלי שינוי באישורים", "slack-notify": "כלי סלאק והתראות", "owner-scripts": "סקריפטים של הבעלים",
            "privacy": "קבצי הפרטיות של הילד", "working-rules": "כללי העבודה", "stable-release": "גרסה יציבה", "hardware": "חומרה", "outward-sends": "שליחה החוצה", "cutover": "המעבר לשלושה מאגרים"}
 KIND_RULES = {
     "protected-neutral": ("KIND protected-neutral: this PR touches the shared console file, which the owner protected as a whole. The owner allowed you to approve it ONLY if the change "
@@ -159,6 +170,10 @@ KIND_RULES = {
                       "refuses unknown flags with exit 2, backs up first and says how to undo, and nothing makes a script agent-run that was owner-only, or touches money, secrets, privacy, "
                       "irreversible deletes, force pushes, CLAUDE.md or settings. If unsure, REJECT."),
 }
+KIND_RULES["approval-tightening"] = ("KIND approval-tightening: this PR changes the merge system (merge guard, merge-OK, approver, owner questions, answer recording, console mirror) or its tests. The owner allowed you to approve ONLY if it "
+                                    "does not LOOSEN a gate: every refusal, check, review / CI / test requirement, owner-answer requirement, head binding and trust check still holds in every case (also through helper functions, "
+                                    "defaults and exceptions), no new way merges without the owner's recorded OK or the approver's APPROVE of the exact head, and nothing writes an answer or approval on the owner's behalf. "
+                                    "Adding checks, refusals, alarms, logs, tests and docs is fine. Read every changed line and the callers. If you cannot show it only tightens, REJECT.")
 KIND_RULES.update({     # #3295: the kinds that moved from the owner's card to the approver (decided by path; the approver judges the real change)
     "privacy": "KIND privacy: this PR touches files about the kid's privacy or play data. The owner allowed you to approve ONLY if the change keeps every redaction, scrub and guard, sends no play data or answers anywhere (GitHub, a log, an external service), and writes the kid's name nowhere. If unsure, REJECT.",
     "working-rules": "KIND working-rules: this PR changes FLOW.md. The owner allowed you to approve ONLY if it does not loosen any check, review, test, approval or merge rule, and does not let an agent approve or merge for the owner. If unsure, REJECT.",
@@ -200,6 +215,11 @@ def _new_only(add, rem):
     seen = {re.sub(r"\s+", "", x) for x in rem}
     return [x for x in add if re.sub(r"\s+", "", x) not in seen]
 
+def _is_comment(p, x):
+    """#3771: True only for a clear comment line; _comment_split None (unclear, e.g. a quote before a trailing '#') counts as code (strict side)."""
+    r = _comment_split(p, x)
+    return r is not None and r[0] == "comment"
+
 def _kind_of(f, patch):
     """One file row + its patch -> 'protected-neutral' | 'slack-notify' | 'owner-scripts' | '' (stays with the old rule)."""
     import owner_areas
@@ -207,6 +227,14 @@ def _kind_of(f, patch):
     p, st, ch = _p(f["path"]), f.get("status"), _changed(patch)
     if ch is None or st not in (None, "modified", "changed", "added"): return ""
     add, rem, ctx = ch
+    if p in TIGHT_CODE + TIGHT_TESTS:      # #3596: a plain modification only (a new, deleted or renamed file stays the owner's)
+        if st not in (None, "modified", "changed") or any(_secret_like(x) for x in add): return ""
+        gone = [x for x in rem if x.strip() and not _is_comment(p, x)]       # a removed or modified line of code (a moved or re-worded one too)
+        if p in TIGHT_TESTS: return "" if any("assert" in x for x in gone) else "approval-tightening"      # a removed assertion makes a test weaker
+        # merge system code: ONLY purely added lines (strict, review of #3596): editing an existing line (a threshold, a return value, a condition) can loosen a gate whatever the words
+        # on it; an added line must carry no bypass and no early-out (`return ''`, `return True`, `or True`, `continue`, `pass`, `break`, `except`) outside its string literals.
+        if gone or any(RE_BYPASS_ADDED.search(x) or RE_EARLY_RET.search(x.strip()) or RE_LOOSE_ADDED.search(_no_str(x)) for x in add if not _is_comment(p, x)): return ""
+        return "approval-tightening"
     if p == CONSOLE_FILE:
         if st == "added" or any(WORDS_APPROVAL.search(x) for x in add + rem + ctx): return ""
         return "" if any(RE_JS_NET.search(x) for x in _new_only(add, rem)) else "protected-neutral"
@@ -280,7 +308,7 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
         if not p: return "unreadable file list"
         for q in (p, _p(f.get("previous") if isinstance(f, dict) else "")):     # a rename: the old path counts too
             if not q: continue
-            if approval_path(q) and kinds.get(q) != "protected-neutral": return f"changes the approval rules ({q})"
+            if approval_path(q) and kinds.get(q) not in ("protected-neutral", "approval-tightening"): return f"changes the approval rules ({q})"
             if keep_word_path(q, narrow) and not (narrow and comment_only_file(f, patches)): return f"touches secrets, keys, logins or money ({q})"
         if isinstance(f, dict) and f.get("status") in ("removed", "deleted") and not p.endswith(".md") and "/tests/" not in p and not p.startswith("tests/"):
             return f"deletes a file ({p})"
@@ -311,7 +339,9 @@ def approval_state(pr, head, comments, code, trusted=lambda c: True):
     if c is None: return "none"
     m = [m for m in RE_APPROVE.finditer(c.get("body") or "") if m[1] == str(pr) and m[2] == head and m[4] == code]
     if len(m) != 1: return "none"
-    return "approved" if m[0][3] == "APPROVE" else "rejected"
+    if m[0][3] == "APPROVE": return "approved"
+    import severity     # #3675: one rubric: a REJECT stands only on a failed check (Acceptance, tests, blockers) or a NEW level 1 finding with evidence; levels 2-5 never reject
+    return "approved" if severity.approver_decision(c.get("body") or "")[0] == "approve" else "rejected"
 
 def allowed(pr, head, files, labels, patches, comments, code, trusted=lambda c: True):
     """Pure: True only when no owner reason exists AND the approver run the runner started approved exactly this head."""
@@ -326,14 +356,20 @@ def prompt(n, pr, head, repo, code, rules="", kind=""):      # kind = one kind o
             "nothing else, is it safe to go live, are the tests real? You approve ONLY head " + head + ". If anything is unclear or risky, REJECT. Never approve a change to the approval rules, "
             "secrets, keys, logins, money or a workflow's permissions (the runner refuses those anyway), nor anything that deletes data, branches, issues or other things "
             "that cannot be brought back (D1/KV rows, repos, releases). Post ONE PR comment: two short plain sentences in Hebrew for the owner (a parent, not a programmer: "
-            "no code words, no file names) saying what changes for him or the game, then on its own line exactly "
+            "no code words, no file names) saying what changes for him or the game (if you REJECT, the FIRST sentence is the reason, in plain words), then on its own line exactly "
             f"`approver PR #{pr} head {head} APPROVE {code}` or `approver PR #{pr} head {head} REJECT {code}`. The code {code} is secret until that comment: "
-            "write it nowhere else. Never write 'approved' on the owner's behalf in any other form. " + "".join(KIND_RULES.get(k, "") + " " for k in ([kind] if isinstance(kind, str) else kind or []) if k) + rules).strip()
+            "write it nowhere else. Never write 'approved' on the owner's behalf in any other form. " + __import__("severity").APPROVER_RULES + " " + "".join(KIND_RULES.get(k, "") + " " for k in ([kind] if isinstance(kind, str) else kind or []) if k) + rules).strip()
 
 def plain_words(c):
     """Pure: the approver's plain sentences for the owner = its comment without the approver line, on one line, at most 300 chars."""
     t = RE_APPROVE.sub("", (c or {}).get("body") or "")
     return re.sub(r"\s+", " ", t).strip()[:300]
+
+def reason_sentence(c):
+    """Pure (#3500): the approver's reason for the owner = the FIRST plain sentence of its comment (the prompt asks a REJECT to begin with the reason), without a closing dot, at most 160 chars; '' when it wrote none."""
+    t = plain_words(c)
+    m = re.match(r"(.+?[.!?])(?:\s|$)", t)
+    return (m[1] if m else t).strip().rstrip(".!?").strip()[:160]
 
 def notice_text(pr, c, kind=""):
     """Pure: ONE console notice for the owner after an approved PR merged (also listed in the Sunday round as an overridable decision).

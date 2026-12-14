@@ -156,19 +156,24 @@ def replace_section(text, heading, body):
     end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
     return "".join(lines[:start]) + new + ("\n" + "".join(lines[end:]) if end < len(lines) else "")
 
-CUT_MARK = "[cut: over cap]"
+STANDING = "Do first:"   # #3800: the section's standing duties; a line starting so is never replaced or cut by the nightly handoff
 
 def fit_section(text, heading, body, cap):
-    """#2884 pure: replace_section, but when the file would pass `cap` characters, cut only the body: whole sentences + CUT_MARK."""
-    out = replace_section(text, heading, body)
-    if len(out) <= cap: return out
-    body = body.strip()
-    room = cap - len(replace_section(text, heading, "")) - len(CUT_MARK) - 2
-    cut = body[:max(room, 0)]
-    ends = [m.end() for m in re.finditer(r"[.!?](?=\s|$)", cut)]
-    cut = body[:ends[-1]] if ends else ""
-    out = replace_section(text, heading, (cut + " " + CUT_MARK).strip())
-    return out if len(out) <= cap else replace_section(text, heading, CUT_MARK)
+    """#3800 pure -> (new text, left_out). Keeps the standing lines ('Do first:') of the old section; only the day's items
+    (the body, without any 'Do first:' line) are added after them. Too long for `cap`: they are left out whole and returned
+    as left_out (the caller names them in the retro issue). A standing line is never cut, a day's item never half-cut."""
+    lines = (text or "").splitlines()
+    start = next((i for i, l in enumerate(lines) if l.rstrip() == heading), None)
+    sec = []
+    if start is not None:
+        for l in lines[start + 1:]:
+            if l.startswith("## "): break
+            sec.append(l)
+    standing = "\n".join(l for l in sec if l.startswith(STANDING)).strip()
+    day = "\n".join(l for l in (body or "").strip().splitlines() if not l.startswith(STANDING)).strip()
+    new = replace_section(text, heading, "\n".join(x for x in (standing, day) if x))
+    if len(new) <= cap: return new, ""
+    return replace_section(text, heading, standing), day
 
 def retro_due(now_struct, hour, last_day):
     """Pure: once per day, at or after retro_hour; hour 0 = off."""
@@ -329,13 +334,17 @@ ORCH_HEADROOM = 300   # #3516: a PR merged beside the handoff must not push the 
 def ORCH_CAP():
     import startup; return dict(startup.CAPS["orchestrator"])["ORCHESTRATOR.md"] - ORCH_HEADROOM      # #2884: the cap lives only in startup.py
 
-def orchestrator_handoff_pr(text, date, log):
+def orchestrator_handoff_pr(text, date, log, retro_url=None):
     """ORCHESTRATOR.md handoff section through a PR (GitHub REST, no local checkout touched, never a direct push to main)."""
     api, branch = f"repos/{R.REPO}", f"nightly/handoff-{date}"
     rc, out = gh("api", f"{api}/contents/ORCHESTRATOR.md?ref={R.BRANCH}")
     if rc: log(f"handoff: could not read ORCHESTRATOR.md: {out[:120]}"); return None
     f = json.loads(out); old = base64.b64decode(f["content"]).decode("utf-8")
-    new = fit_section(old, ORCH_HEADING, text, ORCH_CAP())
+    new, left = fit_section(old, ORCH_HEADING, text, ORCH_CAP())
+    if left:    # #3800: name what did not fit in the retro issue
+        log("handoff: day's items left out (over cap)")
+        n = re.search(r"/issues/(\d+)", retro_url or "")
+        if n: gh("issue", "comment", n.group(1), "--repo", R.REPO, "--body", "Handoff: these items did not fit ORCHESTRATOR.md and were left out:\n\n" + left)
     if new == old: log("handoff: ORCHESTRATOR.md unchanged"); return None
     rc, out = gh("api", f"{api}/git/ref/heads/{R.BRANCH}")
     if rc: log(f"handoff: no {R.BRANCH} sha: {out[:120]}"); return None
@@ -388,7 +397,7 @@ def run_once(tell=print, log=print, now=None):
     url = open_retro_issue(props, date, log) if props else None
     if not props: log("retro: no proposals with evidence today")
     if insp: write_inspector_handoff(insp, log)
-    pr = orchestrator_handoff_pr(orch, date, log) if orch else None
+    pr = orchestrator_handoff_pr(orch, date, log, url) if orch else None
     tell(f"NIGHTLY RETRO {date}: {len(props)} proposal(s)" + (f" in {url}" if url else "") + (f"; handoff PR {pr}" if pr else "")
          + ". Turn the accepted ones into tickets.")
     usage_tell(tell)
@@ -449,7 +458,7 @@ def cloud_retro(tell, log, hour, now):
         try: gh("issue", "comment", str(found["number"]), "--body", adoption_comment(adoption_now(start)[0]))
         except Exception as e: log(f"retro: adoption comment failed: {e!r}")
     if insp: write_inspector_handoff(insp, log)
-    pr = orchestrator_handoff_pr(orch, date, log) if orch else None
+    pr = orchestrator_handoff_pr(orch, date, log, found.get("url")) if orch else None
     tell(f"NIGHTLY RETRO {date} (cloud task): {len(props)} proposal(s) in {found.get('url') or '#' + str(found.get('number'))}"
          + (f"; handoff PR {pr}" if pr else "") + ". Turn the accepted ones into tickets.")
     usage_tell(tell)
@@ -516,6 +525,16 @@ def game_line(prs, now):
     pct = lambda g, t: f"{round(100 * g / t)}%" if t else "-"
     alarm = bool(t1) and 100 * g1 < GAME_ALARM_PCT * t1
     return f"GAME: {g1} of {t1} merged PRs in 24 h were game ({pct(g1, t1)}) \u00b7 7d: {pct(g7, t7)}" + (" ALARM" if alarm else "")
+
+def starts_line(events, now, limit=None):
+    """#3766 (owner 12 Dec): `STARTS 7d (#3766): game g, factory f (p% factory, limit 40%)`, ALARM when factory is over the limit (the runner's hard cap keeps it under;
+    an ALARM means the cap leaks). Same count as runner.side_counts (first starts, owner orders / express / P0 not counted). Pure."""
+    c = R.side_counts(events, now)
+    g, f = c["game"], c["infra"]
+    limit = R.FACTORY_MAX if limit is None else limit
+    if not g + f: return "STARTS 7d (#3766): no counted starts yet"
+    pct = round(100 * f / (g + f))
+    return f"STARTS 7d (#3766): game {g}, factory {f} ({pct}% factory, limit {limit:g}%)" + (" ALARM" if 100 * f > limit * (g + f) else "")
 
 def merged_prs(now=None):
     """Merged PRs of the last 7 days from every repo of the registry (GAME and INFRA, one query per distinct repo); None when GitHub is unreadable."""
@@ -608,6 +627,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
             try: import owner_push; owner_push.send(gl + " (#849)", silent=True)
             except Exception: pass
     try:
+        import stats; text += "\n" + starts_line(stats.read_events(R.RUNS / "stats.jsonl"), now)      # #3766: game vs factory starts, the weekly check of the 40% cap
+    except Exception as e: text += f"\nSTARTS: unavailable ({e!r})"
+    try:
         import scoreboard; text += "\n" + scoreboard.line_now(now)      # #3334: the one SCOREBOARD line
     except Exception as e: text += "\nSCOREBOARD: unknown"
     ml = merged_list_now(now) if prs is None else merged_list_now(now, prs)      # #1910
@@ -634,7 +656,7 @@ def batch_tick(send, log, issues=None, now=None):
     if issues is None:
         if now - _batch_chk["at"] < BATCH_CHECK_MIN * 60: return None
         _batch_chk["at"] = now
-        rc, out = gh("issue", "list", "--state", "open", "--limit", "300", "--json", "number,title,labels,body")
+        rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,labels,body")
         if rc: return None
         issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     st = load_state()

@@ -30,6 +30,13 @@ def conf():
     except (OSError, ValueError): return None
     return c if c.get("url") and c.get("push_key") else None
 
+def old_conf(c):
+    """#3730: after the owner script moved the console to its own site, console.json keeps the old site as old_url / old_read_key / old_push_key. The owner's phone page,
+    chat connector and notifications may still be on the old site until he moves over, so answers given there are still relayed (read-only pull, see pull()) until the
+    old site is removed (a later task: then console.json loses the old_* fields and this goes quiet). -> a conf for the old site, or None."""
+    if not (c and c.get("old_url") and c.get("old_read_key")) or c["old_url"].rstrip("/") == (c.get("url") or "").rstrip("/"): return None
+    return {"url": c["old_url"], "read_key": c["old_read_key"], "push_key": c.get("old_push_key") or "", "old": True}
+
 def _load():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
@@ -60,14 +67,40 @@ def _ms(iso):
     try: return int(datetime.fromisoformat((iso or "").replace("Z", "+00:00")).timestamp() * 1000)
     except ValueError: return None
 
+_TP = [None, ("", {})]      # #3734 (key of the GitHub cache read, its (default project, {issue: project}) map)
+
+def board():
+    """#3734 the factory board's module (tools/herdr/factory-board/board.py): the ONE place that finds it (console_now's builder, the journal and the question rows all use it)."""
+    d = str(Path(__file__).resolve().parents[1] / "herdr" / "factory-board")
+    if d not in __import__("sys").path: __import__("sys").path.insert(0, d)
+    import board as B
+    return B
+
+def task_projects(runs=None):
+    """#3734 -> (default project name, {issue number: project name}) from the local GitHub cache and the registry, read again only when the cache file or the registry changes. ('', {}) when the board cannot be read."""
+    runs = Path(runs or R.RUNS)
+    try:
+        f = runs / "gh_cache.json"; key = (str(runs), f.stat().st_mtime if f.exists() else 0, str(os.environ.get("PROJECTS_TOML")))
+        if _TP[0] != key: _TP[0], _TP[1] = key, board().task_projects(runs)
+        return _TP[1]
+    except Exception: return "", {}
+
+def _issue_project(n, project, repo):
+    """#3734 a question or notice of the main repo says the registry project of its issue (the game side or the default; no issue = the default), from the local GitHub cache: the console's
+    project switcher needs the real project, not the one console name every row used to carry. A row of another console project (another repo) keeps its own name."""
+    if repo not in (None, R.REPO): return project
+    dflt, tm = task_projects()
+    return (tm.get(n, dflt) if n else dflt) or project
+
 def question_payload(q, project, repo=None, base=None):
     """The console row of one open question (the shape of POST /api/console/question).
     #3035: `base` = the console address of the local config (never in the repo): a merge card then carries the link that opens exactly that card."""
     text, opts, _ = QW.headline(q)
     rec = next((re.sub(r"\s*[(\[]?(מומלץ|recommended)[)\]]?\s*", " ", o, flags=re.I).strip() for o in opts if re.search(r"מומלץ|recommended", o, re.I)), None)
     n = QW.issue_no(q)
+    if QW.is_merge_ok(q): opts = [__import__("merge_ok").plain_option(o) for o in opts]      # #3500: the console answer is the option's own text ('מאשר מיזוג' / 'לא עכשיו'), the star shows the recommended one
     text, opts = SC.scrub(text or q.get("text") or ""), [SC.scrub(o) for o in opts]     # #971: nothing reaches D1 unscrubbed
-    p = {"repo": repo or R.REPO, "project": project, "key": q["key"], "text_he": text, "options": opts,
+    p = {"repo": repo or R.REPO, "project": _issue_project(n, project, repo), "key": q["key"], "text_he": text, "options": opts,
          "gates": [g for g in q.get("gates", [])], "recommended": rec, "asked_at": _ms(q.get("at"))}
     if n: p["issue"] = n
     import owner_why as OW                                # #3399: why / why-you / keep / what it blocks, scrubbed; a merge card reads them from its own text; an old card sends none
@@ -90,7 +123,7 @@ def merge_ref(text):
 
 def notice_payload(q, project, repo=None):
     n = QW.issue_no(q)
-    p = {"repo": repo or R.REPO, "project": project, "text_he": SC.scrub(q.get("text") or "")}
+    p = {"repo": repo or R.REPO, "project": _issue_project(n, project, repo), "text_he": SC.scrub(q.get("text") or "")}   # #3734 a notice sits under its issue's registry project, like a question
     if n: p["issue"] = n
     return p
 
@@ -125,6 +158,20 @@ def shown(qs, st):
     """#3425: the cards push() really mirrored (not the round questions it held back, #1079)."""
     return [q for q in qs if q["key"] not in set(st.get("held", []))]
 
+LISTED_FRESH_S = 1200      # #3726: the saved list is current for 20 min (the watchdog loop can take 10 min); an older one is unknown
+
+def listed_of(qs, st):
+    """#3726: the cards the console's Needs-you list really shows = the open questions push() mirrored: no notes, no round questions it held back."""
+    return [q for q in shown(qs, st) if not QW.is_note(q)]
+
+def listed_snapshot(now, st=None):
+    """#3726: the console's own list as the last good mirror pass saw it -> the slim cards (modcache.qs_of), or None (unknown) when there is none, it is older than LISTED_FRESH_S,
+    or the pass failed on a project (a partial list is never a short count)."""
+    st = _load() if st is None else st
+    l, at = st.get("listed"), st.get("listed_at")
+    if not isinstance(l, list) or not isinstance(at, (int, float)) or now - at > LISTED_FRESH_S: return None
+    return l
+
 def post_receipt(c, repo, key, state, detail):
     """#2869: the receipt of a merge card on the console (push key): state merged | refused, detail one short Hebrew line. -> True when the console has it."""
     code, _ = http("POST", c["url"].rstrip("/") + "/api/console/merge-receipt", c["push_key"], {"repo": repo, "key": key, "state": state, "detail": SC.scrub(detail)[:200]})
@@ -150,7 +197,7 @@ def merge_card_answer(c, st, r, mk, opens):
     if k not in opens.get(repo, ()): return True        # answered another way already: no second record
     res = QW.answer(k, ans, via=r["via"], **({} if repo == R.REPO else {"repo": repo}))
     if res.get("question_back"): return False
-    if ans == MOK.OK: st.setdefault("receipts", {})[f"{repo}|{k}"] = {"repo": repo, "key": k, "pr": mk["pr"], "head": mk["head"], "prrepo": mk["prrepo"], "at": time.time()}
+    if ans == MOK.OK: st.setdefault("receipts", {})[f"{repo}|{k}"] = {"repo": repo, "key": k, "pr": mk["pr"], "head": mk["head"], "prrepo": mk["prrepo"], "at": time.time(), **({"old": True} if c.get("old") else {})}   # #3730: a tap on the old site gets its receipt on the old site
     log(f"merge card {repo}|{k}: answer from the console accepted ({ans})"); return True
 
 def receipts(c, st):
@@ -162,11 +209,20 @@ def receipts(c, st):
         if time.time() - e.get("at", 0) > 86400: rec.pop(dk); continue
         out = MOK.receipt_for(MOK.OK, pr_now(e["prrepo"], e["pr"]), e["head"])
         if not out: continue
-        if post_receipt(c, e["repo"], e["key"], *out): rec.pop(dk); log(f"merge card {dk}: receipt {out[0]}")
-        else: failed = True
+        site = old_conf(c) if e.get("old") else c                         # #3730: a tap given on the old site gets its receipt there
+        if not site or not site.get("push_key"): rec.pop(dk); continue    # the old site is gone (or no key kept): nothing to receipt
+        if post_receipt(site, e["repo"], e["key"], *out): rec.pop(dk); log(f"merge card {dk}: receipt {out[0]}")
+        elif not e.get("old"): failed = True                              # the old site never trips the sync alarm
     return failed
 
-def pull(opens, c, st):
+def tap_hard_stop(key, via, answer=""):
+    """#3553 the owner answered this card on his console (page or Claude chat card): tell the Slack bridge, which counts it as the owner's tap of a hard-stop approval
+    registered for the card (dot_approve.owner_tap; no registration = dropped, nothing happens). Never raises."""
+    try:
+        import slack_io; slack_io.queue_as({"op": "approval_owner_tap", "key": key, "via": via, "answer": str(answer or "")[:300]}, "inspector")
+    except Exception as e: log(f"owner tap not queued for {key}: {type(e).__name__}")
+
+def pull_site(opens, c, st):
     """console_answers = true: each answered D1 row of a configured repo whose question is still open there -> qwin.answer once
     (on the question's own repo). `opens` = {repo: {open question keys}}. A question already answered another way is no longer open
     (its record exists): no second record. #2869: a merge card goes through merge_card_answer first. -> failed?"""
@@ -189,9 +245,22 @@ def pull(opens, c, st):
         res = QW.answer(k, r["answer"], via=via, **({} if repo == R.REPO else {"repo": repo}))
         if not res.get("question_back"):                   # a question back is no answer: it stays open
             done.add(dk)
+            if repo == R.REPO: tap_hard_stop(k, via, r["answer"])      # the words go with it: only a plain yes is a tap
             import owner_round as ORD; ORD.answered(k, time.time())      # #1079: a judgment answer uses up its minutes of the weekly cap
         log(f"answer for {k} pulled from the console (via {via})")
     st["pulled"] = sorted(done)[-500:]
+    return failed
+
+def pull(opens, c, st):
+    """The answers of the console's own site (see pull_site) and, #3730, of the OLD site while console.json still names it (old_conf): an answer the owner gave there before he moved
+    his phone page over is relayed all the same. The old site is read-only here and never counts as a failure (it goes away in a later task): an unreadable one is logged and
+    retried next tick. -> failed? (only the own site's read counts)"""
+    failed = pull_site(opens, c, st)
+    co = old_conf(c)
+    if co:
+        try:
+            if pull_site(opens, co, st): log("the old console site could not be read for answers; retried next tick")
+        except Exception as e: log(f"old console site pull failed: {type(e).__name__}: {e}")
     return failed
 
 def pr_now(repo, n):
@@ -266,6 +335,7 @@ def tick(now=None, answers=None):
     try:
         SC.require()                            # #876: no names list, nothing is sent
         failed, opens = False, {}
+        listed = []                                          # #3726: the console's list over every console project
         for project, repo in OQ.console_projects(c).items():      # #977: every console project, each with its own repo's questions
             with OQ.in_repo(repo): qs = OQ.open_list()
             if qs is None: failed = True; continue
@@ -277,6 +347,9 @@ def tick(now=None, answers=None):
             try: import card_push; card_push.tick(shown(qs, sub), sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
             except Exception as e: log(f"card push failed: {type(e).__name__}: {e}")
             opens[repo] = {q["key"] for q in qs if not QW.is_note(q)}
+            listed += listed_of(qs, sub)
+        if not failed:
+            import modcache; st["listed"], st["listed_at"] = modcache.qs_of(listed), now    # #3726: only a complete pass saves the list (the needs-you tile counts it)
         if not failed: failed = close_gone(opens, c, st)       # #1619: D1 never keeps a question that is closed locally
         if (R.CFG.get("console_answers", False) if answers is None else answers) and not failed:
             failed = pull(opens, c, st)

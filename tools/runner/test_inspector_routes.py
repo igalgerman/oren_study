@@ -19,7 +19,7 @@ try:
     assert sent == [("send", "orchestrator", "rep")], sent                               # usage_review.py report
 finally: R.hc = _hc
 assert not hasattr(R, "tell_all"), "runner.tell_all must be removed (#3356)"
-assert "hc send orchestrator" in R.REPORT and "hc send inspector" not in R.REPORT and "inspector message" not in R.PRIVACY0, "REPORT prompt text"
+assert "msg.py send orchestrator" in R.REPORT and "hc send" not in R.REPORT and "inspector message" not in R.PRIVACY0, "REPORT prompt text"
 wd = (HERE / "watchdog.py").read_text(encoding="utf-8")
 assert re.search(r'MI\.tick\(c, now, st, lambda t: alarm\("MISSION"', wd) and '_send_to("inspector"' not in wd, "mission lines go through alerts.py (orchestrator)"
 # owner_q late alarm, control_health and handoff are covered in test_owner_q.py, test_control_health.py, test_handoff_auto.py
@@ -31,7 +31,7 @@ ALLOWED = {
     "alerts.py": None,                 # checked by line text below
     "recover.py": 1,                   # REFRESH FAILED (not in #3356)
     "slack_bridge.py": None, "slack_io.py": None, "slack_accept.py": None, "slack_e2e.py": None, "tiers.py": None,   # the owner's Slack text and approvals
-    "dot_approve.py": None, "dot_digest.py": None, "dot_exec.py": None, "dot_factory.py": None, "dot_inbox.py": None,
+    "dot_approve.py": None, "dot_digest.py": None, "dot_do.py": None, "dot_exec.py": None, "dot_factory.py": None, "dot_inbox.py": None,
     "dot_latency.py": None, "dot_ops.py": None, "dot_protocol.py": None,                                           # Dot routes, #3321
 }
 ALERTS_OK = ('(inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text)', '(inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text + suffix)',

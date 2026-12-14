@@ -195,10 +195,16 @@ const PHONE = L.variant === 'phone';
   ok('#1007 the big chapter celebration (#427) is not triggered by a pop', await p.evaluate(() => !window.__celeb.big && !window.__celeb.rain));
   // a real activity: click options (a wrong one resets the streak, the right one pops once and never waits)
   await open('sci-body'); await sleep(400); await seq(); ppc0 = await ctr();
-  const real = await p.evaluate(async () => { const tick = ms => new Promise(r => setTimeout(r, ms)); let dt = -1;
-    for (let q = 0; q < 8 && dt < 0; q++) { const wrap = document.querySelector('#sTal .chs'); if (!wrap) break;
-      for (const b of [...wrap.children]) { if (b.disabled) continue; const c0 = window.__pop.conf, v0 = window.__pop.vib; b.click(); if (b.classList.contains('ok')) { await Promise.resolve(); dt = (window.__pop.conf > c0 && window.__pop.vib > v0) ? 0 : -1; break; } }
-      await tick(2800); }
+  // #1809 cause: the quiz ignores a tap within 400 ms of the question showing (O.tapTooSoon), so a blind click on a slow CI box was swallowed (or two wrong clicks locked the question) and no right click ever happened.
+  // Now: wait for the question to be on screen (state), click one wrong option then the right one (__quiz.ans), and retry each click until the option shows its state (bad / ok); frames, no fixed delay.
+  const real = await p.evaluate(async () => { const frame = () => new Promise(r => requestAnimationFrame(r)); let dt = -1;
+    const wrap = () => document.querySelector('#sTal .chs');
+    const until = async f => { const t0 = performance.now(); while (!f()) { if (performance.now() - t0 > 15000) return false; await frame(); } return true; };
+    if (!await until(() => wrap() && window.__quiz && window.__quiz.ans != null)) return { dt, why: 'no question' };
+    const ans = window.__quiz.ans, ch = [...wrap().children], wrong = ch.findIndex((_, k) => k !== ans);
+    await until(() => { if (!ch[wrong].classList.contains('bad')) ch[wrong].click(); return ch[wrong].classList.contains('bad'); });
+    let c0 = 0, v0 = 0; const hit = await until(() => { if (ch[ans].classList.contains('ok')) return true; c0 = window.__pop.conf; v0 = window.__pop.vib; ch[ans].click(); return ch[ans].classList.contains('ok'); });
+    if (hit) { await Promise.resolve(); dt = (window.__pop.conf > c0 && window.__pop.vib > v0) ? 0 : -1; }
     return { dt }; });
   nt = await seq(); ppc1 = await ctr();
   ok('#1007 in a real quiz: a right click pops at once (confetti + vibration), a note index = right answers in a row since the last miss', ppc1.conf > ppc0.conf && ppc1.vib > ppc0.vib && real.dt === 0 && nt.length >= 1

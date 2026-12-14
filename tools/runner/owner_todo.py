@@ -10,6 +10,8 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
   fam-switch-on (#2785: the marker file fam_switch_on in the private folder exists)
+  console-login (#3732: the console's own site answers its sign-in start with a redirect to Google = the Google login is set up; asked with no key, no login)
+  console-own-site (#3730: console.json points to the console's own site AND >= 1 phone has notifications on there; a count, never a key)
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
   canary-cookie (#3151: the private folder's canary_cookie holds the test device's cookie; present / missing only)
   app-key-present (#2634: the file named by github_app_key in the config exists and is a PEM private key; present / missing only)
@@ -17,6 +19,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
+  secret:DIAG_KEY (#3967: retired, no owner step is needed for the audio version: passes and closes the card from #2088 the same way)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick
@@ -25,6 +28,7 @@ import argparse, hashlib, json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor   # #2803: the item checks run side by side
 from pathlib import Path
 from urllib.parse import quote
+import urllib.error, urllib.request
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import console_mirror as CM
@@ -34,7 +38,7 @@ SEED = HERE / "owner_todo_seed.json"
 STATE = CM.R.RUNS / "owner_todo.json"
 KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
-RETIRED = ("ask-page-off",)     # #875: checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
+RETIRED = ("ask-page-off", "secret:DIAG_KEY")     # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
 
 def log(m): CM.log("todo: " + m)
 
@@ -93,10 +97,22 @@ def _cf(path):
         with urllib.request.urlopen(req, timeout=20) as r: return 0, json.loads(r.read().decode("utf-8"))
     except Exception: return 1, None
 
+def _login_probe(url):
+    """#3732 -> (status, Location) of GET url WITHOUT following the redirect; (0, "") when there is no answer. Replaced by a fake in tests."""
+    CM.TGD.http("console login probe")
+    class _No(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k): return None
+    try:
+        with urllib.request.build_opener(_No).open(urllib.request.Request(url, headers={"user-agent": "owner-todo"}), timeout=10) as r: return r.status, r.headers.get("location", "")
+    except urllib.error.HTTPError as e: return e.code, e.headers.get("location", "")
+    except Exception: return 0, ""
+
+
 def run_check(check, repo, ctx):
     """-> True (done) | False (missing) | None (could not tell: the item stays open) | 'unknown' (owner confirms)."""
     name, _, arg = (check or "").partition(":")
     try:
+        if check in RETIRED: return True    # #875: not needed any more: the card closes
         if name == "secret":
             rc, d = ctx.gh(f"repos/{repo}/actions/secrets?per_page=100")
             return None if rc or not isinstance(d, dict) else arg in [s.get("name") for s in d.get("secrets", [])]
@@ -107,7 +123,9 @@ def run_check(check, repo, ctx):
             rc, d = ctx.gh(f"repos/{repo}/branches/main/protection")
             if rc or not isinstance(d, dict): return False if d is None and rc else None
             rs = d.get("required_status_checks") or {}
-            return "tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))
+            if not ("tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))): return False
+            rc, r = ctx.gh(f"repos/{repo}")   # #3938 phase 2 is the rule AND the auto-merge switch (owner_create_repo.py --settings-only turns on both)
+            return None if rc or not isinstance(r, dict) else r.get("allow_auto_merge") is True
         if name == "interaction-limit":
             import interaction_limit as IL
             rc, d = ctx.gh(f"repos/{repo}/interaction-limits")
@@ -138,10 +156,16 @@ def run_check(check, repo, ctx):
         if name == "cloud-login":   # #2749: done when the 5 min login probe has cleared the revoke (nothing stored = no revoke on record)
             import login_watch
             return not login_watch.active()
-        if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 (the owner script ran); unreadable = stays open
-            try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop") == 99
+        if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 or 100 (the owner script ran, #3765); unreadable = stays open
+            try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop", 0) >= 99
             except (OSError, ValueError): return None
-        if name in RETIRED: return True    # #875: not needed any more (the PC question page is deleted): the card closes
+        if name == "origin":        # the PC checkout's origin is the repo named <arg> (the remote switch ran); unreadable = stays open
+            import subprocess
+            p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
+            return None if p.returncode else re.split(r"[/:]", p.stdout.strip().rstrip("/").removesuffix(".git"))[-1] == arg
+        if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private; unreadable = stays open
+            rc, d = ctx.gh(f"repos/{repo.split('/')[0]}/{arg}")
+            return None if rc or not isinstance(d, dict) or "archived" not in d else bool(d["archived"] and d.get("private"))
         if name == "slack-prefix":  # #1900: every allow-listed topic has its factory- channel (the owner's rename ran); no token / Slack unreadable = stays open
             import slack_bridge as SB, slack_io as SIO
             conf = SB.load_conf()
@@ -168,6 +192,18 @@ def run_check(check, repo, ctx):
             return None if p.returncode or not p.stdout.strip().isdigit() else since > int(p.stdout.strip())
         if name == "drop-key-stored":  # #2420: the marker file that 2415_drop_key.py writes exists
             return (Path(__import__("playlog").HOME) / "drop_key_stored").is_file()   # the private data folder, as tools/playlog.py
+        if name == "console-login":  # #3732: the sign-in start of the console's own site redirects to Google (the redirect is not followed; no key, no cookie, nothing about the owner is sent)
+            try: c = json.loads(CM.CONF.read_text(encoding="utf-8"))
+            except (OSError, ValueError): return False
+            if not (c.get("old_url") and c.get("url") and c["old_url"].rstrip("/") != c["url"].rstrip("/")): return False
+            code, loc = _login_probe(c["url"].rstrip("/") + "/api/console/auth/start")
+            return None if not code else code == 302 and loc.startswith("https://accounts.google.com/")
+        if name == "console-own-site":  # #3730: console.json points to the console's own site (old address kept as old_url) AND the owner turned notifications on THERE (>= 1 subscription on the new site: he opened the new address on his phone); a count only, never a key; the new site unreadable = stays open
+            try: c = json.loads(CM.CONF.read_text(encoding="utf-8"))
+            except (OSError, ValueError): return False
+            if not (c.get("old_url") and c.get("url") and c["old_url"].rstrip("/") != c["url"].rstrip("/")): return False
+            code, d = CM.http("GET", c["url"].rstrip("/") + "/api/console/push-count", c.get("read_key") or "")
+            return int(d.get("n") or 0) >= 1 if code == 200 and isinstance(d, dict) else None
         if name == "fam-switch-on":  # #2785: the marker file that 2785_fam_switch.py writes (and removes on --off) exists
             return (Path(__import__("playlog").HOME) / "fam_switch_on").is_file()
         if name == "cf-read-token":  # #2635: the file the owner script saves holds something that looks like a token (the value is never read out)
@@ -216,7 +252,9 @@ def push(c, it):
         import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
     return CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0] == 200
 
+DONE_BY = ("check", "owner", "agent")   # the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
 def close(c, it, by, status="done"):
+    by = by if by in DONE_BY else "agent"
     return CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0] == 200
 
 # ---------- add / seed ----------
@@ -246,13 +284,17 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
     return "added" if push(c, it) else "failed"
 
 def seed(c, ctx, cfg=None):
-    """Idempotent: a second run adds nothing (the keys exist)."""
+    """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
     n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
     have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
         it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
+        old = have.get(it["key"])
+        if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
+                                                    or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
+            n["exists" if push(c, it) else "failed"] += 1; continue
         n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n
 
@@ -265,6 +307,18 @@ def _st():
 def _save(s):
     try: STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(s), encoding="utf-8")
     except OSError: pass
+
+OPEN_FRESH_S = 1200   # #3726: the saved open list is current for 20 min (the watchdog loop can take 10 min); an older one is unknown, never a short count
+def open_snapshot(now):
+    """#3726: the open to-do steps the last tick read from the console -> [{key, kind, title, at}] (at = when it was made, epoch s or None); None when there is none or it is older than OPEN_FRESH_S.
+    The factory board counts these with the open questions and merge cards as ONE needs-you list (board.needs_you_items)."""
+    st = _st()
+    ok, at = st.get("open"), st.get("open_at")
+    if not isinstance(ok, list) or not isinstance(at, (int, float)) or now - at > OPEN_FRESH_S: return None
+    return ok
+
+def _open_of(items, now):
+    return [{"key": i["key"], "kind": i.get("kind") or "step", "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None} for i in items]
 
 def daily_text(items, now):
     """ONE line with the count per project; no titles, no secret values. '' when nothing is open over 24 h."""
@@ -298,7 +352,7 @@ def merge_ok_items(project=None):
 
 # ---------- #2469: the merge-OK cards as ONE batched list at fixed Israel hours (the gate and who approves stay as they are) ----------
 MERGE_OK_SLOTS = (9, 13, 17, 21)
-CARD_RE = re.compile(r"PR #(\d+) - (.*?)\. בדיקה", re.S)
+CARD_RE = re.compile(r"PR #(\d+) - (.*?)\. (?:בדיקה|סקירת הקוד:)", re.S)      # #3500: the review is named 'סקירת הקוד' now; cards posted before say 'בדיקה עצמאית'
 
 def merge_ok_slots(cfg):
     """Hours (Israel) of the batched list: config `merge_ok_slots = "9,13,17,21"`; bad value -> the default."""
@@ -379,6 +433,8 @@ def push_dot(items, st, post):
             if post(it): done.append(it["key"])
         except Exception as e: log(f"dot push failed: {type(e).__name__}")
 
+CHECKS_PER_TICK = 8      # #3632: owner to-do done checks per pass (8 run side by side)
+
 def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=None):
     """One pass: run every open item's check (a passing one closes with ONE '✓ title' line), answer 'עשיתי' taps, ping on new items,
     the daily reminder, the Sunday 20:00 (Israel) weekly round,
@@ -401,6 +457,10 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if items is None: return True
         st, failed = _st(), False
         todo = [it for it in items if it.get("check")]
+        if len(todo) > CHECKS_PER_TICK:                                # #3632: each check can be a gh/cf call of up to 60 s: a fixed number per pass, the longest unchecked first
+            at = st.get("chk_at") if isinstance(st.get("chk_at"), dict) else {}
+            todo = sorted(todo, key=lambda it: (at.get(it["key"], 0), it["key"]))[:CHECKS_PER_TICK]
+            st["chk_at"] = {**{k: v for k, v in at.items() if k in {i["key"] for i in items}}, **{it["key"]: now for it in todo}}
         # #2803: each check can wait on a gh/cf call; run them side by side, handle results in order. The watchdog's tick mode is
         # thread-local, so it is copied into every worker (as watchdog.step does): bounded calls, one try, no rate-limit sleeps.
         G = CM.R.ghcache; cap, down = G.tick_cap(), bool(getattr(G._TICK, "gh_down", False)); downs = []
@@ -428,6 +488,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         new = [i for i in items if i["key"] not in seen]
         if new and seen: send(f"➕ מחכה לך ({len(items)})")
         st["seen"] = sorted({i["key"] for i in items})
+        st["open"], st["open_at"] = _open_of(items, now), now                # #3726: the same list, for the needs-you tile
         if dot: push_dot(items, st, dot)
         if now - st.get("daily", 0) >= DAY:
             t = daily_text(items + merge_ok_items(), now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
@@ -460,6 +521,7 @@ def main(argv=None):
     a.add_argument("--why", default=""); a.add_argument("--why-you", default="")   # #3399: why this is on the list, and why it is his
     a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
+    sub.add_parser("done", help="the owner said (chat) that he did it: close the item").add_argument("key")
     args = ap.parse_args(argv)
     c = CM.conf()
     if not c: print("no ~/.oren/console.json", file=sys.stderr); return 2
@@ -469,6 +531,13 @@ def main(argv=None):
             print(f"console error: {'HTTP ' + str(code) + (' (wrong console key?)' if code in (401, 403) else '') if code else 'no network'}", file=sys.stderr); return 1
         for i in d.get("todos", []): print(f"{i['key']}  [{i['kind']}] {i['title_he']}  check={i.get('check') or '-'}")
         return 0
+    if args.cmd == "done":
+        items = fetch(c, "open")
+        if items is None: print("the console was not read; nothing closed", file=sys.stderr); return 1
+        hit = [i for i in items if args.key in (i["key"], i["key"].split(":")[-1])]
+        if len(hit) != 1: print("not exactly one open item with that key (see: list); nothing closed", file=sys.stderr); return 1
+        if not close(c, hit[0], "owner"): print("the console did not close it", file=sys.stderr); return 1
+        print("closed " + hit[0]["key"]); return 0
     if args.cmd == "seed": print(seed(c, Ctx())); return 0
     if args.cmd == "tick": return 1 if tick(c=c) else 0
     if args.script: import script_gate as SG; args.title = SG.todo_title(args.script, args.title)

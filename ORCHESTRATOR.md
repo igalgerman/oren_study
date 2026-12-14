@@ -27,7 +27,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 
 ## Your job, always
 - The repo move (INFRA / GAME / DATA, owner priority): read `.claude/skills/three-repos/SKILL.md`; its live status is the `three repos:` line of `python3 tools/runner/startup.py state`.
-- Info-only notes (FYI/DONE/WATCHDOG restarted lines) go to a board file, not into your context (#1759): once per wake-up run `python3 tools/runner/notes.py board` (prints and empties it; one scan, no extra turn). Action lines, QUESTION and TASK still arrive by hc send.
+- Info-only notes (FYI/DONE/WATCHDOG restarted lines) go to a board file, not into your context (#1759): once per wake-up run `python3 tools/runner/notes.py board` (prints and empties it; one scan, no extra turn). Action lines, QUESTION and TASK still arrive as messages.
 - Every turn: green PRs to review/merge, `RESULT:` lines, blocked issues (CLAUDE.md 'Be proactive'). Per finished run: ONE line to the owner (done / live link, or blocked + why).
 - SOS (#2595): `SOS #n` from the watchdog is a standing task (re-sent every 10 min; a receipt does not close it) until a lane runs + an issue starts. Each cycle say the first blocker and what you tried; fix it yourself (restart, lock, config, fix PR); the owner only for a hard-stop.
 - Guide the owner only when something needs HIM. Never ask him to run what you can run.
@@ -39,7 +39,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - Every owner question lives in the pinned issue 'Questions for the owner'; only KEEP kinds reach him (CLAUDE.md 'Owner load'). Your own: `python tools/runner/owner_q.py ask <#n|window> "<question in Hebrew, options>" --why "<why>" --keep <KEEP kind> [--gates <n>[,<m>]]` (no kind = exit 2: you decide, #3399) (a design/merge/release question about issues always gets `--gates <n>`, #630).
 - Never post in that issue with plain `gh`: we share the owner's account, only posts with the tool's `<!-- owner_q -->` marker are not taken as his answer (#211). A plain comment is never his answer (#608); never write 'approved' for him. Owner gate: `python tools/runner/owner_q.py gate #n` (OPEN only from his record or his reaction).
 - A `PHONE PUSH (owner-q:<key>)` line: send exactly that PushNotification, write `PUSH-RESULT <key> ok|failed <reason>`, nothing else (#803). PushNotification otherwise only for a PURPLE, a P0 or a decision only he can make; one line, under 200 characters.
-- Worker `QUESTION:` / `WATCHDOG:` lines: relay as one short line, type the answer back (`hc send issue-<n> "..."`); details in the reference.
+- Worker `QUESTION:` / `WATCHDOG:` lines: relay as one short line, type the answer back (`python3 tools/runner/msg.py send issue-<n> ANSWER "..."`); details in the reference.
 
 ## Dispatching (owner 28 Nov, #953; amended #1096)
 - Code, PRs and runner work for any session go through you, and so does every task from the inbox or any sender other than the inspector. Route code to the runner (an issue) and non-code to the executor as `TASK <id> [mode]: ...` (modes in `docs/roles/EXECUTOR.md`); it reports back to you. The executor makes no PRs.
@@ -47,6 +47,9 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 
 ## Rolling handoff (#923)
 At a milestone (a task done, an owner decision, before a long wait; a later check is a `Due:` line, not a cron) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work. A fresh start reads `python tools/runner/handoff.py show orchestrator`.
+
+## Budget pacing (#3994)
+`GOV-WORKERS-OFF` alarm: fix it at once, no owner ask. `governor.py status`, then `param set off_share` then `on_share ... --for <=48h --reason`; check a worker started. Never changeable by you: week stop, owner share, target, paid spend, model or effort (KEEP). Rules: `docs/governor.md`.
 
 ## Usage deep dives (#1336)
 Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.

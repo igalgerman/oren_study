@@ -148,6 +148,12 @@ const { chromium } = require('playwright');
   await p2.reload(); await L.noCoach(p2); await p2.evaluate(SETUP);
   const w2 = await p2.evaluate(() => ({ kept: Object.keys(window.TAL.S().tl).length, ...window.__walk(4) }));
   ok(w2.kept > 10 && w2.paths >= 8 && !w2.bad.length && !w2.revBad.length && !w2.fixRev.length, '#1601 after a reload: no finished mission while unplayed ones remain; offered again: ' + (w2.bad.join('; ') || 'none'), JSON.stringify(w2));
+  /* #1594 (#3609) the same-day sync join survives a reload: merge the other device's day, save, reload the page, and the path still shows its finished step and the not-again list */
+  await p2.evaluate(() => { const O = window.OREN, T = window.TAL, d0 = T.dailyEnsure().d; O.save.daily = { d: d0, t: ['math', 'aa', 'bb'], done: [0, 0, 0], q: [] }; O.save.t = 100;
+    O.mergeIn({ t: 200, daily: { d: d0, t: ['math', 'aa', 'cc'], done: [1, 1, 0], q: ['zz'] } }); O.persist(); });
+  await p2.reload(); await L.noCoach(p2); await p2.evaluate(SETUP);
+  const dr = await p2.evaluate(() => { const r = window.OREN.save.daily || {}; return { done: (r.t || []).filter((x, i) => r.done[i]), q: r.q || [] }; });
+  ok(dr.done.includes('math') && dr.done.includes('aa') && dr.q.includes('zz') && dr.q.includes('aa'), '#1594 after a reload: the other device\'s finished missions are still finished and in the not-again list', JSON.stringify(dr));
   /* a synced second device finished one more mission of every group (its own save: tl + learning records, newer copy) */
   const w3 = await p2.evaluate(() => { const T = window.TAL, O = window.OREN, LN = window.LEARN, { keep } = window.__keep(); const other = []; const grp = id => (T.GROUPS.find(g => g.ids.includes(T.ACT[id].b.id)) || {}).id;
     T.GROUPS.forEach(g => { const k = keep.find(x => grp(x) === g.id); if (k) other.push(k); });

@@ -81,7 +81,7 @@ def measure_once(root, times=None):
     calls.clear(); t0 = time.perf_counter()
     W.tick()
     for t in threading.enumerate():                              # a tick starts threads (ai assessment, ...): the measured time includes them
-        if t is not threading.main_thread(): t.join(60)
+        if t is not threading.main_thread() and t.name != "pc_beater": t.join(60)   # #3651: the pc_beater loops forever
     out["tick_s"] = time.perf_counter() - t0
     time.sleep = real_sleep
     try:

@@ -148,11 +148,11 @@ assert G.apply({"lanes": 1, "n_hi": 1, "why": "ahead of pace", "stop": False}, _
 print("ok #3206 owner boost beats pace, not n_hi")
 
 # #3543: two dials for the part-time worker (start share, stop share): range, stop below start, defaults, expiry, no power over the stops
-assert G.PARAMS["on_share"][:2] == (0.35, 0.70) and G.PARAMS["off_share"][:2] == (0.20, 0.50)
+assert G.PARAMS["on_share"][:2] == (0.05, 0.70) and G.PARAMS["off_share"][:2] == (0.03, 0.50)      # #3994: wide enough for the 14 Dec case (0.10 / 0.09)
 assert G.shares(0.45, 0.30, T, st=fresh()) == (0.45, 0.30)                                  # no dial: the defaults
 p, ok, _ = G.set_param(fresh(), "on_share", 0.55, 10, "r", G.GOVERNOR, T); assert ok
 assert G.shares(0.45, 0.30, T + H, st=p) == (0.55, 0.30) and G.shares(0.45, 0.30, T + 11 * H, st=p) == (0.45, 0.30)      # expired: defaults
-for name, v in (("on_share", 0.34), ("on_share", 0.71), ("off_share", 0.19), ("off_share", 0.51), ("on_share", "x"), ("off_share", float("nan"))):
+for name, v in (("on_share", 0.04), ("on_share", 0.71), ("off_share", 0.02), ("off_share", 0.51), ("on_share", "x"), ("off_share", float("nan"))):
     assert G.set_param(fresh(), name, v, 10, "r", G.GOVERNOR, T)[1] is False, (name, v)      # out of range is refused (the text is logged by the agent)
 assert G.set_param(p, "off_share", 0.50, 10, "r", G.GOVERNOR, T)[1] is True               # 0.50 < 0.55
 assert G.set_param(fresh(), "off_share", 0.50, 10, "r", G.GOVERNOR, T)[1] is False       # 0.50 >= default start 0.45: stop must stay below start
@@ -164,3 +164,31 @@ assert G.shares(0.45, 0.30, T + 1, st=bad) == (0.45, 0.30)
 # the agent cannot lift the budget 0, the weekly target or the safety stops, nor change a model or effort: none of these is a dial
 assert not any(k for k in G.PARAMS if any(w in k for w in ("zero", "target", "goal", "stop", "model", "effort")))
 print("ok #3543 dials")
+
+# #3994 Acceptance 2: the pacing dials reach the values the 14 Dec case needed (start 0.10, stop 0.09), in either order, and stay a pair (stop below start)
+p1, ok1, _ = G.set_param(fresh(), "off_share", 0.09, 24, "workers off for days", G.GOVERNOR, T); assert ok1
+p2, ok2, _ = G.set_param(p1, "on_share", 0.10, 24, "workers off for days", G.GOVERNOR, T); assert ok2
+assert G.shares(0.45, 0.30, T + H, st=p2) == (0.10, 0.09) and G.shares(0.45, 0.30, T + 25 * H, st=p2) == (0.45, 0.30)      # ends by itself
+assert G.set_param(p2, "on_share", 0.09, 24, "r", G.GOVERNOR, T)[1] is False            # start must stay above stop
+# every change has a reason and an end (max PARAM_MAX_H)
+assert G.set_param(fresh(), "on_share", 0.10, 24, " ", G.GOVERNOR, T)[1] is False and G.set_param(fresh(), "on_share", 0.10, 49, "r", G.GOVERNOR, T)[1] is False
+# an owner undo vetoes the manager until the old end
+vp = G.reset_param(p2, "on_share", G.OWNER, T + H, quote="no")[0]
+assert G.set_param(vp, "on_share", 0.50, 24, "again", G.GOVERNOR, T + 2 * H)[1] is False
+assert G.set_param(vp, "on_share", 0.50, 24, "again", G.GOVERNOR, T + 25 * H)[1] is True        # veto over (0.50 is above the default stop 0.30)
+# Acceptance 4: the guardrails are no dial and no author can set them: the week stop, the share kept for the owner, the end-of-week target, paid spend
+for nm in ("week_stop", "governor_week_stop", "owner_share", "owner_kept", "week_goal", "auto_week_goal", "target", "paid_cap", "credit_cap", "max_budget_usd", "budget_zero"):
+    assert nm not in G.PARAMS, nm
+    for by, qt in ((G.GOVERNOR, ""), (G.OWNER, "x")):
+        r = G.set_param(fresh(), nm, 1, 10, "r", by, T, quote=qt)
+        assert r[1] is False and "unknown parameter" in r[2], (nm, r)
+# the orchestrator's own command (governor.py param set) goes through the same check
+import governor as GV
+GV.RUNS = RUNS
+for nm in ("week_stop", "owner_share", "target"):
+    rc, out = GV.rules_cmd(["param", "set", nm, "1", "--for", "10", "--reason", "r"], T, RUNS)
+    assert rc == 1 and out.startswith("refused"), (nm, rc, out)
+assert GV.rules_cmd(["param", "set", "off_share", "0.09", "--for", "10", "--reason", "r"], T, RUNS)[0] == 0      # the stop first, then the start
+rc, out = GV.rules_cmd(["param", "set", "on_share", "0.10", "--for", "10", "--reason", "workers off for days"], T, RUNS)
+assert rc == 0 and out.startswith("applied"), out
+print("ok #3994 wider dials, guardrails")

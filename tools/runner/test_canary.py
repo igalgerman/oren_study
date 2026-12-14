@@ -116,7 +116,19 @@ assert saved["text"] == "flow ok 14:45", "the panel/dashboard read .runs/canary.
 tick(gh, st, T0 + 3 * 3600)
 assert st.get("run") is None, "the next canary waits 6 h"
 # #538: the next run reuses the same issue: reopened, ready again, a comment for this run; no new issue
+# #3866: the previous runs used the model start cap up and parked the issue (blocked + manual): a new run starts from a clean count
+import starts as S
+S._write(401, {"count": 6, "parked": T0, "stage": "replanned", "limit_why": "6 model starts (cap 6)"})
+gh.issue["labels"] = [{"name": "blocked"}, {"name": "manual"}, {"name": "parked-final"}]
 tick(gh, st, T0 + 6 * 3600 + M)
+assert S.count(401) == 0 and not S.hit(401) and not S._read(401).get("stage"), ("the new run resets the start counter", S._read(401))
+_rm = gh.writes("gh", "issue", "edit")[-1]
+_rm = set(_rm[_rm.index("--remove-label") + 1].split(","))
+assert {"blocked", "manual", "parked-final", "in-progress"} <= _rm, ("the new run leaves no blocked/manual hold", _rm)
+for _i in range(6): S.take(401, "worker", lim=6)
+try: S.take(401, "worker", lim=6); raise AssertionError("one run that really loops is still stopped by the cap")
+except S.LimitHit: pass
+S.reset(401)
 assert len(gh.writes("gh", "issue", "create")) == 1, "no second canary issue"
 assert gh.writes("gh", "issue", "reopen") and gh.writes("gh", "issue", "reopen")[0][3] == "401"
 ed = gh.writes("gh", "issue", "edit")[-1]

@@ -32,7 +32,11 @@ def marker(texts, labels=(), fallback_title=""):
     return (words, script) if words else None
 
 def card(project, repo, issue, words, script=None):
-    steps = [words] + ([f"להריץ את הסקריפט: {script}"] if script else [])
+    steps = [words]
+    if script:      # #3972: an owner script = ONE ready command; a command is built only from a plain script file name, never from free text
+        m = re.fullmatch(r"(?:tools/owner_scripts/)?([\w-]+\.py)", script)
+        if m: import owner_run as OR; steps.append("להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(m[1]))
+        else: steps.append(f"להריץ את הסקריפט: {script}")
     return OT.build(project, repo, issue, words, steps, kind="step", slug=f"oa-{issue}")
 
 def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None):

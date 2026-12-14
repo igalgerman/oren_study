@@ -302,3 +302,39 @@ assert isinstance(_s["at"], int) and isinstance(_s["incidents_open"], int)
 _p = JV.payload("r", _s)["state"]["store"]
 assert isinstance(_p["routine_from"], int), "payload cut keeps routine_from a whole number"
 print("ok #2910 store numbers are whole numbers")
+
+# ---- #3724 the push keeps EVERY source: repeated incident events fold to one, the cut keeps each source's newest events and at least one routine event
+def _fixture(T):
+    reset()
+    for i, so in enumerate(SRC):                                                      # routine info events of 8 sources, the oldest
+        for j in range(40): J.append(runs=TMP, source=so, event="tick_done", task=j, ts=T - 40000 + j * 60 + i, detail={"n": j})
+    for c in range(200):                                                              # 200 incidents of `alerts` with long reasons (about 150 B), newer than the routine events
+        J.append(runs=TMP, source="alerts", event="incident_open", severity="warn", correlation_id=f"inc-k{c}-{c:x}", ts=T - 20000 + c * 10, detail={"kind": "alarm", "reason": f"reason {c} " + "x" * 100})
+    for so in SRC:                                                                    # the NEWEST events of every source are failures (warn)
+        for j in range(10): J.append(runs=TMP, source=so, event="task_failed", severity="warn", task=1000 + j, ts=T - 5000 + j * 10, detail={"why": "x" * 90})
+SRC = ["runner", "messages", "watchdog", "alerts", "review", "owner_q", "github", "lanes"]
+T3 = NOW
+_fixture(T3)
+_st = JV.build(TMP, T3, None, None, {}); _p = JV.payload("r", _st)["state"]
+_by = {}
+for _e in _p["events"]: _by.setdefault(_e["s"], []).append(_e)
+assert set(_by) == set(SRC), f"every source with events in the window is in the push: {sorted(_by)}"
+assert all(len(_by[so]) >= JV.MIN_PER_SOURCE for so in SRC), {so: len(_by[so]) for so in SRC}
+assert all(sorted(e["k"] for e in _by[so] if e["e"] == "task_failed")[-JV.MIN_PER_SOURCE:] == list(range(1000 + 10 - JV.MIN_PER_SOURCE, 1010)) for so in SRC), "the kept failures are the NEWEST of each source"
+assert any(e["e"] == "tick_done" for e in _p["events"]), "the routine events are not all gone"
+assert isinstance(_p["store"]["routine_from"], int), f"routine_from is set while routine events exist (the newest failures and the large incidents fill the cut): {_p['store']['routine_from']}"
+assert _p["store"]["routine_from"] == min(e["t"] for e in _p["events"] if e["e"] == "tick_done"), "routine_from is where the kept routine events start"
+assert JV._size(_p) <= JV.MAX_BYTES <= 26624, f"size under the console limit: {JV._size(_p)}"
+assert len(_p["day"]) == 96 and len(_p["week"]) == 168, "the sample arrays are never cut"
+# the fold: 30 repeats WITH a count, then 3 repeats WITHOUT one; the open event stays (#3004), the repeats become the newest one with its count
+reset()
+J.append(runs=TMP, source="alerts", event="incident_open", severity="warn", correlation_id="inc-a-1", ts=T3 - 900, detail={"kind": "alarm", "reason": "r"})
+for r in range(1, 31): J.append(runs=TMP, source="alerts", event="incident_repeated", correlation_id="inc-a-1", ts=T3 - 800 + r, detail={"kind": "alarm", "repeats": r})
+J.append(runs=TMP, source="alerts", event="incident_open", severity="warn", correlation_id="inc-b-1", ts=T3 - 700, detail={"kind": "alarm", "reason": "r"})
+for r in range(3): J.append(runs=TMP, source="alerts", event="incident_repeated", correlation_id="inc-b-1", ts=T3 - 600 + r, detail={"kind": "alarm"})
+_ev = JV.build(TMP, T3, None, None, {})["events"]
+for _cid, _n, _t in (("inc-a-1", 30, T3 - 800 + 30), ("inc-b-1", 3, T3 - 600 + 2)):
+    _r = [e for e in _ev if e["c"] == _cid and e["e"] == "incident_repeated"]
+    assert len(_r) == 1 and f"repeats={_n}" in _r[0]["d"] and _r[0]["t"] == _t, (_cid, _r)
+    assert len([e for e in _ev if e["c"] == _cid and e["e"] == "incident_open"]) == 1, "the open event stays"
+print("ok #3724 every source in the push, repeats folded, routine_from kept")

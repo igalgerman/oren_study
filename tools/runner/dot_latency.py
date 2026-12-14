@@ -18,6 +18,33 @@ def stamp(rec, stage, t):
     if stage in st: return False
     st[stage] = float(t); return True
 
+BY = ("script", "answerer", "worker", "inspector")
+DAY_S = 86400
+
+def set_by(rec, by):
+    """#3355 who gave the real answer; first one wins; only once the request is answered. An unknown word counts as the inspector."""
+    if "by" in rec or not is_answered(rec): return
+    rec["by"] = by if by in BY else "inspector"
+
+def daily_line(roy, now, since):
+    """#3355 requests answered in [since, now]: count, share answered without the inspector, median minutes received->answered. Counts and times only."""
+    done = []
+    for r in roy.values():
+        st = stages_of(r) if isinstance(r, dict) else {}
+        if "answered" in st and since <= st["answered"] <= now: done.append((r.get("by") or "inspector", st["answered"] - st.get("received", st.get("sent", st["answered"]))))
+    n = len(done)
+    if not n: return "dot requests answered: 0 requests"
+    share = round(100 * sum(1 for b, _ in done if b != "inspector") / n)
+    t = sorted(x for _, x in done); med = (t[(n - 1) // 2] + t[n // 2]) / 2
+    return f"dot requests answered: {n} requests, {share}% without the inspector, median {int(med // 60)} min"
+
+def daily(br):
+    """Once per DAY_S: log the line (never the text). -> the line or ''."""
+    now = br.clock(); st = br.state.setdefault("latency_daily", {})
+    if "at" not in st: st["at"] = now; return ""
+    if now - st["at"] < DAY_S: return ""
+    line = daily_line(br.roy, now, st["at"]); st["at"] = now; br.outlog("dot daily (#3355) " + line); return line
+
 def is_answered(rec): return "answered" in stages_of(rec)
 
 def holder(rec):

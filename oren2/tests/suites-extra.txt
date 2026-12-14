@@ -14,6 +14,7 @@ fractions
 fracbridge
 continue desktop
 continue phone
+typeladder
 fit
 polish3257
 arcwalk desktop
@@ -24,3 +25,10 @@ citywalk desktop
 citywalk phone
 kingwalk desktop
 kingwalk phone
+levelup desktop
+four desktop
+four phone
+fuzz
+deferral
+pregen-cap
+voice-bump
