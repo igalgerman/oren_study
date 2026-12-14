@@ -388,6 +388,14 @@ function fakeD1() {
       await p.evaluate(t => { tlFilt = t; draw(); }, B0 - 2 * 900); await p.waitForTimeout(80); ok('#3408 timeline time: it survives the redraw of the page', await evN() < 15 && (await tx()).includes('שאלה חדשה מחכה לך'));
       await p.evaluate(() => { tlFilt = 12345; draw(); }); ok('#3408 timeline time: a time that is not a slot of the drawn range filters nothing', await p.locator('#jtime').count() === 0 && await evN() === 15);
       await p.evaluate(() => { tlFilt = null; draw(); });
+      ok('#4086 diary: a run shows its four facts (tool, model, effort, usage) in the row; unknown says unknown, never 0; the followed task shows the sum and how many runs have no usage', await p.evaluate(() => {
+        const r = (c, d) => ({ t: 1, e: 'run_usage', s: 'runner', v: 'info', c: 'task-9', k: 9, d });
+        const h = e => jRow(e).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        const a = h(r(1, 'harness=claude model=sonnet effort=high in=1200 out=50 cache=2500000')), b = h(r(2, 'harness=claude model=sonnet effort=high in=unknown out=unknown cache=unknown'));
+        const u = taskUsage([r(1, 'harness=claude model=sonnet effort=high in=1200 out=50 cache=100'), r(2, 'harness=codex model=gpt-5-codex effort=unknown in=unknown out=unknown cache=unknown'), r(3, 'harness=claude model=opus effort=medium in=300 out=5 cache=0')]);
+        return a.includes('כלי: claude') && a.includes('דגם: sonnet') && a.includes('מאמץ: high') && a.includes('1k / 50 / 2.5M') && b.includes('שימוש: לא ידוע') && !b.includes(' 0 ')
+          && u.runs === 3 && u.unknown === 1 && u.inp === 1500 && u.out === 55 && u.cache === 100 && taskUsage([r(1, 'harness=claude in=unknown')]).inp === null && runFacts({ d: 'harness=claude' }).model === null;
+      }));
       ok('#3408 range: the pure filter keeps what the range chip says (6 hours drops an event 7 hours old)', await p.evaluate(() => { const n = Date.now(); const e = [{ t: n / 1000 - 7 * 3600, e: 'x', s: 's', v: 'info', c: '1' }, { t: n / 1000 - 3600, e: 'y', s: 's', v: 'info', c: '2' }]; return journalRows(e, { span: 6 * 3600 }, n).length === 1 && journalRows(e, { span: 24 * 3600 }, n).length === 2; }));
       // follow this task: the chain of that task's events
       ok('#3408 follow: the details of an event with a task have a "עקוב אחרי המשימה הזו" button; an event with no task has none', await p.locator('.ev .more button[data-follow="77"]').count() === 5 && await p.locator('.ev', { hasText: 'incident_open' }).locator('button[data-follow]').count() === 0);
