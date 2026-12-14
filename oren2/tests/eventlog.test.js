@@ -687,7 +687,7 @@ function fakeD1() {
     ok('#1073 no new event holds text of the player (numbers and short ids only)', (await buf()).filter(e => ['res', 'gem', 'brk', 'ez', 'mend', 'lost', 'rsz', 'pz', 'fs'].includes(e.k)).every(flat));
   }
   // #1927 four more events, numbers and ids only: limset (the daily limit changed), tuend (time-up screen closed), quiet (30 s+ without input, no open question), famretry (family read retry + outcome)
-  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms));
       const lg = [], orig = O.track; O.track = (k, d, f) => { lg.push([k, d]); return orig(k, d, f); };
       T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; }); await sl(50);
       const chip = t => [...document.querySelectorAll('#sPar .pchip')].find(x => x.textContent === t);
@@ -696,13 +696,40 @@ function fakeD1() {
       T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; }); chip('ללא הגבלה').click(); await sl(200);
       O.track = orig; return lg.filter(x => x[0] === 'limset').map(x => [x[1].w, x[1].min, Object.keys(x[1]).filter(k => k !== 'w' && k !== 'min').join()]); });
     ok('#1927 limit changed -> one limset each (daily 45 / grant 5 / none), numbers only', JSON.stringify(r.map(x => x.slice(0, 2))) === JSON.stringify([['daily', 45], ['grant', 5], ['none', 0]]) && r.every(x => !x[2]), JSON.stringify(r)); }
-  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms));
       const lg = [], orig = O.track; O.track = (k, d, f) => { lg.push([k, d]); return orig(k, d, f); };
       O.showMap(); await sl(200); const st = T.S().set; st.lim = Object.assign(st.lim || {}, { bed: 1, bedOff: null }); document.querySelectorAll('.tlock').forEach(e => e.remove());
       T.limCheck(); await sl(300); const shown = !!document.querySelector('.tlock:not(.tyay)');
       st.lim.bed = 0; T.limCheck(); await sl(200); O.track = orig;
       return { shown, ev: lg.filter(x => x[0] === 'tuend').map(x => [x[1].kind, x[1].why, typeof x[1].ms]) }; });
     ok('#1927 time-up screen closed -> one tuend with its kind, how it closed and how long it was up', r.shown && JSON.stringify(r.ev) === JSON.stringify([['bed', 'sync', 'number']]), JSON.stringify(r)); }
+  // #4025 (PR #1943 notes): the parent path logs why:'parent'; a lock that ends by itself (new day) logs 'auto'; the bedtime and stop-when-done toggles log limset
+  { const shown = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms));
+      window.__tl = []; const orig = O.track; window.__tlOrig = orig; O.track = (k, d, f) => { window.__tl.push([k, d]); return orig(k, d, f); };
+      O.showMap(); await sl(200); T.S().set.lim = { bed: 1, bedOff: null }; document.querySelectorAll('.tlock').forEach(e => e.remove());
+      T.limCheck(); await sl(300); return !!document.querySelector('.tlock:not(.tyay)'); });
+    await p.click('.tlock .tpb'); await sleep(300);
+    if (await p.locator('#pw1').count()) { await p.fill('#pw1', 'sod1234'); if (await p.locator('#pw2').count()) await p.fill('#pw2', 'sod1234'); await p.keyboard.press('Enter'); await sleep(400); }
+    const gv = await p.locator('#ov .bigbtn.sm').count(); if (gv) await p.locator('#ov .bigbtn.sm').first().click(); await sleep(400);
+    const r = await p.evaluate(() => { const O = window.OREN; O.track = window.__tlOrig; document.querySelectorAll('.tlock,.tyay').forEach(e => e.remove()); window.TAL.S().set.lim = {};
+      return window.__tl.filter(x => x[0] === 'tuend').map(x => [x[1].kind, x[1].why, typeof x[1].ms]); });
+    ok('#4025 the parent gives time on the lock -> one tuend why:parent', shown && gv > 0 && JSON.stringify(r) === JSON.stringify([['bed', 'parent', 'number']]), JSON.stringify({ shown, gv, r })); }
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms));
+      const lg = [], orig = O.track; O.track = (k, d, f) => { lg.push([k, d]); return orig(k, d, f); };
+      O.showMap(); await sl(200); const st = T.S(); st.set.lim = { daily: 5, nofin: 1 }; st.time[O.today()] = 10 * 60; document.querySelectorAll('.tlock').forEach(e => e.remove());
+      T.limCheck(); await sl(300); const shown = !!document.querySelector('.tlock:not(.tyay)');
+      st.time[O.today()] = 0; T.limCheck(); await sl(200); O.track = orig; document.querySelectorAll('.tlock,.tyay').forEach(e => e.remove()); st.set.lim = {};
+      return { shown, ev: lg.filter(x => x[0] === 'tuend').map(x => [x[1].kind, x[1].why]) }; });
+    ok('#4025 the lock ends by itself (the day starts again, limit unchanged) -> tuend why:auto, not sync', r.shown && JSON.stringify(r.ev) === JSON.stringify([['time', 'auto']]), JSON.stringify(r)); }
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms));
+      const lg = [], orig = O.track; O.track = (k, d, f) => { lg.push([k, d]); return orig(k, d, f); };
+      T.S().set.lim = {}; T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; }); await sl(50);
+      const chip = t => [...document.querySelectorAll('#sPar .pchip')].find(x => x.textContent === t);
+      chip('20:00').click(); await sl(200); T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; });
+      chip('לעצור אותו כשסיים את משימות היום').click(); await sl(200); T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; });
+      chip('לעצור אותו כשסיים את משימות היום').click(); await sl(200); O.track = orig; T.S().set.lim = {};
+      return lg.filter(x => x[0] === 'limset').map(x => [x[1].w, x[1].min, Object.keys(x[1]).filter(k => k !== 'w' && k !== 'min').join()]); });
+    ok('#4025 bedtime and stop-when-done toggles -> one limset each (bed 20 / stopdone 1 / stopdone 0), numbers only', JSON.stringify(r.map(x => x.slice(0, 2))) === JSON.stringify([['bed', 20], ['stopdone', 1], ['stopdone', 0]]) && r.every(x => !x[2]), JSON.stringify(r)); }
   { const r = await p.evaluate(() => { const O = window.OREN, E = window.__EV; O.showMap(); E.qOpen = 0; const n0 = E.n; const qs = (n, k) => O.evBuf().filter(e => e.i > n && e.k === k);
       E.act = Date.now() - 45000; document.dispatchEvent(new Event('pointerdown', { bubbles: true })); document.body.click();
       const long = qs(n0, 'quiet').map(e => [e.s, Math.round(e.ms / 1000)]), idleOld = qs(n0, 'idle').length;
