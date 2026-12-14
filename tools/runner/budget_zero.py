@@ -15,6 +15,7 @@ import forecast
 
 ON_SHARE = 0.45                 # #3541: worker off -> starts when the share (spare / one worker's cost for all hours left) reaches this
 OFF_SHARE = 0.30                # #3541: worker on -> no new starts below this share (the gap is the hysteresis)
+BRAKE_S = 3600                  # #4035 (owner: floor of 1 worker; 0 only for a brake of at most 1 h or a safety stop): a budget 0 holds at most this long, then the floor worker runs for the rest of the Israel day
 KEEP_LABELS = ("canary", "owner-now")     # starts a budget 0 does not hold (a cheap probe; the owner's own order, owner work is never limited)
 
 def next_day(now):
@@ -78,7 +79,16 @@ def text_of(f, target, until, enough, share=None):
     return (f"worker off: the week budget cannot pay a worker nonstop until the reset (one worker would end at {f:.0f}%, target {target:.0f}%){sh}; "
             f"expected next start {when}, by itself")
 
-def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE):
+def braked(mem, now):
+    """pure (#4035): True when the 1 h brake is used up: a budget 0 has held since `mem["since"]` for BRAKE_S (or the cap was set earlier today: mem["capped"]), so the floor worker runs
+    until the next Israel midnight. mem = {"since", "capped"} from the last governor decision."""
+    try:
+        mem = mem or {}
+        if same_day(mem.get("capped"), now): return True
+        return mem.get("since") is not None and now - float(mem["since"]) >= BRAKE_S and same_day(mem["since"], now)
+    except (TypeError, ValueError): return False
+
+def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE, mem=None):
     """pure: the governor decision -> the same with 0 lanes and `budget_zero` while the worker is off, else unchanged (an old `budget_zero` key is dropped).
     share >= 1: the normal rule. Worker off (prev_zero) and share >= on: start. Worker on and share < off: no new starts. In between: keep what it was.
     No spare: 0. No stop, no measured rates, no week reading or an ended week: unchanged (never a guess). Never raises."""
@@ -97,10 +107,12 @@ def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE)
                 import israel_time
                 out["why"] = f"worker on (share {share:.2f}): no new starts after about {israel_time.fmt(now + sh * 3600)[5:]}; {out.get('why', '')}"
             return out
+        if braked(mem, now):      # #4035 the floor wins over the day limit / week budget: after the 1 h brake one worker runs (the week stop keeps its own rule)
+            return {**out, "budget_zero_capped": (mem or {}).get("capped") or now, "why": f"floor 1: the budget 0 brake (1 h) is used up, one worker runs until the next day; {out.get('why', '')}"}
         until, enough = restart(gv, now, target, floor, on)
         if enough: until = min(until, next_day(now))      # #3993: a daily limit: used up today = off for today, tomorrow the share is fresh
         text = text_of(f, target, until, enough, share if enough else None)
-        z = {"until": until, "forecast": f, "target": target, "enough": enough, "text": text, "at": now, "share": share}
+        z = {"until": until, "forecast": f, "target": target, "enough": enough, "text": text, "at": now, "share": share, "since": (mem or {}).get("since") or now}
         return {**out, "lanes": 0, "budget_zero": z, "rule": "budget zero", "why": f"budget zero: {text}; {gv.get('why', '')}"}
     except Exception: return gv
 
