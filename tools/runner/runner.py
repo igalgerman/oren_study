@@ -887,6 +887,10 @@ def _approver_mark(pr, head, issues):
     """#1607: .runs/<n>/approver_<sha12> holds the one-time code of the approver run THIS runner started for this head (never on GitHub)."""
     return _resume_file(issues[0] if issues else pr, f"approver_{(head or '')[:12]}")
 
+def _approver_refused(pr, head, issues):
+    """#4004: .runs/<n>/approver_refused_<sha12> exists when the run cap refused the approver start for this head."""
+    return _resume_file(issues[0] if issues else pr, f"approver_refused_{(head or '')[:12]}")
+
 def _approver_code(pr, head, issues):
     try: return _approver_mark(pr, head, issues).read_text(encoding="utf-8").strip()
     except OSError: return ""
@@ -1040,7 +1044,8 @@ def _approver_ask(pr, sha, issues, d, log=None):
     n = issues[0] if issues else pr
     try:
         mark = _approver_mark(pr, sha, issues)
-        if mark.exists(): return False                          # once per head (no reads on later passes)
+        refused = _approver_refused(pr, sha, issues)
+        if mark.exists() or refused.exists(): return False      # once per head (no reads on later passes); #4004: a cap-refused head is not asked again
         files, pt = _approver_files(pr, log)
         why = approver.needs_owner(files, d.get("labels"), pt)
         mark.parent.mkdir(parents=True, exist_ok=True)
@@ -1052,7 +1057,10 @@ def _approver_ask(pr, sha, issues, d, log=None):
         res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE, approver.approver_kinds(files, d.get("labels"), pt)), str(MAIN_CHECKOUT),     # #3049: the kind's own rule
                            name=f"approver-{pr}", model="opus", effort="medium")
         import review_log; review_log.record(pr, sha, "opus", "medium", "approver", "", RUNS) if res.get("ok") else None      # #2644: the approver run logs model + effort
-        if not res.get("ok"): log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
+        if not res.get("ok"):
+            log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
+            mark.unlink(missing_ok=True)                        # #4004: a start that never ran leaves no marker that counts as a working approver
+            if res.get("limit"): refused.write_text(res.get("error", "")[:200], encoding="utf-8")   # the run cap refused it: the owner card below says so (a retry would be refused again)
         return bool(res.get("ok"))
     except Exception as e:
         log_to(log, f"[runner] #1607: approver for PR #{pr} not started: {type(e).__name__}: {e}"); return False
@@ -1141,7 +1149,8 @@ APPROVER_START_MIN = int(CFG.get("approver_start_min", 15))       # #2644: no ap
 APPROVER_ANSWER_MIN = int(CFG.get("approver_answer_min", 240))    # #2644: a started approver silent this long = no answer
 _MO = __import__("merge_ok")
 APPROVER_WHY_HE = {"rejected": _MO.WHY_REJECTED, "not started": f"{_MO.APPROVER_NAME} לא הצליח להתחיל",
-                   "no answer": f"{_MO.APPROVER_NAME} לא ענה"}
+                   "no answer": f"{_MO.APPROVER_NAME} לא ענה",
+                   "refused": f"{_MO.APPROVER_NAME} לא התחיל: מגבלת ההרצות של המשימה"}   # #4004
 
 def approver_why(pr, sha, issues, stuck):
     """#3500: the card's why for a stuck approver; a rejection also carries the approver's own reason (one plain sentence; none readable = the plain line)."""
@@ -1153,6 +1162,7 @@ def _approver_stuck(pr, sha, issues, now=None):
     (started, silent after APPROVER_ANSWER_MIN). '' = still waiting (or no approver run of ours). Never raises."""
     import approver, review_log
     try:
+        if _approver_refused(pr, sha, issues).exists(): return "refused"      # #4004: the run cap refused the start: stuck at once (owner card)
         code = _approver_code(pr, sha, issues)
         if not code: return ""
         age = (now or time.time()) - _approver_mark(pr, sha, issues).stat().st_mtime
@@ -1174,7 +1184,7 @@ def approver_first_stuck(pr, sha, issues, d=None, log=None):
     st = APPROVER_STUCK(pr, sha, issues) or ("" if _approver_code(pr, sha, issues) else "not started")
     if st == "not started" and d is not None: _approver_mark(pr, sha, issues).unlink(missing_ok=True)       # #3615: a start that never ran is retried (APPROVER_ASK once the marker is gone), never an owner card; only a caller that can ask again clears it (a status read has no side effect)
     return st
-CARD_STUCK = ("rejected", "no answer")      # #3615: the only approver states that give an approver-first PR an owner card: it decided or went silent on THIS head. 'not started' = start it again
+CARD_STUCK = ("rejected", "no answer", "refused")      # #3615: the only approver states that give an approver-first PR an owner card: it decided or went silent on THIS head. 'not started' = start it again
 
 def model_gate_wait(pr, sha, d, issues, log=None, update=None):
     """#2644: a PR with NO owner label whose review was not an Opus medium+ run on this head (docs-only Sonnet, canary, unlogged, old head): a separate Opus
