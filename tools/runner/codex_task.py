@@ -235,9 +235,26 @@ def approved(env, n):
     try: return json.loads(approval_file(env, n).read_text(encoding="utf-8")).get("issue") == n
     except (OSError, ValueError): return False
 
-def record_approval(env, n, quote):
-    f = approval_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)      # a hash of the words, not the words
-    f.write_text(json.dumps({"issue": n, "at": time.time(), "quote_sha256": hashlib.sha256(" ".join(quote.split()).encode()).hexdigest()}), encoding="utf-8")
+def record_approval(env, n, quote, model="", effort=""):
+    f = approval_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)      # a hash of the words, not the words; model + effort: the automatic fix (#4156) reuses them
+    f.write_text(json.dumps({"issue": n, "at": time.time(), "model": model, "effort": effort,
+                             "quote_sha256": hashlib.sha256(" ".join(quote.split()).encode()).hexdigest()}), encoding="utf-8")
+
+def approval(env, n):
+    """-> the recorded approval of task n ({} when none)."""
+    try: return json.loads(approval_file(env, n).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
+# #4156: fix rounds of a task, counted when a fix run really starts (a refusal before it is no round); the limit is the runner's FIX_ROUNDS, as for Claude
+def rounds_file(env, n): return Path(env.runs) / f"fixrounds-{n}.json"
+
+def rounds(env, n):
+    try: return int(json.loads(rounds_file(env, n).read_text(encoding="utf-8")).get("rounds", 0))
+    except (OSError, ValueError, AttributeError): return 0
+
+def note_round(env, n):
+    f = rounds_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"issue": n, "rounds": rounds(env, n) + 1, "at": time.time()}), encoding="utf-8")
 
 def watch(env, cfg, n, run, lim):
     """Run `run()` (the Codex start, blocking) while polling the plan: at max_pct every process of the Codex user is ended
@@ -330,6 +347,14 @@ class Env:
     def points(self, pr):
         text = self.R.head_fix_points(pr)
         return text or "\n".join(f"Failing CI check {name}:\n{tail}" for name, tail in self.R.failing_check_points(pr))
+    def tester_points(self, n):
+        """#4156: the tester's `TEST: FAIL` on the head of the PR, as the red text of a fix (as for Claude); '' when none."""
+        info = self.R.resume_lookup(n) or {}
+        return self.R.tester.fail_red(info["test"]) if info.get("test") and self.R.tester.parse_result(info["test"])[0] == "fail" else ""
+    def mergeable(self, pr):
+        rc, out = self.R.gh("pr", "view", str(pr), "--json", "mergeable")
+        try: return str(json.loads(out).get("mergeable") or "").upper() if rc == 0 else ""
+        except ValueError: return ""
 
 def known_secrets(env, cfg):
     """The values a push must never carry: the private folder, the repo's .env, the GitHub logins and the Codex user's own login.
@@ -361,8 +386,12 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     bad = [name for name, ok, _ in L.checks(cfg, env.system) if not ok]
     if bad: raise Refused("the Codex user check fails: " + ", ".join(bad))
     wt, pr = prepare(env.sh, env.main, n, mode, env.repo)
-    points = env.points(pr) if mode == "fix" else ""
-    if mode == "fix" and not points.strip(): raise Refused(f"PR #{pr} has no review points and no failing check for its current head")
+    points = (env.points(pr) or env.tester_points(n)) if mode == "fix" else ""
+    conflict = mode == "fix" and env.mergeable(pr) == "CONFLICTING"
+    if conflict:      # #4156: a conflict is a fix round too: main is merged into the branch (markers left in the files), Codex resolves them
+        env.sh([*NO_HOOKS, "merge", "--no-commit", "--no-ff", "origin/main"], cwd=wt)
+        points += "\nThe branch conflicts with main. main is merged into the files already: resolve every conflict marker (<<<<<<<, =======, >>>>>>>), keep both sides' intent.\n"
+    if mode == "fix" and not points.strip(): raise Refused(f"PR #{pr} has no review points, no failing check, no tester failure and no conflict for its current head")
     if "manual" not in labels: _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", "manual"])      # no lane takes it too
     text = _sh(env.sh, [sys.executable, env.main / "tools" / "runner" / "view.py", "issue", n])
     stamp = time.strftime("%m%d-%H%M%S")
@@ -373,11 +402,13 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     made = set(generated(wt, manifest))
     ask = prompt(n, text, points)
     (out_dir / "prompt.txt").write_text(ask, encoding="utf-8")
-    if first: record_approval(env, n, quote)
+    if first: record_approval(env, n, quote, model, effort)
+    if mode == "fix": note_round(env, n)
     env.say(f"Codex #{n}: starting. Plan week used before: {pct_text(before)}")
     argv = exec_argv(cfg, task, model, effort)
-    (rc, out, err, late), stopped_at = watch(env, cfg, n, lambda: L.launch(cfg, env.system, subprocess.list2cmdline(argv), cfg["codex"],
-                                                                         cwd=task, stdin=ask, timeout=minutes * 60), lim)
+    (rc, out, err, late), stopped_at = watch(env, cfg, n, lambda: L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(argv)),
+                                                                         L.system32("cmd.exe"), cwd=task, stdin=ask, timeout=minutes * 60),
+                                             lim)      # #4149: the Codex user's own Python is first on PATH
     (out_dir / "events.jsonl").write_text(out, encoding="utf-8"); (out_dir / "stderr.txt").write_text(err, encoding="utf-8")
     res = parse(out, err, rc, late)
     if stopped_at is not None:      # #4152: at max_pct a run in progress is stopped; whatever it wrote is not used and nothing is pushed
@@ -395,6 +426,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         try:
             L.kill_all(cfg, env.system)      # nothing of the Codex user is alive while its files are read
             changed = hand_back(env.system, task, wt, manifest, made)
+            marked = [r for r in changed if (Path(wt) / r).is_file() and re.search(r"^(<{7}|>{7})( |$)", (Path(wt) / r).read_text(encoding="utf-8", errors="replace"), re.M)]
+            if marked: raise Refused("a conflict marker is left in: " + ", ".join(marked[:5]))
             values = known_secrets(env, cfg)
             url = deliver(env.sh, wt, n, env.repo, title, changed, model, effort, values, pr, out_dir)
         except Refused as e: status, why = "refused", str(e)
