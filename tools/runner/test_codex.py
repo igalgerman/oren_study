@@ -223,6 +223,9 @@ class Env(T.Env):
         self.say = self.said.append
     def stat(self, n, event, **f): self.stats.append((n, event, f))
     def points(self, pr): return self._points
+    tester = ""; merge_state = "MERGEABLE"
+    def tester_points(self, n): return self.tester
+    def mergeable(self, pr): return self.merge_state
     def sh(self, cmd, cwd=None):
         cwd = cwd or self.main
         self.ran.append(cmd)
@@ -328,6 +331,19 @@ T.record_approval(env3, 27, "ok")
 check(go(env3, 27, "fix", quote="") == 1 and "stops at 80%" in env3.said[-1], f"an approved fix is still refused at 80%: {env3.said[-1]}")
 env3.codex.pct = 79.0
 check(go(env3, 27, "fix", quote="") == 0, f"an approved fix at 79% goes on: {env3.said[-1]}")
+
+# #4156: a tester FAIL and a conflict are fix rounds too; each fix run counts as one round; the model and effort of the approval are kept
+env4 = Env(Codex({"b.txt": "t\n"}), pr=80, points=""); env4.tester = "VERDICT: FIX tester found: the screen is blank"
+T.record_approval(env4, 30, "ok", "m-x", "low")
+check(go(env4, 30, "fix", quote="") == 0 and "tester found" in env4.codex.prompt and T.rounds(env4, 30) == 1, f"a tester FAIL starts the fix, one round: {env4.said[-1]}")
+check(T.approval(env4, 30)["model"] == "m-x" and T.approval(env4, 30)["effort"] == "low", "approval keeps model + effort for the automatic fix")
+env5 = Env(Codex({"b.txt": "t\n"}), pr=81, points=""); env5.merge_state = "CONFLICTING"
+T.record_approval(env5, 31, "ok", "m-x", "low")
+check(go(env5, 31, "fix", quote="") == 0 and "conflicts with main" in env5.codex.prompt, f"a conflict starts the fix: {env5.said[-1]}")
+check(any(c[-3:] == ["--no-ff", "origin/main"][-2:] or "--no-ff" in c for c in env5.ran), "main is merged into the worktree for the conflict fix")
+env6 = Env(Codex({"b.txt": "t\n"}), pr=82, points="")
+T.record_approval(env6, 32, "ok", "m-x", "low")
+check(go(env6, 32, "fix", quote="") == 1 and "no review points" in env6.said[-1] and T.rounds(env6, 32) == 0, "nothing to fix: refused, no round counted")
 
 # a run in the middle is stopped at 80%: processes ended, nothing pushed, reported
 c = Codex({"a.txt": "half\n"}, hang=True); env = Env(c)
