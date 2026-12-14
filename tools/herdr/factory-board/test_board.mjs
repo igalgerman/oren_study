@@ -530,6 +530,18 @@ await (async () => {
     const bad = await mount({ board: '{not json' }); assert.ok(shown(bad.v).includes('עדיין אין נתוני לוח'))
   })
 })()
+t('3957: one row per sub-project at the end, an untagged row, a tap opens the list; unknown is said in words', () => {
+  const row = (key, name, o = {}) => ({ key, name, open: 0, working: 0, waits: 0, blocked: 0, done_24h: 0, done_7d: 0, goal: null, items: [], ...o })
+  const areas = { partial: true, since: now - 3 * 86400, rows: [row('dot', 'Dot ו-Slack', { open: 17, working: 1, waits: 2, blocked: 3, done_24h: 4, done_7d: 9, goal: [1, 6], items: [{ n: 7, title: 'Fix the voice', part: 'waits_for_you' }] }), row('none', 'בלי תגית', { open: 5 })] }
+  const l = L({ ...full, areas })
+  assert.deepEqual(l.areas.rows.map(r => r.name), ['Dot ו-Slack', 'בלי תגית'])
+  assert.equal(l.areas.rows[0].line, 'פתוחות 17, בעבודה 1, מחכות לך 2, חסומות 3. הסתיימו: 4 ביממה, 9 בשבוע')
+  assert.ok(l.areas.note.text.includes('חלקית'))
+  assert.ok(l.areas.rows.every(r => !r.open && r.hover))
+  const o = L({ ...full, areas }, { area: 'dot' }).areas.rows[0]
+  assert.equal(o.open, true); assert.equal(o.items[0].pill.text, 'מחכה לך'); assert.equal(o.more, 'ועוד 16'); assert.equal(o.goal, 'צעדי היעד: 1 מתוך 6')
+  assert.equal(L({ ...full, areas: null }).areas.note.text, 'אין נתוני תת-פרויקטים')
+})
 t('board.py end to end on fixtures (no network)', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'board-'))
   const iso = s => new Date((now - s) * 1000).toISOString().slice(0, 19) + 'Z'

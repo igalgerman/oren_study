@@ -102,6 +102,10 @@ def scrub_cmd(cmd, input=None, ns=None, tmpdir=None):
     -> (cmd, input)."""
     cmd = [str(c) for c in cmd]
     if not ghcache.is_write(cmd): return cmd, input
+    try:                                                  # #3957: a created issue with no `area:` tag gets one (this is the one door of every gh write)
+        import mission
+        cmd, input = mission.tag_cmd(cmd, input)
+    except Exception: pass
     ns = names() if ns is None else ns
     if not ns: return cmd, input
     tmpdir = tmpdir or RUNS / "scrub_tmp"

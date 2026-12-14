@@ -1604,4 +1604,21 @@ class Snapshot3397(unittest.TestCase):
         with mock.patch("subprocess.run", side_effect=AssertionError("gh called")), mock.patch("subprocess.Popen", side_effect=AssertionError("gh called")):
             self.assertEqual(B.build(d, NOW)["deploy"]["sha"], SHA[:7])
 
+class Areas3957(unittest.TestCase):
+    """#3957: the per-tag rows in board.json and the memory of closed issues beside it."""
+    def test_rows_in_board_json_and_the_done_memory(self):
+        it = lambda n, labels, **k: {"number": n, "title": f"T{n}", "state": "OPEN", "labels": [{"name": x} for x in labels], "body": "", **k}
+        d = mk({"gh_cache.json": {"ts": NOW, "open_complete": True, "open": [it(1, ["area:dot", "ready-for-human"]), it(2, [])],
+                                  "closed": [it(3, ["area:dot"], closedAt=iso(3600))], "closed_total": 1, "prs": []}})
+        B.write(d, d / "board.json", NOW)
+        b = json.loads((d / "board.json").read_text(encoding="utf-8"))
+        rows = {r["key"]: r for r in b["areas"]["rows"]}
+        self.assertEqual([rows["dot"][k] for k in ("open", "working", "waits", "blocked", "done_24h", "done_7d")], [1, 0, 1, 0, 1, 1])
+        self.assertEqual(rows["none"]["open"], 1)
+        self.assertNotIn("area_done", b)
+        self.assertIn("3", json.loads((d / "area_done.json").read_text(encoding="utf-8"))["closed"])
+
+    def test_no_complete_open_list_is_unknown(self):
+        self.assertIsNone(B.build(mk({}), NOW)["areas"])
+
 if __name__ == "__main__": unittest.main()

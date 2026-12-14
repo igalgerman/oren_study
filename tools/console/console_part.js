@@ -3,7 +3,7 @@
    #866 exception, on purpose: /api/console/pc-watch takes only its own CONSOLE_WATCH_KEY (#3503: the READ key gets 403 there) and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
 /* #3401 an update is owner-facing unless it is an agent alarm (the alarm push line, ALARM / NEEDS-ATTENTION / WATCHDOG lines): the agents handle those, they live in the journal and in the panel's one folded line */
 const CON_AGENT_NOTICE=/^\s*(?:\u26a0\ufe0f?\s*\u05d4\u05ea\u05e8\u05d0\u05d4|ALARM\b|NEEDS-ATTENTION\b|WATCHDOG\b)/;
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS push_subs_key(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS push_subs_key(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);CREATE TABLE IF NOT EXISTS console_waits(repo TEXT NOT NULL,key TEXT NOT NULL,on_he TEXT NOT NULL,when_he TEXT NOT NULL,PRIMARY KEY(repo,key));";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
 /* #3732 sign in with Google, the owner's account only. The worker runs the server-side OAuth code flow (state + PKCE in a short cookie), checks Google's ID token itself
@@ -91,6 +91,7 @@ async function conLogin(req,env,u){
  await env.DB.prepare('INSERT INTO con_sessions(hash,at,exp) VALUES(?,?,?)').bind(await sha(tok),now,now+CON_SESS_S*1000).run();
  return new Response(null,{status:302,headers:[['location','/console'],['cache-control','no-store'],['set-cookie',CON_OA_CLEAR],['set-cookie','con_sess='+tok+'; Max-Age='+CON_SESS_S+'; Path=/; HttpOnly; Secure; SameSite=Strict']]});}
 const conStr=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
+const conText=(x,n)=>typeof x==='string'&&x.length>0&&[...x].length<=n;      /* length in characters (code points) */
 const conRepo=x=>conStr(x,100)&&/^[\w.-]+\/[\w.-]+$/.test(x);
 /* #3035 the console link of a merge card: https only, one card id in the fragment, no query (so no key or token); anything else is dropped */
 const conLink=x=>typeof x==='string'&&x.length<=300&&/^https:\/\/[^\s?#]+\/console#[\w.:%-]+$/.test(x)?x:null;
@@ -142,6 +143,16 @@ async function consoleApi(req,env,u){
   if(!conStr(o.endpoint,600)||!/^https:\/\/[^\s]+$/.test(o.endpoint)||!conStr(k.p256dh,200)||!conStr(k.auth,100))return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO '+tbl+'(endpoint,p256dh,auth,at) VALUES(?,?,?,?)').bind(o.endpoint,k.p256dh,k.auth,Date.now()).run();
   return J({ok:true});}
+ /* #3954 cards that do not need the owner now: the PC sends the WHOLE set each time (what each waits for and when); an empty list clears it. A set equal to the stored one writes nothing (D1 budget). */
+ if(p==='/api/console/waits'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  const l=o.waits;if(!Array.isArray(l)||l.length>300||!l.every(x=>x&&conRepo(x.repo)&&conKey(x.key)&&conText(x.on,200)&&conText(x.when,200)))return J({error:'bad request'},400);
+  const next=new Map(l.map(x=>[x.repo+'|'+x.key,x])),had=await conWaitMap(env);
+  if(next.size===Object.keys(had).length&&[...next].every(([k,x])=>had[k]&&had[k].on===x.on&&had[k].when===x.when))return J({ok:true,n:next.size,changed:false});
+  const st=[env.DB.prepare('DELETE FROM console_waits')].concat([...next.values()].map(x=>env.DB.prepare('INSERT INTO console_waits(repo,key,on_he,when_he) VALUES(?,?,?,?)').bind(x.repo,x.key,x.on,x.when)));
+  if(env.DB.batch)await env.DB.batch(st);else for(const s of st)await s.run();
+  return J({ok:true,n:next.size,changed:true});}
  if(p==='/api/console/questions'||p==='/api/console/notices'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
@@ -149,8 +160,8 @@ async function consoleApi(req,env,u){
   const st=u.searchParams.get('state')||'open';if(!/^(open|answered|all)$/.test(st))return J({error:'bad request'},400);
   const W=st==='open'?' WHERE answered_at IS NULL':st==='answered'?' WHERE answered_at IS NOT NULL':'';
   const rows=((await env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+W+' ORDER BY asked_at DESC LIMIT 200').all()).results)||[];
-  const mc=await conMergeCards(env),wm=await conWhyMap(env);
-  return J({questions:rows.map(r=>({...r,gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]'),...(mc[r.repo+'|'+r.key]?{merge:mc[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})}))});}
+  const mc=await conMergeCards(env),wm=await conWhyMap(env),wt=await conWaitMap(env);
+  return J({questions:rows.map(r=>({...r,gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]'),...(mc[r.repo+'|'+r.key]?{merge:mc[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{}),...(wt[r.repo+'|'+r.key]?{wait:wt[r.repo+'|'+r.key]}:{})}))});}
  /* #1619 a question closed on the owner's side (answered another way, merged or closed PR, stale): the push key takes it off the waiting list.
     It is NOT an owner answer: answer stays empty, via='closed-local'; the pull and the page's answered list skip it. Only an open row changes. */
  if(p==='/api/console/question-close'){
@@ -182,8 +193,8 @@ async function consoleApi(req,env,u){
   const st=u.searchParams.get('state')||'open';if(!/^(open|all|full)$/.test(st))return J({error:'bad request'},400);
   /* #2628: open = open rows; all = open OR done in the last 24 h (bounded, what the card shows); full = every row, only for the seed's duplicate check (once an hour) */
   const q=env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos'+(st==='open'?" WHERE status='open'":st==='all'?" WHERE status='open' OR done_at>?":'')+' ORDER BY created_at DESC LIMIT 400');
-  const wm=await conWhyMap(env);
-  return J({todos:conTodoRows(((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[]).map(t=>wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t)});}
+  const wm=await conWhyMap(env),wt=await conWaitMap(env);
+  return J({todos:conTodoRows(((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[]).map(t=>({...t,...(wm[t.repo+'|'+t.key]?{why:wm[t.repo+'|'+t.key]}:{}),...(wt[t.repo+'|'+t.key]?{wait:wt[t.repo+'|'+t.key]}:{})}))});}
 /* #3730 the one-time copy from the old console site (tools/runner/console_copy.py): push key, rows in the shape of the read lists (questions with their answers, notices, to-dos).
    INSERT OR IGNORE: a second run inserts nothing twice, and a row already on this site (an answer given here) is never changed. Every row is checked first: one bad row = 400, nothing written.
    Merge cards are not copied (the watchdog pushes a still-open one again). Returns how many rows were new. */
@@ -334,8 +345,8 @@ async function consoleApi(req,env,u){
   if(!(await (post?conAuth(req,env.CONSOLE_PUSH_KEY):conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
   if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
-  const smax=o.project==='journal'?CON_JOURNAL_MAX:CON_STATE_MAX;if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>smax)return J({error:'too big (max '+smax+' bytes)'},413);
-  const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:conStateClean)(o.state);if(!v)return J({error:'bad request'+(o.project==='journal'&&conJWhy?' ('+conJWhy+')':'')},400);
+  const smax=o.project==='journal'?CON_JOURNAL_MAX:o.project==='day'?CON_DAY_MAX:CON_STATE_MAX;if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>smax)return J({error:'too big (max '+smax+' bytes)'},413);
+  const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:o.project==='day'?conDayClean:conStateClean)(o.state);if(!v)return J({error:'bad request'+(o.project==='journal'&&conJWhy?' ('+conJWhy+')':'')},400);
   await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
  /* #2761 the shared journal API: READ (the pushed journal row + the added entries) and ADD (a new entry), nothing else. Own keys, deny by default: JOURNAL_READ_KEY reads, JOURNAL_ADD_KEY adds
@@ -390,14 +401,15 @@ async function consoleApi(req,env,u){
   const evs=JV?(JV.events||[]).filter(e=>e.t>=now/1000-172800).sort((a,b)=>b.t-a.t):[];/* all of the 48 h: the filters are applied per request, to the cached copy */
   const qs=((await env.DB.prepare('SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions ORDER BY (answered_at IS NULL) DESC, asked_at DESC LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
   const mc={};if(qs.length)for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state FROM merge_cards m WHERE m.key IN ('+qs.map(()=>'?').join(',')+')').bind(...qs.map(r=>r.key)).all()).results)||[]))mc[x.repo+'|'+x.key]=x;/* only the shown questions */
-  const questions=qs.map(r=>{const m=mc[r.repo+'|'+r.key],g=[];try{for(const x of JSON.parse(r.gates||'[]'))g.push(String(x));}catch(e){}
-   return {repo:r.repo,key:r.key,project:r.project,issue:r.issue,gates:g,state:r.answered_at==null?'pending':r.via==='closed-local'?'closed':'answered',asked_at:r.asked_at,answered_at:r.answered_at,via:r.answered_at==null?null:r.via,
+  const wt=await conWaitMap(env);
+  const questions=qs.map(r=>{const m=mc[r.repo+'|'+r.key],w=r.answered_at==null?wt[r.repo+'|'+r.key]:null,g=[];try{for(const x of JSON.parse(r.gates||'[]'))g.push(String(x));}catch(e){}
+   return {repo:r.repo,key:r.key,project:r.project,issue:r.issue,gates:g,state:r.answered_at==null?(w?'waiting':'pending'):r.via==='closed-local'?'closed':'answered',...(w?{wait:w}:{}),asked_at:r.asked_at,answered_at:r.answered_at,via:r.answered_at==null?null:r.via,
     ...(m?{merge:{pr:m.pr,head:m.head,state:m.state}}:{}),card:u.origin+'/console#'+encodeURIComponent(r.key)};});/* the card link opens only with the owner's own sign-in; the text and the answer stay on the card */
   const ts=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,status,created_at,done_at,done_by FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 50').bind(now-864e5).all()).results)||[];
   const base={api:1,at:now,state:sNow,pushed_at:{now:nw?nw.at:null,journal:jn?jn.at:null,health:hl?hl.at:null},workers,queue,review_route:N?(N.running||[]).map(x=>({n:x.n,step:x.step,pr:x.pr==null?null:x.pr})):null,
    tiles:N?N.tiles||null:null,health:hl?{...hl.v,at:hl.at,state:st(hl,CON_NOW_STALE_MS)}:null,deploy:N?N.deploy:null,governor:N?N.governor:null,
    events:{state:sJn,hours:48,from:Math.floor(now/1000-172800),routine_from:JV&&JV.store?JV.store.routine_from:null,incidents_open:JV?JV.incidents_open:null,filters:{source:null,severity:null,issue:null},items:evs},
-   questions,todos:ts};
+   questions,todos:ts.map(t=>t.status==='open'&&wt[t.repo+'|'+t.key]?{...t,wait:wt[t.repo+'|'+t.key]}:t)};
   const out=JSON.stringify(base);
   if(ttl>0){if(cApi)await cApi.put(new Request(ck),new Response(out,{headers:{'cache-control':'public, s-maxage='+ttl}}));else{if(conFactoryMem.size>40)conFactoryMem.clear();conFactoryMem.set(ck,{at:now,body:out});}}
   return view(base,0);}
@@ -418,6 +430,7 @@ async function conPushNew(env,repo,key,origin){
   if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
   const q=await env.DB.prepare('SELECT answered_at FROM questions WHERE repo=? AND key=?').bind(repo,key).first();
   if(!q||q.answered_at!=null)return;
+  if(await env.DB.prepare('SELECT 1 AS x FROM console_waits WHERE repo=? AND key=?').bind(repo,key).first())return;/* #3954 it does not need him now */
   await conPushAll(env,origin);
  }catch(e){}}
 async function conPushAll(env,origin){
@@ -486,6 +499,7 @@ async function conMergeCards(env){const m={};for(const x of(((await env.DB.prepa
 /* #3399 why / why-you / keep / what it blocks of a card or to-do: ONE side table row per (repo,key); the page shows 'אין סיבה רשומה' when a card has none */
 const conWhyIn=w=>{if(!w||typeof w!=='object')return null;const t=(x,n)=>typeof x==='string'?x.replace(/\s+/g,' ').trim().slice(0,n):'';const b=w.blocks&&Number.isInteger(w.blocks.n)&&w.blocks.n>0?{n:w.blocks.n,titles:(Array.isArray(w.blocks.titles)?w.blocks.titles:[]).slice(0,8).map(x=>t(x,100)).filter(Boolean)}:null;const r={why:t(w.why,400),keep:/^(money|secret|privacy|delete|account-click|merge-system|judgment)$/.test(w.keep||'')?w.keep:'',why_you:t(w.why_you,400),blocks:b};return r.why||r.why_you||r.keep||r.blocks?r:null;};
 async function conSaveWhy(env,repo,key,w){const r=conWhyIn(w);if(!r)return;await env.DB.prepare('INSERT OR REPLACE INTO question_why(repo,key,why,keep,why_you,blocks) VALUES(?,?,?,?,?,?)').bind(repo,key,r.why||null,r.keep||null,r.why_you||null,r.blocks?JSON.stringify(r.blocks):null).run();}
+async function conWaitMap(env){const m={};for(const x of(((await env.DB.prepare('SELECT repo,key,on_he,when_he FROM console_waits LIMIT 300').all()).results)||[]))m[x.repo+'|'+x.key]={on:x.on_he,when:x.when_he};return m;}
 async function conWhyMap(env){const m={};for(const x of(((await env.DB.prepare('SELECT repo,key,why,keep,why_you,blocks FROM question_why ORDER BY rowid DESC LIMIT 800').all()).results)||[])){const v={};if(x.why)v.why=x.why;if(x.keep)v.keep=x.keep;if(x.why_you)v.why_you=x.why_you;if(x.blocks){try{v.blocks=JSON.parse(x.blocks);}catch(e){}}m[x.repo+'|'+x.key]=v;}return m;}
 /* #3405 the facts of ONE card, the same for the page and the chat card (pure, self-contained: it is injected as source): the kind (word + icon id), the recommended answer, why, why it is his, what it blocks.
    A card with no why record says 'אין סיבה רשומה' (nothing invented); 'לא חוסם כלום' only when a record exists and names no blocked work. */
@@ -513,11 +527,11 @@ function conSortCollapse(qs,now,keepMs){
  const ml=q=>{const m=q.merge;if(!m)return null;const sh=String(m.head||'').slice(0,7);
   if(m.state==='merged')return '✓ התקבל · מוזג ('+sh+')';if(m.state==='refused')return '✗ התקבל · נדחה: '+(m.detail||'');
   return q.answer==='לא עכשיו'?'✓ התקבל: לא עכשיו':'✓ התקבל · ממתין למיזוג ('+sh+')';};
- const open=qs.filter(q=>q.answered_at==null).sort((a,b)=>(gl(b)-gl(a))||((a.asked_at||0)-(b.asked_at||0)));
+ const all=qs.filter(q=>q.answered_at==null).sort((a,b)=>(gl(b)-gl(a))||((a.asked_at||0)-(b.asked_at||0))),open=all.filter(q=>!q.wait),waiting=all.filter(q=>q.wait);/* #3954 a row with a wait does not need the owner now: listed apart, counted nowhere */
  const answered=qs.filter(q=>q.answered_at!=null&&q.via!=='closed-local'&&now-q.answered_at<=keepMs).sort((a,b)=>b.answered_at-a.answered_at).map(q=>({repo:q.repo,key:q.key,project:q.project,line:ml(q)||((q.todo?'✓ ':'✓ נענה: ')+q.answer),via:q.via,answered_at:q.answered_at}));
  const groups=[];
  for(const q of open){const p=q.project||q.repo||'';let g=groups.find(x=>x.project===p);if(!g){g={project:p,count:0,items:[]};groups.push(g);}g.count++;g.items.push(q);}
- return {count:open.length,title:'מחכה לך ('+open.length+')',open,answered,groups,projects:groups.map(g=>g.project)};}
+ return {count:open.length,title:'מחכה לך ('+open.length+')',open,waiting,answered,groups,projects:groups.map(g=>g.project)};}
 /* #3405 the owner's tap on a to-do (the chat card's tap_todo and the page's todo-tap): a step with a done check waits for the watchdog's check (tap_at), one without is closed. null = no open step. */
 async function conTapTodo(env,repo,key){
  const t=await env.DB.prepare("SELECT \"check\" AS ck FROM todos WHERE repo=? AND key=? AND status='open'").bind(repo,key).first();
@@ -527,14 +541,14 @@ async function conTapTodo(env,repo,key){
  return t;}
 function conTodoRows(rows){return rows.map(r=>({...r,steps_he:JSON.parse(r.steps_he||'[]')}));}
 /* a to-do shown like a question row (the pure sort/group above handles both); its answered line is '✓ title' */
-const conTodoQ=t=>({repo:t.repo,key:t.key,project:t.project,issue:t.issue,gates:[],text_he:t.title_he,options:[],recommended:null,asked_at:t.created_at,answer:t.title_he,answered_at:t.status==='open'?null:(t.done_at||0),via:t.done_by,todo:true,steps:t.steps_he,check:t.check,missing:t.missing,tap_at:t.tap_at,kind:t.kind,why:t.why});
+const conTodoQ=t=>({repo:t.repo,key:t.key,project:t.project,issue:t.issue,gates:[],text_he:t.title_he,options:[],recommended:null,asked_at:t.created_at,answer:t.title_he,answered_at:t.status==='open'?null:(t.done_at||0),via:t.done_by,todo:true,steps:t.steps_he,check:t.check,missing:t.missing,tap_at:t.tap_at,kind:t.kind,why:t.why,...(t.wait?{wait:t.wait}:{})});
 function conRows(rows){return rows.map(r=>({...r,gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]')}));}
 async function conaInit(env){if(!conaReady){if(env.DB.exec)await env.DB.exec(CONA_SQL+CON_SQL);conaReady=true;}}
 async function conQuestions(env){await conaInit(env);
  const now=Date.now(),since=now-864e5;/* #2628: only rows still needed (open, or answered in the last 24 h); the filter below stays as the safety net */
  const rows=((await env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions WHERE answered_at IS NULL OR answered_at>? ORDER BY asked_at DESC LIMIT 400').bind(since).all()).results)||[];
  const trs=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 400').bind(since).all()).results)||[];
- const mcs=await conMergeCards(env),wm=await conWhyMap(env);const raw=conRows(rows).map(r=>({...r,...(mcs[r.repo+'|'+r.key]?{merge:mcs[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})})).concat(conTodoRows(trs).map(t=>conTodoQ(wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t))).filter(q=>q.answered_at==null||now-q.answered_at<=864e5);const v=conSortCollapse(raw,now);v.raw=raw;
+ const mcs=await conMergeCards(env),wm=await conWhyMap(env),wt=await conWaitMap(env);const raw=conRows(rows).map(r=>({...r,...(mcs[r.repo+'|'+r.key]?{merge:mcs[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})})).concat(conTodoRows(trs).map(t=>conTodoQ(wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t))).filter(q=>q.answered_at==null||now-q.answered_at<=864e5).map(q=>q.answered_at==null&&wt[q.repo+'|'+q.key]?{...q,wait:wt[q.repo+'|'+q.key]}:q);const v=conSortCollapse(raw,now);v.raw=raw;
  v.pending=((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision FROM pending_answers WHERE state='pending' AND until>? ORDER BY at LIMIT 20").bind(now-36e5).all()).results)||[];return v;}
 async function conNewOtc(env){const c=conRand(24),now=Date.now();await env.DB.prepare('DELETE FROM con_otc WHERE exp<?').bind(now).run();await env.DB.prepare('INSERT INTO con_otc(hash,exp) VALUES(?,?)').bind(await conH(env,'otc',c),now+CON_OTC_MS).run();return c;}
 async function conUseOtc(env,c){if(typeof c!=='string'||c.length!==48)return false;const r=await env.DB.prepare('DELETE FROM con_otc WHERE hash=? AND exp>?').bind(await conH(env,'otc',c),Date.now()).run();return !!(r&&r.meta&&r.meta.changes===1);}
@@ -551,7 +565,7 @@ const sorted=${conSortCollapse.toString()},facts=${conCardFacts.toString()};
 function ago(t){const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const KEM={money:'💰',merge:'✅',step:'🛠',question:'❓'};
 /* #3405 the card top and the four boxes, the same words as the console page (conCardFacts) */
-function head1(q,f){return '<div class="pj">'+KEM[f.kind.k]+' <b>'+esc(f.kind.word)+'</b> · '+esc(q.project||q.repo)+' · מחכה '+ago(q.asked_at)+'</div><p class="tx">'+esc(f.title)+'</p>'+(f.asked?'<p class="mut">'+esc(f.asked)+'</p>':'');}
+function head1(q,f){return '<div class="pj">'+KEM[f.kind.k]+' <b>'+esc(f.kind.word)+'</b> · '+esc(q.project||q.repo)+(q.wait?'':' · מחכה '+ago(q.asked_at))+'</div><p class="tx">'+esc(f.title)+'</p>'+(q.wait?'<p class="mut" data-wait="1">מחכה ל: '+esc(q.wait.on)+'<br>מתי: '+esc(q.wait.when)+'</p>':'')+(f.asked?'<p class="mut">'+esc(f.asked)+'</p>':'');}
 function boxes1(f){return f.boxes.map(b=>'<div class="bx'+(b.c?' '+b.c:'')+'"><b>'+esc(b.l)+'</b>'+esc(b.t)+'</div>').join('');}
 /* #3411 'שאל את ה-AI' here only leads to the same card in the console (where the box and the reply are); it asks and answers nothing itself */
 const askLk=q=>window.__CONSOLE__?'<p><a class="lk" href="'+esc(window.__CONSOLE__+'#'+encodeURIComponent(q.repo+'|'+q.key))+'" data-open="1" data-ask="1">שאל את ה-AI</a></p>':'';
@@ -585,6 +599,7 @@ function draw(){const v=D.view,all=v.projects;if(filter!=='all'&&all.indexOf(fil
  const L=$('#l');const ae=document.activeElement,fq=ae&&ae.tagName==='TEXTAREA'&&ae.closest('.q'),fk=fq?fq.dataset.k:null,dr=saveDrafts(L);L.innerHTML='';P.forEach(p=>L.appendChild(pend1(p)));
  v.groups.filter(g=>filter==='all'||g.project===filter).forEach(g=>{const h=document.createElement('h2');h.textContent=g.project+' ('+g.count+')';L.appendChild(h);g.items.forEach(q=>L.appendChild(q1(q)));});
  if(!v.count){const p=document.createElement('p');p.className='none';p.textContent='אין שאלות פתוחות';L.appendChild(p);}
+ const wl=v.waiting.filter(q=>filter==='all'||(q.project||q.repo||'')===filter);if(wl.length){const h=document.createElement('h2');h.textContent='מחכים (לא צריך אותך עכשיו)';L.appendChild(h);wl.forEach(q=>L.appendChild(q1(q)));}
  v.answered.filter(a=>filter==='all'||a.project===filter).forEach(a=>{const d=document.createElement('div');d.className='done';d.textContent=a.line;L.appendChild(d);});
  restoreDrafts(L,dr,fk);}
 async function load(){const r=await call('refresh_questions',{});if(r.result&&r.result.structuredContent){D={view:sorted(r.result.structuredContent.questions,Date.now())};P=r.result.structuredContent.pending||[];const c=r.result._meta&&r.result._meta.code;if(c)code=c;draw();}else if(!D)$('#t').textContent='מחכה לך';}
@@ -737,6 +752,7 @@ function conTopicsHtml(){return '<!doctype html><html lang="he" dir="rtl"><head>
 /* ---- #888 the status card 'מה קורה': per project what is open, what waits, the last deploy ---- */
 const CON_STATE_MAX=10240;/* bytes of one project's json */
 const CON_JOURNAL_MAX=26624;/* #2760 the journal view (project 'journal') carries up to 120 events and a 24 h forecast */
+const CON_DAY_MAX=49152;/* #3954 the redesigned console's day (project 'day'): 24 hours with their events, work parts, sub-projects, credit */
 const CON_JOURNAL_ADDS_PER_HOUR=20;/* #2761 D1 budget: at most 20 added rows an hour (one count read + one write each); a read lists at most 50 rows */
 const conFactoryMem=new Map();/* #3445 the 60 s answer cache of /api/console/factory when the platform has no Cache API (per isolate) */
 const CON_NOW_STALE_MS=9e5,CON_JOURNAL_STALE_MS=18e5,CON_JOURNAL_ADD_SOURCE='dot-api';
@@ -796,6 +812,28 @@ function conNowClean(o){
  if(o.agent_alarms!=null){if(!nn(o.agent_alarms))return null;out.agent_alarms=o.agent_alarms;}
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
+/* #3954 the json of project 'day' (tools/runner/console_day.py): only the fields named here are kept, each with its type and length; anything else is dropped. A field of a wrong type becomes null
+   ('לא ידוע' on the page), a list over its limit is cut. Shapes: 'n' a number, 'b' a boolean, a number = a string at most that long, [shape, max] a list, {'*': shape, max} a map, {k: shape} an object. */
+const CON_DAY_EV={k:8,n:'n',pr:'b',t:160,s:8,min:'n',why:20,since:'n',till:'n',off:'b',src:8,key:120,sha:12,url:160,p:60,more:'n',by:{'*':'n',max:8},items:[{n:'n',pr:'b',g:'b',t:100,p:60},10]};
+const CON_DAY_AREAS=[{key:30,name:40,open:'n',working:'n',waits:'n',blocked:'n',today:'n',d7:'n',goal:['n',2],items:[{n:'n',t:80,part:16,nt:100},4]},12];      /* #3734 the sub-project table, of all and of each project */
+const CON_DAY_SHAPE={v:'n',at:'n',repo_url:120,site:120,game_url:120,
+ today:{rows:[{n:'n',pr:'b',g:'b',t:80,at:'n',p:60},40],more:'n',by:{'*':'n',max:8}},
+ hours:[{t:'n',run:'n',sug:'n',below:'n',gap:'n',ev:[CON_DAY_EV,24]},24],below:{min:'n',hours:'n'},sum:{done:'n',live:'n',prob:'n',open:'n',ans:'n',wait:'n'},
+ workers:{running:'n',allowed:'n',under:'n',over:'n',why_over:200,why_suggested:240,missing_since:5,why:200,code:20,back:'n'},since:{'*':'n',max:12},
+ health:{'*':{who:60,issue:'n'},max:8},todo:{'*':{later:'b',dep:100,merge:'b',waits:130},max:40},p1:'n',
+ parts:{'*':{n:'n',reasons:[{w:100,n:'n'},8],rows:[{n:'n',t:80,w:100,p:4},8]},max:5},
+ areas:{rows:CON_DAY_AREAS,partial:'b',ns:{'*':['n',600],max:12},by_project:{'*':{rows:CON_DAY_AREAS,partial:'b'},max:8}},
+ credit:{left:'n',spent_24h:'n',need:'n',runs_out:'n',unused:'n',renews:10,lane:30,today_n:'n',today_usd:'n',last_ok:'b',last_at:5},week:{pct:'n',projected:'n',reset:'n'}};
+function conShape(x,f){
+ if(x==null)return null;
+ if(f==='n')return typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e12?x:null;
+ if(f==='b')return typeof x==='boolean'?x:null;
+ if(typeof f==='number')return typeof x==='string'?x.slice(0,f):null;
+ if(Array.isArray(f))return Array.isArray(x)?x.slice(0,f[1]).map(v=>conShape(v,f[0])).filter(v=>v!=null):null;
+ if(typeof x!=='object'||Array.isArray(x))return null;
+ if(f['*']){const o={};for(const k of Object.keys(x).slice(0,f.max)){if(k.length>120||k==='__proto__')continue;const v=conShape(x[k],f['*']);if(v!=null)o[k]=v;}return o;}
+ const o={};for(const k in f)o[k]=conShape(x[k],f[k]);return o;}
+function conDayClean(o){if(!o||typeof o!=='object'||Array.isArray(o)||o.v!==1)return null;return conShape(o,CON_DAY_SHAPE);}
 const conCmdOk=o=>(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null);
 /* #2760 the Factory journal view (project 'journal', tools/runner/journal_view.py): the last 24 h of the ONE journal + a next-24-hours forecast in its own key.
    Only these fields are kept; short ids and scrubbed titles, no prompts, no credentials, no play data (#786). The forecast is data of the scheduler, never an event. */
@@ -877,7 +915,7 @@ function conWeeklyClean(o){
   for(const i of f.items||[]){if(!ob(i)||!['system','game'].includes(i.src)||!sx(i.id,20)||!sx(i.label==null?'':i.label,80,0)||!nn(i.n))return null;out.fixed.items.push({src:i.src,id:i.id,label:i.label||'',n:i.n});}}
  return out;}
 async function conStates(env,project){
- const rows=((await env.DB.prepare('SELECT project,repo,json,at FROM console_state WHERE '+(project?'project=?':"project NOT IN ('now','journal')")+' ORDER BY project LIMIT 100').bind(...(project?[project]:[])).all()).results)||[];
+ const rows=((await env.DB.prepare('SELECT project,repo,json,at FROM console_state WHERE '+(project?'project=?':"project NOT IN ('now','journal','day')")+' ORDER BY project LIMIT 100').bind(...(project?[project]:[])).all()).results)||[];
  return rows.map(r=>{let s={};try{s=JSON.parse(r.json);}catch(e){}return {project:r.project,repo:r.repo,at:r.at,state:s};});}
 /* ONE pure function (also run by the card, and tested alone): the pushed rows + the chosen project (or none = all) + now (ms) -> what the card draws.
    A card is stale ('ישן: אולי המחשב כבוי') when its push is older than 30 min; the watchdog pushes at least every 10 min while the PC is on. */
@@ -1100,6 +1138,6 @@ async function consoleMcp(req,env,u){const p=u.pathname;if(p==='/mcp')return con
 /* #873 the console page (tools/console/console_page.html): ONE html file; it holds no data, the read key (kept in the browser) opens /api/console/questions.
    It uses the same pure sort/collapse function as the Claude card (#885), pasted in at serve time. */
 /*CONSOLE_PAGE*/
-const CON_MAN=JSON.stringify({name:'מחכה לך',short_name:'מחכה לך',lang:'he',dir:'rtl',start_url:'/console',scope:'/console',display:'standalone',background_color:'#fbf8f1',theme_color:'#fbf8f1',icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any maskable'}]});
+const CON_MAN=JSON.stringify({name:'מחכה לך',short_name:'מחכה לך',lang:'he',dir:'rtl',start_url:'/console',scope:'/console',display:'standalone',background_color:'#0d0f13',theme_color:'#0d0f13',icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any maskable'}]});
 function conPage(p){if(p==='/console.webmanifest')return new Response(CON_MAN,{headers:{'content-type':'application/manifest+json'}});
  return new Response(CON_PAGE.replace('/*SORT*/',()=>'('+conSortCollapse.toString()+')').replace('/*FACTS*/',()=>'('+conCardFacts.toString()+')').replace('/*TODOQ*/',()=>'('+conTodoQ.toString()+')'),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});}

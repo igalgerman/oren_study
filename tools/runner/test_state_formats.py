@@ -130,6 +130,7 @@ STATE_FILES = {
     "console_probe.json": call("console_probe", "_load", RUNS / "console_probe.json"),
     "console_now.json": call("console_now", "_load"),
     "journal_view.json": call("journal_view", "_load", RUNS),
+    "console_day.json": call("console_day", "_load", RUNS),             # #3954
     "control_health.json": call("control_health", "load"),
     "crash_issue.json": lambda: m("crash_issue")._load(RUNS / "crash_issue.json"),
     "cutover_watch.json": call("cutover_watch", "load"),
@@ -225,6 +226,9 @@ STATE_FILES = {
     "freeze.json": _usage_mon("freeze.json"),
     "plan.json": _usage_mon("plan.json"),
     "owner_todo.json": _usage_mon("owner_todo.json"),
+    "owner_waits.json": lambda: m("owner_wait").update([{"key": "k", "repo": "o/i"}], [], "o/i", RUNS, NOW),        # #3954: the explicit waits (CLI)
+    "owner_waiting.json": lambda: m("owner_todo").waiting_now(),                                                       # #3954: the computed list
+    "owner_issues.json": lambda: m("owner_wait").issues_seen(RUNS),                                                    # #3954: other repos' issues already read
     "usage.json": _usage_mon("usage.json"),
     "main_ci.json": lambda: m("dot_reads").ci_state({}, now=NOW),
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),

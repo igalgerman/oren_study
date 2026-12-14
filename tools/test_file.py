@@ -136,3 +136,22 @@ assert d["duplicates_source"] == "live" and calls and all("-X" not in c for c in
 GC.CACHE.unlink(); d, calls = dry2("Cached ONE")                                                # missing -> live
 assert d["duplicates_source"] == "live"
 print("ok")
+
+# 9 (#3957): every issue / question gets exactly one `area:` tag; a PR gets none
+def tags(labels): return [l for l in labels if l.startswith("area:")]
+assert tags(F.plan("issue", "infra", "Console: x", "b")["labels"]) == ["area:console"]
+assert tags(F.plan("question", "infra", "x", "b")["labels"]) == ["area:factory"]
+assert tags(F.plan("issue", "game", "x", "b")["labels"]) == ["area:game"]
+assert tags(F.plan("issue", "infra", "x", "b", paths=["tools/herdr/factory-board/board.py"])["labels"]) == ["area:panel"]
+assert tags(F.plan("issue", "infra", "Console: x", "b", labels=["area:dot"])["labels"]) == ["area:dot"]
+assert tags(F.plan("pr", "infra", "Console: x", "b", head="h")["labels"]) == []
+for bad in (["--area", "nope"], ["--area", "dot", "--label", "area:game"]):
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err): rc = F.main(["issue", "--title", "x", "--body", "b", *bad])
+    assert rc == 2 and "tag" in err.getvalue(), (bad, rc, err.getvalue())
+calls.clear()
+F.gh = lambda args, **kw: (calls.append(args), subprocess.CompletedProcess(args, 0, "[]", ""))[1]
+with contextlib.redirect_stdout(io.StringIO()): F.main(["issue", "--title", "x", "--body", "b", "--area", "credit"])
+post = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
+assert [a for a in post if a.startswith("labels[]=area:")] == ["labels[]=area:credit"], post
+print("ok: tags")
