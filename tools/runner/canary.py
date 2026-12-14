@@ -146,6 +146,23 @@ def gov_stop():
         return R.gov_is_stop(gv)   # #2594: the runner's check, shared
     except Exception: return False
 
+def lanes_full(n_running, gv, now):
+    """#4128: True when every lane the governor plans (governor.json, fresh) is taken by other work: a canary waiting for a lane is not a broken 'start' step.
+    No fresh governor file, or a free lane -> False (a real start failure still alarms)."""
+    try:
+        if not gv or now - gv["at"] > 15 * 60: return False
+        return n_running >= int(gv["lanes"])
+    except Exception: return False
+
+def lane_wait(run, now):
+    """#4128: the canary's 'start' clock waits while all planned lanes are busy with other issues (one gh read; unreadable -> False)."""
+    try: gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
+    except Exception: return False
+    rc, out = run(["gh", "issue", "list", "--repo", R.REPO, "--state", "open", "--label", "in-progress", "--limit", "100", "--json", "number,labels"])
+    if rc: return False
+    names = lambda i: {l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])}
+    return lanes_full(sum("canary" not in names(i) and "manual" not in names(i) for i in _json(rc, out, [])), gv, now)
+
 def _say(text):
     R.hc("send", "orchestrator", text, timeout=30)      # #3356: orchestrator only; the inspector gets it through the alerts.py fallback (the watchdog passes alerts)
 
@@ -269,7 +286,7 @@ def _p0(run, step, n, detail, log):
                    f"fix it, then close this issue. The next canary shows whether it works again."])
     log(f"P0 opened for step {step} (canary #{n})")
 
-def _check(run, st, now, say, log, stopped=gov_stop):
+def _check(run, st, now, say, log, stopped=gov_stop, waiting=lane_wait):
     """Read the canary's issue/PR, advance its steps, alarm late steps, finish (green) or give up."""
     import remote
     r = st["run"]; n = r["n"]
@@ -282,7 +299,7 @@ def _check(run, st, now, say, log, stopped=gov_stop):
         pv = _json(*run(["gh", "pr", "view", str(pr["number"]), "--repo", R.REPO, "--json", "comments"]), {})
         verdict = remote.verdict_from([c.get("body", "") for c in trust.only(pv.get("comments", []))])[0]
     advance(r, steps_done(issue, pr, verdict), now)
-    if "start" not in r["at"] and stopped(): r["held"] = now
+    if "start" not in r["at"] and (stopped() or waiting(run, now)): r["held"] = now   # #4128: waiting for a free lane holds the 'start' clock like a STOP
     if "close" in r["at"]:
         st["run"], st["last_ok"], st["fail"] = None, now, None
         log(f"#{n} green: flow ok")
@@ -312,7 +329,7 @@ def _frozen_s(t0, t1):
     import freeze
     return freeze.frozen_seconds(R.RUNS, t0, t1)
 
-def tick(run=_sh, say=_say, log=_log, now=None, st=None, changed=last_tool_change, side=side_tick, stopped=gov_stop, frozen=_frozen, frozen_s=_frozen_s):
+def tick(run=_sh, say=_say, log=_log, now=None, st=None, changed=last_tool_change, side=side_tick, stopped=gov_stop, frozen=_frozen, frozen_s=_frozen_s, waiting=None):
     """Watchdog, every minute (GitHub at most every CHECK_S). #1288: while the runner is frozen: no run, no alarm, timers wait (rebase)."""
     now = time.time() if now is None else now
     if st is None:
@@ -324,7 +341,7 @@ def tick(run=_sh, say=_say, log=_log, now=None, st=None, changed=last_tool_chang
         return st
     if now - st.get("checked", 0) >= CHECK_S:
         st["checked"] = now
-        if st.get("run"): _check(run, st, now, say, log, stopped)
+        if st.get("run"): _check(run, st, now, say, log, stopped, **({"waiting": waiting} if waiting else {}))
         if not st.get("run") and (why := st.get("queued") or due(st, now, changed())):
             if (b := _blocked(run, stopped)):     # #3432: a due canary that cannot start says why (panel, cutover_watch)
                 if (st.get("blocked") or {}).get("why") != b: st["blocked"] = {"why": b, "at": now}

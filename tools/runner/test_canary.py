@@ -47,6 +47,23 @@ assert run["at"]["start"] == T0 + 5 * M, "a step's first time is kept"
 assert C.late(run, T0 + 59 * M) is None and C.late(run, T0 + 61 * M) == ("close", 20)
 assert dict(C.STEPS) == {"start": 10, "pr": 30, "review": 20, "merge": 20, "close": 20}
 
+# ---------- #4128: waiting for a free lane is not a broken 'start' ----------
+gvn = {"at": T0, "lanes": 1}
+assert C.lanes_full(1, gvn, T0) is True, "the one planned lane is taken by other work"
+assert C.lanes_full(0, gvn, T0) is False, "a free lane: a missed start is a real failure and still alarms"
+assert C.lanes_full(5, {"at": T0 - 3600, "lanes": 1}, T0) is False, "a stale governor file is not trusted"
+assert C.lanes_full(5, None, T0) is False
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+_st = {"run": _r}
+_log = []
+C._check(lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]"),
+         _st, T0 + 25 * M, lambda t: _log.append(t), lambda m: None, stopped=lambda: False, waiting=lambda run, now: True)
+assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _log, "waiting for a lane holds the start clock, no alarm"
+_r2 = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+C._check(lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]"),
+         {"run": _r2}, T0 + 25 * M, lambda t: _log.append(t), lambda m: None, stopped=lambda: False, waiting=lambda run, now: False)
+assert _log and "start" in _log[0], "a free lane and still no start: alarm"
+
 # ---------- fake GitHub ----------
 import restfake
 class GH:
