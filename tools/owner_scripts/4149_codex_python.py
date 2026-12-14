@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py
 VERSION = "3.12.8"
 URL = f"https://www.python.org/ftp/python/{VERSION}/python-{VERSION}-embed-amd64.zip"
 SIGNER = "Python Software Foundation"
+ALIAS = "python3.exe"      # a copy of python.exe under the name the repo's commands call (a file name, not a printed command)
 
 def settings_path():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner")); import scrub      # the private home folder, as the launcher reads it
@@ -44,7 +45,7 @@ def main(check=False, cfg_path=None, fetch=None, verify=verify_all):
     if cfg.get("python") == str(exe) and exe.is_file() and verify(exe.parent):      # signatures only: the Codex user can write this folder
         print(f"Already done: every file in {exe.parent} is signed. Nothing changed. To prove it runs: " + _py.cmd("tools/runner/codex_launch.py check")); return 0
     if check:
-        print(f"CHECK: would download {URL}, require a valid signature on every .exe/.dll/.pyd (python* by {SIGNER}), delete python*._pth (isolated mode), add python3.exe, "
+        print(f"CHECK: would download {URL}, require a valid signature on every .exe/.dll/.pyd (python* by {SIGNER}), delete python*._pth (isolated mode), add {ALIAS}, "
               f'put it in {exe.parent} (an old folder moved aside), set "python" in {cfg_path} (backed up). Nothing changed.'); return 0
     stamp = time.strftime("%Y%m%d-%H%M%S")
     tmp = Path(tempfile.mkdtemp(prefix="codexpy-"))
@@ -58,7 +59,7 @@ def main(check=False, cfg_path=None, fetch=None, verify=verify_all):
         if not (src / "python.exe").is_file() or not verify(src):
             print(f"Not every file of the download has a valid signature ({SIGNER} for python*): not used. Nothing changed."); return 1
         for pth in src.glob("python*._pth"): pth.unlink()      # the embeddable default is isolated mode (no script folder, no PYTHONPATH): repo tests break
-        shutil.copy2(src / "python.exe", src / "python3.exe")
+        shutil.copy2(src / "python.exe", src / ALIAS)
         try:
             if exe.parent.exists():
                 backup = exe.parent.with_name(f"python.bak-{stamp}")
