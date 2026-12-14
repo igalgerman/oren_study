@@ -23,8 +23,8 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
   secret:DIAG_KEY (#3967: retired, no owner step is needed for the audio version: passes and closes the card from #2088 the same way)
   script-done:<file or id> (#4083: the owner script's registry entry is done / retired, or the runner's done mark exists: the script's own record closes its card)
-  none:<why> (#4083: no automatic check is possible; the reason is the word after the colon; the owner's 'done' tap closes it)
-Every item has a done check or a `none:<why>` (build refuses anything else); the same step asked twice is ONE item (same_step / add).
+  none (#4083: no automatic check is possible; the reason is the item's `no_check_why`; the owner's 'done' tap closes it)
+Every item has a done check or `none` + a `no_check_why` (build refuses anything else); the same step asked twice is ONE item (same_step / add).
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick
@@ -46,11 +46,11 @@ KEEP_KINDS = ("question", "step", "merge-ok")
 RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
            "pages-secret:FACTORY_READ_KEY")          # #3969: the first factory-read-key card (it looked at the game site); factory-read-key-3969 replaces it
 
-NONE = "none:"        # #4083: the check of an item that has no automatic check: `none:<why none is possible>`
+NONE = "none"         # #4083: the check of an item that has no automatic check; the reason is the separate field `no_check_why` (the console check pattern is ^[\w:.-]{0,80}$, so the check stays a short token)
 
 def log(m): CM.log("todo: " + m)
 
-def no_check(check): return (check or "").startswith(NONE)
+def no_check(check): return (check or "").strip() == NONE or (check or "").startswith(NONE + ":")
 
 # ---------- projects ----------
 def projects(cfg=None, reg=None):
@@ -282,14 +282,16 @@ def close(c, it, by, status="done"):
 # ---------- add / seed ----------
 def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why=""):
     """#4083: an item has a done check, or `no_check_why` (stored as the check `none:<why>`): the reason no automatic check is possible. Neither = ValueError."""
-    if not (check or "").strip() and (no_check_why or "").strip(): check = NONE + " ".join(no_check_why.split())[:120]
-    if not (check or "").strip() or (no_check(check) and not check[len(NONE):].strip()):
+    reason = " ".join((no_check_why or "").split())[:120]
+    if not (check or "").strip() and reason: check = NONE
+    if not (check or "").strip() or (no_check(check) and not reason and not check.strip()[len(NONE) + 1:].strip()):
         raise ValueError("a to-do needs a done check, or no_check_why (the reason no automatic check is possible)")
     steps = [s.strip() for s in (steps if isinstance(steps, list) else str(steps or "").split("|")) if s.strip()]
     if len(steps) > 3: raise ValueError("at most 3 short steps")
     if kind not in KINDS: raise ValueError(f"kind must be one of {KINDS}")
     it = {"key": make_key(project, repo, slug or title_slug(title)), "project": project, "repo": repo, "issue": issue, "kind": kind,
           "title_he": title, "steps_he": steps, "check": check or ""}
+    if no_check(check) and reason: it["no_check_why"] = reason      # not sent as the check: the console would answer 400 on spaces / length
     import owner_why as OW                                  # #3399: the same why / why-you fields as a question card; an item without them says 'אין סיבה רשומה' on the console
     w = {k: OW.plain(v) for k, v in (("why", why), ("why_you", why_you)) if OW.plain(v)}
     if w: it["why"] = w
@@ -494,7 +496,7 @@ def push_dot(items, st, post):
             if post(it): done.append(it["key"])
         except Exception as e: log(f"dot push failed: {type(e).__name__}")
 
-OLD_NO_CHECK = NONE + "an old item made before every item had a check: the owner taps done"
+OLD_NO_CHECK = NONE
 
 def audit(todos, ctx=None, questions=(), declined=()):
     """#4083 pure (the check runs only when `ctx` is given): everything on the Needs-you list that breaks 'only what the owner can act on now', as ['<kind> <key>: <rule>'].

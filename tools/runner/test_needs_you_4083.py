@@ -40,14 +40,18 @@ for bad in ("", "  ", "none:", "none:   "):
     try: T.build("infra", "o/i", 1, "t", "a", bad); raise SystemExit(f"an item with check {bad!r} was accepted")
     except ValueError: pass
 it = T.build("infra", "o/i", 1, "t", "a", no_check_why="a setting on the owner's own account that nothing here can read")
-assert it["check"].startswith("none:") and "own account" in it["check"], it
+assert it["check"] == "none" and "own account" in it["no_check_why"], it
+# the real console pattern (console_part.js todo): every check built here must match it, or the console answers 400 (#4083 fix)
+_m = re.search(r"o\.check!=null&&!/(\^\[[^/]*\$)/\.test\(o\.check\)", (HERE.parent / "console" / "console_part.js").read_text(encoding="utf-8")); assert _m, "console check pattern not found"
+CONSOLE_CHECK = re.compile(_m.group(1))
+assert CONSOLE_CHECK.match(it["check"]) and CONSOLE_CHECK.match(T.OLD_NO_CHECK) and CONSOLE_CHECK.match(T.build("infra", "o/i", 1, "t", "a", no_check_why="x " * 100)["check"])
 assert T.build("infra", "o/i", 1, "t", "a", "secret:X")["check"] == "secret:X"
 # the CLI refuses an item with neither (exit 2) and takes the reason
 CM.conf = lambda: C
 with contextlib.redirect_stderr(__import__("io").StringIO()):
     assert T.main(["add", "--project", "infra", "--repo", "o/i", "--title", "no check at all", "--steps", "a"]) == 2
 assert T.main(["add", "--project", "infra", "--repo", "o/i", "--title", "has a reason", "--steps", "a", "--no-check-why", "a paste only the owner sees"]) == 0
-assert [r["check"] for r in opens()] == ["none:a paste only the owner sees"]
+assert [r["check"] for r in opens()] == ["none"] and opens()[0]["no_check_why"] == "a paste only the owner sees"
 
 # a `none:` item: the tick does not look at it; the owner's 'done' tap closes it (by 'owner'), with the usual one line
 fk.rows.clear(); T._save({}); sent = []
