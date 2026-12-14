@@ -222,7 +222,7 @@ check(any("--cloud-review" in c for c in env.ran), "the same cloud review is sta
 check(any("manual" in c for c in env.gh if c[1:3] == ["issue", "edit"]), "no lane takes the issue too")
 check("fixes item 999" in env.body and "Fixes #1" in env.body and "#999" not in env.body, f"the PR closes its issue only: {env.body}")
 (num, event, f), = env.stats
-check((num, event, f["harness"], f["model"], f["effort"], f["plan_before"], f["plan_after"], f["input"], f["output"], f["cache_read"])
+check((num, event, f["harness"], f["model"], f["effort"], f["plan_week_before"], f["plan_week_after"], f["input"], f["output"], f["cache_read"])
       == (1, "worker_done", "codex", "some-model", "high", 12.0, 14.0, 400, 20, 100), f"usage, harness, model, effort and plan before/after: {f}")
 check(any("plan_week_before=12% plan_week_after=14%" in t for t in env.said), "the owner sees usage before and after")
 comment = next(c[-1] for c in env.gh if c[1:3] == ["issue", "comment"])

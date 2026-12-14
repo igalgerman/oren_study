@@ -1,0 +1,37 @@
+# Codex tasks (#4087)
+
+The owner manages Codex by hand for now (owner, 14 Dec 2026): no automatic Codex work. The owner's words ("run #n with Codex") start one task; before it, tell them the plan percent and after it the percent again. The automatic mode is #3711 and is not built.
+
+## Commands (on the PC, from the main checkout, with the python of `owner_python`)
+| what | command |
+|---|---|
+| plan percent used now (no run) | `python tools/runner/codex_task.py usage` |
+| run a task | `python tools/runner/codex_task.py run <issue> --model <m> --effort <e> --quote "<owner words>"` |
+| fix the review's points | `python tools/runner/codex_task.py fix <issue> --model <m> --effort <e> --quote "<owner words>"` |
+| is the Codex user still set up | `python tools/runner/codex_launch.py check` (PASS or FAIL; no model call) |
+
+Model and effort are chosen for every run; there is no default. Models: what the owner's Codex offers (`codex` model picker). Efforts: low, medium, high, xhigh, max. One run at a time. A busy PC, a missing setup or a failed check = refused, nothing started. A run uses the owner's Codex plan: never start one without their words.
+
+## Same rules as Claude
+| Claude | Codex |
+|---|---|
+| `CLAUDE.md` | `AGENTS.md`, written from it into the run's folder; never committed |
+| `.claude/skills` | copied to `.agents/skills` of the run's folder |
+| `guard.py` and hooks (no merge, no push to main, no force) | Codex has no git, no key and no network to GitHub; every git and gh command the factory runs for it passes `guard.check`; git hooks are off in that worktree; `.github/`, `.githooks/`, `.claude/`, `CLAUDE.md` are refused |
+| account connectors and plugins | off (`codex_launch.OFF`), web search off, user config ignored |
+| worker prompt | `codex_task.prompt`: branch, tests, PR by the factory, `RESULT:` / `QUESTION:` line |
+| review and merge | the same cloud review, CI, tester gate and `merge.yml` |
+| usage in the run log | harness, model, effort, tokens, plan percent before / after (#4086) |
+
+## How one run goes
+The factory makes its own worktree for `lane/<n>`, copies the tracked files (no `.git`) into a new folder that only the Codex user works in, and starts `codex exec` there as that Windows user (#3742, `codex_launch.py`). Success needs a completed turn, `RESULT: DONE` and a real change (a zero exit code is not enough). A plan limit is read from Codex's error events only (`RESULT: LIMIT`). Then: copy back, refuse protected files, links and `.git`, the name guard, known secrets, commit, push (never forced), PR, review. On any refusal nothing is pushed and Codex's files stay in the run's folder. Run records (prompt, events, result) are private: `tools/runner/.runs/codex/`.
+
+A review `FIX` does not start Codex by itself: the orchestrator says so to the owner, or runs `fix` on their word.
+
+## Limits to know
+- The Codex user has no Python or Node of the owner's: it can run the repo's tests only with a runtime installed for all users. CI runs them on the PR either way.
+- Its sandbox is `unelevated` (the elevated one runs as machine-wide accounts that reach the owner's folders); network for its commands is not proven blocked. It holds no key but its own Codex login.
+- A game change still needs the tester (T2+), which only a runner lane starts: give Codex tooling tasks first.
+
+## Setup
+Once, by the owner: a private script (never in this repo) makes the separate Windows user and the settings file in the private home folder, then the Codex login. It has `--check` and `--undo`.

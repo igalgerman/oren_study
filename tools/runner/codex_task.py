@@ -202,7 +202,10 @@ def newest_plan(readings, now):
 def plan_now(cfg, system, owner_root=None, now=None):
     """The same plan serves the owner's own Codex and the worker: the newest reading of both."""
     now = time.time() if now is None else now
-    mine = run_facts.codex_runs(owner_root, since=now - 8 * 86400)
+    mine = []
+    for f in Path(owner_root or Path.home() / ".codex" / "sessions").rglob("rollout-*.jsonl"):
+        with contextlib.suppress(OSError):
+            if f.stat().st_mtime >= now - 8 * 86400: mine.append(run_facts.codex_run(f))
     theirs = [run_facts.codex_lines([l]) for l in worker_lines(cfg, system)]
     return newest_plan(mine + theirs, now)
 
@@ -321,9 +324,10 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     use = run_facts.codex_lines(worker_lines(cfg, env.system, f"*{res['thread']}.jsonl") if res["thread"] else [])
     tokens = {k: use[k] for k in run_facts.TOK if use[k] is not None}
     after = use["week_pct"]
-    env.stat(n, "fix_done" if mode == "fix" else "worker_done", harness="codex", model=model, effort=effort, where="pc",
-             plan_before="unknown" if before is None else before, plan_after="unknown" if after is None else after, **tokens)
-    usage = (f"harness=codex model={model} effort={effort} usage={run_facts.usage_text({**dict.fromkeys(run_facts.TOK), **tokens})} "
+    env.stat(n, "fix_done" if mode == "fix" else "worker_done", harness="codex", model=model, effort=effort, where="pc",      # Codex's own plan, not Claude's
+             plan_week_before=before, plan_week_after=after, plan_5h_before=None, plan_5h_after=use["five_h_pct"], **tokens)
+    counts = " ".join(f"{k}={v}" for k, v in run_facts.usage_fields(tokens).items())
+    usage = (f"harness=codex model={model} effort={effort} {counts} "
              f"plan_week_before={pct_text(before)} plan_week_after={pct_text(after)}")
     status, why, url = res["status"], res["why"], ""
     if status == "ok":
