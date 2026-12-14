@@ -26,4 +26,5 @@ def main_checkout(cfg=None):
 
 def cmd(args, python=None):
     """'<python> <args>' for a printed next-step / undo line, e.g. cmd("tools/owner_scripts/2091_dot_read_key.py --revoke")."""
+    if args.startswith("tools/"): args = f"{main_checkout()}/{args}"      # #4100: the printed command names the script by its FULL path: it works from any folder
     return f"{python or globals()['python']()} {args}"
