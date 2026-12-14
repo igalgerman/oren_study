@@ -32,6 +32,10 @@ L = "INBOX IDEAS (#3203, new or changed): idea one: #41\nidea two: reason"
 assert ok("inspector", L, T) and not ok("inspector", L, T + 60), "same list again is dropped"
 assert ok("inspector", L + "\nidea three: #42", T + 120), "a changed list goes out"
 
+OD = "INBOX IDEAS (#4159, on demand):\nidea one: #41"      # DotInbox.resend: asked for now, so a repeat within 4 h still goes out (rc 0, really sent)
+assert ok("inspector", OD, T) and ok("inspector", OD, T + 60) and ok("inspector", OD, T + 120), "an on-demand list repeat is delivered"
+assert '"INBOX IDEAS (#4159, on demand):' in (HERE / "dot_inbox.py").read_text(encoding="utf-8"), "the real on-demand sender (DotInbox.resend) still says on demand"
+
 A = "IDLE: lane 2 idle 40 min"
 assert ok("orchestrator", A, T) and not ok("orchestrator", A, T + 600) and ok("orchestrator", "IDLE: lane 3 idle 40 min", T + 700)
 assert ok("orchestrator", A, T + G.DUP_S + 10), "after the window it may go again"

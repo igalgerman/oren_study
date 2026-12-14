@@ -71,6 +71,7 @@ HARD = re.compile(r"\?|[֐-׿]|\b(owner|question|ask|task|answer|reply|please|pl
 LISTISH = re.compile(r"^\s*(\[watchdog>[^\]]*ALARM[^\]]*\]\s*)?(IDLE|STALE|UNANSWERED|NO ANSWER|DOT NO ACK|DOT NO ROY ACK|DOT MESSAGE UNANSWERED|ROY REQUEST UNANSWERED|DOT LINK NOT DELIVERED|DIGEST)\b")      # an automatic alarm that STARTS with its label; anything else repeated is delivered
 def _repeatable_noise(text):
     t = str(text or "")
+    if re.search(r"\bon demand\b", t, re.I): return False      # asked for now (DotInbox.resend, #4159): every repeat goes out
     if re.match(r"\s*(\[[^\]]*\]\s*)?INBOX IDEAS\b", t): return True      # the ideas list: unchanged = not sent again, whatever its lines say
     return bool(LISTISH.search(t)) and not HARD.search(t)
 
