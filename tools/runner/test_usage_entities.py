@@ -263,4 +263,9 @@ assert U.classify(_long, real) == "owner-task-4001", U.classify(_long, real)
 assert U.classify_session(_long, real, cwd="/z") == "owner-task-4001"
 assert U.classify("/grill-me issue #77 (python3 tools/runner/view.py issue 77: trusted authors only), then /to-tickets", real) == "intake-77"
 assert U.classify("Owner task: x", real) == "other" and U.classify("/grill-me something", real) == "other"
+# #4116: the real stored form of a slash command (command tags, plugin prefix, args)
+_stored = "<command-message>mattpocock-skills:grill-me</command-message>\n<command-name>/mattpocock-skills:grill-me</command-name>\n<command-args>issue #88 (python3 tools/runner/view.py issue 88), then /to-tickets</command-args>"
+assert U.classify(_stored, real) == "intake-88"
+assert U.classify("/mattpocock-skills:grill-me issue #89 (x)", real) == "intake-89"
+assert U.classify("<command-name>/mattpocock-skills:grill-me</command-name>\n<command-args>something</command-args>", real) == "other"
 print("test_usage_entities: ok")
