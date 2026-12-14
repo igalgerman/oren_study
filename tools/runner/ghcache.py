@@ -385,6 +385,7 @@ def gql_alarm(now=None, limit=GQL_ALARM_PER_H, tell=None, state=None, every_s=36
 
 def note_call(now=None, who="app", caller=None, endpoint="", status=""):
     """One real GitHub call. status '304' (#1102) = answered 'not modified': logged, but not a call that counts against the limit."""
+    _tick_count("gh")      # #3949: the running watchdog step counts its real gh calls
     _append(CALLS, f"{now if now is not None else time.time():.0f} {who} {caller or caller_of(['gh'])}" + (f" {endpoint.replace(' ', '_')}" if endpoint else "") + (f" {status}" if status else ""))
 
 def _lines(path):
@@ -1212,7 +1213,38 @@ def rest_pr_read(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     try: return pr_read.read(orig, sub, REPO)
     finally: _SUB.on = False; cmd[:] = orig
 
+# #3949: inside a watchdog tick the same read (same argv, same identity) is answered from memory for MEMO_S seconds: the ticks asked the same PR/issue
+# questions again and again, each one a new gh process (about 2,800 in 30 min on a loaded PC). Only successful reads; ANY write clears it; a step that
+# sits on the merge path (or the cache refresh itself) sets _TICK.nomemo and always reads live. Outside a tick (cap unset) nothing is memoised.
+MEMO_S = 90
+_MEMO, _MEMO_LOCK = {}, threading.Lock()
+
+def memo_clear():
+    with _MEMO_LOCK: _MEMO.clear()
+
+def _tick_count(kind):
+    c = getattr(_TICK, "count", None)
+    if c is not None: c[kind] = c.get(kind, 0) + 1
+
 def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
+    """#3949: the memo around _call (see MEMO_S)."""
+    if not cmd or cmd[0] != "gh": return raw()
+    if is_write(cmd):
+        try: return _call(cmd, raw, now, sleep, alt, who)
+        finally: memo_clear()
+    if not tick_cap() or getattr(_TICK, "nomemo", False) or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
+    t, key = time.time() if now is None else now, (tuple(map(str, cmd)), who)
+    with _MEMO_LOCK: hit = _MEMO.get(key)
+    if hit and t - hit[0] < MEMO_S and t >= hit[0]:
+        _tick_count("memo"); return hit[1]
+    res = _call(cmd, raw, now, sleep, alt, who)
+    if res[0] == 0:
+        with _MEMO_LOCK:
+            if len(_MEMO) > 500: _MEMO.clear()
+            _MEMO[key] = (t, res)
+    return res
+
+def _call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     """The one gh entry point: cache first for reads; real calls counted; writes mark dirty.
     #469: alt() = the same call as the other identity. A rate limit switches to it at once (no sleep); both limited -> BOTH_WAIT, retry.
     No alt (one identity): the old Retry-After / 60 s wait. Inside quick(): all waiting stays within its deadline."""
