@@ -135,9 +135,23 @@ def normalize_verdict(line, body, second=None):
     return "VERDICT: PASS-NOTES " + notes if notes else "VERDICT: PASS"
 
 # ---------- approver: one rubric, three checks
+# #4130: a REJECT that says the decision is not the approver's to make (approval rules, instruction files, permissions, keys, money, privacy, deletes, 'only the owner')
+# is never turned into an approval by the CHECKS line: it stays a reject = the owner's card. English and Hebrew (the approver writes its reason in Hebrew).
+RE_OWNER_ONLY = re.compile(
+    r"^\s*OWNER-ONLY\b"
+    r"|\bonly\s+(the\s+)?owner\b|\bowner[- ]only\b|\bthe\s+owner\s+(alone|must|has\s+to)\b"
+    r"|\b(may|must|can)\s*not\s+approve\b|\bcannot\s+approve\b|\bcan'?t\s+approve\b|\bnot\s+(allowed|permitted)\s+to\s+approve\b|\bnot\s+(mine|my\s+(call|decision))\b"
+    r"|\bnot\s+(for\s+)?the\s+approver\b|\bnot\s+the\s+approver'?s?\b"
+    r"|רק\s+ה?בעלים|הבעלים\s+בלבד|החלטה\s+של\s+הבעלים|אסור\s+לי\s+לאשר|לא\s+(יכול|רשאי)\s+לאשר", re.I | re.M)
+
+def owner_only_reject(body):
+    """Pure (#4130): True when the approver's comment says the decision is the owner's, not its own."""
+    return bool(RE_OWNER_ONLY.search(body or ""))
+
 def approver_decision(body):
     """-> ('approve'|'reject', why). The approver checks only: Acceptance met, tests green, blockers resolved (`CHECKS: acceptance=ok tests=ok blockers=ok`); it may add a NEW
     finding only at level 1 with evidence; a level 2-5 finding of its own never rejects. A REJECT line with no CHECKS / FINDING line at all (older run) stays a reject."""
+    if owner_only_reject(body): return "reject", "the approver says this is the owner's decision"
     m = re.search(r"^\s*CHECKS:(.*)$", body or "", re.I | re.M)
     fs = parse_findings(body)
     if not m and not fs: return "reject", "no CHECKS or FINDING line: the reject stays"
