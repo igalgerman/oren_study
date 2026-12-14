@@ -3,7 +3,7 @@
   python preview.py off                stop the writer and put the old panel back
   python preview.py status             what is installed and how old the preview data is
 The preview reads its OWN data file (<runs>/panel-preview/), written by THIS folder's board.py from the live runner files, so the watchdog (which keeps
-the installed panel equal to the main branch only while it reads the runner's board.json) leaves it alone. A stopped writer shows on the panel itself as old data."""
+the installed panel equal to the main branch only while it reads the runner's board.json) leaves it alone. A stopped writer shows on the panel itself as old data (with the command to start it again). The writer is a plain process: a PC restart ends it, so run `on` again after one (#4055)."""
 import json, os, re, subprocess, sys, time
 from pathlib import Path
 
@@ -89,14 +89,25 @@ def superseded(out):
     except OSError: return False
     return bool(pid) and pid != str(os.getpid())
 
+def still_preview(mod):
+    """The preview stays installed unless the panel file can be READ and reads another folder. An unreadable file (herdr rewrites its mod folder at a restart) is not 'gone' (#4055)."""
+    try: return is_preview(installed_board(mod))
+    except OSError: return True
+
 def loop(runs):
+    """One round per minute. Nothing but stop / a newer loop / the old panel put back ends it: a failed round is written to loop.log and the next one runs (#4055: one error used to end
+    the loop silently after the PC restart, and the preview data froze with an empty writer.log)."""
     out = runs / "panel-preview"; stop = out / "stop"
     (out / "writer.pid").write_text(str(os.getpid()), encoding="utf-8")
     flags = 0x08000000 if os.name == "nt" else 0   # no console window
     over = lambda: stop.exists() or superseded(out)
-    while not over() and is_preview(installed_board(app_mod())):
-        with open(out / "writer.log", "w", encoding="utf-8") as log:
-            subprocess.run([sys.executable, str(Path(__file__).resolve()), "once", "--runs", str(runs)], stdout=log, stderr=log, creationflags=flags, env={**os.environ, "PYTHONUTF8": "1"})
+    while not over() and still_preview(app_mod()):
+        try:
+            with open(out / "writer.log", "w", encoding="utf-8") as log:
+                subprocess.run([sys.executable, str(Path(__file__).resolve()), "once", "--runs", str(runs)], stdout=log, stderr=log, creationflags=flags, env={**os.environ, "PYTHONUTF8": "1"})
+        except Exception as e:
+            try: (out / "loop.log").write_text(f"{time.strftime('%Y-%m-%d %H:%M:%S')} round failed: {e!r}\n", encoding="utf-8")
+            except OSError: pass
         for _ in range(EVERY_S):
             if over(): break
             time.sleep(1)

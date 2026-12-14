@@ -8,6 +8,7 @@ import * as base from "gpui-base";
 import * as H from "herdr";
 import { layout, visual, clip, wrapPx, textPx, tipText, isTipCached } from "./board.js";
 const BOARD = "__BOARD_JSON__";
+const IS_PREVIEW = /[\\/]panel-preview[\\/]/.test(BOARD);   // #4055: the preview reads its own folder; its stale view says how to restart it
 const BOARD_DIR = BOARD.replace(/[\\/][^\\/]*$/, "");   // the folder that holds only board.json (#3398)
 const UI_KEY = "factory-board.ui";
 const { View, div } = kit;
@@ -91,7 +92,7 @@ export default class FactoryBoard extends View {
       }
     });
   }
-  uiNow() { return { ...this.ui, dialog: this.dialog, hours: this.hours, area: this.area, sub: this.sub }; }
+  uiNow() { return { ...this.ui, preview: IS_PREVIEW, dialog: this.dialog, hours: this.hours, area: this.area, sub: this.sub }; }
   refresh(cx) {
     cx.spawn(async (cx) => {
       let b = null;
@@ -116,7 +117,11 @@ export default class FactoryBoard extends View {
   layoutNow() {
     const c = this.cache;
     if (c && c.board === this.board && c.state === this.state) return c.L;
-    const L = layout(this.board, Date.now() / 1000, this.uiNow());
+    let L;
+    try { L = layout(this.board, Date.now() / 1000, this.uiNow()); }
+    catch (e) {   // #4055: a board the layout cannot read must say so, never leave the panel black
+      L = { header: { title: "המפעל" }, sections: [], view: "error", headline: { text: "הלוח לא יכול להיצייר", tone: "bad" }, footer: { text: String((e && e.message) || e), tone: "mute" }, dialog: null, panel: null };
+    }
     this.cache = { board: this.board, state: this.state, L };
     return L;
   }
