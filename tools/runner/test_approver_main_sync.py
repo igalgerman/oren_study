@@ -28,8 +28,10 @@ R.held_red = lambda pr, log=None: []
 R.merge_rules_where_pc = lambda: True
 R.carry_main_moves = lambda pr, br, wt, sha, log=None: sha
 
-def run_ci(update_result):
-    asked.clear(); order.clear(); upd = []
+behind = [0]
+R.BEHIND_BY = lambda pr, sha: behind[0]
+def run_ci(update_result, pre=()):
+    asked.clear(); order.clear(); upd = []; asked.extend(pre)       # pre = heads whose approver was asked on an earlier pass
     R.mech_update = lambda pr, br, log=None: order.append("update") or upd.append(pr) or update_result.pop(0)
     try: return R._ci_integrate(5, "wt", None, None, H1, 7, "lane/5"), upd
     except R.MergeOkWaiting as e: return e, upd
@@ -44,7 +46,7 @@ assert not R.model_gate_cleared(7, H2, [5])
 
 # up to date: the approver is asked for the reviewed head, as before
 e, upd = run_ci([(0, "", "")])
-assert isinstance(e, R.MergeOkWaiting) and e.sha == H1 and asked == [(7, H1)], (e, asked)
+assert isinstance(e, R.MergeOkWaiting) and e.sha == H1 and set(asked) == {(7, H1)}, (e, asked)   # (the real ask is once per head by its marker)
 
 # a conflict in another file: to the resolver (rc 2), no approver run
 e, upd = run_ci([(2, "CONFLICT x", "")])
@@ -60,8 +62,6 @@ print("ok #3830 (a) main-sync before the approver ask")
 
 # (b) a head held for the approver while main moved on: released ONCE per head, the run syncs and asks for the new head
 n = 55
-behind = [0]
-R.BEHIND_BY = lambda pr, sha: behind[0]
 hold = lambda: R.merge_ok_hold(n, R.MergeOkWaiting("x", pr=7, sha=H1, issues=[n], model=True))
 R.APPROVER_STUCK = lambda *a: ""
 hold(); assert R.held_merge_ok(n, {"sha": H1}) is True                  # main did not move: still held
@@ -74,3 +74,17 @@ hold(); assert R.held_merge_ok(n, {"sha": H1}) is True
 R.merge_ok_hold(n, R.MergeOkWaiting("x", pr=7, sha=H1, issues=[n], model=True, kind="FLOW"))   # a moved kind: its own rule, same release (the approver of an old head is moot)
 behind[0] = 2; assert R.held_merge_ok(n, {"sha": H1}) is False
 print("ok #3830 (b) a held approver wait is released once when main moves")
+
+# (b2) the pass after the release: the old head already has its approver, main moved -> the run SYNCS and the NEW head is asked and held
+behind[0] = 3
+e, upd = run_ci([(0, "", H2), (0, "", "")], pre=[(7, H1)])         # the old head's approver was asked earlier (it has a code)
+assert upd and isinstance(e, R.MergeOkWaiting) and e.model and e.sha == H2 and asked[-1] == (7, H2), (upd, e, asked)
+assert order == ["update", "ask"], order                               # the sync, then the ask for the new head
+# the sync changes nothing although behind: no loop, it waits for the old head's approver as before
+e, upd = run_ci([(0, "", "")], pre=[(7, H1)])
+assert upd and isinstance(e, R.MergeOkWaiting) and e.sha == H1 and set(asked) == {(7, H1)}, (e, asked)   # (the real ask is once per head by its marker)
+# not behind: no update while the old head's approver runs
+behind[0] = 0
+e, upd = run_ci([(0, "", H2)], pre=[(7, H1)])
+assert upd == [] and e.sha == H1, (upd, e)
+print("ok #3830 (b2) after the release the run syncs and asks for the new head")

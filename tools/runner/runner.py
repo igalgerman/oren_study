@@ -1160,7 +1160,7 @@ def model_gate_wait(pr, sha, d, issues, log=None, update=None):
     approver (#1607, logs model + effort) looks at it first. Cleared -> returns. Else start the approver (once per head); an owner-only reason makes it the owner's card
     (with the area named). Raises MergeOkWaiting(model=True): held for this head, released by the review log or the approval, no card posted for the approver wait."""
     if model_gate_cleared(pr, sha, issues) or MERGE_OK(pr, sha, issues) == "open": return     # the owner's OK on the card below also clears it (as in merge_block)
-    if update and not _approver_code(pr, sha, issues):                   # #3830: main is merged in BEFORE the approver is asked: one approver run, for the head that will merge (the new head still needs its own approval)
+    if update and (not _approver_code(pr, sha, issues) or (BEHIND_BY(pr, sha) or 0) > 0):   # #3830: main is merged in BEFORE the approver is asked, or when main moved while the old head's approver runs: the approver then judges the head that will merge (the new head still needs its own approval; a sync that changes nothing returns no new head, so no loop)
         rc, out, new = update()
         if rc or new: raise MergeOkUpdated(rc, out, new)
     APPROVER_ASK(pr, sha, issues, d, log)
@@ -3140,7 +3140,7 @@ BEHIND_BY = _behind_by          # tests swap in a fake (#3830)
 
 def main_moved_while_held(n, h):
     """#3830: a head held for the Opus approver while main moved on is released ONCE per head: the run then merges main in (mech_update) and the new head gets its own
-    approver run at once,, instead of only after the old head's approver run (two runs back to back missed the canary's 20 min). Not again for the
+    approver run at once, instead of only after the old head's approver run (two runs back to back missed the canary's 20 min). Not again for the
     same head (a sync that changes nothing must not loop). Unreadable = stays held."""
     mark = _resume_file(n, "behind_released")
     if mark.exists() and mark.read_text(encoding="utf-8") == h.get("sha"): return False
