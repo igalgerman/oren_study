@@ -52,7 +52,7 @@ def run_tick():
     if not list(runs.glob("approved-*.json")): return []
     if lock.exists() and time.time() - lock.stat().st_mtime < LOCK_S: return []
     lock.write_text(str(time.time()), encoding="utf-8")
-    subprocess.Popen([sys.executable, str(HERE / "codex_auto.py"), "pass"], cwd=str(HERE.parent.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen([sys.executable, str(HERE / "codex_auto.py"), "pass"], cwd=str(HERE.parent.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=__import__("runner").no_window())
     return ["started"]
 
 def one_pass():
