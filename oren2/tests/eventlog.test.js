@@ -202,7 +202,7 @@ function fakeD1() {
       ok('#1080 log: the marks are readable only with a key', (await f('/api/log/raw?sid=' + sid)).status === 401 && JSON.stringify(await (await f('/api/log/raw?sid=' + sid, H)).json()).includes('pmark'));
       D1.db.exec('DELETE FROM evlog'); }
   // ---------- part 2: the real page through the worker ----------
-  let FAIL = false, posts = 0; const CHAIN = {}; const MODE = { chain: 0, fail: 0, hang: 0, slow: 0, shfail: 0, poison: 0 }, SEEN = {}, WIRE = [];   // #1602 per-request test modes: first `fail` posts 503, next `hang` posts hang, `slow` ms delay, `shfail` screenshot posts 503
+  let FAIL = false, posts = 0; const CHAIN = {}; const MKS = [], MODE = { chain: 0, fail: 0, hang: 0, slow: 0, shfail: 0, poison: 0 }, SEEN = {}, WIRE = [];   // #1602 per-request test modes: first `fail` posts 503, next `hang` posts hang, `slow` ms delay, `shfail` screenshot posts 503
   const srv = http.createServer(async (q, r) => { let b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
     let release = null;
     if (q.url === '/api/log' && q.method === 'POST') { posts++; if (FAIL) { r.writeHead(503); return r.end('{}'); }
@@ -211,6 +211,7 @@ function fakeD1() {
         if (MODE.fail > 0) { MODE.fail--; r.writeHead(503); return r.end('{}'); }
         if (MODE.hang > 0) { MODE.hang--; return; }
         if (MODE.poison && (j.ev || []).some(e => e.k === 'pzn')) { r.writeHead(400); return r.end('{"error":"bad request"}'); }   // #1728 a batch the server refuses for good
+        for (const e of (j.ev || [])) if (e.k === 'drp') MKS.push(e);   // #3946 the markers the server accepted
         if (MODE.shfail > 0 && j.sh && j.sh.length) { MODE.shfail--; r.writeHead(503); return r.end('{}'); }
         if (MODE.chain) { const prev = CHAIN[j.sid] || Promise.resolve(); CHAIN[j.sid] = new Promise(r => { release = r; }); await prev; }   // #1736 MODE.chain: one request of a session at a time, in arrival order (two slow requests used to be handled at once under load, so the dup check of the second could run before the first stored)
         if (MODE.slow) await sleep(MODE.slow);
@@ -438,6 +439,17 @@ function fakeD1() {
       for (let k = 0; k < 30 && O.evlog().buf; k++) { O.evFlush('tick'); await sl(200); } return { d0, ...O.evlog() }; });
     MODE.poison = 0;
     ok('#1728 a refused (4xx) batch is split and its bad event cut and counted: the buffer drains, the rest arrives (drop +1)', r.buf === 0 && r.drop - r.d0 === 1, JSON.stringify({ buf: r.buf, d0: r.d0, drop: r.drop })); }
+  // #3946 a refused batch of ONE real event + the drop marker: the event is cut and counted, and the marker's count is not lost (the marker goes out again with the new total)
+  { MODE.poison = 1; const r = await p.evaluate(async () => { const O = window.OREN, E = window.__EV, sl = ms => new Promise(r => setTimeout(r, ms)); window.__logGap = 0; for (let k = 0; k < 6 && O.evlog().buf; k++) { O.evFlush('tick'); await sl(250); }
+      const d0 = E.drop; E.drop += 5; E.bn = 1; O.track('pzn', {});
+      for (let k = 0; k < 30 && (O.evlog().buf || E.drop > E.dm); k++) { O.evFlush('tick'); await sl(200); } return { d0, drop: E.drop, dm: E.dm, buf: O.evlog().buf }; });
+    MODE.poison = 0; const sum = MKS.filter(e => e.tot >= r.d0 + 6).reduce((a, e) => a + e.n, 0);
+    ok('#3946 a refused 1-event+marker batch: the event is cut (drop +6) and the 5 marked drops are not lost: a marker with tot=' + (r.d0 + 6) + ' reached the server and nothing is left unmarked', r.drop === r.d0 + 6 && r.dm === r.drop && r.buf === 0 && sum >= 6, JSON.stringify({ r, sum })); }
+  // #3946 a trimmed snd (status) marker is not a drop: it is not an event of the kid
+  { FAIL = true; const r = await p.evaluate(() => { const E = window.__EV, O = window.OREN; window.__logGap = 0; const n0 = E.drop;
+      for (let k = 0; k < 600; k++) E.buf.push({ i: ++E.n, t: Date.now(), k: 'snd' }); O.track('ans', { q: 'z', ok: 1 }); return { d: E.drop - n0, snd: E.buf.filter(e => e.k === 'snd').length }; });
+    FAIL = false; await p.evaluate(async () => { for (let k = 0; k < 10 && window.OREN.evlog().buf; k++) { window.OREN.evFlush('tick'); await new Promise(r => setTimeout(r, 250)); } });
+    ok('#3946 snd markers cut by the trim are not counted as drops', r.d === 0, JSON.stringify(r)); }
   // #1728 a session open for 12 h with a steady event rate: every batch goes out, nothing is dropped while online
   { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); window.__logGap = 0; for (let k = 0; k < 6 && O.evlog().buf; k++) { O.evFlush('tick'); await sl(250); } const d0 = O.evlog().drop;
       for (let t = 0; t < 720; t++) { for (let k = 0; k < 8; k++) O.track(k % 4 ? 'tap' : 'ans', { s: 'x', tg: '#h' + t + '_' + k }); O.evFlush('tick'); await sl(4); }
@@ -455,6 +467,20 @@ function fakeD1() {
       const o = Date.now; Date.now = () => o.call(Date) + 90000; try { window.__arc.finish(9); } finally { Date.now = o; } await sl(200);
       return O.evBuf().slice(n0).filter(e => e.k === 'mdone' && /arc-mole/.test(e.m)); });
     ok('#1728 an arcade round: one mdone with m arc-mole, sec >= 90 (not 0) and the score', r.length === 1 && r[0].sec >= 90 && r[0].sec < 200 && r[0].sc === 9, JSON.stringify(r)); }
+  // #3946 the arcade round seconds leave out the time the tab was hidden (like #1528)
+  { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); window.__arc.start('mole'); await sl(300); const got = [], t0 = O.track; O.track = (k, d) => { got.push({ k, ...d }); return t0.call(O, k, d); };
+      const vis = st => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => st }); document.dispatchEvent(new Event('visibilitychange')); };
+      const o = Date.now; let off = 0; Date.now = () => o.call(Date) + off;
+      try { vis('hidden'); off = 100000; vis('visible'); off = 160000; window.__arc.finish(4); } finally { Date.now = o; delete document.visibilityState; O.track = t0; } await sl(200);
+      return got.filter(e => e.k === 'mend' && /arc-mole/.test(e.m)); });
+    ok('#3946 an arcade round (mend.dur): 100 s hidden of 160 s is not counted (sec about 60)', r.length === 1 && r[0].dur >= 55 && r[0].dur < 90, JSON.stringify(r)); }
+  // #3946 the arcade round seconds leave out the pause-button time
+  { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); window.__arc.start('mole'); await sl(300);
+      const got = [], t0 = O.track; O.track = (k, d) => { got.push({ k, ...d }); return t0.call(O, k, d); };
+      const o = Date.now; let off = 0; Date.now = () => o.call(Date) + off;
+      try { O.pauseOn(); off = 100000; O.pauseOff(); off = 160000; window.__arc.finish(4); } finally { Date.now = o; O.track = t0; } await sl(200);
+      return got.filter(e => e.k === 'mend' && /arc-mole/.test(e.m)); });
+    ok('#3946 an arcade round (mend.dur): 100 s paused of 160 s is not counted (about 60)', r.length === 1 && r[0].dur >= 55 && r[0].dur < 90, JSON.stringify(r)); }
   // #1602 a slow and a failing upload: a long session reaches the server whole, in order, with no gap; the counters match what the server saw
   { const c2 = await b.newContext(L.VIEWPORT); await c2.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; window.__logTimeout = 400; window.__ssWait = 100; window.__logGap = 0; });
     MODE.skip = await p.evaluate(() => window.OREN.evlog().sid); const p2 = await c2.newPage(); MODE.fail = 2; MODE.hang = 1; MODE.slow = 60;           // the session start fails twice (retried alone), then one send hangs past the timeout, then slow ok sends

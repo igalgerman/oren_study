@@ -886,6 +886,8 @@ function stopAmb(){if(amb){try{amb.stop();}catch(e){}amb=null;}}
 const quiet=()=>{O.musicStop();O.hush&&O.hush();};
 const leave=back=>()=>{clearT();stopAmb();if((O.save.snd|0)>=2)O.musicStart();back();};
 function soft(f,dur,vol){const a=O.audio();if(!a||(O.save.snd|0)<1)return;O.tone(f,a.ctx.currentTime+.02,dur,{type:'sine',vol:vol||.12,rel:dur*.6,bus:a.sfxBus});}
+const DONE_SAY='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';/* #3938 one faces row for the breath and sounds done screens; the screen's spoken line now matches what is shown */
+function moodRow(s,bk){O.sayNow=DONE_SAY;const row=h('div','faces sm');['calm','happy','tired','sad'].forEach(k=>{const b=h('button','face',`${FACES[k].s}<span>${FACES[k].n}</span>`);b.onclick=()=>{logMood(k);sfx.pop(3);bk();};row.appendChild(b);});s.appendChild(row);}
 /* --- breathing --- */
 function breath(back,cycles){cycles=cycles||5;clearT();const bk=leave(back);O.setScreen('sTal','forest',bk);quiet();T.hudT('נְשִׁימַת בּוּעָה');O.sayNow='נוֹשְׁמִים יַחַד עִם הַבּוּעָה.';const s=$('#sTal');s.innerHTML='';
   const v=h('div','breathv','<div class="bub"><span class="bt"></span></div><div class="bc"></div>');const lab=h('div','lsent blab','נוֹשְׁמִים יַחַד עִם הַבּוּעָה');s.append(v,lab);
@@ -896,7 +898,7 @@ function breath(back,cycles){cycles=cycles||5;clearT();const bk=leave(back);O.se
     later(()=>{bub.className='bub grow hold';lab.textContent='הַחְזֵק';later(()=>{bub.style.transitionDuration=OUT+'ms';bub.className='bub';lab.textContent='נְשֹׁף...';soft(196,OUT/1000,.06);later(()=>{c++;step();},OUT);},HOLD);},IN);};
   later(step,D(600));
   function done(){bc.innerHTML='';bt.textContent='😊';lab.innerHTML='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';sfx.star(0);T.record('mind-breath',3);O.addGems(4);
-    const row=h('div','faces sm');['calm','happy','tired','sad'].forEach(k=>{const b=h('button','face',`${FACES[k].s}<span>${FACES[k].n}</span>`);b.onclick=()=>{logMood(k);sfx.pop(3);bk();};row.appendChild(b);});s.appendChild(row);}
+    moodRow(s,bk);}
   window.__breath={finish:()=>{clearT();c=cycles;done();}};}
 /* --- calm sounds --- */
 const AMB={rain:['גֶּשֶׁם','🌧️'],waves:['גַּלִּים','🌊'],wind:['רוּחַ','🍃'],birds:['צִפּוֹרִים','🐦']};
@@ -916,7 +918,7 @@ function sounds(back){clearT();stopAmb();const bk=leave(back);O.setScreen('sTal'
   O.sayNow='בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.'+T.choiceSay(g,'.ambb span:last-child');const tm=h('div','lcap');tm.textContent='🕰️ 1:00';s.append(g,tm);
   const done=()=>{if(fin)return;fin=true;stopAmb();clearInterval(iv);tm.textContent='🕰️ 0:00';sfx.star(0);{const first=!(T.S().tl['mind-sounds']||{}).n;T.record('mind-sounds',3);if(first)O.addGems(3);}/* #2728 every play is recorded (so today's list d.q has it and the feel offer does not repeat it); gems only the first time */
     s.querySelector('.lsent').innerHTML='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';g.remove();
-    const row=h('div','faces sm');['calm','happy','tired','sad'].forEach(k=>{const b=h('button','face',`${FACES[k].s}<span>${FACES[k].n}</span>`);b.onclick=()=>{logMood(k);sfx.pop(3);bk();};row.appendChild(b);});s.appendChild(row);};
+    moodRow(s,bk);};
   const left=()=>t0?Math.max(0,SOUND_SEC-(((Date.now()-t0)/1000)|0)):SOUND_SEC;
   const iv=setInterval(()=>{if($('#sTal').hidden){clearInterval(iv);stopAmb();return;}if(t0&&cur&&!fin){const r=left();tm.textContent=`🕰️ ${Math.floor(r/60)}:${String(r%60).padStart(2,'0')}`;if(r<=0)done();}},1000);timers.push(iv);
   window.__sounds={sec:SOUND_SEC,get left(){return left();},get text(){return tm.textContent;},get fin(){return fin;},finish:done};}

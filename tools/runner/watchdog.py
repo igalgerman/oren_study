@@ -1626,6 +1626,7 @@ def resolve_start(a, launch=None):
         return False
     s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}")
     if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", cause="conflict", round=a["round"], where="remote")
+    else: log(f"#3808 PR #{a['pr']} (#{a['n']}): cloud resolve launch failed: {str(s.get('error') or 'no error text')[:200]}")   # the reason, not only 'could not start'
     return bool(s.get("ok"))
 
 def conflicts_tick(ts):

@@ -121,7 +121,9 @@ def run_check(check, repo, ctx):
             rc, d = ctx.gh(f"repos/{repo}/branches/main/protection")
             if rc or not isinstance(d, dict): return False if d is None and rc else None
             rs = d.get("required_status_checks") or {}
-            return "tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))
+            if not ("tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))): return False
+            rc, r = ctx.gh(f"repos/{repo}")   # #3938 phase 2 is the rule AND the auto-merge switch (owner_create_repo.py --settings-only turns on both)
+            return None if rc or not isinstance(r, dict) else r.get("allow_auto_merge") is True
         if name == "interaction-limit":
             import interaction_limit as IL
             rc, d = ctx.gh(f"repos/{repo}/interaction-limits")
@@ -281,7 +283,7 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
     return "added" if push(c, it) else "failed"
 
 def seed(c, ctx, cfg=None):
-    """Idempotent: a second run adds nothing (the keys exist)."""
+    """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
     n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
     have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
     for s in json.loads(SEED.read_text(encoding="utf-8")):
@@ -289,7 +291,9 @@ def seed(c, ctx, cfg=None):
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
         it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
         old = have.get(it["key"])
-        if old and old.get("status") == "open" and it["check"] and not old.get("check"): push(c, it)   # a check the seed got later reaches the open card
+        if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
+                                                    or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
+            n["exists" if push(c, it) else "failed"] += 1; continue
         n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n
 

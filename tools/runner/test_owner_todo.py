@@ -31,9 +31,11 @@ assert T.run_check("secret:X", "o/a", ctx()) is None                      # erro
 ia = lambda sel: {"installation/repositories?per_page=1": (0, {"repository_selection": sel})}
 assert T.run_check("app-all", "o/a", ctx(ia("all"))) is True and T.run_check("app-all", "o/a", ctx(ia("selected"))) is False
 assert T.run_check("app-all", "o/a", ctx()) is None
-br = lambda **kw: {"repos/o/a/branches/main/protection": (0, kw)}
+br = lambda auto=True, **kw: {"repos/o/a/branches/main/protection": (0, kw), "repos/o/a": (0, {"allow_auto_merge": auto})}
 good = {"required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}}
 assert T.run_check("branch-rule", "o/a", ctx(br(**good))) is True
+assert T.run_check("branch-rule", "o/a", ctx(br(auto=False, **good))) is False   # #3938 the rule is there but auto-merge is still off: phase 2 is not done
+assert T.run_check("branch-rule", "o/a", ctx({"repos/o/a/branches/main/protection": (0, good)})) is None   # the repo read failed: stays open
 assert T.run_check("branch-rule", "o/a", ctx(br(required_status_checks={"contexts": ["tests"]}, enforce_admins={"enabled": False}))) is False
 assert T.run_check("branch-rule", "o/a", ctx(br(required_status_checks={"contexts": ["x"]}, enforce_admins={"enabled": True}))) is False
 il = lambda d: {"repos/o/a/interaction-limits": (0, {"expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW + d * DAY))})}
@@ -54,9 +56,16 @@ assert T.run_check("main-has:CLAUDE.md=", "o/a", ctx(mh("x"))) is False
 import json as _json
 _seed = {i["slug"]: i for i in _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "owner_todo_seed.json"), encoding="utf-8"))}
 _i = _seed["claude-md-owner-merge-3295"]
-assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "3295_owner_load.py" in _i["steps_he"][0] and "--check" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
+assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "owner_run.py --only 3295" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
 assert T.run_check(_i["check"], "o/a", ctx(mh("rule ... (#3295)"))) is True and T.run_check(_i["check"], "o/a", ctx(mh("old rule"))) is False
 _a = _seed["console-answer-key-3589"]; assert _a["issue"] == 3589 and _a["check"] == "pages-secret:CONSOLE_ANSWER_KEY" and len(_a["steps_he"]) <= 3
+# #3972: a card for a pending owner script holds ONE ready command (never "--check then without"), and the id is a registered one
+_reg = _json.load(open(Path(__file__).resolve().parents[1] / "owner_scripts" / "registry.json", encoding="utf-8"))["scripts"]
+_pending = [e for e in _reg if e["status"] == "pending"]
+for _s in _seed.values():
+    _txt = " ".join(_s["steps_he"])
+    for _id in re.findall(r"owner_run\.py --only (\S+)", _txt): assert any(e["id"] == _id for e in _reg), (_s["slug"], _id)
+    assert not any(e["file"] in _txt for e in _pending), (_s["slug"], "name the ONE command (owner_run.py --only <id>), not the script file")
 # #1837: local-config = the PC's main checkout has config.local.toml and a clean config.toml (real git, temp repo)
 import subprocess
 lc = Path(tempfile.mkdtemp(prefix="lc-")); (lc / "tools" / "runner").mkdir(parents=True)
@@ -124,7 +133,7 @@ _lp["ans"] = (503, ""); assert T.run_check("console-login", "o/a", ctx()) is Fal
 _lp["ans"] = (302, "https://evil.test/"); assert T.run_check("console-login", "o/a", ctx()) is False, "a redirect somewhere else is not Google"
 _lp["ans"] = (0, ""); assert T.run_check("console-login", "o/a", ctx()) is None, "no answer: unknown, stays open"
 T.CM.CONF = _CM_conf2
-_i = _seed["console-login-3732"]; assert _i["issue"] == 3732 and _i["check"] == "console-login" and "3732_console_login.py" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3, "the owner to-do card: the script is its step, at most three steps, a done check"
+_i = _seed["console-login-3732"]; assert _i["issue"] == 3732 and _i["check"] == "console-login" and "owner_run.py --only 3732" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3, "the owner to-do card: the script is its step, at most three steps, a done check"
 # #2635: cf-read-token = the file cf_read.token in the private folder holds a token (fake value)
 _cf = Path(tempfile.mkdtemp(prefix="cf-")); _PL.HOME = _cf
 assert T.run_check("cf-read-token", "o/a", ctx()) is False, "no file: missing"
@@ -312,7 +321,7 @@ T.SEED = REAL_SEED
 # ---- seed: idempotent; already-done items are seeded as done ----
 fk.rows.clear(); T._save({})
 cfg2 = {"projects": {"game": {"repos": ["o/g"]}, "data": {"repos": ["o/d"]}, "infra": {"repos": ["o/i"]}}}
-allok = lambda p: (0, {"secrets": [{"name": n} for n in ("PRIVATE_NAMES",)], "repository_selection": "all", "id": 1, "expires_at": "2099-01-01T00:00:00Z",
+allok = lambda p: (0, {"secrets": [{"name": n} for n in ("PRIVATE_NAMES",)], "repository_selection": "all", "id": 1, "allow_auto_merge": True, "expires_at": "2099-01-01T00:00:00Z",
                        "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}})
 x = T.Ctx(gh=lambda p: allok(p), cf=lambda p: (1, None), now=NOW, cfg={})
 T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
@@ -323,6 +332,10 @@ assert len(fk.rows) == total
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+# ---- #3972: an OPEN card whose seed text changed gets the new text; a done one is left alone ----
+_open = next(r for r in fk.rows.values() if r["status"] == "open"); _done = next(r for r in fk.rows.values() if r["status"] == "done")
+_want = list(_open["steps_he"]); _open["steps_he"] = ["old step"]; _done["steps_he"] = ["old done step"]
+assert T.seed(C, x)["failed"] == 0 and _open["steps_he"] == _want and _done["steps_he"] == ["old done step"], (_open, _done)
 # ---- #1586: console-push-keys: the secret only skips the ask (no auto-close, the owner confirms the live phone notification) ----
 pk = [x for x in json.loads(T.SEED.read_text(encoding="utf-8")) if x["slug"] == "console-push-keys"][0]
 assert pk["check"] == "" and pk["skip_if"] == "pages-secret:VAPID_PRIVATE_KEY" and len(pk["steps_he"]) == 3 and "python3" not in pk["steps_he"][0]

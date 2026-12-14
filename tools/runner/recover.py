@@ -460,6 +460,15 @@ def note_pending(runs, role, session):
 BUSY_STATES = ("working", "blocked")
 DEFAULT_BUSY_PATTERNS = [r"running in the background", r"\d+ (?:background )?(?:tasks?|agents?) running"]
 
+SUBAGENT_PATTERNS = [r"\d+ (?:background |local |running )?agents? running", r"\d+ (?:background |local )?agents?\b.{0,20}running"]   # #3961: screen text = a sub-agent is running
+
+def subagent_reason(role, screen="", check=None):
+    """#3961: why a control session must NOT be restarted now (a running sub-agent would die with it and its output is lost), else ''. Holds even a forced refresh. Pure.
+    check = optional callable (the transcript signal: a subagents/*.jsonl changed lately)."""
+    if any(re.search(p, screen or "", re.I) for p in SUBAGENT_PATTERNS) or (callable(check) and check()):
+        return f"{role} has a sub-agent running, restart waits until it ends"
+    return ""
+
 def busy_reason(role, status, queue_text="", screen="", patterns=None):
     """#923: why a control session must not be refreshed now, else ''. Pure."""
     if status in BUSY_STATES: return f"{role} is {status}"
@@ -472,7 +481,7 @@ def busy_reason(role, status, queue_text="", screen="", patterns=None):
 def handoff_now_text(role, hpy, sd=None):
     """The HANDOFF NOW message (#923); also sent once by handoff.tick to a busy role over the hard size (#1383)."""
     where = f"`{Path(sd) / (role + '-state.md')}`" if sd else "your state file"
-    return f"HANDOFF NOW: update {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work; you are restarted at the next quiet moment."
+    return f"HANDOFF NOW: update {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work and no new sub-agents (a running sub-agent finishes first, then you are restarted); note any running one in your state file."
 
 SAVED_RECENT_S = 600   # #1311: a handoff file written in the last 10 min plus a standalone "HANDOFF SAVED" reply = saved, though this ask did not rewrite it
 
@@ -536,6 +545,7 @@ def refresh(role, d):
         why = f"{role} is {t.get('status')}" if t.get("status", "") in BUSY_STATES else ""
     else:
         why = busy_reason(role, t.get("status", ""), queue, screen, d.get("patterns"))
+    why = subagent_reason(role, screen, d.get("subagent")) or why      # #3961: forced, mid-turn or not: a running sub-agent always holds the restart (retried next tick, so it happens by itself after the sub-agent ends)
     if why: return 4, f"refresh {role}: busy ({why})"
     live = Path(d["live_file"])
     before = live.stat().st_mtime if live.exists() else None

@@ -1378,16 +1378,19 @@ async function pushInit(){
  if(Notification.permission==='granted'){try{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();if(sub){await sendSub(sub);el.innerHTML='<p class="sm mute">התראות פועלות ✓</p>';return;}}catch(e){}}
  el.innerHTML='<button class="o" type="button" id="pb">🔔 הפעלת התראות על שאלות חדשות</button>';$('#pb').onclick=pushOn;
 }
+/* #3965 each step names itself, so the owner sees which one failed (the old single message hid it) */
+const PUSHFAIL={permission:'ההתראות לא אושרו בטלפון',worker:'לא הצלחתי לרשום את שירות ההתראות',subscribe:'הטלפון לא הצליח להירשם להתראות',server:'ההרשמה לא נשמרה באתר'};
+function pushFail(step,e){const m=(e&&e.name?e.name:'')||'';$('#pn').innerHTML='<p class="err">לא הצלחתי להפעיל התראות: '+PUSHFAIL[step]+(m?' ('+m.replace(/[^\w ]/g,'')+')':'')+'</p>';}
 async function pushOn(){
- $('#pb').disabled=true;
+ $('#pb').disabled=true;let step='permission';
  try{
   if(await Notification.requestPermission()!=='granted'){pushInit();return;}
-  await navigator.serviceWorker.register('/sw.js');
+  step='worker';await navigator.serviceWorker.register('/sw.js');
   const reg=await navigator.serviceWorker.ready;
-  const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(pushKey)});
-  const r=await sendSub(sub);if(r.s!==200)throw 0;
+  step='subscribe';const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(pushKey)});
+  step='server';const r=await sendSub(sub);if(r.s!==200)throw {name:'HTTP'+r.s};
   $('#pn').innerHTML='<p class="sm mute">התראות פועלות ✓</p>';
- }catch(e){$('#pn').innerHTML='<p class="err">לא הצלחתי להפעיל התראות</p>';}
+ }catch(e){pushFail(step,e);}
 }
 function drawStamp(){const s=$('#st');if(!at){s.textContent='';return;}
  const data=stale()?nowD.at:Date.now()-at>6e5?at:0;
