@@ -324,7 +324,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     before, _ = plan_now(cfg, env.system, env.owner_sessions)
     env.say(f"Codex #{n}: starting. Plan week used before: {pct_text(before)}")
     argv = exec_argv(cfg, task, model, effort)
-    rc, out, err, late = L.launch(cfg, env.system, subprocess.list2cmdline(argv), cfg["codex"], cwd=task, stdin=ask, timeout=minutes * 60)
+    rc, out, err, late = L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(argv)), L.system32("cmd.exe"), cwd=task, stdin=ask,
+                                  timeout=minutes * 60)      # #4149: the Codex user's own Python is first on PATH
     (out_dir / "events.jsonl").write_text(out, encoding="utf-8"); (out_dir / "stderr.txt").write_text(err, encoding="utf-8")
     res = parse(out, err, rc, late)
     use = run_facts.codex_lines(worker_lines(cfg, env.system, f"*{res['thread']}.jsonl") if res["thread"] else [])

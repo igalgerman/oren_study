@@ -43,7 +43,7 @@ Read only from Codex's `--json` events and stderr, never from the agent's text.
 - The secret check finds known values as written. It cannot see an encoded one: the review of the diff is the guard there.
 - A folder made at the top of `C:\` after the setup is open to the Codex user until the owner command runs again; until then the check refuses every run. Files lying directly in `C:\` are readable by it.
 - The Codex program shares the owner's Windows session. Its job blocks the clipboard and other windows' handles, and its sandbox runs commands on a private desktop (from the program's own text, not tested); simulated typing into the focused window is not proven impossible.
-- The Codex user has no Python or Node of the owner's: it can run the repo's tests only with a runtime installed for all users. CI runs them on the PR either way.
+- The Codex user has no Python or Node of the owner's (#4149): it uses its own Python inside its work folder (`python` in codex.json, put first on PATH by the launcher; installed by owner script 4149, signature-checked; `codex_launch.py check` fails when it is missing or cannot run a tiny test). No Node. CI runs the tests on the PR either way.
 - Its sandbox is `unelevated` (the elevated one runs as machine-wide accounts that reach the owner's folders); network for its commands is not proven blocked. It holds no key but its own Codex login.
 - A game change still needs the tester (T2+), which only a runner lane starts: give Codex tooling tasks first.
 
