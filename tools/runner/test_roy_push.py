@@ -37,7 +37,12 @@ assert not re.search(r"\b(?:PR|issue)\s*#?\d", body.split("SCOPE:")[0]), "the re
 run([keep()], st, 1100.0, s); assert len(s.posts) == 1, "same card again: no second push"
 # ---- answered / closed card: nothing posted, marked closed, code revoked ----
 n = len(s.posts); run([], st, 1400.0, s); assert len(s.posts) == n and all(k.get("closed") for k in st["cards"].values()), "closed card posts nothing and is marked closed"
-run([], st, 1500.0, s); assert not s.closed, "no code was registered (no private channel): nothing to revoke"
+pid0 = st["cards"]["a1b2c3d4e5f6"].get("pid"); assert not pid0 or s.closed == [pid0], "#3518 the pushed card is closed with its push id, registered or not"
+run([], st, 1500.0, s); assert len(s.closed) == 1, "closed once only"
+# #3518 a card closed before the fix (pid kept, closed flag set) clears its ack once
+old = {"cards": {"k1": {"closed": True, "pid": "oq-k1-aaaaaa"}}, "sent": {}}; so = Sink(); run([], old, 2000.0, so); assert so.closed == ["oq-k1-aaaaaa"]; run([], old, 2100.0, so); assert so.closed == ["oq-k1-aaaaaa"], "once"
+# #3518 head moved: the old push id closes, even with no registration
+sh, sm2 = {}, Sink(); run([card(head="aaaaaa1")], sh, 1000.0, sm2); p1 = sh["cards"]["a1b2c3d4e5f6"]["pid"]; run([card(head="bbbbbb2")], sh, 1100.0, sm2); assert sm2.closed == [p1]
 # ---- test cards are never pushed ----
 st2, s2 = {}, Sink(); run([keep(key="7e57aaaaaaaa")], st2, 1000.0, s2); assert not s2.posts, "test key never pushed"
 # ---- secret in the card: not pushed, alarm ----
