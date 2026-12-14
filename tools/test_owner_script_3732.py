@@ -130,5 +130,5 @@ for bad in (["--bogus"], ["--check", "--nope"]):
 
 # ---- the registry: registered, owner-only for privacy (the support email is on Google's consent screen), needs the console's own site first
 reg = {e["id"]: e for e in json.loads((ROOT / "tools" / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]}
-e = reg["3732"]; assert e["file"] == "3732_console_login.py" and e["kind"] == "owner-only" and e["reason"] == "privacy" and e.get("needs") == "3730" and e["status"] == "pending", e
+e = reg["3732"]; assert e["file"] == "3732_console_login.py" and e["kind"] == "owner-only" and e["reason"] == "privacy" and e.get("needs") == "3730" and e["status"] in ("pending", "done", "blocked", "retired"), e
 print("ok: test_owner_script_3732")

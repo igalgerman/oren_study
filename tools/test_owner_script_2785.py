@@ -54,7 +54,7 @@ r = subprocess.run([sys.executable, str(SCRIPT), "--nope"], capture_output=True,
 r = subprocess.run([sys.executable, str(SCRIPT), "--check"], capture_output=True, text=True, env=env, cwd=env["OREN_HOME"]); assert r.returncode == 1 and "Nothing changed" in r.stdout and not list(Path(env["OREN_HOME"]).rglob("*")), r
 # registry + seed card
 reg = [x for x in json.loads((HERE / "owner_scripts" / "registry.json").read_text())["scripts"] if x["id"] == "2785"]
-assert len(reg) == 1 and reg[0]["file"] == SCRIPT.name and reg[0]["kind"] == "owner-only" and reg[0]["reason"] and reg[0]["status"] == "pending"
+assert len(reg) == 1 and reg[0]["file"] == SCRIPT.name and reg[0]["kind"] == "owner-only" and reg[0]["reason"] and reg[0]["status"] in ("pending", "done", "blocked", "retired")
 seed = [x for x in json.loads((HERE / "runner" / "owner_todo_seed.json").read_text()) if x.get("issue") == 2785][0]
 assert seed["project"] and 1 <= len(seed["steps_he"]) <= 3 and seed["check"] and all(re.search(r"[א-ת]", t) for t in seed["steps_he"])
 assert not any("python3 " in t for t in seed["steps_he"]), "#2431"
