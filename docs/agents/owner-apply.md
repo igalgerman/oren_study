@@ -12,7 +12,7 @@ on the list + list approved + source has `--check`, a backup and an Undo + no ha
 ## Wiring
 The watchdog's `todo_tick` calls `owner_apply.tick()`: every listed script that exists and has not run yet is applied, with no owner action, once the owner approved the list (before that the tick is quiet). A refusal is retried, and its to-do item filed, at most once a day.
 
-## Hard stops (never automated; one owner to-do item with exact steps)
+## Hard stops (never automated; one owner to-do item with the ONE ready command, #3972)
 Settings/permissions files, edits to CLAUDE.md/FLOW.md/HOWTO.md, anything that needs his credentials or logins (Cloudflare dashboard token, `gh secret`, prompts for secrets), spend above caps, force pushes. A script with such text is refused even when listed; the test `tools/runner/test_owner_apply.py` covers it.
 
 ## Refusal, audit
@@ -20,3 +20,11 @@ Unknown kind, failed check, missing approval or a hard stop: nothing runs, one o
 
 ## A changed list needs his word again
 His gate on #2025 stays OPEN after his first answer, so an open gate is only the FIRST word (the tick records that digest). If a later PR changes the allow-list, the digest differs: the tick runs nothing and files one owner to-do item a day with the new digest. He confirms with `owner_apply.py approve --digest <the 12 characters>`. Test: `test_owner_apply.py` (gate open, list widened, tick runs nothing).
+
+## Who runs an owner script (#3972, owner 13 Dec 2026)
+- Agents run owner scripts themselves wherever the hard stops allow: once the script is on main the orchestrator runs `python tools/runner/script_gate.py run tools/owner_scripts/<name>.py <role>` (Opus approver first, #2422). A run with no flags that succeeds marks the script done. The 2 h `OWNER-RUN-PENDING` alarm is the backstop. A new script is registered `kind: agent` unless a hard stop keeps it his.
+- His stays only what a hard stop keeps (a secret, money, privacy, irreversible delete, force push, settings or CLAUDE.md) or what the gate refuses. He gets ONE ready command, never manual steps: `python tools/owner_run.py --cmd <id>` prints it and copies it to his clipboard (it refuses a script the agents run). To-do cards carry the same command (`owner_run.py --only <id>`: check first, one backup folder, undo).
+- The hard stops and the gate's rules are unchanged.
+
+## A step left after a merge (#1667)
+A merged PR whose issue leaves a step only the owner can do needs one line `OWNER-ACTION: <step in plain words>` (optional `OWNER-SCRIPT: <path>`) in the PR body, the issue body or a comment, or the label `owner-action`. The watchdog (`tools/runner/owner_action.py`) turns it into ONE card in the owner to-do list plus one notice (key per issue, so no duplicates). No marker = no card.

@@ -64,7 +64,7 @@ seed = json.loads((HERE / "owner_todo_seed.json").read_text(encoding="utf-8"))
 seed = seed["items"] if isinstance(seed, dict) and "items" in seed else seed
 t = [x for x in seed if x.get("issue") == 3445]
 assert len(t) == 1 and t[0]["check"] == "pages-secret:FACTORY_READ_KEY" and t[0]["kind"] == "step" and len(t[0]["steps_he"]) <= 3, t
-assert "--check" in t[0]["steps_he"][0] and "3445_factory_read_key.py" in t[0]["steps_he"][0] and "--revoke" in " ".join(t[0]["steps_he"]), "first step is the dry run, the undo is named"
+assert "owner_run.py --only 3445" in t[0]["steps_he"][0] and "--revoke" in " ".join(t[0]["steps_he"]), "first step is the ONE command (#3972), the undo is named"
 assert not re.search(r"fk_[A-Za-z0-9_-]{20,}", json.dumps(t, ensure_ascii=False)), "no key in the to-do item"
 
 # ---- 5. the pushed rows carry what Roy asked for

@@ -357,12 +357,33 @@ def stack_refusal(issue_nums, state=None, labels=None):
             if state(b) == "OPEN" and "later" not in (labels(b) or []): return f"stacked on #{b} (its PR is not merged yet); the merge waits (#3047)"
     return ""
 
-def ready_issues(issues, open_nums=None):
-    """The issues select() may start (ready, not running, not blocked)."""
+def fix_due(info):
+    """#3492: True when the open PR described by `info` (resume_lookup / pr_resume_info) needs a fix or resolve run now: a failed check on its head or a conflict.
+    No PR, a draft (resume_lookup gives None) or green = False."""
+    return bool(info and info.get("pr") and (info.get("ci_red") or (info.get("mergeable") or "").upper() == "CONFLICTING"))
+
+_DUE_CACHE = {}      # {n: (time, due)}: the watchdog asks every tick; one PR read per blocked issue per DUE_TTL_S
+DUE_TTL_S = 120
+
+def fix_due_lookup(lookup, now=time.time):
+    """#3492: -> due(n) for ready_issues / select: True when issue n's open PR is red or conflicting (`lookup(n)` -> pr_resume_info or None). Asked only for an issue that
+    waits for an open blocker (ready_issues), at most once per DUE_TTL_S; a failed read = False (the old rule: it keeps waiting)."""
+    def due(n):
+        t = now(); hit = _DUE_CACHE.get((n, id(lookup)))
+        if hit and t - hit[0] < DUE_TTL_S: return hit[1]
+        try: v = fix_due(lookup(n))
+        except (Exception, SystemExit): v = False
+        _DUE_CACHE[(n, id(lookup))] = (t, v)
+        return v
+    return due
+
+def ready_issues(issues, open_nums=None, due=None):
+    """The issues select() may start (ready, not running, not blocked). #3492: due(n) True (its open PR is red or conflicting) = a waiting 'Blocked by' does not hold it:
+    the fix / resolve run of an existing PR must not wait for the blocker's merge."""
     open_nums = pending_nums(issues) if open_nums is None else open_nums
     return [i for i in issues if "ready-for-agent" in i["labels"]
             and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and "manual" not in i["labels"] and "later" not in i["labels"]
-            and not any(b in open_nums for b in blockers(i.get("body")))]
+            and (not any(b in open_nums for b in blockers(i.get("body"))) or (due is not None and due(i["number"])))]
 
 def open_blockers(body, issues):
     """#2225: the 'Blocked by:' numbers of `body` that are still open in `issues` (same pending_nums rule as ready_issues)."""
@@ -415,7 +436,7 @@ def fast_ok(labels):
     """#2596: a fast-path issue that may use the fast slot: label fast-path / owner-now and no game/core label (runner and tooling work only)."""
     return fast_path.is_fast(labels) and fast_path.in_scope_labels(labels)
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None, due=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -444,7 +465,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     exp_active = sum(glass_ok(i["labels"], glass) for i in active)
     exp_free = max(0, express_lanes - exp_active)
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
-    ready = ready_issues(issues, open_nums)
+    ready = ready_issues(issues, open_nums, due)      # #3492
     chosen = []
     if hold: ready = [i for i in ready if not hold(i["labels"])]
     free = [i for i in ready if tester and tester(i["number"])]       # #1624
@@ -1155,11 +1176,14 @@ def approver_first_stuck(pr, sha, issues, d=None, log=None):
     return st
 CARD_STUCK = ("rejected", "no answer")      # #3615: the only approver states that give an approver-first PR an owner card: it decided or went silent on THIS head. 'not started' = start it again
 
-def model_gate_wait(pr, sha, d, issues, log=None):
+def model_gate_wait(pr, sha, d, issues, log=None, update=None):
     """#2644: a PR with NO owner label whose review was not an Opus medium+ run on this head (docs-only Sonnet, canary, unlogged, old head): a separate Opus
     approver (#1607, logs model + effort) looks at it first. Cleared -> returns. Else start the approver (once per head); an owner-only reason makes it the owner's card
     (with the area named). Raises MergeOkWaiting(model=True): held for this head, released by the review log or the approval, no card posted for the approver wait."""
     if model_gate_cleared(pr, sha, issues) or MERGE_OK(pr, sha, issues) == "open": return     # the owner's OK on the card below also clears it (as in merge_block)
+    if update and (not _approver_code(pr, sha, issues) or (BEHIND_BY(pr, sha) or 0) > 0):   # #3830: main is merged in BEFORE the approver is asked, or when main moved while the old head's approver runs: the approver then judges the head that will merge (the new head still needs its own approval; a sync that changes nothing returns no new head, so no loop)
+        rc, out, new = update()
+        if rc or new: raise MergeOkUpdated(rc, out, new)
     APPROVER_ASK(pr, sha, issues, d, log)
     stuck = APPROVER_STUCK(pr, sha, issues)
     if stuck:                                                            # the approver rejected / never started / never answered: ONE owner card with that reason, never parked silently
@@ -1208,7 +1232,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     if d.get("baseRefName") not in (None, "", BRANCH):           # #3615: stacked on another open PR: no card, no approver; the base merges first
         raise MergeOkWaiting(f"PR #{pr} is stacked on {d.get('baseRefName')}: waits for its base (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
     if not merge_ok.owner_labels(d.get("labels")):
-        if merge_rules_where_pc(): model_gate_wait(pr, sha, d, issues, log)     # #2644: Opus medium+ review on this head, or the Opus approver first
+        if merge_rules_where_pc(): model_gate_wait(pr, sha, d, issues, log, update)     # #2644: Opus medium+ review on this head, or the Opus approver first
         return
     st = MERGE_OK(pr, sha, issues)
     if st == "open": return
@@ -1235,10 +1259,6 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
         raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
     raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
-
-def needs_branch_update(mergeable):
-    """Pure (#166): update the lane with main only when GitHub says the PR really conflicts; otherwise merge straight on green (one CI run, not two)."""
-    return (mergeable or "").upper() == "CONFLICTING"
 
 def deploy_needed(deployed_sha, main_sha):
     """Pure (#74): batching. PRs merged one after another are deployed ONCE: the first deploy after the last merge covers all of them."""
@@ -1887,7 +1907,7 @@ def requeue_on_limit(n, lane, res, limit_hit):
     gh("issue", "comment", str(n), "--body", "Runner: limit hit, back in the queue (the worker died without a RESULT line while the usage limit was hit).")
     return "WAITING: limit hit, back in the queue"
 
-def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None):
+def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None, due=None):
     """#279: what a runner pass starts now -> [(issue, 'local'|'remote')] (before the open-PR lookup). The ONE lane check, shared by
     run_pass and the watchdog (which spawns a pass only when this is not empty): Acceptance gate, select(), issue locks, governor stop, free slots."""
     where = where or where_of
@@ -1913,7 +1933,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
         picks = select(pool, slots, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
-                       open_nums=pending_nums(issues))   # #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
+                       open_nums=pending_nums(issues), due=due)   # #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
         if not bad: out = picks; break
         dropped |= bad
@@ -1951,7 +1971,7 @@ def pass_now(issues, gv=None, refuse=None):
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
     fx, fin = lane_fix_state()
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin)
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_lookup(resume_lookup))
 
 def lane_fix_state():
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
@@ -3133,6 +3153,21 @@ def issue_state_live(n):
     try: return (json.loads(out).get("state") or "") if rc == 0 else ""
     except (ValueError, TypeError, AttributeError): return ""
 
+def _behind_by(pr, sha):
+    """#3830: how many commits main is ahead of head `sha` (0 = up to date); None when unreadable."""
+    try: rc, out = gh("api", f"repos/{cur_repo()}/compare/{BRANCH}...{sha}", "--jq", ".behind_by")[:2]; return int((out or "").strip()) if rc == 0 else None
+    except (ValueError, TypeError): return None
+BEHIND_BY = _behind_by          # tests swap in a fake (#3830)
+
+def main_moved_while_held(n, h):
+    """#3830: a head held for the Opus approver while main moved on is released ONCE per head: the run then merges main in (mech_update) and the new head gets its own
+    approver run at once, instead of only after the old head's approver run (two runs back to back missed the canary's 20 min). Not again for the
+    same head (a sync that changes nothing must not loop). Unreadable = stays held."""
+    mark = _resume_file(n, "behind_released")
+    if mark.exists() and mark.read_text(encoding="utf-8") == h.get("sha"): return False
+    if not (BEHIND_BY(h.get("pr"), h.get("sha")) or 0) > 0: return False
+    mark.write_text(h.get("sha") or "", encoding="utf-8"); return True
+
 def held_merge_ok(n, info, gate=None):
     """#1259: True while issue n waits for the owner's merge-OK on the same head and the gate is still closed (no new run).
     Head moved / gate open -> the hold is dropped; gate unreadable -> not held this pass (retry)."""
@@ -3141,6 +3176,7 @@ def held_merge_ok(n, info, gate=None):
     except (OSError, ValueError): return False
     if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
     if info.get("ci_red"): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
+    if h.get("model") and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830
     if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
         if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
         return True
@@ -4870,6 +4906,9 @@ def cap_adapters():
         return int(m[1]) if rc == 0 and m else None
     def labels(k, add=(), remove=()):                                               # blocked also carries manual (no restart path takes it); a task parked for good: blocked + parked-final only
         set_labels(k, add=[*add, "manual"] if "blocked" in add and "parked-final" not in add else add, remove=remove)
+        if "blocked" not in add: return None
+        rc, out = gh("issue", "view", str(k), "--json", "labels", "--jq", "[.labels[].name] | join(\",\")")   # #3723: True only when blocked is really on the issue now
+        return rc == 0 and "blocked" in (out or "").strip().split(",")
     return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t))
 
 def limit_park(n, count, what):

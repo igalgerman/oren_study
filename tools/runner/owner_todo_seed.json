@@ -219,7 +219,7 @@
    "להריץ: python tools/split/owner_switch_remote.py --old igalgerman/oren_study --new igalgerman/sw-factory --dry-run, ואז שוב בלי --dry-run",
    "להריץ: git remote -v ולראות origin חדש ו-old"
   ],
-  "check": "",
+  "check": "origin:sw-factory",
   "kind": "step"
  },
  {
@@ -232,7 +232,7 @@
    "להריץ: python3 tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --new igalgerman/sw-factory --dry-run, ואם תקין שוב בלי --dry-run (הקפאה). למחרת אותו דבר עם --private",
    "להריץ: python3 tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --verify ולראות OK"
   ],
-  "check": "",
+  "check": "repo-frozen:oren_study",
   "kind": "step"
  },
  {
@@ -292,9 +292,7 @@
   "issue": 1837,
   "title_he": "להעביר את ההגדרות האישיות שלך ל-config.local.toml כדי שהמחשב יתעדכן לבד",
   "steps_he": [
-   "במחשב, בתיקיית הריפו: git fetch origin ואז git show origin/main:tools/owner_scripts/1837_config_local.py > ../1837.py",
-   "באותה תיקייה: python3 ../1837.py --check",
-   "אם נראה בסדר: python3 ../1837.py (הוא מגבה קודם, ומדפיס איך לבטל)"
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 1837"
   ],
   "check": "local-config",
   "kind": "step"
@@ -305,8 +303,7 @@
   "issue": 2067,
   "title_he": "להעביר את game_checkout ל-config.local.toml (הקובץ כבר קיים) כדי שהמחשב יתעדכן לבד",
   "steps_he": [
-   "בתיקיית הריפו: git fetch origin ואז git show origin/main:tools/owner_scripts/2067_game_checkout_key.py > ../2067.py",
-   "באותה תיקייה: python3 ../2067.py --check ואם נראה בסדר: python3 ../2067.py (מגבה קודם ומדפיס איך לבטל)"
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2067"
   ],
   "check": "local-config",
   "kind": "step"
@@ -394,8 +391,7 @@
   "issue": 1858,
   "title_he": "להריץ את סקריפט כללי ההרשאה הצרים לעוזרים",
   "steps_he": [
-   "להריץ: python3 tools/owner_scripts/1858_allow_rules.py --check ולקרוא מה יתווסף",
-   "להריץ שוב בלי --check",
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 1858",
    "בדיקה: בקובץ .claude/settings.local.json יש 15 שורות Bash(python3 tools/runner/...:*); ללחוץ עשיתי"
   ],
   "check": "",
@@ -407,9 +403,8 @@
   "issue": 2091,
   "title_he": "מפתח קריאה נפרד ל-dot (DOT_READ_KEY)",
   "steps_he": [
-   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/2091_dot_read_key.py --check",
-   "אם נראה בסדר: python3 tools/owner_scripts/2091_dot_read_key.py (מגבה, יוצר מפתח, מגדיר ב-Pages, מפרסם מחדש, בודק, ומדפיס אותו פעם אחת)",
-   "להדביק את המפתח בהגדרות הכלי של ה-dot (לא ב-Slack ולא בקובץ). לבטל בכל רגע: אותו סקריפט עם --revoke"
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2091",
+   "להדביק את המפתח בהגדרות הכלי של ה-dot (לא ב-Slack ולא בקובץ). לבטל בכל רגע: סקריפט 2091 עם --revoke"
   ],
   "check": "pages-secret:DOT_READ_KEY",
   "kind": "step"
@@ -420,9 +415,8 @@
   "issue": 3445,
   "title_he": "מפתח קריאה בלבד לרוי כדי שיקרא את הקונסולה והיומן בעצמו (FACTORY_READ_KEY)",
   "steps_he": [
-   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/3445_factory_read_key.py --check",
-   "אם נראה בסדר: python3 tools/owner_scripts/3445_factory_read_key.py (מגבה, יוצר מפתח, מגדיר ב-Pages, מפרסם מחדש, בודק, ומדפיס אותו פעם אחת)",
-   "להדביק את המפתח בהגדרות הכלי של רוי (לא ב-Slack ולא בקובץ). לבטל בכל רגע: אותו סקריפט עם --revoke"
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3445",
+   "להדביק את המפתח בהגדרות הכלי של רוי (לא ב-Slack ולא בקובץ). לבטל בכל רגע: סקריפט 3445 עם --revoke"
   ],
   "check": "pages-secret:FACTORY_READ_KEY",
   "kind": "step"
@@ -445,8 +439,8 @@
   "issue": 2533,
   "title_he": "לכבות את תוסף Playwright בסשנים של הבקרה (מוריד עומס זיכרון, I4 אדום)",
   "steps_he": [
-   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/1732_playwright_off.py --check ולקרוא מה ישתנה",
-   "להריץ שוב בלי --check ולהפעיל מחדש את סשני הבקרה",
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 1732",
+   "להפעיל מחדש את סשני הבקרה",
    "בדיקה: בקובץ .claude/settings.local.json התוסף playwright על false, ומדד I4 מתחת ל-90%; ללחוץ עשיתי"
   ],
   "check": "",
@@ -458,8 +452,7 @@
   "issue": 2055,
   "title_he": "להסתיר מהסשנים את רשימת הסקילים הכללית שהם לא משתמשים בה (חוסך כ-24 אלף טוקנים לסשן)",
   "steps_he": [
-   "להריץ: python3 tools/owner_scripts/2055_trim_skills.py --check ולקרוא מה יוסתר",
-   "להריץ שוב בלי --check",
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2055",
    "בדיקה: בקובץ ~/.claude/settings.json יש skillOverrides עם הערך off; ללחוץ עשיתי"
   ],
   "check": "",
@@ -483,9 +476,8 @@
   "issue": 2635,
   "title_he": "לשמור את טוקן הקריאה בלבד של Cloudflare במחשב (מד D1)",
   "steps_he": [
-   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2635_cf_read_token.py --check",
-   "אם נראה בסדר: להריץ בלי --check ולהדביק את הטוקן (לא מוצג)",
-   "בדיקה: C:\\Users\\97254\\miniforge3\\python.exe tools/d1_meter.py מדפיס שורה אחת; ללחוץ עשיתי"
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2635",
+   "כשהסקריפט מבקש: להדביק את הטוקן (לא מוצג). הכרטיס נסגר לבד"
   ],
   "check": "cf-read-token",
   "kind": "step"
@@ -496,9 +488,8 @@
   "issue": 2634,
   "title_he": "לשים את מפתח ה-App של GitHub במחשב (כדי שתשובות שלך ייכתבו ל-GitHub)",
   "steps_he": [
-   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2634_app_token.py --check",
-   "אם נראה בסדר: להריץ בלי --check ולתת את הנתיב לקובץ ה-pem שהורדת (התוכן לא מוצג)",
-   "בדיקה: הפריט נסגר לבד כשהקובץ במקום; ללחוץ עשיתי"
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2634",
+   "כשהסקריפט מבקש: לתת את הנתיב לקובץ ה-pem שהורדת (התוכן לא מוצג). הכרטיס נסגר לבד"
   ],
   "check": "app-key-present",
   "kind": "step"
@@ -509,9 +500,8 @@
   "issue": 2785,
   "title_he": "להפעיל את מתג מכשירי המשפחה (אחרי שמכשיר הורה מחובר)",
   "steps_he": [
-   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2785_fam_switch.py --check",
-   "אם כתוב שיש מכשיר מחובר: להריץ בלי --check (ביטול: עם --off)",
-   "בדיקה: ה-check מדפיס ON; ללחוץ עשיתי"
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2785",
+   "לענות y רק אם הבדיקה אומרת שיש מכשיר הורה מחובר (ביטול: סקריפט 2785 עם --off)"
   ],
   "check": "fam-switch-on",
   "kind": "step"
@@ -535,7 +525,7 @@
   "issue": 3295,
   "title_he": "לעדכן את כלל עומס הבעלים ב-CLAUDE.md (אישור מיזוג שלך רק על כסף, מפתחות, מחיקות ומנגנון המיזוג)",
   "steps_he": [
-   "להריץ שוב: python3 tools/owner_scripts/3295_owner_load.py --check ואז בלי --check",
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3295",
    "ללחוץ Merge על ה-PR החדש"
   ],
   "check": "main-has:CLAUDE.md=#3295",
@@ -547,8 +537,7 @@
   "issue": 3589,
   "title_he": "סוד CONSOLE_ANSWER_KEY בקונסולה (בלעדיו אף תשובה בקונסולה לא נשמרת)",
   "steps_he": [
-   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/3589_console_answer_key.py --check (לא משנה כלום)",
-   "אם נראה בסדר: python3 tools/owner_scripts/3589_console_answer_key.py (יוצר את הסוד ב-Pages, מפרסם מחדש, בודק, ומדפיס את המפתח פעם אחת). לבטל: אותו סקריפט עם --revoke",
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3589",
    "בקונסולה: ללחוץ על תשובה ולהדביק את המפתח פעם אחת (לא ב-Slack ולא בקובץ). הכרטיס נסגר לבד כשהסוד קיים"
   ],
   "check": "pages-secret:CONSOLE_ANSWER_KEY",
@@ -560,7 +549,7 @@
   "issue": 3290,
   "title_he": "לעדכן ב-CLAUDE.md: פרטיות הילד אינה סיבה לאישור מיזוג שלך (הסקריפט מוכן)",
   "steps_he": [
-   "להריץ: python3 tools/owner_scripts/3290_claude_privacy_not_merge_reason.py --check ואז בלי --check"
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3290"
   ],
   "check": "main-has:CLAUDE.md=#3290",
   "kind": "step"
@@ -571,7 +560,7 @@
   "issue": 3730,
   "title_he": "להעביר את הקונסולה לאתר משלה: להריץ סקריפט, לפתוח את הכתובת החדשה בטלפון, להפעיל התראות ולהחליף את מחבר הצ'אט",
   "steps_he": [
-   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/3730_console_project.py --check; אם נראה בסדר להריץ בלי --check (ביטול: --undo)",
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3730",
    "קודם לסיים את כרטיס console-login-3732 (כניסה עם Google). בטלפון: לפתוח את הכתובת החדשה (הסקריפט מדפיס אותה), להוסיף למסך הבית וללחוץ על כפתור ההתראות",
    "בצ'אט של Claude: להחליף את מחבר הקונסולה לכתובת החדשה + /mcp, ללחוץ שם על \"אישור חיבור (כניסה עם Google)\" (בלי מייל). הכרטיס נסגר לבד כשההתראות פועלות באתר החדש; ללחוץ עשיתי"
   ],
@@ -584,21 +573,33 @@
   "issue": 3732,
   "title_he": "כניסה לקונסולה עם Google: להריץ סקריפט הגדרה (חשבון Firebase חינמי, בלי כרטיס אשראי) ואז להיכנס פעם אחת בטלפון",
   "steps_he": [
-   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/3732_console_login.py --check; אם בסדר, להריץ בלי --check (ביטול: --undo; חלון Google: ללחוץ פעם אחת)",
-   "בטלפון: לפתוח את הקונסולה וללחוץ \"כניסה עם Google\" פעם אחת, ולענות על כרטיס אחד. הכרטיס נסגר לבד כשהכניסה מוגדרת; ללחוץ עשיתי"
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3732",
+   "בחלון Google ללחוץ פעם אחת. בטלפון: לפתוח את הקונסולה וללחוץ \"כניסה עם Google\" פעם אחת, ולענות על כרטיס אחד. הכרטיס נסגר לבד כשהכניסה מוגדרת; ללחוץ עשיתי"
   ],
   "check": "console-login",
   "kind": "step"
  },
  {
-  "slug": "console-subscribe-key-3424",
+  "slug": "console-watch-key-3503",
   "project": "infra",
-  "issue": 3424,
-  "title_he": "מפתח ייעודי להרשמה להתראות בקונסולה: להריץ סקריפט אחד (המפתח לא מוצג)",
+  "issue": 3503,
+  "title_he": "מפתח ייעודי להתראת 'המחשב שתק': להריץ סקריפט אחד (המפתח לא מוצג)",
   "steps_he": [
-   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/3424_console_subscribe_key.py --check; אם נראה בסדר להריץ בלי --check (ביטול: --undo)"
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3503"
   ],
-  "check": "pages-secret:CONSOLE_SUBSCRIBE_KEY",
+  "check": "pages-secret:CONSOLE_WATCH_KEY",
+  "kind": "step"
+ },
+ {
+  "slug": "claude-md-owner-scripts-3972",
+  "project": "infra",
+  "issue": 3972,
+  "title_he": "לעדכן ב-CLAUDE.md: סקריפטים מריצים הסוכנים; רק מה שחייב להיות שלך מגיע כפקודה אחת",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3972",
+   "ללחוץ Merge על ה-PR שנפתח"
+  ],
+  "check": "main-has:CLAUDE.md=#3972",
   "kind": "step"
  },
  {
