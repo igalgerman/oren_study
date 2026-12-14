@@ -2144,7 +2144,7 @@ def gap_step(gv, now):
         return gap_check.apply_cap(gv, RUNS, now)
     except Exception: return gv
 
-def budget_zero_step(gv, now, prev_zero=False):
+def budget_zero_step(gv, now, prev_zero=False, mem=None):
     """#3501: the last step that SETS the count (#3731: the gap check's gap_step after it only lowers it to its request): the week would run out before the reset even with the floor of workers -> 0 workers until the forecast has room again (budget_zero.py).
     Automatic lanes only (an owner override of the old rules wins); config `budget_zero = false` is the break-glass off switch. Never raises."""
     try:
@@ -2152,7 +2152,7 @@ def budget_zero_step(gv, now, prev_zero=False):
         import gov_rules
         target = float(CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(CFG.get("auto_week_reserve", 3)), now, runs=RUNS)
         on, off = gov_rules.shares(float(CFG.get("budget_on_share", budget_zero.ON_SHARE)), float(CFG.get("budget_off_share", budget_zero.OFF_SHARE)), now, runs=RUNS)      # #3543: the agent's two dials, else the config
-        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off)
+        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem)
     except Exception: return gv
 
 def pace_step(gv, now):
@@ -2272,6 +2272,8 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     except Exception: prev_mode = None
     try: bz_ = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("budget_zero"); prev_zero = bool(bz_) and budget_zero.same_day((bz_ or {}).get("at"), now)      # #3993: only a zero of today is kept; a new day starts fresh     # #3501: a running budget 0 keeps until the forecast is back at the target
     except Exception: prev_zero = False
+    try: _bj = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")); bz_mem = {"since": (_bj.get("budget_zero") or {}).get("since"), "capped": _bj.get("budget_zero_capped")}      # #4035: the 1 h brake
+    except Exception: bz_mem = None
     q_eff = ready if ready else (1 if waiting else ready)     # #3289: the core plan's floor must not read 0 ready while the queue has work (the real `ready` stays in the line)
     rates = measured_rates(hist, now)                # #2875: measured burn by cause replaces the fitted constants (priors only while nothing is measured)
     gv = governor(usage, hist, now, g={"b": rates["cost"], "b0": rates["base_h"]} if rates else None, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=q_eff, prev_week_reset=prev_wr)
@@ -2280,7 +2282,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     gv = forecast_step(gv, rates, now, hist)
     gv = credit_step(gv, remote_busy, now)
     core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
-    if DRY: return budget_zero_step(away_step(rules_step(floor_clamp(override_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now), ready, waiting=waiting), now), now), now, prev_zero)
+    if DRY: return budget_zero_step(away_step(rules_step(floor_clamp(override_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now), ready, waiting=waiting), now), now), now, prev_zero, bz_mem)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", False): AI_ORDER.clear()          # #1137/#2479: off (the default): the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -2298,7 +2300,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     gv = lane_stamp(gv, "floor", lambda g: floor_clamp(g, ready, waiting=waiting))   # #3289: also after the boost-free steps; #1134: the floor (>= 1 lane for ready work)
     gv = lane_stamp(gv, "governor rule", lambda g: rules_step(g, now))         # #2875: time-limited rules, inside floor..ceiling
     gv = lane_stamp(gv, "away stop", lambda g: away_step(g, now))              # #3528: away and the week at 98 %: no new worker
-    gv = lane_stamp(gv, "budget zero", lambda g: budget_zero_step(g, now, prev_zero))   # #3501: the week would run out before the reset: 0 workers until it has room (the one step after the rules; nothing after this changes the lane count)
+    gv = lane_stamp(gv, "budget zero", lambda g: budget_zero_step(g, now, prev_zero, bz_mem))   # #3501: the week would run out before the reset: 0 workers until it has room (the one step after the rules; nothing after this changes the lane count)
     gv = lane_stamp(gv, "gap check", lambda g: gap_step(g, now))               # #3731: the gap check's request (EXPLAINED / HELD) caps the count; fresh for 15 min only
     gv = run_cap.governor_step(gv)                                             # #3674: over pace (pace_far / budget zero) tightens the per-task run cap and token ceiling (read by starts.limit()); the lane count is untouched
     try:
