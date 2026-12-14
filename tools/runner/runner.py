@@ -1155,11 +1155,14 @@ def approver_first_stuck(pr, sha, issues, d=None, log=None):
     return st
 CARD_STUCK = ("rejected", "no answer")      # #3615: the only approver states that give an approver-first PR an owner card: it decided or went silent on THIS head. 'not started' = start it again
 
-def model_gate_wait(pr, sha, d, issues, log=None):
+def model_gate_wait(pr, sha, d, issues, log=None, update=None):
     """#2644: a PR with NO owner label whose review was not an Opus medium+ run on this head (docs-only Sonnet, canary, unlogged, old head): a separate Opus
     approver (#1607, logs model + effort) looks at it first. Cleared -> returns. Else start the approver (once per head); an owner-only reason makes it the owner's card
     (with the area named). Raises MergeOkWaiting(model=True): held for this head, released by the review log or the approval, no card posted for the approver wait."""
     if model_gate_cleared(pr, sha, issues) or MERGE_OK(pr, sha, issues) == "open": return     # the owner's OK on the card below also clears it (as in merge_block)
+    if update and (not _approver_code(pr, sha, issues) or (BEHIND_BY(pr, sha) or 0) > 0):   # #3830: main is merged in BEFORE the approver is asked, or when main moved while the old head's approver runs: the approver then judges the head that will merge (the new head still needs its own approval; a sync that changes nothing returns no new head, so no loop)
+        rc, out, new = update()
+        if rc or new: raise MergeOkUpdated(rc, out, new)
     APPROVER_ASK(pr, sha, issues, d, log)
     stuck = APPROVER_STUCK(pr, sha, issues)
     if stuck:                                                            # the approver rejected / never started / never answered: ONE owner card with that reason, never parked silently
@@ -1208,7 +1211,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     if d.get("baseRefName") not in (None, "", BRANCH):           # #3615: stacked on another open PR: no card, no approver; the base merges first
         raise MergeOkWaiting(f"PR #{pr} is stacked on {d.get('baseRefName')}: waits for its base (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
     if not merge_ok.owner_labels(d.get("labels")):
-        if merge_rules_where_pc(): model_gate_wait(pr, sha, d, issues, log)     # #2644: Opus medium+ review on this head, or the Opus approver first
+        if merge_rules_where_pc(): model_gate_wait(pr, sha, d, issues, log, update)     # #2644: Opus medium+ review on this head, or the Opus approver first
         return
     st = MERGE_OK(pr, sha, issues)
     if st == "open": return
@@ -1235,10 +1238,6 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
         raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
     raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
-
-def needs_branch_update(mergeable):
-    """Pure (#166): update the lane with main only when GitHub says the PR really conflicts; otherwise merge straight on green (one CI run, not two)."""
-    return (mergeable or "").upper() == "CONFLICTING"
 
 def deploy_needed(deployed_sha, main_sha):
     """Pure (#74): batching. PRs merged one after another are deployed ONCE: the first deploy after the last merge covers all of them."""
@@ -3133,6 +3132,21 @@ def issue_state_live(n):
     try: return (json.loads(out).get("state") or "") if rc == 0 else ""
     except (ValueError, TypeError, AttributeError): return ""
 
+def _behind_by(pr, sha):
+    """#3830: how many commits main is ahead of head `sha` (0 = up to date); None when unreadable."""
+    try: rc, out = gh("api", f"repos/{cur_repo()}/compare/{BRANCH}...{sha}", "--jq", ".behind_by")[:2]; return int((out or "").strip()) if rc == 0 else None
+    except (ValueError, TypeError): return None
+BEHIND_BY = _behind_by          # tests swap in a fake (#3830)
+
+def main_moved_while_held(n, h):
+    """#3830: a head held for the Opus approver while main moved on is released ONCE per head: the run then merges main in (mech_update) and the new head gets its own
+    approver run at once, instead of only after the old head's approver run (two runs back to back missed the canary's 20 min). Not again for the
+    same head (a sync that changes nothing must not loop). Unreadable = stays held."""
+    mark = _resume_file(n, "behind_released")
+    if mark.exists() and mark.read_text(encoding="utf-8") == h.get("sha"): return False
+    if not (BEHIND_BY(h.get("pr"), h.get("sha")) or 0) > 0: return False
+    mark.write_text(h.get("sha") or "", encoding="utf-8"); return True
+
 def held_merge_ok(n, info, gate=None):
     """#1259: True while issue n waits for the owner's merge-OK on the same head and the gate is still closed (no new run).
     Head moved / gate open -> the hold is dropped; gate unreadable -> not held this pass (retry)."""
@@ -3141,6 +3155,7 @@ def held_merge_ok(n, info, gate=None):
     except (OSError, ValueError): return False
     if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
     if info.get("ci_red"): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
+    if h.get("model") and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830
     if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
         if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
         return True
