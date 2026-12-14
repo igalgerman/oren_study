@@ -34,7 +34,7 @@ def user_file(home=None): return Path(home or Path.home()) / ".claude" / "CLAUDE
 def main(root=None, open_pr=None, tmp=None, check=False, home=None):
     """check=True: change nothing (no fetch, no backup, no branch, no PR, no user file), print what would happen.
     -> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
-    root = Path(root or Path.cwd())
+    root = Path(root or Path(__file__).resolve().parents[2])   # #4100: the repo root from this file, not the current folder
     if not (root / "CLAUDE.md").exists() or not (root / ".git").exists(): print("Run this from the repo root (CLAUDE.md not found). Nothing changed."); return 1
     if check: print("CHECK (dry run): nothing will be changed; reading the local copy of origin/main (no fetch).")
     rc, out = (0, "") if check else git(root, "fetch", "-q", "origin", "main")
@@ -80,4 +80,7 @@ def parse(argv):
     ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
     return ap.parse_args(argv)
 
-if __name__ == "__main__": sys.exit(main(check=parse(sys.argv[1:]).check))
+if __name__ == "__main__":
+    try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
+    except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
+    sys.exit(main(check=parse(sys.argv[1:]).check))
