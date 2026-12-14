@@ -5,14 +5,14 @@ from pathlib import Path
 
 MAX_AGE_S = 15 * 60      # #3136: a saved reason older than 15 min is not a reason (#3206: a little longer than the 10 min starve window, starve.STARVE_MIN, so that alarm still reads it)
 
-def start_path(picked, dropped, results):
+def start_path(picked, dropped, results, step=""):
     """#3206: what emptied the pass's picks between pass_now and the start, as text ('' when nothing to say).
     picked = numbers pass_now chose; dropped = {issue: step} removed before the start (closed, open-pr, fresh-work, '<step>: GitHub read refused');
     results = [(issue, result)] of the starts."""
     bad = [f"#{n}:{r}" for n, r in results or [] if r != "started"]
     if bad: return "start failed: " + " ".join(bad)
     if dropped: return "; ".join(f"#{n} dropped before start ({w})" for n, w in sorted(dropped.items()))
-    if picked is not None and not picked: return "pass_now picked nothing"
+    if picked is not None and not picked: return step or "pass_now picked nothing"      # #4098: step = the stage of pass_choice that emptied the picks
     return ""
 
 def lane_busy(busy, off=None):
@@ -20,13 +20,13 @@ def lane_busy(busy, off=None):
     so it said 'no free lane' while the lane state showed 0 working."""
     return [n for n in busy or [] if not (off and off(n))]
 
-def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None):
+def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step=""):
     """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'} (issues dropped by the start checks).
     #3206: busy = working lanes; picked/dropped/results = what emptied the picks (start_path)."""
     gv = gv or {}
     iss = sorted(refused)
     def out(code, text): return {"code": code, "text": text, "issues": iss}
-    sp = start_path(picked, dropped, results)
+    sp = start_path(picked, dropped, results, step)
     if disk: return out("DISK", disk)
     if skipped: return out("GH-REFUSED", "; ".join(f"step {s} skipped (GitHub read refused)" for s in skipped) + (f": {sp}" if dropped else ""))
     if pause: return out("CLOUD-PAUSE", pause)
@@ -66,13 +66,21 @@ def saved(runs, now=None):
         return str(d.get("code") or ""), [int(n) for n in d.get("issues") or []]
     except (OSError, ValueError, TypeError): return "", []
 
+def saved_step(runs, now=None):
+    """#4098: the named step (pass_choice) the last pass that started nothing saved; '' when none or older than MAX_AGE_S."""
+    try:
+        d = json.loads((Path(runs) / "pass.json").read_text(encoding="utf-8"))
+        return "" if (time.time() if now is None else now) - d.get("at", 0) > MAX_AGE_S else str(d.get("step") or "")
+    except (OSError, ValueError, TypeError): return ""
+
 def alarm_why(runs, fallback="", now=None):
     """The reason text of a stall alarm. #3136: no pass for 15+ min -> 'no runner pass for N min' (never an old reason); else the saved code (+ issues) with its age."""
     age = age_s(runs, now)
     if age is not None and age >= MAX_AGE_S: return f"no runner pass for {int(age // 60)} min"
     code, iss = saved(runs, now)
     if not code: return fallback
-    return code + (": " + " ".join(f"#{n}" for n in iss[:5]) if iss else "") + f" (saved {int((age or 0) // 60)} min ago)"
+    st = saved_step(runs, now)
+    return code + (": " + " ".join(f"#{n}" for n in iss[:5]) if iss else "") + (f" [{st}]" if st else "") + f" (saved {int((age or 0) // 60)} min ago)"
 
 def refine(runs, refusal):
     """#2747: the SOS stall alarm's refusal: the runner's live code, or, when it only knows 'other', the saved pass reason (PR-WAIT, STALE-SESSION, ...)."""
