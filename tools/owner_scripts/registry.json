@@ -342,11 +342,10 @@
   {
    "id": "3295",
    "file": "3295_owner_load.py",
-   "status": "blocked",
+   "status": "pending",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-10T08:00:00Z",
-   "note": "until #3538 closes the to-do cards by itself"
+   "added": "2026-12-10T08:00:00Z"
   },
   {
    "id": "3290",

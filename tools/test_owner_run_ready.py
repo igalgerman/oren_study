@@ -143,7 +143,9 @@ print("ok held")
 
 # ---- the real registry (#4108, #4113) ----
 reg = R.load_registry(); by = {e["id"]: e for e in reg}; assert R.problems(reg) == []
-for i in ("3290", "3295", "2885"): assert by[i]["status"] == "blocked" and "#3538" in by[i]["note"], i             # held until #3538
+for i in ("3290", "2885"): assert by[i]["status"] == "blocked" and "#3538" in by[i]["note"], i
+assert by["3295"]["status"] == "pending", "3295 is not held (3205 is the issue of talk_rule, which is held)"
+            # held until #3538
 for i in ("3586", "3589"): assert by[i]["status"] == "retired" and "3730" in by[i].get("note", ""), i              # replaced by 3730
 assert by["2785"]["status"] == "retired" and "3540" in by["2785"]["note"]                                        # declined by the owner on 11 Dec
 for i in ("2425", "3596", "talk_rule"): assert by[i]["status"] == "blocked" and "size cap" in by[i]["note"], i   # each would push a rules file over its cap
