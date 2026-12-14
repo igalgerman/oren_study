@@ -213,9 +213,9 @@ z1 = B.apply(gv(85.0, 100), NOW + 1800, TARGET, True, mem={"since": NOW})
 assert z1["lanes"] == 0 and z1["budget_zero"]["since"] == NOW, "inside the hour the zero goes on and keeps its start"
 if B.same_day(NOW, NOW + 3600):
     z2 = B.apply(gv(85.0, 100), NOW + 3600, TARGET, True, mem={"since": NOW})
-    assert z2["lanes"] == 3 and "budget_zero" not in z2 and z2["budget_zero_capped"] == NOW + 3600 and "floor 1" in z2["why"], z2
+    assert z2["lanes"] == 1 and "budget_zero" not in z2 and z2["budget_zero_capped"] == NOW + 3600 and "floor 1" in z2["why"], z2
     z3 = B.apply(gv(85.0, 100), NOW + 5400, TARGET, False, mem={"since": None, "capped": NOW + 3600})
-    assert z3["lanes"] == 3 and "budget_zero" not in z3, "no new zero the same day after the brake"
+    assert z3["lanes"] == 1 and "budget_zero" not in z3, "no new zero the same day after the brake"
 z4 = B.apply(gv(85.0, 100), B.next_day(NOW) + 60, TARGET, False, mem={"since": NOW, "capped": NOW + 3600})
 assert z4["lanes"] == 0, "the next day starts fresh"
 print("ok #4035 budget 0 brake of 1 h, floor wins")

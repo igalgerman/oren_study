@@ -108,7 +108,7 @@ def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE,
                 out["why"] = f"worker on (share {share:.2f}): no new starts after about {israel_time.fmt(now + sh * 3600)[5:]}; {out.get('why', '')}"
             return out
         if braked(mem, now):      # #4035 the floor wins over the day limit / week budget: after the 1 h brake one worker runs (the week stop keeps its own rule)
-            return {**out, "budget_zero_capped": (mem or {}).get("capped") or now, "why": f"floor 1: the budget 0 brake (1 h) is used up, one worker runs until the next day; {out.get('why', '')}"}
+            return {**out, "lanes": min(int(out.get("lanes", floor)), floor), "budget_zero_capped": (mem or {}).get("capped") or now, "why": f"floor 1: the budget 0 brake (1 h) is used up, one worker runs until the next day; {out.get('why', '')}"}
         until, enough = restart(gv, now, target, floor, on)
         if enough: until = min(until, next_day(now))      # #3993: a daily limit: used up today = off for today, tomorrow the share is fresh
         text = text_of(f, target, until, enough, share if enough else None)
