@@ -17,6 +17,17 @@ ON_SHARE = 0.45                 # #3541: worker off -> starts when the share (sp
 OFF_SHARE = 0.30                # #3541: worker on -> no new starts below this share (the gap is the hysteresis)
 KEEP_LABELS = ("canary", "owner-now")     # starts a budget 0 does not hold (a cheap probe; the owner's own order, owner work is never limited)
 
+def next_day(now):
+    """pure (#3993): epoch of the next Israel midnight: a budget 0 with some spare never lasts past it, the new day starts with a fresh share."""
+    import israel_time
+    il = israel_time.now_il(now)
+    return now + 86400 - (il.hour * 3600 + il.minute * 60 + il.second)
+
+def same_day(at, now):
+    """pure (#3993): True when the earlier time `at` is on the same Israel day as `now` (a zero of an earlier day does not carry over)."""
+    try: return at is not None and float(at) <= now < next_day(float(at))
+    except (TypeError, ValueError): return False
+
 def is_undo(c):
     """pure: the automatic undo of a broken deploy: the express P0 bug issue the post-deploy tour opens (tester.tour_fail_actions: its title, TESTER_MARK, the express label,
     which only the undo carries). A broken live site is never held for hours by the budget."""
@@ -75,6 +86,7 @@ def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE)
         if not isinstance(gv, dict): return gv
         out = {k: v for k, v in gv.items() if k != "budget_zero"}
         if gv.get("stop") or not gv.get("rates") or gv.get("week_pct") is None or not gv.get("week_reset") or gv["week_reset"] <= now: return out
+        if gv["rates"].get("source") == "carried": return out      # #3993: a carried cost is not a measurement (it was 3x too high on 11-14 Dec): it never switches workers off
         f = forecast_at(gv, now, floor)
         if f is None: return out
         share, spare, h = share_of(gv, now, target, floor)
@@ -86,6 +98,7 @@ def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE)
                 out["why"] = f"worker on (share {share:.2f}): no new starts after about {israel_time.fmt(now + sh * 3600)[5:]}; {out.get('why', '')}"
             return out
         until, enough = restart(gv, now, target, floor, on)
+        if enough: until = min(until, next_day(now))      # #3993: a daily limit: used up today = off for today, tomorrow the share is fresh
         text = text_of(f, target, until, enough, share if enough else None)
         z = {"until": until, "forecast": f, "target": target, "enough": enough, "text": text, "at": now, "share": share}
         return {**out, "lanes": 0, "budget_zero": z, "rule": "budget zero", "why": f"budget zero: {text}; {gv.get('why', '')}"}
