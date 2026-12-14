@@ -1390,6 +1390,7 @@ STEP_HUNG_EXIT_S = int(R.CFG.get("watchdog_step_hung_exit_seconds", 900))
 BG_STEPS = frozenset(("check_lanes", "console_views_tick"))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
 LOOP_LIMIT_S = 120
 _times, _bg = {}, {}
+_main_times = {}   # #3949: the steps the MAIN loop ran (not the tail groups, bg or fast threads: the loop does not wait for those)
 _abandoned = {}    # step name -> (its still running thread, start epoch) (a step is never started twice at once)
 _exit = os._exit   # tests inject a fake
 
@@ -1410,6 +1411,15 @@ def _between_steps():
     _in_tick["on"] = True
     try: yield
     finally: _in_tick["on"] = False
+
+def _on_main_loop():
+    """#3949: True when the calling thread is the main loop (tail groups and bg steps run on tick-bg-*, the fast pass on FAST_THREAD)."""
+    n = threading.current_thread().name
+    return n != FAST_THREAD and not n.startswith(("tick-bg-", "tick-step-"))
+
+def _record_time(name, secs):
+    _times[name] = secs
+    if _on_main_loop(): _main_times[name] = secs
 
 def step(name, fn, *a, now=None, limit=None, **k):
     """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None.
@@ -1451,7 +1461,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     if t.is_alive():
         cancel.set()
         _abandoned[name] = (t, started)
-        _times[name] = float(limit)       # #3153: an abandoned step costs its whole limit (the old duration went stale)
+        _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
         log(f"step {name} abandoned after {limit} s (still running; the loop goes on)")
         _abandon_n[name] = _abandon_n.get(name, 0) + 1
         if _abandon_n[name] == ABANDON_ALARM_N:
@@ -1461,7 +1471,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     beat("")
     _abandon_n.pop(name, None)
     if box.get("down"): R.ghcache._TICK.gh_down = True
-    _times[name] = round(took, 1)
+    _record_time(name, round(took, 1))
     if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s")
     e = box.get("e")
     if e is None:
@@ -1524,16 +1534,22 @@ def join_bg(timeout=30):
     """#2803: wait for the background steps (tests)."""
     for t in list(_bg.values()): t.join(timeout)
 
-def slowest(n=5):
-    return sorted(_times.items(), key=lambda kv: -kv[1])[:n]
+def slowest(n=5, times=None):
+    """#3949: the slowest steps of the MAIN loop (the loop does not wait for the tail groups, bg steps or the fast pass)."""
+    return sorted((_main_times if times is None else times).items(), key=lambda kv: -kv[1])[:n]
+
+def slowest_elsewhere(n=3):
+    """#3949: the slowest steps that ran off the main loop (reported apart, never as the cause of a slow loop)."""
+    return slowest(n, {k: v for k, v in _times.items() if k not in _main_times})
 
 def loop_alarm(seconds):
     """#2803: a main loop over LOOP_LIMIT_S alarms (hourly at most) and names the slowest steps."""
     if seconds <= LOOP_LIMIT_S: return None
     top = ", ".join(f"{n} {v:.0f} s" for n, v in slowest(3))
     ob = ", ".join(f"{n} {v:.0f} s (budget {budget_of(n)} s)" for n, v in over_budget()[:3])
-    log(f"loop took {seconds:.0f} s (limit {LOOP_LIMIT_S} s); slowest steps: {top}")   # #3669: every slow loop is in watchdog.log (the live check reads an hour of it); the alarm below is hourly at most
-    return alarm("loop-slow", "", f"WATCHDOG (#2803): one loop took {seconds:.0f} s (limit {LOOP_LIMIT_S} s); slowest steps: {top}" + (f"; over budget: {ob}" if ob else ""), info=True, every=60)
+    other = ", ".join(f"{n} {v:.0f} s" for n, v in slowest_elsewhere(3))   # #3949: tail / bg / fast steps, apart
+    log(f"loop took {seconds:.0f} s (limit {LOOP_LIMIT_S} s); slowest steps: {top}" + (f"; not in the loop: {other}" if other else ""))   # #3669: every slow loop is in watchdog.log (the live check reads an hour of it); the alarm below is hourly at most
+    return alarm("loop-slow", "", f"WATCHDOG (#2803): one loop took {seconds:.0f} s (limit {LOOP_LIMIT_S} s); slowest steps: {top}" + (f"; not in the loop: {other}" if other else "") + (f"; over budget: {ob}" if ob else ""), info=True, every=60)
 
 def _step_failed(name, e, now):
     """#445: a failed step is logged once per error text per hour. -> None"""
@@ -1557,6 +1573,7 @@ def tick():
     #445: every step runs through step(), so one failing step never skips the later ones.
     #1224 H13: the pass duration is written as ONE number (.runs/health/tick.json), the scorecard's Watchdog loop time; it never raises."""
     t0 = time.time()
+    _main_times.clear()   # #3949: this loop's own steps only
     _pr_snap_reset()    # #3153: the loop's one open-PR snapshot starts empty
     with R.tick_mode(), _between_steps():
         _beat_write("")   # #171: liveness for the dashboard (#1871: + watchdog.step names the running step)
