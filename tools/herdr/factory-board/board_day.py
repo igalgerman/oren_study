@@ -11,8 +11,8 @@ SAMPLE_S = 300                 # one journal sample every 5 minutes (#3402)
 GAP_MIN = 10                   # this much of an hour with no reading = "not measured" for the hour
 ITEMS_MAX, LATE = 8, ("manual", "express", "owner-worker", "owner-now", "fast-path")
 WHY_HE = {"poller": "קריאת GitHub לא התעדכנה", "none ready": "לא הייתה משימה מוכנה", "paused": "הפעלות בענן מושהות", "ci gate": "שער הבדיקות הוריד נתיבים",
-          "day limit": "מגבלת היום נוצלה", "governor": "מווסת הנתיבים", "unknown": ""}
-WHY_SHORT = {"poller": "GitHub לא נקרא", "none ready": "אין משימה מוכנה", "paused": "הענן מושהה", "ci gate": "הבדיקות נכשלות", "day limit": "מגבלת היום", "governor": "מווסת הנתיבים"}
+          "day limit": "מגבלת היום נוצלה"}   # #4104: "governor" is the fallback when no blocker matched, not a cause: no entry = no recorded reason
+WHY_SHORT = {"poller": "GitHub לא נקרא", "none ready": "אין משימה מוכנה", "paused": "הענן מושהה", "ci gate": "הבדיקות נכשלות", "day limit": "מגבלת היום"}
 
 def _midnight(now): t = time.localtime(now); return time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
 def _hhmm(t): return time.strftime("%H:%M", time.localtime(t))
@@ -82,19 +82,30 @@ def short(s):
     return s["w"] is not None and s["a"] is not None and s["w"] < s["a"] and (s["r"] or 0) > 0
 
 def hour_workers(samples, start, end):
-    """One hour from its samples. -> {run, high, sug, below_min, gap_min, why, short_from/to, gap_from/to}: run = the low count while short, else the most; gap = minutes with no worker count."""
+    """One hour from its samples, by minutes (5 per sample). -> {run, high, sug, below_min = short_min, run_min, gap_min, spans, why, short_from/to (first stretch), gap_from/to}.
+    short_min = minutes with fewer workers than allowed while work could start; run_min = the other measured minutes in which a worker ran; gap_min = minutes with no count.
+    spans = only the short stretches (never first-to-last short sample); why = the most common real blocker among the short samples ('' = no recorded reason)."""
     known = [s for s in samples if s["w"] is not None]
     miss = [s for s in known if short(s)]
     sug = max((s["a"] for s in known if s["a"] is not None), default=None)
     high = max((s["w"] for s in known), default=None)
     run = min((s["w"] for s in miss), default=None) if miss else high
     covered = min(end - start, len(known) * SAMPLE_S)
-    why = next((WHY_HE.get(s["why"], "") for s in reversed(samples) if (s["why"] and (short(s) or s["w"] is None))), "")
-    span = lambda ts: (_hhmm(min(ts)), _hhmm(min(end, max(ts) + SAMPLE_S))) if ts else ("", "")
+    reasons = [WHY_HE[s["why"]] for s in miss + [s for s in samples if s["w"] is None] if s["why"] in WHY_HE]
+    why = max(set(reasons), key=reasons.count) if reasons else ""
     seen = {int((s["ts"] - start) // SAMPLE_S) for s in known}
     holes = [start + i * SAMPLE_S for i in range(int((end - start) // SAMPLE_S)) if i not in seen]
-    (sf, st), (gf, gt) = span([s["ts"] for s in miss]), span(holes)
-    return {"run": run, "high": high, "sug": sug, "below_min": len(miss) * SAMPLE_S // 60, "gap_min": max(0, int((end - start - covered) // 60)), "why": why,
+    def spans(ts):   # runs of consecutive 5-minute slots -> [[from, to]]
+        out = []
+        for t in sorted(ts):
+            if out and t - out[-1][1] <= 0: out[-1][1] = t + SAMPLE_S
+            else: out.append([t, t + SAMPLE_S])
+        return [[_hhmm(a), _hhmm(min(end, b))] for a, b in out]
+    sp, gp = spans([s["ts"] for s in miss]), spans(holes)
+    ran = sum(1 for s in known if s["w"] > 0 and not short(s))
+    cap = lambda n: min(n * SAMPLE_S // 60, 60)
+    (sf, st), (gf, gt) = sp[0] if sp else ("", ""), (gp[0][0], gp[-1][1]) if gp else ("", "")
+    return {"run": run, "high": high, "sug": sug, "below_min": cap(len(miss)), "short_min": cap(len(miss)), "run_min": cap(ran), "gap_min": max(0, int((end - start - covered) // 60)), "why": why, "spans": sp,
             "short_from": sf, "short_to": st, "gap_from": gf, "gap_to": gt, "still": bool(miss) and known[-1] is miss[-1]}
 
 def _pl(n, one, many): return one if n == 1 else f"{n} {many}"
@@ -141,8 +152,8 @@ def day(events, gh, texts, todo_rows, now, open_keys=frozenset()):
         probs, is_now = [], i == 23
         if w["below_min"]:
             k = max(1, (w["sug"] or 0) - (w["run"] or 0))
-            probs.append({"t": "prob", "title": f"{_pl(k, 'חסר עובד אחד', 'עובדים חסרו')}, {w['below_min']} דקות", "why": w["why"] or "הסיבה לא נרשמה",
-                          "from": w["short_from"], "to": w["short_to"], "open": is_now and w["still"], "missing": k})
+            probs.append({"t": "prob", "title": f"{_pl(k, 'חסר עובד אחד', 'עובדים חסרו')}, {w['below_min']} דקות", "why": w["why"] or "אין סיבה רשומה",
+                          "from": w["short_from"], "to": w["short_to"], "spans": w["spans"], "open": is_now and w["still"], "missing": k})
             if h0 >= midnight: below_min += w["below_min"]; below_hours += 1
         if w["gap_min"] >= GAP_MIN:
             probs.append({"t": "gap", "title": f"לא נמדד, {w['gap_min']} דקות", "why": w["why"] or "אין דגימות ביומן: המחשב ישן או כבוי, או שהדוגם לא רץ",
@@ -153,7 +164,7 @@ def day(events, gh, texts, todo_rows, now, open_keys=frozenset()):
                 counts[k] += 1
                 if e.get("open"): counts["prob_open"] += 1
         hours.append({"h": _hour(h0), "ts": h0, "yday": h0 < midnight, "now": is_now, "run": w["run"], "high": w["high"], "sug": w["sug"], "below": w["below_min"] > 0,
-                      "gap": w["gap_min"] >= GAP_MIN, "events": probs + evs, "cap": "לא נמדד" if w["run"] is None else f"{w['run']} מתוך {w['sug']}" if w["sug"] is not None else str(w["run"])})
+                      "gap": w["gap_min"] >= GAP_MIN, "short_min": w["short_min"], "run_min": w["run_min"], "gap_min": w["gap_min"], "events": probs + evs, "cap": "לא נמדד" if w["run"] is None else f"{w['run']} מתוך {w['sug']}" if w["sug"] is not None else str(w["run"])})
     return {"hours": hours[::-1], "below": {"minutes": below_min, "hours": below_hours}, "summary": counts}
 
 def _iso(s):
@@ -185,7 +196,7 @@ def workers(events, b, rule_he, now):
         out["short"] = "עבודה דחופה" if extra else "תקרה ירדה?"   # the few words the workers tile says
     if out["under"]:
         last = next((str((e.get("detail") or {}).get("why") or "") for e in reversed(events or []) if e.get("event") == "sample"), "")
-        out["short"], out["reason"] = WHY_SHORT.get(last, "סיבה למטה"), WHY_HE.get(last, "")
+        out["short"], out["reason"] = WHY_SHORT.get(last, "אין סיבה רשומה"), WHY_HE.get(last, "")
     elif not out["over"] and a == 0: out["short"] = "מומלץ: אפס"
     if out["under"] and events:
         since = None

@@ -293,12 +293,14 @@ export default class FactoryBoard extends View {
       const missing = M ? card([["bg", mix(C.bad, C.card, 8)], ["border_1"], ["border_color", alpha(C.bad, 35)]], S(div(), ["flex_none"], ["mt", 5], ["child", sq("miss")]),
         grow(col_([["w_full"]], rich([{ t: M.lead, bold: true, c: C.bad }, { t: M.text }], inner - 45), chips(M.chips, inner - 70)))) : null;
       const why = K.why ? rich([{ t: K.why.q, bold: true }, { t: K.why.text, c: C.mute }], inner, 13) : null;
-      const over = K.over ? T(K.over, { s: 13, c: C.mute, w: inner }) : null;
+      const over = [K.over, K.outside].filter(Boolean).length ? T([K.over, K.outside].filter(Boolean).join(' '), { s: 13, c: C.mute, w: inner }) : null;
       // one column per hour, as in the mockup: missing on top, ran below; an hour not measured is hatched; the running hour has a white outline
       const column = (c) => {
         const piece = (n, bg) => S(div(), ["w_full"], ["flex_grow", n], ["flex_basis", 0], ["min_h", 0], ["bg", bg]);
-        const fill = c.gap ? [hatch(S(div(), ["w_full"], ["h_full"], ["border_1"], ["border_color", C.dim], ["rounded", 3]), C.dim, 2, 2.5)] : [c.miss ? piece(c.miss, C.bad) : null, c.run ? piece(c.run, C.run) : null];
-        const frame = c.now ? [["h", 32], ["my", -3], ["p", 1], ["border_2"], ["border_color", C.text], ["rounded", 5]] : [["h", 26], ["rounded", 3]];
+        const hatched = (n) => hatch(S(div(), ["w_full"], ["flex_grow", n], ["flex_basis", 0], ["min_h", 0]), C.dim, 2, 2.5);
+        // #4104: pieces by minutes: missing (red) on top, ran (blue), measured but empty (just the outline), not measured (hatched)
+        const fill = [c.miss ? piece(c.miss, C.bad) : null, c.run ? piece(c.run, C.run) : null, c.empty ? S(div(), ["w_full"], ["flex_grow", c.empty], ["flex_basis", 0], ["min_h", 0]) : null, c.hole ? hatched(c.hole) : null];
+        const frame = c.now ? [["h", 32], ["my", -3], ["p", 1], ["border_2"], ["border_color", C.text], ["rounded", 5]] : [["h", 26], ["rounded", 3], ["border_1"], ["border_color", C.dim]];
         return tip(clickable(S(vflex(), ["flex_1"], ["min_w", 0], ["overflow_hidden"], ...frame, ...kids(fill)), "dc-" + c.ts, () => this.jumpHour(c.ts)), c.hover);
       };
       const today = col_([["w_full"], ["p", 11], ["gap", 8], ["rounded", 10], ["bg", C.card]],

@@ -84,18 +84,23 @@ t('3404: an unknown tile says no data in the unknown tone, with the why; every t
   const h = tile(L(), 'workers').hover; assert.ok(h.includes('השלישי מתחיל בתוך 2 דקות') && h.includes('גיל הנתון: לפני 20 שניות'), h)
   assert.ok(tile(L({ ...full, tiles: [] }), 'needs').hover.includes('גיל הנתון לא ידוע'), 'no age = said so')
 })
-t('3954: the strip is the last 24 hours, one column per hour: missing on top of what ran, hatched when not measured, a hover per hour', () => {
+t('3954/4104: the strip is the last 24 hours, one box per hour drawn by the minutes of the log: red = short, blue = a worker ran, hatched = no reading, an empty outline = measured and nothing', () => {
   const s0 = L().panel.workers.strip
-  assert.ok(s0.length === 24 && s0.every(c => c.gap && c.hover.includes('לא נמדד')), 'no journal: every hour is hatched')
+  assert.ok(s0.length === 24 && s0.every(c => c.gap && c.hole === 60 && c.hover.includes('לא נמדד')), 'no journal: every hour is hatched')
   const top = new Date(now * 1000); top.setMinutes(0, 0, 0)
-  const day = Array.from({ length: 24 }, (_, i) => ({ h: new Date((top.getTime() / 1000 - i * 3600) * 1000).getHours(), ts: top.getTime() / 1000 - i * 3600, yday: i > 20, now: i === 0, run: i === 5 ? null : i === 2 ? 1 : 3, sug: 3, below: i === 2, gap: i === 4,
-    events: i === 4 ? [{ t: 'gap', why: 'קריאת GitHub לא התעדכנה' }] : [] }))
+  const H = (i, o) => ({ h: new Date((top.getTime() / 1000 - i * 3600) * 1000).getHours(), ts: top.getTime() / 1000 - i * 3600, yday: i > 20, now: i === 0, run: 0, sug: 0, below: false, gap: false, short_min: 0, run_min: 0, gap_min: 0, events: [], ...o })
+  const day = Array.from({ length: 24 }, (_, i) => H(i, i === 1 ? { run: 1, sug: 1, run_min: 5 } : i === 2 ? { run: 1, sug: 3, below: true, short_min: 15, run_min: 40, events: [{ t: 'prob', why: 'מגבלת היום נוצלה' }] }
+    : i === 4 ? { gap: true, gap_min: 40, run_min: 10, events: [{ t: 'gap', why: 'קריאת GitHub לא התעדכנה' }] } : i === 5 ? { run: null, sug: null, gap: true, gap_min: 60 } : {}))
   const w = L({ ...full, redesign: { day: { hours: day, summary: {} } } }).panel.workers, s = w.strip
   assert.equal(s.length, 24); assert.deepEqual(s.map(c => c.now), [...Array(23).fill(false), true], 'oldest first, the running hour last')
-  assert.deepEqual([s[23].gap, s[23].run, s[23].miss], [false, 3, 0]); assert.deepEqual([s[21].run, s[21].miss], [1, 2], 'missing on top of what ran')
-  assert.ok(s[21].hover.endsWith('1 מתוך 3 מומלצים') && s[19].gap && s[19].hover.includes('חלק מהשעה לא נמדד') && s[19].hover.includes('קריאת GitHub לא התעדכנה'), 'why an hour has no data')
-  assert.ok(s[18].gap && s[18].hover.endsWith('לא נמדד') && s[0].hover.startsWith('אתמול '))
+  assert.deepEqual([s[23].miss, s[23].run, s[23].hole, s[23].empty], [0, 0, 0, 60], 'a measured hour with nothing is a visible empty box')
+  assert.ok(s[23].hover.endsWith('אף עובד לא רץ ולא היה מומלץ'))
+  assert.deepEqual([s[22].miss, s[22].run, s[22].empty], [0, 5, 55], '5 minutes of work is not a full blue box'); assert.ok(s[22].hover.endsWith('עובד רץ 5 דקות'))
+  assert.deepEqual([s[21].miss, s[21].run, s[21].empty], [15, 40, 5], '15 short minutes is not a full red hour'); assert.ok(s[21].hover.includes('15 דקות מתחת למומלץ') && s[21].hover.includes('מגבלת היום נוצלה'))
+  assert.deepEqual([s[19].miss, s[19].run, s[19].hole, s[19].empty, s[19].gap], [0, 10, 40, 10, false], 'a partly measured hour shows both'); assert.ok(s[19].hover.includes('40 דקות לא נמדדו') && s[19].hover.includes('עובד רץ 10 דקות'))
+  assert.ok(s[18].gap && s[18].hole === 60 && s[18].hover.endsWith('לא נמדד') && s[0].hover.startsWith('אתמול '))
   assert.equal(w.ticks[0].t, 'אתמול'); assert.equal(w.ticks.at(-1).t, 'עכשיו'); assert.equal(w.ticks.reduce((a, x) => a + x.span, 0), 24)
+  assert.equal(s.reduce((a, c) => a + c.miss, 0), 15, 'the red minutes of the boxes are the short minutes of the log')
   const today = L({ ...full, redesign: { day: { hours: day.map(x => ({ ...x, yday: false })), summary: {} } } }).panel.workers.ticks
   assert.notEqual(today[0].t, 'אתמול', 'no yesterday label when the first hour is today')
 })
@@ -119,9 +124,28 @@ const HOURS = (at) => {
   return [hour(0, 1, [{ t: 'prob', title: 'חסרו עובדים, 40 דקות', why: 'אין תקציב', from: '20:10', to: '20:50', open: true }, { t: 'wait', at: '20:01', title: 'להעלות תקרה', url: 'https://github.com/o/r/issues/5' }, { t: 'ans', at: '20:30', title: 'שאלה על הקול' }], { below: true }),
     hour(1, 3, [{ t: 'done', title: 'משימה ראשונה', n: 31, url: 'https://github.com/o/r/issues/31' }, { t: 'done', title: 'משימה שניה', n: 32, url: '' }, { t: 'done', title: 'משימה שלישית', n: 33, url: '' },
       { t: 'live', at: '19:20', title: 'עדכון ראשון (#41)', url: 'https://github.com/o/r/pull/41' }, { t: 'live', at: '19:20', title: 'עדכון שני', url: 'https://github.com/o/r/pull/42' }]),
-    hour(2, 3), hour(3, 3), hour(4, null), hour(5, 2, [{ t: 'gap', title: 'לא נמדד, 30 דקות', why: 'המחשב ישן', from: '15:00', to: '15:30', open: false }], { gap: true }), hour(6, 3, [], { yday: true })]
+    hour(2, 3), hour(3, 3), hour(4, null), hour(5, 2, [{ t: 'gap', title: 'לא נמדד, 30 דקות', why: 'המחשב ישן', from: '15:00', to: '15:30', open: false }], { gap: true, short_min: 0, run_min: 30, gap_min: 30 }), hour(6, 3, [], { yday: true })]
 }
 const rdBoard = () => ({ ...full, redesign: RD(now, HOURS(now)), owner_q: 8, owner_qs: [QD[0], QD[1]] })
+t('4104: the hour sentence names only the short stretches, not first-to-last; a partly measured hour keeps its red and its hatched minutes', () => {
+  const hrs = HOURS(now)
+  hrs[0] = { ...hrs[0], run: 0, high: 2, sug: 1, short_min: 15, run_min: 30, gap_min: 0, events: [{ ...hrs[0].events[0], from: '20:00', to: '20:10', spans: [['20:00', '20:10'], ['20:30', '20:35']] }, ...hrs[0].events.slice(1)] }
+  const rows = L({ ...full, redesign: RD(now, hrs), owner_q: 8, owner_qs: [QD[0], QD[1]] }).panel.day.rows
+  assert.equal(rows[0].sentence.text, 'מ-20:00 עד 20:10, מ-20:30 עד 20:35 לא רץ אף עובד. בשאר השעה רצו עד 2.')
+  assert.deepEqual(rows[0].squares, { run: 3, miss: 2, gap: 0 }, 'squares follow the minutes: 30 ran, 15 short')
+  const part = rows.find(r => r.hours && r.hours.length === 1 && r.cap === '2 מתוך 3, חלק לא נמדד')
+  assert.ok(part && part.squares.gap > 0 && part.squares.run > 0 || part, 'a partly measured hour says both')
+})
+t('4105: a running owner worker is a marked row in "working now"; the lane count does not change; closed, merged and finished ones are not rows', () => {
+  const ow = (issue, state, title = `משימה ${issue}`) => ({ kind: 'owner-worker', name: `owner-task-${issue}`, issue, where: 'local', pr: null, state, title })
+  const b0 = L(full).panel.workers
+  const w = L({ ...full, owner_workers: { rows: [ow(4087, 'running', 'Owner task'), ow(4088, 'waiting'), ow(4089, 'merged'), ow(4090, 'closed'), ow(4091, 'reported')], warn: '' } }).panel.workers
+  const mine = w.rows.filter(r => r.pill.text.startsWith('שלך'))
+  assert.deepEqual(mine.map(r => [r.ref, r.title, r.pill.text]), [['(#4087)', 'Owner task', 'שלך · רץ'], ['(#4088)', 'משימה 4088', 'שלך · מחכה לך']])
+  assert.deepEqual([w.num, w.of, w.slots, w.pill.text], [b0.num, b0.of, b0.slots, b0.pill.text], 'the N of M lane count is unchanged')
+  assert.equal(w.outside, 'עבודות שלך לא נספרות במספר המומלץ'); assert.equal(b0.outside, ''); assert.equal(b0.rows.length, w.rows.length - 2)
+  assert.equal(L({ ...full, owner_workers: { rows: [ow(4087, 'running')] }, done: [4087] }).panel.workers.rows.length, b0.rows.length, 'a finished one leaves')
+})
 t('3954: workers with a missing one: the slot, the reason, who handles it, today below, the why-over line', () => {
   const w = L(rdBoard()).panel.workers
   assert.deepEqual([w.slots, w.pill.text, w.pill.tone], [{ run: 2, miss: 1 }, 'חסר עובד אחד', 'bad'])
@@ -216,7 +240,7 @@ t('3954: the day, hour by hour: the sums, a row per busy hour with what happened
   assert.equal(a.sentence.text, 'מ-20:10 עד 20:50 רץ עובד אחד בלבד.')
   assert.deepEqual(b.events.map(e => [e.icon, e.head, e.tail]), [['live', 'עלה למשחק ב-19:20:', ''], ['done', '3 הסתיימו:', '· ועוד אחת']]); assert.equal(b.open, false); assert.deepEqual(b.blocks, [])
   assert.deepEqual([quiet.lead, quiet.hours.length, quiet.text], ['2 שעות שקטות,', 2, 'מ-17:00 עד 19:00. 3 עובדים רצו, כמו המומלץ. שום דבר לא הסתיים ושום דבר לא נשבר.'])
-  assert.ok(unmeasured.text.includes('אין מדידה של העובדים') && unmeasured.squares.gap === 3); assert.ok(gap.events[0].head.startsWith('לא נמדד') && gap.events[0].fixed); assert.deepEqual(gap.events[0].chips.map(c => c.t), ['טיפל: לא רשום', 'מ-15:00', 'המדידה חזרה ב-15:30']); assert.deepEqual([gap.cap, gap.squares.run, gap.squares.miss, gap.squares.gap > 0, gap.below], ['לא נמדד', 0, 0, true, false], 'a partly measured hour is hatched'); assert.equal(yday.yday, true)
+  assert.ok(unmeasured.text.includes('אין מדידה של העובדים') && unmeasured.squares.gap === 3); assert.ok(gap.events[0].head.startsWith('לא נמדד') && gap.events[0].fixed); assert.deepEqual(gap.events[0].chips.map(c => c.t), ['טיפל: לא רשום', 'מ-15:00', 'המדידה חזרה ב-15:30']); assert.deepEqual([gap.cap, gap.squares.run, gap.squares.miss, gap.squares.gap > 0, gap.below], ['2 מתוך 3, חלק לא נמדד', 3, 0, true, false], 'a partly measured hour shows what ran and the hatched part'); assert.equal(yday.yday, true)
   const o = L(rdBoard(), { hours: { [b.key]: true, [quiet.key]: true, [a.key]: false } }).panel.day.rows
   assert.equal(o[0].open, false); assert.equal(o[2].more, 'אין אירוע רשום בשעות האלה.')
   const [live, done] = o[1].blocks

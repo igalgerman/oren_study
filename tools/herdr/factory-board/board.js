@@ -260,10 +260,12 @@ function stripBars(b, now) {
     : []
   while (hours.length < 24) { const ts = hours.length ? hours[0].ts - 3600 : first + 23 * 3600; hours.unshift({ ts, h: new Date(ts * 1000).getHours(), yday: ts < midnight, now: !hours.length, run: null }) }   // always 24 columns: what is not known is hatched
   const bars = hours.map(x => {
-    const gap = x.run == null || !!x.gap, run = gap ? 0 : x.run, miss = !gap && x.below && x.sug != null ? Math.max(0, x.sug - x.run) : 0
-    const why = gap ? ((x.events || []).find(e => e.t === 'gap') || {}).why : ''
-    const said = x.run == null ? 'לא נמדד' : gap ? 'חלק מהשעה לא נמדד' : x.sug == null ? `רצו ${x.run}` : `${x.run} מתוך ${x.sug} מומלצים`
-    return { ts: String(x.ts), h: x.h, now: !!x.now, gap, run, miss, hover: `${x.yday ? 'אתמול ' : ''}${hh(x.h)}: ${said}${why ? ` · ${why}` : ''}` }
+    // #4104: the boxes follow the minutes of the log: red = short minutes, blue = minutes a worker ran, hatched = no reading, empty outline = measured, nothing recommended and nothing ran
+    const unknown = x.run == null && x.gap_min == null, hole = unknown ? 60 : Math.min(60, x.gap_min != null ? x.gap_min : x.gap ? 60 : 0)
+    const miss = unknown ? 0 : Math.min(60 - hole, x.short_min || 0), run = unknown ? 0 : Math.min(60 - hole - miss, x.run_min || 0), empty = 60 - hole - miss - run
+    const why = ((x.events || []).find(e => e.t === 'prob') || {}).why
+    const parts = unknown || hole === 60 ? ['לא נמדד'] : [miss ? `${minutesHe(miss)} מתחת למומלץ` : '', run ? `${run === 60 ? 'עובד רץ כל השעה' : `עובד רץ ${minutesHe(run)}`}` : '', !miss && !run ? 'אף עובד לא רץ ולא היה מומלץ' : '', hole ? `${minutesHe(hole)} לא נמדדו` : ''].filter(Boolean)
+    return { ts: String(x.ts), h: x.h, now: !!x.now, gap: hole === 60, hole, run, miss, empty, hover: `${x.yday ? 'אתמול ' : ''}${hh(x.h)}: ${parts.join(', ')}${miss && why ? ` · ${why}` : ''}` }
   })
   const n = bars.length
   const ticks = [{ at: 0, t: hours[0].yday ? 'אתמול' : hh(bars[0].h) }, ...bars.map((c, i) => ({ at: i, t: hh(c.h), h: c.h })).filter(x => x.h % 6 === 0 && x.at >= 3 && x.at <= n - 7).map(({ at, t }) => ({ at, t })), { at: n - 4, t: 'עכשיו', now: true }]
@@ -282,11 +284,15 @@ function workersSec(b, now) {
     const mins = isN(r.since) ? Math.max(0, Math.round((now - r.since) / 60)) : null
     return { title: String(r.title || 'שם לא שמור'), ref: `(#${r.n})`, pill: { text: `${w}${mins != null ? `, ${plh(mins, 'דקה', 'דקות')}` : ''}`, tone: tone === 'done' ? 'ok' : tone === 'stuck' ? 'bad' : tone }, url: link(r.pr && r.pr.url) || link(r.url) || issueUrl(b, r.n) }
   })
+  // #4105: the owner's own workers are outside the lanes and the N-of-M count, but they are working now: a marked row each (closed and merged ones are not rows)
+  const OWN = { running: ['רץ', 'run'], waiting: ['מחכה לך', 'need'], 'waiting-owner': ['מחכה לך', 'need'], parked: ['מחכה לך', 'need'] }
+  const own = ((b.owner_workers && b.owner_workers.rows) || []).filter(r => r && isN(r.issue) && OWN[r.state] && !done.has(r.issue)).map(r => ({ title: String(r.title || 'שם לא שמור'), ref: `(#${r.issue})`, pill: { text: `שלך · ${OWN[r.state][0]}`, tone: OWN[r.state][1] }, url: issueUrl(b, r.issue) }))
+  rows.push(...own)
   let missing = null
   if (under) {
     const since = W.missing_since
     const lead = under === 1 ? `עובד ${ORDINAL[running] || 'נוסף'} חסר${since ? ` מ-${since}` : ''}.` : `${under} עובדים חסרים${since ? ` מ-${since}` : ''}.`
-    const reason = W.reason || (typeof b.why_no_more === 'string' && b.why_no_more) || 'הסיבה לא נרשמה'
+    const reason = W.reason || (typeof b.why_no_more === 'string' && b.why_no_more) || 'אין סיבה רשומה'
     missing = { lead, text: dot(reason), chips: [{ t: 'מטפל: לא רשום', tone: 'mute' }, ...(since ? [{ t: `מאז ${since}`, tone: 'mute' }] : []), { t: 'מתי יחזור: לא ידוע', tone: 'bad' }] }
   }
   const why = W && W.why_suggested ? String(W.why_suggested) : ''
@@ -295,6 +301,7 @@ function workersSec(b, now) {
   const s = stripBars(b, now)
   return {
     title: 'עובדים עכשיו', num: known ? String(running) : '?', slots: { run: known ? Math.min(running, 8) : 0, miss: known ? Math.min(under, Math.max(0, 8 - running)) : 0 },
+    outside: own.length ? 'עבודות שלך לא נספרות במספר המומלץ' : '',
     of: known ? `${running === 1 ? 'רץ' : 'רצים'}, מתוך ${allowed} מומלצים` : 'אין ספירה של העובדים', pill: pillX, rows,
     missing, over: W && W.why_over ? W.why_over : '', why: why ? { q: q > 0 ? why.slice(0, q + 1) : '', text: q > 0 ? why.slice(q + 1).trim() : why } : (b.why_no_more ? { q: '', text: String(b.why_no_more) } : null),
     today: !below ? { lead: 'אין נתונים על היום', big: '', tail: '' } : below.minutes ? { lead: 'היום מתחת למומלץ:', big: minutesHe(below.minutes), tail: below.hours === 1 ? 'בשעה אחת' : `ב-${below.hours} שעות שונות` } : { lead: 'היום לא ירדנו מתחת למומלץ', big: '', tail: '' },
@@ -449,7 +456,11 @@ function hourSentence(x) {
   if (x.run == null) return { sq: 'gap', text: 'אין מדידה של העובדים בשעה הזאת.' }
   const gap = x.events.find(e => e.t === 'gap'), prob = x.events.find(e => e.t === 'prob')
   const ran = n => (n === 1 ? 'עובד אחד' : `${n} עובדים`)
-  if (prob) return { sq: 'run', text: `מ-${prob.from} עד ${prob.to} ${x.run === 1 ? 'רץ עובד אחד בלבד' : x.run === 0 ? 'לא רץ אף עובד' : `רצו ${x.run} עובדים בלבד`}.${x.high > x.run ? ` בשאר השעה רצו עד ${x.high}.` : ''}` }
+  if (prob) {
+    const sp = prob.spans && prob.spans.length ? prob.spans : prob.from ? [[prob.from, prob.to]] : []
+    const when = sp.map(([f, t]) => `מ-${f} עד ${t}`).join(', ')
+    return { sq: 'run', text: `${when}${when ? ' ' : ''}${x.run === 1 ? 'רץ עובד אחד בלבד' : x.run === 0 ? 'לא רץ אף עובד' : `רצו ${x.run} עובדים בלבד`}.${x.high > x.run ? ` בשאר השעה רצו עד ${x.high}.` : ''}` }
+  }
   if (gap) return { sq: 'gap', text: `מ-${gap.from} עד ${gap.to} לא ידוע כמה עובדים רצו. בשאר השעה ${x.run === 1 ? 'רץ' : 'רצו'} ${ran(x.run)}.` }
   return { sq: 'run', text: `${x.run === 0 ? 'אף עובד לא רץ' : `${ran(x.run)} ${x.run === 1 ? 'רץ' : 'רצו'}`} ${x.now ? 'עד עכשיו' : 'כל השעה'}${x.sug != null && x.run === x.sug ? ', כמו המומלץ' : x.sug != null && x.run > x.sug ? `, מעל המומלץ (${x.sug})` : ''}.` }
 }
@@ -460,9 +471,14 @@ function daySec(b, openHours) {
   const S = D.summary || {}, open = S.prob_open || 0
   const chips = [['done', S.done, 'משימות הסתיימו'], ['live', S.live, 'עדכוני משחק עלו לאוויר'], ['prob', S.prob, !S.prob ? 'בעיות' : !open ? 'בעיות, אף אחת לא פתוחה' : open === 1 ? 'בעיות, אחת עוד פתוחה' : `בעיות, ${open} עוד פתוחות`], ['ans', S.ans, 'תשובות שלך'], ['wait', S.wait, 'נוספו היום ומחכות לך']]
     .map(([icon, n, label]) => ({ icon, n: String(n || 0), label, fixed: icon === 'prob' && !open }))
-  const unmeasured = x => x.run == null || !!x.gap   // part of the hour has no count: hatched, never red
+  const unmeasured = x => x.run == null   // #4104: only an hour with no reading at all; a partly measured hour shows its red and its hatched minutes both
   const six = n => Math.max(0, Math.min(6, n || 0))
-  const squares = x => (unmeasured(x) ? { run: 0, miss: 0, gap: Math.max(1, six(Math.max(x.run || 0, x.sug || 0))) } : { run: six(x.run), miss: x.below ? Math.max(0, Math.min(6 - six(x.run), (x.sug || 0) - x.run)) : 0, gap: 0 })
+  const sq6 = m => (m > 0 ? Math.max(1, Math.round(m / 10)) : 0)   // six squares = the hour, one per 10 minutes
+  const squares = x => {
+    if (x.short_min == null && x.gap_min == null) return unmeasured(x) ? { run: 0, miss: 0, gap: Math.max(1, six(Math.max(x.run || 0, x.sug || 0))) } : { run: six(x.run), miss: x.below ? Math.max(0, Math.min(6 - six(x.run), (x.sug || 0) - x.run)) : 0, gap: 0 }
+    const gap = Math.min(6, sq6(x.gap_min)), miss = Math.min(6 - gap, sq6(x.short_min)), run = Math.min(6 - gap - miss, sq6(x.run_min))
+    return { run, miss, gap }
+  }
   const rows = []
   const quiet = x => !x.events.length && !x.below && !x.now
   for (let i = 0; i < D.hours.length; i++) {   // newest first; a run of quiet hours (same count, same day) is one row
@@ -481,7 +497,7 @@ function daySec(b, openHours) {
     for (const e of x.events.filter(y => y.t === 'live')) { const g = live.find(y => y.at === e.at); if (g) g.items.push(e); else live.push({ ...e, items: [e] }) }
     const list = [...x.events.filter(e => e.t !== 'done' && e.t !== 'live'), ...live, ...(done.length ? [done[0]] : [])].sort((a, c) => rank[a.t] - rank[c.t])
     const isOpen = key in openHours ? !!openHours[key] : !!x.now
-    rows.push({ type: 'hour', key, hours: [key], time: hh(x.h), yday: !!x.yday, now: !!x.now, below: !!x.below && !unmeasured(x), squares: squares(x), cap: unmeasured(x) ? 'לא נמדד' : x.sug == null ? String(x.run) : `${x.run} מתוך ${x.sug}`,
+    rows.push({ type: 'hour', key, hours: [key], time: hh(x.h), yday: !!x.yday, now: !!x.now, below: !!x.below && !unmeasured(x), squares: squares(x), cap: unmeasured(x) ? 'לא נמדד' : `${x.sug == null ? String(x.run) : `${x.run} מתוך ${x.sug}`}${x.gap ? ', חלק לא נמדד' : ''}`,
       events: list.map(e => eventLine(e, done)), open: isOpen, sentence: isOpen ? hourSentence(x) : null, blocks: isOpen ? list.map(e => eventDetail(e, done, b.redesign.site)) : [] })
   }
   return { title, hint, legend, chips, rows, note: '' }
