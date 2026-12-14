@@ -8,7 +8,7 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE = RUNS / "login_revoked.json"
 NOTE_S = 3 * 3600
 PROBE_S = 300
-LOGIN_RE = re.compile(r"login (revoked|expired|required|failed)|(revoked|expired) (login|session|token)|not logged in|please run /?login|run claude (/)?login|claude[^\n]{0,40}(401|unauthori[sz]ed)", re.I)
+LOGIN_RE = re.compile(r"login (revoked|expired|required|failed)|(revoked|expired) (login|session|token)|(login|session|token)( has| have| is| was)?( been)? (revoked|expired)|not logged in|please run /?login|run claude (/)?login|claude[^\n]{0,40}(401|unauthori[sz]ed)", re.I)
 
 def is_login_error(error):
     return bool(LOGIN_RE.search(error or ""))
