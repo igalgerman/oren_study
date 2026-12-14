@@ -366,7 +366,7 @@ const STUB_EL = `const el = (tag) => { const o = { tag, kids: [], calls: [], _id
     return (...a) => { t.calls.push([k, ...a]); return p } } })
   return p }
 `
-const mkApp = ({ link = true, board, agents = agentsLive, shared } = {}) => {
+const mkApp = ({ link = true, board, agents = agentsLive, shared, preview = false } = {}) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'app-main-')), nm = path.join(dir, 'node_modules')
   const stub = (name, src) => { mkdirSync(path.join(nm, name), { recursive: true }); writeFileSync(path.join(nm, name, 'package.json'), STUB_PKG); writeFileSync(path.join(nm, name, 'index.js'), src) }
   stub('gpui-kit', `${STUB_EL}export class View {}\nexport const div = () => el('div')\n${link ? "export const Link = { new: (id) => { const e = el('link'); e.linkId = id; return e } }\n" : ''}`)
@@ -377,7 +377,8 @@ export const agents = () => globalThis.__agents
 export const watchFolder = (d, ...rest) => { if (rest.length) throw new Error('watchFolder(path) takes one argument and returns a promise (herdr.d.ts)'); globalThis.__watch = [d]; return new Promise((res) => { globalThis.__fire = res }) }
 export const setShared = (k, v) => { globalThis.__shared = [k, JSON.parse(JSON.stringify(v))] }
 ${shared ? 'export const shared = (k) => { globalThis.__sharedKey = k; return globalThis.__sharedIn }\n' : ''}`)
-  const bfile = path.join(dir, 'board.json')
+  const bfile = preview ? path.join(dir, 'panel-preview', 'panel', 'board.json') : path.join(dir, 'board.json')
+  if (preview) mkdirSync(path.dirname(bfile), { recursive: true })
   writeFileSync(path.join(dir, 'main.js'), readFileSync(new URL('./main.js', import.meta.url), 'utf8').replace('__BOARD_JSON__', bfile.replaceAll('\\', '/')))
   writeFileSync(path.join(dir, 'board.js'), readFileSync(new URL('./board.js', import.meta.url), 'utf8'))
   writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ type: 'module' }))
@@ -472,6 +473,21 @@ await (async () => {
     tap(v, 'area-dot'); assert.ok(shown(v).includes('כל 17 המשימות') && !shown(v).includes('צעדי היעד'), 'the row lists its tasks; no line the mockup does not have')
     tap(v, 'area-factory'); assert.ok(!shown(v).includes('כל 17 המשימות'), 'one row open at a time')
     tap(v, 'area-factory/tests'); assert.ok(shown(v).includes('Sub item')); tap(v, 'area-factory'); assert.ok(!shown(v).includes('Sub item'))
+  })
+  await run('4055 main.js: a layout that throws never leaves the panel black: it says why', async () => {
+    const { v } = await mount()
+    v.board = { at: now, get tiles() { throw new Error('boom-in-layout') } }; v.cache = null
+    let el; assert.doesNotThrow(() => { el = v.render() })
+    const said = shown({ render: () => el })
+    assert.ok(said.includes('boom-in-layout'), said)
+  })
+  await run('4055 main.js: a stale PREVIEW board says the writer stopped and how to start it again or go back', async () => {
+    globalThis.__boardText = null
+    const { v } = await mount({ preview: true, board: JSON.stringify({ ...fresh(), at: real - 3600 }) })
+    const said = shown(v)
+    assert.ok(said.includes('preview.py on') && said.includes('preview.py off'), said)
+    const plain = await mount({ board: JSON.stringify({ ...fresh(), at: real - 3600 }) })
+    assert.ok(!shown(plain.v).includes('preview.py'), 'the normal panel does not talk about the preview')
   })
   await run('3398 main.js: the board file is read when its folder changes (watchFolder on the folder, 20 s timer is the fallback)', async () => {
     globalThis.__watch = null; globalThis.__fire = null

@@ -440,6 +440,34 @@ class T(unittest.TestCase):
             V.loop(runs)
         self.assertEqual(len(calls), 1)
 
+    def test_the_preview_writer_survives_an_unreadable_panel_file(self):   # #4055: the PC restart rewrote the mod folder; one failed read ended the loop for good (no log: stderr was DEVNULL)
+        import preview as V
+        runs = Path(tempfile.mkdtemp()); out = runs / "panel-preview"; out.mkdir(parents=True)
+        calls, reads = [], []
+        def one_write(*a, **k):
+            calls.append(1)
+            if len(calls) >= 3: (out / "stop").write_text("stop", encoding="utf-8")
+        def board(mod):
+            reads.append(1)
+            if len(reads) == 1: raise FileNotFoundError("main.js is being rewritten")
+            return "x/panel-preview/panel/board.json"
+        with mock.patch.object(V.subprocess, "run", one_write), mock.patch.object(V, "installed_board", board), mock.patch.object(V.time, "sleep", lambda s: None):
+            V.loop(runs)
+        self.assertGreaterEqual(len(calls), 3, "the writer ended after one unreadable read")
+
+    def test_the_preview_writer_survives_a_failed_write_round(self):   # #4055: a locked writer.log (or any error in one round) must not end the loop, and says so in loop.log
+        import preview as V
+        runs = Path(tempfile.mkdtemp()); out = runs / "panel-preview"; out.mkdir(parents=True)
+        calls = []
+        def one_write(*a, **k):
+            calls.append(1)
+            if len(calls) == 1: raise PermissionError("locked")
+            if len(calls) >= 3: (out / "stop").write_text("stop", encoding="utf-8")
+        with mock.patch.object(V.subprocess, "run", one_write), mock.patch.object(V, "installed_board", return_value="x/panel-preview/panel/board.json"), mock.patch.object(V.time, "sleep", lambda s: None):
+            V.loop(runs)
+        self.assertGreaterEqual(len(calls), 3)
+        self.assertIn("PermissionError", (out / "loop.log").read_text(encoding="utf-8"))
+
 @unittest.skipUnless(shutil.which("sh"), "needs sh")
 class Install(unittest.TestCase):
     """#1328: install.sh must not trust a python3 that is on PATH but does not run (Git Bash Store alias)."""
