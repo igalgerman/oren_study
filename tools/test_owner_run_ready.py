@@ -167,3 +167,7 @@ assert not still_pending_done, f"pending in the registry but their own check say
 fails = [e["id"] for e, a, b in results if a[0] != b[0] or any(w in b[1].lower() and w not in a[1].lower() for w in BAD_WORDS)]
 assert not fails, f"these scripts behave differently outside the repo root (#4100): {fails}"
 print("ok registry, from another folder")
+# every script (new ones too) starts through _start.begin(__file__): repo root from its own file, held guard (#4100, #4113)
+missing = [p.name for p in sorted(R.SCRIPTS.glob("*.py")) if not p.name.startswith("_") and "_start.begin(__file__" not in p.read_text(encoding="utf-8")]
+assert not missing, f"these scripts do not call _start.begin(__file__) in their main block (copy TEMPLATE.py): {missing}"
+print("ok every script calls _start.begin")
