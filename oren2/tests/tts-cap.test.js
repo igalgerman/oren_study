@@ -26,7 +26,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
   const f = (u, o, e = env) => m.default.fetch(new Request('https://oren.test' + u, o), e, ctx);
   const calls = []; let gDelay = 0; let googleDown = false; const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); if (gDelay) await new Promise(r => setTimeout(r, gDelay));
-    if (googleDown) return new Response('{}', { status: 500 });
+    if (googleDown === 'throw') throw new Error('network'); if (googleDown) return new Response('{}', { status: googleDown === true ? 500 : googleDown });
     return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
   const MK = () => 'ttsuse:' + ptMonth(new Date());
   const used = () => { const r = D1.db.prepare('SELECT v FROM meta WHERE k=?').get(MK()); return r ? +r.v : 0; };
@@ -91,9 +91,14 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     const noDb = { DIAG_KEY: 'sekret', GOOGLE_TTS_KEY: 'k', SAVES: KV }; const r4 = await f('/api/tts?t=' + T('אֵין מַאֲגָר נְתוּנִים') + '&r=0.9', undefined, noDb);
     ok('no database (no atomic counter): refused, Google never called', r4.status === 503 && calls.length === c0, String(r4.status)); }
 
+  const sentLen = () => calls[calls.length - 1].input.text.length;
   // 6. a failed Google call does not eat the month (nothing was made)
   { setUsed(100); googleDown = true; const r = await f('/api/tts?t=' + T('גּוּגֵל נוֹפֵל') + '&r=0.9'); googleDown = false;
-    ok('Google error: 502 and the reserved characters are given back', r.status === 502 && used() === 100, r.status + ' ' + used()); }
+    ok('Google 5xx: the reserved characters stay counted (Google may have billed)', r.status === 502 && used() === 100 + sentLen(), r.status + ' ' + used());
+    setUsed(100); googleDown = 'throw'; const r2 = await f('/api/tts?t=' + T('גּוּגֵל נוֹפֵל שׁוּב') + '&r=0.9'); googleDown = false;
+    ok('fetch throws or is aborted: 502 and the characters stay counted', r2.status === 502 && used() === 100 + sentLen(), r2.status + ' ' + used());
+    setUsed(100); googleDown = 400; const r3 = await f('/api/tts?t=' + T('גּוּגֵל אוֹמֵר לֹא') + '&r=0.9'); googleDown = false;
+    ok('Google 4xx: the reserved characters are given back (not billed)', r3.status === 502 && used() === 100, r3.status + ' ' + used()); }
 
   // 7. the month is Google's billing month (Pacific time), not UTC
   { const RD = Date; const at = iso => { const t = new RD(iso).getTime(); globalThis.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } }; };
