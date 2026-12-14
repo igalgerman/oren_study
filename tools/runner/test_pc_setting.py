@@ -1,6 +1,6 @@
 """#4119 PC-setting class of the script gate: ONE narrow class (registry kind `pc-setting`) may run through script_gate after the independent approver:
-  scope runner-config = ONE key of the local runner config (tools/runner/config.local.toml); scope own-task = one of OUR OWN Windows scheduled tasks.
-Nothing else gets looser: keys, permissions, Claude settings, privacy, deletes, money, instruction text, force pushes stay refused; in doubt = refused.
+an allowlist of the three reviewed scripts pinned by file hash (3765, 2596, 1890); any other file or changed byte is refused; and the whole class is refused
+while CLAUDE.md on main lacks the #4119 wording. A DENY mark stays until the script content changes.
 Run: python3 tools/runner/test_pc_setting.py"""
 import os, tempfile; os.environ["OREN_TEST"] = "1"
 import json, re, sys
@@ -10,6 +10,8 @@ TOOLS = HERE.parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(TOOLS))
 T = Path(tempfile.mkdtemp(prefix="pcset-test-")); os.environ["RUNNER_RUNS"] = str(T / "runs")
 import script_gate as G
+import pc_setting as PC
+RULE_ON = "... pc-setting ..."; PC.main_claude_md = lambda: RULE_ON      # main carries the #4119 wording (the off state is tested in 2b)
 import owner_run as OR
 SCR = TOOLS / "owner_scripts"
 REG = json.loads((SCR / "registry.json").read_text(encoding="utf-8"))["scripts"]
@@ -24,8 +26,8 @@ def mk(name, text, **entry):
     e = {"id": "t", "file": name, "status": "pending", "kind": "pc-setting", "reason": "test", "added": "2026-12-14T00:00:00Z"}; e.update(entry)
     e = {k: v for k, v in e.items() if v is not None}
     (d / "registry.json").write_text(json.dumps({"scripts": [e]}), encoding="utf-8"); return d / name
-def cfg(text=CFG, key="governor_week_stop", **kw): return mk("c.py", text, scope="runner-config", config_key=key, **kw)
-def tsk(text=TASK, task="recover", **kw): return mk("k.py", text, scope="own-task", task=task, **kw)
+def cfg(text=CFG, key="governor_week_stop", **kw): return mk("3765_week_stop_100.py", text, scope="runner-config", config_key=key, **kw)
+def tsk(text=TASK, task="recover", **kw): return mk("1890_recover_task.py", text, scope="own-task", task=task, **kw)
 def never(p, word=""):
     why = G.eligible(p); assert why.startswith("never:") and word.lower() in why.lower(), (why, word); return why
 
@@ -35,66 +37,36 @@ for sid, fn in (("3765", "3765_week_stop_100.py"), ("2596", "2596_fast_local.py"
     assert e["kind"] == "pc-setting" and e["reason"].strip() and e["scope"] in ("runner-config", "own-task"), e
     assert G.eligible(SCR / fn) == "", (fn, G.eligible(SCR / fn)); assert G.todo_label(SCR / fn) == "auto-run if approved"
 assert sorted(e["id"] for e in REG if e.get("kind") == "pc-setting") == ["1890", "2596", "3765"]     # nobody else slipped into the class
-# the same class with another key, or a clean copy, still passes (the class is a rule, not a file name)
-assert G.eligible(cfg(CFG.replace("governor_week_stop", "fast_local"), key="fast_local")) == ""
 assert OR.problems(REG) == [], OR.problems(REG)
 
-# 2. the REFUSED kinds (one test each); the real registry entries of these stay owner-only
+# 2. the allowlist: other file / changed content / fourth script refused; owner-only copies stay owner-only
 for sid in ("reviews_to_plan", "2425", "2456", "3295", "3385", "4149", "2886", "2799", "2634", "1837", "2067", "2807", "1881", "talk_rule"):
     e = next(x for x in REG if x["id"] == sid); assert e["kind"] == "owner-only", sid; never(SCR / e["file"], "owner-only")
-# money / limits: a money-named key (even if the registry says so), and money words in the code
-for k in ("reviews_to_plan", "api_credit_budget", "monthly_billing", "plan_limit_paid", "spend_cap"): never(cfg(CFG.replace("governor_week_stop", k), key=k))
-never(cfg(CFG + "\n# x\nBILLING = 1\nprint(BILLING)\n", ), "money")
-# keys / secrets
-for k in ("auth_token", "api_key", "secret_value", "password"): never(cfg(CFG.replace("governor_week_stop", k), key=k))
-never(cfg(CFG + "\nprint(token)\n"), "secret"); never(cfg(CFG + "\nprint('the password is', pw)\n"), "secret")
-never(cfg(CFG, secret=True), "secret"); never(tsk(secret=True), "secret")
-# permissions / Claude settings / instruction text: another file than the local runner config, in the constants or in the code
-for path in ("tools/runner/config.toml", ".claude/settings.json", "CLAUDE.md", "tools/runner/config.local.toml.bak", "../config.local.toml"):
-    never(cfg(CFG.replace('"tools/runner/config.local.toml"', repr(path))))
-never(cfg(CFG + '\nopen("CLAUDE.md", "w").write("x")\n')); never(cfg(CFG + '\n(root / "CLAUDE.md").write_text("x")\n'))
-never(cfg(CFG + '\nloc.with_name("settings.json").write_text("{}")\n')); never(cfg(CFG + '\nX = "permissions.allow"\n'), "settings")
-never(cfg(CFG + '\nHOME_CLAUDE = ".claude/settings.local.json"\n'), "settings")
-# the key must be the one the registry names, and a plain lower-case name
-never(cfg(CFG, key="fast_local"), "key")
-never(cfg(CFG.replace('"governor_week_stop"', '"Governor-Week"'), key="Governor-Week"))
-# privacy
-never(cfg(CFG + "\nKID = kid_name\n"), "privacy"); never(cfg(CFG + "\nX = 'playlog'\n"), "privacy")
-# deletes / force push / anything else that runs or leaves the file
-never(cfg(CFG + "\nimport shutil\nshutil.rmtree(bak)\n")); never(cfg(CFG + "\nimport os\nos.remove(loc)\n")); never(cfg(CFG + "\nbak.unlink()\n"))
-never(cfg(CFG + "\nPath('x').unlink(missing_ok=True)\n")); never(cfg(CFG + "\nloc.rename(bak)\n")); never(cfg(CFG + "\nloc.replace(bak)\n"))
-never(cfg(CFG + '\nsubprocess.run(["git", "push", "--force"])\n')); never(cfg(CFG + '\nsubprocess.run(["curl", "http://x"])\n'))
-never(cfg(CFG + '\nsubprocess.run(["git", "reset", "--hard"])\n')); never(cfg(CFG + '\nsubprocess.Popen("calc", shell=True)\n'))
-for bad in ("import os", "import shutil", "import urllib.request", "import socket", "import ctypes", "from os import system", "import importlib"): never(cfg(CFG + "\n" + bad + "\n"), "import")
-for bad in ('eval("1")', 'exec("1")', '__import__("os")', 'open("x", "w")', 'compile("1", "x", "exec")'): never(cfg(CFG + "\n" + bad + "\n"))
-# a write that is not the config, its backup or the backup folder
-never(cfg(CFG + '\n(root / "x.txt").write_text("x")\n')); never(cfg(CFG + '\nPath.home().joinpath("x").write_text("x")\n'))
-# the class needs ALL the other script rules too (backup, undo, --check, strict flags, 'Nothing changed')
-for old, new, word in (("backup", "xx", "backup"), ("undo", "xx", "undo"), ("allow_abbrev=False", "allow_abbrev=True", "flag"), ("Nothing changed", "xx", "nothing")):
-    why = G.eligible(cfg(re.sub(old, new, CFG, flags=re.I))); assert word in why.lower(), (old, why)
-assert "--check" in G.eligible(cfg(CFG.replace('"--check"', '"--dry"')))
-# class / scope must be explicit: no scope, a wrong scope, an agent-kind copy, an owner-only copy, an unknown task
-never(mk("c.py", CFG, config_key="governor_week_stop"), "scope"); never(mk("c.py", CFG, scope="anything", config_key="governor_week_stop"), "scope")
-never(mk("c.py", CFG, kind="agent", scope="runner-config", config_key="governor_week_stop"))        # no kind pc-setting = nothing looser than today
-never(mk("c.py", CFG, kind=None, scope="runner-config", config_key="governor_week_stop"))
-never(mk("c.py", CFG, kind="owner-only", reason="settings", scope="runner-config", config_key="governor_week_stop"), "owner-only")
-never(cfg(CFG, reason=""), "reason"); never(mk("c.py", CFG, scope="runner-config", config_key="governor_week_stop", reason=None), "reason")
-# a runner-config script may not declare the own-task scope and the other way round
-never(mk("c.py", CFG, scope="own-task", task="recover", config_key=None)); never(mk("k.py", TASK, scope="runner-config", config_key="governor_week_stop"))
-# own-task: only OUR task, only query / create of it, nothing else
-import recover as RC
-never(tsk(TASK.replace(RC.TASK, "Windows Update"), task="recover"), "task")                      # the script names a task that is not ours
-never(tsk(TASK.replace(RC.TASK, "Windows Update"), task="Windows Update"), "task")
-never(tsk(TASK, task="Windows Update"), "task")                                    # registry names a task that is not ours
-never(tsk(TASK + '\nrun(["schtasks", "/Delete", "/TN", TASK, "/F"])\n')); never(tsk(TASK + '\nX = "schtasks /Delete /TN x"\n'))
-never(tsk(TASK + '\nrun(["powershell", "-c", "x"])\n')); never(tsk(TASK + '\nX = "/RU SYSTEM"\n')); never(tsk(TASK + '\nrun(["reg", "add", "HKLM"])\n'))
-never(tsk(TASK + '\nrun(["schtasks", "/Create", "/TN", "Other", "/TR", "x"])\n')); never(tsk(TASK + '\nsubprocess.run(["net", "user"])\n'))
-never(tsk(TASK + '\nrun(["schtasks", "/Query", "/TN", "Other"])\n'))
-never(tsk(TASK + '\nimport shutil\n')); never(tsk(TASK + '\nPath("x").write_text("x")\n')); never(tsk(TASK + '\n(HERE / "x").write_text("x")\n'))
-never(tsk(TASK.replace("recover.install_cmd(", "recover.other_cmd(")))
-never(tsk(TASK + '\nrecover.uninstall()\n'))
-never(tsk(TASK + '\nprint(token)\n'), "secret"); never(tsk(TASK + '\nX = "CLAUDE.md"\n'))
+never(cfg(CFG + "\n"), "hash"); never(cfg(CFG.replace("1", "2", 1)), "hash")                        # ONE changed byte
+never(tsk(TASK + " "), "hash"); never(tsk(TASK.replace("a", "b", 1)), "hash")
+never(cfg(CFG.replace("governor_week_stop", "fast_local"), key="fast_local"), "hash")           # a clean variant is a different script
+never(mk("4th_script.py", CFG, scope="runner-config", config_key="governor_week_stop"), "reviewed")  # a fourth script (even with identical content under another name)
+never(mk("c.py", CFG, scope="runner-config", config_key="governor_week_stop"), "reviewed")
+# the registry entry of a pinned file: scope, reason, secret, kind
+FN = "3765_week_stop_100.py"; DATA = CFG.encode()
+def pin(**kw): return PC.refusal(DATA, dict({"file": FN, "scope": "runner-config", "reason": "r"}, **kw), RULE_ON)
+assert pin() == ""
+assert "scope" in pin(scope=None) and "scope" in pin(scope="x") and "reason" in pin(reason="") and "secret" in pin(secret=True) and "scope" in pin(scope="own-task")
+never(mk(FN, CFG, kind="agent", scope="runner-config", config_key="governor_week_stop"))          # no kind pc-setting = nothing looser than today
+never(mk(FN, CFG, kind="owner-only", reason="settings", scope="runner-config", config_key="governor_week_stop"), "owner-only")
+# the other script rules still apply to the pinned files (a pinned file cannot lose them: the hash would change), the gate keeps checking them
+assert all(re.search(rx, CFG, re.I) for _, rx in G.RULES)
 print("ok #4119 class refusals")
+
+# 2b. gate and CLAUDE.md rule never take effect separately: main without the wording = the whole class refused; with it = allowed
+for fn in ("3765_week_stop_100.py", "2596_fast_local.py", "1890_recover_task.py"):
+    assert G.eligible(SCR / fn, claude_md="the old line: settings") .startswith("never:") and "CLAUDE.md" in G.eligible(SCR / fn, claude_md=""), fn
+    assert G.eligible(SCR / fn, claude_md=RULE_ON) == "", fn
+cm = []; r = G.review(SCR / FN, "w", approver=lambda p: cm.append(p) or "VERDICT: APPROVE ok", home=T / "home", card=card, claude_md="old wording")
+assert r["status"] == "owner_card" and not cm, r                                                # never reaches the approver
+orig = PC.main_claude_md; PC.main_claude_md = lambda: "old wording"; assert G.eligible(SCR / FN).startswith("never:"); PC.main_claude_md = lambda: RULE_ON; assert G.eligible(SCR / FN) == ""; PC.main_claude_md = orig
+PC.main_claude_md = orig; PC.main_claude_md = lambda: RULE_ON
+print("ok #4119 rule/gate together")
 
 # 3. the gate: an approved pc-setting script runs only after the independent approver; the approver is told the class; DENY / unsure = card
 calls = []
@@ -109,10 +81,10 @@ a = [json.loads(l) for l in (T / "home" / "script_gate.jsonl").read_text().split
 cards.clear(); r = G.review(real, "w", approver=deny, home=T / "home", card=card); assert r["status"] == "owner_card" and len(cards) == 1
 r = G.review(real, "w", approver=lambda p: "looks fine", home=T / "home", card=card); assert r["status"] == "owner_card"
 # a refused (never) script never reaches the approver: the card comes at once
-calls.clear(); cards.clear(); r = G.review(cfg(CFG.replace("governor_week_stop", "api_credit_budget"), key="api_credit_budget"), "w", approver=approve, home=T / "home", card=card)
+calls.clear(); cards.clear(); r = G.review(cfg(CFG + "\n"), "w", approver=approve, home=T / "home", card=card)
 assert r["status"] == "owner_card" and not calls and cards and "owner only" in cards[0], (r, cards)
 # run_reviewed: a script changed after review is refused (hash), and the class check runs again on the run path through request()
-p = cfg(); rev = G.review(p, "w", approver=approve, home=T / "home", card=card); assert rev["status"] == "approved"
+p = mk(FN, CFG, scope="runner-config", config_key="governor_week_stop"); rev = G.review(p, "w", approver=approve, home=T / "home", card=card); assert rev["status"] == "approved"
 p.write_text(CFG + "\nimport os\n", encoding="utf-8"); assert G.run_reviewed(p, [], rev, home=T / "home")["status"] == "refused"
 print("ok #4119 gate")
 
@@ -137,7 +109,16 @@ assert rc == 1 and "script_gate.py" in buf.getvalue() and "not the owner's" in b
 # a script the gate refused once is shown to the owner as owner-only; an approval clears that mark
 hd = T / "ohome"; hd.mkdir(); OR.mark_gate_refused("3765_week_stop_100.py", "old refusal", folder=hd)
 assert OR.effective([good], {}, OR.read_refused(hd))[0]["kind"] == "owner-only"
-assert OR.clear_gate_refused("3765_week_stop_100.py", folder=hd) is True and OR.read_refused(hd) == {} and OR.clear_gate_refused("3765_week_stop_100.py", folder=hd) is False
+# a DENY stays until the script content changes: an approval or a retry never clears the mark of the same hash
+assert not hasattr(OR, "clear_gate_refused")
+fh = hd / "h"; fh.mkdir(); import hashlib
+real_hash = hashlib.sha256((SCR / "3765_week_stop_100.py").read_bytes()).hexdigest()
+OR.mark_gate_refused("3765_week_stop_100.py", "DENY x", folder=fh, head=real_hash)
+cards.clear(); r = G.review(SCR / "3765_week_stop_100.py", "w", approver=approve, home=T / "home", card=card); assert r["status"] == "approved"      # a later approval ...
+G.review(SCR / "3765_week_stop_100.py", "w", approver=approve, home=T / "home", card=card)                                                      # ... and a retry
+assert "3765_week_stop_100.py" in OR.read_refused(fh), "an approval or retry must not clear the mark of the same hash"
+OR.mark_gate_refused("3765_week_stop_100.py", "again", folder=fh, head=real_hash); assert "3765_week_stop_100.py" in OR.read_refused(fh)
+hs = fh / "gate_refused_hash.json"; hs.write_text(json.dumps({"3765_week_stop_100.py": "0" * 64})); assert OR.read_refused(fh) == {}       # the content changed: the mark is gone
 print("ok #4119 registry")
 
 # 5. the three scripts do not say any more that agents never run them

@@ -4,7 +4,7 @@ No approval (DENY, unsure, approver failed, not eligible) = one owner to-do card
   review(script, who) -> {status: approved|owner_card, head, ...}: static rules, the script's own --check, then a fresh read-only Opus session; audit line.
   run_reviewed(script, args, rev) -> runs ONLY the exact file hash that was reviewed, reads the result back (--check again), audit line.
   request(script, args, who) = review + run. Approved scripts run through here only, never ad hoc.
-#4119: registry kind `pc-setting` (pc_setting.py) is the ONE class that may be looser: a local runner config key or our own Windows task, source-checked; the approver gets a stricter, class prompt.
+#4119: registry kind `pc-setting` (pc_setting.py) is the ONE class that may be looser: three reviewed scripts pinned by file hash (a local runner config key or our own Windows task), and only while main's CLAUDE.md carries the #4119 wording; the approver gets a stricter, class prompt.
 Audit: <home>/script_gate.jsonl, one JSON line per decision/run: who, script, head (sha256), verdict, time. No script output is logged (it may hold values)."""
 import hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -52,12 +52,12 @@ def registry_entry(script):
 
 def is_pc(script): return registry_entry(script).get("kind") == "pc-setting"
 
-def eligible(script):
+def eligible(script, claude_md=None):
     """-> '' when the script may go to the approver; 'never: ...' when only the owner ever runs it; else the missing rule."""
     t = _text(script); r = registry_never(script)
     if r: return r
-    if is_pc(script):      # #4119: the class replaces the broad text rules by a source check (AST) that is stricter on what the script may DO; the other script rules stay
-        why = PC.refusal(t, registry_entry(script), NEVER)
+    if is_pc(script):      # #4119: the class is an allowlist of three scripts pinned by file hash (no source check); the other script rules stay
+        why = PC.refusal(Path(script).read_bytes(), registry_entry(script), claude_md)
         if why: return "never: " + why
         for w, rx in RULES:
             if not re.search(rx, t, re.I): return w
@@ -173,7 +173,7 @@ def _card_done(script, reason):
     if not TRANSIENT.search(reason):
         try:
             sys.path.insert(0, str(ROOT / "tools")); import owner_run as OR
-            OR.mark_gate_refused(script, reason)       # only after the card exists, and only for a real refusal
+            OR.mark_gate_refused(script, reason, head=sha(script))       # only after the card exists, and only for a real refusal
         except Exception: pass
 
 def default_card(title, reason, script, alarm=None, home=None):
@@ -203,14 +203,14 @@ def retry_pending(home=None, add=None):
     if n: _save_pending(d, home)
     return n
 
-def review(script, who, approver=None, home=None, card=None, args=()):
+def review(script, who, approver=None, home=None, card=None, args=(), claude_md=None):
     """Static rules, the script's --check, a fresh Opus approver. -> {status: 'approved'|'owner_card', head, reason}."""
     script = Path(script); head = sha(script); card = card or default_card
     def no(verdict, why):
         ok = card(f"סקריפט {script.name} מחכה לך", why, script) if card is not default_card else default_card(f"סקריפט {script.name} מחכה לך", why, script, home=home)
         audit(home, who, script, head, verdict, f"{why}; args={list(args)}; card={'added' if ok is not False else 'FAILED'}")
         return {"status": "owner_card", "head": head, "reason": why, "card": ok is not False}
-    why = eligible(script)
+    why = eligible(script, claude_md)
     if why: return no("DENY", ("not eligible: " + why) if not why.startswith("never") else "owner only (" + why + ")")
     try: code, chk = _exec(script, ["--check"])
     except (OSError, subprocess.TimeoutExpired) as e: return no("DENY", f"--check could not run: {e}")
@@ -220,12 +220,7 @@ def review(script, who, approver=None, home=None, card=None, args=()):
     except Exception as e: v, reason = "DENY", f"unsure: approver failed ({type(e).__name__})"
     if v != "APPROVE": return no("DENY", reason)
     audit(home, who, script, head, "APPROVE", f"{reason}; args={list(args)}" + ("; class=pc-setting" if is_pc(script) else ""))
-    if is_pc(script): _clear_refused(script)      # an approval of the class lifts an older refusal mark (the owner's command for it is the gate again)
     return {"status": "approved", "head": head, "reason": reason, "who": who}
-
-def _clear_refused(script):
-    try: OR = _owner_run(); OR.clear_gate_refused(script)
-    except Exception: pass
 
 def _mark_done(script):
     """#3972: a registered script the gate ran with no flags is done for the owner runner too (not in the owner's next run, no 'pending over 2 h' alarm)."""

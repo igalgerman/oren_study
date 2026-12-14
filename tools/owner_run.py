@@ -19,7 +19,7 @@ Alarm: a script pending for more than 2 h raises ONE alarm (watchdog -> Slack/Do
   --cmd ID  = for agents (#3972): print that one command and copy it to the clipboard. Refused for a script the agents run themselves.
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).
 Run: python3 tools/owner_run.py [--check] [--only ID | --ready]   (works from any folder: the repo root comes from this file, #4100)"""
-import argparse, calendar, json, os, re, shutil, subprocess, sys, time
+import argparse, calendar, hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE / "owner_scripts"
@@ -106,16 +106,28 @@ def mark_done(folder, sid):
     (Path(folder) / "owner_run_state.json").write_text(json.dumps({"done": d}, indent=1), encoding="utf-8")
 
 def read_refused(folder):
-    """#2648: scripts the gate refused at run time: {file: reason}. Kept in the private home next to 'done', never in the tracked registry (a tracked write stops main sync)."""
-    try: return json.loads((Path(folder) / "gate_refused.json").read_text(encoding="utf-8"))
+    """#2648: scripts the gate refused at run time: {file: reason}. Kept in the private home next to 'done', never in the tracked registry (a tracked write stops main sync).
+    #4119: a mark is bound to the file hash it was made for: it stays until the script content changes; an approval or a retry never clears it."""
+    try: d = json.loads((Path(folder) / "gate_refused.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
+    try: hs = json.loads((Path(folder) / "gate_refused_hash.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): hs = {}
+    for n, h in hs.items():
+        f = HERE / "owner_scripts" / n
+        if n in d and f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() != h: d.pop(n)      # the content changed: a new script, a new review
+    return d
 
-def mark_gate_refused(file, why, folder=None):
-    """The gate refused this script: record it (file name -> reason) in the home folder. -> True when newly recorded, False when it was already."""
+def mark_gate_refused(file, why, folder=None, head=None):
+    """The gate refused this script: record it (file name -> reason, and the file hash) in the home folder. -> True when newly recorded, False when it was already."""
     folder = Path(folder or home_dir()); d = read_refused(folder); n = Path(file).name
     if n in d: return False
     folder.mkdir(parents=True, exist_ok=True); d[n] = " ".join(str(why).split())[:200]
-    (folder / "gate_refused.json").write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8"); return True
+    (folder / "gate_refused.json").write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
+    if head:
+        try: hs = json.loads((folder / "gate_refused_hash.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError): hs = {}
+        hs[n] = head; (folder / "gate_refused_hash.json").write_text(json.dumps(hs, indent=1), encoding="utf-8")
+    return True
 
 def one_command(script, registry=None, cfg=None):
     """#3972: the ONE line the owner pastes for a script (registry id or file name). Pending in the registry: through this runner
@@ -152,12 +164,6 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard):
     print(line)
     print("Copied to the clipboard: paste it in PowerShell and press Enter." if clip(line) else "Not copied to the clipboard: give the owner the line above.")
     return 0
-
-def clear_gate_refused(file, folder=None):
-    """#4119: an approval lifts the refusal mark of a script. -> True when a mark was removed."""
-    folder = Path(folder or home_dir()); d = read_refused(folder); n = Path(file).name
-    if n not in d: return False
-    d.pop(n); (folder / "gate_refused.json").write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8"); return True
 
 def effective(reg, done, refused=None):
     refused = refused or {}
