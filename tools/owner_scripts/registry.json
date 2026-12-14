@@ -493,7 +493,8 @@
    "status": "done",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-14T20:00:00Z"
+   "added": "2026-12-14T20:00:00Z",
+   "note": "done: its rule is already in CLAUDE.md (#4142); its own check says already done"
   }
  ]
 }
