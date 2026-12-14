@@ -9,10 +9,17 @@ This is the one exception to "code changes run online" (`FLOW.md`, `docs/roles/E
 |---|---|
 | plan percent used now (no run) | `python tools/runner/codex_task.py usage` |
 | run a task | `python tools/runner/codex_task.py run <issue> --model <m> --effort <e> --quote "<owner words>"` |
-| fix the review's points | `python tools/runner/codex_task.py fix <issue> --model <m> --effort <e> --quote "<owner words>"` |
+| fix the review's points (no new words once the task was approved) | `python tools/runner/codex_task.py fix <issue> --model <m> --effort <e>` |
 | is the Codex user still set up | `python tools/runner/codex_launch.py check` (PASS or FAIL; no model call) |
 
 Model and effort are chosen for every run; there is no default. Models: what the owner's Codex offers (`codex` model picker). Efforts: low, medium, high, xhigh, max. One run at a time. A busy PC, a missing setup or a failed check = refused, nothing started. A run uses the owner's Codex plan: never start one without their words.
+
+## Plan limits (#4152, owner 14 Dec 2026; `config.toml` `[codex_limits]`)
+1. **Approved once, fixes need no new OK.** The owner's words on `run` are recorded for the issue (a hash, in `.runs/codex/`); `fix` of that task needs no `--quote`. A new task still needs the owner's words.
+2. **Hard stop for new tasks.** `run` is refused when the plan week is at `start_pct` (75) or more, and says why.
+3. **A task in the middle goes on to `max_pct` (80), never above.** A run (fix runs too) is checked every `poll_s`; at 80% every process of the Codex user is ended, nothing is pushed, and `RESULT: LIMIT` is reported. A `fix` is refused at 80% or more.
+
+A missing usage reading, or one older than `max_age_min` (180), refuses the run and says how old it is.
 
 ## Same rules as Claude
 | Claude | Codex |
