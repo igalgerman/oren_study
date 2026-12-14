@@ -48,7 +48,7 @@ class Sys(L.System):
         self.calls.append((line, app, cwd, stdin, timeout))
         check(password not in line and password.encode() not in stdin, "the password is in no argument or input")
         if self.fail: raise L.Refused(self.fail)
-        if "print(6*7)" in line:      # #4149: the tiny test, run through the PATH the launcher sets
+        if "sys.flags.safe_path" in line:      # #4149: the tiny test, run through the PATH the launcher sets
             ok = self.python_ok and str(PY.parent) in line and "%PATH%" in line
             return (0, b"42\r\n", b"", False) if ok else (1, b"", b"'python' is not recognized", False)
         if "whoami" in line: return 0, b"pc\\dummyworker\r\n", b"", False
@@ -98,8 +98,10 @@ check(L.main(["check"], Sys(), q, said.append) == 1 and "python: not set" in (TM
 for bad in ("python.exe", str(TMP / "elsewhere" / "python.exe")):
     q.write_text(json.dumps({**CFG, "python": bad}), encoding="utf-8")
     refused(lambda: L.load_settings(q), "python", f"python outside the work folder is refused: {bad}")
+for ch in "%&^":
+    q.write_text(json.dumps({**CFG, "work": str(WORK) + ch}), encoding="utf-8"); refused(lambda: L.load_settings(q), "cmd.exe", f"a {ch} in a path is refused")
 wl = L.with_python(CFG, "codex.exe exec -")
-check(wl.startswith('"') and f'set "PATH={PY.parent};{PY.parent}\\Scripts;%PATH%"' in wl and wl.endswith('codex.exe exec -"'), f"the PATH has the Python first: {wl}")
+check(wl.startswith('"') and f'set "PATH={PY.parent};%PATH%"' in wl and wl.endswith('codex.exe exec -"'), f"the PATH has the Python first: {wl}")
 check(L.with_python(nopy, "codex.exe exec -") == L.cmd_line("codex.exe exec -"), "no python setting: the command is unchanged apart from cmd")
 class Open(Sys):
     def run_as(self, *a, **k):
@@ -260,6 +262,8 @@ check(remote("lane/1")[1] == "codex\n" and remote("main")[1] == "one\n", "pushed
 check(any("--cloud-review" in c for c in env.ran), "the same cloud review is started")
 check(any("manual" in c for c in env.gh if c[1:3] == ["issue", "edit"]), "no lane takes the issue too")
 check("Fixes #1" in env.body and "999" not in env.body and "did it" not in env.body, f"no word of Codex's on GitHub: {env.body}")
+check(any(" exec " in c[0] and c[0].find('set "PATH=') != -1 and c[0].find('set "PATH=') < c[0].find(" exec ") and c[1].lower().endswith("cmd.exe") for c in env.system.calls),
+      "the real Codex run goes through with_python: the Python is first on PATH (#4149)")
 check(any("taskkill.exe" in c[0] for c in env.system.calls), "the Codex user's processes are ended before the copy back")
 (num, event, f), = env.stats
 check((num, event, f["harness"], f["model"], f["effort"], f["plan_week_before"], f["plan_week_after"], f["input"], f["output"], f["cache_read"])
@@ -316,12 +320,27 @@ import importlib.util, io, zipfile
 spec = importlib.util.spec_from_file_location("codexpy", ROOT / "tools" / "owner_scripts" / "4149_codex_python.py")
 CP = importlib.util.module_from_spec(spec); spec.loader.exec_module(CP)
 w2 = TMP / "w2"; w2.mkdir(); cj = TMP / "cp.json"; cj.write_text(json.dumps({**CFG, "work": str(w2)}), encoding="utf-8")
-zb = io.BytesIO(); zipfile.ZipFile(zb, "w").writestr("python.exe", "x")
+zb = io.BytesIO(); _z = zipfile.ZipFile(zb, "w"); _z.writestr("python.exe", "x"); _z.writestr("python312._pth", "python312.zip\n"); _z.close()
 check(CP.main(check=True, cfg_path=cj, fetch=lambda u: 1 / 0) == 0 and not (w2 / "python").exists() and "python" in json.loads(cj.read_text()), "--check changes nothing")
-check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda e: False, works=lambda e: True) == 1 and not (w2 / "python").exists(), "an unsigned download is not used")
-check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda e: True, works=lambda e: True) == 0
+check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: False) == 1 and not (w2 / "python").exists(), "an unsigned download is not used")
+check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: True) == 0
       and json.loads(cj.read_text())["python"] == str(w2 / "python" / "python.exe") and (w2 / "python" / "python.exe").is_file(), "a signed download is installed and set")
-check(CP.main(cfg_path=cj, fetch=lambda u: 1 / 0, works=lambda e: True) == 0, "a re-run with a working Python touches nothing")
+check((w2 / "python" / "python3.exe").is_file() and not list((w2 / "python").glob("*._pth")), "python3.exe added, the isolating ._pth removed")
+check(CP.main(cfg_path=cj, fetch=lambda u: 1 / 0, verify=lambda d: True) == 0, "a re-run with every file signed touches nothing")
+check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: d.name != "python") == 0 and list(w2.glob("python.bak-*")), "tampered folder is re-installed, not trusted")
+_ran = []; _real = subprocess.run
+CP.subprocess.run = lambda *a, **k: (_ran.append(a), (_ for _ in ()).throw(AssertionError("the installed python must never run")))[1]
+check(CP.main(cfg_path=cj, fetch=lambda u: 1 / 0, verify=lambda d: True) == 0 and not _ran, "nothing of the Codex-writable folder is run as the owner")
+CP.subprocess.run = _real
+# a write that fails: everything put back, the ready admin command printed, no traceback
+cj.write_text(json.dumps({**CFG, "work": str(w2)}), encoding="utf-8"); (w2 / "python" / "keep.txt").write_text("old")
+_cp = CP.shutil.copytree
+def _deny(*a, **k): raise PermissionError("denied")
+CP.shutil.copytree = _deny
+import io as _io, contextlib as _cl; buf = _io.StringIO()
+with _cl.redirect_stdout(buf): rcw = CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: d.name != "python")
+CP.shutil.copytree = _cp
+check(rcw == 1 and (w2 / "python" / "keep.txt").is_file() and "admin terminal" in buf.getvalue() and "4149_codex_python.py" in buf.getvalue(), f"a denied write is put back and prints the admin command: {buf.getvalue()}")
 check(subprocess.run([sys.executable, str(ROOT / "tools" / "owner_scripts" / "4149_codex_python.py"), "--bogus"], capture_output=True).returncode == 2, "an unknown flag exits 2")
 
 shutil.rmtree(TMP, ignore_errors=True)
