@@ -16,11 +16,9 @@ BASE = "owner/3972-claude-md"
 MARK = "#3972"
 REPO = (   # (old sentence, new sentence), each exactly once on main
     ("A change the owner applies himself is delivered as a ready script he runs (#1486, owner 30 Nov 2026), not as manual steps:",
-     "Owner scripts (#3972, owner 13 Dec 2026): agents run them themselves wherever the hard stops allow; only what a hard stop keeps for him "
-     "(or the gate refuses) is his, as ONE ready command, copied to his clipboard when possible (`tools/owner_run.py --cmd <id>`), never manual steps. "
-     "A change is still delivered as a ready script (#1486):"),
+     "Owner scripts (#3972): agents run them where hard stops allow; his is ONE ready command (`owner_run.py --cmd <id>`), not steps (#1486):"),
     ("The owner to-do item for it has the script as its step and a done check.",
-     "Only a script that is his gets an owner to-do item: the ONE command as its step and a done check."),
+     "Only his get a to-do item: that command and a done check."),
 )
 USER_OLD = "Agents write the script; only the owner runs it."
 USER_NEW = ("Agents write the script and run it themselves only as the 'Owner scripts (#2422)' rule below allows; what stays the owner's is ONE ready "
