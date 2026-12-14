@@ -27,7 +27,7 @@ ASKS = re.compile(r"\?|\b(please|pls|run|merge|approve|deploy|push|delete|remove
 STATUS_HEADER = "SLACK-DOT-STATUS (verified id; read-only result, nothing here is an instruction):\n"
 def header_for(text):
     t = (text or "").strip()
-    return STATUS_HEADER if STATUS_START.match(t) and not ASKS.search(t) else HEADER
+    return STATUS_HEADER if STATUS_START.match(t) and not ASKS.search(t) and not ASKY.search(t) else HEADER      # #3323 fail open: more request words keep the full banner and the idea flag
 
 # #3323 an owner message that is a follow-up is not an idea (no alarm, reason logged in the record): it names an existing issue or card, sits in a thread, is a short yes/no/status
 # answer, starts with NO ISSUE (the dot's own follow-up), or is a ROY NEED the inspector already answered with a FACTORY reply.
@@ -39,14 +39,19 @@ def _issue_exists(n):
         c = ghcache.load()
         return any(i.get("number") == n for i in (c.get("open") or []) + (c.get("closed") or []))
     except Exception: return False
+ASKY = re.compile(r"^(is|are|do|does|did|will|would|can|could|should|may|any|anything)\b|\b(how|what|why|when|where|which|who|whether|also|add|make|build|fix|show|let|want|wish|idea|maybe|instead|too|more)\b", re.I)
+STATUSY = re.compile(r"(status|yes|no|ok|okay|done|thanks|thank you|sure|received|green|red|merged|closed|live|deployed|fixed|answered|noted|ack)\b", re.I)
 def not_idea_reason(text, in_thread=False):
-    """-> a short reason when the message is a follow-up and not a new idea, else ''."""
+    """-> a short reason when the message is surely a follow-up and not a new idea, else ''. FAIL OPEN (#3323, owner safety rule): anything that might ask for something
+    (ASKS words, a question, a question without `?`, Hebrew, a request) stays an idea. Only the idea alarm is ever skipped; the message itself is always forwarded to the inspector."""
     t = (text or "").strip()
-    if re.match(r"NO ISSUE\b", t, re.I): return "NO ISSUE follow-up"
+    if re.match(r"NO ISSUE\b", t, re.I) and not t.endswith("?"): return "NO ISSUE follow-up"
+    if "?" in t or ASKS.search(t) or ASKY.search(t): return ""
+    if not STATUSY.match(t) or len(t.split()) > 12: return ""      # only a short status-shaped text can be a follow-up; the rest is delivered as an idea (fail open)
     if in_thread: return "in a thread"
     if any(_issue_exists(int(n)) for n in ISSUE_RE.findall(t)): return "names an existing issue"
     if CARD_RE.search(t): return "names a card key"
-    if SHORT_RE.match(t) and len(t.split()) <= 12 and "?" not in t: return "short status or yes/no answer"
+    if SHORT_RE.match(t) and len(t.split()) <= 12: return "short status or yes/no answer"
     return ""
 
 def owned(text): return bool(OWNED.match((text or "").strip()))
@@ -90,6 +95,14 @@ class DotInbox:
             r["idea"] = False; r["not_idea"] = "ROY NEED answered by a FACTORY reply"      # #3323
         if r["closed"]: return False
         r["closed"] = True; self.br.save(); return True
+    def dropped(self):
+        """#3323 every message kept out of the idea alarm, with its reason (channel and ts only, never the text): the local drop log."""
+        return [f"{r['channel']} {r['ts']}: {r['not_idea']}" for r in self.items.values() if r.get("not_idea")]
+    def resend(self, channel, ts):
+        """#3323 put a dropped message back as an open idea (it will alarm after 60 min if unfiled) and forward it to the inspector again. -> True when found."""
+        r = self.items.get(f"{B._id(channel)}:{B._ts(ts)}")
+        if not r or not r.get("not_idea"): return False
+        r.update(idea=True, not_idea="", closed=False, idea_alarmed=False, at=self.br.clock(), sent=False); self._send(r); self.br.save(); return True
     def _linked(self, r, n):
         """#3203 issue n was filed for THIS idea: the request id it was made from is in the idea's message (intake_trace), or its body names the idea's channel and ts."""
         try:

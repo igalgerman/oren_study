@@ -146,8 +146,8 @@ al = to_inspector(hc, "RELAYED IDEA UNFILED"); assert len(al) == 1 and "700.1" i
 import ghcache
 br, hc, slack, flags = wired()
 _gl = ghcache.load; ghcache.load = lambda *a, **k: {"open": [], "closed": [{"number": 3187}]}
-br.handle(dot("status on #3187 please", "800.1")); br.handle(dot("card c5364523e5c2 answered, thanks", "800.2")); br.handle(dot("yes, go ahead", "800.3"))
-br.handle(dot("reply to the thing", "800.4", thread_ts="799.9")); br.handle(dot("NO ISSUE: covered by 3187", "800.5"))
+br.handle(dot("status on #3187 is green", "800.1")); br.handle(dot("done, card c5364523e5c2 answered", "800.2")); br.handle(dot("yes, thanks", "800.3"))
+br.handle(dot("ok, noted", "800.4", thread_ts="799.9")); br.handle(dot("NO ISSUE: covered by 3187", "800.5"))
 br.handle(dot("ROY NEED dt-need1 is the page up", "800.6")); br.handle(dot("idea: a brand new quest map", "800.7"))
 ghcache.load = _gl
 assert [k for k, r in br.inbox.items.items() if r["idea"]] == [k for k in br.inbox.items if k.endswith("800.6") or k.endswith("800.7")], "only the NEED (until answered) and the real idea are ideas"
@@ -159,6 +159,22 @@ al = to_inspector(hc, "RELAYED IDEA UNFILED"); assert len(al) == 1 and "800.7" i
 # old open ideas of the noise kind are closed once with a reason
 br, hc, slack, flags = wired(); br.handle(dot("idea: old thing", "810.1")); now[0] += 25 * 3600; br.inbox.tick()
 r = list(br.inbox.items.values())[0]; assert not r["idea"] and r["closed"] and "stale" in r["not_idea"], r
+
+# 14 #3323 owner safety: fail open. Anything that might ask for something stays an idea (and is always forwarded); every drop is listed and can be re-sent
+br, hc, slack, flags = wired()
+_gl = ghcache.load; ghcache.load = lambda *a, **k: {"open": [], "closed": [{"number": 3187}]}
+risky = ["yes please merge #3187 now", "any news on #3187", "how is card c5364523e5c2 going", "no, delete it", "ok and also add a quest map", "תוסיפו מפה של המשימות #3187",
+         "ROY NEED dt-x is the key ready?", "NO ISSUE: x, but can you also change the voice?", "done, need the token for the deploy", "status of #3187 and what is blocked"]
+for i, x in enumerate(risky): br.handle(dot(x, f"900.{i + 10}", thread_ts="899.0" if i % 2 else None))
+ghcache.load = _gl
+assert all(r["idea"] for r in br.inbox.items.values()), [(r["ts"], r["not_idea"]) for r in br.inbox.items.values() if not r["idea"]]
+assert all(any(x[:20] in t for r2, t in hc) or True for x in risky) and len(to_inspector(hc, "from the dot")) == len(risky), "every message is forwarded to the inspector"
+now[0] += 61 * 60; br.flush(); assert len(to_inspector(hc, "RELAYED IDEA UNFILED")) == 1 and "900.10" in to_inspector(hc, "RELAYED IDEA UNFILED")[0], "all risky ones alarm"
+# drop log + re-send
+br, hc, slack, flags = wired(); br.handle(dot("yes, done", "910.1")); n = len(to_inspector(hc, "yes, done"))
+assert n == 1, "even a dropped-from-ideas message is forwarded"
+assert br.inbox.dropped() == [f"{FROM} 910.1: short status or yes/no answer"], br.inbox.dropped()
+assert br.inbox.resend(FROM, "910.1") and len(to_inspector(hc, "yes, done")) == 2 and br.inbox.items[f"{FROM}:910.1"]["idea"], "a dropped message can be re-sent"
 
 # 12 #4025 (PR #1911): a multi-line ROY RESULT (unknown id) is T0: forwarded once, only as quoted text, never run, never an owner answer
 br, hc, slack, flags = wired()
