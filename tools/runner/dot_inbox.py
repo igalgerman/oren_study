@@ -14,7 +14,6 @@ import re
 import slack_bridge as B
 
 WAIT_S, KEEP, IDEA_S = 10 * 60, 300, 60 * 60
-REPORT_MAX, REPORT_AGE_S = 10, 24 * 3600      # #3203 the INBOX IDEAS message stays short (FLOW #2356)
 ISSUE_RE, REASON_RE = re.compile(r"#(\d{1,6})\b"), re.compile(r"NO ISSUE:\s*(\S.*)", re.I | re.S)
 # lines another module owns (their own audit and state): not free text. ROY NEED/RESULT are NOT here: when nothing took them (unknown id) their content still reaches the inspector.
 OWNED = re.compile(r"(ROY (ACK|NACK|APPROVE|CONFIRM|CODE|STATUS|REQUEST)|FACTORY (OK|NO|ACK|INFO|ETA|BLOCKED))\b")
@@ -84,22 +83,6 @@ class DotInbox:
     def report(self):
         """#3203 the inbox report: one line per relayed idea, issue ID or reason (or open); channel and ts only, never the text."""
         return [f"idea {r['channel']} {r['ts']}: {r.get('filed') or 'NOT FILED yet'}" for r in self.items.values() if r.get("idea")]
-    def _status(self, r): return r.get("filed") or "NOT FILED yet"
-    def report_text(self):
-        """#3203 the inbox report text sent to the inspector, short (FLOW #2356): only the lines that need attention, never the full list. A line goes out when it is new
-        (a new idea, or an idea filed since the last report); open ideas of the last 24 h ride along; at most REPORT_MAX lines + `+N more`. -> (text, records shown); (None, []) when nothing changed."""
-        now, ideas = self.br.clock(), [r for r in self.items.values() if r.get("idea")]
-        new = [r for r in ideas if r.get("reported") != self._status(r)]
-        if not new: return None, []
-        rest = [r for r in ideas if r not in new and not r.get("filed") and now - r["at"] <= REPORT_AGE_S]
-        show = (new + rest)[:REPORT_MAX]; more = len(new) + len(rest) - len(show)
-        lines = [f"idea {r['channel']} {r['ts']}: {self._status(r)}" for r in show] + ([f"+{more} more"] if more else [])
-        return "INBOX IDEAS (#3203, new or changed, and open ideas of the last 24 h: issue ID or reason):\n" + "\n".join(lines), show
-    def _report_tick(self):
-        txt, show = self.report_text()
-        if txt and self.br.send("inspector", txt) == 0:      # only when a line is new or changed; a line already reported as filed is never sent again
-            for r in show: r["reported"] = self._status(r)
-            self.br.save()
     def _idea_tick(self, now):
         late = [r for r in self.items.values() if r.get("idea") and not r.get("filed") and not r.get("idea_alarmed") and now - r["at"] > IDEA_S]
         if not late: return
@@ -119,7 +102,7 @@ class DotInbox:
             if r["closed"]: continue
             if not r["sent"]: self._send(r)                                  # nothing lost: retried every loop
             if r.get("question") and not r["alarmed"] and now - r["at"] > WAIT_S: late.append(r)      # only a question needs a reply (a note is still forwarded)
-        self._idea_tick(now); self._report_tick()
+        self._idea_tick(now)
         if not late: return []
         names = ", ".join(f"channel {r['channel']} ts {r['ts']}" for r in late[:8])
         if self.br.send("inspector", f"DOT MESSAGE UNANSWERED (#2588): {len(late)} message{'s' if len(late) != 1 else ''} from the dot ha{'ve' if len(late) != 1 else 's'} no reply after {WAIT_S // 60} min: {names}. "
