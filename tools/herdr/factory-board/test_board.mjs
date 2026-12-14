@@ -173,8 +173,8 @@ t('4104 over: more workers than allowed is a third colour (not red, not normal) 
   assert.deepEqual([s[23].over, s[23].run, s[23].miss], [0, 60, 0], 'a normal hour has no over')
   assert.deepEqual([s[22].over, s[22].run, s[22].miss], [15, 45, 0], '15 over minutes, not red, not normal')
   assert.deepEqual([s[21].over, s[21].miss, s[21].run], [10, 5, 45], 'over and short in one hour, each by its minutes')
-  assert.ok(s[22].hover.includes('15 דקות מעל המומלץ (עד 2 מעל המומלץ: עבודה דחופה אחת ועבודה אחת שלך)'), s[22].hover)
-  assert.ok(s[21].hover.includes('עבודות דחופות') && !s[21].hover.includes('שלך'), 'zero owner is not said')
+  assert.ok(s[22].hover.includes('15 דקות מעל המומלץ (עד 2 מעל המומלץ: עבודה דחופה אחת; בנוסף עבודה אחת שלך)'), s[22].hover)
+  assert.ok(s[21].hover.includes('עד 1 מעל המומלץ: עבודה דחופה אחת') && !s[21].hover.includes('שלך'), 'express is capped at the excess; zero owner is not said')
   assert.ok(s[20].hover.includes('עד 1 מעל המומלץ') && !s[20].hover.includes('דחופה'), 'an old sample without the counts says only the count')
   assert.ok(w.legend.some(x => x.sq === 'need' && x.t === 'מעל המומלץ'))
   assert.equal(s.reduce((a, c) => a + c.over, 0), 30, 'the amber minutes of the boxes are the over minutes of the log')
@@ -183,6 +183,23 @@ t('4104 over: more workers than allowed is a third colour (not red, not normal) 
   const now1 = L({ ...full, counts: { ...full.counts, working: 5, allowed: 2 }, redesign: { ...RD(now, hrs), workers: { ...RD(now, hrs).workers, running: 5, allowed: 2, under: 0, over: 3, why_over: '3 עובדים מעל המומלץ: 2 עבודות דחופות ועבודה אחת שלך. הן לא נספרות בתקרה.' } } }).panel.workers
   assert.deepEqual([now1.slots, now1.pill.text, now1.pill.tone], [{ run: 2, over: 3, miss: 0 }, '3 עובדים מעל המומלץ', 'need'])
   assert.ok(now1.over.includes('2 עבודות דחופות') && now1.over.includes('עבודה אחת שלך'))
+})
+t('4104 review 3: the caption under the squares is short lines that fit the 58 px column; the over minutes are in every hour sentence; the workers tile shows the owner count next to the lane count', () => {
+  const top = new Date(now * 1000); top.setMinutes(0, 0, 0)
+  const H = (i, o) => ({ h: new Date((top.getTime() / 1000 - i * 3600) * 1000).getHours(), ts: top.getTime() / 1000 - i * 3600, yday: false, now: i === 0, run: 1, high: 1, sug: 1, below: false, gap: false, short_min: 0, run_min: 60, gap_min: 0, over_min: 0, over_n: 0, over_express: null, over_owner: null, events: [], ...o })
+  const hrs = [H(0, { over_min: 15, over_n: 2, over_express: 1, over_owner: 1 }), H(1, { short_min: 15, over_min: 10, over_n: 1, run_min: 40, below: true, run: 0, high: 2, events: [{ t: 'prob', why: 'x', from: '08:00', to: '08:15', spans: [['08:00', '08:15']] }] }),
+    H(2, { gap_min: 30, run_min: 20, over_min: 5, over_n: 1, gap: true, events: [{ t: 'gap', why: 'x', from: '07:00', to: '07:30' }] }), H(3, { run: null, sug: null, gap_min: 60 }), H(4, { short_min: 15, over_min: 10, run_min: 45, gap_min: 20, below: true }), H(5, { run_min: 5 })]
+  const b = { ...full, redesign: RD(now, hrs), owner_workers: { rows: [{ issue: 4087, state: 'running', title: 't', kind: 'owner-worker' }, { issue: 4088, state: 'merged', title: 'm' }] } }
+  const rows = L(b, { hours: Object.fromEntries(hrs.map(h => [String(h.ts), true])) }).panel.day.rows
+  for (const r of rows) for (const line of r.capLines || []) assert.ok(line.length * 11 * 0.52 <= 58, `caption "${line}" is wider than the 58 px column`)
+  assert.ok(rows.some(r => r.capLines && r.capLines.length >= 3), 'a busy hour has several short lines')
+  const sent = Object.fromEntries(rows.filter(r => r.sentence).map(r => [r.time, r.sentence.text]))
+  assert.ok(Object.values(sent).every(t => !t.includes('  ')), 'no double space')
+  const withProb = rows.find(r => r.sentence && r.sentence.text.includes('08:00')).sentence.text, withGap = rows.find(r => r.sentence && r.sentence.text.includes('07:00')).sentence.text
+  assert.ok(withProb.includes('10 דקות מעל המומלץ') && withGap.includes('5 דקות מעל המומלץ'), 'over minutes are said next to a short stretch and a gap')
+  const tile = L(b).panel.tiles.find(t => t.key === 'workers')
+  assert.ok(tile.sub.endsWith('· 1 שלך'), tile.sub)
+  assert.ok(!L({ ...full }).panel.tiles.find(t => t.key === 'workers').sub.includes('שלך'), 'no owner task, nothing added')
 })
 t('3954: workers with a missing one: the slot, the reason, who handles it, today below, the why-over line', () => {
   const w = L(rdBoard()).panel.workers

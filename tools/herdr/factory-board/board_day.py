@@ -196,12 +196,13 @@ def workers(events, b, rule_he, now):
     out["under"], out["over"] = max(0, a - w) if cs != 0 else 0, max(0, w - a)
     if out["over"]:
         labs = [set(r.get("labels") or []) for r in gh_running]
-        ex, ow = sum(1 for l in labs if l & set(EXPRESS)), sum(1 for l in labs if (l & set(OWNER)) and not l & set(EXPRESS))   # #4104: counted apart, an express owner task once
-        extra = ex + ow
+        # #4104: only express work can be the cause (capped at the excess); the owner's own tasks run outside the count: said "in addition"
+        ex, ow = min(out["over"], sum(1 for l in labs if l & set(EXPRESS))), sum(1 for l in labs if (l & set(OWNER)) and not l & set(EXPRESS))
+        extra = ex
         out["over_express"], out["over_owner"] = ex, ow
-        parts = ([_pl(ex, "עבודה דחופה אחת", "עבודות דחופות")] if ex else []) + ([_pl(ow, "עבודה אחת שלך", "עבודות שלך")] if ow else [])
-        out["why_over"] = (f"{_pl(out['over'], 'עובד אחד', 'עובדים')} מעל המומלץ: {' ו'.join(parts)}. הן לא נספרות בתקרה." if extra
-                           else "הסיבה לא רשומה: כנראה התקרה ירדה אחרי שהם התחילו, וריצה לא נעצרת באמצע.")
+        more = f" בנוסף {_pl(ow, 'עבודה אחת שלך', 'עבודות שלך')}, מחוץ לספירה." if ow else ""
+        out["why_over"] = (f"{_pl(out['over'], 'עובד אחד', 'עובדים')} מעל המומלץ: {_pl(ex, 'עבודה דחופה אחת', 'עבודות דחופות')}. היא לא נספרת בתקרה.{more}" if ex
+                           else f"הסיבה לא רשומה: כנראה התקרה ירדה אחרי שהם התחילו, וריצה לא נעצרת באמצע.{more}")
         out["short"] = "עבודה דחופה" if extra else "תקרה ירדה?"   # the few words the workers tile says
     if out["under"]:
         last = next((str((e.get("detail") or {}).get("why") or "") for e in reversed(events or []) if e.get("event") == "sample"), "")

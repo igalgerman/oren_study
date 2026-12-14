@@ -235,6 +235,8 @@ function headOf(b, now) {
 
 // the six numbers as one row; a tap jumps to the section that explains it
 const JUMP = { needs: 'needs', workers: 'workers', start: 'tasks', done: 'day', health: 'health', week: 'budget' }
+// #4105/#4104: the owner's own workers that are really running (not finished, not parked), counted apart from the lane count
+const ownRunning = b => ((b.owner_workers && b.owner_workers.rows) || []).filter(r => r && isN(r.issue) && (r.state === 'running' || r.state === 'waiting')).length
 function tileRow(b, tiles, needs, health) {
   const W = b.redesign && b.redesign.workers, cn = b.counts || {}
   return tiles.map(t => {
@@ -248,6 +250,7 @@ function tileRow(b, tiles, needs, health) {
       else if (t.key === 'health') { sub = health.bad ? `${plh(health.bad, 'בעיה אחת', 'בעיות')}${health.handled ? ', בטיפול' : ''}` : 'הכול תקין'; if (t.tone === 'done') value = '0' }
       else if (t.key === 'week') sub = 'מהתקציב נוצלו'
     }
+    if (t.key === 'workers' && !stale && t.tone !== 'unknown' && ownRunning(b)) sub = `${sub} · ${ownRunning(b)} שלך`
     return { key: t.key, value, label: t.label, sub, tone: t.tone === 'plain' ? 'text' : t.tone, to: JUMP[t.key], hover: t.hover }
   })
 }
@@ -256,8 +259,17 @@ function tileRow(b, tiles, needs, health) {
 // #4104: what one hour says, by its minutes (never "0 of 1" for an hour that mostly worked); null when the hour has no minute data (older board)
 // #4104: more ran than allowed: the peak extra and what it was (express and the owner's own counted apart; an old sample without the counts says nothing about them)
 function overWords(x) {
-  const w = [isN(x.over_express) && x.over_express ? plh(x.over_express, 'עבודה דחופה אחת', 'עבודות דחופות') : '', isN(x.over_owner) && x.over_owner ? plh(x.over_owner, 'עבודה אחת שלך', 'עבודות שלך') : ''].filter(Boolean)
-  return `עד ${x.over_n || 1} מעל המומלץ${w.length ? `: ${w.join(' ו')}` : ''}`
+  const n = x.over_n || 1, ex = isN(x.over_express) ? Math.min(x.over_express, n) : 0, ow = isN(x.over_owner) ? x.over_owner : 0   // only express can be the cause (capped at the excess); the owner's tasks run outside the count: in addition
+  return `עד ${n} מעל המומלץ${ex ? `: ${plh(ex, 'עבודה דחופה אחת', 'עבודות דחופות')}` : ''}${ow ? `${ex ? '; ' : ': '}בנוסף ${plh(ow, 'עבודה אחת שלך', 'עבודות שלך')}` : ''}`
+}
+// A: the caption under the squares of a day-list row: short lines (the column is 58 px wide, about 10 characters at 11 px)
+function capLines(x) {
+  if (x.run == null) return ['לא נמדד']
+  if (x.short_min == null && x.gap_min == null) return [x.sug == null ? String(x.run) : `${x.run} מתוך ${x.sug}`]
+  const hole = Math.min(60, x.gap_min || 0), miss = Math.min(60 - hole, x.short_min || 0), all = Math.min(60 - hole - miss, x.run_min || 0), over = Math.min(all, x.over_min || 0)
+  if (hole === 60) return ['לא נמדד']
+  const l = [miss ? `${miss} ד׳ חסר` : '', over ? `${over} ד׳ מעל` : '', all - over ? (all === 60 ? 'רץ כל השעה' : `${all - over} ד׳ רץ`) : '', hole ? `לא נמדד ${hole}` : ''].filter(Boolean)
+  return l.length ? l : ['אין עובדים']
 }
 function hourParts(x) {
   if (x.run == null) return ['לא נמדד']
@@ -470,12 +482,13 @@ function hourSentence(x) {
   if (x.run == null) return { sq: 'gap', text: 'אין מדידה של העובדים בשעה הזאת.' }
   const gap = x.events.find(e => e.t === 'gap'), prob = x.events.find(e => e.t === 'prob')
   const ran = n => (n === 1 ? 'עובד אחד' : `${n} עובדים`)
+  const ov = x.over_min ? ` ${minutesHe(Math.min(60, x.over_min))} מעל המומלץ (${overWords(x)}).` : ''   // over minutes are said in every branch
   if (prob) {
     const sp = prob.spans && prob.spans.length ? prob.spans : prob.from ? [[prob.from, prob.to]] : []
     const when = sp.map(([f, t]) => `מ-${f} עד ${t}`).join(', ')
-    return { sq: 'run', text: `${when}${when ? ' ' : ''}${x.run === 1 ? 'רץ עובד אחד בלבד' : x.run === 0 ? 'לא רץ אף עובד' : `רצו ${x.run} עובדים בלבד`}.${x.high > x.run ? ` בשאר השעה רצו עד ${x.high}.` : ''}` }
+    return { sq: 'run', text: `${when}${when ? ' ' : ''}${x.run === 1 ? 'רץ עובד אחד בלבד' : x.run === 0 ? 'לא רץ אף עובד' : `רצו ${x.run} עובדים בלבד`}.${x.high > x.run ? ` בשאר השעה רצו עד ${x.high}.` : ''}${ov}` }
   }
-  if (gap) return { sq: 'gap', text: `מ-${gap.from} עד ${gap.to} לא ידוע כמה עובדים רצו. ${x.run_min != null ? (x.run_min ? ` בשאר השעה עובד רץ ${minutesHe(x.run_min)}.` : ' בשאר השעה אף עובד לא רץ.') : ` בשאר השעה ${x.run === 1 ? 'רץ' : 'רצו'} ${ran(x.run)}.`}` }
+  if (gap) return { sq: 'gap', text: `מ-${gap.from} עד ${gap.to} לא ידוע כמה עובדים רצו.${x.run_min != null ? (x.run_min ? ` בשאר השעה עובד רץ ${minutesHe(x.run_min)}.` : ' בשאר השעה אף עובד לא רץ.') : ` בשאר השעה ${x.run === 1 ? 'רץ' : 'רצו'} ${ran(x.run)}.`}${ov}` }
   const pr = hourParts(x)
   if (pr) return { sq: 'run', text: `${pr.join(', ')}.` }
   return { sq: 'run', text: `${x.run === 0 ? 'אף עובד לא רץ' : `${ran(x.run)} ${x.run === 1 ? 'רץ' : 'רצו'}`} ${x.now ? 'עד עכשיו' : 'כל השעה'}${x.sug != null && x.run === x.sug ? ', כמו המומלץ' : x.sug != null && x.run > x.sug ? `, מעל המומלץ (${x.sug})` : ''}.` }
@@ -513,7 +526,7 @@ function daySec(b, openHours) {
     for (const e of x.events.filter(y => y.t === 'live')) { const g = live.find(y => y.at === e.at); if (g) g.items.push(e); else live.push({ ...e, items: [e] }) }
     const list = [...x.events.filter(e => e.t !== 'done' && e.t !== 'live'), ...live, ...(done.length ? [done[0]] : [])].sort((a, c) => rank[a.t] - rank[c.t])
     const isOpen = key in openHours ? !!openHours[key] : !!x.now
-    rows.push({ type: 'hour', key, hours: [key], time: hh(x.h), yday: !!x.yday, now: !!x.now, below: !!x.below && !unmeasured(x), squares: squares(x), cap: unmeasured(x) ? 'לא נמדד' : (hourParts(x) || [x.sug == null ? String(x.run) : `${x.run} מתוך ${x.sug}`]).join(', '),
+    rows.push({ type: 'hour', key, hours: [key], time: hh(x.h), yday: !!x.yday, now: !!x.now, below: !!x.below && !unmeasured(x), squares: squares(x), capLines: capLines(x), cap: unmeasured(x) ? 'לא נמדד' : (hourParts(x) || [x.sug == null ? String(x.run) : `${x.run} מתוך ${x.sug}`]).join(', '),
       events: list.map(e => eventLine(e, done)), open: isOpen, sentence: isOpen ? hourSentence(x) : null, blocks: isOpen ? list.map(e => eventDetail(e, done, b.redesign.site)) : [] })
   }
   return { title, hint, legend, chips, rows, note: '' }

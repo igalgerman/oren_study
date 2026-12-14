@@ -228,7 +228,7 @@ def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
         except Exception: pb = None
         by_n = {i.get("number"): lab(i) for i in issues or []}
         ex = sum(1 for n in nums or [] if by_n.get(n, set()) & {"express", "P0", "fast-path"}) if known else None       # #4104: how many of the counted workers are express
-        ow = sum(1 for i in issues if "in-progress" in lab(i) and lab(i) & {"owner-worker", "owner-now", "manual"}) if known else None   # the owner's own running work: counted apart (the lane line ignores it)
+        ow = sum(1 for i in issues if "in-progress" in lab(i) and lab(i) & {"owner-worker", "owner-now", "manual"} and i.get("number") not in set(nums or [])) if known else None   # the owner's own running work OUTSIDE `workers` (manual runs): counted apart, never a cause of "over"
         JE.record_sample(runs, now, why=JE.why_kind(why), express=ex, owner=ow, workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
                          can_start=rd if known else None, waits_you=len(rsp.get("owner", [])) if known and rsp is not None else None,
                          blocked=sum("blocked" in lab(i) for i in issues) if known else None, prs=open_prs if known else None, merged=merged, problems=pb)

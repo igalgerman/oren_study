@@ -43,6 +43,11 @@ check(len(s) == 2 and s[-1]["detail"].get("merged") == 2, f"second slot: merged 
 check(all(not isinstance(v, (dict, list)) and (not isinstance(v, str) or len(v) <= 20) for x in s for v in x["detail"].values()), "counts and short words only")
 check(all(x["ts"] % 1 == 0 or x["ts"] >= T for x in s), "samples carry the tick time")
 
+# #4104: express counts inside `workers` (never more than the workers); the owner's own manual task runs OUTSIDE `workers` and is counted apart
+reset(); tick(T, [iss(1, "in-progress", "express"), iss(2, "in-progress"), iss(7, "in-progress", "manual", "owner-worker"), iss(8, "in-progress", "owner-now")], split=sp)
+d = samples()[-1]["detail"]
+check(d.get("express") == 1 and d.get("owner") == 1 and d.get("workers") == 3, f"1 express of 3 workers; the manual owner task counted apart, the owner-now one (a worker) not twice: {d}")
+
 # ---- 2. unknown is written as unknown, never the last value
 reset(); tick(T, issues, split=sp)
 LC.tick(T + 300, None, RUNS, lambda m: None, lambda *a: None)                       # poller down: GitHub unreadable

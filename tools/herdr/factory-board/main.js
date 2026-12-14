@@ -395,7 +395,7 @@ export default class FactoryBoard extends View {
         legend(D.legend)));
     }
     const squaresCol = (q, cap, below) => col_([["flex_none"], ["w", 58], ["gap", 4], ["pt", 3], ["items_end"]], row_([["gap", 3], ["flex_wrap"], ["w_full"]], ...Array.from({ length: q.gap }, () => sq("gap")), ...Array.from({ length: q.run }, () => sq("run")), ...Array.from({ length: q.over || 0 }, () => sq("need")), ...Array.from({ length: q.miss }, () => sq("miss"))),
-      cap ? T(cap, { s: 11, c: below ? C.bad : C.dim, bold: below }) : null);
+      ...(cap || []).map((line) => T(line, { s: 11, c: below ? C.bad : C.dim, bold: below, w: 58 })));
     const hourCol = (r) => col_([["flex_none"], ["w", 42], ["gap", 2], ["items_end"]], T(r.time, { s: r.type === "quiet" ? 12 : 13.5, bold: r.type !== "quiet", c: r.type === "quiet" ? C.dim : C.text }),
       r.now ? S(div(), ["px", 5], ["rounded", 5], ["bg", C.text], ["child", S(div(), ["text_size", 10.5], ["text_color", C.code], ["font_bold"], ["child", visual("עכשיו")])]) : null, r.yday ? T("אתמול", { s: 10.5, c: C.dim, bold: true }) : null);
     if (name.startsWith("row")) {
@@ -413,7 +413,7 @@ export default class FactoryBoard extends View {
       } else {
         const ev = (e) => row_([["w_full"], ["items_start"], ["gap", 7]], S(div(), ["flex_none"], ["mt", 1], ["child", icon(e)]),
           grow(col_([["w_full"]], rich([{ t: e.head, bold: true, c: e.headTone === "text" ? C.text : col(e.headTone) }, { t: e.text }, { t: e.tail, c: C.mute }], evW - 25, 13.5), chips(e.chips, evW - 40))));
-        summary = summaryBox([["py", 10], ["border_r_3"], ["border_color", r.below ? C.bad : C.clear], ...(r.below ? [["bg", alpha(C.bad, 6)]] : [])], hourCol(r), squaresCol(r.squares, r.cap, r.below),
+        summary = summaryBox([["py", 10], ["border_r_3"], ["border_color", r.below ? C.bad : C.clear], ...(r.below ? [["bg", alpha(C.bad, 6)]] : [])], hourCol(r), squaresCol(r.squares, r.capLines, r.below),
           grow(col_([["w_full"], ["gap", 7]], ...(r.events.length ? r.events.map(ev) : [T(r.cap === "לא נמדד" ? "לא נמדד" : "שום דבר לא הסתיים ושום דבר לא נשבר.", { s: 12.5, c: C.dim, w: evW })]))), chev(r.open));
         if (r.open) {
           const w = inner - 2 - 24 - 22;
