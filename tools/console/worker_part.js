@@ -11,5 +11,6 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/api/gh-webhook'||p==='/api/gh-events')return ghHookApi(req,env,u).catch(e=>J({error:'ghhook'},503));/* #1110 */
  if(p.startsWith('/api/console/'))return consoleApi(req,env,u).catch(e=>J({error:'console'},503));
  if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return conPage(p);/* #873 */
+ if(p==='/sw.js')return new Response(CON_SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});/* #3965 the notifications button registers it */
  if(p==='/')return new Response(null,{status:302,headers:{location:'/console','cache-control':'no-store'}});/* the address alone opens the console */
  return new Response('Not found',{status:404,headers:{'cache-control':'no-store'}});}};
