@@ -1,6 +1,6 @@
-"""#3501 budget 0: the governor may set 0 workers for hours (no 1 hour limit) when the weekly allowance would run out before the reset, and
+"""#3501 budget 0: the governor may set 0 workers for at most 1 hour (BRAKE_S, #4035; then the floor worker runs to the next Israel midnight) when the weekly allowance would run out before the reset, and
 raises the count again by itself as soon as the forecast has room. Goal: the week lands at about 100 % right at the reset, not earlier, not left unused.
-It replaces the 1 Dec floor rule (#1516, #3289: at least 1 worker, 0 only as a brake of up to 1 hour or at the safety stop).
+It changes the 1 Dec floor rule (#1516, #3289: at least 1 worker, 0 only as a brake of up to 1 hour or at the safety stop); #4035 restores the 1 h limit.
   forecast at the floor  f = week now + (base burn + cost x floor workers) x hours left + the owner's kept points   (forecast.project, the weekly view's own numbers)
   start a 0   : f > target + HYST            (the target is the one the lane plan uses: auto_week_goal - reserve)
   keep a 0    : while f > target             (so measuring noise does not flap it)
@@ -95,6 +95,8 @@ def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE,
     try:
         if not isinstance(gv, dict): return gv
         out = {k: v for k, v in gv.items() if k != "budget_zero"}
+        if not gv.get("stop") and braked(mem, now):      # #4035 the floor wins over the day limit / week budget: once the 1 h brake is used up, one worker runs to the next Israel midnight on EVERY path (a share back above `on` does not lift it: FLOW.md names no recovery lift); only the week stop keeps its own rule
+            return {**out, "lanes": min(int(out.get("lanes", floor)), floor), "budget_zero_capped": (mem or {}).get("capped") or now, "why": f"floor 1: the budget 0 brake (1 h) is used up, one worker runs until the next day; {out.get('why', '')}"}
         if gv.get("stop") or not gv.get("rates") or gv.get("week_pct") is None or not gv.get("week_reset") or gv["week_reset"] <= now: return out
         if gv["rates"].get("source") == "carried": return out      # #3993: a carried cost is not a measurement (it was 3x too high on 11-14 Dec): it never switches workers off
         f = forecast_at(gv, now, floor)
@@ -107,8 +109,6 @@ def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE,
                 import israel_time
                 out["why"] = f"worker on (share {share:.2f}): no new starts after about {israel_time.fmt(now + sh * 3600)[5:]}; {out.get('why', '')}"
             return out
-        if braked(mem, now):      # #4035 the floor wins over the day limit / week budget: after the 1 h brake one worker runs (the week stop keeps its own rule)
-            return {**out, "lanes": min(int(out.get("lanes", floor)), floor), "budget_zero_capped": (mem or {}).get("capped") or now, "why": f"floor 1: the budget 0 brake (1 h) is used up, one worker runs until the next day; {out.get('why', '')}"}
         until, enough = restart(gv, now, target, floor, on)
         if enough: until = min(until, next_day(now))      # #3993: a daily limit: used up today = off for today, tomorrow the share is fresh
         text = text_of(f, target, until, enough, share if enough else None)

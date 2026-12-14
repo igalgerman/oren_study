@@ -224,3 +224,28 @@ assert y["lanes"] == 0 and y["budget_zero"]["since"] == d1, "a zero across midni
 y2 = B.apply(gv(85.0, 100), d1 + 3600, TARGET, True, mem={"since": y["budget_zero"]["since"]})
 assert y2["lanes"] == 1 and "budget_zero" not in y2, y2
 print("ok #4035 budget 0 brake of 1 h, floor wins")
+
+# 13. #4035 persisted state: the real governor_pass chain over a temp runs folder, passes one after the other
+def usage_at(t, week): (r.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": week, "at": iso(t - 30), "week_reset": iso(RESET)}))
+def gj(): return json.loads((r.RUNS / "governor.json").read_text(encoding="utf-8"))
+r.DRY = False      # the dry-run switch returns before the file write; this test needs the real write of governor.json
+T0 = NOW
+if not B.same_day(T0, T0 + 5400): T0 = B.next_day(NOW) + 600      # keep the three passes inside one Israel day
+(r.RUNS / "governor.json").unlink(missing_ok=True)
+usage_at(T0, 85.0); p1 = r.governor_pass(3, now=T0, ready=5, waiting=5)
+s1 = gj()
+assert p1["lanes"] == 0 and s1["budget_zero"]["since"] == T0 and not s1.get("budget_zero_capped"), s1
+usage_at(T0 + 3600, 85.0); p2 = r.governor_pass(3, now=T0 + 3600, ready=5, waiting=5)
+s2 = gj()
+assert p2["lanes"] == 1 and "budget_zero" not in s2 and s2["budget_zero_capped"] == T0 + 3600, s2      # one hour later: the brake is used up, floor
+# share between off (0.30) and on (0.45): week 78.2 -> share about 0.40; before the fix this took the early return, gave full lanes and dropped the cap
+usage_at(T0 + 5400, 78.2)
+sh = B.share_of({**gj(), "rates": RATES, "week_pct": 78.2, "week_reset": RESET}, T0 + 5400, TARGET)[0]
+assert B.OFF_SHARE < sh < B.ON_SHARE, sh
+p3 = r.governor_pass(3, now=T0 + 5400, ready=5, waiting=5)
+s3 = gj()
+assert p3["lanes"] == 1 and s3["lanes"] == 1 and s3["budget_zero_capped"] == T0 + 3600 and "budget_zero" not in s3, (p3, s3)
+usage_at(T0 + 7200, 50.0); p4 = r.governor_pass(3, now=T0 + 7200, ready=5, waiting=5)      # a full recovery (share >= 1) the same day: the cap stays too
+assert p4["lanes"] == 1 and gj()["budget_zero_capped"] == T0 + 3600, gj()
+print("ok #4035 capped survives in governor.json across passes")
+r.DRY = True
