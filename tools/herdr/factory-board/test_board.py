@@ -1784,6 +1784,19 @@ class Redesign3954(unittest.TestCase):
         nor = D.hour_workers([smp(0, 0, 1, 5, "governor")], h0, NOW)
         self.assertEqual(nor["why"], "", "no recorded blocker stays empty here; the view says no recorded reason")
 
+    def test_4104_real_sample_jitter_is_one_stretch(self):
+        import board_day as D
+        h0 = NOW - 3600
+        ts = [h0 + 100 + 280 * i for i in range(4)] + [h0 + 100 + 280 * 3 + 900]     # four short samples ~280 s apart, then a later one
+        s = [{"ts": t, "w": 0, "a": 1, "r": 3, "why": ""} for t in ts]
+        h = D.hour_workers(s, h0, NOW)
+        self.assertEqual(len(h["spans"]), 2, "jittered samples are one stretch, a 15 min hole splits")
+
+    def test_4105_owner_row_title_falls_back_to_the_issue(self):
+        d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": None, "state": "running"}]},
+                "gh_cache.json": {"ts": NOW, "open_complete": True, "open": [{"number": 9001, "title": "From the issue", "state": "OPEN", "labels": [], "body": ""}], "closed": [], "prs": []}})
+        self.assertEqual(B.build(d, NOW)["owner_workers"]["rows"][0]["title"], "From the issue")
+
     def test_4104_day_has_24_hours_and_totals_match_the_boxes(self):
         import board_day as D
         first = D._floor_hour(NOW) - 23 * 3600

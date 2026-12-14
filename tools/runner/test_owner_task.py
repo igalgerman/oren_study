@@ -115,6 +115,9 @@ assert "owner-task-9001 (local, #9001, PR #7" in O.state_line(w) and O.panel_row
 assert O.panel_rows([{"issue": 9001, "where": "local", "pr": None, "state": "running", "title": "Fix the thing"}])[0]["title"] == "Fix the thing"
 assert O.workers_of({"open": [{"number": 9002, "title": "Owner job", "labels": [{"name": "owner-worker"}]}], "prs": []})[0]["title"] == "Owner job"
 
+w4 = O.workers_of({"open": [{"number": 9003, "title": "B", "labels": [{"name": "owner-worker"}, {"name": "blocked"}]}], "prs": []})
+assert w4[0]["state"] == "parked" and w4[0]["blocked"] is True and O.panel_rows(w4)[0]["blocked"] is True
+
 # ---- #2654 part 2: wiring (governor warning, usage numbers, state line / panel rows / alarms)
 import json, usage_entities as UE
 NOW = 1_800_000_000; runs = tempfile.mkdtemp(prefix="o2654-")

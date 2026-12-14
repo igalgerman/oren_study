@@ -8,6 +8,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "runner"))
 
 SAMPLE_S = 300                 # one journal sample every 5 minutes (#3402)
+SPAN_JOIN_S = 450              # two short samples this close are one stretch
 GAP_MIN = 10                   # this much of an hour with no reading = "not measured" for the hour
 ITEMS_MAX, LATE = 8, ("manual", "express", "owner-worker", "owner-now", "fast-path")
 WHY_HE = {"poller": "קריאת GitHub לא התעדכנה", "none ready": "לא הייתה משימה מוכנה", "paused": "הפעלות בענן מושהות", "ci gate": "שער הבדיקות הוריד נתיבים",
@@ -92,15 +93,15 @@ def hour_workers(samples, start, end):
     run = min((s["w"] for s in miss), default=None) if miss else high
     covered = min(end - start, len(known) * SAMPLE_S)
     reasons = [WHY_HE[s["why"]] for s in miss + [s for s in samples if s["w"] is None] if s["why"] in WHY_HE]
-    why = max(set(reasons), key=reasons.count) if reasons else ""
+    why = max(sorted(set(reasons)), key=reasons.count) if reasons else ""
     seen = {int((s["ts"] - start) // SAMPLE_S) for s in known}
     holes = [start + i * SAMPLE_S for i in range(int((end - start) // SAMPLE_S)) if i not in seen]
-    def spans(ts):   # runs of consecutive 5-minute slots -> [[from, to]]
+    def spans(ts):   # runs of samples at most SPAN_JOIN_S apart (real samples come every 250-340 s) -> [[from, to]]
         out = []
         for t in sorted(ts):
-            if out and t - out[-1][1] <= 0: out[-1][1] = t + SAMPLE_S
-            else: out.append([t, t + SAMPLE_S])
-        return [[_hhmm(a), _hhmm(min(end, b))] for a, b in out]
+            if out and t - out[-1][2] <= SPAN_JOIN_S: out[-1][1], out[-1][2] = t + SAMPLE_S, t
+            else: out.append([t, t + SAMPLE_S, t])
+        return [[_hhmm(a), _hhmm(min(end, b))] for a, b, _ in out]
     sp, gp = spans([s["ts"] for s in miss]), spans(holes)
     ran = sum(1 for s in known if s["w"] > 0 and not short(s))
     cap = lambda n: min(n * SAMPLE_S // 60, 60)
@@ -164,7 +165,7 @@ def day(events, gh, texts, todo_rows, now, open_keys=frozenset()):
                 counts[k] += 1
                 if e.get("open"): counts["prob_open"] += 1
         hours.append({"h": _hour(h0), "ts": h0, "yday": h0 < midnight, "now": is_now, "run": w["run"], "high": w["high"], "sug": w["sug"], "below": w["below_min"] > 0,
-                      "gap": w["gap_min"] >= GAP_MIN, "short_min": w["short_min"], "run_min": w["run_min"], "gap_min": w["gap_min"], "events": probs + evs, "cap": "לא נמדד" if w["run"] is None else f"{w['run']} מתוך {w['sug']}" if w["sug"] is not None else str(w["run"])})
+                      "gap": w["gap_min"] >= GAP_MIN, "short_min": w["short_min"], "run_min": w["run_min"], "gap_min": w["gap_min"], "events": probs + evs})
     return {"hours": hours[::-1], "below": {"minutes": below_min, "hours": below_hours}, "summary": counts}
 
 def _iso(s):

@@ -76,7 +76,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
                 "project": CS.cut(str(r.get("project") or ""), 60)} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
     # #4105: the owner's own workers are outside the lanes and the "N of M" count, but they are working now: one row each, marked, closed and merged ones left out
     owner_step = {"running": "רץ", "waiting": "מחכה לך", "waiting-owner": "מחכה לך", "parked": "מחכה לך"}
-    owner = [{"n": r["issue"], "t": CS.cut(scrub(r.get("title") or ""), 100), "step": owner_step[r["state"]], "project": CS.cut(str(r.get("project") or ""), 60)}
+    owner = [{"n": r["issue"], "t": CS.cut(scrub(r.get("title") or ""), 100), "step": "תקוע" if r["state"] == "parked" and r.get("blocked") else owner_step[r["state"]], "project": CS.cut(str(r.get("project") or ""), 60)}
              for r in ((b.get("owner_workers") or {}).get("rows") or []) if isinstance(r, dict) and isinstance(r.get("issue"), int) and r.get("state") in owner_step]
     blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
