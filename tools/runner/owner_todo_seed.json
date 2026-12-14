@@ -410,15 +410,15 @@
   "kind": "step"
  },
  {
-  "slug": "factory-read-key",
+  "slug": "factory-read-key-3969",
   "project": "infra",
   "issue": 3445,
-  "title_he": "מפתח קריאה בלבד לרוי כדי שיקרא את הקונסולה והיומן בעצמו (FACTORY_READ_KEY)",
+  "title_he": "מפתח קריאה בלבד לרוי לקונסולה באתר החדש sw-factory (FACTORY_READ_KEY)",
   "steps_he": [
    "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3445",
-   "להדביק את המפתח בהגדרות הכלי של רוי (לא ב-Slack ולא בקובץ). לבטל בכל רגע: סקריפט 3445 עם --revoke"
+   "להדביק את המפתח והכתובת sw-factory.pages.dev בהגדרות הכלי של רוי (לא ב-Slack ולא בקובץ)"
   ],
-  "check": "pages-secret:FACTORY_READ_KEY",
+  "check": "factory-key-shown",
   "kind": "step"
  },
  {
