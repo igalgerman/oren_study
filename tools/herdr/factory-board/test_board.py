@@ -1792,6 +1792,26 @@ class Redesign3954(unittest.TestCase):
         h = D.hour_workers(s, h0, NOW)
         self.assertEqual(len(h["spans"]), 2, "jittered samples are one stretch, a 15 min hole splits")
 
+    def test_4104_more_ran_than_allowed_is_counted_apart(self):
+        import board_day as D
+        h0 = NOW - 3600
+        smp = lambda i, w, a, r, ex=0, ow=0: {"ts": h0 + i * 300, "w": w, "a": a, "r": r, "why": "", "ex": ex, "ow": ow}
+        # fixed log: 3 over (allowed 1: 2 workers, then 3 with 1 express + 1 owner), 2 short, 3 normal, 4 idle
+        s = [smp(0, 2, 1, 5, 1, 0), smp(1, 3, 1, 5, 1, 1), smp(2, 2, 1, 5, 1, 1), smp(3, 0, 1, 5), smp(4, 0, 1, 5), smp(5, 1, 1, 5), smp(6, 1, 1, 5), smp(7, 1, 1, 5)] + [smp(i, 0, 0, 0) for i in range(8, 12)]
+        h = D.hour_workers(s, h0, NOW)
+        self.assertEqual([h["over_min"], h["over_n"], h["over_express"], h["over_owner"], h["short_min"], h["run_min"]], [15, 2, 1, 1, 10, 30], "over is not short; run_min holds the over minutes too")
+        none = D.hour_workers([smp(i, 1, 1, 5) for i in range(12)], h0, NOW)
+        self.assertEqual([none["over_min"], none["over_n"]], [0, 0])
+        old = D.hour_workers([{"ts": h0, "w": 2, "a": 1, "r": 1, "why": ""}], h0, NOW)
+        self.assertEqual((old["over_min"], old["over_express"], old["over_owner"]), (5, None, None), "an old sample without the counts: unknown, never 0")
+
+    def test_4104_now_line_counts_express_and_owner_apart(self):
+        import board_day as D
+        run = [{"labels": ["express", "in-progress"]}, {"labels": ["manual", "owner-worker"]}, {"labels": ["express", "owner-now"]}, {"labels": []}]
+        w = D.workers([], {"counts": {"working": 5, "allowed": 2, "can_start": 4}, "running": run}, "rule", NOW)
+        self.assertEqual((w["over"], w["over_express"], w["over_owner"]), (3, 2, 1))
+        self.assertIn("3 עובדים מעל המומלץ", w["why_over"]); self.assertIn("2 עבודות דחופות", w["why_over"]); self.assertIn("עבודה אחת שלך", w["why_over"])
+
     def test_4105_owner_row_title_falls_back_to_the_issue(self):
         d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": None, "state": "running"}]},
                 "gh_cache.json": {"ts": NOW, "open_complete": True, "open": [{"number": 9001, "title": "From the issue", "state": "OPEN", "labels": [], "body": ""}], "closed": [], "prs": []}})

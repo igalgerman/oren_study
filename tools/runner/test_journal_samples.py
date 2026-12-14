@@ -100,6 +100,8 @@ check(len(p["events"]) >= 10, f"events still fit beside the arrays: {len(p['even
 check(JV._digest(JV.build(RUNS, T, None, None, {})) == JV._digest(JV.build(RUNS, T + 5, None, None, {})), "arrays do not change the digest by the clock alone")
 
 # ---- 6. no play data, no names: only counts and short words in the event
-check(all(set(x["detail"]) <= {"workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems", "why"} for x in samples()), "only the nine count fields")
+check(all(set(x["detail"]) <= {"workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems", "why", "express", "owner"} for x in samples()), "only counts and one short word (#4104: express and owner counts)")
+reset(); tick(T, issues, split=sp)
+check(all(isinstance(x["detail"].get("express"), int) and isinstance(x["detail"].get("owner"), int) for x in samples()), "#4104: the sample says how many workers are express and how many owner tasks run")
 
 print("FAIL" if fails else "OK", len(fails)); sys.exit(1 if fails else 0)

@@ -254,12 +254,18 @@ function tileRow(b, tiles, needs, health) {
 
 // the last 24 hours, one column per hour, from the same hours as the day list: missing on top, ran below; an hour not fully measured is hatched
 // #4104: what one hour says, by its minutes (never "0 of 1" for an hour that mostly worked); null when the hour has no minute data (older board)
+// #4104: more ran than allowed: the peak extra and what it was (express and the owner's own counted apart; an old sample without the counts says nothing about them)
+function overWords(x) {
+  const w = [isN(x.over_express) && x.over_express ? plh(x.over_express, 'עבודה דחופה אחת', 'עבודות דחופות') : '', isN(x.over_owner) && x.over_owner ? plh(x.over_owner, 'עבודה אחת שלך', 'עבודות שלך') : ''].filter(Boolean)
+  return `עד ${x.over_n || 1} מעל המומלץ${w.length ? `: ${w.join(' ו')}` : ''}`
+}
 function hourParts(x) {
   if (x.run == null) return ['לא נמדד']
   if (x.short_min == null && x.gap_min == null) return null
   const hole = Math.min(60, x.gap_min || 0), miss = Math.min(60 - hole, x.short_min || 0), run = Math.min(60 - hole - miss, x.run_min || 0)
   if (hole === 60) return ['לא נמדד']
-  return [miss ? `${minutesHe(miss)} מתחת למומלץ` : '', run ? (run === 60 ? 'עובד רץ כל השעה' : `עובד רץ ${minutesHe(run)}`) : '', !miss && !run ? 'אף עובד לא רץ ולא היה מומלץ' : '', hole ? `${minutesHe(hole)} לא נמדדו` : ''].filter(Boolean)
+  const over = Math.min(60 - hole - miss, x.over_min || 0)
+  return [miss ? `${minutesHe(miss)} מתחת למומלץ` : '', run ? (run === 60 ? 'עובד רץ כל השעה' : `עובד רץ ${minutesHe(run)}`) : '', over ? `${minutesHe(over)} מעל המומלץ (${overWords(x)})` : '', !miss && !run ? 'אף עובד לא רץ ולא היה מומלץ' : '', hole ? `${minutesHe(hole)} לא נמדדו` : ''].filter(Boolean)
 }
 function stripBars(b, now) {
   const D = b.redesign && b.redesign.day, d = new Date(now * 1000); d.setMinutes(0, 0, 0)
@@ -270,10 +276,10 @@ function stripBars(b, now) {
   const bars = hours.map(x => {
     // #4104: the boxes follow the minutes of the log: red = short minutes, blue = minutes a worker ran, hatched = no reading, empty outline = measured, nothing recommended and nothing ran
     const unknown = x.run == null, hole = unknown ? 60 : Math.min(60, x.gap_min != null ? x.gap_min : x.gap ? 60 : 0)
-    const miss = unknown ? 0 : Math.min(60 - hole, x.short_min || 0), run = unknown ? 0 : Math.min(60 - hole - miss, x.run_min || 0), empty = 60 - hole - miss - run
+    const miss = unknown ? 0 : Math.min(60 - hole, x.short_min || 0), ranAll = unknown ? 0 : Math.min(60 - hole - miss, x.run_min || 0), over = Math.min(ranAll, x.over_min || 0), run = ranAll - over, empty = 60 - hole - miss - ranAll
     const why = ((x.events || []).find(e => e.t === 'prob') || {}).why
     const parts = hourParts(x) || (x.run == null ? ['לא נמדד'] : x.sug == null ? [`רצו ${x.run}`] : [`${x.run} מתוך ${x.sug} מומלצים`])
-    return { ts: String(x.ts), h: x.h, now: !!x.now, gap: hole === 60, hole, run, miss, empty, hover: `${x.yday ? 'אתמול ' : ''}${hh(x.h)}: ${parts.join(', ')}${miss && why ? ` · ${why}` : ''}` }
+    return { ts: String(x.ts), h: x.h, now: !!x.now, gap: hole === 60, hole, run, over, miss, empty, hover: `${x.yday ? 'אתמול ' : ''}${hh(x.h)}: ${parts.join(', ')}${miss && why ? ` · ${why}` : ''}` }
   })
   const n = bars.length
   const ticks = [{ at: 0, t: hours[0].yday ? 'אתמול' : hh(bars[0].h) }, ...bars.map((c, i) => ({ at: i, t: hh(c.h), h: c.h })).filter(x => x.h % 6 === 0 && x.at >= 3 && x.at <= n - 7).map(({ at, t }) => ({ at, t })), { at: n - 4, t: 'עכשיו', now: true }]
@@ -285,7 +291,7 @@ function workersSec(b, now) {
   const running = W ? W.running : cn.working, allowed = W ? W.allowed : cn.allowed
   const known = isN(running) && isN(allowed)
   const under = W && known ? W.under || 0 : 0, over = W && known ? W.over || 0 : 0
-  const pillX = !known ? { text: 'לא ידוע', tone: 'quiet' } : under ? { text: plh(under, 'חסר עובד אחד', 'עובדים חסרים'), tone: 'bad' } : over ? { text: plh(over, 'עובד אחד מעל המומלץ', 'עובדים מעל המומלץ'), tone: 'quiet' } : { text: 'כמו המומלץ', tone: 'run' }
+  const pillX = !known ? { text: 'לא ידוע', tone: 'quiet' } : under ? { text: plh(under, 'חסר עובד אחד', 'עובדים חסרים'), tone: 'bad' } : over ? { text: plh(over, 'עובד אחד מעל המומלץ', 'עובדים מעל המומלץ'), tone: 'need' } : { text: 'כמו המומלץ', tone: 'run' }
   const done = new Set(Array.isArray(b.done) ? b.done : [])
   const rows = (Array.isArray(b.running) ? b.running : []).filter(r => !done.has(r.n)).map(r => {
     const [w, tone] = RUN_WORD[r.state] || RUN_WORD.running
@@ -308,13 +314,13 @@ function workersSec(b, now) {
   const below = D && D.below ? D.below : null
   const s = stripBars(b, now)
   return {
-    title: 'עובדים עכשיו', num: known ? String(running) : '?', slots: { run: known ? Math.min(running, 8) : 0, miss: known ? Math.min(under, Math.max(0, 8 - running)) : 0 },
+    title: 'עובדים עכשיו', num: known ? String(running) : '?', slots: { run: known ? Math.min(running - over, 8) : 0, over: known ? Math.min(over, Math.max(0, 8 - (running - over))) : 0, miss: known ? Math.min(under, Math.max(0, 8 - running)) : 0 },
     outside: own.length ? 'עבודות שלך לא נספרות במספר המומלץ' : '',
     of: known ? `${running === 1 ? 'רץ' : 'רצים'}, מתוך ${allowed} מומלצים` : 'אין ספירה של העובדים', pill: pillX, rows,
     missing, over: W && W.why_over ? W.why_over : '', why: why ? { q: q > 0 ? why.slice(0, q + 1) : '', text: q > 0 ? why.slice(q + 1).trim() : why } : (b.why_no_more ? { q: '', text: String(b.why_no_more) } : null),
     today: !below ? { lead: 'אין נתונים על היום', big: '', tail: '' } : below.minutes ? { lead: 'היום מתחת למומלץ:', big: minutesHe(below.minutes), tail: below.hours === 1 ? 'בשעה אחת' : `ב-${below.hours} שעות שונות` } : { lead: 'היום לא ירדנו מתחת למומלץ', big: '', tail: '' },
     strip: s.bars, ticks: s.ticks,
-    legend: [{ sq: 'run', t: 'רצו' }, { sq: 'badfill', t: 'חסרו מהמומלץ' }, { sq: 'gap', t: 'לא נמדד' }], note: '24 השעות האחרונות, מימין לשמאל · לחיצה על שעה קופצת אליה בציר למטה',
+    legend: [{ sq: 'run', t: 'רצו' }, { sq: 'need', t: 'מעל המומלץ' }, { sq: 'badfill', t: 'חסרו מהמומלץ' }, { sq: 'gap', t: 'לא נמדד' }], note: '24 השעות האחרונות, מימין לשמאל · לחיצה על שעה קופצת אליה בציר למטה',
   }
 }
 
@@ -476,7 +482,7 @@ function hourSentence(x) {
 }
 function daySec(b, openHours) {
   const D = b.redesign && b.redesign.day, title = 'היום, שעה אחר שעה', hint = 'החדש למעלה · לחיצה על שורה פותחת פרטים'
-  const legend = [{ sq: 'run', t: 'עובד רץ' }, { sq: 'miss', t: 'עובד חסר מהמומלץ' }, { sq: 'gap', t: 'לא נמדד' }]
+  const legend = [{ sq: 'run', t: 'עובד רץ' }, { sq: 'need', t: 'מעל המומלץ' }, { sq: 'miss', t: 'עובד חסר מהמומלץ' }, { sq: 'gap', t: 'לא נמדד' }]
   if (!D || !Array.isArray(D.hours)) return { title, hint, legend, chips: [], rows: [], note: 'אין יומן של היום' }
   const S = D.summary || {}, open = S.prob_open || 0
   const chips = [['done', S.done, 'משימות הסתיימו'], ['live', S.live, 'עדכוני משחק עלו לאוויר'], ['prob', S.prob, !S.prob ? 'בעיות' : !open ? 'בעיות, אף אחת לא פתוחה' : open === 1 ? 'בעיות, אחת עוד פתוחה' : `בעיות, ${open} עוד פתוחות`], ['ans', S.ans, 'תשובות שלך'], ['wait', S.wait, 'נוספו היום ומחכות לך']]
@@ -486,11 +492,11 @@ function daySec(b, openHours) {
   const sq6 = m => (m > 0 ? Math.max(1, Math.round(m / 10)) : 0)   // six squares = the hour, one per 10 minutes
   const squares = x => {
     if (x.short_min == null && x.gap_min == null) return unmeasured(x) ? { run: 0, miss: 0, gap: Math.max(1, six(Math.max(x.run || 0, x.sug || 0))) } : { run: six(x.run), miss: x.below ? Math.max(0, Math.min(6 - six(x.run), (x.sug || 0) - x.run)) : 0, gap: 0 }
-    const gap = Math.min(6, sq6(x.gap_min)), miss = Math.min(6 - gap, sq6(x.short_min)), run = Math.min(6 - gap - miss, sq6(x.run_min))
-    return { run, miss, gap }
+    const gap = Math.min(6, sq6(x.gap_min)), miss = Math.min(6 - gap, sq6(x.short_min)), all = Math.min(6 - gap - miss, sq6(x.run_min)), over = Math.min(all, sq6(x.over_min))
+    return { run: all - over, over, miss, gap }
   }
   const rows = []
-  const quiet = x => !x.events.length && !x.below && !x.now
+  const quiet = x => !x.events.length && !x.below && !x.now && !x.over_min
   for (let i = 0; i < D.hours.length; i++) {   // newest first; a run of quiet hours (same count, same day) is one row
     const x = D.hours[i], key = String(x.ts)
     if (quiet(x)) {

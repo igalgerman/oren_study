@@ -405,7 +405,7 @@ def incidents_view(runs, now=None):
     except Exception: return {"open": []}
 
 # ---------------------------------------------------------------- #3402: one `sample` event every 5 minutes (the timeline of #3313 reads these, nothing else)
-SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems")
+SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems", "express", "owner")   # #4104: express / owner = how many of `workers` are express (express, P0, fast-path) / the owner's own (owner-worker, owner-now, manual)
 SAMPLE_WHY = {"poller down": "poller", "no ready work": "none ready", "cloud starts paused": "paused", "CI gate": "ci gate", "day limit used": "day limit", "governor": "governor"}
 
 def why_kind(why):

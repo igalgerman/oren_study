@@ -285,7 +285,7 @@ export default class FactoryBoard extends View {
     if (name === "workers") {
       const K = P.workers;
       const hero = row_([["w_full"], ["items_center"], ["gap", 14]], S(div(), ["flex_none"], ["child", T(K.num, { s: 46, bold: true, lh: 1 })]),
-        col_([["gap", 6], ["items_end"]], K.slots.run + K.slots.miss ? row_([["gap", 6]], ...Array.from({ length: K.slots.run }, () => sq("run", 24)), ...Array.from({ length: K.slots.miss }, () => sq("miss", 24))) : null, T(K.of, { s: 13.5, c: C.mute })),
+        col_([["gap", 6], ["items_end"]], K.slots.run + K.slots.over + K.slots.miss ? row_([["gap", 6]], ...Array.from({ length: K.slots.run }, () => sq("run", 24)), ...Array.from({ length: K.slots.over }, () => sq("need", 24)), ...Array.from({ length: K.slots.miss }, () => sq("miss", 24))) : null, T(K.of, { s: 13.5, c: C.mute })),
         grow(div()), pill(K.pill, 26, 13));
       const card = (calls, ...list) => S(hrow(), ["w_full"], ["items_start"], ["gap", 10], ["rounded", 10], ["px", 11], ["py", 9], ...calls, ...kids(list));
       const worker = (r, i) => linked(card([["bg", C.card]], S(div(), ["flex_none"], ["mt", 5], ["child", sq("run")]), grow(S(div(), ["child", rich([{ t: r.title, bold: true }, { t: r.ref, c: C.dim, s: 12 }], inner - 180)])), pill(r.pill)), r.url, "w" + i);
@@ -299,7 +299,7 @@ export default class FactoryBoard extends View {
         const piece = (n, bg) => S(div(), ["w_full"], ["flex_grow", n], ["flex_basis", 0], ["min_h", 0], ["bg", bg]);
         const hatched = (n) => hatch(S(div(), ["w_full"], ["flex_grow", n], ["flex_basis", 0], ["min_h", 0]), C.dim, 2, 2.5);
         // #4104: pieces by minutes: missing (red) on top, ran (blue), measured but empty (just the outline), not measured (hatched)
-        const fill = [c.miss ? piece(c.miss, C.bad) : null, c.run ? piece(c.run, C.run) : null, c.empty ? S(div(), ["w_full"], ["flex_grow", c.empty], ["flex_basis", 0], ["min_h", 0]) : null, c.hole ? hatched(c.hole) : null];
+        const fill = [c.miss ? piece(c.miss, C.bad) : null, c.over ? piece(c.over, C.need) : null, c.run ? piece(c.run, C.run) : null, c.empty ? S(div(), ["w_full"], ["flex_grow", c.empty], ["flex_basis", 0], ["min_h", 0]) : null, c.hole ? hatched(c.hole) : null];
         const frame = c.now ? [["h", 32], ["my", -3], ["p", 1], ["border_2"], ["border_color", C.text], ["rounded", 5]] : [["h", 26], ["rounded", 3], ["border_1"], ["border_color", C.dim]];
         return tip(clickable(S(vflex(), ["flex_1"], ["min_w", 0], ["overflow_hidden"], ...frame, ...kids(fill)), "dc-" + c.ts, () => this.jumpHour(c.ts)), c.hover);
       };
@@ -394,7 +394,7 @@ export default class FactoryBoard extends View {
         D.chips.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 6], ...kids(D.chips.map(sum))) : null,
         legend(D.legend)));
     }
-    const squaresCol = (q, cap, below) => col_([["flex_none"], ["w", 58], ["gap", 4], ["pt", 3], ["items_end"]], row_([["gap", 3], ["flex_wrap"], ["w_full"]], ...Array.from({ length: q.gap }, () => sq("gap")), ...Array.from({ length: q.run }, () => sq("run")), ...Array.from({ length: q.miss }, () => sq("miss"))),
+    const squaresCol = (q, cap, below) => col_([["flex_none"], ["w", 58], ["gap", 4], ["pt", 3], ["items_end"]], row_([["gap", 3], ["flex_wrap"], ["w_full"]], ...Array.from({ length: q.gap }, () => sq("gap")), ...Array.from({ length: q.run }, () => sq("run")), ...Array.from({ length: q.over || 0 }, () => sq("need")), ...Array.from({ length: q.miss }, () => sq("miss"))),
       cap ? T(cap, { s: 11, c: below ? C.bad : C.dim, bold: below }) : null);
     const hourCol = (r) => col_([["flex_none"], ["w", 42], ["gap", 2], ["items_end"]], T(r.time, { s: r.type === "quiet" ? 12 : 13.5, bold: r.type !== "quiet", c: r.type === "quiet" ? C.dim : C.text }),
       r.now ? S(div(), ["px", 5], ["rounded", 5], ["bg", C.text], ["child", S(div(), ["text_size", 10.5], ["text_color", C.code], ["font_bold"], ["child", visual("עכשיו")])]) : null, r.yday ? T("אתמול", { s: 10.5, c: C.dim, bold: true }) : null);
