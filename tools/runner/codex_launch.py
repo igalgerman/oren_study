@@ -10,7 +10,9 @@ Usage: python3 tools/runner/codex_launch.py login | logout | check      (run: to
           <private home>/codex_check.log. No model call, no plan usage.
 The started program is fenced in a job: no clipboard, no handles of other windows, ended with its children when the start ends.
 Settings: <private home>/codex.json (never in the repo): {user, credential, codex (full path of codex.exe), work (folder), sandbox,
-  deny [folders and files the Codex user must not read], disable [extra Codex feature switches]}. Missing or incomplete = refused.
+  deny [folders and files the Codex user must not read], disable [extra Codex feature switches], python (full path of python.exe inside the work
+  folder, #4149: its folder is put first on PATH for a run; the check fails when it is not set, missing or cannot run a tiny test)}.
+  Missing or incomplete = refused.
 Every Windows call goes through System; the tests replace it. One run at a time (a lock file that the OS frees when the process ends)."""
 import argparse, contextlib, json, os, re, subprocess, sys, threading, time
 from pathlib import Path
@@ -46,7 +48,24 @@ def load_settings(path=None):
     extra = d.get("disable") or []
     if not (isinstance(d["deny"], list) and isinstance(extra, list) and all(re.fullmatch(r"[a-z0-9_]+", str(x)) for x in extra)):
         raise Refused("deny and disable in the settings must be lists")
+    for k in ("codex", "work", "python"):
+        if any(c in str(d.get(k) or "") for c in BAD_CHARS): raise Refused(f"{k} in the settings holds a character cmd.exe would parse ({BAD_CHARS})")
+    py = d.get("python")
+    if py and not (os.path.isabs(str(py)) and inside(py, d["work"])): raise Refused("python in the settings must be a full path inside the work folder")
     return d
+
+# #4149 the tiny test: it fails in the embeddable Python's isolated mode (python*._pth: no script folder, no PYTHONPATH), where the repo's tests break;
+# json and ctypes prove the stdlib zip and the extension modules (.pyd) load
+TINY = 'python -c "import sys, json, ctypes; print(6*7 if not (sys.flags.isolated or sys.flags.safe_path) else 0)"'
+TINY_OUT = "42"
+BAD_CHARS = '%&^|<>"!'      # cmd.exe would parse these in a path that goes through the cmd line
+
+def with_python(cfg, line):
+    """#4149 `line` as a cmd.exe line that first puts the Codex user's own Python (inside its work folder) first on PATH. No python set = as is."""
+    py = cfg.get("python")
+    if not py: return cmd_line(line)
+    d = str(Path(py).parent)
+    return cmd_line(f'set "PATH={d};%PATH%"&& {line}')
 
 def off_features(cfg):
     return list(OFF) + [x for x in cfg.get("disable") or [] if x not in OFF]
@@ -123,6 +142,10 @@ def checks(cfg, system):
             out.append((f"closed {i + 1}", False, f"{p}: not found, so nothing was proven")); continue
         go(f"closed {i + 1}", cmd_line(f'{"dir" if system.is_dir(p) else "type"} "{p}" >nul 2>&1'), system32("cmd.exe"), lambda rc, so: rc != 0)
         out[-1] = (out[-1][0], out[-1][1], f"{p}: {out[-1][2]}")
+    py = cfg.get("python")
+    if not py: out.append(("codex python", False, "python: not set in the settings (run the owner Python setup, #4149)"))
+    elif not system.exists(py): out.append(("codex python", False, f"{py}: not found (run the owner Python setup, #4149)"))
+    else: go("codex python", with_python(cfg, TINY), system32("cmd.exe"), lambda rc, so: rc == 0 and so.strip() == TINY_OUT)
     found = open_at_top(cfg, system)
     out.append(("no other open folder", found == [], "open: " + ", ".join(found or ["not checked"])))
     probe = work / "ws" / "probe.txt"
