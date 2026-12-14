@@ -232,15 +232,6 @@
    "gate_reason": "never: a secret shown or sent"
   },
   {
-   "id": "2088",
-   "file": "2088_diag_key_secret.py",
-   "status": "done",
-   "kind": "owner-only",
-   "reason": "secret",
-   "secret": true,
-   "note": "old script (issue closed), registered as done"
-  },
-  {
    "id": "2596",
    "file": "2596_fast_local.py",
    "status": "pending",
@@ -453,6 +444,14 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-13T17:30:00Z"
+  },
+  {
+   "id": "3972",
+   "file": "3972_owner_scripts_rule.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-13T21:29:00Z"
   }
  ]
 }

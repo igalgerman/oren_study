@@ -313,7 +313,7 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
 /* a browser under automation (tests) skips it, unless window.__mixIntro asks for it: other suites click straight through the path */
 FR.introSeen=S=>!!(S&&(S.mixIntro||(SM()&&SM().idx(S.mix)>1)));/* #1565 an old save with the story past 1.1 has seen the opening, even without the flag */
 let pendIntro=null;/* #1571 the opening card that holds the mission back: leaving (back / another screen) drops it without starting the mission */
-const dropIntro=()=>{const e=pendIntro;pendIntro=null;if(e&&e.isConnected)e.remove();};FR.dropIntro=dropIntro;
+const dropIntro=()=>{const e=pendIntro;pendIntro=null;if(e&&e.isConnected)e.remove();if(e&&O.save){delete O.save.mixIntro;O.persist();}};/* #3938 leaving the card unstarted means he has not seen the opening: it shows again next time */FR.dropIntro=dropIntro;
 FR.mixIntro=(go,hold)=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;FR.markMet('mix');O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
   const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');if(hold){pendIntro=e;const b=e.querySelector('button'),o=b.onclick;b.onclick=ev=>{pendIntro=null;o(ev);};}return true;};
 addEventListener('popstate',()=>{if(pendIntro){dropIntro();cur=null;lead='';}});

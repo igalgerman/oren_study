@@ -19,6 +19,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
+  secret:DIAG_KEY (#3967: retired, no owner step is needed for the audio version: passes and closes the card from #2088 the same way)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick
@@ -37,7 +38,7 @@ SEED = HERE / "owner_todo_seed.json"
 STATE = CM.R.RUNS / "owner_todo.json"
 KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
-RETIRED = ("ask-page-off",)     # #875: checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
+RETIRED = ("ask-page-off", "secret:DIAG_KEY")     # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
 
 def log(m): CM.log("todo: " + m)
 
@@ -111,6 +112,7 @@ def run_check(check, repo, ctx):
     """-> True (done) | False (missing) | None (could not tell: the item stays open) | 'unknown' (owner confirms)."""
     name, _, arg = (check or "").partition(":")
     try:
+        if check in RETIRED: return True    # #875: not needed any more: the card closes
         if name == "secret":
             rc, d = ctx.gh(f"repos/{repo}/actions/secrets?per_page=100")
             return None if rc or not isinstance(d, dict) else arg in [s.get("name") for s in d.get("secrets", [])]
@@ -121,7 +123,9 @@ def run_check(check, repo, ctx):
             rc, d = ctx.gh(f"repos/{repo}/branches/main/protection")
             if rc or not isinstance(d, dict): return False if d is None and rc else None
             rs = d.get("required_status_checks") or {}
-            return "tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))
+            if not ("tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))): return False
+            rc, r = ctx.gh(f"repos/{repo}")   # #3938 phase 2 is the rule AND the auto-merge switch (owner_create_repo.py --settings-only turns on both)
+            return None if rc or not isinstance(r, dict) else r.get("allow_auto_merge") is True
         if name == "interaction-limit":
             import interaction_limit as IL
             rc, d = ctx.gh(f"repos/{repo}/interaction-limits")
@@ -155,7 +159,13 @@ def run_check(check, repo, ctx):
         if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 or 100 (the owner script ran, #3765); unreadable = stays open
             try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop", 0) >= 99
             except (OSError, ValueError): return None
-        if name in RETIRED: return True    # #875: not needed any more (the PC question page is deleted): the card closes
+        if name == "origin":        # the PC checkout's origin is the repo named <arg> (the remote switch ran); unreadable = stays open
+            import subprocess
+            p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
+            return None if p.returncode else re.split(r"[/:]", p.stdout.strip().rstrip("/").removesuffix(".git"))[-1] == arg
+        if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private; unreadable = stays open
+            rc, d = ctx.gh(f"repos/{repo.split('/')[0]}/{arg}")
+            return None if rc or not isinstance(d, dict) or "archived" not in d else bool(d["archived"] and d.get("private"))
         if name == "slack-prefix":  # #1900: every allow-listed topic has its factory- channel (the owner's rename ran); no token / Slack unreadable = stays open
             import slack_bridge as SB, slack_io as SIO
             conf = SB.load_conf()
@@ -242,7 +252,9 @@ def push(c, it):
         import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
     return CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0] == 200
 
+DONE_BY = ("check", "owner", "agent")   # the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
 def close(c, it, by, status="done"):
+    by = by if by in DONE_BY else "agent"
     return CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0] == 200
 
 # ---------- add / seed ----------
@@ -272,13 +284,17 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
     return "added" if push(c, it) else "failed"
 
 def seed(c, ctx, cfg=None):
-    """Idempotent: a second run adds nothing (the keys exist)."""
+    """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
     n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
     have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
         it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
+        old = have.get(it["key"])
+        if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
+                                                    or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
+            n["exists" if push(c, it) else "failed"] += 1; continue
         n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n
 
@@ -505,6 +521,7 @@ def main(argv=None):
     a.add_argument("--why", default=""); a.add_argument("--why-you", default="")   # #3399: why this is on the list, and why it is his
     a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
+    sub.add_parser("done", help="the owner said (chat) that he did it: close the item").add_argument("key")
     args = ap.parse_args(argv)
     c = CM.conf()
     if not c: print("no ~/.oren/console.json", file=sys.stderr); return 2
@@ -514,6 +531,13 @@ def main(argv=None):
             print(f"console error: {'HTTP ' + str(code) + (' (wrong console key?)' if code in (401, 403) else '') if code else 'no network'}", file=sys.stderr); return 1
         for i in d.get("todos", []): print(f"{i['key']}  [{i['kind']}] {i['title_he']}  check={i.get('check') or '-'}")
         return 0
+    if args.cmd == "done":
+        items = fetch(c, "open")
+        if items is None: print("the console was not read; nothing closed", file=sys.stderr); return 1
+        hit = [i for i in items if args.key in (i["key"], i["key"].split(":")[-1])]
+        if len(hit) != 1: print("not exactly one open item with that key (see: list); nothing closed", file=sys.stderr); return 1
+        if not close(c, hit[0], "owner"): print("the console did not close it", file=sys.stderr); return 1
+        print("closed " + hit[0]["key"]); return 0
     if args.cmd == "seed": print(seed(c, Ctx())); return 0
     if args.cmd == "tick": return 1 if tick(c=c) else 0
     if args.script: import script_gate as SG; args.title = SG.todo_title(args.script, args.title)

@@ -49,18 +49,15 @@ assert N.replace_section("# A\n", "## UPDATE", "new") == "# A\n\n## UPDATE\nnew\
 # #2884: the orchestrator handoff never pushes ORCHESTRATOR.md over its cap (read from startup.py)
 import startup as _S
 _cap = dict(_S.CAPS["orchestrator"])["ORCHESTRATOR.md"]
-_base = "# Orch\n\nrules " + "r" * 7000 + "\n\n## Handoff (nightly)\nold\n\n## Tail\nkeep me\n"
+_base = "# Orch\n\nrules " + "r" * 7000 + "\n\n## Handoff (nightly)\nDo first: run `journal_events.py prs`; answer any RETRO line.\nold item\n\n## Tail\nkeep me\n"
 _long = " ".join(f"Sentence number {i} is here." for i in range(400))
-_fit = N.fit_section(_base, N.ORCH_HEADING, _long, _cap)
-assert len(_fit) <= _cap, len(_fit)
-assert _fit.startswith("# Orch\n\nrules " + "r" * 7000 + "\n\n") and _fit.endswith("## Tail\nkeep me\n")
-_body = _fit.split(N.ORCH_HEADING + "\n", 1)[1].split("\n\n## Tail")[0]
-assert _body.endswith(N.CUT_MARK) and _body.startswith("Sentence number 0 is here. Sentence number 1") and "number 399" not in _body
-assert _body[:-len(N.CUT_MARK)].rstrip().endswith(".")                      # whole sentences only
+_fit, _left = N.fit_section(_base, N.ORCH_HEADING, _long, _cap)       # #3800: too long -> day's items left out, standing kept
+assert len(_fit) <= _cap and _left == _long and "Do first: run `journal_events.py prs`; answer any RETRO line." in _fit
+assert "cut: over cap" not in _fit and "old item" not in _fit and _fit.endswith("## Tail\nkeep me\n")
+_fit2, _left2 = N.fit_section(_base, N.ORCH_HEADING, "Do first: bogus\nStart with #166.", _cap)   # a model-written 'Do first:' never replaces the standing one
+assert _left2 == "" and "Do first: run `journal_events.py prs`" in _fit2 and "bogus" not in _fit2 and "Start with #166." in _fit2 and "old item" not in _fit2
 # #3516: the handoff leaves headroom, so a PR merged at the same time cannot push the file over the cap (main stayed red for hours)
 assert N.ORCH_CAP() <= _cap - 300 and N.ORCH_CAP() > _cap - 1000, N.ORCH_CAP()
-_short = "Start with #166. Then #210."
-assert N.fit_section(_base, N.ORCH_HEADING, _short, _cap) == N.replace_section(_base, N.ORCH_HEADING, _short) and N.CUT_MARK not in N.fit_section(_base, N.ORCH_HEADING, _short, _cap)
 assert N.project_dir("C:/work/Oren_study/a") == "C--work-Oren-study-a"
 tr = "\n".join(json.dumps(e) for e in [{"type": "user", "message": {"content": "hi  there"}}, {"type": "assistant", "message": {"content": [{"type": "text", "text": "ok"}, {"type": "tool_use"}]}}, {"type": "system"}]) + "\nbad"
 assert N.transcript_tail(tr) == "user: hi there\nassistant: ok"

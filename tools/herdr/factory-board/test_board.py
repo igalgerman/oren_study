@@ -143,7 +143,7 @@ class T(unittest.TestCase):
         self.assertEqual(B.build(d, NOW, None, [{"name": "run-4", "state": "live"}])["lanes"], {"issues": [4]})
     def test_pr_titles(self):
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "prs": [{"number": 7, "state": "OPEN", "title": "Make the board calm", "labels": []}]}}), NOW)
-        self.assertEqual(b["prs"], [{"n": 7, "why": "review", "title": "Make the board calm", "url": U + "/pull/7"}])   # #1233: a link for every PR (the registry's repo when the cache has no url)
+        self.assertEqual(b["prs"], [{"n": 7, "why": "review", "title": "Make the board calm", "url": U + "/pull/7", "project": "infra"}])   # #1233: a link for every PR (the registry's repo when the cache has no url)
     def test_queue_from_queue_json_and_cache(self):
         issue = lambda n, t, *labels: {"number": n, "title": t, "labels": [{"name": l} for l in labels]}
         gh = {"ts": NOW, "open_complete": True, "open": [issue(1, "One", "P2", "bug"), issue(2, "Two", "P1"), issue(3, "Three"), issue(4, "Four", "P3"), issue(5, "Five", "P1"), issue(6, "Six")]}
@@ -1603,6 +1603,12 @@ class Snapshot3397(unittest.TestCase):
         d = self.ok_fixture(); put_deploy(d, 300)
         with mock.patch("subprocess.run", side_effect=AssertionError("gh called")), mock.patch("subprocess.Popen", side_effect=AssertionError("gh called")):
             self.assertEqual(B.build(d, NOW)["deploy"]["sha"], SHA[:7])
+
+    def test_4015_balance_has_one_assignment_per_line(self):
+        import inspect
+        src = inspect.getsource(B._balance).splitlines()
+        multi = [l.strip() for l in src if re.match(r"\s+\w+, \w+ = \w+\(.*\), \w+\(", l)]
+        self.assertEqual(multi, [], "split dense multi-assignment lines in _balance for readability")
 
 class Areas3957(unittest.TestCase):
     """#3957: the per-tag rows in board.json and the memory of closed issues beside it."""

@@ -760,10 +760,13 @@ class Net:
     def __init__(self): self.calls, self.rows = [], []
     def __call__(self, method, url, key, body=None):
         self.calls.append((method, url.split("test")[1], key, body)); return 200, ({"questions": self.rows} if method == "GET" else {"ok": True})
+# #3734 a made-up registry (never the live projects.toml): the main repo's question carries the registry's default project
+_reg = tmp / "projects977.toml"; _reg.write_text('default = "dflt-proj"\n[project.dflt-proj]\nrepo = "a/b"\nkind = "infra"\npaths = ["tools/"]\n', encoding="utf-8")
+os.environ["PROJECTS_TOML"] = str(_reg)
 net = Net(); CM.http = net
 assert CM.tick(now=1000, answers=False) is False
 pq = [c[3] for c in net.calls if c[1] == "/api/console/question"]
-assert sorted((p["repo"], p["project"], p["key"]) for p in pq) == sorted([(MAIN, "oren", mkey), (LEARN, "learn", "123456789abc")]), pq
+assert sorted((p["repo"], p["project"], p["key"]) for p in pq) == sorted([(MAIN, "dflt-proj", mkey), (LEARN, "learn", "123456789abc")]), pq   # #3734: a question of the main repo carries the registry project of its issue (the default project here), not the console name
 # an answer row of LEARN for an open LEARN question -> qwin.answer(..., repo=LEARN) once; a row of an unconfigured repo or a closed question -> nothing
 got = []; CM.QW.answer = lambda k, t, **kw: got.append((k, t, kw)) or {}
 net.rows = [{"repo": LEARN, "key": "123456789abc", "answer": "ירוק", "via": "chat-card"}, {"repo": "x/other", "key": mkey, "answer": "כן", "via": "console"},

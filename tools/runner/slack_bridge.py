@@ -673,7 +673,9 @@ class Bridge:
                 if self.approvals is None or self.approvals.find(str(item.get("key") or "")) is None: return "dropped"      # a console answer to a card with no dot approval: nothing to tap, nothing audited
                 return "queued" if self.approvals.owner_tap(str(item.get("key") or ""), str(item.get("via") or ""), item.get("answer") if isinstance(item.get("answer"), str) else None) else "dropped"
             if op == "approval_close":                                          # #2087 closing a question revokes its one-time code
-                return "queued" if self.approvals is not None and self.approvals.close(str(item.get("key") or "")) else "dropped"
+                k = str(item.get("key") or ""); a = self.approvals is not None and self.approvals.close(k)
+                b = self.factory is not None and self.factory.close_ack(k)      # #3518 the push's ack closes too, with or without an approval record: no repost, no DOT NO ACK
+                return "queued" if a or b else "dropped"
             if op == "t2":                                                     # #1867 a T2 action waits for the owner's reaction on THIS message; the bridge runs nothing
                 if self.tiers is None or not self.post: return "refused"
                 r = self.tiers.request(self.owner_id, str(item.get("action") or ""))

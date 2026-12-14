@@ -127,7 +127,12 @@ def tick(scripts=None, allow=None, home=None, todo=None, now=None, gate=None):
     return out
 
 def _todo(title):
-    r = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--issue", str(ISSUE), "--title", title, "--steps", "Open the issue|Run the script by hand"], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=R.no_window())
+    steps = "Open the issue"
+    m = re.search(r"owner script ([\w-]+\.py)", title)
+    if m:      # #3972: ONE ready command
+        sys.path.insert(0, str(HERE.parent)); import owner_run as OR
+        steps = "להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(m[1])
+    r = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--issue", str(ISSUE), "--title", title, "--steps", steps], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=R.no_window())
     if r.returncode != 0: print("owner_apply: could not file the owner to-do item: " + (r.stderr or r.stdout).strip()[:200], file=sys.stderr)
     return r.returncode == 0
 
