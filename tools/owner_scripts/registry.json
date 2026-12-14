@@ -486,6 +486,14 @@
    "reason": "settings",
    "added": "2026-12-13T21:29:00Z",
    "note": "done: found finished by the executor check of 14 Dec (#4108); its own check re-runs on the owner's PC (--ready marks it done there)"
+  },
+  {
+   "id": "4112",
+   "file": "4112_wording_gate_rule.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-14T20:00:00Z"
   }
  ]
 }
