@@ -47,29 +47,25 @@ assert run["at"]["start"] == T0 + 5 * M, "a step's first time is kept"
 assert C.late(run, T0 + 59 * M) is None and C.late(run, T0 + 61 * M) == ("close", 20)
 assert dict(C.STEPS) == {"start": 10, "pr": 30, "review": 20, "merge": 20, "close": 20}
 
-# ---------- #4128: waiting for a free lane is not a broken 'start' ----------
-assert C.lanes_full(1, 1) is True, "the planned lane is taken by other work"
-assert C.lanes_full(0, 1) is False, "a free lane: a missed start is a real failure and still alarms"
-_busy = lambda c, env=None: (0, '[{"number":5,"labels":[{"name":"in-progress"}]},{"number":6,"labels":["in-progress"]}]')
-_tl = C.R.total_lanes; C.R.total_lanes = lambda: 2
-_cfg = dict(C.R.CFG)
-C.R.CFG["canary_slot"] = 1
-assert C.lane_wait(_busy, T0) is False, "own slot + governor lanes full: the canary never waits, a late start alarms"
-C.R.CFG["canary_slot"] = 0
-assert C.lane_wait(_busy, T0) is True, "no own slot + all lanes busy: the canary waits"
-C.R.total_lanes = lambda: 3
-assert C.lane_wait(_busy, T0) is False, "a lane is free"
-C.R.total_lanes = _tl; C.R.CFG.clear(); C.R.CFG.update(_cfg)
+
+# ---------- #4128: refused GitHub reads never make the 'start' step look broken ----------
+_ref = lambda c, env=None: (1, "pr list, no answer (2247)")
 _r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
-_st = {"run": _r}
 _log = []
-C._check(lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]"),
-         _st, T0 + 25 * M, lambda t: _log.append(t), lambda m: None, stopped=lambda: False, waiting=lambda run, now: True)
-assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _log, "waiting for a lane holds the start clock, no alarm"
-_r2 = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
-C._check(lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]"),
-         {"run": _r2}, T0 + 25 * M, lambda t: _log.append(t), lambda m: None, stopped=lambda: False, waiting=lambda run, now: False)
-assert _log and "start" in _log[0], "a free lane and still no start: alarm"
+C._check(_ref, {"run": _r}, T0 + 25 * M, lambda t: _log.append(t), lambda m: _log.append(m), stopped=lambda: False)
+assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _r["alarmed"], "issue read refused: the start clock waits, no alarm"
+assert any("refused" in x for x in _log), "and it says GitHub reads were refused"
+def _half(c, env=None):   # the issue reads fine, the PR list is refused
+    if c[:3] == ["gh", "issue", "view"]: return 0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}'
+    return 1, "pr list, no answer (2247)"
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+_log = []
+C._check(_half, {"run": _r}, T0 + 25 * M, lambda t: _log.append(t), lambda m: _log.append(m), stopped=lambda: False)
+assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _r["alarmed"], "PR list refused: the start clock waits, no alarm"
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+_ok = lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]")
+C._check(_ok, {"run": _r}, T0 + 25 * M, lambda t: None, lambda m: None, stopped=lambda: False)
+assert "held" not in _r and C.late(_r, T0 + 25 * M) == ("start", 10), "reads answered and still no start: a real failure still alarms"
 
 # ---------- fake GitHub ----------
 import restfake
