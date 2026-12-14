@@ -10,6 +10,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
   fam-switch-on (#2785: the marker file fam_switch_on in the private folder exists)
+  dot-do-on (#3321: the private switch dot/relay_owner_order of the Dot DO route is on; read through dot_do.switch)
   console-login (#3732: the console's own site answers its sign-in start with a redirect to Google = the Google login is set up; asked with no key, no login)
   console-own-site (#3730: console.json points to the console's own site AND >= 1 phone has notifications on there; a count, never a key)
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
@@ -206,6 +207,9 @@ def run_check(check, repo, ctx):
             return int(d.get("n") or 0) >= 1 if code == 200 and isinstance(d, dict) else None
         if name == "fam-switch-on":  # #2785: the marker file that 2785_fam_switch.py writes (and removes on --off) exists
             return (Path(__import__("playlog").HOME) / "fam_switch_on").is_file()
+        if name == "dot-do-on":  # #3321: the Dot DO switch in the private folder is on (read by dot_do.switch; unreadable or anything unexpected = off; no value is shown)
+            import dot_do
+            return dot_do.switch()[0]
         if name == "cf-read-token":  # #2635: the file the owner script saves holds something that looks like a token (the value is never read out)
             import re as _re
             try: v = (Path(__import__("playlog").HOME) / "cf_read.token").read_text(encoding="utf-8").strip()

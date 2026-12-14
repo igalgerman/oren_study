@@ -140,6 +140,16 @@ assert T.run_check("cf-read-token", "o/a", ctx()) is False, "no file: missing"
 (_cf / "cf_read.token").write_text("junk"); assert T.run_check("cf-read-token", "o/a", ctx()) is False, "not a token shape"
 (_cf / "cf_read.token").write_text("FAKETOKEN_" + "x" * 30 + "\n"); assert T.run_check("cf-read-token", "o/a", ctx()) is True
 _PL.HOME = _PL_home
+# #3321: dot-do-on = the Dot DO switch file in the private folder (OREN_HOME) says on; missing or anything unexpected = still open
+_dh = Path(tempfile.mkdtemp(prefix="dotdo-")); _old_oh = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_dh)
+try:
+    assert T.run_check("dot-do-on", "o/a", ctx()) is False, "no switch file: off"
+    (_dh / "dot").mkdir(); (_dh / "dot" / "relay_owner_order").write_text('{"on": false, "daily_cap": 3}'); assert T.run_check("dot-do-on", "o/a", ctx()) is False
+    (_dh / "dot" / "relay_owner_order").write_text('{"on": true, "daily_cap": 3}'); assert T.run_check("dot-do-on", "o/a", ctx()) is True
+    (_dh / "dot" / "relay_owner_order").write_text("junk"); assert T.run_check("dot-do-on", "o/a", ctx()) is False
+finally:
+    os.environ.pop("OREN_HOME", None) if _old_oh is None else os.environ.__setitem__("OREN_HOME", _old_oh)
+_i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open
