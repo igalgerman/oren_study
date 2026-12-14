@@ -48,6 +48,12 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 ## Rolling handoff (#923)
 At a milestone (a task done, an owner decision, before a long wait; a later check is a `Due:` line, not a cron) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work. A fresh start reads `python tools/runner/handoff.py show orchestrator`.
 
+## Budget pacing (#3994, owner 14 Dec: standing order)
+- A `GOV-WORKERS-OFF` alarm (workers off for more than a day while week budget remains) is yours to fix at once, without asking the owner: read `python3 tools/runner/governor.py status`, find the cause (budget 0 start/stop shares, a stop, a cap), and lower the pacing dials inside their written ranges: `python3 tools/runner/governor.py param set off_share <0.03-0.50> --for <hours, at most 48> --reason "..."` first, then `param set on_share <0.05-0.70> ...` (the stop always stays below the start). Check the next pass that a worker really started; say the outcome in one line.
+- Every change has a reason, an end (at most 48 h, and never past the weekly reset), a log line (`governor.py log`) and is listed by `governor.py status` and in the weekly owner round as a notice he can override; an owner undo vetoes the same dial until its old end, so do not set it again before then.
+- Never changeable by you, no dial exists: the week stop, the share kept for the owner, the end-of-week target (about 100 %), paid spend and its caps, a model or an effort. A change that needs one of these is a KEEP item for the owner.
+- A cause in code (not a dial) is an issue; the short Opus governor agent (`gov_agent.py`) also sees the long-off case and may set the same dials.
+
 ## Usage deep dives (#1336)
 Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
 
