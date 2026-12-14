@@ -218,4 +218,9 @@ if B.same_day(NOW, NOW + 3600):
     assert z3["lanes"] == 1 and "budget_zero" not in z3, "no new zero the same day after the brake"
 z4 = B.apply(gv(85.0, 100), B.next_day(NOW) + 60, TARGET, False, mem={"since": NOW, "capped": NOW + 3600})
 assert z4["lanes"] == 0, "the next day starts fresh"
+d1 = B.next_day(NOW) + 60
+y = B.apply(gv(85.0, 100), d1, TARGET, False, mem={"since": NOW})
+assert y["lanes"] == 0 and y["budget_zero"]["since"] == d1, "a zero across midnight starts its brake at the new day"
+y2 = B.apply(gv(85.0, 100), d1 + 3600, TARGET, True, mem={"since": y["budget_zero"]["since"]})
+assert y2["lanes"] == 1 and "budget_zero" not in y2, y2
 print("ok #4035 budget 0 brake of 1 h, floor wins")
