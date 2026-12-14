@@ -25,6 +25,22 @@ His gate on #2025 stays OPEN after his first answer, so an open gate is only the
 - Agents run owner scripts themselves wherever the hard stops allow: once the script is on main the orchestrator runs `python tools/runner/script_gate.py run tools/owner_scripts/<name>.py <role>` (Opus approver first, #2422). A run with no flags that succeeds marks the script done. The 2 h `OWNER-RUN-PENDING` alarm is the backstop. A new script is registered `kind: agent` unless a hard stop keeps it his.
 - His stays only what a hard stop keeps (a secret, money, privacy, irreversible delete, force push, settings or CLAUDE.md) or what the gate refuses. He gets ONE ready command, never manual steps: `python tools/owner_run.py --cmd <id>` prints it and copies it to his clipboard (it refuses a script the agents run). To-do cards carry the same command (`owner_run.py --only <id>`: check first, one backup folder, undo).
 - The hard stops and the gate's rules are unchanged.
+- `--ready` (#4113): his "check all, run the ready ones one by one" command: `python <repo>/tools/owner_run.py --ready`. It checks every pending script (a failed check only skips that script), skips held (registry status `blocked`, the note says what holds it: the script is refused in every mode and when run directly), already-done and failed-check ones with the reason, asks one y/N per ready script that says what it changes, stops at a failed apply, and ends with ONE table (script, result, what he still copies or does, undo) that is also saved outside the repo (path printed). A secret value is shown on screen only: the saved table never holds it. It needs a terminal, so agents cannot run it. A pending script whose own check says "Already done" is marked done by itself. Tests: `tools/test_owner_run_ready.py`.
 
 ## A step left after a merge (#1667)
 A merged PR whose issue leaves a step only the owner can do needs one line `OWNER-ACTION: <step in plain words>` (optional `OWNER-SCRIPT: <path>`) in the PR body, the issue body or a comment, or the label `owner-action`. The watchdog (`tools/runner/owner_action.py`) turns it into ONE card in the owner to-do list plus one notice (key per issue, so no duplicates). No marker = no card.
+
+## Wording-only instruction edits (#4112)
+One narrow class an agent may run: `tools/runner/wording_gate.py run <script> <who> <issue>` (script prints its diff with `--diff`). Needs BOTH: an independent Opus approval of that exact diff, and the owner's chat yes carrying the diff code (first 8 chars of its sha256; the gate answer `yes <code>`). A changed diff needs both again. Refused as owner-only (in doubt = refused): files other than instruction files, over 20 changed lines, any changed line about permissions, settings, keys/secrets, money/limits, the kid's privacy, deletes, force pushes, approvals or who may approve, and any change of meaning words or numbers (never/not/only/all/may/3...). `script_gate.py` itself is unchanged: it still refuses a script that names CLAUDE.md. The rule text is applied by the owner script `4112_wording_gate_rule.py` (owner runs it; until then nothing changes).
+
+Pending instruction-file scripts, classified (none is run by #4112; all stay owner-only until the owner runs them):
+| script | class | reason |
+|---|---|---|
+| 2422 script_gate_rule | not wording | changes who may run scripts / who approves (and edits the user file outside the repo) |
+| 2425 claude_privacy_wording | not wording | privacy section |
+| 3290 claude_privacy_not_merge_reason | not wording | privacy and the owner's merge OK (approvals) |
+| 3295 owner_load | not wording | changes the owner merge-OK rule (approvals) |
+| 3596 merge_system_keep | not wording | changes which gate loosening is owner-only |
+| 3972 owner_scripts_rule | not wording | changes who runs owner scripts; its rule is already in CLAUDE.md on main (stale entry, see #4108) |
+| 2885 wake_rule_text | not wording | adds a new rule section (wake policy) to FLOW.md and role files: a new rule is not a rewording |
+| talk_rule | not wording | adds a new rule line, also in files outside the repo (JARVES copies) |

@@ -2,7 +2,8 @@
 Sums the usage of every assistant message (one count per message id) of THIS session's transcript (CLAUDE_CODE_SESSION_ID, found under
 ~/.claude/projects) plus the transcripts of its sub-agents (<session>/subagents/*.jsonl). Without a session id it takes the newest main transcript
 (never a sub-agent file). Zeros when nothing is found.
-Usage: python3 run_tokens.py [transcript.jsonl]"""
+Usage: python3 run_tokens.py [transcript.jsonl]
+       python3 run_tokens.py --codex <rollout.jsonl>   (#4086: a Codex run: the same line from its rollout file under ~/.codex/sessions, via run_facts.codex_run; unknown = zeros like a missing transcript)"""
 import json, os, sys
 from pathlib import Path
 
@@ -41,5 +42,10 @@ def line(path=None, root=None, sid=None):
     t = sum_usage(*files)
     return f"TOKENS: input={t['input']} output={t['output']} cache_read={t['cache_read']}"
 
+def codex_line(rollout):
+    import run_facts
+    r = run_facts.codex_run(rollout)
+    return "TOKENS: " + " ".join(f"{k}={r[k] or 0}" for k in ("input", "output", "cache_read"))
+
 if __name__ == "__main__":
-    print(line(sys.argv[1] if len(sys.argv) > 1 else None))
+    print(codex_line(sys.argv[2]) if sys.argv[1:2] == ["--codex"] and len(sys.argv) > 2 else line(sys.argv[1] if len(sys.argv) > 1 else None))

@@ -395,9 +395,11 @@ class FakeNet2:
     posts = lambda self, path: [c for c in self.calls if c[0] == "POST" and c[1] == path]
 net2 = FakeNet2(); CM.http = net2; CM.STATE = tmp / "cm971.json"; CM.CONF.write_text(json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk"}))
 key, t0 = scenario(); QW.chat_answer(key, "כן", "Zorvak אמר כן")
-opened[0]["text"] = "Zorvak רוצה? 1) כן 2) לא"; net2.calls.clear(); assert CM.tick(now=t0 + 110, answers=True) is False
+opened[0]["text"] = "Zorvak רוצה? 1) כן 2) לא"; net2.calls.clear(); _ae, OQ.answered_elsewhere = OQ.answered_elsewhere, lambda k: False   # #4083: an answered card is not mirrored; this part is about the scrubbed text of a card that is
+assert CM.tick(now=t0 + 110, answers=True) is False
 assert not net2.posts("/api/console/pending") and not [c for c in net2.calls if "/pending" in c[1]], net2.calls
 assert "Zorvak" not in json.dumps(net2.posts("/api/console/question")[0][3], ensure_ascii=False)         # the question text is scrubbed
+OQ.answered_elsewhere = _ae
 # the push is refused without a names list (#876): nothing is sent, the tick fails
 net2.prows = []; del os.environ["PRIVATE_NAMES"]; net2.calls.clear(); CM.STATE = tmp / "cm971e.json"
 assert CM.tick(now=t0 + 200, answers=True) is True and not [c for c in net2.calls if c[0] == "POST"], net2.calls

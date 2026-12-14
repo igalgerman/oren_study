@@ -167,7 +167,7 @@ def state_line(nums, allowed, extra=0, ready=None):
     """#3643: `ready` = the startable count (ready_nums with a ready_hold split), the same number the lane line and the lanes alarm use; None = not shown."""
     return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
 
-def factor(gv, n_ready, poller_ok, paused=""):
+def factor(gv, n_ready, poller_ok, paused="", blocker=""):
     """Pure: the plain limiting factor. Order: poller down, no ready work, cloud starts paused (#3334: the E kind of the scoreboard), CI gate, day limit, governor."""
     if not poller_ok: return "poller down"
     if not n_ready: return "no ready work"
@@ -176,7 +176,7 @@ def factor(gv, n_ready, poller_ok, paused=""):
     if cg.get("reason") and "CI gate" in str((gv or {}).get("why")): return "CI gate: " + str(cg["reason"])      # only when the gate really lowered the lanes (ci_gate.apply writes it on every pass)
     a = (gv or {}).get("auto") or {}
     if isinstance(a, dict) and a.get("room", 1) is not None and a.get("room", 1) <= 0: return "day limit used"
-    return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120]
+    return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120] + (f"; runner pass: {blocker}" if blocker else "")      # #4098: the under-use alarm names the pass's own blocker
 
 def check(st, n, m, n_ready, why, now, extra=0):
     """Pure: -> (event or None, state). event = {"kind": under|over|clear, "text"}. under: N<M with ready work for UNDER_S; over: N>M at once."""
@@ -269,7 +269,9 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         import budget_zero as _bz; ex = max(ex, _bz.extra_running(len(nums), _bz.held(gv, now)))      # #3501: a budget 0 lets the runs already going finish: no over-cap warning
         try: pz = paused() if paused else ""
         except Exception: pz = ""
-        why = factor(gv, rd, True, pz)
+        try: import reason as _rs; bl = _rs.alarm_why(runs, "") if len(nums) < m and rd else ""      # #4098: the saved reason of the last pass that started nothing
+        except Exception: bl = ""
+        why = factor(gv, rd, True, pz, bl)
         loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"})
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)
