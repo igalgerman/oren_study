@@ -14,7 +14,6 @@ import re
 import slack_bridge as B
 
 WAIT_S, KEEP, IDEA_S = 10 * 60, 300, 60 * 60
-REPORT_MAX, REPORT_AGE_S = 10, 24 * 3600      # #3203 the INBOX IDEAS message stays short (FLOW #2356)
 ISSUE_RE, REASON_RE = re.compile(r"#(\d{1,6})\b"), re.compile(r"NO ISSUE:\s*(\S.*)", re.I | re.S)
 # lines another module owns (their own audit and state): not free text. ROY NEED/RESULT are NOT here: when nothing took them (unknown id) their content still reaches the inspector.
 OWNED = re.compile(r"(ROY (ACK|NACK|APPROVE|CONFIRM|CODE|STATUS|REQUEST)|FACTORY (OK|NO|ACK|INFO|ETA|BLOCKED))\b")
@@ -84,22 +83,17 @@ class DotInbox:
     def report(self):
         """#3203 the inbox report: one line per relayed idea, issue ID or reason (or open); channel and ts only, never the text."""
         return [f"idea {r['channel']} {r['ts']}: {r.get('filed') or 'NOT FILED yet'}" for r in self.items.values() if r.get("idea")]
-    def _status(self, r): return r.get("filed") or "NOT FILED yet"
-    def report_text(self):
-        """#3203 the inbox report text sent to the inspector, short (FLOW #2356): only the lines that need attention, never the full list. A line goes out when it is new
-        (a new idea, or an idea filed since the last report); open ideas of the last 24 h ride along; at most REPORT_MAX lines + `+N more`. -> (text, records shown); (None, []) when nothing changed."""
-        now, ideas = self.br.clock(), [r for r in self.items.values() if r.get("idea")]
-        new = [r for r in ideas if r.get("reported") != self._status(r)]
-        if not new: return None, []
-        rest = [r for r in ideas if r not in new and not r.get("filed") and now - r["at"] <= REPORT_AGE_S]
-        show = (new + rest)[:REPORT_MAX]; more = len(new) + len(rest) - len(show)
-        lines = [f"idea {r['channel']} {r['ts']}: {self._status(r)}" for r in show] + ([f"+{more} more"] if more else [])
-        return "INBOX IDEAS (#3203, new or changed, and open ideas of the last 24 h: issue ID or reason):\n" + "\n".join(lines), show
     def _report_tick(self):
-        txt, show = self.report_text()
-        if txt and self.br.send("inspector", txt) == 0:      # only when a line is new or changed; a line already reported as filed is never sent again
-            for r in show: r["reported"] = self._status(r)
-            self.br.save()
+        """#4159 the periodic INBOX IDEAS list is NOT sent to the inspector any more (owner, 14 Dec). It is a fixed-form status list, never a message that asks for anything
+        (the real alarm, `_idea_tick`, stays). Fail open and never silent: every line that would have gone out is logged (channel, ts, status; never the text) and `resend()` sends it on demand."""
+        for r in self.items.values():
+            if r.get("idea") and r.get("reported") != (r.get("filed") or "NOT FILED yet"):
+                r["reported"] = r.get("filed") or "NOT FILED yet"
+                self.br.outlog(f"drop inbox-ideas-list idea {r['channel']} {r['ts']}: {r['reported']} (#4159, resend: DotInbox.resend)"); self.br.save()
+    def resend(self):
+        """#4159 send the whole idea list (report()) to the inspector now, the way the periodic list used to. -> rc."""
+        lines = self.report()
+        return self.br.send("inspector", "INBOX IDEAS (#4159, on demand):\n" + "\n".join(lines)) if lines else 0
     def _idea_tick(self, now):
         late = [r for r in self.items.values() if r.get("idea") and not r.get("filed") and not r.get("idea_alarmed") and now - r["at"] > IDEA_S]
         if not late: return

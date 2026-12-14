@@ -189,7 +189,28 @@ def order_after_needs(items):
     for e in items: add(e)
     return out
 
+def verdict_block(passed, failed, notrun, colour=False, stopped=True):
+    """#4140: the verdict block every run ends with. passed = [id]; failed = [(id, reason, next command)]; notrun = [(id, why)] (held, skipped, not reached). Words always, colour only if asked."""
+    g, r, y, z = ("\033[32m", "\033[31m", "\033[33m", "\033[0m") if colour else ("", "", "", "")
+    if failed:
+        n, k = len(notrun), len(failed)
+        head = f"{r}FAILED - stopped at {failed[0][0]}, {n} script{'' if n == 1 else 's'} not reached{z}" if stopped else f"{r}FAILED - {k} script{'' if k == 1 else 's'} failed{z}"
+    elif passed: head = f"{g}ALL PASSED{z}"
+    else: head = f"{y}NOTHING RAN{z}"
+    ids = lambda xs: ", ".join(xs) or "none"
+    out = [head, f"  {g}PASSED ({len(passed)}): {ids(passed)}{z}", f"  {r}FAILED ({len(failed)}): {ids([f[0] for f in failed])}{z}", f"  {y}NOT RUN ({len(notrun)}): {ids([n[0] for n in notrun])}{z}"]
+    for sid, why, cmd in failed: out += [f"  {r}{sid}: {why}{z}", f"      next: {cmd}"]
+    return "\n".join(out)
+
+def use_colour(): return sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+
 def main(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script, only=None):
+    """#4140: _main plus the verdict block as the LAST lines of the run (also on a refused or empty run)."""
+    rep = {"passed": [], "failed": [], "notrun": []}
+    rc = _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep)
+    print(verdict_block(rep["passed"], rep["failed"], rep["notrun"], use_colour())); return rc
+
+def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep):
     """-> 0 done / nothing pending / checks ok (dry run), 1 nothing changed (a reason is printed), 2 stopped half-way (what was applied + the undo are printed)."""
     root = Path(root or HERE.parent); sd = Path(scripts_dir or SCRIPTS); home = Path(home or Path.home()); bak = home_dir(home, backup_root)
     reg = load_registry(registry or (sd / "registry.json"))
@@ -200,25 +221,31 @@ def main(check=False, root=None, scripts_dir=None, registry=None, home=None, bac
     if only:      # #3972: one script, plus the still pending scripts it needs
         e = next((x for x in reg if only in (x["id"], x["file"])), None)
         if not e: print(f"No owner script '{only}' in the registry. Nothing changed."); return 1
-        if held(e): print(f"{held_text(e)}. Refused. Nothing changed."); return 1
-        if e["status"] != "pending": print(f"{e['id']} is {e['status']}: nothing to run. Nothing changed."); return 0 if e["status"] == "done" else 1
+        if held(e): print(f"{held_text(e)}. Refused. Nothing changed."); rep["notrun"].append((e["id"], "held")); return 1
+        if e["status"] != "pending":
+            print(f"{e['id']} is {e['status']}: nothing to run. Nothing changed."); rep["notrun"].append((e["id"], e["status"]))
+            return 0 if e["status"] == "done" else 1
         by = {x["id"]: x for x in pend}; want = [e["id"]]
         while by[want[-1]].get("needs") in by and by[want[-1]]["needs"] not in want: want.append(by[want[-1]]["needs"])
         pend = [x for x in pend if x["id"] in want]; blocked = []
+    rep["notrun"] += [(e["id"], "held") for e in blocked]
     if blocked: print("Held, refused (never checked or run): " + ", ".join(f"{e['id']} ({e.get('note') or 'no reason written'})" for e in blocked))
     if not pend: print("Nothing pending. Nothing to run."); return 0
     rows, failed, finished = [], False, []
+    cmd_for = lambda sid: one_command(sid, registry=registry or (sd / "registry.json"))
     for e in pend:
         rc, out = run(sd / e["file"], ["--check"], root)
         ok = rc == 0; failed |= not ok
+        if not ok: rep["failed"].append((e["id"], f"check failed (exit {rc}): " + redact((out.strip().splitlines() or ["no output"])[-1])[:140], cmd_for(e["id"])))
         if ok and is_done_output(out): finished.append(e)       # #4108: its own done check passes: it leaves the pending list by itself
         last = (out.strip().splitlines() or [""])[-1][:80]
         rows.append((e["id"], e.get("kind", "agent") + (" secret" if e.get("secret") else ""), ("ok  " if ok else f"FAIL (exit {rc}) ") + last))
     print("Step 1: checks (nothing is changed)")
     for i, k, r in rows: print(f"  {i.ljust(6)} {k.ljust(18)} {r}")
-    if failed: print("A check failed. Nothing changed."); return 1
-    if check: print("All checks ok. Nothing changed."); return 0
-    for e in finished: mark_done(bak, e["id"]); print(f"{e['id']}: already done (its own check says so): marked done, not run.")
+    if failed:
+        print("A check failed. Nothing changed."); rep["notrun"] += [(e["id"], "not run: a check failed") for e in pend if e["id"] not in {f[0] for f in rep["failed"]}]; return 1
+    if check: print("All checks ok. Nothing changed."); rep["notrun"] += [(e["id"], "dry run") for e in pend]; return 0
+    for e in finished: rep["passed"].append(e["id"]); mark_done(bak, e["id"]); print(f"{e['id']}: already done (its own check says so): marked done, not run.")
     pend = [e for e in pend if e not in finished]
     if not pend: print("Nothing left to run."); return 0
     pend_ids = {e["id"] for e in pend}
@@ -227,7 +254,8 @@ def main(check=False, root=None, scripts_dir=None, registry=None, home=None, bac
     own = [e for e in pend if not e.get("secret") and (own_step(e) or dep(e))]          # #2996: delete, privacy, gate-refused, waits-for-something: never in the batch yes
     batch = [e for e in pend if not e.get("secret") and not own_step(e) and not dep(e)]
     rest = order_after_needs(own + secret)                                              # #3021: own steps, then secret ones, but a script always after the one it needs
-    if batch and ask("Step 2: apply " + ", ".join(e["id"] for e in batch) + " in this order. Apply? [y/N] ").strip().lower() != "y": print("Not applied. Nothing changed."); return 1
+    if batch and ask("Step 2: apply " + ", ".join(e["id"] for e in batch) + " in this order. Apply? [y/N] ").strip().lower() != "y":
+        print("Not applied. Nothing changed."); rep["notrun"] += [(e["id"], "you answered no") for e in pend]; return 1
     folder = bak / f"owner-run-{time.strftime('%Y%m%d-%H%M%S')}"
     items = snapshot(folder, files_to_save(root, home))
     manifest = {"files": items, "applied": []}; manifest_ids = set(); done_before = {e["id"] for e in reg if e["status"] == "done"}
@@ -239,21 +267,23 @@ def main(check=False, root=None, scripts_dir=None, registry=None, home=None, bac
         rc, out = run(sd / e["file"], [], root, env, interactive) if interactive else run(sd / e["file"], [], root, env)
         print(f"--- {e['file']} (exit {rc})" + (f"\n{out.rstrip()}" if out else ""))
         if rc != 0:
-            print(f"STOPPED at {e['file']}. Applied before it: {', '.join(manifest['applied']) or 'nothing'}. Undo all: {undo}"); return False
-        manifest["applied"].append(e["file"]); manifest_ids.add(e["id"]); manifest.setdefault("undo", {})[e["file"]] = undo_lines(out)
+            print(f"STOPPED at {e['file']}. Applied before it: {', '.join(manifest['applied']) or 'nothing'}. Undo all: {undo}")
+            rep["failed"].append((e["id"], f"exit {rc}: " + (redact((out.strip().splitlines() or ["no output"])[-1])[:140] if not e.get("secret") else "see the screen above"), cmd_for(e["id"]))); return False
+        rep["passed"].append(e["id"]); manifest["applied"].append(e["file"]); manifest_ids.add(e["id"]); manifest.setdefault("undo", {})[e["file"]] = undo_lines(out)
         (folder / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8"); mark_done(bak, e["id"]); return True
+    def unreached(): rep["notrun"] += [(e["id"], "not reached") for e in pend if e["id"] not in rep["passed"] and e["id"] not in {f[0] for f in rep["failed"]} and e["id"] not in {n[0] for n in rep["notrun"]}]
     for e in batch:
-        if not apply(e, False): return 2
+        if not apply(e, False): unreached(); return 2
     for e in rest:
         n = e.get("needs")
         if n and n not in manifest_ids and n not in done_before:    # #3021: the script it needs was not applied: do not even ask, say why
-            print(f"Skipped {e['id']} (still pending): it needs {n} first, and {n} was not applied in this run."); continue
+            print(f"Skipped {e['id']} (still pending): it needs {n} first, and {n} was not applied in this run."); rep["notrun"].append((e["id"], f"needs {n}")); continue
         if e.get("secret"):     # each secret script is its own step: its own question, you type the secret into it, it is never in the batch
             q = f"Secret step {e['id']} ({e['file']}): it asks you for a secret. Run it now? [y/N] "
         else:                   # #2996: each one its own y/N that says in plain words what it does
             q = f"Own step {e['id']} ({e['file']}): " + (f"it needs {n} first (done). " if n else "") + f"{own_why(e)} Run it now? [y/N] "
-        if ask(q).strip().lower() != "y": print(f"Skipped {e['id']} (still pending)."); continue
-        if not apply(e, bool(e.get("secret"))): return 2
+        if ask(q).strip().lower() != "y": print(f"Skipped {e['id']} (still pending)."); rep["notrun"].append((e["id"], "you answered no")); continue
+        if not apply(e, bool(e.get("secret"))): unreached(); return 2
     print(f"Done: {len(manifest['applied'])} scripts applied. Undo all: {undo}"); return 0
 
 def todo_lines(out):
@@ -278,7 +308,7 @@ def ready(check=False, root=None, scripts_dir=None, registry=None, home=None, ba
     root = Path(root or HERE.parent); sd = Path(scripts_dir or SCRIPTS); home = Path(home or Path.home()); bak = home_dir(home, backup_root)
     reg = load_registry(registry or (sd / "registry.json"))
     bad = problems(reg, sd)
-    if bad: print("The registry is wrong. Nothing changed."); [print("  " + b) for b in bad]; return 1
+    if bad: print("The registry is wrong. Nothing changed."); [print("  " + b) for b in bad]; print(verdict_block([], [], [], use_colour())); return 1
     reg = effective(reg, read_state(bak), read_refused(bak))
     cmd_for = lambda sid: one_command(sid, registry=registry or (sd / "registry.json"), cfg=cfg)
     result = {}      # id -> (word, why)   word: ran / skipped / failed / left
@@ -304,7 +334,10 @@ def ready(check=False, root=None, scripts_dir=None, registry=None, home=None, ba
     for e in pend:
         w, why = result.get(e["id"], ("ready", "ok"))
         print(f"  {e['id'].ljust(6)} {w.upper().ljust(8)} {why if w != 'ready' else what_it_changes(outs[e['id']])}")
-    if check: print("Checks done. Nothing changed."); return 0
+    if check:
+        print("Checks done. Nothing changed.")
+        vf = [(e["id"], result[e["id"]][1], cmd_for(e["id"])) for e in pend if result.get(e["id"], ("",""))[1].startswith("check failed")]
+        print(verdict_block([], vf, [(sid, w[1]) for sid, w in result.items() if sid not in {f[0] for f in vf}] + [(e["id"], "dry run") for e in ready_list], use_colour(), stopped=False)); return 0
     ready_list = order_after_needs(ready_list)
     folder = manifest = None; applied_ids, undo_of, todo_of, stopped = [], {}, {}, False
     undo_all = lambda: _py.cmd(f"tools/owner_run.py --undo {folder}")
@@ -353,10 +386,15 @@ def ready(check=False, root=None, scripts_dir=None, registry=None, home=None, ba
     print("  failed: " + (", ".join(group("failed")) or "none"))
     print("  left: " + (", ".join(group("left") + [s_ for s_ in group("skipped") if not result[s_][1].startswith(("already",))]) or "none"))
     tab = redact(table(rows)); print(tab)
+    isfail = lambda sid: result[sid][0] == "failed" or result[sid][1].startswith("check failed")      # #4140: a failed check is a failure too
+    vp, vf = group("ran"), [(sid, result[sid][1], cmd_for(sid)) for sid in order if isfail(sid)]
+    vn = [(sid, result[sid][1]) for sid in order if sid not in vp and not isfail(sid)]
+    plain = redact(verdict_block(vp, vf, vn, stopped=stopped))
     try:
         bak.mkdir(parents=True, exist_ok=True); sp = bak / f"owner-summary-{time.strftime('%Y%m%d-%H%M%S')}.txt"
-        sp.write_text(tab + "\n", encoding="utf-8"); print(f"The same table is saved in {sp} (outside the repo; it never holds a secret value).")
+        sp.write_text(plain + "\n\n" + tab + "\n", encoding="utf-8"); print(f"The same table is saved in {sp} (outside the repo; it never holds a secret value).")
     except OSError as ex: print(f"Could not save the table ({ex}); it is above.")
+    print(redact(verdict_block(vp, vf, vn, use_colour(), stopped=stopped)))     # #4140: the LAST lines on screen
     return 2 if stopped else 0
 
 def undo(folder):
