@@ -130,6 +130,11 @@ with tempfile.TemporaryDirectory() as d:
     deps["clear"] = lambda a: None                     # the re-read says it is a live claude: not started twice
     rc.recover(deps)
     assert "inbox" not in [n for n, _ in log["start"]], log["start"]
+    deps, log = mk(d, [sh("inbox", "t:1")], [])
+    deps["clear"] = lambda a: False                    # the tab could not be removed: said so, the start is still tried
+    lines = rc.recover(deps)["lines"]
+    assert any("could not remove the empty shell tab of inbox" in l for l in lines) and not any(l.startswith("removed the empty") for l in lines), lines
+    assert "inbox" in [n for n, _ in log["start"]], log["start"]
 
 # #4042: the install also lets the logon task start on battery power
 assert "DisallowStartIfOnBatteries = $false" in rc.battery_cmd()[-1] and rc.TASK in rc.battery_cmd()[-1]

@@ -287,9 +287,10 @@ def start_tabs(d, lines):
         if not pick_space(sp, s): lines.append(f"space '{s}' not found in Herdr: its windows open in the default space")
     ts = d["terminals"]()
     for name, addr in dead_tabs(ts):      # #4042: a shell tab keeps the role's name but runs nothing: remove it, so it is started below
-        if d["clear"](addr) is None: continue      # it is a live claude after all: left alone, counts as running
-        ts = [t for t in ts if t.get("address") != addr]
-        lines.append(f"removed the empty shell tab of {name}")
+        gone = d["clear"](addr)
+        if gone is None: continue      # it is a live claude after all: left alone, counts as running
+        ts = [t for t in ts if t.get("address") != addr]      # not removed: the start is still tried, and its line says FAILED
+        lines.append(f"removed the empty shell tab of {name}" if gone else f"could not remove the empty shell tab of {name} ({addr})")
     live = {t.get("name") for t in ts if t.get("state") == "live"} | live_roles(ts)
     for name in CONTROL:
         if name in live: continue
