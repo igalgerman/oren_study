@@ -585,7 +585,7 @@ def main(argv=None):
             print(f"this item belongs to another repo: write --issue owner/repo#{m[2]}; nothing changed", file=sys.stderr); return 1
         try: OW.set_wait(CM.R.RUNS, key, args.on, int(m[2]) if m else None, args.until, args.unknown, "" if other == CM.R.REPO else other, _issue_of(Ctx()))
         except ValueError as e: print(f"{e}; nothing changed", file=sys.stderr); return 1
-        print("waiting " + key); return 0
+        print("waiting " + key + (f"; no date and no issue to check: it ends by itself after {OW.MAX_LIFE // 86400} days and the item counts and pings again" if args.unknown.strip() else "")); return 0
     if args.cmd == "done":
         items = fetch(c, "open")
         if items is None: print("the console was not read; nothing closed", file=sys.stderr); return 1
