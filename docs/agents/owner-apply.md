@@ -28,3 +28,18 @@ His gate on #2025 stays OPEN after his first answer, so an open gate is only the
 
 ## A step left after a merge (#1667)
 A merged PR whose issue leaves a step only the owner can do needs one line `OWNER-ACTION: <step in plain words>` (optional `OWNER-SCRIPT: <path>`) in the PR body, the issue body or a comment, or the label `owner-action`. The watchdog (`tools/runner/owner_action.py`) turns it into ONE card in the owner to-do list plus one notice (key per issue, so no duplicates). No marker = no card.
+
+## Wording-only instruction edits (#4112)
+One narrow class an agent may run: `tools/runner/wording_gate.py run <script> <who> <issue>` (script prints its diff with `--diff`). Needs BOTH: an independent Opus approval of that exact diff, and the owner's chat yes carrying the diff code (first 8 chars of its sha256; the gate answer `yes <code>`). A changed diff needs both again. Refused as owner-only (in doubt = refused): files other than instruction files, over 20 changed lines, any changed line about permissions, settings, keys/secrets, money/limits, the kid's privacy, deletes, force pushes, approvals or who may approve, and any change of meaning words or numbers (never/not/only/all/may/3...). `script_gate.py` itself is unchanged: it still refuses a script that names CLAUDE.md. The rule text is applied by the owner script `4112_wording_gate_rule.py` (owner runs it; until then nothing changes).
+
+Pending instruction-file scripts, classified (none is run by #4112; all stay owner-only until the owner runs them):
+| script | class | reason |
+|---|---|---|
+| 2422 script_gate_rule | not wording | changes who may run scripts / who approves (and edits the user file outside the repo) |
+| 2425 claude_privacy_wording | not wording | privacy section |
+| 3290 claude_privacy_not_merge_reason | not wording | privacy and the owner's merge OK (approvals) |
+| 3295 owner_load | not wording | changes the owner merge-OK rule (approvals) |
+| 3596 merge_system_keep | not wording | changes which gate loosening is owner-only |
+| 3972 owner_scripts_rule | not wording | changes who runs owner scripts; its rule is already in CLAUDE.md on main (stale entry, see #4108) |
+| 2885 wake_rule_text | not wording | adds a new rule section (wake policy) to FLOW.md and role files: a new rule is not a rewording |
+| talk_rule | not wording | adds a new rule line, also in files outside the repo (JARVES copies) |
