@@ -2582,7 +2582,7 @@ def mission_tick():
         if not (n and conf): return
         proj = next((k for k, v in OT.projects().items() if ghcache.REPO in v), None)
         if not proj: return
-        it = OT.build(proj, ghcache.REPO, int(n.group(1)), "משימת בעלים: " + text.split(":")[0], ["לפתוח את הכרטיס #" + n.group(1), "להריץ את הסקריפט שבו"], slug=f"mission-{key}-{n.group(1)}")
+        it = OT.build(proj, ghcache.REPO, int(n.group(1)), "משימת בעלים: " + text.split(":")[0], ["לפתוח את הכרטיס #" + n.group(1), "להריץ את הסקריפט שבו"], slug=f"mission-{key}-{n.group(1)}", no_check_why="a stalled topic step: the owner taps done when it is sorted")
         OT.add(conf, it, OT.Ctx(gh=lambda path: (1, None)))
     def eta_text(n):
         issues = {i["number"]: {**i, "state": "OPEN"} for i in c.get("open") or []}

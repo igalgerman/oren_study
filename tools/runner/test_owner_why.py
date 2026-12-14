@@ -91,9 +91,10 @@ assert "why" not in modcache.qs_of([{"text": "ישן", "window": "#6"}])[0], "ol
 
 # ---- 5) to-do items ----
 import owner_todo as T
-it = T.build("infra", "o/r", 7, "לאשר את המפתח", ["שלב"], why="כי צריך מפתח", why_you="סוד שרק אצלו")
+def _B(*a, **k): k.setdefault("no_check_why", "test item"); return T.build(*a, **k)   # #4083
+it = _B("infra", "o/r", 7, "לאשר את המפתח", ["שלב"], why="כי צריך מפתח", why_you="סוד שרק אצלו")
 assert it["why"] == {"why": "כי צריך מפתח", "why_you": "סוד שרק אצלו"}, it
-assert "why" not in T.build("infra", "o/r", 7, "ישן", ["שלב"]), "an old to-do has no fields"
+assert "why" not in _B("infra", "o/r", 7, "ישן", ["שלב"]), "an old to-do has no fields"
 assert OW.lines_he({}) == [OW.NO_REASON] == ["אין סיבה רשומה"] and OW.lines_he(None) == ["אין סיבה רשומה"]
 ls = OW.lines_he(oq); assert ls[0].startswith("למה: ") and ls[1].startswith("למה אצלך: ") and ls[2].startswith("חוסם: 2 משימות") and OW.lines_he({"blocks": {"n": 1}})[0] == "חוסם: משימה אחת" and "#64 Fix the build" in ls[2], ls
 

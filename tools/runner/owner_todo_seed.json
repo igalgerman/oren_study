@@ -22,7 +22,7 @@
    "לסמן Keep my email addresses private",
    "לסמן Block command line pushes that expose my email"
   ],
-  "check": "",
+  "check": "none:a GitHub account setting: nothing here can read it",
   "kind": "step"
  },
  {
@@ -122,7 +122,7 @@
    "לפתוח את ה-Project של הקונסולה",
    "להדביק את הטקסט מה-issue #887 ב-Instructions"
   ],
-  "check": "",
+  "check": "none:text pasted in claude.ai: nothing here can read it",
   "kind": "step"
  },
  {
@@ -245,7 +245,7 @@
    "בטלפון (אפליקציה על מסך הבית): לפתוח את /console ולהקיש על כפתור ההתראות",
    "לוודא שמגיעה התראה על שאלה חדשה, ואז ללחוץ 'עשיתי'"
   ],
-  "check": "",
+  "check": "none:the last step is a test notification on the phone: nothing here can see it",
   "skip_if": "pages-secret:VAPID_PRIVATE_KEY",
   "kind": "step"
  },
@@ -382,7 +382,7 @@
    "להעתיק את הטקסט שבין שני הקווים",
    "להדביק בצ'אט של הדוט ולחכות ל-ROY ACK"
   ],
-  "check": "",
+  "check": "none:pasted in the dot chat once: nothing here can see the chat",
   "kind": "step"
  },
  {
@@ -394,7 +394,7 @@
    "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 1858",
    "בדיקה: בקובץ .claude/settings.local.json יש 15 שורות Bash(python3 tools/runner/...:*); ללחוץ עשיתי"
   ],
-  "check": "",
+  "check": "script-done:1858_allow_rules.py",
   "kind": "step"
  },
  {
@@ -431,7 +431,7 @@
    "להפעיל מחדש את סשני הבקרה",
    "בדיקה: בקובץ .claude/settings.local.json התוסף playwright על false, ומדד I4 מתחת ל-90%; ללחוץ עשיתי"
   ],
-  "check": "",
+  "check": "script-done:1732_playwright_off.py",
   "kind": "step"
  },
  {
@@ -443,7 +443,7 @@
    "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2055",
    "בדיקה: בקובץ ~/.claude/settings.json יש skillOverrides עם הערך off; ללחוץ עשיתי"
   ],
-  "check": "",
+  "check": "script-done:2055_trim_skills.py",
   "kind": "step"
  },
  {
