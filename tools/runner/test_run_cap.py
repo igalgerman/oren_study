@@ -562,3 +562,11 @@ check("LIVE-PROOF" in R4032.worker_prompt(5, "pack", review_text="VERDICT: FIX x
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok: test_run_cap")
+
+# 1b. a PR stacked on another unmerged PR waits for it without a start (#4032 Acceptance 1, "or for another PR")
+starts._write(4120, {"count": 2, "log": []}, RUNS)
+R4032._resume_file(4120, "stacked_on").write_text(json.dumps({"4121": {"pr": 9, "sha": "a" * 40}}), encoding="utf-8")
+before_ = starts.count(4120, RUNS)
+check("stacked on #4121" in R4032.stack_refusal([4120], state=lambda b: "OPEN", labels=lambda b: []), "#4032: a PR stacked on an open blocker waits")
+check(starts.count(4120, RUNS) == before_ and len(starts._read(4120, RUNS).get("log", [])) == 0, "#4032: the stacked wait takes no start and logs none")
+check(R4032.stack_refusal([4120], state=lambda b: "CLOSED", labels=lambda b: []) == "", "#4032: it is free once the blocker is merged")

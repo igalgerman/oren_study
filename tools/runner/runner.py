@@ -2582,6 +2582,14 @@ def head_oid(pr):
     try: return (json.loads(gh("pr", "view", str(pr), "--json", "headRefOid")[1]) or {}).get("headRefOid", "").strip()
     except (ValueError, TypeError, AttributeError): return ""
 
+def head_oid_live(pr):
+    """#4032: the head sha of PR `pr` read UNCACHED (a REST `gh api` read; the shared cache answers `pr view` up to 180 s old and a worker's push never
+    marks it dirty). Falls back to '' on any error (the caller then reads 'no head' = moved, never a false no-push)."""
+    try:
+        rc, out = gh("api", f"repos/{cur_repo()}/pulls/{pr}", "--jq", ".head.sha")
+        return (out or "").strip() if not rc else ""
+    except (ValueError, TypeError, AttributeError): return ""
+
 def run_over(issue_state, merged_at, since):
     """Pure (#234): the run has nothing left to do when its issue is CLOSED or a lane PR was merged AFTER this run started
     (since, ISO UTC). A lane/<n> PR merged before (a reopened issue reuses lane/<n>) does not count."""
@@ -5934,7 +5942,7 @@ def process_locked(issue, where="local"):
             if not res.startswith("RESULT: DONE"):
                 raise Blocked(res or "fix worker gave no RESULT line")
             relay_report(n, res)                         # #784
-            if not run_cap.fix_pushed(n, reviewed["sha"], head_oid(pr) or ""): raise Blocked(f"the fix round pushed no new commit (head {reviewed['sha'][:7]} unchanged): not repeated, no new review (#4032)")
+            if not run_cap.fix_pushed(n, reviewed["sha"], head_oid_live(pr) or ""): raise Blocked(f"the fix round pushed no new commit (head {reviewed['sha'][:7]} unchanged): not repeated, no new review (#4032)")
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up)
             if bounced: rnd -= 1; step = "review"; tfail0 = False      # #3230: the next pass is the same round and a real review (a fix-first start is over)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
