@@ -146,22 +146,20 @@ def gov_stop():
         return R.gov_is_stop(gv)   # #2594: the runner's check, shared
     except Exception: return False
 
-def lanes_full(n_running, gv, now):
-    """#4128: True when every lane the governor plans (governor.json, fresh) is taken by other work: a canary waiting for a lane is not a broken 'start' step.
-    No fresh governor file, or a free lane -> False (a real start failure still alarms)."""
-    try:
-        if not gv or now - gv["at"] > 15 * 60: return False
-        return n_running >= int(gv["lanes"])
-    except Exception: return False
+def lanes_full(n_working, total):
+    """#4128: True when all lanes (R.total_lanes()) are taken by other work."""
+    return total > 0 and n_working >= total
 
 def lane_wait(run, now):
-    """#4128: the canary's 'start' clock waits while all planned lanes are busy with other issues (one gh read; unreadable -> False)."""
-    try: gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
-    except Exception: return False
+    """#4128: the canary's 'start' clock waits while all lanes are busy with other issues, only when it has NO own slot.
+    With canary_slot > 0 the canary never waits for a governor lane, so a late start there is a real failure and alarms.
+    Counted with lane_count.working (#3062, one lane definition) against R.total_lanes(); unreadable -> False."""
+    if _own_slot(): return False
+    import lane_count
     rc, out = run(["gh", "issue", "list", "--repo", R.REPO, "--state", "open", "--label", "in-progress", "--limit", "100", "--json", "number,labels"])
     if rc: return False
-    names = lambda i: {l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])}
-    return lanes_full(sum("canary" not in names(i) and "manual" not in names(i) for i in _json(rc, out, [])), gv, now)
+    iss = [{"number": i["number"], "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])]} for i in _json(rc, out, [])]
+    return lanes_full(len(lane_count.working(iss, None, False)), R.total_lanes())
 
 def _say(text):
     R.hc("send", "orchestrator", text, timeout=30)      # #3356: orchestrator only; the inspector gets it through the alerts.py fallback (the watchdog passes alerts)

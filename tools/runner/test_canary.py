@@ -48,11 +48,18 @@ assert C.late(run, T0 + 59 * M) is None and C.late(run, T0 + 61 * M) == ("close"
 assert dict(C.STEPS) == {"start": 10, "pr": 30, "review": 20, "merge": 20, "close": 20}
 
 # ---------- #4128: waiting for a free lane is not a broken 'start' ----------
-gvn = {"at": T0, "lanes": 1}
-assert C.lanes_full(1, gvn, T0) is True, "the one planned lane is taken by other work"
-assert C.lanes_full(0, gvn, T0) is False, "a free lane: a missed start is a real failure and still alarms"
-assert C.lanes_full(5, {"at": T0 - 3600, "lanes": 1}, T0) is False, "a stale governor file is not trusted"
-assert C.lanes_full(5, None, T0) is False
+assert C.lanes_full(1, 1) is True, "the planned lane is taken by other work"
+assert C.lanes_full(0, 1) is False, "a free lane: a missed start is a real failure and still alarms"
+_busy = lambda c, env=None: (0, '[{"number":5,"labels":[{"name":"in-progress"}]},{"number":6,"labels":["in-progress"]}]')
+_tl = C.R.total_lanes; C.R.total_lanes = lambda: 2
+_cfg = dict(C.R.CFG)
+C.R.CFG["canary_slot"] = 1
+assert C.lane_wait(_busy, T0) is False, "own slot + governor lanes full: the canary never waits, a late start alarms"
+C.R.CFG["canary_slot"] = 0
+assert C.lane_wait(_busy, T0) is True, "no own slot + all lanes busy: the canary waits"
+C.R.total_lanes = lambda: 3
+assert C.lane_wait(_busy, T0) is False, "a lane is free"
+C.R.total_lanes = _tl; C.R.CFG.clear(); C.R.CFG.update(_cfg)
 _r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
 _st = {"run": _r}
 _log = []
