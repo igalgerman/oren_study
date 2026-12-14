@@ -20,6 +20,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
+  secret:DIAG_KEY (#3967: retired, no owner step is needed for the audio version: passes and closes the card from #2088 the same way)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick
@@ -38,8 +39,8 @@ SEED = HERE / "owner_todo_seed.json"
 STATE = CM.R.RUNS / "owner_todo.json"
 KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
-RETIRED = ("ask-page-off",      # #875: checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
-           "pages-secret:FACTORY_READ_KEY")   # #3969: the first factory-read-key card (it looked at the game site); factory-read-key-3969 replaces it
+RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
+           "pages-secret:FACTORY_READ_KEY")          # #3969: the first factory-read-key card (it looked at the game site); factory-read-key-3969 replaces it
 
 def log(m): CM.log("todo: " + m)
 
@@ -112,8 +113,8 @@ def _login_probe(url):
 def run_check(check, repo, ctx):
     """-> True (done) | False (missing) | None (could not tell: the item stays open) | 'unknown' (owner confirms)."""
     name, _, arg = (check or "").partition(":")
-    if check in RETIRED: return True
     try:
+        if check in RETIRED: return True    # #875: not needed any more: the card closes
         if name == "secret":
             rc, d = ctx.gh(f"repos/{repo}/actions/secrets?per_page=100")
             return None if rc or not isinstance(d, dict) else arg in [s.get("name") for s in d.get("secrets", [])]
@@ -124,7 +125,9 @@ def run_check(check, repo, ctx):
             rc, d = ctx.gh(f"repos/{repo}/branches/main/protection")
             if rc or not isinstance(d, dict): return False if d is None and rc else None
             rs = d.get("required_status_checks") or {}
-            return "tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))
+            if not ("tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))): return False
+            rc, r = ctx.gh(f"repos/{repo}")   # #3938 phase 2 is the rule AND the auto-merge switch (owner_create_repo.py --settings-only turns on both)
+            return None if rc or not isinstance(r, dict) else r.get("allow_auto_merge") is True
         if name == "interaction-limit":
             import interaction_limit as IL
             rc, d = ctx.gh(f"repos/{repo}/interaction-limits")
@@ -165,7 +168,6 @@ def run_check(check, repo, ctx):
         if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private; unreadable = stays open
             rc, d = ctx.gh(f"repos/{repo.split('/')[0]}/{arg}")
             return None if rc or not isinstance(d, dict) or "archived" not in d else bool(d["archived"] and d.get("private"))
-        if name in RETIRED: return True    # #875: not needed any more (the PC question page is deleted): the card closes
         if name == "slack-prefix":  # #1900: every allow-listed topic has its factory- channel (the owner's rename ran); no token / Slack unreadable = stays open
             import slack_bridge as SB, slack_io as SIO
             conf = SB.load_conf()

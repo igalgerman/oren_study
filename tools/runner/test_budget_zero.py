@@ -23,7 +23,10 @@ assert g["lanes"] == 0 and not g["stop"] and g["rule"].startswith("budget zero")
 z = g["budget_zero"]
 assert abs(z["forecast"] - 125.0) < 1e-6 and z["enough"] is True and abs(z["share"] - 5 / 30) < 1e-9, z
 # restart = when the share is back at 0.45: h = spare / (0.45 x cost) = 5 / 0.135 = 37.04 h left -> 62.96 h from now
-assert abs((z["until"] - NOW) / H - (100 - 5 / 0.135)) < 0.01, z
+t_full = B.restart(gv(85.0, 100), NOW, TARGET)[0]
+assert abs((t_full - NOW) / H - (100 - 5 / 0.135)) < 0.01, t_full
+# #3993: a zero lasts to the end of the Israel day at most; the next day starts fresh
+assert z["until"] == min(t_full, B.next_day(NOW)) and z["until"] <= B.next_day(NOW) and z["until"] > NOW, z
 assert "worker off" in z["text"]
 
 # 2. #3541 thresholds (W at 100 h left: share = (90 - W) / 30)
@@ -44,7 +47,7 @@ assert on["lanes"] == 3 and "worker on" in on["why"] and "no new starts" in on["
 assert B.apply({**gv(70.0, 100), "owner_kept": 15.0}, NOW, TARGET, False)["lanes"] == 0
 
 # 3. room again: it restarts by itself (no person): the 0 ends at the time it named, week meter moving by the base burn only
-t_end = z["until"]
+t_end = t_full
 w_end = 85.0 + 0.1 * (t_end - NOW) / H
 hl = (RESET - t_end) / H
 assert "budget_zero" not in B.apply(gv(w_end, hl), t_end + 60, TARGET, True), "at the named time the share is 0.45: workers start again"
@@ -57,6 +60,23 @@ assert nb["lanes"] == 2 and "budget_zero" not in nb, "no budget zero: the lane c
 n3 = B.apply(gv(90.0, 3, lanes=4), RESET - 3 * H, TARGET, False)
 assert n3["lanes"] == 4 and "budget_zero" not in n3, n3
 assert B.apply(gv(97.9, 3, lanes=4), RESET - 3 * H, TARGET, False)["lanes"] == 4, "a worker's 1.2 points still fit under 100"
+
+# 2b. #3993 a new day = a fresh share: yesterday's zero does not hold today (start at the off share, not the on share); same day it does
+assert B.same_day(NOW, NOW + 60) and not B.same_day(NOW, B.next_day(NOW) + 1) and not B.same_day(None, NOW)
+assert B.next_day(NOW) - NOW <= 86400 and B.next_day(NOW) > NOW
+assert B.apply(gv(80.0, 100), NOW, TARGET, True)["lanes"] == 0, "same day: still waits for the on share"
+assert "budget_zero" not in B.apply(gv(80.0, 100), NOW, TARGET, False), "new day (no zero today): share 0.33 >= off share, workers run"
+# 2c. #3993 a carried cost (not measured) never switches workers off; a measured one does
+carried = {**RATES, "source": "carried"}
+assert "budget_zero" not in B.apply({**gv(85.0, 100), "rates": carried}, NOW, TARGET, False), "carried rate: no zero"
+assert B.apply({**gv(85.0, 100), "rates": {**RATES, "cost": 1.75, "source": "carried"}}, NOW, TARGET, False).get("lanes") == 3
+assert B.apply(gv(85.0, 100), NOW, TARGET, False)["lanes"] == 0, "measured: still the same decision"
+# 2d. #3993 the restart time counts the base burn while waiting: week meter moving by the base burn only reaches the on share exactly at `until`
+u, _ = B.restart(gv(85.0, 100), NOW, TARGET)
+w_u = 85.0 + 0.1 * (u - NOW) / H
+assert abs(B.share_of(gv(w_u, (RESET - u) / H), u, TARGET)[0] - B.ON_SHARE) < 1e-6
+# no spare at all: the weekly reset, not the day end
+assert B.apply(gv(95.0, 100), NOW, TARGET, False)["budget_zero"]["until"] == RESET
 
 # 5. the reason and the time are shown
 text = z["text"]

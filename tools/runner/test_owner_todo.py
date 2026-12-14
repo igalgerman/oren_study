@@ -31,9 +31,11 @@ assert T.run_check("secret:X", "o/a", ctx()) is None                      # erro
 ia = lambda sel: {"installation/repositories?per_page=1": (0, {"repository_selection": sel})}
 assert T.run_check("app-all", "o/a", ctx(ia("all"))) is True and T.run_check("app-all", "o/a", ctx(ia("selected"))) is False
 assert T.run_check("app-all", "o/a", ctx()) is None
-br = lambda **kw: {"repos/o/a/branches/main/protection": (0, kw)}
+br = lambda auto=True, **kw: {"repos/o/a/branches/main/protection": (0, kw), "repos/o/a": (0, {"allow_auto_merge": auto})}
 good = {"required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}}
 assert T.run_check("branch-rule", "o/a", ctx(br(**good))) is True
+assert T.run_check("branch-rule", "o/a", ctx(br(auto=False, **good))) is False   # #3938 the rule is there but auto-merge is still off: phase 2 is not done
+assert T.run_check("branch-rule", "o/a", ctx({"repos/o/a/branches/main/protection": (0, good)})) is None   # the repo read failed: stays open
 assert T.run_check("branch-rule", "o/a", ctx(br(required_status_checks={"contexts": ["tests"]}, enforce_admins={"enabled": False}))) is False
 assert T.run_check("branch-rule", "o/a", ctx(br(required_status_checks={"contexts": ["x"]}, enforce_admins={"enabled": True}))) is False
 il = lambda d: {"repos/o/a/interaction-limits": (0, {"expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW + d * DAY))})}
@@ -217,6 +219,9 @@ assert T.run_check("ask-page-off", "o/i", ctx(G)) is True
 T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C)
 assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "agent" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
 assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no longer makes the card"
+# #3967: the DIAG_KEY secret step is retired: the open card passes with no secret set, and the seed no longer makes it
+assert T.run_check("secret:DIAG_KEY", "o/a", ctx()) is True and "secret:DIAG_KEY" in T.RETIRED
+assert "diag-key-actions-secret" not in REAL_SEED.read_text(encoding="utf-8")
 # a new item after the first pass raises ONE count ping
 T.push(C, T.build("data", "o/d", 4, "ארבע", "", "")); sent.clear()
 T.tick(now=NOW + 180, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ מחכה לך (3)"], sent
@@ -328,7 +333,7 @@ T.SEED = REAL_SEED
 # ---- seed: idempotent; already-done items are seeded as done ----
 fk.rows.clear(); T._save({})
 cfg2 = {"projects": {"game": {"repos": ["o/g"]}, "data": {"repos": ["o/d"]}, "infra": {"repos": ["o/i"]}}}
-allok = lambda p: (0, {"secrets": [{"name": n} for n in ("PRIVATE_NAMES",)], "repository_selection": "all", "id": 1, "expires_at": "2099-01-01T00:00:00Z",
+allok = lambda p: (0, {"secrets": [{"name": n} for n in ("PRIVATE_NAMES",)], "repository_selection": "all", "id": 1, "allow_auto_merge": True, "expires_at": "2099-01-01T00:00:00Z",
                        "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}})
 x = T.Ctx(gh=lambda p: allok(p), cf=lambda p: (1, None), now=NOW, cfg={})
 T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}

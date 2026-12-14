@@ -21,15 +21,21 @@ const bad = (name, js) => { const f = path.join(L.TMP, 'fuzz-' + name + '.html')
     ['uncaught error', bad('throw', 'setTimeout(function(){throw new Error("injected")},300)'), /uncaught error: injected/, {}],
     ['console error', bad('console', 'setTimeout(function(){console.error("injected console")},300)'), /console error: injected console/, {}],
     ['frozen screen', bad('freeze', 'document.addEventListener("DOMContentLoaded",function(){var d=document.createElement("div");d.style.cssText="position:fixed;inset:0;z-index:2147483647";document.body.appendChild(d);setInterval(function(){document.body.innerText;},50);})'), /did not change/, { stuck: 3, stuckTaps: 8, steps: 400 }],
+    ['hebrew console error', bad('heb', 'setTimeout(function(){console.error("\u05e9\u05dc\u05d5\u05dd secret")},300)'), /console error: \?+ secret/, {}],
+    ['touch on phone', bad('touch', 'document.addEventListener("touchstart",function(){throw new Error("touched")},true)'), /uncaught error: touched/, { variant: 'phone' }],
     ['page crash', L.URL, /crashed|page is gone/, { each: async (p, s) => { if (s === 5) { const cdp = await p.context().newCDPSession(p); cdp.send('Page.crash').catch(() => {}); } } }],
   ];
+  const failOut = [];
   for (const [name, url, re, extra] of cases) {
-    const out = []; const r = await F.run({ seed: 5, steps: 120, url, log: x => out.push(x), ...extra });
+    const out = []; const r = await F.run({ seed: 5, steps: 120, url, log: x => out.push(x), ...extra }); failOut.push(out.join('\n'), r.failures.join('\n'));
+    const last = Math.max(...r.failures.map(f => +/^step (\d+)/.exec(f)[1]));
+    ok(r.ok || r.steps === last, 'injected ' + name + ': replay --steps reaches the failing step', 'steps=' + r.steps + ' failing step=' + last);
     ok(!r.ok && r.failures.some(f => re.test(f)), 'injected ' + name + ' fails the run', r.ok ? 'run passed' : r.failures.join(' | '));
     ok(out.some(x => x.includes('seed=5')), 'injected ' + name + ': the failure line prints the seed to replay', out.filter(x => /FAIL/.test(x)).join(' | '));
   }
   // 4. no kid text in the output: the log, failures and screens hold only ascii (seed, step numbers, tags, ids)
   ok(!/[^\x00-\x7f]/.test(lines.join('\n') + clean.failures.join('') + clean.screens.join()), 'runner output has no Hebrew text (no kid name, no answers)');
+  ok(!/[^\x00-\x7f]/.test(failOut.join('\n')), 'failure output of the injected faults has no Hebrew text either');
   ok(!/@|http/.test(lines.join('\n')), 'runner output has no address');
   L.finish('fuzz', res);
 })().catch(e => { console.error(e); process.exit(1); });

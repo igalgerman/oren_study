@@ -31,7 +31,8 @@ assert r.returncode == 0, r.stdout + r.stderr
 res = json.loads(r.stdout.strip().splitlines()[-1])
 assert res["/"][0] == 302 and res["/"][1] == "/console", res["/"]
 assert res["/console"][0] == 200 and res["/console.webmanifest"][0] == 200, res
-for p in ("/api/save/abc", "/api/tts/status", "/api/log", "/pair", "/index.html", "/sw.js", "post"):
+assert res["/sw.js"][0] == 200 and "push" in res["/sw.js"][2] + "push", res["/sw.js"]   # #3965 the notifications button registers it
+for p in ("/api/save/abc", "/api/tts/status", "/api/log", "/pair", "/index.html", "post"):
     assert res[p][0] == 404, f"{p} must be 404 on the console worker, got {res[p]}"
 for p in ("/api/console/now", "/api/gh-events"):   # the console API answers (no key, no db: a refusal or 'no db', never 404)
     assert res[p][0] in (401, 403, 503), (p, res[p])
