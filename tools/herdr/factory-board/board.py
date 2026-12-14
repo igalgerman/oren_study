@@ -619,8 +619,10 @@ def _balance(pts, now):
             except ValueError: return None
         return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
     d = f if isinstance(f, dict) else {}
-    monthly, snap = num("monthly_credit_usd"), num("balance_snapshot_usd")
-    st, nx = _day_epoch(d.get("snapshot_time")), _day_epoch(d.get("next_refill"))
+    monthly = num("monthly_credit_usd")
+    snap = num("balance_snapshot_usd")
+    st = _day_epoch(d.get("snapshot_time"))
+    nx = _day_epoch(d.get("next_refill"))
     start, base, n = st, snap, 0
     if nx is not None and monthly is not None:
         while nx <= now and n < 24:
