@@ -5,7 +5,7 @@ script_gate.py after the independent approver, ONLY when it is one of the three 
 A source check is not an enforcement boundary, so there is none: ANY other file, a fourth script or one changed byte is refused (a new script = a new pin in an owner-merge PR).
 The class also needs the #4119 wording in CLAUDE.md on main: while main does not carry it, the whole class is refused (gate and rule never take effect separately).
   refusal(data, entry, claude_md=None) -> '' when the script is in the class, else the reason (the gate prints 'never: <reason>' and the owner gets the card)."""
-import ast, hashlib, re, subprocess
+import ast, hashlib, os, re, subprocess
 from pathlib import Path
 
 SCOPES = ("runner-config", "own-task")
@@ -25,7 +25,7 @@ KEY_REFUSED = re.compile(r"cost|credit|budget|plan|money|paid|price|bill|pay|spe
 def main_claude_md():
     """CLAUDE.md as it is on origin/main ('' when it cannot be read: then the class stays refused)."""
     root = Path(__file__).resolve().parent.parent.parent
-    try: return subprocess.run(["git", "show", "origin/main:CLAUDE.md"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=str(root)).stdout
+    try: return subprocess.run(["git", "show", "origin/main:CLAUDE.md"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=str(root), creationflags=0x08000000 if os.name == "nt" else 0).stdout
     except (OSError, subprocess.SubprocessError): return ""
 
 def refusal(data, entry, claude_md=None):
