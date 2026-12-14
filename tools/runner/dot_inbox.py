@@ -29,6 +29,26 @@ def header_for(text):
     t = (text or "").strip()
     return STATUS_HEADER if STATUS_START.match(t) and not ASKS.search(t) else HEADER
 
+# #3323 an owner message that is a follow-up is not an idea (no alarm, reason logged in the record): it names an existing issue or card, sits in a thread, is a short yes/no/status
+# answer, starts with NO ISSUE (the dot's own follow-up), or is a ROY NEED the inspector already answered with a FACTORY reply.
+CARD_RE = re.compile(r"\b(c[0-9a-f]{11}|cf-[a-z0-9]{3,})\b", re.I)
+SHORT_RE = re.compile(r"(yes|no|ok|okay|done|thanks|thank you|sure|yep|nope|received|status)\b", re.I)
+def _issue_exists(n):
+    try:
+        import ghcache
+        c = ghcache.load()
+        return any(i.get("number") == n for i in (c.get("open") or []) + (c.get("closed") or []))
+    except Exception: return False
+def not_idea_reason(text, in_thread=False):
+    """-> a short reason when the message is a follow-up and not a new idea, else ''."""
+    t = (text or "").strip()
+    if re.match(r"NO ISSUE\b", t, re.I): return "NO ISSUE follow-up"
+    if in_thread: return "in a thread"
+    if any(_issue_exists(int(n)) for n in ISSUE_RE.findall(t)): return "names an existing issue"
+    if CARD_RE.search(t): return "names a card key"
+    if SHORT_RE.match(t) and len(t.split()) <= 12 and "?" not in t: return "short status or yes/no answer"
+    return ""
+
 def owned(text): return bool(OWNED.match((text or "").strip()))
 
 class DotInbox:
@@ -52,7 +72,8 @@ class DotInbox:
         thr = f", in thread {B._ts(ev['thread_ts'])}" if ev.get("thread_ts") and ev.get("thread_ts") != ts else ""
         where = f"channel {B._id(ch)}, ts {B._ts(ts)}{thr}"
         msg = header_for(text) + f"> (from the dot, {where}{'; a secret in the text was redacted' if red else ''})\n" + B.quote(body)
-        rec = self.items[key] = {"channel": B._id(ch), "ts": B._ts(ts), "at": br.clock(), "sent": False, "closed": False, "question": "?" in text or red, "alarmed": False, "idea": header_for(text) is HEADER and not red, "filed": None, "idea_alarmed": False, "msg": msg}
+        why = not_idea_reason(text, bool(ev.get("thread_ts") and ev.get("thread_ts") != ts))
+        rec = self.items[key] = {"channel": B._id(ch), "ts": B._ts(ts), "at": br.clock(), "sent": False, "closed": False, "question": "?" in text or red, "alarmed": False, "idea": header_for(text) is HEADER and not red and not why, "not_idea": why, "filed": None, "idea_alarmed": False, "msg": msg}
         for k in list(self.items)[:-KEEP]: del self.items[k]
         self._send(rec); br.note_thread(ch, ev.get("thread_ts") or ts); return True      # #3286 a follow-up inside a thread: the ROOT is the thread the inspector replies in
     def _send(self, rec):
@@ -65,6 +86,8 @@ class DotInbox:
             m, w = [n for n in ISSUE_RE.findall(text) if self._linked(r, int(n))], REASON_RE.search(text)
             if m: r["filed"] = "#" + m[-1]      # only an issue filed for THIS idea counts: an unrelated cited #n never clears the alarm
             elif w: r["filed"] = "no issue: " + w.group(1).strip().splitlines()[0][:200]
+        if r.get("idea") and not r.get("filed") and re.search(r"^> ROY NEED\b", r["msg"], re.M) and re.match(r"\s*FACTORY\b", text or ""):
+            r["idea"] = False; r["not_idea"] = "ROY NEED answered by a FACTORY reply"      # #3323
         if r["closed"]: return False
         r["closed"] = True; self.br.save(); return True
     def _linked(self, r, n):
@@ -100,6 +123,12 @@ class DotInbox:
         if txt and self.br.send("inspector", txt) == 0:      # only when a line is new or changed; a line already reported as filed is never sent again
             for r in show: r["reported"] = self._status(r)
             self.br.save()
+    def _retire_old(self, now):
+        """#3323 old open ideas of the noise kind are closed once with a logged reason, never listed again: a NO ISSUE / ROY NEED text, or unfiled for over 24 h."""
+        for r in self.items.values():
+            if not r.get("idea") or r.get("filed"): continue
+            why = "NO ISSUE follow-up" if re.search(r"^> NO ISSUE\b", r["msg"], re.M | re.I) else "ROY NEED already answered" if re.search(r"^> ROY NEED\b", r["msg"], re.M) and r["closed"] else "stale: unfiled over 24 h" if now - r["at"] > REPORT_AGE_S else ""
+            if why: r["idea"] = False; r["not_idea"] = why; r["closed"] = True; self.br.save()
     def _idea_tick(self, now):
         late = [r for r in self.items.values() if r.get("idea") and not r.get("filed") and not r.get("idea_alarmed") and now - r["at"] > IDEA_S]
         if not late: return
@@ -119,7 +148,7 @@ class DotInbox:
             if r["closed"]: continue
             if not r["sent"]: self._send(r)                                  # nothing lost: retried every loop
             if r.get("question") and not r["alarmed"] and now - r["at"] > WAIT_S: late.append(r)      # only a question needs a reply (a note is still forwarded)
-        self._idea_tick(now); self._report_tick()
+        self._retire_old(now); self._idea_tick(now); self._report_tick()
         if not late: return []
         names = ", ".join(f"channel {r['channel']} ts {r['ts']}" for r in late[:8])
         if self.br.send("inspector", f"DOT MESSAGE UNANSWERED (#2588): {len(late)} message{'s' if len(late) != 1 else ''} from the dot ha{'ve' if len(late) != 1 else 's'} no reply after {WAIT_S // 60} min: {names}. "
