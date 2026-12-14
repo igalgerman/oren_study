@@ -1118,7 +1118,21 @@ def stale_tiles(b, now):
         if (t.get("stale") or t.get("unknown")) and isinstance(at, (int, float)) and now - at > _tile_limit(t.get("key")): out.append((t.get("key"), int(now - at)))
     return out
 
-def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None):
+DONE_FILE = "area_done.json"   # #3957: beside board.json: the closed issues of the last 8 days (the gh cache reaches only a few days back)
+
+def _areas(runs, gh, part_of, now, prev):
+    """#3957: the per-tag rows (mission.py holds the list and the counting). -> (rows block, the ledger to save); (None, None) = unknown: no complete open list."""
+    if not gh or not isinstance(gh.get("open"), list) or not gh.get("open_complete"): return None, None
+    try:
+        _il()   # puts tools/runner on the path
+        import mission
+        cfg = mission._config(); known = mission.areas(cfg)
+        if not known: return None, None
+        ledger = mission.done_ledger(prev, gh, now, known)
+        return mission.area_rows(gh, part_of, ledger, now, known, mission.area_goals(gh, now, cfg), mission.sub_list(cfg)), ledger
+    except Exception: return None, None
+
+def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None, prev_done=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S)
     reg = _registry(); base = _base_url(reg)
@@ -1196,6 +1210,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg)
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
+    areas, area_done = _areas(runs, gh, part_of, now, prev_done)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
     deploys = _deploys(gh)    # #3725: from the GitHub cache the watchdog already reads
     dep = max(deploys, key=lambda e: e["ts"], default=None)
@@ -1212,7 +1227,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
     owner_workers = None if ow is None else {"rows": [{**r, "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
                                              "usage_line": str(ow.get("usage_line") or "")}
-    return {"owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
+    return {"areas": areas, "area_done": area_done, "owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": plan, "done": sorted(done), "leave_min": LEAVE_S // 60,
             "open_prs": open_prs, "issues_closed": issues_closed, "gh_at": gh_at, "input_at": _input_at(runs, gh_at), "gh_at_local": None if gh_at is None else _hhmm(gh_at), "gh_age_min": None if gh_at is None else max(0, round((now - gh_at) / 60)),
             "five_h_note": _five_h_note(runs, u, now),
@@ -1286,7 +1301,14 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
     except Exception: pass
     try: old = json.loads(out.read_text(encoding="utf-8")); prev, prev_t = old.get("health"), old.get("tiles")
     except Exception: prev, prev_t = None, None
-    b = build(runs, now, alive, windows, prev if isinstance(prev, list) else None, prev_t if isinstance(prev_t, list) else None)
+    df = out.parent / DONE_FILE
+    try: prev_done = json.loads(df.read_text(encoding="utf-8"))
+    except (OSError, ValueError): prev_done = None
+    b = build(runs, now, alive, windows, prev if isinstance(prev, list) else None, prev_t if isinstance(prev_t, list) else None, prev_done)
+    done = b.pop("area_done", None)   # not in board.json: the view never needs it
+    if done is not None:
+        try: dtmp = df.with_suffix(".tmp"); dtmp.write_text(json.dumps(done), encoding="utf-8"); os.replace(dtmp, df)
+        except OSError: pass
     body = json.dumps(_strip(runs, _name_gap(out, b)), ensure_ascii=False)
     tmp.write_text(body, encoding="utf-8"); os.replace(tmp, out)
     try:   # #3398: the view reads the mirror in its own folder (a file watch on a folder that holds only this file)

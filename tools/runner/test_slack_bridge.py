@@ -379,6 +379,9 @@ b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": "x0", "b
 for i in range(B.RT_BURST * 20): clk.t += 0.001; b.outbox({"op": "post", "topic": "alarms", "text": f"y{i}", "by": "inspector"}); b.flush()
 assert len(out.posted) <= B.RT_BURST + 1, "a flood never goes out faster than the bucket allows"
 assert len(b.state["rt"]["queue"]) <= B.RT_QUEUE_MAX and "out:rate-queue-full" in out.flags, "the wait queue is bounded; overflow is flagged by reason"
+b, out, clk = mki()      # #4022 a scrub-dropped instant post is told to the inspector (rule only, never the text), like a rate refusal
+assert b.outbox({"op": "post", "topic": "alarms", "text": f"hello {KID}", "by": "inspector"}) == "dropped" and out.posted == []
+assert len(out.sent) == 1 and out.sent[0][0] == "inspector" and "alarms" in out.sent[0][1] and KID not in out.sent[0][1], "the inspector hears of the scrub drop, without the text"
 b, out, clk = mki()
 assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "posted"; clk.t += 30
 assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "refused" and len(out.posted) == 1 and "out:duplicate" in out.flags, "identical text to the same topic: once"

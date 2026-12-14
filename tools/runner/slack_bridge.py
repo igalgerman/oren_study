@@ -641,6 +641,10 @@ class Bridge:
         """#2743 a post dropped by the outgoing filter: flag it and remember WHICH rule (a word, never the matched text) for the log line and the sender's result."""
         self._rule = str(why); self.flag("out:" + str(why))
 
+    def _drop_told(self, why, topic):
+        """#4022 an instant post dropped by the filter is also told to the inspector (the rule word only, never the text), like a rate refusal."""
+        self._drop(why); self.send("inspector", f"SLACK DROP: an instant post to {topic} was dropped by the outgoing filter (rule: {why}); the text is not shown.")
+
     def _result_safe(self, rid, d):
         """#2743 write the proof for the sender; a failed write is logged with the request id and shown to the sender (the inspector), never silent."""
         try: self.result(rid, d)
@@ -743,7 +747,7 @@ class Bridge:
                 text = clean(item.get("text"))
                 why = scan(text, self.names)
                 if why or not text.strip():
-                    if why: self._drop(why)
+                    if why: self._drop_told(why, topic)
                     return "dropped"
                 if topic in DIGEST_TOPICS: self.digest.add(topic, text); return "queued"
                 if not self.post: self.flag("out:post-not-configured"); return "refused"
@@ -788,7 +792,7 @@ class Bridge:
         """-> posted | queued (waits for a token, sent by flush, none lost) | refused (identical text) | dropped (filtered / empty / queue full)."""
         why = scan(text, self.names, private=self.data_ok(self._dest(topic, prefix)))
         if why or not text:
-            if why: self._drop(why)
+            if why: self._drop_told(why, topic)
             return "dropped"
         rt = self.state.setdefault("rt", {"tokens": float(RT_BURST), "t": self.clock(), "queue": [], "last": {}})
         now, h = self.clock(), hashlib.sha1(text.encode("utf-8")).hexdigest()

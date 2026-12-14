@@ -358,18 +358,70 @@ T3 = [5, 15]
 # Empty = the initial numbers of docs/design/1069-game-health.md. Tune after 14 days of history: `python3 tools/game_health.py --calibrate` prints each metric's p75/p95 (private output).
 # The orchestrator tunes inside the bounds (one PR); a check with too little data is grey, never red.
 
+[mission.areas]
+# #3957 sub-project tags, the ONE list: every issue gets exactly one label `area:<key>`; the value is the name on the herdr panel. Panel order.
+console = "קונסולה"
+panel = "הלוח (herdr)"
+3-repos = "3 המאגרים"
+factory = "המפעל"
+dot = "Dot ו-Slack"
+credit = "שימוש וקרדיט"
+game = "המשחק"
+
+# #3957 level 2: the sub-projects the owner approved (13 Dec), label `sub:<slug>` next to `area:`. One table per project key above, in panel order;
+# a project with no table (panel) has none. `<slug> = { name = "<Hebrew name>", words = '<regex on the title>', default = true }`.
+# A new issue with no --sub gets the sub whose words match EARLIEST in its title, else the one with `default = true` (exactly one per table).
+# A NEW project or sub-project: only after the owner's OK, then add it here AND create its GitHub label (`gh issue create` refuses a missing label).
+[mission.subs.factory]
+lanes = { name = "עובדים ונתיבים", words = '\blanes?\b|\bworkers?\b|governor|worktree' }
+merge = { name = "בדיקה ומיזוג", words = '\bmerg|\breview|\bPRs?\b|approver|conflict|deploy|\btour\b|\bCI\b' }
+owner-steps = { name = "שאלות וצעדים שלך", words = 'questions? for the owner|owner (question|step|script|to-?do)|merge (card|ok)' }
+alarms = { name = "התראות", words = '\balarms?\b|\balerts?\b|warning|repeated runner failure' }
+health = { name = "בדיקות תקינות ודוחות", words = 'health|canary|watchdog|rate limit|event history' }
+roles = { name = "תפקידי סוכנים והודעות", words = 'inspector|orchestrator|executor|hand-?off|restart|\bdesks?\b|\bsessions?\b' }
+backlog = { name = "רשימת המשימות ומשימות תקועות", words = 'diagnosis|run cap|\bretro\b|daily retro|backlog|triage|intake|duplicate', default = true }
+cleanup = { name = "ניקוי ופישוט כללים", words = 'clean ?up|remove (unused|dead)|retire|simplif' }
+leftovers = { name = "שאריות ליטוש קטנות", words = 'polish backlog|follow-?up from|leftover' }
+codex = { name = "סוג עובד נוסף (Codex, פרויקט פרטי)", words = '\bcodex\b' }
+
+[mission.subs.console]
+console-answers = { name = "מענה ומשימות לביצוע", words = 'question|approv|to-?do|answer|\bcards?\b|merge ok' }
+console-screens = { name = "מסכים ופריסה", words = 'screen|layout|timeline|diary|switcher', default = true }
+console-server = { name = "שרת, כתובת ועלות נתונים", words = 'server|worker|database|\bD1\b|address|deploy|read cost|\bkey\b' }
+
+[mission.subs.dot]
+dot-owner = { name = "להגיע אליך", default = true }
+dot-roy = { name = "הבקשות והיכולות של רועי", words = '\broy\b|רועי' }
+dot-slack = { name = "תחזוקת החיבור ל-Slack", words = 'bridge|slack (link|connection)|socket' }
+
+[mission.subs.game]
+content = { name = "תוכן ומשימות חדשות", words = '\bnew\b|quest|game plan' }
+voice = { name = "קול", words = 'voice|\btts\b|audio|spoken|speech|sentence|קול' }
+fixes = { name = "תיקונים, בדיקות ושמירות", default = true }
+
+[mission.subs.3-repos]
+move = { name = "המעבר עצמו", default = true }
+mirror = { name = "סנכרון בין העותקים", words = 'mirror|\bsync|\bcop(y|ies)\b' }
+
+[mission.subs.credit]
+budget = { name = "כסף ותקציב שבועי", default = true }
+tokens = { name = "צריכת טוקנים למשימה", words = '\btokens?\b' }
+
 [mission.topics.credit]
+area = "credit"
 # #2021 owner topics for mission.py (stall step + progress lines): per topic its step issues; add or drop a number here, nothing else.
 name = "Credit lane"
 issues = [1988, 2005, 2006]
 owner = "orchestrator"
 
 [mission.topics.repos]
+area = "3-repos"
 name = "3 repos"
 issues = [796, 797, 1636, 1637, 2011, 2012]
 owner = "orchestrator"
 
 [mission.topics.dot-slack]
+area = "dot"
 name = "Dot and Slack"
 issues = [1963, 1982, 2008, 2010, 2013, 2014]
 owner = "orchestrator"
