@@ -225,10 +225,11 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",)):
         mark("review"); v = vs.pop(0); return v, v
     def fake_ci(*a, **k):
         mark("ci"); rc = cs.pop(0); return rc, "CONFLICT (content): Merge conflict in x.txt" if rc == 2 else "merged"
-    def fake_fix(*a, **k): mark("fix"); return "RESULT: DONE"
+    head = ["a" * 40]
+    def fake_fix(*a, **k): mark("fix"); head[0] = chr(ord(head[0][0]) + 1) * 40; return "RESULT: DONE"      # #4032: a real fix round pushes a new commit
     def fake_resolve(*a, **k): mark("resolve"); return "RESULT: DONE"
     fakes = {"gh": lambda *a, **k: (0, "{}"), "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n, line="": 9,
-             "mech_update": lambda *a, **k: (0, "", ""), "precheck_text": lambda *a, **k: None, "head_oid": lambda pr: "a" * 40, "branch_of": lambda n: f"lane/{n}",
+             "mech_update": lambda *a, **k: (0, "", ""), "precheck_text": lambda *a, **k: None, "head_oid": lambda pr: head[0], "branch_of": lambda n: f"lane/{n}",
              "remote_worker": lambda *a, **k: "RESULT: DONE", "remote_review": fake_review, "remote_fix": fake_fix, "remote_task": fake_resolve,
              "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: 9, "live": lambda name: False, "ci_integrate": fake_ci,
              "block": lambda *a: seen.append(("blocked", None)), "find_pr_merged": lambda n, s=None: True, "deploy_main": lambda log: "deployed",
