@@ -1766,4 +1766,87 @@ class Redesign3954(unittest.TestCase):
         self.assertEqual(day["summary"]["done"], sum(1 for t in (first + 60, NOW - 1) if D._floor_hour(t) >= midnight), "the sums are today only")
         self.assertIsNone(D.day(None, {}, {}, [], NOW), "no journal: unknown")
 
+    def test_4104_hour_follows_the_minutes_of_the_log(self):
+        import board_day as D
+        h0 = NOW - 3600
+        smp = lambda i, w, a, r, why="": {"ts": h0 + i * 300, "w": w, "a": a, "r": r, "why": why}
+        # 3 short samples (15 min) apart in two stretches, 6 with a worker, the rest nothing recommended and nothing ran
+        s = [smp(0, 0, 1, 5, "day limit"), smp(1, 0, 1, 5, "day limit"), smp(2, 1, 1, 5), smp(3, 1, 1, 5), smp(4, 1, 1, 5), smp(5, 1, 1, 5),
+             smp(6, 0, 1, 5, "governor"), smp(7, 1, 1, 5), smp(8, 1, 1, 5), smp(9, 0, 0, 0), smp(10, 0, 0, 0), smp(11, 0, 0, 0)]
+        h = D.hour_workers(s, h0, NOW)
+        self.assertEqual([h["short_min"], h["run_min"], h["gap_min"]], [15, 30, 0], "red = short minutes, blue = minutes a worker ran, not one value for the hour")
+        self.assertEqual(h["spans"], [[D._hhmm(h0), D._hhmm(h0 + 600)], [D._hhmm(h0 + 1800), D._hhmm(h0 + 2100)]], "only the short stretches, not first-to-last")
+        self.assertEqual(h["why"], "מגבלת היום נוצלה", "a day-limit stop says day limit; the governor fallback is no cause")
+        quiet = D.hour_workers([smp(i, 0, 0, 0) for i in range(12)], h0, NOW)
+        self.assertEqual([quiet["short_min"], quiet["run_min"], quiet["gap_min"], quiet["run"]], [0, 0, 0, 0], "a measured empty hour")
+        five = D.hour_workers([smp(0, 1, 0, 0)] + [smp(i, 0, 0, 0) for i in range(1, 12)], h0, NOW)
+        self.assertEqual([five["run_min"], five["short_min"]], [5, 0], "5 minutes of work is 5 minutes")
+        nor = D.hour_workers([smp(0, 0, 1, 5, "governor")], h0, NOW)
+        self.assertEqual(nor["why"], "", "no recorded blocker stays empty here; the view says no recorded reason")
+
+    def test_4104_real_sample_jitter_is_one_stretch(self):
+        import board_day as D
+        h0 = NOW - 3600
+        ts = [h0 + 100 + 280 * i for i in range(4)] + [h0 + 100 + 280 * 3 + 900]     # four short samples ~280 s apart, then a later one
+        s = [{"ts": t, "w": 0, "a": 1, "r": 3, "why": ""} for t in ts]
+        h = D.hour_workers(s, h0, NOW)
+        self.assertEqual(len(h["spans"]), 2, "jittered samples are one stretch, a 15 min hole splits")
+
+    def test_4104_more_ran_than_allowed_is_counted_apart(self):
+        import board_day as D
+        h0 = NOW - 3600
+        smp = lambda i, w, a, r, ex=0, ow=0: {"ts": h0 + i * 300, "w": w, "a": a, "r": r, "why": "", "ex": ex, "ow": ow}
+        # fixed log: 3 over (allowed 1: 2 workers, then 3 with 1 express + 1 owner), 2 short, 3 normal, 4 idle
+        s = [smp(0, 2, 1, 5, 1, 0), smp(1, 3, 1, 5, 1, 1), smp(2, 2, 1, 5, 1, 1), smp(3, 0, 1, 5), smp(4, 0, 1, 5), smp(5, 1, 1, 5), smp(6, 1, 1, 5), smp(7, 1, 1, 5)] + [smp(i, 0, 0, 0) for i in range(8, 12)]
+        h = D.hour_workers(s, h0, NOW)
+        self.assertEqual([h["over_min"], h["over_n"], h["over_express"], h["over_owner"], h["short_min"], h["run_min"]], [15, 2, 1, 1, 10, 30], "over is not short; run_min holds the over minutes too")
+        none = D.hour_workers([smp(i, 1, 1, 5) for i in range(12)], h0, NOW)
+        self.assertEqual([none["over_min"], none["over_n"]], [0, 0])
+        old = D.hour_workers([{"ts": h0, "w": 2, "a": 1, "r": 1, "why": ""}], h0, NOW)
+        self.assertEqual((old["over_min"], old["over_express"], old["over_owner"]), (5, None, None), "an old sample without the counts: unknown, never 0")
+
+    def test_4104_now_line_counts_express_and_owner_apart(self):
+        import board_day as D
+        run = [{"labels": ["express", "in-progress"]}, {"labels": ["manual", "owner-worker"]}, {"labels": ["express", "owner-now"]}, {"labels": []}]
+        w = D.workers([], {"counts": {"working": 5, "allowed": 2, "can_start": 4}, "running": run}, "rule", NOW)
+        self.assertEqual((w["over"], w["over_express"], w["over_owner"]), (3, 2, 1))
+        self.assertIn("3 עובדים מעל המומלץ", w["why_over"]); self.assertIn("2 עבודות דחופות", w["why_over"]); self.assertIn("עבודה אחת שלך", w["why_over"])
+
+    def test_4104_only_express_is_a_cause_capped_at_the_excess(self):
+        import board_day as D
+        run = [{"labels": ["express"]}, {"labels": ["fast-path"]}, {"labels": ["manual", "owner-worker"]}]
+        w = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": run}, "rule", NOW)
+        self.assertEqual((w["over"], w["over_express"], w["over_owner"]), (1, 1, 1), "2 express but 1 over: the cause is capped at 1")
+        self.assertIn("עבודה דחופה אחת", w["why_over"]); self.assertIn("בנוסף עבודה אחת שלך, מחוץ לספירה", w["why_over"])
+        o = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": [{"labels": ["manual"]}]}, "rule", NOW)
+        self.assertEqual(o["over_express"], 0); self.assertTrue(o["why_over"].startswith("הסיבה לא רשומה")); self.assertIn("שלך", o["why_over"])
+
+    def test_4105_owner_row_title_falls_back_to_the_issue(self):
+        d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": None, "state": "running"}]},
+                "gh_cache.json": {"ts": NOW, "open_complete": True, "open": [{"number": 9001, "title": "From the issue", "state": "OPEN", "labels": [], "body": ""}], "closed": [], "prs": []}})
+        self.assertEqual(B.build(d, NOW)["owner_workers"]["rows"][0]["title"], "From the issue")
+
+    def test_4104_day_has_24_hours_and_totals_match_the_boxes(self):
+        import board_day as D
+        first = D._floor_hour(NOW) - 23 * 3600
+        mid = D._midnight(NOW)
+        smp = lambda t, w, a, r, why="": {"ts": t, "event": "sample", "detail": {"workers": w, "allowed": a, "can_start": r, "why": why}}
+        ev = []
+        for i in range(24):
+            h0 = first + i * 3600
+            if i == 5: continue                                   # an hour with no readings at all
+            for k in range(12):
+                t = h0 + k * 300
+                if t >= NOW: break
+                if i == 7 and k >= 4: continue                    # half measured
+                ev.append(smp(t, 0, 0, 0) if i != 9 else smp(t, 0, 1, 4, "day limit") if k < 3 else smp(t, 1, 1, 4))
+        day = D.day(ev, {}, {}, [], NOW)
+        hrs = day["hours"][::-1]
+        self.assertEqual(len(hrs), 24)
+        self.assertEqual([hrs[1]["short_min"], hrs[1]["run_min"], hrs[1]["gap_min"]], [0, 0, 0], "a measured hour with nothing is a box, not missing")
+        self.assertEqual(hrs[5]["gap_min"], 60); self.assertEqual(hrs[7]["gap_min"], 40)
+        self.assertEqual((hrs[9]["short_min"], hrs[9]["run_min"]), (15, 45))
+        today = [h for h in hrs if h["ts"] >= mid]
+        self.assertEqual(day["below"], {"minutes": sum(h["short_min"] for h in today), "hours": sum(1 for h in today if h["short_min"])})
+
 if __name__ == "__main__": unittest.main()

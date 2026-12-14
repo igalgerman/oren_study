@@ -285,7 +285,7 @@ export default class FactoryBoard extends View {
     if (name === "workers") {
       const K = P.workers;
       const hero = row_([["w_full"], ["items_center"], ["gap", 14]], S(div(), ["flex_none"], ["child", T(K.num, { s: 46, bold: true, lh: 1 })]),
-        col_([["gap", 6], ["items_end"]], K.slots.run + K.slots.miss ? row_([["gap", 6]], ...Array.from({ length: K.slots.run }, () => sq("run", 24)), ...Array.from({ length: K.slots.miss }, () => sq("miss", 24))) : null, T(K.of, { s: 13.5, c: C.mute })),
+        col_([["gap", 6], ["items_end"]], K.slots.run + K.slots.over + K.slots.miss ? row_([["gap", 6]], ...Array.from({ length: K.slots.run }, () => sq("run", 24)), ...Array.from({ length: K.slots.over }, () => sq("need", 24)), ...Array.from({ length: K.slots.miss }, () => sq("miss", 24))) : null, T(K.of, { s: 13.5, c: C.mute })),
         grow(div()), pill(K.pill, 26, 13));
       const card = (calls, ...list) => S(hrow(), ["w_full"], ["items_start"], ["gap", 10], ["rounded", 10], ["px", 11], ["py", 9], ...calls, ...kids(list));
       const worker = (r, i) => linked(card([["bg", C.card]], S(div(), ["flex_none"], ["mt", 5], ["child", sq("run")]), grow(S(div(), ["child", rich([{ t: r.title, bold: true }, { t: r.ref, c: C.dim, s: 12 }], inner - 180)])), pill(r.pill)), r.url, "w" + i);
@@ -293,12 +293,14 @@ export default class FactoryBoard extends View {
       const missing = M ? card([["bg", mix(C.bad, C.card, 8)], ["border_1"], ["border_color", alpha(C.bad, 35)]], S(div(), ["flex_none"], ["mt", 5], ["child", sq("miss")]),
         grow(col_([["w_full"]], rich([{ t: M.lead, bold: true, c: C.bad }, { t: M.text }], inner - 45), chips(M.chips, inner - 70)))) : null;
       const why = K.why ? rich([{ t: K.why.q, bold: true }, { t: K.why.text, c: C.mute }], inner, 13) : null;
-      const over = K.over ? T(K.over, { s: 13, c: C.mute, w: inner }) : null;
+      const over = [K.over, K.outside].filter(Boolean).length ? T([K.over, K.outside].filter(Boolean).join(' '), { s: 13, c: C.mute, w: inner }) : null;
       // one column per hour, as in the mockup: missing on top, ran below; an hour not measured is hatched; the running hour has a white outline
       const column = (c) => {
         const piece = (n, bg) => S(div(), ["w_full"], ["flex_grow", n], ["flex_basis", 0], ["min_h", 0], ["bg", bg]);
-        const fill = c.gap ? [hatch(S(div(), ["w_full"], ["h_full"], ["border_1"], ["border_color", C.dim], ["rounded", 3]), C.dim, 2, 2.5)] : [c.miss ? piece(c.miss, C.bad) : null, c.run ? piece(c.run, C.run) : null];
-        const frame = c.now ? [["h", 32], ["my", -3], ["p", 1], ["border_2"], ["border_color", C.text], ["rounded", 5]] : [["h", 26], ["rounded", 3]];
+        const hatched = (n) => hatch(S(div(), ["w_full"], ["flex_grow", n], ["flex_basis", 0], ["min_h", 0]), C.dim, 2, 2.5);
+        // #4104: pieces by minutes: missing (red) on top, ran (blue), measured but empty (just the outline), not measured (hatched)
+        const fill = [c.miss ? piece(c.miss, C.bad) : null, c.over ? piece(c.over, C.need) : null, c.run ? piece(c.run, C.run) : null, c.empty ? S(div(), ["w_full"], ["flex_grow", c.empty], ["flex_basis", 0], ["min_h", 0]) : null, c.hole ? hatched(c.hole) : null];
+        const frame = c.now ? [["h", 32], ["my", -3], ["p", 1], ["border_2"], ["border_color", C.text], ["rounded", 5]] : [["h", 26], ["rounded", 3], ["border_1"], ["border_color", C.dim]];
         return tip(clickable(S(vflex(), ["flex_1"], ["min_w", 0], ["overflow_hidden"], ...frame, ...kids(fill)), "dc-" + c.ts, () => this.jumpHour(c.ts)), c.hover);
       };
       const today = col_([["w_full"], ["p", 11], ["gap", 8], ["rounded", 10], ["bg", C.card]],
@@ -392,8 +394,8 @@ export default class FactoryBoard extends View {
         D.chips.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 6], ...kids(D.chips.map(sum))) : null,
         legend(D.legend)));
     }
-    const squaresCol = (q, cap, below) => col_([["flex_none"], ["w", 58], ["gap", 4], ["pt", 3], ["items_end"]], row_([["gap", 3], ["flex_wrap"], ["w_full"]], ...Array.from({ length: q.gap }, () => sq("gap")), ...Array.from({ length: q.run }, () => sq("run")), ...Array.from({ length: q.miss }, () => sq("miss"))),
-      cap ? T(cap, { s: 11, c: below ? C.bad : C.dim, bold: below }) : null);
+    const squaresCol = (q, cap, below) => col_([["flex_none"], ["w", 58], ["gap", 4], ["pt", 3], ["items_end"]], row_([["gap", 3], ["flex_wrap"], ["w_full"]], ...Array.from({ length: q.gap }, () => sq("gap")), ...Array.from({ length: q.run }, () => sq("run")), ...Array.from({ length: q.over || 0 }, () => sq("need")), ...Array.from({ length: q.miss }, () => sq("miss"))),
+      ...(cap || []).map((line) => T(line, { s: 11, c: below ? C.bad : C.dim, bold: below, w: 58 })));
     const hourCol = (r) => col_([["flex_none"], ["w", 42], ["gap", 2], ["items_end"]], T(r.time, { s: r.type === "quiet" ? 12 : 13.5, bold: r.type !== "quiet", c: r.type === "quiet" ? C.dim : C.text }),
       r.now ? S(div(), ["px", 5], ["rounded", 5], ["bg", C.text], ["child", S(div(), ["text_size", 10.5], ["text_color", C.code], ["font_bold"], ["child", visual("עכשיו")])]) : null, r.yday ? T("אתמול", { s: 10.5, c: C.dim, bold: true }) : null);
     if (name.startsWith("row")) {
@@ -411,7 +413,7 @@ export default class FactoryBoard extends View {
       } else {
         const ev = (e) => row_([["w_full"], ["items_start"], ["gap", 7]], S(div(), ["flex_none"], ["mt", 1], ["child", icon(e)]),
           grow(col_([["w_full"]], rich([{ t: e.head, bold: true, c: e.headTone === "text" ? C.text : col(e.headTone) }, { t: e.text }, { t: e.tail, c: C.mute }], evW - 25, 13.5), chips(e.chips, evW - 40))));
-        summary = summaryBox([["py", 10], ["border_r_3"], ["border_color", r.below ? C.bad : C.clear], ...(r.below ? [["bg", alpha(C.bad, 6)]] : [])], hourCol(r), squaresCol(r.squares, r.cap, r.below),
+        summary = summaryBox([["py", 10], ["border_r_3"], ["border_color", r.below ? C.bad : C.clear], ...(r.below ? [["bg", alpha(C.bad, 6)]] : [])], hourCol(r), squaresCol(r.squares, r.capLines, r.below),
           grow(col_([["w_full"], ["gap", 7]], ...(r.events.length ? r.events.map(ev) : [T(r.cap === "לא נמדד" ? "לא נמדד" : "שום דבר לא הסתיים ושום דבר לא נשבר.", { s: 12.5, c: C.dim, w: evW })]))), chev(r.open));
         if (r.open) {
           const w = inner - 2 - 24 - 22;

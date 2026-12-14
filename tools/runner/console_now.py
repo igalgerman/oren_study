@@ -74,6 +74,10 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
                 "lane": CS.cut(str(r["lane"]), 20) if r.get("lane") else None,      # the board row already holds only a lane label (board.LANES) or None
                 "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None,
                 "project": CS.cut(str(r.get("project") or ""), 60)} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
+    # #4105: the owner's own workers are outside the lanes and the "N of M" count, but they are working now: one row each, marked, closed and merged ones left out
+    owner_step = {"running": "רץ", "waiting": "מחכה לך", "waiting-owner": "מחכה לך", "parked": "מחכה לך"}
+    owner = [{"n": r["issue"], "t": CS.cut(scrub(r.get("title") or ""), 100), "step": "תקוע" if r["state"] == "parked" and r.get("blocked") else owner_step[r["state"]], "project": CS.cut(str(r.get("project") or ""), 60)}
+             for r in ((b.get("owner_workers") or {}).get("rows") or []) if isinstance(r, dict) and isinstance(r.get("issue"), int) and r.get("state") in owner_step]
     blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
     for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(scrub(x.get("why") or ""), 70), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
@@ -92,10 +96,10 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
          "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
          "tiles": tiles, "work": work, "health": hl, "agent_alarms": al if isinstance(al, int) and not isinstance(al, bool) else None,
-         "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS], "projects": names, "by_project": by_project,
+         "running": running[:MAX_RUNNING], "owner_running": owner[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS], "projects": names, "by_project": by_project,
          "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None}
     while len(json.dumps(s, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:
-        for k in ("tasks", "blocked", "running"):
+        for k in ("tasks", "blocked", "owner_running", "running"):
             if s[k]: s[k] = s[k][:-1]; break
         else:
             if work and any(v["reasons"] for v in work["parts"].values()):
