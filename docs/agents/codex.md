@@ -49,3 +49,6 @@ Read only from Codex's `--json` events and stderr, never from the agent's text.
 
 ## Setup
 Once, by the owner: a private script (never in this repo) makes the separate Windows user and the settings file in the private home folder, then the Codex login. It has `--check` and `--undo`.
+
+## Keeping Claude Code and Codex updated (#4144)
+`tools/runner/tool_update.py` runs daily from the watchdog (no model). Per install (owner Claude, owner Codex, the Codex user; the list can be set in `tool_update_installs.json` in the private home) it compares the installed and latest npm version; a newer one is installed only when that tool is not running (a running session is never touched). Health check after the update (Codex user: `codex_launch.py check` must PASS); on failure the previous version is reinstalled and `TOOL-UPDATE-FAILED` is raised. `TOOL-BEHIND` when a tool stays behind > 3 days, `TOOL-UPDATE-IDLE` when the check has not run for 2 days. Owner view: `python3 tools/runner/tool_update.py status` (versions, last result, new models when an install sets `models_cmd`). `check` looks only. Cloud sessions use the environment's own image, not this job. Test: `tools/runner/test_tool_update.py`.
