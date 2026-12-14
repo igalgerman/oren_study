@@ -2344,8 +2344,10 @@ def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, gla
         elif glass_ok(i.get("labels", []), glass): out.append((i, "remote" if remote_lanes > 0 else "local"))   # #72: select() gave it the extra express slot: all lanes busy still starts it
     return out
 
+LIVE_NOTE = ("An Acceptance point that can only be proven live (on the production site, on a phone or a real device, after deploy) is NOT a point to wait for (#4032): build and test everything else, "
+             "put that point in the PR body and the RESULT comment as `LIVE-PROOF: <point>` and finish; the post-merge `LIVE:` check proves it. A reviewer gives no FIX for such a point and a fix round never waits for it. ")
 PROOF_LINE = ("Before the push (#2671): list every Acceptance point with the test or file that proves it; a point with no proof is not done. ")
-ACCEPT = (PROOF_LINE + "Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
+ACCEPT = (PROOF_LINE + LIVE_NOTE + "Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
           "New tests: add the test to an existing suite unless a new one is clearly needed; give it a budget line in oren2/tests/budget.txt (#187). "
           "Before RESULT: DONE (#1591): list every Acceptance point with its proof (the test or file that shows it) in the PR body, and check that each new test is really called by CI "
           "(a python test matches tools/runner/test_*.py or tools/test_*.py; a game suite is in the SUITES list of oren2/tests/run.sh). "
@@ -2518,7 +2520,7 @@ REPORT = ("Report issues (#784): for a report, analysis, retro or research issue
           "(by name; it forwards it to the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
           + PRIVACY0)
 # reviewers do not write a second report: they check the worker's
-REVIEW_REPORT = ("Owner-reported bug (issue labelled `owner-reported`, #1626): FIX unless the worker listed ALL causes in a `CAUSES:` issue comment line and the reported symptom itself is shown gone. "
+REVIEW_REPORT = (LIVE_NOTE + "Owner-reported bug (issue labelled `owner-reported`, #1626): FIX unless the worker listed ALL causes in a `CAUSES:` issue comment line and the reported symptom itself is shown gone. "
                  "Report issues (#784): for a report, analysis, retro or research issue, check that the worker posted the plain-HEBREW owner report as an issue comment "
                  "and that no play data or kid's name is in GitHub text. Do not post a report yourself. " + PRIVACY0)
 
@@ -3084,6 +3086,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         st = rereview_free(n, info, step, note=comment if cap else None)   # #3699: before the auto-resume cap: a PR with an earlier PASS needs its one free re-review even when the auto-resumes are used up
         granted = st in ("granted", "have") and starts.has_grant(n, head=info.get("sha") or "")   # usable now (not over the token ceiling), for this head
         if cap and not granted: continue                            # #3699: the cap hold stays unless this head got its free re-review
+        if step == "fix" and run_cap.fix_repeats(n, info.get("sha", "")): continue   # #4032: a fix round on this head pushed nothing: it stays blocked, never a second one
         k = _count(n, "resumes")
         if k >= AUTO_RESUMES and not granted:                       # #3699: only the granted review of this head skips the auto-resume cap
             if not _resume_file(n, "resume_capped").exists():
@@ -5900,6 +5903,7 @@ def process_locked(issue, where="local"):
                 kind, rv, verdict, text = "fix", ttext, ttext.splitlines()[0], ttext.splitlines()[0][len("VERDICT: FIX "):]
             if kind != "fix":
                 raise Blocked(verdict or "reviewer gave no VERDICT line" + (f": {rv[:300]}" if where == "remote" else ""))
+            if run_cap.fix_repeats(n, reviewed["sha"]): raise Blocked(f"a fix round on head {reviewed['sha'][:7]} pushed no new commit: not repeated (#4032)")
             if not wait_fix_lane(n, issue["labels"], log, over): raise Ended("fix round: the run ended while it waited for a lane")      # #2977: no lane free = the fix waits (the run holds none while past PASS)
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
@@ -5930,6 +5934,7 @@ def process_locked(issue, where="local"):
             if not res.startswith("RESULT: DONE"):
                 raise Blocked(res or "fix worker gave no RESULT line")
             relay_report(n, res)                         # #784
+            if not run_cap.fix_pushed(n, reviewed["sha"], head_oid(pr) or ""): raise Blocked(f"the fix round pushed no new commit (head {reviewed['sha'][:7]} unchanged): not repeated, no new review (#4032)")
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up)
             if bounced: rnd -= 1; step = "review"; tfail0 = False      # #3230: the next pass is the same round and a real review (a fix-first start is over)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch

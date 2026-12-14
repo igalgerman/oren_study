@@ -38,10 +38,11 @@ paths = {   # path name -> a callable that starts one agent run for issue n (the
 bad = []
 for i, (name, go) in enumerate(paths.items()):
     n = 100 + i
-    before = starts.count(n, RUNS)
+    before, logged = starts.count(n, RUNS), len(starts._read(n, RUNS).get("log", []))
     try: go(n)
     except Exception: pass
-    if starts.count(n, RUNS) != before + 1: bad.append(name)
+    gate = name in ("approver", "tester")      # #4032: a gate start goes through take() (logged) but is not counted
+    if starts.count(n, RUNS) != before + (0 if gate else 1) or len(starts._read(n, RUNS).get("log", [])) != logged + 1: bad.append(name)
 check(not bad, f"launch paths that do not count: {bad}")
 
 # the REAL production paths: the approver (runner._approver_ask) and the tester (runner.remote_tester) start through remote.start(name=...),
@@ -56,14 +57,14 @@ import repos; repos.GAME = ""
 import runner as R, tester; R.FACTORY_MAX = 100   # #3766
 R._approver_files = lambda pr, log=None: ([{"path": "tools/runner/starts.py", "status": "modified"}], {})
 R._approver_mark = lambda pr, sha, issues: RUNS / "appr-mark" / f"{pr}-{sha}"
-before = starts.count(310, RUNS)
+logged = len(starts._read(310, RUNS).get("log", []))
 try: R._approver_ask(777, "a" * 40, [310], {"labels": []})
 except Exception: pass
-check(starts.count(310, RUNS) == before + 1, f"the approver start (remote.start name=approver-<pr>) must count: {starts.count(310, RUNS) - before}")
-before = starts.count(311, RUNS)
+check(len(starts._read(310, RUNS).get("log", [])) == logged + 1 and starts.count(310, RUNS) == 0, "the approver start (remote.start name=approver-<pr>) goes through take() and takes no start (#4032)")
+logged = len(starts._read(311, RUNS).get("log", []))
 try: R.remote_tester(311, 778, "T2", remote.start, lambda: {}, lambda s_: None, time.time)
 except Exception: pass
-check(starts.count(311, RUNS) == before + 1, f"the tester start (remote.start name={tester.session_name(311)}) must count: {starts.count(311, RUNS) - before}")
+check(len(starts._read(311, RUNS).get("log", [])) == logged + 1 and starts.count(311, RUNS) == 0, f"the tester start (remote.start name={tester.session_name(311)}) goes through take() and takes no start (#4032)")
 remote.start = _ostart
 # a desk is no issue: it never counts
 before = starts.count(0, RUNS); remote.start("desk-orchestrator", "t", "/tmp", run=real_run, name="desk-orchestrator", sleep=lambda s_: None)
@@ -512,6 +513,51 @@ run_cap.NOW = lambda: time_now + 5
 check("token ceiling" in run_cap.token_block(653, starts._read(653, RUNS), RUNS), "#3831: a single run over the ceiling is still blocked")
 run_cap.NOW = time.time
 (RUNS / "stats.jsonl").unlink()
+
+# ---------- #4032: finished work waiting on a merge, a no-push fix round and a live proof must not keep taking model starts
+# 1. a gate run (approver / tester) of a green, reviewed PR is not the task's work: it takes no start, also at the cap (#4006: "the approver-4003 was not started")
+starts._write(4100, {"count": 6, "log": []}, RUNS)
+try: starts.take(4100, "approver-4003", runs=RUNS, lim=6); gate_ok = True
+except starts.LimitHit: gate_ok = False
+check(gate_ok, "#4032: the approver of a reviewed PR starts at the cap")
+check(starts.count(4100, RUNS) == 6, "#4032: the approver start is not counted")
+try: starts.take(4100, "test-4100", runs=RUNS, lim=6); gate_ok = True
+except starts.LimitHit: gate_ok = False
+check(gate_ok and starts.count(4100, RUNS) == 6, "#4032: the tester start is not counted either")
+try: starts.take(4100, "review-4100", runs=RUNS, lim=6); rv_ok = True
+except starts.LimitHit: rv_ok = False
+check(not rv_ok, "#4032: a work start (review) at the cap is still refused")
+starts._write(4101, {"count": 2, "parked": 1, "stage": "parked-final", "log": []}, RUNS)
+try: starts.take(4101, "approver-1", runs=RUNS, lim=6); pf_ok = True
+except starts.LimitHit: pf_ok = False
+check(not pf_ok, "#4032: a task parked for good gets no gate start")
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in [tok(n_, t_, time.time() - 2 * 86400) for n_, t_ in ((1, 100), (2, 200), (3, 300))] + [merged(n_, time.time() - 86400) for n_ in (1, 2, 3)] + [tok(4102, 5000, time.time() - 60)]), encoding="utf-8")
+starts._write(4102, {"count": 1, "tok_since": 1, "log": []}, RUNS)
+try: starts.take(4102, "approver-2", runs=RUNS, lim=6); tk_ok = True
+except starts.LimitHit: tk_ok = False
+check(not tk_ok, "#4032: the token ceiling still holds for a gate start")
+(RUNS / "stats.jsonl").unlink()
+
+# 2. a fix round that pushes no new commit does not repeat
+check(run_cap.fix_pushed(4110, "aaa", "bbb", RUNS) is True and not run_cap.fix_repeats(4110, "bbb", RUNS), "#4032: a fix round with a new commit is normal")
+check(run_cap.fix_pushed(4110, "bbb", "bbb", RUNS) is False, "#4032: a fix round with the same head pushed nothing")
+check(run_cap.fix_repeats(4110, "bbb", RUNS) and not run_cap.fix_repeats(4110, "ccc", RUNS), "#4032: no second fix round on that head; a new head is free again")
+import runner as R4032
+R4032.FACTORY_MAX = 100
+log_ = []
+res_ = R4032.auto_resume([{"number": 4110, "labels": ["blocked", "needs-orchestrator"]}],
+                         lambda n: {"pr": 9, "mergeable": "MERGEABLE", "verdict": "VERDICT: FIX a; b", "sha": "bbb"},
+                         lambda n, add=(), remove=(): log_.append(("labels", n)), lambda n, b: log_.append(("comment", n)), lambda t: log_.append(("tell", t)))
+check(res_ == [] and not log_, f"#4032: auto-resume never restarts a fix round on a head where a fix pushed nothing ({res_}, {log_})")
+res_ = R4032.auto_resume([{"number": 4110, "labels": ["blocked", "needs-orchestrator"]}],
+                         lambda n: {"pr": 9, "mergeable": "MERGEABLE", "verdict": "VERDICT: FIX a; b", "sha": "ccc"},
+                         lambda n, add=(), remove=(): None, lambda n, b: None, lambda t: None)
+check(res_ == [(4110, "fix")], f"#4032: a moved head resumes at fix as before ({res_})")
+
+# 3. a point that needs a live or phone proof is marked in every prompt, so no run waits for it
+for name_, text_ in (("worker", R4032.worker_prompt(5, "pack")), ("review", R4032.review_prompt(5, 9)), ("cloud review", R4032.remote_review_prompt(5, 9))):
+    check("LIVE-PROOF" in text_ and "phone" in text_, f"#4032: the {name_} prompt names the live/phone proof rule")
+check("LIVE-PROOF" in R4032.worker_prompt(5, "pack", review_text="VERDICT: FIX x"), "#4032: so does a fix round's prompt")
 
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
