@@ -39,7 +39,8 @@ jobs:
           MINUTES: ${{ inputs.minutes }}
           VARIANT: ${{ inputs.variant }}
         run: |
-          case "$SEED$MINUTES" in ''|*[!0-9]*) echo "seed and minutes must be numbers"; exit 2;; esac
+          for v in "$SEED" "$MINUTES"; do case "$v" in ''|*[!0-9]*) echo "seed and minutes must be numbers"; exit 2;; esac; done
+          if [ "${#SEED}" -gt 9 ] || [ "$MINUTES" -lt 1 ] || [ "$MINUTES" -gt 15 ]; then echo "seed: at most 9 digits; minutes: 1 to 15"; exit 2; fi
           case "$VARIANT" in desktop|phone) ;; *) echo "variant must be desktop or phone"; exit 2;; esac
           python3 build_talents.py >/dev/null
           node -e "require('./tests/lib.js')"          # writes tests/.tmp/t.html
