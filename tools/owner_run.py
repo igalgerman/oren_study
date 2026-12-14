@@ -28,6 +28,7 @@ sys.path.insert(0, str(SCRIPTS)); import _py   # #2431: the python path to print
 KEEP = ("money", "secret", "privacy", "delete", "force-push", "settings")   # the only reasons for kind owner-only (CLAUDE.md "Owner load")
 GATE = "gate"     # #2648: reason of a script the script gate refused (the text is in gate_reason)
 STATUS = ("pending", "done", "blocked", "standing", "retired")   # retired (#875) = not needed any more: registered (its file stays), never listed, checked, run or alarmed; standing (#2799) = a use-only-when-you-want tool: registered, never listed, checked, run or alarmed as a pending task
+AGENT_KINDS = ("agent", "pc-setting")     # #4119: agents run both through script_gate.py; pc-setting is the one class that may change a local PC setting (pc_setting.py)
 ALARM_H = 2
 SKIP_FILES = ("TEMPLATE.py",)
 
@@ -55,6 +56,17 @@ def held_text(e):
 def load_registry(path=None):
     return json.loads(Path(path or REGISTRY).read_text(encoding="utf-8"))["scripts"]
 
+def pc_problems(e):
+    """#4119: what a kind pc-setting entry must say: its scope, why an agent may run it, the ONE config key or task; never a secret."""
+    sys.path.insert(0, str(HERE / "runner")); import pc_setting as PC
+    bad = []
+    if e.get("scope") not in PC.SCOPES: bad.append(f"pc-setting needs scope {PC.SCOPES}")
+    if not str(e.get("reason") or "").strip(): bad.append("pc-setting needs a reason (why an agent may run it)")
+    if e.get("secret"): bad.append("a secret script is owner-only (reason secret), not pc-setting")
+    if e.get("scope") == "runner-config" and not (isinstance(e.get("config_key"), str) and PC.KEY_OK.match(e["config_key"]) and not PC.KEY_REFUSED.search(e["config_key"])): bad.append("pc-setting runner-config needs a plain config_key that is no money, key, permission or plan name")
+    if e.get("scope") == "own-task" and not PC.OWN_TASKS.get(e.get("task")): bad.append(f"pc-setting own-task needs task, one of our own: {tuple(PC.OWN_TASKS)}")
+    return bad
+
 def problems(reg, scripts_dir=None):
     """The registry rules, [] when ok: unique ids, real files, valid status, owner-only has a KEEP reason, secret scripts are owner-only,
     and every script file of the folder is registered (an unregistered script is an error)."""
@@ -65,9 +77,10 @@ def problems(reg, scripts_dir=None):
         seen.add(i); files.add(f)
         if not (sd / str(f)).is_file(): bad.append(f"{i}: file {f} does not exist")
         if e.get("status") not in STATUS: bad.append(f"{i}: status must be one of {STATUS}")
-        if e.get("kind", "agent") not in ("agent", "owner-only"): bad.append(f"{i}: kind must be agent or owner-only")
+        if e.get("kind", "agent") not in AGENT_KINDS + ("owner-only",): bad.append(f"{i}: kind must be agent, pc-setting or owner-only")
+        if e.get("kind") == "pc-setting": bad += [f"{i}: {w}" for w in pc_problems(e)]
         if e.get("kind", "agent") == "owner-only" and e.get("reason") not in KEEP + (GATE,): bad.append(f"{i}: owner-only needs a KEEP reason {KEEP} or '{GATE}'")
-        if e.get("secret") and e.get("kind") != "owner-only": bad.append(f"{i}: a secret script is owner-only (reason secret)")
+        if e.get("secret") and e.get("kind") != "owner-only" and e.get("kind") != "pc-setting": bad.append(f"{i}: a secret script is owner-only (reason secret)")
         if e.get("status") == "pending" and not e.get("added"): bad.append(f"{i}: pending needs 'added' (the 2 h alarm clock)")
     ids = {e.get("id") for e in reg}; need = {e.get("id"): e["needs"] for e in reg if e.get("needs")}
     for i, n in need.items():     # #3021: "needs" names another registered script that must be applied first
@@ -132,7 +145,7 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard):
     if not e: print(f"No owner script '{key}' in the registry. Nothing copied."); return 1
     if held(e): print(f"{held_text(e)}. Refused. Nothing copied."); return 1
     if e["status"] != "pending": print(f"{e['id']} is {e['status']}: nothing for the owner to run. Nothing copied."); return 1
-    if e.get("kind", "agent") == "agent":
+    if e.get("kind", "agent") in AGENT_KINDS:
         print(f"{e['id']} is not the owner's: agents run it. "
               + _py.cmd(f"tools/runner/script_gate.py run tools/owner_scripts/{e['file']} <your role>") + ". Nothing copied."); return 1
     line = one_command(e["id"], registry=registry, cfg=cfg)
@@ -140,10 +153,16 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard):
     print("Copied to the clipboard: paste it in PowerShell and press Enter." if clip(line) else "Not copied to the clipboard: give the owner the line above.")
     return 0
 
+def clear_gate_refused(file, folder=None):
+    """#4119: an approval lifts the refusal mark of a script. -> True when a mark was removed."""
+    folder = Path(folder or home_dir()); d = read_refused(folder); n = Path(file).name
+    if n not in d: return False
+    d.pop(n); (folder / "gate_refused.json").write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8"); return True
+
 def effective(reg, done, refused=None):
     refused = refused or {}
     return [dict(e, status="done") if e["id"] in done else
-            dict(e, kind="owner-only", reason=GATE, gate_reason=refused[e["file"]]) if e.get("file") in refused and e.get("kind", "agent") == "agent" else e for e in reg]
+            dict(e, kind="owner-only", reason=GATE, gate_reason=refused[e["file"]]) if e.get("file") in refused and e.get("kind", "agent") in AGENT_KINDS else e for e in reg]
 
 def files_to_save(root, home):
     """Every file the scripts can change (repo files and the owner's user files)."""
@@ -422,7 +441,7 @@ def stale_pending(reg, done, now, hours=ALARM_H, refused=None):
 
 def alarm_text(stale):
     who = lambda e: f"{e['id']} ({'owner-only: ' + e.get('reason', '') + (' - ' + e['gate_reason'] if e.get('gate_reason') else '') if e.get('kind') == 'owner-only' else 'agent-run'})"
-    ag = [e for e in stale if e.get("kind", "agent") == "agent"]
+    ag = [e for e in stale if e.get("kind", "agent") in AGENT_KINDS]
     t = f"{len(stale)} owner script(s) pending for over {ALARM_H} h and not run: " + ", ".join(who(e) for e in stale) + "."
     if ag: t += " Orchestrator: run the agent-kind ones through tools/runner/script_gate.py (Opus approver first)."
     if len(ag) < len(stale): t += " For an owner-only one give the owner its ONE command (printed and copied): " + _py.cmd("tools/owner_run.py --cmd <id>")

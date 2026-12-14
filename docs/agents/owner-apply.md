@@ -44,3 +44,12 @@ Pending instruction-file scripts, classified (none is run by #4112; all stay own
 | 3972 owner_scripts_rule | not wording | changes who runs owner scripts; its rule is already in CLAUDE.md on main (stale entry, see #4108) |
 | 2885 wake_rule_text | not wording | adds a new rule section (wake policy) to FLOW.md and role files: a new rule is not a rewording |
 | talk_rule | not wording | adds a new rule line, also in files outside the repo (JARVES copies) |
+
+## PC-setting class (#4119, owner yes 14 Dec 2026)
+A second narrow class an agent may run through `script_gate.py` (same command, Opus approver first): registry `kind: "pc-setting"` with `scope`, a `reason` and the ONE thing it sets. `tools/runner/pc_setting.py` checks the SOURCE (not the script's own words) and refuses, in doubt = refused:
+- `scope: runner-config` (+ `config_key`): the script writes only `tools/runner/config.local.toml`, only the one whole-number key the registry names, only through its backup and an undo of its own new file. A key that looks like money, a plan, a key/token/secret, a permission or a model is refused.
+- `scope: own-task` (+ `task`): only `schtasks /Query` and the one create command of `recover.install_cmd` on one of OUR OWN tasks (`OWN_TASKS` in `pc_setting.py`, the name is read from `recover.py`; a new task is an owner-merge PR).
+- Never in the class, whatever the registry says: keys and secrets, permissions, Claude settings (`.claude`, `settings.json`), instruction text (`CLAUDE.md`), privacy, deletes, money or paid limits, force pushes, any other import, any other subprocess, any write outside the config file and its backup. Instruction wording stays with `wording_gate.py` (#4112).
+- The approver gets a stricter, class-specific prompt. An approval clears an older refusal mark; a DENY is one owner card as before. The registry entry is tracked, so adding or changing a `pc-setting` entry is an owner-merge PR (`approver.py` registry rule).
+- Re-marked with a reason (#4119): 3765 (weekly usage stop), 2596 (local fast worker), 1890 (our logon recover task). Still owner-only: `reviews_to_plan` (money), 2456 and the rest of the list (Claude settings, instruction text, keys, deletes).
+- The CLAUDE.md line used to say scripts that "change settings" are never auto-run. The owner script `4119_pc_setting_rule.py` (his command; it makes a PR he merges) says "Claude settings" and names the class; until it is merged the line still reads the old way.

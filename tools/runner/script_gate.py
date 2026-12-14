@@ -4,10 +4,12 @@ No approval (DENY, unsure, approver failed, not eligible) = one owner to-do card
   review(script, who) -> {status: approved|owner_card, head, ...}: static rules, the script's own --check, then a fresh read-only Opus session; audit line.
   run_reviewed(script, args, rev) -> runs ONLY the exact file hash that was reviewed, reads the result back (--check again), audit line.
   request(script, args, who) = review + run. Approved scripts run through here only, never ad hoc.
+#4119: registry kind `pc-setting` (pc_setting.py) is the ONE class that may be looser: a local runner config key or our own Windows task, source-checked; the approver gets a stricter, class prompt.
 Audit: <home>/script_gate.jsonl, one JSON line per decision/run: who, script, head (sha256), verdict, time. No script output is logged (it may hold values)."""
 import hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); import pc_setting as PC
 ROOT = HERE.parent.parent
 OUT_MAX = 4000
 NW = 0x08000000 if os.name == "nt" else 0      # no console window (#284), same as runner.no_window()
@@ -42,10 +44,24 @@ def registry_never(script):
             return f"never: owner-only in the registry ({e.get('reason', 'no reason')})"
     return ""
 
+def registry_entry(script):
+    """#4119: the registry.json entry (next to the script) of this file, or {}."""
+    try: reg = json.loads((Path(script).parent / "registry.json").read_text(encoding="utf-8"))["scripts"]
+    except (OSError, ValueError, KeyError): return {}
+    return next((e for e in reg if e.get("file") == Path(script).name), {})
+
+def is_pc(script): return registry_entry(script).get("kind") == "pc-setting"
+
 def eligible(script):
     """-> '' when the script may go to the approver; 'never: ...' when only the owner ever runs it; else the missing rule."""
     t = _text(script); r = registry_never(script)
     if r: return r
+    if is_pc(script):      # #4119: the class replaces the broad text rules by a source check (AST) that is stricter on what the script may DO; the other script rules stay
+        why = PC.refusal(t, registry_entry(script), NEVER)
+        if why: return "never: " + why
+        for w, rx in RULES:
+            if not re.search(rx, t, re.I): return w
+        return ""
     for why, rx in NEVER:
         if re.search(rx, t, re.I): return "never: " + why
     for why, rx in RULES:
@@ -84,6 +100,30 @@ It will be run with these arguments: {args}
 ----- output of: python {name} --check (exit {code}) -----
 {chk}
 """
+
+PROMPT_PC = """You are the independent APPROVER of an owner script of the PC-setting class (#4119). Read-only: you have no tools; judge only from this text.
+The owner allowed agents to run ONLY scripts that change a local PC setting of this one kind: scope `{scope}` = {scope_text}. They never touch keys or secrets, permissions, Claude settings,
+privacy, deletes, money or paid limits, instruction text (CLAUDE.md and the like), force pushes or any live action.
+APPROVE only if ALL hold: it does exactly that and nothing else; what it DOES matches what it SAYS; it backs up first; --check changes nothing; it has a real undo;
+it refuses unknown flags; it changes nothing when something is unexpected; the effect is small and reversible. If unsure, DENY.
+Reply with exactly one line: `VERDICT: APPROVE <short reason>` or `VERDICT: DENY <short reason>`.
+
+Script file {name} (sha256 {head}), registry kind pc-setting, scope {scope}, {what}:
+It will be run with these arguments: {args}
+----- script -----
+{src}
+----- output of: python {name} --check (exit {code}) -----
+{chk}
+"""
+SCOPE_TEXT = {"runner-config": "ONE whole-number key of the untracked local runner config tools/runner/config.local.toml",
+              "own-task": "one of OUR OWN Windows scheduled tasks (read with schtasks /Query, re-created with the one command of recover.install_cmd)"}
+
+def prompt_for(script, head, chk, code, args):
+    e = registry_entry(script)
+    if e.get("kind") == "pc-setting":
+        what = f"config key {e.get('config_key')}" if e.get("scope") == "runner-config" else f"task {e.get('task')}"
+        return PROMPT_PC.format(name=Path(script).name, head=head, src=_text(script), code=code, chk=chk, args=list(args), scope=e.get("scope"), scope_text=SCOPE_TEXT.get(e.get("scope"), "?"), what=what)
+    return PROMPT.format(name=Path(script).name, head=head, src=_text(script), code=code, chk=chk, args=list(args))
 
 def claude_approver(prompt):
     """A fresh, tool-less Opus medium session (read-only by construction). Raises on failure (-> unsure -> owner card)."""
@@ -176,11 +216,16 @@ def review(script, who, approver=None, home=None, card=None, args=()):
     except (OSError, subprocess.TimeoutExpired) as e: return no("DENY", f"--check could not run: {e}")
     if code != 0: return no("DENY", f"--check exited {code}")
     if sha(script) != head: return no("DENY", "the file changed during review")
-    try: v, reason = verdict_of((approver or claude_approver)(PROMPT.format(name=script.name, head=head, src=_text(script), code=code, chk=chk, args=list(args))))
+    try: v, reason = verdict_of((approver or claude_approver)(prompt_for(script, head, chk, code, args)))
     except Exception as e: v, reason = "DENY", f"unsure: approver failed ({type(e).__name__})"
     if v != "APPROVE": return no("DENY", reason)
-    audit(home, who, script, head, "APPROVE", f"{reason}; args={list(args)}")
+    audit(home, who, script, head, "APPROVE", f"{reason}; args={list(args)}" + ("; class=pc-setting" if is_pc(script) else ""))
+    if is_pc(script): _clear_refused(script)      # an approval of the class lifts an older refusal mark (the owner's command for it is the gate again)
     return {"status": "approved", "head": head, "reason": reason, "who": who}
+
+def _clear_refused(script):
+    try: OR = _owner_run(); OR.clear_gate_refused(script)
+    except Exception: pass
 
 def _mark_done(script):
     """#3972: a registered script the gate ran with no flags is done for the owner runner too (not in the owner's next run, no 'pending over 2 h' alarm)."""
