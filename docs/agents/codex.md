@@ -2,6 +2,8 @@
 
 The owner manages Codex by hand for now (owner, 14 Dec 2026): no automatic Codex work. The owner's words ("run #n with Codex") start one task; before it, tell them the plan percent and after it the percent again. The automatic mode is #3711 and is not built.
 
+This is the one exception to "code changes run online" (`FLOW.md`, `docs/roles/EXECUTOR.md`): only on the owner's word, one Codex task at a time runs on the PC as a separate Windows user, and its PR gets the same review and merge.
+
 ## Commands (on the PC, from the main checkout, with the python of `owner_python`)
 | what | command |
 |---|---|

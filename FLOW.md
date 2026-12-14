@@ -91,7 +91,6 @@ Every code change is an issue the runner builds, reviews and merges. The executo
 **Task and report rule** (owner-approved wake table #2885 row 2; the one place, other docs link here; #1096, #1513, #3343): the inspector sends non-code tasks (checks, reports, investigations) straight to the executor as `TASK <id> [mode]: ...`, with no copy to the orchestrator. The executor answers whoever asked. Code, PRs and runner work still go through the orchestrator. Send: `python3 tools/runner/msg.py send <to> <KIND> "<text>"` (#3345; no Enter).
 
 Runner internals that only matter when you work on them (read `docs/agents/flow-runner.md` first): GitHub budget guard (#1104), conditional GitHub reads (#1102), GitHub budget watch (#1105), console topics table (#949). Rule that always holds: background readers slow down or stop on a low GitHub budget, writes are never slowed.
-Codex exception (#4087): only on the owner's word, one Codex task at a time runs on the PC as a separate Windows user; its PR gets the same review and merge (`docs/agents/codex.md`).
 
 ## System health (#1068)
 Plain script, zero model tokens, never merges: `tools/runner/health.py`, `health_act.py`, `health_regress.py`, `bench.py`, `health_revert.py`, `health_score.py`; thresholds in `tools/runner/config.toml` `[health]`. Reading the card, regression layers, revert rules: [flow-health](docs/agents/flow-health.md). No owner step.
