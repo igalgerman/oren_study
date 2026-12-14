@@ -210,6 +210,9 @@ assert T.run_check("ask-page-off", "o/i", ctx(G)) is True
 T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C)
 assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "agent" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
 assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no longer makes the card"
+# #3967: the DIAG_KEY secret step is retired: the open card passes with no secret set, and the seed no longer makes it
+assert T.run_check("secret:DIAG_KEY", "o/a", ctx()) is True and "secret:DIAG_KEY" in T.RETIRED
+assert "diag-key-actions-secret" not in REAL_SEED.read_text(encoding="utf-8")
 # a new item after the first pass raises ONE count ping
 T.push(C, T.build("data", "o/d", 4, "ארבע", "", "")); sent.clear()
 T.tick(now=NOW + 180, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ מחכה לך (3)"], sent
