@@ -36,6 +36,7 @@ class FakeGH:
             return 0, cs[-1]["url"] + "\n"
         return 0, ""
 tmp = Path(TMP)
+OQ.CARD_CHECK = False      # #3737: these tests are about older behaviour; the card fields are tested in test_owner_card.py
 OQ.STATE = tmp / "owner_q.json"; OQ.CACHE = tmp / "owner_q_comments.json"; OQ.CACHE_TTL = 0; OQ.READ_SLEEP = lambda s: None
 g = FakeGH(); OQ.GH = g
 OQ._issue_title = lambda n: {64: "Fix the build", 65: "Add the board row"}.get(n, "")      # no GitHub in the test
@@ -119,14 +120,18 @@ assert rc == 0 and len(ev) == 1 and ev[0]["detail"] == {"key": key, "via": "insp
 
 # ---- 1b) every caller under tools/ (found by scanning, not a fixed list) and every command line in the docs passes the fields ----
 CALL_RE = re.compile(r"\b(owner_q|OQ|oq)\.post\)?\(|owner_q\.py\W.{0,30}\bask\b")
-callers, missed = [], []
+callers, missed, nocard = [], [], []
 for f in sorted((ROOT / "tools").rglob("*")):
     if f.suffix not in (".py", ".sh") or f.name.startswith("test_") or f.name in ("owner_q.py", "owner_why.py") or any(x in f.parts for x in (".runs", "node_modules", "__pycache__")): continue
-    for n, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+    lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+    for n, line in enumerate(lines, 1):
         if CALL_RE.search(line) and not line.lstrip().startswith(("#", '"""')) and "(owner_q.py ask --round" not in line:
             callers.append(f"{f.relative_to(ROOT)}:{n}")
             merge_card = f.name == "merge_ok.py" and "question(pr," in line      # a merge card's fields come from its own text (merge_fields, proven in 2) above)
             if not re.search(r"\bkeep=|--keep", line) and not merge_card: missed.append(f"{f.relative_to(ROOT)}:{n}")
+            win = " ".join(lines[n - 1:n + 3])      # #3737: the call may continue on the next lines
+            if re.search(r"owner_q\.py\W.{0,30}\bask\b", line) and not all(x in win for x in ("--title", "--reco", "--yes", "--no")): nocard.append(f"{f.relative_to(ROOT)}:{n} (ask: needs --title --reco --yes --no)")
+            if re.search(r"\b(owner_q|OQ|oq)\.post\(", line) and not merge_card and "card=" not in win: nocard.append(f"{f.relative_to(ROOT)}:{n} (post: needs card=)")
 assert len(callers) >= 9, ("the scan finds the known callers", callers)
 assert any(c.startswith("tools/runner/dot_request.py:") for c in callers), ("the scan finds the dot's (post or owner_q.post)( call", callers)
 import dot_request as DRQ
@@ -134,6 +139,7 @@ got = []
 for k, want in (("", "judgment"), ("keep_question", "judgment"), ("money", "money"), ("key", "secret"), ("settings", "account-click")):
     assert DRQ._request("q-why01", "A", "Which one? Recommended: a.", "r-" + (k or "x"), post=lambda w, t, **kw: got.append(kw), queue=lambda i: None, seen={}, names=[], kind=k) == "ok", k
     assert got[-1] == {"why": DRQ.DOT_WHY, "keep": want} and want in OW.KEEP and OW.plain(DRQ.DOT_WHY), (k, got[-1])
+assert not nocard, "a caller of owner_q ask/post sends no whole Hebrew card (#3737): " + ", ".join(nocard)
 assert not missed, "a caller of owner_q ask/post passes no keep (it would be refused): " + ", ".join(missed)
 docs = [ROOT / "ORCHESTRATOR.md", ROOT / "CLAUDE.md", ROOT / "FLOW.md", *sorted((ROOT / "docs/agents").glob("*.md")), *sorted((ROOT / ".claude/skills").rglob("*.md"))]
 bad_docs = [f"{d.relative_to(ROOT)}:{n}" for d in docs if d.is_file() for n, l in enumerate(d.read_text(encoding="utf-8").splitlines(), 1)
@@ -143,7 +149,7 @@ assert not bad_docs, "a doc tells the reader to ask without --keep: " + ", ".joi
 tj = json.loads((HERE / "tiers.json").read_text(encoding="utf-8"))["dot_ops"]
 assert {"why", "keep"} <= set(tj["ask_owner"]["args"]) and {"why", "why_you"} <= set(tj["owner_todo_add"]["optional"]), tj["ask_owner"]
 import tiers as TI
-ok_args = {"window": "orchestrator", "question": "q?", "why": "x", "keep": "account-click"}
+ok_args = {"window": "orchestrator", "question": "q?", "why": "x", "keep": "account-click", "title": "t", "reco": "r", "yes": "y", "no": "n"}
 assert all(TI._typed(tj["ask_owner"]["args"][k], v) for k, v in ok_args.items()), "the dot's ask_owner arguments pass the allow-list types"
 assert not TI._typed(tj["ask_owner"]["args"]["keep"], "Not A Word"), "the allow-list still checks the kind"
 

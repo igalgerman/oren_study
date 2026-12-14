@@ -228,7 +228,7 @@ def check_windows(ts):
             if status == "blocked" and "trust this folder" in screen and now - since < 120: continue   # the runner accepts this dialog itself
             if status == "blocked" and now - since < 90: continue                                        # short menus the runner/owner answers at once: no alarm
             h = hashlib.sha1((q or tail[-600:]).encode()).hexdigest()
-            url = OQ.post(name, q, tail, why="חלון העבודה נעצר ומחכה לתשובה לפני שימשיך", keep="judgment")                        # #193: into the pinned owner-questions issue (once; retried while gh fails)
+            url = OQ.post(name, q, tail, why="חלון העבודה נעצר ומחכה לתשובה לפני שימשיך", keep="judgment", card=OQ.worker_card(name))                        # #193, #3737: into the pinned owner-questions issue (once; retried while gh fails)
             if url: log(f"posted owner question for {name}: {url}")
             if told.get(name) != h:
                 told[name] = h
@@ -875,6 +875,7 @@ def nightly_tick():
     nightly.worktrees_if_due(log)   # #326: helper worktrees whose branch is pushed and merged/closed
     nightly.night_report_if_due(tell, log)   # #282
     import backlog_upkeep; backlog_upkeep.tick(time.time(), lambda who, t: R.hc('send', who, t, timeout=30)[0], alarm, log, lanes=int(R.CFG.get('remote_lanes', 6)))   # #3293: daily backlog upkeep
+    import tool_update; tool_update.tick(time.time(), tool_update.Sys(), alarm, log)   # #4144: daily Claude Code + Codex update
     import starts_per_pr; starts_per_pr.tick(log)   # #1825: once a day, usage line + starts per merged PR on the daily retro issue
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
 

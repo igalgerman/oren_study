@@ -33,8 +33,12 @@ PAGE = 100            # GitHub's page size for pulls/<n>/files
 
 def _p(path): return (path or "").replace("\\", "/")
 
+# #4130: a change that adds or widens a way for agents to approve, run or edit (script_gate, wording_gate, a new gate file) is the owner's by this deterministic path rule,
+# never left to the approver. Every non-test `*_gate.py` in tools/runner counts (the existing ones and any new one).
+RE_GATE_FILE = re.compile(r"^tools/runner/(?!test_)[A-Za-z0-9_]*_gate\.py$")
+
 def approval_path(path):
-    p = _p(path); return p.startswith(APPROVAL_PATHS)
+    p = _p(path); return p.startswith(APPROVAL_PATHS) or bool(RE_GATE_FILE.match(p))
 
 KEEP_WORD_SAFE = ("oren2/tests/budget.",)       # #2781: the game tests' time budget (seconds per suite), not money: the word 'budget' in the name is a false hit; game-tree-ok: a path prefix matched against PR file lists, never read from disk
 
@@ -358,7 +362,7 @@ def prompt(n, pr, head, repo, code, rules="", kind=""):      # kind = one kind o
             "that cannot be brought back (D1/KV rows, repos, releases). Post ONE PR comment: two short plain sentences in Hebrew for the owner (a parent, not a programmer: "
             "no code words, no file names) saying what changes for him or the game (if you REJECT, the FIRST sentence is the reason, in plain words), then on its own line exactly "
             f"`approver PR #{pr} head {head} APPROVE {code}` or `approver PR #{pr} head {head} REJECT {code}`. The code {code} is secret until that comment: "
-            "write it nowhere else. Never write 'approved' on the owner's behalf in any other form. " + __import__("severity").APPROVER_RULES + " " + "".join(KIND_RULES.get(k, "") + " " for k in ([kind] if isinstance(kind, str) else kind or []) if k) + rules).strip()
+            "write it nowhere else. If the decision is not yours to make (approval rules, instruction files, permissions, keys, money, privacy, deletes, any 'only the owner'), REJECT and write `OWNER-ONLY: yes` on its own line (every REJECT carries `OWNER-ONLY: yes` or `OWNER-ONLY: no`; missing = yes). Never write 'approved' on the owner's behalf in any other form. " + __import__("severity").APPROVER_RULES + " " + "".join(KIND_RULES.get(k, "") + " " for k in ([kind] if isinstance(kind, str) else kind or []) if k) + rules).strip()
 
 def plain_words(c):
     """Pure: the approver's plain sentences for the owner = its comment without the approver line, on one line, at most 300 chars."""
