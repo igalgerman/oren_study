@@ -8,9 +8,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(TOOLS))
+T = Path(tempfile.mkdtemp(prefix="pcset-test-")); os.environ["RUNNER_RUNS"] = str(T / "runs")
 import script_gate as G
 import owner_run as OR
-T = Path(tempfile.mkdtemp(prefix="pcset-test-"))
 SCR = TOOLS / "owner_scripts"
 REG = json.loads((SCR / "registry.json").read_text(encoding="utf-8"))["scripts"]
 CFG = (SCR / "3765_week_stop_100.py").read_text(encoding="utf-8")      # a real runner-config script
