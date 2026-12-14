@@ -119,6 +119,16 @@ br.handle(msg(f"ROY ACK {tid}", ts="d.0")); assert acks_of(br)[tid]["state"] == 
 br, out, rep = mk(); now[0] += 11; tid = br.factory.create("check", "late", "inspector"); now[0] += 20 * M; br.factory.idle()
 assert reposts(out, tid) == 1; br.handle(msg(f"ROY ACK {tid}", ts="d.1")); assert acks_of(br)[tid]["state"] == "acked"
 now[0] += 20 * 3600; br.factory.idle(); assert not noack(out) and reposts(out, tid) == 1, "late ACK closes the item: no alarm, no repost"
+# #3518 a card closed (answered, retired, head moved) closes its ack: no repost, no DOT NO ACK, also with no approval record
+br, out, rep = mk(); now[0] += 11; assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "FACTORY CONFIRM oq-gone-abc123 merge card"}) == "posted"
+assert br.outbox({"by": "inspector", "op": "approval_close", "key": "oq-gone-abc123"}) == "queued" and acks_of(br)["oq-gone-abc123"]["state"] == "closed"
+for _ in range(60): now[0] += 600; br.factory.idle()
+assert not noack(out) and len([p for p in out.posted if "oq-gone-abc123" in p[1]]) == 1, "closed card: no repost and no alarm"
+# the same, after the card went quiet and its alarm line is queued
+br, out, rep = mk(); now[0] += 11; br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "FACTORY CONFIRM oq-late-abc123 merge card"})
+now[0] += 20 * 3600 * 4; br.factory.idle()
+br.outbox({"by": "inspector", "op": "approval_close", "key": "oq-late-abc123"}); now[0] += 3 * 3600; br.factory.idle(); br.factory.idle()
+assert not noack(out), "a queued alarm for a card that closed is dropped"
 # several items going quiet in one hour: ONE digest line, not a burst
 br, out, rep = mk(); now[0] += 11; ids = [br.factory.create("check", f"many {i}", "inspector") for i in range(3)]
 for _ in range(60): now[0] += 600; br.factory.idle()
