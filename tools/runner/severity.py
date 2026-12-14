@@ -136,22 +136,31 @@ def normalize_verdict(line, body, second=None):
 
 # ---------- approver: one rubric, three checks
 # #4130: a REJECT that says the decision is not the approver's to make (approval rules, instruction files, permissions, keys, money, privacy, deletes, 'only the owner')
-# is never turned into an approval by the CHECKS line: it stays a reject = the owner's card. English and Hebrew (the approver writes its reason in Hebrew).
+# is never turned into an approval. Two layers. (1) STRUCTURED and fail-closed: every REJECT carries one line `OWNER-ONLY: yes|no`; only a single clear `no` lets the
+# #3675 rubric below overrule the REJECT; `yes`, a missing line, an unreadable value or two different lines = the rejection stands = the owner's card.
+# (2) a text net over the free wording (English and Hebrew; the approver writes its reason in Hebrew), for a `no` that contradicts its own reason.
+RE_OWNER_FLAG = re.compile(r"^[ \t>*_`-]*OWNER-ONLY[ \t]*:[ \t]*(.*)$", re.I | re.M)
 RE_OWNER_ONLY = re.compile(
-    r"^\s*OWNER-ONLY\b"
-    r"|\bonly\s+(the\s+)?owner\b|\bowner[- ]only\b|\bthe\s+owner\s+(alone|must|has\s+to)\b"
-    r"|\b(may|must|can)\s*not\s+approve\b|\bcannot\s+approve\b|\bcan'?t\s+approve\b|\bnot\s+(allowed|permitted)\s+to\s+approve\b|\bnot\s+(mine|my\s+(call|decision))\b"
-    r"|\bnot\s+(for\s+)?the\s+approver\b|\bnot\s+the\s+approver'?s?\b"
-    r"|רק\s+ה?בעלים|הבעלים\s+בלבד|החלטה\s+של\s+הבעלים|אסור\s+לי\s+לאשר|לא\s+(יכול|רשאי)\s+לאשר", re.I | re.M)
+    r"\bonly\s+(the\s+)?owner\b|\bowner[- ]only\b|\bthe\s+owner\s+(alone|must|has\s+to)\b"
+    r"|\b(may|must|can|should)\s*(not|never)\s+(be\s+)?approve[ds]?\b|\bcannot\s+approve\b|\bcan'?t\s+approve\b|\bnot\s+(allowed|permitted)\s+to\s+approve\b|\bnot\s+(mine|my\s+(call|decision))\b"
+    r"|\bnot\s+(for\s+)?the\s+approver\b|\bnot\s+the\s+approver'?s?\b|\bnot\s+(for\s+)?an?\s+(automatic|automated)\b"
+    r"|רק\s+ה?בעלים|הבעלים\s+בלבד|החלטה\s+של\s+הבעלים|אסור\s+לי\s+לאשר|לא\s+(יכול|רשאי)\s+(לאשר|לאשרו)"
+    r"|רק\s+אתה|רק\s+על\s+יד[יך]|בלבד\s+שלך|צריכה\s+להיות\s+שלך|להחלטה\s+שלך|נשאר(ת)?\s+אצלך|שלך\s+ולא\s+של", re.I | re.M)
+
+def owner_flag(body):
+    """Pure (#4130): 'yes' | 'no' | '' (missing, unreadable or contradicting lines) from the `OWNER-ONLY:` line(s) of the approver's comment."""
+    vals = {re.sub(r"[\s*_`.!]", "", m.group(1).lower()) for m in RE_OWNER_FLAG.finditer(body or "")}
+    return next(iter(vals)) if len(vals) == 1 and vals <= {"yes", "no"} else ""
 
 def owner_only_reject(body):
-    """Pure (#4130): True when the approver's comment says the decision is the owner's, not its own."""
-    return bool(RE_OWNER_ONLY.search(body or ""))
+    """Pure (#4130): True when the approver's REJECT must stand as the owner's decision: its flag is not a clear `no`, or its own words say the call is the owner's."""
+    if owner_flag(body) != "no": return True
+    return bool(RE_OWNER_ONLY.search(RE_OWNER_FLAG.sub("", body or "")))
 
 def approver_decision(body):
     """-> ('approve'|'reject', why). The approver checks only: Acceptance met, tests green, blockers resolved (`CHECKS: acceptance=ok tests=ok blockers=ok`); it may add a NEW
-    finding only at level 1 with evidence; a level 2-5 finding of its own never rejects. A REJECT line with no CHECKS / FINDING line at all (older run) stays a reject."""
-    if owner_only_reject(body): return "reject", "the approver says this is the owner's decision"
+    finding only at level 1 with evidence; a level 2-5 finding of its own never rejects. A REJECT line with no CHECKS / FINDING line at all (older run) stays a reject. #4130: and only with a clear `OWNER-ONLY: no` line (fail-closed)."""
+    if owner_only_reject(body): return "reject", "no clear `OWNER-ONLY: no` (or its words say the owner decides): the reject stands"
     m = re.search(r"^\s*CHECKS:(.*)$", body or "", re.I | re.M)
     fs = parse_findings(body)
     if not m and not fs: return "reject", "no CHECKS or FINDING line: the reject stays"
@@ -164,6 +173,7 @@ def approver_decision(body):
     return "approve", "levels 2-5 and findings without evidence never reject"
 
 APPROVER_RULES = ("#3675 rubric: you check ONLY three things and write them on one line `CHECKS: acceptance=ok|no tests=ok|no blockers=ok|no` (Acceptance met, the tests green, the earlier blockers resolved). "
+                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: approval rules, instruction files, permissions, keys, money, privacy, deletes, outward sends, anything only the owner may decide; a missing or unclear line counts as yes). "
                   "You may add a NEW finding only at level 1 with `evidence:` (`FINDING: 1 [kind] @file:line <text> evidence: <proof>`); a level 2-5 finding of yours never rejects. " + RUBRIC_TEXT)
 
 # ---------- round plan: levels 3-5 never get their own round
