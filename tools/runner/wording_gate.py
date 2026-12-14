@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 FILES = re.compile(r"^(CLAUDE\.md|FLOW\.md|ORCHESTRATOR\.md|HOWTO\.md|docs/roles/[\w.-]+\.md|docs/agents/[\w.-]+\.md)$")
 MAX_LINES = 20
+NW = 0x08000000 if os.name == "nt" else 0      # no console window (#284), same as runner.no_window()
 OWNER_ONLY = re.compile(   # on every changed line, old and new text; a hit = owner-only (conservative: a false hit only means the owner runs it)
     r"permission|allow|deny|denied|settings|secret|token|\bkeys?\b|password|credential|login|money|paid|\bpay|limit|budget|cost|credit|spend|billing|"
     r"privacy|\bkid|play data|playlog|delet|remov|rmtree|unlink|irreversible|force|--hard|bypass|no-verify|"
@@ -53,7 +54,7 @@ Reply with exactly one line: `VERDICT: APPROVE <short reason>` or `VERDICT: DENY
 def claude_approver(prompt):
     import shutil; import usage_entities as UE; UE.log_start("wording-gate-approver", "opus")
     p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "medium", "--no-session-persistence", "--tools", ""],
-                       input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, cwd=str(ROOT))
+                       input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, cwd=str(ROOT), creationflags=NW)
     if p.returncode != 0: raise OSError("approver failed: " + (p.stderr or "")[:200])
     return p.stdout
 
@@ -86,7 +87,7 @@ def decide(diff, approver=None, owner_yes=None, home=None, who="?"):
 
 def script_diff(script, timeout=120):
     p = subprocess.run([sys.executable, str(script), "--diff"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=timeout, cwd=str(ROOT), stdin=subprocess.DEVNULL)
+                       timeout=timeout, cwd=str(ROOT), stdin=subprocess.DEVNULL, creationflags=NW)
     return p.stdout if p.returncode == 0 else ""
 
 def run(script, who, issue, approver=None, owner_yes=None, home=None):
@@ -94,13 +95,13 @@ def run(script, who, issue, approver=None, owner_yes=None, home=None):
     d = script_diff(script); r = decide(d, approver=approver, owner_yes=owner_yes or (lambda dh: _gate_yes(dh, issue)), home=home, who=who)
     if r["status"] != "allowed": return r
     if dhash(script_diff(script)) != r["diff"]: return {"status": "refused", "diff": r["diff"], "why": "the diff changed after approval"}
-    p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(ROOT), stdin=subprocess.DEVNULL)
+    p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(ROOT), stdin=subprocess.DEVNULL, creationflags=NW)
     _audit(home, who, r["diff"], "RAN" if p.returncode == 0 else "FAILED", f"exit {p.returncode}")
     return dict(r, status="ran" if p.returncode == 0 else "failed", exit=p.returncode, output=((p.stdout or "") + (p.stderr or ""))[-2000:])
 
 def _gate_yes(dh, issue):
     sys.path.insert(0, str(HERE)); import owner_q
-    p = subprocess.run(owner_q.gate_child_cmd(issue), capture_output=True, text=True, encoding="utf-8", errors="replace")
+    p = subprocess.run(owner_q.gate_child_cmd(issue), capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NW)
     return bind_yes(dh, p.stdout)
 
 def main(a=None):
