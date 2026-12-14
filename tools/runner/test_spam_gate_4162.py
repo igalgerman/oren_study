@@ -7,14 +7,19 @@ HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
 RUNS = Path(tempfile.mkdtemp(prefix="runs-spam4162-")); os.environ["RUNNER_RUNS"] = str(RUNS)
 import spam_gate as G
 T = 1_000_000.0
-def ok(to, text, now=T): return G.check(to, text, RUNS, now)[0]
+def ok(to, text, now=T):      # as runner.hc: check, then record only after a delivered (rc 0) send
+    r = G.check(to, text, RUNS, now)[0]
+    if r: G.delivered(to, text, RUNS, now)
+    return r
 
 # 1 needs-action samples, real-shaped, are ALWAYS delivered (also repeated, also with no question mark)
 REAL = ["[orchestrator>executor TASK m1a2b3] check the lane and report", "[executor>orchestrator ASK m9] should I merge #12 now",
         "[executor>orchestrator RESULT m3 re=m1] DONE https://x/pull/5", "[watchdog>orchestrator ALARM m4] ASK m1 has no ANSWER after 31 min",
         "OWNER ANSWERED (console): yes -> proceed", "owner: ship it", "QUESTION: which option, A or B", "what is the state of lane 3",
         "tell me the status of PR 12", "DOT MESSAGE: please add a new button", "תוסיף כפתור חדש", "decide whether to restart the runner",
-        "the build is red on main", "ASK m5 to the executor", "unclear text with no known wording at all zzz"]
+        "the build is red on main", "ASK m5 to the executor", "unclear text with no known wording at all zzz",
+        "[executor>inspector RESULT m5 re=m2] DONE: report posted, FYI", "[watchdog>inspector ALARM m9] FYI lane 3 idle 50 min", "FYI: tests did not pass on main",
+        "info only: the build failed", "FYI: waiting for your answer", "[orchestrator>executor TASK m2] FYI no action needed? do the check"]
 for i, m in enumerate(REAL):
     assert ok("inspector", m, T + i), "dropped real message: " + m
 
@@ -71,7 +76,17 @@ for p in sorted(HERE.glob("*.py")):
 bad_ops = [b for b in bad if not b.startswith("dot_ops.py") ]
 dops = [l for l in (HERE / "dot_ops.py").read_text(encoding="utf-8").splitlines() if re.search(r'\["hc", "send"', l) and "send_via" not in l and "task_" not in l]
 assert not bad_ops and not dops, "senders that bypass the spam gate (#4162; use runner.hc or spam_gate.send_via): " + json.dumps(bad_ops + dops)
-print("ok #4162 spam gate")
 # 10 replay: a file of real-shaped messages, nothing that needs action would be dropped
 f = RUNS / "replay.txt"; f.write_text("[o>e TASK m1] do x\nFYI no action needed\nplease check the lane\n", encoding="utf-8")
-assert G.main(["replay", "inspector", str(f)]) == 0
+import io, contextlib
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): assert G.main(["replay", "inspector", str(f)]) == 0
+assert buf.getvalue().splitlines() == ["WOULD DROP: FYI no action needed", "1 of 3 would be dropped"], buf.getvalue()
+# 11 a failed send is not recorded as sent: the retry of a list is delivered; after rc 0 the repeat is dropped
+R2 = Path(tempfile.mkdtemp()); LL = 'INBOX IDEAS: a\nb'
+assert G.check('x', LL, R2, T)[0]; assert G.check('x', LL, R2, T + 5)[0], 'not recorded yet (send failed)'
+G.delivered('x', LL, R2, T + 6); assert not G.check('x', LL, R2, T + 10)[0]
+calls2 = []
+assert G.send_via(lambda c: (calls2.append(c), (124, 'timed out'))[1], 'y', LL, R2)[0] == 124 and G.send_via(lambda c: (calls2.append(c), (0, ''))[1], 'y', LL, R2)[0] == 0 and len(calls2) == 2
+assert G.send_via(lambda c: (calls2.append(c), (0, ''))[1], 'y', LL, R2)[1].startswith('dropped') and len(calls2) == 2
+print("ok #4162 spam gate")

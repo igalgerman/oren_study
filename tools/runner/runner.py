@@ -4147,12 +4147,16 @@ def space_args():
 
 def hc(*args, timeout=300):
     """#4162: every `send` passes the spam gate (spam_gate.check, fail open); a dropped one is logged, not sent, and reports rc 0."""
+    import spam_gate
     if args[:1] == ("send",) and len(args) > 2:
-        try:
-            import spam_gate; ok, why = spam_gate.check(str(args[1]), args[2], RUNS)
+        try: ok, why = spam_gate.check(str(args[1]), args[2], RUNS)
         except Exception: ok, why = True, ""
         if not ok: return 0, "dropped by the spam gate (#4162): " + why
-    return hc_raw(*args, timeout=timeout)
+    res = hc_raw(*args, timeout=timeout)
+    if args[:1] == ("send",) and len(args) > 2 and res[0] == 0:
+        try: spam_gate.delivered(str(args[1]), args[2], RUNS)      # recorded only after a delivered send: a failed one is retried, never taken for a repeat
+        except Exception: pass
+    return res
 
 def hc_raw(*args, timeout=300):
     cap = ghcache.tick_cap()

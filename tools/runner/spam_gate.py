@@ -17,7 +17,7 @@ KEEP_SEEN = 400
 # anything that needs action or an answer: never dropped. Broad on purpose (fail open); Hebrew text always counts as a real message.
 NEEDS = re.compile(r"\?|[֐-׿]|\b(owner|sos|question|ask|task|result|alarm|error|fail(ed|s|ure)?|stuck|blocked|broken|crash(ed)?|down|red|timeout|timed out|"
                    r"please|pls|need(s|ed)?|must|should|can you|could you|would you|do|run|fix|check|merge|approve|deploy|push|delete|remove|set|change|update|create|open|start|stop|restart|"
-                   r"answer|reply|respond|decide|decision|confirm|review|retry|handoff|key|token|secret|password|login|why|what|when|where|how|which|who|is it|are you|will you|did you|have you|any)\b", re.I)
+                   r"not|never|waiting|wait|cannot|unable|wrong|broke|broken|missing|lost|refused|denied|rejected|answer|reply|respond|decide|decision|confirm|review|retry|handoff|key|token|secret|password|login|why|what|when|where|how|which|who|is it|are you|will you|did you|have you|any)\b", re.I)
 KIND_HEAD = re.compile(r"^\s*\[[^\]>]+>[^\]\s]+\s+(ASK|TASK|ANSWER|RESULT|ALARM)\b")
 # explicit "nothing to do" wording; only these may be dropped as a no-action note
 NO_ACTION = re.compile(r"(?i)\bno action (needed|required)\b|\bnothing (to do|needed|for you)\b|\bfyi\b|\bfor your information\b|\binfo only\b|\bno reply (needed|required)\b|\bROY ACK\b|\bFACTORY ACK\b|\bDOT ACK\b")
@@ -31,7 +31,8 @@ def classify(to, text):
     t = str(text or "")
     if not t.strip(): return "send", "empty"
     rest = _norm(NO_ACTION.sub(" ", t))
-    if KIND_HEAD.match(t) and NEEDS.search(rest): return "send", "kinded and asks or reports"
+    if KIND_HEAD.match(t): return "send", "kinded message (ASK/TASK/ANSWER/RESULT/ALARM) is never dropped by wording"
+    if re.search(r"n't\b", rest, re.I): return "send", "failure or negation"
     if NEEDS.search(rest): return "send", "needs action"
     if NO_ACTION.search(t):      # the no-action wording itself ("no action needed") must not count as an action word: test the rest
         if NEEDS.search(_norm(NO_ACTION.sub(" ", t))): return "send", "needs action"
@@ -54,11 +55,16 @@ def check(to, text, runs=None, now=None):
             # exact repeat of an already-sent text: only a list/alarm repeat is dropped. An ASK/TASK/RESULT/ANSWER head or any owner/question text is NEVER dropped as a repeat.
             if last and now - last < DUP_S and _repeatable_noise(text): verdict, why = "drop", "duplicate of a message sent " + str(int((now - last) // 60)) + " min ago"
         if verdict == "drop": _log(r, to, text, why, now); return False, why
-        seen[k] = now
-        if len(seen) > KEEP_SEEN: seen = dict(sorted(seen.items(), key=lambda kv: kv[1])[-KEEP_SEEN // 2:])
-        tmp = sp.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(seen), encoding="utf-8"); os.replace(tmp, sp)
         return True, why
     except Exception as e: return True, f"gate error, delivered: {e!r}"[:120]
+
+def delivered(to, text, runs=None, now=None):
+    """Record a text as sent. Call it ONLY after the send returned rc 0: a failed send is retried and must not count as a repeat. Never raises."""
+    try:
+        now = time.time() if now is None else now; r = _runs(runs); r.mkdir(parents=True, exist_ok=True); sp = r / SEEN; seen = _load(sp); seen[_key(to, text)] = now
+        if len(seen) > KEEP_SEEN: seen = dict(sorted(seen.items(), key=lambda kv: kv[1])[-KEEP_SEEN // 2:])
+        tmp = sp.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(seen), encoding="utf-8"); os.replace(tmp, sp)
+    except Exception: pass
 
 # a repeat is "noise" when it is a list or an alarm/status line, never a message that asks something of the agent or comes from the owner
 HARD = re.compile(r"\?|[֐-׿]|\b(owner|question|ask|task|answer|reply|please|pls|can you|could you|sos|decision|approve)\b|^\s*\[[^\]>]+>[^\]\s]+\s+(ASK|TASK|ANSWER|RESULT)\b", re.I)
@@ -89,17 +95,17 @@ def resend(did, runs=None, hc=None):
             if hc is None:
                 sys.path.insert(0, str(HERE)); import runner; hc = runner.hc_raw
             rc = hc("send", rec["to"], rec["text"], timeout=30)[0]
-            if rc == 0:
-                try:
-                    p = _runs(runs) / SEEN; s = _load(p); s[_key(rec["to"], rec["text"])] = time.time(); p.write_text(json.dumps(s), encoding="utf-8")
-                except Exception: pass
+            if rc == 0: delivered(rec["to"], rec["text"], runs)
             return rc
     return None
 
 def send_via(run, to, text, runs=None):
     """For a direct `hc send` (dot_exec, dot_ops, dot_do): `run` is the caller's command runner. -> (rc, out); (0, "dropped: ...") when the gate drops it."""
     ok, why = check(to, text, runs)
-    return run(["hc", "send", to, text]) if ok else (0, "dropped by the spam gate: " + why)
+    if not ok: return 0, "dropped by the spam gate: " + why
+    res = run(["hc", "send", to, text])
+    if res and res[0] == 0: delivered(to, text, runs)
+    return res
 
 def main(argv):
     if argv[:1] == ["list"] and len(argv) == 1:
