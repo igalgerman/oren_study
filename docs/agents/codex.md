@@ -35,7 +35,28 @@ A missing usage reading, or one older than `max_age_min` (180), refuses the run 
 ## How one run goes
 The factory makes its own worktree for `lane/<n>`, copies the tracked files (no `.git`) into a new folder that only the Codex user works in, and starts `codex exec` there as that Windows user (#3742, `codex_launch.py`). Success needs a completed turn, `RESULT: DONE` and a real change (a zero exit code is not enough). A plan limit is read from Codex's error events only (`RESULT: LIMIT`). Then: end every process of the Codex user, copy back, refuse protected files, links and `.git`, the name guard, known secrets, commit, push (never forced), PR, review. Codex's own words (summary, question, reason) never go to GitHub: they are shown on the PC. On any refusal nothing is pushed and Codex's files stay in the run's folder. Run records (prompt, events, result) are private: `tools/runner/.runs/codex/`.
 
-A review `FIX` does not start Codex by itself: the orchestrator says so to the owner, or runs `fix` on their word.
+A review `FIX`, a failed check, a failed tester run or a conflict on a Codex PR starts `fix` by itself (#4156, `codex_auto.py`, a watchdog step), as for Claude: same model and effort as the approved run, within the plan limits (refused at 80%), at most `FIX_ROUNDS` (2) rounds, then one fixed comment and the orchestrator takes it. Only a task the owner approved is ever touched.
+
+## Claude task vs Codex task, step by step (#4156)
+Only the start rules (the owner's word per task, for now) and the plan limits (#4152) may differ; both will change later.
+
+| step | Claude worker | Codex task | same? |
+|---|---|---|---|
+| claim | runner picks a ready issue, label `in-progress` | the owner's word starts it; label `manual` so no lane takes it too | start rule (allowed) |
+| tests | worker runs the touched tests, CI runs all | worker runs them when a runtime is there, CI runs all | same (CI is the proof) |
+| PR | worker opens a draft PR, `Fixes #n` | the factory commits, pushes and opens the PR (`Fixes`/`Refs #n`) | same result |
+| review | cloud review, GREEN/BLUE/PURPLE/RED | same cloud review (`--cloud-review`) | same |
+| fix rounds | review FIX, failed check, tester FAIL start a fix by themselves, `FIX_ROUNDS` rounds | the same, by `codex_auto.py` (#4156); same round limit | same; model step-up per round: #4181 |
+| tester | runner starts it for T2+ | same gate on the PR; started by a runner lane only | #4181 |
+| conflict resolve | resolve run | a fix round: main is merged into the worktree, Codex resolves the markers; leftover markers refuse the push | same |
+| auto-resume after a block | `auto_resume`, creator session | resume the creator session: #4151 | #4151 |
+| merge | `merge.yml` after the checks | same | same |
+| deploy | deploy job after merge | same | same |
+| close | `Fixes #n` closes it; game change closes after live proof (#1343) | same (`closing`) | same |
+| usage and stats | `TOKENS:` line, `stat` worker_done / fix_done | `stat` worker_done / fix_done with harness codex, model, effort, plan percent before / after (#4086) | same |
+| Python for the worker | the cloud image | the Codex user's runtime: #4149 | #4149 |
+| start rule | the runner's queue | the owner's word per task | allowed |
+| usage limits | the Claude plan governor | 75% no new task, 80% stop (#4152) | allowed |
 
 ## Success and limit detection (#3709)
 Read only from Codex's `--json` events and stderr, never from the agent's text.
