@@ -4195,7 +4195,14 @@ def my_parent():
     p = CFG.get("parent", "")
     if not p and TERM:
         p = hc_json("get", TERM, "--json").get("parent", "")
-    return p or NOTIFY
+    return live_parent(p or NOTIFY)
+
+def live_parent(p):
+    """#4197: a parent window id that no longer exists (closed orchestrator window) must never reach `hc run --parent`: it blocks the run.
+    Dead -> the live orchestrator window, else '' (herdr's default). Without herdr nothing is checked."""
+    if not p or not USE_HERDR: return p
+    if hc_json("get", p, "--json").get("state") == "live": return p
+    return "orchestrator" if live("orchestrator") else ""
 
 def parent_args():
     p = my_parent()
