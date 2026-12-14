@@ -32,6 +32,8 @@ class Sys(L.System):
     """The machine: records every start; `codex` answers each command."""
     def __init__(self, codex=None, cred=("dummyworker", PASSWORD), busy_lock=False, fail=None):
         self.codex, self.cred, self.calls, self.busy_lock, self.fail = codex, cred, [], busy_lock, fail
+        self.top = b"OPEN:Windows\r\nOPEN:Users\r\nOPEN:$Recycle.Bin\r\nOPEN:CodexWorker\r\n"
+        self.auth = AUTH
     def credential(self, target): return self.cred
     def lock(self, path): return None if self.busy_lock else object()
     def unlock(self, h): pass
@@ -41,12 +43,15 @@ class Sys(L.System):
         if self.fail: raise L.Refused(self.fail)
         if "whoami" in line: return 0, b"pc\\dummyworker\r\n", b"", False
         if "login status" in line: return 0, b"Logged in", b"", False
+        if " logout " in line: return 0, b"", b"", False
+        if "taskkill.exe" in line: return 0, b"", b"", False
+        if "for /f" in line: return 0, self.top, b"", False
         if "login --device-auth" in line:
             for t in ("open https://example.invalid/device", "code ABCD"): echo(t)
             return 0, b"", b"", False
         if " sandbox " in line: (Path(cwd) / "probe.txt").write_text("ok"); return 0, b"", b"", False
         if str(CLOSED) in line: return 1, b"", b"", False
-        if "auth.json" in line: return 0, AUTH.encode(), b"", False
+        if "auth.json" in line: return (0 if self.auth else 1), self.auth.encode(), b"", False
         if "findstr" in line: return (0, self.codex.tokens(line), b"", False) if self.codex and self.codex.tokens(line) else (1, b"", b"", False)
         if " exec " in line: return self.codex.run(Path(cwd), stdin.decode("utf-8"), line)
         return 1, b"", b"", False
@@ -77,6 +82,12 @@ class Open(Sys):
         return super().run_as(*a, **k)
 said = []
 check(L.main(["check"], Open(), p, said.append) == 1 and said == ["FAIL"] and "closed 1" in (TMP / L.CHECK_LOG).read_text(), "an open private folder fails the check")
+newer = Sys(); newer.top += b"OPEN:made-later\r\n"
+said = []
+check(L.main(["check"], newer, p, said.append) == 1 and "made-later" in (TMP / L.CHECK_LOG).read_text(), "a folder made after the setup fails the check")
+gone = Sys(); check(L.main(["logout"], gone, p, said.append) == 0 and "logout" in gone.calls[-1][0], "logout")
+k = Sys(); L.kill_all(CFG, k)
+check("USERNAME eq" in k.calls[-1][0] and "dummyworker" in k.calls[-1][0] and "IMAGENAME ne taskkill.exe" in k.calls[-1][0], "only the Codex user's processes are ended")
 said = []
 check(L.main(["login"], Sys(), p, said.append) == 0 and said == ["open https://example.invalid/device", "code ABCD"], f"login shows the code: {said}")
 said = []
@@ -150,10 +161,11 @@ refused(lambda: T.hand_back(Sys(), task, dest, m, made), "not a plain file", "a 
 # ---------------------------------------------------------------- known secrets, words that go to GitHub
 vals = T.secret_values(["KEY=abcdefgh12345678XYZ\npath=C:\\Users\\x\\very-long-folder\nshort=abc\n", AUTH])
 check("abcdefgh12345678XYZ" in vals and "eyJdummyAccessToken0123456789" in vals and not any(v.startswith("C:") for v in vals), f"values: {len(vals)}")
-check(T.leaks("+++ b/f.py\n+token = 'abcdefgh12345678XYZ'\n", vals) == ["f.py"] and not T.leaks("+++ b/f.py\n+ok\n-abcdefgh12345678XYZ\n", vals), "only added lines")
+HEAD_ = "diff --git a/f.py b/f.py\n+++ b/f.py\n"
+check(T.leaks(HEAD_ + "+token = 'abcdefgh12345678XYZ'\n", vals) == ["f.py"] and not T.leaks(HEAD_ + "+ok\n-abcdefgh12345678XYZ\n", vals), "only added lines")
 home = TMP / "home"; T._put(home / "k.txt", b"v" * 20); T._put(home / "run.log", b"l" * 20); T._put(home / "codex.json", b"c" * 20)
 check(T.private_texts(home) == ["v" * 20], "logs and the Codex settings are not secrets")
-check(T.neutral("Fixes #12, closes o/r#3 https://github.com/o/r/issues/7 @someone") == "Fixes item 12, closes item 3 item 7 someone", T.neutral("Fixes #12"))
+check(T.leaks("diff --git a/x b/eyJdummyAccessToken0123456789\n", vals) == ["a file name"], "a secret as a file name")
 check(T.closing(["tools/runner/x.py"], 5) == "Fixes #5" and T.closing(["oren2/core.html"], 5) == "Refs #5", "a game change waits for its live proof")  # game-tree-ok: a path string only
 check(T.newest_plan([{"week_pct": 5.0, "at": "2026-12-14T10:00:00Z"}, {"week_pct": 9.0, "at": "2026-12-14T11:00:00Z"}], 0)[0] == 9.0, "the newest reading")
 check(T.newest_plan([{"week_pct": 90.0, "at": "2026-12-01T10:00:00Z", "week_reset": 100}], 200)[0] is None and T.newest_plan([], 0)[0] is None, "a reset or missing reading is unknown")
@@ -189,7 +201,7 @@ class Env(T.Env):
     def __init__(self, codex, pr=None, state="OPEN", labels=(), busy=False, points="fix this"):
         self.system, self.repo, self.main, self.codex = Sys(codex), "o/r", MAIN, codex
         self.busy, self.owner_id, self.private, self.runs = (lambda: busy), "U1", home, TMP / "runs"
-        self.owner_sessions = TMP / "no-sessions"
+        self.owner_sessions, self.gh_hosts = TMP / "no-sessions", None
         self.pr, self.state, self.labels, self._points = pr, state, labels, points
         self.gh, self.said, self.stats, self.ran = [], [], [], []
         self.say = self.said.append
@@ -205,6 +217,7 @@ class Env(T.Env):
             if cmd[1:3] == ["pr", "create"]:
                 self.body = Path(cmd[cmd.index("--body-file") + 1]).read_text(encoding="utf-8")
                 return 0, "https://github.com/o/r/pull/77\nCreating pull request\n"
+            if cmd[1:3] == ["auth", "token"]: return 0, "gho_dummyOwnerToken0123456789\n"
             return 0, ""
         if cmd[0] == sys.executable: return (0, "started https://example.invalid/review\n") if "--cloud-review" in cmd else (0, "issue text")
         return sh_real(cmd, cwd)
@@ -220,7 +233,8 @@ check(rc == 0 and env.said[-1] == "RESULT: DONE https://github.com/o/r/pull/77",
 check(remote("lane/1")[1] == "codex\n" and remote("main")[1] == "one\n", "pushed to lane/1 only")
 check(any("--cloud-review" in c for c in env.ran), "the same cloud review is started")
 check(any("manual" in c for c in env.gh if c[1:3] == ["issue", "edit"]), "no lane takes the issue too")
-check("fixes item 999" in env.body and "Fixes #1" in env.body and "#999" not in env.body, f"the PR closes its issue only: {env.body}")
+check("Fixes #1" in env.body and "999" not in env.body and "did it" not in env.body, f"no word of Codex's on GitHub: {env.body}")
+check(any("taskkill.exe" in c[0] for c in env.system.calls), "the Codex user's processes are ended before the copy back")
 (num, event, f), = env.stats
 check((num, event, f["harness"], f["model"], f["effort"], f["plan_week_before"], f["plan_week_after"], f["input"], f["output"], f["cache_read"])
       == (1, "worker_done", "codex", "some-model", "high", 12.0, 14.0, 400, 20, 100), f"usage, harness, model, effort and plan before/after: {f}")
@@ -255,6 +269,14 @@ for n, name, codex, word in (
     check(go(env, n) == 1 and word in env.said[-1], f"{name}: {env.said[-2:]}")
     check(remote(f"lane/{n}")[0] != 0 and not any(c[1:3] == ["pr", "create"] for c in env.gh), f"{name}: nothing is pushed, no PR")
     check(env.stats and env.codex.folder.exists(), f"{name}: usage recorded, Codex's files kept")
+env = Env(Codex({"a.txt": "leak gho_dummyOwnerToken0123456789\n"}))
+check(go(env, 9) == 1 and "known secret" in env.said[-1] and remote("lane/9")[0] != 0, f"the owner's GitHub token is refused: {env.said}")
+env = Env(Codex({"a.txt": "x\n"})); env.system.auth = ""
+check(go(env, 10) == 1 and "login could not be read" in env.said[-1] and remote("lane/10")[0] != 0, f"no Codex login to check against, no push: {env.said}")
+env = Env(Codex({"a.txt": "half\n"}, "QUESTION: eyJdummyAccessToken0123456789 ? (recommend: a)"))
+go(env, 11)
+comment = next(c[-1] for c in env.gh if c[1:3] == ["issue", "comment"])
+check("eyJ" not in comment and "Codex asked a question" in comment, f"Codex's question never goes to GitHub: {comment}")
 env = Env(Codex({"a.txt": "again\n"}))
 check(go(env, 5) == 0 and remote("lane/5")[1] == "again\n", f"a new run after a refused one starts clean: {env.said}")
 

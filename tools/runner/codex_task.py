@@ -76,17 +76,17 @@ def _walk(system, task):
 
 def hand_back(system, task, dest, manifest, made):
     """Copy changed, new and deleted files back into the factory's worktree -> their paths. Everything is checked before the first write."""
-    found = _walk(system, task)
-    changed, new = [], []
-    for rel, p in sorted(found.items()):
-        parts = rel.split("/")
-        if rel in made or SKIP_DIRS & set(parts[:-1]) or rel.endswith(".pyc"): continue
-        if rel not in manifest: new.append(rel)
-        elif hashlib.sha256(p.read_bytes()).hexdigest() != manifest[rel]: changed.append(rel)
+    try:      # everything is read into memory before the first write: a file Codex closed to the owner refuses the whole copy back
+        found = _walk(system, task)
+        data = {rel: p.read_bytes() for rel, p in sorted(found.items())
+                if not (rel in made or SKIP_DIRS & set(rel.split("/")[:-1]) or rel.endswith(".pyc"))}
+    except OSError as e: raise Refused(f"the task folder cannot be read ({type(e).__name__})")
+    new = [r for r in data if r not in manifest]
+    changed = [r for r, d in data.items() if r in manifest and hashlib.sha256(d).hexdigest() != manifest[r]]
     gone = sorted(r for r in manifest if r not in found)
     bad = [r for r in changed + new + gone if r.lower().startswith(NO_WRITE_DIRS) or r.rsplit("/", 1)[-1].lower() in NO_WRITE_NAMES]
     if bad: raise Refused("Codex changed files it may not change: " + ", ".join(bad[:5]))
-    for rel in changed + new: _put(Path(dest) / rel, found[rel].read_bytes())
+    for rel in changed + new: _put(Path(dest) / rel, data[rel])
     for rel in gone: (Path(dest) / rel).unlink(missing_ok=True)
     return changed + new + gone
 
@@ -125,11 +125,13 @@ def private_texts(folder, extra=()):
     return out
 
 def leaks(diff, values):
-    """-> the files whose added lines hold a known secret value. The value itself is never returned."""
+    """-> the files whose added lines (or whose name) hold a known secret value. The value itself is never returned."""
     path, bad = "?", []
     for line in diff.splitlines():
-        if line.startswith("+++ "): path = line[6:]
-        elif line.startswith("+") and path not in bad and any(v in line for v in values): bad.append(path)
+        if line.startswith("diff --git "): path = line.split(" b/", 1)[-1]
+        if line.startswith(("+", "diff --git ", "rename to ")) and any(v in line for v in values):
+            name = "a file name" if any(v in path for v in values) else path
+            if name not in bad: bad.append(name)
     return bad
 
 # ---------------------------------------------------------------- the run
@@ -145,14 +147,14 @@ def prompt(n, issue_text, points=""):
             "run them yourself when a runtime is there; never the game suites).\n"
             "If only the owner can decide something, end with one line `QUESTION: <question> (recommend: <option>)` and stop.\n"
             "Otherwise end your last message with a line `SUMMARY: <what you changed, two sentences>` and then exactly one of "
-            "`RESULT: DONE` or `RESULT: FAILED <reason>`."
+            "`RESULT: DONE` or `RESULT: FAILED <reason>`. Only the factory's own fixed words go to GitHub; yours are read on this PC."
             f"{fix}\n\n--- the issue (trusted authors only) ---\n{issue_text}\n")
 
 def exec_argv(cfg, folder, model, effort):
     """`codex exec`, the prompt on stdin. Built here only: no caller can add a flag."""
     off = [x for f in L.off_features(cfg) for x in ("--disable", f)]
     conf = [x for c in (f"model_reasoning_effort={effort}", f"windows.sandbox={cfg['sandbox']}", "web_search=disabled",
-                        "shell_environment_policy.inherit=core", "project_doc_max_bytes=131072") for x in ("-c", c)]
+                        "shell_environment_policy.inherit=core", "project_doc_max_bytes=131072", L.AUTH_FILE[1]) for x in ("-c", c)]
     return [cfg["codex"], "exec", "--ignore-user-config", "--skip-git-repo-check", "--json", "-C", str(folder), "-s", "workspace-write",
             "-m", model, *conf, *off, "-"]
 
@@ -238,11 +240,6 @@ def prepare(sh, main, n, mode, repo):
     gitid.set_email(wt, sh)
     return wt, pr
 
-def neutral(text):
-    """Codex's own words go to GitHub: they close no issue and call nobody."""
-    text = re.sub(r"https?://\S*/(issues|pull)/(\d+)", r"item \2", str(text))
-    return re.sub(r"(\S*)#(\d+)", r"item \2", text).replace("@", "")
-
 def closing(changed, n):
     """A game change needs a live proof before its issue closes (#1343): Refs, else Fixes."""
     import projects
@@ -250,7 +247,7 @@ def closing(changed, n):
     game = any(reg["project"][projects.project_for_path(f, reg, warn=lambda m: None)[0]].get("kind") == "game" for f in changed)
     return f"{'Refs' if game else 'Fixes'} #{n}"
 
-def deliver(sh, wt, n, repo, title, changed, res, model, effort, values, pr, out_dir):
+def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir):
     """Commit, check, push (never forced), open the PR (run) -> the PR url or number."""
     br = f"lane/{n}"
     _sh(sh, [*NO_HOOKS, "add", "-A"], wt)
@@ -261,14 +258,13 @@ def deliver(sh, wt, n, repo, title, changed, res, model, effort, values, pr, out
     import name_guard
     if name_guard.known_forms() is None: raise Refused("the name guard has no names to check: nothing pushed")
     if name_guard.main(["origin/main..HEAD"], cwd=wt) != 0: raise Refused("the name guard found the kid's name: nothing pushed")
-    bad = leaks(_sh(sh, ["git", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "origin/main...HEAD"], wt), values)
+    bad = leaks(_sh(sh, ["git", "diff", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "origin/main...HEAD"], wt), values)
     if bad: raise Refused("a known secret value is in: " + ", ".join(bad[:5]) + ": nothing pushed")
     _sh(sh, [*NO_HOOKS, "push", "-q", "origin", br], wt)
     if pr: return f"#{pr}"
-    summary = re.search(r"^\s*SUMMARY:\s*(.+)$", res["final"], re.M)
-    body = Path(out_dir) / "pr.md"
-    body.write_text(f"Codex run (model {model}, effort {effort}), started by hand on the owner's word.\n\n"
-                    f"{neutral(summary.group(1)) if summary else 'No summary from Codex.'}\n\n{closing(changed, n)}\n", encoding="utf-8")
+    body = Path(out_dir) / "pr.md"      # no word of Codex's goes to GitHub: it could carry what the push checks cannot see
+    body.write_text(f"Codex run (model {model}, effort {effort}), started by hand on the owner's word. The diff is the description.\n\n"
+                    f"{closing(changed, n)}\n", encoding="utf-8")
     made = _sh(sh, ["gh", "pr", "create", "--repo", repo, "--head", br, "--base", "main", "--title", f"{title} (#{n})", "--body-file", body], wt)
     url = re.search(r"https://\S+/pull/\d+", made)
     return url.group(0) if url else made.strip()[-200:]
@@ -281,12 +277,22 @@ class Env:
         self.R, self.repo, self.main = R, R.REPO, ROOT
         self.system, self.busy, self.owner_id = L.System(), pcload.busy, F._owner_id()
         self.runs, self.private, self.owner_sessions = HERE / ".runs" / "codex", scrub.HOME, None
+        self.gh_hosts = Path(os.environ["APPDATA"]) / "GitHub CLI" / "hosts.yml" if os.environ.get("APPDATA") else None
         self.say = lambda t: print(t, flush=True)
     def sh(self, cmd, cwd=None): return self.R.run(cmd, cwd=str(cwd or self.main), timeout=600, env={"PYTHONUTF8": "1"})
     def stat(self, n, event, **fields): self.R.stat(n, "codex", event, **fields)
     def points(self, pr):
         text = self.R.head_fix_points(pr)
         return text or "\n".join(f"Failing CI check {name}:\n{tail}" for name, tail in self.R.failing_check_points(pr))
+
+def known_secrets(env, cfg):
+    """The values a push must never carry: the private folder, the repo's .env, the GitHub logins and the Codex user's own login.
+    Without the last one there is no push."""
+    rc, auth, _, _ = L.launch(cfg, env.system, L.cmd_line('type "%USERPROFILE%\\.codex\\auth.json"'), L.system32("cmd.exe"), timeout=L.CHECK_S)
+    if rc != 0 or not secret_values([auth]): raise Refused("the Codex login could not be read for the secret check: nothing pushed")
+    gh = [env.gh_hosts] if env.gh_hosts else []
+    token = env.sh(["gh", "auth", "token"], cwd=env.main)
+    return secret_values(private_texts(env.private, [env.main / ".env", *gh]) + [auth, token[1] if token[0] == 0 else ""])
 
 def issue_of(env, n):
     d = json.loads(_sh(env.sh, ["gh", "issue", "view", n, "--repo", env.repo, "--json", "title,state,labels"]))
@@ -302,10 +308,10 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     if env.busy(): raise Refused("the PC is busy (memory or CPU): try later")
     bad = [name for name, ok, _ in L.checks(cfg, env.system) if not ok]
     if bad: raise Refused("the Codex user check fails: " + ", ".join(bad))
-    if "manual" not in labels: _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", "manual"])      # no lane takes it too
     wt, pr = prepare(env.sh, env.main, n, mode, env.repo)
     points = env.points(pr) if mode == "fix" else ""
     if mode == "fix" and not points.strip(): raise Refused(f"PR #{pr} has no review points and no failing check for its current head")
+    if "manual" not in labels: _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", "manual"])      # no lane takes it too
     text = _sh(env.sh, [sys.executable, env.main / "tools" / "runner" / "view.py", "issue", n])
     stamp = time.strftime("%m%d-%H%M%S")
     task, out_dir = Path(cfg["work"]) / "ws" / f"t{n}-{stamp}", env.runs / f"{n}-{stamp}"
@@ -332,10 +338,10 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     status, why, url = res["status"], res["why"], ""
     if status == "ok":
         try:
+            L.kill_all(cfg, env.system)      # nothing of the Codex user is alive while its files are read
             changed = hand_back(env.system, task, wt, manifest, made)
-            auth = L.launch(cfg, env.system, L.cmd_line('type "%USERPROFILE%\\.codex\\auth.json"'), L.system32("cmd.exe"), timeout=L.CHECK_S)[1]
-            values = secret_values(private_texts(env.private, [env.main / ".env"]) + [auth])
-            url = deliver(env.sh, wt, n, env.repo, title, changed, res, model, effort, values, pr, out_dir)
+            values = known_secrets(env, cfg)
+            url = deliver(env.sh, wt, n, env.repo, title, changed, model, effort, values, pr, out_dir)
         except Refused as e: status, why = "refused", str(e)
     (out_dir / "result.json").write_text(json.dumps({"status": status, "why": why, "pr": url, "usage": usage, "final": res["final"]}), encoding="utf-8")
     if status == "ok":
@@ -347,10 +353,11 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         said = f"nothing pushed; Codex's files stay in {task}, the run record in {out_dir}"
         line = {"limit": "RESULT: LIMIT", "question": "QUESTION:"}.get(status, "RESULT: FAILED") + f" {why}"
     env.say(usage); env.say(said)
-    # the public comment holds no usage figure and no local path (#3709)
-    public = line if status != "refused" else "RESULT: FAILED a push check refused the run"
+    # the public comment is fixed text: no word of Codex's, no usage figure, no local path (#3709)
+    public = {"ok": line, "limit": "RESULT: LIMIT the Codex plan limit", "question": "RESULT: FAILED Codex asked a question (read on the PC)",
+              "refused": "RESULT: FAILED a push check refused the run"}.get(status, "RESULT: FAILED the Codex run (details on the PC)")
     with contextlib.suppress(Refused):
-        _sh(env.sh, ["gh", "issue", "comment", str(n), "--repo", env.repo, "--body", f"{neutral(public)}\nCodex run: model {model}, effort {effort}."])
+        _sh(env.sh, ["gh", "issue", "comment", str(n), "--repo", env.repo, "--body", f"{public}\nCodex run: model {model}, effort {effort}."])
     env.say(line)
     return 0 if status == "ok" else 1
 

@@ -2,10 +2,13 @@
 """#3742 (#4087) Codex runs as a separate, non-admin Windows user: the launcher. Nobody types a password: the owner's setup script (private,
 not in this repo) stored it in the owner's credential store; CredReadW reads it, CreateProcessWithLogonW starts the program with it and a
 NULL environment block (nothing of the factory, no token, is inherited). The password is in no argument, file, log or error text.
-Usage: python3 tools/runner/codex_launch.py login | check      (run: tools/runner/codex_task.py)
-  login  device-code login as the Codex user (the owner finishes it in the browser; no plan usage, not a Codex run)
-  check  PASS or FAIL only: the process runs as that user, its login works, the private folders are closed to it, its sandbox writes
-         in its work folder. Which check failed is in <private home>/codex_check.log. No model call, no plan usage.
+Usage: python3 tools/runner/codex_launch.py login | logout | check      (run: tools/runner/codex_task.py)
+  login   device-code login as the Codex user (the owner finishes it in the browser; no plan usage, not a Codex run)
+  logout  removes that login (before the user is deleted)
+  check   PASS or FAIL only: the process runs as that user, its login works, the private folders and every other folder at the top of
+          the system drive are closed to it, its sandbox writes in its work folder. Which check failed is in
+          <private home>/codex_check.log. No model call, no plan usage.
+The started program is fenced in a job: no clipboard, no handles of other windows, ended with its children when the start ends.
 Settings: <private home>/codex.json (never in the repo): {user, credential, codex (full path of codex.exe), work (folder), sandbox,
   deny [folders and files the Codex user must not read], disable [extra Codex feature switches]}. Missing or incomplete = refused.
 Every Windows call goes through System; the tests replace it. One run at a time (a lock file that the OS frees when the process ends)."""
@@ -24,6 +27,11 @@ SANDBOX = "unelevated"               # "elevated" runs commands as machine-wide 
 OFF = ("apps", "plugins", "remote_plugin", "plugin_sharing", "browser_use", "browser_use_external", "computer_use", "in_app_browser",
        "skill_mcp_dependency_install", "tool_suggest", "hooks", "image_generation", "multi_agent")
 LOGIN_S, CHECK_S = 900, 120
+AUTH_FILE = ["-c", "cli_auth_credentials_store=file"]      # the login is a file of that user, so the push check can read its values
+# top folders of the system drive that are Windows' own or the Codex work folder, and tool folders it may read (the setup keeps them read-only)
+OPEN_OK = {"windows", "program files", "program files (x86)", "programdata", "users", "recovery", "perflogs", "inetpub", "codexworker",
+           "system volume information", "documents and settings", "config.msi", "msocache", "xboxgames", "onedrivetemp", "nvm4w", "msys64"}
+UI_LIMITS = 0xBF      # job UI limits: all but CreateDesktop (Codex's sandbox runs its commands on a private desktop)
 
 class Refused(Exception): pass
 
@@ -75,9 +83,30 @@ def one_at_a_time(system, path=None):
 
 def login(cfg, system, say=print):
     """Device-code login as the Codex user: its lines (address and code) are shown to the owner, nothing is kept."""
-    argv = [cfg["codex"], "login", "--device-auth"]
+    argv = [cfg["codex"], "login", "--device-auth", *AUTH_FILE]
     rc, _, _, late = launch(cfg, system, subprocess.list2cmdline(argv), cfg["codex"], timeout=LOGIN_S, echo=say)
     return 1 if late else rc
+
+def logout(cfg, system):
+    argv = [cfg["codex"], "logout", *AUTH_FILE]
+    rc, _, _, late = launch(cfg, system, subprocess.list2cmdline(argv), cfg["codex"], timeout=CHECK_S)
+    return 1 if late else rc
+
+def kill_all(cfg, system):
+    """End every process of the Codex user (one could have left the job), as that user; taskkill leaves itself out."""
+    name = f"{os.environ.get('COMPUTERNAME', '.')}\\{cfg['user']}"
+    argv = [system32("taskkill.exe"), "/F", "/FI", f"USERNAME eq {name}", "/FI", "IMAGENAME ne taskkill.exe"]
+    launch(cfg, system, subprocess.list2cmdline(argv), argv[0], timeout=CHECK_S)
+
+def open_at_top(cfg, system):
+    """Folders at the top of the system drive that the Codex user can list and should not (a folder made after the setup has no deny).
+    -> their names, or None when it could not be checked."""
+    root = os.environ.get("SystemDrive", "C:") + "\\"
+    line = cmd_line(f'for /f "delims=" %i in (\'dir /b /a:d {root}\') do @(dir /a "{root}%i\\" >nul 2>&1 && echo OPEN:%i)')
+    rc, out, _, late = launch(cfg, system, line, system32("cmd.exe"), timeout=CHECK_S)
+    if late: return None
+    names = [l[5:].strip() for l in out.splitlines() if l.startswith("OPEN:")]
+    return [n for n in names if n.lower() not in OPEN_OK and not n.startswith("$")]
 
 def checks(cfg, system):
     """-> [(name, ok, detail)]. Detail never holds a secret: exit codes, the user name and Codex's own messages."""
@@ -87,13 +116,15 @@ def checks(cfg, system):
         out.append((name, bool(not late and ok(rc, so)), f"rc={rc} late={late} {(se or so).strip()[-300:]}"))
     go("runs as the Codex user", cmd_line("whoami"), system32("cmd.exe"),
        lambda rc, so: rc == 0 and so.strip().lower().rsplit("\\", 1)[-1] == str(cfg["user"]).lower())
-    argv = [cfg["codex"], "login", "status"]
+    argv = [cfg["codex"], "login", "status", *AUTH_FILE]
     go("codex login", subprocess.list2cmdline(argv), cfg["codex"], lambda rc, so: rc == 0)
     for i, p in enumerate(cfg["deny"]):
         if not system.exists(p):
             out.append((f"closed {i + 1}", False, f"{p}: not found, so nothing was proven")); continue
         go(f"closed {i + 1}", cmd_line(f'{"dir" if system.is_dir(p) else "type"} "{p}" >nul 2>&1'), system32("cmd.exe"), lambda rc, so: rc != 0)
         out[-1] = (out[-1][0], out[-1][1], f"{p}: {out[-1][2]}")
+    found = open_at_top(cfg, system)
+    out.append(("no other open folder", found == [], "open: " + ", ".join(found or ["not checked"])))
     probe = work / "ws" / "probe.txt"
     system.remove(probe)
     argv = [cfg["codex"], "sandbox", "-c", f"windows.sandbox={SANDBOX}", "-c", "sandbox_mode=workspace-write", "--",
@@ -205,8 +236,15 @@ class System:
             for fd in (in_r, out_w, err_w): os.close(fd)
         job = k.CreateJobObjectW(None, None)
         info = Extended(); info.Basic.LimitFlags = 0x2000      # kill the job's processes when the last handle closes
-        k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
-        in_job = bool(k.AssignProcessToJobObject(job, pi.hProcess))
+        ui = W.DWORD(UI_LIMITS)
+        if not (k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+                and k.SetInformationJobObject(job, 4, ctypes.byref(ui), ctypes.sizeof(ui))
+                and k.AssignProcessToJobObject(job, pi.hProcess)):
+            code_ = ctypes.get_last_error()
+            k.TerminateProcess(pi.hProcess, 1)                  # still suspended: it never ran
+            for h in (pi.hThread, pi.hProcess, job): k.CloseHandle(h)
+            for fd in (in_w, out_r, err_r): os.close(fd)
+            raise Refused(f"the Codex process could not be fenced in a job (Windows error {code_}): not started")
         def feed():
             with contextlib.suppress(OSError):
                 view = memoryview(stdin)
@@ -228,8 +266,7 @@ class System:
             for t in threads: t.start()
             k.ResumeThread(pi.hThread)
             late = k.WaitForSingleObject(pi.hProcess, int(timeout * 1000)) != 0
-            if late and not in_job: k.TerminateProcess(pi.hProcess, 1)
-            if in_job: k.TerminateJobObject(job, 1)      # after a normal end too: no child of this start stays behind
+            k.TerminateJobObject(job, 1)      # after a normal end too: no child of this start stays behind
             k.WaitForSingleObject(pi.hProcess, 10000)
             k.GetExitCodeProcess(pi.hProcess, ctypes.byref(code))
             for t in threads: t.join(10)
@@ -239,13 +276,14 @@ class System:
 
 def main(argv=None, system=None, settings=None, say=print):
     ap = argparse.ArgumentParser(prog="codex_launch.py", description=__doc__.splitlines()[0], allow_abbrev=False)
-    ap.add_argument("mode", choices=("login", "check"))
+    ap.add_argument("mode", choices=("login", "logout", "check"))
     a = ap.parse_args(argv)
     system = system or System()
     try:
         cfg = load_settings(settings)
         with one_at_a_time(system):
             if a.mode == "login": return 0 if login(cfg, system, say) == 0 else 1
+            if a.mode == "logout": return 0 if logout(cfg, system) == 0 else 1
             got = checks(cfg, system)
             bad = [f"{n}: {d}" for n, ok, d in got if not ok]
             with contextlib.suppress(OSError):

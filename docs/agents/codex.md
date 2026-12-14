@@ -24,7 +24,7 @@ Model and effort are chosen for every run; there is no default. Models: what the
 | usage in the run log | harness, model, effort, tokens, plan percent before / after (#4086) |
 
 ## How one run goes
-The factory makes its own worktree for `lane/<n>`, copies the tracked files (no `.git`) into a new folder that only the Codex user works in, and starts `codex exec` there as that Windows user (#3742, `codex_launch.py`). Success needs a completed turn, `RESULT: DONE` and a real change (a zero exit code is not enough). A plan limit is read from Codex's error events only (`RESULT: LIMIT`). Then: copy back, refuse protected files, links and `.git`, the name guard, known secrets, commit, push (never forced), PR, review. On any refusal nothing is pushed and Codex's files stay in the run's folder. Run records (prompt, events, result) are private: `tools/runner/.runs/codex/`.
+The factory makes its own worktree for `lane/<n>`, copies the tracked files (no `.git`) into a new folder that only the Codex user works in, and starts `codex exec` there as that Windows user (#3742, `codex_launch.py`). Success needs a completed turn, `RESULT: DONE` and a real change (a zero exit code is not enough). A plan limit is read from Codex's error events only (`RESULT: LIMIT`). Then: end every process of the Codex user, copy back, refuse protected files, links and `.git`, the name guard, known secrets, commit, push (never forced), PR, review. Codex's own words (summary, question, reason) never go to GitHub: they are shown on the PC. On any refusal nothing is pushed and Codex's files stay in the run's folder. Run records (prompt, events, result) are private: `tools/runner/.runs/codex/`.
 
 A review `FIX` does not start Codex by itself: the orchestrator says so to the owner, or runs `fix` on their word.
 
@@ -38,6 +38,9 @@ Read only from Codex's `--json` events and stderr, never from the agent's text.
 | in those: `usage limit`, `rate limit` (also `usage_limit_exceeded`, `rate_limit_exceeded`), `out of credits`, `credits_depleted`, `429`, `try again at/later` | plan limit | strings in codex-cli 0.163.0; **not yet seen in a real limit** |
 
 ## Limits to know
+- The secret check finds known values as written. It cannot see an encoded one: the review of the diff is the guard there.
+- A folder made at the top of `C:\` after the setup is open to the Codex user until the owner command runs again; until then the check refuses every run. Files lying directly in `C:\` are readable by it.
+- The Codex program shares the owner's Windows session. Its job blocks the clipboard and other windows' handles, and its sandbox runs commands on a private desktop (from the program's own text, not tested); simulated typing into the focused window is not proven impossible.
 - The Codex user has no Python or Node of the owner's: it can run the repo's tests only with a runtime installed for all users. CI runs them on the PR either way.
 - Its sandbox is `unelevated` (the elevated one runs as machine-wide accounts that reach the owner's folders); network for its commands is not proven blocked. It holds no key but its own Codex login.
 - A game change still needs the tester (T2+), which only a runner lane starts: give Codex tooling tasks first.
