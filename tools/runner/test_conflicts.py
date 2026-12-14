@@ -147,6 +147,13 @@ task = calls[0][1]
 assert "claude/x-221" in task and "merge" in task and "RESULT: DONE" in task and "#221" in task and "never force-push" in task.lower(), task
 assert "C:/" not in task and "worktree" not in task.lower(), task          # a cloud session has no PC paths
 assert not W.resolve_start({"n": 5, "pr": 1, "round": 1, "branch": "lane/5"}, launch=lambda *a, **k: {"ok": False, "error": "403"})
+# #3808: a launch that fails says WHY in one log line (the error of the launch), not only "could not start"
+_logged = []
+_old_log = W.log; W.log = lambda m, *a, **k: _logged.append(str(m))
+try:
+    assert not W.resolve_start({"n": 7, "pr": 3, "round": 1, "branch": "lane/7"}, launch=lambda *a, **k: {"ok": False, "error": "LIMIT: 5 starts per hour"})
+finally: W.log = _old_log
+assert any("#3808" in l and "#7" in l and "LIMIT: 5 starts per hour" in l for l in _logged), _logged
 assert not hasattr(W, "resolve_cmd")                                       # no local `runner.py --resolve-pr` window any more
 assert W.FINISHED_RE.match("resolve-221")          # the short-lived launch terminal is removed like the others
 print("ok watchdog cloud resolve")
