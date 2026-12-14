@@ -74,4 +74,35 @@ s = Sys(); s.latest_of = lambda i: None; st, al, _ = run(s, T0); check(not s.cal
 
 # status text for the owner
 check("owner-claude" in T.status_text({"owner-claude": {"version": "1.1.0", "latest": "1.1.0", "result": "up to date"}}), "status text names the install")
+
+# Sys._run through a fake codex_launch (launch returns TEXT): the Codex user is read, not swallowed
+import types
+fake = types.ModuleType("codex_launch")
+fake.load_settings = lambda: {"codex": "C:\\cx\\codex.exe"}
+fake.System = lambda: None
+fake.system32 = lambda n: n
+seen = []
+def launch(cfg, system, line, app, timeout=0): seen.append((line, app)); return 0, "codex-cli 0.9.1\n", "", False
+fake.launch = launch
+sys.modules["codex_launch"] = fake
+real = T.Sys()
+check(real.installed({"name": "u", "tool": "codex", "codex_user": True}) == "0.9.1", "codex user version read from text output")
+check(seen[0][1] == "C:\\cx\\codex.exe", "the Codex user's own codex.exe is run")
+fake.launch = lambda *a, **k: (0, b"codex-cli 0.9.2", b"", False)
+check(real.installed({"name": "u", "tool": "codex", "codex_user": True}) == "0.9.2", "bytes output tolerated too")
+
+# busy: a plain program or node running the package; an unrelated list is not busy
+check(T.busy_in("node C:/x/node_modules/@anthropic-ai/claude-code/cli.js --resume", "claude"), "npm-installed Claude Code (node) is busy")
+check(T.busy_in("claude --print hi", "claude") and T.busy_in("C:\\x\\codex.exe exec", "codex"), "own program is busy")
+check(not T.busy_in("bash\nvim notes.txt\nnpm install -g @anthropic-ai/claude-code@2", "codex"), "other tool is not busy")
+
+# unreadable install: alarm after 3 days, once
+class U(Sys):
+    def installed(self, i): return None
+st = {}; s = U()
+st, al, _ = run(s, T0, st); check(not al, "no unreadable alarm on day 0")
+for d in (1, 2, 3): st, al, _ = run(s, T0 + d * DAY, st)
+check(not al, "no alarm up to day 3")
+st, al, _ = run(s, T0 + 4 * DAY, st); check([a[0] for a in al] == ["TOOL-UNREADABLE"], f"unreadable alarm {al}")
+st, al, _ = run(s, T0 + 5 * DAY, st); check(not al, "unreadable alarm only once")
 print("PASS")
