@@ -357,12 +357,33 @@ def stack_refusal(issue_nums, state=None, labels=None):
             if state(b) == "OPEN" and "later" not in (labels(b) or []): return f"stacked on #{b} (its PR is not merged yet); the merge waits (#3047)"
     return ""
 
-def ready_issues(issues, open_nums=None):
-    """The issues select() may start (ready, not running, not blocked)."""
+def fix_due(info):
+    """#3492: True when the open PR described by `info` (resume_lookup / pr_resume_info) needs a fix or resolve run now: a failed check on its head or a conflict.
+    No PR, a draft (resume_lookup gives None) or green = False."""
+    return bool(info and info.get("pr") and (info.get("ci_red") or (info.get("mergeable") or "").upper() == "CONFLICTING"))
+
+_DUE_CACHE = {}      # {n: (time, due)}: the watchdog asks every tick; one PR read per blocked issue per DUE_TTL_S
+DUE_TTL_S = 120
+
+def fix_due_lookup(lookup, now=time.time):
+    """#3492: -> due(n) for ready_issues / select: True when issue n's open PR is red or conflicting (`lookup(n)` -> pr_resume_info or None). Asked only for an issue that
+    waits for an open blocker (ready_issues), at most once per DUE_TTL_S; a failed read = False (the old rule: it keeps waiting)."""
+    def due(n):
+        t = now(); hit = _DUE_CACHE.get((n, id(lookup)))
+        if hit and t - hit[0] < DUE_TTL_S: return hit[1]
+        try: v = fix_due(lookup(n))
+        except (Exception, SystemExit): v = False
+        _DUE_CACHE[(n, id(lookup))] = (t, v)
+        return v
+    return due
+
+def ready_issues(issues, open_nums=None, due=None):
+    """The issues select() may start (ready, not running, not blocked). #3492: due(n) True (its open PR is red or conflicting) = a waiting 'Blocked by' does not hold it:
+    the fix / resolve run of an existing PR must not wait for the blocker's merge."""
     open_nums = pending_nums(issues) if open_nums is None else open_nums
     return [i for i in issues if "ready-for-agent" in i["labels"]
             and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and "manual" not in i["labels"] and "later" not in i["labels"]
-            and not any(b in open_nums for b in blockers(i.get("body")))]
+            and (not any(b in open_nums for b in blockers(i.get("body"))) or (due is not None and due(i["number"])))]
 
 def open_blockers(body, issues):
     """#2225: the 'Blocked by:' numbers of `body` that are still open in `issues` (same pending_nums rule as ready_issues)."""
@@ -415,7 +436,7 @@ def fast_ok(labels):
     """#2596: a fast-path issue that may use the fast slot: label fast-path / owner-now and no game/core label (runner and tooling work only)."""
     return fast_path.is_fast(labels) and fast_path.in_scope_labels(labels)
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None, due=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -444,7 +465,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     exp_active = sum(glass_ok(i["labels"], glass) for i in active)
     exp_free = max(0, express_lanes - exp_active)
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
-    ready = ready_issues(issues, open_nums)
+    ready = ready_issues(issues, open_nums, due)      # #3492
     chosen = []
     if hold: ready = [i for i in ready if not hold(i["labels"])]
     free = [i for i in ready if tester and tester(i["number"])]       # #1624
@@ -1886,7 +1907,7 @@ def requeue_on_limit(n, lane, res, limit_hit):
     gh("issue", "comment", str(n), "--body", "Runner: limit hit, back in the queue (the worker died without a RESULT line while the usage limit was hit).")
     return "WAITING: limit hit, back in the queue"
 
-def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None):
+def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None, due=None):
     """#279: what a runner pass starts now -> [(issue, 'local'|'remote')] (before the open-PR lookup). The ONE lane check, shared by
     run_pass and the watchdog (which spawns a pass only when this is not empty): Acceptance gate, select(), issue locks, governor stop, free slots."""
     where = where or where_of
@@ -1912,7 +1933,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
         picks = select(pool, slots, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
-                       open_nums=pending_nums(issues))   # #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
+                       open_nums=pending_nums(issues), due=due)   # #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
         if not bad: out = picks; break
         dropped |= bad
@@ -1950,7 +1971,7 @@ def pass_now(issues, gv=None, refuse=None):
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
     fx, fin = lane_fix_state()
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin)
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_lookup(resume_lookup))
 
 def lane_fix_state():
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
