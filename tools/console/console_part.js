@@ -768,8 +768,8 @@ function conStateClean(o){
    Only these fields are kept (counts, scrubbed short titles; no play data can ride along, #786). */
 function conNowClean(o){
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length<=n;
- if(!o||typeof o!=='object'||Array.isArray(o)||!sx(o.lanes||'',300)||!sx(o.governor||'',300)||!sx(o.mode||'',60)||!sx(o.dot_sync||'',160)||typeof o.frozen!=='boolean')return null;
- const out={lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',dot_sync:o.dot_sync||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
+ if(!o||typeof o!=='object'||Array.isArray(o)||!sx(o.lanes||'',300)||!sx(o.governor||'',300)||!sx(o.mode||'',60)||!sx(o.dot_sync||'',160)||typeof o.frozen!=='boolean'||!(o.ask_ai==null||typeof o.ask_ai==='boolean'))return null;
+ const out={ask_ai:o.ask_ai===true,lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',dot_sync:o.dot_sync||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
  const c=o.counts||{};for(const k of ['running','allowed','needs_you','blocked','waiting','ready']){const v=c[k]==null?null:c[k];if(v!==null&&!nn(v))return null;out.counts[k]=v;}/* #3397: null = unknown (a stale lane line), kept as null, never shown as 0 */
  const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
  const pj=x=>x==null||(typeof x==='string'&&x.length<=60);/* #3734 the project of a row: a name (text, at most 60), none when the sender has no registry */

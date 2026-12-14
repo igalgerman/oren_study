@@ -28,7 +28,7 @@ const full = {
     { n: 102, title: 'A very long title for the second running task that must be cut short', url: 'https://github.com/o/r/issues/102', state: 'review', pr: { n: 55, url: 'https://github.com/o/r/pull/55' }, since: null }], done: [],
   work: { total: 21, parts: { working: part('working', 2, [{ why: 'סוכן עובד עליה', n: 2 }]), can_start: part('can_start', 7, [{ why: 'מוכנה, מחכה לנתיב פנוי', n: 7 }], [{ n: 21, title: 'First ready', why: 'מוכנה, מחכה לנתיב פנוי', p: 'P1' }, { n: 22, title: 'Second ready', why: 'מוכנה', p: null }]),
     waits_for_you: part('waits_for_you', 3, [{ why: 'מחכה להחלטה שלך', n: 3 }]), blocked: part('blocked', 5, [{ why: 'מחכה ל-#9 משהו', n: 3 }, { why: 'נכשלה פעמיים', n: 2 }]), parked: part('parked', 4, [{ why: 'נדחתה בכוונה (later)', n: 4 }]) } },
-  health: withRow('main_tests', 'failing', 'הבדיקה נכשלה בענף הראשי'), agent_alarms: { count: 4, items: [{ name: 'USAGE-UNDERUSE', since: now - 3600, since_local: '09:30', who: 'orchestrator', quiet: false }] },
+  health: withRow('main_tests', 'failing', 'הבדיקה נכשלה בענף הראשי'), agent_alarms: { count: 4, items: [{ name: 'שימוש נמוך', since: now - 3600, since_local: '09:30', who: 'orchestrator', quiet: false }] },
   history: hist, topics: [{ id: 'console', title: 'Console', status: 'ok', tone: 'plain', url: 'https://github.com/o/r/console', stale: false, needs_owner: false }] }
 const topics = [
   { id: 'game', title: 'Game', status: '2 PRs and 4 issues open', tone: 'plain', url: 'https://github.com/o/r', stale: false, age_min: null, needs_owner: false },

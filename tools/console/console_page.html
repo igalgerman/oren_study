@@ -231,7 +231,8 @@ function openCard(q,full){
 }
 /* #3411 'שאל את ה-AI': a question ABOUT the card, queued as a console message to the inspector. Its reply shows on the card and is never an answer to it (no button here answers). One at a time per card. */
 const askWait=q=>{const a=asks[dkey(q)];return !!a&&a.reply==null;};
-const askLink=q=>askWait(q)?'':'<button class="link" data-ask="1">שאל את ה-AI</button>';
+const askOn=()=>!!(nowD&&nowD.ask_ai===true);      /* #4081 the entry exists only while the watchdog says the ask path is on (config console_msgs); off or unknown: no entry, so no question waits for a reply that cannot come */
+const askLink=q=>askWait(q)||!askOn()?'':'<button class="link" data-ask="1">שאל את ה-AI</button>';
 function askHtml(q){
  const a=asks[dkey(q)];let h='';
  if(a)h+='<div class="box ai" data-b="ask"><b>השאלה שלך · '+hm(a.created_at)+'</b>'+esc(a.text)+(a.reply==null?'<p class="sm" data-b="ask-st">'+(a.status==='queued'?'ממתין לשליחה':'נשלח, מחכה לתשובה')+'</p>':'<p class="sm" data-b="ask-st">נשלח</p>')+'</div>';
@@ -707,15 +708,17 @@ function tileEl([k,nm,dest]){
   '<button class="go" type="button" data-go="'+dest+'"'+(dest==='work'?' data-part="'+(k==='can_start'?k:'')+'"':'')+'><span class="st"><svg class="ico" aria-hidden="true"><use href="#i-'+o.ic+'"/></svg>'+esc(o.word)+'</span><span class="num'+(/^\d+%?$/.test(o.num)||o.num==='?'?'':' s')+'"><bdi>'+esc(o.num)+'</bdi></span><span class="nm">'+nm+'</span><span class="sub">'+esc(o.sub)+'</span></button>';
  return el;
 }
-/* the strip: workers that came up in each of the last 24 hours (the journal's worker_up events). Hours before the journal's routine cut, or no journal at all, are grey: unknown, never 'none'. It opens the journal. */
+/* the strip (#4081): the SAME source as the PC panel's strip: the journal's 15-minute buckets of the last 24 h (journal.s.day, 96 of them, the newest ends at the build time), counted by the panel's rule
+   (a bucket with no sample, or with an unknown count, is 'no data'; one with a worker is 'busy'). The header says "N of M quarter hours with a worker" (the panel's hover says the same); 4 buckets = one of the 24 bars.
+   No journal, or a push with no buckets, = unknown, never 'none'. It opens the journal. */
 function stripHtml(){
- const d=journal&&journal.s,now=Date.now()/1000;let bars='',n=null;
- if(d){const c=Array(24).fill(0),from=d.store&&d.store.routine_from||0;
-  d.events.forEach(e=>{if(e.e!=='worker_up'||!inE(e))return;const a=Math.floor((now-e.t)/3600);if(a>=0&&a<24)c[23-a]++;});
-  n=0;const mx=Math.max(1,...c);
+ const d=journal&&journal.s,day=d&&Array.isArray(d.day)&&d.day.length?d.day:null,now=Date.now()/1000;let bars='',n=null;
+ if(day){const none=x=>x[6]===1||!Number.isInteger(x[0]),busy=x=>!none(x)&&x[0]>0,per=Math.max(1,Math.round(day.length/24)),c=[];
+  for(let i=0;i<24;i++){const g=day.slice(i*per,(i+1)*per);c.push({u:g.every(none),x:Math.max(0,...g.filter(x=>!none(x)).map(x=>x[0]))});}
+  n=day.filter(busy).length+' מתוך '+day.length;const mx=Math.max(1,...c.map(o=>o.x));
   const off=d.pc_off||[],isOff=i=>off.some(g=>g.from<now-(23-i)*3600&&g.to>now-(24-i)*3600);      /* #3564 an hour inside a PC-off gap is 'PC off', not an empty hour */
-  bars=c.map((x,i)=>{if(isOff(i))return '<b class="off" title="PC off" style="height:3px"></b>';const unk=now-(23-i)*3600<=from;      /* an hour that ended before the routine cut is unknown; one that is cut in the middle still counts what it has */if(!unk)n+=x;return '<b'+(x&&!unk?'':' class="z"')+' style="height:'+(unk?3:Math.max(3,Math.round(44*x/mx)))+'px"></b>';}).join('');}
- return '<button class="strip" type="button" data-go="journal"><span class="hd"><span>עובדים ב-24 השעות האחרונות</span><span class="sp"></span>'+(n==null?'':'<b>'+n+'</b>')+'<svg class="ico" style="transform:scaleX(-1)" aria-hidden="true"><use href="#i-back"/></svg></span>'+(d?'<div class="bars" aria-hidden="true">'+bars+'</div>'+(bars.includes('class="off"')?'<span class="sm" id="pcoff">PC off</span>':''):'<span class="sm">אין נתונים</span>')+'</button>';
+  bars=c.map((o,i)=>{if(isOff(i))return '<b class="off" title="PC off" style="height:3px"></b>';return '<b'+(o.x&&!o.u?'':' class="z"')+' style="height:'+(o.u?3:Math.max(3,Math.round(44*o.x/mx)))+'px"></b>';}).join('');}
+ return '<button class="strip" type="button" data-go="journal"><span class="hd"><span>עובדים ב-24 השעות האחרונות</span><span class="sp"></span>'+(n==null?'':'<b>'+n+'</b>')+'<svg class="ico" style="transform:scaleX(-1)" aria-hidden="true"><use href="#i-back"/></svg></span>'+(day?'<div class="bars" aria-hidden="true">'+bars+'</div>'+(bars.includes('class="off"')?'<span class="sm" id="pcoff">PC off</span>':''):'<span class="sm">אין נתונים</span>')+'</button>';
 }
 function drawHome(app){
  if(nowD&&nowOld())app.insertAdjacentHTML('beforeend','<p class="old">ישן: אולי המחשב כבוי</p>');

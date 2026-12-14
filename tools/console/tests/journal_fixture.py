@@ -71,4 +71,8 @@ rows = [{"n": 10, "title": "Running one", "state": "running", "prio": "P1", "blo
 if ASTRAL: rows[0]["title"] = "\U0001F512" * 80
 model = {"rows": rows, "plan": {"10": [NOW + 1800, NOW + 2700], "11": [NOW + 7200, NOW + 9000], "12": [NOW + 14400, NOW + 18000], "14": "no speed measured yet"}}
 s = JV.build(TMP, NOW + (0.5 if FLOAT else 0), model, NOW - 120, {"retro_hour": 23, "override": None, "frozen": False})
-print(json.dumps(JV.payload("o/r", s)["state"], ensure_ascii=False))
+out = JV.payload("o/r", s)["state"]
+if "panel" in sys.argv[2:]:         # #4081 what the PC panel's 24 h strip reads: the board's `history` built from the SAME journal (the test feeds it to the panel's own layout, then removes the key)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "herdr" / "factory-board")); import board as BD
+    out["_panel_history"] = BD._strip(Path(TMP), {"at": NOW})["history"]
+print(json.dumps(out, ensure_ascii=False))
