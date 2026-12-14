@@ -44,18 +44,31 @@ check(remote.verdict_from(["VERDICT: FIX a real point here ok"])[0] == "VERDICT:
 
 # approver: only Acceptance / tests / blockers; a new finding only at level 1 with evidence; 2-5 never reject
 def ap(b): return S.approver_decision(b)[0]
-check(ap("CHECKS: acceptance=ok tests=ok blockers=ok") == "approve", "approver all ok -> approve")
-check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 2 @a.py:1 high thing evidence: x\nFINDING: 3 y\nFINDING: 5 z") == "approve", "approver: new 2-5 findings never reject")
-check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 1 @a.py:1 no proof") == "approve", "approver: a level 1 without evidence never rejects")
+check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nOWNER-ONLY: no") == "approve", "approver all ok -> approve")
+check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 2 @a.py:1 high thing evidence: x\nFINDING: 3 y\nFINDING: 5 z\nOWNER-ONLY: no") == "approve", "approver: new 2-5 findings never reject")
+check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 1 @a.py:1 no proof\nOWNER-ONLY: no") == "approve", "approver: a level 1 without evidence never rejects")
 check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 1 @a.py:1 crash evidence: run x -> traceback") == "reject", "approver: a new level 1 WITH evidence rejects")
 check(ap("CHECKS: acceptance=no tests=ok blockers=ok") == "reject" and ap("CHECKS: acceptance=ok tests=no blockers=ok") == "reject" and ap("CHECKS: acceptance=ok tests=ok blockers=no") == "reject", "approver: each of the three checks rejects")
 check(ap("looks unsafe to me") == "reject", "an old-style reject text (no CHECKS / FINDING) stays a reject")
 # the real approval gate reads it
 H, CODE = "a" * 40, "b" * 16
 def cmt(body): return [{"body": f"{body}\napprover PR #5 head {H} REJECT {CODE}"}]
-check(approver.approval_state(5, H, cmt("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 3 style nit"), CODE) == "approved", "approval_state: a REJECT line whose checks are all ok and only 3-5 findings is no reject")
+check(approver.approval_state(5, H, cmt("CHECKS: acceptance=ok tests=ok blockers=ok\nOWNER-ONLY: no\nFINDING: 3 style nit"), CODE) == "approved", "approval_state: a REJECT line whose checks are all ok and only 3-5 findings is no reject")
 check(approver.approval_state(5, H, cmt("CHECKS: acceptance=no tests=ok blockers=ok"), CODE) == "rejected", "approval_state: a failed check still rejects")
 check(approver.approval_state(5, H, cmt("no good"), CODE) == "rejected", "approval_state: old-style reject stays")
+# #4130: a REJECT is overruled only with a clear `OWNER-ONLY: no` (fail-closed); the three real rejections are replayed in test_owner_only_reject.py
+OKC = "CHECKS: acceptance=ok tests=ok blockers=ok"
+check(ap(OKC) == "reject", "#4130: all checks ok but NO `OWNER-ONLY:` line = the rejection stands (fail-closed)")
+for v in ("yes", "maybe", "", "no, but", "YES"):
+    check(ap(OKC + f"\nOWNER-ONLY: {v}") == "reject", f"#4130: `OWNER-ONLY: {v}` = the rejection stands")
+check(ap(OKC + "\nOWNER-ONLY: no\nOWNER-ONLY: yes") == "reject", "#4130: two contradicting flag lines = the rejection stands")
+check(ap(OKC + "\nOWNER-ONLY: no") == "approve" and ap(OKC + "\n**OWNER-ONLY: No**") == "approve", "#4130: a single clear `no` lets the #3675 rubric decide")
+for t in ("Only the owner can approve a change to the approval rules.", "I am not allowed to approve changes to permissions.", "This is not the approver's decision (keys).",
+          "The approver may never approve that.", "A change like this must never approve itself.", "השינוי הזה נוגע בכללי האישור ורק הבעלים יכול להחליט עליו",
+          "החלטה כזו צריכה להיות שלך ולא של בודק אוטומטי"):
+    check(ap(t + "\n" + OKC + "\nOWNER-ONLY: no") == "reject", f"#4130: second net: a `no` that contradicts the words still rejects: {t[:40]}")
+check(ap("The owner will like this change.\n" + OKC + "\nOWNER-ONLY: no") == "approve", "#4130: the word owner alone is no hit")
+check(approver.approval_state(5, H, cmt(OKC + "\nOWNER-ONLY: yes"), CODE) == "rejected", "#4130: approval_state: `OWNER-ONLY: yes` = rejected = owner card")
 
 # ---------- 4. security exception: blocks without a test with a concrete path; a second reviewer confirms or downgrades in one run
 sec = "FINDING: 1 [security] @api/x.js:40 token in the log input: any request effect: the key is written to the public log"

@@ -24,8 +24,8 @@ def _issue_label(t):
     p = t.split(); return {"number": _num(p[0]), "label": p[1]} if len(p) == 2 and _num(p[0]) is not None else None
 def _tell(t): return {"text": UNTRUSTED + t} if t else None
 def _ask_owner(t):
-    p = [x.strip() for x in t.split("|")]; head = p[0].split() if p else []
-    return {"window": head[0], "keep": head[1], "why": p[1], "question": p[2]} if len(p) == 3 and len(head) == 2 and p[1] and p[2] else None
+    p = [x.strip() for x in t.split("|")]; head = p[0].split() if p else []      # #3737: <window> <keep> | <title> | <reco> | <why> | <yes> | <no> | <question>
+    return {"window": head[0], "keep": head[1], "title": p[1], "reco": p[2], "why": p[3], "yes": p[4], "no": p[5], "question": p[6]} if len(p) == 7 and len(head) == 2 and all(p[1:]) else None
 def _todo(t):
     p = [x.strip() for x in t.split("|")]
     if not 3 <= len(p) <= 5 or not all(p[:3]): return None
@@ -38,7 +38,7 @@ def _card(t): return {"number": _num(t)} if _num(t) is not None else None
 def _ci(t): return {} if not t else {"number": _num(t)} if _num(t) is not None else None
 TYPED = {"COMMENT": ("issue_comment", "COMMENT <issue> <text>", _issue_text), "LABEL": ("issue_label", "LABEL <issue> <label>", _issue_label),
          "UNLABEL": ("issue_unlabel", "UNLABEL <issue> <label>", _issue_label), "TELL ORCHESTRATOR": ("task_orchestrator", "TELL ORCHESTRATOR <text>", _tell),
-         "TELL EXECUTOR": ("task_executor", "TELL EXECUTOR <text>", _tell), "ASK OWNER": ("ask_owner", "ASK OWNER <window> <keep> | <why> | <question>", _ask_owner),
+         "TELL EXECUTOR": ("task_executor", "TELL EXECUTOR <text>", _tell), "ASK OWNER": ("ask_owner", "ASK OWNER <window> <keep> | <title> | <reco> | <why> | <yes> | <no> | <question>", _ask_owner),
          "TODO ADD": ("owner_todo_add", "TODO ADD <project> | <title> | <steps> [| <why> [| <why_you>]]", _todo),
          "CI": ("ci_state", "CI [<pr>]", _ci), "CARD": ("task_card", "CARD <issue>", _card), "BUGS": ("open_bugs", "BUGS", _none),
          "QUESTIONS": ("owner_questions_open", "QUESTIONS", _none), "USAGE": ("usage_line", "USAGE", _none), "THROUGHPUT": ("throughput", "THROUGHPUT", _none),

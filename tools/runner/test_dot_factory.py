@@ -272,4 +272,14 @@ _st = {"dot_sync": {"items": {"sy-1": {"at": 1000 + 360}}, "last_at": 1000 + 360
 assert "-" not in DF.sync_line_of(_st, 1000).split(",")[0] and "just now" in DF.sync_line_of(_st, 1000), DF.sync_line_of(_st, 1000)
 assert "-" not in DF.sync_state_lines(_st, 1000)[0].split(" | ")[0].replace("sy-1", ""), DF.sync_state_lines(_st, 1000)
 assert DF.stale_reason(_st, 1000) is None
+# ---- #4111 a colon after the id is the same line ----
+for kw in ("RESULT", "NEED"):
+    for tx in (f"ROY {kw} dt-abc123: text", f"ROY {kw} dt-abc123 text"):
+        m = DF.RESULT_RE.fullmatch(tx); assert m and m.groups() == (kw, "dt-abc123", "text"), (tx, m)
+for tx in ("ROY RESULT sy-abc123: ok", "ROY RESULT sy-abc123 ok"):
+    m = DF.SYNC_RE.fullmatch(tx); assert m and m.groups() == ("sy-abc123", "ok"), (tx, m)
+_t4 = br.factory.create("research", "colon form question", "orchestrator"); assert _t4
+br.handle(msg(f"ROY RESULT {_t4}: colon answer", ts="c.1"))
+assert br.factory.t[_t4]["state"] == "done" and "colon answer" in (rep / f"{_t4}.md").read_text(encoding="utf-8"), "colon form closes the task"
+assert not str(acks_of(br).get(_t4, {}).get("state")) in ("sent", "no-ack"), "its ack no longer stays sent"
 print("test_dot_factory #2872 OK")

@@ -41,4 +41,7 @@ def parse(argv):
     g = ap.add_mutually_exclusive_group(); g.add_argument("--check", action="store_true"); g.add_argument("--undo", action="store_true")
     return ap.parse_args(argv)
 
-if __name__ == "__main__": sys.exit(main(sys.argv[1:]))
+if __name__ == "__main__":
+    try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
+    except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
+    sys.exit(main(sys.argv[1:]))

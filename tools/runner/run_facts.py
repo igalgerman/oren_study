@@ -6,7 +6,7 @@ A value that is not known is the word `unknown` (a reader returns None), never a
   usage_triple / usage_fields / task_total   the ONE place that decides if a run reported usage (all three numbers, not all zero: a stats line carries 0 when the session reported none, #2051)
                            and sums the runs of a task (journal task view, console line)
   missing_facts(events)    run lines without role / harness / model / effort / numeric tokens (the usage test fails on any)
-  codex_run                Codex usage: the LAST token_count of a rollout file under ~/.codex/sessions (its `rate_limits` = the 5 h and week windows, `info.total_token_usage` = tokens);
+  codex_run / codex_lines  Codex usage: the LAST token_count of a rollout file under ~/.codex/sessions (its `rate_limits` = the plan windows, told apart by length, `info.total_token_usage` = tokens);
                            model + effort from its `turn_context`. Only numbers and these words are read, never a message. `run_tokens.py --codex <rollout>` prints it as the TOKENS line a worker
                            puts in its comment, so the existing path (note_tokens -> stat) records it. Nothing here starts Codex."""
 import json
@@ -79,27 +79,45 @@ def plan_fields(before, after):
     return {"plan_week_before": b.get("week"), "plan_week_after": after.get("week"), "plan_5h_before": b.get("five_h"), "plan_5h_after": after.get("five_h")}
 
 # ---------------------------------------------------------------- Codex (read only; the rollout files are written by Codex itself)
-def _pct(win): return win.get("used_percent") if isinstance(win, dict) and isinstance(win.get("used_percent"), (int, float)) else None
+WEEK_MIN, FIVE_H_MAX_MIN = 7 * 24 * 60, 6 * 60
+
+def codex_windows(rate_limits):
+    """pure: a rate_limits dict -> {five_h_pct, five_h_reset, week_pct, week_reset}. A window is named by its `window_minutes`, never by its place
+    (a plan may put the week window in `primary`); one without a length is not guessed."""
+    out = dict.fromkeys(("five_h_pct", "five_h_reset", "week_pct", "week_reset"))
+    rl = rate_limits if isinstance(rate_limits, dict) else {}
+    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    for win in (rl.get("primary"), rl.get("secondary")):
+        if not isinstance(win, dict): continue
+        m = num(win.get("window_minutes"))
+        name = None if m is None else "week" if m >= WEEK_MIN else "five_h" if m <= FIVE_H_MAX_MIN else None
+        if name: out[name + "_pct"], out[name + "_reset"] = num(win.get("used_percent")), num(win.get("resets_at"))
+    return out
 
 def codex_run(path):
-    """pure-ish: one rollout file -> {file, harness: codex, model, effort, input (fresh = input - cached), output, cache_read, five_h_pct, week_pct}; what the file lacks is unknown / None."""
-    model = effort = at = None; usage = None; five = week = None
+    """one rollout file -> codex_lines of it, plus `file`."""
     try: lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError: lines = []
+    return {"file": Path(path).name, **codex_lines(lines)}
+
+def codex_lines(lines):
+    """pure: rollout lines -> {harness: codex, model, effort, input (fresh = input - cached), output, cache_read, at, five_h_pct, five_h_reset,
+    week_pct, week_reset}; what they lack is unknown / None."""
+    model = effort = at = None; usage = None; windows = codex_windows(None)
     for l in lines:
         try: d = json.loads(l)
         except ValueError: continue
         p = d.get("payload") if isinstance(d, dict) else None
         if not isinstance(p, dict): continue
         if d.get("type") == "turn_context":
-            model = p.get("model") or model; effort = p.get("effort") or p.get("reasoning_effort") or effort
+            mode = p.get("collaboration_mode") if isinstance(p.get("collaboration_mode"), dict) else {}
+            model = p.get("model") or model
+            effort = p.get("effort") or p.get("reasoning_effort") or (mode.get("settings") or {}).get("reasoning_effort") or effort
         if p.get("type") == "token_count":
             u = ((p.get("info") or {}).get("total_token_usage")) if isinstance(p.get("info"), dict) else None
             if isinstance(u, dict) and _int(u.get("input_tokens")) is not None and _int(u.get("output_tokens")) is not None:
                 cached = _int(u.get("cached_input_tokens")) or 0
                 usage = (max(0, u["input_tokens"] - cached), u["output_tokens"], cached)
-            rl = p.get("rate_limits") if isinstance(p.get("rate_limits"), dict) else {}
-            five, week = _pct(rl.get("primary")), _pct(rl.get("secondary"))
-            at = d.get("timestamp") or at
-    return {"file": Path(path).name, "harness": "codex", "model": known(model), "effort": known(effort), "at": at, "five_h_pct": five, "week_pct": week,
-            **dict(zip(TOK, usage or (None, None, None)))}
+            if isinstance(p.get("rate_limits"), dict):
+                windows, at = codex_windows(p["rate_limits"]), d.get("timestamp") or at
+    return {"harness": "codex", "model": known(model), "effort": known(effort), "at": at, **windows, **dict(zip(TOK, usage or (None, None, None)))}
