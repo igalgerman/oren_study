@@ -11,7 +11,12 @@ os.environ["PRIVATE_NAMES_FILE"] = str(TMP / "names.txt")
 os.environ.pop("KID_NAME", None)
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import codex_launch as L, codex_task as T
+import codex_launch as L, codex_task as T, name_guard
+
+# the guard's counter lives in the game tree; this test runs without it too, so it counts its own dummy name
+_guard = name_guard.main
+def _count(text, hes, ens): return sum(text.count(n) for n in (*hes, *ens))
+name_guard.main = lambda argv, **kw: _guard(argv, count=_count, **kw)
 
 fails = []
 def check(c, m):

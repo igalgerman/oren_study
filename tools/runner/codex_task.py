@@ -257,7 +257,7 @@ def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir)
     _sh(sh, [*NO_HOOKS, "commit", "-q", "-F", msg], wt)
     import name_guard
     if name_guard.known_forms() is None: raise Refused("the name guard has no names to check: nothing pushed")
-    if name_guard.main(["origin/main..HEAD"], cwd=wt) != 0: raise Refused("the name guard found the kid's name: nothing pushed")
+    if name_guard.main(["--strict", "origin/main..HEAD"], cwd=wt) != 0: raise Refused("the name guard found the kid's name or could not count: nothing pushed")
     bad = leaks(_sh(sh, ["git", "diff", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "origin/main...HEAD"], wt), values)
     if bad: raise Refused("a known secret value is in: " + ", ".join(bad[:5]) + ": nothing pushed")
     _sh(sh, [*NO_HOOKS, "push", "-q", "origin", br], wt)
