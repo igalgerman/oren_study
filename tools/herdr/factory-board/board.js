@@ -340,20 +340,57 @@ function foldBodies(b) {
   return { topics: [topicsSummary, tBody_], credit: [creditSummary, cBody] }
 }
 
+// 7. #3957: one row per project tag (board.py `areas`, the lists are config), at the end of the panel; a tap on a row opens its sub-project rows (or,
+// with none, its open issues) in place; a tap on a sub-project row opens its issues
+const PART_PILL = { working: ['בעבודה', 'run'], waits_for_you: ['מחכה לך', 'need'], blocked: ['חסומה', 'stuck'] }
+const dayOfTs = t => { const d = new Date(t * 1000); return `${d.getDate()}.${d.getMonth() + 1}` }
+// one row (project or sub-project): its counts in words; when open it also carries its open issues
+function areaRowOf(b, now, r, key, open, hint) {
+  const at = b.input_at && b.input_at.github
+  const line = `פתוחות ${r.open}, בעבודה ${r.working}, מחכות לך ${r.waits}, חסומות ${r.blocked}. הסתיימו: ${r.done_24h} ביממה, ${r.done_7d} בשבוע`
+  const h = hov(now, at, `${r.name}: ${line}`, hint)
+  return { key, name: r.name, line, tone: r.waits > 0 ? 'need' : 'mute', open, hover: h, items: [], more: '', goal: '', subs: [] }
+}
+function areaItems(b, now, o, r) {
+  const at = b.input_at && b.input_at.github
+  o.items = (r.items || []).map(x => { const p = PART_PILL[x.part]
+    return { icon: x.part === 'working' ? 'work' : 'play', text: nameOf(x.n, x.title), pill: p ? pill(p[0], p[1], o.hover) : null, url: issueUrl(b, x.n), hover: hov(now, at, nameOf(x.n, x.title, 60), p ? p[0] : 'פתוחה') } })
+  o.more = r.open > o.items.length ? `ועוד ${r.open - o.items.length}` : ''
+}
+function areasOf(b, now, openKey, openSub) {
+  const A = b.areas, at = b.input_at && b.input_at.github, title = 'מצב לפי פרויקט'
+  if (!A || !Array.isArray(A.rows)) return { title, rows: [], note: unk('אין נתוני פרויקטים'), hover: hov(now, at, 'אין ספירה שלמה של המשימות הפתוחות') }
+  const rows = A.rows.map(r => {
+    const subs = Array.isArray(r.subs) ? r.subs : []
+    const o = areaRowOf(b, now, r, r.key, r.key === openKey, subs.length ? 'לחיצה פותחת את תת-הפרויקטים' : 'לחיצה פותחת את רשימת המשימות')
+    if (!o.open) return o
+    if (subs.length) o.subs = subs.map(s => {
+      const x = areaRowOf(b, now, s, `${r.key}/${s.key}`, `${r.key}/${s.key}` === openSub, 'לחיצה פותחת את רשימת המשימות')
+      if (x.open) areaItems(b, now, x, s)
+      return x
+    })
+    else areaItems(b, now, o, r)
+    o.goal = Array.isArray(r.goal) ? `צעדי היעד: ${r.goal[0]} מתוך ${r.goal[1]}` : ''
+    return o
+  })
+  const note = A.partial ? seg(`ספירת השבוע חלקית: יש נתונים רק מ-${dayOfTs(A.since)}`, 'mute') : null
+  return { title, rows, note, hover: hov(now, at, 'כל משימה פתוחה נספרת בפרויקט אחד ובתת-פרויקט אחד, לפי התגיות שלה') }
+}
+
 const ageMin = (now, at) => Math.round((now - at) / 60)
 
 export function layout(board, now = Date.now() / 1000, ui = null) {
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
   const sections = FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
-  const base = { header: { title: 'המפעל' }, tiles: [], strip: null, needs: null, working: null, bar: null, budget: null, health: null, list: null, dialog: null, folds: [], sections }
+  const base = { header: { title: 'המפעל' }, tiles: [], strip: null, needs: null, working: null, bar: null, budget: null, health: null, areas: null, list: null, dialog: null, folds: [], sections }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
   if (!b) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown' }, footer: { text: 'אין קובץ נתונים', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
     return { ...base, view: 'stale', headline: { text: 'נתוני הלוח ישנים', tone: 'unknown' },
       footer: { text: `${typeof b.at_local === 'string' ? `נתונים מ-${b.at_local}` : 'זמן הנתונים לא ידוע'}, בני ${ageMin(now, b.at)} דקות`, tone: 'need', icon: 'clock' } }
   }
-  const V = { tiles: tilesOf(b, now), strip: stripOf(b, now), needs: needsOf(b, now), working: workingOf(b, now), bar: barOf(b, now), budget: budgetOf(b, now), health: healthOf(b, now) }
+  const V = { tiles: tilesOf(b, now), strip: stripOf(b, now), needs: needsOf(b, now), working: workingOf(b, now), bar: barOf(b, now), budget: budgetOf(b, now), health: healthOf(b, now), areas: areasOf(b, now, ui ? ui.area : null, ui ? ui.sub : null) }
   const bodies = foldBodies(b)
   const first = (Array.isArray(b.owner_qs) ? b.owner_qs : []).map((q, i) => (q.todo ? null : refOf(q, i))).filter(r => r != null).slice(0, 1)   // #3726: the first QUESTION (a step has no dialog)
   V.tiles = V.tiles.map(x => x.key === 'needs' && first.length ? { ...x, dialog: first[0] } : x)   // #3409: the Needs you tile opens the first question
