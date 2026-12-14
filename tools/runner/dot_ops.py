@@ -89,7 +89,7 @@ def call(op, args=None, home=None, run=None, alarm=None, rules=None, repo=None, 
     """-> {'ok', 'out', 'reason'}. Order: allow-list, typed args, hard-stop deny list, run, audit."""
     args = {} if args is None else args
     if run is None: run = (lambda cmd: _run(cmd, DEADLINE[op])) if isinstance(op, str) and op in DEADLINE else _run
-    alarm = alarm or (lambda m: _run(["hc", "send", "inspector", m]))
+    alarm = alarm or (lambda m: __import__("spam_gate").send_via(_run, "inspector", m))
     table = (rules or TI.rules())["dot_ops"]; 
     def done(ok, why, out="", result=None):
         _audit(op, args if isinstance(args, dict) else {}, result or ("done" if ok else "refused"), why, home, clock())
