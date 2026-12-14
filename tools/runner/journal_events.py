@@ -48,6 +48,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import factory_journal as J
+from usage_monitor import RUN_ROLE      # #2051 the events that end a run
 try: import fcntl
 except ImportError: fcntl = None
 
@@ -85,6 +86,12 @@ def _update(runs, fn):
 
 def _num(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
+def _usage(extra):
+    """#4086 the run's tokens (the three numbers of its stats line), or `unknown` for each when the session reported none (a stats line carries 0 then)."""
+    t = [extra.get(k) for k in ("input", "output", "cache_read")]
+    ok = all(isinstance(v, int) and not isinstance(v, bool) for v in t) and sum(t) > 0
+    return {k: (v if ok else "unknown") for k, v in zip(("input", "output", "cache_read"), t)}
+
 # ---------------------------------------------------------------- writing one event (a refused detail never breaks the caller)
 def _emit(runs, source, event, severity="info", worker=None, task=None, detail=None, ts=None):
     """Append through the one writer. A Refused (looks private / too long) retries with the reason withheld, then with ids only; never raises."""
@@ -111,6 +118,10 @@ def on_stat(runs, n, lane, event, extra=None, now=None):
         if not isinstance(n, int) or isinstance(n, bool) or n <= 0: return None
         extra = extra or {}
         ts = time.time() if now is None else now
+        if event in RUN_ROLE and extra.get("role"):      # #4086 one run_usage event per run line (stat() always adds the role): harness, model, effort and the usage of that run; unknown stays the word unknown
+            att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
+            _emit(runs, "runner", "run_usage", "info", task=n, ts=ts, detail={"attempt": att, "role": _short(extra["role"], 12), "harness": _short(extra.get("harness") or "unknown", 12),
+                  "model": _short(extra.get("model") or "unknown", 40), "effort": _short(extra.get("effort") or "unknown", 12), **_usage(extra)})
         if event in HOLDS:
             sev, key = HOLDS[event]
             why = _short(extra.get(key)) if extra.get(key) else ""
@@ -130,7 +141,7 @@ def on_stat(runs, n, lane, event, extra=None, now=None):
         else: att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
         d = {"attempt": att}
         if lane: d["lane"] = _short(lane, 20)
-        keys = {"start": ("where", "model", "effort", "cause"), "worker_done": ("where",), "merged": ("by", "lines", "files"), "ended": ("cause",),
+        keys = {"start": ("where", "harness", "model", "effort", "cause"), "worker_done": ("where",), "merged": ("by", "lines", "files"), "ended": ("cause",),
                 "wait_resume": ("wait", "step")}[event]
         for k in keys:
             if extra.get(k) is not None: d[k] = _short(extra[k])
@@ -544,6 +555,11 @@ def task_lines(runs, n, now=None):
     out = [f"{_clock(e['ts'])} {e.get('event')} {txt(e)}".rstrip() for e in evs]
     hold = next((e for e in reversed(evs) if e.get("event") == "work_held"), None)
     out.append("last hold reason: " + (str((hold.get("detail") or {}).get("reason")) if hold else "none recorded"))
+    ru = [e.get("detail") or {} for e in evs if e.get("event") == "run_usage"]
+    if ru:      # #4086 the sum of the runs that reported; the runs that did not are counted, never guessed
+        got = [d for d in ru if all(isinstance(d.get(k), int) for k in ("input", "output", "cache_read"))]
+        s = {k: sum(d[k] for d in got) if got else "unknown" for k in ("input", "output", "cache_read")}
+        out.append(f"usage total: input={s['input']} output={s['output']} cache_read={s['cache_read']} runs={len(ru)} unknown_runs={len(ru) - len(got)}")
     return out[-40:]
 
 def main(argv=None):
