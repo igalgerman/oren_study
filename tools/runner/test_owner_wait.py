@@ -42,7 +42,7 @@ for bad in ({}, {"on": "Roy"}, {"until": "2030-01-01"}, {"unknown": "x"}, {"on":
     try: W.set_wait(runs, "k", **bad); raise AssertionError(f"accepted {bad}")
     except ValueError: pass
 later = time.strftime("%Y-%m-%d", time.localtime(NOW + 3 * 86400))
-W.set_wait(runs, "a", issue=2); W.set_wait(runs, "b", on="the move", until=later); W.set_wait(runs, "c", on="Roy", unknown="no date from Roy")
+W.set_wait(runs, "a", issue=2); W.set_wait(runs, "b", on="the move", until=later); W.set_wait(runs, "c", on="Roy", unknown="no date from Roy", now=NOW)
 stored = W._read(runs / W.FILE); stored["d"] = {"on": "old", "until": "2000-1-5"}; stored["e"] = {"issue": 4}; stored["f"] = {"issue": 999}; W._write(runs / W.FILE, stored)
 ex = W._read(runs / W.FILE)
 rows = W.compute([todo(k) for k in "abcdef"], [], {**CACHE, "open_complete": True}, EVENTS, ex, NOW, R)
@@ -57,6 +57,37 @@ assert W._read(runs / W.FILE)["g"]["until"] == later
 assert W.compute([todo("h", 1)], [], CACHE, EVENTS, {"h": {"on": "old", "until": "2000-01-01"}}, NOW, R)["h"]["on"] == "fix the site (#2)"
 W.update([todo(k) for k in "bcdef"], [], R, runs, NOW)
 assert sorted(W._read(runs / W.FILE)) == ["b", "c", "g"], W._read(runs / W.FILE)
+# (#3954) an unchecked wait ends after MAX_LIFE: --unknown (no date, no issue), also on a card key; an unreadable other-repo issue from its first failed read
+LIFE = W.MAX_LIFE
+runs3 = Path(tempfile.mkdtemp(prefix="ow3-")); (runs3 / "gh_cache.json").write_text(json.dumps(CACHE), encoding="utf-8")
+W._write(runs3 / W.FILE, {"u": {"on": "Roy", "unknown": "x", "at": NOW}, A: {"on": "Roy", "unknown": "x", "at": NOW}, "old": {"on": "Roy", "unknown": "x"}})
+ex3 = W._read(runs3 / W.FILE)
+assert W.ended(ex3["u"], {}, False, "2030-01-01", None, NOW + LIFE) is False and W.ended(ex3["u"], {}, False, "2030-01-01", None, NOW + LIFE + 1), "7 days, then over"
+assert W.ended(ex3["u"], {}, False, "2030-01-01") is False, "no clock = no age rule"
+assert sorted(W.compute([todo("u")], [A], CACHE, EVENTS, ex3, NOW + 86400, R)) == [A, "u"]
+rows = W.compute([todo("u")], [A], CACHE, EVENTS, ex3, NOW + LIFE + 1, R)
+assert rows == {A: rows.get(A)} and "u" not in rows and rows[A]["on"].startswith("דחית"), "the unknown wait on the todo is over; the card falls back to the rules"
+W.update([todo("u")], [A], R, runs3, NOW + 86400)
+assert W._read(runs3 / W.FILE)["old"]["at"] == NOW + 86400, "a wait saved before the age rule starts its life now"
+W.update([todo("u")], [A], R, runs3, NOW + LIFE + 1)
+assert sorted(W._read(runs3 / W.FILE)) == ["old"], "ended unknown waits are deleted: the items count and ping again"
+W.update([todo("u")], [A], R, runs3, NOW + 86400 + LIFE + 1)
+assert W._read(runs3 / W.FILE) == {}
+# an issue of another repo that can no longer be read: its life starts at the first failed read, and a good read clears that
+W._write(runs3 / W.FILE, {"g": {"issue": 77, "repo": "o/game"}})
+gone = [todo("g", None, "o/game")]
+def nothing(rp, n): return None
+def down(rp, n): raise RuntimeError("offline")
+W.update(gone, [], R, runs3, NOW, lambda rp, n: {"state": "open", "title": "t", "body": ""} if n == 77 else None)
+assert "failed" not in W._read(runs3 / W.FILE)["g"], "a good read"
+W.update(gone, [], R, runs3, NOW + 100, nothing); assert W._read(runs3 / W.FILE)["g"].get("failed") is None, "nothing read yet: no failure to count"
+W.update(gone, [], R, runs3, NOW + 200, down)
+assert W._read(runs3 / W.FILE)["g"].get("failed") is None, "a failed read of an issue read before keeps what was known"
+W._write(runs3 / W.FILE, {"g": {"issue": 78, "repo": "o/game"}}); (runs3 / W.SEEN).unlink(missing_ok=True)
+W.update(gone, [], R, runs3, NOW + 300, down)
+assert W._read(runs3 / W.FILE)["g"]["failed"] == NOW + 300, "first failed read is noted"
+W.update(gone, [], R, runs3, NOW + 300 + LIFE, down); assert "g" in W._read(runs3 / W.FILE)
+W.update(gone, [], R, runs3, NOW + 301 + LIFE, down); assert W._read(runs3 / W.FILE) == {}, "unreadable for MAX_LIFE: over, the item counts again"
 # the card list unknown: its last rows stay; no readable cache: the last list stays (nothing turns "new")
 W.update([], [B], R, runs, NOW); assert list(W.update([], None, R, runs, NOW)) == [B]
 (runs / "gh_cache.json").write_text("{broken", encoding="utf-8")
