@@ -3960,9 +3960,13 @@ def stat(n, lane, event, **extra):
         for k in [k for k in TOKENS if k[0] == n]: TOKENS.pop(k, None)     # a new run: no stale numbers of an earlier one
         VIA.pop(n, None)
     if event in ("review_pass", "review_fix") and n in VIA: extra = {"via": VIA.pop(n), **extra}      # #2875
-    try: extra = {**usage_monitor.run_fields(event, TOKENS.pop((n, usage_monitor.RUN_ROLE.get(event)), None)), **run_facts.stat_fields(event, extra, WHO.get(n)), **extra}      # #4086
+    try:      # #4086: harness / model / effort of THIS run (a review or test run its own model, not the worker's), and the plan percent after this run and at the end of the task's run before
+        facts = run_facts.stat_fields(event, extra, WHO.get(n)); plan = run_facts.plan_now(RUNS, time.time()) if facts else None
+        run_plan = run_facts.plan_fields((WHO.get(n) or {}).get("plan"), plan) if plan and event != "start" else {}
+        extra = {**usage_monitor.run_fields(event, TOKENS.pop((n, usage_monitor.RUN_ROLE.get(event)), None)), **run_plan, **extra, **facts}
+        if event == "start": WHO[n] = {"model": extra.get("model"), "effort": extra.get("effort"), "plan": plan}
+        elif plan: WHO.setdefault(n, {})["plan"] = plan
     except Exception: pass
-    if event == "start": WHO[n] = {"model": extra.get("model"), "effort": extra.get("effort")}
     try:
         RUNS.mkdir(exist_ok=True)
         with open(RUNS / "stats.jsonl", "a", encoding="utf-8") as f:

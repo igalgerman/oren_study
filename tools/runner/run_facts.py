@@ -1,11 +1,14 @@
-"""#4086 what every task's run shows: harness (claude | codex), model, effort and usage, per run and summed per task. Pure readers, no network, no model.
-A value that is not known is the word `unknown` (usage: None in the readers), never a guess and never 0.
-  harness_of(model)       the model name -> claude | codex | unknown
-  task_runs / task_total  stats.jsonl events of one task -> its runs (role, harness, model, effort, input, output, cache_read) and their sum
-  missing_facts(events)   run lines without role / harness / model / effort / numeric tokens (the usage test fails on any)
-  fmt_run / usage_text    one plain line of a run (journal task view, console diary)
-  codex_run / codex_runs  Codex usage: the LAST token_count of a rollout file under ~/.codex/sessions (its `rate_limits` = the 5 h and week windows, `info.total_token_usage` =
-                          tokens); model + effort from its `turn_context`. Only numbers and these two words are read, never a message. Nothing here starts Codex."""
+"""#4086 what every task's run shows: harness (claude | codex), model, effort, usage and the plan percent before / after, per run and summed per task. Pure readers, no network, no model.
+A value that is not known is the word `unknown` (a reader returns None), never a guess and never 0.
+  harness_of(model)        the model name -> claude | codex | unknown
+  stat_fields / plan_*     what a stats.jsonl line carries: harness, model, effort (a review or test run its OWN model, never the worker's); on a run line the plan percent (5 h, week)
+                           at its end and at the end of the task's run before (or its start): from governor.json, `unknown` when missing or older than 15 min
+  usage_triple / usage_fields / task_total   the ONE place that decides if a run reported usage (all three numbers, not all zero: a stats line carries 0 when the session reported none, #2051)
+                           and sums the runs of a task (journal task view, console line)
+  missing_facts(events)    run lines without role / harness / model / effort / numeric tokens (the usage test fails on any)
+  codex_run                Codex usage: the LAST token_count of a rollout file under ~/.codex/sessions (its `rate_limits` = the 5 h and week windows, `info.total_token_usage` = tokens);
+                           model + effort from its `turn_context`. Only numbers and these words are read, never a message. `run_tokens.py --codex <rollout>` prints it as the TOKENS line a worker
+                           puts in its comment, so the existing path (note_tokens -> stat) records it. Nothing here starts Codex."""
 import json
 from pathlib import Path
 
@@ -13,7 +16,6 @@ UNKNOWN = "unknown"
 TOK = ("input", "output", "cache_read")
 CODEX_MODELS = ("gpt", "codex", "o1", "o3", "o4")
 CLAUDE_MODELS = ("claude", "sonnet", "opus", "haiku", "fable")
-CODEX_ROOT = Path.home() / ".codex" / "sessions"
 
 def harness_of(model):
     m = str(model or "").strip().lower()
@@ -24,26 +26,24 @@ def harness_of(model):
 def known(v): return UNKNOWN if v is None or str(v).strip() in ("", "None") else str(v)
 def _int(v): return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
-# ---------------------------------------------------------------- the runs of a task (the runner's stats.jsonl lines)
-def _usage(e):
-    """a run line's tokens: the three numbers, or None when the session reported nothing (the line then carries zeros, #2051)."""
-    t = [_int(e.get(k)) for k in TOK]
-    return None if None in t or not sum(t) else t
+MODEL_MAX = 24            # the longest model name kept (journal and console line alike)
+GOV_STALE_S = 900         # a governor reading older than this is unknown (journal_events.GOV_STALE_S)
+OWN_MODEL = {"reviewer": "review_model", "tester": "tester_model"}      # a review / test run line names its own model here; its `model` key is the worker's (#713)
 
-def task_runs(events, n):
-    """pure: stats events of issue n -> its run lines in order, one dict each: role, harness, model, effort, input, output, cache_read (None = unknown)."""
-    out = []
-    for e in events:
-        if not isinstance(e, dict) or e.get("issue") != n or not e.get("role"): continue
-        t = _usage(e) or [None] * 3
-        out.append({"role": e["role"], "event": e.get("event"), "harness": known(e.get("harness")) if e.get("harness") else harness_of(e.get("model")),
-                    "model": known(e.get("model")), "effort": known(e.get("effort")), **dict(zip(TOK, t))})
-    return out
+# ---------------------------------------------------------------- usage of a run and of a task
+def usage_triple(d):
+    """pure: a run's dict (a stats line or a journal detail) -> (input, output, cache_read), or None when it did not report (a number missing, a word `unknown`, or all zero)."""
+    t = [_int((d or {}).get(k)) for k in TOK]
+    return None if None in t or not sum(t) else tuple(t)
 
-def task_total(runs):
-    """pure: runs -> {runs, unknown_runs, input, output, cache_read} summed over the runs that reported; None when none did."""
-    got = [r for r in runs if r["input"] is not None]
-    return {"runs": len(runs), "unknown_runs": len(runs) - len(got), **{k: (sum(r[k] for r in got) if got else None) for k in TOK}}
+def usage_fields(d):
+    """pure: -> {input, output, cache_read} with the word `unknown` for each when the run did not report."""
+    return dict(zip(TOK, usage_triple(d) or (UNKNOWN,) * 3))
+
+def task_total(rows):
+    """pure: run dicts -> {runs, unknown_runs, input, output, cache_read}: the sum over the runs that reported, `unknown` for each when none did."""
+    got = [t for t in map(usage_triple, rows) if t]
+    return {"runs": len(rows), "unknown_runs": len(rows) - len(got), **dict(zip(TOK, map(sum, zip(*got)) if got else (UNKNOWN,) * 3))}
 
 def missing_facts(events):
     """pure: run lines (events with a role) that lack role, harness, model, effort or a numeric input/output/cache_read -> those lines."""
@@ -51,21 +51,32 @@ def missing_facts(events):
     return [e for e in events if isinstance(e, dict) and e.get("event") in M.RUN_ROLE
             and not (e.get("role") and e.get("harness") and e.get("model") and e.get("effort") and all(isinstance(e.get(k), int) for k in TOK))]
 
+# ---------------------------------------------------------------- what a stats line carries
 def stat_fields(event, extra, who=None):
-    """pure: the harness / model / effort a stats line carries. A start names its own; a run line (worker_done, fix_done, review_*, test_*) takes its own model and effort, else a worker or fix
-    run takes those of the start the runner saw (`who`); anything not known is `unknown`, never the last other run's."""
+    """pure: the harness / model / effort of a stats line. A start names its own harness. A run line takes the model of ITS run: a reviewer `review_model`, a tester `tester_model` (effort unknown,
+    the line has none); a worker or fix run its own `model` / `effort`, else those of the start the runner saw (`who`). Anything not known is `unknown`, never another run's."""
     import usage_monitor as M
     role = M.RUN_ROLE.get(event)
     if event != "start" and not role: return {}
-    mine = who if role in (None, "worker", "fix") else None
-    model = known(extra.get("model") or (mine or {}).get("model")); effort = known(extra.get("effort") or (mine or {}).get("effort"))
+    if role in OWN_MODEL: model, effort = known(extra.get(OWN_MODEL[role])), UNKNOWN
+    else:
+        model = known(extra.get("model") or (who or {}).get("model")); effort = known(extra.get("effort") or (who or {}).get("effort"))
     return {"harness": known(extra.get("harness")) if extra.get("harness") else harness_of(model), **({} if event == "start" else {"model": model, "effort": effort})}
 
-def usage_text(r):
-    return UNKNOWN if r.get("input") is None else f"input={r['input']} output={r['output']} cache_read={r['cache_read']}"
+def plan_now(runs, now):
+    """-> {week, five_h}: the plan percent the governor last saw (governor.json `week_pct` / `pct`); None for one that is missing or when the reading is older than GOV_STALE_S."""
+    out = {"week": None, "five_h": None}
+    try:
+        p = Path(runs) / "governor.json"; g = json.loads(p.read_text(encoding="utf-8"))
+        at = g.get("now") if isinstance(g.get("now"), (int, float)) and not isinstance(g.get("now"), bool) else p.stat().st_mtime
+        if now - at <= GOV_STALE_S: out = {"week": g.get("week_pct"), "five_h": g.get("pct")}
+    except (OSError, ValueError, AttributeError): pass
+    return {k: (v if isinstance(v, (int, float)) and not isinstance(v, bool) else None) for k, v in out.items()}
 
-def fmt_run(r):
-    return f"harness={known(r.get('harness'))} model={known(r.get('model'))} effort={known(r.get('effort'))} usage={usage_text(r)}"
+def plan_fields(before, after):
+    """pure: two plan_now readings -> the four numbers of a run line: plan_week_before/after, plan_5h_before/after (None = unknown; `before` None = no earlier reading of this task)."""
+    b = before or {}
+    return {"plan_week_before": b.get("week"), "plan_week_after": after.get("week"), "plan_5h_before": b.get("five_h"), "plan_5h_after": after.get("five_h")}
 
 # ---------------------------------------------------------------- Codex (read only; the rollout files are written by Codex itself)
 def _pct(win): return win.get("used_percent") if isinstance(win, dict) and isinstance(win.get("used_percent"), (int, float)) else None
@@ -92,10 +103,3 @@ def codex_run(path):
             at = d.get("timestamp") or at
     return {"file": Path(path).name, "harness": "codex", "model": known(model), "effort": known(effort), "at": at, "five_h_pct": five, "week_pct": week,
             **dict(zip(TOK, usage or (None, None, None)))}
-
-def codex_runs(root=None, since=0):
-    """every rollout-*.jsonl under the sessions root (default ~/.codex/sessions) changed after `since` -> [codex_run]. No folder = []."""
-    root = Path(root) if root else CODEX_ROOT
-    try: files = sorted(f for f in root.rglob("rollout-*.jsonl") if f.stat().st_mtime >= since)
-    except OSError: return []
-    return [codex_run(f) for f in files]

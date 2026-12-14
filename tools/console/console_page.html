@@ -409,9 +409,9 @@ const EVT={
 const EVP=[['deploy',['merge','i-merge',()=>'האתר עודכן']],['incident_',['prob','i-warn',()=>'עדכון על בעיה']]];      /* a family with no exact template: still one plain sentence */
 const GEN=[ '','i-q',T=>'אירוע במערכת'+(T?' ('+T+')':'')];      /* a kind without a template: shown as a generic sentence, never dropped */
 const isBad=v=>v==='warn'||v==='error'||v==='critical';
-/* #4086 the four facts of a run (tool, model, effort, usage) from its one short line `tool=.. model=.. effort=.. in=.. out=.. cache=..`; what is missing or not a number is 'unknown', never a guess, never 0 */
+/* #4086 the four facts of a run (tool, model, effort, usage) from its one short line `harness=.. model=.. effort=.. in=.. out=.. cache=..`; what is missing or not a number is 'unknown', never a guess, never 0 */
 const RROLE={worker:'עובד',fix:'תיקון',reviewer:'סוקר',tester:'בודק'},UNK='לא ידוע',kv=(d,k)=>{const v=dv({d},k);return v&&v!=='unknown'?v:null;};
-function runFacts(e){const n=k=>{const v=kv(e.d,k);return v!=null&&/^\d+$/.test(v)?Number(v):null;};return {tool:kv(e.d,'tool'),model:kv(e.d,'model'),effort:kv(e.d,'effort'),inp:n('in'),out:n('out'),cache:n('cache')};}
+function runFacts(e){const n=k=>{const v=kv(e.d,k);return v!=null&&/^\d+$/.test(v)?Number(v):null;};return {tool:kv(e.d,'harness'),model:kv(e.d,'model'),effort:kv(e.d,'effort'),inp:n('in'),out:n('out'),cache:n('cache')};}
 const fmtN=n=>n==null?UNK:n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?Math.round(n/1e3)+'k':String(n);
 function factsHtml(f){return 'כלי: <bdi>'+esc(f.tool||UNK)+'</bdi> · דגם: <bdi>'+esc(f.model||UNK)+'</bdi> · מאמץ: <bdi>'+esc(f.effort||UNK)+'</bdi> · שימוש: '+(f.inp==null?UNK:'<bdi>'+fmtN(f.inp)+' / '+fmtN(f.out)+' / '+fmtN(f.cache)+'</bdi> (קלט / פלט / מטמון)');}
 /* pure: the run_usage events of ONE task -> the sum of the runs that reported, and how many runs did not */
