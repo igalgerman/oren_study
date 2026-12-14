@@ -146,6 +146,18 @@ assert stw["ladder"]["I4"]["stage"] == "waiting" and stw["issues_new"] == [], st
 al = []; A.alarm_reds(stw, ms_(I4=("r", 94)), T0, lambda *a: al.append(a)); assert al == [], "waiting is quiet"
 A.ladder(stw, ms_(I4=("r", 94)), T0 + 60, {}, lambda id, t, b: ("reopened", 5), env={"now": T0 + 60}, log=lambda *a: None, sleep=lambda s: None)
 assert stw["ladder"]["I4"]["stage"] == "filed" and stw["ladder"]["I4"]["issue"] == 5, stw
+# #3868: filed -> its issue closes -> still red -> back through the filer (reopened, inside the cap); an open issue is left alone; green clears
+state_of = {"v": "open"}; env3 = {"now": T0, "issue_closed": lambda n: state_of["v"] == "closed"}
+calls3 = []; f3 = lambda id, t, b: (calls3.append(id), ("reopened", 7))[1]
+s3 = {"ladder": {"Q5": {"stage": "filed", "issue": 7, "tries": []}}}
+A.ladder(s3, ms_(Q5=("r", 34)), T0, {}, f3, env=env3, log=lambda *a: None, sleep=lambda s: None); assert calls3 == [], "issue still open: nothing"
+state_of["v"] = "closed"
+A.ladder(s3, ms_(Q5=("r", 34)), T0 + 60, {}, f3, env=env3, log=lambda *a: None, sleep=lambda s: None)
+assert calls3 == ["Q5"] and s3["ladder"]["Q5"]["stage"] == "filed" and len(s3["issues_new"]) == 1, s3
+s3["ladder"]["Q5"]["stage"] = "filed"; s3["issues_new"] = [T0] * 3
+A.ladder(s3, ms_(Q5=("r", 34)), T0 + 120, {}, f3, env=env3, log=lambda *a: None, sleep=lambda s: None)
+assert s3["ladder"]["Q5"]["stage"] == "unfiled", "daily cap holds"
+A.ladder(s3, ms_(Q5=("g", 1)), T0 + 180, {}, f3, env=env3, log=lambda *a: None, sleep=lambda s: None); assert "Q5" not in s3["ladder"], "green clears the state"
 # #1995: a failed filing logs the exact reason (never the bare 'could not be filed'), retries once after a delay, never files twice
 attempts = []; slept = []
 def flaky(path, method="GET", fields=None):

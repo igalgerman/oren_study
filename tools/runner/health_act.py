@@ -138,6 +138,10 @@ def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None, sleep=tim
             continue
         elif l["stage"] == "retried" and now >= l["verify_at"]:
             l["stage"] = "failed"; continue
+        if l["stage"] == "filed" and l.get("issue") and env.get("issue_closed"):     # #3868: the filed issue was closed but the metric is still red -> back to the filer (search-first, window, daily cap)
+            try:
+                if env["issue_closed"](l["issue"]): l["stage"] = "waiting"
+            except Exception: pass
         if l["stage"] in ("none", "unfiled", "waiting"):              # no A path (or none worked here): ONE express issue; #4037: waiting = a closed one inside its window, tried again next tick
             if len(st["issues_new"]) >= NEW_ISSUES_PER_DAY:
                 l["stage"] = "unfiled"; l["error"] = f"daily cap of {NEW_ISSUES_PER_DAY} new health issues reached"; continue
@@ -335,7 +339,8 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
     def p_ladder():
         if st.get("seen") == hs.get("last"): return "same tick"
         st["seen"] = hs.get("last")
-        env = {"gh": gh, "runs": (hs.get("track") or {}).get("runs") or [], "cache": cache or {}, "repo": repo, "start_pass": start_pass}
+        env = {"gh": gh, "runs": (hs.get("track") or {}).get("runs") or [], "cache": cache or {}, "repo": repo, "start_pass": start_pass,
+               "issue_closed": lambda n: str((gh(f"repos/{repo}/issues/{n}") or {}).get("state", "open")).lower() == "closed"}
         ladder(st, ms, now, default_actions(), filer or (lambda id, title, body: file_express(id, title, body, gh, repo)), env,
                log=lambda id, rule, text: actions_log(d, now, id, rule, text))
         return "ok"
