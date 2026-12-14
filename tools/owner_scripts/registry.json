@@ -440,6 +440,7 @@
    "id": "3321",
    "file": "3321_dot_powers.py",
    "status": "pending",
+   "done_check": "dot-do-on",
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-13T19:00:00Z"

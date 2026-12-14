@@ -127,9 +127,11 @@ def notice_payload(q, project, repo=None):
     if n: p["issue"] = n
     return p
 
-def push(qs, c, st, project, now, repo=None):
-    """Mirror open questions (all of them when the set changed or EVERY_S passed) and each new notice once. -> failed?"""
-    items = [q for q in qs if not QW.is_note(q)]
+def push(qs, c, st, project, now, repo=None, declined=()):
+    """Mirror open questions (all of them when the set changed or EVERY_S passed) and each new notice once. -> failed?
+    #4083: a question `unlisted` names (answered elsewhere, declined 'not now', a duplicate) is not mirrored."""
+    bad = unlisted(qs, declined)
+    items = [q for q in qs if not QW.is_note(q) and q["key"] not in bad]
     import owner_round as ORD                           # #1079: judgment questions go to the console ONE at a time, within the weekly time cap
     hold = ORD.held(items, question_payload, now, project, repo)
     for q in items:
@@ -160,9 +162,31 @@ def shown(qs, st):
 
 LISTED_FRESH_S = 1200      # #3726: the saved list is current for 20 min (the watchdog loop can take 10 min); an older one is unknown
 
-def listed_of(qs, st):
-    """#3726: the cards the console's Needs-you list really shows = the open questions push() mirrored: no notes, no round questions it held back."""
-    return [q for q in shown(qs, st) if not QW.is_note(q)]
+def declined_set(st):
+    """#4083: {'pr:head'} of the merge cards the owner answered 'not now' (merge_card_answer keeps them): that head is not shown again, a new head is a new card."""
+    d = st.get("declined")
+    return set(d) if isinstance(d, (dict, list)) else set()
+
+def unlisted(qs, declined=()):
+    """#4083 pure: {key: why} of the open questions that must NOT be on the Needs-you list: already answered in another channel ('answered'), a merge card of a head the owner
+    answered 'not now' ('declined'), or a second open card for the same thing ('duplicate': the same merge PR+head, or the same gates and text; the oldest stays)."""
+    out, seen = {}, set()
+    for q in qs:
+        if QW.is_note(q): continue
+        k, text = q.get("key"), q.get("text") or ""
+        mk = merge_ref(text)
+        if OQ.answered_elsewhere(k): out[k] = "answered"; continue
+        if mk and f"{mk[0]}:{mk[1]}" in declined: out[k] = "declined"; continue
+        ident = ("merge", mk[0], mk[1]) if mk else ("q", tuple(q.get("gates") or ()), text) if q.get("gates") and text else None
+        if ident:
+            if ident in seen: out[k] = "duplicate"; continue
+            seen.add(ident)
+    return out
+
+def listed_of(qs, st, declined=()):
+    """#3726: the cards the console's Needs-you list really shows = the open questions push() mirrored: no notes, no round questions it held back, none that `unlisted` names (#4083)."""
+    bad = unlisted(qs, declined)
+    return [q for q in shown(qs, st) if not QW.is_note(q) and q["key"] not in bad]
 
 def listed_snapshot(now, st=None):
     """#3726: the console's own list as the last good mirror pass saw it -> the slim cards (modcache.qs_of), or None (unknown) when there is none, it is older than LISTED_FRESH_S,
@@ -194,6 +218,9 @@ def merge_card_answer(c, st, r, mk, opens):
             if why == MOK.WHY_RELAY: MOK.forget(mk["pr"], mk["head"])
         opens.get(repo, set()).discard(k)
         log(f"merge card {repo}|{k}: answer refused ({why})"); return True
+    if ans == MOK.LATER:                                # #4083: 'not now' for exactly this head: the card does not come back on the list until the head changes
+        d = st.setdefault("declined", {}); d[f"{mk['pr']}:{mk['head']}"] = time.time()
+        for dk in sorted(d, key=d.get)[:-300]: d.pop(dk)
     if k not in opens.get(repo, ()): return True        # answered another way already: no second record
     res = QW.answer(k, ans, via=r["via"], **({} if repo == R.REPO else {"repo": repo}))
     if res.get("question_back"): return False
@@ -343,11 +370,13 @@ def tick(now=None, answers=None):
             try: close_stale_merge_ok(qs, repo)             # #1619: before the push, so a moot merge-OK card is never sent again
             except Exception as e: log(f"merge-OK close failed: {type(e).__name__}: {e}")
             sub = st if repo == R.REPO else st.setdefault("repos", {}).setdefault(repo, {})   # the main repo's state stays where it was
-            failed = push(qs, c, sub, project, now, repo) or failed
-            try: import card_push; card_push.tick(shown(qs, sub), sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
+            dec = declined_set(st)                           # #4083
+            failed = push(qs, c, sub, project, now, repo, dec) or failed
+            bad = unlisted(qs, dec)
+            try: import card_push; card_push.tick([q for q in shown(qs, sub) if q["key"] not in bad], sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
             except Exception as e: log(f"card push failed: {type(e).__name__}: {e}")
-            opens[repo] = {q["key"] for q in qs if not QW.is_note(q)}
-            listed += listed_of(qs, sub)
+            opens[repo] = {q["key"] for q in qs if not QW.is_note(q) and q["key"] not in bad}
+            listed += listed_of(qs, sub, dec)
         if not failed:
             import modcache; st["listed"], st["listed_at"] = modcache.qs_of(listed), now    # #3726: only a complete pass saves the list (the needs-you tile counts it)
         if not failed: failed = close_gone(opens, c, st)       # #1619: D1 never keeps a question that is closed locally
