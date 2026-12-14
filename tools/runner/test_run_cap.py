@@ -194,6 +194,58 @@ check("blocked" in F.labels.get(600, set()), "the watchdog adds the blocked labe
 run_cap.watchdog_tick([{"number": 600, "labels": ["blocked", "manual"], "updatedAt": ""}], **F.kw(), lim=6)
 run_cap.watchdog_tick([{"number": 600, "labels": ["ready-for-agent"], "updatedAt": ""}], **F.kw(), lim=6)
 check(starts.count(600, RUNS) == 0 and not starts.hit(600, RUNS), "label seen, then freed by the planner: released")
+# ---------- 3b. #3723: the planner frees the task BEFORE the watchdog's first tick: released, not blocked again (the loop speed does not matter)
+class Verified(World):
+    def __init__(s, lands=True): super().__init__(); s.lands = lands
+    def set_labels(s, n, add=(), remove=()):          # the real adapter reads the labels back and returns True only when blocked really is on the issue
+        if s.lands: super().set_labels(n, add, remove)
+        return "blocked" in s.labels.get(n, set())
+V = Verified()
+for _ in range(6): starts.take(610, "worker", runs=RUNS, lim=6)
+try: starts.take(610, "worker", runs=RUNS, lim=6)
+except starts.LimitHit: pass
+run_cap.on_cap(610, "6 model starts", **V.kw())
+check("blocked" in V.labels.get(610, set()), "#3723 setup: the label landed")
+# the planner runs first: it removes blocked + manual, and only then comes the watchdog's first tick
+V.set_labels(610, add=["ready-for-agent"], remove=["blocked", "manual"])
+got = run_cap.watchdog_tick([{"number": 610, "labels": ["ready-for-agent"], "updatedAt": ""}], **V.kw(), lim=6)
+check(610 not in got and "blocked" not in V.labels.get(610, set()), f"#3723: a task freed before the first watchdog tick must not be blocked again, got {got}")
+check(starts.count(610, RUNS) == 0 and not starts.hit(610, RUNS), "#3723: ...it is released (fresh counter)")
+# the label add really failed (the adapter says so): still repaired, never released (#3388)
+VF = Verified(lands=False)
+for _ in range(6): starts.take(611, "worker", runs=RUNS, lim=6)
+try: starts.take(611, "worker", runs=RUNS, lim=6)
+except starts.LimitHit: pass
+run_cap.on_cap(611, "6 model starts", **VF.kw())
+VF.lands = True
+got = run_cap.watchdog_tick([{"number": 611, "labels": ["in-progress"], "updatedAt": ""}], **VF.kw(), lim=6)
+check(611 in got and "blocked" in VF.labels.get(611, set()) and starts.hit(611, RUNS), f"#3723: a label add that failed is repaired, got {got}")
+
+# the REAL cap adapter `labels` (runner.cap_adapters) with a fake R.gh: True only when `blocked` is really on the issue, so on_cap records seen_blocked
+_gh0, _sl0 = R.gh, R.set_labels
+class FakeGh:
+    def __init__(s, lands): s.lands = lands; s.calls = []
+    def __call__(s, *a, **k):
+        s.calls.append(a)
+        return (0, "ready-for-agent,blocked,manual\n" if s.lands else "ready-for-agent\n") if a[:2] == ("issue", "view") else (0, "")
+R.set_labels = lambda *a, **k: None
+R.gh = FakeGh(True); lab = R.cap_adapters()["set_labels"]
+check(lab(620, add=["blocked"], remove=["in-progress"]) is True and R.gh.calls and R.gh.calls[-1][:3] == ("issue", "view", "620"), "#3723: real adapter returns True when the labels read back show blocked")
+R.gh = FakeGh(False)
+check(R.cap_adapters()["set_labels"](620, add=["blocked"]) is False, "#3723: real adapter returns False when blocked did not land")
+R.gh = lambda *a, **k: (1, "")
+check(R.cap_adapters()["set_labels"](620, add=["blocked"]) is False, "#3723: real adapter returns False when the read fails")
+R.gh = FakeGh(True)
+check(R.cap_adapters()["set_labels"](620, remove=["blocked"]) is None and not R.gh.calls, "#3723: a label change without blocked is not read back")
+# end to end through the real adapters: landed -> seen_blocked is recorded; not landed -> it is not (the watchdog repairs it)
+for n, lands in ((621, True), (622, False)):
+    starts.reset(n)
+    for _ in range(6): starts.take(n, "worker", runs=RUNS, lim=6)
+    R.gh = FakeGh(lands); R.tell_orchestrator = lambda t: None
+    ad = R.cap_adapters(); ad["comment"] = lambda k, t: None; ad["file_issue"] = lambda t, b: 9100; ad["start_planner"] = lambda *a: True
+    run_cap.on_cap(n, "6 model starts", **ad, runs=RUNS, now=NOW)
+    check(bool(starts._read(n, RUNS).get("seen_blocked")) == lands, f"#3723: real adapter, landed={lands}: seen_blocked recorded only when the label landed")
+R.gh, R.set_labels = _gh0, _sl0
 # the same through the runner's own limit_park (real adapters, a set_labels that fails)
 R.set_labels = lambda *a, **k: None
 R.gh = lambda *a, **k: (0, "")

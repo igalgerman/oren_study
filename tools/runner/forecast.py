@@ -21,6 +21,8 @@ MIN_HOURS, MIN_POINTS = 12.0, 3.0      # the meter reads whole points: under thi
 MIN_BUSY = 0.25                        # average busy lanes under this: a lane cost cannot be told apart
 COST_MIN, COST_MAX = 0.02, 2.0
 KEEP_S = 7 * 86400
+CARRIED_S = 24 * 3600                  # #4036: a carried lane cost is trusted this long; then the stated safe default replaces it
+DEFAULT_COST = 0.7                     # #4036: %/h per busy lane, the safe default (measured 12-13 Dec: 0.58-0.68); also the cap of a carried cost
 TABLE_MAX_AGE = 2 * 3600
 CONTROL = ("orchestrator", "inspector", "inbox", "executor")
 WORK = ("worker", "fix", "tester", "resolve", "local", "local-run")
@@ -83,7 +85,8 @@ def rates(hist, now, runs=None, save=True):
             return m
         s = _load(runs / SAVED)
         if _num(s.get("cost")) and _num(s.get("base_h")) is not None and 0 <= now - (_num(s.get("at")) or 0) <= KEEP_S:
-            return {**s, "source": "carried"}
+            age = now - s["at"]       # #4036: the saved file only changes on a new measurement, so this is the age of the measurement
+            return {**s, "cost": DEFAULT_COST if age > CARRIED_S else min(s["cost"], DEFAULT_COST), "source": "default" if age > CARRIED_S else "carried"}
         return None
     except Exception: return None
 

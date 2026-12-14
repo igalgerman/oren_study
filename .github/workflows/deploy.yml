@@ -286,7 +286,7 @@ jobs:
           restore-keys: voicecheck-state-
       - name: Voice check (#405)
         # pronunciation + nikud check over ALL kid sentences of the pregen list, resumable: each run checks the next ones
-        # (Gemini via the site, no secret here) and ends with the findings list in the job summary; never fails the job
+        # (Gemini via the site, no Gemini key here) and ends with the findings list in the job summary; never fails the job
         # #570: the sweep runs once a day and keeps a reserve of Gemini calls for --pages (summary: 'sweep skipped' / 'reserve kept')
         if: always()
         continue-on-error: true
@@ -294,7 +294,7 @@ jobs:
         env:
           MAX_MIN: 40
           WRITES: 150   # KV writes/day: the free tier is shared with pregen, queue and family saves (default 250 was too many)
-          DIAG_KEY: ${{ secrets.DIAG_KEY }}   # #2088: POST /api/tts/ver needs it (header only); never printed
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}   # #3967: changed audio = it adds 1 to the audio version in the site's database; header only, never printed
         run: node oren2/cf/tools/voicecheck.js
       - name: Save voice check state
         if: always()

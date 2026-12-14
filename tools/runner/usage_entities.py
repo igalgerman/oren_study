@@ -60,12 +60,18 @@ HANDOFF_RE = re.compile(r"(?:^|\n)\s*Read your handoff \(python .*? show (\w+)\)
 
 OWNER_TASK_RE = re.compile(r"Owner task: .*?\(issue #(\d+); branch lane/\1;", re.S)
 
+INTAKE_RE = re.compile(r"/(?:[\w-]+:)?grill-me issue #(\d+)\b")
+# #4116: the transcript stores a slash command as command tags, not as typed text
+INTAKE_TAGS_RE = re.compile(r"<command-name>\s*/(?:[\w-]+:)?grill-me\s*</command-name>\s*<command-args>\s*issue #(\d+)\b")
+
 def classify(first_prompt, known):
     """Pure: the first user prompt -> a control session name or 'other' (equality or prefix only). #955: a restart prompt starts with
     the handoff line (recover.HANDOFF_LINE), which names the role itself; without it the rest is compared as before."""
     p = (first_prompt or "").strip()
-    ot = OWNER_TASK_RE.match(p[:400])       # #2654: an owner worker's first message (owner_task.spawn_cmd) names its issue: its own entity
+    ot = OWNER_TASK_RE.match(p[:20000])     # #2654: an owner worker's first message (owner_task.spawn_cmd) names its issue: its own entity; #4018: the marker follows the whole task text, so no 400-char cut
     if ot: return f"owner-task-{ot.group(1)}"
+    it = INTAKE_RE.match(p) or INTAKE_TAGS_RE.search(p[:2000])                 # #4018: an intake window (watchdog: first message is the grill-me command for an issue)
+    if it: return f"intake-{it.group(1)}"
     m = HANDOFF_RE.search(p[:2000])      # #955: a reminder/wrapper block may stand before the handoff line
     if m:
         if m.group(1) in CONTROL: return m.group(1)

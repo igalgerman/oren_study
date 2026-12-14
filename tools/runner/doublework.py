@@ -5,10 +5,6 @@ import json, re, time
 
 FRESH_H = 2
 
-def branch_names(n):
-    """The branch prefixes that mean 'a session works on issue n'."""
-    return (f"lane/{n}", f"claude/github-issue-{n}-")
-
 def is_issue_branch(name, n):
     return name == f"lane/{n}" or name.startswith(f"claude/github-issue-{n}-")
 

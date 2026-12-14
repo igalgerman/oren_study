@@ -242,8 +242,8 @@ def state_from(comments, pr):
     return {"state": "working", "line": "", "pr": pr}
 
 def dropped_questions(comments):
-    """#1579: QUESTION: lines (first line of each, de-duplicated) that sit BEFORE the last RESULT:/QUESTION: marker when that last marker is a
-    RESULT. state_from lets the later RESULT win, so these would never reach the owner questions. A last marker that is a QUESTION is the
+    """#1579: QUESTION: lines (first line of each, de-duplicated) that sit BEFORE the last RESULT:/QUESTION: marker, or are repeated AFTER the RESULT (the repeat is de-duplicated
+    by owner_q), when that last marker is a RESULT. state_from lets the later RESULT win, so these would never reach the owner questions. A last marker that is a QUESTION is the
     normal parked question (park_remote), not dropped."""
     marks = [m[0].strip() for b in comments if (m := MARK.search(b or ""))]
     if not marks or marks[-1].startswith("QUESTION:"): return []
@@ -291,7 +291,7 @@ def status(n, run=sh, since=None, now=None):
     if st["state"] in ("done", "stuck"):             # #1579: a QUESTION the worker posted before its RESULT still goes to the owner questions (owner_q.post posts once, never again after it was answered)
         try:
             import owner_q
-            for q in dropped_questions(comments): owner_q.post(f"remote-{n}", q, why="סשן העבודה בענן שאל שאלה לפני שסיים ומחכה לתשובה שלך", keep="judgment")   # #3399
+            for q in dropped_questions(comments): owner_q.post(f"remote-{n}", q, why="סשן העבודה בענן שאל שאלה לפני שסיים ומחכה לתשובה שלך", keep="judgment", card=owner_q.worker_card(f"#{n}"))   # #3399, #3737
         except Exception as e: log_line(f"#{n} dropped QUESTION not posted: {e}")
     st["comments"] = comments                        # #1597: the run's own comment bodies (the cloud worker's SKILLS-USED line)
     if not since and cur and (cur[0].get("body") or "").startswith(STARTED): since = cur[0].get("createdAt", "")
@@ -481,6 +481,7 @@ def pr_where(n, run=sh, state="open", repo=None, merged_since=None):
             log_line(f"#{n}: {e}"); return None, None, None
         except ReadRefused as e:
             if step_cancelled(): raise StepCancelled(f"#{n}: step abandoned (#3719)")   # #3719: an abandoned step neither retries nor sleeps
+            if "quick budget spent" in str(e) or "no time left for GitHub" in str(e): log_line(f"#{n}: {e} (budget spent, not retried, #3949)"); raise   # a spent budget stays spent: 3 tries only cost ~33 s
             if k == RETRIES - 1: log_line(f"#{n}: {e} ({RETRIES} tries)"); raise
             _sleep(retry_in(e))                   # #2185: wait the stated seconds, not a flat gap (two processes share the slot)
     return (p["number"], p.get("headRefName"), rp) if p and p.get("number") else (None, None, None)
@@ -636,7 +637,7 @@ def main(argv):
         res = status(argv[1].lstrip("#"))
         if res["state"] == "question":                     # #193: the owner sees every question in ONE pinned issue
             import owner_q
-            res["posted"] = owner_q.post(f"remote-{argv[1].lstrip('#')}", res["line"], why="סשן העבודה בענן שאל שאלה ומחכה לתשובה שלך", keep="judgment")   # #3399
+            res["posted"] = owner_q.post(f"remote-{argv[1].lstrip('#')}", res["line"], why="סשן העבודה בענן שאל שאלה ומחכה לתשובה שלך", keep="judgment", card=owner_q.worker_card("#" + argv[1].lstrip("#")))   # #3399, #3737
     elif len(argv) == 3 and argv[0] == "send":
         res = send(argv[1], argv[2])
     elif argv == ["cloud"]:

@@ -36,8 +36,16 @@ assert F.measure(rows, [{**h, "busy": 0} for h in hist], T) is None
 (RUNS / "usage_by_entity.json").write_text(json.dumps({"at": T, "rows": rows}), encoding="utf-8")
 assert F.rates(hist, T, RUNS)["source"] == "measured"
 young = [{"at": T + 30 * H, "week": 1, "busy": 1}]
-c = F.rates(young, T + 30 * H, RUNS)
+c = F.rates(young, T + 10 * H, RUNS)
 assert c["source"] == "carried" and abs(c["cost"] - r["cost"]) < 1e-9, c
+# #4036: a carried cost can stay only CARRIED_S (24 h); after that the stated safe default replaces it, base_h stays
+c = F.rates(young, T + 30 * H, RUNS)
+assert c["source"] == "default" and c["cost"] == F.DEFAULT_COST and abs(c["base_h"] - r["base_h"]) < 1e-9, c
+# #4036: a stale carried cost far above the measured range (1.75 %/h vs 0.6) is capped at the safe default
+(RUNS / F.SAVED).write_text(json.dumps({**r, "cost": 1.75}), encoding="utf-8")
+c = F.rates(young, T + 2 * H, RUNS)
+assert c["source"] == "carried" and c["cost"] == F.DEFAULT_COST, c
+(RUNS / F.SAVED).write_text(json.dumps(r), encoding="utf-8")
 assert F.rates(young, T + 9 * 86400, RUNS) is None
 # calibration factors of the governor agent
 s = F.scaled(r, 2.0, 0.5)
