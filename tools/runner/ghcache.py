@@ -609,11 +609,6 @@ def stale_alarm(st, cache_ts, now, err=""):
     st["alarmed"] = True
     return f"GH CACHE STALE: not refreshed for {int(age // 60)} min · last error: {err or 'none recorded'}"
 
-def cache_stale(now=None, max_age=STALE_ALARM_S):
-    """#3643: True when .runs/gh_cache.json is missing or older than max_age (readers then fall back to live gh)."""
-    c = load()
-    return not c or (time.time() if now is None else now) - c.get("ts", 0) > max_age
-
 def _gql(run, cmd, key="repository", label="refresh"):
     """One GraphQL call: retry on a 5xx, keep the data of a partial answer (rc 1 with data, #3643), raise on no data. -> the answer's `data` dict."""
     rc, out = with_retry(lambda: run(cmd), tries=len(BACKOFF_5XX) + 1, rl=False)   # #3824: a 5xx answer is tried again

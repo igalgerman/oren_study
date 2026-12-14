@@ -216,6 +216,11 @@ def shell_control(ts):
     live = live_roles(ts)
     return [(r, t["address"]) for t in ts if shell_only(t) and t.get("address") and (r := control_role(t)) and r not in live]
 
+def dead_tabs(ts):
+    """#4042: control and watchdog tabs that are only a shell prompt (a PC restart reopens kept tabs as shells) -> [(role, address)]."""
+    roles = CONTROL + ("watchdog",)
+    return [(r, t["address"]) for t in ts if shell_only(t) and t.get("address") and (r := control_role(t, roles))]
+
 def finished(ts):
     """Addresses of terminals whose program ended (a restart leaves them as 'finished')."""
     return [t["address"] for t in ts if t.get("state") in FINISHED and t.get("address")]
@@ -282,6 +287,11 @@ def start_tabs(d, lines):
     for s in (d["control_space"], d["worker_space"]):
         if not pick_space(sp, s): lines.append(f"space '{s}' not found in Herdr: its windows open in the default space")
     ts = d["terminals"]()
+    for name, addr in dead_tabs(ts):      # #4042: a shell tab keeps the role's name but runs nothing: remove it, so it is started below
+        gone = d["clear"](addr)
+        if gone is None: continue      # it is a live claude after all: left alone, counts as running
+        ts = [t for t in ts if t.get("address") != addr]      # not removed: the start is still tried, and its line says FAILED
+        lines.append(f"removed the empty shell tab of {name}" if gone else f"could not remove the empty shell tab of {name} ({addr})")
     live = {t.get("name") for t in ts if t.get("state") == "live"} | live_roles(ts)
     for name in CONTROL:
         if name in live: continue
@@ -300,7 +310,7 @@ def start_watchdog(d, live, lines):
 def open_oren(d):
     """#25, tools/orchestrator.cmd (double-click): Herdr up, space 'oren' = tabs orchestrator, inbox, inspector; the watchdog with no tab.
     Only starts what is missing; touches no issue and no other terminal. d: herdr_up, start_herdr, terminals, spaces, control_space,
-    worker_space, start(name, space_id). -> lines (what it did)"""
+    worker_space, start(name, space_id), clear(address) (clear_tab). -> lines (what it did)"""
     lines = []
     if not d["herdr_up"]():
         d["start_herdr"](); lines.append("started Herdr")
@@ -309,7 +319,7 @@ def open_oren(d):
 
 def recover(d):
     """One recovery. d = dict of callables (fakes in tests):
-    runs, alive(pid), boot, herdr_up() -> bool, start_herdr(), terminals() -> hc ls --all, rm(address), spaces() -> {name: id},
+    runs, alive(pid), boot, herdr_up() -> bool, start_herdr(), terminals() -> hc ls --all, rm(address), clear(address) (clear_tab), spaces() -> {name: id},
     control_space, worker_space, start(name, space_id) -> rc, issues() -> open issues or None, where(n), lock_held(n),
     reset_merge(n) -> note or "", relabel(n), unfreeze(), comment(text), tell(text).  -> {"lines": [...], "restarted": [...]}"""
     runs, lines = Path(d["runs"]), []
@@ -348,6 +358,12 @@ def install_cmd(python, script, user):
     """schtasks line for the 'at logon' task (1 min delay so the network is up). #1861: windowless python (pythonw, as beatcheck) runs recover.py directly, so no console window opens."""
     return ["schtasks", "/Create", "/F", "/TN", TASK, "/SC", "ONLOGON", "/DELAY", "0001:00", "/RL", "LIMITED",
             "/RU", user, "/IT", "/TR", f'"{python}" "{script}"']
+
+def battery_cmd():
+    """#4042: schtasks cannot say it: without this the logon task does not start after a restart on battery power."""
+    return ["powershell", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; "
+            f"$s = (Get-ScheduledTask -TaskName '{TASK}').Settings; $s.DisallowStartIfOnBatteries = $false; $s.StopIfGoingOnBatteries = $false; "
+            f"Set-ScheduledTask -TaskName '{TASK}' -Settings $s | Out-Null"]
 
 # ---------- real wiring ----------
 def boot_time():
@@ -684,6 +700,9 @@ def main():
         user = (os.environ.get("USERDOMAIN", "") + "\\" if os.environ.get("USERDOMAIN") else "") + os.environ.get("USERNAME", "")
         rc, out = R.run(install_cmd(__import__("beatcheck").pythonw(), str(Path(__file__).resolve()), user), timeout=60)
         print(out.strip())
+        if rc == 0:
+            brc, bout = R.run(battery_cmd(), timeout=60)
+            if brc: print("installed, but it will not start on battery power: run tools\\recover.cmd --install once as administrator", bout.strip()[:200])
         print(f"installed: '{TASK}' runs tools\\runner\\recover.py (pythonw, no window) at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
         return rc
     import freeze, subprocess, sounds
@@ -698,11 +717,12 @@ def main():
         for _ in range(18):                           # up to 90 s for the app and its server
             time.sleep(5)
             if herdr_up(): return
+    clear = lambda a: clear_tab(lambda *x: R.hc(*x, timeout=30), a)
     ARCHIVE = dict(outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old: _archive_old(R, r, old))      # #3572: a dead role started again: its old session is archived
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd
         for l in open_oren(dict(herdr_up=herdr_up, start_herdr=start_herdr, terminals=terminals, spaces=lambda: spaces(R),
                                 control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                                start=lambda name, sid: start_control(R, name, sid), **ARCHIVE)) or ["everything was running"]:
+                                start=lambda name, sid: start_control(R, name, sid), clear=clear, **ARCHIVE)) or ["everything was running"]:
             print(l)
         return 0
     def issues():
@@ -733,7 +753,7 @@ def main():
     try:
         with R.FileLock("recover"):
             recover(dict(runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
-                         terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), spaces=lambda: spaces(R),
+                         terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), clear=clear, spaces=lambda: spaces(R),
                          control_space=control_space(R), worker_space=R.CFG["herdr_space"],
                          start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of, **ARCHIVE,
                          lock_held=lambda n: R.FileLock(f"issue-{n}").held_by_other(), reset_merge=reset_merge,
