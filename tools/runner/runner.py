@@ -2270,7 +2270,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     except Exception: prev_wr = None
     try: prev_mode = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("mode")
     except Exception: prev_mode = None
-    try: prev_zero = bool(json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("budget_zero"))     # #3501: a running budget 0 keeps until the forecast is back at the target
+    try: bz_ = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("budget_zero"); prev_zero = bool(bz_) and budget_zero.same_day((bz_ or {}).get("at"), now)      # #3993: only a zero of today is kept; a new day starts fresh     # #3501: a running budget 0 keeps until the forecast is back at the target
     except Exception: prev_zero = False
     q_eff = ready if ready else (1 if waiting else ready)     # #3289: the core plan's floor must not read 0 ready while the queue has work (the real `ready` stays in the line)
     rates = measured_rates(hist, now)                # #2875: measured burn by cause replaces the fitted constants (priors only while nothing is measured)
