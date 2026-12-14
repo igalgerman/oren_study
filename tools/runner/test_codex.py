@@ -191,8 +191,11 @@ for c in (["git", "checkout", "-q", "-b", "main"], ["git", "add", "-A"], ["git",
 class Codex:
     def __init__(self, write, final="SUMMARY: did it, fixes #999\nRESULT: DONE", rc=0, done=True, extra=()):
         self.write, self.final, self.rc, self.done, self.extra, self.prompt, self.folder = write, final, rc, done, extra, "", None
+        self.lines, self.folders, self.no_session = [], [], False
     def run(self, folder, prompt, line):
         self.prompt, self.folder = prompt, folder
+        self.lines.append(line); self.folders.append(folder)
+        if " resume " in line and self.no_session: return 1, b"", b"error: no session found", False
         check((folder / "AGENTS.md").exists() and not (folder / ".git").exists(), "Codex sees the rules and no git")
         for rel, text in self.write.items(): T._put(folder / rel, text.encode())
         return self.rc, events(self.final, self.done, self.extra).encode(), b"", False
@@ -255,6 +258,46 @@ check(all("core.hooksPath=" + os.devnull in c for c in env.ran if c[0] == "git" 
 env = Env(Codex({"b.txt": "fix\n"}), pr=77)
 check(go(env, 1, "fix") == 0 and "fix this" in env.codex.prompt and env.said[-1] == "RESULT: DONE #77" and env.stats[0][1] == "fix_done", f"a fix run on the same branch: {env.said}")
 check(not any(c[1:3] == ["pr", "create"] for c in env.gh), "a fix opens no second PR")
+# ---------------------------------------------------------------- #4151: a fix resumes the session that wrote the code
+env = Env(Codex({"a.txt": "first\n"}))
+check(go(env, 20) == 0, f"run for the resume test: {env.said}")
+rec = json.loads((TMP / "runs" / "sessions" / "20.json").read_text(encoding="utf-8"))
+check(rec["thread"] == "abc-123" and rec["task"] == str(env.codex.folder), f"the run stores its session id and folder privately: {rec}")
+check(not any("abc-123" in str(c) for c in env.gh), "the session id never goes to GitHub")
+check(" resume " not in env.codex.lines[0], "a first run starts a new session")
+first_folder = env.codex.folder
+env.codex.write, env.pr = {"a.txt": "second\n"}, 77
+check(go(env, 20, "fix") == 0 and env.said[-1] == "RESULT: DONE #77", f"fix: {env.said}")
+fl = env.codex.lines[-1]
+check("exec" in fl and "resume abc-123 -" in fl, f"a fix resumes the stored session: {fl}")
+check(env.codex.folders[-1] == first_folder, "the resume works in the same folder path")
+check("fix this" in env.codex.prompt, "the resume gets the review points")
+for f in ("apps", "plugins", "hooks", "multi_agent"): check(f"--disable {f}" in fl, f"resume keeps {f} off")
+check("web_search=disabled" in fl and "windows.sandbox=unelevated" in fl and "--ignore-user-config" in fl and "workspace-write" in fl
+      and "model_reasoning_effort=high" in fl and "-m some-model" in fl, "resume has the same fences, model and effort")
+check(not any(w in fl for w in ("dangerously", "danger-full-access", "--search", "--add-dir")), "resume has no bypass flag")
+check(fl.index("--disable") < fl.index("resume") and fl.index("--ignore-user-config") < fl.index("resume"), "every fence sits before the subcommand")
+check(any("resumed session" in t for t in env.said) and env.stats[-1][2]["session"] == "resumed session", f"the log says resumed: {env.said}")
+check((TMP / "runs" / "sessions" / "20.json").exists() and remote("lane/20")[1] == "second\n", "the fix is pushed")
+# the session is gone: say so, start a new session with the current prompt
+env = Env(Codex({"a.txt": "third\n"}), pr=77)
+env.codex.no_session = True
+check(go(env, 20, "fix") == 0 and env.said[-1] == "RESULT: DONE #77", f"fix with a missing session: {env.said}")
+check(" resume " in env.codex.lines[0] and " resume " not in env.codex.lines[1] and len(env.codex.lines) == 2, "resume tried, then a new session")
+check(any("could not be resumed" in t for t in env.said) and env.stats[-1][2]["session"] == "new session (resume failed)", f"the log says which happened: {env.said}")
+check("fix this" in env.codex.prompt, "the new session gets the current prompt with the review points")
+# no stored session at all: a new session, no pretend resume
+env = Env(Codex({"b.txt": "x\n"}), pr=77)
+check(go(env, 21, "fix") == 0 and " resume " not in env.codex.lines[0] and env.stats[-1][2]["session"] == "new session", f"fix with no record: {env.said}")
+# a record outside the Codex user's folder or with a strange id is not used
+(TMP / "runs" / "sessions" / "22.json").write_text(json.dumps({"thread": "x; calc", "task": str(WORK / "ws" / "t22")}), encoding="utf-8")
+(TMP / "runs" / "sessions" / "23.json").write_text(json.dumps({"thread": "ok-1", "task": str(TMP / "elsewhere")}), encoding="utf-8")
+check(T.load_session(env, CFG, 22) == (None, None) and T.load_session(env, CFG, 23) == (None, None), "a bad record is ignored")
+# a fix still needs the owner's words and the model/effort
+env = Env(Codex({}), pr=77)
+check(go(env, 20, "fix", quote="") == 1 and "not the owner's start" in env.said[-1] and not env.codex.lines, "a fix without owner words does not start")
+try: T.main(["fix", "20", "--quote", "q"], env=env); check(False, "model and effort are required on a fix")
+except SystemExit as e: check(e.code == 2, "model and effort are required on a fix")
 for name, env, n, word in (
         ("an open PR", Env(Codex({}), pr=5), 2, "use `fix`"), ("a closed issue", Env(Codex({}), state="CLOSED"), 2, "not open"),
         ("a busy PC", Env(Codex({}), busy=True), 2, "busy")):
