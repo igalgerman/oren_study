@@ -386,17 +386,32 @@ check(CP.main(cfg_path=cj, fetch=lambda u: 1 / 0, verify=lambda d: True) == 0, "
 check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: d.name != "python") == 0 and list(w2.glob("python.bak-*")), "tampered folder is re-installed, not trusted")
 _ran = []; _real = subprocess.run
 CP.subprocess.run = lambda *a, **k: (_ran.append(a), (_ for _ in ()).throw(AssertionError("the installed python must never run")))[1]
-check(CP.main(cfg_path=cj, fetch=lambda u: 1 / 0, verify=lambda d: True) == 0 and not _ran, "nothing of the Codex-writable folder is run as the owner")
-CP.subprocess.run = _real
+try: check(CP.main(cfg_path=cj, fetch=lambda u: 1 / 0, verify=lambda d: True) == 0 and not _ran, "nothing of the Codex-writable folder is run as the owner")
+finally: CP.subprocess.run = _real
 # a write that fails: everything put back, the ready admin command printed, no traceback
-cj.write_text(json.dumps({**CFG, "work": str(w2)}), encoding="utf-8"); (w2 / "python" / "keep.txt").write_text("old")
-_cp = CP.shutil.copytree
-def _deny(*a, **k): raise PermissionError("denied")
-CP.shutil.copytree = _deny
-import io as _io, contextlib as _cl; buf = _io.StringIO()
-with _cl.redirect_stdout(buf): rcw = CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: d.name != "python")
-CP.shutil.copytree = _cp
-check(rcw == 1 and (w2 / "python" / "keep.txt").is_file() and "admin terminal" in buf.getvalue() and "4149_codex_python.py" in buf.getvalue(), f"a denied write is put back and prints the admin command: {buf.getvalue()}")
+import contextlib
+def denied_run(obj, name, when=lambda *a: True):
+    """Run the owner script with obj.name failing (on the calls `when` picks); -> (return code, printed text)."""
+    cj.write_text(json.dumps({**CFG, "work": str(w2)}), encoding="utf-8"); (w2 / "python" / "keep.txt").write_text("old")
+    real, buf = getattr(obj, name), io.StringIO()
+    def deny(*a, **k):
+        if when(*a): raise PermissionError("denied")
+        return real(*a, **k)
+    setattr(obj, name, deny)
+    try:
+        with contextlib.redirect_stdout(buf): rc = CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: d.name != "python")
+    finally: setattr(obj, name, real)
+    return rc, buf.getvalue()
+rcw, out = denied_run(CP.shutil, "copytree")
+check(rcw == 1 and (w2 / "python" / "keep.txt").is_file() and "admin terminal" in out and "4149_codex_python.py" in out, f"a denied write is put back and prints the admin command: {out}")
+# the old folder cannot be moved aside: it is never deleted (backup is set only after the rename worked)
+rcw, out = denied_run(type(w2), "rename")
+check(rcw == 1 and (w2 / "python" / "keep.txt").read_text() == "old" and (w2 / "python" / "python.exe").is_file() and not list(w2.glob("python.bak-*x*"))
+      and "Everything put back" in out, f"a failing folder move keeps the old folder: {out}")
+check("python" in json.loads(cj.read_text()) and not list(TMP.glob("cp.json.bak-*x")), "a failing folder move leaves the settings as they were")
+# the settings backup cannot be made: the undo does not copy a file that does not exist
+rcw, out = denied_run(CP.shutil, "copy2", lambda src, dst: ".bak-" in str(dst))
+check(rcw == 1 and (w2 / "python" / "keep.txt").read_text() == "old" and "Everything put back" in out, f"a failing settings backup is put back cleanly: {out}")
 check(subprocess.run([sys.executable, str(ROOT / "tools" / "owner_scripts" / "4149_codex_python.py"), "--bogus"], capture_output=True).returncode == 2, "an unknown flag exits 2")
 
 shutil.rmtree(TMP, ignore_errors=True)

@@ -26,7 +26,8 @@ def settings_path():
 def verify_all(folder):
     """True when EVERY .exe/.dll/.pyd in the folder has a Valid Windows signature, and python*.exe/python*.dll/.pyd are the Python Software Foundation's.
     It only reads the files: nothing of the download (or of the Codex-writable folder) is ever run as the owner."""
-    ps = (f"$bad=0; $n=0; Get-ChildItem -LiteralPath '{folder}' -Recurse -File | Where-Object {{ $_.Extension -in '.exe','.dll','.pyd' }} | ForEach-Object "
+    lit = str(folder).replace("'", "''")      # a ' in the path, escaped for the PowerShell '...' literal
+    ps = (f"$bad=0; $n=0; Get-ChildItem -LiteralPath '{lit}' -Recurse -File | Where-Object {{ $_.Extension -in '.exe','.dll','.pyd' }} | ForEach-Object "
           f"{{ $n++; $s=Get-AuthenticodeSignature -LiteralPath $_.FullName; $psf = $_.Name -like 'python*' -or $_.Extension -eq '.pyd'; "
           f"if($s.Status -ne 'Valid' -or ($psf -and $s.SignerCertificate.Subject -notlike '*{SIGNER}*')){{ $bad++ }} }}; "
           f"if($n -gt 0 -and $bad -eq 0){{ 'SIGNED-OK' }}")
@@ -60,18 +61,19 @@ def main(check=False, cfg_path=None, fetch=None, verify=verify_all):
             print(f"Not every file of the download has a valid signature ({SIGNER} for python*): not used. Nothing changed."); return 1
         for pth in src.glob("python*._pth"): pth.unlink()      # the embeddable default is isolated mode (no script folder, no PYTHONPATH): repo tests break
         shutil.copy2(src / "python.exe", src / ALIAS)
+        had_old = exe.parent.exists()
         try:
-            if exe.parent.exists():
-                backup = exe.parent.with_name(f"python.bak-{stamp}")
-                while backup.exists(): backup = backup.with_name(backup.name + "x")
-                exe.parent.rename(backup)
+            if had_old:      # backup / cfg_bak are set only after their step worked: the undo never acts on a step that did not happen
+                b = exe.parent.with_name(f"python.bak-{stamp}")
+                while b.exists(): b = b.with_name(b.name + "x")
+                exe.parent.rename(b); backup = b
             shutil.copytree(src, exe.parent)
-            cfg_bak = cfg_path.with_name(f"{cfg_path.name}.bak-{stamp}"); shutil.copy2(cfg_path, cfg_bak)
+            c = cfg_path.with_name(f"{cfg_path.name}.bak-{stamp}"); shutil.copy2(cfg_path, c); cfg_bak = c
             cfg["python"] = str(exe)
             cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
         except OSError as e:
             try:
-                shutil.rmtree(exe.parent, ignore_errors=True)
+                if backup or not had_old: shutil.rmtree(exe.parent, ignore_errors=True)      # only a folder this run made; never the old one
                 if backup: backup.rename(exe.parent)
                 if cfg_bak: shutil.copy2(cfg_bak, cfg_path)
             except OSError as e2: print(f"Stopped half-way ({e}; undo failed: {e2}). Move {backup} back to {exe.parent} and copy {cfg_bak} over {cfg_path}."); return 2

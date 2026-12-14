@@ -54,8 +54,9 @@ def load_settings(path=None):
     if py and not (os.path.isabs(str(py)) and inside(py, d["work"])): raise Refused("python in the settings must be a full path inside the work folder")
     return d
 
-# #4149 the tiny test: it fails in the embeddable Python's isolated mode (python*._pth: no script folder, no PYTHONPATH), where the repo's tests break
-TINY = 'python -c "import sys; print(6*7 if not (sys.flags.isolated or sys.flags.safe_path) else 0)"'
+# #4149 the tiny test: it fails in the embeddable Python's isolated mode (python*._pth: no script folder, no PYTHONPATH), where the repo's tests break;
+# json and ctypes prove the stdlib zip and the extension modules (.pyd) load
+TINY = 'python -c "import sys, json, ctypes; print(6*7 if not (sys.flags.isolated or sys.flags.safe_path) else 0)"'
 TINY_OUT = "42"
 BAD_CHARS = '%&^|<>"!'      # cmd.exe would parse these in a path that goes through the cmd line
 
