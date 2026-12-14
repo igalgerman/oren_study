@@ -18,7 +18,7 @@ Neutral text only: no ids, names or play data here. Bridge rules: `slack-bridge.
 
 ## Linking the dot channel
 - The bridge wires the private dot channels only when `dot_id`, `bot_id` and `dot_channel` are all in the private folder; otherwise the flag `dot:ids-missing` shows and instant posts to the dot stay off.
-- One owner script writes all three (owner runs it, agents never): `python3 tools/owner_scripts/1899_slack_dot_link.py [--check]`. It copies `roy_id` to `dot_id`, asks for `bot_id` and `dot_channel` (hidden input), backs up first, prints the undo. The owner to-do item (#895, check `slack-dot-ids`) closes when all three exist.
+- One owner script writes all three (owner runs it, agents never): `python3 tools/owner_scripts/1899_slack_dot_link.py [--check]`. It copies `roy_id` to `dot_id`, asks for `bot_id` (the bridge bot's own user id: `user_id` in Slack's `auth.test` answer for the bot token) and `dot_channel` (hidden input), backs up first, prints the undo. The owner to-do item (#895, check `slack-dot-ids`) closes when all three exist.
 
 - Both dot channels are made by `python3 tools/owner_scripts/2010_slack_dot_channels.py [--check]` (owner, once; see slack-bridge.md 'Two dot channels').
 
@@ -44,3 +44,4 @@ Script: `python3 tools/runner/slack_e2e.py` (fakes only; writes `reports/slack-e
 | 10 | Burst of 5 dot requests | slack_e2e (PASS) | 2026-12-04 00:33 |
 | 11 | Bridge/watchdog restart within 5 min | PR 3 | - |
 | 12 | Freer replies ACK/INFO | slack_e2e (PASS) | 2026-12-04 00:33 |
+- #4022: the owner to-do check `slack-dot-ids` is true when the three files exist and are not empty (files, not the `dot:ids-missing` flag).
