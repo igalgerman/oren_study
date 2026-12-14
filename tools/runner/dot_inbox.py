@@ -83,6 +83,17 @@ class DotInbox:
     def report(self):
         """#3203 the inbox report: one line per relayed idea, issue ID or reason (or open); channel and ts only, never the text."""
         return [f"idea {r['channel']} {r['ts']}: {r.get('filed') or 'NOT FILED yet'}" for r in self.items.values() if r.get("idea")]
+    def _report_tick(self):
+        """#4159 the periodic INBOX IDEAS list is NOT sent to the inspector any more (owner, 14 Dec). It is a fixed-form status list, never a message that asks for anything
+        (the real alarm, `_idea_tick`, stays). Fail open and never silent: every line that would have gone out is logged (channel, ts, status; never the text) and `resend()` sends it on demand."""
+        for r in self.items.values():
+            if r.get("idea") and r.get("reported") != (r.get("filed") or "NOT FILED yet"):
+                r["reported"] = r.get("filed") or "NOT FILED yet"
+                self.br.outlog(f"drop inbox-ideas-list idea {r['channel']} {r['ts']}: {r['reported']} (#4159, resend: DotInbox.resend)"); self.br.save()
+    def resend(self):
+        """#4159 send the whole idea list (report()) to the inspector now, the way the periodic list used to. -> rc."""
+        lines = self.report()
+        return self.br.send("inspector", "INBOX IDEAS (#4159, on demand):\n" + "\n".join(lines)) if lines else 0
     def _idea_tick(self, now):
         late = [r for r in self.items.values() if r.get("idea") and not r.get("filed") and not r.get("idea_alarmed") and now - r["at"] > IDEA_S]
         if not late: return
@@ -102,7 +113,7 @@ class DotInbox:
             if r["closed"]: continue
             if not r["sent"]: self._send(r)                                  # nothing lost: retried every loop
             if r.get("question") and not r["alarmed"] and now - r["at"] > WAIT_S: late.append(r)      # only a question needs a reply (a note is still forwarded)
-        self._idea_tick(now)
+        self._idea_tick(now); self._report_tick()
         if not late: return []
         names = ", ".join(f"channel {r['channel']} ts {r['ts']}" for r in late[:8])
         if self.br.send("inspector", f"DOT MESSAGE UNANSWERED (#2588): {len(late)} message{'s' if len(late) != 1 else ''} from the dot ha{'ve' if len(late) != 1 else 's'} no reply after {WAIT_S // 60} min: {names}. "

@@ -116,6 +116,17 @@ now[0] += 25 * 3600; br.handle(dot("idea: a later thing", "400.5"))
 for i in range(15): br.handle(dot(f"idea: batch item {i}", f"500.{i + 1}"))
 br.flush(); br.flush(); assert not to_inspector(hc, "INBOX IDEAS"), "no periodic INBOX IDEAS list, whatever arrives"
 assert len(br.inbox.report()) >= 17, "the report data itself is unchanged"
+# 9b #4159 owner safety: nothing real is hidden. Real-shaped messages (incl. a question with no question mark, TASK/ASK/RESULT, an alarm) are still delivered;
+# every dropped list line is logged (reason, never the text); the list can be re-sent on demand
+br, hc, slack, flags = wired(); log = []; br.outlog = log.append
+for i, txt in enumerate(["did you get my question about the card?", "tell me which card is next", "TASK: add a quest map", "ASK which colour is the hero", "RESULT: DONE https://x/pull/1", "idea: a map of all quests"]):
+    br.handle(dot(txt, f"950.{i + 1}"))
+    assert to_inspector(hc, txt.split(":")[0] if ":" in txt else txt), f"a real message is delivered (fail open): {txt!r}"
+br.flush(); assert not to_inspector(hc, "INBOX IDEAS"), "still no periodic list"
+dl = [l for l in log if l.startswith("drop inbox-ideas-list")]; assert dl and any("950.6: NOT FILED yet" in l for l in dl) and not any("map of all quests" in l for l in dl), f"the drop is logged with the reason, never the text (got {dl})"
+n_dl = len(dl); br.flush(); assert len([l for l in log if l.startswith("drop inbox-ideas-list")]) == n_dl, "one log line per change, not per tick"
+assert br.inbox.resend() == 0 and "950.6: NOT FILED yet" in to_inspector(hc, "INBOX IDEAS")[-1], "the dropped list can be re-sent on demand"
+now[0] += 61 * 60; br.flush(); assert len(to_inspector(hc, "RELAYED IDEA UNFILED")) == 1, "the real alarm is delivered"
 # 10 #3203 review: an unrelated issue number cited in the reply never counts as the idea filed; the missing-intake alarm still fires
 br, hc, slack, flags = wired(); br.intake_home = tempfile.mkdtemp(prefix="intake-")
 IT.record("reqB1", "https://x/issues/4100", home=br.intake_home)
