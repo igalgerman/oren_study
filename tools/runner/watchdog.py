@@ -904,7 +904,14 @@ def run_cap_tick():
     if rc != 0: return
     try: issues = [{"number": i["number"], "labels": [l.get("name") for l in i.get("labels") or []], "updatedAt": i.get("updatedAt")} for i in json.loads(out or "[]")]
     except (ValueError, KeyError, TypeError): return
-    done = run_cap.watchdog_tick(issues, time.time(), **R.cap_adapters())
+    done = run_cap.watchdog_tick(issues, time.time(), **{k: v for k, v in R.cap_adapters().items() if k not in ("find_diag", "edit_diag")})
+    try:                                                                         # #3810: a task of the rolling diagnosis issue that merged is ticked by itself
+        rc2, out2 = R.gh("issue", "list", "--state", "open", "--search", f'"{run_cap.DIAG_PREFIX}" in:title', "--json", "number,title,body", "--limit", "10")
+        diags = [(i["number"], i.get("body") or "") for i in json.loads(out2 or "[]") if str(i.get("title", "")).startswith(run_cap.DIAG_PREFIX)] if rc2 == 0 else []
+        nums = {int(m) for _, b in diags for m in re.findall(r"^- \[ \] #(\d+)", b, flags=re.M)}
+        merged = {n for n in nums if R.remote.pr_for(n, run=R.run, state="merged")[0]}
+        run_cap.sweep_diag(diags, lambda n: n in merged, R.cap_adapters()["edit_diag"])
+    except Exception as e: log(f"#3810 diagnosis sweep failed: {e}")
     if done: log(f"#3674 run cap: parked {', '.join('#%d' % n for n in done)} (blocked + diagnosis + planner; no alarm)")
 
 def issues_stuck_tick():

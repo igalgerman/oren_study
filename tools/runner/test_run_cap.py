@@ -559,6 +559,34 @@ for name_, text_ in (("worker", R4032.worker_prompt(5, "pack")), ("review", R403
     check("LIVE-PROOF" in text_ and "phone" in text_, f"#4032: the {name_} prompt names the live/phone proof rule")
 check("LIVE-PROOF" in R4032.worker_prompt(5, "pack", review_text="VERDICT: FIX x"), "#4032: so does a fix round's prompt")
 
+# ---------- #3810: ONE rolling diagnosis issue per day, a task list inside; a merged task ticks itself
+class Roll:
+    def __init__(s): s.issues = {}; s.next = 9500; s.edits = 0
+    def find(s, title): return next(((k, v["body"]) for k, v in s.issues.items() if v["title"] == title and v["open"]), None)
+    def file(s, title, body): s.next += 1; s.issues[s.next] = {"title": title, "body": body, "open": True}; return s.next
+    def edit(s, k, body): s.issues[k]["body"] = body; s.edits += 1
+    def kw(s, w): return {**w.kw(), "find_diag": s.find, "edit_diag": s.edit, "file_issue": lambda t, b: s.file(t, b)}
+rl, wr = Roll(), World()
+for n_ in (3810, 3811, 3812): starts._write(n_, {"count": 6}, RUNS); wr.labels[n_] = {"in-progress"}; run_cap.on_cap(n_, "6 runs", **rl.kw(wr))
+check(len(rl.issues) == 1, f"#3810: three tasks at the cap on one day file ONE diagnosis issue, got {len(rl.issues)}")
+body_ = next(iter(rl.issues.values()))["body"]
+check(all(f"- [ ] #{n_}" in body_ for n_ in (3810, 3811, 3812)), "#3810: the issue holds a task list with every task")
+check(len(wr.planner) == 3 and {p[0] for p in wr.planner} == {9501}, "#3810: each task still gets its planner run, counted on the shared issue")
+run_cap.on_cap(3810, "again", **rl.kw(wr))
+check(body_.count("#3810") == next(iter(rl.issues.values()))["body"].count("#3810"), "#3810: the same task is not listed twice")
+# a new day files a new issue
+nxt = {**rl.kw(wr), "now": NOW + 2 * 86400}; starts._write(3813, {"count": 6}, RUNS); run_cap.on_cap(3813, "6 runs", **nxt)
+check(len(rl.issues) == 2, "#3810: the next day starts its own issue")
+# merged task ticked by itself
+ticked = run_cap.tick_merged(body_, lambda n: n == 3811)
+check("- [x] #3811" in ticked and "- [ ] #3810" in ticked and "- [ ] #3812" in ticked, "#3810: only the merged task is ticked")
+check(run_cap.tick_merged(ticked, lambda n: n == 3811) == ticked, "#3810: ticking is idempotent")
+rl.edits = 0
+run_cap.sweep_diag([(9501, body_)], lambda n: n == 3812, rl.edit)
+check("- [x] #3812" in rl.issues[9501]["body"] and rl.edits == 1, "#3810: the sweep edits the issue once when a task merged")
+run_cap.sweep_diag([(9501, rl.issues[9501]["body"])], lambda n: n == 3812, rl.edit)
+check(rl.edits == 1, "#3810: no edit when nothing changed")
+
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok: test_run_cap")

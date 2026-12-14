@@ -4985,7 +4985,12 @@ def cap_adapters():
         if "blocked" not in add: return None
         rc, out = gh("issue", "view", str(k), "--json", "labels", "--jq", "[.labels[].name] | join(\",\")")   # #3723: True only when blocked is really on the issue now
         return rc == 0 and "blocked" in (out or "").strip().split(",")
-    return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t))
+    def find_diag(title):                                                           # #3810: today's open rolling diagnosis issue -> (number, body) or None
+        rc, out = gh("issue", "list", "--state", "open", "--search", f'"{title}" in:title', "--json", "number,title,body", "--limit", "20")
+        try: return next(((i["number"], i.get("body") or "") for i in json.loads(out or "[]") if i.get("title") == title), None) if rc == 0 else None
+        except (ValueError, KeyError, TypeError): return None
+    def edit_diag(k, body): gh("issue", "edit", str(k), "--body", body)
+    return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t), find_diag=find_diag, edit_diag=edit_diag)
 
 def limit_park(n, count, what):
     """#1259 (starts.ON_LIMIT): issue n reached its run cap or token ceiling: the at-cap flow of #3674 (run_cap.on_cap): blocked + manual, ONE

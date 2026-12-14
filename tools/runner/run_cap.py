@@ -205,7 +205,41 @@ def _prompt(n, diag, why):
             f"If you re-spec, remove the labels blocked and manual from #{n} and add ready-for-agent. Do not change code. "
             f"Post `RESULT: DONE <what you did>` on #{diag}. No play data, never the kid's name.")
 
-def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None, now=None):
+# ---------- #3810: ONE rolling diagnosis issue per day (a task list inside), not one per task
+import re
+DIAG_PREFIX = "Diagnosis: agent-run cap "
+
+def diag_title(now):
+    return DIAG_PREFIX + time.strftime("%Y-%m-%d", time.gmtime(now))
+
+def diag_line(n, why, count):
+    return f"- [ ] #{n}: {why} ({count} agent runs)"
+
+def tick_merged(body, is_merged):
+    """pure: tick every `- [ ] #n` whose task is merged (idempotent)."""
+    return re.sub(r"^- \[ \] #(\d+)(?=\D|$)", lambda m: ("- [x] #" if is_merged(int(m[1])) else "- [ ] #") + m[1], body or "", flags=re.M)
+
+def sweep_diag(diags, is_merged, edit_diag):
+    """diags: [(issue number, body)] of the open rolling issues. Edits an issue only when a task merged since. -> the numbers edited."""
+    out = []
+    for k, body in diags:
+        new = tick_merged(body, is_merged)
+        if new != body: edit_diag(k, new); out.append(k)
+    return out
+
+def _diag_issue(n, why, count, now, file_issue, find_diag, edit_diag):
+    """The issue number of today's rolling diagnosis issue with task n listed in it (filed on the first task of the day)."""
+    title, line = diag_title(now), diag_line(n, why, count)
+    intro = ("Tasks that hit the agent-run cap today (find why the runs did not finish: missing Acceptance, too big, flaky test, conflict loop). "
+             "One planner run per task re-specs or splits it; a second failure parks it for good. A task is ticked by itself when it merges. (#3674, #3810)\n\n")
+    found = find_diag(title) if find_diag else None
+    if not found: return file_issue(title, intro + line)
+    k, body = found
+    if re.search(rf"^- \[[ x]\] #{n}(?!\d)", body or "", flags=re.M): return k
+    edit_diag(k, (body or "").rstrip("\n") + "\n" + line)
+    return k
+
+def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None, now=None, find_diag=None, edit_diag=None):
     """The task hit the cap / the token ceiling / stalled. -> 'replanned' (first time), 'parked-final' (second failure) or 'rehold' (#3699: back into
     the hold after the free re-review). Idempotent per stage.
     The park flag (starts.hit) is set at once and stays until the planner frees the task (release(): the watchdog sees the labels gone):
@@ -228,9 +262,7 @@ def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None,
         return "parked-final"
     landed = set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]) is True   # #3723: the adapter reads the labels back; True = blocked is on the issue
     diag = None
-    try: diag = file_issue(f"Diagnosis: #{n} hit the agent-run cap", f"Task #{n} hit its cap ({why}); {count} agent runs so far. "
-                           f"Find why the runs did not finish (missing Acceptance, too big, flaky test, conflict loop) and propose a smaller spec or a split. "
-                           f"One planner run was started on this issue; a second failure of #{n} parks it for good. (#3674)")
+    try: diag = _diag_issue(n, why, count, now, file_issue, find_diag, edit_diag)
     except Exception: diag = None
     started = False
     if diag:
