@@ -59,6 +59,15 @@ _i = _seed["claude-md-owner-merge-3295"]
 assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "owner_run.py --only 3295" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
 assert T.run_check(_i["check"], "o/a", ctx(mh("rule ... (#3295)"))) is True and T.run_check(_i["check"], "o/a", ctx(mh("old rule"))) is False
 _a = _seed["console-answer-key-3589"]; assert _a["issue"] == 3589 and _a["check"] == "pages-secret:CONSOLE_ANSWER_KEY" and len(_a["steps_he"]) <= 3
+# #3969: factory-key-shown = the marker the key script writes; the first factory-read-key card (game-site check) is retired, so it closes without a key being looked for
+import playlog as _pl
+_old, _pl.HOME = _pl.HOME, Path(tempfile.mkdtemp(prefix="fk-"))
+assert T.run_check("factory-key-shown", "o/a", ctx()) is False
+(_pl.HOME / "factory_key_shown").write_text("{}")
+assert T.run_check("factory-key-shown", "o/a", ctx()) is True
+_pl.HOME = _old
+assert "pages-secret:FACTORY_READ_KEY" in T.RETIRED and T.run_check("pages-secret:FACTORY_READ_KEY", "o/a", ctx()) is True
+assert _seed["factory-read-key-3969"]["check"] == "factory-key-shown" and "factory-read-key" not in _seed
 # #3972: a card for a pending owner script holds ONE ready command (never "--check then without"), and the id is a registered one
 _reg = _json.load(open(Path(__file__).resolve().parents[1] / "owner_scripts" / "registry.json", encoding="utf-8"))["scripts"]
 _pending = [e for e in _reg if e["status"] == "pending"]

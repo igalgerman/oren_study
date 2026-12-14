@@ -136,3 +136,43 @@ assert d["duplicates_source"] == "live" and calls and all("-X" not in c for c in
 GC.CACHE.unlink(); d, calls = dry2("Cached ONE")                                                # missing -> live
 assert d["duplicates_source"] == "live"
 print("ok")
+
+# 9 (#3957): every issue / question gets exactly one `area:` tag; a PR gets none
+def tags(labels): return [l for l in labels if l.startswith("area:")]
+assert tags(F.plan("issue", "infra", "Console: x", "b")["labels"]) == ["area:console"]
+assert tags(F.plan("question", "infra", "x", "b")["labels"]) == ["area:factory"]
+assert tags(F.plan("issue", "game", "x", "b")["labels"]) == ["area:game"]
+assert tags(F.plan("issue", "infra", "x", "b", paths=["tools/herdr/factory-board/board.py"])["labels"]) == ["area:panel"]
+assert tags(F.plan("issue", "infra", "Console: x", "b", labels=["area:dot"])["labels"]) == ["area:dot"]
+assert tags(F.plan("pr", "infra", "Console: x", "b", head="h")["labels"]) == []
+for bad in (["--area", "nope"], ["--area", "dot", "--label", "area:game"]):
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err): rc = F.main(["issue", "--title", "x", "--body", "b", *bad])
+    assert rc == 2 and "tag" in err.getvalue(), (bad, rc, err.getvalue())
+calls.clear()
+F.gh = lambda args, **kw: (calls.append(args), subprocess.CompletedProcess(args, 0, "[]", ""))[1]
+with contextlib.redirect_stdout(io.StringIO()): F.main(["issue", "--title", "x", "--body", "b", "--area", "credit"])
+post = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
+assert [a for a in post if a.startswith("labels[]=area:")] == ["labels[]=area:credit"], post
+print("ok: tags")
+
+# 10 (#3957 level 2): --sub; every issue of a project with sub-projects gets one (a FAKE list), one of a project without gets none
+import mission as M
+real_subs = M.sub_list
+fake = {"console": {"s1": {"name": "S1", "words": "ask", "default": False}, "s2": {"name": "S2", "words": "", "default": True}}, "credit": {"s3": {"name": "S3", "words": "", "default": True}}}
+M.sub_list = lambda cfg=None: fake
+def subs_of(labels): return [l for l in labels if l.startswith(("area:", "sub:"))]
+assert subs_of(F.plan("issue", "infra", "Console: ask", "b")["labels"]) == ["area:console", "sub:s1"]
+assert subs_of(F.plan("issue", "infra", "Console: x", "b")["labels"]) == ["area:console", "sub:s2"]
+assert subs_of(F.plan("issue", "infra", "herdr panel", "b")["labels"]) == ["area:panel"]
+assert subs_of(F.plan("pr", "infra", "Console: x", "b", head="h")["labels"]) == []
+for bad in (["--sub", "nope"], ["--area", "console", "--sub", "s3"], ["--sub", "s1", "--label", "sub:s2"]):
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err): rc = F.main(["issue", "--title", "x", "--body", "b", *bad])
+    assert rc == 2 and "sub" in err.getvalue(), (bad, rc, err.getvalue())
+calls.clear()
+with contextlib.redirect_stdout(io.StringIO()): F.main(["issue", "--title", "x", "--body", "b", "--sub", "s3"])
+post = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
+assert sorted(a for a in post if a.startswith(("labels[]=area:", "labels[]=sub:"))) == ["labels[]=area:credit", "labels[]=sub:s3"], post
+M.sub_list = real_subs
+print("ok: sub-projects")
