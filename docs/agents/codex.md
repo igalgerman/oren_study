@@ -28,6 +28,15 @@ The factory makes its own worktree for `lane/<n>`, copies the tracked files (no 
 
 A review `FIX` does not start Codex by itself: the orchestrator says so to the owner, or runs `fix` on their word.
 
+## Success and limit detection (#3709)
+Read only from Codex's `--json` events and stderr, never from the agent's text.
+
+| what | read as | source |
+|---|---|---|
+| `turn.completed`, exit 0, `RESULT: DONE`, a changed file | done | seen on the PC (#3709) |
+| `turn.failed` or `error` event, or a non-zero exit, or no completed turn | failed | Codex docs |
+| in those: `usage limit`, `rate limit` (also `usage_limit_exceeded`, `rate_limit_exceeded`), `out of credits`, `credits_depleted`, `429`, `try again at/later` | plan limit | strings in codex-cli 0.163.0; **not yet seen in a real limit** |
+
 ## Limits to know
 - The Codex user has no Python or Node of the owner's: it can run the repo's tests only with a runtime installed for all users. CI runs them on the PR either way.
 - Its sandbox is `unelevated` (the elevated one runs as machine-wide accounts that reach the owner's folders); network for its commands is not proven blocked. It holds no key but its own Codex login.
