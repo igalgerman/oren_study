@@ -1,7 +1,7 @@
 """#2724: ready issues that cannot start (owner merge-OK on an open PR, core cap full) are not 'work ready'. Run: python3 tools/runner/test_ready_hold.py"""
 import os as _o; _D = _o.path.dirname(_o.path.abspath(__file__))
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
-import ready_hold as RH
+import ready_hold as RH, runner as _R; _R.FACTORY_MAX = 100   # #3766, #3873: not about the factory cap
 
 def iss(n, *labels, body=""): return {"number": n, "labels": ["ready-for-agent", *labels], "body": body, "createdAt": "2026-12-07T00:00:00Z"}
 def pr(n, *labels): return {"number": 900 + n, "state": "OPEN", "headRefName": f"lane/{n}", "body": f"Fixes #{n}", "labels": [{"name": l} for l in labels]}
