@@ -474,6 +474,13 @@ function fakeD1() {
       try { vis('hidden'); off = 100000; vis('visible'); off = 160000; window.__arc.finish(4); } finally { Date.now = o; delete document.visibilityState; O.track = t0; } await sl(200);
       return got.filter(e => e.k === 'mend' && /arc-mole/.test(e.m)); });
     ok('#3946 an arcade round (mend.dur): 100 s hidden of 160 s is not counted (sec about 60)', r.length === 1 && r[0].dur >= 55 && r[0].dur < 90, JSON.stringify(r)); }
+  // #3946 the arcade round seconds leave out the pause-button time
+  { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); window.__arc.start('mole'); await sl(300);
+      const got = [], t0 = O.track; O.track = (k, d) => { got.push({ k, ...d }); return t0.call(O, k, d); };
+      const o = Date.now; let off = 0; Date.now = () => o.call(Date) + off;
+      try { O.pauseOn(); off = 100000; O.pauseOff(); off = 160000; window.__arc.finish(4); } finally { Date.now = o; O.track = t0; } await sl(200);
+      return got.filter(e => e.k === 'mend' && /arc-mole/.test(e.m)); });
+    ok('#3946 an arcade round (mend.dur): 100 s paused of 160 s is not counted (about 60)', r.length === 1 && r[0].dur >= 55 && r[0].dur < 90, JSON.stringify(r)); }
   // #1602 a slow and a failing upload: a long session reaches the server whole, in order, with no gap; the counters match what the server saw
   { const c2 = await b.newContext(L.VIEWPORT); await c2.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; window.__logTimeout = 400; window.__ssWait = 100; window.__logGap = 0; });
     MODE.skip = await p.evaluate(() => window.OREN.evlog().sid); const p2 = await c2.newPage(); MODE.fail = 2; MODE.hang = 1; MODE.slow = 60;           // the session start fails twice (retried alone), then one send hangs past the timeout, then slow ok sends

@@ -29,7 +29,7 @@ function openArcade(back){if(back)back0=back;back0=back0||O.showMap;T.setKey(nul
 const later=f=>setTimeout(f,D(700));
 /* ---------- shared game frame ---------- */
 let cur=null;
-let AT=null;const atSec=a=>Math.min(7200,Math.max(0,Math.round((Date.now()-a.t-(a.hid||0)-(a.h0?Date.now()-a.h0:0))/1000)));/* #3946 like #1528: not the time the tab was hidden *//* #1728 when the round on screen began: finish() reports the seconds */
+let AT=null;const atSec=a=>Math.min(7200,Math.max(0,Math.round((Date.now()-a.t-(a.hid||0)-(a.h0?Date.now()-a.h0:0)-(O.evPz?O.evPz()-(a.pz0||0):0))/1000)));/* paused time too *//* #3946 like #1528: not the time the tab was hidden *//* #1728 when the round on screen began: finish() reports the seconds */
 /* #3122 a round left before its end writes one mleft with the seconds played and why (back; another screen, a hidden tab or the time limit are told apart by O.leaveWhy) */
 function leaveRound(why,keep){if(!AT)return;const a=AT;if(!a.left&&O.track)O.track('mleft',{m:'arc-'+a.id,sec:atSec(a),why});if(keep){if(!a.left&&why==='hidden')a.h0=Date.now();a.left=1;}else AT=null;}
 const roundGone=()=>{if(AT)leaveRound(O.leaveWhy?O.leaveWhy.take():'other');};
@@ -38,7 +38,7 @@ const roundCheck=()=>setTimeout(()=>{const sc=document.getElementById('sTal');if
 ['screen','hub','group','map'].forEach(e=>O.on(e,id=>{if(AT&&!(e==='screen'&&id==='sTal'))roundCheck();}));
 /* a hidden tab or the time limit is written at once (the round may go on later: it keeps one clock, a new start time when the tab comes back) */
 let subbed=0;const subRound=()=>{if(subbed||!O.leaveWhy)return;subbed=1;O.leaveWhy.sub(w=>{if(!AT)return;if(w==='visible'){if(AT.left){AT.left=0;AT.hid=(AT.hid||0)+(AT.h0?Date.now()-AT.h0:0);AT.h0=0;/* #3946 the time away (hidden, paused) is not in the round's seconds, the time before it is */}}else leaveRound(w,1);});};
-function frame(id,title){const gm=G(id);subRound();AT={id,t:Date.now()};O.setScreen('sTal','final',()=>{leaveRound('back');if(cur)cur.stop();if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
+function frame(id,title){const gm=G(id);subRound();AT={id,t:Date.now(),pz0:O.evPz?O.evPz():0};O.setScreen('sTal','final',()=>{leaveRound('back');if(cur)cur.stop();if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
   const s=$('#sTal');s.innerHTML='';const box=h('div','arc game');box.style.setProperty('--nc',gm.c);
   const top=h('div','gtop',`<div class="rule">${title||''}</div><div class="gstat"><span class="sc">⭐ <b>0</b></span><span class="tm"></span></div>`);
   const field=h('div','field');box.append(top,field);s.appendChild(box);
