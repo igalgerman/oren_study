@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#4087 (#3742, #3709) the Codex launcher and the one-task run. Every Windows call and gh are replaced; git is real, on temp repos.
 No user, no credential, no Codex run. Run: python3 tools/runner/test_codex.py"""
-import json, os, shutil, subprocess, sys, tempfile
+import json, os, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 os.environ["OREN_TEST"] = "1"
@@ -49,7 +49,9 @@ class Sys(L.System):
         if "whoami" in line: return 0, b"pc\\dummyworker\r\n", b"", False
         if "login status" in line: return 0, b"Logged in", b"", False
         if " logout " in line: return 0, b"", b"", False
-        if "taskkill.exe" in line: return 0, b"", b"", False
+        if "taskkill.exe" in line:
+            if self.codex: self.codex.killed.set()
+            return 0, b"", b"", False
         if "for /f" in line: return 0, self.top, b"", False
         if "login --device-auth" in line:
             for t in ("open https://example.invalid/device", "code ABCD"): echo(t)
@@ -188,25 +190,34 @@ shutil.copytree(SRC, MAIN, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".g
 for c in (["git", "checkout", "-q", "-b", "main"], ["git", "add", "-A"], ["git", "commit", "-qm", "base"], ["git", "push", "-q", "origin", "main"]):
     sh_real(c, MAIN)
 
+NOW_ISO = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))
 class Codex:
-    def __init__(self, write, final="SUMMARY: did it, fixes #999\nRESULT: DONE", rc=0, done=True, extra=()):
+    def __init__(self, write, final="SUMMARY: did it, fixes #999\nRESULT: DONE", rc=0, done=True, extra=(), hang=False):
         self.write, self.final, self.rc, self.done, self.extra, self.prompt, self.folder = write, final, rc, done, extra, "", None
+        self.hang, self.killed = hang, threading.Event()
     def run(self, folder, prompt, line):
         self.prompt, self.folder = prompt, folder
         check((folder / "AGENTS.md").exists() and not (folder / ".git").exists(), "Codex sees the rules and no git")
         for rel, text in self.write.items(): T._put(folder / rel, text.encode())
+        if self.hang: self.killed.wait(10)       # a long run: it ends only when the factory ends the Codex user's processes
         return self.rc, events(self.final, self.done, self.extra).encode(), b"", False
     def tokens(self, line):
+        if self.pct == "none": return b""
+        if self.pct is not None: return self.line(self.pct, self.at)
+        return self.line(14.0 if "abc-123" in line else 12.0, NOW_ISO)
+    pct, at = None, NOW_ISO
+    def line(self, pct, at):
         def one(pct, at): return "C:\\x\\rollout-abc-123.jsonl:" + json.dumps({"timestamp": at, "type": "event_msg", "payload": {"type": "token_count",
             "info": {"total_token_usage": {"input_tokens": 500, "cached_input_tokens": 100, "output_tokens": 20}},
             "rate_limits": {"primary": {"used_percent": pct, "window_minutes": 10080, "resets_at": 9999999999}, "secondary": None}}})
-        return (one(14.0, "2026-12-14T12:00:00Z") if "abc-123" in line else one(12.0, "2026-12-14T11:00:00Z")).encode()
+        return one(pct, at).encode()
 
 class Env(T.Env):
     def __init__(self, codex, pr=None, state="OPEN", labels=(), busy=False, points="fix this"):
         self.system, self.repo, self.main, self.codex = Sys(codex), "o/r", MAIN, codex
         self.busy, self.owner_id, self.private, self.runs = (lambda: busy), "U1", home, TMP / "runs"
-        self.owner_sessions, self.gh_hosts = TMP / "no-sessions", None
+        shutil.rmtree(self.runs, ignore_errors=True)
+        self.owner_sessions, self.gh_hosts, self.limits = TMP / "no-sessions", None, {"poll_s": 0.05}
         self.pr, self.state, self.labels, self._points = pr, state, labels, points
         self.gh, self.said, self.stats, self.ran = [], [], [], []
         self.say = self.said.append
@@ -228,6 +239,7 @@ class Env(T.Env):
         return sh_real(cmd, cwd)
 
 def go(env, n, mode="run", quote="run it with codex"):
+    env.runs.mkdir(parents=True, exist_ok=True)
     try: return T.run_task(env, CFG, n, mode, "some-model", "high", quote)
     except L.Refused as e: env.said.append(f"RESULT: FAILED {e}"); return 1
 def remote(br): return sh_real(["git", "--git-dir", str(ORIGIN), "show", f"{br}:a.txt"], TMP)
@@ -284,6 +296,50 @@ comment = next(c[-1] for c in env.gh if c[1:3] == ["issue", "comment"])
 check("eyJ" not in comment and "Codex asked a question" in comment, f"Codex's question never goes to GitHub: {comment}")
 env = Env(Codex({"a.txt": "again\n"}))
 check(go(env, 5) == 0 and remote("lane/5")[1] == "again\n", f"a new run after a refused one starts clean: {env.said}")
+
+# ---------------------------------------------------------------- plan limits (#4152): 74 / 75 / 80, a fix without new words, a stop in the middle, a stale reading
+LIM = {"start_pct": 75, "max_pct": 80, "max_age_min": 180, "poll_s": 60}
+check(T.check_plan("run", 74.0, 1000, 1000, LIM) == "" and "75%" in T.check_plan("run", 75.0, 1000, 1000, LIM), "a new task: 74 starts, 75 is refused")
+check(T.check_plan("fix", 79.9, 1000, 1000, LIM) == "" and T.check_plan("fix", 80.0, 1000, 1000, LIM) != "", "a fix: 79.9 goes on, 80 is refused")
+check("old" in T.check_plan("run", 10.0, 0, 3 * 3600 + 60, LIM) and "unknown" in T.check_plan("run", None, 0, 0, LIM), "a stale or missing reading refuses")
+check("181 min" in T.check_plan("run", 10.0, 0, 181 * 60, LIM), "it says how old the reading is")
+check(T.limits(type("E", (), {})())["start_pct"] == 75 and T.limits(type("E", (), {"limits": {"start_pct": 60}})())["max_pct"] == 80, "defaults 75 / 80, settable")
+
+for pct, n, want in ((74.0, 20, 0), (75.0, 21, 1), (80.0, 22, 1)):
+    c = Codex({"a.txt": f"p{n}\n"}); c.pct = pct
+    env = Env(c)
+    check(go(env, n) == want and (want == 0 or ("plan week is at" in env.said[-1] and not c.prompt)), f"a new task at {pct}%: exit {want}: {env.said[-1]}")
+    check((remote(f"lane/{n}")[0] == 0) == (want == 0), f"{pct}%: pushed only when it started")
+c = Codex({}); c.pct = "none"; env = Env(c)
+check(go(env, 23) == 1 and "unknown" in env.said[-1] and not c.prompt, f"no reading, no start: {env.said[-1]}")
+c = Codex({}); c.pct, c.at = 10.0, "2020-01-01T00:00:00Z"; env = Env(c)
+check(go(env, 24) == 1 and "min old" in env.said[-1] and not c.prompt, f"a stale reading, no start: {env.said[-1]}")
+
+# the first approval is recorded and reused: the fix needs no new words; an unapproved task still does
+env = Env(Codex({"a.txt": "first\n"}))
+check(go(env, 25) == 0 and T.approved(env, 25), "first run with the owner's words records the approval")
+check("run it with codex" not in T.approval_file(env, 25).read_text(), "the approval holds a hash, not the words")
+env.codex = Codex({"b.txt": "fix\n"}); env.system = Sys(env.codex); env.pr = 77
+check(go(env, 25, "fix", quote="") == 0 and "fix this" in env.codex.prompt, f"a fix of an approved task needs no new words: {env.said[-1]}")
+env2 = Env(Codex({"b.txt": "fix\n"}), pr=78)
+check(go(env2, 26, "fix", quote="") == 1 and "not the owner's start" in env2.said[-1] and not env2.codex.prompt, f"a fix of an unapproved task needs the owner's words: {env2.said[-1]}")
+env3 = Env(Codex({"b.txt": "fix\n"}), pr=79); env3.codex.pct = 80.0
+T.record_approval(env3, 27, "ok")
+check(go(env3, 27, "fix", quote="") == 1 and "stops at 80%" in env3.said[-1], f"an approved fix is still refused at 80%: {env3.said[-1]}")
+env3.codex.pct = 79.0
+check(go(env3, 27, "fix", quote="") == 0, f"an approved fix at 79% goes on: {env3.said[-1]}")
+
+# a run in the middle is stopped at 80%: processes ended, nothing pushed, reported
+c = Codex({"a.txt": "half\n"}, hang=True); env = Env(c)
+env.plan = lambda cfg: (80.0 if c.folder else 50.0, time.time())     # the reading poll sees the week cross 80% while Codex runs
+rc = go(env, 28)
+check(rc == 1 and any("taskkill.exe" in x[0] for x in env.system.calls), f"at 80% the Codex user's processes are ended: {env.said[-1]}")
+check("RESULT: LIMIT" in env.said[-1] and "stopped" in env.said[-1] and "80%" in env.said[-1], f"the stop is reported: {env.said[-1]}")
+check(remote("lane/28")[0] != 0 and not any(x[1:3] == ["pr", "create"] for x in env.gh), "a stopped run pushes nothing and opens no PR")
+check(c.folder.exists() and any("RESULT: LIMIT" in x for x in [*(c2[-1] for c2 in env.gh if c2[1:3] == ["issue", "comment"])]), "its files stay; the issue gets the fixed limit line")
+c = Codex({"a.txt": "fine\n"}, hang=False); env = Env(c)
+env.plan = lambda cfg: (79.9, time.time())
+check(go(env, 29) == 0, f"below 80% a running task is not stopped: {env.said[-1]}")
 
 # ---------------------------------------------------------------- one source for the rules
 ROOT = HERE.parent.parent
