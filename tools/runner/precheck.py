@@ -4,7 +4,8 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
   1. no CI check of the PR has failed already (#2061: the runner waits for a pending `tools` check before this, runner.wait_tools_green; red = FIX at once)
   2. size cap: added+deleted lines, built index.html copies left out (config `precheck_max_lines`, default 6000; 0 = off)
   3. file rules: no node_modules / package*.json / tests/.tmp, and the two built index.html copies change together
-  4. the PR body names its issue (`Fixes #n` / `Closes #n`)
+  4. the PR body names its issue (`Fixes #n` / `Closes #n` / `Refs #n`); an issue with a live or owner step in its Acceptance, or a `main-red` issue,
+     must be named with `Refs`, never a closing word (#4037: only the runner, or main_red.py, closes it after that step)
   5. the PR carries no `blocked` label
 Config: `precheck = false` switches it off. `python3 tools/runner/precheck.py <pr-json-file> <issue>` or `--pr <n> <issue>` (#2455, the worker's own check) prints the result (exit 0 pass, 1 fail)."""
 import json, re, sys
@@ -56,8 +57,17 @@ HINTS = {"tools": "python3 tools/run_tool_tests.py", "tests": "bash oren2/tests/
 
 GENERIC_HINT = "run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed"   # #2771
 
-def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
-    """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass)."""
+STEP_RE = re.compile(r"\blive\b|\bproduction\b|owner[- ](?:key )?(?:step|action)|\bphone\b|real (?:card|device)", re.I)    # #4037: a point only a live read or a person can finish
+
+def needs_refs(labels, body):
+    """Pure (#4037): why the PR must say `Refs` (not Fixes/Closes) for this issue: '' = no reason. A `main-red` issue, or a point in its `## Acceptance` section
+    that needs a live read or an owner/phone step: the merge must not close it, the runner closes it after that step (main_red.py for main-red)."""
+    if "main-red" in (labels or []): return "the issue is main-red (main_red.py closes it when main is green)"
+    m = re.search(r"(?ims)^##\s*Acceptance\b(.*?)(?=^##\s|\Z)", body or "")
+    return "an Acceptance point needs a live or owner step" if m and STEP_RE.search(m[1]) else ""
+
+def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None):
+    """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass). info (#4037) = {labels: [names], body} of the issue, or None (unknown)."""
     out = []
     bad = failed_names(pr)
     if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {HINTS.get(b, GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
@@ -69,8 +79,11 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
     nope = [p for p in paths if FORBIDDEN.search(p)]
     if nope: out.append("files that must not be committed: " + ", ".join(nope[:5]))
     if sum(p in BUILT for p in paths) == 1: out.append("only one of oren2/index.html and oren2/cf/public/index.html changed: run build_talents.py and commit both")   # game-tree-ok: message text only
-    if issue is not None and not re.search(r"\b(?:fix(?:es)?|close[sd]?|resolve[sd]?)\b[^\n]{0,40}#%d\b" % int(issue), pr.get("body") or "", re.I):
-        out.append(f"the PR body has no `Fixes #{issue}` line")
+    if issue is not None:
+        link = lambda words: re.search(r"\b(?:%s)\b[^\n]{0,40}#%d\b" % (words, int(issue)), pr.get("body") or "", re.I)
+        why = needs_refs(info.get("labels"), info.get("body")) if info else ""
+        if not link(r"fix(?:es)?|close[sd]?|resolve[sd]?|refs?|part\s+of"): out.append(f"the PR body has no `Fixes #{issue}` line")
+        elif why and link(r"fix(?:es|ed)?|close[sd]?|resolve[sd]?"): out.append(f"the PR body closes #{issue} but {why}: write `Refs #{issue}` (no Fixes / Closes / Resolves); the runner closes it after that step (#4037)")
     code = [p for p in paths if re.search(r"\.(py|js)$", p) and p not in BUILT and not re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p)]
     if code and not any(re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p) for p in paths):
         out.append("no test in the PR: code changed (" + ", ".join(code[:3]) + ") and no test file; add the test that fails without the change (#2879)")   # the commonest first-FIX reason is a missing test
@@ -95,11 +108,11 @@ def count_fix(rnd, free, verdict, cap=BOUNCE_FREE):
     if is_bounce(verdict) and free < cap: return rnd, free + 1
     return rnd + 1, free
 
-def run(pr, issue, cfg=None):
+def run(pr, issue, cfg=None, info=None):
     """-> None when the pre-check passes or is off (the review starts as before), else the FIX text."""
     cfg = cfg or {}
     if cfg.get("precheck", True) is False: return None
-    fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)))
+    fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)), info)
     return verdict_text(fails) if fails else None
 
 def main(argv):
@@ -113,8 +126,16 @@ def main(argv):
     elif len(argv) == 2 and not argv[0].startswith("-"):
         pr, issue = json.loads(open(argv[0], encoding="utf-8").read()), int(argv[1])
     else: print("usage: precheck.py <pr-json-file> <issue>  |  precheck.py --pr <pr-number> <issue>"); return 2
-    f = check(pr, issue)
+    f = check(pr, issue, info=issue_info(issue))
     print("pre-check: pass" if not f else "pre-check: FAIL\n- " + "\n- ".join(f)); return 1 if f else 0
+
+def issue_info(issue, gh=None):
+    """#4037: {labels: [names], body} of the issue (gh issue view), or None when unreadable (the old rule then)."""
+    try:
+        rc, out = (gh or _gh)(["gh", "issue", "view", str(issue), "--json", "labels,body"])
+        d = json.loads(out) if not rc else None
+        return {"labels": [l.get("name") for l in d.get("labels") or [] if isinstance(l, dict)], "body": d.get("body") or ""} if isinstance(d, dict) else None
+    except Exception: return None
 
 def _gh(cmd):
     import subprocess

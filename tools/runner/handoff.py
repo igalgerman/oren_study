@@ -215,13 +215,14 @@ def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=60
 def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
 
 def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, owner_age_min, quiet_min, busy="",
-                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False, hard=False, hard_gap_h=None, never_idle=False, fail_why="", screen_waited=False):
+                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False, hard=False, hard_gap_h=None, never_idle=False, fail_why="", screen_waited=False, subagent=""):
     """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not.
     #1213 overdue (over the limit for 30+ min): refresh at the next turn end: a screen that keeps redrawing does not count (never busy, never idle-for-3-min sessions).
     #1383 hard (over the hard size): handoff_every_h does not hold it; only the short hard_gap_h (config) does, so it cannot loop."""
     if tokens is None or tokens < threshold: return "context not long"
     if disabled and not hard: return "auto refresh off after 2 failures" + (f" (last: {fail_why})" if fail_why else "")      # #2831: over the hard size the backoff alone holds it (a disabled refresh left a 244k session for hours)
     if retry_in_s > 0: return "backoff after a failed handoff"
+    if subagent: return subagent      # #3961: a running sub-agent holds every restart, forced or hard-size too (it would die with the session); the wait is bounded by an alarm, not by a kill
     if not never_idle:      # #1654 never_idle: over the limit, still working, the handoff was asked for and saved, the owner quiet: no turn end will come, so the turn-end checks do not apply
         if status not in ("done", "idle"): return f"status {status}"
         if status_ms is None or status_ms < idle_s * 1000: return "status changed lately"
@@ -270,7 +271,7 @@ def over_alarm(role, text, tell, log):
     log(f"handoff: CONTEXT-OVER {role} (not sent, #3374): {text}")
     return 0
 
-HANDOFF_NOW = "HANDOFF NOW: update your state file, run `python tools/runner/handoff.py save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work; you are restarted at the next quiet moment."     # #1383 fallback; the watchdog passes the absolute-path text (recover.handoff_now_text)
+HANDOFF_NOW = "HANDOFF NOW: update your state file, run `python tools/runner/handoff.py save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work and no new sub-agents (a running sub-agent finishes first, then you are restarted); note any running one in your state file."     # #1383, #3961 fallback; the watchdog passes the absolute-path text (recover.handoff_now_text)
 
 NOTICE = "Context notice: {n}k tokens, hand-off at the next quiet moment (hard restart if it keeps growing). Keep your state file current."     # #2098
 ALARM_AFTER_MIN, ALARM_EVERY_H = 30, 1     # #1213: over the limit (or unreadable) this long = a red alarm; repeated at most hourly
@@ -408,6 +409,7 @@ def _tick(d):
         last = st.get(role) if isinstance(st.get(role), (int, float)) else None
         disabled = False      # #3350: the auto refresh is never switched off by failures (backoff only); a legacy "disabled" flag in the state file is ignored
         oa = owner_last(tp) if tp else None
+        sub = "a sub-agent is running (its transcript changed in the last 5 min), restart waits" if tp and recent_subagent(tp, now) else ""      # #3961
         busy = d["busy"](role, stt.get("state") or "", addr, screen) or ("a subagent transcript changed in the last 5 min" if tp and recent_subagent(tp, now) else "")
         w = watch.get(role) or {}
         overdue = w.get("kind") == "over" and now - w.get("since", now) >= over_after
@@ -431,7 +433,14 @@ def _tick(d):
             never_idle = now - ep["sent_at"] >= never_wait; nsent = ep["sent_at"]
         screen_waited = w.get("kind") == "over" and now - w.get("since", now) >= float(cfg.get("handoff_screen_max_min", 10)) * 60      # #3350: the screen-changed deferral ends after this long over the limit
         why = refresh_due(tokens if not pending else max(tokens or 0, rthr), rthr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
-                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle, a.get("last_fail", ""), screen_waited)
+                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle, a.get("last_fail", ""), screen_waited, sub)
+        sw = mem.setdefault("_sub", {})      # #3961: how long this role's restart has been held by a sub-agent; one alarm past the bound, the hold itself never ends by a kill
+        if sub and why == sub:
+            since = sw.setdefault(role, now)
+            if now - since >= float(cfg.get("handoff_subagent_max_min", 60)) * 60 and not mem.setdefault("_subalarm", {}).get(role):
+                mem["_subalarm"][role] = now
+                (d.get("alarm") or (lambda r, t: None))(role, f"{role} restart waits for a running sub-agent for {int((now - since) / 60)} min (bound {int(cfg.get('handoff_subagent_max_min', 60))} min); is the sub-agent hung? finish or stop it, then the restart happens by itself")
+        else: sw.pop(role, None); mem.get("_subalarm", {}).pop(role, None)
         key = why or "due"                                  # #1213: the log names, per role, which condition holds the refresh back (once per change)
         if mem.setdefault("_why", {}).get(role) != key:
             mem["_why"][role] = key

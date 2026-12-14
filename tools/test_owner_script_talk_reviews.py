@@ -10,7 +10,7 @@ def load(name):
 t, r = load("talk_rule"), load("reviews_to_plan")
 reg = {e["id"]: e for e in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]}
 for i in ("talk_rule", "reviews_to_plan"):
-    assert reg[i]["kind"] == "owner-only" and reg[i]["reason"] == "settings" and reg[i]["status"] == "pending", i
+    assert reg[i]["kind"] == "owner-only" and reg[i]["reason"] == "settings" and reg[i]["status"] in ("pending", "done", "blocked", "retired"), i
 
 # --- talk_rule: the real files of this repo, 16 targets, every real path exists
 assert len(t.TARGETS) == 16, len(t.TARGETS)

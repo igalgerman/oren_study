@@ -23,6 +23,15 @@ L.tick(lambda r, t: sent.append(t), home, now[0] + 11 * 60); assert len(sent) ==
 br.handle(E.EV(E.OWNER, "fix the map. what is open?", channel="CMAIN", ts="9.2"))
 assert posts and posts[-1][0] == "CTODOT01" and posts[-1][1].startswith("FACTORY INFO") and "quest map" in posts[-1][1] and "fix the map" in posts[-1][1], posts
 assert any(i["words"] == "fix the map." for i in L.load(home)["items"]), "the request next to the list question is not lost"
+# #4084 Slack echoes the inspector's replies under the owner's id in a Dot thread.
+before = L.load(home)["items"]
+reply = dict(channel="CFROMDOT1", thread_ts="10.0")
+br.handle(E.EV(E.OWNER, "check the build", ts="10.1", app_id="A0APP", **reply))
+br.handle(E.EV(E.OWNER, "check the build", ts="10.2", bot_profile={"name": "inspector"}, **reply))
+assert L.load(home)["items"] == before, "agent echoes must not create asks or repeats"
+br.handle(E.EV(E.OWNER, "check the build", ts="10.3", client_msg_id="typed", **reply))
+added = L.load(home)["items"][len(before):]
+assert [(i["words"], i["repeat"]) for i in added] == [("check the build", False)], added
 # 4 the inspector's hook records a terminal message; it shows in `ask_ledger.py list` (what the inspector reads at start); automatic messages are not recorded
 spec = importlib.util.spec_from_file_location("guard", ROOT / ".claude/hooks/guard.py"); G = importlib.util.module_from_spec(spec); spec.loader.exec_module(G)
 sys.path.insert(0, str(ROOT / ".claude/hooks")); import ask_gate

@@ -415,8 +415,13 @@ def compare(preview, live, fetch=None, smoke_ok=None, moved=None, tries=5, wait=
     differs after `tries` reads `wait` s apart while GAME main did not move on (moved() True = a newer main is coming: superseded, no fail).
     The live site unreadable = skipped, never a fail."""
     fetch = fetch or (lambda u: _req("GET", u.rstrip("/") + "/")[1])
-    if smoke_ok is None: smoke_ok = all(ok for _, ok in smoke(preview, tries=3, skip=("/api/tts/status", "D1 bound")))   # #2069: both read the voice-key route; the save round trip proves the bound database
-    if not smoke_ok: return 1, compare_line(set(), set(), False)[1]
+    why = {}; failed = []
+    if smoke_ok is None:   # #2069: both skipped checks read the voice-key route; the save round trip proves the bound database. #4078: the full bounded wait (~90 s) for a new preview URL
+        failed = [n for n, ok in smoke(preview, why=why, skip=("/api/tts/status", "D1 bound")) if not ok]; smoke_ok = not failed
+    if not smoke_ok:
+        line = compare_line(set(), set(), False)[1]
+        if failed: line += " (failed: " + ", ".join(f"{n}, last try: {why.get(n, '?')}" for n in failed) + ")"   # #4078: which check failed
+        return 1, line
     for i in range(tries):
         try: p, l = sentences(fetch(preview)), sentences(fetch(live))
         except Exception as e: return 0, f"preview vs live: compare skipped (a page was unreadable: {type(e).__name__})"

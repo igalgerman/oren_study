@@ -1,6 +1,6 @@
-"""#3501 budget 0: the governor may set 0 workers for hours (no 1 hour limit) when the weekly allowance would run out before the reset, and
+"""#3501 budget 0: the governor may set 0 workers for at most 1 hour (BRAKE_S, #4035; then the floor worker runs to the next Israel midnight) when the weekly allowance would run out before the reset, and
 raises the count again by itself as soon as the forecast has room. Goal: the week lands at about 100 % right at the reset, not earlier, not left unused.
-It replaces the 1 Dec floor rule (#1516, #3289: at least 1 worker, 0 only as a brake of up to 1 hour or at the safety stop).
+It changes the 1 Dec floor rule (#1516, #3289: at least 1 worker, 0 only as a brake of up to 1 hour or at the safety stop); #4035 restores the 1 h limit.
   forecast at the floor  f = week now + (base burn + cost x floor workers) x hours left + the owner's kept points   (forecast.project, the weekly view's own numbers)
   start a 0   : f > target + HYST            (the target is the one the lane plan uses: auto_week_goal - reserve)
   keep a 0    : while f > target             (so measuring noise does not flap it)
@@ -15,7 +15,19 @@ import forecast
 
 ON_SHARE = 0.45                 # #3541: worker off -> starts when the share (spare / one worker's cost for all hours left) reaches this
 OFF_SHARE = 0.30                # #3541: worker on -> no new starts below this share (the gap is the hysteresis)
+BRAKE_S = 3600                  # #4035 (owner: floor of 1 worker; 0 only for a brake of at most 1 h or a safety stop): a budget 0 holds at most this long, then the floor worker runs for the rest of the Israel day
 KEEP_LABELS = ("canary", "owner-now")     # starts a budget 0 does not hold (a cheap probe; the owner's own order, owner work is never limited)
+
+def next_day(now):
+    """pure (#3993): epoch of the next Israel midnight: a budget 0 with some spare never lasts past it, the new day starts with a fresh share."""
+    import israel_time
+    il = israel_time.now_il(now)
+    return now + 86400 - (il.hour * 3600 + il.minute * 60 + il.second)
+
+def same_day(at, now):
+    """pure (#3993): True when the earlier time `at` is on the same Israel day as `now` (a zero of an earlier day does not carry over)."""
+    try: return at is not None and float(at) <= now < next_day(float(at))
+    except (TypeError, ValueError): return False
 
 def is_undo(c):
     """pure: the automatic undo of a broken deploy: the express P0 bug issue the post-deploy tour opens (tester.tour_fail_actions: its title, TESTER_MARK, the express label,
@@ -67,14 +79,27 @@ def text_of(f, target, until, enough, share=None):
     return (f"worker off: the week budget cannot pay a worker nonstop until the reset (one worker would end at {f:.0f}%, target {target:.0f}%){sh}; "
             f"expected next start {when}, by itself")
 
-def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE):
+def braked(mem, now):
+    """pure (#4035): True when the 1 h brake is used up: a budget 0 has held since `mem["since"]` for BRAKE_S (or the cap was set earlier today: mem["capped"]), so the floor worker runs
+    until the next Israel midnight. mem = {"since", "capped"} from the last governor decision."""
+    try:
+        mem = mem or {}
+        if same_day(mem.get("capped"), now): return True
+        return mem.get("since") is not None and now - float(mem["since"]) >= BRAKE_S and same_day(mem["since"], now)
+    except (TypeError, ValueError): return False
+
+def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE, mem=None):
     """pure: the governor decision -> the same with 0 lanes and `budget_zero` while the worker is off, else unchanged (an old `budget_zero` key is dropped).
     share >= 1: the normal rule. Worker off (prev_zero) and share >= on: start. Worker on and share < off: no new starts. In between: keep what it was.
     No spare: 0. No stop, no measured rates, no week reading or an ended week: unchanged (never a guess). Never raises."""
     try:
         if not isinstance(gv, dict): return gv
         out = {k: v for k, v in gv.items() if k != "budget_zero"}
+        if not gv.get("stop") and braked(mem, now):      # #4035 the floor wins over the day limit / week budget: once the 1 h brake is used up, one worker runs to the next Israel midnight on EVERY path (a share back above `on` does not lift it: FLOW.md names no recovery lift); only the week stop keeps its own rule
+            return {**out, "lanes": min(int(out.get("lanes", floor)), floor), "budget_zero_capped": (mem or {}).get("capped") or now, "why": f"floor 1: the budget 0 brake (1 h) is used up, one worker runs until the next day; {out.get('why', '')}"}
         if gv.get("stop") or not gv.get("rates") or gv.get("week_pct") is None or not gv.get("week_reset") or gv["week_reset"] <= now: return out
+        if gv["rates"].get("source") == "carried": return out      # #3993: a carried cost is not a measurement (it was 3x too high on 11-14 Dec): it never switches workers off
+        # A cost with source default (0.7/h assumed after a carried cost expires, not measured) can on purpose start a 1 h budget 0; then the floor worker runs.
         f = forecast_at(gv, now, floor)
         if f is None: return out
         share, spare, h = share_of(gv, now, target, floor)
@@ -86,8 +111,9 @@ def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE)
                 out["why"] = f"worker on (share {share:.2f}): no new starts after about {israel_time.fmt(now + sh * 3600)[5:]}; {out.get('why', '')}"
             return out
         until, enough = restart(gv, now, target, floor, on)
+        if enough: until = min(until, next_day(now))      # #3993: a daily limit: used up today = off for today, tomorrow the share is fresh
         text = text_of(f, target, until, enough, share if enough else None)
-        z = {"until": until, "forecast": f, "target": target, "enough": enough, "text": text, "at": now, "share": share}
+        z = {"until": until, "forecast": f, "target": target, "enough": enough, "text": text, "at": now, "share": share, "since": ((mem or {}).get("since") if same_day((mem or {}).get("since"), now) else None) or now}
         return {**out, "lanes": 0, "budget_zero": z, "rule": "budget zero", "why": f"budget zero: {text}; {gv.get('why', '')}"}
     except Exception: return gv
 

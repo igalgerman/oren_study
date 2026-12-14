@@ -228,8 +228,11 @@ def _open(run, st, now, why, log):
         n = roll["number"]
         if roll.get("state") != "OPEN": run(["gh", "issue", "reopen", str(n), "--repo", R.REPO])
         rc, out = run(["gh", "issue", "edit", str(n), "--repo", R.REPO, "--body", issue_body(stamp), "--add-label", LABELS,
-                       "--remove-label", "in-progress,blocked"])
+                       "--remove-label", "in-progress,blocked,manual,parked-final"])   # #3866: a run the cap parked must not hold the next one
         if rc: log(f"canary #{n} not reused: {out.strip()[:200]}"); return False
+        import starts
+        try: starts.reset(n)      # #3866: the rolling issue's start counter is per run; the cap still stops one run that loops
+        except OSError as e: log(f"canary #{n} start counter not reset: {e}")
         run(["gh", "issue", "comment", str(n), "--repo", R.REPO, "--body", f"Canary run {stamp} ({why}): append `canary {stamp}` to `{FILE}` (see the body)."])
     else:
         rc, out = run(["gh", "issue", "create", "--repo", R.REPO, "--title", TITLE, "--label", LABELS, "--body", issue_body(stamp)])

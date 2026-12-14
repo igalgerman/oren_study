@@ -255,4 +255,17 @@ try:
     (_cfgd / "config.toml").write_text("usage_attribution = true\n", encoding="utf-8"); assert U.attribution_on() is True
     (_cfgd / "config.local.toml").write_text("usage_attribution = false\n", encoding="utf-8"); assert U.attribution_on() is False
 finally: U.HERE = _here
+# --- #4018: a long owner-task text (marker after >400 chars) and an intake window ---
+import owner_task as OT
+_long = OT.spawn_cmd("hc", 4001, "do a thing " * 80, "local", "/x")[-1]
+assert len(_long) > 400 and _long.index("(issue #4001") > 400
+assert U.classify(_long, real) == "owner-task-4001", U.classify(_long, real)
+assert U.classify_session(_long, real, cwd="/z") == "owner-task-4001"
+assert U.classify("/grill-me issue #77 (python3 tools/runner/view.py issue 77: trusted authors only), then /to-tickets", real) == "intake-77"
+assert U.classify("Owner task: x", real) == "other" and U.classify("/grill-me something", real) == "other"
+# #4116: the real stored form of a slash command (command tags, plugin prefix, args)
+_stored = "<command-message>mattpocock-skills:grill-me</command-message>\n<command-name>/mattpocock-skills:grill-me</command-name>\n<command-args>issue #88 (python3 tools/runner/view.py issue 88), then /to-tickets</command-args>"
+assert U.classify(_stored, real) == "intake-88"
+assert U.classify("/mattpocock-skills:grill-me issue #89 (x)", real) == "intake-89"
+assert U.classify("<command-name>/mattpocock-skills:grill-me</command-name>\n<command-args>something</command-args>", real) == "other"
 print("test_usage_entities: ok")

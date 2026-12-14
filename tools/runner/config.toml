@@ -25,9 +25,9 @@ governor_no_reading_lanes = 0   # #864: 0 = off (the #704 rule: hold, then the f
 auto_lanes = true             # #2412/#2875: lanes are automatic and week-only (auto_lanes.py: today = what is left to the target spread over the days left, at most 18%, lower when the week cannot afford it); `--lanes-mode` is refused, use `governor.py rule`. false = the old measured-cost + override rules
 auto_week_goal = 100           # #2875: owner 8 Dec: ideally the week ends at 100 % (was 99). The 99 % limit-hit stop and governor_week_stop stay, so it never runs out early
 auto_week_reserve = 0          # #2875: points of the week kept free by the lane plan (was 3): the plan aims at auto_week_goal - this. Your override goes in config.local.toml
-governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py), as the week budget 0 (budget_zero below, #3501: hours, until the forecast has room) or at the safety stop
-budget_zero = true              # #3501 (owner 10 Dec): the week would run out before the reset even with the floor of workers -> 0 workers for hours (no 1 h limit) until the forecast has room, then they start again by themselves (budget_zero.py). false = off, the floor of 1 again
-budget_on_share = 0.45        # #3541: worker off -> start one when the week can pay this share of a nonstop worker (spare / cost of one worker for all hours left)
+governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py), as the week budget 0 (budget_zero below, #3501/#4035: 1 h at most, then the floor to the next Israel day) or at the safety stop
+budget_zero = true              # #3501 (owner 10 Dec): the week would run out before the reset even with the floor of workers -> 0 workers for at most 1 h (BRAKE_S, #4035), then the floor worker runs to the next Israel midnight, even if the share recovers (budget_zero.py). false = off, the floor of 1 again
+budget_on_share = 0.45        # #3541: worker off -> start one when the week can pay this share of a nonstop worker (spare / cost of one worker for all hours left)   # #3993: a zero lasts to the end of the Israel day at most; a carried (unmeasured) cost never switches workers off
 budget_off_share = 0.30       # #3541: worker on -> no new starts below this share (running tasks finish); share 1.0 = the normal rule
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 week_end_free_h = 3             # #2875 (owner 8 Dec: 100 % is the must goal): in the last hours before the weekly reset no reserve and no stop below 100; 0 = off
@@ -116,6 +116,7 @@ handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks
 handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
 handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
 handoff_context_tokens_role = { orchestrator = 60000, inspector = 70000, executor = 70000, inbox = 90000 }   # #3330: orchestrator 70000 -> 60000 (measured 6-9 Dec: it was refreshed at 136k avg / 185k max, the 70k limit never bit because the 1.5 h gap held it; the gap is now 1 h). #2880 (owner order 7 Dec, was 100000 / inbox 150000): control sessions restart from their handoff at 70k (inbox 90k), at the usual quiet moment; no model or effort change. #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
+handoff_subagent_max_min = 60    # #3961: a restart held by a running sub-agent for this long raises ONE alarm (the restart keeps waiting; it never kills a sub-agent)
 handoff_screen_max_min = 10     # #3350: "screen changed lately" holds a refresh at most this long after the session went over its limit
 handoff_bytes_per_token = 4     # #3350: fallback when the context cannot be read: transcript file size / this = the estimated tokens (the alarm line names "transcript size")
 handoff_blind_h = 6             # #3350: fallback when there is no transcript at all: this many hours since the last refresh = counts as over the limit
@@ -348,6 +349,8 @@ substantive_min = 30         # #2739 a dot request with no substantive answer (a
 # No new tuning: red clears by itself when the burst leaves the 7-day window (~7 Dec). Do not raise red again for a drain; a steady rise > 15/d is a real stall.
 # 11 Dec (3rd fire, 20/d): again ONE burst (172 P0-P2 filings on 10 Dec vs ~95 closed; batches, audits, polish), not a steady rise. Fixed once in health.py t3:
 # the largest single day is left out of the mean daily change, so a burst never turns red alone; a steady rise > 15/d still does. Thresholds unchanged.
+# 13 Dec (4th fire, 15.5/d): TWO burst days (173 filings on 10 Dec, 120 on 12 Dec; ~75 closed a day), so leaving out only the largest day was not enough.
+# t3 now uses the MEDIAN daily change: up to 3 burst days in 7 do not turn it red, a steady rise > 15/d still does. Thresholds unchanged.
 T3 = [5, 15]
 
 [game_health]
@@ -355,18 +358,79 @@ T3 = [5, 15]
 # Empty = the initial numbers of docs/design/1069-game-health.md. Tune after 14 days of history: `python3 tools/game_health.py --calibrate` prints each metric's p75/p95 (private output).
 # The orchestrator tunes inside the bounds (one PR); a check with too little data is grey, never red.
 
+[mission.areas]
+# #3957 sub-project tags, the ONE list: every issue gets exactly one label `area:<key>`; the value is the name on the herdr panel. Panel order.
+console = "קונסולה"
+panel = "הלוח (herdr)"
+3-repos = "3 המאגרים"
+factory = "המפעל"
+dot = "Dot ו-Slack"
+credit = "שימוש וקרדיט"
+game = "המשחק"
+
+# #3957 level 2: the sub-projects the owner approved (13 Dec), label `sub:<slug>` next to `area:`. One table per project key above, in panel order;
+# a project with no table (panel) has none. `<slug> = { name = "<Hebrew name>", words = '<regex on the title>', default = true }`.
+# A new issue with no --sub gets the sub whose words match EARLIEST in its title, else the one with `default = true` (exactly one per table).
+# A NEW project or sub-project: only after the owner's OK, then add it here AND create its GitHub label (`gh issue create` refuses a missing label).
+[mission.subs.factory]
+lanes = { name = "עובדים ונתיבים", words = '\blanes?\b|\bworkers?\b|governor|worktree' }
+merge = { name = "בדיקה ומיזוג", words = '\bmerg|\breview|\bPRs?\b|approver|conflict|deploy|\btour\b|\bCI\b' }
+owner-steps = { name = "שאלות וצעדים שלך", words = 'questions? for the owner|owner (question|step|script|to-?do)|merge (card|ok)' }
+alarms = { name = "התראות", words = '\balarms?\b|\balerts?\b|warning|repeated runner failure' }
+health = { name = "בדיקות תקינות ודוחות", words = 'health|canary|watchdog|rate limit|event history' }
+roles = { name = "תפקידי סוכנים והודעות", words = 'inspector|orchestrator|executor|hand-?off|restart|\bdesks?\b|\bsessions?\b' }
+backlog = { name = "רשימת המשימות ומשימות תקועות", words = 'diagnosis|run cap|\bretro\b|daily retro|backlog|triage|intake|duplicate', default = true }
+cleanup = { name = "ניקוי ופישוט כללים", words = 'clean ?up|remove (unused|dead)|retire|simplif' }
+leftovers = { name = "שאריות ליטוש קטנות", words = 'polish backlog|follow-?up from|leftover' }
+codex = { name = "סוג עובד נוסף (Codex, פרויקט פרטי)", words = '\bcodex\b' }
+
+[mission.subs.console]
+console-answers = { name = "מענה ומשימות לביצוע", words = 'question|approv|to-?do|answer|\bcards?\b|merge ok' }
+console-screens = { name = "מסכים ופריסה", words = 'screen|layout|timeline|diary|switcher', default = true }
+console-server = { name = "שרת, כתובת ועלות נתונים", words = 'server|worker|database|\bD1\b|address|deploy|read cost|\bkey\b' }
+
+[mission.subs.dot]
+dot-owner = { name = "להגיע אליך", default = true }
+dot-roy = { name = "הבקשות והיכולות של רועי", words = '\broy\b|רועי' }
+dot-slack = { name = "תחזוקת החיבור ל-Slack", words = 'bridge|slack (link|connection)|socket' }
+
+[mission.subs.game]
+content = { name = "תוכן ומשימות חדשות", words = '\bnew\b|quest|game plan' }
+voice = { name = "קול", words = 'voice|\btts\b|audio|spoken|speech|sentence|קול' }
+fixes = { name = "תיקונים, בדיקות ושמירות", default = true }
+
+[mission.subs.3-repos]
+move = { name = "המעבר עצמו", default = true }
+mirror = { name = "סנכרון בין העותקים", words = 'mirror|\bsync|\bcop(y|ies)\b' }
+
+[mission.subs.credit]
+budget = { name = "כסף ותקציב שבועי", default = true }
+tokens = { name = "צריכת טוקנים למשימה", words = '\btokens?\b' }
+
 [mission.topics.credit]
+area = "credit"
 # #2021 owner topics for mission.py (stall step + progress lines): per topic its step issues; add or drop a number here, nothing else.
 name = "Credit lane"
 issues = [1988, 2005, 2006]
 owner = "orchestrator"
 
 [mission.topics.repos]
+area = "3-repos"
 name = "3 repos"
 issues = [796, 797, 1636, 1637, 2011, 2012]
 owner = "orchestrator"
 
 [mission.topics.dot-slack]
+area = "dot"
 name = "Dot and Slack"
 issues = [1963, 1982, 2008, 2010, 2013, 2014]
 owner = "orchestrator"
+
+
+# #4152 Codex plan week limits (owner, 14 Dec 2026): no new Codex task at start_pct or more; a task in the middle (fix runs too) goes on up to max_pct and is stopped there.
+# A missing reading or one older than max_age_min refuses a run. poll_s = how often a running task's plan percent is read.
+[codex_limits]
+start_pct = 75
+max_pct = 80
+max_age_min = 180
+poll_s = 60

@@ -27,7 +27,7 @@ assert calls == [1, 2], calls
 assert "check_lanes" in W.BG_STEPS, W.BG_STEPS
 
 # 3. step times are recorded; the slowest come back in order
-W._times.clear(); W._times.update({"a": 5.0, "b": 90.0, "c": 30.0, "d": 1.0})
+W._times.clear(); W._main_times.clear(); W._times.update({"a": 5.0, "b": 90.0, "c": 30.0, "d": 1.0}); W._main_times.update(W._times)
 assert [n for n, _ in W.slowest(2)] == ["b", "c"]
 
 # 4. a loop over the limit alarms with the slowest steps; a normal loop is quiet

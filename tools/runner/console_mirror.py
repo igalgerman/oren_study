@@ -67,6 +67,31 @@ def _ms(iso):
     try: return int(datetime.fromisoformat((iso or "").replace("Z", "+00:00")).timestamp() * 1000)
     except ValueError: return None
 
+_TP = [None, ("", {})]      # #3734 (key of the GitHub cache read, its (default project, {issue: project}) map)
+
+def board():
+    """#3734 the factory board's module (tools/herdr/factory-board/board.py): the ONE place that finds it (console_now's builder, the journal and the question rows all use it)."""
+    d = str(Path(__file__).resolve().parents[1] / "herdr" / "factory-board")
+    if d not in __import__("sys").path: __import__("sys").path.insert(0, d)
+    import board as B
+    return B
+
+def task_projects(runs=None):
+    """#3734 -> (default project name, {issue number: project name}) from the local GitHub cache and the registry, read again only when the cache file or the registry changes. ('', {}) when the board cannot be read."""
+    runs = Path(runs or R.RUNS)
+    try:
+        f = runs / "gh_cache.json"; key = (str(runs), f.stat().st_mtime if f.exists() else 0, str(os.environ.get("PROJECTS_TOML")))
+        if _TP[0] != key: _TP[0], _TP[1] = key, board().task_projects(runs)
+        return _TP[1]
+    except Exception: return "", {}
+
+def _issue_project(n, project, repo):
+    """#3734 a question or notice of the main repo says the registry project of its issue (the game side or the default; no issue = the default), from the local GitHub cache: the console's
+    project switcher needs the real project, not the one console name every row used to carry. A row of another console project (another repo) keeps its own name."""
+    if repo not in (None, R.REPO): return project
+    dflt, tm = task_projects()
+    return (tm.get(n, dflt) if n else dflt) or project
+
 def question_payload(q, project, repo=None, base=None):
     """The console row of one open question (the shape of POST /api/console/question).
     #3035: `base` = the console address of the local config (never in the repo): a merge card then carries the link that opens exactly that card."""
@@ -75,12 +100,12 @@ def question_payload(q, project, repo=None, base=None):
     n = QW.issue_no(q)
     if QW.is_merge_ok(q): opts = [__import__("merge_ok").plain_option(o) for o in opts]      # #3500: the console answer is the option's own text ('מאשר מיזוג' / 'לא עכשיו'), the star shows the recommended one
     text, opts = SC.scrub(text or q.get("text") or ""), [SC.scrub(o) for o in opts]     # #971: nothing reaches D1 unscrubbed
-    p = {"repo": repo or R.REPO, "project": project, "key": q["key"], "text_he": text, "options": opts,
+    p = {"repo": repo or R.REPO, "project": _issue_project(n, project, repo), "key": q["key"], "text_he": text, "options": opts,
          "gates": [g for g in q.get("gates", [])], "recommended": rec, "asked_at": _ms(q.get("at"))}
     if n: p["issue"] = n
     import owner_why as OW                                # #3399: why / why-you / keep / what it blocks, scrubbed; a merge card reads them from its own text; an old card sends none
     mw, my = OW.merge_fields(q.get("text") or "")
-    w = OW.scrubbed({k: q.get(k) for k in ("why", "keep", "why_you", "blocks")} if any(q.get(k) for k in ("why", "keep", "why_you", "blocks")) else OW.make(mw, "merge-system", my) if mw else {})
+    w = OW.scrubbed({k: q.get(k) for k in ("why", "keep", "why_you", "blocks", "card")} if any(q.get(k) for k in ("why", "keep", "why_you", "blocks", "card")) else OW.make(mw, "merge-system", my) if mw else {})
     if w: p["why"] = w
     mk = merge_ref(q.get("text") or "")
     if mk: p["merge"] = {"pr": mk[0], "head": mk[1]}      # #2869: the console knows this card is a merge card of exactly this head
@@ -98,13 +123,15 @@ def merge_ref(text):
 
 def notice_payload(q, project, repo=None):
     n = QW.issue_no(q)
-    p = {"repo": repo or R.REPO, "project": project, "text_he": SC.scrub(q.get("text") or "")}
+    p = {"repo": repo or R.REPO, "project": _issue_project(n, project, repo), "text_he": SC.scrub(q.get("text") or "")}   # #3734 a notice sits under its issue's registry project, like a question
     if n: p["issue"] = n
     return p
 
-def push(qs, c, st, project, now, repo=None):
-    """Mirror open questions (all of them when the set changed or EVERY_S passed) and each new notice once. -> failed?"""
-    items = [q for q in qs if not QW.is_note(q)]
+def push(qs, c, st, project, now, repo=None, declined=()):
+    """Mirror open questions (all of them when the set changed or EVERY_S passed) and each new notice once. -> failed?
+    #4083: a question `unlisted` names (answered elsewhere, declined 'not now', a duplicate) is not mirrored."""
+    bad = unlisted(qs, declined)
+    items = [q for q in qs if not QW.is_note(q) and q["key"] not in bad]
     import owner_round as ORD                           # #1079: judgment questions go to the console ONE at a time, within the weekly time cap
     hold = ORD.held(items, question_payload, now, project, repo)
     for q in items:
@@ -133,6 +160,42 @@ def shown(qs, st):
     """#3425: the cards push() really mirrored (not the round questions it held back, #1079)."""
     return [q for q in qs if q["key"] not in set(st.get("held", []))]
 
+LISTED_FRESH_S = 1200      # #3726: the saved list is current for 20 min (the watchdog loop can take 10 min); an older one is unknown
+
+def declined_set(st):
+    """#4083: {'pr:head'} of the merge cards the owner answered 'not now' (merge_card_answer keeps them): that head is not shown again, a new head is a new card."""
+    d = st.get("declined")
+    return set(d) if isinstance(d, (dict, list)) else set()
+
+def unlisted(qs, declined=()):
+    """#4083 pure: {key: why} of the open questions that must NOT be on the Needs-you list: already answered in another channel ('answered'), a merge card of a head the owner
+    answered 'not now' ('declined'), or a second open card for the same thing ('duplicate': the same merge PR+head, or the same gates and text; the oldest stays)."""
+    out, seen = {}, set()
+    for q in qs:
+        if QW.is_note(q): continue
+        k, text = q.get("key"), q.get("text") or ""
+        mk = merge_ref(text)
+        if OQ.answered_elsewhere(k): out[k] = "answered"; continue
+        if mk and f"{mk[0]}:{mk[1]}" in declined: out[k] = "declined"; continue
+        ident = ("merge", mk[0], mk[1]) if mk else ("q", tuple(q.get("gates") or ()), text) if q.get("gates") and text else None
+        if ident:
+            if ident in seen: out[k] = "duplicate"; continue
+            seen.add(ident)
+    return out
+
+def listed_of(qs, st, declined=()):
+    """#3726: the cards the console's Needs-you list really shows = the open questions push() mirrored: no notes, no round questions it held back, none that `unlisted` names (#4083)."""
+    bad = unlisted(qs, declined)
+    return [q for q in shown(qs, st) if not QW.is_note(q) and q["key"] not in bad]
+
+def listed_snapshot(now, st=None):
+    """#3726: the console's own list as the last good mirror pass saw it -> the slim cards (modcache.qs_of), or None (unknown) when there is none, it is older than LISTED_FRESH_S,
+    or the pass failed on a project (a partial list is never a short count)."""
+    st = _load() if st is None else st
+    l, at = st.get("listed"), st.get("listed_at")
+    if not isinstance(l, list) or not isinstance(at, (int, float)) or now - at > LISTED_FRESH_S: return None
+    return l
+
 def post_receipt(c, repo, key, state, detail):
     """#2869: the receipt of a merge card on the console (push key): state merged | refused, detail one short Hebrew line. -> True when the console has it."""
     code, _ = http("POST", c["url"].rstrip("/") + "/api/console/merge-receipt", c["push_key"], {"repo": repo, "key": key, "state": state, "detail": SC.scrub(detail)[:200]})
@@ -155,6 +218,9 @@ def merge_card_answer(c, st, r, mk, opens):
             if why == MOK.WHY_RELAY: MOK.forget(mk["pr"], mk["head"])
         opens.get(repo, set()).discard(k)
         log(f"merge card {repo}|{k}: answer refused ({why})"); return True
+    if ans == MOK.LATER:                                # #4083: 'not now' for exactly this head: the card does not come back on the list until the head changes
+        d = st.setdefault("declined", {}); d[f"{mk['pr']}:{mk['head']}"] = time.time()
+        for dk in sorted(d, key=d.get)[:-300]: d.pop(dk)
     if k not in opens.get(repo, ()): return True        # answered another way already: no second record
     res = QW.answer(k, ans, via=r["via"], **({} if repo == R.REPO else {"repo": repo}))
     if res.get("question_back"): return False
@@ -296,6 +362,7 @@ def tick(now=None, answers=None):
     try:
         SC.require()                            # #876: no names list, nothing is sent
         failed, opens = False, {}
+        listed = []                                          # #3726: the console's list over every console project
         for project, repo in OQ.console_projects(c).items():      # #977: every console project, each with its own repo's questions
             with OQ.in_repo(repo): qs = OQ.open_list()
             if qs is None: failed = True; continue
@@ -303,10 +370,15 @@ def tick(now=None, answers=None):
             try: close_stale_merge_ok(qs, repo)             # #1619: before the push, so a moot merge-OK card is never sent again
             except Exception as e: log(f"merge-OK close failed: {type(e).__name__}: {e}")
             sub = st if repo == R.REPO else st.setdefault("repos", {}).setdefault(repo, {})   # the main repo's state stays where it was
-            failed = push(qs, c, sub, project, now, repo) or failed
-            try: import card_push; card_push.tick(shown(qs, sub), sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
+            dec = declined_set(st)                           # #4083
+            failed = push(qs, c, sub, project, now, repo, dec) or failed
+            bad = unlisted(qs, dec)
+            try: import card_push; card_push.tick([q for q in shown(qs, sub) if q["key"] not in bad], sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
             except Exception as e: log(f"card push failed: {type(e).__name__}: {e}")
-            opens[repo] = {q["key"] for q in qs if not QW.is_note(q)}
+            opens[repo] = {q["key"] for q in qs if not QW.is_note(q) and q["key"] not in bad}
+            listed += listed_of(qs, sub, dec)
+        if not failed:
+            import modcache; st["listed"], st["listed_at"] = modcache.qs_of(listed), now    # #3726: only a complete pass saves the list (the needs-you tile counts it)
         if not failed: failed = close_gone(opens, c, st)       # #1619: D1 never keeps a question that is closed locally
         if (R.CFG.get("console_answers", False) if answers is None else answers) and not failed:
             failed = pull(opens, c, st)

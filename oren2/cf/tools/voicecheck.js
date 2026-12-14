@@ -249,8 +249,28 @@ async function pages(votes, marks) {
   const { j } = await call('/api/tts/listen/q', { choose, sample }); S.writes++; save();
   log(`listening page: ${choose.filter(c => !(c.id in (votes || {}))).length} words to choose, ${sample.length} sentences → ${SITE}/api/tts/listen ${j && j.ok ? '' : '(failed)'}`);
 }
-/* new audio under old URLs: bump the version the game puts in its URLs (&k=ver), so devices fetch it again */
-async function bump() { if (!S.dirty) return; const { j, status } = await call('/api/tts/ver', {}, { 'x-admin-key': process.env.DIAG_KEY || '' });      /* #2088 header only, never in a URL or log */ if (j && j.ok) { S.dirty = 0; S.writes++; save(); log(`audio version → ${j.ver}`); } else log(process.env.DIAG_KEY ? `version bump refused (status ${status}): check the DIAG_KEY secret` : 'version bump refused: DIAG_KEY missing'); }
+/* new audio under old URLs: bump the version the game puts in its URLs (&k=ver), so devices fetch it again.
+   #3967 the version is the row 'ttsver' of the meta table in the site's database. The deploy's voice check adds 1 there itself with
+   CLOUDFLARE_API_TOKEN (deploy.sh already uses it for this database): no site key, no owner step. The token goes only in the header
+   to api.cloudflare.com; errors carry a status, never a response or a header. live = the version the site reports now. */
+async function bumpDb(token, live) {
+  const acc = process.env.CLOUDFLARE_ACCOUNT_ID || '4c3b50ff49c164a76d735099e5d0e932', project = process.env.PAGES_PROJECT || 'oren-game';
+  const cf = async (p, body) => { const r = await fetch('https://api.cloudflare.com/client/v4/accounts/' + acc + p, { headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
+    const j = await r.json().catch(() => null); if (!r.ok || !j || !j.success) throw Object.assign(new Error(), { why: 'Cloudflare status ' + r.status }); return j.result; };
+  const db = (await cf('/pages/projects/' + project)).deployment_configs.production.d1_databases.DB.id;
+  const q = await cf('/d1/database/' + db + '/query', { sql: "INSERT INTO meta(k,v) VALUES('ttsver',?) ON CONFLICT(k) DO UPDATE SET v=CAST(MAX(CAST(v AS INTEGER)+1,CAST(excluded.v AS INTEGER)) AS TEXT) RETURNING v", params: [String(live + 1)] });
+  return +q[0].results[0].v;
+}
+async function bump() {
+  if (!S.dirty) return;
+  const token = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  if (!token) return log('version bump skipped: no CLOUDFLARE_API_TOKEN (the deploy has it)');
+  try {
+    const { j } = await call('/api/tts/status'); if (!j || !(j.ver > 0)) throw Object.assign(new Error(), { why: 'the site did not report its version' });
+    const v = await bumpDb(token, j.ver); S.dirty = 0; S.writes++; save(); log(`audio version → ${v}`);
+  } catch (e) {   // stays dirty: the next run tries again
+    const m = `audio version bump failed: ${e.why || e.name}`; log(m); if (process.env.GITHUB_ACTIONS) console.log('::warning::' + m); }
+}
 async function review() {
   const L = Object.values(S.items).filter(x => ['ok', 'fix', 'bad'].includes(x.st)).map(x => ({ t: x.t, n: x.n || x.t, st: x.st, note: x.note || '', v: x.v, r: x.r }));
   const order = { bad: 0, fix: 1, ok: 2 }; L.sort((a, b) => order[a.st] - order[b.st]);
@@ -316,7 +336,7 @@ function report(said, items, ng) {
   if (bad.length) { L.push(`### heard wrong (${bad.length})`); for (const x of bad) L.push(`- ${x.t.slice(0, 90)} — ${(items[id(x)] || {}).note || ''}`); L.push(''); }
   return L.join('\n');
 }
-if (!MAIN) module.exports = { voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed };
+if (!MAIN) module.exports = { voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
 else (async () => {
   try { SAID = JSON.parse(fs.readFileSync(path.join(PRE, 'said.json'), 'utf8')).map(item).filter(x => x.t); } catch (e) { log('no said.json — run pregen.js --collect first'); return; }
   /* #791: a voice list collected from a dummy-name build (said.kind, written by pregen.js) never goes to the site; --report stays local */
