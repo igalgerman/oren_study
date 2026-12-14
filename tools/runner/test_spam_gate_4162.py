@@ -93,4 +93,10 @@ G.delivered('x', LL, R2, T + 6); assert not G.check('x', LL, R2, T + 10)[0]
 calls2 = []
 assert G.send_via(lambda c: (calls2.append(c), (124, 'timed out'))[1], 'y', LL, R2)[0] == 124 and G.send_via(lambda c: (calls2.append(c), (0, ''))[1], 'y', LL, R2)[0] == 0 and len(calls2) == 2
 assert G.send_via(lambda c: (calls2.append(c), (0, ''))[1], 'y', LL, R2)[1].startswith('dropped') and len(calls2) == 2
+# 12 inspector replay fixes (invented texts)
+for m in ["Lane 7 context: step one is the parser, step two the tests. Handover to you, FYI", "FYI the plan for the new screen: you take it from here",
+          "DOT NO ROY ACK after 30 min", "DOT NO ACK 12 min", "ACK missing for 40 min, FYI", "FYI the nightly job is failing", "info only: build failing since noon"]:
+    assert G.classify("x", m)[0] == "send", "must deliver: " + m
+assert G.classify("x", "FYI nothing to do, lane 4 is tidy")[0] == "drop" and G.classify("x", "ROY ACK")[0] == "drop", "plain ack still dropped"
+assert "NEEDS.search(_norm(NO_ACTION" not in (HERE / "spam_gate.py").read_text(encoding="utf-8"), "dead second NEEDS check removed"
 print("ok #4162 spam gate")

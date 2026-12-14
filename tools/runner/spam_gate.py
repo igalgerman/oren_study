@@ -15,12 +15,15 @@ SEEN, LOG = "spam_seen.json", "spam_dropped.jsonl"
 KEEP_SEEN = 400
 
 # anything that needs action or an answer: never dropped. Broad on purpose (fail open); Hebrew text always counts as a real message.
-NEEDS = re.compile(r"\?|[֐-׿]|\b(owner|sos|question|ask|task|result|alarm|error|fail(ed|s|ure)?|stuck|blocked|broken|crash(ed)?|down|red|timeout|timed out|"
+NEEDS = re.compile(r"\?|[֐-׿]|\b(owner|sos|question|ask|task|result|alarm|error|fail(ed|s|ing|ure|ures)?|stuck|blocked|broken|crash(ed)?|down|red|timeout|timed out|"
                    r"please|pls|need(s|ed)?|must|should|can you|could you|would you|do|run|fix|check|merge|approve|deploy|push|delete|remove|set|change|update|create|open|start|stop|restart|"
-                   r"not|never|waiting|wait|cannot|unable|wrong|broke|broken|missing|lost|refused|denied|rejected|answer|reply|respond|decide|decision|confirm|review|retry|handoff|key|token|secret|password|login|why|what|when|where|how|which|who|is it|are you|will you|did you|have you|any)\b", re.I)
+                   r"not|never|waiting|wait|cannot|unable|wrong|broke|broken|missing|lost|refused|denied|rejected|answer|reply|respond|decide|decision|confirm|review|retry|handoff|handover|hand over|handing over|hand(s|ed)? off|take over|takes over|plan|plans|next steps?|your turn|you own|assigned|todo|to-do|key|token|secret|password|login|why|what|when|where|how|which|who|is it|are you|will you|did you|have you|any)\b", re.I)
 KIND_HEAD = re.compile(r"^\s*\[[^\]>]+>[^\]\s]+\s+(ASK|TASK|ANSWER|RESULT|ALARM)\b")
 # explicit "nothing to do" wording; only these may be dropped as a no-action note
 NO_ACTION = re.compile(r"(?i)\bno action (needed|required)\b|\bnothing (to do|needed|for you)\b|\bfyi\b|\bfor your information\b|\binfo only\b|\bno reply (needed|required)\b|\bROY ACK\b|\bFACTORY ACK\b|\bDOT ACK\b")
+
+# an alarm ABOUT a missing acknowledgement ("DOT NO ROY ACK", "no ack after 30 min") holds the ACK wording but is never an acknowledgement
+MISSING_ACK = re.compile(r"(?i)\bno\b(\s+\w+){0,3}\s+ack\b|\b(missing|without|lacks?|lacking|overdue|not|never|unanswered)\b(\s+\w+){0,2}\s+ack(nowledg\w*)?\b|\back(nowledg\w*)?\s+(missing|overdue|timeout|not\b)|\bunack|\bnot acknowledged\b|\balarm\b")
 
 def _runs(runs=None): return Path(runs or os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 def _norm(t): return re.sub(r"\s+", " ", re.sub(r"\[[^\]]*>[^\]]*\]", "", str(t or ""))).strip()      # the [from>to KIND id] head holds a fresh id: ignore it
@@ -34,8 +37,8 @@ def classify(to, text):
     if KIND_HEAD.match(t): return "send", "kinded message (ASK/TASK/ANSWER/RESULT/ALARM) is never dropped by wording"
     if re.search(r"n't\b", rest, re.I): return "send", "failure or negation"
     if NEEDS.search(rest): return "send", "needs action"
+    if MISSING_ACK.search(t): return "send", "missing-ACK alarm is never an acknowledgement"
     if NO_ACTION.search(t):      # the no-action wording itself ("no action needed") must not count as an action word: test the rest
-        if NEEDS.search(_norm(NO_ACTION.sub(" ", t))): return "send", "needs action"
         return "drop", "no-action note"
     return "send", "unsure"
 
