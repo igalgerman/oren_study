@@ -425,3 +425,12 @@ area = "dot"
 name = "Dot and Slack"
 issues = [1963, 1982, 2008, 2010, 2013, 2014]
 owner = "orchestrator"
+
+
+# #4152 Codex plan week limits (owner, 14 Dec 2026): no new Codex task at start_pct or more; a task in the middle (fix runs too) goes on up to max_pct and is stopped there.
+# A missing reading or one older than max_age_min refuses a run. poll_s = how often a running task's plan percent is read.
+[codex_limits]
+start_pct = 75
+max_pct = 80
+max_age_min = 180
+poll_s = 60
