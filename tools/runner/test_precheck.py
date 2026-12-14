@@ -33,7 +33,7 @@ try:
     R.gh = lambda *a, **k: (0, json.dumps(GOOD)); assert R.precheck_text(7, 5) is None
     # #2303: a MERGED or CLOSED PR gets no VERDICT (editing a merged body changes nothing), whatever is wrong with it; an OPEN one is checked as before
     for _st, _want in (("MERGED", False), ("CLOSED", False), ("OPEN", True)):
-        R.gh = lambda *a, **k: (0, json.dumps({**GOOD, "body": "Refs #7", "state": _st})); assert (R.precheck_text(7, 5) is not None) == _want, _st
+        R.gh = lambda *a, **k: (0, json.dumps({**GOOD, "body": "no link", "state": _st})); assert (R.precheck_text(7, 5) is not None) == _want, _st
     R.gh = lambda *a, **k: (1, ""); assert R.precheck_text(7, 5) is None
     R.gh = lambda *a, **k: (0, "not json"); assert R.precheck_text(7, 5) is None
 finally: R.gh = orig
@@ -118,3 +118,31 @@ u = ci({"conclusion": "FAILURE"})
 assert len(u) == 1 and "unnamed check" in u[0] and "buildcheck.py" not in u[0] and P.GENERIC_HINT in u[0], "nameless FAILURE: generic hint"
 assert "buildcheck.py" in ci({"name": "check", "conclusion": "FAILURE"})[0], "a real job named check keeps the build hint"
 assert ci({"workflowName": "w", "conclusion": "STARTUP_FAILURE"}) != [], "a named STARTUP_FAILURE is still reported"
+
+# ---- #4037: a PR for an issue with a live or owner step, or a main-red issue, says `Refs`, never a closing word ----
+LIVE_BODY = "## Acceptance\n- [ ] the card shows the line\n- [ ] a LIVE: line measuring it is posted after the deploy\n\nOut of scope: x"
+assert P.needs_refs([], LIVE_BODY) and P.needs_refs(["main-red", "P0"], "## Acceptance\n- [ ] main is green") and P.needs_refs([], "## Acceptance\n- [ ] the owner key step is done on the phone")
+assert not P.needs_refs(["pack"], "## Acceptance\n- [ ] a test covers it\n- [ ] the doc names it\n\n## Out of scope\n- a live read of production") and not P.needs_refs([], "")
+assert not P.needs_refs([], "Some text about live things\n## Acceptance\n- [ ] a test covers it"), "only the Acceptance section counts"
+info = {"labels": [], "body": LIVE_BODY}
+assert not P.check({**GOOD, "body": "Summary\nRefs o/r#7"}, 7, info=info), "Refs is right for a live step"
+assert any("Refs" in x and "live" in x for x in P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info=info)), "a closing word is refused"
+assert any("Refs" in x for x in P.check({**GOOD, "body": "Closes #7"}, 7, info={"labels": ["main-red"], "body": ""}))
+assert any("Refs" in x for x in P.check({**GOOD, "body": "Refs #7\nFixes #7"}, 7, info=info)), "one closing word anywhere is enough to fail"
+assert not P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info={"labels": ["pack"], "body": "## Acceptance\n- [ ] a test"}), "a normal issue still closes with Fixes"
+assert any("no `Fixes" in x or "names" in x for x in P.check({**GOOD, "body": "no link"}, 7, info=info)), "no line at all still fails"
+assert not P.check({**GOOD, "body": "Refs o/r#7"}, 7), "Refs names the issue (the runner finds it, #3060)"
+assert P.check({**GOOD, "body": "Refs #77"}, 7) != [], "another issue's number is no link"
+# the runner passes the issue's labels and body; an unreadable issue changes nothing
+orig = R.gh
+try:
+    def _g(*a, **k):
+        if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": "main-red"}], "body": ""})
+        return 0, json.dumps({**GOOD, "body": "Fixes o/r#7", "state": "OPEN"})
+    R.gh = _g; assert "Refs" in (R.precheck_text(7, 5) or ""), "runner: main-red + Fixes is sent back"
+    def _g2(*a, **k):
+        if a[:2] == ("issue", "view"): return 1, ""
+        return 0, json.dumps({**GOOD, "body": "Fixes o/r#7", "state": "OPEN"})
+    R.gh = _g2; assert R.precheck_text(7, 5) is None, "issue unreadable: the old rule"
+finally: R.gh = orig
+print("test_precheck #4037 ok")
