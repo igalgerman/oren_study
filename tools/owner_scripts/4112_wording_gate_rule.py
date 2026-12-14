@@ -44,7 +44,7 @@ def _helper():
 
 def main(root=None, check=False, diff=False, open_pr=None, tmp=None):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
-    root = Path(root or Path.cwd()); H = _helper()
+    root = Path(root or Path(__file__).resolve().parents[2]); H = _helper()   # #4100: the repo root from this file, not the current folder
     if not (root / "CLAUDE.md").exists() or not (root / ".git").exists(): print("Run this from the repo root (CLAUDE.md not found). Nothing changed."); return 1
     rc, out = (0, "") if (check or diff) else H.git(root, "fetch", "-q", "origin", "main")
     if rc: print(f"Cannot fetch main from GitHub: {out.strip()[:200]}. Nothing changed."); return 1
@@ -83,4 +83,7 @@ def parse(argv):
     ap.add_argument("--diff", action="store_true", help="print the exact change as a unified diff, change nothing")
     return ap.parse_args(argv)
 
-if __name__ == "__main__": a = parse(sys.argv[1:]); sys.exit(main(check=a.check, diff=a.diff))
+if __name__ == "__main__":
+    try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
+    except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
+    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, diff=a.diff))

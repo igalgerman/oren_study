@@ -10,3 +10,4 @@ Run the ONE command (same code path as the inspector):
 - Print its one line (tab name or cloud link) to the owner. No cap on count; the governor only warns.
 - Usage: `python3 tools/runner/owner_task.py usage [--day|--week]`.
 - Follow-up (#2881): `python3 tools/runner/owner_task.py follow-up <issue> --same-task '<text>'`, only to clarify the SAME task. New work, even a small add-on, gets its own issue (`start`). Piling new work on a running worker led to two builds of one change.
+- The owner says Codex ("run #n with Codex"): not this command; use `python3 tools/runner/codex_task.py` as in `docs/agents/codex.md` (#4087), and tell them the plan percent before and after.

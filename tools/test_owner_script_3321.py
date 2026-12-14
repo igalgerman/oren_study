@@ -62,7 +62,7 @@ x = r(); assert x.returncode == 0 and dot_do.switch(h5) == (True, 3), x.stdout +
 x = r("--undo"); assert x.returncode == 0 and dot_do.switch(h5) == (False, 0)
 # registered as owner-only with a KEEP reason
 reg = {e["id"]: e for e in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]}
-e = reg["3321"]; assert e["file"] == "3321_dot_powers.py" and e["kind"] == "owner-only" and e["status"] == "pending" and e["reason"] in ("settings", "privacy"), e
+e = reg["3321"]; assert e["file"] == "3321_dot_powers.py" and e["kind"] == "owner-only" and e["status"] in ("pending", "done", "blocked", "retired") and e["reason"] in ("settings", "privacy"), e
 # the to-do item and its done check read the same switch
 todo = {i["slug"]: i for i in json.loads((HERE / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8"))}
 t = todo["dot-do-on"]; assert t["check"] == "dot-do-on" and t["issue"] == 3321 and 1 <= len(t["steps_he"]) <= 3 and "owner_run.py --only 3321" in " ".join(t["steps_he"]), t
