@@ -103,11 +103,11 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     at('2031-01-01T09:00:00Z'); await f('/api/tts?t=' + T('תְּחִילַת הַחֹדֶשׁ') + '&r=0.9'); globalThis.Date = RD;
     ok('1 Jan 09:00 UTC is January (a new, empty month)', !!D1.db.prepare('SELECT v FROM meta WHERE k=?').get('ttsuse:2031-01')); }
 
-  // 8. a safety margin: the hard stop is below the free-tier maximum; TTS_CAP itself stays 250000 in this change
+  // 8. a safety margin: the hard stop is below the free-tier maximum; TTS_CAP itself is 950000 (#3915, owner 13 Dec: never higher without a new owner answer)
   { const FREE = +(/const TTS_FREE=(\d+)/.exec(SRC) || [])[1], MARGIN = +(/TTS_MARGIN=(\d+)/.exec(SRC) || [])[1];
     ok('free tier 1,000,000 characters and a margin of at least 1%', FREE === 1000000 && MARGIN >= 10000, FREE + ' ' + MARGIN);
     ok('TTS_CAP is below the free tier minus the margin', CAP > 0 && CAP <= FREE - MARGIN, String(CAP));
-    ok('TTS_CAP stays 250000 (the raise is a separate step, #3915)', CAP === 250000, String(CAP));
+    ok('TTS_CAP is 950000 (owner answer 13 Dec, #3915); never higher without a new owner answer', CAP === 950000, String(CAP));
     setUsed(0); const pj = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: [] }) })).json(); ok('pregen reports the cap and the month count', pj.cap === CAP && pj.used === 0, JSON.stringify(pj)); }
 
   globalThis.fetch = realFetch; L.finish('tts-cap', res);

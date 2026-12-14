@@ -398,7 +398,7 @@ async function evlog(req,env,u){const now=Date.now();
    #3870 the HARD BLOCK: the one place that calls Google is synth(); it first RESERVES the characters it will send (the length of the text
    actually sent) in ONE atomic statement on the D1 counter, and calls Google only if that succeeded. No counter = no call (fail closed).
    TTS_CAP is the cap the owner sets; TTS_STOP is what is enforced: never above the free tier (TTS_FREE) minus a safety margin. */
-const TTS_CAP=250000;const TTS_FREE=1000000,TTS_MARGIN=50000,TTS_STOP=Math.min(TTS_CAP,TTS_FREE-TTS_MARGIN);const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const VOICES=/^(he-IL-((Standard|Wavenet)-[A-D]|Chirp3-HD-[A-Za-z]+)|en-US-Chirp3-HD-[A-Za-z]+)$/;
+const TTS_CAP=950000;const TTS_FREE=1000000,TTS_MARGIN=50000,TTS_STOP=Math.min(TTS_CAP,TTS_FREE-TTS_MARGIN);const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const VOICES=/^(he-IL-((Standard|Wavenet)-[A-D]|Chirp3-HD-[A-Za-z]+)|en-US-Chirp3-HD-[A-Za-z]+)$/;
 async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
 async function tts(req,env,u){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(!env.GOOGLE_TTS_KEY)return new Response('{"ok":false,"why":"no key"}',{status:503,headers:JH});
  if(u.pathname==='/api/tts/status')return J({ok:true,ver:await ttsVer(env),d1:!!env.DB});/* the game adds &k=ver to its audio URLs: a bump = fresh audio everywhere */
