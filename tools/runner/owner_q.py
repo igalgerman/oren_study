@@ -47,7 +47,6 @@ CHAT_STATE = R.RUNS / "qwin_chat.json"                                          
 GATES_RE = re.compile(r"<!-- gates: ([#\d ,]+) -->")   # #630: the issues this question gates (any window)
 ARCH_REACT_RE = re.compile(r"<!-- archived-reaction:([^\s]+?)(?: at=(\S+))? -->")   # #912: written by archive() when the owner had reacted to the moved question
 ARCH_TITLE = "Questions for the owner (archive "
-OPT_RE = re.compile(r"^\s*[❯>›]?\s*(\d+[.)]\s+\S.*)$")
 
 # ---------- #977: several repos (console projects) ----------
 # One tool, one questions issue per repo. `in_repo(repo)` points every function below at that repo's questions issue, state file and cache;
@@ -111,11 +110,6 @@ def key_of(window, question, repo=None):
 TEST_PREFIX = "7e57"                                   # #905: a test question key ('test') starts with this; a test window is named test-...
 def is_test_window(window): return str(window or "").startswith("test-")
 def is_test_key(key): return str(key or "").startswith(TEST_PREFIX)
-
-def options_of(question, tail=""):
-    """Numbered menu lines on the screen (a permission menu), else none (a QUESTION: line carries its options itself)."""
-    if question: return []
-    return [m[1].strip() for m in map(OPT_RE.match, tail.splitlines()) if m][-6:]
 
 def issue_ref(window):
     m = re.match(r"(?:issue|review|intake|remote)-(\d+)", window or "") or re.match(r"#(\d+)$", window or "")

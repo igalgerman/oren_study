@@ -232,15 +232,6 @@
    "gate_reason": "never: a secret shown or sent"
   },
   {
-   "id": "2088",
-   "file": "2088_diag_key_secret.py",
-   "status": "done",
-   "kind": "owner-only",
-   "reason": "secret",
-   "secret": true,
-   "note": "old script (issue closed), registered as done"
-  },
-  {
    "id": "2596",
    "file": "2596_fast_local.py",
    "status": "pending",
@@ -387,11 +378,11 @@
   {
    "id": "3424",
    "file": "3424_console_subscribe_key.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "secret",
-   "secret": true,
-   "added": "2026-12-13T00:30:00Z"
+   "added": "2026-12-13T00:30:00Z",
+   "retired": "#3503: the owner said to skip this key (13 Dec); the console card is dropped"
   },
   {
    "id": "3586",
@@ -401,8 +392,8 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-12T03:00:00Z"
-   },
-   {
+  },
+  {
    "id": "3589",
    "file": "3589_console_answer_key.py",
    "status": "pending",
@@ -444,6 +435,32 @@
    "reason": "privacy",
    "needs": "3730",
    "added": "2026-12-12T19:00:00Z"
+  },
+  {
+   "id": "3321",
+   "file": "3321_dot_powers.py",
+   "status": "pending",
+   "done_check": "dot-do-on",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-13T19:00:00Z"
+  },
+  {
+   "id": "3503",
+   "file": "3503_console_watch_key.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-13T17:30:00Z"
+  },
+  {
+   "id": "3972",
+   "file": "3972_owner_scripts_rule.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-13T21:29:00Z"
   }
  ]
 }

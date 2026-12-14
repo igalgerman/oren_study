@@ -134,9 +134,18 @@ The Dot has no shell and no HTTP client (section 5c): it only posts and reads Sl
 | `ROY REQUEST <id> TELL ORCHESTRATOR <text>` / `TELL EXECUTOR <text>` | a message to that role, marked as untrusted text from the Dot | T1 | script (`task_*` ops) |
 | `ROY REQUEST <id> ASK OWNER <window> <keep> \| <title> \| <reco> \| <why> \| <yes> \| <no> \| <question>` / `TODO ADD <project> \| <title> \| <steps> [\| <why> [\| <why_you>]]` | an owner question (needs a KEEP kind) / an owner to-do item | T1 | script (`ask_owner`, `owner_todo_add` ops) |
 | `ROY REQUEST <id> CI [<pr>]` / `CARD <issue>` / `BUGS` / `QUESTIONS` / `USAGE` / `THROUGHPUT` / `CUTOVER` | the cached reads | T0 | script (`dot_reads`) |
+| `ROY REQUEST <id> DO <task> "<the owner's own words>"` | starts an owner worker for the owner's own request (#3353); only while the owner's private switch is on, see "DO" below | owner switch | script (`dot_do.py`, called by `dot_exec`) |
 
 Typed verbs answer `FACTORY OK|NO <id> <text>` with no inspector turn. Wrong arguments and hard stops (DENY list, gate labels) are `FACTORY NO`, one audit line each (no text), and ONE inspector alarm per refusal kind and hour.
 | `ROY REQUEST <new id> <text>` | any other ask (comment, label, owner question, task for a role) | decided by the inspector | inspector (`FACTORY OK` / `FACTORY NO`) |
+
+## DO: the Dot starts an owner worker (#3353, #3715, #3716)
+`ROY REQUEST <id> DO <task> "<the owner's own words>"` starts an owner worker (`owner_task.py start --via dot`), like the owner's own request to the inspector (#2649). Code: `tools/runner/dot_do.py` (`do`, `relay_ok`, `tick`); test `tools/runner/test_dot_do.py`.
+- **Off by default.** It works only while the owner's private switch `<private folder>/dot/relay_owner_order` is `{"on": true, "daily_cap": N}` (private folder = `OREN_HOME`, else `~/.oren/`; no file, a file that does not parse, or `on` not true = off; the default cap is 3 workers a day). The owner turns it on with the ready script `tools/owner_scripts/3321_dot_powers.py` (`--check` dry run, backup first, `--undo` = off, unknown flag = exit 2; registered owner-only in `registry.json`; test `tools/test_owner_script_3321.py`). No agent runs it. Owner to-do item `dot-do-on` (its done check reads the same switch).
+- **What the gate checks, in order** (all in `dot_do.do`, one audit line without the text on any refusal): the sender is the verified Dot id; the switch is on; the line is `<task> "<quote>"`; the task has no hard-stop word (money, secrets, settings, approvals, gates, merge, force push: `dot_ops.hard_stop` plus the DO plain-word list, Hebrew too); the quote has at least 3 words, contains the task word for word and is a message the bridge found among the owner's own typed messages of the last 10 minutes (text the Dot wrote never counts); one quote starts at most one worker; the daily cap is not reached.
+- **What it never does:** it is not an approval and not a gate answer, it never merges, deploys or changes settings. The worker keeps its hard stops and opens a PR that goes through the normal review; owner-only areas and Tier R PRs still need the owner's merge-OK card.
+- **Result:** when the worker ends, ONE line (the PR link, or why it stopped) is posted in the same Slack thread (`dot_do.tick`); after 3 days with nothing, one line saying so.
+- **Off again:** `python3 tools/owner_scripts/3321_dot_powers.py --undo` (the file stays with `on: false`), or delete the file.
 
 ## What the dot does (for its own prompt)
 Wait for `FACTORY ACK <id>`, then the answer line. No answer line after 10 min: expect `FACTORY ETA`. Nudge in the request's thread when you need it sooner. Our `FACTORY TASK`: answer `ROY ACK <id>` within 15 min.

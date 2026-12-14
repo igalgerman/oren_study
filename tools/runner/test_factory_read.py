@@ -4,7 +4,7 @@ in the worker suite (tools/console/tests/api.test.js, 'factory api #3445'); here
  (1) the D1 budget has an entry for the read and it covers the worst case of the route's own LIMITs, once a minute;
  (2) the key is only compared in the worker; no factory code reads, writes or names it (the owner script and the docs are not factory code);
  (3) the how-to note for Roy exists: the URL, the header, the filters, a harmless sample, what it never shows, how it is revoked;
- (4) the owner script that makes the key: registered, one owner to-do item with --check as its first step and a done check; it has --check, a backup, an undo and refuses unknown flags;
+ (4) the owner script that makes the key: registered, one owner to-do item whose first step is the ONE command (owner_run.py --only 3445, #3972) and a done check; it has --check, a backup, an undo and refuses unknown flags;
  (5) the pushed 'now' row carries what Roy asked for (lane and PR of every worker, allowed), and the journal push covers 48 h.
 Run: python3 tools/runner/test_factory_read.py"""
 import os, tempfile
@@ -34,7 +34,8 @@ assert "ck=u.origin+'/__factory-cache'" in route and "searchParams" not in route
 assert "FACTORY_READ_KEY" in route and "conAuth(req,env.FACTORY_READ_KEY)" in route
 for p in sorted(HERE.glob("*.py")):
     if p.name.startswith("test_"): continue
-    assert "FACTORY_READ_KEY" not in p.read_text(encoding="utf-8"), f"{p.name} handles the factory key"
+    src = p.read_text(encoding="utf-8").replace('"pages-secret:FACTORY_READ_KEY"', "")   # #3969: only the RETIRED name of the first card's done check (owner_todo.py), nothing handles the key
+    assert "FACTORY_READ_KEY" not in src, f"{p.name} handles the factory key"
 assert "'/api/console/factory'" not in SRC.replace(route, ""), "one route, named once"
 # nothing the route reads can carry a question text, an answer, the options, a merge detail, the steps of a to-do or a game table
 sel = " ".join(re.findall(r"SELECT [^\"']+", route))
@@ -45,11 +46,12 @@ assert not re.search(r"\b(INSERT|UPDATE|DELETE|REPLACE)\b", route), "the route w
 
 # ---- 3. the how-to note for Roy
 doc = (ROOT / "docs" / "agents" / "factory-read-api.md").read_text(encoding="utf-8")
-for must in ("/api/console/factory", "x-console-key", "FACTORY_READ_KEY", "hours=", "source=", "severity=", "issue=", "curl", "--revoke", "403", "never", "Roy"):
+for must in ("https://sw-factory.pages.dev/api/console/factory", "console-deploy", "x-console-key", "FACTORY_READ_KEY", "hours=", "source=", "severity=", "issue=", "curl", "--revoke", "403", "never", "Roy"):
     assert must in doc, f"the note for Roy lacks: {must}"
 # the note says exactly what is kept for the 48 h and what is only the newest (it must match journal_view.py)
 import journal_view as _JV
 assert f"newest {_JV.MAX_INCIDENT_EVENTS}" in doc and f"newest {_JV.MAX_WARN_EVENTS}" in doc and "work_failed" in doc and f"~{_JV.MAX_EVENTS}" in doc and "routine_from" in doc and "x-factory-cache" in doc, "the note states the kept events with the real numbers"
+assert set(re.findall(r"https://([\w.-]+)\.pages\.dev", doc)) == {"sw-factory"}, "#3969: the note names only the console's own site"
 assert "text_he" not in doc and not re.search(r"fk_[A-Za-z0-9_-]{20,}", doc), "the note holds no key"
 
 # ---- 4. the owner script and its to-do item
@@ -63,8 +65,10 @@ r = subprocess.run([sys.executable, str(script), "--nope"], capture_output=True,
 seed = json.loads((HERE / "owner_todo_seed.json").read_text(encoding="utf-8"))
 seed = seed["items"] if isinstance(seed, dict) and "items" in seed else seed
 t = [x for x in seed if x.get("issue") == 3445]
-assert len(t) == 1 and t[0]["check"] == "pages-secret:FACTORY_READ_KEY" and t[0]["kind"] == "step" and len(t[0]["steps_he"]) <= 3, t
-assert "--check" in t[0]["steps_he"][0] and "3445_factory_read_key.py" in t[0]["steps_he"][0] and "--revoke" in " ".join(t[0]["steps_he"]), "first step is the dry run, the undo is named"
+assert len(t) == 1 and t[0]["check"] == "factory-key-shown" and t[0]["slug"] == "factory-read-key-3969" and t[0]["kind"] == "step" and len(t[0]["steps_he"]) <= 3, t
+assert all(len(s) <= 200 for s in t[0]["steps_he"]) and "sw-factory.pages.dev" in " ".join(t[0]["steps_he"]), "the console refuses a longer step"
+assert "owner_run.py --only 3445" in t[0]["steps_he"][0] and "ולא בקובץ" in t[0]["steps_he"][1], "first step is the ONE command (#3972); Roy's key is not to be put in a file"
+assert not any(x in " ".join(t[0]["steps_he"]) for x in ("&&", "--check", "--revoke")), "PowerShell 5.1 rejects a double ampersand; the runner does the check itself; the one command takes no flag (the script prints the revoke line)"
 assert not re.search(r"fk_[A-Za-z0-9_-]{20,}", json.dumps(t, ensure_ascii=False)), "no key in the to-do item"
 
 # ---- 5. the pushed rows carry what Roy asked for

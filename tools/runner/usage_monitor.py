@@ -75,11 +75,6 @@ def run_fields(event, tokens=None):
     t = tokens or {}
     return {"role": role, **{k: int(t.get(k) or 0) for k in TOK_FIELDS}}
 
-def missing_token_lines(events):
-    """pure: run lines (RUN_ROLE events) without role or a numeric input/output/cache_read field -> the offending lines (the test fails on any)."""
-    return [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE
-            and not (e.get("role") and all(isinstance(e.get(k), int) for k in TOK_FIELDS))]
-
 def token_coverage(events, since=0):
     """pure (#2051): ONE line, how many run lines carry real numbers: 'Token coverage: 166 of 790 runs reported (21%); worker a/b, ...'."""
     runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since]

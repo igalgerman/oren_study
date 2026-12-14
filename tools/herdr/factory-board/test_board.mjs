@@ -115,6 +115,13 @@ t('3404: the strip: busy, no data, zero workers while work could start, idle; a 
   assert.equal(L({ ...full, topics: [] }).strip.url, null, 'no link when the console address is not known')
   const none = L({ ...full, history: null }).strip; assert.deepEqual(none.points, []); assert.ok(none.hover.includes('אין נתוני היסטוריה'))
 })
+t('3726: Needs you: a to-do step is a row too (text = its title, pill "עשה"); a step over 7 days says old; "one by one" opens the first row that has a link', () => {
+  const step = (text, old) => ({ text, en: '', window: '', url: '', title: '', merge: false, todo: true, old, since: now - (old ? 900000 : 3600) })
+  const l = L({ ...full, owner_q: 4, owner_qs: [step('לאשר את הדומיין', true), step('להכניס מפתח', false), full.owner_qs[0], full.owner_qs[1]] })
+  assert.deepEqual(l.needs.rows.map(x => [x.icon, x.text, x.pill.text]), [['work', 'לאשר את הדומיין (ישן)', 'עשה'], ['work', 'להכניס מפתח', 'עשה'], ['bell', 'להעלות את התקרה?', 'ענה'], ['play', 'אישור מיזוג ל-Fix the voice (#32)', 'אשר']])
+  assert.equal(l.needs.title, 'דורש אותך (4)'); assert.ok(l.needs.rows[0].hover.includes('צעד'), l.needs.rows[0].hover)
+  assert.deepEqual(l.needs.oneByOne, { text: 'אחד אחד', url: 'https://github.com/x/y/issues/1#c1' })
+})
 t('3404: Needs you: a row per open question with icon, one line and a pill; merge OK says Approve; the link "one by one"; more rows are counted', () => {
   const l = L(), r = l.needs.rows
   assert.deepEqual(r.map(x => [x.icon, x.text, x.pill.text, x.pill.tone]), [['bell', 'להעלות את התקרה?', 'ענה', 'need'], ['play', 'אישור מיזוג ל-Fix the voice (#32)', 'אשר', 'need'], ['bell', 'שאלה מחכה', 'ענה', 'need']])
@@ -207,6 +214,19 @@ t('3409: previous / next stay inside the list; every button opens the exact card
   assert.equal(d.url, CON + 'k1', 'the console card, not the GitHub comment'); assert.ok(!JSON.stringify(d).includes('issues/1#c1')); assert.ok(d.options.every(o => o.url === d.url), 'an option opens the card'); assert.equal(d.other.url, d.url); assert.equal(d.detailsLink.url, d.url)
   assert.ok(d.notice.includes('הקונסולה') && d.notice.includes('התשובה'), d.notice)
   const keys = JSON.stringify(Object.keys(d)); for (const bad of ['answer', 'command', 'token', 'key', 'run', 'received']) assert.ok(!keys.includes(bad), 'no ' + bad)
+})
+t('3726: a to-do step has no question dialog: no row dialog, asking for one gives none, previous / next skip it, the Needs you tile opens the first question', () => {
+  const step = (text, old) => ({ text, en: '', window: '', url: '', title: '', merge: false, todo: true, old, since: now - 3600 })
+  const B3 = { ...full, owner_q: 6, owner_qs: [step('להכניס מפתח', true), QD[0], step('לאשר דומיין', false), QD[1], step('צעד אחרון', false), QD[2]] }
+  const l = L(B3)
+  assert.deepEqual(l.needs.rows.map(r => r.dialog), [undefined, 'k1', undefined, 'k2', undefined], 'only a question row opens a dialog (the panel lists 5 rows)')
+  assert.equal(l.tiles.find(x => x.key === 'needs').dialog, 'k1', 'the tile opens the first question, not the first step')
+  for (const i of [0, 2, 4]) assert.equal(L(B3, { dialog: i }).dialog, null, 'a step is no dialog (place ' + i + ')')
+  const d1 = L(B3, { dialog: 'k1' }).dialog; assert.deepEqual([d1.prev, d1.next, d1.position], [null, 'k2', '1 מתוך 3'])
+  const d2 = L(B3, { dialog: 'k2' }).dialog; assert.deepEqual([d2.prev, d2.next, d2.position], ['k1', 5, '2 מתוך 3'])
+  const d3 = L(B3, { dialog: 5 }).dialog; assert.deepEqual([d3.prev, d3.next, d3.position], ['k2', null, '3 מתוך 3'])
+  const only = L({ ...full, owner_q: 2, owner_qs: [step('צעד', false), step('עוד צעד', false)] })
+  assert.equal(only.tiles.find(x => x.key === 'needs').dialog, undefined, 'only steps: nothing to open as a dialog'); assert.equal(L({ ...full, owner_q: 1, owner_qs: [step('צעד', false)] }, { dialog: 0 }).dialog, null)
 })
 t('3409: the dialog text is all Hebrew (no Latin letter except names from data)', () => {
   const bad = []
@@ -510,6 +530,28 @@ await (async () => {
     const bad = await mount({ board: '{not json' }); assert.ok(shown(bad.v).includes('עדיין אין נתוני לוח'))
   })
 })()
+t('3957: one row per sub-project at the end, an untagged row, a tap opens the list; unknown is said in words', () => {
+  const row = (key, name, o = {}) => ({ key, name, open: 0, working: 0, waits: 0, blocked: 0, done_24h: 0, done_7d: 0, goal: null, items: [], ...o })
+  const areas = { partial: true, since: now - 3 * 86400, rows: [row('dot', 'Dot ו-Slack', { open: 17, working: 1, waits: 2, blocked: 3, done_24h: 4, done_7d: 9, goal: [1, 6], items: [{ n: 7, title: 'Fix the voice', part: 'waits_for_you' }] }), row('none', 'בלי תגית', { open: 5 })] }
+  const l = L({ ...full, areas })
+  assert.deepEqual(l.areas.rows.map(r => r.name), ['Dot ו-Slack', 'בלי תגית'])
+  assert.equal(l.areas.rows[0].line, 'פתוחות 17, בעבודה 1, מחכות לך 2, חסומות 3. הסתיימו: 4 ביממה, 9 בשבוע')
+  assert.ok(l.areas.note.text.includes('חלקית'))
+  assert.ok(l.areas.rows.every(r => !r.open && r.hover))
+  const o = L({ ...full, areas }, { area: 'dot' }).areas.rows[0]
+  assert.equal(o.open, true); assert.equal(o.items[0].pill.text, 'מחכה לך'); assert.equal(o.more, 'ועוד 16'); assert.equal(o.goal, 'צעדי היעד: 1 מתוך 6')
+  assert.equal(L({ ...full, areas: null }).areas.note.text, 'אין נתוני פרויקטים')
+  // level 2: an open project row holds its sub-project rows (same counts, "no sub-project" included) and no list of its own; a sub row opens its issues
+  const subs = [row('a', 'להגיע אליך', { open: 2, working: 1, items: [{ n: 8, title: 'Voice link', part: 'working' }, { n: 9, title: 'x', part: null }] }), row('none', 'בלי תת-פרויקט', { open: 1 })]
+  const two = { ...areas, partial: false, rows: [{ ...areas.rows[0], subs }, areas.rows[1]] }
+  assert.deepEqual(L({ ...full, areas: two }).areas.rows[0].subs, [])
+  const p = L({ ...full, areas: two }, { area: 'dot' }).areas.rows[0]
+  assert.deepEqual(p.subs.map(r => [r.key, r.name, r.open]), [['dot/a', 'להגיע אליך', false], ['dot/none', 'בלי תת-פרויקט', false]])
+  assert.equal(p.items.length, 0); assert.equal(p.goal, 'צעדי היעד: 1 מתוך 6'); assert.ok(p.subs.every(r => r.hover && r.items.length === 0))
+  assert.equal(p.subs[0].line, 'פתוחות 2, בעבודה 1, מחכות לך 0, חסומות 0. הסתיימו: 0 ביממה, 0 בשבוע')
+  const q = L({ ...full, areas: two }, { area: 'dot', sub: 'dot/a' }).areas.rows[0].subs[0]
+  assert.equal(q.open, true); assert.deepEqual(q.items.map(i => i.pill && i.pill.text), ['בעבודה', null]); assert.equal(q.more, '')
+})
 t('board.py end to end on fixtures (no network)', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'board-'))
   const iso = s => new Date((now - s) * 1000).toISOString().slice(0, 19) + 'Z'

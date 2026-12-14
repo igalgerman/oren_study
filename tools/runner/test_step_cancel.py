@@ -72,7 +72,7 @@ free.set(); th.join(5)
 
 # 7. a loop over the limit is written to watchdog.log with the slow steps named (the live check reads one hour of watchdog.log)
 logs.clear(); W.alarm = lambda *a, **k: None
-W._times.clear(); W._times.update({"issues_stuck_tick": 120.0, "sos_tick": 30.0})
+W._times.clear(); W._main_times.clear(); W._times.update({"issues_stuck_tick": 120.0, "sos_tick": 30.0}); W._main_times["issues_stuck_tick"] = 120.0   # #3949: sos_tick is a tail step
 W.loop_alarm(150)
 assert any("loop took 150 s" in m and "issues_stuck_tick 120 s" in m for m in logs), logs
 logs.clear(); W.loop_alarm(60)

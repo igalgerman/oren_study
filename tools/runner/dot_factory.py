@@ -129,6 +129,12 @@ class FactoryTasks:
     def _ack_from_approval(self, key):
         a = self.acks.get(key)
         if a is not None and a.get("state") in ("sent", "no-ack"): a["state"] = "acked"; self.br.save()
+    def close_ack(self, key):
+        """#3518 a card that was answered, retired or closed: its open ack closes for good (no repost, no alarm); a queued DOT NO ACK line for it is dropped."""
+        a = self.acks.get(key); al = self.br.state.get("ack_alarm") or {}
+        al["ids"] = [i for i in al.get("ids", []) if i.split(" ")[-1] != key]
+        if a is None or a.get("state") not in ("sent", "no-ack"): return False
+        a["state"] = "closed"; self.br.save(); return True
     def _tick_acks(self):
         """#2032 quiet retry: repost after ACK_S, then 1 h, then 4 h (reposted counts them, max 3, never a burst); ONE alarm per item after the last wait;
         the alarm lines of one hour are one digest. A late ROY ACK/NACK is accepted in every state (_ack)."""
