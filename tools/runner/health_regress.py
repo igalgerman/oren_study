@@ -281,10 +281,12 @@ def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts
     def file(id, kind, m, cause=None, step=None, match=None):
         if id in NO_ISSUE: return
         if m.get("c") == "r" and id in acts: return             # the ladder acts on it
+        if kind == "drift" and m.get("c") == "g": return       # #4037: no filing or reopening for drift on a green metric
         if now - filed_ts.get(id, 0) < PER_METRIC_S or len(rg["issues"]) >= NEW_PER_DAY or filer is None: return
         express = m.get("c") == "r"
         lab = (H.SPECS.get(id) or {}).get("label", "")
         how, n = filer(id, f"Health regression: {id} {lab} ({kind})"[:100], _body(id, kind, m, cause, step, match), express)
+        if how == "wait": return                               # #4037: a closed issue inside its metric window: not filed, the next hour looks again
         filed_ts[id] = int(now); out["filed"].append(id)
         if how in ("created", "reopened"): rg["issues"].append(int(now))
     for id, direction in dirs.items():

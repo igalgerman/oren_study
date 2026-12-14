@@ -1,6 +1,6 @@
 """#1223 System health build 2 (H5-H8 of docs/design/1068-system-health.md): red alarm + dead-man, healing ladder, the missing A actions,
 the 'system OK' card and the daily line. Fake clock, fake gh, fake alarm, fake HTTP. Run: python3 tools/runner/test_health_act.py"""
-import json, os, re, tempfile
+import json, os, re, tempfile, time
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
 from pathlib import Path
@@ -130,6 +130,22 @@ assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r") ==
 assert any(m == "PATCH" and p.endswith("/issues/5") for m, p, f in rest) and any(p.endswith("/issues/5/comments") for m, p, f in rest)
 fake_gh.items = [{"number": 5, "title": "Health: F2 start to PR", "state": "open"}]; rest.clear()
 assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r") == ("commented", 5)
+# #4037: a closed issue is reopened only after the metric's OWN window has passed since it closed (F2 = 24 h, Q5 = 7 days, no window in the label = 1 h)
+assert A.window_s("F2") == 24 * 3600 and A.window_s("Q5") == 7 * 24 * 3600 and A.window_s("T1") == 6 * 3600 and A.window_s("F1") == 3600 and A.window_s("nope") == 3600
+iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+NOW_ = int(time.time())
+fake_gh.items = [{"number": 5, "title": "Health: F2 start to PR", "state": "closed", "closed_at": iso(NOW_ - 3 * 3600)}]; rest.clear()
+assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r", now=NOW_) == ("wait", 5), "closed 3 h ago, window 24 h: wait"
+assert not any(m == "PATCH" or m == "POST" for m, p, f in rest), rest
+fake_gh.items = [{"number": 5, "title": "Health: F2 start to PR", "state": "closed", "closed_at": iso(NOW_ - 25 * 3600)}]; rest.clear()
+assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r", now=NOW_) == ("reopened", 5), "past the window: reopened as before"
+# the ladder keeps a waiting filing in its own quiet stage and tries again next tick (no alarm, no `filed`)
+waiting = lambda id, t, b: ("wait", 5)
+stw = {}; A.ladder(stw, ms_(I4=("r", 94)), T0, {}, waiting, env={"now": T0}, log=lambda *a: None, sleep=lambda s: None)
+assert stw["ladder"]["I4"]["stage"] == "waiting" and stw["issues_new"] == [], stw
+al = []; A.alarm_reds(stw, ms_(I4=("r", 94)), T0, lambda *a: al.append(a)); assert al == [], "waiting is quiet"
+A.ladder(stw, ms_(I4=("r", 94)), T0 + 60, {}, lambda id, t, b: ("reopened", 5), env={"now": T0 + 60}, log=lambda *a: None, sleep=lambda s: None)
+assert stw["ladder"]["I4"]["stage"] == "filed" and stw["ladder"]["I4"]["issue"] == 5, stw
 # #1995: a failed filing logs the exact reason (never the bare 'could not be filed'), retries once after a delay, never files twice
 attempts = []; slept = []
 def flaky(path, method="GET", fields=None):

@@ -2357,13 +2357,14 @@ ACCEPT = (PROOF_LINE + "Build exactly the issue's `## Acceptance` list (every po
           "(7, #2026) show the fix on the real value of the reported failure (the real size, limit, config or production state from the issue), not an assumed or pinned one; "
           "(8, #2026) a rule or behaviour you change: grep the repo for every other place that states or uses it (sibling callers, docs/agents, FLOW.md, role .md files) and update them in the same PR, and write a test line for each; "
           "(9, #2026) just before the push run `git fetch origin main && git merge --no-edit origin/main` (then `python3 build_talents.py` in oren2/ if the game changed), so the PR does not conflict with main. "
-          "(10, #2026) the PR body has the exact line `Fixes <repo from projects.toml>#<this issue>` (also a stacked PR: its own issue, never only the base PR's), and `Fixes` only for an issue the PR fully closes, otherwise `Refs`; after the PR is open and CI has run, read `gh api repos/<repo>/pulls/<PR> --jq .mergeable_state`: if it says dirty (conflict), merge origin/main again, rebuild and push before RESULT: DONE. "
+          "(10, #2026) the PR body has the exact line `Fixes <repo from projects.toml>#<this issue>` (also a stacked PR: its own issue, never only the base PR's), and `Fixes` only for an issue the PR fully closes, otherwise `Refs`: when an Acceptance point needs a live or owner step (a live read, an owner key step, a phone or real-card proof) or the issue is `main-red`, the body says `Refs #<issue>`, never Fixes/Closes/Resolves (the pre-check sends it back, #4037); after the PR is open and CI has run, read `gh api repos/<repo>/pulls/<PR> --jq .mergeable_state`: if it says dirty (conflict), merge origin/main again, rebuild and push before RESULT: DONE. "
           "(11, #2026) you shorten, trim or rewrite an existing text, rule or script output: diff old against new and list every clause that vanished; keep each rule clause (who decides, the exception, the limit) and pay for room with examples only, then assert the key words in the test; "
           "(12, #2026) an Acceptance sentence with two halves ('X does not count, and Y stays') needs a test for both halves, one for the case that must pass too; a filter or parser reads only the known lines of the real output, never a number or word found anywhere in it. "
           "(13, #2026) new code must be called by the real path (watchdog tick, runner step, route), not only by its own unit test: name the caller in the PR body, and no comment may name code that does not exist; a behaviour you remove or change on purpose: rewrite or delete the old test that checked it; "
           "(14, #2026) re-read the issue comments right before the push and again once the PR is open: a comment posted after you started can replace Acceptance points. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
-          "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
+          "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check. "
+          "An issue that was already reopened once (#4037) closes again only with such a `CAUSES:` line posted after the reopen, naming every path to the symptom.")
 
 LIVE_RE = re.compile(r"^\s*LIVE:\s*(?!(?i:not checked))\S", re.M)     # #1343: 'LIVE: not checked' is no proof
 CAUSES_RE = re.compile(r"^\s*CAUSES:\s*(?!(?i:not listed))\S", re.M)     # #1626: the worker's cause list for an owner-reported bug
@@ -2373,6 +2374,39 @@ LIVE_EXEMPT = {"docs", "tooling"}     # #744: docs and tooling issues close with
 def has_live_line(comments):
     """#744 (pure): True when one comment has a line `LIVE: <what was seen on production, with the date>`."""
     return any(LIVE_RE.search(c or "") for c in comments)
+
+SMOKE_LINE = re.compile(r"^\s*LIVE:\s*production smoke ok", re.I)     # #4037: the runner's own game-site smoke line
+
+def has_own_live_line(comments):
+    """#4037 (pure): True when one comment has a `LIVE:` line that is NOT the game-site smoke line (a line measuring the issue's own Acceptance point)."""
+    return any(LIVE_RE.match(l) and not SMOKE_LINE.match(l) for c in comments for l in (c or "").splitlines())
+
+def merged_is_game(n):
+    """#4037: True when issue n's merged PR changed a game-project file (projects.toml paths); the smoke of the game site proves only those.
+    Unknown (no PR found, unreadable) = True: the old rule."""
+    try:
+        import projects
+        p = remote.find_pr(n, run=run, state="merged", fields="number,files")
+        paths = [f.get("path") or "" for f in (p or {}).get("files") or [] if isinstance(f, dict)]
+        if not paths: return True
+        return any(projects.get(projects.project_for_path(x, warn=lambda m: None)[0]).get("kind") == "game" for x in paths)
+    except Exception: return True
+
+def reopened_at(n):
+    """#4037: the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
+    a merge close (no LIVE line yet) is not one. Unreadable = ''."""
+    try:
+        rc, out = gh("api", f"repos/{REPO}/issues/{n}/events?per_page=100")
+        if rc: return ""
+        closed, last = None, ""
+        for e in sorted(json.loads(out), key=lambda e: e.get("created_at") or ""):
+            t = e.get("created_at") or ""
+            if e.get("event") == "closed": closed = t
+            elif e.get("event") == "reopened" and closed and (iso_ts(t) - iso_ts(closed)) >= 3600: last = t
+        return last
+    except Exception: return ""
+
+def iso_ts(t): return datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
 def has_causes_line(comments):
     """#1626 (pure): True when one comment has a line `CAUSES: <all the causes the worker found>`."""
@@ -2428,17 +2462,27 @@ def finish_issue(n, text, live=None):
     with a True proof the LIVE line is posted as a comment (closing a closed issue does nothing).
     Returns True when closed."""
     rc, out = gh("issue", "view", str(n), "--json", "labels,comments,state")
-    try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; comments = [c.get("body", "") for c in trust.only(d.get("comments", []))]
+    try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; cs = trust.only(d.get("comments", [])); comments = [c.get("body", "") for c in cs]
     except (ValueError, KeyError, TypeError): return False
     closed = str(d.get("state", "")).upper() == "CLOSED"   # #3134 with deploy_in_ci the issue closes at merge (`Fixes`), before the Actions deploy result: intended; reopen if a problem shows up
-    if OWNER_REPORTED in labels and not has_causes_line(comments):      # #1626: one cause fixed is not the bug fixed (#1594 -> #1601)
+    if "main-red" in labels: return False                  # #4037: only main_red.py closes it, when main is green
+    again = reopened_at(n)                                 # #4037: reopened once = closes again only with a fresh CAUSES line
+    if (OWNER_REPORTED in labels or again) and not has_causes_line([c.get("body", "") for c in cs if not again or (c.get("createdAt") or "") > again]):      # #1626: one cause fixed is not the bug fixed (#1594 -> #1601)
         if closed: gh("issue", "reopen", str(n))
-        gh("issue", "comment", str(n), "--body", "The issue stays open: an owner-reported bug closes only with ALL causes listed and the live check of the reported symptom. "
+        gh("issue", "comment", str(n), "--body", ("The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. " if again else
+           "The issue stays open: an owner-reported bug closes only with ALL causes listed and the live check of the reported symptom. ") +
            "Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`.")
         set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
         return False
-    if labels & LIVE_EXEMPT or has_live_line(comments):
+    game = bool(labels & LIVE_EXEMPT) or merged_is_game(n)
+    if labels & LIVE_EXEMPT or (has_live_line(comments) if game else has_own_live_line(comments)):
         return True if closed else gh("issue", "close", str(n), "--comment", text)[0] == 0
+    if not game:      # #4037: the game site smoke does not measure this issue: it stays open, no model start, until a line measuring its own point is posted
+        if closed: gh("issue", "reopen", str(n))
+        gh("issue", "comment", str(n), "--body", "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.")
+        set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
+        tell_orchestrator(f"#{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
+        return False
     if live is None or live[0] is not True:      # #1343: no proof -> a closed game issue is reopened before the comment + labels
         if closed: gh("issue", "reopen", str(n))
         if live is None: return False
@@ -3770,7 +3814,7 @@ def precheck_text(n, pr, log=None):
                 try: gh("pr", "comment", str(pr), "--body", f"Flaky check quarantined (#3676): {', '.join(res['flaky'])} failed, then passed on a rerun of the same head. No fix round; health counts it (Q6).", log=log)
                 except Exception as e: log_to(log, f"[runner] #3676 #{pr}: quarantine comment not posted: {e!r}")
                 d = precheck.without_failed(d, res["flaky"])
-        text = precheck.run(d, n, CFG)
+        text = precheck.run(d, n, CFG, precheck.issue_info(n, lambda cmd: gh(*cmd[1:], log=log)))      # #4037: the issue's labels and Acceptance decide Fixes vs Refs
         if text:
             log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
             try: gh("pr", "comment", str(pr), "--body", redact(scrub.scrub(text)), log=log)      # #2771: the points are also on the PR (the worker and a resume read them there)

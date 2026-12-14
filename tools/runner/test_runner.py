@@ -1998,7 +1998,8 @@ _n = __import__("time").time(); _gv = {"stop": True, "at": _n - 60}
 assert r.gov_is_stop(_gv, _n) and not r.gov_is_stop({**_gv, "reset": _n - 1}, _n) and not r.gov_is_stop({**_gv, "at": _n - 1000}, _n) and not r.gov_is_stop({**_gv, "stop": False}, _n)
 import canary as _cn
 assert _cn.gov_stop.__code__.co_names.count("gov_is_stop") == 1
-_saved = {k: getattr(r, k) for k in ("gh", "tell_orchestrator")}
+_saved = {k: getattr(r, k) for k in ("gh", "tell_orchestrator", "merged_is_game", "reopened_at")}
+r.merged_is_game = lambda n: True; r.reopened_at = lambda n: ""      # #4037: the older checks below are game issues, never reopened
 try:                                                                                   # the DONE step with a fake gh: always closes
     _calls = []
     def _lab(names, comments=(), state="OPEN"):
@@ -2062,6 +2063,48 @@ try:                                                                            
     r.gh = _lab(["tooling", "owner-reported"]); assert r.finish_issue(7, "Merged.", live=(None, "x")) is False                               # exempt from LIVE, not from the cause list
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True                                              # other issues: unchanged
     assert "CAUSES:" in r.ACCEPT and "owner-reported" in r.ACCEPT and "CAUSES:" in r.REVIEW_REPORT                                           # worker and reviewer instructions say it
+    # #4037: the game site smoke line is no LIVE proof for a non-game issue; a reopened issue closes again only with a fresh CAUSES line; main-red is closed by main_red.py
+    _mg, _ra = _saved["merged_is_game"], _saved["reopened_at"]
+    try:
+        r.merged_is_game = lambda n: False; r.reopened_at = lambda n: ""; _told4037 = []; r.tell_orchestrator = _told4037.append
+        r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: production smoke ok on https://x (2026-12-14): page loads")) is False   # non-game: the smoke is not its proof
+        assert not any(a[:2] == ("issue", "close") for a in _calls) and not any("--add-label ready-for-agent" in " ".join(map(str, a)) for a in _calls) and _told4037, (_calls, _told4037)   # open, no new model start, one alarm
+        r.gh = _lab(["pack"], ["LIVE: production smoke ok on https://x (2026-12-14): page loads"], state="CLOSED"); assert r.finish_issue(7, "Merged.") is False
+        assert any(a[:3] == ("issue", "reopen", "7") for a in _calls), _calls              # closed at merge by `Fixes`: reopened
+        r.gh = _lab(["pack"], ["x\nLIVE: health card shows the new line, read 2026-12-14"]); assert r.finish_issue(7, "Merged.") is True and closes(), _calls   # its own point measured
+        r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(None, "x")) is False and not any("--add-label ready-for-agent" in " ".join(map(str, a)) for a in _calls)
+        r.gh = _lab(["pack", "tooling"]); assert r.finish_issue(7, "Merged.") is True and closes(), _calls          # docs/tooling stay exempt
+        r.merged_is_game = lambda n: True; r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: production smoke ok on https://x")) is True   # game issue: unchanged
+        r.gh = _lab(["pack", "main-red"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False and not any(a[:2] == ("issue", "close") for a in _calls), _calls
+        # reopened once: closes again only with a CAUSES line posted AFTER the reopen
+        def _lab_c(names, comments):
+            _calls.clear()
+            def g(*a, **k):
+                _calls.append(a)
+                if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in names], "state": "OPEN", "comments": [{"body": b, "createdAt": t} for b, t in comments]})
+                return 0, ""
+            return g
+        r.reopened_at = lambda n: "2026-12-10T10:00:00Z"
+        r.gh = _lab_c(["pack"], [("CAUSES: 1 (old)", "2026-12-09T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False and not any(a[:2] == ("issue", "close") for a in _calls), _calls
+        assert any("every path" in " ".join(map(str, a)) for a in _calls if a[:2] == ("issue", "comment")), _calls
+        r.gh = _lab_c(["pack"], [("CAUSES: 2 (a; b)", "2026-12-11T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True, _calls
+        r.reopened_at = lambda n: ""; r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True       # never reopened: no CAUSES needed
+        # reopened_at: a reopen counts only when the issue stayed closed for an hour (the runner's own reopen right after the merge is not one)
+        def _ev(evs): return lambda *a, **k: (0, json.dumps([{"event": e, "created_at": t} for e, t in evs]))
+        r.reopened_at = _ra
+        r.gh = _ev([("closed", "2026-12-10T08:00:00Z"), ("reopened", "2026-12-10T08:05:00Z")]); assert r.reopened_at(7) == ""
+        r.gh = _ev([("closed", "2026-12-10T08:00:00Z"), ("reopened", "2026-12-10T10:00:00Z"), ("closed", "2026-12-10T11:00:00Z")]); assert r.reopened_at(7) == "2026-12-10T10:00:00Z"
+        r.gh = lambda *a, **k: (1, "boom"); assert r.reopened_at(7) == "" ; r.gh = lambda *a, **k: (0, "not json"); assert r.reopened_at(7) == ""
+        # merged_is_game: any merged-PR file under the game project's paths
+        r.merged_is_game = _mg
+        _find = r.remote.find_pr
+        try:
+            r.remote.find_pr = lambda *a, **k: {"number": 5, "files": [{"path": "tools/runner/x.py"}, {"path": "docs/a.md"}]}; assert r.merged_is_game(7) is False
+            r.remote.find_pr = lambda *a, **k: {"number": 5, "files": [{"path": "tools/x.py"}, {"path": "oren2/talents.js"}]}; assert r.merged_is_game(7) is True
+            r.remote.find_pr = lambda *a, **k: None; assert r.merged_is_game(7) is True       # unknown: the old rule (smoke counts)
+        finally: r.remote.find_pr = _find
+    finally: r.merged_is_game, r.reopened_at = lambda n: True, lambda n: ""
+    assert "CAUSES:" in r.ACCEPT and "reopened" in r.ACCEPT and "Refs" in r.ACCEPT and "main-red" in r.ACCEPT                    # worker prompt: CAUSES after a reopen, Refs for a live/owner step or main-red
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 _src = open(r.__file__, encoding="utf-8").read()
