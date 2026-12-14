@@ -11,6 +11,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   drop-key-stored (#2420: the marker file in the private folder exists)
   fam-switch-on (#2785: the marker file fam_switch_on in the private folder exists)
   factory-key-shown (#3969: the marker file 3445_factory_read_key.py writes after it showed Roy's key, removed by --revoke)
+  dot-do-on (#3321: the private switch dot/relay_owner_order of the Dot DO route is on; read through dot_do.switch)
   console-login (#3732: the console's own site answers its sign-in start with a redirect to Google = the Google login is set up; asked with no key, no login)
   console-own-site (#3730: console.json points to the console's own site AND >= 1 phone has notifications on there; a count, never a key)
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
@@ -210,6 +211,9 @@ def run_check(check, repo, ctx):
             return (Path(__import__("playlog").HOME) / "fam_switch_on").is_file()
         if name == "factory-key-shown":  # #3969: 3445_factory_read_key.py writes this marker only after it showed the key (the secret itself is there since #3730)
             return (Path(__import__("playlog").HOME) / "factory_key_shown").is_file()
+        if name == "dot-do-on":  # #3321: the Dot DO switch in the private folder is on (read by dot_do.switch; unreadable or anything unexpected = off; no value is shown)
+            import dot_do
+            return dot_do.switch()[0]
         if name == "cf-read-token":  # #2635: the file the owner script saves holds something that looks like a token (the value is never read out)
             import re as _re
             try: v = (Path(__import__("playlog").HOME) / "cf_read.token").read_text(encoding="utf-8").strip()

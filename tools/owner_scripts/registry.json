@@ -437,6 +437,14 @@
    "added": "2026-12-12T19:00:00Z"
   },
   {
+   "id": "3321",
+   "file": "3321_dot_powers.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-13T19:00:00Z"
+  },
+  {
    "id": "3503",
    "file": "3503_console_watch_key.py",
    "status": "pending",

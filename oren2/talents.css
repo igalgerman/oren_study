@@ -599,6 +599,9 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 [data-state=na]{opacity:.55;animation:fshake .3s}
 @keyframes fshake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .rskill{margin:6px 0;font-size:20px}
+/* #3198 typing workshop: the broken kite; a piece is grey and faint until a right key mends it */
+.wshop{display:flex;justify-content:center;height:min(26vh,200px)}.wkite{height:100%}
+.wpart{opacity:.18;filter:grayscale(1);stroke:#23303b;stroke-width:3;stroke-linejoin:round;transition:opacity .3s,filter .3s}.wpart.fixed{opacity:1;filter:none}
 
 /* #3391 a short desktop window (fitNow in core.html adds html.fitshort): the world path shows only the section the kid is in; the other worlds and the rest of the path are one window-size away (full screen) */
 html.fitshort .wtrail:has(.pnode.cur) .wsec:not(:has(.pnode.cur)){display:none}
