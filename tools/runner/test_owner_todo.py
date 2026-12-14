@@ -149,7 +149,7 @@ try:
     (_dh / "dot" / "relay_owner_order").write_text("junk"); assert T.run_check("dot-do-on", "o/a", ctx()) is False
 finally:
     os.environ.pop("OREN_HOME", None) if _old_oh is None else os.environ.__setitem__("OREN_HOME", _old_oh)
-_i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "3321_dot_powers.py" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
+_i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open
