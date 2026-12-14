@@ -494,7 +494,7 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-14T20:00:00Z",
-   "note": "done: its line reached main by PR #4142; its own --check says already done (found by the #4162 fix round)"
+   "note": "done: its rule is already in CLAUDE.md (#4142); its own check says already done"
   }
  ]
 }

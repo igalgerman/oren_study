@@ -289,6 +289,7 @@ OTHER["conflict_skips.json"] = "#3808: {pr key: why it got no resolve run}, rewr
 OTHER["gh_cache_error.json"] = "#3643: {at, text} of the last gh cache refresh error, read with a default; a missing or bad file means no error text in the stale alarm"
 OTHER["codex.json"] = "#4087: the Codex user's settings, written by the owner's setup command and read with .get; missing or incomplete = refused, nothing starts"
 OTHER["codex.lock"] = "#4087: a lock file (one Codex start at a time), no content to read"
+OTHER["auto.lock"] = "#4156: a lock file (one automatic Codex fix pass at a time, older than 70 min = stale), no content to read"
 OTHER["result.json"] = "#4087: the record of one Codex run, written once in its own folder and never read back"
 OTHER["spam_seen.json"] = "#4162: {hash of agent+text: epoch it was last sent}, read with a default; a missing or bad file means the next repeat is delivered (fail open)"
 OTHER["spam_dropped.jsonl"] = "#4162: append-only log of dropped messages; readers skip a bad line; a missing file means nothing was dropped"
