@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""#3742 (#4087) Codex runs as a separate, non-admin Windows user: the launcher. Nobody types a password: the owner's setup script (private,
+not in this repo) stored it in the owner's credential store; CredReadW reads it, CreateProcessWithLogonW starts the program with it and a
+NULL environment block (nothing of the factory, no token, is inherited). The password is in no argument, file, log or error text.
+Usage: python3 tools/runner/codex_launch.py login | check      (run: tools/runner/codex_task.py)
+  login  device-code login as the Codex user (the owner finishes it in the browser; no plan usage, not a Codex run)
+  check  PASS or FAIL only: the process runs as that user, its login works, the private folders are closed to it, its sandbox writes
+         in its work folder. Which check failed is in <private home>/codex_check.log. No model call, no plan usage.
+Settings: <private home>/codex.json (never in the repo): {user, credential, codex (full path of codex.exe), work (folder), sandbox,
+  deny [folders and files the Codex user must not read], disable [extra Codex feature switches]}. Missing or incomplete = refused.
+Every Windows call goes through System; the tests replace it. One run at a time (a lock file that the OS frees when the process ends)."""
+import argparse, contextlib, json, os, re, subprocess, sys, threading, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import scrub
+
+SETTINGS, LOCK, CHECK_LOG = "codex.json", "codex.lock", "codex_check.log"
+NEED = ("user", "credential", "codex", "work", "sandbox", "deny")
+CMD_MAX = 1024                       # the limit of CreateProcessWithLogonW's command line
+SANDBOX = "unelevated"               # "elevated" runs commands as machine-wide accounts that reach the owner's folders (#3742)
+# always off (#3709 step 1: account connectors, plugins, browser, computer use load even without the user config); settings only add
+OFF = ("apps", "plugins", "remote_plugin", "plugin_sharing", "browser_use", "browser_use_external", "computer_use", "in_app_browser",
+       "skill_mcp_dependency_install", "tool_suggest", "hooks", "image_generation", "multi_agent")
+LOGIN_S, CHECK_S = 900, 120
+
+class Refused(Exception): pass
+
+def load_settings(path=None):
+    p = Path(path or os.environ.get("CODEX_SETTINGS") or scrub.HOME / SETTINGS)
+    try: d = json.loads(p.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError): raise Refused("the Codex settings file is missing or unreadable (run the owner setup first)")
+    missing = [k for k in NEED if not (isinstance(d, dict) and d.get(k))]
+    if missing: raise Refused("the Codex settings are incomplete: " + ", ".join(missing))
+    if d["sandbox"] != SANDBOX: raise Refused(f"the Codex settings ask for another sandbox than {SANDBOX}: refused")
+    if not all(os.path.isabs(str(d[k])) for k in ("codex", "work")): raise Refused("codex and work in the settings must be full paths")
+    extra = d.get("disable") or []
+    if not (isinstance(d["deny"], list) and isinstance(extra, list) and all(re.fullmatch(r"[a-z0-9_]+", str(x)) for x in extra)):
+        raise Refused("deny and disable in the settings must be lists")
+    return d
+
+def off_features(cfg):
+    return list(OFF) + [x for x in cfg.get("disable") or [] if x not in OFF]
+
+def system32(name):
+    return str(Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / name)
+
+def inside(path, root):
+    p, r = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(root))
+    return p == r or p.startswith(r.rstrip("\\/") + os.sep)
+
+def cmd_line(command):
+    """A raw cmd.exe line: /s strips exactly the outer quotes, so %VAR% expands in the Codex user's own environment."""
+    return f'"{system32("cmd.exe")}" /d /s /c "{command}"'
+
+def launch(cfg, system, line, app, cwd=None, stdin="", timeout=600, echo=None):
+    """Run `app` with command line `line` as the Codex user -> (rc, out text, err text, timed_out). Refuses before any call."""
+    if len(line) > CMD_MAX: raise Refused(f"the command line is {len(line)} characters (limit {CMD_MAX})")
+    cwd = str(cwd or cfg["work"])
+    if not inside(cwd, cfg["work"]): raise Refused("the working folder is not under the Codex work folder")
+    cred = system.credential(cfg["credential"])
+    if not cred: raise Refused("no stored credential for the Codex user (run the owner setup first)")
+    user, password = cred
+    if str(user).lower() != str(cfg["user"]).lower(): raise Refused("the stored credential is for another user than the settings name")
+    rc, out, err, late = system.run_as(user, password, line, app, cwd, (stdin or "").encode("utf-8"), timeout, echo)
+    return rc, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), late
+
+@contextlib.contextmanager
+def one_at_a_time(system, path=None):
+    h = system.lock(Path(path or scrub.HOME / LOCK))
+    if h is None: raise Refused("another Codex run is going: one at a time")
+    try: yield
+    finally: system.unlock(h)
+
+def login(cfg, system, say=print):
+    """Device-code login as the Codex user: its lines (address and code) are shown to the owner, nothing is kept."""
+    argv = [cfg["codex"], "login", "--device-auth"]
+    rc, _, _, late = launch(cfg, system, subprocess.list2cmdline(argv), cfg["codex"], timeout=LOGIN_S, echo=say)
+    return 1 if late else rc
+
+def checks(cfg, system):
+    """-> [(name, ok, detail)]. Detail never holds a secret: exit codes, the user name and Codex's own messages."""
+    out, work = [], Path(cfg["work"])
+    def go(name, line, app, ok, timeout=CHECK_S):
+        rc, so, se, late = launch(cfg, system, line, app, timeout=timeout)
+        out.append((name, bool(not late and ok(rc, so)), f"rc={rc} late={late} {(se or so).strip()[-300:]}"))
+    go("runs as the Codex user", cmd_line("whoami"), system32("cmd.exe"),
+       lambda rc, so: rc == 0 and so.strip().lower().rsplit("\\", 1)[-1] == str(cfg["user"]).lower())
+    argv = [cfg["codex"], "login", "status"]
+    go("codex login", subprocess.list2cmdline(argv), cfg["codex"], lambda rc, so: rc == 0)
+    for i, p in enumerate(cfg["deny"]):
+        if not system.exists(p):
+            out.append((f"closed {i + 1}", False, f"{p}: not found, so nothing was proven")); continue
+        go(f"closed {i + 1}", cmd_line(f'{"dir" if system.is_dir(p) else "type"} "{p}" >nul 2>&1'), system32("cmd.exe"), lambda rc, so: rc != 0)
+        out[-1] = (out[-1][0], out[-1][1], f"{p}: {out[-1][2]}")
+    probe = work / "ws" / "probe.txt"
+    system.remove(probe)
+    argv = [cfg["codex"], "sandbox", "-c", f"windows.sandbox={SANDBOX}", "-c", "sandbox_mode=workspace-write", "--",
+            system32("cmd.exe"), "/d", "/c", "echo ok>probe.txt"]
+    rc, so, se, late = launch(cfg, system, subprocess.list2cmdline(argv), cfg["codex"], cwd=work / "ws", timeout=CHECK_S)
+    out.append(("sandbox writes in its folder", bool(not late and system.exists(probe)), f"rc={rc} late={late} {(se or so).strip()[-300:]}"))
+    system.remove(probe)
+    return out
+
+# ---------------------------------------------------------------- the real Windows
+class System:
+    """Everything that touches the machine. The tests replace this whole class."""
+    def exists(self, p): return os.path.lexists(p)
+    def is_dir(self, p): return os.path.isdir(p)
+    def is_link(self, p):
+        st = os.lstat(p)      # a symlink, or any Windows reparse point (junction)
+        return os.path.islink(p) or bool(getattr(st, "st_file_attributes", 0) & 0x400)
+    def remove(self, p):
+        with contextlib.suppress(OSError): os.remove(p)
+
+    def lock(self, path):
+        """-> a handle, or None when another process holds it. The OS frees it when the process ends: no stale lock."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        f = open(path, "a+")
+        try:
+            if os.name == "nt":
+                import msvcrt; f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl; fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close(); return None
+        return f
+
+    def unlock(self, f): f.close()
+
+    def credential(self, target):
+        """-> (user, password) from the owner's credential store, or None."""
+        import ctypes
+        from ctypes import wintypes as W
+        class Cred(ctypes.Structure):
+            _fields_ = [("Flags", W.DWORD), ("Type", W.DWORD), ("TargetName", W.LPWSTR), ("Comment", W.LPWSTR),
+                        ("LastWritten", W.FILETIME), ("CredentialBlobSize", W.DWORD), ("CredentialBlob", ctypes.c_void_p),
+                        ("Persist", W.DWORD), ("AttributeCount", W.DWORD), ("Attributes", ctypes.c_void_p),
+                        ("TargetAlias", W.LPWSTR), ("UserName", W.LPWSTR)]
+        adv = ctypes.WinDLL("advapi32", use_last_error=True)
+        adv.CredReadW.argtypes = [W.LPCWSTR, W.DWORD, W.DWORD, ctypes.POINTER(ctypes.POINTER(Cred))]
+        adv.CredFree.argtypes, adv.CredFree.restype = [ctypes.c_void_p], None
+        found = ctypes.POINTER(Cred)()
+        if not adv.CredReadW(target, 1, 0, ctypes.byref(found)): return None      # 1 = generic credential
+        try:
+            c = found.contents
+            return c.UserName, ctypes.string_at(c.CredentialBlob, c.CredentialBlobSize).decode("utf-16-le")
+        finally: adv.CredFree(found)
+
+    def create(self, k32, user, password, line, app, cwd, si, pi):
+        """CreateProcessWithLogonW, suspended (it joins the job first). NULL environment block."""
+        import ctypes
+        from ctypes import wintypes as W
+        adv = ctypes.WinDLL("advapi32", use_last_error=True)
+        f = adv.CreateProcessWithLogonW
+        f.argtypes = [W.LPCWSTR, W.LPCWSTR, W.LPCWSTR, W.DWORD, W.LPCWSTR, W.LPWSTR, W.DWORD, ctypes.c_void_p, W.LPCWSTR,
+                      ctypes.c_void_p, ctypes.c_void_p]
+        f.restype = W.BOOL
+        buf = ctypes.create_unicode_buffer(line)
+        if not f(user, ".", password, 1, app, buf, 0x4, None, cwd, ctypes.byref(si), ctypes.byref(pi)):      # 1 = LOGON_WITH_PROFILE
+            raise Refused(f"the Codex user could not start the program (Windows error {ctypes.get_last_error()})")
+
+    def run_as(self, user, password, line, app, cwd, stdin, timeout, echo=None):
+        """-> (rc, out bytes, err bytes, timed_out). Hidden window, redirected std handles; on a timeout only the job of this start
+        (the program and its children) is ended."""
+        import ctypes, msvcrt
+        from ctypes import wintypes as W
+        class StartupInfo(ctypes.Structure):
+            _fields_ = [("cb", W.DWORD), ("lpReserved", W.LPWSTR), ("lpDesktop", W.LPWSTR), ("lpTitle", W.LPWSTR), ("dwX", W.DWORD),
+                        ("dwY", W.DWORD), ("dwXSize", W.DWORD), ("dwYSize", W.DWORD), ("dwXCountChars", W.DWORD),
+                        ("dwYCountChars", W.DWORD), ("dwFillAttribute", W.DWORD), ("dwFlags", W.DWORD), ("wShowWindow", W.WORD),
+                        ("cbReserved2", W.WORD), ("lpReserved2", ctypes.c_void_p), ("hStdInput", W.HANDLE),
+                        ("hStdOutput", W.HANDLE), ("hStdError", W.HANDLE)]
+        class ProcessInfo(ctypes.Structure):
+            _fields_ = [("hProcess", W.HANDLE), ("hThread", W.HANDLE), ("dwProcessId", W.DWORD), ("dwThreadId", W.DWORD)]
+        class Basic(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64), ("LimitFlags", W.DWORD),
+                        ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t),
+                        ("ActiveProcessLimit", W.DWORD), ("Affinity", ctypes.c_size_t), ("PriorityClass", W.DWORD),
+                        ("SchedulingClass", W.DWORD)]
+        class Extended(ctypes.Structure):
+            _fields_ = [("Basic", Basic), ("IoInfo", ctypes.c_uint64 * 6), ("ProcessMemoryLimit", ctypes.c_size_t),
+                        ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        for name, args, res in (("CreateJobObjectW", [ctypes.c_void_p, W.LPCWSTR], W.HANDLE),
+                                ("SetInformationJobObject", [W.HANDLE, ctypes.c_int, ctypes.c_void_p, W.DWORD], W.BOOL),
+                                ("AssignProcessToJobObject", [W.HANDLE, W.HANDLE], W.BOOL), ("ResumeThread", [W.HANDLE], W.DWORD),
+                                ("WaitForSingleObject", [W.HANDLE, W.DWORD], W.DWORD), ("TerminateJobObject", [W.HANDLE, W.UINT], W.BOOL),
+                                ("TerminateProcess", [W.HANDLE, W.UINT], W.BOOL),
+                                ("GetExitCodeProcess", [W.HANDLE, ctypes.POINTER(W.DWORD)], W.BOOL), ("CloseHandle", [W.HANDLE], W.BOOL)):
+            fn = getattr(k, name); fn.argtypes, fn.restype = args, res
+        in_r, in_w = os.pipe(); out_r, out_w = os.pipe(); err_r, err_w = os.pipe()
+        for fd in (in_r, out_w, err_w): os.set_handle_inheritable(msvcrt.get_osfhandle(fd), True)
+        si, pi = StartupInfo(), ProcessInfo()
+        si.cb, si.dwFlags, si.wShowWindow = ctypes.sizeof(si), 0x101, 0      # use our std handles; hidden window
+        si.hStdInput, si.hStdOutput, si.hStdError = (msvcrt.get_osfhandle(fd) for fd in (in_r, out_w, err_w))
+        try:
+            self.create(k, user, password, line, app, cwd, si, pi)
+        except BaseException:
+            for fd in (in_w, out_r, err_r): os.close(fd)
+            raise
+        finally:
+            for fd in (in_r, out_w, err_w): os.close(fd)
+        job = k.CreateJobObjectW(None, None)
+        info = Extended(); info.Basic.LimitFlags = 0x2000      # kill the job's processes when the last handle closes
+        k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+        in_job = bool(k.AssignProcessToJobObject(job, pi.hProcess))
+        def feed():
+            with contextlib.suppress(OSError):
+                view = memoryview(stdin)
+                while view: view = view[os.write(in_w, view):]
+            os.close(in_w)
+        got = {out_r: bytearray(), err_r: bytearray()}
+        def drain(fd):
+            said = 0
+            while True:
+                try: chunk = os.read(fd, 65536)
+                except OSError: break
+                if not chunk: break
+                got[fd] += chunk
+                while echo and (end := got[fd].find(b"\n", said)) >= 0:
+                    echo(got[fd][said:end].decode("utf-8", "replace").rstrip("\r")); said = end + 1
+        threads = [threading.Thread(target=feed, daemon=True), *(threading.Thread(target=drain, args=(fd,), daemon=True) for fd in got)]
+        code = W.DWORD(1)
+        try:
+            for t in threads: t.start()
+            k.ResumeThread(pi.hThread)
+            late = k.WaitForSingleObject(pi.hProcess, int(timeout * 1000)) != 0
+            if late and not in_job: k.TerminateProcess(pi.hProcess, 1)
+            if in_job: k.TerminateJobObject(job, 1)      # after a normal end too: no child of this start stays behind
+            k.WaitForSingleObject(pi.hProcess, 10000)
+            k.GetExitCodeProcess(pi.hProcess, ctypes.byref(code))
+            for t in threads: t.join(10)
+        finally:
+            for h in (pi.hThread, pi.hProcess, job): k.CloseHandle(h)
+        return code.value, bytes(got[out_r]), bytes(got[err_r]), late
+
+def main(argv=None, system=None, settings=None, say=print):
+    ap = argparse.ArgumentParser(prog="codex_launch.py", description=__doc__.splitlines()[0], allow_abbrev=False)
+    ap.add_argument("mode", choices=("login", "check"))
+    a = ap.parse_args(argv)
+    system = system or System()
+    try:
+        cfg = load_settings(settings)
+        with one_at_a_time(system):
+            if a.mode == "login": return 0 if login(cfg, system, say) == 0 else 1
+            got = checks(cfg, system)
+            bad = [f"{n}: {d}" for n, ok, d in got if not ok]
+            with contextlib.suppress(OSError):
+                (scrub.HOME / CHECK_LOG).write_text("\n".join([time.strftime("%Y-%m-%d %H:%M"), *(bad or ["all passed"])]) + "\n", encoding="utf-8")
+            say("FAIL" if bad else "PASS")
+            return 1 if bad else 0
+    except (Refused, OSError) as e:
+        say(f"Codex: {e}")
+        return 1
+
+if __name__ == "__main__": sys.exit(main())
