@@ -582,43 +582,6 @@ function panelOf(b, now, ui) {
   return { head: headOf(b, now), tiles: tileRow(b, tilesOf(b, now), needs, health), workers: workersSec(b, now), needs, laterOpen: !!open.later, folds, day: daySec(b, (ui && ui.hours) || {}), table: tableSec(b, ui, !hidden.topics) }
 }
 
-// 7. #3957: one row per project tag (board.py `areas`, the lists are config), at the end of the panel; a tap on a row opens its sub-project rows (or,
-// with none, its open issues) in place; a tap on a sub-project row opens its issues
-const PART_PILL = { working: ['בעבודה', 'run'], waits_for_you: ['מחכה לך', 'need'], blocked: ['חסומה', 'stuck'] }
-const dayOfTs = t => { const d = new Date(t * 1000); return `${d.getDate()}.${d.getMonth() + 1}` }
-// one row (project or sub-project): its counts in words; when open it also carries its open issues
-function areaRowOf(b, now, r, key, open, hint) {
-  const at = b.input_at && b.input_at.github
-  const line = `פתוחות ${r.open}, בעבודה ${r.working}, מחכות לך ${r.waits}, חסומות ${r.blocked}. הסתיימו: ${r.done_24h} ביממה, ${r.done_7d} בשבוע`
-  const h = hov(now, at, `${r.name}: ${line}`, hint)
-  return { key, name: r.name, line, tone: r.waits > 0 ? 'need' : 'mute', open, hover: h, items: [], more: '', goal: '', subs: [] }
-}
-function areaItems(b, now, o, r) {
-  const at = b.input_at && b.input_at.github
-  o.items = (r.items || []).map(x => { const p = PART_PILL[x.part]
-    return { icon: x.part === 'working' ? 'work' : 'play', text: nameOf(x.n, x.title), pill: p ? pill(p[0], p[1], o.hover) : null, url: issueUrl(b, x.n), hover: hov(now, at, nameOf(x.n, x.title, 60), p ? p[0] : 'פתוחה') } })
-  o.more = r.open > o.items.length ? `ועוד ${r.open - o.items.length}` : ''
-}
-function areasOf(b, now, openKey, openSub) {
-  const A = b.areas, at = b.input_at && b.input_at.github, title = 'מצב לפי פרויקט'
-  if (!A || !Array.isArray(A.rows)) return { title, rows: [], note: unk('אין נתוני פרויקטים'), hover: hov(now, at, 'אין ספירה שלמה של המשימות הפתוחות') }
-  const rows = A.rows.map(r => {
-    const subs = Array.isArray(r.subs) ? r.subs : []
-    const o = areaRowOf(b, now, r, r.key, r.key === openKey, subs.length ? 'לחיצה פותחת את תת-הפרויקטים' : 'לחיצה פותחת את רשימת המשימות')
-    if (!o.open) return o
-    if (subs.length) o.subs = subs.map(s => {
-      const x = areaRowOf(b, now, s, `${r.key}/${s.key}`, `${r.key}/${s.key}` === openSub, 'לחיצה פותחת את רשימת המשימות')
-      if (x.open) areaItems(b, now, x, s)
-      return x
-    })
-    else areaItems(b, now, o, r)
-    o.goal = Array.isArray(r.goal) ? `צעדי היעד: ${r.goal[0]} מתוך ${r.goal[1]}` : ''
-    return o
-  })
-  const note = A.partial ? seg(`ספירת השבוע חלקית: יש נתונים רק מ-${dayOfTs(A.since)}`, 'mute') : null
-  return { title, rows, note, hover: hov(now, at, 'כל משימה פתוחה נספרת בפרויקט אחד ובתת-פרויקט אחד, לפי התגיות שלה') }
-}
-
 const ageMin = (now, at) => Math.round((now - at) / 60)
 
 // #4055: the preview's writer is a plain process that a PC restart ends; then the panel must say so and what to run, not look empty
