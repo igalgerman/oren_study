@@ -481,6 +481,7 @@ def pr_where(n, run=sh, state="open", repo=None, merged_since=None):
             log_line(f"#{n}: {e}"); return None, None, None
         except ReadRefused as e:
             if step_cancelled(): raise StepCancelled(f"#{n}: step abandoned (#3719)")   # #3719: an abandoned step neither retries nor sleeps
+            if "quick budget spent" in str(e) or "no time left for GitHub" in str(e): log_line(f"#{n}: {e} (budget spent, not retried, #3949)"); raise   # a spent budget stays spent: 3 tries only cost ~33 s
             if k == RETRIES - 1: log_line(f"#{n}: {e} ({RETRIES} tries)"); raise
             _sleep(retry_in(e))                   # #2185: wait the stated seconds, not a flat gap (two processes share the slot)
     return (p["number"], p.get("headRefName"), rp) if p and p.get("number") else (None, None, None)
