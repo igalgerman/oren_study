@@ -213,7 +213,7 @@ print("ok #1137 parallel review, merge needs both, start->merge logged")
 
 # #1219: the real flow (process -> process_locked) with fakes: a run past review PASS holds no lane (off_lane), it stays off the lane
 # through a conflict resolve and the tester wait, a review FIX / TEST: FAIL takes the lane back, and the marker is gone when the run ends
-def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",)):
+def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False):
     seen = []
     mark = lambda tag: seen.append((tag, r.off_lane(n)))
     vs, ts, cs = list(verdicts), list(tests), list(ci_rcs)
@@ -225,10 +225,11 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",)):
         mark("review"); v = vs.pop(0); return v, v
     def fake_ci(*a, **k):
         mark("ci"); rc = cs.pop(0); return rc, "CONFLICT (content): Merge conflict in x.txt" if rc == 2 else "merged"
-    def fake_fix(*a, **k): mark("fix"); return "RESULT: DONE"
+    head = ["a" * 40]
+    def fake_fix(*a, **k): mark("fix"); head[0] = chr(ord(head[0][0]) + 1) * 40 if push else head[0]; return "RESULT: DONE"      # #4032: a real fix round pushes a new commit (push=False: it pushed nothing)
     def fake_resolve(*a, **k): mark("resolve"); return "RESULT: DONE"
     fakes = {"gh": lambda *a, **k: (0, "{}"), "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n, line="": 9,
-             "mech_update": lambda *a, **k: (0, "", ""), "precheck_text": lambda *a, **k: None, "head_oid": lambda pr: "a" * 40, "branch_of": lambda n: f"lane/{n}",
+             "mech_update": lambda *a, **k: (0, "", ""), "precheck_text": lambda *a, **k: None, "head_oid": (lambda pr: "a" * 40) if stale else (lambda pr: head[0]), "head_oid_live": lambda pr: head[0], "branch_of": lambda n: f"lane/{n}",   # stale: the cached read never sees the push (#4032)
              "remote_worker": lambda *a, **k: "RESULT: DONE", "remote_review": fake_review, "remote_fix": fake_fix, "remote_task": fake_resolve,
              "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: 9, "live": lambda name: False, "ci_integrate": fake_ci,
              "block": lambda *a: seen.append(("blocked", None)), "find_pr_merged": lambda n, s=None: True, "deploy_main": lambda log: "deployed",
@@ -242,6 +243,7 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",)):
     for k, v in fakes.items(): setattr(r, k, v)
     for k, v in rfakes.items(): setattr(r.remote, k, v)
     r.gitid.set_email = lambda *a, **k: None
+    if premark: r.run_cap.fix_pushed(n, "a" * 40, "a" * 40)          # #4032: an earlier fix round on this head pushed nothing
     try: out = r.process({"number": n, "labels": list(labels), "createdAt": "", "body": ""}, "remote")
     finally:
         for k, v in saved.items(): setattr(r, k, v)
@@ -280,3 +282,24 @@ try: out, seen = flow1219([PASS])
 finally: r.FREE_AT_PASS = True
 assert out.startswith("DONE") and seen == [("review", False), ("test", False), ("ci", False)], (out, seen)
 print("ok #1219 flow: lane freed at PASS, kept free through resolve, taken back at FIX / TEST: FAIL, marker gone at the end")
+
+# #4032: the two Blocked branches of the fix round, and the head read that is never the stale cache
+out, seen = flow1219([FIX], push=False, n=4032)
+assert out.startswith("BLOCKED") and "pushed no new commit" in out, out
+assert [t for t, _ in seen if t != "blocked"] == ["review", "fix"], seen                                 # one fix round, no second review
+assert r.run_cap.fix_repeats(4032, "a" * 40), "the no-push head is marked"
+out, seen = flow1219([FIX], n=4033, premark=True)                                      # the head already carries a no-push mark: no fix round at all
+assert out.startswith("BLOCKED") and "not repeated" in out and [t for t, _ in seen if t != "blocked"] == ["review"], (out, seen)
+out, seen = flow1219([FIX, PASS], n=4034, stale=True)                                  # the cached head stays old, the live head moved: the fix did push
+assert out.startswith("DONE") and [t for t, _ in seen][:3] == ["review", "fix", "review"], (out, seen)
+assert not r.run_cap.fix_repeats(4034, "a" * 40), "a stale cached head never marks the old head"
+# head_oid_live: a REST read; the cached `pr view` answer (stale) is never used
+calls = []
+def gh_live(*a, **k):
+    calls.append(a)
+    return (0, "b" * 40 + "\n") if a[0] == "api" else (0, json.dumps({"headRefOid": "a" * 40}))
+saved_gh = r.gh; r.gh = gh_live
+try: got = r.head_oid_live(9)
+finally: r.gh = saved_gh
+assert got == "b" * 40 and calls and calls[0][0] == "api" and "pulls/9" in calls[0][1], (got, calls)
+print("ok #4032: Blocked branches (no push, marked head) and the uncached head read")

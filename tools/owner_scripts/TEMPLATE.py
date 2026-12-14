@@ -13,6 +13,8 @@ Rules: backup first (outside the repo, print the path); change nothing if someth
   no flags = the real run.
 Any folder (#4100): the last block calls _start.begin(__file__): it moves to the repo root found from THIS file's location (never Path.cwd()) and refuses a HELD script
   (registry status blocked, #4113). Keep that line. Printed commands go through _py.cmd (it adds the full path).
+A script that SHOWS a secret (#4117): right after showing it, call `_vault.offer(NAME, value)` (import _vault from this folder; the main() takes a `keep=None` argument that tests leave empty, as 3445 does).
+  It offers Bitwarden (save or update, confirmed by item name, bw locked at the end) and the clipboard (cleared after). The value is never on a command line, in a log or in the summary file.
 Run from any folder: python3 <repo>/tools/owner_scripts/<name>.py [--check]   (the owner's batch way: python3 <repo>/tools/owner_run.py --ready)"""
 import argparse, sys
 from pathlib import Path

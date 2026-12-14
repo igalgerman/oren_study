@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """#4087 One Codex task, started by hand on the owner's word (#3711's automatic mode is NOT built). docs/agents/codex.md.
-Usage: python3 tools/runner/codex_task.py run <issue> --model M --effort E --quote "<owner words>" [--minutes 60]
-       python3 tools/runner/codex_task.py fix <issue> --model M --effort E --quote "<owner words>"   (the review's points on the open PR)
+Usage: python3 tools/runner/codex_task.py run <issue> --model M --effort E --quote "<owner words>" [--minutes 60]   (refused at plan week >= 75%)
+       python3 tools/runner/codex_task.py fix <issue> --model M --effort E [--quote "<owner words>"]   (the review's points on the open PR; no words
+                                                                                     needed once `run` was approved; a run stops at 80%, #4152)
        python3 tools/runner/codex_task.py usage                                                     (plan percent now; no run)
 Codex runs as the separate Windows user (codex_launch.py) in a plain copy of the files: no .git, no token. The factory does the git work
 in its own worktree: copy back, push checks (protected files, the name guard, known secrets), commit, push to lane/<n> (never forced, every
 command through .claude/hooks/guard.py), PR, then the same cloud review as every PR; merge.yml merges as for any other. Nothing from the
 task folder is ever executed by the factory, and its git hooks are off.
 The rules have one source: AGENTS.md and .agents/skills are written into the copy from CLAUDE.md and .claude/skills, never committed."""
-import argparse, contextlib, hashlib, json, os, re, shlex, shutil, subprocess, sys, time
+import argparse, contextlib, hashlib, json, os, re, shlex, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -211,6 +212,66 @@ def plan_now(cfg, system, owner_root=None, now=None):
     theirs = [run_facts.codex_lines([l]) for l in worker_lines(cfg, system)]
     return newest_plan(mine + theirs, now)
 
+# ---------------------------------------------------------------- plan limits (#4152): config.toml [codex_limits], owner rules 14 Dec 2026
+LIMIT_DEFAULTS = {"start_pct": 75, "max_pct": 80, "max_age_min": 180, "poll_s": 60}
+
+def limits(env):
+    """start_pct: no new task from here; max_pct: a task in the middle (fix runs too) stops here; max_age_min: the oldest usable reading."""
+    return {**LIMIT_DEFAULTS, **(getattr(env, "limits", None) or {})}
+
+def check_plan(mode, pct, at, now, lim):
+    """pure -> '' when a run may start, else why not. A missing or old reading refuses (we cannot tell the week is under the limit)."""
+    if pct is None: return "the Codex plan usage is unknown (no fresh reading): refused, run `usage` after using Codex"
+    age = (now - at) / 60
+    if age > lim["max_age_min"]: return f"the Codex plan usage reading is {age:.0f} min old (limit {lim['max_age_min']} min): refused"
+    if mode == "run" and pct >= lim["start_pct"]: return f"the Codex plan week is at {pct:g}% (no new task from {lim['start_pct']}%): refused"
+    if mode == "fix" and pct >= lim["max_pct"]: return f"the Codex plan week is at {pct:g}% (a task stops at {lim['max_pct']}%): fix refused"
+    return ""
+
+def approval_file(env, n): return Path(env.runs) / f"approved-{n}.json"
+
+def approved(env, n):
+    """True when the owner already approved this task (the first `run` recorded it): its fix runs need no new words."""
+    try: return json.loads(approval_file(env, n).read_text(encoding="utf-8")).get("issue") == n
+    except (OSError, ValueError): return False
+
+def record_approval(env, n, quote, model="", effort=""):
+    f = approval_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)      # a hash of the words, not the words; model + effort: the automatic fix (#4156) reuses them
+    f.write_text(json.dumps({"issue": n, "at": time.time(), "model": model, "effort": effort,
+                             "quote_sha256": hashlib.sha256(" ".join(quote.split()).encode()).hexdigest()}), encoding="utf-8")
+
+def approval(env, n):
+    """-> the recorded approval of task n ({} when none)."""
+    try: return json.loads(approval_file(env, n).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
+# #4156: fix rounds of a task, counted when a fix run really starts (a refusal before it is no round); the limit is the runner's FIX_ROUNDS, as for Claude
+def rounds_file(env, n): return Path(env.runs) / f"fixrounds-{n}.json"
+
+def rounds(env, n):
+    try: return int(json.loads(rounds_file(env, n).read_text(encoding="utf-8")).get("rounds", 0))
+    except (OSError, ValueError, AttributeError): return 0
+
+def note_round(env, n):
+    f = rounds_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"issue": n, "rounds": rounds(env, n) + 1, "at": time.time()}), encoding="utf-8")
+
+def watch(env, cfg, n, run, lim):
+    """Run `run()` (the Codex start, blocking) while polling the plan: at max_pct every process of the Codex user is ended
+    -> (run's result, stopping reading or None). The result of a stopped run is never used."""
+    box, stop = {}, []
+    t = threading.Thread(target=lambda: box.update(r=run()), daemon=True); t.start()
+    while t.is_alive():
+        t.join(lim["poll_s"])
+        if not t.is_alive(): break
+        pct, _ = env.plan(cfg)
+        if pct is not None and pct >= lim["max_pct"] and not stop:
+            stop.append(pct)
+            with contextlib.suppress(Refused): L.kill_all(cfg, env.system)
+    t.join()
+    if "r" not in box: raise Refused("the Codex start failed unexpectedly")
+    return box["r"], (stop[0] if stop else None)
+
 def pct_text(value): return "unknown" if value is None else f"{value:g}%"
 
 # ---------------------------------------------------------------- the factory side (git, gh): every command through the guard
@@ -279,11 +340,21 @@ class Env:
         self.runs, self.private, self.owner_sessions = HERE / ".runs" / "codex", scrub.HOME, None
         self.gh_hosts = Path(os.environ["APPDATA"]) / "GitHub CLI" / "hosts.yml" if os.environ.get("APPDATA") else None
         self.say = lambda t: print(t, flush=True)
+        self.limits = R.CFG.get("codex_limits") or {}
+    def plan(self, cfg): return plan_now(cfg, self.system, self.owner_sessions)
     def sh(self, cmd, cwd=None): return self.R.run(cmd, cwd=str(cwd or self.main), timeout=600, env={"PYTHONUTF8": "1"})
     def stat(self, n, event, **fields): self.R.stat(n, "codex", event, **fields)
     def points(self, pr):
         text = self.R.head_fix_points(pr)
         return text or "\n".join(f"Failing CI check {name}:\n{tail}" for name, tail in self.R.failing_check_points(pr))
+    def tester_points(self, n):
+        """#4156: the tester's `TEST: FAIL` on the head of the PR, as the red text of a fix (as for Claude); '' when none."""
+        info = self.R.resume_lookup(n) or {}
+        return self.R.tester.fail_red(info["test"]) if info.get("test") and self.R.tester.parse_result(info["test"])[0] == "fail" else ""
+    def mergeable(self, pr):
+        rc, out = self.R.gh("pr", "view", str(pr), "--json", "mergeable")
+        try: return str(json.loads(out).get("mergeable") or "").upper() if rc == 0 else ""
+        except ValueError: return ""
 
 def known_secrets(env, cfg):
     """The values a push must never carry: the private folder, the repo's .env, the GitHub logins and the Codex user's own login.
@@ -303,14 +374,24 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     """-> 0 done (PR pushed, review started), 1 anything else. The last line printed is the RESULT line."""
     import owner_task
     title, labels = issue_of(env, n)
-    why = owner_task.refuse(title, quote, {"via": "chat"}, env.owner_id)
-    if why: raise Refused(f"not the owner's start: {why}")
+    first = mode == "run" or not approved(env, n)      # a fix of an already approved task needs no new owner words (#4152)
+    if first:
+        why = owner_task.refuse(title, quote, {"via": "chat"}, env.owner_id)
+        if why: raise Refused(f"not the owner's start: {why}")
+    lim = limits(env)
+    before, read_at = plan_now(cfg, env.system, env.owner_sessions)
+    why = check_plan(mode, before, read_at, time.time(), lim)
+    if why: raise Refused(why)
     if env.busy(): raise Refused("the PC is busy (memory or CPU): try later")
     bad = [name for name, ok, _ in L.checks(cfg, env.system) if not ok]
     if bad: raise Refused("the Codex user check fails: " + ", ".join(bad))
     wt, pr = prepare(env.sh, env.main, n, mode, env.repo)
-    points = env.points(pr) if mode == "fix" else ""
-    if mode == "fix" and not points.strip(): raise Refused(f"PR #{pr} has no review points and no failing check for its current head")
+    points = (env.points(pr) or env.tester_points(n)) if mode == "fix" else ""
+    conflict = mode == "fix" and env.mergeable(pr) == "CONFLICTING"
+    if conflict:      # #4156: a conflict is a fix round too: main is merged into the branch (markers left in the files), Codex resolves them
+        env.sh([*NO_HOOKS, "merge", "--no-commit", "--no-ff", "origin/main"], cwd=wt)
+        points += "\nThe branch conflicts with main. main is merged into the files already: resolve every conflict marker (<<<<<<<, =======, >>>>>>>), keep both sides' intent.\n"
+    if mode == "fix" and not points.strip(): raise Refused(f"PR #{pr} has no review points, no failing check, no tester failure and no conflict for its current head")
     if "manual" not in labels: _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", "manual"])      # no lane takes it too
     text = _sh(env.sh, [sys.executable, env.main / "tools" / "runner" / "view.py", "issue", n])
     stamp = time.strftime("%m%d-%H%M%S")
@@ -321,12 +402,17 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     made = set(generated(wt, manifest))
     ask = prompt(n, text, points)
     (out_dir / "prompt.txt").write_text(ask, encoding="utf-8")
-    before, _ = plan_now(cfg, env.system, env.owner_sessions)
+    if first: record_approval(env, n, quote, model, effort)
+    if mode == "fix": note_round(env, n)
     env.say(f"Codex #{n}: starting. Plan week used before: {pct_text(before)}")
     argv = exec_argv(cfg, task, model, effort)
-    rc, out, err, late = L.launch(cfg, env.system, subprocess.list2cmdline(argv), cfg["codex"], cwd=task, stdin=ask, timeout=minutes * 60)
+    (rc, out, err, late), stopped_at = watch(env, cfg, n, lambda: L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(argv)),
+                                                                         L.system32("cmd.exe"), cwd=task, stdin=ask, timeout=minutes * 60),
+                                             lim)      # #4149: the Codex user's own Python is first on PATH
     (out_dir / "events.jsonl").write_text(out, encoding="utf-8"); (out_dir / "stderr.txt").write_text(err, encoding="utf-8")
     res = parse(out, err, rc, late)
+    if stopped_at is not None:      # #4152: at max_pct a run in progress is stopped; whatever it wrote is not used and nothing is pushed
+        res = {**res, "status": "limit", "why": f"stopped: the plan week reached {stopped_at:g}% (a task stops at {lim['max_pct']}%)"}
     use = run_facts.codex_lines(worker_lines(cfg, env.system, f"*{res['thread']}.jsonl") if res["thread"] else [])
     tokens = {k: use[k] for k in run_facts.TOK if use[k] is not None}
     after = use["week_pct"]
@@ -340,6 +426,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         try:
             L.kill_all(cfg, env.system)      # nothing of the Codex user is alive while its files are read
             changed = hand_back(env.system, task, wt, manifest, made)
+            marked = [r for r in changed if (Path(wt) / r).is_file() and re.search(r"^(<{7}|>{7})( |$)", (Path(wt) / r).read_text(encoding="utf-8", errors="replace"), re.M)]
+            if marked: raise Refused("a conflict marker is left in: " + ", ".join(marked[:5]))
             values = known_secrets(env, cfg)
             url = deliver(env.sh, wt, n, env.repo, title, changed, model, effort, values, pr, out_dir)
         except Refused as e: status, why = "refused", str(e)
@@ -368,7 +456,7 @@ def main(argv=None, env=None, settings=None):
     for mode in ("run", "fix"):
         p = sub.add_parser(mode, allow_abbrev=False)
         p.add_argument("issue", type=int); p.add_argument("--model", required=True); p.add_argument("--effort", required=True, choices=EFFORTS)
-        p.add_argument("--quote", required=True); p.add_argument("--minutes", type=int, default=60)
+        p.add_argument("--quote", required=(mode == "run"), default=""); p.add_argument("--minutes", type=int, default=60)
     a = ap.parse_args(argv)
     env = env or Env()
     try:
