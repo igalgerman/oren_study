@@ -750,4 +750,16 @@ for r in rc.CONTROL:
         assert rc.claimed_role({"argv": ["claude", "--remote-control", nm]}) == r, nm
 assert rc.control_role({"name": rc.RC_PREFIX + "inspector-next", "state": "live"}) is None
 assert rc.control_role({"name": None, "state": "live", "argv": ["claude", "--remote-control", rc.RC_PREFIX + "inspector-next"]}) is None
+# #4199: 3 deferrals in a row (owner wrote after the save) -> ONE alarm, then no HANDOFF NOW until the backoff ends
+with tempfile.TemporaryDirectory() as tmp:
+    d, ev = fake("inbox", tmp=tmp); d["owner_last"] = lambda: 100.0; _m = [5]; _h = d["hc"]
+    def _hc(*a):
+        r = _h(*a)
+        if a[0] == "send": _m[0] += 1; os.utime(d["live_file"], (_m[0], _m[0]))      # each save rewrites the file, still older than the owner line
+        return r
+    d["hc"] = _hc; sends = lambda: [e for e in ev if e[0] == "send"]
+    for i in range(3): r = rc.refresh("inbox", d); assert r[0] == 4, r
+    tells = [e for e in ev if e[0] == "tell"]; assert len(tells) == 1 and tells[0][1] == "orchestrator" and "inbox" in tells[0][2] and "owner" in tells[0][2], tells
+    n = len(sends()); assert rc.refresh("inbox", d)[0] == 4 and len(sends()) == n and len([e for e in ev if e[0] == "tell"]) == 1
+    d["now"] = lambda: 1e9; d["owner_last"] = lambda: None; assert rc.refresh("inbox", d)[0] == 0
 print("#3554 ok")
