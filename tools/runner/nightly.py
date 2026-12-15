@@ -3,8 +3,8 @@
    `claude -p --model sonnet --no-session-persistence` (read-only tools, 15 min timeout, never two at once) follows
    docs/agents/skills/retro.md over the DAY (runner/watchdog logs, stats.jsonl, trends summary, ai_observer.last, tails of the
    orchestrator/inspector transcripts) and docs/agents/skills/handoff.md. Python then:
-   - opens ONE issue 'Daily retro <date>' (labels retro, P2) with at most 7 ranked proposals, each tied to evidence
-     (proposals without evidence are dropped). Nothing is applied; the orchestrator turns accepted ones into tickets.
+   - posts ONE comment 'Daily retro <date>' on the standing issue 'Daily retro' (#4313; labels retro, P2, never closed) with at most 7 ranked proposals,
+     each tied to evidence (proposals without evidence are dropped; one an issue already covers is not posted again). Nothing is applied; the orchestrator turns accepted ones into tickets.
    - refreshes the UPDATE section of INSPECTOR_HANDOFF.md (config inspector_handoff, outside the repo)
    - refreshes the '## Handoff (nightly)' section of ORCHESTRATOR.md through a PR on branch nightly/handoff-<date> (never a direct push).
 2. Batch trigger: tells the inbox to run /batch once a day, and early when >= BATCH_MIN P2/P3 ready, unbatched, groupable issues share a lane and one of them is new since the last request (#1507).
@@ -15,6 +15,7 @@ the subscription, no claude on the PC); it opens 'Daily retro <date>' itself wit
 From retro_hour on the watchdog looks for that issue (every RELAY_MIN) and only writes the two handoffs; none MISSING_H h
 after retro_hour -> one note to the orchestrator. "local" = the old headless run here.
 Usage: python tools/runner/nightly.py retro   (one local retro run now)
+       python tools/runner/nightly.py post-retro <YYYY-MM-DD> <file>   (#4313: post the day's report as a comment on the standing 'Daily retro' issue; REST only)
 """
 import base64, calendar, json, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
@@ -268,11 +269,70 @@ def ask_claude(prompt):
 def gh(*args):
     return GH(["gh", *args, "--repo", R.REPO]) if args[0] != "api" else GH(["gh", *args])
 
+RETRO_TITLE = "Daily retro"   # #4313: the ONE standing issue; each day's report is a comment on it, and it never closes
+
+def day_mark(date): return f"<!-- retro-day {date} -->"
+
+def _json_list(out):
+    try: v = json.loads((out or "").replace("][", ",") or "[]")
+    except ValueError: return []
+    return v if isinstance(v, list) else []
+
+def list_retro_items(rest=False):
+    """-> [{number,title,body,url,state}] of the issues with 'Daily retro' in the title, or None when GitHub is unreadable. rest=True: REST only (a cloud session has no GraphQL)."""
+    if not rest:
+        rc, out = gh("issue", "list", "--state", "all", "--search", f'"{RETRO_TITLE}" in:title', "--limit", "100", "--json", "number,title,body,url,state")
+        return _json_list(out) if rc == 0 else None
+    rc, out = gh("api", f"repos/{R.REPO}/issues?state=all&labels=retro&per_page=100")
+    if rc: return None
+    return [{"number": i["number"], "title": i.get("title"), "body": i.get("body"), "url": i.get("html_url"), "state": str(i.get("state", "")).upper()}
+            for i in _json_list(out) if "pull_request" not in i]
+
+def list_all_issues(rest=False):
+    """-> [{number,title,state}] of the newest 200 issues (open and closed), [] when unreadable."""
+    if not rest:
+        rc, out = gh("issue", "list", "--state", "all", "--limit", "200", "--json", "number,title,state")
+        return _json_list(out) if rc == 0 else []
+    res = []
+    for page in (1, 2):
+        rc, out = gh("api", f"repos/{R.REPO}/issues?state=all&per_page=100&page={page}")
+        if rc: break
+        res += [{"number": i["number"], "title": i.get("title"), "state": str(i.get("state", "")).upper()} for i in _json_list(out) if "pull_request" not in i]
+    return res
+
+def standing_in(items):
+    """Pure: the standing 'Daily retro' issue (exact title; the lowest number when there are two), or None."""
+    c = [i for i in items or [] if i.get("title") == RETRO_TITLE]
+    return min(c, key=lambda i: i["number"]) if c else None
+
+def issue_comments(number):
+    rc, out = gh("api", f"repos/{R.REPO}/issues/{number}/comments?per_page=100", "--paginate")
+    return [c for c in _json_list(out) if isinstance(c, dict)] if rc == 0 else []
+
+def day_report(date, items=None):
+    """#4313 -> {number, url, title, body} of the retro of `date`: the day's comment on the standing issue (newest first), else an old
+    dated issue 'Daily retro <date>' (history); None when there is none or GitHub is unreadable."""
+    if items is None: items = list_retro_items()
+    if not items: return None
+    st = standing_in(items)
+    if st:
+        for c in reversed(issue_comments(st["number"])):
+            b = c.get("body") or ""
+            if day_mark(date) in b or b.lstrip().startswith(f"{RETRO_TITLE} {date}"):
+                return {"number": st["number"], "url": c.get("html_url") or st.get("url"), "title": st["title"], "body": b}
+    return next((i for i in items if i.get("title") == f"{RETRO_TITLE} {date}"), None)
+
+def drop_covered(props, issues):
+    """#4313 pure: (kept, covered) - a proposal that an open or closed issue already covers (adoption: >= 60% of its words in a title) is not posted again."""
+    issues = [i for i in issues or [] if not str(i.get("title", "")).startswith(RETRO_TITLE)]
+    ad = adoption(props, issues)
+    return [p for p, (_, s) in zip(props, ad) if s == "none"], [(p, s) for p, (_, s) in zip(props, ad) if s != "none"]
+
 def close_old_retros(keep_title, log):
-    """#2483: at most ONE open 'Daily retro' issue: close every older one (with a short comment), keep `keep_title`."""
+    """#2483: at most ONE open dated 'Daily retro <date>' issue (history): close every older one (with a short comment), keep `keep_title`. The standing issue (#4313) is never closed."""
     rc, out = gh("issue", "list", "--state", "open", "--label", "retro", "--limit", "100", "--json", "number,title")
     if rc: log("retro: could not list open retro issues"); return 0
-    try: old = [i for i in json.loads(out or "[]") if str(i.get("title", "")).startswith("Daily retro ") and i.get("title") != keep_title]
+    try: old = [i for i in json.loads(out or "[]") if str(i.get("title", "")).startswith("Daily retro ") and i.get("title") not in (keep_title, RETRO_TITLE)]
     except ValueError: return 0
     for i in old:
         gh("issue", "close", str(i["number"]), "--comment", f"Closed by the next retro ('{keep_title}', #2483): one open retro issue at a time.")
@@ -302,8 +362,7 @@ def adoption_now(now):
     """#2483: yesterday's retro issue -> its recommendations vs the issues filed since -> (rows, line). Never raises."""
     try:
         d = time.strftime("%Y-%m-%d", time.localtime(now - 86400))
-        rc, out = gh("issue", "list", "--state", "all", "--search", f'"Daily retro {d}" in:title', "--json", "number,title,body")
-        prev = next((i for i in json.loads(out or "[]") if i.get("title") == f"Daily retro {d}"), None) if rc == 0 else None
+        prev = day_report(d)      # #4313: yesterday's comment on the standing issue (or an old dated issue)
         res = parse(prev.get("body")) if prev else None
         props = res[0] if res else [(m.group(1), "") for m in re.finditer(r"^\d+\.\s+(.+)$", (prev or {}).get("body") or "", re.M)]
         rc, out = gh("issue", "list", "--state", "all", "--limit", "200", "--json", "number,title,state")
@@ -314,15 +373,47 @@ def adoption_now(now):
 def adoption_comment(ad):
     return "Yesterday's recommendations (#2483):\n" + ("\n".join(f"- {p}: {s}" for p, s in ad) if ad else "- none")
 
-def open_retro_issue(props, date, log):
-    title = f"Daily retro {date}"
-    rc, out = gh("issue", "list", "--state", "all", "--search", f'"{title}" in:title', "--json", "number,title")
-    if rc == 0 and any(i["title"] == title for i in json.loads(out or "[]")): log(f"retro: '{title}' exists"); return None
+def ensure_standing(items, log):
+    """#4313: the standing 'Daily retro' issue (created once, labels retro,P2, never closed). -> {number,url} or None."""
+    st = standing_in(items)
+    if st: return st
     gh("label", "create", "retro", "--color", "c5def5", "--description", "Nightly retro proposals (#219)", "--force")
-    rc, out = gh("issue", "create", "--title", title, "--label", "retro,P2", "--body", retro_body(props, date))
-    log(f"retro: issue '{title}' rc {rc} {out.strip()[:120]}")
-    if rc == 0: close_old_retros(title, log)      # #2483
-    return out.strip() if rc == 0 else None
+    rc, out = gh("api", "-X", "POST", f"repos/{R.REPO}/issues", "-f", f"title={RETRO_TITLE}", "-f", "labels[]=retro", "-f", "labels[]=P2",
+                 "-f", "body=Standing issue (#4313). Each night's retro report is a new comment here (first line: Daily retro <date>). Never close this issue.")
+    try: i = json.loads(out); st = {"number": i["number"], "url": i.get("html_url"), "title": RETRO_TITLE}
+    except (ValueError, KeyError, TypeError): st = None
+    log(f"retro: standing issue '{RETRO_TITLE}' " + (f"created #{st['number']}" if st else f"not created (rc {rc})"))
+    return st
+
+def post_day_comment(text, date, log, rest=False, items=None):
+    """#4313: post `text` (the day's RETRO lines + handoffs) as the comment of `date` on the standing issue, after the adoption check:
+    a RETRO line an open or closed issue already covers is dropped first. Never two comments for one day. -> the comment/issue url or None."""
+    items = list_retro_items(rest) if items is None else items
+    if items is None: log("retro: GitHub unreadable, not posted"); return None
+    if day_report(date, items): log(f"retro: report of {date} exists"); return None
+    st = ensure_standing(items, log)
+    if not st: return None
+    lines = text.splitlines(); keep = []; props = [(m[1].strip(), m[2].strip()) for m in map(RETRO_RE.match, lines) if m]
+    _, covered = drop_covered(props, list_all_issues(rest))
+    cov = {p[0] for p, _ in covered}
+    for l in lines:
+        m = RETRO_RE.match(l)
+        if not (m and m[1].strip() in cov): keep.append(l)
+    note = [f"RETRO-DEDUP: {len(covered)} proposal(s) not posted again, already covered: " + ", ".join(s.split()[-1] for _, s in covered)] if covered else []
+    body = "\n".join([day_mark(date), f"{RETRO_TITLE} {date}", *note, *keep])
+    rc, out = gh("api", "-X", "POST", f"repos/{R.REPO}/issues/{st['number']}/comments", "-f", f"body={body}")
+    log(f"retro: comment for {date} on #{st['number']} rc {rc}, {len(covered)} covered proposal(s) dropped")
+    if rc: return None
+    try: return json.loads(out).get("html_url") or st.get("url")
+    except (ValueError, AttributeError): return st.get("url")
+
+def open_retro_issue(props, date, log):
+    """Local mode (#4313): the day's report is a comment on the standing issue; old dated issues are closed (#2483)."""
+    kept, covered = drop_covered(props, list_all_issues())
+    if not kept and props: log(f"retro: all {len(props)} proposal(s) already covered by an issue, nothing posted"); return None
+    url = post_day_comment(retro_body(kept, date), date, log)
+    if url: close_old_retros(RETRO_TITLE, log)
+    return url
 
 def write_inspector_handoff(text, log):
     p = Path(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"))
@@ -437,10 +528,8 @@ def cloud_retro(tell, log, hour, now):
     st = load_state()
     if st.get("retro_day") == date or now - st.get("relay_at", 0) < RELAY_MIN * 60: return False
     st["relay_at"] = now; save_state(st)
-    title = f"Daily retro {date}"
-    rc, out = gh("issue", "list", "--state", "all", "--search", f'"{title}" in:title', "--json", "number,title,body,url")
-    try: found = next((i for i in json.loads(out or "[]") if i.get("title") == title), None) if rc == 0 else None
-    except ValueError: found = None
+    title = f"{RETRO_TITLE} {date}"
+    found = day_report(date)      # #4313: the day's comment on the standing issue
     res = parse(found.get("body")) if found else None
     if res is None:
         if now - start >= MISSING_H * 3600 and st.get("missing_day") != date:
@@ -453,7 +542,7 @@ def cloud_retro(tell, log, hour, now):
     st = load_state(); st["retro_day"] = date
     if FALLBACK_MARK not in (found.get("body") or ""): st["proven"] = True
     save_state(st)
-    close_old_retros(title, log)      # #2483
+    close_old_retros(RETRO_TITLE, log)      # #2483 / #4313
     if found.get("number"):
         try: gh("issue", "comment", str(found["number"]), "--body", adoption_comment(adoption_now(start)[0]))
         except Exception as e: log(f"retro: adoption comment failed: {e!r}")
@@ -777,4 +866,6 @@ def worktrees_if_due(log, now=None):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     if sys.argv[1:2] == ["retro"]: print(run_once(tell=print))
+    elif sys.argv[1:2] == ["post-retro"] and len(sys.argv) == 4:      # #4313: the cloud retro posts its report through this (REST only, adoption check first)
+        print(post_day_comment(Path(sys.argv[3]).read_text(encoding="utf-8"), sys.argv[2], print, rest=True) or "not posted")
     else: print(__doc__)
