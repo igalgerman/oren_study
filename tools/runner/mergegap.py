@@ -122,7 +122,7 @@ def _default_card(r):
     import merge_ok
     issues = R.pr_issues(r["body"])
     if not issues or merge_ok.recorded(r["pr"], r["sha"]): return None
-    return merge_ok.ensure_item(r["pr"], issues, r["sha"], r["title"], r["verdict"], R.cur_repo(), live=lambda: merge_ok.pr_live(r["pr"]))
+    return merge_ok.ensure_item(r["pr"], issues, r["sha"], r["title"], r["verdict"], R.cur_repo(), live=lambda: merge_ok.pr_live(r["pr"]), why=r.get("why"))      # #4242: why = the reason the caller knows (the run cap refused the approver), None = the area
 
 def _default_gate(r):
     import merge_ok
@@ -194,7 +194,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
                 if kind and stuck(r) == "refused" and state.get(k, {}).get("lhead") != r["sha"]:     # #4004: ONE alarm per head: the run cap refused the approver; the owner card says why
                     state[k] = {**state.get(k, {}), "lhead": r["sha"]}
                     alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#4004): PR #{r['pr']} ({kind}) head {r['sha'][:7]}: the run cap refused the Opus approver start; an owner card says why. Who must act: the orchestrator (raise the cap for the issue or approve by hand).")
-                card(r)
+                card({**r, "why": R.APPROVER_WHY_HE["refused"]} if kind and stuck(r) == "refused" else r)      # #4242: the card says the run cap refused the approver (no `why` = the area of the files)
         except Exception as e:
             if state.get(k, {}).get("chead") != r["sha"]:         # #2855: the card could not be made: ONE alarm per head
                 state[k] = {**state.get(k, {}), "chead": r["sha"]}

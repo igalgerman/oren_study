@@ -10,6 +10,7 @@ _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if (c.get("body") or "").startswith("ANSWERED owner-q:") else "igalgerman") if isinstance(c, dict) else "")
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M, mergegap as MG, review_log as RL
+R._approver_files_read = lambda pr, log=None, tries=None: ([{"path": "tools/runner/x.py"}], {}, "ok")   # #4242: no real gh; the card reads its file list
 
 H1, H2, H3 = "a" * 40, "b" * 40, "c" * 40
 REPO = "o/r"

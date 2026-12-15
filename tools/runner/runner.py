@@ -897,20 +897,42 @@ def _issue_labels(n, log=None):
     except (ValueError, KeyError, TypeError, AttributeError): return None
 ISSUE_LABELS = _issue_labels          # tests swap in a fake (#1390)
 
-def _approver_files(pr, log=None):
-    """#1607: ALL files of the PR (paged, renames with their old path) + their patches. Files None (-> the owner decides) when a read fails
-    or the count differs from the PR's changed_files."""
+FILES_TRIES = 2        # #4242: one failed gh read of the file list is read again before anything is decided
+FILES_LIST_MAX = 3000  # GitHub lists at most 3000 files of a PR
+
+def _approver_files_once(pr, log=None):
+    """One read of the PR's files -> (files, patches, state): state 'ok', 'cut' (GitHub itself lists fewer files than the PR changed: more than 3000)
+    or 'failed' (a gh read failed or the count differs: transient, #4242)."""
     import approver
     rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}"], log=log)
-    if rc: return None, {}
-    total, raw = json.loads(out).get("changed_files"), []
+    if rc: return None, {}, "failed"
+    try: total, raw = json.loads(out).get("changed_files"), []
+    except (ValueError, AttributeError): return None, {}, "failed"
     for page in range(1, 31):                                   # GitHub lists at most 3000 files
         rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}/files?per_page={approver.PAGE}&page={page}"], log=log)
-        js = json.loads(out) if rc == 0 else None
-        if not isinstance(js, list): return None, {}
+        try: js = json.loads(out) if rc == 0 else None
+        except ValueError: js = None
+        if not isinstance(js, list): return None, {}, "failed"
         raw += js
         if len(js) < approver.PAGE: break
-    return approver.file_list(raw, total), {f.get("filename"): f.get("patch") for f in raw if isinstance(f, dict)}
+    pt = {f.get("filename"): f.get("patch") for f in raw if isinstance(f, dict)}
+    files = approver.file_list(raw, total)
+    if files is not None: return files, pt, "ok"
+    cut = isinstance(total, int) and not isinstance(total, bool) and total > FILES_LIST_MAX and len(raw) >= FILES_LIST_MAX
+    return None, {}, "cut" if cut else "failed"
+
+def _approver_files_read(pr, log=None, tries=None):
+    """#1607, #4242: ALL files of the PR (paged, renames with their old path) + their patches + the state of the read ('ok' | 'cut' | 'failed').
+    A failed read is read again (FILES_TRIES): one bad gh call must not decide who the PR belongs to. Files None when it is not 'ok'."""
+    for _ in range(max(1, tries or FILES_TRIES)):
+        files, pt, state = _approver_files_once(pr, log)
+        if state != "failed": break
+    return files, pt, state
+
+def _approver_files(pr, log=None):
+    """#1607: ALL files of the PR + their patches. Files None (-> the owner decides) when a read fails (after a retry, #4242) or the count differs from the PR's changed_files."""
+    files, pt, _state = _approver_files_read(pr, log)
+    return files, pt
 
 def _approver_mark(pr, head, issues):
     """#1607: .runs/<n>/approver_<sha12> holds the one-time code of the approver run THIS runner started for this head (never on GitHub)."""

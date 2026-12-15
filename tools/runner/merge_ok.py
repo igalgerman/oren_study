@@ -39,14 +39,47 @@ def is_merge_ok(text):
     """#3015: a leading `QUESTION:` (owner_q.replace used to add it) does not hide a merge card."""
     return re.sub(r"^\s*QUESTION:\s*", "", text or "").lstrip().startswith(PREFIX)
 
-def card_reason(pr):
-    """#2644: the plain Hebrew area (owner_areas) why this PR is the owner's, read from its files and labels now; never raises ('' = unknown)."""
+READ_FAIL_ALARM = 3      # #4242: this many passes in a row with the file list unreadable for one head -> ONE alarm to the orchestrator
+
+def card_info(pr):
+    """#2644, #4242: how the PR's files and labels read NOW -> (state, why_he, plain_he). state 'ok' | 'cut' (GitHub lists fewer files than the PR changed:
+    the owner decides, the card says the list cannot be read) | 'failed' (a read failed after its retry: NO card is made from it, the caller tries again next pass).
+    why_he = the plain Hebrew area (owner_areas) why this PR is the owner's; plain_he = what it changes (plain_change). Never raises."""
     try:
         import json, runner as R, owner_areas, merge_rules
-        files, pt = R._approver_files(pr)
-        labels = (json.loads(R.gh("pr", "view", str(pr), "--json", "labels")[1] or "{}").get("labels")) or []
-        return owner_areas.plain_he(merge_rules.owner_reason(files, labels, pt), labels) or "קובץ של מנגנון המיזוג או תהליכי העבודה"
-    except Exception: return ""
+        files, pt, state = R._approver_files_read(pr)
+        if state == "failed": return "failed", "", ""
+        rc, out = R.gh("pr", "view", str(pr), "--json", "labels")
+        if rc: return "failed", "", ""
+        labels = (json.loads(out or "{}").get("labels")) or []
+        why = owner_areas.plain_he(merge_rules.owner_reason(files, labels, pt), labels) or "קובץ של מנגנון המיזוג או תהליכי העבודה"
+        return state, why, plain_change(files)
+    except Exception: return "failed", "", ""
+
+def card_reason(pr):
+    """#2644: the plain Hebrew area why this PR is the owner's, read from its files and labels now; never raises ('' = unknown)."""
+    return card_info(pr)[1]
+
+def _read_failed(pr, head, state):
+    """#4242: the file list could not be read for this head: count the pass; at READ_FAIL_ALARM passes in a row ONE alarm (never a card that blames the list). Logs the gh budget left."""
+    import owner_q as OQ
+    rec = f"{pr}:{head}"
+    s = OQ._state(); m = s.setdefault("merge_ok_read_fail", {}); n = int((m.get(rec) or {}).get("n", 0)) + 1
+    told = bool((m.get(rec) or {}).get("told"))
+    try: import runner as R; left = R.ghcache.quick_left()
+    except Exception: left = None
+    OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not made: the file list could not be read ({state}, pass {n}, gh quick budget left {None if left is None else round(left, 1)} s)")
+    if n >= READ_FAIL_ALARM and not told:
+        try: _alarm(pr, head, f"WATCHDOG (#4242): PR #{pr} head {head[:7]}: its file list could not be read {n} passes in a row (gh read failed or the gh time budget ran out), so its owner merge card is NOT made; "
+                              f"the card is made as soon as the list reads. Who must act: the orchestrator (check the gh budget and the PR's files).")
+        except Exception: pass
+        told = True
+    m[rec] = {"n": n, "told": told}; s["merge_ok_read_fail"] = dict(list(m.items())[-200:]); OQ._save(s)
+
+def _alarm(pr, head, text):
+    """#4242: the ONE alarm path to the orchestrator (the watchdog's alarm: once per rule+subject)."""
+    import watchdog
+    return watchdog.alarm("MERGE-GAP", f"pr-{pr}", text)
 
 def short_head(head):
     """#2869: the short head id the owner sees on the card (7 characters of the head sha)."""
@@ -415,7 +448,12 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
     for key, oh in old_head_cards(pr, head, cs, carry_map()):       # #1957: the head moved: the card of the old head leaves the list now (an answer to it never counts), ONE card stays: this head's
         try: (retire or (lambda k, t: OQ.mark_answered(k, t)))(key, f"retired: PR #{pr} has a new head")
         except Exception: pass
-    r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, card_reason(pr) if why is None and post is None else (why or ""), plain=card_plain(pr) if post is None else ""), gates=tuple(issues))   # #2644: the card names the area; #3737: and says in plain Hebrew what the change does
+    if why is None and post is None:                                # #2644: the card names the area; #3737: and says in plain Hebrew what the change does
+        state, area, plain = card_info(pr)
+        if state == "failed": _read_failed(pr, head, state); return None      # #4242: a failed read is no reason to ask the owner: nothing is recorded, the next pass reads again
+        why_text = area
+    else: why_text, plain = (why or ""), (card_plain(pr) if post is None else "")
+    r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, why_text, plain=plain), gates=tuple(issues))
     if r is not None:                                               # posted or queued: remember it so no other wording or caller asks again
         s = OQ._state(); s.setdefault("merge_ok", {})[rec] = r or "posted"; s["merge_ok"] = dict(list(s["merge_ok"].items())[-200:]); OQ._save(s)
     return r
