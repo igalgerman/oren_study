@@ -5789,7 +5789,8 @@ const invOf=()=>{const ty=tySt();return ty.inv&&ty.inv.d===O.today()?ty.inv:{d:O
 function inviteDue(){if(!T.ACT['type-lessons']||T.bState(T.ACT['type-lessons'].b)!=='on'||T.S().set.noDaily||courseDone()||leftTwice())return false;
   if(navigator.webdriver&&!window.__typeInvite)return false;const v=invOf();return v.n<INV_MAX&&Date.now()-v.t>=INV_GAP;}
 function typeInvite(onward){const v=invOf();v.n++;v.t=Date.now();tySt().inv=v;O.persist();
-  O.setScreen('sTal','city',onward);O.hud('');const s=$('#sTal');s.innerHTML='';let go=1;const n=curLevel();
+  let go=1;const back=()=>{go=0;O.showMap();};back.home=true;/* #4060 Back never starts a mission: it stops the auto start and goes home (not 'onward') */
+  O.setScreen('sTal','city',back);O.hud('');const s=$('#sTal');s.innerHTML='';const n=curLevel();
   const box=h('div','tinv',`<h1>${COURSE_LINE}</h1>${kbHTML(null,null)}`);const no=h('button','bigbtn plain sm',`<span>${NOTNOW}</span>`);
   no.onclick=()=>{go=0;noteLeave();onward();};box.appendChild(no);s.appendChild(box);O.sayNow=COURSE_LINE;O.say&&O.say(COURSE_LINE);
   setTimeout(()=>{if(go&&box.isConnected){go=0;playLevel(n,onward);}},O.D?O.D(2000):2000);}
