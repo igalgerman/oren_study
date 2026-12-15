@@ -2653,6 +2653,15 @@ def head_oid_live(pr):
         return (out or "").strip() if not rc else ""
     except (ValueError, TypeError, AttributeError): return ""
 
+def pr_state_live(pr):
+    """#4180: pr_state of PR `pr` read UNCACHED (one REST read: head sha, body, labels); '' on any error (the caller then falls back to the head alone)."""
+    try:
+        rc, out = gh("api", f"repos/{cur_repo()}/pulls/{pr}")
+        if rc: return ""
+        d = json.loads(out or "{}")
+        return run_cap.pr_state((d.get("head") or {}).get("sha", ""), d.get("body") or "", [l.get("name", "") for l in d.get("labels") or []])
+    except (ValueError, TypeError, AttributeError): return ""
+
 def run_over(issue_state, merged_at, since):
     """Pure (#234): the run has nothing left to do when its issue is CLOSED or a lane PR was merged AFTER this run started
     (since, ISO UTC). A lane/<n> PR merged before (a reopened issue reuses lane/<n>) does not count."""
@@ -5994,6 +6003,7 @@ def process_locked(issue, where="local"):
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
+            state_before = pr_state_live(pr)          # #4180: head + PR description + labels before the fix round (a body-only or label-only fix is progress)
             stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), tags=causes.point_tags(verdict), **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
             fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
             if up:
@@ -6020,7 +6030,8 @@ def process_locked(issue, where="local"):
             if not res.startswith("RESULT: DONE"):
                 raise Blocked(res or "fix worker gave no RESULT line")
             relay_report(n, res)                         # #784
-            if not run_cap.fix_pushed(n, reviewed["sha"], head_oid_live(pr) or ""): raise Blocked(f"the fix round pushed no new commit (head {reviewed['sha'][:7]} unchanged): not repeated, no new review (#4032)")
+            _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
+            if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(f"the fix round pushed no new commit and changed neither the PR description nor a label (head {reviewed['sha'][:7]} unchanged): not repeated, no new review (#4032, #4180)")
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up)
             if bounced: rnd -= 1; step = "review"; tfail0 = False      # #3230: the next pass is the same round and a real review (a fix-first start is over)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
