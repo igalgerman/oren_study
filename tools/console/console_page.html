@@ -794,8 +794,10 @@ $('#out').onclick=async()=>{await api('auth/logout',{method:'POST',body:'{}'}).c
 LS.del('conRead');LS.del('conAns');      /* #3732 keys an older version of this page kept in this browser are removed */
 load();
 addEventListener('hashchange',onRoute);
-setInterval(()=>{if(!document.hidden&&!busy&&!document.activeElement.matches('textarea'))load();else drawStamp();},30000);
+setInterval(()=>{if(!document.hidden&&!busy&&!document.activeElement.matches('textarea'))load();else drawStamp();},300000);/* #3419 every 5 minutes: one open tab read ~155k D1 rows an hour at 30 s; the page also loads on focus and after a tap */
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)load();});
+addEventListener('focus',()=>{if(!busy)load();});
+let tapT=0;document.addEventListener('click',e=>{if(!e.target.closest||!e.target.closest('button,a')||Date.now()-tapT<10000)return;tapT=Date.now();setTimeout(()=>{if(!document.hidden&&!busy&&!document.activeElement.matches('textarea'))load();},1500);});
 </script>
 </body>
 </html>

@@ -275,8 +275,8 @@ def _retry(fn, budget, step):
         time.sleep(step)
 
 def _d1_count(env, tok, db, sid):
-    """#1682: the number of play-log rows of this (random, test-only) session in database `db` (the Cloudflare D1 API, the job's token)."""
-    r = _cf("/d1/database/%s/query" % db, tok, "POST", {"sql": "SELECT count(*) AS n FROM evlog WHERE sid=?", "params": [sid]}, env)
+    """#1682: the number of play-log rows of this (random, test-only) session written in the last hour in database `db` (#3419: filtered by `at` too, so the evlog_at index is used and not a full scan) (the Cloudflare D1 API, the job's token)."""
+    r = _cf("/d1/database/%s/query" % db, tok, "POST", {"sql": "SELECT count(*) AS n FROM evlog WHERE sid=? AND at>=?", "params": [sid, int((time.time() - 3600) * 1000)]}, env)
     return int(((r.get("result") or [{}])[0].get("results") or [{}])[0].get("n", 0))
 
 def _save_took(url, mark):
