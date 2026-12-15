@@ -875,6 +875,7 @@ def nightly_tick():
     nightly.worktrees_if_due(log)   # #326: helper worktrees whose branch is pushed and merged/closed
     nightly.night_report_if_due(tell, log)   # #282
     import backlog_upkeep; backlog_upkeep.tick(time.time(), lambda who, t: R.hc('send', who, t, timeout=30)[0], alarm, log, lanes=int(R.CFG.get('remote_lanes', 6)))   # #3293: daily backlog upkeep
+    import tool_update; tool_update.tick(time.time(), tool_update.Sys(), alarm, log)   # #4144: daily Claude Code + Codex update
     import starts_per_pr; starts_per_pr.tick(log)   # #1825: once a day, usage line + starts per merged PR on the daily retro issue
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
 
@@ -1586,6 +1587,7 @@ def tick():
     with R.tick_mode(), _between_steps():
         _beat_write("")   # #171: liveness for the dashboard (#1871: + watchdog.step names the running step)
         step("pc_down_tick", pc_down_tick)    # #3564: heartbeat + PC-off detection first, so every later step sees the gap: liveness for the dashboard (#1871: + watchdog.step names the running step)
+        step("codex_fix_tick", lambda: __import__("codex_auto").run_tick())   # #4156: a Codex PR with a review FIX, failed check, tester FAIL or conflict is fixed by itself (within the plan limits)
         try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
         except Exception as e: _step_failed("fresh", e, time.time())
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
@@ -1642,18 +1644,18 @@ def resolve_start(a, launch=None):
     repo = a.get("repo") or ""
     cwd, err = R.resolve_cwd(repo) if repo else (R.CFG.get("main_checkout", str(R.ROOT)), "")
     if err:
-        log(f"#1376 PR #{a['pr']} ({repo}): {err}")
+        a["why"] = err
         return False
     s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}")
     if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", cause="conflict", round=a["round"], where="remote")
-    else: log(f"#3808 PR #{a['pr']} (#{a['n']}): cloud resolve launch failed: {str(s.get('error') or 'no error text')[:200]}")   # the reason, not only 'could not start'
+    else: a["why"] = s.get("error") or "no error text"    # #3808: conflicts.tick names it in one line, once
     return bool(s.get("ok"))
 
 def conflicts_tick(ts):
     import conflicts
     def start(a):
         ok = resolve_start(a)
-        log(f"#262 PR #{a['pr']}{' in ' + a['repo'] if a.get('repo') else ''} conflicts with main: " + (f"cloud resolve round {a['round']} started" if ok else f"could not start the cloud resolve for #{a['n']}"))
+        if ok: log(f"#262 PR #{a['pr']}{' in ' + a['repo'] if a.get('repo') else ''} conflicts with main: cloud resolve round {a['round']} started")
         return ok
     def snap():
         rc, out = _pl_read(conflicts.FIELDS + ",files")      # #3632: the loop's one PR snapshot, not an own list + one view per PR

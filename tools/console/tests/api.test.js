@@ -963,7 +963,10 @@ const path = require('path');
       sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); const kenv = { ...penv, CONSOLE_SUBSCRIBE_KEY: 'sub-k' };
       await own(SUB(500)); for (let i = 0; i < 30; i++) await c('/push-subscribe', 'sub-k', SUB(600 + i), null, kenv);
       sent.length = 0; pushStatus = 201; await c('/question', 'push-k', { ...Q, key: 'p7' });
-      ok('push #3424: with 30 junk subscriptions the owner still gets the push, and at most 20 are sent', sent.length === 20 && sent.some(x => x.u.endsWith('/send/500')));   // #2160 not sent[0]: the sends run in parallel after an async signature, so their order is not fixed (it made this test flaky)
+      // #2293 flaky (Q6): count only the push-service calls and let a late send settle (a stray fetch of another task, or a send still in flight on a loaded runner, made the count differ)
+      for (let w = 0; w < 50 && sent.filter(x => x.u.startsWith('https://push.example.test/')).length < 20; w++) await new Promise(r => setTimeout(r, 40));
+      const ps = sent.filter(x => x.u.startsWith('https://push.example.test/'));
+      ok('push #3424: with 30 junk subscriptions the owner still gets the push, and at most 20 are sent', ps.length === 20 && ps.some(x => x.u.endsWith('/send/500')), 'sent=' + ps.length + ' of ' + sent.length);   // #2160 not sent[0]: the sends run in parallel after an async signature, so their order is not fixed (it made this test flaky)
       sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); }
     sent.length = 0; const noKeys = { ...penv, VAPID_PRIVATE_KEY: undefined }; await c('/question', 'push-k', { ...Q, key: 'p5' }, null, noKeys);
     ok('push: no VAPID secret -> no push, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p5'").get().n === 1);

@@ -257,3 +257,19 @@ assert JE.prs_lines(Path(tempfile.mkdtemp()), NOW)[0].startswith("unknown")
 d2 = snap_tick([]); assert JE.prs_lines(d2, NOW + 1)[0].startswith("no approved PR is open")
 assert "gh(" not in open(JE.__file__).read().split("def prs_lines")[1].split("def main")[0]
 print("ok #3448 prs")
+# ---- #4004 fix: tick called WITHOUT card= (as watchdog.mergegap_tick does): one card, no exception ----
+_cards = []; _orig_dc = MG._default_card; MG._default_card = lambda r: _cards.append(r["pr"])
+def nocard_tick(prs, merge_res, stuck=None):
+    path = Path(os.environ["RUNNER_RUNS"]) / "mergegap.json"
+    if path.exists(): path.unlink()
+    alarms = []
+    gh = lambda *a, **k: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
+    _o = MG.R.approver_first_stuck
+    if stuck is not None: MG.R.approver_first_stuck = lambda *a, **k: stuck
+    try: MG.tick(gh, lambda p_, **k: merge_res, lambda *a, **k: alarms.append(a), path, now=NOW, gate=lambda r: "closed")
+    finally: MG.R.approver_first_stuck = _o
+    return alarms
+_cards.clear(); nocard_tick([tp(5)], (0, "merged")); assert _cards == [9], _cards                      # PASS row: one card
+_cards.clear(); nocard_tick([pr(1, ago=90)], (1, MG.R.MODEL_GATE_REFUSAL), stuck=sorted(MG.R.CARD_STUCK)[0] if hasattr(MG.R.CARD_STUCK, "__iter__") else "refused")   # model-gate refusal, stuck approver
+assert _cards == [1], _cards
+MG._default_card = _orig_dc

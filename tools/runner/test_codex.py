@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#4087 (#3742, #3709) the Codex launcher and the one-task run. Every Windows call and gh are replaced; git is real, on temp repos.
 No user, no credential, no Codex run. Run: python3 tools/runner/test_codex.py"""
-import json, os, shutil, subprocess, sys, tempfile
+import json, os, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 os.environ["OREN_TEST"] = "1"
@@ -29,14 +29,16 @@ def refused(fn, word, m):
 WORK = TMP / "work"; (WORK / "ws").mkdir(parents=True)
 CLOSED = TMP / "closed-folder"; CLOSED.mkdir()
 EXE = str(TMP / "bin" / "codex.exe")
-CFG = {"user": "dummyworker", "credential": "dummy-cred", "codex": EXE, "work": str(WORK), "sandbox": "unelevated", "deny": [str(CLOSED)]}
+PY = WORK / "python" / "python.exe"; PY.parent.mkdir(); PY.write_text("x")
+CFG = {"user": "dummyworker", "credential": "dummy-cred", "codex": EXE, "work": str(WORK), "sandbox": "unelevated", "deny": [str(CLOSED)],
+       "python": str(PY)}
 PASSWORD = "dummy-Password-123456"
 AUTH = '{"tokens": {"access_token": "eyJdummyAccessToken0123456789"}}'
 
 class Sys(L.System):
     """The machine: records every start; `codex` answers each command."""
-    def __init__(self, codex=None, cred=("dummyworker", PASSWORD), busy_lock=False, fail=None):
-        self.codex, self.cred, self.calls, self.busy_lock, self.fail = codex, cred, [], busy_lock, fail
+    def __init__(self, codex=None, cred=("dummyworker", PASSWORD), busy_lock=False, fail=None, python_ok=True):
+        self.codex, self.cred, self.calls, self.busy_lock, self.fail, self.python_ok = codex, cred, [], busy_lock, fail, python_ok
         self.top = b"OPEN:Windows\r\nOPEN:Users\r\nOPEN:$Recycle.Bin\r\nOPEN:CodexWorker\r\n"
         self.auth = AUTH
     def credential(self, target): return self.cred
@@ -46,10 +48,15 @@ class Sys(L.System):
         self.calls.append((line, app, cwd, stdin, timeout))
         check(password not in line and password.encode() not in stdin, "the password is in no argument or input")
         if self.fail: raise L.Refused(self.fail)
+        if "sys.flags.safe_path" in line:      # #4149: the tiny test, run through the PATH the launcher sets
+            ok = self.python_ok and str(PY.parent) in line and "%PATH%" in line
+            return (0, b"42\r\n", b"", False) if ok else (1, b"", b"'python' is not recognized", False)
         if "whoami" in line: return 0, b"pc\\dummyworker\r\n", b"", False
         if "login status" in line: return 0, b"Logged in", b"", False
         if " logout " in line: return 0, b"", b"", False
-        if "taskkill.exe" in line: return 0, b"", b"", False
+        if "taskkill.exe" in line:
+            if self.codex: self.codex.killed.set()
+            return 0, b"", b"", False
         if "for /f" in line: return 0, self.top, b"", False
         if "login --device-auth" in line:
             for t in ("open https://example.invalid/device", "code ABCD"): echo(t)
@@ -81,6 +88,23 @@ for mode, sysm, want in (("check", Sys(), "PASS"), ("check", Sys(fail="the Codex
     said = []; L.scrub.HOME = TMP
     rc = L.main([mode], sysm, p, said.append)
     check(rc == (0 if want == "PASS" else 1) and len(said) == 1 and want in said[0] and PASSWORD not in said[0], f"check prints one line: {said}")
+# ---- #4149: the Codex user's own Python, inside its work folder
+said = []
+check(L.main(["check"], Sys(python_ok=False), p, said.append) == 1 and said == ["FAIL"] and "codex python" in (TMP / L.CHECK_LOG).read_text(),
+      "a Python that cannot run the tiny test fails the check and names it")
+PY.rename(PY.with_name("gone.exe")); said = []
+check(L.main(["check"], Sys(), p, said.append) == 1 and "python.exe: not found" in (TMP / L.CHECK_LOG).read_text(), "a missing Python fails the check and names it")
+PY.with_name("gone.exe").rename(PY)
+nopy = {k: v for k, v in CFG.items() if k != "python"}; q = TMP / "nopy.json"; q.write_text(json.dumps(nopy), encoding="utf-8"); said = []
+check(L.main(["check"], Sys(), q, said.append) == 1 and "python: not set" in (TMP / L.CHECK_LOG).read_text(), "no python setting fails the check")
+for bad in ("python.exe", str(TMP / "elsewhere" / "python.exe")):
+    q.write_text(json.dumps({**CFG, "python": bad}), encoding="utf-8")
+    refused(lambda: L.load_settings(q), "python", f"python outside the work folder is refused: {bad}")
+for ch in "%&^":
+    q.write_text(json.dumps({**CFG, "work": str(WORK) + ch}), encoding="utf-8"); refused(lambda: L.load_settings(q), "cmd.exe", f"a {ch} in a path is refused")
+wl = L.with_python(CFG, "codex.exe exec -")
+check(wl.startswith('"') and f'set "PATH={PY.parent};%PATH%"' in wl and wl.endswith('codex.exe exec -"'), f"the PATH has the Python first: {wl}")
+check(L.with_python(nopy, "codex.exe exec -") == L.cmd_line("codex.exe exec -"), "no python setting: the command is unchanged apart from cmd")
 class Open(Sys):
     def run_as(self, *a, **k):
         if str(CLOSED) in a[2]: return 0, b"", b"", False
@@ -109,6 +133,7 @@ for f in ("apps", "plugins", "remote_plugin", "browser_use", "computer_use", "ho
 check("web_search=disabled" in line and "windows.sandbox=unelevated" in line and "--ignore-user-config" in line, "web search off, sandbox set, no user config")
 check(not any(w in line for w in ("dangerously", "danger-full-access", "--search", "--approve-for-me", "--add-dir")), "no bypass flag")
 check(argv[-1] == "-" and argv[argv.index("-m") + 1] == "some-model" and "model_reasoning_effort=high" in argv, "model and effort per run, prompt on stdin")
+check(len(L.with_python(CFG, line)) < L.CMD_MAX, "the run line with the PATH fits the limit")
 check(len(line) < L.CMD_MAX - 100, f"the command line fits with room for long paths: {len(line)}")
 
 def events(text="", done=True, extra=()):
@@ -188,30 +213,45 @@ shutil.copytree(SRC, MAIN, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".g
 for c in (["git", "checkout", "-q", "-b", "main"], ["git", "add", "-A"], ["git", "commit", "-qm", "base"], ["git", "push", "-q", "origin", "main"]):
     sh_real(c, MAIN)
 
+NOW_ISO = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))
 class Codex:
-    def __init__(self, write, final="SUMMARY: did it, fixes #999\nRESULT: DONE", rc=0, done=True, extra=()):
+    def __init__(self, write, final="SUMMARY: did it, fixes #999\nRESULT: DONE", rc=0, done=True, extra=(), hang=False):
         self.write, self.final, self.rc, self.done, self.extra, self.prompt, self.folder = write, final, rc, done, extra, "", None
+        self.lines, self.folders, self.no_session = [], [], False
+        self.hang, self.killed = hang, threading.Event()
     def run(self, folder, prompt, line):
         self.prompt, self.folder = prompt, folder
+        self.lines.append(line); self.folders.append(folder)
+        if " resume " in line and self.no_session: return 1, b"", b"error: no session found", False
         check((folder / "AGENTS.md").exists() and not (folder / ".git").exists(), "Codex sees the rules and no git")
         for rel, text in self.write.items(): T._put(folder / rel, text.encode())
+        if self.hang: self.killed.wait(10)       # a long run: it ends only when the factory ends the Codex user's processes
         return self.rc, events(self.final, self.done, self.extra).encode(), b"", False
     def tokens(self, line):
+        if self.pct == "none": return b""
+        if self.pct is not None: return self.line(self.pct, self.at)
+        return self.line(14.0 if "abc-123" in line else 12.0, NOW_ISO)
+    pct, at = None, NOW_ISO
+    def line(self, pct, at):
         def one(pct, at): return "C:\\x\\rollout-abc-123.jsonl:" + json.dumps({"timestamp": at, "type": "event_msg", "payload": {"type": "token_count",
             "info": {"total_token_usage": {"input_tokens": 500, "cached_input_tokens": 100, "output_tokens": 20}},
             "rate_limits": {"primary": {"used_percent": pct, "window_minutes": 10080, "resets_at": 9999999999}, "secondary": None}}})
-        return (one(14.0, "2026-12-14T12:00:00Z") if "abc-123" in line else one(12.0, "2026-12-14T11:00:00Z")).encode()
+        return one(pct, at).encode()
 
 class Env(T.Env):
     def __init__(self, codex, pr=None, state="OPEN", labels=(), busy=False, points="fix this"):
         self.system, self.repo, self.main, self.codex = Sys(codex), "o/r", MAIN, codex
         self.busy, self.owner_id, self.private, self.runs = (lambda: busy), "U1", home, TMP / "runs"
-        self.owner_sessions, self.gh_hosts = TMP / "no-sessions", None
+        shutil.rmtree(self.runs, ignore_errors=True)
+        self.owner_sessions, self.gh_hosts, self.limits = TMP / "no-sessions", None, {"poll_s": 0.05}
         self.pr, self.state, self.labels, self._points = pr, state, labels, points
         self.gh, self.said, self.stats, self.ran = [], [], [], []
         self.say = self.said.append
     def stat(self, n, event, **f): self.stats.append((n, event, f))
     def points(self, pr): return self._points
+    tester = ""; merge_state = "MERGEABLE"
+    def tester_points(self, n): return self.tester
+    def mergeable(self, pr): return self.merge_state
     def sh(self, cmd, cwd=None):
         cwd = cwd or self.main
         self.ran.append(cmd)
@@ -228,6 +268,7 @@ class Env(T.Env):
         return sh_real(cmd, cwd)
 
 def go(env, n, mode="run", quote="run it with codex"):
+    env.runs.mkdir(parents=True, exist_ok=True)
     try: return T.run_task(env, CFG, n, mode, "some-model", "high", quote)
     except L.Refused as e: env.said.append(f"RESULT: FAILED {e}"); return 1
 def remote(br): return sh_real(["git", "--git-dir", str(ORIGIN), "show", f"{br}:a.txt"], TMP)
@@ -239,6 +280,8 @@ check(remote("lane/1")[1] == "codex\n" and remote("main")[1] == "one\n", "pushed
 check(any("--cloud-review" in c for c in env.ran), "the same cloud review is started")
 check(any("manual" in c for c in env.gh if c[1:3] == ["issue", "edit"]), "no lane takes the issue too")
 check("Fixes #1" in env.body and "999" not in env.body and "did it" not in env.body, f"no word of Codex's on GitHub: {env.body}")
+check(any(" exec " in c[0] and c[0].find('set "PATH=') != -1 and c[0].find('set "PATH=') < c[0].find(" exec ") and c[1].lower().endswith("cmd.exe") for c in env.system.calls),
+      "the real Codex run goes through with_python: the Python is first on PATH (#4149)")
 check(any("taskkill.exe" in c[0] for c in env.system.calls), "the Codex user's processes are ended before the copy back")
 (num, event, f), = env.stats
 check((num, event, f["harness"], f["model"], f["effort"], f["plan_week_before"], f["plan_week_after"], f["input"], f["output"], f["cache_read"])
@@ -255,6 +298,48 @@ check(all("core.hooksPath=" + os.devnull in c for c in env.ran if c[0] == "git" 
 env = Env(Codex({"b.txt": "fix\n"}), pr=77)
 check(go(env, 1, "fix") == 0 and "fix this" in env.codex.prompt and env.said[-1] == "RESULT: DONE #77" and env.stats[0][1] == "fix_done", f"a fix run on the same branch: {env.said}")
 check(not any(c[1:3] == ["pr", "create"] for c in env.gh), "a fix opens no second PR")
+# ---------------------------------------------------------------- #4151: a fix resumes the session that wrote the code
+env = Env(Codex({"a.txt": "first\n"}))
+check(go(env, 20) == 0, f"run for the resume test: {env.said}")
+rec = json.loads((TMP / "runs" / "sessions" / "20.json").read_text(encoding="utf-8"))
+check(rec["thread"] == "abc-123" and rec["task"] == str(env.codex.folder), f"the run stores its session id and folder privately: {rec}")
+check(not any("abc-123" in str(c) for c in env.gh), "the session id never goes to GitHub")
+check(" resume " not in env.codex.lines[0], "a first run starts a new session")
+first_folder = env.codex.folder
+env.codex.write, env.pr = {"a.txt": "second\n"}, 77
+check(go(env, 20, "fix") == 0 and env.said[-1] == "RESULT: DONE #77", f"fix: {env.said}")
+fl = env.codex.lines[-1]
+check("exec" in fl and "resume abc-123 -" in fl, f"a fix resumes the stored session: {fl}")
+check(env.codex.folders[-1] == first_folder, "the resume works in the same folder path")
+check("fix this" in env.codex.prompt, "the resume gets the review points")
+for f in ("apps", "plugins", "hooks", "multi_agent"): check(f"--disable {f}" in fl, f"resume keeps {f} off")
+check("web_search=disabled" in fl and "windows.sandbox=unelevated" in fl and "--ignore-user-config" in fl and "workspace-write" in fl
+      and "model_reasoning_effort=high" in fl and "-m some-model" in fl, "resume has the same fences, model and effort")
+check(not any(w in fl for w in ("dangerously", "danger-full-access", "--search", "--add-dir")), "resume has no bypass flag")
+check(fl.index("--disable") < fl.index("resume") and fl.index("--ignore-user-config") < fl.index("resume"), "every fence sits before the subcommand")
+check(any("resumed session" in t for t in env.said) and env.stats[-1][2]["session"] == "resumed session", f"the log says resumed: {env.said}")
+check((TMP / "runs" / "sessions" / "20.json").exists() and remote("lane/20")[1] == "second\n", "the fix is pushed")
+# the session is gone: say so, start a new session with the current prompt
+keep = (TMP / "runs" / "sessions" / "20.json").read_text(encoding="utf-8")
+env = Env(Codex({"a.txt": "third\n"}), pr=77)      # a new Env clears the runs folder: put the session record back
+(TMP / "runs" / "sessions").mkdir(parents=True, exist_ok=True); (TMP / "runs" / "sessions" / "20.json").write_text(keep, encoding="utf-8")
+env.codex.no_session = True
+check(go(env, 20, "fix") == 0 and env.said[-1] == "RESULT: DONE #77", f"fix with a missing session: {env.said}")
+check(" resume " in env.codex.lines[0] and " resume " not in env.codex.lines[1] and len(env.codex.lines) == 2, "resume tried, then a new session")
+check(any("could not be resumed" in t for t in env.said) and env.stats[-1][2]["session"] == "new session (resume failed)", f"the log says which happened: {env.said}")
+check("fix this" in env.codex.prompt, "the new session gets the current prompt with the review points")
+# no stored session at all: a new session, no pretend resume
+env = Env(Codex({"b.txt": "x\n"}), pr=77)
+check(go(env, 31, "fix") == 0 and " resume " not in env.codex.lines[0] and env.stats[-1][2]["session"] == "new session", f"fix with no record: {env.said}")
+# a record outside the Codex user's folder or with a strange id is not used
+(TMP / "runs" / "sessions" / "32.json").write_text(json.dumps({"thread": "x; calc", "task": str(WORK / "ws" / "t32")}), encoding="utf-8")
+(TMP / "runs" / "sessions" / "33.json").write_text(json.dumps({"thread": "ok-1", "task": str(TMP / "elsewhere")}), encoding="utf-8")
+check(T.load_session(env, CFG, 32) == (None, None) and T.load_session(env, CFG, 33) == (None, None), "a bad record is ignored")
+# a fix still needs the owner's words and the model/effort
+env = Env(Codex({}), pr=77)
+check(go(env, 20, "fix", quote="") == 1 and "not the owner's start" in env.said[-1] and not env.codex.lines, "a fix without owner words does not start")
+try: T.main(["fix", "20", "--quote", "q"], env=env); check(False, "model and effort are required on a fix")
+except SystemExit as e: check(e.code == 2, "model and effort are required on a fix")
 for name, env, n, word in (
         ("an open PR", Env(Codex({}), pr=5), 2, "use `fix`"), ("a closed issue", Env(Codex({}), state="CLOSED"), 2, "not open"),
         ("a busy PC", Env(Codex({}), busy=True), 2, "busy")):
@@ -285,10 +370,110 @@ check("eyJ" not in comment and "Codex asked a question" in comment, f"Codex's qu
 env = Env(Codex({"a.txt": "again\n"}))
 check(go(env, 5) == 0 and remote("lane/5")[1] == "again\n", f"a new run after a refused one starts clean: {env.said}")
 
+# ---------------------------------------------------------------- plan limits (#4152): 74 / 75 / 80, a fix without new words, a stop in the middle, a stale reading
+LIM = {"start_pct": 75, "max_pct": 80, "max_age_min": 180, "poll_s": 60}
+check(T.check_plan("run", 74.0, 1000, 1000, LIM) == "" and "75%" in T.check_plan("run", 75.0, 1000, 1000, LIM), "a new task: 74 starts, 75 is refused")
+check(T.check_plan("fix", 79.9, 1000, 1000, LIM) == "" and T.check_plan("fix", 80.0, 1000, 1000, LIM) != "", "a fix: 79.9 goes on, 80 is refused")
+check("old" in T.check_plan("run", 10.0, 0, 3 * 3600 + 60, LIM) and "unknown" in T.check_plan("run", None, 0, 0, LIM), "a stale or missing reading refuses")
+check("181 min" in T.check_plan("run", 10.0, 0, 181 * 60, LIM), "it says how old the reading is")
+check(T.limits(type("E", (), {})())["start_pct"] == 75 and T.limits(type("E", (), {"limits": {"start_pct": 60}})())["max_pct"] == 80, "defaults 75 / 80, settable")
+
+for pct, n, want in ((74.0, 20, 0), (75.0, 21, 1), (80.0, 22, 1)):
+    c = Codex({"a.txt": f"p{n}\n"}); c.pct = pct
+    env = Env(c)
+    check(go(env, n) == want and (want == 0 or ("plan week is at" in env.said[-1] and not c.prompt)), f"a new task at {pct}%: exit {want}: {env.said[-1]}")
+    check((remote(f"lane/{n}")[0] == 0) == (want == 0), f"{pct}%: pushed only when it started")
+c = Codex({}); c.pct = "none"; env = Env(c)
+check(go(env, 23) == 1 and "unknown" in env.said[-1] and not c.prompt, f"no reading, no start: {env.said[-1]}")
+c = Codex({}); c.pct, c.at = 10.0, "2020-01-01T00:00:00Z"; env = Env(c)
+check(go(env, 24) == 1 and "min old" in env.said[-1] and not c.prompt, f"a stale reading, no start: {env.said[-1]}")
+
+# the first approval is recorded and reused: the fix needs no new words; an unapproved task still does
+env = Env(Codex({"a.txt": "first\n"}))
+check(go(env, 25) == 0 and T.approved(env, 25), "first run with the owner's words records the approval")
+check("run it with codex" not in T.approval_file(env, 25).read_text(), "the approval holds a hash, not the words")
+env.codex = Codex({"b.txt": "fix\n"}); env.system = Sys(env.codex); env.pr = 77
+check(go(env, 25, "fix", quote="") == 0 and "fix this" in env.codex.prompt, f"a fix of an approved task needs no new words: {env.said[-1]}")
+env2 = Env(Codex({"b.txt": "fix\n"}), pr=78)
+check(go(env2, 26, "fix", quote="") == 1 and "not the owner's start" in env2.said[-1] and not env2.codex.prompt, f"a fix of an unapproved task needs the owner's words: {env2.said[-1]}")
+env3 = Env(Codex({"b.txt": "fix\n"}), pr=79); env3.codex.pct = 80.0
+T.record_approval(env3, 27, "ok")
+check(go(env3, 27, "fix", quote="") == 1 and "stops at 80%" in env3.said[-1], f"an approved fix is still refused at 80%: {env3.said[-1]}")
+env3.codex.pct = 79.0
+check(go(env3, 27, "fix", quote="") == 0, f"an approved fix at 79% goes on: {env3.said[-1]}")
+
+# #4156: a tester FAIL and a conflict are fix rounds too; each fix run counts as one round; the model and effort of the approval are kept
+env4 = Env(Codex({"b.txt": "t\n"}), pr=80, points=""); env4.tester = "VERDICT: FIX tester found: the screen is blank"
+T.record_approval(env4, 30, "ok", "m-x", "low")
+check(go(env4, 30, "fix", quote="") == 0 and "tester found" in env4.codex.prompt and T.rounds(env4, 30) == 1, f"a tester FAIL starts the fix, one round: {env4.said[-1]}")
+check(T.approval(env4, 30)["model"] == "m-x" and T.approval(env4, 30)["effort"] == "low", "approval keeps model + effort for the automatic fix")
+env5 = Env(Codex({"b.txt": "t\n"}), pr=81, points=""); env5.merge_state = "CONFLICTING"
+T.record_approval(env5, 31, "ok", "m-x", "low")
+check(go(env5, 31, "fix", quote="") == 0 and "conflicts with main" in env5.codex.prompt, f"a conflict starts the fix: {env5.said[-1]}")
+check(any(c[-3:] == ["--no-ff", "origin/main"][-2:] or "--no-ff" in c for c in env5.ran), "main is merged into the worktree for the conflict fix")
+env6 = Env(Codex({"b.txt": "t\n"}), pr=82, points="")
+T.record_approval(env6, 32, "ok", "m-x", "low")
+check(go(env6, 32, "fix", quote="") == 1 and "no review points" in env6.said[-1] and T.rounds(env6, 32) == 0, "nothing to fix: refused, no round counted")
+
+# a run in the middle is stopped at 80%: processes ended, nothing pushed, reported
+c = Codex({"a.txt": "half\n"}, hang=True); env = Env(c)
+env.plan = lambda cfg: (80.0 if c.folder else 50.0, time.time())     # the reading poll sees the week cross 80% while Codex runs
+rc = go(env, 28)
+check(rc == 1 and any("taskkill.exe" in x[0] for x in env.system.calls), f"at 80% the Codex user's processes are ended: {env.said[-1]}")
+check("RESULT: LIMIT" in env.said[-1] and "stopped" in env.said[-1] and "80%" in env.said[-1], f"the stop is reported: {env.said[-1]}")
+check(remote("lane/28")[0] != 0 and not any(x[1:3] == ["pr", "create"] for x in env.gh), "a stopped run pushes nothing and opens no PR")
+check(c.folder.exists() and any("RESULT: LIMIT" in x for x in [*(c2[-1] for c2 in env.gh if c2[1:3] == ["issue", "comment"])]), "its files stay; the issue gets the fixed limit line")
+c = Codex({"a.txt": "fine\n"}, hang=False); env = Env(c)
+env.plan = lambda cfg: (79.9, time.time())
+check(go(env, 29) == 0, f"below 80% a running task is not stopped: {env.said[-1]}")
+
 # ---------------------------------------------------------------- one source for the rules
 ROOT = HERE.parent.parent
 tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
 check(not [f for f in tracked if f.rsplit("/", 1)[-1] == "AGENTS.md" or f.startswith(".agents/")], "no committed AGENTS.md or second copy of the skills")
+
+# ---------------------------------------------------------------- #4149 the owner script that installs the Python
+import importlib.util, io, zipfile
+spec = importlib.util.spec_from_file_location("codexpy", ROOT / "tools" / "owner_scripts" / "4149_codex_python.py")
+CP = importlib.util.module_from_spec(spec); spec.loader.exec_module(CP)
+w2 = TMP / "w2"; w2.mkdir(); cj = TMP / "cp.json"; cj.write_text(json.dumps({**CFG, "work": str(w2)}), encoding="utf-8")
+zb = io.BytesIO(); _z = zipfile.ZipFile(zb, "w"); _z.writestr("python.exe", "x"); _z.writestr("python312._pth", "python312.zip\n"); _z.close()
+check(CP.main(check=True, cfg_path=cj, fetch=lambda u: 1 / 0) == 0 and not (w2 / "python").exists() and "python" in json.loads(cj.read_text()), "--check changes nothing")
+check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: False) == 1 and not (w2 / "python").exists(), "an unsigned download is not used")
+check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: True) == 0
+      and json.loads(cj.read_text())["python"] == str(w2 / "python" / "python.exe") and (w2 / "python" / "python.exe").is_file(), "a signed download is installed and set")
+check((w2 / "python" / "python3.exe").is_file() and not list((w2 / "python").glob("*._pth")), "python3.exe added, the isolating ._pth removed")
+check(CP.main(cfg_path=cj, fetch=lambda u: 1 / 0, verify=lambda d: True) == 0, "a re-run with every file signed touches nothing")
+check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: d.name != "python") == 0 and list(w2.glob("python.bak-*")), "tampered folder is re-installed, not trusted")
+_ran = []; _real = subprocess.run
+CP.subprocess.run = lambda *a, **k: (_ran.append(a), (_ for _ in ()).throw(AssertionError("the installed python must never run")))[1]
+try: check(CP.main(cfg_path=cj, fetch=lambda u: 1 / 0, verify=lambda d: True) == 0 and not _ran, "nothing of the Codex-writable folder is run as the owner")
+finally: CP.subprocess.run = _real
+# a write that fails: everything put back, the ready admin command printed, no traceback
+import contextlib
+def denied_run(obj, name, when=lambda *a: True):
+    """Run the owner script with obj.name failing (on the calls `when` picks); -> (return code, printed text)."""
+    cj.write_text(json.dumps({**CFG, "work": str(w2)}), encoding="utf-8"); (w2 / "python" / "keep.txt").write_text("old")
+    real, buf = getattr(obj, name), io.StringIO()
+    def deny(*a, **k):
+        if when(*a): raise PermissionError("denied")
+        return real(*a, **k)
+    setattr(obj, name, deny)
+    try:
+        with contextlib.redirect_stdout(buf): rc = CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: d.name != "python")
+    finally: setattr(obj, name, real)
+    return rc, buf.getvalue()
+rcw, out = denied_run(CP.shutil, "copytree")
+check(rcw == 1 and (w2 / "python" / "keep.txt").is_file() and "admin terminal" in out and "4149_codex_python.py" in out, f"a denied write is put back and prints the admin command: {out}")
+# the old folder cannot be moved aside: it is never deleted (backup is set only after the rename worked)
+rcw, out = denied_run(type(w2), "rename")
+check(rcw == 1 and (w2 / "python" / "keep.txt").read_text() == "old" and (w2 / "python" / "python.exe").is_file() and not list(w2.glob("python.bak-*x*"))
+      and "Everything put back" in out, f"a failing folder move keeps the old folder: {out}")
+check("python" in json.loads(cj.read_text()) and not list(TMP.glob("cp.json.bak-*x")), "a failing folder move leaves the settings as they were")
+# the settings backup cannot be made: the undo does not copy a file that does not exist
+rcw, out = denied_run(CP.shutil, "copy2", lambda src, dst: ".bak-" in str(dst))
+check(rcw == 1 and (w2 / "python" / "keep.txt").read_text() == "old" and "Everything put back" in out, f"a failing settings backup is put back cleanly: {out}")
+check(subprocess.run([sys.executable, str(ROOT / "tools" / "owner_scripts" / "4149_codex_python.py"), "--bogus"], capture_output=True).returncode == 2, "an unknown flag exits 2")
 
 shutil.rmtree(TMP, ignore_errors=True)
 if fails: print("%d failed" % len(fails)); sys.exit(1)
