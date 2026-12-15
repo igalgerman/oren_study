@@ -46,6 +46,22 @@ def piped_text(stream=None):
         return _read_within(stream, 0.5)
     except (OSError, ValueError): return ""
 
+OWNER_SECTIONS = ("OWNER LAST MESSAGE", "OPEN QUESTION TO OWNER")      # #4330: the inspector handoff always carries both
+
+def section(text, name):
+    """#4330: body of the `## <name>` section ('' when missing or empty)."""
+    m = re.search(r"^##[ \t]+" + re.escape(name) + r"[ \t]*\n(.*?)(?=^##[ \t]|\Z)", text or "", re.M | re.S)
+    return m.group(1).strip() if m else ""
+
+def owner_first(text):
+    """#4330: the two owner sections moved to the top, each once; the rest follows unchanged."""
+    top = [f"## {n}\n{section(text, n)}\n" for n in OWNER_SECTIONS if section(text, n)]
+    if not top: return text
+    rest = text
+    for n in OWNER_SECTIONS:
+        rest = re.sub(r"^##[ \t]+" + re.escape(n) + r"[ \t]*\n.*?(?=^##[ \t]|\Z)", "", rest, flags=re.M | re.S)
+    return "\n".join(top) + "\n" + rest.lstrip("\n")
+
 def save(role, d, piped=""):
     """d: runs, gh, repo, base, max_lines, scrub (module with require/scrub). -> (rc, line). rc 2 = refused. The state stays on this PC only (#2964).
     piped = text that was piped to the command (#1488): save only checks the live file, so piped text is refused, never dropped."""
@@ -55,6 +71,9 @@ def save(role, d, piped=""):
     except OSError: return 2, f"handoff save refused: no live file {p.name}"
     if len(text.splitlines()) > d["max_lines"]:
         return 2, f"handoff save refused: {role} state is over {d['max_lines']} lines"
+    if role == "inspector":
+        for n in OWNER_SECTIONS:
+            if not section(text, n): return 2, f"handoff save refused: the inspector state needs a filled '## {n}' section (the owner's exact last message / the open question or 'none', #4330)"
     try: d["scrub"].require()
     except RuntimeError: return 2, "handoff save refused: the scrub names list is missing (#876)"
     n = playdata_flag(text)
@@ -93,7 +112,7 @@ def tab_check(role, ts, addr):
 def show(role, d):
     """live file, else the template; then the private notes when present."""
     parts = []
-    try: parts.append(live_path(role, d["runs"]).read_text(encoding="utf-8"))
+    try: parts.append(owner_first(live_path(role, d["runs"]).read_text(encoding="utf-8")))
     except OSError:
         txt = None
         if txt is None:
