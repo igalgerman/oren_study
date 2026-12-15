@@ -119,6 +119,9 @@ def ci(*items): return P.check({**GOOD, "statusCheckRollup": list(items)}, 7)
 assert ci({"conclusion": "STARTUP_FAILURE"}) == [], "nameless STARTUP_FAILURE is skipped (the review and merge gate still run)"
 w = ci({"conclusion": "FAILURE", "workflowName": "disarm-stale"})
 assert len(w) == 1 and "CI check failed: disarm-stale" in w[0] and "buildcheck.py" not in w[0], "reported under the workflow name"
+assert ci({"conclusion": "CANCELLED"}) == [], "#4359: a nameless CANCELLED entry is no fixable red (it blocked three issues with a no-push fix round)"
+assert P.failed_names({**GOOD, "statusCheckRollup": [{"conclusion": "CANCELLED"}, {"name": "tests", "conclusion": "SUCCESS"}]}) == []
+assert P.failed_names({**GOOD, "statusCheckRollup": [{"name": "tests", "conclusion": "CANCELLED"}]}) == ["tests"], "a named CANCELLED stays red"
 u = ci({"conclusion": "FAILURE"})
 assert len(u) == 1 and "unnamed check" in u[0] and "buildcheck.py" not in u[0] and P.GENERIC_HINT in u[0], "nameless FAILURE: generic hint"
 assert "buildcheck.py" in ci({"name": "check", "conclusion": "FAILURE"})[0], "a real job named check keeps the build hint"
