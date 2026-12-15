@@ -708,6 +708,23 @@ def prune_if_due(log, now=None):
     if gone: log(f"pruned .runs of {len(gone)} closed issue(s): " + " ".join(f"#{n}" for n in gone))
     return gone
 
+def followup_prune_if_due(log, now=None):
+    """#4312, daily: finding lines older than FOLLOWUP_DAYS in the rolling follow-up issues (never one an issue worker started: in-progress) are dropped with a one-line note. -> issues edited, or None."""
+    import severity
+    now = now or time.time(); day = time.strftime("%Y-%m-%d", time.localtime(now))
+    st = load_state()
+    if st.get("followup_prune_day") == day: return None
+    rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "1000", "--json", "number,title,body,labels")
+    if rc: return None
+    edited = []
+    for i in json.loads(out):
+        if not (i.get("title") or "").startswith(severity.FOLLOWUP_ROLL) or any((l.get("name") if isinstance(l, dict) else l) == "in-progress" for l in i.get("labels") or []): continue
+        body, n = severity.prune_body(i.get("body") or "", day)
+        if n and gh("issue", "edit", str(i["number"]), "--body", body)[0] == 0:
+            edited.append(i["number"]); log(f"follow-up #{i['number']}: dropped {n} finding(s) older than {severity.FOLLOWUP_DAYS} days, never started")
+    st["followup_prune_day"] = day; save_state(st)
+    return edited
+
 # ---------- #326: helper worktrees (.claude/worktrees/*, the inspector's sub-agents) ----------
 def stale_worktrees(rows, prs):
     """Pure (#326): paths of clean worktrees whose branch is pushed (a PR of it is at the same head, or origin has the head)
