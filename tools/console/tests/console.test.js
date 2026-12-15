@@ -78,7 +78,17 @@ function fakeD1() {
   ok('#3405 a gate card says אישור מיזוג and how long it waits; a plain question says שאלה', /אישור מיזוג/.test(await g.locator('.kd').innerText()) && /מחכה 2 שע/.test(await g.locator('.kd').innerText()) && (await o.locator('.kw').innerText()) === 'שאלה' && (await p.locator('.q[data-k=new] .gate').count()) === 0);
   ok('#3405 a folded card: kind icon, plain title, ONE button (the recommended one, ⭐) and "עוד"; no boxes, no other options', (await o.locator('.kd svg use').count()) === 1 && (await o.locator('.tx').innerText()) === 'שאלה old' && (await o.locator('.bt button.o').allInnerTexts()).join('|') === '⭐ לא' && (await o.locator('[data-fold]').innerText()) === 'עוד' && (await o.locator('.box').count()) === 0 && (await o.locator('[data-a="כן"]').count()) === 0);
   ok('#3405 a folded card with no recommended answer has no answer button, only "עוד"; a free question likewise', (await p.locator('.q[data-k=free] .bt button.o').count()) === 0 && (await p.locator('.q[data-k=free] [data-fold]').count()) === 1);
+  // #4081 "שאל את ה-AI" shows only while the watchdog's snapshot says the ask path is on (ask_ai true); switched off (the default) or unknown = no entry, so a question never waits for a reply that cannot come
+  const pushAsk = on => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'now', repo: 'o/r', state: { lanes: 'x', governor: 'x', mode: 'x', dot_sync: '', frozen: false, counts: {}, ...(on === undefined ? {} : { ask_ai: on }) } }) });
   await expand('old');
+  ok('#4081 no snapshot yet (unknown): an open card has no "שאל את ה-AI" entry', (await p.locator('.q[data-k=old] [data-ask]').count()) === 0);
+  await pushAsk(false); await p.evaluate(() => load()); await expand('old');
+  ok('#4081 the ask path is switched off (ask_ai false): no entry', (await p.locator('.q[data-k=old] [data-ask]').count()) === 0 && (await p.locator('.q[data-k=old] .links button').allInnerTexts()).join('|') === 'תשובה אחרת…|לא עכשיו');
+  await pushAsk(undefined); await p.evaluate(() => load()); await expand('old');
+  ok('#4081 an older snapshot with no ask_ai field: no entry (unknown is off)', (await p.locator('.q[data-k=old] [data-ask]').count()) === 0);
+  ok('#4081 a snapshot with ask_ai true that is not a boolean is refused', (await (await pushAsk('yes')).status) === 400);
+  await pushAsk(true); await p.evaluate(() => load()); await expand('old');
+  ok('#4081 ask_ai true: the entry is there', (await p.locator('.q[data-k=old] [data-ask]').count()) === 1);
   ok('#3405 the open card: the recommendation (green), then למה, למה זה צריך אותך (ולא אושר אוטומטית), מה זה חוסם, in this order', JSON.stringify(await o.locator('.box b').allInnerTexts()) === JSON.stringify(['ההמלצה', 'למה', 'למה זה צריך אותך (ולא אושר אוטומטית)', 'מה זה חוסם']) && (await o.locator('.box.g').innerText()).includes('לא') && (await o.locator('.box.a').count()) === 1);
   ok('#3405 an old card with no why record says "אין סיבה רשומה" in all three boxes (nothing invented)', (await o.locator('.box:not(.g)').allInnerTexts()).every(t => /אין סיבה רשומה/.test(t)));
   ok('#3405 the open card: the recommended option first and marked ⭐, the others after it, then "תשובה אחרת…", "לא עכשיו" and "שאל את ה-AI" (free answer + not now + ask)', (await o.locator('.bt button.o').allInnerTexts()).join('|') === '⭐ לא|כן' && (await o.locator('.links button').allInnerTexts()).join('|') === 'תשובה אחרת…|לא עכשיו|שאל את ה-AI');
@@ -104,13 +114,13 @@ function fakeD1() {
   await p.waitForFunction(() => !document.querySelector('.q[data-k=old]'));
   const row = D1.db.prepare("SELECT answer,via FROM questions WHERE key='old'").get();
   ok('a tap on the recommended option answers through the #869 API (answer, via console)', row.answer === 'לא' && row.via === 'console', JSON.stringify(row));
-  ok('#3405 after the tap the card says "התקבל" at once, with the answer', /✓ התקבל: לא/.test(await p.locator('.rc[data-k=old]').innerText()) && (await p.locator('.q[data-k=old]').count()) === 0);
+  ok('#3737 after the tap the card says "נשלח" with the time, and the answer', /✓ נשלח \d\d:\d\d: לא/.test(await p.locator('.rc[data-k=old]').innerText()) && (await p.locator('.q[data-k=old]').count()) === 0);
   // free text
   await expand('free');
   await p.locator('.q[data-k=free] [data-other]').click(); await p.locator('.q[data-k=free] textarea').fill('תשובה חופשית'); await p.locator('.q[data-k=free] [data-free]').click();
   await p.waitForFunction(() => !document.querySelector('.q[data-k=free]'));
   ok('"תשובה אחרת" sends the typed text', D1.db.prepare("SELECT answer FROM questions WHERE key='free'").get().answer === 'תשובה חופשית');
-  ok('#3405 the free answer also gets its "התקבל" line', /✓ התקבל: תשובה חופשית/.test(await p.locator('.rc[data-k=free]').innerText()));
+  ok('#3737 the free answer also gets its "נשלח" line', /✓ נשלח \d\d:\d\d: תשובה חופשית/.test(await p.locator('.rc[data-k=free]').innerText()));
   await listMode();
   ok('the count in the title follows the answers', (await p.title()) === '(1) מחכה לך', await p.title());
   ok('app badge follows the open count (1)', await lastBadge() === 1, String(await lastBadge()));
@@ -124,6 +134,23 @@ function fakeD1() {
     await listMode();
     ok('#3405 "לא עכשיו": the card moves to the end, says so, is still counted, and nothing is answered', await keys() === 'gated,sz1,wyc' && /לא עכשיו ·/.test(await p.locator('.q[data-k=wyc] .pill').innerText()) && (await p.title()) === before && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('wyc','sz1') AND answered_at IS NOT NULL").get().n === 0, await keys());
     D1.db.exec("DELETE FROM questions WHERE key IN ('wyc','sz1')"); D1.db.exec("DELETE FROM question_why WHERE key IN ('wyc','sz1')"); await p.evaluate(() => { localStorage.removeItem('conSnooze'); return load(); }); }
+  // #3737 a card with its Hebrew fields: the order, the buttons, one tap answers with 'נשלח' and the time, no key prompt
+  { const CARD = { title: 'תשלום על שירות הקול', asked: 'לשלם עשרים דולר על שירות הקול החדש?', reco: 'כן, לשלם', yes: 'השירות נפתח היום', no: 'הקול נשאר כמו היום' };
+    await push('hc1', { why: { why: 'בלי זה אין קול למשימות החדשות', keep: 'money', why_you: 'כסף או מגבלת תשלום', card: CARD }, recommended: 'כן', options: ['כן', 'לא'], text_he: 'שאלה ארוכה וטכנית עם פרטים: PR #12 ועוד' });
+    await p.evaluate(() => load()); await p.waitForSelector('.q[data-k=hc1]');
+    ok('#3737 the card title is the short Hebrew title, not the long text', (await p.locator('.q[data-k=hc1] .tx').innerText()) === CARD.title);
+    await expand('hc1');
+    const el = p.locator('.q[data-k=hc1]');
+    const order = await el.evaluate(n => [...n.children].map(c => c.dataset.b ? 'box:' + c.dataset.b : c.className.split(' ')[0] || c.tagName.toLowerCase()).join(' '));
+    ok('#3737 the order: kind line, title, what is asked, recommendation+why, yes, no, why it needs him, blocks, the buttons, the links, the folded details', order === 'kd tx ask box:rec box:yes box:no box:you box:blocks bt links free details', order);
+    const bx2 = await el.locator('.box').allInnerTexts();
+    ok('#3737 the recommendation box holds the recommendation AND its why; yes and no say what happens', bx2.length === 5 && /כן, לשלם - בלי זה אין קול/.test(bx2[0]) && /אם כן\s+השירות נפתח היום/.test(bx2[1]) && /אם לא\s+הקול נשאר כמו היום/.test(bx2[2]) && /למה זה אצלך\s+כסף/.test(bx2[3]), JSON.stringify(bx2));
+    ok('#3737 the asked line is the card text', (await el.locator('.ask').innerText()) === CARD.asked);
+    ok('#3737 the recommended button is first and filled; "תשובה אחרת", "לא עכשיו" and "שאל את ה-AI" are below it; the technical details are folded', /⭐ כן/.test(await el.locator('.bt button').first().innerText()) && (await el.locator('.bt button').first().evaluate(b => b.classList.contains('main'))) && (await el.locator('.links button').allInnerTexts()).join('|') === 'תשובה אחרת…|לא עכשיו|שאל את ה-AI' && (await el.locator('details').evaluate(d => !d.open)));
+    ok('#3737 there is no key prompt or key field anywhere on the page', (await p.locator('input[type=password], [placeholder*="מפתח"]').count()) === 0 && !/מפתח (גישה|תשובה)|הקלד מפתח/.test(await p.locator('#app').innerText()));
+    await el.locator('.bt button').first().click(); await p.waitForFunction(() => !document.querySelector('.q[data-k=hc1]'));
+    ok('#3737 one tap answers (via console) and the card says "נשלח" with the time', D1.db.prepare("SELECT answer,via FROM questions WHERE key='hc1'").get().via === 'console' && /^✓ נשלח \d\d:\d\d$/.test((await p.locator('.rc[data-k=hc1] .ans').innerText()).trim()) || /✓ נשלח \d\d:\d\d/.test(await p.locator('.rc[data-k=hc1]').innerText()), await p.locator('#app').innerText());
+    D1.db.exec("DELETE FROM questions WHERE key='hc1'"); D1.db.exec("DELETE FROM question_why WHERE key='hc1'"); D1.db.exec("DELETE FROM question_card WHERE key='hc1'"); await listMode(); await p.evaluate(() => load()); }
   // #3411 "שאל את ה-AI" on a card: a question about the card goes out as a console message; the reply shows on the card and is never an answer
   { await push('aic', { recommended: 'כן' }); await p.evaluate(() => load()); await p.waitForSelector('.q[data-k=aic]');
     await expand('aic'); const c = p.locator('.q[data-k=aic]');
@@ -143,7 +170,7 @@ function fakeD1() {
     ok('#3411 never an answer: the card is still open and unanswered; the answer buttons are unchanged and a new question is possible', D1.db.prepare("SELECT answered_at FROM questions WHERE key='aic'").get().answered_at == null && (await c.locator('[data-a]').count()) >= 1 && (await c.locator('[data-ask]').count()) === 1);
     ok('#3411 the page code for the ask never calls the answer route (the code is really read: not empty)', await p.evaluate(() => { const t = askWire.toString() + askHtml.toString(); return t.length > 200 && /api\('ask'/.test(t) && !/answer\(|'answer'|\/answer|pending|decide/.test(t); }));
     ok('#3411 the box, the waiting line, the reply box and the error line hold only Hebrew words (no Latin letters, apart from the fixed label of the link)', await p.evaluate(() => { const c = document.querySelector('.q[data-k=aic]'), t = [...c.querySelectorAll('.box.ai')].map(x => x.innerText).join(' ') + ' ' + askHtml({ repo: 'x/y', key: 'k' }) ; return !/[A-Za-z]{2,}/.test(t.replace(/<[^>]*>/g, ' ')) && /זו לא תשובה לשאלה/.test(t) && !/כפתורים/.test(t); }));
-    D1.db.exec("DELETE FROM questions WHERE key='aic'; DELETE FROM console_msgs"); await p.evaluate(() => load()); await listMode(); }
+    D1.db.exec("DELETE FROM questions WHERE key='aic'; DELETE FROM console_msgs; DELETE FROM console_state WHERE project='now'"); await p.evaluate(() => load()); await listMode(); }
   // answered tab
   // the page's clock is shifted by tests/mute.js (starts at 10:00) but the worker stamps answered_at with the real clock: move answers onto the page clock, as set() does for asked_at
   D1.db.prepare('UPDATE questions SET answered_at=answered_at-? WHERE answered_at IS NOT NULL').run(skew);
@@ -581,7 +608,7 @@ function fakeD1() {
     // answering moves on to the next open card
     await p.locator('[data-mode=one]').click(); await p.evaluate(() => { oneKey = ''; pos = 0; draw(); });
     await p.locator('.q[data-k=w1] .bt button.o').first().click(); await p.waitForFunction(() => document.querySelector('.q') && document.querySelector('.q').dataset.k === 'w2');
-    ok('#3406 an answered card moves on to the next open one (w2, now 1 מתוך 4), the "התקבל" line is shown', await cur() === 'w2' && await pos() === '1 מתוך 4' && /✓ התקבל: לא/.test(await p.locator('.rc[data-k=w1]').innerText()));
+    ok('#3406 an answered card moves on to the next open one (w2, now 1 מתוך 4), the "נשלח" line is shown', await cur() === 'w2' && await pos() === '1 מתוך 4' && /✓ נשלח \d\d:\d\d: לא/.test(await p.locator('.rc[data-k=w1]').innerText()));
     // skipped cards stay open; the end is the "all done" screen
     for (let i = 0; i < 4; i++) await p.locator('[data-skip]').click();
     ok('#3406 skipping a card answers nothing: past the last one comes the "all done" screen with what was skipped', await p.locator('#alldone').count() === 0 && await p.locator('#endlist').count() === 1 && (await p.locator('.q').count()) === 0 && /נשארו 4 שדילגת עליהם/.test(await p.locator('#left').innerText()) && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('w2','w3','w4','w5') AND answered_at IS NOT NULL").get().n === 0);
@@ -830,15 +857,18 @@ function fakeD1() {
     ok('#3410 the work screens fit the width', await fits());
     await screen(np, ''); await np.click('button.strip'); await np.waitForSelector('#app[data-screen=journal]');
     ok('#3403 the strip opens the journal', (await np.locator('#h').innerText()) === 'יומן');
-    // 8. the strip: workers in the last 24 h (the journal's worker_up events); no journal = unknown, never "none"
+    // 8. the strip: the same 24 h samples as the PC panel's strip (#4081: ONE source, the journal's 15-minute buckets); no journal = unknown, never "none"
     { const { execFileSync } = require('child_process');
-      const FX = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS)], { encoding: 'utf8' }));
-      const want = FX.events.filter(e => e.e === 'worker_up' && nowS - e.t < 86400).length;
+      const FX = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'tl', 'panel'], { encoding: 'utf8' }));
+      const hist = FX._panel_history; delete FX._panel_history;
+      const { layout } = await import(require('url').pathToFileURL(path.join(__dirname, '..', '..', 'herdr', 'factory-board', 'board.js')).href);
+      const hover = layout({ at: nowS, history: hist }, nowS).strip.hover, m = /עובדים ב-(\d+) מתוך (\d+)/.exec(JSON.stringify(hover)) || [];      // the panel's own strip text: "workers in N of M quarter hours"
       await fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: FX }) });
       await np.evaluate(() => { location.hash = 'card3403'; }); await reopen(); await np.waitForSelector('.q[data-k="card3403"]');      // the console is loaded on a card link: no journal read yet
       await Promise.all([np.waitForResponse(r => /api\/console\/journal/.test(r.url()), { timeout: 3000 }), screen(np, '')]); await np.waitForSelector('.bars', { timeout: 3000 });      // the route itself reads the journal: not the 30 s refresh
-      ok('#3403 the strip has its bars right after a card link and a tap on the home (no wait for the 30 s refresh)', (await np.locator('.strip .hd b').innerText()) === String(want) && (await np.locator('.bars b').count()) === 24);
-      ok('#3403 the strip counts the workers that came up in the last 24 h, in 24 hourly bars', want > 0 && (await np.locator('.strip .hd b').innerText()) === String(want) && (await np.locator('.bars b').count()) === 24, want + ' / ' + await np.locator('.strip .hd b').innerText());
+      const head = async () => (await np.locator('.strip .hd b').innerText()).replace(/\s+/g, ' ');
+      ok('#4081 the console strip and the panel strip read the same samples and show the same numbers (N of M quarter hours with a worker)', +m[1] > 0 && +m[2] === 96 && await head() === m[1] + ' מתוך ' + m[2], m.join('/') + ' vs ' + await head());
+      ok('#3403 the strip has its bars right after a card link and a tap on the home (no wait for the 30 s refresh), in 24 hourly bars', (await np.locator('.bars b').count()) === 24);
       D1.db.prepare("DELETE FROM console_state WHERE project='journal'").run(); await reopen();
       ok('#3403 no journal: the strip says "אין נתונים" (unknown), no bars, no count', /אין נתונים/.test(await np.locator('button.strip').innerText()) && (await np.locator('.bars').count()) === 0); }
     // 9. control (pace, stop, undo) sits behind the gear; its logic is unchanged

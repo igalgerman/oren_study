@@ -9,7 +9,7 @@ Two failed rounds (still dirty, head not moved) -> blocked + needs-orchestrator 
 #3496: fewer resolve runs (141 in a day): a PR that only waits for the owner's merge-OK (label owner-merge / no-automerge, no auto-merge set)
 gets none (the merge-OK step updates it with main before it asks, #1252); a PR resolved less than COOLDOWN_MIN ago waits unless auto-merge is set.
 #3808: a dirty PR that gets no resolve run says why in ONE line (.runs/conflict_skips.json, `note` callback, once per change of reason). Reasons: draft,
-no issue (head is not lane/<n> and the body has no Fixes #n), no PASS and no auto-merge (the last verdict is a FIX, e.g. a pre-check: too big, blocked, conflicts), a live run for the issue, waiting for the owner's merge-OK, cooldown, round still running, two rounds done.
+no issue (head is not lane/<n> and the body has no Fixes #n), no PASS and no auto-merge (the last verdict is a FIX, e.g. a pre-check: too big, blocked, conflicts), a live run for the issue, waiting for the owner's merge-OK, cooldown, round still running, two rounds done, or the start was refused (run cap; the orchestrator is told once). A pre-check FIX is no review verdict.
 State: .runs/conflicts.json {pr: {n, rounds, head, told}}; dashboard count: .runs/pr_conflicts.json [pr numbers]."""
 import json, re, time
 import pr_list, trust, merge_ok
@@ -19,8 +19,9 @@ MAX_ROUNDS = 2
 COOLDOWN_MIN = 60         # #3496: a PR resolved this recently is not resolved again after main moved, unless auto-merge is set (it is about to merge)
 RESOLVE_WAIT_MIN = 40     # #289: a cloud resolve round has no local window: it counts as running this long (head unchanged)
 FIXES = re.compile(r"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b", re.I)   # #1376: also the full ref a GAME PR body carries
-VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
+VERDICT = re.compile(r"^\s*VERDICT:(?!\s*FIX pre-check \(no review was started\))\s*(\S+)", re.M)   # #3808: a pre-check is no review
 BUSY = re.compile(r"^(?:run|resolve)-(\d+)$|^issue-(\d+)-resolve\d+$")
+REFUSED = "resolve run refused: "
 FIELDS = "number,headRefName,headRefOid,mergeable,mergeStateStatus,autoMergeRequest,isDraft,body,comments,labels"
 
 def key_of(p):
@@ -98,8 +99,8 @@ def list_prs(gh):
     return pr_list.read(gh, FIELDS)                                    # #3274: a refused (too large) read retries on the small form; None = unreadable
 
 def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None, read_prs=None, note=None):
-    """One pass. passed_of(issue numbers) -> set with a review PASS; start(action) -> True when the resolve run started;
-    say(text) tells the orchestrator. A gh error does nothing.
+    """One pass. passed_of(issue numbers) -> set with a review PASS; start(action) -> True when the resolve run started (else it may
+    set action["why"]); say(text) tells the orchestrator. A gh error does nothing.
     #1376: game = the GAME repo name and in_repo(repo) = the context that sends `gh pr ...` to it: its open PRs are listed too
     (marked with `repo`), a GAME list that fails leaves the INFRA PRs alone."""
     prs = read_prs() if read_prs else list_prs(gh)     # #3632: read_prs = the watchdog's one PR snapshot of this loop (no own list + per-PR reads)
@@ -119,13 +120,19 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     for a in acts: skips.pop(("game:" if a.get("repo") else "") + str(a["pr"]), None)
     sp = path.parent / "conflict_skips.json"                               # #3808: one visible line per PR and reason, again only when the reason changes
     old = _load(sp)
-    for k, w in skips.items():
-        if old.get(k) != w and note: note(f"#262 PR {k} conflicts with main, no resolve run: {w}")
-    try: sp.write_text(json.dumps(skips), encoding="utf-8")
-    except OSError: pass
+    for p in prs:                                                          # GitHub still computing: keep the line, do not say it again
+        k = key_of(p)
+        if k in old and not is_dirty(p) and (p.get("mergeable") or "").upper() != "MERGEABLE": skips[k] = old[k]
     for a in acts:
         k = ("game:" if a.get("repo") else "") + str(a["pr"])
-        if a["do"] == "start":
+        if a["do"] == "start" and not start(a):
+            st = state.get(k, {})                                              # not started: this round does not count
+            st["rounds"] -= 1
+            if st["rounds"] <= 0: state.pop(k, None)
+            skips[k] = REFUSED + str(a.get("why") or "it could not start")[:200]   # #3808: e.g. the run cap; tried again next tick
+            if not old.get(k, "").startswith(REFUSED):
+                say(f"CONFLICT (watchdog #262): PR #{a['pr']} (issue #{a['n']}) conflicts with main and its {skips[k]}")
+        elif a["do"] == "start":
             try:                                                           # #2052: why it conflicted (the daily CONFLICTS line)
                 import churn
                 lst = [{"number": q["number"], "files": q.get("files") or []} for q in all_prs] if all_prs is not None else pr_list.read(gh, "number,files")   # #3632: files come with the snapshot; else a read (#3274: small form when refused)
@@ -133,16 +140,16 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
                 me = next((o for o in fl if o["number"] == a["pr"]), None)
                 if me is not None and not a.get("repo"): churn.record(a["pr"], churn.cause_of(me, fl), files=churn.shared_files(me, fl))
             except Exception: pass
-        if a["do"] == "start" and not start(a):
-            st = state.get(k, {})                                              # not started: this round does not count
-            st["rounds"] -= 1
-            if st["rounds"] <= 0: state.pop(k, None)
         elif a["do"] == "escalate":
             where = f" in {a['repo']}" if a.get("repo") else ""
             why = (f"PR #{a['pr']}{where} ({a['branch']}) still conflicts with main after {a['round']} automatic resolve rounds (watchdog #262).")
             gh("issue", "edit", str(a["n"]), "--add-label", "blocked", "--add-label", "needs-orchestrator", "--remove-label", "in-progress")
             gh("issue", "comment", str(a["n"]), "--body", "Runner: " + why + " Orchestrator: resolve it by hand or send it back to the lane.")
             say(f"CONFLICT (watchdog #262): {why} Issue #{a['n']} is blocked + needs-orchestrator.")
+    for k, w in skips.items():
+        if old.get(k) != w and note: note(f"#262 PR {k} conflicts with main, no resolve run: {w}")
+    try: sp.write_text(json.dumps(skips), encoding="utf-8")
+    except OSError: pass
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(state), encoding="utf-8")

@@ -3313,3 +3313,21 @@ _t = _t2943(True); assert _t[0] == 0, _t
 _t = _t2943(False); assert _t[0] == "WAIT", _t                                       # no review at all: the approver is started, never 'gh pr merge failed'
 _t = _t2943(True, "code"); assert _t[0] == "WAIT", _t                                 # review on A, a worker code commit B, mech merge C: never merged without a review of the code
 print("ok #2943 review carries over two main merges; a gate refusal starts the approver")
+
+# #4197: a parent window id that no longer exists is dropped (the live orchestrator replaces it) and the worker still starts; notes still reach the orchestrator
+_saved = {k: getattr(r, k) for k in ("hc_json", "USE_HERDR", "NOTIFY")}
+try:
+    r.USE_HERDR = True
+    _wins = {"t15b3": {}, "orchestrator": {"state": "live", "parent": ""}, "t-live": {"state": "live"}}
+    r.hc_json = lambda *a, **k: _wins.get(a[1], {}) if a[:1] == ("get",) else {}
+    r.NOTIFY = "t15b3"                                                     # dead parent handed down by a notify-off pass
+    assert r.my_parent() == "orchestrator", r.my_parent()                  # replaced by the live orchestrator
+    assert r.parent_args() == ["--parent", "orchestrator"]
+    assert "t15b3" not in r.worker_run_cmd("issue-1", "/x", 1, "worker")   # the worker window starts without the dead id
+    r.NOTIFY = "t-live"; assert r.my_parent() == "t-live"                  # a live parent is kept
+    r.NOTIFY = "t15b3"; _wins["orchestrator"] = {}                          # nothing live: no parent at all, never the dead id
+    assert r.my_parent() == "" and r.parent_args() == []
+    assert "t15b3" not in r.run_cmd("run-1", ["1"], r.my_parent())
+finally:
+    for k, v in _saved.items(): setattr(r, k, v)
+print("ok #4197 dead parent window dropped")

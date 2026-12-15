@@ -105,7 +105,7 @@ assert R.approver_first_stuck(1690, H7, [5]) == "not started" and mk.exists()   
 assert R.approver_first_stuck(1690, H7, [5], {"labels": [], "title": ""}) == "not started" and not mk.exists()   # the asking caller clears it
 R.APPROVER_STUCK = real_stuck
 # the approver PASSED this head: the sweep's no-approver-card rule no longer holds it (stuck == '' with APPROVER_OK is the merge path; a card only for rejected / silent)
-assert "not started" not in R.CARD_STUCK and set(R.CARD_STUCK) == {"rejected", "no answer"}
+assert "not started" not in R.CARD_STUCK and set(R.CARD_STUCK) == {"rejected", "no answer", "refused"}
 # a PR stacked on another open PR gets no card
 cards.clear(); sp = sweep_pr(H1); sp["baseRefName"] = "lane/9"
 assert R.merge_ok_sweep([sp], post=post, issue_labels=nolab, first=lambda pr, labels: "") == [] and cards == []
@@ -151,3 +151,34 @@ assert R.merge_ok_hold(5, E3) and R.held_merge_ok(5, {"pr": 7, "sha": "f" * 40})
 class E2(E): kind = ""
 assert R.merge_ok_hold(5, E2) and R.held_merge_ok(5, info) is False, "a plain model hold keeps the #2644 release on an Opus review"
 print("ok #3049 held_merge_ok: moved-kind hold released only by approval or a stuck approver")
+
+# ---- #4004: a start refused by the run cap leaves no 'working approver' marker; the PR ends with a run or an owner card that says why; ONE alarm ----
+import remote, review_log
+H8 = "8" * 40
+R.APPROVER_ASK = R._approver_ask; R.APPROVER_STUCK = R._approver_stuck
+R._approver_files = lambda pr, log=None: ([{"path": "tools/runner/slack_io.py", "status": "modified"}], {})
+starts_res = [{"ok": False, "error": "LIMIT: #5: 4 model starts (limit 4)", "limit": True}]
+remote.start = lambda *a, **k: starts_res[0]
+D = {"labels": [], "title": "t"}
+assert R._approver_ask(1690, H8, [5], D) is False
+assert R._approver_code(1690, H8, [5]) == "", "a refused start must leave no marker that counts as a working approver"
+assert R.approver_first_stuck(1690, H8, [5]) in R.CARD_STUCK, "refused by the cap: an owner card, never a silent wait"
+assert R.approver_first_stuck(1690, H8, [5], D) == "refused", "asking again does not start (or log) a second time for the head"
+assert "refused" in R.APPROVER_WHY_HE and R.approver_why(1690, H8, [5], "refused")
+# the sweep posts the card that says why
+cards.clear()
+assert R.merge_ok_sweep([sweep_pr(H8)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [1690] and cards == [1690], cards
+# a failed start that is NOT the cap (hc error): no marker either, retried next pass, never a card
+H9 = "9" * 40
+starts_res[0] = {"ok": False, "error": "hc run exit 1"}
+assert R._approver_ask(1690, H9, [5], D) is False and R._approver_code(1690, H9, [5]) == ""
+assert R.approver_first_stuck(1690, H9, [5]) == "not started"
+# mergegap: ONE alarm per head for a refused approver, none repeated while nothing changes
+import mergegap as G
+rows = [{"pr": 1690, "n": 5, "sha": H8, "p0": False, "held": "tier-r", "untested": False, "since": 0, "body": "Fixes #5", "title": "t", "labels": []}]
+alarms, st = [], {}
+for _ in range(3):
+    G.tier_r_step(rows, st, lambda k: (1, "x"), lambda *a: alarms.append(a), 10**9, card=lambda r: None, gate=lambda r: "closed", first=lambda r: "slack-notify",
+                  stuck=lambda r: "refused", rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: None)
+assert len([a for a in alarms if "refused" in a[2] or "cap" in a[2]]) == 1, alarms
+print("ok #4004 refused approver start: no marker, owner card with the reason, one alarm")

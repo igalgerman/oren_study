@@ -3188,6 +3188,7 @@ window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePu
 /* thinking */
 .sud{display:grid;grid-template-columns:repeat(4,1fr);width:min(340px,82vw);aspect-ratio:1;gap:3px;background:var(--ink);padding:5px;direction:ltr}
 .sdc{background:#fff;display:grid;place-items:center;min-width:0}.sdc svg{width:70%;height:70%}.sdc.fix{background:#efe6d0}
+.sdc.hint{background:#fff3b0;box-shadow:inset 0 0 0 4px #f2b705;animation:pulse .6s 2}
 .sdc.br{margin-right:4px}.sdc.bb{margin-bottom:4px}.sdc.ok{animation:popin .3s;background:#d9f2d0}.sdc.bad{animation:shake .4s;background:#f6c2b6}.sud.done{animation:pulse .6s 2}
 .sudp{display:flex;gap:10px}.sdp{width:72px;height:72px;display:grid;place-items:center;background:var(--birch);box-shadow:0 5px 0 rgba(0,0,0,.22)}.sdp svg{width:48px;height:48px}.sdp.on{outline:4px solid var(--ink);transform:translateY(-3px)}
 .mzw{position:relative;width:min(420px,84vw);aspect-ratio:1;box-shadow:0 0 0 5px var(--ink),0 10px 0 5px rgba(0,0,0,.22);direction:ltr}
@@ -3487,6 +3488,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .dmore{font-size:18px;font-weight:800;padding:8px 18px;background:rgba(255,255,255,.85);box-shadow:0 4px 0 rgba(0,0,0,.18)}
 .dall{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;width:min(960px,100%)}
 .dall .dcard{width:auto;min-height:150px}
+.dall .dgap{visibility:hidden;pointer-events:none}/* #4061 empty slot before the "more" tile */
 @media (min-width:761px){.dall{grid-template-columns:repeat(3,1fr)}}/* #3113 desktop 1366: six tiles are 3x2, not 5+1 */
 @media (max-width:760px){.dcard{width:calc((100vw - 48px)/3);min-height:132px;padding:10px 4px;gap:6px}.dcard .dic{height:48px}.dcard .dic svg{width:44px;height:44px}.dcard .dic>span{font-size:40px}
   .dcard b{font-size:15px}.dmore{font-size:16px}.dall{grid-template-columns:repeat(3,1fr);gap:8px}.dall .dcard{width:auto;min-height:118px}}
@@ -5789,7 +5791,8 @@ const invOf=()=>{const ty=tySt();return ty.inv&&ty.inv.d===O.today()?ty.inv:{d:O
 function inviteDue(){if(!T.ACT['type-lessons']||T.bState(T.ACT['type-lessons'].b)!=='on'||T.S().set.noDaily||courseDone()||leftTwice())return false;
   if(navigator.webdriver&&!window.__typeInvite)return false;const v=invOf();return v.n<INV_MAX&&Date.now()-v.t>=INV_GAP;}
 function typeInvite(onward){const v=invOf();v.n++;v.t=Date.now();tySt().inv=v;O.persist();
-  O.setScreen('sTal','city',onward);O.hud('');const s=$('#sTal');s.innerHTML='';let go=1;const n=curLevel();
+  let go=1;const back=()=>{go=0;O.showMap();};back.home=true;/* #4060 Back never starts a mission: it stops the auto start and goes home (not 'onward') */
+  O.setScreen('sTal','city',back);O.hud('');const s=$('#sTal');s.innerHTML='';const n=curLevel();
   const box=h('div','tinv',`<h1>${COURSE_LINE}</h1>${kbHTML(null,null)}`);const no=h('button','bigbtn plain sm',`<span>${NOTNOW}</span>`);
   no.onclick=()=>{go=0;noteLeave();onward();};box.appendChild(no);s.appendChild(box);O.sayNow=COURSE_LINE;O.say&&O.say(COURSE_LINE);
   setTimeout(()=>{if(go&&box.isConnected){go=0;playLevel(n,onward);}},O.D?O.D(2000):2000);}
@@ -6223,13 +6226,19 @@ function sudoku(back){const SYM=shuffle(['apple','ball','fish','sun','heart','ca
     T.evq('think-sudoku','r'+r+':'+holes,holes);const cells=shuffle([...Array(16).keys()]).slice(0,holes);const cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);let sel=0,left=holes;
     s.innerHTML='';s.appendChild(h('div','lsent','בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ — כָּל תְּמוּנָה פַּעַם אַחַת בִּלְבַד.'));
     const g=h('div','sud');cur.forEach((v,i)=>{const c=h('button','sdc'+(v>=0?' fix':'')+((i%4)===1?' br':'')+(((i/4)|0)===1?' bb':''),v>=0?ALLSPR(SYM[v]):'');
-      if(v<0)c.onclick=()=>{if(cur[i]>=0)return;if(sol.flat()[i]===sel){T.eva('think-sudoku',1,holes,tries);cur[i]=sel;c.innerHTML=ALLSPR(SYM[sel]);c.classList.add('ok');sfx.ok(left);left--;if(!left)solved();}else{T.eva('think-sudoku',0,holes,tries);err++;tries++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));}};
+      if(v<0)c.onclick=()=>{if(cur[i]>=0)return;if(sol.flat()[i]===sel){T.eva('think-sudoku',1,holes,tries);cur[i]=sel;c.innerHTML=ALLSPR(SYM[sel]);c.classList.add('ok');sfx.ok(left);left--;if(!left)solved();}else{T.eva('think-sudoku',0,holes,tries);err++;tries++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));sudMiss(i);}};
       else{c.disabled=true;c.tabIndex=-1;}g.appendChild(c);});
     const pal=h('div','sudp');SYM.forEach((k,j)=>{const b=h('button','sdp'+(j===0?' on':''),ALLSPR(k));b.setAttribute('aria-label','תמונה '+(j+1));b.onclick=()=>{sel=j;pal.querySelectorAll('.sdp').forEach((x,q)=>x.classList.toggle('on',q===j));sfx.pop(2);};pal.appendChild(b);});
     s.append(g,pal);if(window.LESSONS)s.appendChild(window.LESSONS.againBtn('think-sud',back,()=>sudoku(back)));let tries=0;
+    if(window.FRIEND)window.FRIEND.reset();
+    /* #4062 a wrong placement reaches the friend; the 2nd one in this puzzle also lights the cell that already has that picture (row, else column, else square) */
+    function sudMiss(i){const f=window.FRIEND;if(!f)return;const r=(i/4)|0,c=i%4,at=j=>cur[j]===sel&&j!==i;let kind='',hit=[];
+      for(const [k,fn] of [['row',j=>((j/4)|0)===r],['col',j=>j%4===c],['box',j=>((j/8)|0)===((r/2)|0)&&(((j%4)/2)|0)===((c/2)|0)]]){hit=cur.map((_,j)=>j).filter(j=>fn(j)&&at(j));if(hit.length){kind=k;break;}}
+      const n=f.onWrong({m:'think-sudoku',hint:kind?f.SUDHINT[kind]:undefined});
+      if(kind&&n===f.SUDHINT[kind])hit.forEach(j=>g.children[j].classList.add('hint'));}
     T.setKey(e=>{const n=+e.key;if(n>=1&&n<=4)pal.children[n-1].click();});
     function solved(){const gg=tries?1:3;gems+=gg;O.addGems(gg);g.classList.add('done');setTimeout(()=>{if(!g.isConnected)return;r++;if(r>=R){T.setKey(null);T.finishAct('think-sudoku',Math.floor(err/2),R*3,gems,back,()=>sudoku(back));}else run();},D(1000));}
-    window.__sud={solve:()=>{cur.forEach((v,i)=>{if(v<0){sel=sol.flat()[i];g.children[i].click();}});}};};
+    window.__sud={sol:()=>sol.flat(),cur:()=>cur.slice(),pick:j=>pal.children[j].click(),solve:()=>{cur.forEach((v,i)=>{if(v<0){sel=sol.flat()[i];g.children[i].click();}});}};};
   run();}
 /* --- maze --- */
 function genMaze(n){const W=Array.from({length:n*n},()=>[1,1,1,1]);const vis=new Set([0]);const st=[0];const D4=[[0,-1,0,2],[1,0,1,3],[0,1,2,0],[-1,0,3,1]];
@@ -7016,7 +7025,7 @@ function other(gr,pg){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap()
   const blds=x=>x.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(b=>b&&(poolOf([b.id]).length||peer(b)));
   /* #3241 free drawing, the gallery and free build are not in the daily pool: the tile of art / blocks opens that building's own menu, back returns here */
   const pickB=(b,g)=>peer(b)?openPeer(b,g):T.FREE_B.includes(b.id)?T.openBuilding(b,()=>other(g)):pickOther('b:'+b.id);
-  if(gr){const tp=topicsFor(gr,pg);tp.forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));if(tp.more)add('<span>➕</span>','עוֹד','#8a8f98',()=>other(gr,tp.more),'more:'+gr.id);}
+  if(gr){const tp=topicsFor(gr,pg);tp.forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));if(tp.more){for(let i=tp.length;i<3;i++)g.appendChild(h('div','dcard dgap'));/* #4061 an empty slot keeps the "more" tile in the same place on every page */add('<span>➕</span>','עוֹד','#8a8f98',()=>other(gr,tp.more),'more:'+gr.id);}}
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'),'math');
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the world screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
@@ -8643,6 +8652,8 @@ const KINDS=[
 const taskKind=id=>KINDS.find(x=>x.re.test(String(id||'')))||null;
 const HARD='גַּם לִי זֶה קָשֶׁה. בּוֹא נְנַסֶּה יַחַד!';   /* #1013 after 2 misses on a question: one calm line, once per mission */
 /* #2239 the second miss on one question gets a hint that is NOT the first line; the next ones are silent (help and replay stay on tap) */
+/* #4062 picture sudoku: the calm line + ONE concrete hint on the second wrong placement (the cell that already has that picture lights up) */
+const SUDHINT={row:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בַּשּׁוּרָה. הִדְלַקְתִּי אוֹתָהּ.',col:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בַּטּוּר. הִדְלַקְתִּי אוֹתָהּ.',box:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בָּרִבּוּעַ. הִדְלַקְתִּי אוֹתָהּ.'};
 const HINT_GEN='נַסֵּה לִקְרֹא אֶת הַשְּׁאֵלָה עוֹד פַּעַם, לְאַט.';   /* kind unknown */
 const HINT_K={first:'אֱמֹר אֶת הַמִּלָּה לְאַט, וְהַקְשֵׁב לַצְּלִיל הָרִאשׁוֹן.',pw:'הִסְתַּכֵּל טוֹב בַּתְּמוּנָה, וּמְצָא אֶת הַמִּלָּה שֶׁמַּתְאִימָה לָהּ.',wp:'קְרָא אֶת הַמִּלָּה לְאַט, וּמְצָא אֶת הַתְּמוּנָה שֶׁמַּתְאִימָה.',
   sent:'קְרָא אֶת הַמִּשְׁפָּט עוֹד פַּעַם, מִלָּה אַחַר מִלָּה.',snd:'הַקְשֵׁב שׁוּב לַצְּלִיל הָרִאשׁוֹן שֶׁל הַמִּלָּה.',rhyme:'אֱמֹר אֶת הַמִּלִּים לְאַט, וְהַקְשֵׁב לַסּוֹף שֶׁלָּהֶן.',
@@ -8661,7 +8672,7 @@ const FIRST='מַתְחִילִים אֶת הַמַּסָּע שֶׁל הַיּ�
 /* ---------- the friend in the corner ---------- */
 const sprite=()=>T.friend?T.friend():O.PET().s();
 let el=null,bub=null,bubT=0,streak=0,last='',task=null,ownAt=-1e9;
-const FR={get last(){return last;},log:[],VOICE,EVENTS,KINDS,GAP,said:[]};
+const FR={get SUDHINT(){return SUDHINT;},get last(){return last;},log:[],VOICE,EVENTS,KINDS,GAP,said:[]};
 function ensure(){if(el&&el.isConnected)return el;el=h('div','frc','<div class="frb" hidden></div><span class="frs"></span>');el.setAttribute('aria-hidden','true');
   document.body.appendChild(el);bub=el.querySelector('.frb');return el;}
 const petOnScreen=()=>{const p=$('#sPlay #pet');return !!(p&&!$('#sPlay').hidden&&p.offsetParent);};
@@ -8958,7 +8969,7 @@ FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
 const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
-  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
+  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,...Object.values(SUDHINT),OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,
@@ -17557,7 +17568,7 @@ A.open=open;
    (oldest dropped). The server keeps at most 30 per session and 100 per day (oldest dropped) for 14 days. */
 (()=>{const W=window,O=W.OREN;if(!O||!O.track)return;
 const KID=['sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTable','sFinal','sTal'];
-const S={n:0,cap:30,max:8,q:[],w:480,kb:40,jank:150,lastLong:0,lastT:0,wrong:0,idleT:0,skip:{},pend:0};
+const S={n:0,cap:30,max:8,q:[],w:480,kb:40,jank:150,lastLong:0,lastT:0,wrong:0,idleT:0,idleQ:null,skip:{},pend:0};
 const vis=el=>!!el&&!el.hidden&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
 const curScreen=()=>{const x=[...document.querySelectorAll('#screens > .screen')].find(s=>!s.hidden);return x?x.id:'';};
 /* the privacy rule: a kid screen, no parent anything, no typed text on screen */
@@ -17602,11 +17613,16 @@ function shoot(e,wait,again){if(S.n+S.pend>=S.cap)return no('cap');if(document.v
     if(dl&&dl.didTimeout)return late();if(busy())return late();
     calm().then(c=>{if(!c){S.lastLong=performance.now();return late();}if(document.visibilityState==='hidden')return end(no('hidden'));if(!allowed())return end(no('priv'));
     grab().then(d=>{end();S.n++;S.q.push({i:e.i,d});if(S.q.length>S.max)S.q.splice(0,S.q.length-S.max);S.lastT=Date.now();},why=>{end();no(String(why));});});}),wait||0);return true;}
+/* #4063 "idle" = a quiet stretch with no tap, key or touch on the open question: every input restarts the wait, leaving the screen cancels it */
+const IDLE_MS=()=>W.__idleMs||30000;
+function armIdle(q){clearTimeout(S.idleT);S.idleQ=q;S.idleT=setTimeout(()=>{if(S.idleQ!==q)return;S.idleQ=null;if(document.visibilityState==='visible'&&O.evSnap().q===q)O.track('idle',{ms:30000,q});},IDLE_MS());}
+for(const ev of ['pointerdown','keydown','touchstart'])document.addEventListener(ev,()=>{if(S.idleQ!=null)armIdle(S.idleQ);},true);
 /* the six moments, from the event stream */
 function onEvent(e){const k=e.k;
   if(k==='mis'){S.wrong=0;shoot(e,1500);}
-  else if(k==='q'){clearTimeout(S.idleT);const q=e.q;S.idleT=setTimeout(()=>{if(document.visibilityState==='visible'&&O.evSnap().q===q)O.track('idle',{ms:30000,q});},W.__idleMs||30000);}
-  else if(k==='ans'){clearTimeout(S.idleT);if(e.ok)S.wrong=0;else if(++S.wrong>=2){S.wrong=0;shoot(e,300);}}
+  else if(k==='q'){armIdle(e.q);}
+  else if(k==='scr'||k==='mis'){clearTimeout(S.idleT);S.idleQ=null;}/* #4063 leaving the question screen cancels the idle timer */
+  else if(k==='ans'){clearTimeout(S.idleT);S.idleQ=null;if(e.ok)S.wrong=0;else if(++S.wrong>=2){S.wrong=0;shoot(e,300);}}
   else if(k==='help'||k==='pop'||k==='err'||k==='idle')shoot(e,k==='err'?0:400);}
 W.SHOTS={on:e=>{try{onEvent(e);}catch(x){}},
   /* the batch takes the waiting shots (up to `room` characters); a failed send gives them back */

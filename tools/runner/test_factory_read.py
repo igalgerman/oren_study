@@ -57,7 +57,7 @@ assert "text_he" not in doc and not re.search(r"fk_[A-Za-z0-9_-]{20,}", doc), "t
 # ---- 4. the owner script and its to-do item
 reg = json.loads((ROOT / "tools" / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]
 e = [x for x in reg if x["id"] == "3445"]
-assert len(e) == 1 and e[0]["file"] == "3445_factory_read_key.py" and e[0]["status"] == "pending" and e[0]["kind"] == "owner-only" and e[0]["reason"] == "secret" and e[0].get("secret") is True, e
+assert len(e) == 1 and e[0]["file"] == "3445_factory_read_key.py" and e[0]["status"] in ("pending", "done") and e[0]["kind"] == "owner-only" and e[0]["reason"] == "secret" and e[0].get("secret") is True, e
 script = ROOT / "tools" / "owner_scripts" / "3445_factory_read_key.py"
 txt = script.read_text(encoding="utf-8")
 assert 'NAME = "FACTORY_READ_KEY"' in txt and "--revoke" in txt and "--check" in txt and "Backup" in txt and "agents never run" in txt.lower()

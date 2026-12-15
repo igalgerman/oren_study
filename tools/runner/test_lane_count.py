@@ -314,3 +314,8 @@ _rd = tempfile.mkdtemp(); (__import__("pathlib").Path(_rd) / "fixlock").mkdir()
 (__import__("pathlib").Path(_rd) / "fixlock" / "3353-abc.json").write_text(_j.dumps({"at": _t.time()}))
 _iss = [{"number": 3353, "labels": ["in-progress"]}, {"number": 9, "labels": ["manual", "in-progress"]}, {"number": 5, "labels": ["in-progress"]}]
 assert L.busy_kinds([5, 9, 3353], _iss, _rd, _t.time()) == [(5, "lane"), (9, "owner worker"), (3353, "fix round")], L.busy_kinds([5, 9, 3353], _iss, _rd, _t.time())
+
+# #4098: the under-use alarm names the pass's blocker
+assert "runner pass: NO-START: #7" in L.factor({"why": "auto lanes"}, 3, True, "", "NO-START: #7 (saved 1 min ago)"), "blocker named"
+assert "runner pass" not in L.factor({"why": "auto lanes"}, 3, True), "no blocker, no suffix"
+print("ok #4098 alarm blocker")

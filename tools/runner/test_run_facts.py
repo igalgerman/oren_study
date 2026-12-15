@@ -34,6 +34,12 @@ r = F.codex_run(roll)
 check(r["harness"] == "codex" and r["model"] == "gpt-5-codex" and r["effort"] == "high", "codex run: harness, model, effort: %r" % r)
 check((r["input"], r["output"], r["cache_read"]) == (1000, 120, 2000), "codex usage = the LAST token_count (fresh input = input - cached): %r" % r)
 check(r["five_h_pct"] == 14.0 and r["week_pct"] == 3.0, "rate_limits: the last reading of the 5 h and the week window: %r" % r)
+# a plan whose FIRST window is the week one (the owner's: primary 10080 min, secondary null): named by its length, never by its place
+w = F.codex_windows({"primary": {"used_percent": 12.0, "window_minutes": 10080, "resets_at": 1797662748}, "secondary": None})
+check(w["week_pct"] == 12.0 and w["week_reset"] == 1797662748 and w["five_h_pct"] is None, "week window in `primary`: %r" % w)
+check(F.codex_windows({"primary": {"used_percent": 5.0}})["week_pct"] is None, "a window without its length is not guessed")
+mode = CODEX / "mode.jsonl"; mode.write_text(json.dumps({"type": "turn_context", "payload": {"model": "gpt-6", "collaboration_mode": {"settings": {"reasoning_effort": "low"}}}}), encoding="utf-8")
+check(F.codex_run(mode)["effort"] == "low", "effort from collaboration_mode.settings")
 check("SECRET" not in json.dumps(r), "no message text is read")
 import run_tokens as RT
 check(RT.codex_line(roll) == "TOKENS: input=1000 output=120 cache_read=2000", "run_tokens --codex prints the TOKENS line a Codex worker puts in its comment: %r" % RT.codex_line(roll))

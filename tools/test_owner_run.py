@@ -108,7 +108,8 @@ reg = R.load_registry(); assert R.problems(reg) == [], R.problems(reg)
 by = {e["id"]: e for e in reg}
 for i in ("2425", "2055", "1732", "1858", "2422"): assert by[i]["kind"] == "owner-only" and by[i]["reason"] == "settings", i
 for i in ("2240", "2415", "2091"): assert by[i]["secret"] and by[i]["kind"] == "owner-only" and by[i]["reason"] == "secret", i
-for i in ("1890", "1837", "2067"): assert by[i]["kind"] == "owner-only" and by[i]["reason"] == "gate" and by[i]["gate_reason"], i   # #2648: the gate refused them
+for i in ("1837", "2067"): assert by[i]["kind"] == "owner-only" and by[i]["reason"] == "gate" and by[i]["gate_reason"], i   # #2648: the gate refused them
+assert by["1890"]["kind"] == "pc-setting" and not by["1890"].get("gate_reason")      # #4119: our own Windows task is the PC-setting class now (tools/runner/test_pc_setting.py)
 # #2648: a gate-refused script is owner-only (kept in the private home, NOT in the tracked registry) and the alarm text changes
 t, sd, root, home = setup(); rp = sd / "registry.json"; raw = rp.read_text(encoding="utf-8")
 reg = R.load_registry(rp); st = R.stale_pending(reg, {}, T0 + 7300)
