@@ -162,7 +162,7 @@ def _status_now():
     return r["out"]
 def _hc_send(role, text):
     import runner as R
-    return R.hc("send", "inspector", text, timeout=30)[0] if role == "inspector" else 1      # the ONLY command Slack input can trigger
+    return R.hc("send", "inspector", f"[owner>inspector] {text}", timeout=30)[0] if role == "inspector" else 1      # the ONLY command Slack input can trigger
 
 def _outlog(line):
     """#1950 one result line per outbox item in slack_bridge.log (no message text)."""

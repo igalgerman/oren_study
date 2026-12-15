@@ -85,7 +85,7 @@ def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, s
         r = dot_do.do(d[1], rid=rid, sender=sender, channel=channel, thread=thread, home=home, clock=clock, alarm=alarm, run=run, owner_said=owner_said)
         return r[0], _line(r[1])
     t = TYPED_RE.fullmatch((body or "").strip())
-    if t: return typed(t, call or D.call, alarm or (lambda msg: D._run(["hc", "send", "inspector", msg])), home, clock)      # #3352
+    if t: return typed(t, call or D.call, alarm or (lambda msg: D._run(["hc", "send", "inspector", "[dot>inspector] " + msg])), home, clock)      # #3352
     m = VERB.fullmatch((body or "").strip())
     if not m: return None
     verb, text = m[1], " ".join((m[2] or "").split())
@@ -93,10 +93,10 @@ def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, s
     if verb == "ASK":                                           # #2356: free text (analysis, why, plans) is never answered by the script: only the hard-stop refusal is; the rest goes to the inspector
         kind = D.hard_stop("status", {"question": text})
         if not kind: return None
-        (alarm or (lambda msg: D._run(["hc", "send", "inspector", msg])))(f"DOT REQUEST DENIED (#2034): ASK hits hard stop {kind}")
+        (alarm or (lambda msg: D._run(["hc", "send", "inspector", "[dot>inspector] " + msg])))(f"DOT REQUEST DENIED (#2034): ASK hits hard stop {kind}")
         return "no", _line(D.DENIED_MSG.format(kind=kind))
     call = call or D.call
-    alarm = alarm or (lambda msg: D._run(["hc", "send", "inspector", msg]))
+    alarm = alarm or (lambda msg: D._run(["hc", "send", "inspector", "[dot>inspector] " + msg]))
     if verb == "ADD TASK":
         if OWNER_WORDS.search(text) and not D.hard_stop("add_task", {"title": text[:80], "body": text}):
             r0 = call("add_task", {"title": text[:80], "body": text})   # filed as needs-triage (never owner-order) ...
