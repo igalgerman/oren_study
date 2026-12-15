@@ -30,7 +30,11 @@ const KNOWN = {};   // route id -> issue that fixes it (A1 findings)
   const shown = f => p.waitForFunction(f, null, { timeout: 15000 }).catch(() => {});
   const leftTiles = () => shown(() => { const s = [...document.querySelectorAll('#screens > *')].find(e => !e.hidden && e.id); return !!s && s.id !== 'sTal'; });
   const atWorld = () => shown(() => { const s = [...document.querySelectorAll('#screens > *')].find(e => !e.hidden && e.id); return !!s && s.id === 'sWorld'; });
-  const tool = async name => { await more(); await tap('#sTal [data-act="o:math"]'); await leftTiles(); await tap('#btnBack'); await atWorld();   // the math tile starts the level; its back arrow is the way to the world screen
+  /* #3992 tool() runs after the journey: by then the math tile opens no level (it starts a math step, stubbed: __ran grows, the tiles stay; or it goes home) and the back arrow
+     goes home, so here wait for what really happens (left the tiles, or __ran grew, or home; then the world screen or home), never the 15 s cap of a screen that never comes */
+  const scr = () => { const s = [...document.querySelectorAll('#screens > *')].find(e => !e.hidden && e.id); return s ? s.id : ''; };
+  const tool = async name => { await more(); const n0 = (await ran()).length; await tap('#sTal [data-act="o:math"]');
+    await shown(`((${scr})() !== 'sTal') || window.__ran.length > ${n0}`); await tap('#btnBack'); await shown(`['sWorld', 'sHome'].includes((${scr})())`);   // the math tile starts the level (first visit); its back arrow is the way to the world screen
     const ok2 = await p.evaluate(n => { const t = [...document.querySelectorAll('#sWorld .tool')].find(e => e.textContent.includes(n)); if (t) t.click(); return !!t; }, name); if (!ok2) throw new Error('no tool ' + name); await sleep(400); };
   const on = await p.evaluate(() => window.TAL.BUILD.filter(x => window.TAL.bState(x) === 'on').map(x => x.id));
   const poolB = await p.evaluate(() => { const pool = window.TAL.dailyPool(); return window.TAL.BUILD.map(x => x.id + ':' + x.acts.filter(a => pool.includes(a.id)).length + ':' + x.acts.filter(a => a.peer).length); });
