@@ -2367,6 +2367,8 @@ def usage_repair_tick(usage, now):
     return action
 _cig = {"last": 0.0, "hour": 0, "idle": None}
 CI_GATE_GET_S = 20
+_ah_told = set()                                                   # #4232: (PR, head sha) already alarmed for "no suite while others run"
+
 def ci_gate_tick():
     """#2358: every 5 min the CI/merge-backlog signals (.runs/ci_signals.json; the runner's governor reads them), the alarms (cap older than 6 h, lanes far
     below allowed with ready work) and, hourly, one line: lanes running, allowed, reason. Own step (#445)."""
@@ -2383,8 +2385,12 @@ def ci_gate_tick():
         except ValueError: return None
     try:                                                           # #2856: no Actions check suite / startup_failure -> one alarm, state for the runner's CI wait
         import actions_health as AH
-        ns, sf, ok = AH.read(now, get); AH.write_state(ns, sf, now, R.RUNS, ok)
-        if AH.alarm_text(ns, sf, ok): alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + AH.alarm_text(ns, sf, ok))
+        r = AH.read_full(now, get); ns, sf, ok, st, hd = r["no_suite"], r["startup"], r["others_ok"], r["started"], r["heads"]; AH.write_state(ns, sf, now, R.RUNS, ok, st, hd)
+        txt = AH.alarm_text(ns, sf, ok, st, hd)
+        if txt and ns and not sf and st:                           # #4232: one head with no suite while other runs start: its own line, once per head
+            new = AH.new_heads(ns, hd, _ah_told)
+            if new: alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + AH.alarm_text(new, sf, ok, st, hd))
+        elif txt: alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + txt)
     except Exception as e: log(f"actions health check failed: {e!r}")
     sig = ci_gate.read(now, get, stats.read_events(R.RUNS / "stats.jsonl")[-3000:], ov.get("until_merged") or [])
     if sig.get("ok"): (R.RUNS / "ci_signals.json").write_text(json.dumps(sig), encoding="utf-8")
