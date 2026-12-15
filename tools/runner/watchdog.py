@@ -946,6 +946,13 @@ def due_tick():
     """#241, every 10 min: a passed 'Due:' line in an open issue -> one 'Due reached' comment + the orchestrator (+ owner popup)."""
     import due
     due.tick(tell=tell, log=log, scope="owner" if cloud_ran() else None)     # #860: cloud-watch does the plain ones, the PC the `owner` popups
+    import task_trigger, time as _t
+    if _t.time() - _task_trigger_at[0] >= task_trigger.EVERY_S:      # #4352: watched groups / 'Due-task: executor' -> one TASK to the executor (PC, also while cloud-watch is fresh)
+        _task_trigger_at[0] = _t.time()
+        try: task_trigger.tick()
+        except Exception as e: log(f"task_trigger: {e!r}")
+
+_task_trigger_at = [0]
 
 def canary_tick():
     import canary; canary.tick(say=lambda t: alarm("CANARY", "", t), log=lambda m: log("canary: " + m))   # #330
