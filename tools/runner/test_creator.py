@@ -21,9 +21,16 @@ def filers_without_tag():
             if not CALL.search(l) or l.lstrip().startswith(("#", '"""')): continue
             if "repos/" in l and "POST" not in " ".join(lines[max(0, n - 2):n + 2]): continue   # a read, not a filing
             if '"pulls"' in l or "/pulls" in l: continue
-            if "creator" not in " ".join(lines[max(0, n - 3):n + 6]): bad.append(f"{p.relative_to(TOOLS)}:{n + 1}")
+            if not re.search(r"creator\.label\(|creator:|--creator", " ".join(lines[max(0, n - 3):n + 6])): bad.append(f"{p.relative_to(TOOLS)}:{n + 1}")
     return bad
 check("filers without creator tag", not filers_without_tag(), filers_without_tag())
+
+# ---- the alarm goes to the inspector only (Acceptance 3) ----
+import alerts, tempfile as _tf
+told, pushed, insp = [], [], []
+out = alerts.raise_alarm("CREATOR-SCORE", "daily", "x", path=Path(_tf.mkdtemp()) / "a.json", journal_runs=Path(_tf.mkdtemp()),
+                         tell=lambda t: told.append(t) or 0, inspector=lambda t: insp.append(t) or 0, push=lambda *a, **k: pushed.append(a) or 0)
+check("creator alarm routes to the inspector", out == "inspector" and insp and not told and not pushed, (out, told, pushed, insp))
 
 # the one filing path: file.py plan() tags issues and questions, never PRs, exactly one tag
 import file as F

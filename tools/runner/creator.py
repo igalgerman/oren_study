@@ -4,7 +4,7 @@
   the script filers that call gh directly add `label(name)` (test_creator.py fails with the list of filers that do not).
 - score(): per creator over 7 days: score = merged / (filed minus still open under 2 days old), no-change-closed share
   (closed as not planned, or labelled wontfix/duplicate/no-change), average starts per merged task. `deploy` and `groom` are scored apart
-  (kinds, not merge yield): deploy = share of its alarms closed by themselves in time (no false alarm), groom = issues it made ready.
+  (kinds, not merge yield): deploy = share of its alarms closed by themselves in time (no false alarm), groom = issues it filed already ready-for-agent (readying of existing issues by the ticket groom leaves no label trace, so it is not counted).
 - alarms(): ONE per day to the inspector (never the owner): productive share below 40% with at least 8 filed, or a creator with 5+ issues
   in 24 h and none merged.
 Run: python3 tools/runner/creator.py score [--dry-run]   (prints the score, never alarms; the daily alarm is watchdog alarm_tick -> tick() -> alerts.py, to the inspector side, never the owner)
@@ -110,7 +110,7 @@ def run_daily(now=None, dry=False, issues=None, events=None, send=None):
         if e.get("event") == "start": starts[e["issue"]] = starts.get(e["issue"], 0) + 1
     sc = score(issues, merged, starts, now); msgs = alarms(sc, issues, merged, now)
     lines = [f"{c}: filed {r['filed']}, merged {r['merged']}, score {r['score']}%, no-change {r['no_change_share']}%, starts/merged {r['starts_per_merged']}"
-             + (f", alarms closed by themselves {r['alarm_closed_share']}%" if "alarm_closed_share" in r else "") + (f", made ready {r['ready']}" if c == "groom" else "")
+             + (f", alarms closed by themselves {r['alarm_closed_share']}%" if "alarm_closed_share" in r else "") + (f", filed ready-for-agent {r['ready']}" if c == "groom" else "")
              for c, r in sorted(sc.items())]
     text = "Creator score (7 days):\n" + "\n".join(lines)
     if msgs:

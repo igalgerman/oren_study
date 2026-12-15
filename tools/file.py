@@ -35,7 +35,7 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
     pr = P.get(project, reg); repo = pr["repo"]
     lab = list(dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]))
-    if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #4315: exactly one creator tag   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue
+    if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
     else:
