@@ -273,16 +273,25 @@ def _check(run, st, now, say, log, stopped=gov_stop):
     """Read the canary's issue/PR, advance its steps, alarm late steps, finish (green) or give up."""
     import remote
     r = st["run"]; n = r["n"]
-    rc, out = run(["gh", "issue", "view", str(n), "--repo", R.REPO, "--json", "state,labels"])
+    refused = []
+    def _run(c, env=None):                                     # #4128: remember a refused GitHub read (rc != 0)
+        rc_, out_ = run(c, env) if env is not None else run(c)
+        if rc_: refused.append(c)
+        return rc_, out_
+    rc, out = _run(["gh", "issue", "view", str(n), "--repo", R.REPO, "--json", "state,labels"])
     issue = _json(rc, out, None)
-    if issue is None: return                                   # GitHub unreadable: next tick
-    pr = remote.find_pr(n, run, state="all", fields="number,state", since=r.get("since"))   # #538: the rolling issue's earlier PRs are not this run's
+    if issue is None:                                          # GitHub unreadable: next tick
+        if "start" not in r["at"]: r["held"] = now; log(f"#{n} GitHub reads refused: the 'start' clock waits")   # #4128
+        return
+    try: pr = remote.find_pr_repo(n, _run, state="all", fields="number,state", since=r.get("since"))[0]
+    except (remote.ReadRefused, ValueError) as e: pr = None; refused.append(str(e))   # #4128: a refused read is unknown, not "no PR"   # #538: the rolling issue's earlier PRs are not this run's
     verdict = ""
     if pr:
-        pv = _json(*run(["gh", "pr", "view", str(pr["number"]), "--repo", R.REPO, "--json", "comments"]), {})
+        pv = _json(*_run(["gh", "pr", "view", str(pr["number"]), "--repo", R.REPO, "--json", "comments"]), {})
         verdict = remote.verdict_from([c.get("body", "") for c in trust.only(pv.get("comments", []))])[0]
     advance(r, steps_done(issue, pr, verdict), now)
     if "start" not in r["at"] and stopped(): r["held"] = now
+    if refused and "start" not in r["at"]: r["held"] = now; log(f"#{n} GitHub reads refused: the 'start' clock waits")   # #4128: refused-read time is not counted toward the start deadline
     if "close" in r["at"]:
         st["run"], st["last_ok"], st["fail"] = None, now, None
         log(f"#{n} green: flow ok")

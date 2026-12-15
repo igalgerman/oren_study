@@ -105,15 +105,8 @@ def _mark_done(st, job, target):
 
 # ---- the decision ----
 def pid_alive(pid):
-    """#2006: is a process with this pid running. Windows: tasklist (os.kill(pid, 0) would terminate it, or raise SystemError for a dead pid); elsewhere os.kill 0."""
-    try: pid = int(pid)
-    except (TypeError, ValueError): return False
-    if os.name == "nt":
-        try: out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=__import__("runner").no_window()).stdout
-        except (OSError, subprocess.SubprocessError): return False
-        return f" {pid} " in out
-    try: os.kill(pid, 0); return True
-    except (OSError, SystemError, ValueError): return False
+    """#2006: is a process with this pid running. #4263: one copy, runner.pid_alive (looked up at call time: runner imports this module's siblings)."""
+    return __import__("runner").pid_alive(pid)
 
 def slot_name(k): return LOCK if k <= 1 else f"{LOCK}-{k}"      # #2053: job slot k (1 = the old single lock)
 

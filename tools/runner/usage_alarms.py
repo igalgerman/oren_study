@@ -76,7 +76,14 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
             out.append(("IDLE", f"{live[1]} of {live[2]} lanes busy for {(now - st['idle_since']) / 60:.0f} min while {live[0]} issue(s) are ready. "
                                 f"Cause: {_idle_cause(gv, live)}. {_owner_line()} Fix: remove that holder (the cause above).", False))
     else: st.pop("idle_since", None)
-    held = live[3] if live and len(live) > 3 and live[3] else {}      # #2724: ready issues that cannot start, by holder ({owner, core} counts)
+    held = dict(live[3]) if live and len(live) > 3 and live[3] else {}      # #2724: ready issues that cannot start, by holder ({owner, core} counts)
+    fac = held.pop("factory", 0)      # #4260: the factory cap has its own alarm below (30 min), not IDLE-HELD
+    if live and live[0] == 0 and fac > 0 and live[1] < live[2]:
+        st.setdefault("factory_since", now)
+        if now - st["factory_since"] > 30 * 60:
+            out.append(("FACTORY-CAP", f"The factory start cap alone holds all ready work for {(now - st['factory_since']) / 60:.0f} min: {fac} ready issue(s) wait while {live[1]} of {live[2]} lanes are busy. "
+                                       "Fix: label a game issue ready (a game start frees them), check that game issues carry the game label, or raise factory_max_pct", False))
+    else: st.pop("factory_since", None)
     if live and live[0] == 0 and sum(held.values()) > 0 and live[1] < live[2]:
         st.setdefault("held_since", now)
         if now - st["held_since"] > cfg["idle_min"] * 60:

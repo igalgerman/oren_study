@@ -174,9 +174,12 @@ def run_check(check, repo, ctx):
             import subprocess
             p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
             return None if p.returncode else re.split(r"[/:]", p.stdout.strip().rstrip("/").removesuffix(".git"))[-1] == arg
-        if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private; unreadable = stays open
-            rc, d = ctx.gh(f"repos/{repo.split('/')[0]}/{arg}")
-            return None if rc or not isinstance(d, dict) or "archived" not in d else bool(d["archived"] and d.get("private"))
+        if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private AND Actions off (#4258); unreadable = stays open
+            rp = f"repos/{repo.split('/')[0]}/{arg}"
+            rc, d = ctx.gh(rp); rc2, a = ctx.gh(rp + "/actions/permissions")
+            if rc or not isinstance(d, dict) or "archived" not in d: return None
+            if not (d["archived"] and d.get("private")): return False
+            return None if rc2 or not isinstance(a, dict) or "enabled" not in a else a["enabled"] is False
         if name == "slack-prefix":  # #1900: every allow-listed topic has its factory- channel (the owner's rename ran); no token / Slack unreadable = stays open
             import slack_bridge as SB, slack_io as SIO
             conf = SB.load_conf()

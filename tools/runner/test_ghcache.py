@@ -1422,3 +1422,14 @@ try:
     assert G.refresh_costs(5, now=time.time()) == [8], "refresh_costs reads only the infra refresh rows"
 finally: G.GAME = _g0
 print("ok #3834 game part is its own query; failed game call keeps infra; prs_complete counts nulls")
+
+# #4267: the reset time of a real answer outlives the count (GQL_MAX_AGE): a rate-limit hit with no Retry-After still waits for the real reset
+B.STATE.unlink(missing_ok=True); G.LIMITED.unlink(missing_ok=True)
+_r2 = NOW + 3000
+B.observe_gql("app", 0, 5000, _r2, NOW)
+_late = NOW + B.GQL_MAX_AGE + 60
+assert B.pct("app", _late) is None, "the count is stale after GQL_MAX_AGE"
+assert int(B.reset_at("app", _late)) == int(_r2), "the reset time is still known"
+G.mark_limited("app", "API rate limit exceeded", now=_late)
+assert G._limits()["until"]["app"] == int(_r2 - _late) + 1 + _late, G._limits()
+print("ok #4267 reset_at own age limit")

@@ -97,7 +97,8 @@ def budget(st, start):
     st = st or {}
     if st.get("level") == "critical": return FAIL, "GitHub budget is critical"
     stalls = [s for s in st.get("stalls", []) if s and s[-1] >= start]
-    if stalls or (st.get("stall_at") or 0) >= start: return FAIL, "a GitHub budget stall since the start"
+    open_stall = bool(st.get("stall_at")) and bool(st.get("stall_sent"))      # #4263: an alerted stall still open ends now, so it always counts
+    if stalls or open_stall or (st.get("stall_at") or 0) >= start: return FAIL, "a GitHub budget stall since the start"
     return OK, "GitHub budget quiet"
 
 def ci_minutes_of(runs):

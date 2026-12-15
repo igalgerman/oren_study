@@ -21,7 +21,7 @@ def S(i, hours_ago=1, **kw):
     r.update(kw); return r
 
 def R(kd, id, i=0, days_ago=1, **kw):
-    r = {"kd": kd, "id": id, "sid": f"s{i}", "ts": NOW - int(days_ago * DAY), "n": 0, "q": 0, "wrong": 0, "idle": 0, "dead_taps": 0, "first_n": 0, "first_ok": 0, "done": 0, "skip": 0, "left": 0, "dead": 0, "bounce": 0}
+    r = {"kd": kd, "id": id, "sid": f"s{i}", "ts": NOW - int(days_ago * DAY), "n": 0, "q": 0, "wrong": 0, "idle": 0, "dead_taps": 0, "first_n": 0, "first_ok": 0, "done": 0, "skip": 0, "left": 0, "dead": 0, "bounce": 0, "dtv": GH.GS.DEAD_TAP_RULE}
     if kd == "err": r.update({"sig": kw.pop("sig", "aaaaaaaa"), "img": 0})
     if kd == "voice": r.update({"s": "sQuiz"})
     r.update(kw); return r
@@ -234,6 +234,15 @@ def test_replay_matches_the_summary():
     import test_game_health_sessions as T
     d = T.Day("r1").add("scr", s="sHome").add("mis", m="m1").add("q", q="a", m="m1").add("ans", q="a", ok=1, m="m1").add("mdone", m="m1").end()
     assert GH.replay(d.ev, d.t + T.MIN) == []                                                           # no difference between the day summary and the engine rows
+
+def test_k3_ignores_dead_taps_counted_with_the_old_rule():   # #4185
+    rows = [R("scr", "sQuiz", i, n=1, dead_taps=1) for i in range(40)]
+    for r in rows: del r["dtv"]
+    rows += [R("scr", "sOther", i, n=1) for i in range(40)]
+    T = GH.totals(rows, "scr", NOW)
+    assert T["sQuiz"]["dead_taps"] == 0 and T["sQuiz"]["n"] == 40
+    new = GH.totals([R("scr", "sQuiz", i, n=1, dead_taps=1) for i in range(40)], "scr", NOW)
+    assert new["sQuiz"]["dead_taps"] == 40
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
