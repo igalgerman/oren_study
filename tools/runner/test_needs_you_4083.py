@@ -100,9 +100,9 @@ assert st[x1["key"]] == "open" and st[x2["key"]] == "done" and fk.rows[x2["key"]
 os.environ["OREN_HOME"] = TMP
 import owner_run as OR
 chk = ctx()
-assert T.run_check("script-done:1858_allow_rules.py", "o/i", chk) is False, "pending in the registry, no done mark"
-OR.mark_done(OR.home_dir(), "1858")
-assert T.run_check("script-done:1858_allow_rules.py", "o/i", chk) is True and T.run_check("script-done:1858", "o/i", chk) is True, "the runner's done mark closes it"
+assert T.run_check("script-done:2596_fast_local.py", "o/i", chk) is False, "pending in the registry, no done mark"
+OR.mark_done(OR.home_dir(), "2596")
+assert T.run_check("script-done:2596_fast_local.py", "o/i", chk) is True and T.run_check("script-done:2596", "o/i", chk) is True, "the runner's done mark closes it"
 assert T.run_check("script-done:no_such_script.py", "o/i", chk) is None, "an unknown script stays open"
 fk.rows.clear(); T._save({}); T.push(C, c1); sent.clear()
 assert T.audit(opens(), ctx()) == [f"step {c1['key']}: done"], "the audit sees a done step"

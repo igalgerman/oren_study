@@ -20,7 +20,7 @@ api.seen=id=>!!LC()[id];
 api.mark=(id,on)=>{if(on)LC()[id]=1;else delete LC()[id];O.persist();};
 function run(ids,back,then){ids=ids.slice();if(!ids.length)return then();const id=ids.shift(),d=DEF[id],cards=d.cards;let i=0;if(O.track)O.track('pop',{p:'card',id});
   O.setScreen('sTal',d.bg||'final',back);const s=$('#sTal');
-  const show=()=>{const c=cards[i];T.hudT(d.title,T.progressBar(i,cards.length));s.innerHTML='';
+  const show=()=>{const c=cards[i];if(O.track)O.track('lcs',{id,n:i+1});/* #4064 one event per step: card id and step number */T.hudT(d.title,T.progressBar(i,cards.length));s.innerHTML='';
     const wrap=h('div','tq lc');s.appendChild(wrap);
     const card=h('div','prq tqc lccard',`<div class="lcart">${typeof c.art==='function'?c.art():c.art||''}</div><div class="sent">${c.t}</div>`);wrap.appendChild(card);card.classList.add('flashin');
     const row=h('div','chs');const go=h('button','chb lcgo',ICON.play+'<span>הַמְשֵׁךְ</span>');row.appendChild(go);wrap.appendChild(row);

@@ -128,7 +128,9 @@ def on_duplicate(c, err, gh):
     m = DUP.search(err or "")
     if not m: raise RuntimeError("tools/file.py exit 2 without a duplicate line")
     n, state, repo = int(m[1]), m[2], m[3]
-    if state == "CLOSED": gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
+    if state == "CLOSED":
+        gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
+        gh(f"repos/{repo}/issues/{n}/labels", "POST", {"labels": ["ready-for-agent"]})   # #2028: back in the flow, not a regression for Q5
     gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": again_text(c["check"], c.get("area_id"))})
     return ("reopened" if state == "CLOSED" else "commented"), n
 

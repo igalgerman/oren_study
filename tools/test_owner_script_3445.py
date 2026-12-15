@@ -172,6 +172,12 @@ rc, o, _ = run(f, home=home); assert rc == 0 and o.count(KEY) == 1, "after --rev
 f = Fake(names=("OTHER",)); rc, o, _ = run(f, revoke=True); assert rc == 0 and not f.writes() and "already revoked" in o
 rc, o, _ = run(Fake(), revoke=True, dispatch=Dispatch(0)); assert rc == 2 and "NOT started" in o
 
+# ---- #4117: after the key was shown it is offered to the vault helper once (name + value); never on a failed run, a check or a revoke ----
+kept = []
+f = Fake(); rc, o, _ = run(f, keep=lambda n, v: kept.append((n, v))); assert rc == 0 and kept == [(m.NAME, KEY)] and o.index(KEY) < len(o), (rc, kept)
+kept.clear(); rc, o, _ = run(Fake(), site(read=(500, None)), keep=lambda n, v: kept.append((n, v))); assert rc == 2 and not kept, "a failed run offers nothing"
+rc, o, _ = run(Fake(), check=True, keep=lambda n, v: kept.append((n, v))); assert not kept
+
 # ---- flags: unknown = exit 2 before any change ----
 env = {**os.environ, "CLOUDFLARE_API_TOKEN": "", "OREN_ENV": str(Path(tempfile.mkdtemp()) / "none.env"), "OREN_HOME": tempfile.mkdtemp()}
 r = subprocess.run([sys.executable, str(SCRIPT), "--nope"], capture_output=True, text=True, env=env); assert r.returncode == 2, r

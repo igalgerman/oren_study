@@ -147,6 +147,20 @@ def _epoch(ts):
     try: return calendar.timegm(time.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S"))
     except (ValueError, TypeError): return None
 
+FACTORY_RE = re.compile(r"<hc[ >]|HANDOFF (NOW|ALARM)\b|Context notice\b|WATCHDOG\b|ALARM\b|<task-notification|STUCK #\d+:|SOS #\d+\b|#\d+( parked| unparked| owner question|: (merged|its cloud|PR #|worktree|no lane|window|cloud start))")      # #4199: lines the factory sends itself (<hc from=...>, <hc> exit notes)
+
+# #4199: ONE marker for every line the factory types into a session: the msg.py header form `[from>to ...]`. runner.hc("send") adds it when missing.
+MARK_RE = re.compile(r"\[(?!owner>)[^\]\s>]+>[^\]\s]+[ \]]|\[from the dot\]")      # the target may be a herdr address (t:9)
+OWNER_RE = re.compile(r"\[owner>[^\]\s]+\]")      # owner words relayed by the console / Slack: they DO count as the owner
+
+def factory_text(to, text, frm="factory"):
+    """The text with the factory marker at the start (unchanged when it already has one)."""
+    t = str(text)
+    if t.lstrip().startswith("/"): return t      # a slash command (/reload-plugins, /clear) must start the line, or the session does not run it
+    return t if MARK_RE.match(t.lstrip()) or OWNER_RE.match(t.lstrip()) else f"[{frm}>{to}] {t}"
+
+PASTE_RE = re.compile(r"<pasted_content[^>]*>")
+
 def _owner_line(o):
     """A user line typed by the owner: not a tool result, not meta, not a message from another session (<hc from=). Only the first 20 chars are looked at."""
     if o.get("type") != "user" or o.get("isMeta") or o.get("isSidechain"): return False
@@ -154,7 +168,12 @@ def _owner_line(o):
     if isinstance(c, list):
         if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c): return False
         c = next((b.get("text") for b in c if isinstance(b, dict) and isinstance(b.get("text"), str)), "")
-    return isinstance(c, str) and not c.lstrip()[:20].startswith("<hc from=")
+    if not isinstance(c, str): return False
+    c = c.lstrip()
+    m = PASTE_RE.match(c)      # #4199: a factory line wrapped in <pasted_content ...>: look inside the wrapper
+    if m: c = c[m.end():].lstrip()
+    if OWNER_RE.match(c): return True
+    return not (MARK_RE.match(c) or FACTORY_RE.match(c[:60]))      # #4199: our own HANDOFF NOW / notices are not the owner
 
 def owner_last(path):
     """Epoch of the newest owner message in the tail, else None (None = no owner message in the last 256 KB, counts as quiet)."""
@@ -484,8 +503,14 @@ def _tick(d):
     elif rc == 4:         # busy at the last moment: just try again next tick
         msg = f"handoff: {role} busy at refresh time, retry next tick"
         event(sf.parent, now, role, "deferred", why=(line or "busy")[:80])
+        a["defers"] = a.get("defers", 0) + 1      # #4199: 3 deferrals in a row: back off like a failed save and raise ONE alarm naming the reason
+        if a["defers"] >= MAX_FAILS:
+            a["retry_at"] = now + BACKOFF_H[0] * 3600
+            if not a.get("defer_alarmed"):
+                a["defer_alarmed"] = now
+                (d.get("orch_alarm") or (lambda r, t: d["tell"]("orchestrator", t)))(role, f"HANDOFF ALARM: auto refresh of {role} deferred {a['defers']} times in a row (last: {(line or 'busy')[:100]}); no HANDOFF NOW for {BACKOFF_H[0]} h; by hand: `python tools/runner/recover.py refresh {role}`")
     else:
-        a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None); a.pop("alarmed", None)
+        a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None); a.pop("alarmed", None); a.pop("defers", None); a.pop("defer_alarmed", None)
         event(sf.parent, now, role, "refreshed", secs=round(time.time() - t_start), usage=bool((st.get("_req") or {}).get(role)))
         mem.pop(role, None); hard_st.pop(role, None); nev_st.pop(role, None); notice_st.pop(role, None)
         msg = f"handoff: refreshed {role} at {int((tokens or 0) / 1000)}k tokens" + (" (usage alarm)" if (st.get("_req") or {}).get(role) else "")   # refresh() already told the inspector (the orchestrator for the inspector)

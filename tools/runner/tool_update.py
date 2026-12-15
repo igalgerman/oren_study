@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""#4144 keep Claude Code and Codex up to date on the factory PC, run daily by the watchdog (no model, no new service).
+For every install: read the installed and latest version; newer + tool not running -> install it, run the health check; health fails ->
+reinstall the previous version and raise TOOL-UPDATE-FAILED. A running tool is skipped (never killed or restarted). Alarms: TOOL-BEHIND (behind
+> 3 days), TOOL-UPDATE-IDLE (no run for 2 days). Status for the owner: `python3 tools/runner/tool_update.py status` (private file
+<private home>/tool_update.json; also one watchdog log line per run). Installs: built-in owner defaults, or <private home>/tool_update_installs.json
+(a list of {name, tool, codex_user?, models_cmd?}). Cloud sessions run the environment's own image (managed there, not by this job).
+Usage: tool_update.py run | status | check     (check = look only, installs nothing)
+Every system call goes through Sys; the tests replace it."""
+import json, os, re, subprocess, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import scrub
+sys.path.insert(0, str(HERE.parent))
+import utf8run
+
+STATE, SETTINGS = "tool_update.json", "tool_update_installs.json"
+BEHIND_DAYS, IDLE_DAYS, DAY = 3, 2, 86400
+PKG = {"claude": "@anthropic-ai/claude-code", "codex": "@openai/codex"}
+BIN = {"claude": "claude", "codex": "codex"}
+DEFAULT_INSTALLS = [{"name": "owner-claude", "tool": "claude"}, {"name": "owner-codex", "tool": "codex"},
+                    {"name": "codex-user", "tool": "codex", "codex_user": True}]
+VER = re.compile(r"\d+\.\d+\.\d+")
+
+def ver_tuple(v):
+    m = VER.search(str(v or ""))
+    return tuple(int(x) for x in m.group().split(".")) if m else None
+
+def newer(latest, installed):
+    a, b = ver_tuple(latest), ver_tuple(installed)
+    return bool(a and b and a > b)
+
+def load_installs(path=None):
+    try: d = json.loads(Path(path or scrub.HOME / SETTINGS).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError): return list(DEFAULT_INSTALLS)
+    return [i for i in d if isinstance(i, dict) and i.get("tool") in PKG and i.get("name")] if isinstance(d, list) else list(DEFAULT_INSTALLS)
+
+def load_state(path=None):
+    try: d = json.loads(Path(path or scrub.HOME / STATE).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+def save_state(st, path=None):
+    try: p = Path(path or scrub.HOME / STATE); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(st, indent=1), encoding="utf-8")
+    except OSError: pass
+
+def status_text(st):
+    rows = [f"{n}: {v.get('version', '?')} (latest {v.get('latest', '?')}) - {v.get('result', '?')}"
+            + (f"; new models: {', '.join(v['new_models'])}" if v.get("new_models") else "")
+            for n, v in sorted(st.items()) if not n.startswith("_")]
+    return "\n".join(rows) or "no tool update check has run yet"
+
+def busy_in(listing, tool):
+    """True when a process list (one 'name command line' per line) shows the tool: its own program, or node running its package (npm installs run as node)."""
+    pkg = PKG[tool].split("/")[-1]
+    for l in listing.lower().splitlines():
+        if re.search(rf"(^|[\"/\\\s]){BIN[tool]}(\.exe|\.cmd)?([\"\s]|$)", l) or pkg in l: return True
+    return False
+
+class Sys:
+    """The real world: npm and the OS process list. The Codex user's install is run through codex_launch (its own Windows user)."""
+    def _run(self, i, argv, timeout=300):
+        try:
+            if i.get("codex_user"):
+                import codex_launch as L
+                cfg = L.load_settings()
+                if argv[0] == BIN["codex"]: argv = [cfg["codex"], *argv[1:]]            # the Codex user's own codex.exe
+                elif argv[0] == "npm" and os.name == "nt": argv = [L.system32("cmd.exe"), "/d", "/c", *argv]   # npm is npm.cmd there
+                rc, out, err, late = L.launch(cfg, L.System(), subprocess.list2cmdline(argv), argv[0], timeout=timeout)
+                if isinstance(out, (bytes, bytearray)): out = bytes(out).decode("utf-8", "replace")      # launch returns text; tolerate bytes
+                return (1 if late else rc), (out or "")
+            p = utf8run.run(argv, capture_output=True, text=True, timeout=timeout, shell=(os.name == "nt"))
+            return p.returncode, p.stdout
+        except Exception as e:
+            print(f"tool_update: {argv[:2]} failed: {e!r}"[:200], file=sys.stderr); return 1, ""
+    def installed(self, i):
+        rc, out = self._run(i, [BIN[i["tool"]], "--version"], 60); m = VER.search(out or "")
+        return m.group() if rc == 0 and m else None
+    def latest_of(self, i):
+        try: out = utf8run.run(["npm", "view", PKG[i["tool"]], "version"], capture_output=True, text=True, timeout=120, shell=(os.name == "nt")).stdout
+        except Exception: return None
+        m = VER.search(out or ""); return m.group() if m else None
+    def busy(self, i):
+        try:
+            cmd = ["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { $_.Name + ' ' + $_.CommandLine }"] if os.name == "nt" else ["ps", "-eo", "args"]
+            out = utf8run.run(cmd, capture_output=True, text=True, timeout=60).stdout
+        except Exception: return True                       # cannot tell: treat as busy, never risk a running session
+        return busy_in(out, i["tool"])
+    def installed(self, i):
+        rc, out = self._run(i, [BIN[i["tool"]], "--version"], 60); m = VER.search(out or "")
+        return m.group() if rc == 0 and m else None
+    def latest_of(self, i):
+        try: out = utf8run.run(["npm", "view", PKG[i["tool"]], "version"], capture_output=True, text=True, timeout=120, shell=(os.name == "nt")).stdout
+        except Exception: return None
+        m = VER.search(out or ""); return m.group() if m else None
+    def busy(self, i):
+        names = (BIN[i["tool"]],)
+        try:
+            out = utf8run.run(["tasklist", "/fo", "csv", "/nh"] if os.name == "nt" else ["ps", "-eo", "comm"], capture_output=True, text=True, timeout=30).stdout.lower()
+        except Exception: return True                       # cannot tell: treat as busy, never risk a running session
+        return any(re.search(rf"(^|[\"/\\\s]){n}(\.exe)?([\"\s]|$)", out, re.M) for n in names)
+    def install(self, i, version):
+        rc, _ = self._run(i, ["npm", "install", "-g", f"{PKG[i['tool']]}@{version}"], 600); return rc == 0
+    def health(self, i):
+        if i["tool"] == "codex" and i.get("codex_user"):
+            p = utf8run.run([sys.executable, str(HERE / "codex_launch.py"), "check"], capture_output=True, text=True, timeout=600)
+            return p.returncode == 0 and "PASS" in p.stdout        # logins and fences kept
+        return self.installed(i) is not None
+    def model_list(self, i):
+        cmd = i.get("models_cmd")
+        if not cmd: return []
+        rc, out = self._run(i, list(cmd), 120)
+        return [l.strip() for l in out.splitlines() if l.strip()] if rc == 0 else []
+
+def one(i, now, system, prev, alarm, log, dry=False):
+    """-> the new status row for one install."""
+    row = dict(prev); name = i["name"]
+    cur, latest = system.installed(i), system.latest_of(i)
+    row.update(version=cur or prev.get("version"), latest=latest or prev.get("latest"), checked=now)
+    if cur is None or latest is None:
+        row["result"] = "unreadable (installed or latest version not found)"
+        row["unreadable_since"] = prev.get("unreadable_since") or now
+        if now - row["unreadable_since"] > BEHIND_DAYS * DAY and row.get("unreadable_alarm") != row["unreadable_since"]:
+            row["unreadable_alarm"] = row["unreadable_since"]
+            alarm("TOOL-UNREADABLE", name, f"TOOL UPDATE: {name} version unreadable for more than {BEHIND_DAYS} days (install missing or broken). The orchestrator checks it. No owner step.")
+        return row
+    row["unreadable_since"] = None
+    models = system.model_list(i)
+    if models:
+        seen = prev.get("models")
+        row["new_models"] = [m for m in models if m not in seen] if seen is not None else []
+        row["models"] = models
+    if not newer(latest, cur):
+        row.update(result="up to date", behind_since=None); return row
+    row["behind_since"] = prev.get("behind_since") or now
+    if dry:
+        row["result"] = f"behind {latest} (check only, nothing installed)"
+    elif system.busy(i):
+        row["result"] = f"skipped: {i['tool']} is running, will retry"
+    elif not system.install(i, latest) or not system.health(i):
+        ok = system.install(i, cur)                              # restore the previous version
+        row["version"] = cur if ok else row["version"]
+        row["result"] = f"rolled back to {cur}: {latest} failed its health check"
+        alarm("TOOL-UPDATE-FAILED", name, f"TOOL UPDATE: {name} {latest} failed the health check, {cur} restored" + ("" if ok else " (RESTORE FAILED: check by hand)") + f". If it needs admin the owner runs ONE command in an admin shell: npm install -g {PKG[i['tool']]}@{latest}")
+    else:
+        row.update(version=latest, result=f"updated {cur} -> {latest}", behind_since=None)
+        log(f"TOOL UPDATE: {name} {cur} -> {latest}")
+    if row.get("behind_since") and now - row["behind_since"] > BEHIND_DAYS * DAY and not str(row["result"]).startswith("updated"):
+        if row.get("behind_alarm") != row["behind_since"]:
+            row["behind_alarm"] = row["behind_since"]
+            alarm("TOOL-BEHIND", name, f"TOOL UPDATE: {name} is behind {latest} for more than {BEHIND_DAYS} days ({row['result']}). The orchestrator checks it. No owner step.")
+    return row
+
+def watch(now, st, alarm):
+    """The check itself must run: no run for IDLE_DAYS = one alarm."""
+    last = st.get("_last_run")
+    if last and now - last > IDLE_DAYS * DAY and st.get("_idle_alarm") != last:
+        st["_idle_alarm"] = last
+        alarm("TOOL-UPDATE-IDLE", "tool-update", f"TOOL UPDATE: the update check has not run for {IDLE_DAYS} days (watchdog.log has the reason). The orchestrator checks it. No owner step.")
+
+def due(now, st): return now - st.get("_last_run", 0) >= DAY - 3600
+
+def tick(now, system, alarm, log, installs=None, state=None, force=False, dry=False):
+    """Watchdog step. -> the state. Never raises. dry = look only."""
+    st = load_state() if state is None else state
+    try:
+        watch(now, st, alarm)
+        if not (force or due(now, st)): return st
+        for i in installs or load_installs():
+            try: st[i["name"]] = one(i, now, system, st.get(i["name"], {}), alarm, log, dry)
+            except Exception as e: log(f"tool update {i.get('name')} failed: {e!r}"[:200])
+        st["_last_run"] = now
+        log("TOOL UPDATES: " + "; ".join(f"{n} {v.get('version')} {v.get('result')}" for n, v in sorted(st.items()) if not n.startswith("_")))
+        if state is None: save_state(st)
+    except Exception as e: log(f"tool update failed: {e!r}"[:200])
+    return st
+
+def main(argv=None):
+    mode = (argv or sys.argv[1:] or ["status"])[0]
+    if mode == "status": print(status_text(load_state())); return 0
+    if mode not in ("run", "check"): print("usage: tool_update.py run | status | check"); return 2
+    tick(time.time(), Sys(), lambda r, s, t: print("ALARM", r, s, t), print, force=True, dry=(mode == "check"))
+    print(status_text(load_state())); return 0
+
+if __name__ == "__main__": sys.exit(main())
