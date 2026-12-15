@@ -5037,7 +5037,7 @@ def set_labels(n, add=(), remove=()):
     args = ["issue", "edit", str(n)]
     for a in add: args += ["--add-label", a]
     for r in remove: args += ["--remove-label", r]
-    gh(*args)
+    return gh(*args)[0] == 0                                # #4236: True = GitHub took the write (the cap adapter needs it when its read-back fails); the other callers ignore it
 
 def stuck_labels():
     """Labels for a runner/worker failure (STUCK, runner error, reviewer asked twice): the ORCHESTRATOR handles it, not the owner.
@@ -5054,10 +5054,15 @@ def cap_adapters():
         m = re.search(r"/issues/(\d+)\s*$", (out or "").strip())
         return int(m[1]) if rc == 0 and m else None
     def labels(k, add=(), remove=()):                                               # blocked also carries manual (no restart path takes it); a task parked for good: blocked + parked-final only
-        set_labels(k, add=[*add, "manual"] if "blocked" in add and "parked-final" not in add else add, remove=remove)
+        wrote = set_labels(k, add=[*add, "manual"] if "blocked" in add and "parked-final" not in add else add, remove=remove)
         if "blocked" not in add: return None
-        rc, out = gh("issue", "view", str(k), "--json", "labels", "--jq", "[.labels[].name] | join(\",\")")   # #3723: True only when blocked is really on the issue now
-        return rc == 0 and "blocked" in (out or "").strip().split(",")
+        # #4236: the read-back is `--json labels` with NO --jq: the cache and the REST path (issue_rest) cannot honour a --jq, so such a read went to GraphQL
+        # behind the budget guard and failed whenever that budget was low (#4128 and others), and the park looked like a label that never landed.
+        rc, out = gh("issue", "view", str(k), "--json", "labels")
+        if rc == 0:
+            try: return "blocked" in [x.get("name") for x in json.loads(out).get("labels") or []]   # True only when blocked is really on the issue now
+            except (ValueError, AttributeError, TypeError): pass
+        return wrote is True                                                        # #4236: the read failed: GitHub's answer to the write itself (rc 0 = it landed) decides, not a guess that it did not
     return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t))
 
 def limit_park(n, count, what):
