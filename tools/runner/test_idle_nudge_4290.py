@@ -23,7 +23,7 @@ ts = [{"name": "review-2", "state": "live"}, {"name": "review-1", "state": "gone
 assert W.review_running(prs, ts) == {2}, W.review_running(prs, ts)
 assert W.review_running(prs, []) == set()
 # cloud PR whose body says Fixes #2, review window of issue 2
-p2 = pr(9, headRefName="claude/x", body="Fixes igalgerman/oren_study#2")
+p2 = pr(9, headRefName="claude/x", body="Fixes #2")
 assert W.review_running([p2], ts) == {9}, W.review_running([p2], ts)
 
 # the idle-nudge list leaves out: owner-only, a review already running
