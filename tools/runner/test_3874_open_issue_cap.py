@@ -7,13 +7,13 @@ from pathlib import Path
 sys.argv.append("--dry-run")
 import runner as R, use_it as U, mergegap as MG, canary as C
 
-# 1) static: no capped read of the open-issue list (issue list --state open --limit <= 1000), in any non-test file of tools/runner
+# 1) static (a title search `--search` is a lookup, not a list read): no capped read of the open-issue list (issue list --state open --limit <= 1000), in any non-test file of tools/runner
 CAP = re.compile(r'"issue",\s*"list",\s*"--state",\s*"open",[^\n]*?"--limit",\s*"(\d+)"')
 bad = []
 for f in sorted(Path(__file__).parent.glob("*.py")):
     if f.name.startswith("test_"): continue
     for m in CAP.finditer(f.read_text(encoding="utf-8")):
-        if int(m.group(1)) < 1000 and '"--label"' not in m.group(0): bad.append(f"{f.name}: --limit {m.group(1)}")
+        if int(m.group(1)) < 1000 and '"--label"' not in m.group(0) and '"--search"' not in m.group(0): bad.append(f"{f.name}: --limit {m.group(1)}")
 assert not bad, "capped read of the open-issue list: " + ", ".join(bad)
 
 # 2) REST launch list: 250 open issues over 3 pages -> all 250 (+ pull requests dropped)
