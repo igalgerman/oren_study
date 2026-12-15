@@ -39,7 +39,7 @@ def is_merge_ok(text):
     """#3015: a leading `QUESTION:` (owner_q.replace used to add it) does not hide a merge card."""
     return re.sub(r"^\s*QUESTION:\s*", "", text or "").lstrip().startswith(PREFIX)
 
-READ_FAIL_ALARM = 3      # #4242: this many passes in a row with the file list unreadable for one head -> ONE alarm to the orchestrator
+READ_FAIL_ALARM = 3      # #4242: this many tries in a row (a try = one ask of the card, whoever asks) with the file list unreadable for one head -> ONE alarm to the orchestrator
 
 def card_info(pr):
     """#2644, #4242: how the PR's files and labels read NOW -> (state, why_he, plain_he). state 'ok' | 'cut' (GitHub lists fewer files than the PR changed:
@@ -56,12 +56,8 @@ def card_info(pr):
         return state, why, plain_change(files)
     except Exception: return "failed", "", ""
 
-def card_reason(pr):
-    """#2644: the plain Hebrew area why this PR is the owner's, read from its files and labels now; never raises ('' = unknown)."""
-    return card_info(pr)[1]
-
 def _read_failed(pr, head, state):
-    """#4242: the file list could not be read for this head: count the pass; at READ_FAIL_ALARM passes in a row ONE alarm (never a card that blames the list). Logs the gh budget left."""
+    """#4242: the file list could not be read for this head: count the try; at READ_FAIL_ALARM tries in a row ONE alarm (a read that works clears the count, `_read_ok`) (never a card that blames the list). Logs the gh budget left."""
     import owner_q as OQ
     rec = f"{pr}:{head}"
     s = OQ._state(); m = s.setdefault("merge_ok_read_fail", {}); n = int((m.get(rec) or {}).get("n", 0)) + 1
@@ -70,11 +66,18 @@ def _read_failed(pr, head, state):
     except Exception: left = None
     OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not made: the file list could not be read ({state}, pass {n}, gh quick budget left {None if left is None else round(left, 1)} s)")
     if n >= READ_FAIL_ALARM and not told:
-        try: _alarm(pr, head, f"WATCHDOG (#4242): PR #{pr} head {head[:7]}: its file list could not be read {n} passes in a row (gh read failed or the gh time budget ran out), so its owner merge card is NOT made; "
-                              f"the card is made as soon as the list reads. Who must act: the orchestrator (check the gh budget and the PR's files).")
+        try:                                                          # told only when the alarm really reached someone (a busy lock or a dropped rule is tried again next time)
+            import alerts
+            told = _alarm(pr, head, f"WATCHDOG (#4242): PR #{pr} head {head[:7]}: its file list could not be read {n} tries in a row (gh read failed or the gh time budget ran out), so its owner merge card is NOT made; "
+                                    f"the card is made as soon as the list reads. Who must act: the orchestrator (check the gh budget and the PR's files).") in alerts.ACTED
         except Exception: pass
-        told = True
     m[rec] = {"n": n, "told": told}; s["merge_ok_read_fail"] = dict(list(m.items())[-200:]); OQ._save(s)
+
+def _read_ok(pr, head):
+    """#4242: the file list read fine: the failed-tries count of this head starts again."""
+    import owner_q as OQ
+    s = OQ._state(); m = s.get("merge_ok_read_fail") or {}
+    if m.pop(f"{pr}:{head}", None) is not None: s["merge_ok_read_fail"] = m; OQ._save(s)
 
 def _alarm(pr, head, text):
     """#4242: the ONE alarm path to the orchestrator (the watchdog's alarm: once per rule+subject)."""
@@ -451,6 +454,7 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
     if why is None and post is None:                                # #2644: the card names the area; #3737: and says in plain Hebrew what the change does
         state, area, plain = card_info(pr)
         if state == "failed": _read_failed(pr, head, state); return None      # #4242: a failed read is no reason to ask the owner: nothing is recorded, the next pass reads again
+        _read_ok(pr, head)
         why_text = area
     else: why_text, plain = (why or ""), (card_plain(pr) if post is None else "")
     r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, why_text, plain=plain), gates=tuple(issues))

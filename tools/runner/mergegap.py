@@ -124,6 +124,13 @@ def _default_card(r):
     if not issues or merge_ok.recorded(r["pr"], r["sha"]): return None
     return merge_ok.ensure_item(r["pr"], issues, r["sha"], r["title"], r["verdict"], R.cur_repo(), live=lambda: merge_ok.pr_live(r["pr"]), why=r.get("why"))      # #4242: why = the reason the caller knows (the run cap refused the approver), None = the area
 
+def merge_ok_read_failed(r):
+    """#4242: counts one failed try for this head (ONE alarm after merge_ok.READ_FAIL_ALARM tries); never raises."""
+    try:
+        import merge_ok
+        merge_ok._read_failed(r["pr"], r["sha"], "failed")
+    except Exception: pass
+
 def _default_gate(r):
     import merge_ok
     return merge_ok.gate_state(r["pr"], r["sha"], R.pr_issues(r["body"]))
@@ -178,6 +185,9 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
                 if card_open(r) is not True: escalate(r)
                 continue
             kind = first(r)
+            if kind is None:                                        # #4242: the kind could not be read (file list read failed): an outward-send PR must not get an owner card from a second, lucky read; try again next pass
+                merge_ok_read_failed(r)
+                continue
             if kind and approved(r):                                # #3049: the Opus approver approved this head: merge it here (no lane hold may be left to do it)
                 code, line, ok = *merge(k), True
                 if not code: continue

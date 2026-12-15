@@ -29,7 +29,6 @@ try:
     R.run = fake_run([rows(3)], 3)
     files, pt, st = R._approver_files_read(7)
     assert st == "ok" and [f["path"] for f in files] == [f"tools/runner/f{i}.py" for i in range(3)], (files, st)
-    R.run = fake_run([rows(3)], 3, fail_first=1)                                  # one failed gh call: 'failed' (no card from it), one call, no repeat in the pass
     calls = []; R.run = fake_run([rows(3)], 3, fail_first=1, log_calls=calls)
     assert R._approver_files_read(7)[2] == "failed" and len(calls) == 1, calls
     R.run = fake_run([rows(3)], 3, fail_first=99)                                 # keeps failing
@@ -47,7 +46,7 @@ print("ok #4242 file-list read: ok, failed, cut")
 # ---- the default card path of ensure_item (no post= / why= given, as mergegap._default_card calls it) ----
 posted, alarms = [], []
 OQ.post = lambda w, text, gates=(): posted.append(text) or "url"
-M._alarm = lambda pr, head, text: alarms.append((pr, head, text))
+M._alarm = lambda pr, head, text: alarms.append((pr, head, text)) or "told"
 reads = []
 def reader(seq):
     def f(pr, log=None):
@@ -100,3 +99,28 @@ try:
 finally: M.ensure_item, M.recorded = _ei, _rec
 assert cap == [R.APPROVER_WHY_HE["refused"], None], cap                              # the default card passes the reason on (none = the area)
 print("ok #4242 run-cap reason reaches the card")
+
+# ---- #4242 fix round: the alarm counts as told only when it reached someone; a read that works clears the count; an unreadable approver-first kind waits ----
+import alerts
+M2 = M; out = [None]; sent = []
+M2._alarm = lambda pr, head, text: sent.append(head) or out[0]                         # the watchdog alarm: None = lock busy, 'dropped' ...
+R._approver_files_read = reader(["failed"]); reads.clear()
+R.gh = lab
+try:
+    HA = "1" * 40
+    for i in range(M.READ_FAIL_ALARM + 1): assert ask(11, HA) is None
+    assert len(sent) == 2, sent                                                           # the 3rd try alarmed (busy), the 4th tries again: not told until it really went out
+    out[0] = "told"; assert ask(11, HA) is None and len(sent) == 3
+    assert ask(11, HA) is None and len(sent) == 3                                         # went out once: never again for this head
+    HB2 = "2" * 40; out[0] = "told"
+    ask(12, HB2); ask(12, HB2)
+    R._approver_files_read = reader(["ok"]); posted.clear(); assert ask(12, HB2) == "url"       # a read that works clears the count
+    assert not (OQ._state().get("merge_ok_read_fail") or {}).get(f"12:{HB2}")
+finally: R.gh = _gh
+cards, al = [], []
+st = {}
+for _ in range(M.READ_FAIL_ALARM):
+    MG.tier_r_step([dict(row)], st, lambda k: (0, ""), lambda *a: al.append(a), now, card=lambda r: cards.append(r) or "", gate=lambda r: "closed",
+                   rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: "", first=lambda r: None, stuck=lambda r: "", approved=lambda r: False)
+assert cards == [], cards                                                                  # the kind could not be read: no owner card from a second read, next pass again
+print("ok #4242 fix round: alarm told only when sent, count cleared, unreadable kind waits")
