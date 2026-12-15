@@ -6,7 +6,7 @@ credit path, the next credit-lane job is STARTED now through the caller's start 
 the lane is busy or a job runs). ONE owner push says only what really happened (an issue filed, a job started, the USD estimate); nothing started = no push, never "queued".
 At most once per 3 h (state .runs/findwork.json); a failed filing or a job that did not start retries after 15 min.
 It only queues work: it sets no lane count and no spending cap, and the estimate never goes above the needed daily spend."""
-import json, os, time
+import json, os, re, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -20,6 +20,18 @@ STATE = "findwork.json"
 def usd_estimate(credit):
     """pure: the extra USD a day the credit lane may add = the gap to the needed daily spend (never above it, never negative)."""
     return round(max(0.0, float(credit.get("need_per_day") or 0) - float(credit.get("spent_24h") or 0)), 2)
+
+GROOM_QUIET_S = 24 * 3600   # #4314: ticket_groom ran and found nothing within this time = no groom issue
+
+def groom_skip(runs, now):
+    """#4314: True when ticket_groom.py ran in the last 24 h and found nothing (its state file says `nothing`)."""
+    try: d = json.loads((Path(runs or RUNS) / "ticket_groom.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    return isinstance(d, dict) and bool(d.get("nothing")) and 0 <= now - float(d.get("at", 0)) < GROOM_QUIET_S
+
+def groom_close_ok(comments):
+    """#4314: pure. A groom issue may close only when one comment lists the issue numbers made ready (a `#123` in a comment). The still-check of the runner refuses the close without it."""
+    return any(re.search(r"(?<![\w/&])#\d+\b", str(c or "")) for c in comments or [])
 
 def decide(alarms, live, credit, groom_open=False, owner_held=0):
     """pure: -> {'groom': bool, 'credit': bool, 'why': [...]} or None when there is nothing to find. live = (ready, busy, lanes) or None; credit = credit_pace.compute()."""
@@ -71,7 +83,7 @@ def tick(now, runs, cfg, send, file_issue, alarms, live, credit, start_credit_jo
     file_issue(title, body) -> (rc, output); start_credit_job() -> the name of the job started now, or None."""
     runs = Path(runs or RUNS); st = _state(runs)
     if now - float(st.get("at", 0)) < EVERY_S or now - float(st.get("tried_at", 0)) < RETRY_S: return None
-    d = decide(alarms, live, credit, groom_open, owner_held)
+    d = decide(alarms, live, credit, groom_open or groom_skip(runs, now), owner_held)
     if not d: return None
     done, why = [], []
     if d["groom"]:
