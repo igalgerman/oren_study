@@ -11,7 +11,7 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(TOOLS))
 T = Path(tempfile.mkdtemp(prefix="pcset-test-")); os.environ["RUNNER_RUNS"] = str(T / "runs")
 import script_gate as G
 import pc_setting as PC
-RULE_ON = "... pc-setting ..."; PC.main_claude_md = lambda: RULE_ON      # main carries the #4119 wording (the off state is tested in 2b)
+RULE_ON = "x " + PC.RULE_MARK + " y"; PC.main_claude_md = lambda: RULE_ON      # main carries the #4119 wording (the off state is tested in 2b)
 import owner_run as OR
 SCR = TOOLS / "owner_scripts"
 REG = json.loads((SCR / "registry.json").read_text(encoding="utf-8"))["scripts"]
@@ -64,6 +64,9 @@ for fn in ("3765_week_stop_100.py", "2596_fast_local.py", "1890_recover_task.py"
     assert G.eligible(SCR / fn, claude_md=RULE_ON) == "", fn
 cm = []; r = G.review(SCR / FN, "w", approver=lambda p: cm.append(p) or "VERDICT: APPROVE ok", home=T / "home", card=card, claude_md="old wording")
 assert r["status"] == "owner_card" and not cm, r                                                # never reaches the approver
+assert PC.refusal(DATA, {"file": FN, "scope": "runner-config", "reason": "r"}, "... pc-setting ...").startswith("the #4119 wording"), "a bare word must be refused"   # RULE_MARK is the exact new sentence
+import approver as AP
+assert "approval rules" in AP.needs_owner([{"path": "tools/runner/pc_setting.py", "status": "modified"}]), "pc_setting.py is an approval path: the owner decides"
 orig = PC.main_claude_md; PC.main_claude_md = lambda: "old wording"; assert G.eligible(SCR / FN).startswith("never:"); PC.main_claude_md = lambda: RULE_ON; assert G.eligible(SCR / FN) == ""; PC.main_claude_md = orig
 PC.main_claude_md = orig; PC.main_claude_md = lambda: RULE_ON
 print("ok #4119 rule/gate together")
@@ -130,11 +133,13 @@ for fn in ("3765_week_stop_100.py", "2596_fast_local.py", "1890_recover_task.py"
 import importlib.util
 sp = importlib.util.spec_from_file_location("o4119", SCR / "4119_pc_setting_rule.py"); O = importlib.util.module_from_spec(sp); sp.loader.exec_module(O)
 text = (TOOLS.parent / "CLAUDE.md").read_text(encoding="utf-8")
+assert O.MARK == PC.RULE_MARK
 if O.MARK in text: print("CLAUDE.md already holds the #4119 rule")
 else:
     new, err = O.apply(text); assert not err and len(new) <= O.CAP and O.MARK in new and "pc-setting" in new, err
     assert new.count("never auto-run") == 1 and "wording_gate.py" in new and "money" in new and "privacy" in new and "force pushes" in new    # hard stops stay in the sentence
     assert O.apply(new)[1], "applied twice must be refused or no-op"
+    assert O.MARK == PC.RULE_MARK and O.MARK in new, "the script marker is the gate marker"
     d = O.unified(text, new); assert d.startswith("--- a/CLAUDE.md") and d.count("\n-") >= 1
 r = os.popen(f'{sys.executable} "{SCR / "4119_pc_setting_rule.py"}" --nope 2>&1').read(); assert "unrecognized" in r or "error" in r
 print("ok #4119 owner script")

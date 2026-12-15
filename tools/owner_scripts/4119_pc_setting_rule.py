@@ -2,7 +2,7 @@
 """#4119 owner script (run by the owner, never by agents): puts the PC-setting class into the 'Owner scripts' line of CLAUDE.md ON MAIN. Today that line says scripts that
 "change settings" are never auto-run, which also forbids what the owner allowed on 14 Dec 2026 (chat yes, relayed by the inspector): agents may run an owner script that ONLY
 changes a PC setting (one key of the local runner config, or one of our own Windows scheduled tasks), after an independent reviewer approves, through tools/runner/script_gate.py
-(registry kind `pc-setting`, tools/runner/pc_setting.py). The line now says "Claude settings" for the never-list and names the class; keys, permissions, privacy, deletes, money
+(registry kind `pc-setting`; pc_setting.py allows only three reviewed scripts under tools/owner_scripts/, pinned by file hash). The line now says "Claude settings" for the never-list and names the class; keys, permissions, privacy, deletes, money
 and instruction text stay owner-only. CLAUDE.md is near its size cap: a few words are shortened in the same line so the result is at most 10500 characters, else Nothing changed.
 It never touches your working copy: it takes CLAUDE.md from origin/main, changes it in a temporary git worktree on branch owner/4119-claude-md, commits, pushes and opens
 the PR (tools/file.py pr); you press Merge. Backup first: main's CLAUDE.md is copied OUTSIDE the repo (path printed).
@@ -14,7 +14,6 @@ import argparse, difflib, importlib.util, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 BASE = "owner/4119-claude-md"
-MARK = "#4119"
 CAP = 10500
 REPO = (   # (old, new), each exactly once on main
     ("not steps (#1486): the script backs up first,", "not steps (#1486): it backs up first,"),
@@ -26,9 +25,10 @@ REPO = (   # (old, new), each exactly once on main
      "Scripts that show a secret, change Claude settings or a rule's meaning, or touch money, privacy, deletes or force pushes are never auto-run, except kind `pc-setting` (a local runner config key or own Windows task, #4119); wording-only edits run via `wording_gate.py` (reviewer + owner's chat yes on the diff, #4112)."),
     ("that command and a done check.", "that command + a done check."),
 )
+MARK = REPO[3][1]      # the exact new rule sentence: the done-marker here AND the pc_setting.RULE_MARK the gate looks for in CLAUDE.md on main
 TITLE = "CLAUDE.md: agents may run PC-setting owner scripts (local runner config key, our own Windows task) after review (#4119)"
 BODY = ("Owner script `tools/owner_scripts/4119_pc_setting_rule.py`: the 'Owner scripts' line of CLAUDE.md names the PC-setting class "
-        "(registry kind `pc-setting`, tools/runner/pc_setting.py). Hard stops unchanged. Undo: close this PR, or revert it after the merge.")
+        "(registry kind `pc-setting`, tools/runner/pc_setting.py): only three reviewed scripts under tools/owner_scripts/, each pinned by its file hash, may auto-run; any other file or changed byte is refused. Hard stops unchanged. Undo: close this PR, or revert it after the merge.")
 
 def apply(text):
     """-> (new text, error). Error = '' when every old sentence is there exactly once and the result fits the cap."""
