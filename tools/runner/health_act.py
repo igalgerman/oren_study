@@ -368,7 +368,7 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         def pr_merged_at(n):
             m = (gh(f"repos/{repo}/pulls/{n}") or {}).get("merged_at"); return H.iso(m) if m else None
         def reopen(n, text):
-            gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"}); gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": text})
+            gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"}); gh(f"repos/{repo}/issues/{n}/labels", "POST", {"labels": ["needs-orchestrator"]}); gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": text})   # #2028: the label keeps Q5 from counting it
         return {**RV.default_env(repo=repo, log=lambda id, rule, text: actions_log(d, now, id, rule, text)), "gh": gh, "pr_merged_at": pr_merged_at, "reopen": reopen}
     def p_regress():
         """#1224 (H9, H10, H12): hourly drift + step change; a single relevant suspect may get the automatic revert PR (health_revert.consider)."""

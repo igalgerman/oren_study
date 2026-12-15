@@ -686,7 +686,7 @@ def ready_numbers(cache, R=None):
         return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & {"blocked", "in-progress", "manual", "ready-for-human"}]
 
 _AUTO_REOPEN = ("Canary:", "Health:", "Health regression:", "Repeated runner failure:", "Main red for 30+ minutes")   # issues the canary / health filer / trends / main_red reopen on purpose
-_FLOW_LABELS = {"blocked", "needs-orchestrator", "ready-for-agent", "in-progress"}   # #2028: the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
+_FLOW_LABELS = {"blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
 
 def track(st, ctx, now):
     """Update the small trackers kept in state.json (first-seen times and rolling lists) from the cache; copy them into ctx."""

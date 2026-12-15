@@ -540,4 +540,9 @@ _ctx = H.track(_st, {"cache": {"open": [{"number": 10, "title": "A", "labels": _
                                           {"number": 12, "title": "C", "labels": _L("in-progress")}, {"number": 13, "title": "Repeated runner failure: x", "labels": []},
                                           {"number": 14, "title": "Main red for 30+ minutes", "labels": []}, {"number": 15, "title": "D", "labels": _L("bug")}], "closed": []}}, 200100)
 assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
+# round 3: logkey_check keeps #1567 open with ready-for-human; the revert follow-up and the game-health filer reopen with needs-orchestrator / ready-for-agent
+_st = {}
+H.track(_st, {"cache": {"open": [], "closed": [{"number": 20, "title": "E", "labels": []}]}}, 300000)
+_ctx = H.track(_st, {"cache": {"open": [{"number": 20, "title": "E", "labels": _L("ready-for-human")}], "closed": []}}, 300100)
+assert len(_ctx["reopened"]) == 0, _ctx["reopened"]
 print("test_health #2028 round 2 ok")
