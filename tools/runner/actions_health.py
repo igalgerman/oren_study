@@ -38,7 +38,14 @@ def _names(startup):
 
 def head_text(no_suite, heads):
     """#4232: one line for PR heads with no check suite while other runs start fine: names the PR and head and the action."""
-    return "; ".join(f"PR #{n} head {str((heads or {}).get(str(n)) or (heads or {}).get(n) or '?')[:8]} has no GitHub Actions check suite while other runs start normally" for n in no_suite) + ". Re-trigger the checks of that head (update the branch so the PR gets a new head)."
+    return "; ".join(f"PR #{n} head {str((heads or {}).get(str(n)) or (heads or {}).get(n) or '?')[:8]} has no GitHub Actions check suite while other runs start normally" for n in no_suite) + ". Re-trigger the checks of " + ("that head" if len(no_suite) == 1 else "those heads") + " (update the branch so the PR gets a new head)."
+
+def new_heads(no_suite, heads, told):
+    """#4232: the PRs in no_suite whose (PR, head sha) was not told yet; adds every pair to the set `told`. Same head twice = once, a new head = again."""
+    heads = heads or {}
+    new = [n for n in no_suite if (n, heads.get(str(n))) not in told]
+    told.update((n, heads.get(str(n))) for n in no_suite)
+    return new
 
 def alarm_text(no_suite, startup, others_ok=False, started=False, heads=None):
     if not no_suite and not startup: return ""
@@ -59,8 +66,8 @@ def read(now, get):
     return r["no_suite"], r["startup"], r["others_ok"]
 
 def read_full(now, get):
-    """#4232: read() plus `started` (any recent run started) and `heads` {PR number: head sha} of the no_suite PRs.
-    get(path) -> parsed JSON or None (repo REST API). -> (no_suite PR numbers, [[run id, workflow]] of startup_failure runs, others_ok); unreadable -> ([], [], False)."""
+    """#4232: -> dict no_suite (PR numbers), startup ([[run id, workflow]] of startup_failure runs), others_ok, started (any recent run started), heads ({PR number: head sha} of the no_suite PRs).
+    get(path) -> parsed JSON or None (repo REST API); unreadable -> all empty/False."""
     try:
         prs = get("pulls?state=open&per_page=30") or []
         live = []

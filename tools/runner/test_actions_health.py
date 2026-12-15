@@ -85,4 +85,11 @@ assert A.read_full(T, fake)["started"] is False
 A.write_state([2], [], T, R.RUNS, False, True, {"2": "bb4e63ef"})
 why = A.wait_reason("none", T + 60, R.RUNS); assert "#2" in why and "bb4e63ef" in why, why
 assert A.read(T, fake3)[0] == [2, 3]
+# 10) #4232: once per head: same (PR, head) twice = one alarm, a new head alarms again
+told = set()
+assert A.new_heads([5], {"5": "aaa"}, told) == [5]
+assert A.new_heads([5], {"5": "aaa"}, told) == [], "same head: silent"
+assert A.new_heads([5], {"5": "bbb"}, told) == [5], "new head: alarm again"
+assert A.new_heads([5, 6], {"5": "bbb", "6": "ccc"}, told) == [6]
+assert "those heads" in A.head_text([1, 2], {}) and "that head" in A.head_text([1], {})
 print("ok")
