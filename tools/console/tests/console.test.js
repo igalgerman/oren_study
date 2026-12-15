@@ -1037,7 +1037,7 @@ ok('#3734 a project that has something open does not show the empty line', (awai
         /* with no project the page draws the journal's own buckets (the fixture has no merge in them), with a project it counts that project's events */
         const a = await bandMerges('alpha'), b2 = await bandMerges('beta'), all2 = await bandMerges('');
         ok('#3734 the timeline follows the project: its merged band shows only that project\'s merges', a === want('alpha') && b2 === want('beta') && all2 === 0, JSON.stringify([a, b2, all2, want('alpha'), want('beta')]));
-        await goP('journal', 'alpha'); await np.locator('#tl rect.hit').last().click();
+        await goP('journal', 'alpha'); await np.locator('#tl rect.hit').last().hover();      /* #3738 a tap opens the diary (the card leaves the screen): hover moves the card, as the other timeline checks do */
         ok('#3734 with a project chosen the timeline card says the worker numbers are unknown (they are not split by project)', /לא ידוע/.test(await np.locator('#tlcard').innerText()), await np.locator('#tlcard').innerText()); }
       ok('#3734 the sign-in screen has no switcher row', await (async () => { sessOff(); await np.goto(BASE + '/console'); await np.waitForSelector('#gin'); const n = await np.locator('#pj button').count(); await sessOn(ctx); return n === 0; })());
     }
