@@ -28,7 +28,7 @@ const full = {
     { n: 102, title: 'A very long title for the second running task that must be cut short', url: 'https://github.com/o/r/issues/102', state: 'review', pr: { n: 55, url: 'https://github.com/o/r/pull/55' }, since: null }], done: [],
   work: { total: 21, parts: { working: part('working', 2, [{ why: 'סוכן עובד עליה', n: 2 }]), can_start: part('can_start', 7, [{ why: 'מוכנה, מחכה לנתיב פנוי', n: 7 }], [{ n: 21, title: 'First ready', why: 'מוכנה, מחכה לנתיב פנוי', p: 'P1' }, { n: 22, title: 'Second ready', why: 'מוכנה', p: null }]),
     waits_for_you: part('waits_for_you', 3, [{ why: 'מחכה להחלטה שלך', n: 3 }]), blocked: part('blocked', 5, [{ why: 'מחכה ל-#9 משהו', n: 3 }, { why: 'נכשלה פעמיים', n: 2 }]), parked: part('parked', 4, [{ why: 'נדחתה בכוונה (later)', n: 4 }]) } },
-  health: withRow('main_tests', 'failing', 'הבדיקה נכשלה בענף הראשי'), agent_alarms: { count: 4, items: [{ name: 'USAGE-UNDERUSE', since: now - 3600, since_local: '09:30', who: 'orchestrator', quiet: false }] },
+  health: withRow('main_tests', 'failing', 'הבדיקה נכשלה בענף הראשי'), agent_alarms: { count: 4, items: [{ name: 'שימוש נמוך', since: now - 3600, since_local: '09:30', who: 'orchestrator', quiet: false }] },
   history: hist, topics: [{ id: 'console', title: 'Console', status: 'ok', tone: 'plain', url: 'https://github.com/o/r/console', stale: false, needs_owner: false }] }
 const topics = [
   { id: 'game', title: 'Game', status: '2 PRs and 4 issues open', tone: 'plain', url: 'https://github.com/o/r', stale: false, age_min: null, needs_owner: false },
@@ -158,7 +158,7 @@ t('3404: Health: five rows with a word and a mark, the no-worker row is the stri
   const h = L().health
   assert.deepEqual(h.rows.map(r => [r.text, r.pill.text, r.pill.tone]), [['בדיקות הענף הראשי', 'נכשל', 'stuck'], ['הפריסה האחרונה', 'תקין', 'done'], ['המחשב הזה', 'תקין', 'done'], ['אתר המשחק', 'תקין', 'done'], ['קריאת השימוש', 'תקין', 'done']])
   assert.ok(h.rows[0].hover.includes('הבדיקה נכשלה בענף הראשי') && h.rows[0].hover.includes('מאז 14:00'), h.rows[0].hover)
-  assert.deepEqual([h.alarm.text, h.alarm.tone], ['4 התראות של סוכנים, לא בשבילך', 'mute']); assert.ok(h.alarm.hover.includes('USAGE-UNDERUSE'))
+  assert.deepEqual([h.alarm.text, h.alarm.tone], ['4 התראות של סוכנים, לא בשבילך', 'mute']); assert.ok(h.alarm.hover.includes('שימוש נמוך'))
   assert.equal(L({ ...full, agent_alarms: { count: 1, items: [] } }).health.alarm.text, 'התראה אחת של סוכנים, לא בשבילך'); assert.equal(L({ ...full, agent_alarms: { count: 0, items: [] } }).health.alarm.text, 'אין התראות של סוכנים')
   const unk = L({ ...full, health: withRow('deploy', 'unknown', 'אין רישום של פריסה') }).health.rows[1]; assert.deepEqual([unk.pill.text, unk.pill.tone], ['אין נתון', 'unknown'])
   const none = L({ ...full, health: null, agent_alarms: null }).health; assert.deepEqual(none.rows, []); assert.equal(none.alarm.tone, 'unknown')
@@ -248,7 +248,7 @@ t('3404: a click on a tile opens its list in place; the owner\'s topic rows stay
   const f = L({ ...full, topics }), tp = fold(f, 'topics'); assert.equal(tp.open, true); assert.equal(tp.body.filter(b => b.kind === 'topic').length, 4)
 })
 t('3404: all visible text is Hebrew: no Latin letter in the header, titles, tiles, pills, legend, notes and hovers (names from data excepted)', () => {
-  const DATA = /Calm the board|A very long title[^.(]*… ?|Fix the voice|USAGE-UNDERUSE|orchestrator|later|First ready|Second ready|\$|USD|API|PRs?\b|CI\b/g   // names and units from data / brands stay Latin
+  const DATA = /Calm the board|A very long title[^.(]*… ?|Fix the voice|orchestrator|later|First ready|Second ready|\$|USD|API|PRs?\b|CI\b/g   // names and units from data / brands stay Latin
   const bad = [], check = (where, x) => { if (x != null && x !== '' && LATIN.test(String(x).replace(DATA, ''))) bad.push(`${where}: ${x}`) }
   for (const [name, b] of [['full', full], ['unknown', unknownBoard], ['quiet', { ...full, owner_q: 0, owner_qs: [], running: [], agent_alarms: { count: 0, items: [] }, health: HEALTH_OK }]]) {
     const l = L(b)

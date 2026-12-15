@@ -2749,6 +2749,8 @@ def d1_meter_tick():
     import d1_meter_tick as DT; importlib.reload(DT)
     r = DT.tick(alarm=alarm)
     if not r.get("ok") and not r.get("skipped"): log(f"d1_meter_tick: {r.get('error', 'failed')}")
+    try: DT.hourly()      # #3419: one rows_read line per hour in the private data folder
+    except Exception as e: log(f"d1_hourly: {type(e).__name__}")
 
 def game_health_canary_tick():
     """#3151: one automated canary session a day from the fixed test device (the probes-arriving signal of the P1 check). Once a day inside; no cookie = ONE log line a day."""

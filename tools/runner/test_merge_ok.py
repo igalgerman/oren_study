@@ -459,3 +459,17 @@ try:
 finally:
     s4 = OQ._state(); s4.get("merge_ok", {}).pop(f"12:{H4}", None); OQ._save(s4)
 print("ok #4004 a card of this head retired as rerouted does not block a new card")
+
+# ---- #4255: closed_stale: the `retired:` ending, and a closing line still queued (post_or_queue) ----
+kq, qq = qcomment(12, "3" * 40)
+assert M.closed_stale(qq, [qq]) is False
+assert M.closed_stale(qq, [qq, RET(kq)]) is True, "the retired: ending counts as closed"
+assert M.closed_stale(qq, [qq, {"body": f"ANSWERED owner-q:{kq} {M.CLOSED_BY_RUNNER}\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}]) is True
+_s4 = OQ._state()
+try:
+    OQ.queue_answer(12, f"ANSWERED owner-q:{kq} retired: PR #12 has a new head\n" + OQ.MARK)
+    assert M.closed_stale(qq, [qq]) is True, "a queued closing line counts as closed"
+finally:
+    _s4b = OQ._state(); _s4b["pending_answers"] = [x for x in _s4b.get("pending_answers", []) if kq not in x.get("text", "")]; OQ._save(_s4b)
+assert M.closed_stale(qq, [qq]) is False
+print("ok #4255 closed_stale: retired ending and queued closing line")

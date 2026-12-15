@@ -273,7 +273,8 @@ def closed_stale(card, cs):
     m = OQ.KEY_RE.search(card.get("body") or "")
     if not m: return False
     pat = re.compile(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+(?:{re.escape(CLOSED_BY_RUNNER)}|retired:)")
-    return any(pat.search(c.get("body") or "") for c in trust.only(cs))
+    if any(pat.search(c.get("body") or "") for c in trust.only(cs)): return True
+    return any(pat.search(x.get("text") or "") for x in OQ._state().get("pending_answers", []))     # a closing line still queued (post_or_queue) counts too
 
 _POST_LOCK = threading.Lock()
 
