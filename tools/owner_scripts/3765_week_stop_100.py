@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owner script (#3765, owner order 12 Dec; #1486, #1673). Agents never run it. Sets governor_week_stop (no new run from this weekly percent until the reset)
+"""Owner script (#3765, owner order 12 Dec; #1486, #1673). Agents run it only through tools/runner/script_gate.py after an independent approver (kind pc-setting, #4119); else the owner runs it. Sets governor_week_stop (no new run from this weekly percent until the reset)
 to 100 in the untracked tools/runner/config.local.toml. It replaces #2251 (99 + --restore): the owner does not run 2251 or its --restore.
 Rules: backup of config.local.toml first (outside the repo, path printed); changes nothing if the file is unexpected (does not parse, or the key is not a plain top-level number);
 all other keys stay; verifies the file reads back before it says Done; prints the undo (copy the backup back).

@@ -9,6 +9,10 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
   5. the PR carries no `blocked` label
 Config: `precheck = false` switches it off. `python3 tools/runner/precheck.py <pr-json-file> <issue>` or `--pr <n> <issue>` (#2455, the worker's own check) prints the result (exit 0 pass, 1 fail)."""
 import json, re, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import merge_rules
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
@@ -32,8 +36,10 @@ def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES):
     return ("fix", verdict_text(fails)) if fails else ("start", "")
 
 def failed_names(pr):
-    """Pure: the names of the CI checks of the PR that failed (a nameless STARTUP_FAILURE cannot be fixed by the worker: left out, #3269)."""
-    return sorted({c.get("name") or c.get("context") or c.get("workflowName") or "unnamed check" for c in pr.get("statusCheckRollup") or []
+    """Pure: the names of the CI checks of the PR that failed (a nameless STARTUP_FAILURE cannot be fixed by the worker: left out, #3269).
+    #4119: only the newest run per check counts (merge_rules.latest_checks, #2893): a run cancelled by the workflow's concurrency group (a push and a
+    label event at once) is not red when the newer run of the same check passed."""
+    return sorted({c.get("name") or c.get("context") or c.get("workflowName") or "unnamed check" for c in merge_rules.latest_checks(pr.get("statusCheckRollup") or [])
                    if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}
                    and not (not (c.get("name") or c.get("context") or c.get("workflowName")) and (c.get("conclusion") or "").upper() == "STARTUP_FAILURE")})
 

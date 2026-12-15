@@ -13,6 +13,11 @@ assert P.check(GOOD, 7) == [] and P.run(GOOD, 7) is None
 # each rule fails with its own plain reason
 def bad(**k): return P.check({**GOOD, **k}, 7)
 assert any("CI check failed: tests" in x for x in bad(statusCheckRollup=[{"name": "tests", "conclusion": "FAILURE"}]))
+# #4119: a bench run cancelled by its concurrency group is not red when the newer run of the same check on the head passed (newest run per check, #2893)
+_dup = [{"name": "bench", "workflowName": "bench", "conclusion": "CANCELLED", "startedAt": "2026-12-15T04:43:41Z"},
+        {"name": "bench", "workflowName": "bench", "conclusion": "SUCCESS", "startedAt": "2026-12-15T04:43:44Z"}]
+assert P.failed_names({"statusCheckRollup": _dup}) == [] and P.failed_names({"statusCheckRollup": _dup[::-1]}) == []
+assert P.failed_names({"statusCheckRollup": [{**_dup[1], "startedAt": "2026-12-15T04:40:00Z"}, _dup[0]]}) == ["bench"], "the newest run cancelled = red"
 assert any("too big" in x for x in bad(files=[f("a.py", 6000, 1)])) and not any("too big" in x for x in bad(files=[f("a.py", 6000)]))
 assert P.check({**GOOD, "files": [f("a.md", 6001)]}, 7, max_lines=0) == [], "cap 0 = off"
 assert any("node_modules" in x for x in bad(files=[f("oren2/node_modules/x/y.js")])) and any("package" in x for x in bad(files=[f("package-lock.json")]))
