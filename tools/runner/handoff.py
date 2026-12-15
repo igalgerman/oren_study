@@ -149,6 +149,14 @@ def _epoch(ts):
 
 FACTORY_RE = re.compile(r"<hc[ >]|HANDOFF (NOW|ALARM)\b|Context notice\b|WATCHDOG\b|ALARM\b|<task-notification|STUCK #\d+:|SOS #\d+\b|#\d+( parked| unparked| owner question|: (merged|its cloud|PR #|worktree|no lane|window|cloud start))")      # #4199: lines the factory sends itself (<hc from=...>, <hc> exit notes)
 
+# #4199: ONE marker for every line the factory types into a session: the msg.py header form `[from>to ...]`. runner.hc("send") adds it when missing.
+MARK_RE = re.compile(r"\[[\w.-]+>[\w.-]+[ \]]|\[from the dot\]")
+
+def factory_text(to, text, frm="factory"):
+    """The text with the factory marker at the start (unchanged when it already has one)."""
+    t = str(text)
+    return t if MARK_RE.match(t.lstrip()) else f"[{frm}>{to}] {t}"
+
 PASTE_RE = re.compile(r"<pasted_content[^>]*>")
 
 def _owner_line(o):
@@ -162,7 +170,7 @@ def _owner_line(o):
     c = c.lstrip()
     m = PASTE_RE.match(c)      # #4199: a factory line wrapped in <pasted_content ...>: look inside the wrapper
     if m: c = c[m.end():].lstrip()
-    return not FACTORY_RE.match(c[:60])      # #4199: our own HANDOFF NOW / notices are not the owner
+    return not (MARK_RE.match(c) or FACTORY_RE.match(c[:60]))      # #4199: our own HANDOFF NOW / notices are not the owner
 
 def owner_last(path):
     """Epoch of the newest owner message in the tail, else None (None = no owner message in the last 256 KB, counts as quiet)."""
