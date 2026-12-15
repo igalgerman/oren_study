@@ -196,6 +196,20 @@ def typing_counts(ev):
     return {k: len(v) for k, v in c.items()}
 
 
+PMARK_KINDS = ("bored", "lost", "loved")
+
+
+def pmark_counts(ev):
+    """#4256 parent watch-along marks (#1080): {activity (ks): {bored, lost, loved: n}}. A mark with a missing or unknown w or ks is skipped. Counts stay in the private data folder (#786)."""
+    c = {}
+    for e in ev:
+        if e.get("k") != "pmark": continue
+        w, ks = e.get("w"), e.get("ks")
+        if w not in PMARK_KINDS or not ks or not isinstance(ks, str): continue
+        c.setdefault(ks, dict.fromkeys(PMARK_KINDS, 0))[w] += 1
+    return c
+
+
 def summary(ev, include_auto=False):
     """Pure: the events of a day -> summary lines (sessions, missions in order with time on screen, questions,
     silent voice waits, repeats). Counts and ids only. #1455 automated sessions are left out (one line says how many) unless include_auto."""
@@ -275,6 +289,10 @@ def summary(ev, include_auto=False):
     if arc:
         lines.append("arcade minutes per game")
         for m, (n, sec, best) in sorted(arc.items()): lines.append(f"  {m}: {n} rounds, {round(sec / 60)} min ({sec} s), best score {best}")
+    pm = pmark_counts(ev)   # #4256
+    if pm:
+        lines.append("parent marks (bored/lost/loved)")
+        for ks, n in sorted(pm.items()): lines.append(f"  {ks}: " + ", ".join(f"{w} {n[w]}" for w in PMARK_KINDS))
     ends2 = sorted((e for e in ev if e.get("k") in ("pathend", "timeup")), key=lambda e: (e.get("t", 0), e.get("i", 0)))
     if ends2:
         lines.append("day ends")
