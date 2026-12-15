@@ -925,7 +925,7 @@ class Flaky:
         if self.calls <= self.fails: return 1, "HTTP 502: bad gateway\nmore"
         return 0, _ok
 _sl = OQ.time.sleep; OQ.time.sleep = lambda s: None
-_lg = []; _old_log = getattr(OQ, "_log_gh_fail", None)
+_old_gh, _old_gr = OQ.GH, OQ.gate_read
 try:
     g = Flaky(2); r = OQ.comments(7, g)
     assert r == [{"body": "x"}] and g.calls == 3, (r, g.calls)           # fails twice, then succeeds
@@ -936,7 +936,11 @@ try:
     buf = type('B', (_io.StringIO,), {'reconfigure': lambda self, **k: None})()
     with _cl.redirect_stdout(buf): rc = OQ.main(["gate", "64"])
     assert rc == 2 and "unreadable, retry" in buf.getvalue() and "no open question" not in buf.getvalue(), buf.getvalue()
-finally: OQ.time.sleep = _sl
+finally: OQ.time.sleep = _sl; OQ.GH, OQ.gate_read = _old_gh, _old_gr
+# note of PR #2099: inside a runner pass (no_wait) a failed read is tried once, no retry sleep
+_slp = []; OQ.READ_SLEEP = _slp.append; g = Flaky(9)
+with ghcache.no_wait(): OQ._read_retry(g, ["x"])
+assert g.calls == 1 and not _slp, (g.calls, _slp)
 print("ok owner_q #2093 comments retries 3x, gate says unreadable, retry")
 
 # #2095: a guard refusal is told to the caller (reason + retry hint), the pinned questions issue is exempt from slow mode,

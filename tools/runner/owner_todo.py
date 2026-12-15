@@ -337,7 +337,9 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
     if dup:
         if (dup.get("title_he"), dup.get("steps_he"), dup.get("check")) != (it["title_he"], it.get("steps_he"), it["check"]): push(c, dict(it, key=dup["key"]))
         return "exists"
-    if skip_if and run_check(skip_if, it["repo"], ctx) is True: return "done"
+    if skip_if and run_check(skip_if, it["repo"], ctx) is True:
+        if record_done and not push(c, dict(it, status="done", done_by="skip_if")): return "failed"   # note of PR #2129: the seed saves 'already set', else its Cloudflare check re-runs every tick
+        return "done"
     r = run_item(dict(it, created_at=0), ctx) if it["check"] else None
     if r is True:
         if not record_done: return "done"

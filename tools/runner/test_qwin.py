@@ -276,6 +276,11 @@ assert marked == [(key, "כן")] and any(f"owner-answer-final:{key}" in b for b 
 # a console answer wins when it came first: the question is answered, a chat answer for it is refused (no open question)
 key, t0 = scenario(); QW.answer(key, "לא", via="console"); assert marked == [(key, "לא")], marked
 opened.clear(); assert QW.chat_answer(key, "כן", "כן")[0] != 0 and marked == [(key, "לא")] and not any("final" in b for b in BODY(61))
+# note of PR #2099: the open list unreadable and no watchdog entry -> exit 2 "unreadable, retry", never "no open question"
+key, t0 = scenario(); QW.STATE.unlink(missing_ok=True); _ol2 = OQ.open_list; OQ.open_list = lambda gh=None: None    # no watchdog entry either
+try: rc, msg = QW.chat_answer(key, "כן", "הוא אמר כן")
+finally: OQ.open_list = _ol2
+assert rc == 2 and msg.startswith("unreadable, retry"), (rc, msg)
 # #2229: GitHub slow (rate limit / budget guard): chat-answer never waits past 30 s; every write is queued (post_or_queue), the answer is in force
 import ghcache as GC
 class Slow:

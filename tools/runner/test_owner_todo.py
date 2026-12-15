@@ -369,6 +369,12 @@ cf_set = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_va
 cf_none = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_vars": {}}}}})
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "done" and not fk.rows    # already set: no ask
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_none, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "added" and len(fk.rows) == 1
+# note of PR #2129: the seed saves a skip_if 'already set' as done, so the next tick finds the key and runs no Cloudflare check
+fk.rows.clear(); _cfn = []
+def cf_count(p): _cfn.append(p); return cf_set(p)
+assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_count, now=NOW, cfg={}), record_done=True, skip_if=pk["skip_if"]) == "done" and [r["status"] for r in fk.rows.values()] == ["done"]
+_n = len(_cfn); assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_count, now=NOW, cfg={}), record_done=True, skip_if=pk["skip_if"]) == "exists" and len(_cfn) == _n
+fk.rows.clear(); assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_none, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "added"   # back to the open item the tick test below needs
 T.SEED = Path(tempfile.mkdtemp()) / "e.json"; T.SEED.write_text("[]")   # tick test: no seed items
 sent = []; T.tick(now=NOW, send=sent.append, ctx=T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), c=C)
 assert [r["status"] for r in fk.rows.values()] == ["open"] and not [m for m in sent if m.startswith("✓")], sent   # secret set later: the item stays open
