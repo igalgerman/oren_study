@@ -19,7 +19,7 @@ import dot_approve
 
 SEEN = R.RUNS / "dot_request_seen.json"      # #1968 the refs that already have a console card (one card per PR head)
 LOG = R.RUNS / "dot_request.log"
-DUP_S = 6 * 3600      # #4331 the same text under another key (or no ref) within this window is a copy: no second card, nothing more to the Dot
+DUP_S = dot_approve.APPROVE_S; NOW = time.time      # (= the approval life: after it the owner is asked again, so a re-send is no copy)      # #4331 the same text under another key (or no ref) within this window is a copy: no second card, nothing more to the Dot
 
 def _names():
     """The kid's names from the private file / PRIVATE_NAMES and the KID_NAME secret; never from the repo."""
@@ -56,7 +56,7 @@ KEEP_OF = {"secret": "secret", "key": "secret", "login": "secret", "money": "mon
 DOT_WHY = "בקשה מהדוט שמחכה להחלטה שלך"
 
 def _request(key, cls, text, ref="", post=None, queue=None, seen=None, names=None, log=None, action="", kind="", options=()):
-    """-> 'ok' (card + Slack queued), 'duplicate' (#4331: same text already forwarded in the last 6 h: nothing posted), 'refused' (bad key/class/empty text), 'blocked' (#1968: the text has a secret, the name or play data: nothing posted, nothing queued, the log has the kind only). A card that could not be posted now is queued by owner_q (never lost);
+    """-> 'ok' (card + Slack queued), 'duplicate' (#4331: same text already forwarded within the approval life (2 h): nothing posted), 'refused' (bad key/class/empty text), 'blocked' (#1968: the text has a secret, the name or play data: nothing posted, nothing queued, the log has the kind only). A card that could not be posted now is queued by owner_q (never lost);
     the Slack side still goes, so the owner has one route at least."""
     text = " ".join((text or "").split())
     if cls not in ("A", "B") or not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", key or "") or not text: return "refused"
@@ -67,14 +67,14 @@ def _request(key, cls, text, ref="", post=None, queue=None, seen=None, names=Non
         (log or (lambda m: R.log_to(LOG, m)))(f"blocked key={key} kind={why}"); return "blocked"
     window = f"dot-{ref or key}"; own = seen is None; seen = _load_seen() if own else seen
     tk = "txt:" + hashlib.sha1(f"{ref}|{kind}|{action}|{text}".encode("utf-8")).hexdigest()[:16]      # #4331 cause of the repeat cards: dedupe was per ref/key only, so one text re-sent under a new key made a new card AND a new Dot post
-    if time.time() - seen.get(tk, 0) < DUP_S:
+    if NOW() - seen.get(tk, 0) < DUP_S:
         (log or (lambda m: R.log_to(LOG, m)))(f"duplicate key={key} (same text already forwarded)"); return "duplicate"
-    seen[tk] = time.time()
     if window not in seen:      # #1968 one card per ref (a new text for the same head makes no second card; a moved head is a new ref)
         (post or owner_q.post)(window, text, why=DOT_WHY, keep=KEEP_OF.get(kind, "judgment")); seen[window] = 1
         if own: _save_seen(seen)
     (queue or (lambda i: slack_io.queue_as(i, "inspector")))({"op": "approval_expect", "key": key, "cls": cls, "text": text, "ref": ref, "qkey": owner_q.key_of(window, text),      # #3553 the console card's key: its tap reaches the approval
          **({"action": action} if action else {}), **({"kind": kind} if kind else {}), **({"options": list(options)} if options else {})})
+    seen[tk] = NOW()      # after the post and the queue: a failed post is retried, not called a duplicate
     if own: _save_seen(seen)
     return "ok"
 
