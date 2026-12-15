@@ -906,8 +906,7 @@ def run_cap_tick():
     except (ValueError, KeyError, TypeError): return
     done = run_cap.watchdog_tick(issues, time.time(), **R.cap_adapters())
     try:                                                                         # #3810: a task of the rolling diagnosis issue that merged is ticked by itself
-        rc2, out2 = R.gh("issue", "list", "--state", "open", "--search", f'"{run_cap.DIAG_PREFIX}" in:title', "--json", "number,title,body", "--limit", "10")
-        diags = [(i["number"], i.get("body") or "") for i in json.loads(out2 or "[]") if str(i.get("title", "")).startswith(run_cap.DIAG_PREFIX)] if rc2 == 0 else []
+        diags = [(i["number"], i.get("body") or "") for i in R.diag_issues() if i.get("state") == "open" and not i.get("pull_request") and str(i.get("title", "")).startswith(run_cap.DIAG_PREFIX)]   # same REST list as find_diag
         nums = {int(m) for _, b in diags for m in re.findall(r"^- \[ \] #(\d+)", b, flags=re.M)}
         merged = {n for n in nums if R.remote.pr_for(n, run=R.run, state="merged")[0]}
         run_cap.sweep_diag(diags, lambda n: n in merged, R.cap_adapters()["edit_diag"])

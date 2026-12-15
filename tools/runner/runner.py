@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Issue runner: one pass = pick ready GitHub issues, run each in its own headless Claude session
 (worker -> reviewer -> integrate -> deploy -> close). Config: config.toml. Usage: runner.py [<issue>] [--dry-run]; no number = one pass over the ready queue."""
-import contextlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time, tomllib
+import calendar, contextlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time, tomllib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -5061,6 +5061,22 @@ def stuck_labels():
     Only a parked owner question (park_issue) or a hand task gets `ready-for-human`."""
     return ["blocked", "needs-orchestrator"]
 
+def diag_issues(max_age_h=36, now=None):
+    """#3810: live REST list (state=all, newest first), read page by page until the day's issues are covered (a page below 100, or its oldest issue older than max_age_h).
+    gh's search index lags and a single page of 100 misses a day with many newer issues. -> [issue dicts]."""
+    now = time.time() if now is None else now
+    out_all = []
+    for page in range(1, 31):
+        rc, out = gh("api", f"repos/{REPO}/issues?state=all&sort=created&direction=desc&per_page=100&page={page}")
+        try: items = json.loads(out or "[]") if rc == 0 else []
+        except (ValueError, TypeError): items = []
+        if not isinstance(items, list) or not items: break
+        out_all += items
+        try: oldest = min(calendar.timegm(time.strptime(i["created_at"], "%Y-%m-%dT%H:%M:%SZ")) for i in items)
+        except (KeyError, ValueError, TypeError): oldest = now
+        if len(items) < 100 or oldest < now - max_age_h * 3600: break
+    return out_all
+
 def cap_adapters():
     """#3674: the real side effects of the at-cap flow (labels, comment, the diagnosis issue, the planner run), shared by limit_park and the watchdog."""
     def planner(diag, task, prompt):
@@ -5081,10 +5097,11 @@ def cap_adapters():
             except (ValueError, AttributeError, TypeError): pass
         return wrote is True                                                        # #4236: the read failed: GitHub's answer to the write itself (rc 0 = it landed) decides, not a guess that it did not
     def find_diag(title):                                                           # #3810: today's rolling diagnosis issue -> (number, body) or None
-        # live REST list, state=all: gh's search index lags, so a fresh issue was missed and a 2nd one opened for the same day
-        rc, out = gh("api", f"repos/{REPO}/issues?state=all&per_page=100")
-        try: return run_cap.pick_diag(json.loads(out or "[]"), title) if rc == 0 else None
-        except (ValueError, KeyError, TypeError): return None
+        issues = diag_issues()
+        hit = run_cap.pick_diag(issues, title)
+        if hit and any(i["number"] == hit[0] and i.get("state") == "closed" for i in issues):
+            gh("issue", "reopen", str(hit[0]))                                      # a closed daily issue is reopened: the sweep reads open ones, one issue per day
+        return hit
     def edit_diag(k, body): gh("issue", "edit", str(k), "--body", body)
     return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t), find_diag=find_diag, edit_diag=edit_diag)
 

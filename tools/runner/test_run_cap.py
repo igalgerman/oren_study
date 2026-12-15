@@ -246,6 +246,37 @@ def _lag_gh(*a, **k):
 R.gh = _lag_gh
 check(R.cap_adapters()["find_diag"](run_cap.diag_title(NOW)) == (9700, "- [ ] #1"), "#3810: find_diag finds today's issue although the search lags")
 check(all(c[0] == "api" and "state=all" in c[1] for c in _calls), f"#3810: find_diag uses the REST list with state=all, not gh --search ({_calls})")
+# #3810 review (1): more than 100 newer issues: the day's issue is on page 2, found, no second one
+def _iso_t(ts): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+_now = time.time(); _t = run_cap.diag_title(NOW); _pages = []
+def _page_gh(*a, **k):
+    _pages.append(a[1])
+    pg = int(re.search(r"&page=(\d+)", a[1])[1])
+    if pg == 1: return 0, json.dumps([{"number": 20000 + i, "title": "n", "body": "", "state": "open", "created_at": _iso_t(_now - 60)} for i in range(100)])
+    return 0, json.dumps([{"number": 9800, "title": _t, "body": "- [ ] #1", "state": "open", "created_at": _iso_t(_now - 3600)}])
+R.gh = _page_gh
+check(R.cap_adapters()["find_diag"](_t) == (9800, "- [ ] #1") and len(_pages) == 2 and all("sort=created&direction=desc" in p for p in _pages), f"#3810: find_diag reads page 2 (>100 newer issues), newest first ({_pages})")
+# a page of old issues ends the walk (no endless paging)
+_pages.clear()
+R.gh = lambda *a, **k: (_pages.append(a[1]) or 0, json.dumps([{"number": 1, "title": "n", "body": "", "state": "open", "created_at": _iso_t(_now - 90 * 3600)}] * 100))
+check(R.cap_adapters()["find_diag"](_t) is None and len(_pages) == 1, "#3810: paging stops at an issue older than the day")
+# review (2): a CLOSED daily issue is reopened (one issue per day), an open one is not touched
+_calls2 = []
+def _closed_gh(*a, **k):
+    _calls2.append(a)
+    if a[0] == "api": return 0, json.dumps([{"number": 9900, "title": _t, "body": "- [x] #1", "state": "closed", "created_at": _iso_t(_now - 3600)}])
+    return 0, ""
+R.gh = _closed_gh
+check(R.cap_adapters()["find_diag"](_t) == (9900, "- [x] #1") and ("issue", "reopen", "9900") in _calls2, "#3810: a closed daily issue is found and reopened, not a second one filed")
+_calls2.clear(); R.gh = lambda *a, **k: (_calls2.append(a) or 0, json.dumps([{"number": 9901, "title": _t, "body": "", "state": "open", "created_at": _iso_t(_now - 60)}]))
+R.cap_adapters()["find_diag"](_t)
+check(not any(c[:2] == ("issue", "reopen") for c in _calls2), "#3810: an open daily issue is not reopened")
+# #3810 review note: the watchdog sweep reuses the same REST list (no gh --search); a closed one is not swept, an open one is
+_sw = []
+R.gh = lambda *a, **k: (_sw.append(a) or 0, json.dumps([{"number": 9950, "title": _t, "body": "- [ ] #1", "state": "open", "created_at": _iso_t(_now - 60)}, {"number": 9951, "title": _t, "body": "x", "state": "closed", "created_at": _iso_t(_now - 60)}]) if a[0] == "api" else "[]")
+import watchdog as _W
+_d = [(i["number"], i.get("body")) for i in R.diag_issues() if i.get("state") == "open" and str(i.get("title", "")).startswith(run_cap.DIAG_PREFIX)]
+check(_d == [(9950, "- [ ] #1")] and all(c[0] == "api" for c in _sw) and "--search" not in open(_W.__file__, encoding="utf-8").read().split("def run_cap_tick")[1].split("def ")[0], "#3810: the sweep uses the REST list (open only), no --search")
 _f = []; starts._write(3830, {"count": 6}, RUNS)
 run_cap.on_cap(3830, "6 runs", set_labels=lambda *a, **k: None, file_issue=lambda t, b: _f.append(t) or 9999, start_planner=lambda *a: True, comment=lambda *a: None, now=NOW,
              find_diag=R.cap_adapters()["find_diag"], edit_diag=lambda k, b: None)
