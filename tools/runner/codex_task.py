@@ -428,8 +428,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     env.say(f"Codex #{n}: starting. Plan week used before: {pct_text(before)}")
     def go(resume):
         argv = exec_argv(cfg, task, model, effort, resume=resume)
-        return watch(env, cfg, n, lambda: L.launch(cfg, env.system, subprocess.list2cmdline(argv), cfg["codex"],
-                                                   cwd=task, stdin=ask, timeout=minutes * 60), lim)
+        return watch(env, cfg, n, lambda: L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(argv)),
+                                                   L.system32("cmd.exe"), cwd=task, stdin=ask, timeout=minutes * 60), lim)      # #4149: the Codex user's own Python is first on PATH
     session, stopped_at = "new session", None
     if thread:
         session = "resumed session"
