@@ -109,7 +109,7 @@ import io, contextlib
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = OR.give("3765", clip=lambda s: False)
 assert rc == 1 and "script_gate.py" in buf.getvalue() and "not the owner's" in buf.getvalue(), buf.getvalue()
-# a script the gate refused once is shown to the owner as owner-only; an approval clears that mark
+# a script the gate refused once is shown to the owner as owner-only (the mark goes only when the file content changes, see below)
 hd = T / "ohome"; hd.mkdir(); OR.mark_gate_refused("3765_week_stop_100.py", "old refusal", folder=hd)
 assert OR.effective([good], {}, OR.read_refused(hd))[0]["kind"] == "owner-only"
 # a DENY stays until the script content changes: an approval or a retry never clears the mark of the same hash
