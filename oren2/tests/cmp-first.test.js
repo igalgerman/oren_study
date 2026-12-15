@@ -4,7 +4,11 @@ const {chromium}=require('playwright');
 (async()=>{const b=await chromium.launch();const p=await b.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
 await p.goto(L.URL);
 const r=await p.evaluate(()=>{const O=window.__oren4;const bad=[];
- const lv=O.ALLLV.find(x=>x.u&&x.u.id==='num-cmp1'&&x.type==='learn')||O.ALLLV.find(x=>x.u&&x.u.id==='num-cmp1');if(!lv)return ['no level num-cmp1'];
+ const lv=O.ALLLV.find(x=>x.id==='num-cmp1-0');if(!lv||lv.type!=='learn')return ['no learn level num-cmp1-0'];
+ const other=['num-cmp1-1','num-cmp1-2'].map(id=>O.ALLLV.find(x=>x.id===id));
+ for(let t=0;t<80;t++){for(const o of other){const q=o.gen(0);if(q.say||/btwrap/.test(q.pr))bad.push('opener leaked into '+o.id+' (game/chal/speed use gen(0))');}
+  const q=lv.gen(1);if(q.say)bad.push('opener on a later card');}
+ const list=window.OREN.mathSpeechList();
  for(let t=0;t<60;t++){
   const q=lv.gen(0);const {a,b}=q.chk||{};
   if(!q.chk||q.chk.t!=='cmp')bad.push('first card is not a plain comparison');
