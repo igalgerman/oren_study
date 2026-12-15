@@ -3331,3 +3331,20 @@ try:
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 print("ok #4197 dead parent window dropped")
+
+# #4267: a refused GitHub read is unknown, never 'no PR' and never a traceback (merged_proof, resolve_pr, the Ended handler's merged check)
+import remote as _rm4267
+_sv4267 = (_rm4267.pr_where, r.log_line)
+def _refuse4267(*a, **k): raise _rm4267.ReadRefused("GitHub read refused: x")
+_rm4267.pr_where = _refuse4267; r.log_line = lambda *a, **k: None
+try:
+    assert r.merged_proof(4267) == "", "a refused read costs only the proof line"
+    assert r.resolve_pr(4267, 1).startswith("STUCK GitHub read refused"), r.resolve_pr(4267, 1)
+    assert r.find_pr_merged(4267) is False, "a refused merged check is unknown: no escape"
+    assert r.is_transient(_rm4267.ReadRefused("x")) is True
+    # ci_integrate: 3 refused reads become GateUnreadable (a transient retry, no blocked label)
+    try: r.ci_integrate(4267, None, None); raise AssertionError("ci_integrate must raise GateUnreadable")
+    except r.GateUnreadable as e: assert r.is_transient(e)
+finally:
+    _rm4267.pr_where, r.log_line = _sv4267
+print("ok #4267 refused reads")

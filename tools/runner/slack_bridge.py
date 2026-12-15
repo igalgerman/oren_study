@@ -783,7 +783,7 @@ class Bridge:
         return ""
 
     def _owner_channel_missing(self):
-        """#2084 the private factory-owner channel is not set up: flag it and tell the inspector the script path (once per bridge process)."""
+        """#2084 the private factory-owner channel is not set up: flag it and tell the inspector the script path (once ever: the flag is kept in the saved state, not per process)."""
         self.flag("out:owner-channel-missing")
         if not self.state.get("owner_ch_hint"):
             self.state["owner_ch_hint"] = 1; self.save()
