@@ -946,6 +946,13 @@ def due_tick():
     """#241, every 10 min: a passed 'Due:' line in an open issue -> one 'Due reached' comment + the orchestrator (+ owner popup)."""
     import due
     due.tick(tell=tell, log=log, scope="owner" if cloud_ran() else None)     # #860: cloud-watch does the plain ones, the PC the `owner` popups
+    import task_trigger, time as _t
+    if _t.time() - _task_trigger_at[0] >= task_trigger.EVERY_S:      # #4352: watched groups / 'Due-task: executor' -> one TASK to the executor (PC, also while cloud-watch is fresh)
+        _task_trigger_at[0] = _t.time()
+        try: task_trigger.tick()
+        except Exception as e: log(f"task_trigger: {e!r}")
+
+_task_trigger_at = [0]
 
 def canary_tick():
     import canary; canary.tick(say=lambda t: alarm("CANARY", "", t), log=lambda m: log("canary: " + m))   # #330
@@ -1983,6 +1990,22 @@ def locked_issues():
         if m and R.FileLock(f"issue-{m.group(1)}").held_by_other(): out.add(int(m.group(1)))
     return out
 
+def review_running(prs, ts):
+    """Pure (#4290): -> {PR numbers} whose issue has a LIVE review-<n> window: that review is already running, the orchestrator has nothing to add (no idle nudge)."""
+    live = {int(m.group(1)) for t in ts if t.get("state") == "live" for m in [re.match(r"^review-(\d+)$", t.get("name") or "")] if m}
+    import remote
+    out = set()
+    for p in prs:
+        n = _gap_issue(p)
+        if n is not None and n in live: out.add(p["number"])
+        elif any(remote.fixes(p.get("body"), i) for i in live): out.add(p["number"])
+    return out
+
+def nudge_list(prs, now, tier_r, owned=frozenset(), held=frozenset(), carded=frozenset(), review_running=frozenset()):
+    """Pure (#4290): the PRs worth waking the orchestrator for: waiting for a review, minus those only a run, the owner, a card or a running review can move."""
+    skip = set(owned) | set(held) | set(carded) | set(review_running)
+    return [n for n in waiting_reviews(prs, now, tier_r) if n not in skip]
+
 def orch_decision(state, waiting, st, now):
     """Pure: -> 'reset' | 'nudge' | 'escalate' | None. state = orchestrator terminal state; st = _orch-like dict."""
     idle = state in ("done", "idle", "blocked")
@@ -2019,7 +2042,7 @@ def orch_idle_tick(now=None, ts=None):
     try: carded = merge_ok_open(prs, OQ.open_list())                    # #542: an open merge-OK question = waits for the owner, not for a review
     except Exception: carded = set()
     tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, lambda n: R.ISSUE_LABELS(n, log))}   # #1708, #2002
-    waiting = [n for n in waiting_reviews(prs, now, tier_r) if n not in owned and n not in held and n not in carded]
+    waiting = nudge_list(prs, now, tier_r, owned, held, carded, review_running(prs, ts))   # #4290: a review already running is not nudged
     qf = queued_fix_prs(prs)
     fixing = [n for n in waiting_fixes(prs, now, qf) if n not in owned and n not in held and n not in carded]
     waiting += [n for n in fixing if n not in waiting]; waiting.sort()
