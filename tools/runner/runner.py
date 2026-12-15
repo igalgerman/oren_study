@@ -4946,23 +4946,29 @@ def post_polish(n, lane, pr, notes):
                 except OSError: pass
 
 def post_followup(n, pr, findings, from_followup=False):
-    """#3675: levels 3-5 of PR `pr` -> ONE deduped low-priority follow-up issue per PR (created, or appended to), never one per finding; a follow-up PR never spawns another;
-    above `followup_limit` open follow-ups levels 4-5 are only logged on the PR. Returns the plan (never raises)."""
+    """#3675 / #4312: levels 3-5 of PR `pr` -> ONE rolling follow-up issue per area (created, or appended to), never one per PR or finding; a finding whose cited file/line
+    is gone on main is dropped (one log line); at or over `followup_limit` open follow-ups nothing is filed (PR log only); a follow-up PR never spawns another. Returns the plan (never raises)."""
     try:
-        title = severity.followup_title(pr)
+        area = severity.followup_area(findings)
+        title = severity.followup_title(area)
+        limit = int(CFG.get("followup_limit", severity.FOLLOWUP_LIMIT))
+        def read(path):
+            r = subprocess.run(["git", "show", f"{REMOTE}/{BRANCH}:{path}"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=no_window())
+            return r.stdout if r.returncode == 0 else None
         with _POLISH_LOCK:
             rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "5000", "--json", "number,title,body")
             rows = json.loads(out) if rc == 0 else None
             if not isinstance(rows, list):
                 log_line(f"post_followup: follow-up list unreadable (rc {rc}); nothing filed for PR #{pr}"); return None
             mine = next((x for x in rows if x.get("title") == title), None)
-            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, int(CFG.get("followup_limit", severity.FOLLOWUP_LIMIT)))
+            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, limit, read=read, day=time.strftime("%Y-%m-%d"))
+            for f in plan["dropped"]: log_line(f"post_followup: PR #{pr}: dropped finding fp:{f['fp']} (@{f['where']} is gone on main)")
             if plan["pr_log"]:
-                gh("pr", "comment", str(pr), "--body", redact("Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{severity.FOLLOWUP_LIMIT}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"])))
+                gh("pr", "comment", str(pr), "--body", redact("Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{limit}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"])))
             if plan["action"] == "create":
                 gh("label", "create", severity.FOLLOWUP_LABEL, "--color", "ededed", "--force")
                 gh("issue", "create", "--title", title, "--label", severity.FOLLOWUP_LABEL + ",P3",
-                   "--body", redact(f"Low-priority review findings (levels 3-5) of PR #{pr} (issue #{n}). One issue per PR; it never spawns another. It runs only on a budget surplus.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n" + "\n".join(plan["issue_lines"])))
+                   "--body", redact(f"Rolling list of low-priority review findings (levels 3-5) for the {area} area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than {severity.FOLLOWUP_DAYS} days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n" + "\n".join(plan["issue_lines"])))
             elif plan["action"] == "append" and mine:
                 gh("issue", "edit", str(mine["number"]), "--body", redact((mine.get("body") or "").rstrip() + "\n" + "\n".join(plan["issue_lines"])))
         return plan
