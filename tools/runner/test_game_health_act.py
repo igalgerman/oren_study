@@ -114,8 +114,9 @@ def test_a_duplicate_open_gets_one_comment_closed_is_reopened_else_error():
     filer, calls = _filer(2, "duplicate of #41 (OPEN) in o/game: comment there instead")
     assert filer(c) == ("commented", 41) and calls == [("repos/o/game/issues/41/comments", "POST", {"body": "Game health (#1069): E4 red again on sHome."})], calls
     filer, calls = _filer(2, "duplicate of #12 (CLOSED) in o/game: comment there instead")
-    assert filer(c) == ("reopened", 12) and calls[0] == ("repos/o/game/issues/12", "PATCH", {"state": "open"}) and calls[1][0] == "repos/o/game/issues/12/comments", calls
-    assert not any(ch.isdigit() for ch in calls[1][2]["body"].replace("#1069", "").replace("E4", "")), "ids only"
+    assert filer(c) == ("reopened", 12) and calls[0] == ("repos/o/game/issues/12", "PATCH", {"state": "open"}) and calls[2][0] == "repos/o/game/issues/12/comments", calls
+    assert any(c_[0] == "repos/o/game/issues/12/labels" and "ready-for-agent" in c_[2]["labels"] for c_ in calls), "#2028: the reopen carries a flow label so Q5 does not count it"
+    assert not any(ch.isdigit() for ch in calls[2][2]["body"].replace("#1069", "").replace("E4", "")), "ids only"
     for err in ("usage: file.py [-h] ...\nfile.py: error: the following arguments are required: --title", "--round KIND [--min N] is only for `question`", ""):
         filer, calls = _filer(2, err)
         try: filer(c); raise AssertionError("rc 2 without a duplicate line is an error")
