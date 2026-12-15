@@ -47,6 +47,26 @@ assert run["at"]["start"] == T0 + 5 * M, "a step's first time is kept"
 assert C.late(run, T0 + 59 * M) is None and C.late(run, T0 + 61 * M) == ("close", 20)
 assert dict(C.STEPS) == {"start": 10, "pr": 30, "review": 20, "merge": 20, "close": 20}
 
+
+# ---------- #4128: refused GitHub reads never make the 'start' step look broken ----------
+_ref = lambda c, env=None: (1, "pr list, no answer (2247)")
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+_log = []
+C._check(_ref, {"run": _r}, T0 + 25 * M, lambda t: _log.append(t), lambda m: _log.append(m), stopped=lambda: False)
+assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _r["alarmed"], "issue read refused: the start clock waits, no alarm"
+assert any("refused" in x for x in _log), "and it says GitHub reads were refused"
+def _half(c, env=None):   # the issue reads fine, the PR list is refused
+    if c[:3] == ["gh", "issue", "view"]: return 0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}'
+    return 1, "pr list, no answer (2247)"
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+_log = []
+C._check(_half, {"run": _r}, T0 + 25 * M, lambda t: _log.append(t), lambda m: _log.append(m), stopped=lambda: False)
+assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _r["alarmed"], "PR list refused: the start clock waits, no alarm"
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+_ok = lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]")
+C._check(_ok, {"run": _r}, T0 + 25 * M, lambda t: None, lambda m: None, stopped=lambda: False)
+assert "held" not in _r and C.late(_r, T0 + 25 * M) == ("start", 10), "reads answered and still no start: a real failure still alarms"
+
 # ---------- fake GitHub ----------
 import restfake
 class GH:
