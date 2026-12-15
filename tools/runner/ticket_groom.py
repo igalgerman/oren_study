@@ -160,7 +160,7 @@ def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print):
             if file_issue(title, body)[0] == 0: told[key] = now; filed += 1
         r = {"ok": True, "fixed": fixed, "filed": filed, "left": res["left"]}
         line = report_line(r)
-        st.update(day=_day(now), at=now, report=line, told=told); _save(runs, st)
+        st.update(day=_day(now), at=now, report=line, told=told, nothing=not fixed and not filed and not res['left']); _save(runs, st)   # #4314: nothing = a run that found nothing (find-work groom is skipped 24 h)
         tell(line); log(line)
         return r
     except Exception as e:
