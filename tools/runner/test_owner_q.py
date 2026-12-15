@@ -13,6 +13,7 @@ import watchdog as W
 import alerts; alerts.state_of = lambda n: "live"   # #844: alarms go through alerts.py; the orchestrator counts as live, the tests fake W.tell
 
 tmp = Path(tempfile.mkdtemp())
+OQ.CARD_CHECK = False      # #3737: these tests are about older behaviour; the card fields are tested in test_owner_card.py
 OQ.STATE = tmp / "owner_q.json"
 OQ.READ_SLEEP = lambda s: None   # #2127: the read-retry waits are real seconds otherwise (~70 s of this file)
 OQ.CACHE = tmp / "owner_q_comments.json"; OQ.CACHE_TTL = 0   # #912: old sections read fresh every time; the #912 section turns the 60 s cache on

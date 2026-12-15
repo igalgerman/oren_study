@@ -114,13 +114,13 @@ function fakeD1() {
   await p.waitForFunction(() => !document.querySelector('.q[data-k=old]'));
   const row = D1.db.prepare("SELECT answer,via FROM questions WHERE key='old'").get();
   ok('a tap on the recommended option answers through the #869 API (answer, via console)', row.answer === 'לא' && row.via === 'console', JSON.stringify(row));
-  ok('#3405 after the tap the card says "התקבל" at once, with the answer', /✓ התקבל: לא/.test(await p.locator('.rc[data-k=old]').innerText()) && (await p.locator('.q[data-k=old]').count()) === 0);
+  ok('#3737 after the tap the card says "נשלח" with the time, and the answer', /✓ נשלח \d\d:\d\d: לא/.test(await p.locator('.rc[data-k=old]').innerText()) && (await p.locator('.q[data-k=old]').count()) === 0);
   // free text
   await expand('free');
   await p.locator('.q[data-k=free] [data-other]').click(); await p.locator('.q[data-k=free] textarea').fill('תשובה חופשית'); await p.locator('.q[data-k=free] [data-free]').click();
   await p.waitForFunction(() => !document.querySelector('.q[data-k=free]'));
   ok('"תשובה אחרת" sends the typed text', D1.db.prepare("SELECT answer FROM questions WHERE key='free'").get().answer === 'תשובה חופשית');
-  ok('#3405 the free answer also gets its "התקבל" line', /✓ התקבל: תשובה חופשית/.test(await p.locator('.rc[data-k=free]').innerText()));
+  ok('#3737 the free answer also gets its "נשלח" line', /✓ נשלח \d\d:\d\d: תשובה חופשית/.test(await p.locator('.rc[data-k=free]').innerText()));
   await listMode();
   ok('the count in the title follows the answers', (await p.title()) === '(1) מחכה לך', await p.title());
   ok('app badge follows the open count (1)', await lastBadge() === 1, String(await lastBadge()));
@@ -134,6 +134,23 @@ function fakeD1() {
     await listMode();
     ok('#3405 "לא עכשיו": the card moves to the end, says so, is still counted, and nothing is answered', await keys() === 'gated,sz1,wyc' && /לא עכשיו ·/.test(await p.locator('.q[data-k=wyc] .pill').innerText()) && (await p.title()) === before && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('wyc','sz1') AND answered_at IS NOT NULL").get().n === 0, await keys());
     D1.db.exec("DELETE FROM questions WHERE key IN ('wyc','sz1')"); D1.db.exec("DELETE FROM question_why WHERE key IN ('wyc','sz1')"); await p.evaluate(() => { localStorage.removeItem('conSnooze'); return load(); }); }
+  // #3737 a card with its Hebrew fields: the order, the buttons, one tap answers with 'נשלח' and the time, no key prompt
+  { const CARD = { title: 'תשלום על שירות הקול', asked: 'לשלם עשרים דולר על שירות הקול החדש?', reco: 'כן, לשלם', yes: 'השירות נפתח היום', no: 'הקול נשאר כמו היום' };
+    await push('hc1', { why: { why: 'בלי זה אין קול למשימות החדשות', keep: 'money', why_you: 'כסף או מגבלת תשלום', card: CARD }, recommended: 'כן', options: ['כן', 'לא'], text_he: 'שאלה ארוכה וטכנית עם פרטים: PR #12 ועוד' });
+    await p.evaluate(() => load()); await p.waitForSelector('.q[data-k=hc1]');
+    ok('#3737 the card title is the short Hebrew title, not the long text', (await p.locator('.q[data-k=hc1] .tx').innerText()) === CARD.title);
+    await expand('hc1');
+    const el = p.locator('.q[data-k=hc1]');
+    const order = await el.evaluate(n => [...n.children].map(c => c.dataset.b ? 'box:' + c.dataset.b : c.className.split(' ')[0] || c.tagName.toLowerCase()).join(' '));
+    ok('#3737 the order: kind line, title, what is asked, recommendation+why, yes, no, why it needs him, blocks, the buttons, the links, the folded details', order === 'kd tx ask box:rec box:yes box:no box:you box:blocks bt links free details', order);
+    const bx2 = await el.locator('.box').allInnerTexts();
+    ok('#3737 the recommendation box holds the recommendation AND its why; yes and no say what happens', bx2.length === 5 && /כן, לשלם - בלי זה אין קול/.test(bx2[0]) && /אם כן\s+השירות נפתח היום/.test(bx2[1]) && /אם לא\s+הקול נשאר כמו היום/.test(bx2[2]) && /למה זה אצלך\s+כסף/.test(bx2[3]), JSON.stringify(bx2));
+    ok('#3737 the asked line is the card text', (await el.locator('.ask').innerText()) === CARD.asked);
+    ok('#3737 the recommended button is first and filled; "תשובה אחרת", "לא עכשיו" and "שאל את ה-AI" are below it; the technical details are folded', /⭐ כן/.test(await el.locator('.bt button').first().innerText()) && (await el.locator('.bt button').first().evaluate(b => b.classList.contains('main'))) && (await el.locator('.links button').allInnerTexts()).join('|') === 'תשובה אחרת…|לא עכשיו|שאל את ה-AI' && (await el.locator('details').evaluate(d => !d.open)));
+    ok('#3737 there is no key prompt or key field anywhere on the page', (await p.locator('input[type=password], [placeholder*="מפתח"]').count()) === 0 && !/מפתח (גישה|תשובה)|הקלד מפתח/.test(await p.locator('#app').innerText()));
+    await el.locator('.bt button').first().click(); await p.waitForFunction(() => !document.querySelector('.q[data-k=hc1]'));
+    ok('#3737 one tap answers (via console) and the card says "נשלח" with the time', D1.db.prepare("SELECT answer,via FROM questions WHERE key='hc1'").get().via === 'console' && /^✓ נשלח \d\d:\d\d$/.test((await p.locator('.rc[data-k=hc1] .ans').innerText()).trim()) || /✓ נשלח \d\d:\d\d/.test(await p.locator('.rc[data-k=hc1]').innerText()), await p.locator('#app').innerText());
+    D1.db.exec("DELETE FROM questions WHERE key='hc1'"); D1.db.exec("DELETE FROM question_why WHERE key='hc1'"); D1.db.exec("DELETE FROM question_card WHERE key='hc1'"); await listMode(); await p.evaluate(() => load()); }
   // #3411 "שאל את ה-AI" on a card: a question about the card goes out as a console message; the reply shows on the card and is never an answer
   { await push('aic', { recommended: 'כן' }); await p.evaluate(() => load()); await p.waitForSelector('.q[data-k=aic]');
     await expand('aic'); const c = p.locator('.q[data-k=aic]');
@@ -398,6 +415,14 @@ function fakeD1() {
       await p.evaluate(t => { tlFilt = t; draw(); }, B0 - 2 * 900); await p.waitForTimeout(80); ok('#3408 timeline time: it survives the redraw of the page', await evN() < 15 && (await tx()).includes('שאלה חדשה מחכה לך'));
       await p.evaluate(() => { tlFilt = 12345; draw(); }); ok('#3408 timeline time: a time that is not a slot of the drawn range filters nothing', await p.locator('#jtime').count() === 0 && await evN() === 15);
       await p.evaluate(() => { tlFilt = null; draw(); });
+      ok('#4086 diary: a run shows its four facts (tool, model, effort, usage) in the row; unknown says unknown, never 0; the followed task shows the sum and how many runs have no usage', await p.evaluate(() => {
+        const r = (c, d) => ({ t: 1, e: 'run_usage', s: 'runner', v: 'info', c: 'task-9', k: 9, d });
+        const h = e => jRow(e).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        const a = h(r(1, 'harness=claude model=sonnet effort=high in=1200 out=50 cache=2500000')), b = h(r(2, 'harness=claude model=sonnet effort=high in=unknown out=unknown cache=unknown'));
+        const u = taskUsage([r(1, 'harness=claude model=sonnet effort=high in=1200 out=50 cache=100'), r(2, 'harness=codex model=gpt-5-codex effort=unknown in=unknown out=unknown cache=unknown'), r(3, 'harness=claude model=opus effort=medium in=300 out=5 cache=0')]);
+        return a.includes('כלי: claude') && a.includes('דגם: sonnet') && a.includes('מאמץ: high') && a.includes('1k / 50 / 2.5M') && b.includes('שימוש: לא ידוע') && !b.includes(' 0 ')
+          && u.runs === 3 && u.unknown === 1 && u.inp === 1500 && u.out === 55 && u.cache === 100 && taskUsage([r(1, 'harness=claude in=unknown')]).inp === null && runFacts({ d: 'harness=claude' }).model === null;
+      }));
       ok('#3408 range: the pure filter keeps what the range chip says (6 hours drops an event 7 hours old)', await p.evaluate(() => { const n = Date.now(); const e = [{ t: n / 1000 - 7 * 3600, e: 'x', s: 's', v: 'info', c: '1' }, { t: n / 1000 - 3600, e: 'y', s: 's', v: 'info', c: '2' }]; return journalRows(e, { span: 6 * 3600 }, n).length === 1 && journalRows(e, { span: 24 * 3600 }, n).length === 2; }));
       // follow this task: the chain of that task's events
       ok('#3408 follow: the details of an event with a task have a "עקוב אחרי המשימה הזו" button; an event with no task has none', await p.locator('.ev .more button[data-follow="77"]').count() === 5 && await p.locator('.ev', { hasText: 'incident_open' }).locator('button[data-follow]').count() === 0);
@@ -583,7 +608,7 @@ function fakeD1() {
     // answering moves on to the next open card
     await p.locator('[data-mode=one]').click(); await p.evaluate(() => { oneKey = ''; pos = 0; draw(); });
     await p.locator('.q[data-k=w1] .bt button.o').first().click(); await p.waitForFunction(() => document.querySelector('.q') && document.querySelector('.q').dataset.k === 'w2');
-    ok('#3406 an answered card moves on to the next open one (w2, now 1 מתוך 4), the "התקבל" line is shown', await cur() === 'w2' && await pos() === '1 מתוך 4' && /✓ התקבל: לא/.test(await p.locator('.rc[data-k=w1]').innerText()));
+    ok('#3406 an answered card moves on to the next open one (w2, now 1 מתוך 4), the "נשלח" line is shown', await cur() === 'w2' && await pos() === '1 מתוך 4' && /✓ נשלח \d\d:\d\d: לא/.test(await p.locator('.rc[data-k=w1]').innerText()));
     // skipped cards stay open; the end is the "all done" screen
     for (let i = 0; i < 4; i++) await p.locator('[data-skip]').click();
     ok('#3406 skipping a card answers nothing: past the last one comes the "all done" screen with what was skipped', await p.locator('#alldone').count() === 0 && await p.locator('#endlist').count() === 1 && (await p.locator('.q').count()) === 0 && /נשארו 4 שדילגת עליהם/.test(await p.locator('#left').innerText()) && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('w2','w3','w4','w5') AND answered_at IS NOT NULL").get().n === 0);

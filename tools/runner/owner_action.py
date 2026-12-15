@@ -31,13 +31,25 @@ def marker(texts, labels=(), fallback_title=""):
     if not words and LABEL in labels: words = fallback_title or "צעד שרק הבעלים יכול לעשות"
     return (words, script) if words else None
 
+def script_check(name):
+    """#4083: the done check of the card of owner script `name` (a plain file name): the script's own state check when its registry entry names one (`done_check`), else its done record (`script-done:<file>`)."""
+    try: import owner_run as OR; e = next((x for x in OR.load_registry() if x.get("file") == name), None)
+    except (OSError, ValueError, KeyError): e = None
+    return (e or {}).get("done_check") or f"script-done:{name}"
+
+NO_CHECK_WHY = "a step by hand that nothing can see: the owner taps done"
+
 def card(project, repo, issue, words, script=None):
-    steps = [words]
+    """The card of one merged owner step. #4083: with an owner script the key and the done check belong to the SCRIPT (two issues for one script = one card, closed by the script's own record);
+    without one the check is `none:` with the reason (the owner's tap closes it)."""
+    steps, slug, check, no = [words], f"oa-{issue}", "", NO_CHECK_WHY
     if script:      # #3972: an owner script = ONE ready command; a command is built only from a plain script file name, never from free text
         m = re.fullmatch(r"(?:tools/owner_scripts/)?([\w-]+\.py)", script)
-        if m: import owner_run as OR; steps.append("להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(m[1]))
+        if m:
+            import owner_run as OR; steps.append("להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(m[1]))
+            slug, check = "oa-script-" + m[1][:-3].replace("_", "-"), script_check(m[1])
         else: steps.append(f"להריץ את הסקריפט: {script}")
-    return OT.build(project, repo, issue, words, steps, kind="step", slug=f"oa-{issue}")
+    return OT.build(project, repo, issue, words, steps, check, kind="step", slug=slug, no_check_why="" if check else no)
 
 def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None):
     """Merged PRs of the last since_days -> cards. -> {'added': n, 'exists': n, 'none': n}. One notice per NEW card.

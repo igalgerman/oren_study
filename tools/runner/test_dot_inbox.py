@@ -108,25 +108,25 @@ assert len(al) == 1 and "400.3" in al[0] and "400.1" not in al[0] and "400.2" no
 assert [p for p in slack.posts[n0:] if "RELAYED IDEA UNFILED" in p[1]], "the alarm is also posted in Slack"
 now[0] += 3600; br.flush(); assert len(to_inspector(hc, "RELAYED IDEA UNFILED")) == 1, "never a second alarm"
 rep = br.inbox.report(); assert any("400.1: #3300" in l for l in rep) and any("400.2: no issue: duplicate" in l for l in rep) and any("400.3: NOT FILED" in l for l in rep), rep
-n = len(to_inspector(hc, "INBOX IDEAS")); br.flush(); rt = [t for t in to_inspector(hc, "INBOX IDEAS")]
-assert rt and "400.1: #3300" in rt[-1] and "400.2: no issue: duplicate" in rt[-1] and "400.3: NOT FILED" in rt[-1] and "third thing" not in rt[-1], f"the inbox report text reaches the inspector (got {rt})"
-br.flush(); assert len(to_inspector(hc, "INBOX IDEAS")) == len(rt), "unchanged report is not resent"
-# 9 #3203 FLOW #2356: the INBOX IDEAS message is short; an idea already reported as filed is not sent again when a new idea arrives; at most 10 lines + "+N more"
-n = len(to_inspector(hc, "INBOX IDEAS")); br.handle(dot("idea: one more thing (reqA4)", "400.4")); br.flush()
-rt = to_inspector(hc, "INBOX IDEAS"); assert len(rt) == n + 1, "a new idea sends one short report"
-assert "400.4: NOT FILED" in rt[-1] and "400.1" not in rt[-1] and "400.2" not in rt[-1], f"already-reported filed ideas are not re-sent (got {rt[-1]})"
-assert "400.3: NOT FILED" in rt[-1], "an open idea of the last 24 h rides along"
+br.flush(); assert not to_inspector(hc, "INBOX IDEAS"), "#4159 the periodic INBOX IDEAS list is no longer sent (the alarm above and br.inbox.report() stay)"
+# 9 #4159: new ideas, filed ideas, 25 h later and a batch of 15 ideas: still no periodic list; the real alarm for an unfiled idea stays
+br.handle(dot("idea: one more thing (reqA4)", "400.4")); br.flush()
 assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "400.4", "text": "FACTORY OK filed as #3301"}) in ("posted", "not-verified")
-br.flush(); rt = to_inspector(hc, "INBOX IDEAS"); assert "400.4: #3301" in rt[-1] and "400.1" not in rt[-1], f"a newly filed idea is reported once (got {rt[-1]})"
-br.flush(); assert len(to_inspector(hc, "INBOX IDEAS")) == len(rt), "and not again"
-now[0] += 25 * 3600; br.handle(dot("idea: a later thing", "400.5")); br.flush()
-assert "400.3" not in to_inspector(hc, "INBOX IDEAS")[-1], "an open idea older than 24 h no longer rides along"
+now[0] += 25 * 3600; br.handle(dot("idea: a later thing", "400.5"))
 for i in range(15): br.handle(dot(f"idea: batch item {i}", f"500.{i + 1}"))
-br.flush(); rt = to_inspector(hc, "INBOX IDEAS")[-1].splitlines()
-assert len(rt) == 1 + 10 + 1 and rt[-1].startswith("+") and rt[-1].endswith("more"), f"capped at 10 lines + '+N more' (got {rt})"
-assert rt[-1] == "+6 more", rt[-1]      # 15 new + 1 open idea (400.5), 10 shown
-br.flush(); rt2 = to_inspector(hc, "INBOX IDEAS")[-1].splitlines(); assert rt2[1].endswith("500.11: NOT FILED yet") and "batch item" not in "\n".join(rt2), f"the next report starts with the lines the cap held back (got {rt2})"
-br.flush(); br.flush(); n = len(to_inspector(hc, "INBOX IDEAS")); br.flush(); assert len(to_inspector(hc, "INBOX IDEAS")) == n, "once all is reported, nothing more is sent"
+br.flush(); br.flush(); assert not to_inspector(hc, "INBOX IDEAS"), "no periodic INBOX IDEAS list, whatever arrives"
+assert len(br.inbox.report()) >= 17, "the report data itself is unchanged"
+# 9b #4159 owner safety: nothing real is hidden. Real-shaped messages (incl. a question with no question mark, TASK/ASK/RESULT, an alarm) are still delivered;
+# every dropped list line is logged (reason, never the text); the list can be re-sent on demand
+br, hc, slack, flags = wired(); log = []; br.outlog = log.append
+for i, txt in enumerate(["did you get my question about the card?", "tell me which card is next", "TASK: add a quest map", "ASK which colour is the hero", "RESULT: DONE https://x/pull/1", "idea: a map of all quests"]):
+    br.handle(dot(txt, f"950.{i + 1}"))
+    assert to_inspector(hc, txt.split(":")[0] if ":" in txt else txt), f"a real message is delivered (fail open): {txt!r}"
+br.flush(); assert not to_inspector(hc, "INBOX IDEAS"), "still no periodic list"
+dl = [l for l in log if l.startswith("drop inbox-ideas-list")]; assert dl and any("950.6: NOT FILED yet" in l for l in dl) and not any("map of all quests" in l for l in dl), f"the drop is logged with the reason, never the text (got {dl})"
+n_dl = len(dl); br.flush(); assert len([l for l in log if l.startswith("drop inbox-ideas-list")]) == n_dl, "one log line per change, not per tick"
+assert br.inbox.resend() == 0 and "950.6: NOT FILED yet" in to_inspector(hc, "INBOX IDEAS")[-1], "the dropped list can be re-sent on demand"
+now[0] += 61 * 60; br.flush(); assert len(to_inspector(hc, "RELAYED IDEA UNFILED")) == 1, "the real alarm is delivered"
 # 10 #3203 review: an unrelated issue number cited in the reply never counts as the idea filed; the missing-intake alarm still fires
 br, hc, slack, flags = wired(); br.intake_home = tempfile.mkdtemp(prefix="intake-")
 IT.record("reqB1", "https://x/issues/4100", home=br.intake_home)

@@ -342,7 +342,9 @@ class Bridge:
                 role = role_of(ev.get("user"), self.owner_id, self.roy_id)
                 if role == "roy": self.stats["last_roy"] = self.clock()
                 if self.hs.feed(ev, role): return ack                       # protocol line: parsed, not forwarded
-                if role == "owner": self._ledger(ev)      # #3310 recorded by code before anything can fail or be dropped
+                # #4084 Apps can post as the owner without a bot_id. Their echoes aren't owner asks.
+                if role == "owner" and not (ev.get("app_id") or ev.get("bot_profile")):
+                    self._ledger(ev)      # #3310 record before forwarding can fail
                 why = scan(clean(ev["text"]), self.names)
                 if why: self.flag("in:" + why)
                 elif self.send("inspector", forward_text(ev, role)) != 0: self.flag("in:send-failed")
