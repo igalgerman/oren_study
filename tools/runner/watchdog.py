@@ -1644,18 +1644,18 @@ def resolve_start(a, launch=None):
     repo = a.get("repo") or ""
     cwd, err = R.resolve_cwd(repo) if repo else (R.CFG.get("main_checkout", str(R.ROOT)), "")
     if err:
-        log(f"#1376 PR #{a['pr']} ({repo}): {err}")
+        a["why"] = err
         return False
     s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}")
     if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", cause="conflict", round=a["round"], where="remote")
-    else: log(f"#3808 PR #{a['pr']} (#{a['n']}): cloud resolve launch failed: {str(s.get('error') or 'no error text')[:200]}")   # the reason, not only 'could not start'
+    else: a["why"] = s.get("error") or "no error text"    # #3808: conflicts.tick names it in one line, once
     return bool(s.get("ok"))
 
 def conflicts_tick(ts):
     import conflicts
     def start(a):
         ok = resolve_start(a)
-        log(f"#262 PR #{a['pr']}{' in ' + a['repo'] if a.get('repo') else ''} conflicts with main: " + (f"cloud resolve round {a['round']} started" if ok else f"could not start the cloud resolve for #{a['n']}"))
+        if ok: log(f"#262 PR #{a['pr']}{' in ' + a['repo'] if a.get('repo') else ''} conflicts with main: cloud resolve round {a['round']} started")
         return ok
     def snap():
         rc, out = _pl_read(conflicts.FIELDS + ",files")      # #3632: the loop's one PR snapshot, not an own list + one view per PR
