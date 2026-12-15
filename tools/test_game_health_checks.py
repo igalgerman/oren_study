@@ -147,6 +147,18 @@ def test_k2_k3_k4_c4():
     y = res([], scr_rows({"sQuiz": {"idle": 4}}))
     assert one(y, "K2", "sQuiz")["c"] == "y" and not [x for x in y if x["c"] == "r"]
 
+def test_k2_skips_screens_without_questions():
+    # #4073: stray idle events on a screen that shows no question give no K2 result at all, so no issue
+    rows = scr_rows({"sQuiz": {"idle": 10}})
+    for r in rows:
+        if r["id"] == "sHome":
+            r["q"] = 0; r["idle"] = 1                                                              # idle on every visit, no question shown
+    out = res([], rows)
+    assert not [x for x in out if x["id"] == "K2" and x.get("area") == "sHome"]
+    assert not [x for x in out if x["id"] == "K2" and x["c"] == "r" and x.get("area") == "sHome"]
+    # a screen with questions and many idle events is still red; the others are unchanged
+    assert one(out, "K2", "sQuiz")["c"] == "r" and one(out, "K2", "sPlay")["c"] == "g"
+
 def test_k2_k3_k4_c4_yellow_and_grey():
     for id, extra, area in (("K2", {"idle": 4}, "sQuiz"), ("K3", {"wrong": 8}, "sQuiz"), ("K4", {"bounce": 5}, "sQuiz"), ("C4", {"dead": 4}, "sQuiz")):
         y = res([], scr_rows({area: extra}))
