@@ -423,6 +423,13 @@ with tempfile.TemporaryDirectory() as t:
         "WATCHDOG: control tab x runs a session", "ALARM: something", "HANDOFF ALARM: auto refresh failed",
         "<hc> exited with code 1", "  HANDOFF NOW: indented")])
     assert abs(H.owner_last(f) - (NOW - 7200)) < 1, "factory lines (HANDOFF NOW, Context notice, WATCHDOG/ALARM, <hc> exit) are not owner messages"
+    write(f, [user("hello", NOW - 7200)] + [user(x, NOW - 60) for x in (
+        '<pasted_content id="a1">\n<hc from="x">hi</hc>', "<pasted_content id=\"b\">HANDOFF NOW: x", "<pasted_content>\n<hc> exited with code 1",
+        "<task-notification>\n<summary>done</summary>", "STUCK #12: window w waits", "SOS #5 (standing task)", "#7: merged, but it is not a game issue",
+        "#7 parked: waiting for you", "#7 owner question (x): y")])
+    assert abs(H.owner_last(f) - (NOW - 7200)) < 1, "pasted factory lines, task notifications, STUCK/SOS/#n templates are not owner messages"
+    write(f, [user("hello", NOW - 7200), user("#4199: please look at the screen", NOW - 40), user("<pasted_content id=\"z\">my own notes about the game", NOW - 30)])
+    assert abs(H.owner_last(f) - (NOW - 30)) < 1, "a real owner paste and an owner line that starts with an issue number still count"
     write(f, [user("hello", NOW - 7200), user("HANDOFF NOW: x", NOW - 60), user("please look at this", NOW - 30)])
     assert abs(H.owner_last(f) - (NOW - 30)) < 1, "a real owner line after the save still counts"
     write(f, [user("HANDOFF NOW: x", NOW - 60)]); assert H.owner_last(f) is None
