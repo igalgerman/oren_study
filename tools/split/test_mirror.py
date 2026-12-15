@@ -174,6 +174,14 @@ assert mode_main("oren2/talents.js") == "100755"
 r = tick(10500.0); assert "mirror PR" in r, r
 merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100644"
 print("ok drift both ways, missing file ignored (#2064 fix round)")
+# #4263: INFRA removing the exec bit reaches GAME too (the mode change rides a mirror PR, both ways)
+def infra_bit(path, plus):
+    sh(infra, "update-index", "--chmod=" + ("+x" if plus else "-x"), path); sh(infra, "commit", "-qm", "bit " + ("on" if plus else "off")); sh(infra, "push", "-q", "origin", "main")
+infra_bit("oren2/talents.js", True); r = tick(10800.0); assert "mirror PR" in r, r
+merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100755"
+infra_bit("oren2/talents.js", False); r = tick(11000.0); assert "mirror PR" in r, r
+merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100644"
+print("ok INFRA removing the exec bit is mirrored (#4263)")
 # ---- #2450: an idle tick (INFRA unchanged, fetched < 5 min ago) runs no git fetch (only the one rev-parse of INFRA main)
 import subprocess as _sp
 _calls = []; _real = _sp.run

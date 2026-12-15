@@ -1064,8 +1064,9 @@ function sudoku(back){const SYM=shuffle(['apple','ball','fish','sun','heart','ca
     /* #4062 a wrong placement reaches the friend; the 2nd one in this puzzle also lights the cell that already has that picture (row, else column, else square) */
     function sudMiss(i){const f=window.FRIEND;if(!f)return;const r=(i/4)|0,c=i%4,at=j=>cur[j]===sel&&j!==i;let kind='',hit=[];
       for(const [k,fn] of [['row',j=>((j/4)|0)===r],['col',j=>j%4===c],['box',j=>((j/8)|0)===((r/2)|0)&&(((j%4)/2)|0)===((c/2)|0)]]){hit=cur.map((_,j)=>j).filter(j=>fn(j)&&at(j));if(hit.length){kind=k;break;}}
-      const n=f.onWrong({m:'think-sudoku',hint:kind?f.SUDHINT[kind]:undefined});
-      if(kind&&n===f.SUDHINT[kind])hit.forEach(j=>g.children[j].classList.add('hint'));}
+      if(!kind){kind='none';hit=[i];}/* #4243 no visible rule is broken: say try another picture here and light this cell */
+      const n=f.onWrong({m:'think-sudoku',hint:f.SUDHINT[kind]});
+      if(n===f.SUDHINT[kind])hit.forEach(j=>g.children[j].classList.add('hint'));}
     T.setKey(e=>{const n=+e.key;if(n>=1&&n<=4)pal.children[n-1].click();});
     function solved(){const gg=tries?1:3;gems+=gg;O.addGems(gg);g.classList.add('done');setTimeout(()=>{if(!g.isConnected)return;r++;if(r>=R){T.setKey(null);T.finishAct('think-sudoku',Math.floor(err/2),R*3,gems,back,()=>sudoku(back));}else run();},D(1000));}
     window.__sud={sol:()=>sol.flat(),cur:()=>cur.slice(),pick:j=>pal.children[j].click(),solve:()=>{cur.forEach((v,i)=>{if(v<0){sel=sol.flat()[i];g.children[i].click();}});}};};

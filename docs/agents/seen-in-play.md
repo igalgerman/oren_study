@@ -16,8 +16,8 @@ A question that describes how the kid plays stays in the private play-review fol
 |---|---|---|---|
 | #2840 | Does the timed pause start and resume by itself on the kid's device as intended? | waiting | 2026-12-08 |
 | #3128 | Does the small step before the chess rook mate work as intended? | waiting | 2026-12-09 |
-| #3127 | Does a day-path step left right away count as "not now" as intended? | waiting | 2026-12-10 |
-| #3179 | Do the few suggested topics per subject show in the ordinary flow as intended? | waiting | 2026-12-10 |
+| #3127 | Does a day-path step left right away count as "not now" as intended? | seen fine | 2026-12-10 |
+| #3179 | Do the few suggested topics per subject show in the ordinary flow as intended? | follow-up filed #4061 | 2026-12-10 |
 | #3180 | Do Back, Not now and help leave the topic ranking unchanged as intended? | waiting | 2026-12-10 |
 | #3181 | Does continue or change topic keep progress after a refresh and the next day as intended? | waiting | 2026-12-10 |
 | #3183 | Does the hands-on add and subtract quest work as intended? | waiting | 2026-12-09 |
@@ -36,30 +36,30 @@ A question that describes how the kid plays stays in the private play-review fol
 | #622 | Does the spoken help on a picture choice name the picture as intended? | waiting | 2026-11-27 |
 | #1011 | Does the riddle of the day speak and reveal its solution in the evening as intended? | waiting | 2026-12-04 |
 | #1012 | Does the friend's mood follow the time of day and finished missions as intended? | waiting | 2026-12-04 |
-| #1013 | Does the friend offer to try together after repeated misses as intended? | waiting | 2026-12-04 |
+| #1013 | Does the friend offer to try together after repeated misses as intended? | follow-up filed #4062 | 2026-12-04 |
 | #1014 | Do buttons and shapes react to a touch as intended? | waiting | 2026-12-04 |
 | #1015 | Do short transitions between screens look right as intended? | waiting | 2026-12-04 |
 | #1017 | Does the small new dot show only on something not yet tried as intended? | waiting | 2026-12-04 |
 | #407 | Does the friend remember the earlier days at the start and at the end as intended? | waiting | 2026-12-04 |
-| #680 | Does the small daily surprise on the home screen work as intended? | waiting | 2026-12-04 |
+| #680 | Does the small daily surprise on the home screen work as intended? | follow-up filed #3915 | 2026-12-04 |
 | #685 | Does the Ask Dad or Mom mission away from the screen work as intended? | waiting | 2026-12-04 |
 | #1023 | Does the weekly goal with a small path work as intended? | waiting | 2026-12-04 |
 | #1024 | Does the living sticker album give one original sticker at the end of a day as intended? | waiting | 2026-12-04 |
 | #1004 | Does the kingdom screen show one clear choice at a time as intended? | waiting | 2026-12-05 |
-| #1005 | Does the parent button stay off the child's home screen as intended? | waiting | 2026-12-05 |
+| #1005 | Does the parent button stay off the child's home screen as intended? | seen fine | 2026-12-05 |
 | #1018 | Does the big carry-on button on home lead back to where play stopped as intended? | waiting | 2026-12-05 |
-| #1019 | Does the friend's daily question with two choices work as intended? | waiting | 2026-12-05 |
+| #1019 | Does the friend's daily question with two choices work as intended? | seen fine | 2026-12-05 |
 | #678 | Do the two next missions with big spoken pictures work as intended? | waiting | 2026-12-05 |
 | #1077 | Is choosing an activity clearer from the home start as intended? | waiting | 2026-12-05 |
 | #1078 | Is the ear training task clear and easy enough as intended? | waiting | 2026-12-05 |
 | #2214 | Are fresh challenges offered instead of finished or easy ones as intended? | waiting | 2026-12-05 |
 | #2215 | Does the mixer story advance without repeating its intro as intended? | waiting | 2026-12-05 |
-| #2170 | Does the talents screen show one obvious way back as intended? | waiting | 2026-12-05 |
+| #2170 | Does the talents screen show one obvious way back as intended? | seen fine | 2026-12-05 |
 | #2172 | Is a spoken sentence kept whole across a tap or a screen change as intended? | waiting | 2026-12-05 |
 | #2243 | Do the draw and compose screens show their show button as intended? | waiting | 2026-12-05 |
-| #2239 | Does a wrong choice give a new hint and then stay quiet as intended? | waiting | 2026-12-05 |
+| #2239 | Does a wrong choice give a new hint and then stay quiet as intended? | follow-up filed #4062 | 2026-12-05 |
 | #2256 | Does the daily path offer two real choices and advance one step as intended? | waiting | 2026-12-05 |
-| #2262 | Does the story intro match the chosen mission as intended? | waiting | 2026-12-05 |
+| #2262 | Does the story intro match the chosen mission as intended? | seen fine | 2026-12-05 |
 | #2352 | Do replay, read-aloud and reading stay available without duplicate feedback as intended? | waiting | 2026-12-05 |
 | #2171 | Is a goal easy to reach in the first air hockey level as intended? | waiting | 2026-12-05 |
 | #2263 | Does the optional visual bridge into three-digit place value work as intended? | waiting | 2026-12-05 |
