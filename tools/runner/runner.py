@@ -4953,7 +4953,7 @@ def post_followup(n, pr, findings, from_followup=False):
         title = severity.followup_title(area)
         limit = int(CFG.get("followup_limit", severity.FOLLOWUP_LIMIT))
         def read(path):
-            r = subprocess.run(["git", "show", f"{REMOTE}/{BRANCH}:{path}"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            r = subprocess.run(["git", "show", f"{REMOTE}/{BRANCH}:{path}"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=no_window())
             return r.stdout if r.returncode == 0 else None
         with _POLISH_LOCK:
             rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "5000", "--json", "number,title,body")
