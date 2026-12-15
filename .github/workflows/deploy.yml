@@ -110,6 +110,12 @@ jobs:
       - name: Live smoke check, deployment URL + production (page, save round trip then deleted, D1 bound, /api/tts/status; #150)
         # a failure fails this job: the GitHub deployment is failed (dashboard deploy event ok=false) and the `deploy` status = failure (the watchdog opens `Deploy failed`, #815)
         if: steps.guard.outputs.current == 'true'
+        env:                                       # #4122: a failed smoke redeploys ONCE (same build step as above), then smokes again
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          KID_NAME: ${{ secrets.KID_NAME }}
+          KID_NAME_REQUIRED: '1'
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+          RECOVER_CMD: cd oren2 && bash cf/tools/deploy.sh 2>&1
         run: python3 oren2/ci/deploy_ci.py smoke "${{ steps.report.outputs.url }}" https://oren-game.pages.dev
       # #618: the fixed regression tour of the core experience on production (oren2/ci/tour.js, real browser, desktop + phone).
       # It never fails this job (the site is live already): a fail -> the `deploy-tour` status; the watchdog opens a P0 bug (+ undo when the previous tour passed).
