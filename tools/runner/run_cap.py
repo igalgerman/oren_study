@@ -13,7 +13,7 @@
 - watchdog_tick: parks a task over the cap or with no state change in stall_park_hours (6 h); repairs a park flag whose blocked label was never added (#3388).
 State per task: .runs/<n>/model_starts.json (starts.py) with the keys stage ('' | replanned | parked-final), stage_at, rounds (runs of earlier rounds), tok_since, diag.
 Run: python3 tools/runner/test_run_cap.py"""
-import json, os, time
+import json, os, re, time
 from pathlib import Path
 import starts, localcfg
 
@@ -75,7 +75,6 @@ def area_of_paths(paths):
 
 def area_of_text(text):
     """pure (#3754): area of a task that is not merged yet = by the files its issue names; '' = names none (the area level is skipped)."""
-    import re
     return area_of_paths(re.findall(r"(?<![\w/.-])((?:oren2|tools|docs)/[\w./-]*\w|[\w-]+\.(?:py|js|css|html|toml|json|md|sh))", text or ""))
 
 def _tokens_by_issue(events):
@@ -212,11 +211,16 @@ def _prompt(n, diag, why):
             f"Post `RESULT: DONE <what you did>` on #{diag}. No play data, never the kid's name.")
 
 # ---------- #3810: ONE rolling diagnosis issue per day (a task list inside), not one per task
-import re
 DIAG_PREFIX = "Diagnosis: agent-run cap "
 
 def diag_title(now):
     return DIAG_PREFIX + time.strftime("%Y-%m-%d", time.gmtime(now))
+
+def pick_diag(issues, title):
+    """pure: from a live REST issue list, the (number, body) of the issue titled `title` (pull requests skipped; an open one wins over a closed one)."""
+    hit = [i for i in issues or [] if i.get("title") == title and not i.get("pull_request")]
+    hit.sort(key=lambda i: i.get("state") != "open")
+    return (hit[0]["number"], hit[0].get("body") or "") if hit else None
 
 def diag_line(n, why, count):
     return f"- [ ] #{n}: {why} ({count} agent runs)"

@@ -5063,9 +5063,10 @@ def cap_adapters():
             try: return "blocked" in [x.get("name") for x in json.loads(out).get("labels") or []]   # True only when blocked is really on the issue now
             except (ValueError, AttributeError, TypeError): pass
         return wrote is True                                                        # #4236: the read failed: GitHub's answer to the write itself (rc 0 = it landed) decides, not a guess that it did not
-    def find_diag(title):                                                           # #3810: today's open rolling diagnosis issue -> (number, body) or None
-        rc, out = gh("issue", "list", "--state", "open", "--search", f'"{title}" in:title', "--json", "number,title,body", "--limit", "20")
-        try: return next(((i["number"], i.get("body") or "") for i in json.loads(out or "[]") if i.get("title") == title), None) if rc == 0 else None
+    def find_diag(title):                                                           # #3810: today's rolling diagnosis issue -> (number, body) or None
+        # live REST list, state=all: gh's search index lags, so a fresh issue was missed and a 2nd one opened for the same day
+        rc, out = gh("api", f"repos/{REPO}/issues?state=all&per_page=100")
+        try: return run_cap.pick_diag(json.loads(out or "[]"), title) if rc == 0 else None
         except (ValueError, KeyError, TypeError): return None
     def edit_diag(k, body): gh("issue", "edit", str(k), "--body", body)
     return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t), find_diag=find_diag, edit_diag=edit_diag)

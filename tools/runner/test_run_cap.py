@@ -237,6 +237,19 @@ import issue_rest
 check("--jq" not in R.gh.calls[-1] and issue_rest.read(["gh", "issue", "view", "620", *R.gh.calls[-1][3:]], lambda c: (0, json.dumps({"number": 620, "labels": [{"name": "blocked"}]})), "o/r") is not None,
       "#4236: the read-back is a plain --json read that REST (issue_rest) answers, no --jq")
 check(issue_rest.read(["gh", "issue", "view", "620", "--json", "labels", "--jq", "[.labels[].name] | join(\",\")"], lambda c: (0, "{}"), "o/r") is None, "#4236: (the old read-back with --jq was not REST-able)")
+# #3810 review: find_diag reads the live REST list (state=all), never the lagging search
+_calls = []
+def _lag_gh(*a, **k):
+    _calls.append(a)
+    if a[:2] == ("issue", "list"): return 0, "[]"                       # the search index has not caught up: it would find nothing
+    return 0, json.dumps([{"number": 5, "title": "x", "body": ""}, {"number": 9700, "title": run_cap.diag_title(NOW), "body": "- [ ] #1", "state": "open"}, {"number": 9701, "title": run_cap.diag_title(NOW), "body": "pr", "pull_request": {}}])
+R.gh = _lag_gh
+check(R.cap_adapters()["find_diag"](run_cap.diag_title(NOW)) == (9700, "- [ ] #1"), "#3810: find_diag finds today's issue although the search lags")
+check(all(c[0] == "api" and "state=all" in c[1] for c in _calls), f"#3810: find_diag uses the REST list with state=all, not gh --search ({_calls})")
+_f = []; starts._write(3830, {"count": 6}, RUNS)
+run_cap.on_cap(3830, "6 runs", set_labels=lambda *a, **k: None, file_issue=lambda t, b: _f.append(t) or 9999, start_planner=lambda *a: True, comment=lambda *a: None, now=NOW,
+             find_diag=R.cap_adapters()["find_diag"], edit_diag=lambda k, b: None)
+check(_f == [], "#3810: a lagging search never makes a second diagnosis issue for the day")
 R.gh = FakeGh(False)
 check(R.cap_adapters()["set_labels"](620, add=["blocked"]) is False, "#3723: real adapter returns False when blocked did not land")
 R.gh = lambda *a, **k: (1, "")
