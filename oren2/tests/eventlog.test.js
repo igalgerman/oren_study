@@ -469,8 +469,9 @@ function fakeD1() {
     ok('#1450 long session: events past 2000 are still recorded (the last one is kept)', st.n >= 2500 && st.lastEv === '#c2499', JSON.stringify(st)); }
   // #1450 a hung send times out, busy clears, the batch goes back and a later batch is still sent; the failure is counted
   { const r = await p.evaluate(async () => { const O = window.OREN, of = window.fetch; window.__logGap = 0; window.__logTimeout = 300;
-      window.fetch = (u, o) => /api\/log/.test(u) ? new Promise((_, rej) => { o.signal.addEventListener('abort', () => rej(new Error('abort'))); }) : of(u, o);
-      const f0 = O.evlog().fail; O.evFlush('tick'); const busy1 = O.evlog().busy; for (let k = 0; k < 50 && O.evlog().busy; k++) await new Promise(r => setTimeout(r, 100)); const a = O.evlog();   /* #1736 wait for the timeout to fire (under load a fixed 700 ms was too short) */
+      let aborted; const abortSeen = new Promise(r => { aborted = r; });
+      window.fetch = (u, o) => /api\/log/.test(u) ? new Promise((_, rej) => { o.signal.addEventListener('abort', () => { rej(new Error('abort')); aborted(); }); }) : of(u, o);
+      const f0 = O.evlog().fail; O.evFlush('tick'); const busy1 = O.evlog().busy; await abortSeen; for (let k = 0; k < 50 && O.evlog().busy; k++) await Promise.resolve(); const a = O.evlog();   /* #3940 wait on the abort event itself (no sleep, no poll of the clock): the rejection then settles in a few microtask turns, which are counted, not timed */
       window.fetch = of; return { f0, busy1, busy2: a.busy, f1: a.fail, buf: a.buf }; });
     ok('#1450 hung send: busy is set while it hangs, then the timeout clears it and counts a failure', r.busy1 === 1 && r.busy2 === 0 && r.f1 === r.f0 + 1 && r.buf > 0, JSON.stringify(r));
     const n0 = posts; await p.evaluate(() => { window.OREN.evFlush('tick'); }); for (let k = 0; k < 50 && posts === n0; k++) await sleep(100);
