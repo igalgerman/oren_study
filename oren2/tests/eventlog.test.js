@@ -302,6 +302,13 @@ function fakeD1() {
       DL.begin('gap-c'); DL.cur().n = 2; O.evMission('gap-c'); DL.begin('gap-d');
       const ml = O.evBuf().slice(n0).filter(e => e.k === 'mleft').map(e => [e.m, e.att]);
       const exp = [['gap-a', att('gap-a')], ['gap-b', att('gap-b')], ['gap-c', att('gap-c')]];
+      // 1b. #4245 the SAME mission id starts again before the first run's end is written: the first mleft keeps its own attempt (both orders)
+      const nS = O.evBuf().length, mis = id => O.evBuf().filter(e => e.k === 'mis' && e.m === id).map(e => e.att);
+      if (DL.cur()) DL.end('b');
+      O.evMission('gap-s'); DL.begin('gap-s'); DL.cur().n = 2; O.evMission('gap-s'); DL.begin('gap-s'); DL.cur().n = 2;
+      DL.begin('gap-t'); O.evMission('gap-t'); DL.cur().n = 2; DL.begin('gap-t'); O.evMission('gap-t'); DL.cur().n = 2; DL.begin('gap-u');
+      const sm = id => O.evBuf().slice(nS).filter(e => e.k === 'mleft' && e.m === id).map(e => e.att);
+      const same = { s: [sm('gap-s'), mis('gap-s')], t: [sm('gap-t'), mis('gap-t')], all: O.evBuf().slice(nS).filter(e => /^(mis|mleft)$/.test(e.k)).map(e => e.k + e.m + (e.att||'') + (e.why||'')) };
       if (DL.cur()) DL.end('b');
       // 2. a board game opened from the games hub starts its own mission
       T.ACT['games-hub'].run(() => {}); await sl(100); const n1 = O.evBuf().length;
@@ -318,8 +325,9 @@ function fakeD1() {
       const shown = O.evBuf().slice(n3).filter(e => e.k === 'tyinv').map(e => e.a || e.what || '');
       document.querySelector('.tinv .bigbtn.plain').click(); await sl(100);
       const all = O.evBuf().slice(n3).filter(e => e.k === 'tyinv').map(e => e.a || e.what || '');
-      return { ml, exp, hub, cm, acts, shown, all, went }; });
+      return { same, ml, exp, hub, cm, acts, shown, all, went }; });
     ok('#4064 mleft carries the attempt of the mission it ends, not the next one', JSON.stringify(r.ml) === JSON.stringify(r.exp) && r.ml.every(x => x[1]), JSON.stringify(r));
+    ok('#4245 the same mission started again keeps each attempt on its own mleft (both orders)', JSON.stringify(r.same.s[0]) === JSON.stringify(r.same.s[1]) && JSON.stringify(r.same.t[0]) === JSON.stringify(r.same.t[1]) && r.same.s[0].length === 2, JSON.stringify(r.same));
     ok('#4064 a board game opened from the games hub starts its own mission (mis, m=four)', r.hub.includes('four'), JSON.stringify(r.hub));
     ok('#4064 the coding maze writes a question, then an answer', r.cm.includes('q') && r.cm.includes('ans'), JSON.stringify(r.cm));
     ok('#4064 the daily surprise and the riddle of the day are two different taps', r.acts.length === 2 && r.acts[0] && r.acts[1] && r.acts[0] !== r.acts[1], JSON.stringify(r.acts));
