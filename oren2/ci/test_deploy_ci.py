@@ -1,5 +1,5 @@
 # Unit test for the deploy workflow helper (#192): python3 oren2/ci/test_deploy_ci.py
-import json, os, sys, tempfile, threading
+import subprocess, json, os, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deploy_ci as d
@@ -115,6 +115,19 @@ sm, rd, calls = _fake([True]); ok_, line = d.smoke_recover(["D", "P"], sm, rd)
 assert ok_ and calls == [["D", "P"]] and line == "", (calls, line)        # healthy deploy: no redeploy, no change
 sm, rd, calls = _fake([False]); ok_, line = d.smoke_recover(["D", "P"], sm, None)
 assert not ok_ and calls == [["D", "P"]], calls                           # no recovery configured: the old behaviour
+# #4122: a redeploy that times out or crashes is caught, production is rechecked, and the line says what happened
+def _boom(exc):
+    seq, calls = [False, True], []
+    def sm(urls): calls.append(list(urls)); return seq.pop(0)
+    def rd(): raise exc
+    return sm, rd, calls
+sm, rd, calls = _boom(subprocess.TimeoutExpired("x", 1)); ok_, line = d.smoke_recover(["D", "P"], sm, rd)
+assert ok_ and calls == [["D", "P"], ["P"]] and "timed out" in line and "production answers now: yes" in line, (calls, line)
+sm, rd, calls = _boom(subprocess.TimeoutExpired("x", 1)); seq2 = [False, False]; sm2 = lambda u: seq2.pop(0)
+ok_, line = d.smoke_recover(["D", "P"], sm2, rd); assert not ok_ and "timed out" in line and "production answers now: NO" in line, line
+os.environ["RECOVER_CMD"] = "sleep 5"; os.environ["RECOVER_TIMEOUT"] = "1"; H.broken = {"d1"}; open(summ, "w").close()
+assert d.main(["smoke", URL, URL]) == 1 and "TIMED OUT" in open(summ).read() and "production answers now: NO" in open(summ).read()
+os.environ.pop("RECOVER_TIMEOUT"); os.environ.pop("RECOVER_CMD"); H.broken = set()
 # main: RECOVER_CMD runs once after a failed smoke
 H.broken = {"d1"}; open(outp, "w").close(); open(summ, "w").close(); os.environ["RECOVER_CMD"] = "echo ok " + URL
 assert d.main(["smoke", URL]) == 1 and open(summ).read().count("recovery redeploy") >= 1 and "ALARM" in open(summ).read()

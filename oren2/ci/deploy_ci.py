@@ -93,16 +93,20 @@ def smoke(base, tries=SMOKE_TRIES, wait=SMOKE_WAIT, skip=(), why=None):
         res.append((name, ok))
     return res
 
+RECOVER_TIMEOUT = 900   # #4122: seconds the one recovery redeploy may take
+
 def smoke_recover(urls, check, redeploy=None):
     """#4122: -> (ok, line). check(urls) -> bool runs the smoke on the urls. When it fails and `redeploy` is given, redeploy ONCE
     (redeploy() -> the new deployment url or ""), then smoke again (the new url replaces the first one; none = production only).
     line is "" for a healthy deploy; else the truth about whether production answers now. No second redeploy, ever."""
     if check(urls): return True, ""
     if redeploy is None: return False, "production answers now: NO (smoke failed, no recovery configured)"
-    new = redeploy()
+    note = ""
+    try: new = redeploy()
+    except Exception as e: new, note = "", f" (the recovery redeploy {'timed out' if isinstance(e, subprocess.TimeoutExpired) else 'crashed: ' + type(e).__name__})"   # rechecks production below either way
     if check([new] + urls[1:] if new else urls[1:]):
-        return True, "Smoke failed, one recovery redeploy ran and the smoke passes now: recovered; production answers now: yes"
-    return False, "ALARM: smoke failed, the one recovery redeploy did not help; production answers now: NO. Check the site by hand"
+        return True, "Smoke failed, one recovery redeploy ran and the smoke passes now: recovered; production answers now: yes" + note
+    return False, "ALARM: smoke failed, the one recovery redeploy did not help; production answers now: NO. Check the site by hand" + note
 
 def plan(event, run_sha, main_sha, green_sha, attempted):
     """Pure: -> (sha to deploy or "", why). workflow_run: the commit whose tests just went green, only if it is still the newest main.
@@ -462,7 +466,9 @@ def main(argv, attempted=attempted_cache):
                 _append("GITHUB_STEP_SUMMARY", text); print(text)
             return good
         def redeploy():
-            p = subprocess.run(["bash", "-c", os.environ["RECOVER_CMD"]], capture_output=True, text=True)
+            try: p = subprocess.run(["bash", "-c", os.environ["RECOVER_CMD"]], capture_output=True, text=True, timeout=int(os.environ.get("RECOVER_TIMEOUT", RECOVER_TIMEOUT)))
+            except subprocess.TimeoutExpired:
+                text = "\n## Smoke failed: recovery redeploy TIMED OUT; production is rechecked now\n"; _append("GITHUB_STEP_SUMMARY", text); print(text); raise
             r = parse(p.stdout + p.stderr); text = f"\n## Smoke failed: recovery redeploy ran once ({'ok' if r['ok'] else 'FAILED'})\n"
             _append("GITHUB_STEP_SUMMARY", text); print(text); return r["url"] if r["ok"] else ""
         good, line = smoke_recover(argv[1:], check, redeploy if os.environ.get("RECOVER_CMD") else None)
