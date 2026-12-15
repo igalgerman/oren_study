@@ -15,6 +15,7 @@ import argparse, re, base64, hashlib, json, os, socket, ssl, struct, subprocess,
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))   # #4051: tools/projects.py
 import slack_bridge as B
 import slack_threads as T
 import tiers as TI
@@ -95,8 +96,8 @@ class WS:
 def bridge_p0_open():
     """#1971 True when an open P0 issue names the Slack bridge (gh; any failure = False, the alarm stays as it was)."""
     try:
-        r = subprocess.run(["gh", "issue", "list", "--state", "open", "--label", "P0", "--limit", "100", "--json", "title,body"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=__import__("runner").no_window())   # #1861: no console window
-        return r.returncode == 0 and any(re.search(r"slack.?bridge|\bbridge\b", (i.get("title") or "") + " " + (i.get("body") or ""), re.I) for i in json.loads(r.stdout))
+        r = subprocess.run(["gh", "issue", "list", "-R", __import__("projects").repo_for("infra", __import__("projects").load()), "--state", "open", "--label", "P0", "--limit", "100", "--json", "title,body"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=__import__("runner").no_window())   # #1861: no console window
+        return r.returncode == 0 and any(re.search(r"slack.?bridge", (i.get("title") or "") + " " + (i.get("body") or ""), re.I) for i in json.loads(r.stdout))
     except Exception: return False
 
 def api(method, token, **params):
