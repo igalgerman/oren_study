@@ -33,7 +33,7 @@ def plain(t, n=MAX):
 
 MERGE_WHY_RE = re.compile(r"(?:בדיקה עצמאית|סקירת הקוד): (.*?)\. בדיקות אוטומטיות: (.*?)\.", re.S)      # #3500: the old cards say 'בדיקה עצמאית' 
 MERGE_YOU_RE = re.compile(r"אצלך כי: (.*?)\. 1\)", re.S)
-MERGE_YOU_DEFAULT = "קובץ של מנגנון המיזוג או תהליכי העבודה"      # the same plain sentence as merge_ok.card_reason when its rule is unreadable
+MERGE_YOU_DEFAULT = "קובץ של מנגנון המיזוג או תהליכי העבודה"      # the same plain sentence as merge_ok.card_info when its rule is unreadable
 
 def verdict_he(v):
     """Pure: the reviewer's verdict word in Hebrew (PASS = עברה, PASS-NOTES = עברה עם הערות); any other text stays as written."""
