@@ -836,7 +836,9 @@ const GN={
     else{a=rand(max>100?100:10,max-1);do{b=rand(max>100?100:10,max-1);}while(b===a);}
     return cmpCard(a,b,max);},
   /* #4065: the opener of the learn level only (unit.first): one very easy pair, whole tens far apart, drawn as blocks */
-  cmpFirst:()=>{const hi=rand(5,9)*10,lo=rand(1,3)*10,sw=mm(.5);return cmpCard(sw?lo:hi,sw?hi:lo,100,true);},
+  cmpFirst:(h,l,sw)=>{const hi=h||rand(5,9)*10,lo=l||rand(1,3)*10;if(sw==null)sw=mm(.5);return cmpCard(sw?lo:hi,sw?hi:lo,100,true);},
+  /* #4252: all 30 openers (5 big x 3 small x 2 sides), so the pregen list never depends on random draws */
+  cmpFirstAll:()=>{const r=[];for(let h=5;h<=9;h++)for(let l=1;l<=3;l++)for(const sw of [0,1])r.push(GN.cmpFirst(h*10,l*10,sw));return r;},
   seq:hard=>()=>{let step,start,len=5;
     if(!hard){step=pick([2,5,10]);start=step*rand(1,8);}
     else{step=pick([3,4,-2,-5,-10,100,-3]);if(step===100)start=100*rand(1,5);else if(step<0)start=Math.abs(step)*rand(6,15);else start=step*rand(1,10)+(mm(.4)?rand(1,2):0);}
@@ -1037,7 +1039,7 @@ const WORLDS=[
   {id:'num-pv3',lbl:'538',name:'מֵאוֹת, עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'בַּמִּסְפָּר ‎538 יֵשׁ 5 מֵאוֹת, 3 עֲשָׂרוֹת וּ-8 אֲחָדוֹת.',gen:GN.pv3},
   {id:'num-exp',lbl:'500+30+8',name:'פֵּרוּק מִסְפָּרִים',lesson:'מְפָרְקִים מִסְפָּר לְפִי הַסְּפָרוֹת: ‎538 = 500 + 30 + 8.',gen:GN.exp},
   {id:'num-eo',lbl:'2 4 6',name:'זוּגִי וְאִי-זוּגִי',lesson:'זוּגִי = אֶפְשָׁר לְסַדֵּר בְּזוּגוֹת בְּלִי שְׁאֵרִית. מִסְפָּר שֶׁנִּגְמָר בְּ-0, 2, 4, 6, 8 הוּא זוּגִי.',gen:GN.eo},
-  {id:'num-cmp1',lbl:'47 > 38',name:'מַשְׁוִים עַד 100',lesson:'מַשְׁוִים קֹדֶם אֶת הָעֲשָׂרוֹת. אִם הֵן שָׁווֹת, מַשְׁוִים אֶת הָאֲחָדוֹת. הַפֶּה שֶׁל הַסִּימָן פָּתוּחַ לַגָּדוֹל.',gen:GN.cmp(100),first:GN.cmpFirst},
+  {id:'num-cmp1',lbl:'47 > 38',name:'מַשְׁוִים עַד 100',lesson:'מַשְׁוִים קֹדֶם אֶת הָעֲשָׂרוֹת. אִם הֵן שָׁווֹת, מַשְׁוִים אֶת הָאֲחָדוֹת. הַפֶּה שֶׁל הַסִּימָן פָּתוּחַ לַגָּדוֹל.',gen:GN.cmp(100),first:GN.cmpFirst,firstAll:GN.cmpFirstAll},
   {id:'num-cmp2',lbl:'347 < 374',name:'מַשְׁוִים עַד 1000',lesson:'קֹדֶם מֵאוֹת, אַחַר כָּךְ עֲשָׂרוֹת, וּבַסּוֹף אֲחָדוֹת.',gen:GN.cmp(1000)},
   {id:'num-seq1',lbl:'5,10,?',name:'סְדָרוֹת',lesson:'בְּסִדְרָה כָּל פַּעַם מוֹסִיפִים אוֹתוֹ מִסְפָּר. מוֹצְאִים אֶת הַקְּפִיצָה!',gen:GN.seq(false)},
   {id:'num-seq2',lbl:'90,80,?',name:'סְדָרוֹת מְאַתְגְּרוֹת',lesson:'יֵשׁ סְדָרוֹת שֶׁעוֹלוֹת וְיֵשׁ סְדָרוֹת שֶׁיּוֹרְדוֹת. בּוֹדְקִים: כַּמָּה בְּכָל קְפִיצָה?',gen:GN.seq(true)},
@@ -2537,7 +2539,7 @@ function mathSpeechList(){const S=new Set();for(const u of ALLU){if(u.boss)conti
     /* a unit is done after 3000 draws in a row with no new sentence (300 missed the last one ~1 time in 8, #414 CI); big units stop early */
     while(miss<3000&&t<60000&&s.size<=150){t++;let x;try{x=qSpeech(u.gen(t%10));}catch(e){break;}if(s.has(x))miss++;else{s.add(x);miss=0;}}
     if(miss>=3000&&s.size<=150)s.forEach(x=>S.add(x));
-    if(u.first)for(let k=0;k<200;k++)S.add(qSpeech(u.first()));}   /* #4065: the opener sentences are always in the list */
+    if(u.firstAll)u.firstAll().forEach(q=>S.add(qSpeech(q)));else if(u.first)for(let k=0;k<200;k++)S.add(qSpeech(u.first()));}   /* #4065 + #4252: the opener sentences are always in the list (enumerated when the unit can) */
   return [...S];}
 function bubbleOpts(q){const a=q.ans;const c=new Set([a]);const cand=[a+1,a-1,a+2,a-2,a+10,a-10];if(q.k==='bin'&&q.op==='×'&&q.miss==='res'){cand.unshift(q.l*(q.r+1),q.l*(q.r-1),(q.l+1)*q.r);}
   if(a>=10){const s=String(a);if(s.length===2&&s[0]!==s[1])cand.unshift(+(s[1]+s[0]));}
