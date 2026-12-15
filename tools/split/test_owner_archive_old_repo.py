@@ -42,21 +42,17 @@ for flag in ("--check",):
     assert "actions/permissions" in txt and "archived=true" in txt and "private" not in txt.split("UNDO")[0].replace("--private", ""), txt
 # step 1: backup first, Actions off BEFORE archive, never private
 rc, ran, txt = run(["--old", OLD, "--new", NEW])
-assert rc == 0 and len(list(A.BACKUP_DIR.iterdir())) == 1 and len(ran) == 4, (txt, ran)
-assert "actions/permissions" in ran[0] and "enabled=false" in ran[0] and "archived=true" in ran[3] and not any("private" in c for c in ran), ran
+assert rc == 0 and len(list(A.BACKUP_DIR.iterdir())) == 1 and len(ran) == 2, (txt, ran)
+assert "actions/permissions" in ran[0] and "enabled=false" in ran[0] and "archived=true" in ran[1] and not any("private" in c for c in ran), ran
 b = json.loads(next(A.BACKUP_DIR.iterdir()).read_text()); assert b["found"]["archived"] is False, b
 assert "UNDO" in txt and ("unarchive" in txt.lower() or "archived=false" in txt), txt
-# #3366: the freeze deletes the deploy secrets that exist (after Actions off, before archive); backup note = names + date, no values; undo names 796a
-assert len(ran) == 4 and "DELETE" in ran[1] and ran[1].endswith("secrets/CLOUDFLARE_API_TOKEN") and ran[2].endswith("secrets/KID_NAME") and "archived=true" in ran[3], ran
-assert not any("MERGE_APP_KEY" in c for c in ran)
-assert b["secrets_deleted"] == ["CLOUDFLARE_API_TOKEN", "KID_NAME"] and b["date"] and "MERGE_APP_KEY" not in json.dumps(b), b
-assert "796a" in txt and "CLOUDFLARE_API_TOKEN" in txt.split("UNDO secrets")[1], txt
-rc, ran, txt = run(["--old", OLD, "--new", NEW, "--check"])        # --check lists what it would delete, changes nothing
-assert rc == 0 and not ran and "would delete" in txt and "CLOUDFLARE_API_TOKEN, KID_NAME" in txt and "MERGE_APP_KEY" not in txt, txt
-st = state(); st[f"repos/{OLD}/actions/secrets?per_page=100"] = {"secrets": []}      # none to delete: the old 2-step freeze
-rc, ran, txt = run(["--old", OLD, "--new", NEW], st=st); assert rc == 0 and len(ran) == 2 and "none" in txt, (ran, txt)
-st = state(); del st[f"repos/{OLD}/actions/secrets?per_page=100"]                   # unreadable list: refuse, nothing changes
-rc, ran, txt = run(["--old", OLD, "--new", NEW], st=st); assert rc == 2 and not ran and "secrets" in txt, txt
+# #3366 (PR 3660 fix): the freeze deletes NO secret, even when CLOUDFLARE_API_TOKEN / KID_NAME exist; exactly 2 commands: Actions off, archive
+assert len(ran) == 2 and "enabled=false" in ran[0] and "archived=true" in ran[1] and not any("DELETE" in c or "secrets" in c for c in ran), ran
+assert "secrets_deleted" not in b and "CLOUDFLARE_API_TOKEN" not in json.dumps(b) and "KID_NAME" not in json.dumps(b), b
+assert "delete" not in txt.lower().replace("deletes no secret", "") and "796a" not in txt, txt
+rc, ran, txt = run(["--old", OLD, "--new", NEW, "--check"])        # --check changes nothing and plans no secret deletion
+assert rc == 0 and not ran and "secrets" not in txt and "DELETE" not in txt, txt
+assert not hasattr(A, "SECRETS_TO_DROP") and not hasattr(A, "drop_names")
 # step 2 on a frozen repo: private
 frozen = state(archived=True, actions=False)
 rc, ran, txt = run(["--old", OLD, "--new", NEW, "--private"], st=frozen)
@@ -81,6 +77,6 @@ rc, ran, txt = run(["--old", OLD, "--verify"], st=st); assert rc == 1 and "runs"
 # the way back is in the header, unknown flag = exit 2
 head = Path(A.__file__).read_text(encoding="utf-8").split('"""')[1]
 assert "WAY BACK" in head and "unarchive" in head.lower() and "public" in head, head
-for bad in ("--force", "--dry-run"):
+for bad in ("--force", "--dry-run", "--chec", "--priv"):    # an abbreviation of a real flag is an unknown flag too (allow_abbrev=False)
     r = subprocess.run([sys.executable, A.__file__, "--old", OLD, "--new", NEW, bad], capture_output=True, text=True); assert r.returncode == 2, (bad, r)
 print("ok #1637 archive old repo")
