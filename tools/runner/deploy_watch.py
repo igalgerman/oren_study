@@ -40,7 +40,7 @@ def files_changed(repo, sha):
     try: return json.loads(p.stdout) if p.returncode == 0 else None
     except ValueError: return None
 
-def fail_body(sha, url): return f"Deploy of {sha} failed (deploy or live smoke check). Nothing new went live. Log: {url}"
+def fail_body(sha, url): return f"Deploy of {sha} failed (deploy or live smoke check; the job already tried one recovery redeploy, see the log for whether production answers now). Log: {url}"
 
 def decide(deploys, seen, open_issues):
     """Pure. deploys = {repo: [{oid, title, ctx}] newest first}; seen = set of handled keys. -> (actions, keys to keep).

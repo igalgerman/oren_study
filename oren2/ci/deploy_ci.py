@@ -93,6 +93,17 @@ def smoke(base, tries=SMOKE_TRIES, wait=SMOKE_WAIT, skip=(), why=None):
         res.append((name, ok))
     return res
 
+def smoke_recover(urls, check, redeploy=None):
+    """#4122: -> (ok, line). check(urls) -> bool runs the smoke on the urls. When it fails and `redeploy` is given, redeploy ONCE
+    (redeploy() -> the new deployment url or ""), then smoke again (the new url replaces the first one; none = production only).
+    line is "" for a healthy deploy; else the truth about whether production answers now. No second redeploy, ever."""
+    if check(urls): return True, ""
+    if redeploy is None: return False, "production answers now: NO (smoke failed, no recovery configured)"
+    new = redeploy()
+    if check([new] + urls[1:] if new else urls[1:]):
+        return True, "Smoke failed, one recovery redeploy ran and the smoke passes now: recovered; production answers now: yes"
+    return False, "ALARM: smoke failed, the one recovery redeploy did not help; production answers now: NO. Check the site by hand"
+
 def plan(event, run_sha, main_sha, green_sha, attempted):
     """Pure: -> (sha to deploy or "", why). workflow_run: the commit whose tests just went green, only if it is still the newest main.
     schedule (every 15 min): the newest green main, so a skipped/cancelled run never leaves merged work off the site.
@@ -443,11 +454,19 @@ def main(argv, attempted=attempted_cache):
         _append("GITHUB_OUTPUT", f"ok={str(r['ok']).lower()}\nurl={r['url']}\nd1={'yes' if r['d1'] else 'no'}\n")
         print(summary(r)); return 0 if r["ok"] else 1
     if len(argv) >= 2 and argv[0] == "smoke":
-        good = True
-        for url in argv[1:]:
-            why = {}; res = smoke(url, tries=int(os.environ.get("SMOKE_TRIES", SMOKE_TRIES)), why=why); good = good and all(ok for _, ok in res)
-            text = f"\n## Live smoke check: {url}\n\n" + "".join(f"- {'ok' if ok else 'FAILED'}: {n}" + ("" if ok else f" (last try: {why.get(n, '?')})") + "\n" for n, ok in res)
-            _append("GITHUB_STEP_SUMMARY", text); print(text)
+        def check(urls):
+            good = True
+            for url in urls:
+                why = {}; res = smoke(url, tries=int(os.environ.get("SMOKE_TRIES", SMOKE_TRIES)), why=why); good = good and all(ok for _, ok in res)
+                text = f"\n## Live smoke check: {url}\n\n" + "".join(f"- {'ok' if ok else 'FAILED'}: {n}" + ("" if ok else f" (last try: {why.get(n, '?')})") + "\n" for n, ok in res)
+                _append("GITHUB_STEP_SUMMARY", text); print(text)
+            return good
+        def redeploy():
+            p = subprocess.run(["bash", "-c", os.environ["RECOVER_CMD"]], capture_output=True, text=True)
+            r = parse(p.stdout + p.stderr); text = f"\n## Smoke failed: recovery redeploy ran once ({'ok' if r['ok'] else 'FAILED'})\n"
+            _append("GITHUB_STEP_SUMMARY", text); print(text); return r["url"] if r["ok"] else ""
+        good, line = smoke_recover(argv[1:], check, redeploy if os.environ.get("RECOVER_CMD") else None)
+        if line: _append("GITHUB_STEP_SUMMARY", "\n" + line + "\n"); print(line)
         _append("GITHUB_OUTPUT", f"smoke={str(good).lower()}\n")
         return 0 if good else 1
     if len(argv) == 2 and argv[0] == "tour":

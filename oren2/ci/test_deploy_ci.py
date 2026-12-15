@@ -99,8 +99,30 @@ H.broken = {"d1"}; open(outp, "w").close()
 assert d.main(["smoke", URL]) == 1 and "smoke=false" in open(outp).read() and "FAILED: D1 bound (last try:" in open(summ).read()
 assert "secret" not in open(summ).read()
 H.broken = set()
+# #4122: smoke fails -> ONE redeploy -> smoke again. Recovery passes: ok + says so. Recovery also fails: one loud alarm, exit 1, truthful line.
+def _fake(results, new="https://new.pages.dev"):
+    seq, calls = list(results), []
+    def sm(urls): calls.append(list(urls)); return seq.pop(0)
+    def rd(): calls.append("redeploy"); return new
+    return sm, rd, calls
+sm, rd, calls = _fake([False, True]); ok_, line = d.smoke_recover(["D", "P"], sm, rd)
+assert ok_ and calls == [["D", "P"], "redeploy", ["https://new.pages.dev", "P"]] and "recovered" in line and "production answers now: yes" in line, (calls, line)
+sm, rd, calls = _fake([False, False]); ok_, line = d.smoke_recover(["D", "P"], sm, rd)
+assert not ok_ and calls.count("redeploy") == 1 and "production answers now: NO" in line and "ALARM" in line, (calls, line)
+sm, rd, calls = _fake([False, True], new=""); ok_, line = d.smoke_recover(["D", "P"], sm, rd)
+assert ok_ and calls[2] == ["P"], calls                                   # redeploy gave no url: only production is re-checked
+sm, rd, calls = _fake([True]); ok_, line = d.smoke_recover(["D", "P"], sm, rd)
+assert ok_ and calls == [["D", "P"]] and line == "", (calls, line)        # healthy deploy: no redeploy, no change
+sm, rd, calls = _fake([False]); ok_, line = d.smoke_recover(["D", "P"], sm, None)
+assert not ok_ and calls == [["D", "P"]], calls                           # no recovery configured: the old behaviour
+# main: RECOVER_CMD runs once after a failed smoke
+H.broken = {"d1"}; open(outp, "w").close(); open(summ, "w").close(); os.environ["RECOVER_CMD"] = "echo ok " + URL
+assert d.main(["smoke", URL]) == 1 and open(summ).read().count("recovery redeploy") >= 1 and "ALARM" in open(summ).read()
+os.environ.pop("RECOVER_CMD"); H.broken = set()
+print("ok smoke recovery (#4122)")
 wf = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows", "deploy.yml"), encoding="utf-8").read()
 assert "deploy_ci.py smoke \"${{ steps.report.outputs.url }}\" https://oren-game.pages.dev" in wf, "smoke must check the deployment URL and production"
+assert "RECOVER_CMD" in wf.split("Live smoke check")[1].split("# #618")[0], "the smoke step must carry the one-redeploy recovery (#4122)"
 # #815: the workflow writes no issue: no issues: write, no gh issue, no tools/runner checkout; the result goes out as commit statuses
 assert "issues: write" not in wf and "gh issue" not in wf and "tools/runner" not in wf and "tour-issue" not in wf, "deploy.yml must not write issues (#815)"
 dj = wf.split("\n  deploy:")[1].split("\n  preview-main:")[0]

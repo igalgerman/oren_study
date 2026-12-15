@@ -24,7 +24,7 @@ assert run({"o/g": [commit("a" * 40, "FAILURE")]}) == [] and ST.exists()
 # a failed run -> one issue (P0, same text as the old workflow); the same run again -> none
 calls = run({"o/g": [commit("b" * 40, "FAILURE"), commit("a" * 40, "FAILURE")]})
 assert len(calls) == 1 and calls[0][:4] == ["issue", "create", "--title", "Deploy failed"] and "--label" in calls[0] and "P0" in calls[0], calls
-assert ("Deploy of " + "b" * 40 + " failed (deploy or live smoke check). Nothing new went live. Log: https://run/" + "b" * 40) in calls[0]
+assert ("Deploy of " + "b" * 40 + " failed (deploy or live smoke check; the job already tried one recovery redeploy, see the log for whether production answers now). Log: https://run/" + "b" * 40) in calls[0]
 assert run({"o/g": [commit("b" * 40, "FAILURE"), commit("a" * 40, "FAILURE")]}) == []
 # another failure while the issue is open -> a comment on it, never a second issue
 DF = [{"number": 77, "title": "Deploy failed"}]
