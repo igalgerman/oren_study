@@ -29,7 +29,7 @@ assert run({"o/g": [commit("b" * 40, "FAILURE"), commit("a" * 40, "FAILURE")]}) 
 # another failure while the issue is open -> a comment on it, never a second issue
 DF = [{"number": 77, "title": "Deploy failed"}]
 calls = run({"o/g": [commit("c" * 40, "FAILURE"), commit("b" * 40, "FAILURE")]}, DF)
-assert "recovery redeploy ran" not in W.fail_body("c" * 40, "u") and "says whether" in W.fail_body("c" * 40, "u")
+assert "already tried" not in W.fail_body("c" * 40, "u") and "says whether" in W.fail_body("c" * 40, "u")
 assert calls == [["issue", "comment", "77", "--body", W.fail_body("c" * 40, "https://run/" + "c" * 40)]], calls
 # a green run -> the open issue gets its 'fixed' comment (and is closed); once
 calls = run({"o/g": [commit("d" * 40, "SUCCESS"), commit("c" * 40, "FAILURE")]}, DF)
