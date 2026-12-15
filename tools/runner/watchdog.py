@@ -2464,6 +2464,7 @@ def findwork_tick():
     try: alarms = json.loads((R.RUNS / "usage_alarms.json").read_text(encoding="utf-8")).get("active") or []
     except (OSError, ValueError): alarms = []
     def file_issue(title, body):
+        R.gh("label", "create", "groom", "--color", "C5DEF5", "--description", "groom creator kind (#4314)", "--force")   # a missing label fails the filing
         return R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
                       "--label", "P2", "--label", "ready-for-agent", "--label", "groom"], timeout=120)   # #4314: kind label for the creator score
     def start_credit_job():

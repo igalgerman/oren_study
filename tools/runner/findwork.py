@@ -30,8 +30,8 @@ def groom_skip(runs, now):
     return isinstance(d, dict) and bool(d.get("nothing")) and 0 <= now - float(d.get("at", 0)) < GROOM_QUIET_S
 
 def groom_close_ok(comments):
-    """#4314: pure. A groom issue may close only when one comment lists the issue numbers made ready (a `#123` in a comment). The still-check of the runner refuses the close without it."""
-    return any(re.search(r"(?<![\w/&])#\d+\b", str(c or "")) for c in comments or [])
+    """#4314: pure. A groom issue may close only when a comment has a line that names `ready` and lists issue numbers (`#123`); the runner's still-check refuses the close without it."""
+    return any(re.search(r"(?i)ready", ln) and re.search(r"(?<![\w/&])#\d+\b", ln) for c in comments or [] for ln in str(c or "").splitlines())
 
 def decide(alarms, live, credit, groom_open=False, owner_held=0):
     """pure: -> {'groom': bool, 'credit': bool, 'why': [...]} or None when there is nothing to find. live = (ready, busy, lanes) or None; credit = credit_pace.compute()."""

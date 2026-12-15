@@ -17,7 +17,7 @@ class GH:
         self.calls.append(list(a)); return (0, "https://github.com/o/i/issues/77\n") if a[:2] == ("issue", "create") else (0, "")
 GAMEF = ["oren2/talents.js"]
 def run(deploys, open_issues=(), files=GAMEF):
-    g = GH(); W.tick({"deploys": deploys, "open": list(open_issues)}, gh=g, log=lambda *_: None, path=ST, files_of=lambda r, s: files); return g.calls
+    g = GH(); W.tick({"deploys": deploys, "open": list(open_issues)}, gh=g, log=lambda *_: None, path=ST, files_of=lambda r, s: files); return [c for c in g.calls if c[0] != "label"]
 
 # the first run only records what is already there: no old issues
 assert run({"o/g": [commit("a" * 40, "FAILURE")]}) == [] and ST.exists()
@@ -84,14 +84,16 @@ J_FLAKE = [{"name": "deploy", "conclusion": "failure", "steps": [{"name": "npm c
 J_REAL = [{"name": "deploy", "conclusion": "failure", "steps": [{"name": "Live smoke check", "conclusion": "failure"}]}]
 assert W.classify_run(J_CANCEL)[0] == "ignore" and W.classify_run(J_FLAKE)[0] == "flake" and W.classify_run(J_REAL)[0] == "real" and W.classify_run(None)[0] == "real"
 assert W.classify_run([{"name": "deploy", "conclusion": "cancelled", "steps": []}], "cancelled")[0] == "ignore"   # superseded by a newer push
-def runj(jobs, deploys, seen_state=None, open_issues=()):
+def runj(jobs, deploys, concl="failure", open_issues=()):
     g = GH(); reruns = []
-    W.tick({"deploys": deploys, "open": list(open_issues)}, gh=g, log=lambda *_: None, path=ST, files_of=lambda r, s: GAMEF, jobs_of=lambda repo, url: (jobs, ""), rerun=lambda repo, url: reruns.append(url)); return g.calls, reruns
+    W.tick({"deploys": deploys, "open": list(open_issues)}, gh=g, log=lambda *_: None, path=ST, files_of=lambda r, s: GAMEF, jobs_of=lambda repo, url: (jobs, concl), rerun=lambda repo, url: reruns.append(url)); return g.calls, reruns
 runj(J_REAL, {"o/g": [commit("0" * 40, "SUCCESS")]})                                  # record state
 calls, rr = runj(J_CANCEL, {"o/g": [commit("1" * 40, "FAILURE"), commit("0" * 40, "SUCCESS")]})   # the 14 Dec case
 assert calls == [] and rr == [], (calls, rr)
 D = {"o/g": [commit("2" * 40, "FAILURE"), commit("0" * 40, "SUCCESS")]}
 calls, rr = runj(J_FLAKE, D); assert calls == [] and rr == ["https://run/" + "2" * 40], (calls, rr)   # flake: one re-run, no issue yet
-calls, rr = runj(J_FLAKE, D); assert len(calls) == 1 and calls[0][:2] == ["issue", "create"] and rr == [], (calls, rr)   # failed again: now it is real
-calls, rr = runj(J_REAL, {"o/g": [commit("3" * 40, "FAILURE"), commit("2" * 40, "FAILURE")]}); assert len(calls) == 1 and "alarm" in calls[0], calls   # alarm kind label
+calls, rr = runj(J_FLAKE, D, "running"); assert calls == [] and rr == [], (calls, rr)     # the re-run is still running: wait (third tick)
+calls, rr = runj(J_FLAKE, D, "running"); assert calls == [] and rr == [], (calls, rr)     # and again
+calls, rr = runj(J_FLAKE, D); assert [c[:2] for c in calls] == [["label", "create"], ["issue", "create"]] and rr == [], (calls, rr)   # re-run concluded failed: now real; the alarm label is made first
+calls, rr = runj(J_REAL, {"o/g": [commit("3" * 40, "FAILURE"), commit("2" * 40, "FAILURE")]}); assert calls[0][:3] == ["label", "create", "alarm"] and "alarm" in calls[1], calls   # alarm kind label, created first
 print("PASS test_deploy_watch")
