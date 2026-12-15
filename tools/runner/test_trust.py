@@ -87,6 +87,10 @@ assert r.answer_after_question([c("QUESTION: x", OWN, "2026-11-28T10:00:00Z"), c
 old_q = {**q, "createdAt": EARLY}
 assert OQ.open_questions([c(old_q["body"], BOT, EARLY), c(f"ANSWERED owner-q:{KEY}", OWN, EARLY)]) == []
 assert len(OQ.open_questions([c(old_q["body"], BOT, EARLY), c(f"ANSWERED owner-q:{KEY}", OWN, LATE)])) == 1
+# #3678: the stray 'ANSWERED owner-q:<key> yes' comment (owner login, after trust_since, the owner_q marker, as seen on issue 900) is no answer
+stray = c(f"ANSWERED owner-q:{KEY} yes\n" + OQ.MARK, OWN, "2026-12-12T07:32:00Z")
+assert not T.answer_ok(stray) and OQ.answered_keys([stray]) == set() and len(OQ.open_questions([c(q["body"], BOT), stray])) == 1, "#3678: answered_keys stays empty, the question stays open"
+assert OQ.gate(64, [stray], [q]) == [] and OQ.gate(900, [stray], [q]) == [], "#3678: the owner_q gate stays closed"
 # new_answers: only the owner's own replies, never a stranger's
 assert OQ.new_answers([c("hello", EVIL), c("hi", OWN)], 0) == [c("hi", OWN)]
 

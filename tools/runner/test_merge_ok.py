@@ -33,6 +33,8 @@ assert not op([rec(k1, M.LATER)], [q1])                      # 'לא עכשיו'
 assert not op([rec(k1, M.OK)], [q1, q2], H2)                 # head moved: the answer was for H1 -> closed for H2
 assert op([rec(k1, M.OK), rec(k2, M.OK)], [q1, q2], H2)      # a new tap for the new head opens it again
 assert not op([rec(k1, M.OK)], [])                           # no question for the head
+stray = {"body": f"ANSWERED owner-q:{k1} yes\n" + OQ.MARK, "author": {"login": "igalgerman"}, "createdAt": "2026-12-12T07:32:00Z"}   # #3678: the stray body from the owner login
+assert not op([stray], [q1]) and OQ.answered_keys([stray]) == set(), "#3678: a stray ANSWERED comment never opens the merge gate"
 # #1299: owner_q.gate reads an inspector-chat answer back with a suffix; a chat OK equals OK, the 'not now' chat answer and a typed look-alike do not
 chat = lambda a: (lambda n, ics, qcs: [a])
 assert M.gate_open(7, H1, [5], {5: []}, [q1], chat(M.OK + " (inspector chat)")) and M.gate_open(7, H1, [5], {5: []}, [q1], chat(M.OK))

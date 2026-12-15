@@ -3739,6 +3739,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
         def one(cmd_):
             if step_cancelled(): return CANCELLED                    # #3669: a paged read or a retry inside one call stops too
             if (blocked := real_gh_blocked(cmd_, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
+            if is_gh: testguard.gh_write(cmd_, env_)                    # #3678: also a test that does not set OREN_TEST (its name test_*.py is enough)
             argv = [test_gh_path(cmd_, env_), *cmd_[1:]] if _test_gh_guarded(cmd_) else cmd_   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
             try:
                 p = subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
