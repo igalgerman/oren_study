@@ -120,7 +120,7 @@ export default class FactoryBoard extends View {
     let L;
     try { L = layout(this.board, Date.now() / 1000, this.uiNow()); }
     catch (e) {   // #4055: a board the layout cannot read must say so, never leave the panel black
-      L = { header: { title: "המפעל" }, sections: [], view: "error", headline: { text: "הלוח לא יכול להיצייר", tone: "bad" }, footer: { text: String((e && e.message) || e), tone: "mute" }, dialog: null, panel: null };
+      L = { header: { title: "המפעל" }, sections: [], view: "error", headline: { text: "אי אפשר לצייר את הלוח", tone: "bad" }, footer: { text: String((e && e.message) || e), tone: "mute" }, dialog: null, panel: null };
     }
     this.cache = { board: this.board, state: this.state, L };
     return L;
