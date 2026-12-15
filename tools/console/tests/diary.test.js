@@ -47,12 +47,13 @@ function fakeD1() {
     ok('append only: the table refuses UPDATE and a DELETE of a row younger than 14 days (triggers)', upd === 'no' && del === 'no' && count() === 205); }
   clear();
   // retention: 14 days, dropped by the daily purge (the PC sends purge:true once a day)
-  { await post({ events: [ev({ t: NOW - 15 * 86400 }), ev({ t: NOW - 20 * 86400 }), ev({ t: NOW - 13 * 86400 }), ev({ t: NOW - 60 })] });
+  { await post({ events: [ev({ t: NOW - 15 * 86400 }), ev({ t: NOW - 20 * 86400 }), ev({ t: NOW - 13 * 86400 }), ev({ t: NOW - 60 }), ev({ t: NOW - 14 * 86400 - 1800 })] });
     D1.db.exec('DROP TRIGGER events_keep_14d');      // the rows are old on purpose: the trigger is checked next, with the real one
     D1.db.exec("CREATE TRIGGER events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;");
-    ok('retention: without purge nothing is dropped', count() === 4);
+    ok('retention: without purge nothing is dropped', count() === 5);
     const pr = await (await post({ events: [], purge: true })).json();
-    ok('retention: purge:true drops the rows older than 14 days and keeps the rest', pr.ok === true && pr.purged === 2 && count() === 2 && D1.db.prepare('SELECT MIN(ts) m FROM events').get().m > NOW - 14 * 86400, JSON.stringify(pr));
+    ok('retention: purge:true drops the rows older than 14 days (+1 h) and keeps the rest', pr.ok === true && pr.purged === 2 && count() === 3 && D1.db.prepare('SELECT MIN(ts) m FROM events').get().m < NOW - 14 * 86400, JSON.stringify(pr));
+    ok('retention: the purge keeps a 1 h margin (a row 30 min past 14 days is left for the next purge, the table never meets a clock a little apart)', D1.db.prepare('SELECT COUNT(*) n FROM events WHERE ts<?').get(NOW - 14 * 86400).n === 1);
     ok('retention: purge needs the push key too', (await post({ events: [], purge: true }, 'jr')).status === 403); }
   clear();
   // ---------- one plain sentence per event (the #3408 sentence builder), the chip kind ----------
@@ -130,6 +131,13 @@ function fakeD1() {
   clear();
   { const n = 4242; await post({ events: [ev({ e: 'work_started', k: n, ti: 'Fix the map' }), ev({ e: 'review_done', k: n }), ev({ e: 'work_merged', k: n, ti: 'Fix the map' }), ev({ e: 'work_started', k: 99 })] });
     const r = (await rd('q=' + n)).events; ok('search: a merged issue number finds its start, review and merge events (and no other issue)', r.length === 3 && ['work_started', 'review_done', 'work_merged'].every(e => r.some(x => x.e === e)) && r.every(x => x.i === n)); }
+  // the chip (kind) and project filters read through their own (column, ts) index (the budget counts on it); migration, CON_SQL and the query plan say the same
+  { const mig = fs.readFileSync(path.join(L.CON, 'migrations', '0015_events.sql'), 'utf8'), part = fs.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8');
+    const has = (t, n, c) => t.includes('CREATE INDEX IF NOT EXISTS ' + n + ' ON events(' + c + ');');
+    ok('indexes: events(kind,ts) and events(project,ts) are in the migration and in CON_SQL', has(mig, 'events_kind_ts', 'kind,ts') && has(mig, 'events_project_ts', 'project,ts') && has(part, 'events_kind_ts', 'kind,ts') && has(part, 'events_project_ts', 'project,ts'));
+    const plan = q => D1.db.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
+    const pk = plan("SELECT id FROM events WHERE kind='merge' ORDER BY ts DESC,id DESC LIMIT 101"), pp = plan("SELECT id FROM events WHERE project='game' AND ts>=1 ORDER BY ts DESC,id DESC LIMIT 101");
+    ok('indexes: a chip filter and a project filter are answered from their index, not a scan of the table', /events_kind_ts/.test(pk) && /events_project_ts/.test(pp), pk + ' / ' + pp); }
   // the D1 budget: constants in the worker are the ones d1_budget.json states
   { const part = fs.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), bud = JSON.parse(fs.readFileSync(path.join(L.CON, '..', 'runner', 'd1_budget.json'), 'utf8')).events || {};
     const c = n => Number(new RegExp(n + '=(\\d+)').exec(part)[1]);
@@ -197,6 +205,32 @@ function fakeD1() {
     // a failed read says so
     await pg.route('**/api/console/events*', r => r.fulfill({ status: 500, body: '{}' })); await pg.evaluate(() => go('diary')); await pg.waitForSelector('#derr');
     ok('diary: a failed read says so (not an empty list)', /לא הצלחתי לקרוא את היומן/.test(await pg.locator('#derr').innerText()));
+    // the diary search keeps to the server's 60 characters
+    ok('diary: the search box stops at 60 characters (the read API refuses a longer search)', await pg.locator('#dq').getAttribute('maxlength') === '60');
+    // an event with no task: "משימה: לא ידועה" (feminine, like משימה) in the diary AND in the journal row
+    { const page = fs.readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');
+      ok('wording: both detail lines (journal row, diary row) say "משימה: לא ידועה", never the masculine form', (page.match(/'משימה: לא ידועה'\)/g) || []).length === 2 && !/משימה: לא ידוע'/.test(page));
+      clear(); await post({ events: [ev({ e: 'pc_down', s: 'watchdog', t: NOW - 30, d: 'minutes=3', p: 'infra' })] });
+      await pg.route('**/api/console/events*', r => r.continue()); await pg.unroute('**/api/console/events*');
+      await pg.evaluate(() => go('journal')); await pg.waitForSelector('#app[data-screen="journal"]'); await pg.evaluate(() => go('diary')); await pg.waitForSelector('#drows details.row');
+      await pg.locator('#drows details.row summary').first().click();
+      ok('diary: the details of an event with no task say "משימה: לא ידועה"', /משימה: לא ידועה/.test(await pg.locator('#drows details.row .more').first().innerText())); }
+    // the sentences: the server's sentence for every template is the sentence the page's own table (evInfo, #3408) writes, not only the same chip
+    { const names = ['work_intake', 'work_started', 'worker_up', 'worker_gone', 'worker_queued', 'workers_unknown', 'work_finished', 'work_held', 'work_resumed', 'work_ended', 'test_result', 'ci_result', 'review_done', 'lane_started', 'lane_freed', 'lanes_changed', 'work_merged', 'pr_merged', 'run_usage', 'owner_question', 'owner_answer', 'restarted', 'pc_down', 'poller_exit', 'poller_replaced', 'incident_open', 'incident_owner', 'incident_action', 'incident_resolved', 'incident_repeated', 'deploy_done', 'incident_other', 'brand_new_event'];
+      const src = fs.readFileSync(path.join(L.CON, 'console_page.html'), 'utf8'), tbl = src.slice(src.indexOf('const EVT={'), src.indexOf('const EVP=')), keys = [...tbl.matchAll(/^ (\w+):\['/gm)].map(x => x[1]);
+      ok('sentences: the fixture covers every template of the page table', keys.every(k => names.includes(k)), keys.filter(k => !names.includes(k)).join());
+      const variants = []; for (const n of names) for (const k of [null, 7]) variants.push({ e: n, k });
+      for (const d of ['result=fail', 'result=pass', 'result=other']) variants.push({ e: 'test_result', k: 7, d });
+      for (const d of ['result=green', 'result=red']) variants.push({ e: 'ci_result', k: 7, d });
+      for (const d of ['what=control name=orch rc=0', 'what=control rc=2', 'what=watchdog rc=0', 'what=watchdog rc=1', 'what=poller rc=0', 'rc=1', 'what=other']) variants.push({ e: 'restarted', d });
+      for (const d of ['minutes=7', 'x=1']) variants.push({ e: 'pc_down', d });
+      for (const d of ['role=reviewer', 'role=fix', 'role=odd']) variants.push({ e: 'run_usage', k: 7, d });
+      for (const sv of ['warn', 'error']) variants.push({ e: 'brand_new_event', k: 7, v: sv });
+      clear(); const fx = variants.map(o => ev(o)); for (let i = 0; i < fx.length; i += 100) await post({ events: fx.slice(i, i + 100) });
+      const got = new Map((await rd('limit=100')).events.concat((await rd('limit=100&cursor=' + encodeURIComponent((await rd('limit=100')).next || 'x:x'))).events || []).map(r => [r.id, r]));
+      const mine = await pg.evaluate(fx => fx.map(e => { const I = evInfo({ e: e.e, s: e.s, v: e.v, c: e.c, k: e.k, d: e.d }); return { id: e.id, tx: I.tx.replace(/<[^>]*>/g, ''), cat: I.cat }; }), fx.map(e => ({ id: e.id, e: e.e, s: e.s, v: e.v, c: e.c, k: e.k, d: e.d })));
+      const bad = mine.filter(m => !got.has(m.id) || got.get(m.id).x !== m.tx || got.get(m.id).k !== m.cat).map(m => m.id + ': page "' + m.tx + '" / server "' + (got.get(m.id) || {}).x + '"');
+      ok('sentences: the server writes the SAME sentence (and chip) as the page table for ' + fx.length + ' events, every template and its variants' + (bad.length ? ': ' + bad.slice(0, 3).join(' | ') : ''), fx.length >= 60 && bad.length === 0); }
     await ctx.close(); }
   await b.close(); srv.close();
   L.finish('diary-' + L.variant, res);

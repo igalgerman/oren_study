@@ -458,7 +458,7 @@ function jItem(k){
 function jRow(e){
  const I=evInfo(e);
  return '<details class="row ev '+esc(e.v)+'"><summary><span class="tm">'+hmS(e.t)+'</span><svg class="ico" aria-hidden="true"><use href="#'+I.ic+'"/></svg><span class="tx">'+I.tx+(e.e==='run_usage'?'<span class="sm facts" style="display:block">'+factsHtml(runFacts(e))+'</span>':'')+'</span>'+(isBad(e.v)?'<span class="sv"><span aria-hidden="true">'+(SEVI[e.v]||'')+'</span> '+esc(SEVW[e.v]||e.v)+'</span>':'')+'</summary>'
-  +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.k!=null?'משימה <bdi>#'+esc(e.k)+'</bdi>':'משימה: לא ידוע')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'
+  +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.k!=null?'משימה <bdi>#'+esc(e.k)+'</bdi>':'משימה: לא ידועה')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'
   +'<div>אירוע <bdi class="raw">'+esc(e.e)+'</bdi> · חומרה '+esc(SEVW[e.v]||e.v)+'</div>'+jItem(e.k)+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')
   +(e.k!=null?'<button type="button" data-follow="'+esc(e.k)+'">עקוב אחרי המשימה הזו</button>':'')+'</div></details>';
 }
@@ -676,7 +676,7 @@ async function dLoad(more){
 function dRow(e){
  const open=dS.open.has(e.id)?' open':'';
  return '<details class="row ev '+esc(e.v)+'" data-id="'+esc(e.id)+'"'+open+'><summary><span class="tm">'+hmS(e.t)+'</span><svg class="ico" aria-hidden="true"><use href="#'+esc(e.ic||'i-q')+'"/></svg><span class="tx">'+esc(e.x)+'</span>'+(isBad(e.v)?'<span class="sv"><span aria-hidden="true">'+(SEVI[e.v]||'')+'</span> '+esc(SEVW[e.v]||e.v)+'</span>':'')+'</summary>'
-  +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.i!=null?'משימה <bdi>#'+esc(e.i)+'</bdi>':'משימה: לא ידוע')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'
+  +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.i!=null?'משימה <bdi>#'+esc(e.i)+'</bdi>':'משימה: לא ידועה')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'
   +'<div>אירוע <bdi class="raw">'+esc(e.e)+'</bdi> · חומרה '+esc(SEVW[e.v]||e.v)+'</div>'+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')+'</div></details>';
 }
 function dListHtml(){
@@ -699,7 +699,7 @@ function dUpdate(){
 }
 function dAgain(){clearTimeout(dTm);dLoad(false);}
 function drawDiary(app){
- let h='<div id="jfilters"><input id="dq" type="search" enterkeyhint="search" autocomplete="off" placeholder="חיפוש: מספר משימה או מילה" aria-label="חיפוש: מספר משימה או מילה" value="'+esc(dS.q)+'">'
+ let h='<div id="jfilters"><input id="dq" type="search" maxlength="60" enterkeyhint="search" autocomplete="off" placeholder="חיפוש: מספר משימה או מילה" aria-label="חיפוש: מספר משימה או מילה" value="'+esc(dS.q)+'">'
   +'<div class="jchips" id="dchips" role="group" aria-label="סינון אירועים">'+D_CHIPS.map(([k,t])=>'<button type="button" data-c="'+k+'" aria-pressed="'+(dS.cat===k)+'">'+t+'</button>').join('')+'</div>'
   +'<div class="jchips" id="dproj" role="group" aria-label="פרויקט">'+D_PROJ.map(([k,t])=>'<button type="button" data-p="'+k+'" aria-pressed="'+(dS.p===k)+'">'+t+'</button>').join('')+'</div>'
   +'<div class="drange"><label>מתאריך <input id="dfrom" type="date" value="'+esc(dS.from)+'"></label><label>עד תאריך <input id="dto" type="date" value="'+esc(dS.to)+'"></label></div></div>'
