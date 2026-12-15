@@ -14,7 +14,7 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
@@ -38,11 +38,14 @@ def cfg():
 def sh(cmd, env=None):
     alt_env = None; app_only = False
     if cmd and os.path.basename(str(cmd[0])).lower() in ("gh", "gh.exe"):   # #2033: a full gh.exe path gets the App token too
+        testguard.gh_write(cmd, env)                      # #3678: a test never starts a real gh write (before any token work or process)
         import scrub; cmd, _ = scrub.scrub_cmd(cmd)      # #783: the kid's real name never reaches a GitHub write (canary writes through here)
         orig = dict(os.environ if env is None else env); orig.pop(ghauth.OWNER, None)
-        env = ghauth.apply(cmd, dict(os.environ if env is None else env), cfg=cfg())   # #363: the App token
+        minted = []                                        # #3678: what ghauth minted, not what GH_TOKEN already was in the environment
+        env = ghauth.apply(cmd, dict(os.environ if env is None else env), tok=lambda: minted.append(ghauth.token(cfg())) or minted[-1], cfg=cfg())   # #363: the App token
         app_only = bool(orig.pop(APP_ONLY, None)); env.pop(APP_ONLY, None)
-        if app_only and not env.get("GH_TOKEN"): return 1, "no App token: not posting under another login (#800)"
+        if app_only and not (minted and minted[0]) and not (os.environ.get("OREN_NO_APP_MINT") and env.get("GH_TOKEN")):   # #3678: a GH_TOKEN set by the session is the owner login, not the App; the merge workflow (OREN_NO_APP_MINT) sets the App's
+            return 1, "no App token: not posting under another login (#800)"
         if env.get("GH_TOKEN") and env.get("GH_TOKEN") != orig.get("GH_TOKEN") and not app_only: alt_env = orig   # #469: same call as the owner; #800: never for App-only posts
     cap = ghcache.tick_cap()                            # #365: inside a watchdog tick: bounded, a timeout is an answer, never raises
     cmd = list(map(str, cmd))                           # #1102: ONE list: ghcache.call() puts -i / -H on it for a conditional read and raw() runs it as it is then
