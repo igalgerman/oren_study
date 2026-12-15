@@ -71,7 +71,7 @@ G.sync=()=>{const dl=T.S().daily;if(!dl||!Array.isArray(dl.t)||!Array.isArray(dl
   const seen={};let add=0;dl.t.forEach((id,j)=>{const k=id+'#'+(seen[id]=(seen[id]||0)+1);if(dl.done[j]===1&&!g.c.includes(k)&&g.n+add<MAXN){g.c.push(k);if(G.animal(g.n+add)&&g.a<GOAL)g.a++;add++;}});
   if(add){g.n+=add;O.persist();}return add;};
 /* the shore strip: the newest items (up to 24 in 8 columns, then smaller and more); the new ones (not yet seen) pop */
-const PH=11,BH=19;/* the path row above the items; #1024 the album book's own row, under the path stones and above the items */
+const PH=11,BH=30;/* the path row above the items; #1024 the album book's own row, under the path stones and above the items */
 G.H=(n,k)=>(n?Math.ceil(n/G.cols(n))*G.cell(n)+6+PH:0)+(k?BH:0);
 G.cols=n=>n<=16?8:n<=36?12:16;G.cell=n=>120/G.cols(n);
 G.shown=n=>Math.min(n,G.cols(n)*3);
@@ -79,7 +79,7 @@ G.shown=n=>Math.min(n,G.cols(n)*3);
 G.path=a=>{let s='<g class="gw"><rect x="0" y="91" width="120" height="'+PH+'" fill="transparent"/><path d="M14 96.5H106" stroke="#c9a56b" stroke-width="1.4" stroke-dasharray="2 2"/>';
   for(let q=0;q<GOAL;q++){const on=q<a;s+='<circle class="'+(on?'on':'')+'" cx="'+(14+q*23)+'" cy="96.5" r="4.2" fill="'+(on?'#ffd34d':'#e9dcc0')+'" stroke="'+(on?'#b88a00':'#b79b6a')+'" stroke-width=".9"/>';}
   return s+'</g>';};
-G.book=y=>'<g class="gbk" data-album="1" role="img" aria-label="'+TITLE+'" transform="translate(98 '+y+') scale(1.35)"><rect width="15" height="13" fill="transparent"/><path d="M1.5 2H13.5V11.5H1.5Z" fill="#d9534f" stroke="#8a2b27" stroke-width=".7"/><path d="M3 3.4H12.5V10.4H3Z" fill="#fff4d6"/><path d="M7.8 4.2L8.5 5.8L10.2 5.9L8.9 7L9.3 8.7L7.8 7.8L6.3 8.7L6.7 7L5.4 5.9L7.1 5.8Z" fill="#ffd23f" stroke="#e0a21a" stroke-width=".3"/></g>';
+G.book=y=>'<g class="gbk" data-album="1" role="img" aria-label="'+TITLE+'" transform="translate(86 '+y+') scale(2.2)"><rect width="15" height="13" fill="transparent"/><path d="M1.5 2H13.5V11.5H1.5Z" fill="#d9534f" stroke="#8a2b27" stroke-width=".7"/><path d="M3 3.4H12.5V10.4H3Z" fill="#fff4d6"/><path d="M7.8 4.2L8.5 5.8L10.2 5.9L8.9 7L9.3 8.7L7.8 7.8L6.3 8.7L6.7 7L5.4 5.9L7.1 5.8Z" fill="#ffd23f" stroke="#e0a21a" stroke-width=".3"/></g>';
 G.svg=()=>{const g=G.get(),n=g.n,st=g.k;if(!n&&!st)return {h:0,svg:''};const c=G.cols(n),w=G.cell(n),k=G.shown(n),from=n-k,sc=w/16,pt=n?PH:0,top=92+3+pt+(st?BH:0);
   let s='<g class="gd">'+(n?G.path(G.wk()):'')+(st?G.book(92+1+pt):'');
   for(let q=0;q<k;q++){const i=from+q,r=Math.floor(q/c),x=(q%c)*w,y=top+r*w,kd=G.kind(i);

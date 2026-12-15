@@ -1457,7 +1457,7 @@ function evShots(){try{const fam=evFam();if(!fam||kidSave||EV.shBusy||EV.busy||!
 function evFlush(why){try{const fam=evFam();if(kidSave||FAM.need)return;if(!fam){if(EV.buf.length&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}return;}const hide=why==='hide';
   if(!EV.ssOk&&!hide){evStart();return;}
   if(!EV.buf.length&&EV.drop<=EV.dm){if(!hide)evShots();return;}
-  if(!hide&&(EV.busy||(why!=='sync'&&Date.now()-EV.last<(window.__logGap!=null?window.__logGap:60000))))return;
+  if(!hide&&(EV.busy||(why!=='sync'&&why!=='pmark'&&Date.now()-EV.last<(window.__logGap!=null?window.__logGap:60000))))return;
   EV.last=Date.now();const nm=evMarks();const mk=(n,fresh)=>{const ev=(fresh?EV.buf.filter(e=>!EV.bset.has(e)):EV.buf).slice(0,n),o={fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),ev};if(ev.some(e=>e.osid||EV.bset.has(e)||(EV.ssB&&(e===EV.ssE||e===EV.prvE))))o.dup=1;return o;};/* #1683 the start row (and prv) still in flight in evStart may already be stored: the beacon carries them with dup:1 */
   if(hide){let n=Math.min(EV.buf.length,200+nm),o=mk(n,1);if(!o.ev.length){evKeep();return;}/* only what no beacon carried yet: the visibility change and the page hide come together */
     while(n>1&&JSON.stringify(o).length>58000){n=n>>1;o=mk(n,1);}
