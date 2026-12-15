@@ -897,20 +897,34 @@ def _issue_labels(n, log=None):
     except (ValueError, KeyError, TypeError, AttributeError): return None
 ISSUE_LABELS = _issue_labels          # tests swap in a fake (#1390)
 
-def _approver_files(pr, log=None):
-    """#1607: ALL files of the PR (paged, renames with their old path) + their patches. Files None (-> the owner decides) when a read fails
-    or the count differs from the PR's changed_files."""
+FILES_LIST_MAX = 3000  # GitHub lists at most 3000 files of a PR
+
+def _approver_files_read(pr, log=None):
+    """#1607, #4242: ALL files of the PR (paged, renames with their old path) + their patches + the state of the read: state 'ok', 'cut' (GitHub itself lists fewer files than the PR changed: more than 3000)
+    or 'failed' (a gh read failed or the count differs: transient). Files None unless 'ok'. No read is repeated inside a pass (the watchdog's gh budget counts calls,
+    test_watchdog_gh_budget.py): a 'failed' read is the caller's to try again on the next pass, and no owner card is made from it (merge_ok.card_info)."""
     import approver
     rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}"], log=log)
-    if rc: return None, {}
-    total, raw = json.loads(out).get("changed_files"), []
+    if rc: return None, {}, "failed"
+    try: total, raw = json.loads(out).get("changed_files"), []
+    except (ValueError, AttributeError): return None, {}, "failed"
     for page in range(1, 31):                                   # GitHub lists at most 3000 files
         rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}/files?per_page={approver.PAGE}&page={page}"], log=log)
-        js = json.loads(out) if rc == 0 else None
-        if not isinstance(js, list): return None, {}
+        try: js = json.loads(out) if rc == 0 else None
+        except ValueError: js = None
+        if not isinstance(js, list): return None, {}, "failed"
         raw += js
         if len(js) < approver.PAGE: break
-    return approver.file_list(raw, total), {f.get("filename"): f.get("patch") for f in raw if isinstance(f, dict)}
+    pt = {f.get("filename"): f.get("patch") for f in raw if isinstance(f, dict)}
+    files = approver.file_list(raw, total)
+    if files is not None: return files, pt, "ok"
+    cut = isinstance(total, int) and not isinstance(total, bool) and total > FILES_LIST_MAX and len(raw) >= FILES_LIST_MAX
+    return None, {}, "cut" if cut else "failed"
+
+def _approver_files(pr, log=None):
+    """#1607: ALL files of the PR + their patches. Files None (-> the owner decides) when a read fails or the count differs from the PR's changed_files."""
+    files, pt, _state = _approver_files_read(pr, log)
+    return files, pt
 
 def _approver_mark(pr, head, issues):
     """#1607: .runs/<n>/approver_<sha12> holds the one-time code of the approver run THIS runner started for this head (never on GitHub)."""
@@ -1096,12 +1110,13 @@ def _approver_ask(pr, sha, issues, d, log=None):
 APPROVER_ASK = _approver_ask          # tests swap in a fake (#1607)
 
 def _approver_first_kind(pr, labels, log=None):
-    """#3049: the kind ('' = none) when this PR is no owner card only because it is one of the three approver-first kinds. Unreadable -> '' (the old path)."""
+    """#3049: the kind ('' = none) when this PR is no owner card only because it is one of the three approver-first kinds. '' = none, None = the file list could not be read now (#4242), '' when GitHub cuts the list (the old path)."""
     import approver
     try:
-        files, pt = _approver_files(pr, log)
+        files, pt, state = _approver_files_read(pr, log)
+        if state == "failed": return None                      # #4242: unreadable is not 'no kind': the caller tries again next pass (None is falsy like '')
         return approver.approver_first(files, labels, pt) if files is not None else ""
-    except Exception: return ""
+    except Exception: return None
 APPROVER_FIRST = _approver_first_kind          # tests swap in a fake (#3049)
 
 MERGE_OK_POST = merge_ok_post_if_green     # tests swap in a fake (#1349)

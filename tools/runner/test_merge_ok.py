@@ -67,6 +67,7 @@ state = ["closed"]
 R.MERGE_OK = lambda pr, head, issues: state[0]
 R.REVIEW_OK = lambda *a, **k: True          # #2644: the Opus-review log is tested in test_automerge_gate.py
 R._approver_files = lambda pr, log=None: (None, {})   # #1945: no real gh; an unread patch keeps a workflow Tier R
+R._approver_files_read = lambda pr, log=None: ([{"path": "tools/runner/x.py"}], {}, "ok")   # #4242: the card's own file read (a failed read posts no card)
 try:
     R.merge_ok_wait(7, H1)
     raise SystemExit("closed gate did not wait")
