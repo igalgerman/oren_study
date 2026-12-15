@@ -365,17 +365,43 @@ def fix_due(info):
 _DUE_CACHE = {}      # {n: (time, due)}: the watchdog asks every tick; one PR read per blocked issue per DUE_TTL_S
 DUE_TTL_S = 120
 
-def fix_due_lookup(lookup, now=time.time):
+DUE_MAX_CALLS = 8     # #4209: per-pass cap on due() PR reads
+DUE_MAX_S = 30        # #4209: per-pass cap on the time spent in due() PR reads
+
+def fix_due_lookup(lookup, now=time.time, has_pr=None, max_calls=DUE_MAX_CALLS, max_s=DUE_MAX_S):
     """#3492: -> due(n) for ready_issues / select: True when issue n's open PR is red or conflicting (`lookup(n)` -> pr_resume_info or None). Asked only for an issue that
-    waits for an open blocker (ready_issues), at most once per DUE_TTL_S; a failed read = False (the old rule: it keeps waiting)."""
+    waits for an open blocker (ready_issues), at most once per DUE_TTL_S; a failed read = False (the old rule: it keeps waiting).
+    #4209: has_pr(n) (the already-read open-PR list) False = no lookup at all; one pass (one due() built per pass) makes at most max_calls reads and spends at most max_s
+    seconds on them, past the cap the answer is False."""
+    st = {"calls": 0, "t0": None}
     def due(n):
         t = now(); hit = _DUE_CACHE.get((n, id(lookup)))
         if hit and t - hit[0] < DUE_TTL_S: return hit[1]
+        if has_pr is not None:
+            try:
+                if not has_pr(n): return False
+            except (Exception, SystemExit): return False
+        if st["t0"] is None: st["t0"] = t
+        if st["calls"] >= max_calls or t - st["t0"] >= max_s: return False
+        st["calls"] += 1
         try: v = fix_due(lookup(n))
         except (Exception, SystemExit): v = False
         _DUE_CACHE[(n, id(lookup))] = (t, v)
         return v
     return due
+
+def open_pr_checker():
+    """#4209: -> has_pr(n) from ONE open-PR list read (bulk_find_pr), lazily on the first ask; a refused or failed read = True (look it up, the cap bounds it)."""
+    box = {}
+    def has_pr(n):
+        if "l" not in box:
+            try:
+                rc, out = remote.rest(run, "pr", "list", "--repo", cur_repo(), "--state", "open", "--limit", "100", "--json", "number,headRefName,createdAt,body")
+                box["l"] = json.loads(out) if rc == 0 else None
+            except (Exception, SystemExit): box["l"] = None
+        if box["l"] is None: return True
+        return bool(bulk_find_pr(n, {cur_repo(): box["l"]}, None))
+    return has_pr
 
 def ready_issues(issues, open_nums=None, due=None):
     """The issues select() may start (ready, not running, not blocked). #3492: due(n) True (its open PR is red or conflicting) = a waiting 'Blocked by' does not hold it:
@@ -436,6 +462,8 @@ def fast_ok(labels):
     """#2596: a fast-path issue that may use the fast slot: label fast-path / owner-now and no game/core label (runner and tooling work only)."""
     return fast_path.is_fast(labels) and fast_path.in_scope_labels(labels)
 
+FACTORY_HELD = []    # #3873: numbers the last select() held back only because of the factory cap
+
 def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None, due=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
@@ -492,6 +520,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         start(i)
     for i in held:
         if not factory_over(n): start(i)
+    FACTORY_HELD[:] = [i["number"] for i in held if i not in chosen] if slots > 0 else []      # #3873: ready issues only the factory cap still holds (pass_choice names them)
     return chosen
 
 def conflict_files(out):
@@ -1917,6 +1946,14 @@ def requeue_on_limit(n, lane, res, limit_hit):
     gh("issue", "comment", str(n), "--body", "Runner: limit hit, back in the queue (the worker died without a RESULT line while the usage limit was hit).")
     return "WAITING: limit hit, back in the queue"
 
+def _refuse_why(c, locked, refuse, gv):
+    """#3873: why pass_choice refused a pick: lock, the start checks (pr-wait ...: REFUSED), run cap or the follow-up rule."""
+    n = c["number"]
+    if locked(n): return "lock (another run holds the issue)"
+    if refuse and refuse(n): return "start check" + (f" ({REFUSED[n]})" if REFUSED.get(n) else " (PR waits, fresh work or stale session)")
+    if run_cap.refused(n, c.get("labels", [])): return "run cap"
+    return "follow-up rule (budget surplus only)"
+
 def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None, due=None):
     """#279: what a runner pass starts now -> [(issue, 'local'|'remote')] (before the open-PR lookup). The ONE lane check, shared by
     run_pass and the watchdog (which spawns a pass only when this is not empty): Acceptance gate, select(), issue locks, governor stop, free slots."""
@@ -1947,12 +1984,15 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
                        open_nums=pending_nums(issues), due=due)   # #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
         if not bad: out = picks; break
+        for c in picks:      # #3873: every refused pick is logged once with its number and the reason
+            if c["number"] in bad and c["number"] not in dropped: log_line(f"{now()} pick #{c['number']} refused: " + _refuse_why(c, locked, refuse, gv))
         dropped |= bad
     def _step(before, after, name, why):
         if before and not after and not PICK_WHY: PICK_WHY.append(f"{name}: {why}")
     if not out:
         ready_n = sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in pool)
-        if dropped: PICK_WHY.append(f"start checks: all {len(dropped)} pick(s) refused (" + ", ".join(f"#{n}" for n in sorted(dropped)[:5]) + "): locked, PR waits, run cap or follow-up rule")
+        if not dropped and FACTORY_HELD: PICK_WHY.append(f"factory cap holds {len(FACTORY_HELD)} ready issue(s) ({', '.join('#' + str(n) for n in FACTORY_HELD[:5])}), limit {FACTORY_MAX:g}% factory starts (7 d): a game start frees them")      # #3873
+        elif dropped: PICK_WHY.append(f"start checks: all {len(dropped)} pick(s) refused (" + ", ".join(f"#{n}" for n in sorted(dropped)[:5]) + "): locked, PR waits, run cap or follow-up rule")
         elif ready_n: PICK_WHY.append(f"select: {ready_n} ready, none chosen with {slots} slot(s), core limit {core_limit_now()} (core held {core_held_n}), pace hold {'on' if hold else 'off'}, factory share cap {FACTORY_MAX:g}%: core limit, open blocker, pace hold or factory share cap")
     before = out
     chosen = stop_filter(out, gv)
@@ -1994,7 +2034,7 @@ def pass_now(issues, gv=None, refuse=None):
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
     fx, fin = lane_fix_state()
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_lookup(resume_lookup))
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
 
 def lane_fix_state():
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
@@ -3422,11 +3462,12 @@ def stall_counts(issues, refuse=None):
     minus owner merge-OK holds (Tier R label); ready = what pass_now would start now; refusal = refusal_code() when raw work waits and nothing is startable."""
     issues, _ = gate(untrusted_not_ready(issues))
     sp = __import__("ready_hold").split(issues, None, 99, runner=sys.modules[__name__], waits=lambda n: bool(refuse and refuse(n)))
-    raw, ready = len(sp["startable"]) + len(sp["core"]), len(pass_now(issues, refuse=refuse))
+    raw, ready = len(sp["startable"]) + len(sp["core"]) + len(sp.get("factory", ())), len(pass_now(issues, refuse=refuse))
     code = (refusal_code() or ("core-slots" if sp["core"] and not sp["startable"] else "other")) if raw and not ready else ""
     held = {n: ("owner merge-OK (Tier R)" if OWNER_HOLD_LABELS & set(i["labels"]) else "PR wait or live cloud session" if refuse and refuse(n) else "PR waits for the owner merge-OK")
             for n in sp["owner"] for i in issues if i["number"] == n}
-    held.update({n: "core limit full" for n in sp["core"]})      # #2746: who holds each ready issue the alarm does not count
+    held.update({n: "core limit full" for n in sp["core"]})
+    held.update({n: "factory start cap (#3766)" for n in sp.get("factory", ())})      # #3873      # #2746: who holds each ready issue the alarm does not count
     held.update(__import__("ready_hold").blocked(issues, sys.modules[__name__]))   # #3047: ready work blocked behind another issue is named too (never just 'PC load')
     return {"raw": raw, "ready": ready, "refusal": code, "held": held}
 
@@ -4180,7 +4221,14 @@ def my_parent():
     p = CFG.get("parent", "")
     if not p and TERM:
         p = hc_json("get", TERM, "--json").get("parent", "")
-    return p or NOTIFY
+    return live_parent(p or NOTIFY)
+
+def live_parent(p):
+    """#4197: a parent window id that no longer exists (closed orchestrator window) must never reach `hc run --parent`: it blocks the run.
+    Dead -> the live orchestrator window, else '' (herdr's default). Without herdr nothing is checked."""
+    if not p or not USE_HERDR: return p
+    if hc_json("get", p, "--json").get("state") == "live": return p
+    return "orchestrator" if live("orchestrator") else ""
 
 def parent_args():
     p = my_parent()
@@ -6500,16 +6548,18 @@ def run_pass():
     started = sum(r == 'started' for _, r in results) if results else len(chosen)
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
     rs = {}
-    import reason
+    import reason, ready_hold
     _fx, _fin = lane_fix_state()                             # #4098: the lane state's count (lane_count.running): off-lane and finished runs hold no lane, a live fix round does
     lbusy = reason.lane_busy(sorted(set(busy) | set(_fx)), lambda n: (off_lane(n) or bool(_fin and _fin(n))) and n not in _fx)
     if not started:                                          # #2747: the real reason as a code (reason.py), saved with the pass; the stall alarms read it
         import reason
         rdy = [i for i in lane_issues(issues) if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
         cf = bool(rdy) and all("core" in i["labels"] for i in rdy) and core_held() >= core_limit_now()
+        try: nstart = len(ready_hold.split(lane_issues(issues), [], core_limit_now(), core_held(), runner=sys.modules[__name__])["startable"])      # #3873: what can start, not the raw label count
+        except Exception: nstart = None
         rs = reason.classify(gv, len(rdy), dict(REFUSED), list(SKIPPED), diskwatch.stop_text(diskwatch.free_gb_now(), CFG) if diskwatch.stop_lanes_now(RUNS) else "",
                              dw, pw, reason.pc_blocks(pcload.busy(RUNS), LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state())), cf,      # #3136: PC-LOAD only for a wanted local start
-                             busy=len(lbusy), picked=picked, dropped=dropped, results=results, step=PICK_WHY[0] if PICK_WHY else "", busy_list=lane_count.busy_kinds(lbusy, issues, RUNS, time.time()) if lbusy and all(isinstance(n, int) for n in lbusy) else None)      # #3206: the pass's own lane count (#3062) and what emptied the picks
+                             busy=len(lbusy), picked=picked, dropped=dropped, results=results, step=PICK_WHY[0] if PICK_WHY else "", startable=nstart, busy_list=lane_count.busy_kinds(lbusy, issues, RUNS, time.time()) if lbusy and all(isinstance(n, int) for n in lbusy) else None)      # #3206: the pass's own lane count (#3062) and what emptied the picks
         line += f" | starts nothing: {rs['code']}: {rs['text']}"
     log_line(f"{now()} {line}")
     if not DRY:

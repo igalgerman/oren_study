@@ -45,3 +45,27 @@ assert asked == [11], asked
 R.find_pr = lambda n: 7; R.set_labels = lambda *a, **k: None; R.log_line = lambda t: None
 assert R.start_waits(task) == ""
 print("ok red_blocked")
+
+# (5) #4209: due checks must stay cheap. has_pr = the already-read open-PR list: no open PR = no per-issue lookup at all
+asked = []
+blocked = [iss(100 + k, body="Blocked by: #10") for k in range(60)]
+d = R.fix_due_lookup(lambda n: asked.append(n) or None, has_pr=lambda n: False)
+assert [i["number"] for i in R.ready_issues([blocker] + blocked, due=d)] == [] and asked == [], asked
+# a blocked issue whose open PR is red is still picked (#3492 kept)
+d = R.fix_due_lookup(lambda n: infos.get(n), has_pr=lambda n: n == 11)
+assert [i["number"] for i in R.ready_issues(backlog, due=d)] == [11]
+# slow or refused reads: the per-pass cap on calls ends the lookups (False = keeps waiting) and the pass still picks a startable issue
+asked = []
+def slow(n): asked.append(n); raise SystemExit("refused")
+d = R.fix_due_lookup(slow, has_pr=lambda n: True, max_calls=3)
+assert [d(100 + k) for k in range(10)] == [False] * 10 and len(asked) == 3, asked
+free = iss(500)
+pc = R.pass_choice([blocker] + blocked + [free], 0, 3, GV, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False, due=R.fix_due_lookup(slow, has_pr=lambda n: True, max_calls=3))
+assert [c["number"] for c, _ in pc] == [500], pc
+# the time cap: once max_s seconds went by, no more lookups
+t = [0.0]; asked = []
+def tick(n): asked.append(n); t[0] += 10; return None
+d = R.fix_due_lookup(tick, has_pr=lambda n: True, max_s=25, now=lambda: t[0], max_calls=99)
+[d(100 + k) for k in range(10)]
+assert len(asked) == 3, asked
+print("red_blocked #4209 ok")
