@@ -232,15 +232,6 @@
    "gate_reason": "never: a secret shown or sent"
   },
   {
-   "id": "2088",
-   "file": "2088_diag_key_secret.py",
-   "status": "done",
-   "kind": "owner-only",
-   "reason": "secret",
-   "secret": true,
-   "note": "old script (issue closed), registered as done"
-  },
-  {
    "id": "2596",
    "file": "2596_fast_local.py",
    "status": "pending",
@@ -446,6 +437,15 @@
    "added": "2026-12-12T19:00:00Z"
   },
   {
+   "id": "3321",
+   "file": "3321_dot_powers.py",
+   "status": "pending",
+   "done_check": "dot-do-on",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-13T19:00:00Z"
+  },
+  {
    "id": "3503",
    "file": "3503_console_watch_key.py",
    "status": "pending",
@@ -453,6 +453,22 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-13T17:30:00Z"
+  },
+  {
+   "id": "3972",
+   "file": "3972_owner_scripts_rule.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-13T21:29:00Z"
+  },
+  {
+   "id": "4112",
+   "file": "4112_wording_gate_rule.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-14T20:00:00Z"
   }
  ]
 }

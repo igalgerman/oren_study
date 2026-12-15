@@ -131,7 +131,7 @@ assert "model speed" in HR.outside_signals({}, sp, NOW)
 d = Path(tempfile.mkdtemp(prefix="hd-"))
 filed = []
 def filer(key, title, body, express): filed.append((key, title, express)); return ("created", 900 + len(filed))
-ms = {"F2": {"c": "g", "v": 150.0, "since": 0}}
+ms = {"F2": {"c": "y", "v": 150.0, "since": 0}}      # #4037: yellow (a drift on a green metric files nothing)
 st = {}
 out = HR.run(d, ms, st, NOW, rows=step, prs=prs, ctx={}, filer=filer, dirs={"F2": "low"})
 assert [f[0] for f in filed] == ["F2"] and filed[0][1].startswith("Health regression: F2") and filed[0][2] is False, filed
@@ -177,6 +177,19 @@ for kind, rows_at, kw in (("drift", lambda k: ramp, {"dirs": dirs_c}), ("step", 
     want = "(drift)" if kind == "drift" else "(step)"
     assert [t for i, t in got if i == other and t.endswith(want)], f"{kind}: other CAPACITY metrics still file a {want} issue: {got}"
     assert "C5" not in [i for i, t in got], f"{kind}: C5 must never file a regression issue (own alarm path, #710): {got}"
+
+# #4037: a drift on a GREEN metric files nothing and reopens nothing (4 of the week's reopens had a green reading); yellow still files
+for colour, want in (("g", 0), ("y", 1)):
+    dg = Path(tempfile.mkdtemp(prefix="hd-")); filed.clear()
+    HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
+    HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW + HR_, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
+    assert len([f for f in filed if f[1].endswith("(drift)")]) == want, (colour, filed)
+# #4037: a filer that says `wait` (a closed issue still inside its metric window) is not recorded as filed: the next hour tries again
+dw = Path(tempfile.mkdtemp(prefix="hd-")); stw = {}; waits = []
+def filer_wait(key, title, body, express): waits.append(key); return ("wait", 5)
+for k in (0, 1):
+    ow = HR.run(dw, {other: {"c": "y", "v": 1, "since": 0}}, stw, NOW + k * HR_, rows=ramp, prs=PR1, ctx={}, filer=filer_wait, acts=set(), dirs={other: cap_ids[other]})
+assert waits and ow["filed"] == [] and not stw["regress"].get("filed") and not stw["regress"].get("issues"), (waits, ow, stw)
 
 # ---------- H10: step change ----------
 def stepseries(i_step, level=150, id="F2"): return series(lambda i: level if i <= i_step else noisy(i), id=id)

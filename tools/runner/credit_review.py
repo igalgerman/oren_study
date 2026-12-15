@@ -150,7 +150,7 @@ def _card(cause, he):
     import owner_todo as OT, console_mirror as CM
     c = CM.conf()
     if not c: return False
-    it = OT.build("infra", OT.repo_of("infra"), 3447, he.split(":")[0].split(".")[0], [STOP[cause][2]], "", "step", f"credit-stop-{cause}")
+    it = OT.build("infra", OT.repo_of("infra"), 3447, he.split(":")[0].split(".")[0], [STOP[cause][2]], "", "step", f"credit-stop-{cause}", no_check_why="the credit review closes this card itself when the stop is over")
     return OT.add(c, it, OT.Ctx()) in ("added", "exists")
 
 def _close_card(cause, now, runs):

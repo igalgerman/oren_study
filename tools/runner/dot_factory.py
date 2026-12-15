@@ -10,10 +10,10 @@ from pathlib import Path
 import slack_bridge as B, tiers as TI
 
 KINDS, REQUESTERS, IDLE_S = ("research", "check"), ("inspector", "orchestrator"), 30 * 60
-RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}) (\S.*)", re.S)
+RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}):? (\S.*)", re.S)
 ACK_RE = re.compile(r"ROY (ACK|NACK) ([A-Za-z0-9_-]{4,40})(?: (\S.*))?", re.S)
 WATCH_RE = re.compile(r"FACTORY (TASK|CONFIRM|ACTION|SYNC) ([A-Za-z0-9_-]{4,40}):?(?: |$)")
-SYNC_RE = re.compile(r"ROY RESULT (sy-[0-9a-f]{6}) (\S.*)", re.S)
+SYNC_RE = re.compile(r"ROY RESULT (sy-[0-9a-f]{6}):? (\S.*)", re.S)
 import dot_waits as W
 SYNC_EVERY_S, SYNC_ALARM_S, SYNC_KEEP = 30 * 60, W.ALARM_GAP_S, 10      # #1982 cadence, at most one stale alarm per this, items kept
 ACK_S = W.ACK_S      # #2032 (was 60 s, #1903) first ack wait 15 min; then quiet reposts (backoff), ONE alarm after the last wait
@@ -129,6 +129,12 @@ class FactoryTasks:
     def _ack_from_approval(self, key):
         a = self.acks.get(key)
         if a is not None and a.get("state") in ("sent", "no-ack"): a["state"] = "acked"; self.br.save()
+    def close_ack(self, key):
+        """#3518 a card that was answered, retired or closed: its open ack closes for good (no repost, no alarm); a queued DOT NO ACK line for it is dropped."""
+        a = self.acks.get(key); al = self.br.state.get("ack_alarm") or {}
+        al["ids"] = [i for i in al.get("ids", []) if i.split(" ")[-1] != key]
+        if a is None or a.get("state") not in ("sent", "no-ack"): return False
+        a["state"] = "closed"; self.br.save(); return True
     def _tick_acks(self):
         """#2032 quiet retry: repost after ACK_S, then 1 h, then 4 h (reposted counts them, max 3, never a burst); ONE alarm per item after the last wait;
         the alarm lines of one hour are one digest. A late ROY ACK/NACK is accepted in every state (_ack)."""

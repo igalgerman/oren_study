@@ -385,13 +385,14 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
     r.say=G.weekSay();                                                  /* the goal sentence with the count so far */
     // a missed week: last week's progress is gone silently; this week starts at 0, nothing shows a failure
     O.save.garden={n:9,d:d.d,c:[],s:9,w:wn-1,a:3};d.done.fill(0);d.done[0]=1;O.showMap();const g=O.save.garden;r.newWeek=g.w===wn&&g.a===1;r.f4=F();
+    r.btnsNow=document.querySelectorAll('#sHome button').length;   /* #4025 the same count as before: the journey adds no button */
     r.txt=document.querySelector('#sHome .hship svg').querySelectorAll('text').length;
     // done: all 5 on, more animals do not run over
     O.save.garden={n:10,d:'',c:[],s:10,w:wn,a:5};O.showMap();r.f5=F();O.save.garden.n=10;d.done.fill(0);d.done[0]=1;O.save.garden.c=[];O.showMap();r.cap=O.save.garden.a;r.f6=F();r.done=G.weekSay();
     // old / broken week fields are cleaned
     O.save.garden={n:3,w:'x',a:-2,c:[],s:0};G.get();r.clean=O.save.garden.w===0&&O.save.garden.a===0;
     delete O.save.garden;return r;});
-  ok('week journey: a path of 5 stones in the garden strip of the same ship picture, none on yet, no new button',wk.stones===5&&wk.f0===0&&wk.btns>0,JSON.stringify(wk));
+  ok('week journey: a path of 5 stones in the garden strip of the same ship picture, none on yet, no new button',wk.stones===5&&wk.f0===0&&wk.btns>0&&wk.btnsNow===wk.btns,JSON.stringify(wk));
   ok('week journey: each animal found this week fills one stone; a plant does not',wk.f1===1&&wk.f1b===1&&wk.f3===3,JSON.stringify(wk));
   ok('week journey: a missed week costs nothing: the new week starts empty, last week\'s count is dropped, no failure text',wk.newWeek&&wk.f4===1&&wk.txt===0,JSON.stringify(wk));
   ok('week journey: 5 animals = the path is full and stays at 5; old or broken week fields are cleaned',wk.f5===5&&wk.f6===5&&wk.cap===5&&wk.clean,JSON.stringify(wk));

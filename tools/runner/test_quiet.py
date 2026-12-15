@@ -211,7 +211,7 @@ try:
     assert len(calls) == 1, calls                                      # the pass still starts (issue 4 is readable)
     (R.RUNS / "pass_start.json").unlink(missing_ok=True)
     issues_now[:] = [iss(3, "ready-for-agent", "pack")]; calls.clear()
-    W.check_lanes([]); assert calls == [], calls                       # the only ready issue is unreadable: no pass, no crash
+    W.check_lanes([]); assert len(calls) == 1, calls                   # #3949: the only ready issue is unreadable: the pass still starts (it re-checks itself), no crash
 finally:
     R.gh, R.run, R.hc_json, R.where_of, W.pass_decision, R.pr_waits, W.log = saved
 # a pass started by a run (spawn_out with no args) is notify-off too and passes its parent on as --notify

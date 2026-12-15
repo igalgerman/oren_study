@@ -1694,6 +1694,12 @@ class Snapshot3397(unittest.TestCase):
         with mock.patch("subprocess.run", side_effect=AssertionError("gh called")), mock.patch("subprocess.Popen", side_effect=AssertionError("gh called")):
             self.assertEqual(B.build(d, NOW)["deploy"]["sha"], SHA[:7])
 
+    def test_4015_balance_has_one_assignment_per_line(self):
+        import inspect
+        src = inspect.getsource(B._balance).splitlines()
+        multi = [l.strip() for l in src if re.match(r"\s+\w+, \w+ = \w+\(.*\), \w+\(", l)]
+        self.assertEqual(multi, [], "split dense multi-assignment lines in _balance for readability")
+
 class Areas3957(unittest.TestCase):
     """#3957: the per-tag rows in board.json and the memory of closed issues beside it."""
     def test_rows_in_board_json_and_the_done_memory(self):
