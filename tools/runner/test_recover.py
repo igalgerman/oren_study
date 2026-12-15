@@ -759,7 +759,7 @@ with tempfile.TemporaryDirectory() as tmp:
         return r
     d["hc"] = _hc; sends = lambda: [e for e in ev if e[0] == "send"]
     for i in range(3): r = rc.refresh("inbox", d); assert r[0] == 4, r
-    tells = [e for e in ev if e[0] == "tell"]; assert len(tells) == 1 and "inbox" in tells[0][2] and "owner" in tells[0][2], tells
+    tells = [e for e in ev if e[0] == "tell"]; assert len(tells) == 1 and tells[0][1] == "orchestrator" and "inbox" in tells[0][2] and "owner" in tells[0][2], tells
     n = len(sends()); assert rc.refresh("inbox", d)[0] == 4 and len(sends()) == n and len([e for e in ev if e[0] == "tell"]) == 1
     d["now"] = lambda: 1e9; d["owner_last"] = lambda: None; assert rc.refresh("inbox", d)[0] == 0
 print("#3554 ok")

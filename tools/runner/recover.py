@@ -568,7 +568,7 @@ def _defer_note(d, role):
     v = _defer_get(d, role); n = int(v.get("n", 0)) + 1; v["n"] = n
     if n >= DEFER_MAX:
         v["until"] = d["now"]() + DEFER_BACKOFF_S; v["n"] = 0
-        try: d["tell"]("inspector" if role != "inspector" else "orchestrator", f"REFRESH DEFERRED {DEFER_MAX} times: {role}'s restart was held back because its handoff is older than the last owner message; no HANDOFF NOW for {DEFER_BACKOFF_S // 60} min")
+        try: d["tell"]("orchestrator", f"REFRESH DEFERRED {DEFER_MAX} times: {role}'s restart was held back because its handoff is older than the last owner message; no HANDOFF NOW for {DEFER_BACKOFF_S // 60} min")
         except Exception: pass
     _defer_put(d, role, v)
 
