@@ -293,6 +293,43 @@ function fakeD1() {
       return { ids, miss, arc }; });
     ok('#3122 a mission left because another began says next; the same mission again says same', JSON.stringify(r.miss) === JSON.stringify([[r.ids[0], 'same'], [r.ids[0], 'next']]), JSON.stringify(r.miss));
     ok('#3122 an arcade round left by back writes one mleft (reason back, seconds); left by another screen says other', JSON.stringify(r.arc) === JSON.stringify([['arc-mole', 'back', 'number'], ['arc-mole', 'other', 'number']]), JSON.stringify(r.arc)); }
+  // #4064 play log gaps: each has its own event or field (ids and kinds only, never text or answers)
+  { const r = await p.evaluate(async () => { const O = window.OREN, DL = window.DAYLOG, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); if (DL.cur()) DL.end('b');
+      const att = id => O.evBuf().filter(e => e.k === 'mis' && e.m === id).pop().att;
+      // 1. mleft keeps the attempt it ends, in both orders (mission event first, or day-log begin first)
+      const n0 = O.evBuf().length;
+      O.evMission('gap-a'); DL.begin('gap-a'); DL.cur().n = 2; O.evMission('gap-b'); DL.begin('gap-b');
+      DL.begin('gap-c'); DL.cur().n = 2; O.evMission('gap-c'); DL.begin('gap-d');
+      const ml = O.evBuf().slice(n0).filter(e => e.k === 'mleft').map(e => [e.m, e.att]);
+      const exp = [['gap-a', att('gap-a')], ['gap-b', att('gap-b')], ['gap-c', att('gap-c')]];
+      if (DL.cur()) DL.end('b');
+      // 2. a board game opened from the games hub starts its own mission
+      T.ACT['games-hub'].run(() => {}); await sl(100); const n1 = O.evBuf().length;
+      document.querySelector('[data-act="game:four"]').click(); await sl(300);
+      const hub = O.evBuf().slice(n1).filter(e => e.k === 'mis').map(e => e.m);
+      // 3. the coding maze writes a question and an answer per level run
+      if (DL.cur()) DL.end('b'); const n2 = O.evBuf().length;
+      window.__lessons = false; T.ACT['code-maze'].run(() => {}); await sl(150); document.querySelector('.lvgo').click(); await sl(150); window.__code.solve(); await sl(4000);
+      const cm = O.evBuf().slice(n2).filter(e => e.m === 'code-maze').map(e => e.k);
+      // 4. the two home buttons have their own tap names
+      const hm = document.createElement('div'); hm.innerHTML = '<div class="hrow"></div>'; document.body.appendChild(hm); window.MOM.mount(hm); const acts = [...hm.querySelectorAll('.momb')].map(b => b.dataset.act); hm.remove();
+      // 5. the typing invite writes one event when shown and one for the answer
+      O.setScreen && O.showMap(); const n3 = O.evBuf().length; let went = 0; T.typeInvite(() => { went++; }); await sl(100);
+      const shown = O.evBuf().slice(n3).filter(e => e.k === 'tyinv').map(e => e.a || e.what || '');
+      document.querySelector('.tinv .bigbtn.plain').click(); await sl(100);
+      const all = O.evBuf().slice(n3).filter(e => e.k === 'tyinv').map(e => e.a || e.what || '');
+      return { ml, exp, hub, cm, acts, shown, all, went }; });
+    ok('#4064 mleft carries the attempt of the mission it ends, not the next one', JSON.stringify(r.ml) === JSON.stringify(r.exp) && r.ml.every(x => x[1]), JSON.stringify(r));
+    ok('#4064 a board game opened from the games hub starts its own mission (mis, m=four)', r.hub.includes('four'), JSON.stringify(r.hub));
+    ok('#4064 the coding maze writes a question, then an answer', r.cm.includes('q') && r.cm.includes('ans'), JSON.stringify(r.cm));
+    ok('#4064 the daily surprise and the riddle of the day are two different taps', r.acts.length === 2 && r.acts[0] && r.acts[1] && r.acts[0] !== r.acts[1], JSON.stringify(r.acts));
+    ok('#4064 the typing invite writes tyinv when shown and when answered (not now)', JSON.stringify(r.shown) === JSON.stringify(['show']) && JSON.stringify(r.all) === JSON.stringify(['show', 'no']), JSON.stringify(r)); }
+  // #4064 a lesson card writes one event per step (card id and step number only)
+  { const r = await p.evaluate(async () => { const O = window.OREN, L = window.LESSONS, sl = ms => new Promise(r => setTimeout(r, ms)); window.__lessons = false; const id = Object.keys(L.DEF)[0], n = L.DEF[id].cards.length;
+      const n0 = O.evBuf().length; L.show([id], () => {}, () => {}); await sl(150);
+      for (let k = 1; k < n; k++) { document.querySelector('.lcgo').click(); await sl(150); }
+      return { n, ev: O.evBuf().slice(n0).filter(e => e.k === 'lcs').map(e => [e.id, e.n]), id }; });
+    ok('#4064 a lesson card writes lcs for each step: card id and step number', r.n > 1 && JSON.stringify(r.ev) === JSON.stringify(Array.from({ length: r.n }, (_, k) => [r.id, k + 1])), JSON.stringify(r)); }
   // #3122 a hidden tab and the time limit during an arcade round are written at once, with their own reason (no screen change follows); the round then goes on and its end keeps its seconds
   { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); const mk = () => O.evBuf().filter(e => /^arc-/.test(e.m || '') && e.k === 'mleft').map(e => [e.m, e.why]);
       const vis = v => { Object.defineProperty(document, 'visibilityState', { get: () => v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
