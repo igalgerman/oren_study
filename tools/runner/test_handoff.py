@@ -85,10 +85,12 @@ for fl in ("[factory>inbox] NEEDS YOU: intake-3 is open", "[orchestrator>inbox A
 for ol in ("fix the login", "#12 is wrong, look", "[1] first idea", "<pasted_content id=x>my own pasted notes</pasted_content>"):
     assert H._owner_line(_u(ol)), ol
 assert H.factory_text("inbox", "LANES STARVED") == "[factory>inbox] LANES STARVED" and H.factory_text("inbox", "[a>b ASK 1] x") == "[a>b ASK 1] x"
+assert H.factory_text("orchestrator", "/reload-plugins") == "/reload-plugins" and H.factory_text("x", "/clear") == "/clear"      # slash commands stay unmarked
 # every sender goes through runner.hc, which adds the marker; no raw `hc send` outside it
 import runner as _R, re as _re
 _seen = []; _R.run = lambda cmd, timeout=0: (_seen.append(cmd) or (0, ""))
 _R.hc("send", "inbox", "DUE IGNORED x"); assert not H._owner_line(_u(_seen[-1][3])), _seen[-1]
+_R.hc("send", "orchestrator", "/reload-plugins"); assert _seen[-1][3] == "/reload-plugins", _seen[-1]      # mainsync.deliver_tick path
 _R.hc("send", "t:9", "HANDOFF NOW (inbox)"); assert not H._owner_line(_u(_seen[-1][3])), _seen[-1]      # herdr address target
 _R.hc("send", "inbox", "[owner>inbox] fix it"); assert _seen[-1][3] == "[owner>inbox] fix it" and H._owner_line(_u(_seen[-1][3]))      # relayed owner words still block
 _R.hc("send", "inbox", "[a>b ASK 1] x"); assert _seen[-1][3] == "[a>b ASK 1] x"

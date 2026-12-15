@@ -156,6 +156,7 @@ OWNER_RE = re.compile(r"\[owner>[^\]\s]+\]")      # owner words relayed by the c
 def factory_text(to, text, frm="factory"):
     """The text with the factory marker at the start (unchanged when it already has one)."""
     t = str(text)
+    if t.lstrip().startswith("/"): return t      # a slash command (/reload-plugins, /clear) must start the line, or the session does not run it
     return t if MARK_RE.match(t.lstrip()) or OWNER_RE.match(t.lstrip()) else f"[{frm}>{to}] {t}"
 
 PASTE_RE = re.compile(r"<pasted_content[^>]*>")
