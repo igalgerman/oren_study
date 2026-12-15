@@ -417,9 +417,9 @@ def open_blockers(body, issues):
     return [b for b in blockers(body) if b in pend]
 
 def side_of(labels):
-    """#1228: 'game' (label core or game) or 'infra' (label infra, or none: same rule as repos.route)."""
+    """#1228: 'game' (label core, game or area:game) or 'infra' (label infra, or none: same rule as repos.route). #4260: area:game alone is game too."""
     l = set(labels or ())
-    return "game" if "infra" not in l and ({"core", "game"} & l) else "infra"
+    return "game" if "infra" not in l and ({"core", "game", "area:game"} & l) else "infra"
 
 def exempt_labels(labels):
     """#3766: work that starts at once and is not counted in the factory cap: the owner's order, express, P0, the canary and the fast path (own slots)."""
