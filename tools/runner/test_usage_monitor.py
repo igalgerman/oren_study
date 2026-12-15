@@ -177,7 +177,7 @@ assert M.records_with_cloud(0, runs=rb) == [] and M.records_with_cloud(0, runs=r
 # tick uses them: only cloud runs, the meter moved -> no 'hooks recorded 0 tokens' alarm
 (Path(RUNS) / "usage_sessions.jsonl").write_text(""); (Path(RUNS) / "usage_monitor.json").unlink()
 (Path(RUNS) / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ST))
-out = []; M.tick(tell=out.append, now=now); assert out == [], out
+out = []; M.tick(tell=out.append, now=now); assert all("hooks recorded 0 tokens" not in o for o in out) and all("ZERO-TOKEN-RUNS" in o for o in out), out      # #4337: these fixture runs carry no tokens: only the named zero-token alarm may speak
 # #2051 real tokens per cloud run: parse, stat() writes the fields, the daily page shows them, a run line without them fails
 import runner as R, run_tokens as RT
 assert M.parse_tokens(["x", "TOKENS: input=10 output=5 cache_read=900\nRESULT: DONE"]) == {"input": 10, "output": 5, "cache_read": 900} and M.parse_tokens(["nothing"]) is None
