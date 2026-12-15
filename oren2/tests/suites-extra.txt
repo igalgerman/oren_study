@@ -32,4 +32,5 @@ fuzz
 deferral
 pregen-cap
 voice-bump
+morepos
 idle4063
