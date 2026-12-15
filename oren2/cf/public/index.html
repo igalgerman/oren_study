@@ -3197,6 +3197,7 @@ window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePu
 /* thinking */
 .sud{display:grid;grid-template-columns:repeat(4,1fr);width:min(340px,82vw);aspect-ratio:1;gap:3px;background:var(--ink);padding:5px;direction:ltr}
 .sdc{background:#fff;display:grid;place-items:center;min-width:0}.sdc svg{width:70%;height:70%}.sdc.fix{background:#efe6d0}
+.sudp.nudge .sdp{animation:dnudge .5s ease-in-out}
 .sdc.hint{background:#fff3b0;box-shadow:inset 0 0 0 4px #f2b705;animation:pulse .6s 2}
 .sdc.br{margin-right:4px}.sdc.bb{margin-bottom:4px}.sdc.ok{animation:popin .3s;background:#d9f2d0}.sdc.bad{animation:shake .4s;background:#f6c2b6}.sud.done{animation:pulse .6s 2}
 .sudp{display:flex;gap:10px}.sdp{width:72px;height:72px;display:grid;place-items:center;background:var(--birch);box-shadow:0 5px 0 rgba(0,0,0,.22)}.sdp svg{width:48px;height:48px}.sdp.on{outline:4px solid var(--ink);transform:translateY(-3px)}
@@ -6234,9 +6235,11 @@ function sudoku(back){const SYM=shuffle(['apple','ball','fish','sun','heart','ca
   const run=()=>{T.hudT('סוּדוֹקוּ',T.progressBar(r,R));O.sayNow='בכל שורה, בכל טור ובכל ריבוע: כל תמונה פעם אחת';const sol=sudokuGrid();const holes=Math.min(10,5+r+Math.min(3,plays('think-sudoku')));
     T.evq('think-sudoku','r'+r+':'+holes,holes);const cells=shuffle([...Array(16).keys()]).slice(0,holes);const cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);let sel=0,left=holes;
     s.innerHTML='';s.appendChild(h('div','lsent','בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ — כָּל תְּמוּנָה פַּעַם אַחַת בִּלְבַד.'));
-    const g=h('div','sud');cur.forEach((v,i)=>{const c=h('button','sdc'+(v>=0?' fix':'')+((i%4)===1?' br':'')+(((i/4)|0)===1?' bb':''),v>=0?ALLSPR(SYM[v]):'');
-      if(v<0)c.onclick=()=>{if(cur[i]>=0)return;if(sol.flat()[i]===sel){T.eva('think-sudoku',1,holes,tries);cur[i]=sel;c.innerHTML=ALLSPR(SYM[sel]);c.classList.add('ok');sfx.ok(left);left--;if(!left)solved();}else{T.eva('think-sudoku',0,holes,tries);err++;tries++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));sudMiss(i);}};
-      else{c.disabled=true;c.tabIndex=-1;}g.appendChild(c);});
+    const g=h('div','sud');/* #4184 K3: a tap on a square that already has a picture: the four choices wiggle and the rule line is said again (like the hub, #2216) */
+    const full=()=>{sfx.pop(1);const p=g.nextSibling;if(p){p.classList.remove('nudge');void p.offsetWidth;p.classList.add('nudge');}O.say('בכל שורה, בכל טור ובכל ריבוע: כל תמונה פעם אחת');};
+    cur.forEach((v,i)=>{const c=h('button','sdc'+(v>=0?' fix':'')+((i%4)===1?' br':'')+(((i/4)|0)===1?' bb':''),v>=0?ALLSPR(SYM[v]):'');
+      if(v<0)c.onclick=()=>{if(cur[i]>=0)return full();if(sol.flat()[i]===sel){T.eva('think-sudoku',1,holes,tries);cur[i]=sel;c.innerHTML=ALLSPR(SYM[sel]);c.classList.add('ok');sfx.ok(left);left--;if(!left)solved();}else{T.eva('think-sudoku',0,holes,tries);err++;tries++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));sudMiss(i);}};
+      else{c.tabIndex=-1;c.setAttribute('aria-disabled','true');c.onclick=full;}g.appendChild(c);});
     const pal=h('div','sudp');SYM.forEach((k,j)=>{const b=h('button','sdp'+(j===0?' on':''),ALLSPR(k));b.setAttribute('aria-label','תמונה '+(j+1));b.onclick=()=>{sel=j;pal.querySelectorAll('.sdp').forEach((x,q)=>x.classList.toggle('on',q===j));sfx.pop(2);};pal.appendChild(b);});
     s.append(g,pal);if(window.LESSONS)s.appendChild(window.LESSONS.againBtn('think-sud',back,()=>sudoku(back)));let tries=0;
     if(window.FRIEND)window.FRIEND.reset();

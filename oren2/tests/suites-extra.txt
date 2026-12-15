@@ -36,3 +36,4 @@ morepos
 idle4063
 sudokufriend desktop
 cmp-first
+sudokutap desktop
