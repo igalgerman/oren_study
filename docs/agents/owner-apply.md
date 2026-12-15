@@ -44,3 +44,13 @@ Pending instruction-file scripts, classified (none is run by #4112; all stay own
 | 3972 owner_scripts_rule | not wording | changes who runs owner scripts; its rule is already in CLAUDE.md on main (stale entry, see #4108) |
 | 2885 wake_rule_text | not wording | adds a new rule section (wake policy) to FLOW.md and role files: a new rule is not a rewording |
 | talk_rule | not wording | adds a new rule line, also in files outside the repo (JARVES copies) |
+
+## PC-setting class (#4119, owner yes 14 Dec 2026)
+A second narrow class an agent may run through `script_gate.py` (same command, Opus approver first): registry `kind: "pc-setting"` with `scope`, a `reason` and the ONE thing it sets. It is an allowlist, not a source check: `tools/runner/pc_setting.py` pins THREE reviewed scripts under `tools/owner_scripts/` (3765, 2596, 1890) by the sha256 of the file content. Any other file, a fourth script or one changed byte is refused (a new pin = an owner-merge PR; `pc_setting.py` is on the approver's owner-only path list). In doubt = refused:
+- `scope: runner-config` (+ `config_key`): 3765 and 2596, each sets one whole-number key of the local `tools/runner/config.local.toml`.
+- `scope: own-task` (+ `task`): 1890, re-installs our own recover logon task (`OWN_TASKS` in `pc_setting.py`, the name is read from `recover.py`).
+- The whole class is refused until the exact new rule sentence (`RULE_MARK`, from the owner script `4119_pc_setting_rule.py`) is in CLAUDE.md on main; a bare word like `pc-setting` is not enough.
+- Never in the class, whatever the registry says: any script not pinned, keys and secrets, permissions, Claude settings, instruction text (`CLAUDE.md`), privacy, deletes, money or paid limits, force pushes. Instruction wording stays with `wording_gate.py` (#4112).
+- The approver gets a stricter, class-specific prompt. A DENY is one owner card as before; its refusal mark is kept with the file hash and goes away only when the script content changes (an approval or a retry never clears it). The registry entry is tracked, so adding or changing a `pc-setting` entry is an owner-merge PR (`approver.py` registry rule).
+- Re-marked with a reason (#4119): 3765 (weekly usage stop), 2596 (local fast worker), 1890 (our logon recover task). Still owner-only: `reviews_to_plan` (money), 2456 and the rest of the list (Claude settings, instruction text, keys, deletes).
+- The CLAUDE.md line used to say scripts that "change settings" are never auto-run. The owner script `4119_pc_setting_rule.py` (his command; it makes a PR he merges) says "Claude settings" and names the class; until it is merged the line still reads the old way.

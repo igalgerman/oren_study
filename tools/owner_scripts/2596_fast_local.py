@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owner script (#2596, #1486, #1673). Agents never run it. Sets fast_local = 1 in the untracked tools/runner/config.local.toml: ONE local worker on this PC
+"""Owner script (#2596, #1486, #1673). Agents run it only through tools/runner/script_gate.py after an independent approver (kind pc-setting, #4119); else the owner runs it. Sets fast_local = 1 in the untracked tools/runner/config.local.toml: ONE local worker on this PC
 for the fast path only (labels fast-path / owner-now, runner and tooling fixes), even with local_lanes = 0. Without it a fast task runs in the cloud.
 Rules: backup of config.local.toml first (outside the repo, path printed); changes nothing if the file is unexpected (does not parse, or the key is not a plain top-level number);
 all other keys stay; verifies the file reads back before it says Done; prints the undo.
