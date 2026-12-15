@@ -23,4 +23,4 @@ const r=await p.evaluate(()=>{const O=window.__oren4;const bad=[];
  return bad;});
 await b.close();
 if(errs.length)r.push(...errs);
-if(r.length){console.log('FAIL',r.slice(0,10));process.exit(1);}console.log('ok cmp-first');})();
+L.finish('cmp-first',r.length?['FAIL '+r.slice(0,10).join(' | ')]:['PASS cmp-first: the opener card is one very easy pair with pictures']);})();

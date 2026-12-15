@@ -807,7 +807,7 @@ function cmpCard(a,b,max,easy){const ans=a<b?0:a===b?1:2,say='הַמִּסְפָ
   const q=CH(easy?`<div class="qq">${say}</div>${card}<div class="bt">${baseTen(a,'#e8873a',true)}${baseTen(b,'#3a8fc4',true)}</div>`:card,['<','=','>'],ans,
     easy?'סוֹפְרִים אֶת הַמַּקְלוֹת: לְמִי יֵשׁ יוֹתֵר?':max>100?'קֹדֶם מֵאוֹת, אַחַר כָּךְ עֲשָׂרוֹת, וּבַסּוֹף אֲחָדוֹת':`קֹדֶם עֲשָׂרוֹת, אַחַר כָּךְ אֲחָדוֹת${'<div class="bt">'+baseTen(a,'#e8873a')+baseTen(b,'#3a8fc4')+'</div>'}`,
     `הַפֶּה שֶׁל הַסִּימָן פָּתוּחַ לַגָּדוֹל${ptab([a,b])}`,true,'sym');
-  if(easy)q.say=say+' '+nw(a)+' '+nw(b);return Object.assign(q,{chk:{t:'cmp',a,b}});}
+  if(easy){q.say=say;q.sayN=[a,b];}return Object.assign(q,{chk:{t:'cmp',a,b}});}
 const GN={
   pv2:()=>{const v=pick(['t','u','c']);
     if(v==='c'){const t=rand(2,9),u=rand(2,9),n=t*10+u;return W(`${nb(t)} עֲשָׂרוֹת ${vav(u)}-${nb(u)} אֲחָדוֹת הֵן הַמִּסְפָּר:`,n,'',`כָּל מַקֵּל = 10${baseTen(n,'#e8873a',1)}`,[`${t*10} + ${u} = ?`],1);}
@@ -2632,7 +2632,7 @@ const answersOf=q=>q.k==='rem'?[q.qq,q.r]:[q.ans];
 function qSpeech(q){
   if(q.k==='word')return q.tx;
   if(q.k==='ch'&&q.hand)return plain(q.pr.replace(/<div class="coins"[\s\S]*$/,'').replace(/<svg[\s\S]*?<\/svg>/g,''));
-  if(q.k==='ch'&&q.say)return q.say+' '+q.opts.map(o=>({'<':'קטן','>':'גדול','=':'שווה'}[o]||o)).join(', ');
+  if(q.k==='ch'&&q.say)return q.say+(q.sayN?' '+q.sayN.map(nw).join(' '):'')+' '+q.opts.map(o=>({'<':'קטן','>':'גדול','=':'שווה'}[o]||o)).join(', ');
   if(q.k==='ch')return plain(q.pr.replace(/<svg[\s\S]*?<\/svg>/g,''))+' '+q.opts.map(o=>({'<':'קטן','>':'גדול','=':'שווה'}[o]||o)).join(', ');
   if(q.k==='eq')return q.toks.map(t=>t==='?'?'כמה':typeof t==='number'?nw(t):OPW[t]||t).join(' ');
   if(q.k==='add3')return `${nw(q.a)} ועוד ${nw(q.b)} ועוד ${nw(q.c)}, שווה כמה?`;
