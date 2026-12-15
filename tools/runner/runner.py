@@ -2532,7 +2532,8 @@ def live_proof_retry(proof=None, tries=None, wait=None, sleep=time.sleep):
 def merged_proof(n):
     """#792: ' PR: <full URL>' when issue n's merged PR is in another repo (GAME). The INFRA issue is closed by the runner with this proof line;
     a bare #5 on an INFRA issue would point at INFRA #5, so the reference is always the full URL."""
-    num, _, rp = remote.pr_where(n, run=run, state="merged")
+    try: num, _, rp = remote.pr_where(n, run=run, state="merged")
+    except remote.ReadRefused as e: log_line(f"#{n}: merged_proof unreadable, no PR line (#4267): {e}"); return ""    # a refused read costs only this cosmetic line, never the after-merge step
     return f" PR: {repos.pr_ref(rp, num)}" if num and rp != REPO else ""
 
 def finish_issue(n, text, live=None):
@@ -5503,7 +5504,8 @@ def merged_elsewhere(n, line="", state=None, since=None):
 
 def find_pr_merged(n, since=None):
     """since (ISO UTC, #2245): only a PR merged at/after it counts (a reopened issue's older merged PR is not done)."""
-    return remote.pr_for(n, run=run, state="merged", merged_since=since)[0] is not None     # #246: lane/<n> or claude/* head
+    try: return remote.pr_for(n, run=run, state="merged", merged_since=since)[0] is not None     # #246: lane/<n> or claude/* head
+    except remote.ReadRefused as e: log_line(f"#{n}: merged check unreadable, counted as not merged (#4267): {e}"); return False   # unknown, never an escape from the Ended handler / process()
 
 def deploy_main(log):
     """After CI merges (#74): bring the integrate checkout to main, deploy ONCE (skipped when this sha is already deployed).
@@ -6217,7 +6219,8 @@ def close_windows(n):
 def resolve_pr(n, k):
     """#262 by hand (`runner.py <n> --resolve-pr --round=<k>`): issue n's open PR conflicts with main. #289: one resolve round as a
     CLOUD session on the PR branch (never a local worker; the watchdog itself uses watchdog.resolve_start). -> a line for runner.log."""
-    pr, br, prrepo = remote.pr_where(n, run=run)                  # #1376: the PR may be in GAME
+    try: pr, br, prrepo = remote.pr_where(n, run=run)             # #1376: the PR may be in GAME
+    except remote.ReadRefused as e: return f"STUCK GitHub read refused: {e} (#4267, retry later)"   # not 'no open PR', no traceback from the command line
     if not pr: return "STUCK no open PR"
     rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
     if rerr: return f"STUCK {rerr}"
