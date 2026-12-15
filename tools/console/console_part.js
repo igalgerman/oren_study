@@ -800,6 +800,7 @@ const CON_EVT={
  worker_queued:['work','i-work',()=>'עובד מחכה בתור להתחלה'],
  workers_unknown:['work','i-q',()=>'לא ידוע כמה עובדים עובדים עכשיו'],
  work_finished:['work','i-work',T=>'עובד סיים את '+conEvOf(T)+' והעביר לסקירה'],
+ run_usage:['work','i-work',T=>'ריצת עובד על '+conEvOf(T)],
  work_held:['work','i-work',T=>'העבודה על '+conEvOf(T)+' נעצרה וממתינה'],
  work_resumed:['work','i-work',T=>'העבודה על '+conEvOf(T)+' התחדשה'],
  work_ended:['work','i-work',T=>'העבודה על '+conEvOf(T)+' הסתיימה'],
