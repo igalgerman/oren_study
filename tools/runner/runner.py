@@ -365,17 +365,43 @@ def fix_due(info):
 _DUE_CACHE = {}      # {n: (time, due)}: the watchdog asks every tick; one PR read per blocked issue per DUE_TTL_S
 DUE_TTL_S = 120
 
-def fix_due_lookup(lookup, now=time.time):
+DUE_MAX_CALLS = 8     # #4209: per-pass cap on due() PR reads
+DUE_MAX_S = 30        # #4209: per-pass cap on the time spent in due() PR reads
+
+def fix_due_lookup(lookup, now=time.time, has_pr=None, max_calls=DUE_MAX_CALLS, max_s=DUE_MAX_S):
     """#3492: -> due(n) for ready_issues / select: True when issue n's open PR is red or conflicting (`lookup(n)` -> pr_resume_info or None). Asked only for an issue that
-    waits for an open blocker (ready_issues), at most once per DUE_TTL_S; a failed read = False (the old rule: it keeps waiting)."""
+    waits for an open blocker (ready_issues), at most once per DUE_TTL_S; a failed read = False (the old rule: it keeps waiting).
+    #4209: has_pr(n) (the already-read open-PR list) False = no lookup at all; one pass (one due() built per pass) makes at most max_calls reads and spends at most max_s
+    seconds on them, past the cap the answer is False."""
+    st = {"calls": 0, "t0": None}
     def due(n):
         t = now(); hit = _DUE_CACHE.get((n, id(lookup)))
         if hit and t - hit[0] < DUE_TTL_S: return hit[1]
+        if has_pr is not None:
+            try:
+                if not has_pr(n): return False
+            except (Exception, SystemExit): return False
+        if st["t0"] is None: st["t0"] = t
+        if st["calls"] >= max_calls or t - st["t0"] >= max_s: return False
+        st["calls"] += 1
         try: v = fix_due(lookup(n))
         except (Exception, SystemExit): v = False
         _DUE_CACHE[(n, id(lookup))] = (t, v)
         return v
     return due
+
+def open_pr_checker():
+    """#4209: -> has_pr(n) from ONE open-PR list read (bulk_find_pr), lazily on the first ask; a refused or failed read = True (look it up, the cap bounds it)."""
+    box = {}
+    def has_pr(n):
+        if "l" not in box:
+            try:
+                rc, out = remote.rest(run, "pr", "list", "--repo", cur_repo(), "--state", "open", "--limit", "100", "--json", "number,headRefName,createdAt,body")
+                box["l"] = json.loads(out) if rc == 0 else None
+            except (Exception, SystemExit): box["l"] = None
+        if box["l"] is None: return True
+        return bool(bulk_find_pr(n, {cur_repo(): box["l"]}, None))
+    return has_pr
 
 def ready_issues(issues, open_nums=None, due=None):
     """The issues select() may start (ready, not running, not blocked). #3492: due(n) True (its open PR is red or conflicting) = a waiting 'Blocked by' does not hold it:
@@ -2008,7 +2034,7 @@ def pass_now(issues, gv=None, refuse=None):
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
     fx, fin = lane_fix_state()
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_lookup(resume_lookup))
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
 
 def lane_fix_state():
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
