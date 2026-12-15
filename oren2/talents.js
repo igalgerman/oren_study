@@ -1056,13 +1056,19 @@ function sudoku(back){const SYM=shuffle(['apple','ball','fish','sun','heart','ca
     T.evq('think-sudoku','r'+r+':'+holes,holes);const cells=shuffle([...Array(16).keys()]).slice(0,holes);const cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);let sel=0,left=holes;
     s.innerHTML='';s.appendChild(h('div','lsent','בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ — כָּל תְּמוּנָה פַּעַם אַחַת בִּלְבַד.'));
     const g=h('div','sud');cur.forEach((v,i)=>{const c=h('button','sdc'+(v>=0?' fix':'')+((i%4)===1?' br':'')+(((i/4)|0)===1?' bb':''),v>=0?ALLSPR(SYM[v]):'');
-      if(v<0)c.onclick=()=>{if(cur[i]>=0)return;if(sol.flat()[i]===sel){T.eva('think-sudoku',1,holes,tries);cur[i]=sel;c.innerHTML=ALLSPR(SYM[sel]);c.classList.add('ok');sfx.ok(left);left--;if(!left)solved();}else{T.eva('think-sudoku',0,holes,tries);err++;tries++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));}};
+      if(v<0)c.onclick=()=>{if(cur[i]>=0)return;if(sol.flat()[i]===sel){T.eva('think-sudoku',1,holes,tries);cur[i]=sel;c.innerHTML=ALLSPR(SYM[sel]);c.classList.add('ok');sfx.ok(left);left--;if(!left)solved();}else{T.eva('think-sudoku',0,holes,tries);err++;tries++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));sudMiss(i);}};
       else{c.disabled=true;c.tabIndex=-1;}g.appendChild(c);});
     const pal=h('div','sudp');SYM.forEach((k,j)=>{const b=h('button','sdp'+(j===0?' on':''),ALLSPR(k));b.setAttribute('aria-label','תמונה '+(j+1));b.onclick=()=>{sel=j;pal.querySelectorAll('.sdp').forEach((x,q)=>x.classList.toggle('on',q===j));sfx.pop(2);};pal.appendChild(b);});
     s.append(g,pal);if(window.LESSONS)s.appendChild(window.LESSONS.againBtn('think-sud',back,()=>sudoku(back)));let tries=0;
+    if(window.FRIEND)window.FRIEND.reset();
+    /* #4062 a wrong placement reaches the friend; the 2nd one in this puzzle also lights the cell that already has that picture (row, else column, else square) */
+    function sudMiss(i){const f=window.FRIEND;if(!f)return;const r=(i/4)|0,c=i%4,at=j=>cur[j]===sel&&j!==i;let kind='',hit=[];
+      for(const [k,fn] of [['row',j=>((j/4)|0)===r],['col',j=>j%4===c],['box',j=>((j/8)|0)===((r/2)|0)&&(((j%4)/2)|0)===((c/2)|0)]]){hit=cur.map((_,j)=>j).filter(j=>fn(j)&&at(j));if(hit.length){kind=k;break;}}
+      const n=f.onWrong({m:'think-sudoku',hint:kind?f.SUDHINT[kind]:undefined});
+      if(kind&&n===f.SUDHINT[kind])hit.forEach(j=>g.children[j].classList.add('hint'));}
     T.setKey(e=>{const n=+e.key;if(n>=1&&n<=4)pal.children[n-1].click();});
     function solved(){const gg=tries?1:3;gems+=gg;O.addGems(gg);g.classList.add('done');setTimeout(()=>{if(!g.isConnected)return;r++;if(r>=R){T.setKey(null);T.finishAct('think-sudoku',Math.floor(err/2),R*3,gems,back,()=>sudoku(back));}else run();},D(1000));}
-    window.__sud={solve:()=>{cur.forEach((v,i)=>{if(v<0){sel=sol.flat()[i];g.children[i].click();}});}};};
+    window.__sud={sol:()=>sol.flat(),cur:()=>cur.slice(),pick:j=>pal.children[j].click(),solve:()=>{cur.forEach((v,i)=>{if(v<0){sel=sol.flat()[i];g.children[i].click();}});}};};
   run();}
 /* --- maze --- */
 function genMaze(n){const W=Array.from({length:n*n},()=>[1,1,1,1]);const vis=new Set([0]);const st=[0];const D4=[[0,-1,0,2],[1,0,1,3],[0,1,2,0],[-1,0,3,1]];
@@ -1849,7 +1855,7 @@ function other(gr,pg){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap()
   const blds=x=>x.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(b=>b&&(poolOf([b.id]).length||peer(b)));
   /* #3241 free drawing, the gallery and free build are not in the daily pool: the tile of art / blocks opens that building's own menu, back returns here */
   const pickB=(b,g)=>peer(b)?openPeer(b,g):T.FREE_B.includes(b.id)?T.openBuilding(b,()=>other(g)):pickOther('b:'+b.id);
-  if(gr){const tp=topicsFor(gr,pg);tp.forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));if(tp.more)add('<span>➕</span>','עוֹד','#8a8f98',()=>other(gr,tp.more),'more:'+gr.id);}
+  if(gr){const tp=topicsFor(gr,pg);tp.forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));if(tp.more){for(let i=tp.length;i<3;i++)g.appendChild(h('div','dcard dgap'));/* #4061 an empty slot keeps the "more" tile in the same place on every page */add('<span>➕</span>','עוֹד','#8a8f98',()=>other(gr,tp.more),'more:'+gr.id);}}
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'),'math');
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the world screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
