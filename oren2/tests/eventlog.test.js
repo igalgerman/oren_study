@@ -459,7 +459,9 @@ function fakeD1() {
   { FAIL = true; const r = await p.evaluate(() => { const O = window.OREN; window.__logGap = 0; const n0 = O.evlog().drop;
       for (let k = 0; k < 120; k++) { O.track('ans', { q: 'a' + k, ok: 1 }); O.track('mdone', { m: 'm' + k, sec: 5 }); O.track('err', { msg: 'e' + k }); }
       for (let k = 0; k < 800; k++) { O.track(k % 3 ? 'tap' : 'au', { s: 'x', tg: '#o' + k }); }
-      const c = {}; for (const e of O.evBuf()) c[e.k] = (c[e.k] || 0) + 1; return { c, drop: O.evlog().drop - n0, buf: O.evlog().buf }; });
+      // #2293 flaky (Q6): on a loaded runner the page itself logged a stray ans/err of its own in the same moment (ans=122), so only OUR events (a<n>, m<n>, e<n>) are counted
+      const mine = { ans: e => /^a\d+$/.test(e.q), mdone: e => /^m\d+$/.test(e.m), err: e => /^e\d+$/.test(e.msg) };
+      const c = {}; for (const e of O.evBuf()) c[e.k] = (c[e.k] || 0) + (mine[e.k] && !mine[e.k](e) ? 0 : 1); return { c, drop: O.evlog().drop - n0, buf: O.evlog().buf }; });
     FAIL = false; await p.evaluate(async () => { for (let k = 0; k < 10 && window.OREN.evlog().buf; k++) { window.OREN.evFlush('tick'); await new Promise(r => setTimeout(r, 250)); } });
     ok('#1728 offline overflow: the buffer stays at 600, all 360 answers, mission ends and errors are kept, only taps and audio are cut', r.buf === 600 && r.c.ans === 120 && r.c.mdone === 120 && r.c.err === 120 && r.drop >= 800 - 240, JSON.stringify(r)); }
   // #1728 an arcade round sends a real mdone.sec (time from start to the end of the round) and its score
@@ -802,8 +804,9 @@ function fakeD1() {
   { const r = await p.evaluate(async () => { const O = window.OREN, out = {}; const b = document.createElement('button'); b.id = 't3388b'; b.textContent = 'x'; b.style.cssText = 'position:fixed;left:5px;top:5px;z-index:99999'; document.body.appendChild(b);
       const tapAs = t => { const n = O.evBuf().length; b.dispatchEvent(new PointerEvent('click', { bubbles: true, pointerType: t })); return O.evBuf().slice(n).filter(e => e.k === 'tap').map(e => e.pt); };
       out.pt = [tapAs('touch'), tapAs('mouse'), tapAs('pen'), tapAs('')]; b.remove();
-      out.noAd = O.evBuf().filter(e => e.ad).length; const s0 = JSON.stringify(O.save);
-      window.TAL.parentPanel('more'); await new Promise(r => setTimeout(r, 300)); const sw = document.querySelector('#parAdult'); out.sw = !!sw && sw.offsetParent !== null; out.swTx = sw ? sw.textContent : '';
+      out.noAd = O.evBuf().filter(e => e.ad).length;
+      window.TAL.parentPanel('more'); await new Promise(r => setTimeout(r, 300)); const s0 = JSON.stringify(O.save); // #2293 flaky: read AFTER the panel settled, a timer saved during the 300 ms wait made it differ under load
+      const sw = document.querySelector('#parAdult'); out.sw = !!sw && sw.offsetParent !== null; out.swTx = sw ? sw.textContent : '';
       if (sw) sw.click(); const n = O.evBuf().length; O.track('tap', { s: 'x', tg: '#a' }); out.on = O.evBuf().slice(n).map(e => e.ad); out.ss = sessionStorage.getItem('oren4-adult');
       const sw2 = document.querySelector('#parAdult'); if (sw2) sw2.click(); const n2 = O.evBuf().length; O.track('tap', { s: 'x', tg: '#b' }); out.off = O.evBuf().slice(n2).map(e => e.ad);
       out.same = JSON.stringify(O.save) === s0; return out; });
