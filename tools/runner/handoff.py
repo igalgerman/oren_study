@@ -147,7 +147,9 @@ def _epoch(ts):
     try: return calendar.timegm(time.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S"))
     except (ValueError, TypeError): return None
 
-FACTORY_RE = re.compile(r"<hc[ >]|HANDOFF (NOW|ALARM)\b|Context notice\b|WATCHDOG\b|ALARM\b")      # #4199: lines the factory sends itself (<hc from=...>, <hc> exit notes)
+FACTORY_RE = re.compile(r"<hc[ >]|HANDOFF (NOW|ALARM)\b|Context notice\b|WATCHDOG\b|ALARM\b|<task-notification|STUCK #\d+:|SOS #\d+\b|#\d+( parked| unparked| owner question|: (merged|its cloud|PR #|worktree|no lane|window|cloud start))")      # #4199: lines the factory sends itself (<hc from=...>, <hc> exit notes)
+
+PASTE_RE = re.compile(r"<pasted_content[^>]*>")
 
 def _owner_line(o):
     """A user line typed by the owner: not a tool result, not meta, not a message from another session (<hc from=). Only the first 20 chars are looked at."""
@@ -156,7 +158,11 @@ def _owner_line(o):
     if isinstance(c, list):
         if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c): return False
         c = next((b.get("text") for b in c if isinstance(b, dict) and isinstance(b.get("text"), str)), "")
-    return isinstance(c, str) and not FACTORY_RE.match(c.lstrip()[:40])      # #4199: our own HANDOFF NOW / notices are not the owner
+    if not isinstance(c, str): return False
+    c = c.lstrip()
+    m = PASTE_RE.match(c)      # #4199: a factory line wrapped in <pasted_content ...>: look inside the wrapper
+    if m: c = c[m.end():].lstrip()
+    return not FACTORY_RE.match(c[:60])      # #4199: our own HANDOFF NOW / notices are not the owner
 
 def owner_last(path):
     """Epoch of the newest owner message in the tail, else None (None = no owner message in the last 256 KB, counts as quiet)."""

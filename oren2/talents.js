@@ -621,7 +621,8 @@ const invOf=()=>{const ty=tySt();return ty.inv&&ty.inv.d===O.today()?ty.inv:{d:O
 function inviteDue(){if(!T.ACT['type-lessons']||T.bState(T.ACT['type-lessons'].b)!=='on'||T.S().set.noDaily||courseDone()||leftTwice())return false;
   if(navigator.webdriver&&!window.__typeInvite)return false;const v=invOf();return v.n<INV_MAX&&Date.now()-v.t>=INV_GAP;}
 function typeInvite(onward){const v=invOf();v.n++;v.t=Date.now();tySt().inv=v;O.persist();
-  O.setScreen('sTal','city',onward);O.hud('');const s=$('#sTal');s.innerHTML='';let go=1;const n=curLevel();
+  let go=1;const back=()=>{go=0;O.showMap();};back.home=true;/* #4060 Back never starts a mission: it stops the auto start and goes home (not 'onward') */
+  O.setScreen('sTal','city',back);O.hud('');const s=$('#sTal');s.innerHTML='';const n=curLevel();
   const box=h('div','tinv',`<h1>${COURSE_LINE}</h1>${kbHTML(null,null)}`);const no=h('button','bigbtn plain sm',`<span>${NOTNOW}</span>`);
   no.onclick=()=>{go=0;noteLeave();onward();};box.appendChild(no);s.appendChild(box);O.sayNow=COURSE_LINE;O.say&&O.say(COURSE_LINE);
   setTimeout(()=>{if(go&&box.isConnected){go=0;playLevel(n,onward);}},O.D?O.D(2000):2000);}
@@ -1848,7 +1849,7 @@ function other(gr,pg){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap()
   const blds=x=>x.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(b=>b&&(poolOf([b.id]).length||peer(b)));
   /* #3241 free drawing, the gallery and free build are not in the daily pool: the tile of art / blocks opens that building's own menu, back returns here */
   const pickB=(b,g)=>peer(b)?openPeer(b,g):T.FREE_B.includes(b.id)?T.openBuilding(b,()=>other(g)):pickOther('b:'+b.id);
-  if(gr){const tp=topicsFor(gr,pg);tp.forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));if(tp.more)add('<span>➕</span>','עוֹד','#8a8f98',()=>other(gr,tp.more),'more:'+gr.id);}
+  if(gr){const tp=topicsFor(gr,pg);tp.forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));if(tp.more){for(let i=tp.length;i<3;i++)g.appendChild(h('div','dcard dgap'));/* #4061 an empty slot keeps the "more" tile in the same place on every page */add('<span>➕</span>','עוֹד','#8a8f98',()=>other(gr,tp.more),'more:'+gr.id);}}
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'),'math');
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the world screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
