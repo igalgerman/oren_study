@@ -102,7 +102,7 @@ Per screen id (`scr.s`) and per mission id (`mis.m`), 28 days, minimum 10 visits
 |---|---|---|---|---|---|---|---|
 | K1 | quits | `mleft` vs `mdone` / `mskip` | `mleft` / (`mdone` + `mskip` + `mleft`) | 25% | 40% | E: P2 `needs-triage` "make mission <m> easier / shorter" | rollup |
 | K2 | long idle | `idle` (30 s no answer), `q` | idle events per question shown; a screen or mission with no question is skipped (#4073) | 0.15 | 0.30 | E: same template, kind `idle` | rollup |
-| K3 | wrong taps | `ans` `ok:0`; `tap` with no `scr`, `ans`, `au` or `mis` within 1.5 s after it (a tap that did nothing) | wrong answers beyond the 2nd in a row per question, plus dead taps per visit | 0.3 | 0.6 | E: kind `wrong` | rollup |
+| K3 | wrong taps | `ans` `ok:0`; `tap` with no `scr`, `ans`, `au` or `mis` within 1.5 s after it, an event logged in the same millisecond but after the tap counts, one before it does not (#4185); taps that only change a choice (`button.sdp` sudoku pictures, `button.sw`, `button.tbtn` pixel colours and tools, `button.lg` logic-grid legend) are never dead; dead taps stored with an older rule (no `dtv` = 2 on the rollup row) are not used in the 28-day result | wrong answers beyond the 2nd in a row per question, plus dead taps per visit | 0.3 | 0.6 | E: kind `wrong` | rollup |
 | K4 | back-and-forth | `scr` sequences A -> B -> A within 10 s, >= 2 times in one session | sessions with the pattern on this screen / sessions that visited it | 20% | 35% | E: kind `bounce` | rollup |
 
 One issue per (area, kind), de-duplicated by the key `Game health: <check> <area_id>`; the number of confusion issues filed is capped at 3 new per week (a backlog of "make X easier" must stay readable), the rest wait on the weekly page.

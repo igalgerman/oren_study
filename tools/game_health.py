@@ -170,6 +170,7 @@ def totals(roll, kd, now, days=28):
         if r.get("kd") != kd: continue
         t = T.setdefault(r["id"], {k: 0 for k in ("n", "q", "wrong", "idle", "dead_taps", "first_n", "first_ok", "done", "skip", "left", "dead", "bounce", "rows")})
         for k in t:
+            if k == "dead_taps" and r.get("dtv") != GS.DEAD_TAP_RULE: continue   # #4185 counts made with the old rule are not used
             if k != "rows": t[k] += r.get(k, 0)
         t["rows"] += 1 if r.get("n", 0) > 0 else 0
     return T
