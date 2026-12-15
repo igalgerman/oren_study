@@ -293,7 +293,7 @@ def release_token(n, d, runs=None, lim=None):
     starts._write(n, d, runs)
     return True
 
-def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment, runs=None, stall_h=None, lim=None):
+def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment, runs=None, stall_h=None, lim=None, find_diag=None, edit_diag=None):
     """issues: open issues [{number, labels, updatedAt}]. Parks (on_cap) a task over the cap and an in-progress task with no state change for stall_h hours;
     repairs a park whose blocked label never landed (#3388: a failed label add must not look like 'the planner freed it'); releases a re-specced
     task once its blocked label was seen (by a tick, or confirmed by on_cap, #3723) and is gone. The cap used is the CONFIGURED one: a governor-tightened cap holds new runs only, it never
@@ -328,7 +328,7 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
             last = max(_iso(i.get("updatedAt")), int(d.get("stage_at") or 0), max([int(x.get("ts", 0)) for x in d.get("log", [])] or [0]))
             if last and now - last >= stall_h * 3600: why = f"no state change for {int((now - last) // 3600)} h"
         if not why: continue
-        on_cap(n, why, set_labels=set_labels, file_issue=file_issue, start_planner=start_planner, comment=comment, runs=runs, now=now)
+        on_cap(n, why, set_labels=set_labels, file_issue=file_issue, start_planner=start_planner, comment=comment, runs=runs, now=now, find_diag=find_diag, edit_diag=edit_diag)
         done.append(n)
     return done
 

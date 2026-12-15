@@ -587,6 +587,14 @@ check("- [x] #3812" in rl.issues[9501]["body"] and rl.edits == 1, "#3810: the sw
 run_cap.sweep_diag([(9501, rl.issues[9501]["body"])], lambda n: n == 3812, rl.edit)
 check(rl.edits == 1, "#3810: no edit when nothing changed")
 
+# #3810 review: the watchdog's own parks (watchdog_tick) share the day's issue too, each task listed with its planner run
+rl2, ww = Roll(), World()
+for n_ in (3820, 3821): starts._write(n_, {"count": 9}, RUNS)
+done_ = run_cap.watchdog_tick([{"number": 3820, "labels": ["in-progress"], "updatedAt": ""}, {"number": 3821, "labels": ["in-progress"], "updatedAt": ""}], **rl2.kw(ww), lim=6)
+b2 = next(iter(rl2.issues.values()))["body"] if rl2.issues else ""
+check(done_ == [3820, 3821] and len(rl2.issues) == 1 and "- [ ] #3820" in b2 and "- [ ] #3821" in b2, f"#3810: watchdog_tick lists both parked tasks in ONE issue ({done_}, {len(rl2.issues)})")
+check(len(ww.planner) == 2, "#3810: the 2nd watchdog-parked task still gets its planner run")
+
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok: test_run_cap")

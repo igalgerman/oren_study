@@ -904,7 +904,7 @@ def run_cap_tick():
     if rc != 0: return
     try: issues = [{"number": i["number"], "labels": [l.get("name") for l in i.get("labels") or []], "updatedAt": i.get("updatedAt")} for i in json.loads(out or "[]")]
     except (ValueError, KeyError, TypeError): return
-    done = run_cap.watchdog_tick(issues, time.time(), **{k: v for k, v in R.cap_adapters().items() if k not in ("find_diag", "edit_diag")})
+    done = run_cap.watchdog_tick(issues, time.time(), **R.cap_adapters())
     try:                                                                         # #3810: a task of the rolling diagnosis issue that merged is ticked by itself
         rc2, out2 = R.gh("issue", "list", "--state", "open", "--search", f'"{run_cap.DIAG_PREFIX}" in:title', "--json", "number,title,body", "--limit", "10")
         diags = [(i["number"], i.get("body") or "") for i in json.loads(out2 or "[]") if str(i.get("title", "")).startswith(run_cap.DIAG_PREFIX)] if rc2 == 0 else []
