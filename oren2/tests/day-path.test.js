@@ -391,7 +391,11 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
     O.save.garden={n:10,d:'',c:[],s:10,w:wn,a:5};O.showMap();r.f5=F();O.save.garden.n=10;d.done.fill(0);d.done[0]=1;O.save.garden.c=[];O.showMap();r.cap=O.save.garden.a;r.f6=F();r.done=G.weekSay();
     // old / broken week fields are cleaned
     O.save.garden={n:3,w:'x',a:-2,c:[],s:0};G.get();r.clean=O.save.garden.w===0&&O.save.garden.a===0;
+    // #4051 the daily path is off and the saved count is from another week: stones and sentence read 0
+    O.save.garden={n:5,d:'',c:[],s:5,w:wn-1,a:3};delete T.S().daily;O.showMap();r.stale=F();r.staleSay=G.weekSay();
+    O.save.garden={n:5,d:'',c:[],s:5,w:wn,a:0};r.zeroSay=G.weekSay();
     delete O.save.garden;return r;});
+  ok('week journey: a count from another week reads 0 (stones and sentence) when the daily path is off',wk.stale===0&&wk.staleSay===wk.zeroSay&&wk.staleSay!==wk.say,JSON.stringify(wk));
   ok('week journey: a path of 5 stones in the garden strip of the same ship picture, none on yet, no new button',wk.stones===5&&wk.f0===0&&wk.btns>0&&wk.btnsNow===wk.btns,JSON.stringify(wk));
   ok('week journey: each animal found this week fills one stone; a plant does not',wk.f1===1&&wk.f1b===1&&wk.f3===3,JSON.stringify(wk));
   ok('week journey: a missed week costs nothing: the new week starts empty, last week\'s count is dropped, no failure text',wk.newWeek&&wk.f4===1&&wk.txt===0,JSON.stringify(wk));
@@ -448,6 +452,8 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
     ov=(a,b)=>a.left<b.right-.5&&b.left<a.right-.5&&a.top<b.bottom-.5&&b.top<a.bottom-.5,st=q('.gw circle'),pa=q('.gw'),it=q('.gi');
     return {stones:st.length,items:it.length,onStone:st.filter(x=>ov(bk,x)).length,onPath:pa.filter(x=>ov(bk,x)).length,onItem:it.filter(x=>ov(bk,x)).length,inside:bk.left>=sv.left-1&&bk.right<=sv.right+1&&bk.top>=sv.top-1&&bk.bottom<=sv.bottom+1};});
   ok('album: the book has its own row in the garden strip: it covers no stone of the week path, no garden item, and stays inside the ship picture',lay.stones===5&&lay.items>0&&!lay.onStone&&!lay.onPath&&!lay.onItem&&lay.inside,JSON.stringify(lay));
+  const bsz=await p.evaluate(()=>{const r=document.querySelector('#sHome .hship .gbk').getBoundingClientRect();return {w:r.width,h:r.height};});
+  ok('album: #4070 the book is big enough to tap (at least 30x26 px)',bsz.w>=30&&bsz.h>=26,JSON.stringify(bsz));
   await p.evaluate(()=>{window.__said=[];});
   const tp=await p.evaluate(()=>{const it=document.querySelector('#sHome .hship .gbk'),r=it.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);e.dispatchEvent(new MouseEvent('click',{bubbles:true}));return {hit:!!(e.closest&&e.closest('.gbk')),open:!document.querySelector('#ov').hidden,n:document.querySelectorAll('#ov .alb .stk').length,x:!!document.querySelector('#ov .alb .albx'),other:document.querySelectorAll('#ov input,#ov select,#ov textarea').length,ttl:(document.querySelector('#ov .alb h2')||{}).textContent,said:window.__said.join('|')};});
   ok('album: a tap on the book in the garden opens the album: both stickers, a close button, a title with nikud, spoken',tp.hit&&tp.open&&tp.n===2&&tp.x&&tp.other===0&&/[ְ-ּ]/.test(tp.ttl)&&tp.said.includes(tp.ttl),JSON.stringify(tp));

@@ -871,6 +871,7 @@ def nightly_tick():
     nightly.retro_if_due(tell, log)
     nightly.batch_tick(lambda t: R.hc("send", "inbox", t, timeout=30)[0], log)
     nightly.prune_if_due(log)   # #304
+    nightly.followup_prune_if_due(log)   # #4312: rolling follow-up findings older than 7 days are dropped
     nightly.playlog_if_due(log)   # #641: yesterday's play events -> ~/.oren/playlog/<day>.json (private)
     nightly.worktrees_if_due(log)   # #326: helper worktrees whose branch is pushed and merged/closed
     nightly.night_report_if_due(tell, log)   # #282
@@ -2291,7 +2292,7 @@ def live_idle_full():
         import ready_hold      # #2724: ready issues held by the owner's merge-OK or the core limit are not work ready (the alarm must not blame the governor for them)
         sp = ready_hold.split(issues, c.get("prs"), R.core_limit_now(), R.core_held(), runner=R)      # the live core limit (#903), not the slot ceiling MAX_CORE
         import stats; owp = len(stats.owner_wait_prs(c.get("prs") or [], read_state(R.RUNS / "mergegap.json", {})))      # #3200: open PRs that wait only for the owner's merge card
-        return len(sp["startable"]), busy, R.total_lanes(), {"owner": len(sp["owner"]), "core": len(sp["core"]), "owner_prs": owp}
+        return len(sp["startable"]), busy, R.total_lanes(), {"owner": len(sp["owner"]), "core": len(sp["core"]), "factory": len(sp.get("factory", [])), "owner_prs": owp}
     except Exception as e:
         log(f"live idle data unreadable: {e!r}"); return None
 
@@ -2367,6 +2368,8 @@ def usage_repair_tick(usage, now):
     return action
 _cig = {"last": 0.0, "hour": 0, "idle": None}
 CI_GATE_GET_S = 20
+_ah_told = set()                                                   # #4232: (PR, head sha) already alarmed for "no suite while others run"
+
 def ci_gate_tick():
     """#2358: every 5 min the CI/merge-backlog signals (.runs/ci_signals.json; the runner's governor reads them), the alarms (cap older than 6 h, lanes far
     below allowed with ready work) and, hourly, one line: lanes running, allowed, reason. Own step (#445)."""
@@ -2383,8 +2386,12 @@ def ci_gate_tick():
         except ValueError: return None
     try:                                                           # #2856: no Actions check suite / startup_failure -> one alarm, state for the runner's CI wait
         import actions_health as AH
-        ns, sf, ok = AH.read(now, get); AH.write_state(ns, sf, now, R.RUNS, ok)
-        if AH.alarm_text(ns, sf, ok): alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + AH.alarm_text(ns, sf, ok))
+        r = AH.read_full(now, get); ns, sf, ok, st, hd = r["no_suite"], r["startup"], r["others_ok"], r["started"], r["heads"]; AH.write_state(ns, sf, now, R.RUNS, ok, st, hd)
+        txt = AH.alarm_text(ns, sf, ok, st, hd)
+        if txt and ns and not sf and st:                           # #4232: one head with no suite while other runs start: its own line, once per head
+            new = AH.new_heads(ns, hd, _ah_told)
+            if new: alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + AH.alarm_text(new, sf, ok, st, hd))
+        elif txt: alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + txt)
     except Exception as e: log(f"actions health check failed: {e!r}")
     sig = ci_gate.read(now, get, stats.read_events(R.RUNS / "stats.jsonl")[-3000:], ov.get("until_merged") or [])
     if sig.get("ok"): (R.RUNS / "ci_signals.json").write_text(json.dumps(sig), encoding="utf-8")
@@ -2457,8 +2464,9 @@ def findwork_tick():
     try: alarms = json.loads((R.RUNS / "usage_alarms.json").read_text(encoding="utf-8")).get("active") or []
     except (OSError, ValueError): alarms = []
     def file_issue(title, body):
+        R.gh("label", "create", "groom", "--color", "C5DEF5", "--description", "groom creator kind (#4314)", "--force")   # a missing label fails the filing
         return R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
-                      "--label", "P2", "--label", "ready-for-agent"], timeout=120)
+                      "--label", "P2", "--label", "ready-for-agent", "--label", "groom"], timeout=120)   # #4314: kind label for the creator score
     def start_credit_job():
         import credit_lane
         return credit_jobs.tick(R.CFG, R.RUNS, time.time(), pace_status="behind", prs_waiting=0, lane_state=credit_lane.sample(R.CFG, R.RUNS, time.time()).get("state"))
@@ -2749,6 +2757,8 @@ def d1_meter_tick():
     import d1_meter_tick as DT; importlib.reload(DT)
     r = DT.tick(alarm=alarm)
     if not r.get("ok") and not r.get("skipped"): log(f"d1_meter_tick: {r.get('error', 'failed')}")
+    try: DT.hourly()      # #3419: one rows_read line per hour in the private data folder
+    except Exception as e: log(f"d1_hourly: {type(e).__name__}")
 
 def game_health_canary_tick():
     """#3151: one automated canary session a day from the fixed test device (the probes-arriving signal of the P1 check). Once a day inside; no cookie = ONE log line a day."""

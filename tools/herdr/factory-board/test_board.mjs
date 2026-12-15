@@ -704,6 +704,29 @@ t('board.py end to end on fixtures (no network)', () => {
   assert.equal(b.queue, null); assert.equal(b.main_ci, null)
   assert.equal(b.today.merged[0] + b.today.merged[1] >= 0, true); assert.match(b.at_local, /^\d\d:\d\d$/); assert.equal(b.projects[0].issues, null, 'cache has no open list: unknown')
 })
+t('3738: the board history has data wherever the console timeline has data (one fixture: real samples, some with a count that was not known)', () => {
+  // the cause of the all-empty strip: a quarter whose sample had ONE unknown count (the merges since the last sample) has unknown = 1; the console draws it as data (workers known), the panel drew it as 'no data'
+  const dir = mkdtempSync(path.join(tmpdir(), 'strip-')), runner = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'runner')
+  const py = `
+import json, os, sys
+os.environ["RUNNER_RUNS"] = ${JSON.stringify(dir)}; os.environ["OREN_TEST"] = "1"
+sys.path.insert(0, ${JSON.stringify(runner)})
+import journal_events as JE
+from pathlib import Path
+import time; NOW = int(time.time())
+for k in range(0, 40, 2):       # a sample every second quarter; every one of them has merged = unknown (the count since the last sample could not be read)
+    JE.record_sample(Path(${JSON.stringify(dir)}), NOW // 900 * 900 - k * 900 + 60, why="governor", workers=2, allowed=3, can_start=1, waits_you=0, blocked=1, prs=1, merged=None, problems=0)
+bk = JE.buckets(${JSON.stringify(dir)}, NOW, 86400, 900)
+print(json.dumps([all(x is None for x in b[:6]) and (len(b) < 8 or (b[7] is None and b[8] is None)) for b in bk]))`
+  const consoleNoData = JSON.parse(execFileSync('python3', ['-c', py], { encoding: 'utf8' }))
+  const out = path.join(dir, 'board.json')
+  execFileSync('python3', [new URL('./board.py', import.meta.url).pathname, dir, out], { env: { ...process.env, PYTHONHASHSEED: '0' } })
+  const b = JSON.parse(readFileSync(out, 'utf8'))
+  assert.equal(consoleNoData.filter(x => !x).length, 20, 'the fixture has 20 quarters with data in the console')
+  assert.equal(b.history.filter(p => p.unknown === 1 && isFinite(p.running) && p.running !== null).length, 20, 'those quarters carry the unknown flag AND a worker count')
+  // 3954: the panel's strip is now the hourly boxes drawn from the log minutes (see the #4104 tests above); the quarter strip this checked is gone, the data check above stays
+  assert.equal(b.history.length, consoleNoData.length)
+})
 t('install.sh: herdr-app layout (mod.json + main.js + board.js) under herdr-app/mods, C:/ board path, stale copy removed', () => {
   const home = mkdtempSync(path.join(tmpdir(), 'app-')), runs = mkdtempSync(path.join(tmpdir(), 'runs-')), old = mkdtempSync(path.join(tmpdir(), 'old-'))
   mkdirSync(path.join(old, 'factory-board', 'hooks'), { recursive: true }); mkdirSync(path.join(home, 'layouts'))

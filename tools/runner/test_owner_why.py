@@ -103,12 +103,14 @@ ls = OW.lines_he(oq); assert ls[0].startswith("למה: ") and ls[1].startswith("
 import factory_journal as J
 before = len(J.read(event="owner_answer", runs=R.RUNS))
 QW.OQ.open_list = lambda *a, **k: [oq]; QW._app_post = lambda *a, **k: True; QW._hc = lambda *a, **k: None
+_ma = OQ.mark_answered; OQ.mark_answered = lambda k, answer="", gh=None: _ma(k, answer, g if gh is None else gh)   # #3678: the ANSWERED line goes into the fake issue, never to the real gh
 QW.answer(key, "כן", via="console")
 ev = [e for e in J.read(event="owner_answer", runs=R.RUNS)][before:]
 assert len(ev) == 1 and ev[0]["detail"] == {"key": key, "via": "console"}, ev
 QW.answer(key, "כן", via="chat-card")
 ev = [e for e in J.read(event="owner_answer", runs=R.RUNS)][before:]
 assert len(ev) == 2 and ev[1]["detail"] == {"key": key, "via": "chat-card"} and "כן" not in json.dumps(ev, ensure_ascii=False), "no answer text in the journal"
+assert sum(c["body"].startswith(f"ANSWERED owner-q:{key}") for i in g.issues.values() for c in i["comments"]) == 2, "#3678: both ANSWERED lines are in the fake issue (none went to the real gh)"
 
 # ---- 6b) the inspector chat answer writes its event too ----
 QW.is_inspector = lambda *a, **k: True; QW._chain = lambda: []; QW.live_terminals = lambda: []; QW._inspector_dir = lambda: ""
