@@ -453,6 +453,16 @@ _st = r.status(1579, run=_fk)
 assert _st["state"] == "done" and _posted == [("remote-1579", "QUESTION: pick A or B?")], (_st["state"], _posted)
 OQ.post = _oq
 print("ok #1579 dropped question")
+# #1649 end to end: the real owner_q.post with the key already posted -> status() posts nothing to GitHub
+_k = OQ.key_of("remote-1579", "QUESTION: pick A or B?"); _sv = (OQ._state,)
+_ghcalls = []
+OQ._state = lambda: {"posted": [_k]}; _og = OQ.GH; OQ.GH = lambda *a, **k: (_ghcalls.append(a), (0, "[]"))[1]
+try:
+    _st = r.status(1579, run=_fk)
+finally: OQ._state = _sv[0]; OQ.GH = _og
+assert _st["state"] == "done" and _ghcalls == [], (_st["state"], _ghcalls)
+print("ok #1649 already posted: nothing posted")
+
 
 # #2075 (trend #381): a REFUSED read (budget guard, rc != 0) is not an empty list: retried 3x with the guard's gap, then 'read refused', never 'no open PR'
 class Seq:

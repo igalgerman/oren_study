@@ -18,6 +18,9 @@ assert "a feature issue is P1 by default" in p and "P0 only for a broken live ga
 _doc = (Path(__file__).resolve().parents[2] / "docs/agents/triage-labels.md").read_text(encoding="utf-8")
 assert "Inbox P-level rule (#1827)" in _doc and "feature issue is `P1` by default" in _doc and "broken live game, a leak" in _doc
 a = D.prompt("ask", 777)
+for need in ("שם בעברית: <short Hebrew title", "area:<key>", "sub:<slug>", "On EVERY new task also check whether a new project or sub-project is needed", "propose it to him",
+             "never create a project, sub-project or area:/sub: label yourself before his OK"):     # #3957
+    assert need in p, need
 for need in ("effort:", "split", "600 lines"):   # #718: the inbox sets model + effort and splits big tasks
     assert need in p, need
 assert "#777" in a and "READ-ONLY" in a and "Hebrew" in a and "PING" in a, a

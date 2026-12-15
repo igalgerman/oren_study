@@ -23,7 +23,7 @@ rc, o, log, bk = run(["--set"], ["VAPID_PUBLIC_KEY"])            # one exists: n
 assert rc == 1 and not bk.exists() and all(m == "GET" for m, _ in log)
 rc, o, log, bk = run(["--set"], None)                            # unreadable: nothing changes
 assert rc == 1 and not bk.exists() and "nothing changed" in o
-rc, o, log, bk = run(["--set"], [], patch_ok=False); assert rc == 1 and "set failed" in o
+rc, o, log, bk = run(["--set"], [], patch_ok=False); assert rc == 1 and "set failed" in o; assert not bk.exists()   # #3938 a failed PATCH leaves no backup behind
 rc, o, log, bk = run(["--set"], [], patch_ok="refused"); assert rc == 1 and "set failed" in o   # #2710: success:false
 rc, o, log, bk = run(["--set"], [], patch_ok="bare"); assert rc == 1 and "set failed" in o   # #2710: answer without success:true is a failure
 def no_pkg(): raise ImportError("cryptography")

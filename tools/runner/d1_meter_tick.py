@@ -46,6 +46,24 @@ def tick(now=None, state_file=None, alarm=None, read=None, token_home=None):
     st["sent"] = sent; save()
     return {"ok": True, "rows": n, "pct": pct(n), "alarmed": alarmed}
 
+def hourly(now=None, log_file=None, read=None, token_home=None):
+    """#3419: ONE line per full hour, `YYYY-MM-DDTHH:00Z rows_read=N rows_written=M`, appended to d1_hourly.log in the private data folder (counts only, never in the repo).
+    The hour is the last full UTC hour that ended at least 15 minutes ago (Cloudflare analytics lag, so a fresher hour would be undercounted); an hour already in the file is not written again. `read(end, window)` -> (read, written) or None.
+    -> the line written, or None (no token, unreadable, or already logged)."""
+    now = time.time() if now is None else now
+    end = int((now - 900) // 3600) * 3600; stamp = time.strftime("%Y-%m-%dT%H:00Z", time.gmtime(end - 3600))
+    lf = Path(log_file) if log_file else home() / "d1_hourly.log"
+    try: seen = lf.read_text(encoding="utf-8")
+    except OSError: seen = ""
+    if any(l.startswith(stamp + " ") for l in seen.splitlines()): return None
+    r = read(end, 3600) if read else M.read_meter(token_home, now=end, window=3600)
+    if r is None: return None
+    line = f"{stamp} rows_read={int(r[0])} rows_written={int(r[1])}"
+    try: lf.parent.mkdir(parents=True, exist_ok=True); open(lf, "a", encoding="utf-8").write(line + "\n")
+    except OSError: return None
+    return line
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] != "--check": print("unknown flag", file=sys.stderr); sys.exit(2)
-    import os; print(tick(state_file=os.devnull if "--check" in sys.argv else None)); sys.exit(0)
+    import os; chk = "--check" in sys.argv
+    print(tick(state_file=os.devnull if chk else None)); print(hourly(log_file=os.devnull if chk else None)); sys.exit(0)

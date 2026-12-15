@@ -192,7 +192,7 @@ def confusion(roll, now, cfg):
     div = lambda a, b: a / b if b else 0.0
     out = rate_check("K1", "mis", M, lambda x: div(x["left"], x["done"] + x["skip"] + x["left"]) if x["done"] + x["skip"] + x["left"] else None, cfg)
     for kd, T in (("scr", S), ("mis", M)):
-        out += [x for x in rate_check("K2", kd, T, lambda x: div(x["idle"], x["q"] or x["n"]), cfg) if x["c"] != "n"]
+        out += [x for x in rate_check("K2", kd, T, lambda x: div(x["idle"], x["q"]) if x["q"] else None, cfg) if x["c"] != "n"]
         out += [x for x in rate_check("K3", kd, T, lambda x: div(x["wrong"] + x["dead_taps"], x["n"]), cfg) if x["c"] != "n"]
     out += rate_check("K4", "scr", S, lambda x: div(x["bounce"], x["rows"]), cfg)
     out += rate_check("C4", "scr", S, lambda x: div(x["dead"], x["n"]), cfg)
@@ -268,7 +268,7 @@ def calibrate(roll, sess, now=None, days=28):
     S, M = totals(roll, "scr", now, days), totals(roll, "mis", now, days)
     div = lambda a, b: a / b if b else 0.0
     sets = {"K1": [div(x["left"], x["done"] + x["skip"] + x["left"]) for x in M.values() if x["n"] >= MIN_VISITS and x["done"] + x["skip"] + x["left"]],
-            "K2": [div(x["idle"], x["q"] or x["n"]) for T in (S, M) for x in T.values() if x["n"] >= MIN_VISITS],
+            "K2": [div(x["idle"], x["q"]) for T in (S, M) for x in T.values() if x["n"] >= MIN_VISITS and x["q"]],
             "K3": [div(x["wrong"] + x["dead_taps"], x["n"]) for T in (S, M) for x in T.values() if x["n"] >= MIN_VISITS],
             "K4": [div(x["bounce"], x["rows"]) for x in S.values() if x["n"] >= MIN_VISITS],
             "C4": [div(x["dead"], x["n"]) for x in S.values() if x["n"] >= MIN_VISITS],

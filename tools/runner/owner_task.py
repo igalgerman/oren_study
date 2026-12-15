@@ -28,7 +28,7 @@ def refuse(task, quote, src, owner_id, where=DEFAULT_WHERE):
     import fast_path as F
     if not (task or "").strip(): return "no task text"
     if where not in WHERES: return f"where must be local or cloud, not {where!r}"
-    s = dict(src or {}); s.setdefault("via", "chat"); s["quote"] = quote or s.get("quote") or ""
+    s = dict(src or {}); s["task"] = task; s.setdefault("via", "chat"); s["quote"] = quote or s.get("quote") or ""
     return F.owner_order_ok(s, owner_id)
 
 def issue_body(task, quote, where):
@@ -148,15 +148,15 @@ def warn(proj, base_proj, state, line=WARN_LINE):
     if not over: state["warned"] = False
     return "", state
 
-_STATE_TXT = {"waiting-owner": "waiting for the owner (PR merged, owner step left)"}
+_STATE_TXT = {"waiting-owner": "waiting for the owner (PR merged, owner step left)", "finished": "finished (PR merged, no owner step)"}
 def state_line(workers):
     """The orchestrator's state line: worker, where, issue, PR. workers = [{issue, where, pr, state}]."""
     if not workers: return "owner workers: none"
-    return "owner workers: " + "; ".join(f"{term_name(w['issue'])} ({w.get('where','local')}, #{w['issue']}, PR {w.get('pr') or '-'}, {_STATE_TXT.get(w.get('state'), w.get('state', 'running'))})" for w in workers)
+    return "owner workers: " + "; ".join(f"{term_name(w['issue'])} ({w.get('where','local')}, #{w['issue']}, PR {w.get('pr') or '-'}, {_STATE_TXT.get(w.get('state'), w.get('state', 'running'))}{': ' + w['step'] if w.get('step') and w.get('state') == 'waiting-owner' else ''})" for w in workers)
 
 def panel_rows(workers):
     """Separate panel rows (not lanes): one per owner worker."""
-    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running")} for w in workers]
+    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running"), **({"step": w["step"]} if w.get("step") else {})} for w in workers]
 
 # ---- #2654 part 2: the wiring. Pure functions on data the watchdog already reads (gh cache, usage.json, usage_hist, usage_by_entity, herdr terminals).
 def _names(i): return {l.get("name") if isinstance(l, dict) else l for l in (i.get("labels") or [])}
@@ -175,9 +175,18 @@ def _remote(runs, n):
     try: return (Path(runs) / str(n) / "where").read_text(encoding="utf-8").strip() == "remote"
     except (OSError, TypeError): return False
 
+def _owner_step(issue, labels):
+    """#4176: the recorded owner step of an open issue: its `OWNER-ACTION:` line (trusted author, body or comments) or the label owner-action / ready-for-human / owner-merge. None = no step."""
+    import trust
+    texts = ([issue.get("body") or ""] if trust.ok(issue) else []) + [str((c or {}).get("body") or "") for c in trust.only(issue.get("comments") or [])]
+    m = next((x.group(1) for t in texts for x in [re.search(r"^\s*OWNER-ACTION:\s*(.+?)\s*$", t, re.M)] if x), None)
+    if m: return m
+    if labels & {"owner-action", "ready-for-human", "owner-merge"}: return str(issue.get("title") or "owner step")
+    return None
+
 def workers_of(gh, runs=None):
     """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
-    state: running | waiting-owner (PR merged, issue open) | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
+    state: running | waiting-owner (PR merged, issue open, owner step recorded) | finished (PR merged, issue open, no owner step) | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
     gh = gh or {}; out = []
     for i in [*(gh.get("open") or []), *(gh.get("closed") or [])]:
         ls = _names(i)
@@ -188,9 +197,12 @@ def workers_of(gh, runs=None):
         done = str(i.get("state", "OPEN")).upper() == "CLOSED"
         merged = pr is not None and (str(pr.get("state", "")).upper() == "MERGED" or bool(pr.get("mergedAt")))
         st = ("merged" if merged else "closed") if done else "parked" if ls & {"blocked", "ready-for-human"} else "running"
-        if st == "running" and merged: st = "waiting-owner"      # #3504: the PR is merged, the issue stays open for the owner's step (run the script): finished, not running
+        step = None
+        if st == "running" and merged:      # #3504: PR merged, issue open: finished, not running. #4176: it waits for the owner ONLY when a concrete owner step is recorded
+            step = _owner_step(i, ls)
+            st = "waiting-owner" if step else "finished"
         if st == "running" and pr is None and _reported(i): st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
-        out.append({"issue": n, "where": "cloud" if "cloud" in ls or _remote(runs or os.environ.get("RUNNER_RUNS"), n) else "local", "pr": f"#{pr['number']}" if pr else None, "state": st})
+        out.append({"issue": n, "where": "cloud" if "cloud" in ls or _remote(runs or os.environ.get("RUNNER_RUNS"), n) else "local", "pr": f"#{pr['number']}" if pr else None, "state": st, **({"step": step} if step else {})})
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
@@ -203,7 +215,7 @@ def reconcile(workers, terminals, now, idle_s=IDLE_S):
     terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed/reported."""
     out = []
     for w in workers:
-        if w["state"] in ("merged", "closed", "reported", "waiting-owner"): continue
+        if w["state"] in ("merged", "closed", "reported", "waiting-owner", "finished"): continue
         n, name = w["issue"], term_name(w["issue"])
         if w["state"] == "parked": out.append({"issue": n, "kind": "parked", "text": f"owner worker #{n} is parked (blocked or waiting for the owner)"}); continue
         if w.get("where") != "local" or terminals is None: continue
@@ -298,7 +310,7 @@ def close_cmds(hc, issue):
     """#2796: the hc commands that end the worker and remove its terminal (`hc` has no `close`: kill, then rm, by name like the runner does)."""
     return [[hc, "kill", term_name(issue)], [hc, "rm", term_name(issue)]]
 
-_OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged"}
+_OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
 def close_finished(workers, terminals, close, hc, now, logpath=None):
     """#2887 (watchdog, every minute): a LOCAL worker that is finished (PR merged, issue closed, or no PR and its report says RESULT: DONE) and whose tab is still live
     gets its tab closed + ONE end log line. Needs no runner `end` (a no-PR task never reaches it; `manual` issues are skipped by the runner). Working, parked and
@@ -383,7 +395,7 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
     return True, f"owner worker #{n} started: herdr tab {term_name(n)}"
 
 def main(argv=None):
-    """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
+    """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed --relay-switch] TASK
     owner_task.py follow-up <issue> --same-task <text> [--dry]   (#2881: only a clarification of the SAME task; new work = its own issue)
     owner_task.py move <running-issue> <new-issue>   (#2916: the running worker drops that part; both issues linked)
     owner_task.py usage [--day|--week]   (no flag = today)"""
@@ -411,7 +423,7 @@ def main(argv=None):
     if a and a[0] == "start":
         ap = argparse.ArgumentParser(prog="owner_task.py start"); ap.add_argument("task"); ap.add_argument("--where", default=DEFAULT_WHERE)
         for k in ("via", "quote", "user", "thread", "order-thread"): ap.add_argument("--" + k, default="")
-        for k in ("from-owner", "unsure", "confirmed", "no-tab"): ap.add_argument("--" + k, action="store_true")
+        for k in ("from-owner", "unsure", "confirmed", "no-tab", "relay-switch"): ap.add_argument("--" + k, action="store_true")
         try: o = ap.parse_args(a[1:])
         except SystemExit: return 2
         import runner as R, fast_path as F
@@ -422,7 +434,7 @@ def main(argv=None):
             R.gh("issue", "edit", m.group(1), "--add-label", ",".join(["ready-for-agent", "pack", *labels]))
             return int(m.group(1))
         src = {"via": o.via or "chat", "quote": o.quote, "user": o.user, "thread": o.thread, "order_thread": o.order_thread,
-               "from_owner": o.from_owner, "unsure": o.unsure, "confirmed": o.confirmed}
+               "from_owner": o.from_owner, "unsure": o.unsure, "confirmed": o.confirmed, "relay_switch": o.relay_switch}      # #3715
         import recover
         run = lambda c: R.run(c, timeout=30)
         space = recover.pick_space(recover.spaces(R), recover.control_space(R))     # #2791: the main space, where the owner is

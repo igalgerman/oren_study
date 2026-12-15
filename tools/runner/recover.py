@@ -20,10 +20,11 @@ FREE_RULE = (" FREE TO TALK (#3205, standing rule): answer any message within 2 
 INBOX_PROMPT = ("You are the INBOX of the Oren game multi-agent system (repo " + repos.INFRA + "). Read CLAUDE.md and FLOW.md. "
                 "The owner talks to you: a new idea -> /idea, a clear task -> /task, a bug -> /bug, a status question -> /status. "
                 "Write every new issue the way docs/agents/skills/writing-for-agents.md says. Set both the model: and the effort: label on every new issue from the table in docs/agents/models.md (you decide, the owner can override), and split a task estimated above ~600 lines or a batch of 8+ items first. "
+                "Every issue gets exactly one project tag, a label area:<key> with a key from [mission.areas] in tools/runner/config.toml (console, panel, 3-repos, factory, dot, credit, game), and, when that project has sub-projects in [mission.subs.<key>] there (panel has none), exactly one sub-project label sub:<slug> from that table; file.py picks both from the paths and title, pass --area and --sub to set them and fix a wrong one. On EVERY new task also check whether a new project or sub-project is needed (owner standing rule, 13 Dec): if so, propose it to the owner as an owner question (python3 tools/file.py question ... --keep judgment) and give the issue the closest existing one meanwhile. Never create a project, a sub-project or an area: or sub: label on your own: only after his OK. Every issue body you write or triage also gets one line of its own: שם בעברית: <short Hebrew title in plain words> (the panel shows it to the owner; write it exactly with that start; never the kid's name). "
                 "Run the mattpocock-skills:triage steps on every new issue (#29): duplicate check per CLAUDE.md, labels per docs/agents/triage-labels.md, "
                 "P-level, an Acceptance list, one lane label, Blocked by lines. If the title or body says 'every' or 'all screens', or the owner says 'still missing', add the Acceptance point 'an automatic test walks every screen and fails with the list of screens that break the rule' (helper oren2/tests/walk.js, #745). At a milestone update tools/runner/.runs/roles/inbox-state.md and run `python tools/runner/handoff.py save inbox`; on HANDOFF NOW do it at once, reply HANDOFF SAVED. Work requests for the executor or any session go to the orchestrator, never straight to the executor. The repo move (infra, game, data) has a skill: read .claude/skills/three-repos/SKILL.md when an issue touches it. Do nothing else; wait for the owner.")
 TRIAGE_STEPS = ("Run the mattpocock-skills:triage steps on every new ticket (#29): duplicate check per CLAUDE.md ('One backlog, no duplicates'), "
-                "labels per docs/agents/triage-labels.md, a P-level, an Acceptance list, one lane label (core/pack/review), 'Blocked by: #n' lines.")
+                "labels per docs/agents/triage-labels.md, a P-level, an Acceptance list, one lane label (core/pack/review), one area: tag label and, where that project has sub-projects, one sub: label (#3957, docs/agents/triage-labels.md; if a new project or sub-project is needed, propose it to the owner, never create it yourself), one body line שם בעברית: <short Hebrew title in plain words>, 'Blocked by: #n' lines.")
 ORCH_PROMPT = ("Read ORCHESTRATOR.md and continue as the orchestrator. Open the Oren lanes panel (/lanes). "
               "Review PRs with the mp-code-review skill (the project skill, .claude/skills/mp-code-review); group small ready issues with the batch skill (.claude/skills/batch).")
 ORCH_PROMPT += FREE_RULE
@@ -215,6 +216,11 @@ def shell_control(ts):
     live = live_roles(ts)
     return [(r, t["address"]) for t in ts if shell_only(t) and t.get("address") and (r := control_role(t)) and r not in live]
 
+def dead_tabs(ts):
+    """#4042: control and watchdog tabs that are only a shell prompt (a PC restart reopens kept tabs as shells) -> [(role, address)]."""
+    roles = CONTROL + ("watchdog",)
+    return [(r, t["address"]) for t in ts if shell_only(t) and t.get("address") and (r := control_role(t, roles))]
+
 def finished(ts):
     """Addresses of terminals whose program ended (a restart leaves them as 'finished')."""
     return [t["address"] for t in ts if t.get("state") in FINISHED and t.get("address")]
@@ -281,6 +287,11 @@ def start_tabs(d, lines):
     for s in (d["control_space"], d["worker_space"]):
         if not pick_space(sp, s): lines.append(f"space '{s}' not found in Herdr: its windows open in the default space")
     ts = d["terminals"]()
+    for name, addr in dead_tabs(ts):      # #4042: a shell tab keeps the role's name but runs nothing: remove it, so it is started below
+        gone = d["clear"](addr)
+        if gone is None: continue      # it is a live claude after all: left alone, counts as running
+        ts = [t for t in ts if t.get("address") != addr]      # not removed: the start is still tried, and its line says FAILED
+        lines.append(f"removed the empty shell tab of {name}" if gone else f"could not remove the empty shell tab of {name} ({addr})")
     live = {t.get("name") for t in ts if t.get("state") == "live"} | live_roles(ts)
     for name in CONTROL:
         if name in live: continue
@@ -299,7 +310,7 @@ def start_watchdog(d, live, lines):
 def open_oren(d):
     """#25, tools/orchestrator.cmd (double-click): Herdr up, space 'oren' = tabs orchestrator, inbox, inspector; the watchdog with no tab.
     Only starts what is missing; touches no issue and no other terminal. d: herdr_up, start_herdr, terminals, spaces, control_space,
-    worker_space, start(name, space_id). -> lines (what it did)"""
+    worker_space, start(name, space_id), clear(address) (clear_tab). -> lines (what it did)"""
     lines = []
     if not d["herdr_up"]():
         d["start_herdr"](); lines.append("started Herdr")
@@ -308,7 +319,7 @@ def open_oren(d):
 
 def recover(d):
     """One recovery. d = dict of callables (fakes in tests):
-    runs, alive(pid), boot, herdr_up() -> bool, start_herdr(), terminals() -> hc ls --all, rm(address), spaces() -> {name: id},
+    runs, alive(pid), boot, herdr_up() -> bool, start_herdr(), terminals() -> hc ls --all, rm(address), clear(address) (clear_tab), spaces() -> {name: id},
     control_space, worker_space, start(name, space_id) -> rc, issues() -> open issues or None, where(n), lock_held(n),
     reset_merge(n) -> note or "", relabel(n), unfreeze(), comment(text), tell(text).  -> {"lines": [...], "restarted": [...]}"""
     runs, lines = Path(d["runs"]), []
@@ -347,6 +358,12 @@ def install_cmd(python, script, user):
     """schtasks line for the 'at logon' task (1 min delay so the network is up). #1861: windowless python (pythonw, as beatcheck) runs recover.py directly, so no console window opens."""
     return ["schtasks", "/Create", "/F", "/TN", TASK, "/SC", "ONLOGON", "/DELAY", "0001:00", "/RL", "LIMITED",
             "/RU", user, "/IT", "/TR", f'"{python}" "{script}"']
+
+def battery_cmd():
+    """#4042: schtasks cannot say it: without this the logon task does not start after a restart on battery power."""
+    return ["powershell", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; "
+            f"$s = (Get-ScheduledTask -TaskName '{TASK}').Settings; $s.DisallowStartIfOnBatteries = $false; $s.StopIfGoingOnBatteries = $false; "
+            f"Set-ScheduledTask -TaskName '{TASK}' -Settings $s | Out-Null"]
 
 # ---------- real wiring ----------
 def boot_time():
@@ -459,6 +476,15 @@ def note_pending(runs, role, session):
 BUSY_STATES = ("working", "blocked")
 DEFAULT_BUSY_PATTERNS = [r"running in the background", r"\d+ (?:background )?(?:tasks?|agents?) running"]
 
+SUBAGENT_PATTERNS = [r"\d+ (?:background |local |running )?agents? running", r"\d+ (?:background |local )?agents?\b.{0,20}running"]   # #3961: screen text = a sub-agent is running
+
+def subagent_reason(role, screen="", check=None):
+    """#3961: why a control session must NOT be restarted now (a running sub-agent would die with it and its output is lost), else ''. Holds even a forced refresh. Pure.
+    check = optional callable (the transcript signal: a subagents/*.jsonl changed lately)."""
+    if any(re.search(p, screen or "", re.I) for p in SUBAGENT_PATTERNS) or (callable(check) and check()):
+        return f"{role} has a sub-agent running, restart waits until it ends"
+    return ""
+
 def busy_reason(role, status, queue_text="", screen="", patterns=None):
     """#923: why a control session must not be refreshed now, else ''. Pure."""
     if status in BUSY_STATES: return f"{role} is {status}"
@@ -471,7 +497,7 @@ def busy_reason(role, status, queue_text="", screen="", patterns=None):
 def handoff_now_text(role, hpy, sd=None):
     """The HANDOFF NOW message (#923); also sent once by handoff.tick to a busy role over the hard size (#1383)."""
     where = f"`{Path(sd) / (role + '-state.md')}`" if sd else "your state file"
-    return f"HANDOFF NOW: update {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work; you are restarted at the next quiet moment."
+    return f"HANDOFF NOW: update {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work and no new sub-agents (a running sub-agent finishes first, then you are restarted); note any running one in your state file."
 
 SAVED_RECENT_S = 600   # #1311: a handoff file written in the last 10 min plus a standalone "HANDOFF SAVED" reply = saved, though this ask did not rewrite it
 
@@ -513,6 +539,39 @@ def _try(fn, log, what):
     try: return fn()
     except Exception as e: log(f"{what} failed ({e!r})"); return None
 
+DEFER_MAX, DEFER_BACKOFF_S = 3, 3600      # #4199: 3 deferrals in a row -> ONE alarm, no HANDOFF NOW for an hour
+
+def _defer_path(d):
+    sf = d.get("state_file"); return Path(sf).with_name("refresh_defer.json") if sf else None
+
+def _defer_all(d):
+    p = _defer_path(d)
+    try: return json.loads(p.read_text(encoding="utf-8")) if p and p.exists() else {}
+    except (OSError, ValueError): return {}
+
+def _defer_get(d, role): return _defer_all(d).get(role) or {}
+
+def _defer_put(d, role, v):
+    p = _defer_path(d)
+    if not p: return
+    a = _defer_all(d)
+    if v: a[role] = v
+    else: a.pop(role, None)
+    try: p.write_text(json.dumps(a), encoding="utf-8")
+    except OSError: pass
+
+def _defer_clear(d, role):
+    if _defer_get(d, role): _defer_put(d, role, None)
+
+def _defer_note(d, role):
+    """The owner-wrote-after-handoff deferral: count it; at DEFER_MAX raise ONE alarm naming the reason and back off."""
+    v = _defer_get(d, role); n = int(v.get("n", 0)) + 1; v["n"] = n
+    if n >= DEFER_MAX:
+        v["until"] = d["now"]() + DEFER_BACKOFF_S; v["n"] = 0
+        try: d["tell"]("orchestrator", f"REFRESH DEFERRED {DEFER_MAX} times: {role}'s restart was held back because its handoff is older than the last owner message; no HANDOFF NOW for {DEFER_BACKOFF_S // 60} min")
+        except Exception: pass
+    _defer_put(d, role, v)
+
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
@@ -525,6 +584,7 @@ def refresh(role, d):
     t = d["find"](role)
     if not t: return 4, f"refresh {role}: no live session found"
     addr = t.get("address", "")
+    if _defer_get(d, role).get("until", 0) > d["now"](): return 4, f"refresh {role}: backed off after {DEFER_MAX} deferrals, no HANDOFF NOW until it ends"      # #4199
     try: queue = Path(d["queue"]).read_text(encoding="utf-8") if role == "executor" else ""
     except OSError: queue = ""
     screen = d["hc"]("read", addr)[1] if addr else ""
@@ -535,6 +595,7 @@ def refresh(role, d):
         why = f"{role} is {t.get('status')}" if t.get("status", "") in BUSY_STATES else ""
     else:
         why = busy_reason(role, t.get("status", ""), queue, screen, d.get("patterns"))
+    why = subagent_reason(role, screen, d.get("subagent")) or why      # #3961: forced, mid-turn or not: a running sub-agent always holds the restart (retried next tick, so it happens by itself after the sub-agent ends)
     if why: return 4, f"refresh {role}: busy ({why})"
     live = Path(d["live_file"])
     before = live.stat().st_mtime if live.exists() else None
@@ -585,6 +646,7 @@ def refresh(role, d):
             d["sleep"](5)
     if ot is not None and live.exists() and live.stat().st_mtime < ot:
         line = f"refresh {role}: the owner wrote after the handoff, nothing killed"
+        _defer_note(d, role)
         d["log"](line); return 4, line
     old = _try(lambda: d["outgoing"](role, t), d["log"], f"archive: {role}") if d.get("outgoing") else None      # #3572: the session to archive, read BEFORE the kill and the new start
     say("killing the old session")
@@ -593,7 +655,7 @@ def refresh(role, d):
     t2 = d["find"](role) or {}; a2 = t2.get("address", "")      # #2429: the caller can see the session is new (address changed)
     say(f"started (rc {rc})")
     line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}")
-    d["log"](line)
+    d["log"](line); _defer_clear(d, role)
     if old and rc == 0 and d.get("archive_old"): _try(lambda: d["archive_old"](role, old), d["log"], f"archive: {role}")      # #3572: archive_old checks the successor is live
     try:
         sf = Path(d["state_file"]); st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
@@ -673,6 +735,9 @@ def main():
         user = (os.environ.get("USERDOMAIN", "") + "\\" if os.environ.get("USERDOMAIN") else "") + os.environ.get("USERNAME", "")
         rc, out = R.run(install_cmd(__import__("beatcheck").pythonw(), str(Path(__file__).resolve()), user), timeout=60)
         print(out.strip())
+        if rc == 0:
+            brc, bout = R.run(battery_cmd(), timeout=60)
+            if brc: print("installed, but it will not start on battery power: run tools\\recover.cmd --install once as administrator", bout.strip()[:200])
         print(f"installed: '{TASK}' runs tools\\runner\\recover.py (pythonw, no window) at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
         return rc
     import freeze, subprocess, sounds
@@ -687,11 +752,12 @@ def main():
         for _ in range(18):                           # up to 90 s for the app and its server
             time.sleep(5)
             if herdr_up(): return
+    clear = lambda a: clear_tab(lambda *x: R.hc(*x, timeout=30), a)
     ARCHIVE = dict(outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old: _archive_old(R, r, old))      # #3572: a dead role started again: its old session is archived
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd
         for l in open_oren(dict(herdr_up=herdr_up, start_herdr=start_herdr, terminals=terminals, spaces=lambda: spaces(R),
                                 control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                                start=lambda name, sid: start_control(R, name, sid), **ARCHIVE)) or ["everything was running"]:
+                                start=lambda name, sid: start_control(R, name, sid), clear=clear, **ARCHIVE)) or ["everything was running"]:
             print(l)
         return 0
     def issues():
@@ -722,7 +788,7 @@ def main():
     try:
         with R.FileLock("recover"):
             recover(dict(runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
-                         terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), spaces=lambda: spaces(R),
+                         terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), clear=clear, spaces=lambda: spaces(R),
                          control_space=control_space(R), worker_space=R.CFG["herdr_space"],
                          start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of, **ARCHIVE,
                          lock_held=lambda n: R.FileLock(f"issue-{n}").held_by_other(), reset_merge=reset_merge,

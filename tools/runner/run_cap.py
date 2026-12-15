@@ -138,10 +138,6 @@ def mult_scale(runs=None):
     t = float(starts.governor(runs).get("token_mult") or 0)
     return m, (min(1.0, t / m) if t > 0 and m > 0 else 1.0)
 
-def mult_now(runs=None):
-    m, s = mult_scale(runs)
-    return m * s
-
 def token_block(n, d=None, runs=None):
     """'' or the reason: task n used its token ceiling (since its last re-spec). Names the group, its sample count and the limit (#3754)."""
     d = starts._read(n, runs) if d is None else d
@@ -174,6 +170,18 @@ def refused(n, labels, runs=None, lim=None):
     if lim > 0 and int(d.get("count", 0) or 0) >= lim: return f"at the cap ({d.get('count')} runs, cap {lim})"
     if d.get("parked"): return "parked at the cap"
     return token_block(n, d, runs)
+
+# ---------- #4032: a fix round that pushed no commit does not repeat
+def fix_pushed(n, before, after, runs=None):
+    """A fix round ended: True when the PR head moved. The same head = it pushed nothing: the head is marked, no second fix round starts on it
+    (the next fix round needs a new commit by hand, a new head clears the mark by itself)."""
+    if not before or after != before: return True
+    d = starts._read(n, runs); d["nopush_head"] = before; starts._write(n, d, runs)
+    return False
+
+def fix_repeats(n, head, runs=None):
+    """True when a fix round already ended on exactly this head without a push (the runner and auto-resume start no fix round on it)."""
+    return bool(head) and starts._read(n, runs).get("nopush_head") == head
 
 # ---------- the governor
 def tighten(gv, base_cap, base_mult, minimum):
@@ -218,7 +226,7 @@ def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None,
         starts._write(n, d, runs)
         comment(n, f"Runner (#3674): second failure after the re-spec ({why}); parked for good (blocked + parked-final). It shows only in the daily summary.")
         return "parked-final"
-    set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"])
+    landed = set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]) is True   # #3723: the adapter reads the labels back; True = blocked is on the issue
     diag = None
     try: diag = file_issue(f"Diagnosis: #{n} hit the agent-run cap", f"Task #{n} hit its cap ({why}); {count} agent runs so far. "
                            f"Find why the runs did not finish (missing Acceptance, too big, flaky test, conflict loop) and propose a smaller spec or a split. "
@@ -229,6 +237,7 @@ def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None,
         try: started = bool(start_planner(diag, n, _prompt(n, diag, why)))
         except Exception: started = False
     d.update(stage="replanned", stage_at=int(now), parked=d.get("parked") or int(now), diag=diag, planner=started, why=why[:200])
+    if landed: d["seen_blocked"] = int(now)           # #3723: the label is known to have landed, so a planner that frees the task before the first watchdog tick is a release, not a failed add
     starts._write(n, d, runs)
     comment(n, f"Runner (#3674): {why}. Blocked; diagnosis issue {('#%s' % diag) if diag else 'could not be filed'}; "
                f"{'one planner run re-specs or splits it' if started else 'the planner did not start'}. A second failure parks it for good.")
@@ -255,7 +264,7 @@ def release_token(n, d, runs=None, lim=None):
 def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment, runs=None, stall_h=None, lim=None):
     """issues: open issues [{number, labels, updatedAt}]. Parks (on_cap) a task over the cap and an in-progress task with no state change for stall_h hours;
     repairs a park whose blocked label never landed (#3388: a failed label add must not look like 'the planner freed it'); releases a re-specced
-    task once its blocked label was seen and is gone. The cap used is the CONFIGURED one: a governor-tightened cap holds new runs only, it never
+    task once its blocked label was seen (by a tick, or confirmed by on_cap, #3723) and is gone. The cap used is the CONFIGURED one: a governor-tightened cap holds new runs only, it never
     parks the running tasks in one tick. -> the issue numbers parked or repaired."""
     stall_h = _num("stall_park_hours", 6) if stall_h is None else stall_h
     lim = starts.base_limit() if lim is None else lim

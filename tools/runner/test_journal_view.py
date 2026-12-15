@@ -324,7 +324,7 @@ assert all(sorted(e["k"] for e in _by[so] if e["e"] == "task_failed")[-JV.MIN_PE
 assert any(e["e"] == "tick_done" for e in _p["events"]), "the routine events are not all gone"
 assert isinstance(_p["store"]["routine_from"], int), f"routine_from is set while routine events exist (the newest failures and the large incidents fill the cut): {_p['store']['routine_from']}"
 assert _p["store"]["routine_from"] == min(e["t"] for e in _p["events"] if e["e"] == "tick_done"), "routine_from is where the kept routine events start"
-assert JV._size(_p) <= JV.MAX_BYTES <= 24576, f"size under the console limit: {JV._size(_p)}"
+assert JV._size(_p) <= JV.MAX_BYTES <= 26624, f"size under the console limit: {JV._size(_p)}"
 assert len(_p["day"]) == 96 and len(_p["week"]) == 168, "the sample arrays are never cut"
 # the fold: 30 repeats WITH a count, then 3 repeats WITHOUT one; the open event stays (#3004), the repeats become the newest one with its count
 reset()

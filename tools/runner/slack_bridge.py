@@ -342,7 +342,9 @@ class Bridge:
                 role = role_of(ev.get("user"), self.owner_id, self.roy_id)
                 if role == "roy": self.stats["last_roy"] = self.clock()
                 if self.hs.feed(ev, role): return ack                       # protocol line: parsed, not forwarded
-                if role == "owner": self._ledger(ev)      # #3310 recorded by code before anything can fail or be dropped
+                # #4084 Apps can post as the owner without a bot_id. Their echoes aren't owner asks.
+                if role == "owner" and not (ev.get("app_id") or ev.get("bot_profile")):
+                    self._ledger(ev)      # #3310 record before forwarding can fail
                 why = scan(clean(ev["text"]), self.names)
                 if why: self.flag("in:" + why)
                 elif self.send("inspector", forward_text(ev, role)) != 0: self.flag("in:send-failed")
@@ -384,6 +386,11 @@ class Bridge:
                 if q in _flat(m.get("text")): return True
         except Exception: return False
         return False
+
+    def _do_threads(self):
+        """#3715 the threads of Dot DO workers still waiting for their result line may be answered even after 50 newer dot threads."""
+        try: import dot_do; return dot_do.thread_keys(self.home)
+        except Exception: return set()
 
     # ---------- #1867: tiers, T2 by reaction, tasks for the dot, Roy's two-way requests ----------
     def _effective_subtype(self, ev):
@@ -498,7 +505,7 @@ class Bridge:
         if self.proto is not None and not why: self.proto.received(rid, body)      # #2076 the quick receipt first: FACTORY ACK <id>
         if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; _L.stamp(rec, "answered", self.clock()); _L.set_by(rec, "script"); self._post_answer(rid)
         elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
-            try: res = self.dot_run(body, rid=rid)
+            try: res = self.dot_run(body, rid=rid, **({"sender": ev.get("user"), "channel": ch, "thread": ts, "owner_said": lambda q, _c=ch: self.owner_said(q, _c)} if re.match(r"DO\b", body) else {}))      # #3715 DO needs the verified sender, the thread and the owner check
             except Exception: res = None; self.flag("out:dot-exec-failed")
             if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else "", by="script"); return True
             self._intake_receipt(rid, ch, ts)                                   # #2354 an owner-word ADD TASK is filed and goes on to the inspector: the sender still gets its receipt
@@ -636,6 +643,10 @@ class Bridge:
         """#2743 a post dropped by the outgoing filter: flag it and remember WHICH rule (a word, never the matched text) for the log line and the sender's result."""
         self._rule = str(why); self.flag("out:" + str(why))
 
+    def _drop_told(self, why, topic):
+        """#4022 an instant post dropped by the filter is also told to the inspector (the rule word only, never the text), like a rate refusal."""
+        self._drop(why); self.send("inspector", f"SLACK DROP: an instant post to {topic} was dropped by the outgoing filter (rule: {why}); the text is not shown.")
+
     def _result_safe(self, rid, d):
         """#2743 write the proof for the sender; a failed write is logged with the request id and shown to the sender (the inspector), never silent."""
         try: self.result(rid, d)
@@ -668,7 +679,9 @@ class Bridge:
                 if self.approvals is None or self.approvals.find(str(item.get("key") or "")) is None: return "dropped"      # a console answer to a card with no dot approval: nothing to tap, nothing audited
                 return "queued" if self.approvals.owner_tap(str(item.get("key") or ""), str(item.get("via") or ""), item.get("answer") if isinstance(item.get("answer"), str) else None) else "dropped"
             if op == "approval_close":                                          # #2087 closing a question revokes its one-time code
-                return "queued" if self.approvals is not None and self.approvals.close(str(item.get("key") or "")) else "dropped"
+                k = str(item.get("key") or ""); a = self.approvals is not None and self.approvals.close(k)
+                b = self.factory is not None and self.factory.close_ack(k)      # #3518 the push's ack closes too, with or without an approval record: no repost, no DOT NO ACK
+                return "queued" if a or b else "dropped"
             if op == "t2":                                                     # #1867 a T2 action waits for the owner's reaction on THIS message; the bridge runs nothing
                 if self.tiers is None or not self.post: return "refused"
                 r = self.tiers.request(self.owner_id, str(item.get("action") or ""))
@@ -695,7 +708,7 @@ class Bridge:
                 self.save(); return r["status"]
             if op == "reply":                                                   # #1873 FACTORY OK|NO in the thread of a forwarded roy_id post: at once, no digest
                 ch, th, text = _id(item.get("channel")), _ts(item.get("thread")), _P.tidy(item.get("text"))
-                if self.reply is None or f"{ch}:{th}" not in self.state.get("dot_threads", []): self.flag("out:reply-not-allowed"); self._refuse(f"out:reply-not-allowed (thread {th} in {ch} was never seen as a dot post)" if self.reply else "out:reply-not-allowed (no reply post configured)"); return "refused"      # #3286 the exact reason goes to the sender
+                if self.reply is None or (f"{ch}:{th}" not in self.state.get("dot_threads", []) and f"{ch}:{th}" not in self._do_threads()): self.flag("out:reply-not-allowed"); self._refuse(f"out:reply-not-allowed (thread {th} in {ch} was never seen as a dot post)" if self.reply else "out:reply-not-allowed (no reply post configured)"); return "refused"      # #3286 the exact reason goes to the sender
                 if not REPLY_RE.match(text): self.flag("out:reply-form"); self._refuse("out:reply-form (the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED)"); return "refused"
                 why = scan(text, self.names, private=self.data_ok(ch))
                 if why: self._drop(why); return "dropped"
@@ -736,7 +749,7 @@ class Bridge:
                 text = clean(item.get("text"))
                 why = scan(text, self.names)
                 if why or not text.strip():
-                    if why: self._drop(why)
+                    if why: self._drop_told(why, topic)
                     return "dropped"
                 if topic in DIGEST_TOPICS: self.digest.add(topic, text); return "queued"
                 if not self.post: self.flag("out:post-not-configured"); return "refused"
@@ -781,7 +794,7 @@ class Bridge:
         """-> posted | queued (waits for a token, sent by flush, none lost) | refused (identical text) | dropped (filtered / empty / queue full)."""
         why = scan(text, self.names, private=self.data_ok(self._dest(topic, prefix)))
         if why or not text:
-            if why: self._drop(why)
+            if why: self._drop_told(why, topic)
             return "dropped"
         rt = self.state.setdefault("rt", {"tokens": float(RT_BURST), "t": self.clock(), "queue": [], "last": {}})
         now, h = self.clock(), hashlib.sha1(text.encode("utf-8")).hexdigest()

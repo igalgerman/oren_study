@@ -76,9 +76,6 @@ def primary_alive(runs, alive):
     except (OSError, ValueError): return False
     return bool(st.get("pid") and alive(int(st["pid"])))
 
-def retired_alive(runs, alive):
-    return any(r and st.get("pid") and alive(int(st["pid"])) for st, r in _states(runs))
-
 def retired_count(runs, alive):
     """#3144: how many retired pollers are alive (each may hold a window name)."""
     return sum(1 for st, r in _states(runs) if r and st.get("pid") and alive(int(st["pid"])))

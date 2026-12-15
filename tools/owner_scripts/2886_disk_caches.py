@@ -70,4 +70,7 @@ def parse(argv):
     ap.add_argument("--check", action="store_true", help="dry run: change nothing, list what would be deleted")
     return ap.parse_args(argv)
 
-if __name__ == "__main__": sys.exit(main(check=parse(sys.argv[1:]).check))
+if __name__ == "__main__":
+    try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
+    except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
+    sys.exit(main(check=parse(sys.argv[1:]).check))
