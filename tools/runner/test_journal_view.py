@@ -172,28 +172,28 @@ class API:
 reset()
 ev(1, task=10)
 api = API()
-assert JV.tick(now=NOW, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={}) is False
+assert JV.snapshot_tick(now=NOW, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={}) is False
 assert len(api.calls) == 1 and api.calls[0][1] == "state" and api.calls[0][2] == "pk" and api.calls[0][3]["project"] == "journal"
-JV.tick(now=NOW + 60, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+JV.snapshot_tick(now=NOW + 60, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
 assert len(api.calls) == 1, "unchanged and young: no push"
 ev(50, task=11)
-JV.tick(now=NOW + 120, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+JV.snapshot_tick(now=NOW + 120, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
 assert len(api.calls) == 1, "a change inside the 5 min gap is NOT pushed yet (at most 12 row writes an hour, not one per minute)"
-JV.tick(now=NOW + JV.MIN_GAP_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+JV.snapshot_tick(now=NOW + JV.MIN_GAP_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
 assert len(api.calls) == 2, "after the gap the new event is pushed"
-JV.tick(now=NOW + JV.MIN_GAP_S + 1 + JV.PUSH_EVERY_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+JV.snapshot_tick(now=NOW + JV.MIN_GAP_S + 1 + JV.PUSH_EVERY_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
 assert len(api.calls) == 3, "unchanged but 10 min old: pushed again (the page's own 'old' test needs it)"
 T6 = NOW + 2000
 # the write rate: a new event EVERY minute for an hour is at most 12 pushes
 n0 = len(api.calls)
-for m in range(60): ev(100 + m, task=500 + m); JV.tick(now=T6 + 60 * m, c=CONF, http=api.http, runs=TMP, model=model(), model_at=T6, windows={})
+for m in range(60): ev(100 + m, task=500 + m); JV.snapshot_tick(now=T6 + 60 * m, c=CONF, http=api.http, runs=TMP, model=model(), model_at=T6, windows={})
 assert len(api.calls) - n0 <= 12, f"{len(api.calls) - n0} writes in an hour"
 api.fail = True; ev(300, task=12)
-assert JV.tick(now=T6 + 4000, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={}) is True, "a failed push reports failure"
+assert JV.snapshot_tick(now=T6 + 4000, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={}) is True, "a failed push reports failure"
 api.fail = False
-JV.tick(now=T6 + 4060, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={})
+JV.snapshot_tick(now=T6 + 4060, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={})
 assert api.calls[-1][3]["state"]["events"][-1]["k"] == 12, "retried next tick with the data it missed"
-assert JV.tick(now=NOW, c=None, http=api.http, runs=TMP) is False, "no console config = nothing to do"
+assert JV.snapshot_tick(now=NOW, c=None, http=api.http, runs=TMP) is False, "no console config = nothing to do"
 
 # ---- #2910 a refused push logs the server's reason (short error text), never the payload or the key; text of 2-unit characters is cut like the console counts
 import console_mirror as CM
@@ -201,7 +201,7 @@ logged = []; _lg = CM.log; CM.log = logged.append
 try:
     reset(); ev(400, task=12)
     refuse = lambda method, url, key, body=None: (400, {"error": "bad request", "echo": "SECRETPAYLOAD"})
-    assert JV.tick(now=NOW + 9000, c=CONF, http=refuse, runs=TMP, model=model(), model_at=NOW, windows={}) is True
+    assert JV.snapshot_tick(now=NOW + 9000, c=CONF, http=refuse, runs=TMP, model=model(), model_at=NOW, windows={}) is True
 finally: CM.log = _lg
 assert any("HTTP 400: bad request" in l for l in logged) and not any("SECRETPAYLOAD" in l or "pk" == l for l in logged), logged
 assert len(JV._cut("\U0001F512" * 80, 80)) == 40 and JV._cut("abc", 80) == "abc", "cut counts UTF-16 units"
@@ -228,7 +228,7 @@ names = [e["e"] for e in s["events"]]
 assert names[0] == "incident_open" and "incident_owner" in names and "incident_action" in names and names[-1] == "incident_resolved", names
 assert s["events"][0]["v"] == "error" and s["events"][0]["s"] == "sos" and s["incidents_open"] == 0
 assert "no merge" not in json.dumps(s) and "workers_unknown" not in names, "only what was recorded"
-sent = API(); JV.tick(now=NOW, c=CONF, http=sent.http, runs=TMP, model=model(), model_at=NOW, windows={})
+sent = API(); JV.snapshot_tick(now=NOW, c=CONF, http=sent.http, runs=TMP, model=model(), model_at=NOW, windows={})
 assert sent.calls[-1][3]["state"]["events"][0]["e"] == "incident_open", "the pushed body carries the stall"
 
 # ---- 8. the forecast uses EXISTING scheduler data only: console_now's saved model (its eta_plan), no gh, no network, no new poll
@@ -249,7 +249,7 @@ os.remove(os.path.join(TMP, "frozen")); os.remove(os.path.join(TMP, "override.js
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "journal_view.py"), encoding="utf-8").read()
 assert not [w for w in ("subprocess", "urllib", "requests", "gh ", "claude") if "import " + w in src or '["' + w in src], "no gh call, no network call, no model in the view builder"
 default = API(); os.remove(os.path.join(TMP, "journal_view.json"))
-assert JV.tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False and default.calls[-1][3]["state"]["forecast"]["state"] == "ok", "the tick finds the saved model itself"
+assert JV.snapshot_tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False and default.calls[-1][3]["state"]["forecast"]["state"] == "ok", "the tick finds the saved model itself"
 wd = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read()
 import re as _re
 body = _re.search(r"def console_views_tick\(\):.*?\n\n", wd, _re.S).group(0)
