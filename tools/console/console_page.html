@@ -64,6 +64,7 @@ select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10p
 .old{color:var(--need);font-weight:600}.big{font-size:20px;font-weight:600;margin:4px 0}.ln{margin:4px 0;overflow-wrap:anywhere}.mode.on{background:var(--ac);border-color:var(--ac);color:#fff}.bad{color:var(--bad);font-weight:600}.grp{font-size:15px;color:var(--mut);margin:14px 0 2px}.row.t{padding:8px 12px;margin:6px 0}.ctl{display:flex;flex-direction:column;gap:8px;margin:8px 0}
 /* #3408 the event list: filter chips + search, events grouped by hour, one plain sentence per event */
 #jfilters{margin:8px 0}#jfilters .jchips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}#jfilters .jchips button{font:inherit;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--ln);background:var(--card);color:var(--tx);cursor:pointer}#jfilters .jchips button[aria-pressed=true]{border-color:var(--ac);color:var(--ac);font-weight:700}
+#dq{width:100%;box-sizing:border-box;font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);padding:0 12px;margin:2px 0 6px}.drange{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0}.drange label{display:flex;align-items:center;gap:6px}.drange input{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);padding:0 8px}#dmore{font:inherit;min-height:44px;padding:0 22px;border-radius:99px;border:1.5px solid var(--ln);background:var(--card);color:var(--tx);cursor:pointer;margin:12px 0}
 #jq{width:100%;box-sizing:border-box;font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);padding:0 12px;margin:2px 0 6px}
 .hour{font-size:15px;color:var(--mut);margin:14px 0 2px;font-variant-numeric:tabular-nums}.jbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0}.jbar button{font:inherit;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--ln);background:var(--card);color:var(--tx);cursor:pointer}
 .ev{padding:0;margin:6px 0}.ev>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto auto 1fr auto;gap:2px 10px;align-items:center;padding:8px 12px}.ev>summary::-webkit-details-marker{display:none}.ev .tm{font-variant-numeric:tabular-nums;color:var(--mut);font-size:14px}.ev .tx{font-weight:600;overflow-wrap:anywhere}.ev .sv{justify-self:start;font-weight:700;font-size:13px;border:1px solid currentColor;border-radius:99px;padding:0 8px;white-space:nowrap}.ev.error .sv,.ev.critical .sv{color:var(--bad)}.ev.warn .sv{color:var(--need)}.ev .more{padding:0 12px 10px;border-top:1px solid var(--ln)}.ev .more button{font:inherit;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--ln);background:var(--card);color:var(--tx);cursor:pointer;margin-top:6px}
@@ -457,7 +458,7 @@ function jItem(k){
 function jRow(e){
  const I=evInfo(e);
  return '<details class="row ev '+esc(e.v)+'"><summary><span class="tm">'+hmS(e.t)+'</span><svg class="ico" aria-hidden="true"><use href="#'+I.ic+'"/></svg><span class="tx">'+I.tx+(e.e==='run_usage'?'<span class="sm facts" style="display:block">'+factsHtml(runFacts(e))+'</span>':'')+'</span>'+(isBad(e.v)?'<span class="sv"><span aria-hidden="true">'+(SEVI[e.v]||'')+'</span> '+esc(SEVW[e.v]||e.v)+'</span>':'')+'</summary>'
-  +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.k!=null?'משימה <bdi>#'+esc(e.k)+'</bdi>':'משימה: לא ידוע')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'
+  +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.k!=null?'משימה <bdi>#'+esc(e.k)+'</bdi>':'משימה: לא ידועה')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'
   +'<div>אירוע <bdi class="raw">'+esc(e.e)+'</bdi> · חומרה '+esc(SEVW[e.v]||e.v)+'</div>'+jItem(e.k)+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')
   +(e.k!=null?'<button type="button" data-follow="'+esc(e.k)+'">עקוב אחרי המשימה הזו</button>':'')+'</div></details>';
 }
@@ -575,12 +576,14 @@ function tlWire(app){
 function drawJournal(app){
  const d=journal&&journal.s;
  jItems=d&&d.items||null;
+ const dbtn='<button type="button" class="o" data-go="diary">חיפוש בכל היומן</button>';      /* #3736 the whole 14 days, with search and filters, is its own screen (it has its own data: it opens even when the snapshot is missing) */
  if(jErr)app.insertAdjacentHTML('beforeend','<p class="err" id="jerr">לא הצלחתי לקרוא את היומן'+(d?' (מוצגים הנתונים האחרונים)':'')+'</p>');
- if(!d){if(!jErr)app.insertAdjacentHTML('beforeend',jLoad?'<p class="sm" id="jload">טוען…</p>':'<p class="sm" id="jnone">עוד אין יומן: לא ידוע</p>');return;}      /* while the read runs: 'loading', never a 'no journal yet' that is not known yet */
+ if(!d){if(!jErr)app.insertAdjacentHTML('beforeend',jLoad?'<p class="sm" id="jload">טוען…</p>':'<p class="sm" id="jnone">עוד אין יומן: לא ידוע</p>');app.insertAdjacentHTML('beforeend',dbtn);return;}      /* while the read runs: 'loading', never a 'no journal yet' that is not known yet */
  const now=Date.now(),old=now-journal.at>18e5;
  let h='';
  if(old)h+='<p class="old">ישן: אולי המחשב כבוי</p>';
  h+=tlHtml(projFilter?tlProj(d,journal.built!=null?journal.built:Math.floor(journal.at/1000)):d,journal.built!=null?journal.built:Math.floor(journal.at/1000));      /* #3407 the journal opens on the timeline; the event list and the forecast follow */
+ h+=dbtn;
  const st=d.store;
  h+='<p class="sm" id="jstore">'+(st.state==='unknown'?'<span class="old">לא ידוע: עוד לא נרשם אף אירוע (זה לא "הכול שקט")</span>':st.state==='stale'?'<span class="old">ישן: האירוע האחרון לפני '+agoS(st.newest_age_s)+'</span>':'האירוע האחרון לפני '+agoS(st.newest_age_s))+'</p>';
  if(st.routine_from)h+='<p class="sm" id="jroutine">אירועים רגילים מוצגים מ-'+hmS(st.routine_from)+' (תקלות: כל 48 השעות)</p>';
@@ -604,6 +607,70 @@ function drawJournal(app){
  app.querySelectorAll('#jfilters .jchips button').forEach(b=>{b.onclick=()=>{jf.cat=b.dataset.c;app.querySelectorAll('#jfilters .jchips button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));jUpdate();};});
  const q=app.querySelector('#jq');if(q)q.oninput=()=>{jf.q=q.value;jUpdate();};
  jListWire();
+}
+/* #3736 the DIARY screen (#/diary): every event the PC pushed (14 days), read from /api/console/events by page. A search box, the chips of the journal, a project row and a date range; the results are grouped by hour,
+   one plain sentence each (the sentence is built once, on the server, with the same wording as the table above); a tap opens the event's details; "עוד" adds the next 50. Nothing is drawn from the 48 h snapshot. */
+const D_CHIPS=J_CHIPS,D_PROJ=[['','כל הפרויקטים'],['game','המשחק'],['infra','המערכת']],D_PAGE=50;
+let dS={q:'',cat:'all',p:'',from:'',to:'',rows:[],next:null,busy:false,err:false,seq:0,open:new Set()},dTm=0;
+const dDay=(v,add)=>{const t=new Date(v+'T00:00:00').getTime();return Number.isNaN(t)?null:Math.floor(t/1000)+(add?86400:0);};      /* a picked day = from its first second to the last (the phone's own time zone) */
+function dQueryString(more){
+ const sp=new URLSearchParams(),f=dS.from?dDay(dS.from,0):null;let t=dS.to?dDay(dS.to,1):null;
+ sp.set('limit',String(D_PAGE));
+ if(dS.q.trim().replace(/^#/,'').trim())sp.set('q',dS.q.trim());
+ if(dS.cat!=='all')sp.set('kind',dS.cat);
+ if(dS.p)sp.set('project',dS.p);
+ if(f!=null)sp.set('from',String(f));
+ if(t!=null){if(f!=null&&t<=f)t=f+86400;sp.set('to',String(t));}      /* an end day before the first day: the first day only */
+ if(more&&dS.next)sp.set('cursor',dS.next);
+ return sp.toString();
+}
+async function dLoad(more){
+ const my=++dS.seq;dS.busy=true;dS.err=false;if(!more){dS.rows=[];dS.next=null;}
+ dUpdate();
+ const r=await api('events?'+dQueryString(more)).catch(()=>null);
+ if(my!==dS.seq)return;      /* a newer search is on its way: this answer is old */
+ dS.busy=false;
+ if(!r||r.s!==200)dS.err=true;
+ else{const seen=new Set(dS.rows.map(x=>x.id));dS.rows=dS.rows.concat(r.j.events.filter(x=>!seen.has(x.id)));dS.next=r.j.next||null;}
+ dUpdate();
+}
+function dRow(e){
+ const open=dS.open.has(e.id)?' open':'';
+ return '<details class="row ev '+esc(e.v)+'" data-id="'+esc(e.id)+'"'+open+'><summary><span class="tm">'+hmS(e.t)+'</span><svg class="ico" aria-hidden="true"><use href="#'+esc(e.ic||'i-q')+'"/></svg><span class="tx">'+esc(e.x)+'</span>'+(isBad(e.v)?'<span class="sv"><span aria-hidden="true">'+(SEVI[e.v]||'')+'</span> '+esc(SEVW[e.v]||e.v)+'</span>':'')+'</summary>'
+  +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.i!=null?'משימה <bdi>#'+esc(e.i)+'</bdi>':'משימה: לא ידועה')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'
+  +'<div>אירוע <bdi class="raw">'+esc(e.e)+'</bdi> · חומרה '+esc(SEVW[e.v]||e.v)+'</div>'+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')+'</div></details>';
+}
+function dListHtml(){
+ let h='<div id="drows">',last=null;
+ dS.rows.forEach(e=>{const k=Math.floor(e.t/3600);if(k!==last){last=k;h+='<div class="hour"><bdi>'+dtS(k*3600)+'</bdi></div>';}h+=dRow(e);});
+ h+='</div>';
+ if(dS.err)h+='<p class="err" id="derr">לא הצלחתי לקרוא את היומן</p>';
+ else if(dS.busy&&!dS.rows.length)h+='<p class="sm" id="dload">טוען…</p>';
+ else if(!dS.rows.length)h+='<p class="sm" id="dempty">אין אירועים שמתאימים למסנן</p>';
+ else if(dS.next)h+='<button type="button" id="dmore"'+(dS.busy?' disabled':'')+'>עוד</button>';
+ return h;
+}
+function dUpdate(){
+ const l=document.querySelector('#dlist');if(!l)return;
+ l.innerHTML=dListHtml();
+ l.querySelectorAll('details.row').forEach(d=>{d.ontoggle=()=>{if(d.open)dS.open.add(d.dataset.id);else dS.open.delete(d.dataset.id);};});
+ const m=l.querySelector('#dmore');if(m)m.onclick=()=>dLoad(true);
+}
+function dAgain(){clearTimeout(dTm);dLoad(false);}
+function drawDiary(app){
+ let h='<div id="jfilters"><input id="dq" type="search" maxlength="60" enterkeyhint="search" autocomplete="off" placeholder="חיפוש: מספר משימה או מילה" aria-label="חיפוש: מספר משימה או מילה" value="'+esc(dS.q)+'">'
+  +'<div class="jchips" id="dchips" role="group" aria-label="סינון אירועים">'+D_CHIPS.map(([k,t])=>'<button type="button" data-c="'+k+'" aria-pressed="'+(dS.cat===k)+'">'+t+'</button>').join('')+'</div>'
+  +'<div class="jchips" id="dproj" role="group" aria-label="פרויקט">'+D_PROJ.map(([k,t])=>'<button type="button" data-p="'+k+'" aria-pressed="'+(dS.p===k)+'">'+t+'</button>').join('')+'</div>'
+  +'<div class="drange"><label>מתאריך <input id="dfrom" type="date" value="'+esc(dS.from)+'"></label><label>עד תאריך <input id="dto" type="date" value="'+esc(dS.to)+'"></label></div></div>'
+  +'<div id="dlist">'+dListHtml()+'</div>';
+ app.insertAdjacentHTML('beforeend',h);
+ const press=(sel,attr,v)=>app.querySelectorAll(sel+' button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset[attr]===v)));
+ app.querySelectorAll('#dchips button').forEach(b=>{b.onclick=()=>{dS.cat=b.dataset.c;press('#dchips','c',dS.cat);dAgain();};});
+ app.querySelectorAll('#dproj button').forEach(b=>{b.onclick=()=>{dS.p=b.dataset.p;press('#dproj','p',dS.p);dAgain();};});
+ app.querySelector('#dq').oninput=e=>{dS.q=e.target.value;clearTimeout(dTm);dTm=setTimeout(()=>dLoad(false),300);};      /* a word is searched when the typing stops */
+ app.querySelector('#dfrom').onchange=e=>{dS.from=e.target.value;dAgain();};
+ app.querySelector('#dto').onchange=e=>{dS.to=e.target.value;dAgain();};
+ dUpdate();
 }
 /* #3410 the three drill-down screens behind the tiles (screens 4, 5 and 7 of docs/console/mock.html). Everything comes from the ONE pushed snapshot (nowD, #3397) and the journal's merge events; nothing is computed here.
    An issue number is only ever inside a row's details, never in a sentence. */
@@ -681,7 +748,7 @@ function weekHtml(){
   +sec('מה תוקן לבד',fx.count?'<p class="big g">'+fx.count+'</p><ul>'+fx.items.map(i=>'<li><bdi>'+esc(i.id)+'</bdi> '+esc(i.label)+' · '+i.n+'</li>').join('')+'</ul>':'<p class="sm">לא היה צורך</p>');
 }
 /* #3403 routes: the address keeps the screen. '#/<screen>' = one screen, '#<card id>' = one exact card (#3035), no fragment = the home. A tile opens a screen with a new history entry, so the phone's back returns to the home. */
-const SCREENS={open:'מחכה לך',done:'נענו',journal:'יומן',ctl:'בקרה',work:'עבודה',today:'הסתיימו היום',health:'בריאות'};
+const SCREENS={open:'מחכה לך',done:'נענו',journal:'יומן',diary:'חיפוש ביומן',ctl:'בקרה',work:'עבודה',today:'הסתיימו היום',health:'בריאות'};
 function route(){const h=linkKey();return !h?'home':h[0]==='/'?(SCREENS[h.slice(1)]?h.slice(1):'home'):'card';}
 function go(k){const h=k?'/'+k:'';if(linkKey()===h){onRoute();return;}pushed++;location.hash=h;}
 function back(){if(pushed>0){pushed--;history.back();}else{history.replaceState(null,'',location.pathname+location.search);onRoute();}}
@@ -689,6 +756,7 @@ function onRoute(){
  whyOpen='';if(!authed)return;
  const r=route();
  if(r==='journal'||r==='today'){jLoad=true;draw();loadJournal().then(()=>{if(route()===r)draw();});}
+ else if(r==='diary'){dS={...dS,q:'',cat:'all',p:'',from:'',to:'',rows:[],next:null,err:false,open:new Set()};draw();dLoad(false);}      /* #3736 the diary opens on the newest events, no filter */
  else{draw();if(r==='home'&&!journal)loadJournal().then(()=>{if(route()==='home')draw();});}      /* the home strip needs the journal: coming back from a card or another screen must not wait for the 30 s refresh */
 }
 /* #3403 the six tiles: ONE snapshot (the 'tiles' of the pushed json, #3397), same order and words as the panel. Each = icon + big number + label + one short second line + a '?' with its why.
@@ -751,13 +819,13 @@ function draw(){
  $('#gear').hidden=sc!=='home';drawProj();
  document.title=v.count?'('+v.count+') מחכה לך':'מחכה לך';
  badge(v.count);
- const fq=document.activeElement&&document.activeElement.id==='jq';      /* #3408 typing in the search is not cut by the redraw */
+ const fq=document.activeElement&&(document.activeElement.id==='jq'||document.activeElement.id==='dq')&&document.activeElement.id;      /* #3408 typing in the search is not cut by the redraw */
  saveDrafts();const app=$('#app');app.innerHTML='';app.dataset.screen=sc;
  if(sc!=='home'&&sc!=='card'){const b=document.createElement('button');b.className='back';b.type='button';b.innerHTML='<svg class="ico" aria-hidden="true"><use href="#i-back"/></svg> חזרה';b.onclick=back;app.appendChild(b);}
  if(loadErr){const p=document.createElement('p');p.className='err';p.textContent=loadErr;app.appendChild(p);}
- if(sc==='home')drawHome(app);else if(sc==='card'&&!loadErr)drawLinked(app,linkKey());else if(sc==='card'||sc==='open')drawOpen(app,v);else if(sc==='done')drawDone(app);else if(sc==='work')drawWork(app);else if(sc==='today')drawToday(app);else if(sc==='health')drawHealth(app);else if(sc==='ctl')drawCtl(app);else if(sc==='journal')drawJournal(app);
+ if(sc==='home')drawHome(app);else if(sc==='card'&&!loadErr)drawLinked(app,linkKey());else if(sc==='card'||sc==='open')drawOpen(app,v);else if(sc==='done')drawDone(app);else if(sc==='work')drawWork(app);else if(sc==='today')drawToday(app);else if(sc==='health')drawHealth(app);else if(sc==='ctl')drawCtl(app);else if(sc==='journal')drawJournal(app);else if(sc==='diary')drawDiary(app);
  app.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{if(b.dataset.part!=null){workK=b.dataset.part;workAll=false;}go(b.dataset.go);});      /* a work tile opens its own part: 'אפשר להתחיל' that one, the workers tile the first one with tasks */
- if(fq){const q=$('#jq');if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length);}}
+ if(fq){const q=$('#'+fq);if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length);}}
  drawStamp();
 }
 /* #879 app-icon badge = the open count (iPhone home-screen app 16.4+, Windows PWA; Android shows only a dot) */
@@ -794,8 +862,10 @@ $('#out').onclick=async()=>{await api('auth/logout',{method:'POST',body:'{}'}).c
 LS.del('conRead');LS.del('conAns');      /* #3732 keys an older version of this page kept in this browser are removed */
 load();
 addEventListener('hashchange',onRoute);
-setInterval(()=>{if(!document.hidden&&!busy&&!document.activeElement.matches('textarea'))load();else drawStamp();},30000);
+setInterval(()=>{if(!document.hidden&&!busy&&!document.activeElement.matches('textarea'))load();else drawStamp();},300000);/* #3419 every 5 minutes: one open tab read ~155k D1 rows an hour at 30 s; the page also loads on focus and after a tap */
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)load();});
+addEventListener('focus',()=>{if(!busy)load();});
+let tapT=0;document.addEventListener('click',e=>{if(!e.target.closest||!e.target.closest('button,a')||Date.now()-tapT<10000)return;tapT=Date.now();setTimeout(()=>{if(!document.hidden&&!busy&&!document.activeElement.matches('textarea'))load();},1500);});
 </script>
 </body>
 </html>

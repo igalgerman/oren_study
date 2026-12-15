@@ -2224,7 +2224,7 @@ print("ok #26 ended issue tabs settled")
 
 # #608: workers and reviewers never write 'approved' for the owner; the gate is the owner_q record (owner_q.py gate), never comment text
 for _p in (r.worker_prompt(5, "pack"), r.remote_worker_prompt(5, "pack"), r.review_prompt(5, 9), r.remote_review_prompt(5, 9)):
-    assert "on the owner's behalf" in _p and "owner_q.py gate #5" in _p, _p[-800:]
+    assert "on the owner's behalf" in _p and "owner_q.py gate '#5'" in _p, _p[-800:]
 print("ok #608 prompts: no approvals on the owner's behalf; the gate is the owner_q record")
 
 # #618: the reviewer adds a TEST level line; after a PASS the tester (cloud session test-<n>, Sonnet / Opus for T3) plays the preview

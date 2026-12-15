@@ -3,7 +3,7 @@
    #866 exception, on purpose: /api/console/pc-watch takes only its own CONSOLE_WATCH_KEY (#3503: the READ key gets 403 there) and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
 /* #3401 an update is owner-facing unless it is an agent alarm (the alarm push line, ALARM / NEEDS-ATTENTION / WATCHDOG lines): the agents handle those, they live in the journal and in the panel's one folded line */
 const CON_AGENT_NOTICE=/^\s*(?:\u26a0\ufe0f?\s*\u05d4\u05ea\u05e8\u05d0\u05d4|ALARM\b|NEEDS-ATTENTION\b|WATCHDOG\b)/;
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS push_subs_key(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_card(repo TEXT NOT NULL,key TEXT NOT NULL,card TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS push_subs_key(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_card(repo TEXT NOT NULL,key TEXT NOT NULL,card TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);CREATE INDEX IF NOT EXISTS idx_questions_answered ON questions(answered_at);CREATE INDEX IF NOT EXISTS idx_questions_asked ON questions(asked_at);CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,ts INTEGER NOT NULL,source TEXT NOT NULL,project TEXT,kind TEXT NOT NULL,event TEXT NOT NULL,severity TEXT NOT NULL,worker TEXT,issue INTEGER,cid TEXT,text TEXT NOT NULL,detail TEXT,icon TEXT);CREATE INDEX IF NOT EXISTS events_ts ON events(ts);CREATE INDEX IF NOT EXISTS events_issue ON events(issue,ts);CREATE INDEX IF NOT EXISTS events_kind_ts ON events(kind,ts);CREATE INDEX IF NOT EXISTS events_project_ts ON events(project,ts);CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT,'events is append only'); END;CREATE TRIGGER IF NOT EXISTS events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
 /* #3732 sign in with Google, the owner's account only. The worker runs the server-side OAuth code flow (state + PKCE in a short cookie), checks Google's ID token itself
@@ -147,9 +147,12 @@ async function consoleApi(req,env,u){
   if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   if(p==='/api/console/notices')return J({notices:(((await env.DB.prepare('SELECT id,repo,project,at,text_he,issue FROM notices ORDER BY id DESC LIMIT 200').all()).results)||[]).filter(r=>!CON_AGENT_NOTICE.test(r.text_he||''))});/* #3401 the updates list shows owner-facing kinds only */
   const st=u.searchParams.get('state')||'open';if(!/^(open|answered|all)$/.test(st))return J({error:'bad request'},400);
-  const W=st==='open'?' WHERE answered_at IS NULL':st==='answered'?' WHERE answered_at IS NOT NULL':'';
-  const rows=((await env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+W+' ORDER BY asked_at DESC LIMIT 200').all()).results)||[];
-  const mc=await conMergeCards(env),wm=await conWhyMap(env);
+  /* #3419 lite=1 (the runner's mirror): no merge cards, no why texts; since=<ms> (answered only): answers newer than the mirror's last good pull */
+  const lite=u.searchParams.get('lite')==='1',sc=u.searchParams.get('since');if(sc!=null&&!/^\d{1,15}$/.test(sc))return J({error:'bad request'},400);
+  const W=st==='open'?' WHERE answered_at IS NULL':st==='answered'?' WHERE answered_at IS NOT NULL'+(sc!=null?' AND answered_at>?':''):'';
+  const stm=env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+W+' ORDER BY asked_at DESC LIMIT 200');
+  const rows=((await (st==='answered'&&sc!=null?stm.bind(Number(sc)):stm).all()).results)||[];
+  const mc=lite?{}:await conMergeCards(env),wm=lite?{}:await conWhyMap(env);
   return J({questions:rows.map(r=>({...r,gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]'),...(mc[r.repo+'|'+r.key]?{merge:mc[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})}))});}
  /* #1619 a question closed on the owner's side (answered another way, merged or closed PR, stale): the push key takes it off the waiting list.
     It is NOT an owner answer: answer stays empty, via='closed-local'; the pull and the page's answered list skip it. Only an open row changes. */
@@ -338,6 +341,35 @@ async function consoleApi(req,env,u){
   const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:conStateClean)(o.state);if(!v)return J({error:'bad request'+(o.project==='journal'&&conJWhy?' ('+conJWhy+')':'')},400);
   await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
+ /* #3736 the console DIARY: every journal event the PC pushes, in the console's own D1 table `events` (migration 0015). PUSH (push key): a batch of at most 200 events a minute, deduped by event id (INSERT OR IGNORE:
+    append only, the table refuses UPDATE), `purge:true` once a day drops rows older than 14 days. READ (session, journal read key or console read key): filters + text search on the plain sentence + cursor paging (at most 100 rows),
+    one answer cached 60 s per query AFTER the key check. The numbers are in tools/runner/d1_budget.json (`events`, a test compares them with the constants here). No play data: an event with a secret shape, a private-looking
+    field (answer, text, question, kid, play ...), free text or a bad shape is SKIPPED, a question event keeps no detail. */
+ if(p==='/api/console/events'){
+  if(!(get||post))return J({error:'method'},405);
+  if(post){
+   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+   if(!Array.isArray(o.events)||o.events.length>CON_EVT_BATCH||(o.purge!=null&&typeof o.purge!=='boolean'))return J({error:'bad request'},400);
+   let added=0,dup=0,skipped=0;const rows=[];
+   for(const x of o.events){const r=conEvClean(x);if(r)rows.push(r);else skipped++;}
+   const ins=r=>env.DB.prepare('INSERT OR IGNORE INTO events(id,ts,source,project,kind,event,severity,worker,issue,cid,text,detail,icon) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(...r);
+   const rs=rows.length?(typeof env.DB.batch==='function'?await env.DB.batch(rows.map(ins)):await Promise.all(rows.map(r=>ins(r).run()))):[];
+   for(const r of rs){if(r&&r.meta&&r.meta.changes>0)added++;else dup++;}
+   const out={ok:true,added,dup,skipped};
+   if(o.purge===true){/* a 1 h margin: a row only just past 14 days is left for the next purge, so the table's own 14-day rule never meets a clock a little apart */const r=await env.DB.prepare('DELETE FROM events WHERE ts<?').bind(Math.floor(Date.now()/1000)-CON_EVT_KEEP_DAYS*86400-3600).run();out.purged=r&&r.meta?r.meta.changes:0;}
+   return J(out);}
+  if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
+  const qy=conEvQuery(u);if(qy.err)return J({error:'bad request: '+qy.err},400);
+  const ttl=env.EVENTS_CACHE_S==null?CON_EVT_CACHE_S:Math.max(0,Number(env.EVENTS_CACHE_S)||0),ck=u.origin+'/__events-cache?'+qy.key,now=Date.now();
+  const cApi=typeof caches!=='undefined'&&caches.default?caches.default:null;
+  if(ttl>0){
+   if(cApi){const c=await cApi.match(new Request(ck));if(c)return new Response(await c.text(),{status:200,headers:{...JH,'x-events-cache':'hit'}});}
+   else{const m=conFactoryMem.get(ck);if(m&&now-m.at<ttl*1e3)return new Response(m.body,{status:200,headers:{...JH,'x-events-cache':'hit'}});}}
+  const rows=((await env.DB.prepare(qy.sql).bind(...qy.args).all()).results)||[],more=rows.length>qy.limit;if(more)rows.pop();
+  const last=rows[rows.length-1];
+  const out=JSON.stringify({api:1,at:now,events:rows.map(r=>({id:r.id,t:r.ts,s:r.source,p:r.project,k:r.kind,e:r.event,v:r.severity,w:r.worker,i:r.issue,c:r.cid,x:r.text,d:r.detail,ic:r.icon})),next:more&&last?last.ts+':'+last.id:null});
+  if(ttl>0){if(cApi)await cApi.put(new Request(ck),new Response(out,{headers:{'cache-control':'public, s-maxage='+ttl}}));else{if(conFactoryMem.size>40)conFactoryMem.clear();conFactoryMem.set(ck,{at:now,body:out});}}
+  return new Response(out,{status:200,headers:JH});}
  /* #2761 the shared journal API: READ (the pushed journal row + the added entries) and ADD (a new entry), nothing else. Own keys, deny by default: JOURNAL_READ_KEY reads, JOURNAL_ADD_KEY adds
     (the owner's console read key also reads: the page's journal tab uses this one API). No key is created by the code: a key that is not set as a secret means 403; replacing or removing the secret revokes it at once.
     An added entry is data only: source and time are set HERE, the text passes the journal's filters, nothing reads it as an approval or a command, it is never edited or deleted (the table refuses both). */
@@ -756,6 +788,82 @@ function conJournalAddClean(o){
  const id=x=>x==null||(Number.isInteger(x)&&x>0&&x<=1e9);
  if(!id(o.task)||!id(o.corrects)||(o.corrects!=null&&o.kind!=='correction'))return null;
  return {text:o.text.trim(),kind:o.kind,task:o.task==null?null:o.task,corrects:o.corrects==null?null:o.corrects};}
+/* #3736 the diary: limits (tools/runner/d1_budget.json `events` says the same numbers; a test compares), the plain-sentence builder (the wording of the page's #3408 table, as text) and the checks */
+const CON_EVT_BATCH=200,CON_EVT_PAGE=100,CON_EVT_KEEP_DAYS=14,CON_EVT_CACHE_S=60;
+const CON_EVT_CHIPS=['prob','merge','work','q','restart'],CON_EVT_SEV=['debug','info','warn','error','critical'];
+const conEvOn=(T,w)=>T?' '+w+' '+T:'',conEvOf=T=>T||'משימה',conEvRs=e=>((/\bresult=(\w+)/.exec(e.d||'')||[])[1]||''),conEvDv=(e,k)=>((new RegExp('\\b'+k+'=(\\S+)').exec(e.d||'')||[])[1]||'');
+const CON_EVT={
+ work_intake:['work','i-work',T=>'נפתחה משימה חדשה'+(T?': '+T:'')],
+ work_started:['work','i-work',T=>'התחילה עבודה'+conEvOn(T,'על')],
+ worker_up:['work','i-work',T=>'עובד התחיל לעבוד'+conEvOn(T,'על')],
+ worker_gone:['work','i-work',T=>'עובד סיים לעבוד'+conEvOn(T,'על')],
+ worker_queued:['work','i-work',()=>'עובד מחכה בתור להתחלה'],
+ workers_unknown:['work','i-q',()=>'לא ידוע כמה עובדים עובדים עכשיו'],
+ work_finished:['work','i-work',T=>'עובד סיים את '+conEvOf(T)+' והעביר לסקירה'],
+ work_held:['work','i-work',T=>'העבודה על '+conEvOf(T)+' נעצרה וממתינה'],
+ work_resumed:['work','i-work',T=>'העבודה על '+conEvOf(T)+' התחדשה'],
+ work_ended:['work','i-work',T=>'העבודה על '+conEvOf(T)+' הסתיימה'],
+ test_result:['work','i-check',(T,e)=>conEvRs(e)==='fail'?'הבדיקות של '+conEvOf(T)+' נכשלו':conEvRs(e)==='pass'?'הבדיקות של '+conEvOf(T)+' עברו':'הבדיקות של '+conEvOf(T)+' הסתיימו'],
+ ci_result:['work','i-check',(T,e)=>conEvRs(e)==='green'?'הבדיקות הראשיות של '+conEvOf(T)+' עברו':'הבדיקות הראשיות של '+conEvOf(T)+' לא עברו'],
+ review_done:['work','i-check',T=>'הסקירה של '+conEvOf(T)+' הסתיימה'],
+ lane_started:['work','i-work',()=>'התחילה עבודה במסלול חדש'],
+ lane_freed:['work','i-work',()=>'מסלול עבודה התפנה'],
+ lanes_changed:['work','i-meter',()=>'מספר העובדים המותר השתנה'],
+ run_usage:['work','i-work',(T,e)=>'ריצת '+({worker:'עובד',fix:'תיקון',reviewer:'סוקר',tester:'בודק'}[conEvDv(e,'role')]||'עובד')+' על '+conEvOf(T)],
+ work_merged:['merge','i-merge',T=>'מוזג וחי באתר'+(T?': '+T:'')],
+ pr_merged:['merge','i-merge',T=>'מוזג וחי באתר'+(T?': '+T:'')],
+ owner_question:['q','i-bell',()=>'שאלה חדשה מחכה לך'],
+ owner_answer:['q','i-bell',()=>'ענית על שאלה'],
+ restarted:['restart','i-redo',(T,e)=>{const w=conEvDv(e,'what'),n=conEvDv(e,'name'),rc=conEvDv(e,'rc'),bad=rc!==''&&rc!=='0',who=w==='control'?'חלון בקרה'+(n?' '+n:''):w==='watchdog'?'השומר':'';
+  return who?(bad?'ההפעלה מחדש של '+who+' נכשלה':who+' הופעל מחדש'):bad?'ההפעלה מחדש נכשלה':'המערכת הופעלה מחדש';}],
+ pc_down:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'המחשב היה כבוי '+m[1]+' דקות וחזר לפעול':'המחשב היה כבוי וחזר לפעול';}],
+ poller_exit:['restart','i-redo',()=>'מנגנון ההפעלה נעצר'],
+ poller_replaced:['restart','i-redo',()=>'מנגנון ההפעלה הוחלף בגרסה חדשה'],
+ incident_open:['prob','i-warn',()=>'נפתחה בעיה שדורשת טיפול'],
+ incident_owner:['prob','i-warn',()=>'הבעיה הועברה לטיפול'],
+ incident_action:['prob','i-warn',()=>'נעשתה פעולה לטיפול בבעיה'],
+ incident_resolved:['prob','i-check',()=>'הבעיה נפתרה'],
+ incident_repeated:['prob','i-warn',()=>'הבעיה חזרה שוב']
+};
+const CON_EVP=[['deploy',['merge','i-merge',()=>'האתר עודכן']],['incident_',['prob','i-warn',()=>'עדכון על בעיה']]],CON_EVG=['','i-q',T=>'אירוע במערכת'+(T?' ('+T+')':'')];
+/* -> [kind (the chip), icon, the plain sentence] for a pushed event {e, v, d, k}; title = the cached title of its task (may be '') */
+function conEvSentence(e,title){
+ const T=e.k==null?'':(title||'משימה #'+e.k);const t=CON_EVT[e.e]||(CON_EVP.find(([k])=>e.e.indexOf(k)===0)||[])[1]||CON_EVG;
+ const bad=e.v==='warn'||e.v==='error'||e.v==='critical',kind=['restart','q','merge'].includes(t[0])?t[0]:(e.e.indexOf('incident_')===0||bad?'prob':t[0]);
+ return [kind,t[1],t[2](T,e)];}
+const CON_EVT_ID=/^[\w.:#\/-]{1,64}$/,CON_EVT_CTRL=/[\x00-\x1f\x7f-\x9f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/,CON_EVT_PRIV=/(?:^|\s)(?:\w*_)?(?:answers?|text|question|prompt|transcript|kid|child|words?|play)\w*=/i;
+/* one pushed event -> the row to store, or null (skipped). Same secret shapes as the journal writer (CON_JADD_BAD); the PC pushes only what the journal accepted, this is the second lock. */
+function conEvClean(x){
+ if(!x||typeof x!=='object'||Array.isArray(x))return null;
+ const idn=(v,req)=>v==null||v===''?!req:typeof v==='string'&&CON_EVT_ID.test(v);
+ if(!idn(x.id,1)||!idn(x.s,1)||!idn(x.e,1)||!idn(x.c,1)||!idn(x.w,0))return null;
+ if(!Number.isInteger(x.t)||x.t<1e9||x.t>4e9||!CON_EVT_SEV.includes(x.v))return null;
+ if(x.k!=null&&!(Number.isInteger(x.k)&&x.k>0&&x.k<=1e9))return null;
+ if(x.p!=null&&!(typeof x.p==='string'&&/^[\w-]{1,30}$/.test(x.p)))return null;
+ const txt=(v,n)=>v==null||(typeof v==='string'&&v.length<=n&&!CON_EVT_CTRL.test(v)&&!CON_JADD_BAD.test(v));
+ if(!txt(x.d,100)||!txt(x.ti,80)||(x.d!=null&&CON_EVT_PRIV.test(x.d)))return null;
+ const [kind,icon,text]=conEvSentence(x,x.ti||'');
+ return [x.id,x.t,x.s,x.p||null,kind,x.e,x.v,x.w||null,x.k==null?null:x.k,x.c,text,kind==='q'||x.d==null||x.d===''?null:x.d,icon];}
+/* the read query (GET): every value is checked, an unknown name is refused. -> {err} | {sql,args,limit,key (the cache key: the sorted query)} */
+function conEvQuery(u){
+ const sp=u.searchParams,names=['from','to','project','source','kind','severity','issue','q','cursor','limit'];
+ for(const k of new Set(sp.keys()))if(!names.includes(k)||sp.getAll(k).length>1)return {err:k};
+ const g=k=>sp.has(k)?sp.get(k):null,bad=k=>({err:k}),int=v=>/^\d{1,10}$/.test(v)&&+v<=4e9;
+ const from=g('from'),to=g('to'),pj=g('project'),src=g('source'),kind=g('kind'),sev=g('severity'),iss=g('issue'),cur=g('cursor'),lim=g('limit');let q=g('q');
+ if(from!=null&&!int(from))return bad('from');if(to!=null&&!int(to))return bad('to');if(from!=null&&to!=null&&+from>=+to)return bad('from');
+ if(pj!=null&&!/^[\w-]{1,30}$/.test(pj))return bad('project');if(src!=null&&!/^[\w.:#-]{1,64}$/.test(src))return bad('source');
+ if(kind!=null&&!CON_EVT_CHIPS.includes(kind))return bad('kind');if(sev!=null&&!CON_EVT_SEV.includes(sev))return bad('severity');
+ if(iss!=null&&!/^[1-9]\d{0,8}$/.test(iss))return bad('issue');
+ if(q!=null){q=q.replace(/^#/,'').trim();if(!q||q.length>60||CON_EVT_CTRL.test(q))return bad('q');}
+ let cm=null;if(cur!=null){cm=/^(\d{1,10}):([\w.:#\/-]{1,64})$/.exec(cur);if(!cm)return bad('cursor');}
+ if(lim!=null&&!(/^\d{1,3}$/.test(lim)&&+lim>=1&&+lim<=CON_EVT_PAGE))return bad('limit');
+ const limit=lim==null?CON_EVT_PAGE:+lim,w=[],a=[],eq=(c,v)=>{if(v!=null){w.push(c+'=?');a.push(v);}};
+ if(from!=null){w.push('ts>=?');a.push(+from);}if(to!=null){w.push('ts<?');a.push(+to);}
+ eq('project',pj);eq('source',src);eq('kind',kind);eq('severity',sev);eq('issue',iss==null?null:+iss);
+ if(q!=null){if(/^\d{1,9}$/.test(q)&&+q>0){w.push('issue=?');a.push(+q);}else{w.push("text LIKE ? ESCAPE '\\'");a.push('%'+q.replace(/[\\%_]/g,'\\$&')+'%');}}
+ if(cm){w.push('(ts<? OR (ts=? AND id<?))');a.push(+cm[1],+cm[1],cm[2]);}
+ return {sql:'SELECT id,ts,source,project,kind,event,severity,worker,issue,cid,text,detail,icon FROM events'+(w.length?' WHERE '+w.join(' AND '):'')+' ORDER BY ts DESC,id DESC LIMIT ?',args:[...a,limit+1],limit,
+  key:[...sp.entries()].sort((x,y)=>x[0]<y[0]?-1:1).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&')};}
 /* the pushed state, checked and cut to the known fields (counts, short issue titles, one governor line); anything else is dropped */
 function conStateClean(o){
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length<=n;
