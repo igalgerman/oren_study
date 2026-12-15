@@ -89,10 +89,16 @@ assert H.factory_text("inbox", "LANES STARVED") == "[factory>inbox] LANES STARVE
 import runner as _R, re as _re
 _seen = []; _R.run = lambda cmd, timeout=0: (_seen.append(cmd) or (0, ""))
 _R.hc("send", "inbox", "DUE IGNORED x"); assert not H._owner_line(_u(_seen[-1][3])), _seen[-1]
+_R.hc("send", "t:9", "HANDOFF NOW (inbox)"); assert not H._owner_line(_u(_seen[-1][3])), _seen[-1]      # herdr address target
+_R.hc("send", "inbox", "[owner>inbox] fix it"); assert _seen[-1][3] == "[owner>inbox] fix it" and H._owner_line(_u(_seen[-1][3]))      # relayed owner words still block
 _R.hc("send", "inbox", "[a>b ASK 1] x"); assert _seen[-1][3] == "[a>b ASK 1] x"
 _here = Path(__file__).parent
 for _f in _here.glob("*.py"):
     if _f.name.startswith("test_"): continue
-    for _m in _re.finditer(r'"hc", "send", "[a-z]+", (.*)', _f.read_text(encoding="utf-8")):
-        assert "[dot>" in _m.group(1) or "[from the dot]" in _m.group(1), (_f.name, _m.group(0))
+    for _m in _re.finditer(r'"hc", "send", [^,]+, (.*)', _f.read_text(encoding="utf-8")):
+        assert "[dot>" in _m.group(1) or "[owner>" in _m.group(1) or "[from the dot]" in _m.group(1), (_f.name, _m.group(0))
+# a raw send list with a variable command (`[hc, "send", ...]`) is only allowed to a worker tab (owner_task.py), never to a control session
+for _f in _here.glob("*.py"):
+    if _f.name.startswith("test_") or _f.name == "owner_task.py": continue
+    assert not _re.search(r'\[\w+, "send", ', _f.read_text(encoding="utf-8")), (_f.name, "raw send list without the marker")
 print("ok")

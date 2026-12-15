@@ -150,12 +150,13 @@ def _epoch(ts):
 FACTORY_RE = re.compile(r"<hc[ >]|HANDOFF (NOW|ALARM)\b|Context notice\b|WATCHDOG\b|ALARM\b|<task-notification|STUCK #\d+:|SOS #\d+\b|#\d+( parked| unparked| owner question|: (merged|its cloud|PR #|worktree|no lane|window|cloud start))")      # #4199: lines the factory sends itself (<hc from=...>, <hc> exit notes)
 
 # #4199: ONE marker for every line the factory types into a session: the msg.py header form `[from>to ...]`. runner.hc("send") adds it when missing.
-MARK_RE = re.compile(r"\[[\w.-]+>[\w.-]+[ \]]|\[from the dot\]")
+MARK_RE = re.compile(r"\[(?!owner>)[^\]\s>]+>[^\]\s]+[ \]]|\[from the dot\]")      # the target may be a herdr address (t:9)
+OWNER_RE = re.compile(r"\[owner>[^\]\s]+\]")      # owner words relayed by the console / Slack: they DO count as the owner
 
 def factory_text(to, text, frm="factory"):
     """The text with the factory marker at the start (unchanged when it already has one)."""
     t = str(text)
-    return t if MARK_RE.match(t.lstrip()) else f"[{frm}>{to}] {t}"
+    return t if MARK_RE.match(t.lstrip()) or OWNER_RE.match(t.lstrip()) else f"[{frm}>{to}] {t}"
 
 PASTE_RE = re.compile(r"<pasted_content[^>]*>")
 
@@ -170,6 +171,7 @@ def _owner_line(o):
     c = c.lstrip()
     m = PASTE_RE.match(c)      # #4199: a factory line wrapped in <pasted_content ...>: look inside the wrapper
     if m: c = c[m.end():].lstrip()
+    if OWNER_RE.match(c): return True
     return not (MARK_RE.match(c) or FACTORY_RE.match(c[:60]))      # #4199: our own HANDOFF NOW / notices are not the owner
 
 def owner_last(path):
