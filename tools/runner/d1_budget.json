@@ -123,7 +123,7 @@
   "windows": 0
  },
  "events": {
-  "note": "#3736 the console diary (table `events`): the PC pushes the new journal events once a minute (batch 200, journal_view.events_tick, no D1 read), the page reads by cursor pages of 100 (one answer per query cached 60 s), a word search reads the whole kept window (one row per kept event), a number search uses the issue index, a daily purge deletes what is older than 14 days. FREE TIER (Cloudflare D1): 100 000 rows written and 5 000 000 rows read a day; a row and each of its two indexes (ts, issue) count as rows written, the purge writes again. Assumed use (an estimate from the journal's size, not a measurement): 8000 events a day, 500 page reads and 20 word searches a day. test_journal_events_push.py checks: written <= 70% and read <= 50% of the free tier, and that batch, page, keep_days, cache_s are the limits in tools/console/console_part.js.",
+  "note": "#3736 the console diary (table `events`): the PC pushes the new journal events once a minute (batch 200, journal_view.events_tick, no D1 read), the page reads by cursor pages of 100 (one answer per query cached 60 s), a word search reads the whole kept window (one row per kept event), a number search uses the issue index, a chip or project filter its own (kind,ts) / (project,ts) index (so it reads only the rows it returns: chip_reads_per_day pages of `page` rows), a daily purge deletes what is older than 14 days. FREE TIER (Cloudflare D1): 100 000 rows written and 5 000 000 rows read a day; a row and each of its four indexes (ts, issue, kind+ts, project+ts) count as rows written, the purge writes again. Assumed use (an estimate, not a measurement): 6000 events a day (the journal writes about 1.5 MB a day at about 250 bytes an event, without the `sample` events), 500 page reads, 300 chip or project filter reads and 20 word searches a day. test_journal_events_push.py checks: written <= 70% and read <= 50% of the free tier, and that batch, page, keep_days, cache_s are the limits in tools/console/console_part.js.",
   "batch": 200,
   "page": 100,
   "keep_days": 14,
@@ -133,9 +133,10 @@
    "rows_read_per_day": 5000000
   },
   "assume": {
-   "events_per_day": 8000,
-   "index_rows_per_event": 2,
+   "events_per_day": 6000,
+   "index_rows_per_event": 4,
    "paged_reads_per_day": 500,
+   "chip_reads_per_day": 300,
    "text_scans_per_day": 20
   }
  }

@@ -125,6 +125,9 @@ reset(); (Path(TMP) / "journal_view.json").write_text(json.dumps({"digest": "x",
 s = Site(); add(1, NOW - 50, ts=NOW - 50); assert tick(s, NOW) is False and len(s.reqs) == 1
 st = json.loads((Path(TMP) / "journal_view.json").read_text(encoding="utf-8")); assert st["digest"] == "x" and st["events"]["ms"] > 0
 
+# the migration really has the four indexes the budget counts (kind+ts and project+ts carry the chip and project filters: no table scan)
+mig = (ROOT / "tools/console/migrations/0015_events.sql").read_text(encoding="utf-8")
+assert len(re.findall(r"CREATE INDEX IF NOT EXISTS", mig)) == 4 and "events(kind,ts)" in mig and "events(project,ts)" in mig and "events(issue,ts)" in mig and "events(ts)" in mig, mig
 # ---- 8. the D1 budget (free tier: 100 000 rows written and 5 000 000 rows read a day) is written in d1_budget.json and the limits are the worker's
 B = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))["events"]
 src = (ROOT / "tools/console/console_part.js").read_text(encoding="utf-8")
@@ -134,8 +137,9 @@ a, F = B["assume"], B["free_tier"]
 per_event = 1 + a["index_rows_per_event"]                                  # the row and its index entries all count as rows written
 writes = a["events_per_day"] * per_event * 2                               # written once, deleted once by the daily purge
 assert writes <= 0.7 * F["rows_written_per_day"], f"{writes} rows written a day is over 70% of the free tier (the rest of the console writes too)"
+assert a["index_rows_per_event"] == len(re.findall(r"CREATE INDEX IF NOT EXISTS", mig)), "the budget counts the indexes the migration has"
 assert a["events_per_day"] <= JV.EVENTS_BATCH * (86400 // JV.EVENTS_EVERY_S), "the batches can carry that many events a day"
-reads = a["paged_reads_per_day"] * B["page"] + a["text_scans_per_day"] * a["events_per_day"] * B["keep_days"]       # a word search reads the whole window: one row per kept event
+reads = (a["paged_reads_per_day"] + a["chip_reads_per_day"]) * B["page"] + a["text_scans_per_day"] * a["events_per_day"] * B["keep_days"]       # a word search reads the whole window: one row per kept event
 assert reads <= 0.5 * F["rows_read_per_day"], f"{reads} rows read a day is over 50% of the free tier"
 assert B["page"] <= 100
 print("ok test_journal_events_push")
