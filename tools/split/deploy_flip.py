@@ -164,7 +164,7 @@ def settle(infra, game, why, run):
         return 1, f"{why}; back to before the switch: deploy on in {infra} only"
     if set_switch(game, "1", run) and read_switch(game, run) is True:       # #1576: read back, like every other write
         return 1, f"{why}; could not turn INFRA on: the one switch on stays on in {game}"
-    return 1, f"{why}; could not turn INFRA on and GAME could not be turned back on: no switch on, set {VAR}=1 in one repo by hand"
+    return 1, f"{why}; could not turn INFRA on and GAME could not be turned back on: no switch on (the state from before the switch was INFRA on): turn the switch on in INFRA, set {VAR}=1 in {infra} by hand"
 
 def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=None, sleep=time.sleep, clock=time.time):
     """-> (exit code, one line). frm is switched off first, then to is switched on; forward = preconditions first, the GAME deploy last."""

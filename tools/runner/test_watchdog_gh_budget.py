@@ -138,7 +138,7 @@ finally: R.run = real_run; os.environ["OREN_TEST"] = real_test
 import owner_todo
 def todo_cases():
     checked = []
-    items = [{"key": f"k{i}", "check": "x", "status": "open", "title_he": "t", "project": "game"} for i in range(40)]
+    items = [{"key": f"k{i}", "check": "x", "status": "open", "title_he": f"t{i}", "project": "game"} for i in range(40)]
     owner_todo.CM.conf = lambda: {"read_key": "k"}; owner_todo.fetch = lambda c, kind: items; owner_todo.seed = lambda *a, **k: None
     owner_todo.run_item = lambda it, ctx: checked.append(it["key"]) or False
     owner_todo.dot_post = None; owner_todo.merge_ok_batch = lambda *a, **k: None

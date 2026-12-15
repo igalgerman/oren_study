@@ -84,6 +84,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   ok('#1080 each tap logs one pmark event (which mark, the kid\'s activity, its time) to the private event log', ['bored', 'lost', 'loved'].every(w => PM.some(e => e.w === w && e.ks === ids[0] && e.kt >= kt0 - 1000 && typeof e.t === 'number')), JSON.stringify(PM));
   ok('#1080 exactly three events, one per tap', PM.length === 3, String(PM.length));
   ok('#1080 the tap is acknowledged on the phone (a short line)', await B.evaluate(() => !!document.querySelector('#sPar .pmarks .pmok')));
+  ok('#4070 the chips are inside the green now-box, and the line names the mark taken', await B.evaluate(() => { const m = document.querySelector('#sPar .pday .pnow .dlnow .pmarks'); const o = m && m.querySelector('.pmok'); return !!o && /^נרשם ✓ .*(אהב)/.test(o.textContent); }));
   ok('#1080 the kid\'s device shows nothing of it (no marks in its DOM, none in its own event buffer)', await A.evaluate(() => !document.querySelector('.pmarks,.pmark,.pmok') && !window.OREN.evBuf().some(e => e.k === 'pmark')));
   ok('#1080 the marks are not in the family save the kid\'s device reads', ![...KV.values()].some(v => /pmark|"bored"|"lost"|"loved"/.test(v)));
 

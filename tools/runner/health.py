@@ -248,10 +248,9 @@ def t3(c):
     if "open" not in ca: return None
     items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + (ca.get("closed") or []) if labels(i) & {"P0", "P1", "P2"}]
     pts = [(k, sum(1 for a, b in items if a <= c["now"] - (7 - k) * DAY < b)) for k in range(8)]
-    # #1730: mean daily change WITHOUT the single largest day, so one burst of filings (a batch, an audit) is not a trend; a steady rise still is
+    # #1730: MEDIAN daily change, so a few burst days of filings (a batch, an audit; 10 and 12 Dec both burst) are not a trend; a steady rise still is
     d = [pts[k + 1][1] - pts[k][1] for k in range(7)]
-    d.remove(max(d))
-    return round(sum(d) / len(d), 2) + 0.0
+    return round(statistics.median(d), 2) + 0.0
 
 # ---------- H3: QUALITY + OWNER + GAME ----------
 def _done(c, **kw):
@@ -686,7 +685,8 @@ def ready_numbers(cache, R=None):
     except Exception:
         return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & {"blocked", "in-progress", "manual", "ready-for-human"}]
 
-_AUTO_REOPEN = ("Canary:", "Health:", "Health regression:")   # issues the canary / health filer reopen on purpose
+_AUTO_REOPEN = ("Canary:", "Health:", "Health regression:", "Repeated runner failure:", "Main red for 30+ minutes")   # issues the canary / health filer / trends / main_red reopen on purpose
+_FLOW_LABELS = {"blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
 
 def track(st, ctx, now):
     """Update the small trackers kept in state.json (first-seen times and rolling lists) from the cache; copy them into ctx."""
@@ -705,7 +705,7 @@ def track(st, ctx, now):
         for i in ca.get("open") or []:
             if i["number"] in closed:
                 closed.pop(i["number"])
-                if not (i.get("title") or "").startswith(_AUTO_REOPEN): reop.append(now)   # #1865: by-design reopens are not regressions; #2028: nor the runner's own reopen of an issue GitHub closed at merge (finish_issue keeps in-progress)
+                if not (i.get("title") or "").startswith(_AUTO_REOPEN) and not labels(i) & _FLOW_LABELS: reop.append(now)   # #1865: by-design reopens are not regressions; #2028: nor the runner's own reopen of an issue GitHub closed at merge (finish_issue keeps in-progress)
         for i in ca.get("closed") or []:
             if "in-progress" not in labels(i): closed.setdefault(i["number"], now)   # #2028: closed at merge while the runner still works on it: its reopen by finish_issue is the flow, not a regression
         st["seen_closed"] = {str(k): v for k, v in list(closed.items())[-1000:]}; st["reopened"] = reop

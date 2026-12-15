@@ -131,7 +131,7 @@ assert A.key_file({"USERPROFILE": "C:/u"}) == Path("C:/u") / ".oren" / "anthropi
 assert A.key_file({"OREN_API_KEY_FILE": "/x/k", "USERPROFILE": "C:/u"}) == Path("/x/k") and A.read_key(tmp / "none") == "" and A.read_key(kf) == KEY
 
 # 3b. #1577: the reviewer may run what its prompt names (diff, issue + comments, owner gate) and nothing that writes or pushes
-import fnmatch
+# The SDK has no public rule matcher, so this is a small prefix matcher of our own: `Bash(<prefix>:*)` allows any command that starts with <prefix>.
 def _allowed(cmd, rules): return any(r.startswith("Bash(") and cmd.startswith(r[5:-3]) and r.endswith(":*)") for r in rules)
 for cmd in ["gh pr diff 5 --repo x/y", "python3 tools/runner/view.py issue 7", "python3 tools/runner/owner_q.py gate #7", "gh issue view 7 --comments", "gh pr view 5 --comments", "git diff main"]:
     assert _allowed(cmd, A.TOOLS) and not _allowed(cmd, A.DENY), cmd
@@ -146,7 +146,7 @@ PYX = A.helper_py()
 import shutil
 assert shutil.which(PYX) or Path(PYX).exists(), PYX    # #1766: the interpreter the prompt names must exist (a dead python3 Store alias was the bug)
 cmds = [c for c in re.findall(r"`((?:" + re.escape(PYX) + r"|gh|git) [^`]*?)`", pr) if not re.match(r"gh pr (merge|comment|review)|gh api", c)]
-assert any(c.startswith(PYX + " tools/runner/view.py issue 7") for c in cmds) and any(c.startswith(PYX + " tools/runner/owner_q.py gate #7") for c in cmds), cmds
+assert any(c.startswith(PYX + " tools/runner/view.py issue 7") for c in cmds) and any(c.startswith(PYX + " tools/runner/owner_q.py gate '#7'") for c in cmds), cmds
 for c in cmds: assert _allowed(c, A.TOOLS) and not _allowed(c, A.DENY), c
 assert "exactly as written" in pr
 # 3b3. #1766: on the PC (nt) the prompt names this runner's interpreter with forward slashes, never python3; both slash forms are allowed
@@ -162,7 +162,7 @@ finally: A.os.name = _real
 assert _allowed(A.PY_FWD + " tools/runner/owner_q.py gate #7", A.TOOLS) and "Bash(" + A.PY_FWD + " tools/runner/view.py:*)" in A.TOOLS
 import sys as _sys
 assert _allowed(f"{_sys.executable} tools/runner/view.py issue 7", A.TOOLS) and _allowed(f"{_sys.executable} tools/runner/owner_q.py gate #7", A.TOOLS)   # the config interpreter path is allowed too
-assert "READ: diff=ok issue=ok gate=ok" in pr and "owner_q.py gate #7" in pr          # the prompt names the READ line the lane checks
+assert "READ: diff=ok issue=ok gate=ok" in pr and "owner_q.py gate '#7'" in pr          # the prompt names the READ line the lane checks
 
 # 3c. #1577: a review that could not read the diff / issue comments / gate is no verdict: status 'unread', nothing posted, the old reviewer runs
 for bad in ["Bash was denied.\nREAD: diff=no issue=ok gate=ok\nVERDICT: PASS-NOTES", "Looks fine.\nVERDICT: PASS", "READ: diff=ok issue=no gate=ok\nVERDICT: PASS", "READ: diff=ok issue=ok gate=unknown\nVERDICT: PASS"]:
@@ -247,7 +247,7 @@ src = (here / "runner.py").read_text(encoding="utf-8")
 assert src.index("api_review(n, pr, rred, plan[") < src.index("elif where == \"remote\":                  # #134: the reviewer is a cloud session too")
 # the reviewer prompt is the same task, only the comment is posted by the runner; same colours and gates
 p = runner.api_review_prompt(1460, 5, "")
-assert "VERDICT:" in p and "`python3 tools/runner/owner_q.py gate #1460`" in p and "post nothing" in p and runner.review_colours("") in p
+assert "VERDICT:" in p and "`python3 tools/runner/owner_q.py gate '#1460'`" in p and "post nothing" in p and runner.review_colours("") in p
 
 # 11. #1511: the review plan reaches the API prompt (polish PR: NO_POLISH; docs-only: LIGHT_REVIEW + sonnet plan); a failed `gh pr comment` -> None (normal way)
 pol = runner.review_plan([], runner.POLISH_TITLE + " x", "", None); assert pol["polish"]

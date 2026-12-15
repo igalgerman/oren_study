@@ -16,7 +16,7 @@ Rules (issue #1460 Acceptance):
   caller runs the review the normal way. After `retry_minutes` ONE new try is made, so a later grant starts the lane again by itself.
 - A key that is expired, revoked or invalid (authentication error, or past config `key_expires`) is NOT the credit case: the review runs the normal
   way on the plan, the lane stays off until the key file changes, and ONE owner alert says the key needs renewing (a different text from "credit used up", which sends none).
-- Budget limit per run (`max_budget_usd`); one ledger line per run in `.runs/credit_review_ledger.jsonl`.
+- Budget limit per run (`max_budget_usd`); one ledger line per run in `.runs/credit_review_ledger.jsonl` (`compare` writes one line per compared PR, flagged compare=true).
 Run the tests: python3 tools/runner/test_credit_review.py"""
 import asyncio, json, os, re, sys, time
 import credit_cap, pace
@@ -150,7 +150,7 @@ def _card(cause, he):
     import owner_todo as OT, console_mirror as CM
     c = CM.conf()
     if not c: return False
-    it = OT.build("infra", OT.repo_of("infra"), 3447, he.split(":")[0].split(".")[0], [STOP[cause][2]], "", "step", f"credit-stop-{cause}")
+    it = OT.build("infra", OT.repo_of("infra"), 3447, he.split(":")[0].split(".")[0], [STOP[cause][2]], "", "step", f"credit-stop-{cause}", no_check_why="the credit review closes this card itself when the stop is over")
     return OT.add(c, it, OT.Ctx()) in ("added", "exists")
 
 def _close_card(cause, now, runs):

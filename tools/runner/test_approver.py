@@ -15,6 +15,12 @@ for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/app
           "tools/runner/runner.py", "tools/runner/trust.py", "CLAUDE.md", "tools/runner/test_approver.py",
           "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
+# #4130: a change that adds or widens a way for agents to approve / run / edit (script_gate, wording_gate, any new *_gate.py in tools/runner) is the owner's by the path rule, not the approver's
+for p in ("tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/brand_new_gate.py"):
+    assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
+    assert "approval rules" in A.needs_owner([{"path": p, "status": "added"}]), p
+assert A.needs_owner(F("tools/runner/test_wording_gate.py", "tools/runner/test_script_gate.py")) == ""
+assert A.needs_owner(F("tools/runner/dot_gate_notes.txt")) == ""
 # #1753: FLOW.md alone is no longer owner-only; CLAUDE.md and .claude/hooks/ still are (#3295: FLOW.md goes to the approver, kind working-rules)
 assert A.needs_owner(F("FLOW.md")) == ""
 assert A.needs_owner(F("FLOW.md", "tools/runner/watchdog.py")) == ""
@@ -189,3 +195,18 @@ try: R._merge_ok_wait(22, "f" * 40); raise AssertionError("no wait")
 except R.MergeOkWaiting as e: pass
 assert posted == [None], posted
 print("ok #1607 agent merge approval")
+# #3771: a line with a quote before a trailing '#' makes _comment_split return None (unclear); _kind_of crashed with TypeError. None = a code line (strict side).
+Q = '    x = "a" if y else b  # why'          # quote before a trailing '#': _comment_split -> None
+assert A._comment_split("tools/runner/merge.py", Q) is None
+def _patch(rem=(), add=()): return "@@ -1,3 +1,3 @@\n ctx\n" + "".join("-" + x + "\n" for x in rem) + "".join("+" + x + "\n" for x in add) + " ctx\n"
+row = lambda p: {"path": p, "status": "modified"}
+# removed line of that shape in a TIGHT_CODE file: no exception, it is code, so the file stays with the old rule
+assert A._kind_of(row("tools/runner/merge.py"), _patch(rem=[Q])) == ""
+# added line of that shape: no exception; a plain one is a tightening, a bypass on such a line is still read
+assert A._kind_of(row("tools/runner/merge.py"), _patch(add=['    log("a")  # note'])) == "approval-tightening"
+assert A._kind_of(row("tools/runner/merge.py"), _patch(add=['    run("gh pr merge --admin")  # why'])) == ""
+assert A._kind_of(row("tools/runner/merge.py"), _patch(add=['    return True  # "early"'])) == ""
+# TIGHT_TESTS: a removed line of that shape with an assert stays with the old rule; without an assert the file is a tightening
+assert A._kind_of(row("tools/runner/test_approver.py"), _patch(rem=['assert x == "a"  # why'])) == ""
+assert A._kind_of(row("tools/runner/test_approver.py"), _patch(rem=['print("a")  # why'])) == "approval-tightening"
+print("ok #3771 _kind_of with an unclear comment line")

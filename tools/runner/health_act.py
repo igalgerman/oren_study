@@ -22,7 +22,7 @@ VERIFY_S, SLOW_VERIFY_S, SLOW = 600, 1800, {"Q8", "G1", "G2", "G3"}
 RETRY_S, ACTION_EVERY_S = HOUR, HOUR              # one retry 1 hour after the first attempt; one auto-fix per rule per hour
 NEW_ISSUES_PER_DAY = 3
 LADDER_SKIP = {"O1", "O2", "C4", "C5", "Q7", "I5", "T2"}    # owner-only, shown-only, or with their own alarm/mechanism (design section 3): never a second one
-QUIET = ("acted", "retry_wait", "retried", "filed")         # an action is working or an issue is filed: no notice
+QUIET = ("acted", "retry_wait", "retried", "filed", "waiting")         # an action is working, an issue is filed, or a closed one waits out its window (#4037): no notice
 PUSH_EVERY_S, STALE_S, CARD_MAX = 600, 1800, 10 * 1024
 STALE_TEXT = "ישן: אולי המחשב כבוי"
 OBSERVERS = ("C3", "S1", "S2", "S3", "I1", "I3")          # their own mechanism acts and alarms (#1067, #1057, #365, #890 ...): never a HEALTH notice (design section 10)
@@ -69,13 +69,20 @@ def alarm_reds(st, ms, now, alarm):
         e["at"] = now
 
 # ---------- H6: the healing ladder ----------
-def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "P1", "pack")):
-    """The `trends.act` rule: search open AND closed first; open -> comment, closed -> reopen + comment, none -> create. -> (how, number)."""
+def window_s(id):
+    """#4037: the metric's own window in seconds, read from its label ('median 24 h', 'last 6 h', '7 days'); a label with no window = 1 hour."""
+    m = re.search(r"(\d+)\s*(h|days?)\b", _label(id))
+    return int(m[1]) * (HOUR if m[2] == "h" else DAY) if m else HOUR
+
+def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "P1", "pack"), now=None):
+    """The `trends.act` rule: search open AND closed first; open -> comment, closed -> reopen + comment, none -> create. -> (how, number).
+    #4037: a closed one is reopened only after the metric's own window has passed since it closed (the merged change cannot show in the metric earlier): -> ('wait', number)."""
     q = urllib.parse.quote(f'repo:{repo} is:issue in:title "{key}{id} "')
     found = [i for i in (gh(f"search/issues?q={q}") or {}).get("items") or [] if str(i.get("title", "")).startswith(f"{key}{id} ")]
     found.sort(key=lambda i: (str(i.get("state", "")).lower() != "open", -int(i.get("number", 0))))      # an open one wins, else the newest closed
     if found:
         i = found[0]; n = i["number"]; closed = str(i.get("state", "")).lower() != "open"
+        if closed and i.get("closed_at") and (time.time() if now is None else now) - H.iso(i["closed_at"]) < window_s(id): return "wait", n
         if closed: gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
         gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": body})
         return ("reopened" if closed else "commented"), n
@@ -131,14 +138,18 @@ def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None, sleep=tim
             continue
         elif l["stage"] == "retried" and now >= l["verify_at"]:
             l["stage"] = "failed"; continue
-        if l["stage"] in ("none", "unfiled"):                         # no A path (or none worked here): ONE express issue
+        if l["stage"] == "filed" and l.get("issue") and env.get("issue_closed"):     # #3868: the filed issue was closed but the metric is still red -> back to the filer (search-first, window, daily cap)
+            try:
+                if env["issue_closed"](l["issue"]): l["stage"] = "waiting"
+            except Exception: pass
+        if l["stage"] in ("none", "unfiled", "waiting"):              # no A path (or none worked here): ONE express issue; #4037: waiting = a closed one inside its window, tried again next tick
             if len(st["issues_new"]) >= NEW_ISSUES_PER_DAY:
                 l["stage"] = "unfiled"; l["error"] = f"daily cap of {NEW_ISSUES_PER_DAY} new health issues reached"; continue
             for attempt in (1, 2):                                   # #1995: one retry after a delay, then the next tick; the title search runs again, so no second issue
                 try:
                     how, n = filer(id, f"Health: {id} {_label(id)}"[:90], _body(id, m, now))
                     if how in ("created", "reopened"): st["issues_new"].append(now)
-                    l["stage"], l["issue"] = "filed", n; l.pop("error", None); break
+                    l["stage"], l["issue"] = ("waiting" if how == "wait" else "filed"), n; l.pop("error", None); break
                 except Exception as e:
                     l["stage"] = "unfiled"; l["error"] = (str(e).strip().splitlines() or [repr(e)])[0][:200] or repr(e)[:200]
                     if attempt == 1: sleep(FILE_RETRY_S)
@@ -233,7 +244,7 @@ def build_card(ms, st, now):
     ov = H.overall([m["c"] for m in real.values()])
     word = "יש בעיות" if ov in ("y", "r") else "הכל תקין" if ov == "g" else "אין נתונים"
     L = st.get("ladder") or {}
-    state = lambda id: "מתקן" if (L.get(id) or {}).get("stage") in ("acted", "retry_wait", "retried") else "נפתחה משימה" if (L.get(id) or {}).get("stage") == "filed" else "צריך אותך"
+    state = lambda id: "מתקן" if (L.get(id) or {}).get("stage") in ("acted", "retry_wait", "retried") else "נפתחה משימה" if (L.get(id) or {}).get("stage") in ("filed", "waiting") else "צריך אותך"
     reds = [{"id": k, "label": _label(k), "v": m.get("v"), "state": state(k)} for k, m in sorted(real.items()) if m["c"] == "r"]
     card = {"project": "health", "word": word, "overall": ov, "counts": f"{sum(1 for m in real.values() if m['c'] == 'g')} מתוך {len(real)} תקינים",
             "yellow": sum(1 for m in real.values() if m["c"] == "y"), "fixes_24h": sum(1 for f in st.get("fixed") or [] if now - f["ts"] < DAY),
@@ -328,7 +339,8 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
     def p_ladder():
         if st.get("seen") == hs.get("last"): return "same tick"
         st["seen"] = hs.get("last")
-        env = {"gh": gh, "runs": (hs.get("track") or {}).get("runs") or [], "cache": cache or {}, "repo": repo, "start_pass": start_pass}
+        env = {"gh": gh, "runs": (hs.get("track") or {}).get("runs") or [], "cache": cache or {}, "repo": repo, "start_pass": start_pass,
+               "issue_closed": lambda n: str((gh(f"repos/{repo}/issues/{n}") or {}).get("state", "open")).lower() == "closed"}
         ladder(st, ms, now, default_actions(), filer or (lambda id, title, body: file_express(id, title, body, gh, repo)), env,
                log=lambda id, rule, text: actions_log(d, now, id, rule, text))
         return "ok"
@@ -356,7 +368,7 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         def pr_merged_at(n):
             m = (gh(f"repos/{repo}/pulls/{n}") or {}).get("merged_at"); return H.iso(m) if m else None
         def reopen(n, text):
-            gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"}); gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": text})
+            gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"}); gh(f"repos/{repo}/issues/{n}/labels", "POST", {"labels": ["needs-orchestrator"]}); gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": text})   # #2028: the label keeps Q5 from counting it
         return {**RV.default_env(repo=repo, log=lambda id, rule, text: actions_log(d, now, id, rule, text)), "gh": gh, "pr_merged_at": pr_merged_at, "reopen": reopen}
     def p_regress():
         """#1224 (H9, H10, H12): hourly drift + step change; a single relevant suspect may get the automatic revert PR (health_revert.consider)."""

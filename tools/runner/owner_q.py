@@ -3,11 +3,11 @@ Every question from any window (worker, reviewer, intake, remote QUESTION commen
 issue link, the question, options if any, and a hidden key `<!-- owner-q:KEY -->` (no duplicates per window+question).
 A question is answered when its comment has a reaction, or a comment `ANSWERED owner-q:KEY ...` exists.
 Usage:
-  python tools/runner/owner_q.py ask <window|#n> "<question>" --why "<one or two sentences>" --keep <kind> [--gates 64,65]   # the orchestrator's own question (prints the url);
+  python tools/runner/owner_q.py ask <window|#n> "<question>" --why "<one sentence>" --keep <kind> --title "<=60 chars>" --reco "<recommendation>" --yes "<on yes>" --no "<on no>" [--why-you "..."] [--gates 64,65]   # the orchestrator's own question (prints the url);
                                                                 # #3399: --keep = money|secret|privacy|delete|account-click|merge-system|judgment (the KEEP kinds of CLAUDE.md 'Owner load');
                                                                 # no kind = refused, exit 2, 'not an owner question: the orchestrator decides'; --why says why he is asked (shown on the card with why it is his and what it blocks)
                                                                 # #630: --gates = the issues whose owner gate this answer opens
-  python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>" --why "..." --keep <kind>   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
+  python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>" --why "..." --keep <kind> --title ... --reco ... --yes ... --no ...   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
   python tools/runner/owner_q.py open                           # open questions: key, window, text, url
   python tools/runner/owner_q.py answered <KEY> "<answer>"       # mark answered (after relaying the answer)
   python tools/runner/owner_q.py replace <KEY> "<question>"      # #2589: retire an open card (ANSWERED record) and post a new one for its window, same gates
@@ -47,7 +47,6 @@ CHAT_STATE = R.RUNS / "qwin_chat.json"                                          
 GATES_RE = re.compile(r"<!-- gates: ([#\d ,]+) -->")   # #630: the issues this question gates (any window)
 ARCH_REACT_RE = re.compile(r"<!-- archived-reaction:([^\s]+?)(?: at=(\S+))? -->")   # #912: written by archive() when the owner had reacted to the moved question
 ARCH_TITLE = "Questions for the owner (archive "
-OPT_RE = re.compile(r"^\s*[❯>›]?\s*(\d+[.)]\s+\S.*)$")
 
 # ---------- #977: several repos (console projects) ----------
 # One tool, one questions issue per repo. `in_repo(repo)` points every function below at that repo's questions issue, state file and cache;
@@ -111,11 +110,6 @@ def key_of(window, question, repo=None):
 TEST_PREFIX = "7e57"                                   # #905: a test question key ('test') starts with this; a test window is named test-...
 def is_test_window(window): return str(window or "").startswith("test-")
 def is_test_key(key): return str(key or "").startswith(TEST_PREFIX)
-
-def options_of(question, tail=""):
-    """Numbered menu lines on the screen (a permission menu), else none (a QUESTION: line carries its options itself)."""
-    if question: return []
-    return [m[1].strip() for m in map(OPT_RE.match, tail.splitlines()) if m][-6:]
 
 def issue_ref(window):
     m = re.match(r"(?:issue|review|intake|remote)-(\d+)", window or "") or re.match(r"#(\d+)$", window or "")
@@ -422,7 +416,8 @@ def open_questions(comments):
         src = re.search(r"חלון `([^`]+)`", b)                       # #220: the asking window (remote-<n> gets its answer sent)
         window = (w[1] or w[2]) if w else ""
         en = re.search(r"<details><summary>English original</summary>\s*(.*?)\s*</details>", b, re.S)   # #1233: the factory board shows this line
-        out.append({"key": m[1], "window": window, "source": src[1] if src else window,
+        mk = re.search(r"merge-ok PR #(\d+) head ([0-9a-f]{40})", b)           # #3553 the machine marker of a merge-OK card (exact PR and head), so the Dot route binds a yes to it
+        out.append({"key": m[1], "window": window, "source": src[1] if src else window, **({"mark": [int(mk[1]), mk[2]]} if mk else {}),
                     "text": q[1].strip() if q else "", "round": (ROUND_RE.search(b) or [""])[0].strip(), "en": en[1].strip() if en else "", "gates": gates_of(b), "url": c.get("url", ""), "at": c.get("createdAt", "")})
     return out
 
@@ -634,7 +629,7 @@ def non_decision(question, window=""):
 class Refused(str):
     """#2379: post() result for a refused question: falsy like '' (callers treat it as nothing posted), but the CLI can tell it apart from 'already posted'."""
 
-def post(window, question, tail="", gh=None, gates=(), why="", keep=""):
+def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you=""):
     """Post the question once per window+question. #3399: `why` (one or two sentences) and `keep` (a KEEP kind, owner_why.KEEP) are kept in the private state with
     the 'what it blocks' list; a merge card gets them by itself from its own text. The CLI refuses a question with no kind; this function never does (old queued entries). -> comment url when posted now, '' when already there, None when gh failed:
     then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
@@ -647,7 +642,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep=""):
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
-    try: _note_why(key, question, gates, why, keep)
+    try: _note_why(key, question, gates, why, keep, card, why_you)
     except Exception as e: _log(f"why fields not kept: {type(e).__name__}: {e}")      # #3399: the fields never stop a question from being asked
     if not old and key not in s.get("posted", []):      # #2895: a NEW question in the factory journal (window + key only, never the text); never raises
         try: import journal_events; journal_events.on_owner_question(R.RUNS, window, key)
@@ -664,12 +659,12 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep=""):
     if pend != s.get("pending", []): s["pending"] = pend[-50:]; _save(s)
     return r
 
-def _note_why(key, question, gates, why, keep):
+def _note_why(key, question, gates, why, keep, card=None, why_you=""):
     """#3399: remember the card's fields in the private state: given why/keep, plus the tasks behind its gate, plus (merge card) why / why-you read from its own text."""
     import owner_why as OW
     blocks = (meta_of(key).get("blocks") or OW.blocks_of(gates, _issue_title)) if gates else {}      # a repeat post reads no GitHub again
     mw, my = OW.merge_fields(question)
-    meta = OW.make(mw or why, "merge-system" if mw else keep, my, blocks) if (mw or why or keep) else OW.make(blocks=blocks)
+    meta = OW.make(mw or why, "merge-system" if mw else keep, my or why_you, blocks, card) if (mw or why or keep or card) else OW.make(blocks=blocks)
     if meta: _set_meta(key, meta)
 
 def _in_comments(key):
@@ -739,6 +734,18 @@ def nd_alarm(msg, window=""):
     import alerts
     try: alerts.raise_alarm("owner-q-non-decision", str(window), msg)
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
+
+def card_alarm(msg, window=""):
+    """#3737: a question refused for its card (a field missing, too long, not Hebrew): its own alerts rule, to the orchestrator (never the owner). Tests swap this."""
+    import alerts
+    try: alerts.raise_alarm("owner-q-card-incomplete", str(window), msg + " Orchestrator: the asking session must send the whole card (owner_q.py ask --title --reco --why --yes --no).")
+    except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
+
+def worker_card(ref=""):
+    """#3737 the fixed Hebrew card the post() producers (reviewer question, parked cloud session, watchdog, due, key check) pass."""
+    import owner_card; return owner_card.generic(ref)
+
+CARD_CHECK = True      # #3737: tests of older behaviour switch it off; production always checks
 
 _FALLBACK_ONLY = re.compile(re.escape(FALLBACK_HE) + r"\s*(https?://\S+)?\s*")
 
@@ -844,7 +851,7 @@ def replace(key, question, tail="", gh=None, gates=()):
     if key_of(window, question) == key: question += "\n(card re-posted)"      # same text -> same key: salt it so the dedup does not return the old card
     mark_answered(key, "replaced by a new card (#2589)", gh)
     old = meta_of(key); nk = key_of(window, question)
-    if old: _set_meta(nk, {k: v for k, v in old.items() if k in ("why", "keep", "why_you")})     # #3399: the new card keeps the old card's reason
+    if old: _set_meta(nk, {k: v for k, v in old.items() if k in ("why", "keep", "why_you", "card")})     # #3399: the new card keeps the old card's reason
     return post(window, question, tail, gh, tuple(gates) or tuple(q.get("gates") or ())), ""      # the new card keeps the old card's gates (#630)
 
 def open_list(gh=None):
@@ -1078,11 +1085,13 @@ def main(argv):
         repo = repo_of(m[1])
         if not repo: print(f"unknown project '{m[1]}'; known: {', '.join(console_projects())}"); return 2
         with in_repo(repo): return main(["gate", f"#{m[2]}"])
-    why = keep = ""
+    why = keep = ""; cf = {}
     if argv[:1] == ["ask"]:      # #3399: --why "<one or two sentences>" --keep money|secret|privacy|delete|account-click|merge-system|judgment
         import owner_why as OW
         argv, why, keep = OW.split_flags(argv)
         if OW.check(keep): print(OW.REFUSAL); return 2                         # the Owner load rule in code: no KEEP kind = the orchestrator decides
+        import owner_card as OC
+        argv, cf = OC.split_flags(argv)                                        # #3737: --title --reco --yes --no [--why-you]
     gates = []
     if argv[:1] == ["ask"] and "--gates" in argv:     # #630: ask ... --gates 64,65
         i = argv.index("--gates"); gates = [int(x) for x in re.findall(r"\d+", argv[i + 1])] if i + 1 < len(argv) and re.fullmatch(r"#?\d+(,#?\d+)*", argv[i + 1].replace(" ", "")) else []
@@ -1095,8 +1104,16 @@ def main(argv):
         if "--min" in argv[:-1]: j = argv.index("--min"); mins = argv[j + 1]; argv = argv[:j] + argv[j + 2:]
         try: rnd = " " + ORD.marker(kind, int(mins) if mins is not None else None)
         except ValueError as e: print(e); return 2
+    card = None
+    if len(argv) == 3 and argv[0] == "ask" and CARD_CHECK:      # #3737: every field, short, in Hebrew; else refused, nothing posted, the alarm goes to the orchestrator
+        full = {**cf, "asked": re.sub(r"^QUESTION:\s*", "", argv[2]), "why": why, "why_you": cf.get("why_you") or OW.KEEP.get(keep, "")}
+        bad = OC.problems(full)
+        if bad:
+            card_alarm(f"#3737: no owner card for {argv[1]}: {'; '.join(bad)}.", argv[1])
+            print("refused: the card is not complete or not in Hebrew (" + "; ".join(bad) + "). " + OC.usage()); return 2
+        card = OC.card_of(full)
     if len(argv) == 3 and argv[0] == "ask":
-        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep)
+        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep, card=card, why_you=(cf.get("why_you") or "") if card else "")
         if isinstance(url, Refused): print("refused: not an owner decision, sent to the orchestrator"); return 0
         print(url or ("already posted" if url == "" else _busy_text())); return 0
     if argv == ["open"]:

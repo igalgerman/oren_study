@@ -47,6 +47,8 @@ const KINDS=[
 const taskKind=id=>KINDS.find(x=>x.re.test(String(id||'')))||null;
 const HARD='גַּם לִי זֶה קָשֶׁה. בּוֹא נְנַסֶּה יַחַד!';   /* #1013 after 2 misses on a question: one calm line, once per mission */
 /* #2239 the second miss on one question gets a hint that is NOT the first line; the next ones are silent (help and replay stay on tap) */
+/* #4062 picture sudoku: the calm line + ONE concrete hint on the second wrong placement (the cell that already has that picture lights up) */
+const SUDHINT={row:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בַּשּׁוּרָה. הִדְלַקְתִּי אוֹתָהּ.',col:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בַּטּוּר. הִדְלַקְתִּי אוֹתָהּ.',box:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בָּרִבּוּעַ. הִדְלַקְתִּי אוֹתָהּ.'};
 const HINT_GEN='נַסֵּה לִקְרֹא אֶת הַשְּׁאֵלָה עוֹד פַּעַם, לְאַט.';   /* kind unknown */
 const HINT_K={first:'אֱמֹר אֶת הַמִּלָּה לְאַט, וְהַקְשֵׁב לַצְּלִיל הָרִאשׁוֹן.',pw:'הִסְתַּכֵּל טוֹב בַּתְּמוּנָה, וּמְצָא אֶת הַמִּלָּה שֶׁמַּתְאִימָה לָהּ.',wp:'קְרָא אֶת הַמִּלָּה לְאַט, וּמְצָא אֶת הַתְּמוּנָה שֶׁמַּתְאִימָה.',
   sent:'קְרָא אֶת הַמִּשְׁפָּט עוֹד פַּעַם, מִלָּה אַחַר מִלָּה.',snd:'הַקְשֵׁב שׁוּב לַצְּלִיל הָרִאשׁוֹן שֶׁל הַמִּלָּה.',rhyme:'אֱמֹר אֶת הַמִּלִּים לְאַט, וְהַקְשֵׁב לַסּוֹף שֶׁלָּהֶן.',
@@ -65,7 +67,7 @@ const FIRST='מַתְחִילִים אֶת הַמַּסָּע שֶׁל הַיּ�
 /* ---------- the friend in the corner ---------- */
 const sprite=()=>T.friend?T.friend():O.PET().s();
 let el=null,bub=null,bubT=0,streak=0,last='',task=null,ownAt=-1e9;
-const FR={get last(){return last;},log:[],VOICE,EVENTS,KINDS,GAP,said:[]};
+const FR={get SUDHINT(){return SUDHINT;},get last(){return last;},log:[],VOICE,EVENTS,KINDS,GAP,said:[]};
 function ensure(){if(el&&el.isConnected)return el;el=h('div','frc','<div class="frb" hidden></div><span class="frs"></span>');el.setAttribute('aria-hidden','true');
   document.body.appendChild(el);bub=el.querySelector('.frb');return el;}
 const petOnScreen=()=>{const p=$('#sPlay #pet');return !!(p&&!$('#sPlay').hidden&&p.offsetParent);};
@@ -313,7 +315,7 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
 /* a browser under automation (tests) skips it, unless window.__mixIntro asks for it: other suites click straight through the path */
 FR.introSeen=S=>!!(S&&(S.mixIntro||(SM()&&SM().idx(S.mix)>1)));/* #1565 an old save with the story past 1.1 has seen the opening, even without the flag */
 let pendIntro=null;/* #1571 the opening card that holds the mission back: leaving (back / another screen) drops it without starting the mission */
-const dropIntro=()=>{const e=pendIntro;pendIntro=null;if(e&&e.isConnected)e.remove();};FR.dropIntro=dropIntro;
+const dropIntro=()=>{const e=pendIntro;pendIntro=null;if(e&&e.isConnected)e.remove();if(e&&O.save){delete O.save.mixIntro;O.persist();}};/* #3938 leaving the card unstarted means he has not seen the opening: it shows again next time */FR.dropIntro=dropIntro;
 FR.mixIntro=(go,hold)=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;FR.markMet('mix');O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
   const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');if(hold){pendIntro=e;const b=e.querySelector('button'),o=b.onclick;b.onclick=ev=>{pendIntro=null;o(ev);};}return true;};
 addEventListener('popstate',()=>{if(pendIntro){dropIntro();cur=null;lead='';}});
@@ -362,7 +364,7 @@ FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
 const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
-  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
+  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,...Object.values(SUDHINT),OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,

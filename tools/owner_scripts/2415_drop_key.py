@@ -71,4 +71,6 @@ def parse(argv):
     return ap.parse_args(argv)
 
 if __name__ == "__main__":
+    try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
+    except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
     a = parse(sys.argv[1:]); sys.exit(main(check=a.check, revoke=a.revoke))

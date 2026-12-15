@@ -264,7 +264,7 @@ assert O.reconcile(_wq, {}, NOW)[0]["kind"] == "stale", "a gone tab still alarms
 assert O.mark_waiting(_w3, {1})[0]["state"] == "running" and O.reconcile(O.mark_waiting(_w3, {1}), term("idle", 3600), NOW)[0]["kind"] == "idle"
 
 # ---- #3504: a finished owner worker (PR merged, issue still open for the owner's to-do step) is never 'running': it waits for the owner
-gh_mo = {"open": [{"number": 9002, "state": "OPEN", "labels": lbl("owner-worker", "manual", "in-progress"), "comments": []}], "closed": [],
+gh_mo = {"open": [{"number": 9002, "state": "OPEN", "labels": lbl("owner-worker", "manual", "in-progress", "owner-action"), "title": "run the script", "comments": []}], "closed": [],
          "prs": [{"number": 8, "state": "MERGED", "headRefName": "lane/9002", "mergedAt": "2026-12-09T10:00:00Z", "body": "Fixes #9002"}]}
 _mo = O.workers_of(gh_mo)
 assert [(w["issue"], w["pr"], w["state"]) for w in _mo] == [(9002, "#8", "waiting-owner")], _mo
@@ -273,5 +273,12 @@ assert O.panel_rows(_mo)[0]["state"] == "waiting-owner"
 assert O.reconcile(_mo, {}, NOW) == [], "tab gone on purpose: no stale alarm"
 _closed = []
 assert O.close_finished(_mo, {"owner-task-9002": {}}, lambda c: _closed.append(c) or 0, "hc", "2026-12-11 12:00", os.path.join(runs, "o3.log")) == [9002]
+assert _mo[0]["step"] == "run the script" and O.panel_rows(_mo)[0]["step"] == "run the script" and "run the script" in O.state_line(_mo)
+# #4176: merged, issue open, NO recorded owner step = finished (not waiting for the owner); its tab is still closed
+_nf = O.workers_of({"open": [{"number": 9003, "state": "OPEN", "labels": lbl("owner-worker", "in-progress"), "comments": []}], "closed": [],
+                    "prs": [{"number": 9, "state": "MERGED", "headRefName": "lane/9003", "mergedAt": "2026-12-09T10:00:00Z"}]})
+assert [(w["issue"], w["state"]) for w in _nf] == [(9003, "finished")] and "step" not in _nf[0], _nf
+assert "waiting for the owner" not in O.state_line(_nf) and O.reconcile(_nf, {}, NOW) == []
+_cl = []; assert O.close_finished(_nf, {"owner-task-9003": {}}, lambda c: _cl.append(c) or 0, "hc", "2026-12-14 12:00", os.path.join(runs, "o4.log")) == [9003]
 # an open PR still runs
 assert O.workers_of({"open": gh_mo["open"], "prs": [{"number": 8, "state": "OPEN", "headRefName": "lane/9002"}]})[0]["state"] == "running"

@@ -63,7 +63,7 @@ def inbox_line(i, text, name, repo):
 
 def inspector_line(i, text, name, main_checkout):
     return (f"הודעה מהקונסולה, לא תשובה לשאלה (פרויקט {name}) [console:{i}]: {text} — Not an answer: never record it as one "
-            f"(no chat-answer). Reply to the card: python {main_checkout}/tools/runner/console.py reply {i} \"...\"")
+            f"(no chat-answer). A text that starts with [כרטיס repo|key] is a question about that card (key): answer the question. Reply to the card: python {main_checkout}/tools/runner/console.py reply {i} \"...\"")
 
 # ---------- issues ----------
 def issues(repo, state, run):
@@ -120,7 +120,7 @@ def deliver(m, c, st, pr, main_checkout, hc, run, now):
         who = "inspector" if m["kind"] == "inspector" else p["inbox"]
         if who:
             line = inspector_line(i, text, name, main_checkout) if m["kind"] == "inspector" else inbox_line(i, text, name, p["repo"])
-            rc, _ = hc("send", who, line, timeout=30)
+            rc, _ = hc("send", who, f"[owner>{who}] {line}", timeout=30)      # #4199: the owner's words still count as the owner
             if rc: log(f"console:{i} not sent to {who}; retried next tick"); return False
         else:
             found = file_issue(i, text, name, p["repo"], run)
