@@ -6,18 +6,25 @@ from pathlib import Path
 
 DEFAULT = "C:/Users/97254/miniforge3/python.exe"
 
+def _cfg():
+    """The runner config (tools/runner/localcfg), {} when unreadable."""
+    # #3259: sys.path is never changed here (taking an entry away while another thread imports made its import miss the stdlib): localcfg is loaded by file
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_py_localcfg", Path(__file__).resolve().parents[1] / "runner" / "localcfg.py")
+        lc = importlib.util.module_from_spec(spec); spec.loader.exec_module(lc)
+        return lc.load()
+    except Exception: return {}
+
 def python(cfg=None):
-    """The python path to print: config `owner_python`, else DEFAULT. cfg=None reads the runner config (tools/runner/localcfg)."""
-    if cfg is None:
-        # #3259: sys.path is never changed here (taking an entry away while another thread imports made its import miss the stdlib): localcfg is loaded by file
-        try:
-            import importlib.util
-            spec = importlib.util.spec_from_file_location("_py_localcfg", Path(__file__).resolve().parents[1] / "runner" / "localcfg.py")
-            lc = importlib.util.module_from_spec(spec); spec.loader.exec_module(lc)
-            cfg = lc.load()
-        except Exception: cfg = {}
-    return str(cfg.get("owner_python") or DEFAULT)
+    """The python path to print: config `owner_python`, else DEFAULT."""
+    return str((_cfg() if cfg is None else cfg).get("owner_python") or DEFAULT)
+
+def main_checkout(cfg=None):
+    """#3972: the folder the owner's one-line commands point at: config `main_checkout`, else the repo of this file."""
+    return str((_cfg() if cfg is None else cfg).get("main_checkout") or Path(__file__).resolve().parents[2].as_posix())
 
 def cmd(args, python=None):
     """'<python> <args>' for a printed next-step / undo line, e.g. cmd("tools/owner_scripts/2091_dot_read_key.py --revoke")."""
+    if args.startswith("tools/"): args = f"{main_checkout()}/{args}"      # #4100: the printed command names the script by its FULL path: it works from any folder
     return f"{python or globals()['python']()} {args}"

@@ -147,6 +147,20 @@ def _epoch(ts):
     try: return calendar.timegm(time.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S"))
     except (ValueError, TypeError): return None
 
+FACTORY_RE = re.compile(r"<hc[ >]|HANDOFF (NOW|ALARM)\b|Context notice\b|WATCHDOG\b|ALARM\b|<task-notification|STUCK #\d+:|SOS #\d+\b|#\d+( parked| unparked| owner question|: (merged|its cloud|PR #|worktree|no lane|window|cloud start))")      # #4199: lines the factory sends itself (<hc from=...>, <hc> exit notes)
+
+# #4199: ONE marker for every line the factory types into a session: the msg.py header form `[from>to ...]`. runner.hc("send") adds it when missing.
+MARK_RE = re.compile(r"\[(?!owner>)[^\]\s>]+>[^\]\s]+[ \]]|\[from the dot\]")      # the target may be a herdr address (t:9)
+OWNER_RE = re.compile(r"\[owner>[^\]\s]+\]")      # owner words relayed by the console / Slack: they DO count as the owner
+
+def factory_text(to, text, frm="factory"):
+    """The text with the factory marker at the start (unchanged when it already has one)."""
+    t = str(text)
+    if t.lstrip().startswith("/"): return t      # a slash command (/reload-plugins, /clear) must start the line, or the session does not run it
+    return t if MARK_RE.match(t.lstrip()) or OWNER_RE.match(t.lstrip()) else f"[{frm}>{to}] {t}"
+
+PASTE_RE = re.compile(r"<pasted_content[^>]*>")
+
 def _owner_line(o):
     """A user line typed by the owner: not a tool result, not meta, not a message from another session (<hc from=). Only the first 20 chars are looked at."""
     if o.get("type") != "user" or o.get("isMeta") or o.get("isSidechain"): return False
@@ -154,7 +168,12 @@ def _owner_line(o):
     if isinstance(c, list):
         if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c): return False
         c = next((b.get("text") for b in c if isinstance(b, dict) and isinstance(b.get("text"), str)), "")
-    return isinstance(c, str) and not c.lstrip()[:20].startswith("<hc from=")
+    if not isinstance(c, str): return False
+    c = c.lstrip()
+    m = PASTE_RE.match(c)      # #4199: a factory line wrapped in <pasted_content ...>: look inside the wrapper
+    if m: c = c[m.end():].lstrip()
+    if OWNER_RE.match(c): return True
+    return not (MARK_RE.match(c) or FACTORY_RE.match(c[:60]))      # #4199: our own HANDOFF NOW / notices are not the owner
 
 def owner_last(path):
     """Epoch of the newest owner message in the tail, else None (None = no owner message in the last 256 KB, counts as quiet)."""
@@ -215,13 +234,14 @@ def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=60
 def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
 
 def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, owner_age_min, quiet_min, busy="",
-                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False, hard=False, hard_gap_h=None, never_idle=False, fail_why="", screen_waited=False):
+                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False, hard=False, hard_gap_h=None, never_idle=False, fail_why="", screen_waited=False, subagent=""):
     """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not.
     #1213 overdue (over the limit for 30+ min): refresh at the next turn end: a screen that keeps redrawing does not count (never busy, never idle-for-3-min sessions).
     #1383 hard (over the hard size): handoff_every_h does not hold it; only the short hard_gap_h (config) does, so it cannot loop."""
     if tokens is None or tokens < threshold: return "context not long"
     if disabled and not hard: return "auto refresh off after 2 failures" + (f" (last: {fail_why})" if fail_why else "")      # #2831: over the hard size the backoff alone holds it (a disabled refresh left a 244k session for hours)
     if retry_in_s > 0: return "backoff after a failed handoff"
+    if subagent: return subagent      # #3961: a running sub-agent holds every restart, forced or hard-size too (it would die with the session); the wait is bounded by an alarm, not by a kill
     if not never_idle:      # #1654 never_idle: over the limit, still working, the handoff was asked for and saved, the owner quiet: no turn end will come, so the turn-end checks do not apply
         if status not in ("done", "idle"): return f"status {status}"
         if status_ms is None or status_ms < idle_s * 1000: return "status changed lately"
@@ -270,7 +290,7 @@ def over_alarm(role, text, tell, log):
     log(f"handoff: CONTEXT-OVER {role} (not sent, #3374): {text}")
     return 0
 
-HANDOFF_NOW = "HANDOFF NOW: update your state file, run `python tools/runner/handoff.py save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work; you are restarted at the next quiet moment."     # #1383 fallback; the watchdog passes the absolute-path text (recover.handoff_now_text)
+HANDOFF_NOW = "HANDOFF NOW: update your state file, run `python tools/runner/handoff.py save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work and no new sub-agents (a running sub-agent finishes first, then you are restarted); note any running one in your state file."     # #1383, #3961 fallback; the watchdog passes the absolute-path text (recover.handoff_now_text)
 
 NOTICE = "Context notice: {n}k tokens, hand-off at the next quiet moment (hard restart if it keeps growing). Keep your state file current."     # #2098
 ALARM_AFTER_MIN, ALARM_EVERY_H = 30, 1     # #1213: over the limit (or unreadable) this long = a red alarm; repeated at most hourly
@@ -408,6 +428,7 @@ def _tick(d):
         last = st.get(role) if isinstance(st.get(role), (int, float)) else None
         disabled = False      # #3350: the auto refresh is never switched off by failures (backoff only); a legacy "disabled" flag in the state file is ignored
         oa = owner_last(tp) if tp else None
+        sub = "a sub-agent is running (its transcript changed in the last 5 min), restart waits" if tp and recent_subagent(tp, now) else ""      # #3961
         busy = d["busy"](role, stt.get("state") or "", addr, screen) or ("a subagent transcript changed in the last 5 min" if tp and recent_subagent(tp, now) else "")
         w = watch.get(role) or {}
         overdue = w.get("kind") == "over" and now - w.get("since", now) >= over_after
@@ -431,7 +452,14 @@ def _tick(d):
             never_idle = now - ep["sent_at"] >= never_wait; nsent = ep["sent_at"]
         screen_waited = w.get("kind") == "over" and now - w.get("since", now) >= float(cfg.get("handoff_screen_max_min", 10)) * 60      # #3350: the screen-changed deferral ends after this long over the limit
         why = refresh_due(tokens if not pending else max(tokens or 0, rthr), rthr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
-                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle, a.get("last_fail", ""), screen_waited)
+                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle, a.get("last_fail", ""), screen_waited, sub)
+        sw = mem.setdefault("_sub", {})      # #3961: how long this role's restart has been held by a sub-agent; one alarm past the bound, the hold itself never ends by a kill
+        if sub and why == sub:
+            since = sw.setdefault(role, now)
+            if now - since >= float(cfg.get("handoff_subagent_max_min", 60)) * 60 and not mem.setdefault("_subalarm", {}).get(role):
+                mem["_subalarm"][role] = now
+                (d.get("alarm") or (lambda r, t: None))(role, f"{role} restart waits for a running sub-agent for {int((now - since) / 60)} min (bound {int(cfg.get('handoff_subagent_max_min', 60))} min); is the sub-agent hung? finish or stop it, then the restart happens by itself")
+        else: sw.pop(role, None); mem.get("_subalarm", {}).pop(role, None)
         key = why or "due"                                  # #1213: the log names, per role, which condition holds the refresh back (once per change)
         if mem.setdefault("_why", {}).get(role) != key:
             mem["_why"][role] = key
@@ -475,8 +503,14 @@ def _tick(d):
     elif rc == 4:         # busy at the last moment: just try again next tick
         msg = f"handoff: {role} busy at refresh time, retry next tick"
         event(sf.parent, now, role, "deferred", why=(line or "busy")[:80])
+        a["defers"] = a.get("defers", 0) + 1      # #4199: 3 deferrals in a row: back off like a failed save and raise ONE alarm naming the reason
+        if a["defers"] >= MAX_FAILS:
+            a["retry_at"] = now + BACKOFF_H[0] * 3600
+            if not a.get("defer_alarmed"):
+                a["defer_alarmed"] = now
+                (d.get("orch_alarm") or (lambda r, t: d["tell"]("orchestrator", t)))(role, f"HANDOFF ALARM: auto refresh of {role} deferred {a['defers']} times in a row (last: {(line or 'busy')[:100]}); no HANDOFF NOW for {BACKOFF_H[0]} h; by hand: `python tools/runner/recover.py refresh {role}`")
     else:
-        a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None); a.pop("alarmed", None)
+        a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None); a.pop("alarmed", None); a.pop("defers", None); a.pop("defer_alarmed", None)
         event(sf.parent, now, role, "refreshed", secs=round(time.time() - t_start), usage=bool((st.get("_req") or {}).get(role)))
         mem.pop(role, None); hard_st.pop(role, None); nev_st.pop(role, None); notice_st.pop(role, None)
         msg = f"handoff: refreshed {role} at {int((tokens or 0) / 1000)}k tokens" + (" (usage alarm)" if (st.get("_req") or {}).get(role) else "")   # refresh() already told the inspector (the orchestrator for the inspector)

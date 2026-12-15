@@ -4,7 +4,7 @@ Run: python3 tools/runner/test_qwin.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
 import fakegh; fakegh.install()   # #1161: never the real gh
-import json, re, sys, tempfile
+import json, re, sys, tempfile, time
 import re, trust   # #800: old fixtures have no author: default them to the owner (explicit authors still count; test_trust.py covers the real rules)
 _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
@@ -312,7 +312,7 @@ NOTE = {"key": "bbbbbbbbbbbb", "window": "ai-observer", "source": "ai-observer",
 class FakeNet:
     def __init__(self): self.calls, self.fail, self.rows = [], False, []
     def __call__(self, method, url, key, body=None):
-        if url.endswith("/api/console/questions?state=open"): return 200, {"questions": []}   # #1619: the every-tick open-rows read of close_gone is not a push
+        if "/api/console/questions?state=open" in url: return 200, {"questions": []}   # #1619: the every-tick open-rows read of close_gone is not a push
         self.calls.append((method, url.split("test")[1], key, body))
         if self.fail: return 0, {}
         return 200, ({"questions": self.rows} if method == "GET" else {"ok": True})
@@ -335,6 +335,15 @@ assert [c[1] for c in net.calls] == ["/api/console/question"], net.calls     # t
 # true: the D1 answer -> one qwin.answer with via; a second tick -> none
 net.calls.clear(); CM.tick(now=1200, answers=True); CM.tick(now=1300, answers=True)
 assert answers == [(Q1["key"], "כן", {"via": "console"})], answers
+# #3419: the answers read is lite (no merge cards / why texts) and asks only for answers newer than the last good pull minus 24 h
+_urls = []; _h = CM.http
+CM.http = lambda m, u, k, b=None: (_urls.append(u), _h(m, u, k, b))[1]
+_st = CM._load(); _st.pop("pull_ok", None); CM._save(_st); CM.tick(now=1210, answers=True)
+assert any("state=answered&lite=1&since=0" in u for u in _urls), _urls          # no good pull yet: everything
+_urls.clear(); CM.tick(now=1220, answers=True)
+_sn = [int(u.split("since=")[1]) for u in _urls if "state=answered" in u]
+assert _sn and abs(_sn[0] - (time.time() - 86400) * 1000) < 120_000, _sn         # after a good pull: its time minus 24 h
+CM.http = _h
 # #885: an answer tapped on the chat card (via=chat-card) is pulled with that via
 answers.clear(); st = CM._load(); st["pulled"] = []; CM._save(st); net.rows = [{"repo": R.REPO, "key": Q1["key"], "answer": "לא", "via": "chat-card"}]
 CM.tick(now=1250, answers=True); assert answers == [(Q1["key"], "לא", {"via": "chat-card"})], answers
@@ -395,9 +404,11 @@ class FakeNet2:
     posts = lambda self, path: [c for c in self.calls if c[0] == "POST" and c[1] == path]
 net2 = FakeNet2(); CM.http = net2; CM.STATE = tmp / "cm971.json"; CM.CONF.write_text(json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk"}))
 key, t0 = scenario(); QW.chat_answer(key, "כן", "Zorvak אמר כן")
-opened[0]["text"] = "Zorvak רוצה? 1) כן 2) לא"; net2.calls.clear(); assert CM.tick(now=t0 + 110, answers=True) is False
+opened[0]["text"] = "Zorvak רוצה? 1) כן 2) לא"; net2.calls.clear(); _ae, OQ.answered_elsewhere = OQ.answered_elsewhere, lambda k: False   # #4083: an answered card is not mirrored; this part is about the scrubbed text of a card that is
+assert CM.tick(now=t0 + 110, answers=True) is False
 assert not net2.posts("/api/console/pending") and not [c for c in net2.calls if "/pending" in c[1]], net2.calls
 assert "Zorvak" not in json.dumps(net2.posts("/api/console/question")[0][3], ensure_ascii=False)         # the question text is scrubbed
+OQ.answered_elsewhere = _ae
 # the push is refused without a names list (#876): nothing is sent, the tick fails
 net2.prows = []; del os.environ["PRIVATE_NAMES"]; net2.calls.clear(); CM.STATE = tmp / "cm971e.json"
 assert CM.tick(now=t0 + 200, answers=True) is True and not [c for c in net2.calls if c[0] == "POST"], net2.calls

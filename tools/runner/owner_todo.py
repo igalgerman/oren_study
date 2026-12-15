@@ -10,6 +10,8 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
   fam-switch-on (#2785: the marker file fam_switch_on in the private folder exists)
+  factory-key-shown (#3969: the marker file 3445_factory_read_key.py writes after it showed Roy's key, removed by --revoke)
+  dot-do-on (#3321: the private switch dot/relay_owner_order of the Dot DO route is on; read through dot_do.switch)
   console-login (#3732: the console's own site answers its sign-in start with a redirect to Google = the Google login is set up; asked with no key, no login)
   console-own-site (#3730: console.json points to the console's own site AND >= 1 phone has notifications on there; a count, never a key)
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
@@ -19,6 +21,10 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
+  secret:DIAG_KEY (#3967: retired, no owner step is needed for the audio version: passes and closes the card from #2088 the same way)
+  script-done:<file or id> (#4083: the owner script's registry entry is done / retired, or the runner's done mark exists: the script's own record closes its card)
+  none (#4083: no automatic check is possible; the reason is the item's `no_check_why`; the owner's 'done' tap closes it)
+Every item has a done check or `none` + a `no_check_why` (build refuses anything else); the same step asked twice is ONE item (same_step / add).
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick
@@ -37,9 +43,14 @@ SEED = HERE / "owner_todo_seed.json"
 STATE = CM.R.RUNS / "owner_todo.json"
 KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
-RETIRED = ("ask-page-off",)     # #875: checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
+RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
+           "pages-secret:FACTORY_READ_KEY")          # #3969: the first factory-read-key card (it looked at the game site); factory-read-key-3969 replaces it
+
+NONE = "none"         # #4083: the check of an item that has no automatic check; the reason is the separate field `no_check_why` (the console check pattern is ^[\w:.-]{0,80}$, so the check stays a short token)
 
 def log(m): CM.log("todo: " + m)
+
+def no_check(check): return (check or "").strip() == NONE or (check or "").startswith(NONE + ":")
 
 # ---------- projects ----------
 def projects(cfg=None, reg=None):
@@ -111,6 +122,8 @@ def run_check(check, repo, ctx):
     """-> True (done) | False (missing) | None (could not tell: the item stays open) | 'unknown' (owner confirms)."""
     name, _, arg = (check or "").partition(":")
     try:
+        if check in RETIRED: return True    # #875: not needed any more: the card closes
+        if name == "none": return None      # #4083: no automatic check (the reason follows the colon): see run_item
         if name == "secret":
             rc, d = ctx.gh(f"repos/{repo}/actions/secrets?per_page=100")
             return None if rc or not isinstance(d, dict) else arg in [s.get("name") for s in d.get("secrets", [])]
@@ -121,7 +134,9 @@ def run_check(check, repo, ctx):
             rc, d = ctx.gh(f"repos/{repo}/branches/main/protection")
             if rc or not isinstance(d, dict): return False if d is None and rc else None
             rs = d.get("required_status_checks") or {}
-            return "tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))
+            if not ("tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))): return False
+            rc, r = ctx.gh(f"repos/{repo}")   # #3938 phase 2 is the rule AND the auto-merge switch (owner_create_repo.py --settings-only turns on both)
+            return None if rc or not isinstance(r, dict) else r.get("allow_auto_merge") is True
         if name == "interaction-limit":
             import interaction_limit as IL
             rc, d = ctx.gh(f"repos/{repo}/interaction-limits")
@@ -155,7 +170,13 @@ def run_check(check, repo, ctx):
         if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 or 100 (the owner script ran, #3765); unreadable = stays open
             try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop", 0) >= 99
             except (OSError, ValueError): return None
-        if name in RETIRED: return True    # #875: not needed any more (the PC question page is deleted): the card closes
+        if name == "origin":        # the PC checkout's origin is the repo named <arg> (the remote switch ran); unreadable = stays open
+            import subprocess
+            p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
+            return None if p.returncode else re.split(r"[/:]", p.stdout.strip().rstrip("/").removesuffix(".git"))[-1] == arg
+        if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private; unreadable = stays open
+            rc, d = ctx.gh(f"repos/{repo.split('/')[0]}/{arg}")
+            return None if rc or not isinstance(d, dict) or "archived" not in d else bool(d["archived"] and d.get("private"))
         if name == "slack-prefix":  # #1900: every allow-listed topic has its factory- channel (the owner's rename ran); no token / Slack unreadable = stays open
             import slack_bridge as SB, slack_io as SIO
             conf = SB.load_conf()
@@ -196,6 +217,11 @@ def run_check(check, repo, ctx):
             return int(d.get("n") or 0) >= 1 if code == 200 and isinstance(d, dict) else None
         if name == "fam-switch-on":  # #2785: the marker file that 2785_fam_switch.py writes (and removes on --off) exists
             return (Path(__import__("playlog").HOME) / "fam_switch_on").is_file()
+        if name == "factory-key-shown":  # #3969: 3445_factory_read_key.py writes this marker only after it showed the key (the secret itself is there since #3730)
+            return (Path(__import__("playlog").HOME) / "factory_key_shown").is_file()
+        if name == "dot-do-on":  # #3321: the Dot DO switch in the private folder is on (read by dot_do.switch; unreadable or anything unexpected = off; no value is shown)
+            import dot_do
+            return dot_do.switch()[0]
         if name == "cf-read-token":  # #2635: the file the owner script saves holds something that looks like a token (the value is never read out)
             import re as _re
             try: v = (Path(__import__("playlog").HOME) / "cf_read.token").read_text(encoding="utf-8").strip()
@@ -210,6 +236,11 @@ def run_check(check, repo, ctx):
             if not a: return False
             try: return Path(a[2]).expanduser().read_text(encoding="utf-8", errors="replace").lstrip().startswith(("-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----"))
             except OSError: return False
+        if name == "script-done":   # #4083: an owner script is done when its registry entry says so (done / retired) or the runner's done mark for it exists; no such script = stays open
+            import owner_run as OR
+            hd = OR.home_dir()
+            e = next((x for x in OR.effective(OR.load_registry(), OR.read_state(hd), OR.read_refused(hd)) if arg in (x.get("file"), x.get("id"))), None)
+            return None if e is None else e.get("status") in ("done", "retired")
         if name == "repo-exists":
             rc, d = ctx.gh(f"repos/{repo}")
             return True if not rc and isinstance(d, dict) else None if rc and d is not None else False
@@ -220,6 +251,7 @@ def run_check(check, repo, ctx):
     return "unknown"
 
 def run_item(it, ctx):
+    if no_check(it.get("check")): return True if it.get("tap_at") else None    # #4083: no automatic check: only the owner's 'done' tap closes it
     if (it.get("check") or "").split(":")[0] == "trigger-seen":
         rc, d = ctx.gh(f"repos/{it['repo']}/issues/{it['issue']}/comments?per_page=100&sort=created&direction=desc") if it.get("issue") else (1, None)
         if rc or not isinstance(d, list): return None
@@ -242,28 +274,66 @@ def push(c, it):
         import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
     return CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0] == 200
 
+DONE_BY = ("check", "owner", "agent")   # the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
 def close(c, it, by, status="done"):
+    by = by if by in DONE_BY else "agent"
     return CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0] == 200
 
 # ---------- add / seed ----------
-def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you=""):
+def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why=""):
+    """#4083: an item has a done check, or `no_check_why` (stored as the check `none:<why>`): the reason no automatic check is possible. Neither = ValueError."""
+    reason = " ".join((no_check_why or "").split())[:120]
+    if not (check or "").strip() and reason: check = NONE
+    if not (check or "").strip() or (no_check(check) and not reason and not check.strip()[len(NONE) + 1:].strip()):
+        raise ValueError("a to-do needs a done check, or no_check_why (the reason no automatic check is possible)")
     steps = [s.strip() for s in (steps if isinstance(steps, list) else str(steps or "").split("|")) if s.strip()]
     if len(steps) > 3: raise ValueError("at most 3 short steps")
     if kind not in KINDS: raise ValueError(f"kind must be one of {KINDS}")
     it = {"key": make_key(project, repo, slug or title_slug(title)), "project": project, "repo": repo, "issue": issue, "kind": kind,
           "title_he": title, "steps_he": steps, "check": check or ""}
+    if no_check(check) and reason: it["no_check_why"] = reason      # not sent as the check: the console would answer 400 on spaces / length
     import owner_why as OW                                  # #3399: the same why / why-you fields as a question card; an item without them says 'אין סיבה רשומה' on the console
     w = {k: OW.plain(v) for k, v in (("why", why), ("why_you", why_you)) if OW.plain(v)}
     if w: it["why"] = w
     return it
 
+def _norm_title(t):
+    """The words of a title for the same-step test: no [bracket] tail (the owner-script label), no punctuation, no case."""
+    return re.sub(r"[^\w]+", " ", re.sub(r"\s*\[[^\]]*\]\s*$", "", t or "").lower()).strip()
+
+def same_step(a, b):
+    """#4083 pure: two items ask the same step of the owner = same project, and the same owner script (one `script-done:` check) or the same title words."""
+    if a.get("project") != b.get("project"): return False
+    ca, cb = a.get("check") or "", b.get("check") or ""
+    if ca.startswith("script-done:") or cb.startswith("script-done:"): return ca == cb
+    return bool(_norm_title(a.get("title_he"))) and _norm_title(a.get("title_he")) == _norm_title(b.get("title_he"))
+
+def duplicate_of(it, items):
+    """The OPEN item of `items` that asks the same step as `it` (another key), else None."""
+    return next((x for x in items if x.get("status", "open") == "open" and x.get("key") != it.get("key") and same_step(x, it)), None)
+
+def extra_duplicates(items):
+    """#4083 pure: of the open items that ask the same step, the keys of every one but the oldest (the one that stays)."""
+    op = sorted((i for i in items if i.get("status", "open") == "open"), key=lambda i: (i.get("created_at") or 0, i.get("key") or ""))
+    keep, extra = [], []
+    for i in op:
+        (extra if any(same_step(k, i) for k in keep) else keep).append(i)
+    return [i["key"] for i in extra]
+
 def add(c, it, ctx, record_done=False, skip_if="", have=None):
     """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'.
     skip_if (#1586): a state check that only decides 'already set = no ask' (nothing recorded); the item's own check stays '' when the owner must confirm."""
     if have is None: have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: "full" = every row (the bounded "all" would forget old done items)
-    if it["key"] in have: return "exists"
+    if it["key"] in have:                      # #4083: the same step asked again (the same key): an OPEN item takes the new words and check, no second item
+        old = have[it["key"]]
+        if old.get("status", "open") == "open" and (old.get("title_he"), old.get("steps_he"), old.get("check")) != (it["title_he"], it.get("steps_he"), it["check"]): push(c, it)
+        return "exists"
     old = have.get(make_key(it["project"], it["repo"], slugify(it["title_he"])))   # #1523: an item made before the hash keeps its old key; the same title is still 'exists'
     if old and old.get("title_he") == it["title_he"]: return "exists"
+    dup = duplicate_of(it, have.values())      # #4083: the same step is already open (another key, e.g. a second issue for the same owner script): that item is updated, no second one
+    if dup:
+        if (dup.get("title_he"), dup.get("steps_he"), dup.get("check")) != (it["title_he"], it.get("steps_he"), it["check"]): push(c, dict(it, key=dup["key"]))
+        return "exists"
     if skip_if and run_check(skip_if, it["repo"], ctx) is True: return "done"
     r = run_item(dict(it, created_at=0), ctx) if it["check"] else None
     if r is True:
@@ -272,13 +342,18 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
     return "added" if push(c, it) else "failed"
 
 def seed(c, ctx, cfg=None):
-    """Idempotent: a second run adds nothing (the keys exist)."""
+    """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
     n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
     have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
-        it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
+        try: it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
+        except ValueError as e: log(f"seed skipped {s.get('slug')}: {e}"); n["failed"] += 1; continue      # #4083: a seed entry with no done check is refused (the test names it)
+        old = have.get(it["key"])
+        if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
+                                                    or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
+            n["exists" if push(c, it) else "failed"] += 1; continue
         n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n
 
@@ -330,8 +405,10 @@ def merge_ok_items(project=None):
     try:
         import owner_q as OQ, merge_ok
         project = project or CM.R.CFG.get("console_project", "oren")
+        dec = CM.declined_set(CM._load())      # #4083: a head the owner answered 'not now' is not a reminder
         return [{"status": "open", "kind": "merge-ok", "project": project, "created_at": _iso(q.get("at")) * 1000}
-                for q in OQ.open_list() or [] if merge_ok.is_merge_ok(q.get("text")) or merge_ok.mark_of(q.get("text"))]
+                for q in OQ.open_list() or [] if (merge_ok.is_merge_ok(q.get("text")) or merge_ok.mark_of(q.get("text")))
+                and not (merge_ok.mark_of(q.get("text")) and "%d:%s" % merge_ok.mark_of(q.get("text")) in dec)]
     except Exception: return []
 
 # ---------- #2469: the merge-OK cards as ONE batched list at fixed Israel hours (the gate and who approves stay as they are) ----------
@@ -346,13 +423,15 @@ def merge_ok_slots(cfg):
     except ValueError: pass
     return list(MERGE_OK_SLOTS)
 
-def merge_ok_cards(open_qs):
-    """Pure: [{pr, title}] of the open merge-ok questions (PR number and its title in plain words)."""
+def merge_ok_cards(open_qs, declined=()):
+    """Pure: [{pr, title}] of the open merge-ok questions (PR number and its title in plain words). #4083: not a card of a head the owner answered 'not now' (`declined` = {'pr:head'})."""
     import merge_ok
     out = []
     for q in open_qs or []:
         t = q.get("text") or ""
         if not merge_ok.is_merge_ok(t): continue
+        mk = merge_ok.mark_of(t)
+        if mk and f"{mk[0]}:{mk[1]}" in declined: continue
         m = CARD_RE.search(t)
         if m: out.append({"pr": int(m.group(1)), "title": re.sub(r"\s+", " ", m.group(2)).strip()})
     return out
@@ -372,7 +451,7 @@ def merge_ok_due(w, slots, last):
 def merge_ok_cards_now():
     try:
         import owner_q as OQ
-        return merge_ok_cards(OQ.open_list())
+        return merge_ok_cards(OQ.open_list(), CM.declined_set(CM._load()))
     except Exception: return []
 
 def merge_ok_batch(now, send, st):
@@ -417,6 +496,18 @@ def push_dot(items, st, post):
             if post(it): done.append(it["key"])
         except Exception as e: log(f"dot push failed: {type(e).__name__}")
 
+OLD_NO_CHECK = NONE
+
+def audit(todos, ctx=None, questions=(), declined=()):
+    """#4083 pure (the check runs only when `ctx` is given): everything on the Needs-you list that breaks 'only what the owner can act on now', as ['<kind> <key>: <rule>'].
+    to-do steps: no-check (neither a done check nor a reason), duplicate (the same step open twice), done (its check passes now). questions and merge cards: answered / declined / duplicate (console_mirror.unlisted)."""
+    out = [f"step {i['key']}: no-check" for i in todos if i.get("status", "open") == "open" and not (i.get("check") or "").strip()]
+    out += [f"step {k}: duplicate" for k in extra_duplicates(todos)]
+    if ctx is not None:
+        out += [f"step {i['key']}: done" for i in todos if i.get("status", "open") == "open" and (i.get("check") or "").strip() and run_item(dict(i, tap_at=None), ctx) is True]
+    out += [f"question {k}: {why}" for k, why in CM.unlisted(list(questions), declined).items()]
+    return out
+
 CHECKS_PER_TICK = 8      # #3632: owner to-do done checks per pass (8 run side by side)
 
 def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=None):
@@ -440,7 +531,9 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         items = fetch(c, "open")
         if items is None: return True
         st, failed = _st(), False
-        todo = [it for it in items if it.get("check")]
+        for it in items:                                               # #4083: an old item with no check at all gets the written reason (the owner's tap closes it)
+            if not (it.get("check") or "").strip(): it["check"] = OLD_NO_CHECK; push(c, it)
+        todo = [it for it in items if it.get("check") and (not no_check(it["check"]) or it.get("tap_at"))]   # #4083: a `none:` item is looked at only after the owner's 'done' tap
         if len(todo) > CHECKS_PER_TICK:                                # #3632: each check can be a gh/cf call of up to 60 s: a fixed number per pass, the longest unchecked first
             at = st.get("chk_at") if isinstance(st.get("chk_at"), dict) else {}
             todo = sorted(todo, key=lambda it: (at.get(it["key"], 0), it["key"]))[:CHECKS_PER_TICK]
@@ -460,13 +553,18 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if cap and any(downs): G._TICK.gh_down = True     # a gh timeout in a worker: the tick's later gh calls fail at once (#365)
         for it, r in zip(todo, results):
             if r is True:
-                if close(c, it, "retired" if it.get("check") in RETIRED else "check"):
+                if close(c, it, "retired" if it.get("check") in RETIRED else "owner" if no_check(it.get("check")) else "check"):
                     if it.get("check") not in RETIRED: send("✓ " + it["title_he"])
                     it["status"] = "done"
                 else: failed = True
             elif it.get("tap_at") and r is not None and not it.get("missing"):
                 why = "לא מוכר לבדיקה אוטומטית" if r == "unknown" else "עדיין חסר"
                 push(c, dict(it, missing=why))
+        items = [i for i in items if i.get("status") == "open"]
+        for k in extra_duplicates(items):                              # #4083: the same step open twice (an older record): only the oldest stays, the others close at once
+            dup = next(i for i in items if i["key"] == k)
+            if close(c, dup, "agent"): dup["status"] = "done"; log(f"closed duplicate item {k}")
+            else: failed = True
         items = [i for i in items if i.get("status") == "open"]
         seen = set(st.get("seen", []))
         new = [i for i in items if i["key"] not in seen]
@@ -502,9 +600,11 @@ def main(argv=None):
     a = sub.add_parser("add")
     for f in ("project", "repo", "title"): a.add_argument("--" + f, required=(f != "repo"))
     a.add_argument("--issue", type=int); a.add_argument("--steps", default=""); a.add_argument("--check", default=""); a.add_argument("--kind", default="step")
+    a.add_argument("--no-check-why", default="")   # #4083: no automatic check is possible: the reason (an item has a --check or this)
     a.add_argument("--why", default=""); a.add_argument("--why-you", default="")   # #3399: why this is on the list, and why it is his
     a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
+    sub.add_parser("done", help="the owner said (chat) that he did it: close the item").add_argument("key")
     args = ap.parse_args(argv)
     c = CM.conf()
     if not c: print("no ~/.oren/console.json", file=sys.stderr); return 2
@@ -514,10 +614,18 @@ def main(argv=None):
             print(f"console error: {'HTTP ' + str(code) + (' (wrong console key?)' if code in (401, 403) else '') if code else 'no network'}", file=sys.stderr); return 1
         for i in d.get("todos", []): print(f"{i['key']}  [{i['kind']}] {i['title_he']}  check={i.get('check') or '-'}")
         return 0
+    if args.cmd == "done":
+        items = fetch(c, "open")
+        if items is None: print("the console was not read; nothing closed", file=sys.stderr); return 1
+        hit = [i for i in items if args.key in (i["key"], i["key"].split(":")[-1])]
+        if len(hit) != 1: print("not exactly one open item with that key (see: list); nothing closed", file=sys.stderr); return 1
+        if not close(c, hit[0], "owner"): print("the console did not close it", file=sys.stderr); return 1
+        print("closed " + hit[0]["key"]); return 0
     if args.cmd == "seed": print(seed(c, Ctx())); return 0
     if args.cmd == "tick": return 1 if tick(c=c) else 0
     if args.script: import script_gate as SG; args.title = SG.todo_title(args.script, args.title)
-    it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind, why=args.why, why_you=args.why_you)
+    try: it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind, why=args.why, why_you=args.why_you, no_check_why=args.no_check_why)
+    except ValueError as e: print(f"not added: {e}", file=sys.stderr); return 2
     r = add(c, it, Ctx()); print(r, it["key"]); return 0 if r != "failed" else 1
 
 if __name__ == "__main__":

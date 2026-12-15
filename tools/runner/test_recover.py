@@ -78,14 +78,14 @@ assert "--label" not in rc.hc_run_args("watchdog", "C:/m", ["py"], "")
 iss = [I(5, ["in-progress"]), I(6, ["in-progress"]), I(7, ["in-progress"]), I(8, ["in-progress", "manual"]), I(9, ["ready-for-agent"])]
 assert rc.dead_runs(iss, {"run-6"}, lambda n: n == 7) == [5]
 
-def mk(d, terms, issues, herdr=True, sp=None):
+def mk(d, terms, issues, herdr=True, sp=None):      # clear_ran: what clear(address) answers
     log = {"rm": [], "start": [], "relabel": [], "reset": [], "comment": [], "tell": [], "order": []}
     state = {"terms": list(terms)}
     def start(name, sid): log["start"].append((name, sid)); log["order"].append("start " + name); return 0
     def unfreeze(): (Path(d) / "frozen").unlink(missing_ok=True); log["order"].append("unfreeze")
     def relabel(n): log["relabel"].append(n); log["order"].append(f"relabel {n}")
     def rm(a): log["rm"].append(a); state["terms"] = [t for t in state["terms"] if t.get("address") != a]
-    deps = dict(runs=Path(d), alive=lambda p: False, boot=0, herdr_up=lambda: herdr, start_herdr=lambda: log["order"].append("herdr"),
+    deps = dict(clear=lambda a: (rm(a), True)[1], runs=Path(d), alive=lambda p: False, boot=0, herdr_up=lambda: herdr, start_herdr=lambda: log["order"].append("herdr"),
                 terminals=lambda: state["terms"], rm=rm, spaces=lambda: {"oren": "c1", "oren-workers": "w1"} if sp is None else sp,
                 control_space="oren", worker_space="oren-workers", start=start, issues=lambda: issues,
                 where=lambda n: "remote" if n == 6 else "local", lock_held=lambda n: (Path(d) / f"issue-{n}.lock").exists(),
@@ -117,6 +117,27 @@ with tempfile.TemporaryDirectory() as d:
     deps, log = mk(d, terms, [I(5, ["in-progress"])])
     r = rc.recover(deps)
     assert log["start"] == [] and log["rm"] == [] and r["restarted"] == [] and "nothing to do" in log["comment"][0]
+
+# #4042: after a restart the tabs come back as empty shells under the role names: removed and started, a real session is left alone
+with tempfile.TemporaryDirectory() as d:
+    sh = lambda n, a: {"name": n, "state": "live", "address": a, "agent": "C:/pwsh.exe"}
+    terms = [sh(n, f"t:{k}") for k, n in enumerate(["orchestrator", "inbox", "inspector", "executor", "watchdog"])]
+    deps, log = mk(d, terms, [])
+    rc.recover(deps)
+    assert log["rm"] == ["t:0", "t:1", "t:2", "t:3", "t:4"], log["rm"]
+    assert [n for n, _ in log["start"]] == ["orchestrator", "inbox", "inspector", "executor", "watchdog"], log["start"]
+    deps, log = mk(d, [sh("inbox", "t:1")], [])
+    deps["clear"] = lambda a: None                     # the re-read says it is a live claude: not started twice
+    rc.recover(deps)
+    assert "inbox" not in [n for n, _ in log["start"]], log["start"]
+    deps, log = mk(d, [sh("inbox", "t:1")], [])
+    deps["clear"] = lambda a: False                    # the tab could not be removed: said so, the start is still tried
+    lines = rc.recover(deps)["lines"]
+    assert any("could not remove the empty shell tab of inbox" in l for l in lines) and not any(l.startswith("removed the empty") for l in lines), lines
+    assert "inbox" in [n for n, _ in log["start"]], log["start"]
+
+# #4042: the install also lets the logon task start on battery power
+assert "DisallowStartIfOnBatteries = $false" in rc.battery_cmd()[-1] and rc.TASK in rc.battery_cmd()[-1]
 
 # a missing space is reported; GitHub down: no issue reset, still frozen, no comment, the orchestrator is told
 with tempfile.TemporaryDirectory() as d:
@@ -729,4 +750,16 @@ for r in rc.CONTROL:
         assert rc.claimed_role({"argv": ["claude", "--remote-control", nm]}) == r, nm
 assert rc.control_role({"name": rc.RC_PREFIX + "inspector-next", "state": "live"}) is None
 assert rc.control_role({"name": None, "state": "live", "argv": ["claude", "--remote-control", rc.RC_PREFIX + "inspector-next"]}) is None
+# #4199: 3 deferrals in a row (owner wrote after the save) -> ONE alarm, then no HANDOFF NOW until the backoff ends
+with tempfile.TemporaryDirectory() as tmp:
+    d, ev = fake("inbox", tmp=tmp); d["owner_last"] = lambda: 100.0; _m = [5]; _h = d["hc"]
+    def _hc(*a):
+        r = _h(*a)
+        if a[0] == "send": _m[0] += 1; os.utime(d["live_file"], (_m[0], _m[0]))      # each save rewrites the file, still older than the owner line
+        return r
+    d["hc"] = _hc; sends = lambda: [e for e in ev if e[0] == "send"]
+    for i in range(3): r = rc.refresh("inbox", d); assert r[0] == 4, r
+    tells = [e for e in ev if e[0] == "tell"]; assert len(tells) == 1 and tells[0][1] == "orchestrator" and "inbox" in tells[0][2] and "owner" in tells[0][2], tells
+    n = len(sends()); assert rc.refresh("inbox", d)[0] == 4 and len(sends()) == n and len([e for e in ev if e[0] == "tell"]) == 1
+    d["now"] = lambda: 1e9; d["owner_last"] = lambda: None; assert rc.refresh("inbox", d)[0] == 0
 print("#3554 ok")

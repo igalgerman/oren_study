@@ -143,7 +143,7 @@ class T(unittest.TestCase):
         self.assertEqual(B.build(d, NOW, None, [{"name": "run-4", "state": "live"}])["lanes"], {"issues": [4]})
     def test_pr_titles(self):
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "prs": [{"number": 7, "state": "OPEN", "title": "Make the board calm", "labels": []}]}}), NOW)
-        self.assertEqual(b["prs"], [{"n": 7, "why": "review", "title": "Make the board calm", "url": U + "/pull/7"}])   # #1233: a link for every PR (the registry's repo when the cache has no url)
+        self.assertEqual(b["prs"], [{"n": 7, "why": "review", "title": "Make the board calm", "url": U + "/pull/7", "project": "infra"}])   # #1233: a link for every PR (the registry's repo when the cache has no url)
     def test_queue_from_queue_json_and_cache(self):
         issue = lambda n, t, *labels: {"number": n, "title": t, "labels": [{"name": l} for l in labels]}
         gh = {"ts": NOW, "open_complete": True, "open": [issue(1, "One", "P2", "bug"), issue(2, "Two", "P1"), issue(3, "Three"), issue(4, "Four", "P3"), issue(5, "Five", "P1"), issue(6, "Six")]}
@@ -177,13 +177,15 @@ class T(unittest.TestCase):
     def test_3401_agent_alarms_are_the_journals_open_incidents_in_one_folded_line(self):
         """#3401: count + list (name, since = when it OPENED, who handles it) from the journal's open ALARM incidents; no repeat for 60 min = quiet; unknown without a journal state."""
         inc = {"USAGE-IDLE": {"cid": "c1", "kind": "alarm", "source": "usage", "owner": "orchestrator", "opened": NOW - 7200, "last": NOW - 30, "repeats": 5},
-               "STUCK-run-7": {"cid": "c2", "kind": "alarm", "source": "watchdog", "owner": "inspector", "opened": NOW - 5000, "last": NOW - 3600, "repeats": 0},
+               "STUCK|run-7": {"cid": "c2", "kind": "alarm", "source": "watchdog", "owner": "inspector", "opened": NOW - 5000, "last": NOW - 3600, "repeats": 0},
                "SOS-1": {"cid": "c3", "kind": "sos", "source": "x", "owner": "owner", "opened": NOW - 10, "last": NOW - 10, "repeats": 0}}
         a = B.build(mk({"journal_state.json": {"incidents": inc}}), NOW)["agent_alarms"]
         self.assertEqual(a["count"], 2)   # an SOS is not an agent alarm
         by = {x["name"]: x for x in a["items"]}
+        self.assertEqual(sorted(by), sorted(["שימוש נמוך", "חלון תקוע"]))   # #4081: the owner reads Hebrew names, never the incident key
+        by = {"USAGE-IDLE": by["שימוש נמוך"], "STUCK|run-7": by["חלון תקוע"]}
         self.assertEqual((by["USAGE-IDLE"]["since"], by["USAGE-IDLE"]["who"], by["USAGE-IDLE"]["quiet"]), (NOW - 7200, "orchestrator", False))   # since = OPENED, not the last send
-        self.assertEqual((by["STUCK-run-7"]["who"], by["STUCK-run-7"]["quiet"]), ("inspector", True))   # 60 min with no repeat
+        self.assertEqual((by["STUCK|run-7"]["who"], by["STUCK|run-7"]["quiet"]), ("inspector", True))   # 60 min with no repeat
         self.assertEqual(B.build(mk({"journal_state.json": {"incidents": {}}}), NOW)["agent_alarms"], {"count": 0, "items": []})
         self.assertIsNone(B.build(mk({}), NOW)["agent_alarms"])
     def test_usage_resets_in_local_time(self):
@@ -1660,5 +1662,31 @@ class Snapshot3397(unittest.TestCase):
         d = self.ok_fixture(); put_deploy(d, 300)
         with mock.patch("subprocess.run", side_effect=AssertionError("gh called")), mock.patch("subprocess.Popen", side_effect=AssertionError("gh called")):
             self.assertEqual(B.build(d, NOW)["deploy"]["sha"], SHA[:7])
+
+    def test_4015_balance_has_one_assignment_per_line(self):
+        import inspect
+        src = inspect.getsource(B._balance).splitlines()
+        multi = [l.strip() for l in src if re.match(r"\s+\w+, \w+ = \w+\(.*\), \w+\(", l)]
+        self.assertEqual(multi, [], "split dense multi-assignment lines in _balance for readability")
+
+class Areas3957(unittest.TestCase):
+    """#3957: the per-tag rows in board.json and the memory of closed issues beside it."""
+    def test_rows_in_board_json_and_the_done_memory(self):
+        it = lambda n, labels, **k: {"number": n, "title": f"T{n}", "state": "OPEN", "labels": [{"name": x} for x in labels], "body": "", **k}
+        d = mk({"gh_cache.json": {"ts": NOW, "open_complete": True, "open": [it(1, ["area:dot", "ready-for-human"]), it(2, [])],
+                                  "closed": [it(3, ["area:dot"], closedAt=iso(3600))], "closed_total": 1, "prs": []}})
+        B.write(d, d / "board.json", NOW)
+        b = json.loads((d / "board.json").read_text(encoding="utf-8"))
+        rows = {r["key"]: r for r in b["areas"]["rows"]}
+        subs = {r["key"]: r for r in rows["dot"]["subs"]}            # the sub-project rows of the config list; these issues name none
+        self.assertEqual([subs["none"][k] for k in ("open", "waits", "done_7d")], [1, 1, 1])
+        self.assertEqual(rows["panel"]["subs"], [])
+        self.assertEqual([rows["dot"][k] for k in ("open", "working", "waits", "blocked", "done_24h", "done_7d")], [1, 0, 1, 0, 1, 1])
+        self.assertEqual(rows["none"]["open"], 1)
+        self.assertNotIn("area_done", b)
+        self.assertIn("3", json.loads((d / "area_done.json").read_text(encoding="utf-8"))["closed"])
+
+    def test_no_complete_open_list_is_unknown(self):
+        self.assertIsNone(B.build(mk({}), NOW)["areas"])
 
 if __name__ == "__main__": unittest.main()

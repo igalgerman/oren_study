@@ -120,8 +120,7 @@ def push_tick(cards, st, now, post, alarm, close=None, route=None, private=False
         if not B.scan(text, names): ok = bool(post(f"FACTORY CONFIRM {pid} {text}"))
         if ok:
             sent[dedupe] = rev; k["pushed"] = True; k["alarmed"] = False
-            if k.get("routed") and k["routed"] != pid and close:               # head moved or registration expired: the old pid is closed before the new one is registered
-                close(k.pop("routed"))
+            if k.get("pid") and k["pid"] != pid and close: close(k["pid"])      # #3518 head moved or registration expired: the old push id (and its ack) is closed, whether or not it was registered
             k["pid"] = pid
             if private and route:
                 try: route(c, rev, pid); k["routed"] = pid; k["routed_at"] = now
@@ -131,7 +130,9 @@ def push_tick(cards, st, now, post, alarm, close=None, route=None, private=False
     for key, k in known.items():
         if key not in opened and not k.get("closed"):
             k["closed"] = True
-            if close and k.get("routed"): close(k.pop("routed"))             # same key route() registered
+            if close and k.get("pid"): close(k.pop("pid"))                  # #3518 every pushed card is closed (its ack and its code), registered or not
+    for k in known.values():      # #3518 a card already closed before this fix: clear its still-open ack once
+        if k.get("closed") and k.get("pid") and close: close(k.pop("pid"))
     return st
 
 # ---------- the real glue (watchdog) ----------

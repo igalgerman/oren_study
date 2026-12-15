@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS question_card(repo TEXT NOT NULL,key TEXT NOT NULL,card TEXT,PRIMARY KEY(repo,key));

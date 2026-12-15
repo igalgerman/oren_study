@@ -48,7 +48,21 @@ def _save(st):
     except OSError: pass
 
 # ---------- pure: the factory snapshot (board.build) -> the pushed json ----------
-def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
+def by_project_of(names, parts, b, cn):
+    """#3734 the numbers of each project, counted BEFORE any list is cut, so they add up to the numbers of 'all': working / can start / waits for you / blocked / parked
+    (work parts, `by_project`), open PRs, merged today and the inspector's open cards (`needs_you`, the tile's own source: the work part `waits_for_you` counts issues, the tile counts cards). An unknown total (a stale lane line, no GitHub read) is unknown (None) for every project, never 0."""
+    run = {nm: sum(1 for r in b.get("running") or [] if isinstance(r, dict) and r.get("project") == nm) for nm in names}
+    done, nq = b.get("done_by_project") or {}, b.get("owner_q_by_project") or {}
+    prs = b.get("prs")
+    out = {}
+    for nm in names:
+        pn = lambda k: ((parts.get(k) or {}).get("by_project") or {}).get(nm) if parts else None
+        out[nm] = {"working": run[nm] if cn.get("working") is not None else None, "can_start": pn("can_start") if cn.get("can_start") is not None else None, "waits_for_you": pn("waits_for_you"),
+                   "blocked": pn("blocked"), "parked": pn("parked"), "prs": sum(1 for x in prs if isinstance(x, dict) and x.get("project") == nm) if prs is not None else None,
+                   "done_today": done.get(nm) if done else None, "needs_you": nq.get(nm) if nq else None}
+    return out
+
+def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission="", ask_ai=False):
     """-> {"project", "repo", "state"}. `b` = board.build()'s result; the lists are cut (tasks first, then blocked, then running, then the reasons) until it fits MAX_BYTES."""
     scrub = scrub or SC.scrub
     b = b or {}
@@ -58,24 +72,28 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
     n_of = lambda k: (parts.get(k) or {}).get("n", 0) if parts else None     # #3397: an unknown work breakdown is None, never 0
     running = [{"n": r["n"], "t": t(r), "step": CS.cut(scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None,
                 "lane": CS.cut(str(r["lane"]), 20) if r.get("lane") else None,      # the board row already holds only a lane label (board.LANES) or None
-                "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
-    blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100)} for x in (parts.get("blocked") or {}).get("items", [])]
+                "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None,
+                "project": CS.cut(str(r.get("project") or ""), 60)} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
+    blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
-    for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(scrub(x.get("why") or ""), 70)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
+    for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(scrub(x.get("why") or ""), 70), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
+    names = [x["name"] for x in b.get("projects") or [] if isinstance(x, dict) and x.get("name")]      # #3734 the switcher's buttons: the registry's names (a private project's name comes from the data at run time, never from this repo)
+    by_project = by_project_of(names, parts, b, cn) if names else None
     num = lambda v: "?" if v is None else v
     tiles = [{"key": x["key"], "value": x["value"] if x["value"] is None or isinstance(x["value"], int) else CS.cut(scrub(str(x["value"])), 20), "why": CS.cut(scrub(x["why"]), 200),
               "unknown": bool(x["unknown"]), "at": x.get("at")} for x in b.get("tiles") or []]
     work = {"total": (b.get("work") or {}).get("total"), "parts": {k: {"n": v["n"], "reasons": [{"w": CS.cut(scrub(r["why"]), 90), "n": r["n"]} for r in v["reasons"][:MAX_REASONS]]} for k, v in parts.items()}} if parts else None
     ld = b.get("deploy")
-    hl = [{"key": r["key"], "label": CS.cut(scrub(r["label"]), 40), "state": r["state"], "text": CS.cut(scrub(r["text"]), 160), "since_local": CS.cut(str(r["since_local"]), 12)}
+    hl = [{"key": r["key"], "label": CS.cut(scrub(r["label"]), 40), "state": r["state"], "text": CS.cut(scrub(r["text"]), 160), "since_local": CS.cut(str(r["since_local"]), 12), "project": CS.cut(str(r.get("project") or ""), 60)}
           for r in b.get("health") or [] if r.get("key") in BD_HEALTH_SHOWN] or None      # #3410: the fixed checks of #3401 with why and since (the sixth, no worker, is the strip's red mark, not a row)
     al = (b.get("agent_alarms") or {}).get("count")      # #3410: the folded agent alarms: only their number, never their names
-    s = {"lanes": CS.cut(f"עובדים {num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
+    s = {"ask_ai": ask_ai is True,      # #4081 the console shows "ask the AI" only while the watchdog delivers its messages (config console_msgs); switching it on is the owner's money decision
+         "lanes": CS.cut(f"עובדים {num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
          "dot_sync": CS.cut(scrub(dot_sync or ""), 160),      # #1982 one neutral line: last sync age + sent/acked/answered, STALE when it is
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
          "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
          "tiles": tiles, "work": work, "health": hl, "agent_alarms": al if isinstance(al, int) and not isinstance(al, bool) else None,
-         "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS],
+         "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS], "projects": names, "by_project": by_project,
          "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None}
     while len(json.dumps(s, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:
         for k in ("tasks", "blocked", "running"):
@@ -95,9 +113,7 @@ def stable(body):
 
 def board_build(now):
     """The ONE builder: board.build() (tools/herdr/factory-board), local files only, no gh, no model. The panel's writer (board_tick) uses the same function."""
-    d = str(R.ROOT / "tools" / "herdr" / "factory-board")
-    if d not in sys.path: sys.path.insert(0, d)
-    import board
+    board = CM.board()
     return board.build(R.RUNS, now, R.pid_alive)
 
 # ---------- local, cheap parts ----------
@@ -220,7 +236,7 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
         b = (board_fn or board_build)(now)                         # #3397: the one snapshot; the lists and numbers below are a cut of it
         if repo is None:
             import ghcache; repo = ghcache.REPO
-        body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), dot_sync=dot_sync_text(now), mission=mission_text())
+        body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), dot_sync=dot_sync_text(now), mission=mission_text(), ask_ai=R.CFG.get("console_msgs", False) is True)
         digest = hashlib.sha1(json.dumps(stable(body), sort_keys=True).encode()).hexdigest()
         since = now - st.get("pushed", 0)
         if (digest != st.get("digest") and since >= MIN_GAP_S) or since >= PUSH_EVERY_S:

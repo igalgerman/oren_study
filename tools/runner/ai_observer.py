@@ -117,14 +117,6 @@ def owner_merge(finding):
     """#899: a finding that asks the owner to merge a PR. The watchdog shows an owner-only PR once (#542); never the observer."""
     return for_owner(finding) and bool(re.search(r"\bmerge\b.*#\d+", finding.split("->", 1)[1], re.I))
 
-def owner_issue():
-    """Number of the open 'Questions for the owner' issue, 0 when it does not exist (never created here)."""
-    import owner_q as OQ
-    rc, out = OQ.GH("issue", "list", "--state", "open", "--search", f'"{OQ.TITLE}" in:title', "--json", "number,title")
-    if rc: return 0
-    try: return next((i["number"] for i in json.loads(out or "[]") if i["title"] == OQ.TITLE), 0)
-    except ValueError: return 0
-
 def load_state():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except Exception: return {}
