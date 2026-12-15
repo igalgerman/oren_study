@@ -4127,11 +4127,15 @@ def park_issue(n, name, tail, since):
     return True
 
 def pid_alive(pid):
-    if os.name != "nt":                                  # CI on Linux (#152)
-        try: os.kill(int(pid), 0); return True
-        except (OSError, ValueError): return False
-    rc, out = run(["tasklist", "/FI", f"PID eq {pid}", "/NH"])
-    return f" {pid} " in out
+    """Is a process with this pid running (#2006, #4263: the one copy; credit_jobs reuses it). Windows: tasklist with a timeout (os.kill(pid, 0) would terminate it, or raise SystemError for a dead pid); elsewhere os.kill 0."""
+    try: pid = int(pid)
+    except (TypeError, ValueError): return False
+    if os.name == "nt":
+        try: out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=no_window()).stdout
+        except (OSError, subprocess.SubprocessError): return False
+        return f" {pid} " in out
+    try: os.kill(pid, 0); return True
+    except (OSError, SystemError, ValueError): return False
 
 class FileLock:
     """Cross-process lock: lock file holding our pid (+ #181: a note and the time taken); stale (dead pid) locks are taken over.
