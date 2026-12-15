@@ -323,14 +323,21 @@ def tail_lines(out, n=3, width=300):
     """Pure (#1504): the last n non-empty lines of a command's output on one line, cut to `width` chars."""
     return " | ".join([l.strip() for l in (out or "").splitlines() if l.strip()][-n:])[-width:]
 
-def pass_reason(last):
-    """Pure (#1504): why the run-pass counts as failed = what the last start of it returned. Never empty."""
+def pass_reason(last, own=None):
+    """Pure (#1504): why the run-pass counts as failed = what the last start of it returned. Never empty.
+    #4336 own: the pass's own pass.json ({idle_cause, step}): why it started nothing for ready issues, named in the alarm (not only the launcher's rc)."""
     if not last: return "no earlier pass start is recorded"
     ready = ", ".join("#%s" % n for n in last.get("key") or []) or "none"
     rc, tail = last.get("rc"), last.get("tail") or ""
-    if rc is None: return f"the last pass start for ready issues {ready} has no recorded result"
-    if rc != 0: return f"the last pass start for ready issues {ready} exited rc {rc}: {tail or 'no output'}"
-    return f"the last pass start for ready issues {ready} returned rc 0 but started nothing" + (f" (output: {tail})" if tail else "")
+    if rc is None: base = f"the last pass start for ready issues {ready} has no recorded result"
+    elif rc != 0: base = f"the last pass start for ready issues {ready} exited rc {rc}: {tail or 'no output'}"
+    else: base = f"the last pass start for ready issues {ready} returned rc 0 but started nothing" + (f" (output: {tail})" if tail else "")
+    why = "; ".join(x for x in ((own or {}).get("step"), (own or {}).get("idle_cause")) if x)
+    return base + (f". The pass says: {why}" if why else "")
+
+def _pass_own():
+    try: return json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return None
 
 LANE_READ_BUDGET_S = 80   # #3719: reads of the lane check stop after this (step limit 120 s): the rest of the ready issues are no candidate this tick
 
@@ -371,7 +378,7 @@ def check_lanes(ts):
     if again and pass_worked(last, __import__("stats").read_events(R.RUNS / "stats.jsonl")[-500:]): again = False   # #1808: unless its window was live / an issue started
     if again and not BO.due("run-pass", now): return
     if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now) or R.budget_zero.held(_gov_file(), now)):   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
-        BO.failed("run-pass", now, tell, reason=pass_reason(last))                                      # #1504: the alarm names why
+        BO.failed("run-pass", now, tell, reason=pass_reason(last, _pass_own()))                                      # #1504: the alarm names why
     else: BO.ok("run-pass", now, tell)
     note_pass_start(key, now)
     orch = (R.hc_json("get", "orchestrator", "--json") or {}).get("address", "")
