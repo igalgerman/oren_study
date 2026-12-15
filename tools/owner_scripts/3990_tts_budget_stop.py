@@ -52,6 +52,8 @@ def read_state(run):
     rc, ba = run(["billing", "projects", "describe", proj, "--format=value(billingAccountName)"])
     ba = ba.strip().split("/")[-1] if not rc else ""
     if not ba: return {}, f"project {proj} has no billing account (nothing can be spent, nothing to guard), or you cannot read it"
+    rc, cur = run(["billing", "accounts", "describe", ba, "--format=value(currencyCode)"])   # the budget is in USD: a billing account in another currency would make '1 USD' wrong, so refuse it before anything is created
+    if rc or cur.strip().upper() != "USD": return {}, f"billing account {ba} currency is {cur.strip() if not rc else 'unreadable (' + cur + ')'}, not USD: the 1 USD budget would not mean 1 USD."
     rc, tts = run(["services", "list", "--enabled", f"--project={proj}", f"--filter=config.name={API}", "--format=value(config.name)"])
     if rc: return {}, f"cannot list services of {proj}: {tts}"
     rc, buds = run(["billing", "budgets", "list", f"--billing-account={ba}", "--format=value(displayName)"])

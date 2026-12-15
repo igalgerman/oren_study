@@ -10,14 +10,15 @@ spec = importlib.util.spec_from_file_location("owner3990", SCRIPT); S = importli
 
 class Fake:
     """A pretend gcloud: state of the project; every call is recorded; a failing command can be set."""
-    def __init__(self, tts=True, budget=False, fn=False, fail=None, project="p-test", billing=True):
-        self.tts, self.budget, self.fn, self.fail, self.project, self.billing, self.calls = tts, budget, fn, fail, project, billing, []
+    def __init__(self, tts=True, budget=False, fn=False, fail=None, project="p-test", billing=True, cur="USD"):
+        self.tts, self.budget, self.fn, self.fail, self.project, self.billing, self.cur, self.calls = tts, budget, fn, fail, project, billing, cur, []
     def __call__(self, a):
         self.calls.append(a); j = " ".join(a)
         if self.fail and self.fail in j: return 1, "boom"
         if a[:2] == ["config", "get-value"]: return 0, self.project
         if a[:2] == ["projects", "describe"]: return 0, "123456789"
         if a[:3] == ["billing", "projects", "describe"]: return 0, ("billingAccounts/AAAA-BBBB" if self.billing else "")
+        if a[:3] == ["billing", "accounts", "describe"]: return 0, self.cur
         if a[:2] == ["services", "list"]: return 0, (S.API if self.tts else "")
         if a[:3] == ["billing", "budgets", "list"]: return 0, (S.BUDGET_NAME if self.budget else "") if not any("filter" in x for x in a) else ("billingAccounts/AAAA-BBBB/budgets/xyz" if self.budget else "")
         if a[:2] == ["functions", "list"]: return 0, (f"projects/{self.project}/locations/x/functions/{S.NAME}" if self.fn else "")
@@ -26,7 +27,7 @@ class Fake:
         if a[:3] == ["billing", "budgets", "delete"]: self.budget = False
         if a[:2] == ["functions", "delete"]: self.fn = False
         return 0, ""
-    writes = lambda self: [c for c in self.calls if not (c[:2] in (["config", "get-value"], ["projects", "describe"], ["services", "list"], ["functions", "list"]) or c[:3] in (["billing", "projects", "describe"], ["billing", "budgets", "list"]))]
+    writes = lambda self: [c for c in self.calls if not (c[:2] in (["config", "get-value"], ["projects", "describe"], ["services", "list"], ["functions", "list"]) or c[:3] in (["billing", "accounts", "describe"], ["billing", "projects", "describe"], ["billing", "budgets", "list"]))]
 
 bk = Path(tempfile.mkdtemp(prefix="bk3990-"))
 # --check: reads only, no backup, no write command
@@ -43,7 +44,7 @@ assert f"--role=projects/p-test/roles/{S.ROLE_ID}" in " ".join(w[4]), "the servi
 f2 = Fake(budget=True, fn=True); assert S.main(run=f2, backup_dir=bk / "b") == 0 and f2.writes() == [] and not (bk / "b").exists()
 f2 = Fake(budget=True); assert S.main(run=f2, backup_dir=bk / "b2") == 1 and f2.writes() == []
 # unexpected = nothing changed: no gcloud, no project, no billing, TTS already off
-for name, fk in (("no project", Fake(project="(unset)")), ("no billing", Fake(billing=False)), ("tts off", Fake(tts=False))):
+for name, fk in (("no project", Fake(project="(unset)")), ("no billing", Fake(billing=False)), ("tts off", Fake(tts=False)), ("not USD", Fake(cur="EUR")), ("currency unreadable", Fake(cur=""))):
     assert S.main(run=fk, backup_dir=bk / "x") == 1 and fk.writes() == [] and not (bk / "x").exists(), name
 assert S.main(run=lambda a: (127, "gcloud is not installed"), backup_dir=bk / "x") == 1
 # a failing step stops half-way with exit 2 and prints the undo; the later steps do not run

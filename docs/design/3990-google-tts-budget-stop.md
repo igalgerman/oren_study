@@ -20,7 +20,7 @@ Free-tier use costs 0 USD, so the budget never fires while our own cap holds.
 ## 1. Budget scope (verified by the script's `--check`, read-only)
 
 - The budget is filtered to this one project (`--filter-projects=projects/<number>`), not the whole billing account, so other projects on the account cannot trip it.
-- `--check` reads, from the owner's own `gcloud` login: the active project, its project number, its billing account, that the TTS API is enabled in it, and that no budget or function of ours exists yet. Any surprise (no login, no project, no billing, TTS already off, half installed) prints why and **changes nothing** (exit 1).
+- `--check` reads, from the owner's own `gcloud` login: the active project, its project number, its billing account and that the account's currency is USD (a budget of "1 USD" in another currency would be wrong, so any other currency is refused before anything is created), that the TTS API is enabled in it, and that no budget or function of ours exists yet. Any surprise (no login, no project, no billing, TTS already off, half installed) prints why and **changes nothing** (exit 1).
 - The budget counts the whole project's spend. If something else billable ever runs in the same project, it counts toward the 1 USD. Today the project holds the TTS API only; `--check` prints what it found.
 - A real limit, stated honestly: budget data lags by hours. The block can overshoot by a few cents to a few dollars before it trips. It is a backstop, not a hard zero. Google has no native monthly character quota for TTS (its quotas are per minute).
 
@@ -38,7 +38,7 @@ When Google answers 403 (API disabled):
 - **The game voice:** sentences already stored on our site (the whole pregenerated set) keep playing, because they come from our own cache and never call Google. A sentence with no stored audio falls back to the browser voice, as it does today when Google fails (the `status-failed` reason in the voice stats). No error screen, no new button.
 - **Our counter:** a 4xx gives the reserved characters back (`ttsAdd(..., -len)` in `synth`), so a disabled API does not eat our monthly count.
 - **The owner:** the budget's own alert email (billing admins get it at the 100 % threshold), plus a line in the function log (`tts-budget-stop: ... disabled texttospeech.googleapis.com -> HTTP 200`).
-- **The pregen job** (`oren2/cf/tools/pregen.js`) sees `google 403` per sentence and sleeps and loops; it does not stop or raise its monthly alarm (that is only for `cap` and `counter`). **Follow-up, not part of this planning issue:** make pregen treat `google 403` like `cap` (stop, one alarm per month). Filed as a separate issue so this one stays one thing.
+- **The pregen job** (`oren2/cf/tools/pregen.js`) sees `google 403` per sentence and sleeps and loops; it does not stop or raise its monthly alarm (that is only for `cap` and `counter`). **Follow-up, not part of this planning issue:** make pregen treat `google 403` like `cap` (stop, one alarm per month). Filed as a separate issue (#4295) so this one stays one thing.
 
 ## 4. Recovery (when the block has tripped)
 
@@ -46,6 +46,7 @@ When Google answers 403 (API disabled):
 2. The budget resets on the 1st (calendar month). The function acts on **every** budget update that still shows cost at or above the budget, so enabling the API again in the same month while the cost is still above 1 USD makes it switch off again within hours. That is on purpose.
 3. To switch the API back on: `gcloud services enable texttospeech.googleapis.com --project <project>` (or Console > APIs and Services > Cloud Text-to-Speech API > Enable). Do it after the month turns, or after the owner decides to raise the budget (a money decision, his).
 4. To remove the whole block: `python3 <repo>/tools/owner_scripts/3990_tts_budget_stop.py --undo`. It deletes only the things it made (budget, function, topic, service account, role) and enables the API again.
+5. Role ID reuse: Google keeps a deleted custom role for 7 days (it can be undeleted), and during that time its ID cannot be used again. So after `--undo`, running the install again within 7 days fails at the role step (`ttsBudgetStop` still reserved) and stops with exit 2 and the undo. Wait the 7 days, or undelete the role (`gcloud iam roles undelete ttsBudgetStop --project <project>`) and give it its permissions again by hand.
 
 ## 5. The owner script
 
