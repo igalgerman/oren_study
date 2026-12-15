@@ -4,7 +4,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owner_archive_old_repo as A
 
-A.BACKUP_DIR = Path(tempfile.mkdtemp(prefix="bk-"))
+import atexit, shutil
+A.BACKUP_DIR = Path(tempfile.mkdtemp(prefix="bk-")); atexit.register(shutil.rmtree, A.BACKUP_DIR, True)   # no temp folder left behind
 OLD, NEW, NOW, DAY = "me/oldrepo", "me/sw-factory", 2_000_000_000, 86400
 WATCH_OK = {"start": NOW - DAY - 60, "done": NOW - 30}
 def state(private=False, archived=False, actions=True, login="me"):
@@ -43,7 +44,7 @@ rc, ran, txt = run(["--old", OLD, "--new", NEW])
 assert rc == 0 and len(list(A.BACKUP_DIR.iterdir())) == 1 and len(ran) == 2, (txt, ran)
 assert "actions/permissions" in ran[0] and "enabled=false" in ran[0] and "archived=true" in ran[1] and not any("private" in c for c in ran), ran
 b = json.loads(next(A.BACKUP_DIR.iterdir()).read_text()); assert b["found"]["archived"] is False, b
-assert "UNDO" in txt and "unarchive" in txt.lower() or "archived=false" in txt, txt
+assert "UNDO" in txt and ("unarchive" in txt.lower() or "archived=false" in txt), txt
 # step 2 on a frozen repo: private
 frozen = state(archived=True, actions=False)
 rc, ran, txt = run(["--old", OLD, "--new", NEW, "--private"], st=frozen)

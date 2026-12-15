@@ -1,6 +1,6 @@
 """#2035 the bridge's topic command makes the two dot channels PUBLIC (archive+rename the old, create public, invite, write ids). Fake Slack client only.
 Run: python3 tools/runner/test_slack_dot_public.py"""
-import json, os, sys, tempfile
+import atexit, json, os, shutil, sys, tempfile
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -22,7 +22,7 @@ class Fake:
 
 NAMES = ("factory-to-dot", "factory-from-dot"); OWNER, DOT = "U0OWNER01", "U0DOTBOT1"
 def home(files=True):
-    d = Path(tempfile.mkdtemp(prefix="dotpub-"))
+    d = Path(tempfile.mkdtemp(prefix="dotpub-")); atexit.register(lambda: [shutil.rmtree(x, True) for x in [d, *d.parent.glob(d.name + ".bak-*")]])   # no temp folder left behind
     if files: (d / "dot_channel").write_text("COLDTO\n"); (d / "dot_from_channel").write_text("COLDFROM\n")
     return d
 old = lambda: Fake([{"id": "COLDTO", "name": "factory-to-dot", "is_private": True}, {"id": "COLDFROM", "name": "factory-from-dot", "is_private": True}])
@@ -75,3 +75,20 @@ h = home(); api = old(); conf = B.Conf("xoxb-fake", "xapp-fake", OWNER, "CMAIN",
 assert IO.dot_public(True, conf, api) == 0 and all(m == "conversations.list" for m, _ in api.calls), "dry run via the entry"
 assert IO.dot_public(False, conf, api) == 0 and (h / "dot_channel").read_text().strip() == "CNEW1"
 print("ok cli")
+
+# #4258: conversations.list is followed by its cursor (a channel on page 2 is found); a half-way stop prints the Slack error code
+class Paged(Fake):
+    def __call__(s, method, **kw):
+        if method == "conversations.list" and not kw.get("cursor"):
+            s.calls.append((method, kw)); return {"channels": [], "response_metadata": {"next_cursor": "P2"}}
+        return super().__call__(method, **kw)
+h = home(); api = Paged([{"id": "COLDTO", "name": "factory-to-dot", "is_private": True}, {"id": "COLDFROM", "name": "factory-from-dot", "is_private": True}])
+rc, lines = P.run(api, h, NAMES, OWNER, DOT, apply=False)
+assert rc == 0 and any("exists, not public" in l for l in lines) and [kw.get("cursor") for m, kw in api.calls] == [None, "P2"], (lines, api.calls)
+class Boom(Fake):
+    def __call__(s, method, **kw):
+        if method == "conversations.create": raise RuntimeError("slack conversations.create: name_taken")
+        return super().__call__(method, **kw)
+h = home(); rc, lines = P.run(Boom([{"id": "COLDTO", "name": "factory-to-dot", "is_private": True}, {"id": "COLDFROM", "name": "factory-from-dot", "is_private": True}]), h, NAMES, OWNER, DOT, apply=True)
+assert rc == 3 and any("name_taken" in l for l in lines), lines
+print("ok")
