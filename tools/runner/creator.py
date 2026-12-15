@@ -7,7 +7,7 @@
   (kinds, not merge yield): deploy = share of its alarms closed by themselves in time (no false alarm), groom = issues it made ready.
 - alarms(): ONE per day to the inspector (never the owner): productive share below 40% with at least 8 filed, or a creator with 5+ issues
   in 24 h and none merged.
-Run: python3 tools/runner/creator.py score [--dry-run]   (daily, beside nightly.py)
+Run: python3 tools/runner/creator.py score [--dry-run]   (prints the score, never alarms; the daily alarm is watchdog alarm_tick -> tick() -> alerts.py, to the inspector side, never the owner)
      python3 tools/runner/creator.py backfill [--apply]  (one-off: tags the last 15 days by exact script title; without --apply a dry run)
 Only issue numbers and counts appear here, never play data."""
 import calendar, json, sys, time
@@ -118,10 +118,6 @@ def run_daily(now=None, dry=False, issues=None, events=None, send=None):
         if not dry and send: send("\n".join(msgs))
     return text, msgs
 
-def _send_inspector(text):
-    import subprocess
-    subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "msg.py"), "send", "inspector", "ALARM", text, "--from", "creator-score"], check=False)
-
 def tick(now, runs, issues=None, events=None, send=None):
     """Once per local day (state .runs/creator_score.json): the score + the alarm. Never raises. -> report text or None. Skipped under OREN_TEST unless issues are given."""
     import os
@@ -131,7 +127,7 @@ def tick(now, runs, issues=None, events=None, send=None):
         try: last = json.loads(sp.read_text(encoding="utf-8")).get("day")
         except (OSError, ValueError, AttributeError): last = None
         if last == day: return None
-        text, _ = run_daily(now, issues=issues, events=events, send=send or _send_inspector)
+        text, _ = run_daily(now, issues=issues, events=events, send=send)
         sp.parent.mkdir(parents=True, exist_ok=True); sp.write_text(json.dumps({"day": day}), encoding="utf-8")
         return text
     except Exception: return None
@@ -149,7 +145,7 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     a = sys.argv[1:]
     if a[:1] == ["score"] and set(a[1:]) <= {"--dry-run"}:
-        print(run_daily(dry="--dry-run" in a, send=_send_inspector)[0])
+        print(run_daily(dry=True)[0])   # the live alarm goes only through the watchdog tick (alerts.py)
     elif a[:1] == ["backfill"] and set(a[1:]) <= {"--apply"}:
         import utf8run, runner as R
         todo = backfill(_gh_issues(time.time() - 15 * 86400), apply="--apply" in a,

@@ -1216,7 +1216,7 @@ def alarm_tick():
     now = time.time()
     starve_tick(now)
     nightly_ci_tick(now)
-    try: import creator; creator.tick(now, R.RUNS)   # #4315: the daily creator score, one alarm to the inspector
+    try: import creator; creator.tick(now, R.RUNS, send=lambda t: alarm("CREATOR-SCORE", "daily", t))   # #4315: the daily creator score, one alarm to the inspector
     except Exception as e: log(f"creator score tick failed: {e!r}")
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now
