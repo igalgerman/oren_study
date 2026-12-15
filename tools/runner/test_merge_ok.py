@@ -432,3 +432,30 @@ finally:
     M.pr_live, OQ.post, OQ.question_comments = _sv
     s_ = OQ._state(); s_.pop("merge_ok", None); OQ._save(s_)
 print("ok #1816 sweep x3 on one head: one card, one report")
+
+# ---- #3768 case 3: no approver approval; the card of head A was retired as rerouted to the approver, head B is carried from A: ONE new card is posted ----
+HA3, HB3 = "1" * 40, "2" * 40
+ka3, qa3 = qcomment(11, HA3)
+M.carry(11, HA3, HB3)
+posted11 = []
+def fp11(window, text, gates=()): posted11.append(text); return "card-11"
+RET = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted to the Opus approver (#3295)\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
+OKB3 = lambda: ("OPEN", HB3)
+assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3]) == "" and not posted11      # card A still open: carried, none posted
+assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3, RET(ka3)]) == "card-11" and len(posted11) == 1 and f"head {HB3}" in posted11[0]   # retired as rerouted: one new card
+assert M.gate_open(11, HB3, [5], {5: []}, [qa3], OQ.gate, M.carry_map()) is False          # the retired card is never an approval
+print("ok #3768 a card retired as rerouted is not the carried card: one new card for the carried head")
+
+# ---- #4255: closed_stale: the `retired:` ending, and a closing line still queued (post_or_queue) ----
+kq, qq = qcomment(12, "3" * 40)
+assert M.closed_stale(qq, [qq]) is False
+assert M.closed_stale(qq, [qq, RET(kq)]) is True, "the retired: ending counts as closed"
+assert M.closed_stale(qq, [qq, {"body": f"ANSWERED owner-q:{kq} {M.CLOSED_BY_RUNNER}\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}]) is True
+_s4 = OQ._state()
+try:
+    OQ.queue_answer(12, f"ANSWERED owner-q:{kq} retired: PR #12 has a new head\n" + OQ.MARK)
+    assert M.closed_stale(qq, [qq]) is True, "a queued closing line counts as closed"
+finally:
+    _s4b = OQ._state(); _s4b["pending_answers"] = [x for x in _s4b.get("pending_answers", []) if kq not in x.get("text", "")]; OQ._save(_s4b)
+assert M.closed_stale(qq, [qq]) is False
+print("ok #4255 closed_stale: retired ending and queued closing line")

@@ -73,7 +73,9 @@ const plh = (n, one, many) => n === 1 ? one : `${n} ${many}`
 const link = u => typeof u === 'string' && u.startsWith('https://') ? u : null
 const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s }
 const pill = (text, tone, hover = '') => ({ text, tone, hover })
-const nameOf = (n, title, max = 40) => `${cut(title, max) || 'שם לא שמור'} (#${n})`
+// #3591: a long title is cut at a word, not in the middle of one ('would pus…')
+const cutWord = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; const h = s.slice(0, n - 1), i = h.lastIndexOf(' '); return (i > n / 2 ? h.slice(0, i) : h) + '…' }
+const nameOf = (n, title, max = 40) => `${cutWord(title, max) || 'שם לא שמור'} (#${n})`
 const issueUrl = (b, n) => link(b && typeof b.repo_url === 'string' && b.repo_url ? `${b.repo_url}/issues/${n}` : '')
 const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
 
@@ -105,20 +107,32 @@ function freshness(b, now) {   // -> 'טרי' | 'הנתון הישן ביותר:
 // 1. the six tiles, from the ONE snapshot (board.py `tiles`: value + why + source time). Hover = the why + the age of the number.
 const TILE_DEF = [['needs_you', 'needs', 'דורש אותך', 'bell'], ['workers', 'workers', 'עובדים', 'work'], ['can_start', 'start', 'אפשר להתחיל', 'play'],
   ['done_today', 'done', 'הסתיימו היום', 'check'], ['health', 'health', 'בריאות', 'heart'], ['week', 'week', 'שבוע', 'meter']]
+// #3602 (owner 12 Dec): a tile never says 'no data' while it ever had a value. A tile whose source is old shows its LAST value in the grey 'mute' tone with its age
+// (`stale`: the value is kept, or `last` on an unknown tile); 'אין נתון' only when there never was a value. The label sits on its own row and must fit the tile (labelFits).
+export const TILE_W = 96, TILE_PAD = 8, LABEL_SIZE = 11.5
+export const labelFits = (label, size = LABEL_SIZE, width = TILE_W - 2 * TILE_PAD) => [...String(label)].length * size * 0.55 <= width   // 0.55 em per Hebrew letter (sans fonts average 0.5): a cautious estimate; three tiles + gaps = 304 px in the 320 px dock
 function tilesOf(b, now) {
   const by = new Map((Array.isArray(b.tiles) ? b.tiles : []).map(x => [x.key, x]))
   const cn = b.counts || {}
   return TILE_DEF.map(([src, key, label, icon]) => {
-    const t = by.get(src), known = t && !t.unknown && t.value != null
+    const t = by.get(src)
+    const last = t && t.unknown && t.last && t.last.value != null && isN(t.last.at) ? t.last : null
+    const known = t && !t.unknown && t.value != null
+    const old = known ? t.stale === true || (isN(t.at) && now - t.at > 900) : !!last      // a stale value, or the last value of an unknown tile
+    const s = known ? t : last ? { ...t, ...last, unknown: false } : null
     const o = { key, label, icon, value: 'אין נתון', tone: 'unknown', sub: '', hover: hov(now, t && t.at, t ? t.why : `${label}: אין נתון בתמונת המצב`), opens: ['needs', 'workers', 'start', 'health'].includes(key) ? key : null }   // a click opens a list only where there is a list; done and week have just their hover
-    if (!known) return { ...o, icon: 'q' }
-    const v = t.value
-    if (key === 'needs') return { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain', sub: v > 0 ? 'ממתינות' : 'שום דבר' }
-    if (key === 'workers') return { ...o, value: isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}` : String(v), tone: 'run', sub: 'רצים' }
-    if (key === 'start') return { ...o, value: String(v), tone: v > 0 ? 'done' : 'plain', sub: 'מוכנות' }
-    if (key === 'done') return { ...o, value: String(v), tone: 'done', sub: 'מוזגו' }
-    if (key === 'health') return typeof v === 'number' ? { ...o, icon: 'warn', value: String(v), tone: 'stuck', sub: v === 1 ? 'בעיה אחת' : `${v} בעיות` } : { ...o, value: 'תקין', tone: 'done', sub: 'הכול עובד' }
-    return { ...o, value: `${v}%`, tone: 'plain', sub: 'מהתקציב' }   // the week is never red (#1116)
+    if (!s) return { ...o, icon: 'q', sub: t && t.at_local ? `מאז ${t.at_local}` : '' }   // #3591: say since when the number is unknown (the why is in the hover)
+    const v = s.value
+    let r
+    if (key === 'needs') r = { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain', sub: v > 0 ? 'ממתינות' : 'שום דבר' }
+    else if (key === 'workers') r = { ...o, value: !old && isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}` : String(v).replace(/^(\d+) מתוך (\d+)$/, '$1/$2'), tone: 'run', sub: 'רצים' }
+    else if (key === 'start') r = { ...o, value: String(v), tone: v > 0 ? 'done' : 'plain', sub: 'מוכנות' }
+    else if (key === 'done') r = { ...o, value: String(v), tone: 'done', sub: 'מוזגו' }
+    else if (key === 'health') r = typeof v === 'number' ? { ...o, icon: 'warn', value: String(v), tone: 'stuck', sub: v === 1 ? 'בעיה אחת' : `${v} בעיות` } : { ...o, value: 'תקין', tone: 'done', sub: 'הכול עובד' }
+    else r = { ...o, value: `${v}%`, tone: 'plain', sub: 'מהתקציב' }   // the week is never red (#1116)
+    if (!old) return r
+    const age = ageHe(Math.max(0, now - s.at))
+    return { ...r, tone: 'mute', sub: age, hover: hov(now, s.at, s.why, `הנתון ישן: זה הערך האחרון שנקרא, ${age}`) }
   })
 }
 
@@ -141,7 +155,9 @@ function stripOf(b, now) {
   }
   for (const r of runs) { r.hover = hov(now, r.at, `${r.from === r.to ? r.from : `${r.from}–${r.to}`}: ${r.what}`); delete r.what; delete r.from; delete r.to; delete r.at }
   const n = k => points.filter(p => p.kind === k).length
-  return { title, points, runs, url, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
+  // #3591: the owner could not read the strip: a legend says what each colour is and which way time runs (right to left, like the text)
+  const legend = [{ text: 'עבדו', tone: 'run' }, { text: 'אין נתונים', tone: 'mute' }, { text: 'אף עובד כשהיה מה להתחיל', tone: 'stuck' }, { text: 'מימין לשמאל: מלפני 24 שעות עד עכשיו', tone: 'mute' }]
+  return { title, points, runs, url, legend, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
 }
 
 // 3. Needs you: one row per open question: icon, one-line title, a pill with the action; "one by one" opens the first
@@ -159,13 +175,17 @@ function needsOf(b, now) {
   const at = b.input_at && b.input_at.github
   if (!isN(q)) return { title: 'דורש אותך', rows: [], oneByOne: null, note: seg('אין נתוני שאלות', 'unknown'), hover: hov(now, null, 'אין נתון על שאלות פתוחות') }
   const rows = (qs || []).slice(0, 5).map((x, i) => {
+    if (x.todo) {   // #3726: an open to-do step: its title, "old" when it waits over 7 days
+      const h = hov(now, at, 'צעד שרק אתה יכול לעשות', waitText(now, x.since), x.old ? 'ממתין יותר משבוע' : '')
+      return { icon: 'work', text: cut(String(x.text || ''), 60) + (x.old ? ' (ישן)' : ''), pill: pill('עשה', 'need', h), url: null, hover: h }   // #3726: a step opens no question dialog
+    }
     const merge = !!x.merge
     const text = rowTitle(x)
     const why = merge ? 'ה-PR מוכן וממתין לאישור המיזוג שלך' : 'החלטה שרק אתה יכול לקבל'
     const h = hov(now, at, merge ? 'אישור מיזוג' : 'שאלה', waitText(now, x.since), why)
     return { icon: merge ? 'play' : 'bell', text, pill: pill(merge ? 'אשר' : 'ענה', 'need', h), url: link(x.url), hover: h, dialog: refOf(x, i) }   // #3409: a click opens the card dialog at this question
   })
-  const first = qs && qs[0] ? link(qs[0].url) : null
+  const first = qs ? (qs.map(x => link(x.url)).find(Boolean) || null) : null   // the first row that has a link (a step has none)
   return { title: `דורש אותך (${q})`, rows, more: qs && q > rows.length ? `ועוד ${q - rows.length}` : '', oneByOne: q > 0 && first ? { text: 'אחד אחד', url: first } : null, note: null,
     hover: hov(now, at, q === 0 ? 'שום דבר לא מחכה לך' : `${plh(q, 'שאלה אחת', 'שאלות')} מחכות להחלטה שלך`) }
 }
@@ -202,6 +222,22 @@ function barOf(b, now) {
   return { title: `כל המשימות הפתוחות (${W.total})`, parts: parts.filter(p => p.n > 0), legend: parts.map(p => ({ text: `${p.label} ${p.n}`, tone: p.tone })), hover: hov(now, at, `${W.total} משימות פתוחות בחמישה חלקים`) }
 }
 
+// 5b. Budget (#3591, owner 11 Dec: "missing credits and the estimate of the end of the week, the pace"): always visible, not in a fold: the week used so far, the estimate for its end and the pace (the week tile's
+// own why, one source), the reset day, then the API credit (the runner's figure: left, spent in 24 h, needed per day, the pace word, when it runs out or how much stays unused). Estimates are said as estimates.
+const DAY_HE = { Sun: 'ראשון', Mon: 'שני', Tue: 'שלישי', Wed: 'רביעי', Thu: 'חמישי', Fri: 'שישי', Sat: 'שבת' }
+const resetHe = t => typeof t === 'string' && t ? t.replace(/^[A-Za-z]{3}/, d => DAY_HE[d] || d) : ''
+function budgetOf(b, now) {
+  const wk = (Array.isArray(b.tiles) ? b.tiles : []).find(x => x && x.key === 'week'), u = b.usage && typeof b.usage === 'object' ? b.usage : {}, C = b.credit && typeof b.credit === 'object' ? b.credit : null
+  const lines = []
+  const reset = resetHe(u.week_reset)
+  if (wk && !wk.unknown && isN(wk.value)) lines.push({ text: `השבוע: ${wk.value}% מהתקציב נוצלו, ${String(wk.why || '').replace(/[.\s]+$/, '')}${reset ? `. האיפוס ${reset}` : ''}`, tone: 'plain' })
+  else lines.push({ text: `השבוע: אין קריאה עדכנית${wk && isN(wk.at) ? ` מאז ${wk.at_local}` : ''}${isN(u.week) ? `, הקריאה האחרונה ${u.week}%` : ''}`, tone: 'unknown' })
+  if (C && C.pace && isN(C.pace.left) && isN(C.pace.per_day) && isN(C.pace.need_per_day)) for (const l of paceLines(C.pace)) lines.push({ text: l.text, tone: l.tone })
+  else if (C && isN(C.balance)) lines.push({ text: `קרדיט API: נשארו בערך $${Math.round(C.balance)}${isN(C.next_refill_days) ? `, מילוי בעוד ${plh(C.next_refill_days, 'יום', 'ימים')}` : ''}, הערכה`, tone: 'plain' })
+  else lines.push({ text: 'קרדיט API: אין נתון', tone: 'unknown' })
+  return { title: 'תקציב וקרדיט', lines, hover: hov(now, b.input_at && b.input_at.usage, 'השבוע והקרדיט הם אומדנים: קריאת השימוש והיומן של הקרדיט, לא יתרה מהספק') }
+}
+
 // 6. Health: the fixed list of five (the sixth, no worker while work waits, is the red mark of the strip) and one quiet line of agent alarms
 const HEALTH_SHOWN = ['main_tests', 'deploy', 'this_pc', 'game_site', 'usage']
 const H_WORD = { ok: ['תקין', 'done'], failing: ['נכשל', 'stuck'], unknown: ['אין נתון', 'unknown'] }
@@ -235,7 +271,8 @@ const NO_REASON = 'אין סיבה רשומה'
 function dialogOf(b, now, ref) {   // ref = a card key (follows the card over refreshes) or a place in the list (a card with no key)
   const qs = Array.isArray(b.owner_qs) ? b.owner_qs : null
   const idx = !qs ? -1 : typeof ref === 'string' ? qs.findIndex(q => q && q.key === ref && ref) : ref
-  if (!qs || !Number.isInteger(idx) || idx < 0 || idx >= qs.length) return null
+  if (!qs || !Number.isInteger(idx) || idx < 0 || idx >= qs.length || qs[idx].todo) return null   // #3726: a to-do step is no question: no dialog
+  const places = qs.map((q, i) => i).filter(i => !qs[i].todo), at0 = places.indexOf(idx)   // previous / next and the position count the questions only
   const x = qs[idx], at = b.input_at && b.input_at.github, merge = !!x.merge, url = link(x.console), W = x.why && typeof x.why === 'object' ? x.why : {}   // url = the console card (#3409): `<console>#<key>`, never the GitHub comment
   const [first, ...rest] = String(x.text || '').trim().split(/\n/)
   const [stem, opts] = splitOptions(first)
@@ -245,11 +282,11 @@ function dialogOf(b, now, ref) {   // ref = a card key (follows the card over re
   const bl = W.blocks && isN(W.blocks.n) && W.blocks.n > 0 ? `${plh(W.blocks.n, 'משימה אחת', 'משימות')}${Array.isArray(W.blocks.titles) && W.blocks.titles.length ? ': ' + W.blocks.titles.join('; ') : ''}` : 'לא רשום מה זה חוסם'
   const kind = merge ? 'אישור מיזוג' : 'שאלה', waits = waitText(now, x.since)
   const details = [...(merge && stem ? [cut(stem, 300)] : []), ...rest.filter(l => !hexy(l)).map(clean).filter(Boolean)]
-  return { index: idx, kind, position: `${idx + 1} מתוך ${qs.length}`, waits, title: merge ? rowTitle(x) : cut(clean(stem), 200) || rowTitle(x), details,
+  return { index: idx, kind, position: `${at0 + 1} מתוך ${places.length}`, waits, title: merge ? rowTitle(x) : cut(clean(stem), 200) || rowTitle(x), details,
     recommended: { label: 'מומלץ', text: rec ? rec.text : 'אין המלצה רשומה' }, why: { label: 'למה', text: typeof W.why === 'string' && W.why ? W.why : NO_REASON },
     whyYou: { label: 'למה זה אצלך (לא מאושר אוטומטית)', text: typeof W.why_you === 'string' && W.why_you ? W.why_you : NO_REASON }, blocks: { label: 'מה זה חוסם', text: bl },
     options, url, other: { text: 'תשובה אחרת', url }, detailsLink: { text: 'פרטים', url },
-    prev: idx > 0 ? refOf(qs[idx - 1], idx - 1) : null, next: idx < qs.length - 1 ? refOf(qs[idx + 1], idx + 1) : null, prevText: 'הקודם', nextText: 'הבא', closeText: 'סגור',
+    prev: at0 > 0 ? refOf(qs[places[at0 - 1]], places[at0 - 1]) : null, next: at0 < places.length - 1 ? refOf(qs[places[at0 + 1]], places[at0 + 1]) : null, prevText: 'הקודם', nextText: 'הבא', closeText: 'סגור',
     notice: url ? 'התשובה ניתנת רק בכרטיס של הקונסולה: כל כפתור כאן פותח אותו' : 'התשובה ניתנת רק בכרטיס של הקונסולה: אין כרגע קישור לכרטיס הזה',
     hover: hov(now, at, kind, waits) }
 }
@@ -303,22 +340,59 @@ function foldBodies(b) {
   return { topics: [topicsSummary, tBody_], credit: [creditSummary, cBody] }
 }
 
+// 7. #3957: one row per project tag (board.py `areas`, the lists are config), at the end of the panel; a tap on a row opens its sub-project rows (or,
+// with none, its open issues) in place; a tap on a sub-project row opens its issues
+const PART_PILL = { working: ['בעבודה', 'run'], waits_for_you: ['מחכה לך', 'need'], blocked: ['חסומה', 'stuck'] }
+const dayOfTs = t => { const d = new Date(t * 1000); return `${d.getDate()}.${d.getMonth() + 1}` }
+// one row (project or sub-project): its counts in words; when open it also carries its open issues
+function areaRowOf(b, now, r, key, open, hint) {
+  const at = b.input_at && b.input_at.github
+  const line = `פתוחות ${r.open}, בעבודה ${r.working}, מחכות לך ${r.waits}, חסומות ${r.blocked}. הסתיימו: ${r.done_24h} ביממה, ${r.done_7d} בשבוע`
+  const h = hov(now, at, `${r.name}: ${line}`, hint)
+  return { key, name: r.name, line, tone: r.waits > 0 ? 'need' : 'mute', open, hover: h, items: [], more: '', goal: '', subs: [] }
+}
+function areaItems(b, now, o, r) {
+  const at = b.input_at && b.input_at.github
+  o.items = (r.items || []).map(x => { const p = PART_PILL[x.part]
+    return { icon: x.part === 'working' ? 'work' : 'play', text: nameOf(x.n, x.title), pill: p ? pill(p[0], p[1], o.hover) : null, url: issueUrl(b, x.n), hover: hov(now, at, nameOf(x.n, x.title, 60), p ? p[0] : 'פתוחה') } })
+  o.more = r.open > o.items.length ? `ועוד ${r.open - o.items.length}` : ''
+}
+function areasOf(b, now, openKey, openSub) {
+  const A = b.areas, at = b.input_at && b.input_at.github, title = 'מצב לפי פרויקט'
+  if (!A || !Array.isArray(A.rows)) return { title, rows: [], note: unk('אין נתוני פרויקטים'), hover: hov(now, at, 'אין ספירה שלמה של המשימות הפתוחות') }
+  const rows = A.rows.map(r => {
+    const subs = Array.isArray(r.subs) ? r.subs : []
+    const o = areaRowOf(b, now, r, r.key, r.key === openKey, subs.length ? 'לחיצה פותחת את תת-הפרויקטים' : 'לחיצה פותחת את רשימת המשימות')
+    if (!o.open) return o
+    if (subs.length) o.subs = subs.map(s => {
+      const x = areaRowOf(b, now, s, `${r.key}/${s.key}`, `${r.key}/${s.key}` === openSub, 'לחיצה פותחת את רשימת המשימות')
+      if (x.open) areaItems(b, now, x, s)
+      return x
+    })
+    else areaItems(b, now, o, r)
+    o.goal = Array.isArray(r.goal) ? `צעדי היעד: ${r.goal[0]} מתוך ${r.goal[1]}` : ''
+    return o
+  })
+  const note = A.partial ? seg(`ספירת השבוע חלקית: יש נתונים רק מ-${dayOfTs(A.since)}`, 'mute') : null
+  return { title, rows, note, hover: hov(now, at, 'כל משימה פתוחה נספרת בפרויקט אחד ובתת-פרויקט אחד, לפי התגיות שלה') }
+}
+
 const ageMin = (now, at) => Math.round((now - at) / 60)
 
 export function layout(board, now = Date.now() / 1000, ui = null) {
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
   const sections = FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
-  const base = { header: { title: 'המפעל' }, tiles: [], strip: null, needs: null, working: null, bar: null, health: null, list: null, dialog: null, folds: [], sections }
+  const base = { header: { title: 'המפעל' }, tiles: [], strip: null, needs: null, working: null, bar: null, budget: null, health: null, areas: null, list: null, dialog: null, folds: [], sections }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
   if (!b) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown' }, footer: { text: 'אין קובץ נתונים', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
     return { ...base, view: 'stale', headline: { text: 'נתוני הלוח ישנים', tone: 'unknown' },
       footer: { text: `${typeof b.at_local === 'string' ? `נתונים מ-${b.at_local}` : 'זמן הנתונים לא ידוע'}, בני ${ageMin(now, b.at)} דקות`, tone: 'need', icon: 'clock' } }
   }
-  const V = { tiles: tilesOf(b, now), strip: stripOf(b, now), needs: needsOf(b, now), working: workingOf(b, now), bar: barOf(b, now), health: healthOf(b, now) }
+  const V = { tiles: tilesOf(b, now), strip: stripOf(b, now), needs: needsOf(b, now), working: workingOf(b, now), bar: barOf(b, now), budget: budgetOf(b, now), health: healthOf(b, now), areas: areasOf(b, now, ui ? ui.area : null, ui ? ui.sub : null) }
   const bodies = foldBodies(b)
-  const first = (Array.isArray(b.owner_qs) ? b.owner_qs : []).slice(0, 1).map((q, i) => refOf(q, i))
+  const first = (Array.isArray(b.owner_qs) ? b.owner_qs : []).map((q, i) => (q.todo ? null : refOf(q, i))).filter(r => r != null).slice(0, 1)   // #3726: the first QUESTION (a step has no dialog)
   V.tiles = V.tiles.map(x => x.key === 'needs' && first.length ? { ...x, dialog: first[0] } : x)   // #3409: the Needs you tile opens the first question
   const folds = FOLDS.filter(([id]) => !hidden[id]).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
   const openTile = ui && typeof ui.tile === 'string' ? V.tiles.find(x => x.key === ui.tile && x.opens) : null

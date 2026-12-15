@@ -13,6 +13,7 @@ import watchdog as W
 import alerts; alerts.state_of = lambda n: "live"   # #844: alarms go through alerts.py; the orchestrator counts as live, the tests fake W.tell
 
 tmp = Path(tempfile.mkdtemp())
+OQ.CARD_CHECK = False      # #3737: these tests are about older behaviour; the card fields are tested in test_owner_card.py
 OQ.STATE = tmp / "owner_q.json"
 OQ.READ_SLEEP = lambda s: None   # #2127: the read-retry waits are real seconds otherwise (~70 s of this file)
 OQ.CACHE = tmp / "owner_q_comments.json"; OQ.CACHE_TTL = 0   # #912: old sections read fresh every time; the #912 section turns the 60 s cache on
@@ -760,10 +761,13 @@ class Net:
     def __init__(self): self.calls, self.rows = [], []
     def __call__(self, method, url, key, body=None):
         self.calls.append((method, url.split("test")[1], key, body)); return 200, ({"questions": self.rows} if method == "GET" else {"ok": True})
+# #3734 a made-up registry (never the live projects.toml): the main repo's question carries the registry's default project
+_reg = tmp / "projects977.toml"; _reg.write_text('default = "dflt-proj"\n[project.dflt-proj]\nrepo = "a/b"\nkind = "infra"\npaths = ["tools/"]\n', encoding="utf-8")
+os.environ["PROJECTS_TOML"] = str(_reg)
 net = Net(); CM.http = net
 assert CM.tick(now=1000, answers=False) is False
 pq = [c[3] for c in net.calls if c[1] == "/api/console/question"]
-assert sorted((p["repo"], p["project"], p["key"]) for p in pq) == sorted([(MAIN, "oren", mkey), (LEARN, "learn", "123456789abc")]), pq
+assert sorted((p["repo"], p["project"], p["key"]) for p in pq) == sorted([(MAIN, "dflt-proj", mkey), (LEARN, "learn", "123456789abc")]), pq   # #3734: a question of the main repo carries the registry project of its issue (the default project here), not the console name
 # an answer row of LEARN for an open LEARN question -> qwin.answer(..., repo=LEARN) once; a row of an unconfigured repo or a closed question -> nothing
 got = []; CM.QW.answer = lambda k, t, **kw: got.append((k, t, kw)) or {}
 net.rows = [{"repo": LEARN, "key": "123456789abc", "answer": "ירוק", "via": "chat-card"}, {"repo": "x/other", "key": mkey, "answer": "כן", "via": "console"},
@@ -779,7 +783,7 @@ class D1Open:
     def __init__(self, rows): self.rows, self.calls, self.get_code = {k: {"repo": k[0], "key": k[1], "answered_at": None} for k in rows}, [], 200
     def __call__(self, method, url, key, body=None):
         p = url.split("/api/console/")[1]; self.calls.append((p, key, body))
-        if p == "questions?state=open":
+        if p.startswith("questions?state=open"):
             return (self.get_code, {"questions": [dict(r) for r in self.rows.values() if r["answered_at"] is None]} if self.get_code == 200 else {})
         if p == "question-close":
             r = self.rows.get((body["repo"], body["key"])); ch = bool(r and r["answered_at"] is None)
@@ -1304,3 +1308,23 @@ assert OQ.is_protected_card(_mt) and not OQ.is_protected_card("QUESTION: other?"
 assert OQ.gate(3671, [_ar], [_mc, _ac]) == ["כן"], "#3671: gate() works with a merge card and an answered card"
 assert OQ.merge_state(3671, [_ar], [_mc, _ac]) in ("open", "closed", "none")
 print("ok owner_q #3671 gate with merge card")
+
+# #3768: a merge card the runner retired (ANSWERED `retired:`, never an owner answer) is no gate of an approver-approved head; it is never an approval
+_RH = "c" * 40; _RO = "d" * 40
+_rk = lambda c: "7" * 11 + str(c)
+def _rcard(k, pr, head, n=64): return {"body": OQ.body(k, f"remote-{n}", "merge-ok card", gates=[n]) + f"\nmerge-ok PR #{pr} head {head}", "reactionGroups": []}
+def _rret(k, why="retired: rerouted to the Opus approver (#3295)"): return {"body": f"ANSWERED owner-q:{k} {why}\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
+_MO.carry_map = lambda: {}
+_cur, _oth, _old = _rcard(_rk(1), 9, _RH), _rcard(_rk(2), 8, _RH), _rcard(_rk(3), 9, _RO)
+AP = dict(approver_ok=True, pr=9, head=_RH)
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1))], **AP) == "none", "#3768 case 1: card of the current head retired as rerouted + approver APPROVE: not closed"
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1), _MO.CLOSED_BY_RUNNER)], **AP) == "none", "#3768: also a card closed by the runner (head moved)"
+assert OQ.merge_state(64, [], [_oth, _rret(_rk(2)), _old, _rret(_rk(3))], **AP) == "none", "#3768 case 2: retired cards of another PR / an older head of the same issue hold nothing"
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1))]) == "closed", "#3768: no approver approval: a retired card alone is not an approval (unchanged)"
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1))], approver_ok=True) == "closed", "#3768: no pr/head: nothing is ignored"
+assert OQ.merge_state(64, [{"body": OQ.answer_body(_rk(1), "לא")}], [_cur, _rret(_rk(1))], **AP) == "closed", "#3768: an owner 'no' on a retired card still closes the gate"
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1)), _rcard(_rk(4), 9, _RH)], **AP) == "closed", "#3768: an OPEN card of the current head still closes it"
+assert OQ.merge_state(64, [], [_cur, _rret(_rk(1)), {"body": gb, "reactionGroups": []}], **AP) == "closed", "#3768: another open owner question gating the issue still closes it"
+assert OQ.merge_state(64, [{"body": OQ.answer_body(_rk(4), "מאשר מיזוג")}], [_cur, _rret(_rk(1)), _rcard(_rk(4), 9, _RH)], **AP) == "open", "#3768: an owner answer to another card still opens it"
+_MO.carry_map = _carry
+print("ok owner_q #3768 retired merge card is no gate of an approved head")

@@ -88,7 +88,11 @@
         "window": "word",
         "question": "text",
         "why": "text",
-        "keep": "word"
+        "keep": "word",
+        "title": "text",
+        "reco": "text",
+        "yes": "text",
+        "no": "text"
       }
     },
     "task_orchestrator": {

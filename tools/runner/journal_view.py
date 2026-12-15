@@ -7,7 +7,7 @@ So the cloud side adds no table and no read of its own; the page reads ONE row, 
 the open page reads that one row every 30 s while the tab is open).
 
 WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in backwards):
-  events    the last 48 h (#3445) of the ONE journal (factory_journal.read, #2757-#2759), every kept event (incident_* and every warn / error / critical one, newest MAX_INCIDENT_EVENTS) plus the newest MAX_EVENTS routine (info) ones, cut to fit (routine first, #3004); store.routine_from = where the routine events start; a cut detail ends with an ellipsis; the page filters them (time, source, severity,
+  events    the last 48 h (#3445) of the ONE journal (factory_journal.read, #2757-#2759), every kept event (incident_* and every warn / error / critical one, newest MAX_INCIDENT_EVENTS) plus the newest MAX_EVENTS routine (info) ones, cut to fit (routine first, #3004); store.routine_from = where the routine events start; #3724 repeated incident events of one incident are folded to the newest with its repeat count, and the newest MIN_PER_SOURCE events of every source (and the newest routine one) are cut last; a cut detail ends with an ellipsis; the page filters them (time, source, severity,
             worker, task, event). Fields are short: t time, s source, v severity, e event, w worker, k task, c correlation id, d detail line.
   store     ok | stale (the newest event is over 24 h old) | unknown (nothing was ever recorded: an empty store is NOT 'all quiet')
   workers / lanes / incidents_open   journal_events.workers_view / lanes_view / incidents_view (requested, cap and actual stay three values)
@@ -28,6 +28,8 @@ import factory_journal as J
 import pc_down as PD
 import journal_events as JE
 import journal_items as JI
+import run_facts as RF      # #4086
+import console_mirror as CM
 
 PROJECT = "journal"
 PUSH_EVERY_S = 600            # pushed when it changed, and at least this often (the page calls data older than 30 min 'old')
@@ -35,10 +37,11 @@ MIN_GAP_S = 300               # a CHANGE is pushed at most this often: at most 1
 WINDOW_S = 86400              # the forecast horizon, and "stale" = the newest event is older than this
 EVENTS_S = 172800             # #3445 the events pushed: the last 48 h (Roy reads them through the factory API; the console tab filters its list to 1 h / 6 h / 24 h)
 KEPT_SEV = ("warn", "error", "critical")      # #3445 events of these severities (failures, refusals) are kept for the whole window (the newest MAX_WARN_EVENTS) next to the incident events; info events are cut first
-MAX_BYTES = 24000             # the console API accepts this much for project `journal` (CON_JOURNAL_MAX in console_part.js)
+MAX_BYTES = 26000             # the console API accepts this much for project `journal` (CON_JOURNAL_MAX in console_part.js); #3734: 2 KB more for the project on every event
 ARRAYS_ROOM = 4000            # #3402 the sample arrays stay whole when this much room is left for the events beside them
 MAX_EVENTS, MAX_INCIDENT_EVENTS, MAX_FORECAST = 120, 80, 12      # routine / incident events (#3004: incidents are kept first)
 MAX_PC_OFF = 20               # #3564 the console API refuses more PC-off gaps than this (arr(o.pc_off,20) in console_part.js): only the newest are sent
+MIN_PER_SOURCE = 5            # #3724 the cut keeps at least the newest this many events of EVERY source that has events in the window (one constant)
 MAX_WARN_EVENTS, MAX_PUSHED = 40, 200      # #3445 the newest warn+ events that are not incidents (failures); the console takes at most 200 events
 FORECAST_STALE_S = 1800
 SHOWN = ("running", "ready", "waiting", "blocked", "needs_you")      # the states of the scheduler's list that belong in a forecast
@@ -58,14 +61,26 @@ def _cut(t, n):
     return "".join(out)
 def _num(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
-def _event(e):
+def _project_fn(runs):
+    """#3734 -> f(task) = the project name of a task (the game project for a core / game labelled issue, else the registry's default); an event with no task, or a task the GitHub cache does not know,
+    is the default project's. '' when there is no registry. Local files only (console_mirror.task_projects, the board's reader), never a GitHub call."""
+    dflt, tm = CM.task_projects(runs)
+    return lambda k: tm.get(k, dflt) if isinstance(k, int) and not isinstance(k, bool) else dflt
+
+def _event(e, proj=None):
     d = e.get("detail") or {}
     # #2910 the console wants TEXT for s, e, c, w (the journal also accepts a bare number as a short id: sent as a number, the push got HTTP 400) and a whole number 0..1e12 or text for k
     o = {"t": e["ts"], "s": _cut(e.get("source", ""), 64), "v": e.get("severity", ""), "e": _cut(e.get("event", ""), 64), "c": _cut(e.get("correlation_id", ""), 64) or "-"}
     if e.get("worker") is not None: o["w"] = _cut(e["worker"], 64)
+    pj = proj(e.get("task")) if proj else ""
+    if pj: o["p"] = _cut(pj, 60)      # #3734 every event carries its project (none when there is no registry)
     k = e.get("task")
     if k is not None: o["k"] = k if isinstance(k, int) and not isinstance(k, bool) and 0 <= k <= 10**12 else _cut(k, 64)
-    if d:
+    if e.get("event") == "run_usage":      # #4086 the four facts of a run in the console's one short line: harness, model, effort, usage (unknown = the word unknown)
+        u = RF.usage_fields(d)
+        t = _scrub(f"harness={_cut(d.get('harness') or 'unknown', 12)} model={_cut(d.get('model') or 'unknown', RF.MODEL_MAX)} effort={_cut(d.get('effort') or 'unknown', 12)} in={u['input']} out={u['output']} cache={u['cache_read']}")
+        o["d"] = t if _units(t) <= 100 else _cut(t, 99) + "\u2026"
+    elif d:
         items = sorted(d.items(), key=lambda kv: kv[0] != "reason")         # #3004 the reason first, so a cut takes the end of the line, not the reason
         t = _scrub(" ".join(f"{k}={v}" for k, v in items))
         if _is_incident(e) and "reason" in d and _units(t) > 100:           # #3082 the reason keeps its room: the other keys (kind, rule: the event name says the same) go first
@@ -78,6 +93,27 @@ def _is_incident(e): return str(e.get("event", "")).startswith("incident_")
 def _is_warn(e):
     """#3445 a warn / error / critical event that is not an incident (a failure, a refusal): kept apart from the routine info events."""
     return not _is_incident(e) and e.get("severity") in KEPT_SEV
+
+def _fold_incidents(evs):
+    """#3724 the `incident_repeated` events of one incident (correlation id) are folded to the NEWEST one, with the repeat count (the larger of the biggest `repeats` recorded and how many of them there are).
+    The other incident events (open, owner, action, resolved) and every other event pass unchanged (#3004 all of them stay)."""
+    last, n, out = {}, {}, []
+    for e in evs:
+        cid = e.get("correlation_id")
+        if e.get("event") == "incident_repeated" and cid:
+            r = (e.get("detail") or {}).get("repeats")
+            n[cid] = max(n.get(cid, 0) + 1, r if isinstance(r, int) and not isinstance(r, bool) else 0)
+            if cid not in last or e["ts"] >= last[cid]["ts"]: last[cid] = e
+        else: out.append(e)
+    for cid, e in last.items():
+        e = dict(e); e["detail"] = {**(e.get("detail") or {}), "repeats": n[cid]}; out.append(e)
+    return sorted(out, key=lambda e: e["ts"])
+
+def _newest_per_source(evs, n, key="source"):
+    """#3724 the newest n events of each source (a list of the events)."""
+    by = {}
+    for e in evs: by.setdefault(e.get(key, ""), []).append(e)
+    return [e for g in by.values() for e in g[-n:]]
 
 def _next_hour(now, hour):
     """epoch of the next local `hour`:00 after now (within 24 h)."""
@@ -101,7 +137,7 @@ def _windows(now, w):
     if w.get("frozen") is True: out.append({"what": "frozen", "state": "ok"})
     return out
 
-def _forecast(now, model, model_at, windows):
+def _forecast(now, model, model_at, windows, proj=None):
     f = {"state": "unknown", "source": SOURCE, "updated_at": None, "items": [], "windows": _windows(now, windows or {})}
     if not isinstance(model, dict) or _num(model_at) is None: return f
     f["updated_at"] = int(model_at)
@@ -115,6 +151,7 @@ def _forecast(now, model, model_at, windows):
         if isinstance(v, (list, tuple)) and len(v) == 2 and all(_num(x) is not None for x in v):
             it["eta"] = {"lo": int(v[0]), "hi": int(v[1])}; it["in24"] = v[0] <= now + WINDOW_S
         else: it["why"] = _cut(v if isinstance(v, str) and v else "no estimate", 60)       # never an empty reason (the console refuses it)
+        if proj and proj(r["n"]): it["j"] = _cut(proj(r["n"]), 60)      # #3734
         f["items"].append(it)
     f["more"] = max(0, len(rows) - MAX_FORECAST)
     return f
@@ -142,19 +179,22 @@ def build(runs, now, model, model_at, windows):
     else:
         age = max(0, int(now - newest))
         st = {"state": "stale" if age > WINDOW_S else "ok", "newest_age_s": age}
-    allev = sorted(J.read(since=now - EVENTS_S, runs=runs), key=lambda e: e["ts"])
+    proj = _project_fn(runs)
+    allev = _fold_incidents(J.read(since=now - EVENTS_S, runs=runs))              # #3724 the repeated events of one incident become ONE (the newest, with its repeat count) before the cut
     inc = [e for e in allev if _is_incident(e)][-MAX_INCIDENT_EVENTS:]          # #3004 every incident of the last 48 h first
     wrn = [e for e in allev if _is_warn(e)][-MAX_WARN_EVENTS:]                   # #3445 then the warn or worse events (failures), then the routine info events fill the rest
     rou = [e for e in allev if not _is_incident(e) and not _is_warn(e)][-MAX_EVENTS:]
-    evs = sorted(inc + wrn + rou, key=lambda e: e["ts"])
+    keep = {id(e): e for e in inc + wrn + rou + _newest_per_source(allev, MIN_PER_SOURCE)}      # #3724 every source keeps its newest events, whatever the others fill
+    evs = sorted(keep.values(), key=lambda e: e["ts"])
     st["n"] = len(evs)
-    st["routine_from"] = int(rou[0]["ts"]) if rou else None   # #2910 a WHOLE number: the journal stamps float seconds, the console refuses a fraction (rule top); routine events are shown from this time on (None: none)
+    kept_rou = [e for e in evs if not _is_incident(e) and not _is_warn(e)]      # #3724 the routine events really in the push (the per-source floor can add older ones than rou[0])
+    st["routine_from"] = int(kept_rou[0]["ts"]) if kept_rou else None   # #2910 a WHOLE number: the journal stamps float seconds, the console refuses a fraction (rule top); routine events are shown from this time on (None: none)
     w = JE.workers_view(runs, now)
     lv = JE.lanes_view(runs, now)
     lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
-    return {"v": 1, "at": int(now), "store": st, "events": [_event(e) for e in evs],
+    return {"v": 1, "at": int(now), "store": st, "events": [_event(e, proj) for e in evs],
             "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
-            "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows),
+            "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows, proj),
             "items": JI.lookup(runs, now),
             "pc_off": [{"from": int(a), "to": int(b), "label": "PC off"} for a, b in [g for g in PD.load(runs) if g[1] >= now - 7 * 86400][-MAX_PC_OFF:]],      # #3564 a PC-off gap is shown as PC off, not as empty samples
             "day": JE.buckets(runs, now, 86400, 900), "week": JE.buckets(runs, now, 7 * 86400, 3600)}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
@@ -163,23 +203,25 @@ def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
 def payload(repo, state):
     """-> {"project", "repo", "state"}, cut to MAX_BYTES: the oldest ROUTINE events go first (down to 10), then the last forecast rows (down to 3), then the rest of the routine events,
-    then the oldest warn+ events (failures, #3445), then the oldest incident events, then the rest of the forecast (#3004: incident events outlast routine ones), the 7 d and 24 h sample arrays (#3402) are never cut, they are left out only when the limit is under 4 KB above them. store.routine_from follows the cut."""
+    then the oldest warn+ events (failures, #3445), then the oldest incident events, then the rest of the forecast (#3004: incident events outlast routine ones), the 7 d and 24 h sample arrays (#3402) are never cut, they are left out only when the limit is under 4 KB above them. store.routine_from follows the cut. #3724 the newest MIN_PER_SOURCE events of every source are cut last, so every source stays in the push."""
     s = dict(state); s["events"] = list(s["events"]); fc = dict(s["forecast"]); fc["items"] = list(fc["items"]); s["forecast"] = fc
     s["store"] = dict(s["store"]); s["items"] = dict(s["items"]); s["items"]["list"] = list(s["items"]["list"])
     if _size({"day": s.get("day"), "week": s.get("week")}) + ARRAYS_ROOM > MAX_BYTES: s["day"] = s["week"] = []      # #3402 only a limit far below the real one (24 KB) drops them
     def tier(e): return 2 if e["e"].startswith("incident_") else 1 if e["v"] in KEPT_SEV else 0      # #3445 routine info, then warn+ (failures), then incidents
-    def drop_oldest(t):
+    protect = {id(e) for e in _newest_per_source(s["events"], MIN_PER_SOURCE, "s")}       # #3724 the newest events of every source are cut last
+    newest_rou = next((e for e in reversed(s["events"]) if tier(e) == 0), None)      # #3724 the newest routine event is never cut: routine_from stays set while routine events exist
+    def drop_oldest(t, hard=False):
         for i, e in enumerate(s["events"]):
-            if tier(e) == t: s["events"].pop(i); return True
+            if tier(e) == t and e is not newest_rou and (hard or id(e) not in protect): s["events"].pop(i); return True
         return False
-    def drop_routine(): return drop_oldest(0)
+    def drop_any(): return any(drop_oldest(t) for t in (0, 1, 2)) or any(drop_oldest(t, True) for t in (0, 1, 2))      # unprotected routine, failure, incident; then the protected ones in the same order
     def routine_n(): return sum(1 for e in s["events"] if tier(e) == 0)
-    while len(s["events"]) > MAX_PUSHED and (drop_oldest(0) or drop_oldest(1) or drop_oldest(2)): pass
+    while len(s["events"]) > MAX_PUSHED and drop_any(): pass
     while _size(s) > MAX_BYTES and s["items"]["list"]: s["items"]["list"].pop()          # #2782 cached item info goes first: the events are the journal
     while _size(s) > MAX_BYTES and (routine_n() > 10 or len(fc["items"]) > 3 or s["events"]):
-        if routine_n() > 10: drop_routine()
-        elif len(fc["items"]) > 3: fc["items"].pop(); fc["more"] = fc.get("more", 0) + 1
-        elif not (drop_oldest(0) or drop_oldest(1) or drop_oldest(2)): break      # routine first, then the oldest failure, the incidents last
+        if routine_n() > 10 and drop_oldest(0): continue                                  # an unprotected routine event (none left: on to the forecast rows)
+        if len(fc["items"]) > 3: fc["items"].pop(); fc["more"] = fc.get("more", 0) + 1; continue
+        if not drop_any(): break      # routine first, then the oldest failure, the incidents last; the newest events of each source (#3724) only when nothing else is left
     r = [e["t"] for e in s["events"] if tier(e) == 0]
     if "routine_from" in s["store"]: s["store"]["routine_from"] = int(min(r)) if r else None
     while _size(s) > MAX_BYTES and (fc["items"] or fc["windows"]): (fc["items"] or fc["windows"]).pop()      # last resort: the push must never be refused for size (HTTP 413 every tick)

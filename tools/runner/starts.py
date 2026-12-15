@@ -13,6 +13,7 @@ import localcfg   # #1837: config.toml + the owner's config.local.toml
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # same as runner.py / remote.py
 DEFAULT_LIMIT = 6      # #3674: cap 6 agent runs per task (was 10)
+GATE = ("approver-", "test-")      # #4032: the merge gate of a reviewed PR (approver, tester) is not the task's work: logged, never counted against the cap
 
 def limit():
     """The cap of agent runs per task: config model_start_limit (6), tightened by the governor when over pace (#3674: governor.json run_cap, <= 3 h old)."""
@@ -82,10 +83,11 @@ def take(n, what, head="", runs=None, lim=None, now=None):
             d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": "rereview-free", "head": (head or "")[:12]})
             d["log"] = d["log"][-50:]
             _write(k, d, runs); return
-    if c < lim:                                                  # #3674: the token ceiling holds like the cap (3x the median task of the last 7 days)
+    free = what.startswith(GATE)                                 # #4032: a gate start takes no start; the token ceiling and a park still hold
+    if c < lim or free:                                          # #3674: the token ceiling holds like the cap (3x the median task of the last 7 days)
         try: import run_cap; over = run_cap.token_block(k, d, runs)
         except Exception: over = ""
-    if c >= lim or over or d.get("parked") or d.get("stage") == "parked-final":     # a park flag (#3674: also a stall park below the cap) refuses every path
+    if (c >= lim and not free) or over or d.get("parked") or d.get("stage") == "parked-final":     # a park flag (#3674: also a stall park below the cap) refuses every path
         first = not d.get("parked")
         void = bool(d.get("rereview_grant")) and not what.startswith("review")   # #3699: a non-review start refused here voids the grant, so refused() holds the parked task again
         if first:
@@ -97,9 +99,9 @@ def take(n, what, head="", runs=None, lim=None, now=None):
             try: ON_LIMIT(k, c, what)
             except Exception: pass
         raise LimitHit(f"#{k}: {over or f'{c} model starts (limit {lim})'}; {what} not started, the issue is parked")
-    d["count"] = c + 1
+    if not free: d["count"] = c + 1
     if what.startswith("review"): d["rereview_grant"] = ""       # #3699: every review start uses the grant (the normal under-cap path too), never a leftover
-    d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": (head or "")[:12]})
+    d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": (head or "")[:12], **({"free": True} if free else {})})
     d["log"] = d["log"][-50:]
     _write(k, d, runs)
 
@@ -148,8 +150,9 @@ def end_run(n, runs=None):
     if k is not None and not hit(k, runs): reset(k, runs)
 
 def reset(n, runs=None):
-    """After a look by hand: the count starts at 0 again (the labels blocked/manual are removed by hand)."""
-    _file(n, runs).unlink(missing_ok=True)
+    """After a look by hand: the count starts at 0 again (the labels blocked/manual are removed by hand).
+    #3831: the token ceiling counts only runs after this moment (tok_since = now), so a rolling issue's old runs do not add up."""
+    _write(n, {"tok_since": int(time.time())}, runs)
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "reset":

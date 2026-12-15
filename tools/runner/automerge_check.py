@@ -64,7 +64,7 @@ def tick(gh, alarm, path, now=None, where="pc", log=print, gap_min=30):
     runs = read("run", "list", "--workflow", WORKFLOW, "--limit", "10", "--json", "createdAt,conclusion,status,event")
     prs = pr_list.read(gh, mergegap.FIELDS)                                      # #3274: retried on the small form when refused; unreadable = None
     merged = read("pr", "list", "--state", "merged", "--limit", "10", "--json", "number,mergedAt,mergedBy")
-    il = read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
+    il = read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
     if runs is None or prs is None or merged is None: return None             # unreadable: nothing changes (checked is not set: retried next tick)
     labels = {i["number"]: {l["name"] for l in i.get("labels") or []} for i in il or []}
     found = problems(where, runs, prs, labels, now)

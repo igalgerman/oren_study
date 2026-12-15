@@ -147,6 +147,9 @@ task = calls[0][1]
 assert "claude/x-221" in task and "merge" in task and "RESULT: DONE" in task and "#221" in task and "never force-push" in task.lower(), task
 assert "C:/" not in task and "worktree" not in task.lower(), task          # a cloud session has no PC paths
 assert not W.resolve_start({"n": 5, "pr": 1, "round": 1, "branch": "lane/5"}, launch=lambda *a, **k: {"ok": False, "error": "403"})
+# #3808: a launch that fails hands its reason back (conflicts.tick writes the one line, tested below)
+_a = {"n": 7, "pr": 3, "round": 1, "branch": "lane/7"}
+assert not W.resolve_start(_a, launch=lambda *a, **k: {"ok": False, "error": "LIMIT: 5 starts per hour"}) and _a["why"] == "LIMIT: 5 starts per hour", _a
 assert not hasattr(W, "resolve_cmd")                                       # no local `runner.py --resolve-pr` window any more
 assert W.FINISHED_RE.match("resolve-221")          # the short-lived launch terminal is removed like the others
 print("ok watchdog cloud resolve")
@@ -244,3 +247,55 @@ finally:
     _repos.GAME, R.CFG, _remote.os.path.isdir = _g0, _cfg0, _isdir; _remote.CFG = _cfg0
 assert "game=" in inspect.getsource(W.conflicts_tick) and "in_repo" in inspect.getsource(W.conflicts_tick)
 print("ok #1376 watchdog resolve in the GAME checkout")
+
+# #3808: a dirty PR that gets no resolve run says why, once per change of reason
+sk = {}
+C.decide([pr(7, "claude/github-issue-7-x", body="Fixes #7", comments=["VERDICT: FIX too big"])], set(), set(), {}, now=1000, skips=sk)
+assert "no review PASS" in sk["7"] and "FIX" in sk["7"], sk
+sk = {}
+C.decide([pr(8, "lane/8", comments=["VERDICT: PASS"])], set(), {8}, {"8": {"n": 8, "rounds": 1, "head": "a1", "told": False, "at": 1000}}, now=1500, skips=sk)
+assert "less than" in sk["8"], sk
+sk = {}; C.decide([pr(9, "claude/x", body="none", auto=True)], set(), set(), {}, now=1, skips=sk); assert "no issue number" in sk["9"], sk
+sk = {}; acts = C.decide([pr(10, "lane/10", comments=["VERDICT: PASS"])], set(), {10}, {}, now=1, skips=sk); assert acts and not sk   # started: no skip line
+_d = Path(tempfile.mkdtemp()); notes = []
+_prs = [pr(7, "claude/github-issue-7-x", body="Fixes #7", comments=["VERDICT: FIX too big"])]
+for _ in range(2): C.tick(set(), lambda ns: set(), lambda *a: "", lambda a: True, lambda t: None, _d / "conflicts.json", now=1000, read_prs=lambda: _prs, note=notes.append)
+assert len(notes) == 1 and "PR 7" in notes[0] and "no resolve run" in notes[0], notes          # one line, not one per tick
+assert json.loads((_d / "conflict_skips.json").read_text())["7"]
+print("ok #3808 skipped dirty PR names its reason")
+
+# #3808 (reopen): a pre-check is no review: it neither hides an earlier PASS nor counts as one
+PRE = "TEST: T1\nVERDICT: FIX pre-check (no review was started): the PR conflicts with main: merge origin/main"
+assert [a["do"] for a in C.decide([pr(60, "lane/60", comments=["VERDICT: PASS-NOTES x", PRE])], set(), set(), {})] == ["start"]
+assert C.decide([pr(60, "lane/60", comments=[PRE])], set(), set(), {}) == []
+assert C.decide([pr(60, "lane/60", comments=["VERDICT: PASS", "VERDICT: FIX a real finding", PRE])], set(), set(), {}) == []
+print("ok #3808 pre-check is no verdict")
+
+# #3808 (reopen): a refused resolve run (run cap) is named with the reason: one line and one message, not one per tick
+_d = Path(tempfile.mkdtemp()); notes, said, tried = [], [], []
+def refuse(a): tried.append(a["pr"]); a["why"] = "LIMIT: #70: 6 model starts (limit 6)"; return False
+def run(prs): C.tick(set(), lambda ns: set(), lambda *a: (0, ""), refuse, said.append, _d / "conflicts.json", now=1000, read_prs=lambda: prs, note=notes.append)
+_dirty = [pr(70, "lane/70", auto=True)]
+run(_dirty); run(_dirty)
+run([pr(70, "lane/70", "UNKNOWN", auto=True)]); run(_dirty)          # GitHub recomputes after every main merge: still the same refusal
+assert tried == [70, 70, 70], tried                                  # still tried: it starts by itself once the cap is released
+assert len(notes) == 1 and "PR 70" in notes[0] and "6 model starts (limit 6)" in notes[0], notes
+assert len(said) == 1 and "#70" in said[0] and "6 model starts (limit 6)" in said[0], said
+assert json.loads((_d / "conflicts.json").read_text()) == {}         # a refused start is no round
+print("ok #3808 refused resolve run named once")
+
+# the watchdog hands the launch error to that line and writes no line of its own per tick
+_logged, _told = [], []
+_old = (W.log, W.tell, W._pl_read, _remote.launch, W.R.RUNS)
+W.log = lambda m, *a, **k: _logged.append(str(m)); W.tell = lambda t, *a, **k: _told.append(t)
+W.R.RUNS = Path(tempfile.mkdtemp())
+_remote.launch = lambda *a, **k: {"ok": False, "error": "LIMIT: #71: 6 model starts (limit 6)"}
+W._pl_read = lambda f: (0, json.dumps([{**pr(71, "lane/71", auto=True), "files": []}]))
+_g0 = _repos.GAME; _repos.GAME = ""
+try:
+    W.conflicts_tick([]); W.conflicts_tick([])
+finally:
+    W.log, W.tell, W._pl_read, _remote.launch, W.R.RUNS = _old; _repos.GAME = _g0
+assert len(_logged) == 1 and "PR 71" in _logged[0] and "LIMIT: #71" in _logged[0], _logged
+assert len(_told) == 1, _told
+print("ok #3808 watchdog: one refusal line")

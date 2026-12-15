@@ -8,6 +8,7 @@ from pathlib import Path
 
 UNDER_S = 600                     # N < M with ready work this long = warn
 
+STALE_WAIT_S = 600                # #2977: a run waiting for a fix lane waits this long for an unread lane count, then goes (a broken read never holds a fix for ever)
 FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
 
 def pr_heads(prs):
@@ -166,7 +167,7 @@ def state_line(nums, allowed, extra=0, ready=None):
     """#3643: `ready` = the startable count (ready_nums with a ready_hold split), the same number the lane line and the lanes alarm use; None = not shown."""
     return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
 
-def factor(gv, n_ready, poller_ok, paused=""):
+def factor(gv, n_ready, poller_ok, paused="", blocker=""):
     """Pure: the plain limiting factor. Order: poller down, no ready work, cloud starts paused (#3334: the E kind of the scoreboard), CI gate, day limit, governor."""
     if not poller_ok: return "poller down"
     if not n_ready: return "no ready work"
@@ -175,7 +176,7 @@ def factor(gv, n_ready, poller_ok, paused=""):
     if cg.get("reason") and "CI gate" in str((gv or {}).get("why")): return "CI gate: " + str(cg["reason"])      # only when the gate really lowered the lanes (ci_gate.apply writes it on every pass)
     a = (gv or {}).get("auto") or {}
     if isinstance(a, dict) and a.get("room", 1) is not None and a.get("room", 1) <= 0: return "day limit used"
-    return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120]
+    return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120] + (f"; runner pass: {blocker}" if blocker else "")      # #4098: the under-use alarm names the pass's own blocker
 
 def check(st, n, m, n_ready, why, now, extra=0):
     """Pure: -> (event or None, state). event = {"kind": under|over|clear, "text"}. under: N<M with ready work for UNDER_S; over: N>M at once."""
@@ -268,7 +269,9 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         import budget_zero as _bz; ex = max(ex, _bz.extra_running(len(nums), _bz.held(gv, now)))      # #3501: a budget 0 lets the runs already going finish: no over-cap warning
         try: pz = paused() if paused else ""
         except Exception: pz = ""
-        why = factor(gv, rd, True, pz)
+        try: import reason as _rs; bl = _rs.alarm_why(runs, "") if len(nums) < m and rd else ""      # #4098: the saved reason of the last pass that started nothing
+        except Exception: bl = ""
+        why = factor(gv, rd, True, pz, bl)
         loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"})
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)
@@ -284,21 +287,25 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
     try: sp.write_text(json.dumps(S), encoding="utf-8")
     except OSError: pass
 
-def fix_room(runs, n, now, labels, gv, express_label=("express", "P0")):
+def fix_room(runs, n, now, labels, gv, express_label=("express", "P0"), own=True, stale_ok=True):
     """#2668: may `runner.py --cloud-fix` start a fix round for issue n? -> (ok, why). Reads the one working count (working.json). A P0 / express issue and an
-    issue that already holds a lane always go; a stale or unknown count never blocks; otherwise working must be below allowed (stop = 0), else it says plainly it waits."""
+    issue that already holds a lane always go (`own`); a stale or unknown count never blocks (`stale_ok`); otherwise working must be below allowed (stop = 0), else it says plainly it waits.
+    #2977: a run past review PASS asks with own=False (its old entry in a lagging count is no lane held: it is not counted against itself, and does not let it through)
+    and, for the first STALE_WAIT_S, stale_ok=False (an unread count is not a free lane: two runs took the one lane on a stale file, 12-13 Dec)."""
     if set(labels or []) & set(express_label): return True, ""
     r = read_working(runs, now)
-    if not r or n in r.get("labels", []): return True, ""
+    if not r: return (True, "") if stale_ok else (False, f"the lane count was not read; the fix round for #{n} waits for it (P0 / express go at once)")
+    if own and n in r.get("labels", []): return True, ""
+    held = r["n"] - (not own and n in r.get("labels", []))
     gv = gv or {}; m = allowed_of(gv)
-    if r["n"] == 0 and m == 0:        # #3037 floor (#1516): nothing works, nothing allowed: one hand fix round goes, unless a safety stop or the pace brake holds
+    if held == 0 and m == 0:        # #3037 floor (#1516): nothing works, nothing allowed: one hand fix round goes, unless a safety stop or the pace brake holds
         if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 / express go at once)"
         bu = float((gv.get("pace") or {}).get("brake_until") or 0) if gv.get("pace_brake") else 0
         if bu > now:
             import datetime
             return False, f"pace brake: the fix round for #{n} waits until {datetime.datetime.fromtimestamp(bu).strftime('%H:%M')} (P0 / express go at once)"
         return True, ""
-    if r["n"] >= m: return False, f"over the cap: working {r['n']}, allowed {m}; the fix round for #{n} waits until a lane is free (P0 / express go at once)"
+    if held >= m: return False, f"over the cap: working {held}, allowed {m}; the fix round for #{n} waits until a lane is free (P0 / express go at once)"
     return True, ""
 
 def claim(runs, n, now):
@@ -315,7 +322,7 @@ def wait_for_fix_lane(runs, n, labels, gv, clock, sleep, poll_s=60, max_wait_s=7
     log = log or (lambda m: None); t0 = clock(); said = False
     while True:
         if ended and ended(): return False
-        ok, why = fix_room(runs, n, clock(), labels, gv)
+        ok, why = fix_room(runs, n, clock(), labels, gv, own=False, stale_ok=clock() - t0 >= STALE_WAIT_S)
         if ok or clock() - t0 >= max_wait_s:
             if not ok: log(f"#{n}: no lane free after {int((clock() - t0) / 60)} min: the fix round goes anyway (#2977)")
             claim(runs, n, clock()); return True

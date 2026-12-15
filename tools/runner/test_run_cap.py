@@ -38,10 +38,11 @@ paths = {   # path name -> a callable that starts one agent run for issue n (the
 bad = []
 for i, (name, go) in enumerate(paths.items()):
     n = 100 + i
-    before = starts.count(n, RUNS)
+    before, logged = starts.count(n, RUNS), len(starts._read(n, RUNS).get("log", []))
     try: go(n)
     except Exception: pass
-    if starts.count(n, RUNS) != before + 1: bad.append(name)
+    gate = name in ("approver", "tester")      # #4032: a gate start goes through take() (logged) but is not counted
+    if starts.count(n, RUNS) != before + (0 if gate else 1) or len(starts._read(n, RUNS).get("log", [])) != logged + 1: bad.append(name)
 check(not bad, f"launch paths that do not count: {bad}")
 
 # the REAL production paths: the approver (runner._approver_ask) and the tester (runner.remote_tester) start through remote.start(name=...),
@@ -53,17 +54,17 @@ remote.start = lambda *a, **k: _ostart(*a, run=real_run, sleep=lambda s_: None, 
 import fakegh; fakegh.install()
 sys.argv.append("--dry-run")
 import repos; repos.GAME = ""
-import runner as R, tester
+import runner as R, tester; R.FACTORY_MAX = 100   # #3766
 R._approver_files = lambda pr, log=None: ([{"path": "tools/runner/starts.py", "status": "modified"}], {})
 R._approver_mark = lambda pr, sha, issues: RUNS / "appr-mark" / f"{pr}-{sha}"
-before = starts.count(310, RUNS)
+logged = len(starts._read(310, RUNS).get("log", []))
 try: R._approver_ask(777, "a" * 40, [310], {"labels": []})
 except Exception: pass
-check(starts.count(310, RUNS) == before + 1, f"the approver start (remote.start name=approver-<pr>) must count: {starts.count(310, RUNS) - before}")
-before = starts.count(311, RUNS)
+check(len(starts._read(310, RUNS).get("log", [])) == logged + 1 and starts.count(310, RUNS) == 0, "the approver start (remote.start name=approver-<pr>) goes through take() and takes no start (#4032)")
+logged = len(starts._read(311, RUNS).get("log", []))
 try: R.remote_tester(311, 778, "T2", remote.start, lambda: {}, lambda s_: None, time.time)
 except Exception: pass
-check(starts.count(311, RUNS) == before + 1, f"the tester start (remote.start name={tester.session_name(311)}) must count: {starts.count(311, RUNS) - before}")
+check(len(starts._read(311, RUNS).get("log", [])) == logged + 1 and starts.count(311, RUNS) == 0, f"the tester start (remote.start name={tester.session_name(311)}) goes through take() and takes no start (#4032)")
 remote.start = _ostart
 # a desk is no issue: it never counts
 before = starts.count(0, RUNS); remote.start("desk-orchestrator", "t", "/tmp", run=real_run, name="desk-orchestrator", sleep=lambda s_: None)
@@ -194,6 +195,58 @@ check("blocked" in F.labels.get(600, set()), "the watchdog adds the blocked labe
 run_cap.watchdog_tick([{"number": 600, "labels": ["blocked", "manual"], "updatedAt": ""}], **F.kw(), lim=6)
 run_cap.watchdog_tick([{"number": 600, "labels": ["ready-for-agent"], "updatedAt": ""}], **F.kw(), lim=6)
 check(starts.count(600, RUNS) == 0 and not starts.hit(600, RUNS), "label seen, then freed by the planner: released")
+# ---------- 3b. #3723: the planner frees the task BEFORE the watchdog's first tick: released, not blocked again (the loop speed does not matter)
+class Verified(World):
+    def __init__(s, lands=True): super().__init__(); s.lands = lands
+    def set_labels(s, n, add=(), remove=()):          # the real adapter reads the labels back and returns True only when blocked really is on the issue
+        if s.lands: super().set_labels(n, add, remove)
+        return "blocked" in s.labels.get(n, set())
+V = Verified()
+for _ in range(6): starts.take(610, "worker", runs=RUNS, lim=6)
+try: starts.take(610, "worker", runs=RUNS, lim=6)
+except starts.LimitHit: pass
+run_cap.on_cap(610, "6 model starts", **V.kw())
+check("blocked" in V.labels.get(610, set()), "#3723 setup: the label landed")
+# the planner runs first: it removes blocked + manual, and only then comes the watchdog's first tick
+V.set_labels(610, add=["ready-for-agent"], remove=["blocked", "manual"])
+got = run_cap.watchdog_tick([{"number": 610, "labels": ["ready-for-agent"], "updatedAt": ""}], **V.kw(), lim=6)
+check(610 not in got and "blocked" not in V.labels.get(610, set()), f"#3723: a task freed before the first watchdog tick must not be blocked again, got {got}")
+check(starts.count(610, RUNS) == 0 and not starts.hit(610, RUNS), "#3723: ...it is released (fresh counter)")
+# the label add really failed (the adapter says so): still repaired, never released (#3388)
+VF = Verified(lands=False)
+for _ in range(6): starts.take(611, "worker", runs=RUNS, lim=6)
+try: starts.take(611, "worker", runs=RUNS, lim=6)
+except starts.LimitHit: pass
+run_cap.on_cap(611, "6 model starts", **VF.kw())
+VF.lands = True
+got = run_cap.watchdog_tick([{"number": 611, "labels": ["in-progress"], "updatedAt": ""}], **VF.kw(), lim=6)
+check(611 in got and "blocked" in VF.labels.get(611, set()) and starts.hit(611, RUNS), f"#3723: a label add that failed is repaired, got {got}")
+
+# the REAL cap adapter `labels` (runner.cap_adapters) with a fake R.gh: True only when `blocked` is really on the issue, so on_cap records seen_blocked
+_gh0, _sl0 = R.gh, R.set_labels
+class FakeGh:
+    def __init__(s, lands): s.lands = lands; s.calls = []
+    def __call__(s, *a, **k):
+        s.calls.append(a)
+        return (0, "ready-for-agent,blocked,manual\n" if s.lands else "ready-for-agent\n") if a[:2] == ("issue", "view") else (0, "")
+R.set_labels = lambda *a, **k: None
+R.gh = FakeGh(True); lab = R.cap_adapters()["set_labels"]
+check(lab(620, add=["blocked"], remove=["in-progress"]) is True and R.gh.calls and R.gh.calls[-1][:3] == ("issue", "view", "620"), "#3723: real adapter returns True when the labels read back show blocked")
+R.gh = FakeGh(False)
+check(R.cap_adapters()["set_labels"](620, add=["blocked"]) is False, "#3723: real adapter returns False when blocked did not land")
+R.gh = lambda *a, **k: (1, "")
+check(R.cap_adapters()["set_labels"](620, add=["blocked"]) is False, "#3723: real adapter returns False when the read fails")
+R.gh = FakeGh(True)
+check(R.cap_adapters()["set_labels"](620, remove=["blocked"]) is None and not R.gh.calls, "#3723: a label change without blocked is not read back")
+# end to end through the real adapters: landed -> seen_blocked is recorded; not landed -> it is not (the watchdog repairs it)
+for n, lands in ((621, True), (622, False)):
+    starts.reset(n)
+    for _ in range(6): starts.take(n, "worker", runs=RUNS, lim=6)
+    R.gh = FakeGh(lands); R.tell_orchestrator = lambda t: None
+    ad = R.cap_adapters(); ad["comment"] = lambda k, t: None; ad["file_issue"] = lambda t, b: 9100; ad["start_planner"] = lambda *a: True
+    run_cap.on_cap(n, "6 model starts", **ad, runs=RUNS, now=NOW)
+    check(bool(starts._read(n, RUNS).get("seen_blocked")) == lands, f"#3723: real adapter, landed={lands}: seen_blocked recorded only when the label landed")
+R.gh, R.set_labels = _gh0, _sl0
 # the same through the runner's own limit_park (real adapters, a set_labels that fails)
 R.set_labels = lambda *a, **k: None
 R.gh = lambda *a, **k: (0, "")
@@ -378,6 +431,142 @@ check("ready-for-agent" in W3.labels.get(950, set()) and "blocked" not in W3.lab
 run_cap.NOW = time.time
 (RUNS / "stats.jsonl").unlink()
 
+# ---------- 9. #3754: the ceiling follows similar tasks: max(mult x p50, p95, mult x p50(all)) of the (effort, model, area) group
+def mk(n, tokens, effort="medium", model="sonnet", area="game", ts=NOW - 2 * 86400, later=None):
+    """events of one merged task: its first start (effort, model, area), one run line, the merge; `later` = a later escalated start"""
+    out = [{"ts": ts - 10, "issue": n, "event": "start", "effort": effort, "model": model, "area": area}]
+    if later: out.append({"ts": ts - 5, "issue": n, "event": "start", **later})
+    return out + [{"ts": ts, "issue": n, "event": "worker_done", "role": "worker", "input": tokens, "output": 0}, {"ts": ts + 1, "issue": n, "event": "merged", "area": area}]
+def many(first, k, step, **kw):
+    out = []
+    for i in range(k): out += mk(first + i, step * (i + 1), **kw)
+    return out
+HIGH_G = many(1000, 20, 1000, effort="high", model="opus")      # 1000..20000: p50 10500, p95 19000
+MED_G = many(2000, 20, 100)                                      # 100..2000:  p50 1050,  p95 1900
+EV9 = HIGH_G + MED_G
+KH, KM = ("high", "opus", "game"), ("medium", "sonnet", "game")
+# Acceptance 1: 20+ samples in the group -> max(mult x p50, p95) of that group; a high-effort task gets the higher ceiling
+lim_h, lab_h, k_h = run_cap.ceiling_info(EV9, NOW, 1.0, key=KH)
+check((lim_h, k_h) == (19000, 20) and lab_h == "high/opus/game", f"#3754: group with 20 tasks: max(1 x 10500, p95 19000) = 19000, got {(lim_h, lab_h, k_h)}")
+lim_m = run_cap.ceiling(EV9, NOW, 1.0, key=KM)
+check(lim_m == 1950, f"#3754: medium group: floor mult x p50(all) = 1950 beats its p95 1900, got {lim_m}")
+check(run_cap.ceiling(EV9, NOW, 2.0, key=KH) == 21000, "#3754: mult x p50 wins when it is above p95 (2 x 10500 = 21000)")
+check(lim_h > lim_m, "#3754: a high-effort task gets a higher ceiling than a medium one")
+# Acceptance 2: fewer than 20 -> (effort, model) -> (effort) -> all; fewer than 3 in all -> none
+G19 = many(3000, 19, 1000, effort="high", model="opus", area="runner")
+check(run_cap.ceiling_info(HIGH_G + G19, NOW, 1.0, key=("high", "opus", "runner"))[1:] == ("high/opus", 39), "#3754: 19 in the area group falls back to (effort, model)")
+EV_E2 = many(3100, 10, 1000, effort="high", model="opus") + many(3200, 25, 1000, effort="high", model="sonnet")
+check(run_cap.ceiling_info(EV_E2, NOW, 1.0, key=("high", "opus", "game"))[1:] == ("high", 35), f"#3754: (effort, model) too small falls back to (effort), got {run_cap.ceiling_info(EV_E2, NOW, 1.0, key=('high', 'opus', 'game'))}")
+EV_F = many(3300, 10, 1000, effort="high", model="opus") + many(3400, 12, 100)
+check(run_cap.ceiling_info(EV_F, NOW, 1.0, key=("high", "opus", "game"))[1:] == ("all", 22), "#3754: nothing big enough falls back to all tasks")
+check(run_cap.ceiling_info(EV_F, NOW, 1.0, key=("high", "opus", ""))[1:] == ("all", 22), "#3754: an unknown area skips the area level")
+check(run_cap.ceiling(many(3500, 2, 100), NOW, 3.0, key=KM) == 0, "#3754: fewer than 3 tasks in all: no ceiling")
+check(run_cap.ceiling(EV9, NOW, 0, key=KH) == 0, "#3754: mult 0 = off")
+# Acceptance 3: never below mult x p50(all); over pace x0.75 on the result
+EV_S = many(3600, 20, 10, effort="low", model="haiku") + many(3700, 10, 1000)
+lim_s = run_cap.ceiling(EV_S, NOW, 3.0, key=("low", "haiku", "game"))
+p50_all = run_cap.median([10 * (i + 1) for i in range(20)] + [1000 * (i + 1) for i in range(10)])
+check(lim_s == int(3 * p50_all) and lim_s > 3 * 105, f"#3754: a small group never gets less than mult x p50(all) = {int(3 * p50_all)}, got {lim_s}")
+check(run_cap.ceiling(EV9, NOW, 2.0, key=KH, scale=0.75) == int(21000 * 0.75), "#3754: over pace is x0.75 on the result")
+# the key of a task = its FIRST start (not a later escalated rung); effort without a label = medium
+EV_E = mk(3800, 500, effort="medium", model="sonnet", later={"effort": "high", "model": "opus"}) + [{"ts": 1, "issue": 3801, "event": "start"}]
+check(run_cap.task_key(EV_E, 3800) == ("medium", "sonnet", "game"), f"#3754: key = the first run, got {run_cap.task_key(EV_E, 3800)}")
+check(run_cap.task_key(EV_E, 3801) == ("medium", "sonnet", ""), "#3754: no effort label = medium, no area = unknown")
+# area: most files of the PR, the built index.html copies do not count; issue text: the files it names
+check(run_cap.area_of_paths(["oren2/talents.js", "oren2/arcade.js", "tools/x.py", "oren2/index.html"]) == "game", "#3754: area game")
+check(run_cap.area_of_paths(["tools/runner/a.py", "tools/runner/b.py", "oren2/x.js"]) == "runner", "#3754: area runner")
+check(run_cap.area_of_paths(["tools/file.py", "tools/runner/a.py", "tools/y.py"]) == "tools", "#3754: area tools (outside tools/runner/)")
+check(run_cap.area_of_paths(["docs/a.md", "CLAUDE.md"]) == "other" and run_cap.area_of_paths([]) == "", "#3754: area other / unknown")
+check(run_cap.area_of_text("Change `tools/runner/run_cap.py` and tools/runner/test_run_cap.py") == "runner" and run_cap.area_of_text("no files named") == "", "#3754: area from the files the issue names")
+check(R.pr_area(json.dumps({"files": [{"path": "oren2/a.js"}, {"path": "oren2/index.html"}]})) == {"area": "game"} and R.pr_area("garbage") == {}, "#3754: the merged event gets the area of the PR files")
+# Acceptance 4 + 5: through the real dispatcher check
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in EV9 + [{"ts": NOW - 60, "issue": 3900, "event": "start", "effort": "high", "model": "opus", "area": "game"},
+    {"ts": NOW - 50, "issue": 3900, "event": "worker_done", "role": "worker", "input": 40000, "output": 0}, {"ts": NOW - 60, "issue": 3901, "event": "start", "effort": "high", "model": "opus", "area": "game"}]), encoding="utf-8")
+run_cap.NOW = lambda: NOW
+starts._write(3900, {}, RUNS); starts._write(3901, {"count": 6}, RUNS)
+why = run_cap.refused(3900, [], RUNS, 6)
+check("high/opus/game" in why and "20 tasks" in why and "40000" in why and "31500" in why, f"#3754: refusal names the group, its sample count and the limit (3 x p50 10500 = 31500), got {why!r}")
+check(why.startswith("token ceiling reached"), "#3754: the refusal keeps the 'token ceiling reached' head (the release rule reads it)")
+check(run_cap.refused(3901, [], RUNS, 6).startswith("at the cap"), "#3754: a task at the run cap is refused though far under its token ceiling")
+run_cap.NOW = time.time
+(RUNS / "stats.jsonl").unlink()
+
+# ---------- #3831: a rolling issue (the canary) must not add up its old runs: end_run and reset set tok_since = now
+T0 = time.time()
+ev3 = []
+for n, t in ((1, 100), (2, 200), (3, 300)): ev3 += [tok(n, t, T0 - 2 * 86400), merged(n, T0 - 86400)]
+ev3 += [tok(653, 500, T0 - 3600), tok(653, 500, T0 - 1800)]                     # two old runs: 1000 together, over the ceiling 600
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev3), encoding="utf-8")
+check("token ceiling" in run_cap.token_block(653, {}, RUNS), "#3831: old runs over the ceiling block the issue before end_run")
+starts.end_run(653, RUNS)
+check(run_cap.token_block(653, starts._read(653, RUNS), RUNS) == "", "#3831: after end_run the old runs are not counted")
+starts.reset(653, RUNS)
+starts._write(653, {"count": 2, "log": []}, RUNS)
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev3), encoding="utf-8")
+starts.reset(653, RUNS)
+check(run_cap.token_block(653, starts._read(653, RUNS), RUNS) == "" and starts.count(653, RUNS) == 0, "#3831: after reset the old runs are not counted and the count is 0")
+check(starts.count(653, RUNS) == 0 and not starts.hit(653, RUNS), "#3831: reset still clears the count and the park")
+# one run over the ceiling inside the run still blocks
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev3 + [tok(653, 700, time.time() + 1)]), encoding="utf-8")
+time_now = time.time()
+run_cap.NOW = lambda: time_now + 5
+check("token ceiling" in run_cap.token_block(653, starts._read(653, RUNS), RUNS), "#3831: a single run over the ceiling is still blocked")
+run_cap.NOW = time.time
+(RUNS / "stats.jsonl").unlink()
+
+# ---------- #4032: finished work waiting on a merge, a no-push fix round and a live proof must not keep taking model starts
+# 1. a gate run (approver / tester) of a green, reviewed PR is not the task's work: it takes no start, also at the cap (#4006: "the approver-4003 was not started")
+starts._write(4100, {"count": 6, "log": []}, RUNS)
+try: starts.take(4100, "approver-4003", runs=RUNS, lim=6); gate_ok = True
+except starts.LimitHit: gate_ok = False
+check(gate_ok, "#4032: the approver of a reviewed PR starts at the cap")
+check(starts.count(4100, RUNS) == 6, "#4032: the approver start is not counted")
+try: starts.take(4100, "test-4100", runs=RUNS, lim=6); gate_ok = True
+except starts.LimitHit: gate_ok = False
+check(gate_ok and starts.count(4100, RUNS) == 6, "#4032: the tester start is not counted either")
+try: starts.take(4100, "review-4100", runs=RUNS, lim=6); rv_ok = True
+except starts.LimitHit: rv_ok = False
+check(not rv_ok, "#4032: a work start (review) at the cap is still refused")
+starts._write(4101, {"count": 2, "parked": 1, "stage": "parked-final", "log": []}, RUNS)
+try: starts.take(4101, "approver-1", runs=RUNS, lim=6); pf_ok = True
+except starts.LimitHit: pf_ok = False
+check(not pf_ok, "#4032: a task parked for good gets no gate start")
+(RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in [tok(n_, t_, time.time() - 2 * 86400) for n_, t_ in ((1, 100), (2, 200), (3, 300))] + [merged(n_, time.time() - 86400) for n_ in (1, 2, 3)] + [tok(4102, 5000, time.time() - 60)]), encoding="utf-8")
+starts._write(4102, {"count": 1, "tok_since": 1, "log": []}, RUNS)
+try: starts.take(4102, "approver-2", runs=RUNS, lim=6); tk_ok = True
+except starts.LimitHit: tk_ok = False
+check(not tk_ok, "#4032: the token ceiling still holds for a gate start")
+(RUNS / "stats.jsonl").unlink()
+
+# 2. a fix round that pushes no new commit does not repeat
+check(run_cap.fix_pushed(4110, "aaa", "bbb", RUNS) is True and not run_cap.fix_repeats(4110, "bbb", RUNS), "#4032: a fix round with a new commit is normal")
+check(run_cap.fix_pushed(4110, "bbb", "bbb", RUNS) is False, "#4032: a fix round with the same head pushed nothing")
+check(run_cap.fix_repeats(4110, "bbb", RUNS) and not run_cap.fix_repeats(4110, "ccc", RUNS), "#4032: no second fix round on that head; a new head is free again")
+import runner as R4032
+R4032.FACTORY_MAX = 100
+log_ = []
+res_ = R4032.auto_resume([{"number": 4110, "labels": ["blocked", "needs-orchestrator"]}],
+                         lambda n: {"pr": 9, "mergeable": "MERGEABLE", "verdict": "VERDICT: FIX a; b", "sha": "bbb"},
+                         lambda n, add=(), remove=(): log_.append(("labels", n)), lambda n, b: log_.append(("comment", n)), lambda t: log_.append(("tell", t)))
+check(res_ == [] and not log_, f"#4032: auto-resume never restarts a fix round on a head where a fix pushed nothing ({res_}, {log_})")
+res_ = R4032.auto_resume([{"number": 4110, "labels": ["blocked", "needs-orchestrator"]}],
+                         lambda n: {"pr": 9, "mergeable": "MERGEABLE", "verdict": "VERDICT: FIX a; b", "sha": "ccc"},
+                         lambda n, add=(), remove=(): None, lambda n, b: None, lambda t: None)
+check(res_ == [(4110, "fix")], f"#4032: a moved head resumes at fix as before ({res_})")
+
+# 3. a point that needs a live or phone proof is marked in every prompt, so no run waits for it
+for name_, text_ in (("worker", R4032.worker_prompt(5, "pack")), ("review", R4032.review_prompt(5, 9)), ("cloud review", R4032.remote_review_prompt(5, 9))):
+    check("LIVE-PROOF" in text_ and "phone" in text_, f"#4032: the {name_} prompt names the live/phone proof rule")
+check("LIVE-PROOF" in R4032.worker_prompt(5, "pack", review_text="VERDICT: FIX x"), "#4032: so does a fix round's prompt")
+
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok: test_run_cap")
+
+# 1b. a PR stacked on another unmerged PR waits for it without a start (#4032 Acceptance 1, "or for another PR")
+starts._write(4120, {"count": 2, "log": []}, RUNS)
+R4032._resume_file(4120, "stacked_on").write_text(json.dumps({"4121": {"pr": 9, "sha": "a" * 40}}), encoding="utf-8")
+before_ = starts.count(4120, RUNS)
+check("stacked on #4121" in R4032.stack_refusal([4120], state=lambda b: "OPEN", labels=lambda b: []), "#4032: a PR stacked on an open blocker waits")
+check(starts.count(4120, RUNS) == before_ and len(starts._read(4120, RUNS).get("log", [])) == 0, "#4032: the stacked wait takes no start and logs none")
+check(R4032.stack_refusal([4120], state=lambda b: "CLOSED", labels=lambda b: []) == "", "#4032: it is free once the blocker is merged")

@@ -10,10 +10,10 @@ from pathlib import Path
 import slack_bridge as B, tiers as TI
 
 KINDS, REQUESTERS, IDLE_S = ("research", "check"), ("inspector", "orchestrator"), 30 * 60
-RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}) (\S.*)", re.S)
+RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}):? (\S.*)", re.S)
 ACK_RE = re.compile(r"ROY (ACK|NACK) ([A-Za-z0-9_-]{4,40})(?: (\S.*))?", re.S)
 WATCH_RE = re.compile(r"FACTORY (TASK|CONFIRM|ACTION|SYNC) ([A-Za-z0-9_-]{4,40}):?(?: |$)")
-SYNC_RE = re.compile(r"ROY RESULT (sy-[0-9a-f]{6}) (\S.*)", re.S)
+SYNC_RE = re.compile(r"ROY RESULT (sy-[0-9a-f]{6}):? (\S.*)", re.S)
 import dot_waits as W
 SYNC_EVERY_S, SYNC_ALARM_S, SYNC_KEEP = 30 * 60, W.ALARM_GAP_S, 10      # #1982 cadence, at most one stale alarm per this, items kept
 ACK_S = W.ACK_S      # #2032 (was 60 s, #1903) first ack wait 15 min; then quiet reposts (backoff), ONE alarm after the last wait
@@ -55,21 +55,25 @@ def stale_reason(st, now):
     """-> why the sync is stale, or None: no sync could be posted for 2 intervals (#2065: a missing ROY ACK for a sy- sync is info, never stale)."""
     sy = st.get("dot_sync") or {}; items = sy.get("items") or {}
     if not items: return None
-    if now - sy.get("last_at", 0) > 2 * SYNC_EVERY_S: return f"no sync sent for {int((now - sy.get('last_at', 0)) // 60)} min"
+    if now - sy.get("last_at", 0) > 2 * SYNC_EVERY_S: return f"no sync sent for {max(0, int((now - sy.get('last_at', 0)) // 60))} min"
     return None
 def sync_state_lines(st, now):
     """One line per sync, newest first: id, sent > acked > answered, age of the send, the dot's open items (data)."""
     out = []
     for sid, it in reversed(list(((st.get("dot_sync") or {}).get("items") or {}).items())):
         s = _sstate(st, sid, it); steps = ["sent"] + (["acked"] if s != "sent" else []) + (["answered"] if s == "answered" else [])
-        out.append(f"{sid} {' > '.join(steps)} {int((now - it['at']) // 60)} min ago" + (f" | dot open: {it['open']}" if it.get("open") else ""))
+        out.append(f"{sid} {' > '.join(steps)} {_age_min(now, it['at'])} min ago" + (f" | dot open: {it['open']}" if it.get("open") else ""))
     return out
+def _age_min(now, at):
+    """#3728: an age is never negative (clock skew): 0 = 'just now'."""
+    return max(0, int((now - at) // 60))
 def sync_line_of(st, now):
     """The ONE console line: age of the last sync + state of the newest, STALE with the reason when it is."""
     items = (st.get("dot_sync") or {}).get("items") or {}
     if not items: return "Dot sync: none yet"
     sid, it = list(items.items())[-1]; why = stale_reason(st, now)
-    return f"Dot sync: last sync {int((now - it['at']) // 60)} min ago, {_sstate(st, sid, it)}" + (f" | STALE: {why}" if why else "")
+    m = _age_min(now, it["at"])
+    return f"Dot sync: last sync {'just now' if m == 0 else f'{m} min ago'}, {_sstate(st, sid, it)}" + (f" | STALE: {why}" if why else "")
 
 class FactoryTasks:
     def __init__(self, state, bridge, reports=None, clock=None, names=(), sync=False):
@@ -125,6 +129,12 @@ class FactoryTasks:
     def _ack_from_approval(self, key):
         a = self.acks.get(key)
         if a is not None and a.get("state") in ("sent", "no-ack"): a["state"] = "acked"; self.br.save()
+    def close_ack(self, key):
+        """#3518 a card that was answered, retired or closed: its open ack closes for good (no repost, no alarm); a queued DOT NO ACK line for it is dropped."""
+        a = self.acks.get(key); al = self.br.state.get("ack_alarm") or {}
+        al["ids"] = [i for i in al.get("ids", []) if i.split(" ")[-1] != key]
+        if a is None or a.get("state") not in ("sent", "no-ack"): return False
+        a["state"] = "closed"; self.br.save(); return True
     def _tick_acks(self):
         """#2032 quiet retry: repost after ACK_S, then 1 h, then 4 h (reposted counts them, max 3, never a burst); ONE alarm per item after the last wait;
         the alarm lines of one hour are one digest. A late ROY ACK/NACK is accepted in every state (_ack)."""

@@ -24,11 +24,12 @@ assert run({"o/g": [commit("a" * 40, "FAILURE")]}) == [] and ST.exists()
 # a failed run -> one issue (P0, same text as the old workflow); the same run again -> none
 calls = run({"o/g": [commit("b" * 40, "FAILURE"), commit("a" * 40, "FAILURE")]})
 assert len(calls) == 1 and calls[0][:4] == ["issue", "create", "--title", "Deploy failed"] and "--label" in calls[0] and "P0" in calls[0], calls
-assert ("Deploy of " + "b" * 40 + " failed (deploy or live smoke check). Nothing new went live. Log: https://run/" + "b" * 40) in calls[0]
+assert W.fail_body("b" * 40, "https://run/" + "b" * 40) in calls[0]
 assert run({"o/g": [commit("b" * 40, "FAILURE"), commit("a" * 40, "FAILURE")]}) == []
 # another failure while the issue is open -> a comment on it, never a second issue
 DF = [{"number": 77, "title": "Deploy failed"}]
 calls = run({"o/g": [commit("c" * 40, "FAILURE"), commit("b" * 40, "FAILURE")]}, DF)
+assert "already tried" not in W.fail_body("c" * 40, "u") and "says whether" in W.fail_body("c" * 40, "u")
 assert calls == [["issue", "comment", "77", "--body", W.fail_body("c" * 40, "https://run/" + "c" * 40)]], calls
 # a green run -> the open issue gets its 'fixed' comment (and is closed); once
 calls = run({"o/g": [commit("d" * 40, "SUCCESS"), commit("c" * 40, "FAILURE")]}, DF)
@@ -74,6 +75,6 @@ node = {"deploys": {"target": {"history": {"nodes": [{"oid": "z" * 40, "messageH
     {"context": "deploy", "state": "FAILURE", "description": "deploy or live smoke check failed", "targetUrl": "u"}]}}, {"oid": "y" * 40, "status": None}]}}}}
 assert ghcache.deploys_of(node) == [{"oid": "z" * 40, "title": "t", "ctx": {"deploy": {"state": "FAILURE", "description": "deploy or live smoke check failed", "url": "u"}}},
                                     {"oid": "y" * 40, "title": "", "ctx": {}}]
-assert "deploys:defaultBranchRef" in ghcache._Q and ghcache._Q.count("status{contexts{context state description targetUrl}}") == 2
+assert "deploys:defaultBranchRef" in ghcache._Q and (ghcache._Q + ghcache._GAME_Q).count("status{contexts{context state description targetUrl createdAt}}") == 2   # #3725: + createdAt
 assert W.tick({"open": []}, gh=GH(), path=ST) == []                                # an old cache without deploys: nothing
 print("PASS test_deploy_watch")

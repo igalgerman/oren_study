@@ -41,7 +41,7 @@ function end(o,st,why){const c=cur;if(!c||c.end)return;c.end=1;const q=o==='q'&&
 /* #414 a finished mission keeps what he learned (parent text): a story's own goal, else the mission's goal (goals.js) */
 /* #730 play log: how a mission ended, once per line: mdone (finished) · mskip (the kid skipped it, #616/#647) · mleft (he went back early, also opened and closed at once); m = mission id, sec = seconds. Break/parent skip/path step are not events. Kinds are a-z only (the log server's rule). */
 /* #1077 why = how it ended: done · skip · back (the ‹ button) · next (another began) · hub (the city doors) · screen (any other screen) */
-function evEnd(id,o,t,sc,why){const k=o==='c'?'mdone':o==='k'?'mskip':o==='q'||o==='x'?'mleft':'';if(k&&O.track)O.track(k,Object.assign({m:id,sec:Math.round((Date.now()-t)/1000)},sc!=null?{sc}:{},why?{why}:{}));}
+function evEnd(id,o,t,sc,why){const k=o==='c'?'mdone':o==='k'?'mskip':o==='q'||o==='x'?'mleft':'';if(k&&O.track){const att=O.evAttOf?O.evAttOf(id):'';/* #4064 the attempt of THIS mission, also when the next one already started */O.track(k,Object.assign({m:id,sec:Math.round((Date.now()-t)/1000)},sc!=null?{sc}:{},why?{why}:{},att?{att}:{}));}}
 function lgOf(id,x){const G=window.GOALS;return (x&&x.g)||(G?G.plain(id):'');}
 /* #1528 x.sc counts only the time the tab was visible: an idle hidden tab does not add minutes */
 document.addEventListener('visibilitychange',()=>{const c=cur;if(!c||c.end)return;if(document.visibilityState==='hidden'){if(!c.h0)c.h0=Date.now();}else if(c.h0){c.hid=(c.hid||0)+Date.now()-c.h0;c.h0=0;}});

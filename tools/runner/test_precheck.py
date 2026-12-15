@@ -13,6 +13,11 @@ assert P.check(GOOD, 7) == [] and P.run(GOOD, 7) is None
 # each rule fails with its own plain reason
 def bad(**k): return P.check({**GOOD, **k}, 7)
 assert any("CI check failed: tests" in x for x in bad(statusCheckRollup=[{"name": "tests", "conclusion": "FAILURE"}]))
+# #4119: a bench run cancelled by its concurrency group is not red when the newer run of the same check on the head passed (newest run per check, #2893)
+_dup = [{"name": "bench", "workflowName": "bench", "conclusion": "CANCELLED", "startedAt": "2026-12-15T04:43:41Z"},
+        {"name": "bench", "workflowName": "bench", "conclusion": "SUCCESS", "startedAt": "2026-12-15T04:43:44Z"}]
+assert P.failed_names({"statusCheckRollup": _dup}) == [] and P.failed_names({"statusCheckRollup": _dup[::-1]}) == []
+assert P.failed_names({"statusCheckRollup": [{**_dup[1], "startedAt": "2026-12-15T04:40:00Z"}, _dup[0]]}) == ["bench"], "the newest run cancelled = red"
 assert any("too big" in x for x in bad(files=[f("a.py", 6000, 1)])) and not any("too big" in x for x in bad(files=[f("a.py", 6000)]))
 assert P.check({**GOOD, "files": [f("a.md", 6001)]}, 7, max_lines=0) == [], "cap 0 = off"
 assert any("node_modules" in x for x in bad(files=[f("oren2/node_modules/x/y.js")])) and any("package" in x for x in bad(files=[f("package-lock.json")]))
@@ -33,20 +38,20 @@ try:
     R.gh = lambda *a, **k: (0, json.dumps(GOOD)); assert R.precheck_text(7, 5) is None
     # #2303: a MERGED or CLOSED PR gets no VERDICT (editing a merged body changes nothing), whatever is wrong with it; an OPEN one is checked as before
     for _st, _want in (("MERGED", False), ("CLOSED", False), ("OPEN", True)):
-        R.gh = lambda *a, **k: (0, json.dumps({**GOOD, "body": "Refs #7", "state": _st})); assert (R.precheck_text(7, 5) is not None) == _want, _st
+        R.gh = lambda *a, **k: (0, json.dumps({**GOOD, "body": "no link", "state": _st})); assert (R.precheck_text(7, 5) is not None) == _want, _st
     R.gh = lambda *a, **k: (1, ""); assert R.precheck_text(7, 5) is None
     R.gh = lambda *a, **k: (0, "not json"); assert R.precheck_text(7, 5) is None
 finally: R.gh = orig
 # the review branch order in the run loop: the pre-check sits before the API lane and the cloud review
 src = open(R.__file__, encoding="utf-8").read()
-assert src.index("precheck_text(n, pr, log))[1] is not None") < src.index("(api := api_review(n, pr, rred") < src.index("elif where == \"remote\":                  # #134"), "pre-check before every review start"
+assert src.index("(pc := tests_gate(n, pr, log)) is not None") < src.index("(api := api_review(n, pr, rred") < src.index("elif where == \"remote\":                  # #134"), "pre-check before every review start"
 
 # ---- #2061: the review waits for the tools check; the worker prompt names the static CI rules; the FIX share line ----
 T_PENDING = {**GOOD, "statusCheckRollup": [{"name": "tools", "status": "IN_PROGRESS", "conclusion": ""}]}
-assert P.tools_pending(T_PENDING) and not P.tools_pending(GOOD) and not P.tools_pending({**GOOD, "statusCheckRollup": []})
-assert P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "QUEUED"}]}), "queued = pending"
-assert not P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]})
-assert not P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
+assert P.tests_pending(T_PENDING) and not P.tests_pending(GOOD) and not P.tests_pending({**GOOD, "statusCheckRollup": []})
+assert P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "QUEUED"}]}), "queued = pending"
+assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]})
+assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
 assert any("CI check failed: tools" in x for x in P.check({**GOOD, "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}, 7))
 orig = R.gh
 try:   # live state: pending -> waits (sleeps), then green -> None; red -> FIX text at once
@@ -67,7 +72,7 @@ try:   # live state: pending -> waits (sleeps), then green -> None; red -> FIX t
         assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=120, step_s=60) == "timeout" and calls
     finally: R.ghcache.budget.level = ob
 finally: R.gh = orig
-assert src.index("wait_tools_green(n, pr, log=log)") < src.index("precheck_text(n, pr, log))[1] is not None"), "the wait comes before the pre-check"
+assert src.index("def tests_gate") < src.index("wait_tools_green(n, pr, log=log, sleep=sleep, max_wait_s=max_wait_s)") < src.index("return precheck_text(n, pr, log)"), "#3676: the wait comes before the pre-check, both inside the tests gate"
 for t in ("test_localcfg_readers", "test_no_gh_bypass", "test_quiet", "test_utf8run", "test_owner_scripts_flags"):
     assert t in R.ACCEPT, f"the worker prompt does not name {t}"
     assert any(os.path.exists(os.path.join(os.path.dirname(R.__file__), d, f"{t}.py")) for d in (".", "..")), f"{t} does not exist"
@@ -118,3 +123,31 @@ u = ci({"conclusion": "FAILURE"})
 assert len(u) == 1 and "unnamed check" in u[0] and "buildcheck.py" not in u[0] and P.GENERIC_HINT in u[0], "nameless FAILURE: generic hint"
 assert "buildcheck.py" in ci({"name": "check", "conclusion": "FAILURE"})[0], "a real job named check keeps the build hint"
 assert ci({"workflowName": "w", "conclusion": "STARTUP_FAILURE"}) != [], "a named STARTUP_FAILURE is still reported"
+
+# ---- #4037: a PR for an issue with a live or owner step, or a main-red issue, says `Refs`, never a closing word ----
+LIVE_BODY = "## Acceptance\n- [ ] the card shows the line\n- [ ] a LIVE: line measuring it is posted after the deploy\n\nOut of scope: x"
+assert P.needs_refs([], LIVE_BODY) and P.needs_refs(["main-red", "P0"], "## Acceptance\n- [ ] main is green") and P.needs_refs([], "## Acceptance\n- [ ] the owner key step is done on the phone")
+assert not P.needs_refs(["pack"], "## Acceptance\n- [ ] a test covers it\n- [ ] the doc names it\n\n## Out of scope\n- a live read of production") and not P.needs_refs([], "")
+assert not P.needs_refs([], "Some text about live things\n## Acceptance\n- [ ] a test covers it"), "only the Acceptance section counts"
+info = {"labels": [], "body": LIVE_BODY}
+assert not P.check({**GOOD, "body": "Summary\nRefs o/r#7"}, 7, info=info), "Refs is right for a live step"
+assert any("Refs" in x and "live" in x for x in P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info=info)), "a closing word is refused"
+assert any("Refs" in x for x in P.check({**GOOD, "body": "Closes #7"}, 7, info={"labels": ["main-red"], "body": ""}))
+assert any("Refs" in x for x in P.check({**GOOD, "body": "Refs #7\nFixes #7"}, 7, info=info)), "one closing word anywhere is enough to fail"
+assert not P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info={"labels": ["pack"], "body": "## Acceptance\n- [ ] a test"}), "a normal issue still closes with Fixes"
+assert any("no `Fixes" in x or "names" in x for x in P.check({**GOOD, "body": "no link"}, 7, info=info)), "no line at all still fails"
+assert not P.check({**GOOD, "body": "Refs o/r#7"}, 7), "Refs names the issue (the runner finds it, #3060)"
+assert P.check({**GOOD, "body": "Refs #77"}, 7) != [], "another issue's number is no link"
+# the runner passes the issue's labels and body; an unreadable issue changes nothing
+orig = R.gh
+try:
+    def _g(*a, **k):
+        if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": "main-red"}], "body": ""})
+        return 0, json.dumps({**GOOD, "body": "Fixes o/r#7", "state": "OPEN"})
+    R.gh = _g; assert "Refs" in (R.precheck_text(7, 5) or ""), "runner: main-red + Fixes is sent back"
+    def _g2(*a, **k):
+        if a[:2] == ("issue", "view"): return 1, ""
+        return 0, json.dumps({**GOOD, "body": "Fixes o/r#7", "state": "OPEN"})
+    R.gh = _g2; assert R.precheck_text(7, 5) is None, "issue unreadable: the old rule"
+finally: R.gh = orig
+print("test_precheck #4037 ok")

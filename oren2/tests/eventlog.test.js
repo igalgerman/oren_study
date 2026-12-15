@@ -171,6 +171,14 @@ function fakeD1() {
     ok('#1455 summary skips the automated session by default (1 session, 1 question)', d0.sessions === 1 && d0.questions === 1, JSON.stringify([d0.sessions, d0.questions]));
     ok('#1455 summary with all=1 counts it too', d1.sessions === 2 && d1.questions === 3, JSON.stringify([d1.sessions, d1.questions]));
     ok('#1455 the raw log keeps the automated session, with its mark', (rw.ev || []).length === 3 && (rw.ev.find(e => e.k === 'ss') || {}).auto === 1, JSON.stringify(rw.ev));
+    // #3895 an adult try-out session (ad:1 on any event) or a bot:1 session is left out of the summary unless all=1, like auto:1 (#3388)
+    D1.db.exec('DELETE FROM evlog');
+    await post({ fam, sid: 'real0002', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'tablet' }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'r1' }] });
+    await post({ fam, sid: 'adlt0001', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'tablet' }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'a1', ad: 1 }] });
+    await post({ fam, sid: 'bot00001', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'tablet' }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'b1', bot: 1 }] });
+    const e0 = ((await (await f('/api/log/summary?days=1', H)).json()).days || [])[0] || {}, e1 = ((await (await f('/api/log/summary?days=1&all=1', H)).json()).days || [])[0] || {};
+    ok('#3895 summary skips adult (ad:1) and bot (bot:1) sessions by default', e0.sessions === 1 && e0.questions === 1, JSON.stringify([e0.sessions, e0.questions]));
+    ok('#3895 summary with all=1 counts them too', e1.sessions === 3 && e1.questions === 3, JSON.stringify([e1.sessions, e1.questions]));
     D1.db.exec('DELETE FROM evlog'); }
   // #612: a save failure on the kid's device (sync, kid 1) comes back with the save (x-sync-fail), so the parent's panel can say "no update since"
   { await f('/api/save/' + fam, { method: 'PUT', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ v: 4, upT: t0 }) });
@@ -194,7 +202,7 @@ function fakeD1() {
       ok('#1080 log: the marks are readable only with a key', (await f('/api/log/raw?sid=' + sid)).status === 401 && JSON.stringify(await (await f('/api/log/raw?sid=' + sid, H)).json()).includes('pmark'));
       D1.db.exec('DELETE FROM evlog'); }
   // ---------- part 2: the real page through the worker ----------
-  let FAIL = false, posts = 0; const CHAIN = {}; const MODE = { chain: 0, fail: 0, hang: 0, slow: 0, shfail: 0, poison: 0 }, SEEN = {}, WIRE = [];   // #1602 per-request test modes: first `fail` posts 503, next `hang` posts hang, `slow` ms delay, `shfail` screenshot posts 503
+  let FAIL = false, posts = 0; const CHAIN = {}; const MKS = [], MODE = { chain: 0, fail: 0, hang: 0, slow: 0, shfail: 0, poison: 0 }, SEEN = {}, WIRE = [];   // #1602 per-request test modes: first `fail` posts 503, next `hang` posts hang, `slow` ms delay, `shfail` screenshot posts 503
   const srv = http.createServer(async (q, r) => { let b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
     let release = null;
     if (q.url === '/api/log' && q.method === 'POST') { posts++; if (FAIL) { r.writeHead(503); return r.end('{}'); }
@@ -203,6 +211,7 @@ function fakeD1() {
         if (MODE.fail > 0) { MODE.fail--; r.writeHead(503); return r.end('{}'); }
         if (MODE.hang > 0) { MODE.hang--; return; }
         if (MODE.poison && (j.ev || []).some(e => e.k === 'pzn')) { r.writeHead(400); return r.end('{"error":"bad request"}'); }   // #1728 a batch the server refuses for good
+        for (const e of (j.ev || [])) if (e.k === 'drp') MKS.push(e);   // #3946 the markers the server accepted
         if (MODE.shfail > 0 && j.sh && j.sh.length) { MODE.shfail--; r.writeHead(503); return r.end('{}'); }
         if (MODE.chain) { const prev = CHAIN[j.sid] || Promise.resolve(); CHAIN[j.sid] = new Promise(r => { release = r; }); await prev; }   // #1736 MODE.chain: one request of a session at a time, in arrival order (two slow requests used to be handled at once under load, so the dup check of the second could run before the first stored)
         if (MODE.slow) await sleep(MODE.slow);
@@ -284,6 +293,43 @@ function fakeD1() {
       return { ids, miss, arc }; });
     ok('#3122 a mission left because another began says next; the same mission again says same', JSON.stringify(r.miss) === JSON.stringify([[r.ids[0], 'same'], [r.ids[0], 'next']]), JSON.stringify(r.miss));
     ok('#3122 an arcade round left by back writes one mleft (reason back, seconds); left by another screen says other', JSON.stringify(r.arc) === JSON.stringify([['arc-mole', 'back', 'number'], ['arc-mole', 'other', 'number']]), JSON.stringify(r.arc)); }
+  // #4064 play log gaps: each has its own event or field (ids and kinds only, never text or answers)
+  { const r = await p.evaluate(async () => { const O = window.OREN, DL = window.DAYLOG, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); if (DL.cur()) DL.end('b');
+      const att = id => O.evBuf().filter(e => e.k === 'mis' && e.m === id).pop().att;
+      // 1. mleft keeps the attempt it ends, in both orders (mission event first, or day-log begin first)
+      const n0 = O.evBuf().length;
+      O.evMission('gap-a'); DL.begin('gap-a'); DL.cur().n = 2; O.evMission('gap-b'); DL.begin('gap-b');
+      DL.begin('gap-c'); DL.cur().n = 2; O.evMission('gap-c'); DL.begin('gap-d');
+      const ml = O.evBuf().slice(n0).filter(e => e.k === 'mleft').map(e => [e.m, e.att]);
+      const exp = [['gap-a', att('gap-a')], ['gap-b', att('gap-b')], ['gap-c', att('gap-c')]];
+      if (DL.cur()) DL.end('b');
+      // 2. a board game opened from the games hub starts its own mission
+      T.ACT['games-hub'].run(() => {}); await sl(100); const n1 = O.evBuf().length;
+      document.querySelector('[data-act="game:four"]').click(); await sl(300);
+      const hub = O.evBuf().slice(n1).filter(e => e.k === 'mis').map(e => e.m);
+      // 3. the coding maze writes a question and an answer per level run
+      if (DL.cur()) DL.end('b'); const n2 = O.evBuf().length;
+      window.__lessons = false; T.ACT['code-maze'].run(() => {}); await sl(150); document.querySelector('.lvgo').click(); await sl(150); window.__code.solve(); await sl(4000);
+      const cm = O.evBuf().slice(n2).filter(e => e.m === 'code-maze').map(e => e.k);
+      // 4. the two home buttons have their own tap names
+      const hm = document.createElement('div'); hm.innerHTML = '<div class="hrow"></div>'; document.body.appendChild(hm); window.MOM.mount(hm); const acts = [...hm.querySelectorAll('.momb')].map(b => b.dataset.act); hm.remove();
+      // 5. the typing invite writes one event when shown and one for the answer
+      O.setScreen && O.showMap(); const n3 = O.evBuf().length; let went = 0; T.typeInvite(() => { went++; }); await sl(100);
+      const shown = O.evBuf().slice(n3).filter(e => e.k === 'tyinv').map(e => e.a || e.what || '');
+      document.querySelector('.tinv .bigbtn.plain').click(); await sl(100);
+      const all = O.evBuf().slice(n3).filter(e => e.k === 'tyinv').map(e => e.a || e.what || '');
+      return { ml, exp, hub, cm, acts, shown, all, went }; });
+    ok('#4064 mleft carries the attempt of the mission it ends, not the next one', JSON.stringify(r.ml) === JSON.stringify(r.exp) && r.ml.every(x => x[1]), JSON.stringify(r));
+    ok('#4064 a board game opened from the games hub starts its own mission (mis, m=four)', r.hub.includes('four'), JSON.stringify(r.hub));
+    ok('#4064 the coding maze writes a question, then an answer', r.cm.includes('q') && r.cm.includes('ans'), JSON.stringify(r.cm));
+    ok('#4064 the daily surprise and the riddle of the day are two different taps', r.acts.length === 2 && r.acts[0] && r.acts[1] && r.acts[0] !== r.acts[1], JSON.stringify(r.acts));
+    ok('#4064 the typing invite writes tyinv when shown and when answered (not now)', JSON.stringify(r.shown) === JSON.stringify(['show']) && JSON.stringify(r.all) === JSON.stringify(['show', 'no']), JSON.stringify(r)); }
+  // #4064 a lesson card writes one event per step (card id and step number only)
+  { const r = await p.evaluate(async () => { const O = window.OREN, L = window.LESSONS, sl = ms => new Promise(r => setTimeout(r, ms)); window.__lessons = false; const id = Object.keys(L.DEF)[0], n = L.DEF[id].cards.length;
+      const n0 = O.evBuf().length; L.show([id], () => {}, () => {}); await sl(150);
+      for (let k = 1; k < n; k++) { document.querySelector('.lcgo').click(); await sl(150); }
+      return { n, ev: O.evBuf().slice(n0).filter(e => e.k === 'lcs').map(e => [e.id, e.n]), id }; });
+    ok('#4064 a lesson card writes lcs for each step: card id and step number', r.n > 1 && JSON.stringify(r.ev) === JSON.stringify(Array.from({ length: r.n }, (_, k) => [r.id, k + 1])), JSON.stringify(r)); }
   // #3122 a hidden tab and the time limit during an arcade round are written at once, with their own reason (no screen change follows); the round then goes on and its end keeps its seconds
   { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); const mk = () => O.evBuf().filter(e => /^arc-/.test(e.m || '') && e.k === 'mleft').map(e => [e.m, e.why]);
       const vis = v => { Object.defineProperty(document, 'visibilityState', { get: () => v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
@@ -353,7 +399,7 @@ function fakeD1() {
   ok('screen changes with time spent', K('scr').some(e => e.s === 'sPlay') && K('scr').every(e => typeof e.ms === 'number'), JSON.stringify(K('scr').slice(0, 3)));
   ok('answers carry the time to answer and the question id', K('ans').length === 3 && K('ans').every(e => e.ms >= 0 && e.q && e.m === q0.m), JSON.stringify(K('ans')));
   ok('#2306 real answer taps (pad keys, choice buttons) are not flagged dead', K('tap').length >= 3 && K('tap').every(e => !e.dead), JSON.stringify(K('tap').filter(e => e.dead).slice(0, 2)));
-  ok('every tap: screen + target id, no text', K('tap').length >= 3 && K('tap').every(e => e.s && e.tg && Object.keys(e).every(k => ['i', 't', 'k', 's', 'tg', 'm', 'x', 'sid', 'bot', 'gv', 'dead', 'early'].includes(k))), JSON.stringify(K('tap').slice(0, 2)));
+  ok('every tap: screen + target id, no text', K('tap').length >= 3 && K('tap').every(e => e.s && e.tg && Object.keys(e).every(k => ['i', 't', 'k', 's', 'tg', 'm', 'x', 'sid', 'bot', 'gv', 'dead', 'early', 'pt'].includes(k))), JSON.stringify(K('tap').slice(0, 2)));
   ok('performance: page load time', K('perf').length === 1 && K('perf')[0].load > 0, JSON.stringify(K('perf')));
   ok('no personal data or kid text: no Hebrew in any event', !/[א-ת]/.test(JSON.stringify(raw)));
   // errors, console errors/warnings and rejections carry a small state snapshot
@@ -375,6 +421,11 @@ function fakeD1() {
   { await p.evaluate(() => { window.__logGap = 60000; window.OREN.evFlush('hide'); }); await sleep(300); const n0 = posts;
     await p.evaluate(() => { for (let k = 0; k < 3; k++) { window.OREN.track('tap', { s: 'x', tg: '#a' }); window.OREN.persist(); window.OREN.evFlush('tick'); } }); await sleep(500);
     ok('batching: saves and ticks within a minute make no extra send', posts === n0, String(posts - n0)); }
+  // #4070 a parent's pmark goes out at once, inside the 60 s gap (no __logGap=0 here)
+  { await p.evaluate(() => { window.__logGap = 0; window.OREN.evFlush('tick'); }); await sleep(300); const n4 = posts;
+    await p.evaluate(() => { window.__logGap = 60000; window.__EV.last = Date.now(); window.OREN.track('pmark', { w: 'bored', ks: 'x', kt: 1 }); window.OREN.evFlush('pmark'); }); await sleep(400); const a = posts;
+    await p.evaluate(() => { window.__EV.last = Date.now(); window.OREN.track('tap', { s: 'x', tg: '#g' }); window.OREN.evFlush('tick'); }); await sleep(250);
+    ok('#4070 pmark skips the 60 s log gap (a plain tick still waits)', a > n4 && posts === a, JSON.stringify({ n4, a, posts })); }
   // #3249 a fast burst (synthetic taps, more than 200 and up to the 600 buffer limit, then past it) inside one 60 s gap: nothing is cut, EV.drop stays 0
   { const r = await p.evaluate(async () => { const O = window.OREN, E = window.__EV, sl = ms => new Promise(r => setTimeout(r, ms)); window.__logGap = 0; for (let k = 0; k < 20 && (E.buf.length || E.busy); k++) { O.evFlush('tick'); await sl(150); }
       window.__logGap = 60000; E.last = Date.now(); const d0 = E.drop, n0 = E.n;
@@ -430,6 +481,17 @@ function fakeD1() {
       for (let k = 0; k < 30 && O.evlog().buf; k++) { O.evFlush('tick'); await sl(200); } return { d0, ...O.evlog() }; });
     MODE.poison = 0;
     ok('#1728 a refused (4xx) batch is split and its bad event cut and counted: the buffer drains, the rest arrives (drop +1)', r.buf === 0 && r.drop - r.d0 === 1, JSON.stringify({ buf: r.buf, d0: r.d0, drop: r.drop })); }
+  // #3946 a refused batch of ONE real event + the drop marker: the event is cut and counted, and the marker's count is not lost (the marker goes out again with the new total)
+  { MODE.poison = 1; const r = await p.evaluate(async () => { const O = window.OREN, E = window.__EV, sl = ms => new Promise(r => setTimeout(r, ms)); window.__logGap = 0; for (let k = 0; k < 6 && O.evlog().buf; k++) { O.evFlush('tick'); await sl(250); }
+      const d0 = E.drop; E.drop += 5; E.bn = 1; O.track('pzn', {});
+      for (let k = 0; k < 30 && (O.evlog().buf || E.drop > E.dm); k++) { O.evFlush('tick'); await sl(200); } return { d0, drop: E.drop, dm: E.dm, buf: O.evlog().buf }; });
+    MODE.poison = 0; const sum = MKS.filter(e => e.tot >= r.d0 + 6).reduce((a, e) => a + e.n, 0);
+    ok('#3946 a refused 1-event+marker batch: the event is cut (drop +6) and the 5 marked drops are not lost: a marker with tot=' + (r.d0 + 6) + ' reached the server and nothing is left unmarked', r.drop === r.d0 + 6 && r.dm === r.drop && r.buf === 0 && sum >= 6, JSON.stringify({ r, sum })); }
+  // #3946 a trimmed snd (status) marker is not a drop: it is not an event of the kid
+  { FAIL = true; const r = await p.evaluate(() => { const E = window.__EV, O = window.OREN; window.__logGap = 0; const n0 = E.drop;
+      for (let k = 0; k < 600; k++) E.buf.push({ i: ++E.n, t: Date.now(), k: 'snd' }); O.track('ans', { q: 'z', ok: 1 }); return { d: E.drop - n0, snd: E.buf.filter(e => e.k === 'snd').length }; });
+    FAIL = false; await p.evaluate(async () => { for (let k = 0; k < 10 && window.OREN.evlog().buf; k++) { window.OREN.evFlush('tick'); await new Promise(r => setTimeout(r, 250)); } });
+    ok('#3946 snd markers cut by the trim are not counted as drops', r.d === 0, JSON.stringify(r)); }
   // #1728 a session open for 12 h with a steady event rate: every batch goes out, nothing is dropped while online
   { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); window.__logGap = 0; for (let k = 0; k < 6 && O.evlog().buf; k++) { O.evFlush('tick'); await sl(250); } const d0 = O.evlog().drop;
       for (let t = 0; t < 720; t++) { for (let k = 0; k < 8; k++) O.track(k % 4 ? 'tap' : 'ans', { s: 'x', tg: '#h' + t + '_' + k }); O.evFlush('tick'); await sl(4); }
@@ -439,7 +501,9 @@ function fakeD1() {
   { FAIL = true; const r = await p.evaluate(() => { const O = window.OREN; window.__logGap = 0; const n0 = O.evlog().drop;
       for (let k = 0; k < 120; k++) { O.track('ans', { q: 'a' + k, ok: 1 }); O.track('mdone', { m: 'm' + k, sec: 5 }); O.track('err', { msg: 'e' + k }); }
       for (let k = 0; k < 800; k++) { O.track(k % 3 ? 'tap' : 'au', { s: 'x', tg: '#o' + k }); }
-      const c = {}; for (const e of O.evBuf()) c[e.k] = (c[e.k] || 0) + 1; return { c, drop: O.evlog().drop - n0, buf: O.evlog().buf }; });
+      // #2293 flaky (Q6): on a loaded runner the page itself logged a stray ans/err of its own in the same moment (ans=122), so only OUR events (a<n>, m<n>, e<n>) are counted
+      const mine = { ans: e => /^a\d+$/.test(e.q), mdone: e => /^m\d+$/.test(e.m), err: e => /^e\d+$/.test(e.msg) };
+      const c = {}; for (const e of O.evBuf()) c[e.k] = (c[e.k] || 0) + (mine[e.k] && !mine[e.k](e) ? 0 : 1); return { c, drop: O.evlog().drop - n0, buf: O.evlog().buf }; });
     FAIL = false; await p.evaluate(async () => { for (let k = 0; k < 10 && window.OREN.evlog().buf; k++) { window.OREN.evFlush('tick'); await new Promise(r => setTimeout(r, 250)); } });
     ok('#1728 offline overflow: the buffer stays at 600, all 360 answers, mission ends and errors are kept, only taps and audio are cut', r.buf === 600 && r.c.ans === 120 && r.c.mdone === 120 && r.c.err === 120 && r.drop >= 800 - 240, JSON.stringify(r)); }
   // #1728 an arcade round sends a real mdone.sec (time from start to the end of the round) and its score
@@ -447,6 +511,20 @@ function fakeD1() {
       const o = Date.now; Date.now = () => o.call(Date) + 90000; try { window.__arc.finish(9); } finally { Date.now = o; } await sl(200);
       return O.evBuf().slice(n0).filter(e => e.k === 'mdone' && /arc-mole/.test(e.m)); });
     ok('#1728 an arcade round: one mdone with m arc-mole, sec >= 90 (not 0) and the score', r.length === 1 && r[0].sec >= 90 && r[0].sec < 200 && r[0].sc === 9, JSON.stringify(r)); }
+  // #3946 the arcade round seconds leave out the time the tab was hidden (like #1528)
+  { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); window.__arc.start('mole'); await sl(300); const got = [], t0 = O.track; O.track = (k, d) => { got.push({ k, ...d }); return t0.call(O, k, d); };
+      const vis = st => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => st }); document.dispatchEvent(new Event('visibilitychange')); };
+      const o = Date.now; let off = 0; Date.now = () => o.call(Date) + off;
+      try { vis('hidden'); off = 100000; vis('visible'); off = 160000; window.__arc.finish(4); } finally { Date.now = o; delete document.visibilityState; O.track = t0; } await sl(200);
+      return got.filter(e => e.k === 'mend' && /arc-mole/.test(e.m)); });
+    ok('#3946 an arcade round (mend.dur): 100 s hidden of 160 s is not counted (sec about 60)', r.length === 1 && r[0].dur >= 55 && r[0].dur < 90, JSON.stringify(r)); }
+  // #3946 the arcade round seconds leave out the pause-button time
+  { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); window.__arc.start('mole'); await sl(300);
+      const got = [], t0 = O.track; O.track = (k, d) => { got.push({ k, ...d }); return t0.call(O, k, d); };
+      const o = Date.now; let off = 0; Date.now = () => o.call(Date) + off;
+      try { O.pauseOn(); off = 100000; O.pauseOff(); off = 160000; window.__arc.finish(4); } finally { Date.now = o; O.track = t0; } await sl(200);
+      return got.filter(e => e.k === 'mend' && /arc-mole/.test(e.m)); });
+    ok('#3946 an arcade round (mend.dur): 100 s paused of 160 s is not counted (about 60)', r.length === 1 && r[0].dur >= 55 && r[0].dur < 90, JSON.stringify(r)); }
   // #1602 a slow and a failing upload: a long session reaches the server whole, in order, with no gap; the counters match what the server saw
   { const c2 = await b.newContext(L.VIEWPORT); await c2.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; window.__logTimeout = 400; window.__ssWait = 100; window.__logGap = 0; });
     MODE.skip = await p.evaluate(() => window.OREN.evlog().sid); const p2 = await c2.newPage(); MODE.fail = 2; MODE.hang = 1; MODE.slow = 60;           // the session start fails twice (retried alone), then one send hangs past the timeout, then slow ok sends
@@ -556,7 +634,7 @@ function fakeD1() {
       ok('#1602 an artifact copy logs its session start to the family site (absolute address, CORS allowed)', seen8.includes('POST /api/log') && o8.status === 204 && o8.headers.get('access-control-allow-origin') === '*', JSON.stringify(seen8.slice(0, 4)));
       await c8.close(); }
     await c3.close(); }
-  // #1604 every event of an automated page carries bot:1 (so a lost session start cannot unmark it); 
+  // #1604 every event of an automated page carries bot:1 (so a lost session start cannot unmark it)
   { for (let k = 0; k < 50 && (await p.evaluate(() => window.OREN.evlog().busy)); k++) await sleep(100);   // let the sends of the blocks above settle first (a batch put back under load is not tracked by this page)
     const r = await p.evaluate(() => { const O = window.OREN; O.track('tap', { s: 'x', tg: '#bot' }); const B = O.evBuf(); const x = B.find(e => e.bot !== 1); return { n: B.length, all: !x, ss: B.some(e => e.k === 'ss'), first: x }; });
     ok('#1604 every buffered event of an automated page carries bot:1 (session start or not)', r.n >= 1 && r.all, JSON.stringify(r));
@@ -653,7 +731,7 @@ function fakeD1() {
     ok('#1073 no new event holds text of the player (numbers and short ids only)', (await buf()).filter(e => ['res', 'gem', 'brk', 'ez', 'mend', 'lost', 'rsz', 'pz', 'fs'].includes(e.k)).every(flat));
   }
   // #1927 four more events, numbers and ids only: limset (the daily limit changed), tuend (time-up screen closed), quiet (30 s+ without input, no open question), famretry (family read retry + outcome)
-  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms));
       const lg = [], orig = O.track; O.track = (k, d, f) => { lg.push([k, d]); return orig(k, d, f); };
       T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; }); await sl(50);
       const chip = t => [...document.querySelectorAll('#sPar .pchip')].find(x => x.textContent === t);
@@ -662,13 +740,40 @@ function fakeD1() {
       T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; }); chip('ללא הגבלה').click(); await sl(200);
       O.track = orig; return lg.filter(x => x[0] === 'limset').map(x => [x[1].w, x[1].min, Object.keys(x[1]).filter(k => k !== 'w' && k !== 'min').join()]); });
     ok('#1927 limit changed -> one limset each (daily 45 / grant 5 / none), numbers only', JSON.stringify(r.map(x => x.slice(0, 2))) === JSON.stringify([['daily', 45], ['grant', 5], ['none', 0]]) && r.every(x => !x[2]), JSON.stringify(r)); }
-  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms));
       const lg = [], orig = O.track; O.track = (k, d, f) => { lg.push([k, d]); return orig(k, d, f); };
       O.showMap(); await sl(200); const st = T.S().set; st.lim = Object.assign(st.lim || {}, { bed: 1, bedOff: null }); document.querySelectorAll('.tlock').forEach(e => e.remove());
       T.limCheck(); await sl(300); const shown = !!document.querySelector('.tlock:not(.tyay)');
       st.lim.bed = 0; T.limCheck(); await sl(200); O.track = orig;
       return { shown, ev: lg.filter(x => x[0] === 'tuend').map(x => [x[1].kind, x[1].why, typeof x[1].ms]) }; });
     ok('#1927 time-up screen closed -> one tuend with its kind, how it closed and how long it was up', r.shown && JSON.stringify(r.ev) === JSON.stringify([['bed', 'sync', 'number']]), JSON.stringify(r)); }
+  // #4025 (PR #1943 notes): the parent path logs why:'parent'; a lock that ends by itself (new day) logs 'auto'; the bedtime and stop-when-done toggles log limset
+  { const shown = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms));
+      window.__tl = []; const orig = O.track; window.__tlOrig = orig; O.track = (k, d, f) => { window.__tl.push([k, d]); return orig(k, d, f); };
+      O.showMap(); await sl(200); T.S().set.lim = { bed: 1, bedOff: null }; document.querySelectorAll('.tlock').forEach(e => e.remove());
+      T.limCheck(); await sl(300); return !!document.querySelector('.tlock:not(.tyay)'); });
+    await p.click('.tlock .tpb'); await sleep(300);
+    if (await p.locator('#pw1').count()) { await p.fill('#pw1', 'sod1234'); if (await p.locator('#pw2').count()) await p.fill('#pw2', 'sod1234'); await p.keyboard.press('Enter'); await sleep(400); }
+    const gv = await p.locator('#ov .bigbtn.sm').count(); if (gv) await p.locator('#ov .bigbtn.sm').first().click(); await sleep(400);
+    const r = await p.evaluate(() => { const O = window.OREN; O.track = window.__tlOrig; document.querySelectorAll('.tlock,.tyay').forEach(e => e.remove()); window.TAL.S().set.lim = {};
+      return window.__tl.filter(x => x[0] === 'tuend').map(x => [x[1].kind, x[1].why, typeof x[1].ms]); });
+    ok('#4025 the parent gives time on the lock -> one tuend why:parent', shown && gv > 0 && JSON.stringify(r) === JSON.stringify([['bed', 'parent', 'number']]), JSON.stringify({ shown, gv, r })); }
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms));
+      const lg = [], orig = O.track; O.track = (k, d, f) => { lg.push([k, d]); return orig(k, d, f); };
+      O.showMap(); await sl(200); const st = T.S(); st.set.lim = { daily: 5, nofin: 1 }; st.time[O.today()] = 10 * 60; document.querySelectorAll('.tlock').forEach(e => e.remove());
+      T.limCheck(); await sl(300); const shown = !!document.querySelector('.tlock:not(.tyay)');
+      st.time[O.today()] = 0; T.limCheck(); await sl(200); O.track = orig; document.querySelectorAll('.tlock,.tyay').forEach(e => e.remove()); st.set.lim = {};
+      return { shown, ev: lg.filter(x => x[0] === 'tuend').map(x => [x[1].kind, x[1].why]) }; });
+    ok('#4025 the lock ends by itself (the day starts again, limit unchanged) -> tuend why:auto, not sync', r.shown && JSON.stringify(r.ev) === JSON.stringify([['time', 'auto']]), JSON.stringify(r)); }
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms));
+      const lg = [], orig = O.track; O.track = (k, d, f) => { lg.push([k, d]); return orig(k, d, f); };
+      T.S().set.lim = {}; T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; }); await sl(50);
+      const chip = t => [...document.querySelectorAll('#sPar .pchip')].find(x => x.textContent === t);
+      chip('20:00').click(); await sl(200); T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; });
+      chip('לעצור אותו כשסיים את משימות היום').click(); await sl(200); T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; });
+      chip('לעצור אותו כשסיים את משימות היום').click(); await sl(200); O.track = orig; T.S().set.lim = {};
+      return lg.filter(x => x[0] === 'limset').map(x => [x[1].w, x[1].min, Object.keys(x[1]).filter(k => k !== 'w' && k !== 'min').join()]); });
+    ok('#4025 bedtime and stop-when-done toggles -> one limset each (bed 20 / stopdone 1 / stopdone 0), numbers only', JSON.stringify(r.map(x => x.slice(0, 2))) === JSON.stringify([['bed', 20], ['stopdone', 1], ['stopdone', 0]]) && r.every(x => !x[2]), JSON.stringify(r)); }
   { const r = await p.evaluate(() => { const O = window.OREN, E = window.__EV; O.showMap(); E.qOpen = 0; const n0 = E.n; const qs = (n, k) => O.evBuf().filter(e => e.i > n && e.k === k);
       E.act = Date.now() - 45000; document.dispatchEvent(new Event('pointerdown', { bubbles: true })); document.body.click();
       const long = qs(n0, 'quiet').map(e => [e.s, Math.round(e.ms / 1000)]), idleOld = qs(n0, 'idle').length;
@@ -737,6 +842,30 @@ function fakeD1() {
         return r === 'dead' ? 'a tap on its button is flagged dead' : true; });
     res.push(W.walkLine('#2306 every screen: events carry the version, taps on its button are not dead', w));
     await c5.close(); }
+  // #3388 pointer kind on every tap; one parent switch marks an adult try-out; the mark changes only the log
+  { const r = await p.evaluate(async () => { const O = window.OREN, out = {}; const b = document.createElement('button'); b.id = 't3388b'; b.textContent = 'x'; b.style.cssText = 'position:fixed;left:5px;top:5px;z-index:99999'; document.body.appendChild(b);
+      const tapAs = t => { const n = O.evBuf().length; b.dispatchEvent(new PointerEvent('click', { bubbles: true, pointerType: t })); return O.evBuf().slice(n).filter(e => e.k === 'tap').map(e => e.pt); };
+      out.pt = [tapAs('touch'), tapAs('mouse'), tapAs('pen'), tapAs('')]; b.remove();
+      out.noAd = O.evBuf().filter(e => e.ad).length;
+      window.TAL.parentPanel('more'); await new Promise(r => setTimeout(r, 300)); const s0 = JSON.stringify(O.save); // #2293 flaky: read AFTER the panel settled, a timer saved during the 300 ms wait made it differ under load
+      const sw = document.querySelector('#parAdult'); out.sw = !!sw && sw.offsetParent !== null; out.swTx = sw ? sw.textContent : '';
+      if (sw) sw.click(); const n = O.evBuf().length; O.track('tap', { s: 'x', tg: '#a' }); out.on = O.evBuf().slice(n).map(e => e.ad); out.ss = sessionStorage.getItem('oren4-adult');
+      const sw2 = document.querySelector('#parAdult'); if (sw2) sw2.click(); const n2 = O.evBuf().length; O.track('tap', { s: 'x', tg: '#b' }); out.off = O.evBuf().slice(n2).map(e => e.ad);
+      out.same = JSON.stringify(O.save) === s0; return out; });
+    ok('#3388 a tap carries its pointer kind (touch, mouse, pen; keyboard click none)', JSON.stringify(r.pt) === '[["touch"],["mouse"],["pen"],[null]]' || JSON.stringify(r.pt) === '[["touch"],["mouse"],["pen"],[]]' || (r.pt[3].length === 1 && r.pt[3][0] == null), JSON.stringify(r.pt));
+    ok('#3388 no mark while the switch is off', r.noAd === 0, String(r.noAd));
+    ok('#3388 the parent area has one switch, in Hebrew', r.sw && /[\u05d0-\u05ea]/.test(r.swTx), r.swTx);
+    ok('#3388 switch on: events carry ad:1 and the mark lives in the tab (sessionStorage)', JSON.stringify(r.on) === '[1]' && r.ss === '1', JSON.stringify([r.on, r.ss]));
+    ok('#3388 switch off: no mark', JSON.stringify(r.off) === '[null]', JSON.stringify(r.off));
+    ok('#3388 the mark changes only the log, the saved progress is the same', r.same);
+    const cA = await b.newContext(L.VIEWPORT); await cA.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.TAL_noHome = true; window.__ssWait = 100; try { sessionStorage.setItem('oren4-adult', '1'); } catch (e) {} });
+    const pA = await cA.newPage(); await pA.goto(BASE + '/'); await pA.waitForFunction(() => window.OREN && window.OREN.evBuf().some(e => e.k === 'ss'), null, { timeout: 20000 });
+    const ssA = await pA.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'ss').map(e => e.ad)); ok('#3388 the session start carries the adult mark while the switch is on', JSON.stringify(ssA) === '[1]', JSON.stringify(ssA));
+    await p.evaluate(() => { const sw = document.querySelector('#parAdult'); if (sw && !window.OREN.adultOn()) sw.click(); }); /* #3895 the switch is ON in p before pB opens */
+    const onP = await p.evaluate(() => window.OREN.adultOn());
+    const pB = await ctx.newPage(); await pB.goto(BASE + '/'); await pB.waitForFunction(() => window.OREN, null, { timeout: 20000 });
+    ok('#3895 the switch is on in the first tab', onP === true);
+    ok('#3388 the switch turns itself off in a new tab (tab closed)', await pB.evaluate(() => !window.OREN.adultOn() && !window.OREN.evBuf().some(e => e.ad))); await pA.close(); await cA.close(); await pB.close(); }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
     ok('parent sandbox is not logged', st); }

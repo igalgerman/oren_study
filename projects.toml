@@ -13,7 +13,7 @@ labels = ["pack"]
 question_channel = "owner_q"
 
 [project.infra]
-repo = "igalgerman/oren_study"   # TODO: becomes the INFRA repo after the 3-repo move (#926)
+repo = "igalgerman/oren_study"   # TODO: becomes the INFRA repo after the 3-repo move (#926); until then the infra owner to-do done-checks read THIS repo and can look done early (#3938)
 kind = "infra"
 private = true
 paths = ["tools/", "docs/", ".github/", ".claude/"]

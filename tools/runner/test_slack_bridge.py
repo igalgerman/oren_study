@@ -379,6 +379,9 @@ b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": "x0", "b
 for i in range(B.RT_BURST * 20): clk.t += 0.001; b.outbox({"op": "post", "topic": "alarms", "text": f"y{i}", "by": "inspector"}); b.flush()
 assert len(out.posted) <= B.RT_BURST + 1, "a flood never goes out faster than the bucket allows"
 assert len(b.state["rt"]["queue"]) <= B.RT_QUEUE_MAX and "out:rate-queue-full" in out.flags, "the wait queue is bounded; overflow is flagged by reason"
+b, out, clk = mki()      # #4022 a scrub-dropped instant post is told to the inspector (rule only, never the text), like a rate refusal
+assert b.outbox({"op": "post", "topic": "alarms", "text": f"hello {KID}", "by": "inspector"}) == "dropped" and out.posted == []
+assert len(out.sent) == 1 and out.sent[0][0] == "inspector" and "alarms" in out.sent[0][1] and KID not in out.sent[0][1], "the inspector hears of the scrub drop, without the text"
 b, out, clk = mki()
 assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "posted"; clk.t += 30
 assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "refused" and len(out.posted) == 1 and "out:duplicate" in out.flags, "identical text to the same topic: once"
@@ -873,4 +876,27 @@ for nm, item, setup, word in [
 r, res, lg, posted = drop_case({"op": "correct", "id": "k1", "text": "x"}, lambda b: (b.roy["k1"].update(prescreen=True), setattr(b, "reply", lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))))
 assert r == "dropped" and res["rule"] == "post-failed", "#2801 a failed correction post names post-failed"
 print("ok #2801 dropped answers name a reason")
+# ---------- #3714 owner_said: only a real, fresh, unedited human message of the owner id proves the owner wrote the words ----------
+NOW = 10000.0
+def said_bridge(msgs, channel="CDOT1"):
+    b, out = mk(); b.clock = lambda: NOW; b.dot_channel = channel; b.history = lambda ch: list(msgs) if ch == channel else []
+    return b
+def hm(text="start the batch now", user=OWNER, age=60, **kw):      # a human message of the owner id (client_msg_id), `age` seconds old
+    return {"type": "message", "user": user, "text": text, "ts": f"{NOW - age:.6f}", "client_msg_id": "cmid-1", **kw}
+assert said_bridge([hm()]).owner_said("start the batch now") is True, "#3714 the owner's own fresh message holding the text word for word is true"
+assert said_bridge([hm("ok, please start the batch now, thanks")]).owner_said("start the batch now") is True, "#3714 the text may sit inside a longer owner message"
+assert said_bridge([hm(user="U0DOT01")]).owner_said("start the batch now") is False, "#3714 another author (the Dot) is false"
+assert said_bridge([hm(bot_id="B1", app_id="A1", bot_profile={"name": "dot"})]).owner_said("start the batch now") is False, "#3714 an app/bot message of the owner id is false"
+assert said_bridge([hm(client_msg_id=None)]).owner_said("start the batch now") is False, "#3714 no client_msg_id (not typed by a human) is false"
+assert said_bridge([hm(edited={"user": OWNER, "ts": "1.0"})]).owner_said("start the batch now") is False, "#3714 an edited message is false"
+assert said_bridge([hm(age=601)]).owner_said("start the batch now") is False and said_bridge([hm(age=600)]).owner_said("start the batch now") is True, "#3714 older than 10 minutes is false (exactly 10 minutes still counts)"
+assert said_bridge([hm()]).owner_said("start the other batch") is False, "#3714 text not contained word for word is false"
+assert said_bridge([hm()]).owner_said("") is False and said_bridge([]).owner_said("start the batch now") is False, "#3714 empty text or no history is false"
+b = said_bridge([hm()]); b.history = None
+assert b.owner_said("start the batch now") is False, "#3714 no history reader: false"
+b = said_bridge([hm()]); b.history = lambda ch: (_ for _ in ()).throw(RuntimeError("slack: ratelimited"))
+assert b.owner_said("start the batch now") is False, "#3714 a failing history read is false, never an exception"
+b = said_bridge([hm()]); b.owner_id = ""
+assert b.owner_said("start the batch now") is False, "#3714 no owner id configured: nobody counts"
+print("ok #3714 owner_said")
 print("OK slack_bridge")

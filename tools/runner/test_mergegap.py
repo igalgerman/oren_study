@@ -33,7 +33,7 @@ def ids(rows): return [(r["pr"], r["held"]) for r in rows]
 assert ids(MG.stalled([pr(1)], NOW)) == [(1, "")], MG.stalled([pr(1)], NOW)
 assert ids(MG.stalled([pr(1, verdict="VERDICT: PASS-NOTES polish")], NOW)) == [(1, "")]      # blue merges too
 # younger than 30 min: the runner is still on it
-assert MG.stalled([pr(1, ago=20)], NOW) == []
+assert MG.stalled([pr(1, ago=10)], NOW) == []
 # not eligible at all: draft, red, pending, no review, FIX, conflict (conflicts.py owns that)
 assert MG.stalled([pr(1, draft=True), pr(2, green=False), pr(3, verdict=""), pr(4, verdict="VERDICT: FIX x"), pr(5, mergeable="CONFLICTING")], NOW) == []
 p6 = pr(6); p6["statusCheckRollup"] = [{"conclusion": "", "status": "IN_PROGRESS"}]
@@ -81,6 +81,18 @@ acts, calls, alarms, _ = run_tick([pr(1)], merge_rc={1: (1, "REFUSED: PR #1: tou
 assert alarms == [] and calls == [], (calls, alarms)                                      # same head: not asked again, no repeat
 acts, calls, alarms, _ = run_tick([pr(1, head="b" * 40)], merge_rc={1: (1, "REFUSED: again")}, state=True)
 assert len(alarms) == 1                                                                   # a new head is a new alarm
+# #3632: the step's soft time budget cut the merge (a skipped gh call): no refusal, no MERGE-GAP alarm, no told -> the next pass merges the same head
+for cut in ("skipped: quick budget spent", "skipped: no time left for GitHub (quick budget spent)", "REFUSED: PR #1: cannot read the head commit"):
+    if not cut.startswith("skipped"):
+        q = MG.R.ghcache.quick(0); q.__enter__()                                      # the budget is gone: an unreadable head is a cut, not a refusal
+    try: acts, calls, alarms, path = run_tick([pr(1)], merge_rc={1: (124 if cut.startswith("skipped") else 1, cut)})
+    finally:
+        if not cut.startswith("skipped"): q.__exit__()
+    assert calls == ["1"] and alarms == [], (cut, calls, alarms)
+    assert json.loads(path.read_text(encoding="utf-8")).get("1", {}).get("told") is not True, path.read_text()
+    acts, calls, alarms, _ = run_tick([pr(1)], state=True)
+    assert calls == ["1"] and alarms == [], (cut, calls, alarms)                          # retried on the next pass and merged
+print("ok #3632 a budget-cut merge is retried, no alarm")
 # held PRs: named, never merged by the sweep (tier-r, tester, usage/blocked)
 acts, calls, alarms, _ = run_tick([pr(1, labels=["owner-merge"]), pr(2, level="T2", files=("oren2/a.js",))], issues=[(3, ["blocked"])])
 assert calls == [] and len(alarms) == 1 and "tester" in alarms[0][2], (calls, alarms)     # #2132: Tier R is not named at 30 min any more (own step below)
@@ -202,8 +214,8 @@ def actions_tick(prs, state=False):
 calls, alarms = actions_tick([pr(1, ago=45)])
 assert calls == [] and len(alarms) == 1, (calls, alarms)
 assert "PR #1" in alarms[0][2] and "orchestrator" in alarms[0][2] and "not merged" in alarms[0][2] and "Fix thing 1" in alarms[0][2], alarms
-calls, alarms = actions_tick([pr(2, ago=20)])
-assert calls == [] and alarms == [], alarms                                                   # under 30 min: quiet
+calls, alarms = actions_tick([pr(2, ago=5)])
+assert calls == [] and alarms == [], alarms                                                   # under 15 min: quiet
 assert "title" in MG.FIELDS.split(","), MG.FIELDS      # #2272: without it every live alarm says "no title"
 # #3022: a PR whose issue has an open owner question raises no IDLE alarm; without a question it still does
 _qs = [{"window": "owner-task-7", "source": "owner-task-7", "gates": []}, {"window": "#9", "gates": ["#12"]}]
@@ -245,3 +257,19 @@ assert JE.prs_lines(Path(tempfile.mkdtemp()), NOW)[0].startswith("unknown")
 d2 = snap_tick([]); assert JE.prs_lines(d2, NOW + 1)[0].startswith("no approved PR is open")
 assert "gh(" not in open(JE.__file__).read().split("def prs_lines")[1].split("def main")[0]
 print("ok #3448 prs")
+# ---- #4004 fix: tick called WITHOUT card= (as watchdog.mergegap_tick does): one card, no exception ----
+_cards = []; _orig_dc = MG._default_card; MG._default_card = lambda r: _cards.append(r["pr"])
+def nocard_tick(prs, merge_res, stuck=None):
+    path = Path(os.environ["RUNNER_RUNS"]) / "mergegap.json"
+    if path.exists(): path.unlink()
+    alarms = []
+    gh = lambda *a, **k: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
+    _o = MG.R.approver_first_stuck
+    if stuck is not None: MG.R.approver_first_stuck = lambda *a, **k: stuck
+    try: MG.tick(gh, lambda p_, **k: merge_res, lambda *a, **k: alarms.append(a), path, now=NOW, gate=lambda r: "closed")
+    finally: MG.R.approver_first_stuck = _o
+    return alarms
+_cards.clear(); nocard_tick([tp(5)], (0, "merged")); assert _cards == [9], _cards                      # PASS row: one card
+_cards.clear(); nocard_tick([pr(1, ago=90)], (1, MG.R.MODEL_GATE_REFUSAL), stuck=sorted(MG.R.CARD_STUCK)[0] if hasattr(MG.R.CARD_STUCK, "__iter__") else "refused")   # model-gate refusal, stuck approver
+assert _cards == [1], _cards
+MG._default_card = _orig_dc

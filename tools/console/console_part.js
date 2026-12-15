@@ -1,11 +1,95 @@
 /* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
    CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door.
-   #866 exception, on purpose: /api/console/pc-watch takes the READ key and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
+   #866 exception, on purpose: /api/console/pc-watch takes only its own CONSOLE_WATCH_KEY (#3503: the READ key gets 403 there) and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
 /* #3401 an update is owner-facing unless it is an agent alarm (the alarm push line, ALARM / NEEDS-ATTENTION / WATCHDOG lines): the agents handle those, they live in the journal and in the panel's one folded line */
 const CON_AGENT_NOTICE=/^\s*(?:\u26a0\ufe0f?\s*\u05d4\u05ea\u05e8\u05d0\u05d4|ALARM\b|NEEDS-ATTENTION\b|WATCHDOG\b)/;
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS push_subs_key(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_card(repo TEXT NOT NULL,key TEXT NOT NULL,card TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);CREATE INDEX IF NOT EXISTS idx_questions_answered ON questions(answered_at);CREATE INDEX IF NOT EXISTS idx_questions_asked ON questions(asked_at);";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
+/* #3732 sign in with Google, the owner's account only. The worker runs the server-side OAuth code flow (state + PKCE in a short cookie), checks Google's ID token itself
+   (RS256 against Google's published keys, aud, issuer, expiry, email_verified, nonce, email = OWNER_EMAIL) and starts a session: a random cookie (HttpOnly, Secure, SameSite=Strict, 30 days),
+   stored only as its hash in D1. A session opens the page's own doors (read and answer, like the read and answer keys did); it never opens a push door, the journal add door or the mcp door.
+   Every POST with a session must carry our own Origin. The machine keys (header) still work for scripts. Secrets (Pages): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, OWNER_EMAIL. */
+const CON_SESS_S=30*86400,CON_OA_S=600,CON_LOGIN_MAX=20,CON_LOGIN_WIN_MS=10*6e4,CON_CERTS_MIN_MS=6e4,CON_CERTS_TTL_MS=36e5;
+const CON_G_AUTH='https://accounts.google.com/o/oauth2/v2/auth',CON_G_TOKEN='https://oauth2.googleapis.com/token',CON_G_CERTS='https://www.googleapis.com/oauth2/v3/certs';
+const conCookie=(req,n)=>{for(const c of (req.headers.get('cookie')||'').split(';')){const i=c.indexOf('=');if(i>0&&c.slice(0,i).trim()===n)return c.slice(i+1).trim();}return '';};
+const conTimeout=ms=>typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(ms):undefined;
+const conSessMemo=new WeakMap();
+function conSession(req,env){/* true when the request carries a live session cookie; asked once per request */
+ if(!conSessMemo.has(req))conSessMemo.set(req,(async()=>{const t=conCookie(req,'con_sess');if(!/^[0-9a-f]{64}$/.test(t)||!env.DB)return false;
+  return !!(await env.DB.prepare('SELECT 1 AS x FROM con_sessions WHERE hash=? AND exp>?').bind(await sha(t),Date.now()).first());})());
+ return conSessMemo.get(req);}
+/* a key in the header is judged by the key alone; with no key, a live session opens the door, and a session POST must come from our own page (Origin) */
+async function conAuthS(req,env,secret){
+ if(req.headers.get('x-console-key'))return conAuth(req,secret);
+ if(!(await conSession(req,env)))return false;
+ if(req.method!=='GET'&&req.method!=='HEAD'&&req.headers.get('origin')!==new URL(req.url).origin)return false;
+ return true;}
+const conEq=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;};
+let conCerts=null;/* {at, keys}: Google's published keys, kept an hour; an unknown key id refetches at most once a minute */
+async function conGKeys(kid){
+ const age=conCerts?Date.now()-conCerts.at:-1,fresh=age>=0&&age<CON_CERTS_TTL_MS,known=conCerts&&conCerts.keys.find(k=>k.kid===kid);/* a clock that went back counts as stale */
+ if(fresh&&(known||age<CON_CERTS_MIN_MS))return known||null;
+ const r=await fetch(CON_G_CERTS,{signal:conTimeout(6000)});if(!r.ok)throw new Error('certs');
+ const j=await r.json();conCerts={at:Date.now(),keys:Array.isArray(j.keys)?j.keys:[]};
+ return conCerts.keys.find(k=>k.kid===kid)||null;}
+/* -> {ok:true} or {ok:false,why}; throws only when Google's keys cannot be read */
+async function conGVerify(env,jwt,nonce){
+ const p=typeof jwt==='string'?jwt.split('.'):[];if(p.length!==3)return {ok:false,why:'shape'};
+ let h,c;try{h=JSON.parse(new TextDecoder().decode(conB64u(p[0])));c=JSON.parse(new TextDecoder().decode(conB64u(p[1])));}catch(e){return {ok:false,why:'shape'};}
+ if(!h||h.alg!=='RS256'||typeof h.kid!=='string'||!c||typeof c!=='object')return {ok:false,why:'alg'};
+ const k=await conGKeys(h.kid);if(!k||k.kty!=='RSA')return {ok:false,why:'kid'};
+ let good=false;try{const key=await crypto.subtle.importKey('jwk',{kty:'RSA',n:k.n,e:k.e,alg:'RS256',ext:true},{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  good=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,conB64u(p[2]),new TextEncoder().encode(p[0]+'.'+p[1]));}catch(e){}
+ if(!good)return {ok:false,why:'signature'};
+ const now=Date.now()/1000;
+ if(c.iss!=='https://accounts.google.com'&&c.iss!=='accounts.google.com')return {ok:false,why:'iss'};
+ if(typeof env.GOOGLE_CLIENT_ID!=='string'||c.aud!==env.GOOGLE_CLIENT_ID)return {ok:false,why:'aud'};
+ if(typeof c.exp!=='number'||c.exp<=now)return {ok:false,why:'exp'};
+ if(typeof c.iat==='number'&&c.iat>now+300)return {ok:false,why:'iat'};
+ if(typeof nonce!=='string'||!conEq(c.nonce||'',nonce))return {ok:false,why:'nonce'};
+ if(c.email_verified!==true&&c.email_verified!=='true')return {ok:false,why:'unverified'};
+ if(typeof c.email!=='string'||typeof env.OWNER_EMAIL!=='string'||!env.OWNER_EMAIL||c.email.trim().toLowerCase()!==env.OWNER_EMAIL.trim().toLowerCase())return {ok:false,why:'account'};
+ return {ok:true};}
+const conLoginPage=(msg,status,extra)=>{const r=conHtml('<h2>'+conEsc(msg)+'</h2><p><a href="/console">חזרה לקונסולה</a></p>',status);r.headers.set('cache-control','no-store');for(const x of extra||[])r.headers.append('set-cookie',x);return r;};
+const CON_OA_CLEAR='con_oa=; Max-Age=0; Path=/api/console/auth; HttpOnly; Secure; SameSite=Lax';
+async function conLogin(req,env,u){
+ const p=u.pathname.slice('/api/console/auth/'.length),now=Date.now();
+ if(p==='logout'){
+  if(req.method!=='POST')return J({error:'method'},405);
+  if(req.headers.get('origin')!==u.origin)return J({error:'forbidden'},403);
+  const t=conCookie(req,'con_sess');if(/^[0-9a-f]{64}$/.test(t))await env.DB.prepare('DELETE FROM con_sessions WHERE hash=?').bind(await sha(t)).run();
+  const r=J({ok:true});r.headers.append('set-cookie','con_sess=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict');return r;}
+ if((p!=='start'&&p!=='callback')||req.method!=='GET')return J({error:'not found'},404);
+ /* the rate limit, per caller (a hash of the address Cloudflare saw, never the address): every start and callback is one row; more than CON_LOGIN_MAX in the window = 429 (old rows are dropped on the way).
+    Per caller, so a stranger who spams the start cannot lock the owner out of his own sign-in. */
+ const ip=await sha('ip|'+(req.headers.get('cf-connecting-ip')||''));
+ await env.DB.prepare('DELETE FROM con_login WHERE at<?').bind(now-36e5).run();
+ const n=await env.DB.prepare('SELECT COUNT(*) AS n FROM con_login WHERE at>? AND ip=?').bind(now-CON_LOGIN_WIN_MS,ip).first();
+ if(n&&n.n>=CON_LOGIN_MAX)return conLoginPage('יותר מדי נסיונות כניסה. נסו שוב בעוד כמה דקות.',429);
+ await env.DB.prepare('INSERT INTO con_login(at,ip) VALUES(?,?)').bind(now,ip).run();
+ const missing=['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','OWNER_EMAIL'].filter(k=>!env[k]);
+ if(missing.length)return conLoginPage('הכניסה עדיין לא הוגדרה באתר הזה.',503);
+ const redirect=u.origin+'/api/console/auth/callback';
+ if(p==='start'){
+  const state=conRand(16),verifier=conRand(32),nonce=conRand(16);
+  const q=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:redirect,response_type:'code',scope:'openid email',state,nonce,code_challenge:await conB64url(verifier),code_challenge_method:'S256'});
+  return new Response(null,{status:302,headers:{location:CON_G_AUTH+'?'+q,'cache-control':'no-store','set-cookie':'con_oa='+state+'.'+verifier+'.'+nonce+'; Max-Age='+CON_OA_S+'; Path=/api/console/auth; HttpOnly; Secure; SameSite=Lax'}});}
+ /* callback: Google answers with ?code&state (or ?error) */
+ const sp=u.searchParams,mine=conCookie(req,'con_oa').split('.');
+ if(sp.get('error'))return conLoginPage('הכניסה בוטלה.',400,[CON_OA_CLEAR]);
+ if(mine.length!==3||!sp.get('code')||!conEq(sp.get('state')||'',mine[0]))return conLoginPage('הכניסה לא תקינה. התחילו שוב.',400,[CON_OA_CLEAR]);
+ let tk;try{
+  const r=await fetch(CON_G_TOKEN,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},signal:conTimeout(8000),
+   body:new URLSearchParams({grant_type:'authorization_code',code:sp.get('code'),redirect_uri:redirect,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,code_verifier:mine[1]}).toString()});
+  if(r.status!==200)return conLoginPage('גוגל לא אישרה את הכניסה. נסו שוב.',r.status<500?403:502,[CON_OA_CLEAR]);
+  tk=(await r.json()).id_token;
+ }catch(e){return conLoginPage('לא הצלחתי לדבר עם גוגל. נסו שוב.',502,[CON_OA_CLEAR]);}
+ let v;try{v=await conGVerify(env,tk,mine[2]);}catch(e){return conLoginPage('לא הצלחתי לבדוק את הכניסה מול גוגל. נסו שוב.',502,[CON_OA_CLEAR]);}
+ if(!v.ok)return conLoginPage(v.why==='account'?'החשבון הזה לא מורשה להיכנס לקונסולה.':'הכניסה נכשלה. נסו שוב.',403,[CON_OA_CLEAR]);
+ const tok=conRand(32);await env.DB.prepare('DELETE FROM con_sessions WHERE exp<?').bind(now).run();
+ await env.DB.prepare('INSERT INTO con_sessions(hash,at,exp) VALUES(?,?,?)').bind(await sha(tok),now,now+CON_SESS_S*1000).run();
+ return new Response(null,{status:302,headers:[['location','/console'],['cache-control','no-store'],['set-cookie',CON_OA_CLEAR],['set-cookie','con_sess='+tok+'; Max-Age='+CON_SESS_S+'; Path=/; HttpOnly; Secure; SameSite=Strict']]});}
 const conStr=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
 const conRepo=x=>conStr(x,100)&&/^[\w.-]+\/[\w.-]+$/.test(x);
 /* #3035 the console link of a merge card: https only, one card id in the fragment, no query (so no key or token); anything else is dropped */
@@ -16,8 +100,9 @@ function conGates(g){if(g==null)return [];if(!Array.isArray(g)||g.length>20)retu
 async function consoleApi(req,env,u){
  if(!env.DB)return J({error:'no db'},503);
  if(!conDbs.has(env.DB)){if(env.DB.exec)await env.DB.exec(CON_SQL);conDbs.add(env.DB);}
+ if(u.pathname.startsWith('/api/console/auth/'))return conLogin(req,env,u);/* #3732 sign in with Google */
  const p=u.pathname,get=req.method==='GET',post=req.method==='POST';
- let o={};if(post){try{o=JSON.parse(await req.text());if(!o||typeof o!=='object'||Array.isArray(o))throw 0;}catch(e){return J({error:'bad request'},400);}}
+ let o={};if(post){try{const raw=await req.text();o=raw.trim()===''?{}:JSON.parse(raw);if(!o||typeof o!=='object'||Array.isArray(o))throw 0;}catch(e){return J({error:'bad request'},400);}}
  if(p==='/api/console/question'||p==='/api/console/notice'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
@@ -33,31 +118,41 @@ async function consoleApi(req,env,u){
   if(o.merge&&Number.isInteger(o.merge.pr)&&/^[0-9a-f]{40}$/.test(o.merge.head||'')){await env.DB.prepare('INSERT OR IGNORE INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)').bind(o.repo,o.key,o.merge.pr,o.merge.head,now).run();await env.DB.prepare('INSERT OR IGNORE INTO merge_card_links(repo,key,link) VALUES(?,?,?)').bind(o.repo,o.key,conLink(o.merge.link)).run();}/* #2869 a merge card: tied to this exact head */
   await conPushNew(env,o.repo,o.key,u.origin);/* #879 one push per NEW question (never for an update, a notice or an answered one) */
   return J({ok:true,created:true});}
- /* #866 the silent-PC tick (see conPcSilence): read key, GET or POST, no body */
+ /* #866 the silent-PC tick (see conPcSilence): its own watch key, GET or POST, no body */
  if(p==='/api/console/pc-watch'){
   if(!(get||post))return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuth(req,env.CONSOLE_WATCH_KEY)))return J({error:'forbidden'},403);
   return conPcWatch(env,u);}
- /* #879 Web Push: the page asks the public key, then stores its browser subscription (read key; the page never holds the push or answer key) */
+ /* #879 Web Push: the page asks the public key, then stores its browser subscription (#3424: login session, never the read key) */
  if(p==='/api/console/vapid-key'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   return J({key:env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY?env.VAPID_PUBLIC_KEY:null});}
+ /* #3730 how many phones are subscribed to notifications on THIS site (a count, never an endpoint or key): the owner to-do 'console-own-site' closes only once the owner turned them on here */
+ if(p==='/api/console/push-count'){
+  if(!get)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  return J({n:((await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subs').first())||{}).n|0});}
  if(p==='/api/console/push-subscribe'){
   if(!post)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  /* #3424 its own door: the owner's login session (his phone, table push_subs) or the dedicated CONSOLE_SUBSCRIBE_KEY (a script, table push_subs_key). The read key is refused. */
+  if(!(await conAuthS(req,env,env.CONSOLE_SUBSCRIBE_KEY)))return J({error:'forbidden'},403);
+  const tbl=req.headers.get('x-console-key')?'push_subs_key':'push_subs';
   const k=o.keys||{};
   if(!conStr(o.endpoint,600)||!/^https:\/\/[^\s]+$/.test(o.endpoint)||!conStr(k.p256dh,200)||!conStr(k.auth,100))return J({error:'bad request'},400);
-  await env.DB.prepare('INSERT OR REPLACE INTO push_subs(endpoint,p256dh,auth,at) VALUES(?,?,?,?)').bind(o.endpoint,k.p256dh,k.auth,Date.now()).run();
+  await env.DB.prepare('INSERT OR REPLACE INTO '+tbl+'(endpoint,p256dh,auth,at) VALUES(?,?,?,?)').bind(o.endpoint,k.p256dh,k.auth,Date.now()).run();
   return J({ok:true});}
  if(p==='/api/console/questions'||p==='/api/console/notices'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   if(p==='/api/console/notices')return J({notices:(((await env.DB.prepare('SELECT id,repo,project,at,text_he,issue FROM notices ORDER BY id DESC LIMIT 200').all()).results)||[]).filter(r=>!CON_AGENT_NOTICE.test(r.text_he||''))});/* #3401 the updates list shows owner-facing kinds only */
   const st=u.searchParams.get('state')||'open';if(!/^(open|answered|all)$/.test(st))return J({error:'bad request'},400);
-  const W=st==='open'?' WHERE answered_at IS NULL':st==='answered'?' WHERE answered_at IS NOT NULL':'';
-  const rows=((await env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+W+' ORDER BY asked_at DESC LIMIT 200').all()).results)||[];
-  const mc=await conMergeCards(env),wm=await conWhyMap(env);
+  /* #3419 lite=1 (the runner's mirror): no merge cards, no why texts; since=<ms> (answered only): answers newer than the mirror's last good pull */
+  const lite=u.searchParams.get('lite')==='1',sc=u.searchParams.get('since');if(sc!=null&&!/^\d{1,15}$/.test(sc))return J({error:'bad request'},400);
+  const W=st==='open'?' WHERE answered_at IS NULL':st==='answered'?' WHERE answered_at IS NOT NULL'+(sc!=null?' AND answered_at>?':''):'';
+  const stm=env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+W+' ORDER BY asked_at DESC LIMIT 200');
+  const rows=((await (st==='answered'&&sc!=null?stm.bind(Number(sc)):stm).all()).results)||[];
+  const mc=lite?{}:await conMergeCards(env),wm=lite?{}:await conWhyMap(env);
   return J({questions:rows.map(r=>({...r,gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]'),...(mc[r.repo+'|'+r.key]?{merge:mc[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})}))});}
  /* #1619 a question closed on the owner's side (answered another way, merged or closed PR, stale): the push key takes it off the waiting list.
     It is NOT an owner answer: answer stays empty, via='closed-local'; the pull and the page's answered list skip it. Only an open row changes. */
@@ -86,17 +181,33 @@ async function consoleApi(req,env,u){
   return J({ok:true,created:true});}
  if(p==='/api/console/todos'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   const st=u.searchParams.get('state')||'open';if(!/^(open|all|full)$/.test(st))return J({error:'bad request'},400);
   /* #2628: open = open rows; all = open OR done in the last 24 h (bounded, what the card shows); full = every row, only for the seed's duplicate check (once an hour) */
   const q=env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos'+(st==='open'?" WHERE status='open'":st==='all'?" WHERE status='open' OR done_at>?":'')+' ORDER BY created_at DESC LIMIT 400');
   const wm=await conWhyMap(env);
   return J({todos:conTodoRows(((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[]).map(t=>wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t)});}
+/* #3730 the one-time copy from the old console site (tools/runner/console_copy.py): push key, rows in the shape of the read lists (questions with their answers, notices, to-dos).
+   INSERT OR IGNORE: a second run inserts nothing twice, and a row already on this site (an answer given here) is never changed. Every row is checked first: one bad row = 400, nothing written.
+   Merge cards are not copied (the watchdog pushes a still-open one again). Returns how many rows were new. */
+ if(p==='/api/console/import'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  const L=k=>Array.isArray(o[k])?o[k]:[],qs=L('questions'),ns=L('notices'),ts=L('todos'),I=Number.isInteger,N=x=>x==null||I(x),S=(x,n)=>x==null||conStr(x,n);
+  if(qs.length>500||ns.length>500||ts.length>1000)return J({error:'too many'},400);
+  for(const q of qs){const g=conGates(q.gates);if(!q||!conRepo(q.repo)||!conKey(q.key)||g===null||!conStr(q.text_he,2000)||!S(q.project,60)||!N(q.issue)||!I(q.asked_at)||!N(q.answered_at)||!S(q.answer,2000)&&q.answer!==''||!S(q.via,30)||!S(q.recommended,200)||(q.options!=null&&(!Array.isArray(q.options)||q.options.length>10)))return J({error:'bad request'},400);}
+  for(const n of ns)if(!n||!conRepo(n.repo)||!conStr(n.text_he,2000)||!S(n.project,60)||!N(n.issue)||!I(n.at))return J({error:'bad request'},400);
+  for(const t of ts){const st=Array.isArray(t.steps_he)?t.steps_he:[];if(!t||!conKey(t.key)||!conStr(t.project,60)||!conRepo(t.repo)||!conStr(t.title_he,300)||!/^(question|step|merge-ok|notice)$/.test(t.kind||'')||!/^(open|done|dropped)$/.test(t.status||'')||st.length>3||!st.every(x=>conStr(x,200))||!N(t.issue)||!I(t.created_at)||!N(t.done_at)||!N(t.tap_at)||(t.check!=null&&!/^[\w:.-]{0,80}$/.test(t.check))||(t.done_by!=null&&!/^(check|owner|agent)$/.test(t.done_by)))return J({error:'bad request'},400);}
+  const add=async(sql,a)=>{const r=await env.DB.prepare(sql).bind(...a).run();return r&&r.meta&&r.meta.changes?1:0;};
+  const c={questions:0,notices:0,todos:0};
+  for(const q of qs){const n=await add('INSERT OR IGNORE INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[q.repo,q.key,q.project||null,q.issue==null?null:q.issue,JSON.stringify(conGates(q.gates)),q.text_he,JSON.stringify(q.options||[]),q.recommended||null,q.asked_at,q.answered_at==null?null:q.answer==null?'':q.answer,q.answered_at==null?null:q.answered_at,q.answered_at==null?null:q.via||null]);c.questions+=n;if(n)await conSaveWhy(env,q.repo,q.key,q.why);}
+  for(const n of ns)c.notices+=await add('INSERT INTO notices(repo,project,at,text_he,issue) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM notices WHERE repo=? AND at=? AND text_he=?)',[n.repo,n.project||null,n.at,n.text_he,n.issue==null?null:n.issue,n.repo,n.at,n.text_he]);
+  for(const t of ts){const n=await add('INSERT OR IGNORE INTO todos(key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[t.key,t.project,t.repo,t.issue==null?null:t.issue,t.kind,t.title_he,JSON.stringify(t.steps_he||[]),t.check||'',t.status,t.created_at,t.done_at==null?null:t.done_at,t.done_by||null,t.tap_at==null?null:t.tap_at,t.missing==null?null:String(t.missing).slice(0,200)]);c.todos+=n;if(n)await conSaveWhy(env,t.repo,t.key,t.why);}
+  return J({ok:true,...c});}
 /* #3405 the owner taps "עשיתי, לבדוק" on the console page: the same effect as the chat card's tap_todo (a to-do with a done check waits for the watchdog's check, one without is closed). Answer key; it is not an answer and writes no question. */
  if(p==='/api/console/todo-tap'){
   if(!post)return J({error:'method'},405);
-  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer: a to-do tap never loops on a key field */
-  if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
+    if(!(await conAuthS(req,env,env.CONSOLE_ANSWER_KEY)))return env.CONSOLE_ANSWER_KEY?J({error:'forbidden'},403):J({error:'answer key not set on server'},503);/* #3589 same as /answer: a to-do tap never loops on a key field */
   if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
   const t=await conTapTodo(env,o.repo,o.key);
   if(!t)return J({error:'already closed'},409);
@@ -113,12 +224,11 @@ async function consoleApi(req,env,u){
    if(had){await env.DB.prepare("UPDATE pending_answers SET answer=?,quote=?,at=?,until=? WHERE repo=? AND key=? AND state='pending'").bind(o.answer,o.quote,o.at,o.until,o.repo,o.key).run();return J({ok:true,created:false});}
    await env.DB.prepare("INSERT INTO pending_answers(repo,key,answer,quote,at,until,state) VALUES(?,?,?,?,?,?,'pending')").bind(o.repo,o.key,o.answer,o.quote,o.at,o.until).run();return J({ok:true,created:true});}
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   return J({pending:((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision,decided_at FROM pending_answers WHERE state='pending' ORDER BY at LIMIT 100").all()).results)||[]});}
  if(p==='/api/console/answer'){
   if(!post)return J({error:'method'},405);
-  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 the secret is missing on this site: no key can answer, so say that (not 403 'wrong key', which sends the owner pasting in a loop) */
-  if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
+    if(!(await conAuthS(req,env,env.CONSOLE_ANSWER_KEY)))return env.CONSOLE_ANSWER_KEY?J({error:'forbidden'},403):J({error:'answer key not set on server'},503);/* #3589 the secret is missing on this site: no key can answer, so say that (not 403 'wrong key', which sends the owner pasting in a loop) */
   if(!conRepo(o.repo)||!conKey(o.key)||!conStr(o.answer,2000)||!conStr(o.via,30))return J({error:'bad request'},400);
   if(o.via!=='console'&&await env.DB.prepare('SELECT 1 AS x FROM merge_cards WHERE repo=? AND key=?').bind(o.repo,o.key).first())return J({error:'a merge card is answered only from the owner console'},403);/* #2869 */
   const now=Date.now();
@@ -160,10 +270,32 @@ async function consoleApi(req,env,u){
   if(done(await env.DB.prepare("UPDATE console_msgs SET reply=?,replied_at=? WHERE id=? AND status='sent' AND (reply IS NULL OR reply<>?)").bind(o.reply,Date.now(),o.id,o.reply).run()))return J({ok:true,changed:true});
   const x=await env.DB.prepare("SELECT 1 AS x FROM console_msgs WHERE id=? AND status='sent'").bind(o.id).first();
   return x?J({ok:true,changed:false}):J({error:'no such sent message'},404);}
+ /* #3411 ask the AI about a card: the owner's own session (or the read key) queues ONE console message to the inspector with the card key in its text; the existing
+    tick delivers it and the inspector replies with console.py reply. It is a message, never an answer: this route never reads or writes an answer table or gate. */
+ if(p==='/api/console/ask'||p==='/api/console/asks'){
+  if(p==='/api/console/asks'){
+   if(!get)return J({error:'method'},405);
+   if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+   const rs=((await env.DB.prepare("SELECT id,text_he,status,created_at,sent_at,reply,replied_at FROM console_msgs WHERE kind='inspector' AND text_he LIKE '[כרטיס %' AND status IN ('queued','sent') ORDER BY id").all()).results)||[],out={};
+   for(const r of rs){const x=/^\[כרטיס ([^|\]]+)\|([^\]]+)\] ([\s\S]*)$/.exec(r.text_he);if(x)out[x[1]+'|'+x[2]]={id:r.id,repo:x[1],key:x[2],text:x[3],status:r.status,created_at:r.created_at,sent_at:r.sent_at,reply:r.reply,replied_at:r.replied_at};}
+   return J({asks:Object.values(out)});}
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuthS(req,env,null)))return J({error:'forbidden'},403);/* the owner's own session only: no key (not even the read key) can queue a message */
+  const text=typeof o.text==='string'?o.text.trim():'';
+  if(!conRepo(o.repo)||!conKey(o.key)||!conStr(text,1000))return J({error:'bad request'},400);
+  const card=(await env.DB.prepare('SELECT project FROM questions WHERE repo=? AND key=?').bind(o.repo,o.key).first())||(await env.DB.prepare('SELECT project FROM todos WHERE repo=? AND key=?').bind(o.repo,o.key).first());
+  if(!card)return J({error:'no such card'},404);
+  const now=Date.now(),tag='[כרטיס '+o.repo+'|'+o.key+'] ';
+  const open=await env.DB.prepare("SELECT 1 AS x FROM console_msgs WHERE kind='inspector' AND substr(text_he,1,?)=? AND status IN ('queued','sent') AND reply IS NULL").bind(tag.length,tag).first();
+  if(open)return J({error:'a question on this card is still open'},409);
+  if((await env.DB.prepare('SELECT COUNT(*) AS n FROM console_msgs WHERE created_at>?').bind(now-36e5).first()).n>=CON_MSGS_H)return J({error:'too many messages this hour'},429);
+  const r=await env.DB.prepare("INSERT INTO console_msgs(kind,text_he,status,created_at,project,repo) VALUES('inspector',?,'queued',?,?,?)").bind(tag+text,now,card.project||'',o.repo).run();
+  return J({ok:true,id:r.meta.last_row_id});}
+ /* end ask */
  /* #949 topics table + range view: the watchdog (tools/runner/topics.py, a plain script, no model) pushes ONE row; the card reads it */
  if(p==='/api/console/topics'){
   if(!(post||get))return J({error:'method'},405);
-  if(!(await conAuth(req,post?env.CONSOLE_PUSH_KEY:env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await (post?conAuth(req,env.CONSOLE_PUSH_KEY):conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   if(get){const r=await env.DB.prepare('SELECT at,body FROM topics_view WHERE id=1').first();return J(r?{at:r.at,...JSON.parse(r.body)}:{at:null,projects:[],topics:[],events:{merged:[],closed:[],opened:[]}});}
   const v=conTopicsClean(o);if(!v)return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO topics_view(id,at,body) VALUES(1,?,?)').bind(Date.now(),JSON.stringify(v)).run();
@@ -172,8 +304,7 @@ async function consoleApi(req,env,u){
     Commands: mode fast|normal|save, freeze (stop), unfreeze (continue), undo (needs confirm:true = the page's second tap). There is no release command. */
  if(p==='/api/console/cmd'){
   if(!post)return J({error:'method'},405);
-  if(!env.CONSOLE_ANSWER_KEY)return J({error:'answer key not set on server'},503);/* #3589 same as /answer */
-  if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
+    if(!(await conAuthS(req,env,env.CONSOLE_ANSWER_KEY)))return env.CONSOLE_ANSWER_KEY?J({error:'forbidden'},403):J({error:'answer key not set on server'},503);/* #3589 same as /answer */
   if(!conCmdOk(o))return J({error:'bad request'},400);
   if(o.cmd==='undo'&&o.confirm!==true)return J({error:'undo needs the second confirm'},400);
   const now=Date.now();
@@ -183,7 +314,7 @@ async function consoleApi(req,env,u){
   return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null,queued:true});}
  if(p==='/api/console/cmds'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   /* ?queued=1 (the watchdog): only the queued rows, oldest first; plain (the page): the last 20 of any status */
   const q=u.searchParams.get('queued')==='1';
   const rows=((await env.DB.prepare(q?"SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds WHERE status='queued' ORDER BY id LIMIT 20":'SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds ORDER BY id DESC LIMIT 20').all()).results)||[];
@@ -197,13 +328,13 @@ async function consoleApi(req,env,u){
   return J({ok:true});}
  if(p==='/api/console/now'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   const r=(await conStates(env,'now'))[0];return J(r?{at:r.at,repo:r.repo,...r.state}:{at:null});}
  /* #888 per-project status ('מה קורה'): the watchdog pushes ONE small json per project (push key, at most 10 KB), the card reads them (read key).
     Shared with #880 (one table, one push). Only counts and scrubbed issue titles; never play data (#786). `at` = the push time (the card's 'ישן' test). */
  if(p==='/api/console/state'){
   if(!(post||get))return J({error:'method'},405);
-  if(!(await conAuth(req,post?env.CONSOLE_PUSH_KEY:env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(!(await (post?conAuth(req,env.CONSOLE_PUSH_KEY):conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
   if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
   const smax=o.project==='journal'?CON_JOURNAL_MAX:CON_STATE_MAX;if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>smax)return J({error:'too big (max '+smax+' bytes)'},413);
@@ -216,7 +347,7 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/journal'){
   if(!(get||post))return J({error:'method'},405);
   if(get){
-   if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuth(req,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
+   if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
    const r=await env.DB.prepare("SELECT json,at FROM console_state WHERE project='journal'").first(),now=Date.now();
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
@@ -236,7 +367,7 @@ async function consoleApi(req,env,u){
     Removing or replacing the secret revokes the key at once. An unknown part is null / "unknown", never 0. */
  if(p==='/api/console/factory'){
   if(!get)return J({error:'method'},405);
-  if(!((await conAuth(req,env.FACTORY_READ_KEY))||(await conAuth(req,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
+  if(!((await conAuth(req,env.FACTORY_READ_KEY))||(await conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   const q=u.searchParams,sev=q.get('severity'),src=q.get('source'),iss=q.get('issue'),hrs=q.get('hours');
   if((sev!=null&&!/^(debug|info|warn|error|critical)$/.test(sev))||(src!=null&&!/^[\w.-]{1,64}$/.test(src))||(iss!=null&&!/^\d{1,9}$/.test(iss))||(hrs!=null&&!(/^\d{1,2}$/.test(hrs)&&+hrs>=1&&+hrs<=48)))return J({error:'bad request'},400);
   const hours=hrs==null?48:+hrs,now=Date.now();
@@ -295,10 +426,10 @@ async function conPushNew(env,repo,key,origin){
 async function conPushAll(env,origin){
  try{
   if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
-  const subs=((await env.DB.prepare('SELECT endpoint FROM push_subs LIMIT 20').all()).results)||[];
+  const subs=((await env.DB.prepare('SELECT endpoint FROM (SELECT endpoint,0 AS rk,at FROM push_subs UNION ALL SELECT endpoint,1 AS rk,at FROM push_subs_key) ORDER BY rk,at DESC,endpoint LIMIT 20').all()).results)||[];
   await Promise.all(subs.map(async s=>{try{
    const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'3600',urgency:'normal','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
-   if(r.status===404||r.status===410)await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(s.endpoint).run();
+   if(r.status===404||r.status===410){await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(s.endpoint).run();await env.DB.prepare('DELETE FROM push_subs_key WHERE endpoint=?').bind(s.endpoint).run();}
   }catch(e){}}));
  }catch(e){}}
 /* #866 the silent-PC alarm, run from OUTSIDE the PC. The PC pushes its state here at least every 10 min while it works (console_mirror, EVERY_S), so the newest `console_state.at` is its beat.
@@ -356,9 +487,9 @@ const conH=(env,k,v)=>sha((env.CONSOLE_SIGN_KEY||'')+'|'+k+'|'+v);
 const conOrigin=u=>u.origin;
 async function conMergeCards(env){const m={};for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state,m.detail,l.link FROM merge_cards m LEFT JOIN merge_card_links l ON l.repo=m.repo AND l.key=m.key ORDER BY m.at DESC LIMIT 400').all()).results)||[]))m[x.repo+'|'+x.key]={pr:x.pr,head:x.head,state:x.state,detail:x.detail||'',link:x.link||null};return m;}
 /* #3399 why / why-you / keep / what it blocks of a card or to-do: ONE side table row per (repo,key); the page shows 'אין סיבה רשומה' when a card has none */
-const conWhyIn=w=>{if(!w||typeof w!=='object')return null;const t=(x,n)=>typeof x==='string'?x.replace(/\s+/g,' ').trim().slice(0,n):'';const b=w.blocks&&Number.isInteger(w.blocks.n)&&w.blocks.n>0?{n:w.blocks.n,titles:(Array.isArray(w.blocks.titles)?w.blocks.titles:[]).slice(0,8).map(x=>t(x,100)).filter(Boolean)}:null;const r={why:t(w.why,400),keep:/^(money|secret|privacy|delete|account-click|merge-system|judgment)$/.test(w.keep||'')?w.keep:'',why_you:t(w.why_you,400),blocks:b};return r.why||r.why_you||r.keep||r.blocks?r:null;};
-async function conSaveWhy(env,repo,key,w){const r=conWhyIn(w);if(!r)return;await env.DB.prepare('INSERT OR REPLACE INTO question_why(repo,key,why,keep,why_you,blocks) VALUES(?,?,?,?,?,?)').bind(repo,key,r.why||null,r.keep||null,r.why_you||null,r.blocks?JSON.stringify(r.blocks):null).run();}
-async function conWhyMap(env){const m={};for(const x of(((await env.DB.prepare('SELECT repo,key,why,keep,why_you,blocks FROM question_why ORDER BY rowid DESC LIMIT 800').all()).results)||[])){const v={};if(x.why)v.why=x.why;if(x.keep)v.keep=x.keep;if(x.why_you)v.why_you=x.why_you;if(x.blocks){try{v.blocks=JSON.parse(x.blocks);}catch(e){}}m[x.repo+'|'+x.key]=v;}return m;}
+const conWhyIn=w=>{if(!w||typeof w!=='object')return null;const t=(x,n)=>typeof x==='string'?x.replace(/\s+/g,' ').trim().slice(0,n):'';const b=w.blocks&&Number.isInteger(w.blocks.n)&&w.blocks.n>0?{n:w.blocks.n,titles:(Array.isArray(w.blocks.titles)?w.blocks.titles:[]).slice(0,8).map(x=>t(x,100)).filter(Boolean)}:null;const r={why:t(w.why,400),keep:/^(money|secret|privacy|delete|account-click|merge-system|judgment)$/.test(w.keep||'')?w.keep:'',why_you:t(w.why_you,400),blocks:b};const cd=w.card&&typeof w.card==='object'?{}:null;if(cd){for(const k of['title','asked','reco','yes','no']){const v=t(w.card[k],200);if(v)cd[k]=v;}}r.card=cd&&Object.keys(cd).length?cd:null;/* #3737 the Hebrew card fields */return r.why||r.why_you||r.keep||r.blocks||r.card?r:null;};
+async function conSaveWhy(env,repo,key,w){const r=conWhyIn(w);if(!r)return;await env.DB.prepare('INSERT OR REPLACE INTO question_why(repo,key,why,keep,why_you,blocks) VALUES(?,?,?,?,?,?)').bind(repo,key,r.why||null,r.keep||null,r.why_you||null,r.blocks?JSON.stringify(r.blocks):null).run();if(r.card)await env.DB.prepare('INSERT OR REPLACE INTO question_card(repo,key,card) VALUES(?,?,?)').bind(repo,key,JSON.stringify(r.card)).run();}
+async function conWhyMap(env){const m={};for(const x of(((await env.DB.prepare('SELECT repo,key,why,keep,why_you,blocks FROM question_why ORDER BY rowid DESC LIMIT 800').all()).results)||[])){const v={};if(x.why)v.why=x.why;if(x.keep)v.keep=x.keep;if(x.why_you)v.why_you=x.why_you;if(x.blocks){try{v.blocks=JSON.parse(x.blocks);}catch(e){}}m[x.repo+'|'+x.key]=v;}for(const x of(((await env.DB.prepare('SELECT repo,key,card FROM question_card ORDER BY rowid DESC LIMIT 800').all()).results)||[])){try{const c=JSON.parse(x.card);if(c){const k=x.repo+'|'+x.key;m[k]=m[k]||{};m[k].card=c;}}catch(e){}}return m;}
 /* #3405 the facts of ONE card, the same for the page and the chat card (pure, self-contained: it is injected as source): the kind (word + icon id), the recommended answer, why, why it is his, what it blocks.
    A card with no why record says 'אין סיבה רשומה' (nothing invented); 'לא חוסם כלום' only when a record exists and names no blocked work. */
 function conCardFacts(q){
@@ -370,12 +501,17 @@ function conCardFacts(q){
  const lines=String(q.text_he||'').split('\n').map(x=>x.trim()).filter(Boolean),rest=lines.slice(1).filter(x=>!/^https?:\/\/\S+$/.test(x)&&!/^merge-ok /.test(x));
  let first=lines[0]||'',tail='';
  const mm=/^אישור מיזוג:\s*PR #\d+\s*-\s*/.exec(first);
- if(mm){first=first.slice(mm[0].length);const i=first.indexOf('. בדיקה עצמאית');if(i>=0){tail=first.slice(i+2).replace(/\s*1\)\s.*$/,'').replace(/PASS-NOTES/g,'עבר עם הערות').replace(/PASS/g,'עבר').trim();first=first.slice(0,i);}else first=first.replace(/\s*1\)\s.*$/,'');}
+ if(mm){first=first.slice(mm[0].length);const i=first.search(/\. (?:בדיקה עצמאית|סקירת הקוד):/);/* #3500 the review has two names: older cards say 'בדיקה עצמאית' */if(i>=0){tail=first.slice(i+2).replace(/\s*1\)\s.*$/,'').replace(/PASS-NOTES/g,'עבר עם הערות').replace(/PASS/g,'עבר').trim();first=first.slice(0,i);}else first=first.replace(/\s*1\)\s.*$/,'');}
  first=first.replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').replace(/\s+/g,' ').trim();
  const title=first.length>90?first.slice(0,87)+'…':first,asked=[tail].concat(rest).filter(Boolean).join(' ').replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').slice(0,400);
  const why=(w&&w.why)||NR,whyYou=(w&&w.why_you)||NR;
  /* the boxes, in order: ONE list for the page and the chat card (c = colour class) */
  const boxes=(q.recommended?[{k:'rec',c:'g',l:'ההמלצה',t:q.recommended}]:[]).concat([{k:'why',c:'',l:'למה',t:why},{k:'you',c:'a',l:'למה זה צריך אותך (ולא אושר אוטומטית)',t:whyYou},{k:'blocks',c:'',l:'מה זה חוסם',t:blocks}]);
+ /* #3737 a card with its Hebrew fields (owner_card.py): the order is title, what is asked, the recommendation and why, yes, no, why it needs him, then what it blocks. An old card keeps the boxes above. */
+ const cd=w&&w.card;
+ if(cd&&(cd.title||cd.asked||cd.reco)){const rw=[cd.reco,w.why].filter(Boolean).join(' - ');
+  const nb=[{k:'rec',c:'g',l:'ההמלצה',t:rw||q.recommended||NR}].concat(cd.yes?[{k:'yes',c:'',l:'אם כן',t:cd.yes}]:[],cd.no?[{k:'no',c:'',l:'אם לא',t:cd.no}]:[],[{k:'you',c:'a',l:'למה זה אצלך',t:whyYou},{k:'blocks',c:'',l:'מה זה חוסם',t:blocks}]);
+  return {kind:{k:kind[0],word:kind[1],ic:kind[2]},title:cd.title||title,asked:cd.asked||asked,rec:q.recommended||cd.reco||'',why,whyYou,blocks,boxes:nb,card:true};}
  return {kind:{k:kind[0],word:kind[1],ic:kind[2]},title,asked,rec:q.recommended||'',why,whyYou,blocks,boxes};}
 /* ---- ONE pure function: which questions show, in which order, what collapses (also for #873's page) ---- */
 function conSortCollapse(qs,now,keepMs){
@@ -425,19 +561,22 @@ const KEM={money:'💰',merge:'✅',step:'🛠',question:'❓'};
 /* #3405 the card top and the four boxes, the same words as the console page (conCardFacts) */
 function head1(q,f){return '<div class="pj">'+KEM[f.kind.k]+' <b>'+esc(f.kind.word)+'</b> · '+esc(q.project||q.repo)+' · מחכה '+ago(q.asked_at)+'</div><p class="tx">'+esc(f.title)+'</p>'+(f.asked?'<p class="mut">'+esc(f.asked)+'</p>':'');}
 function boxes1(f){return f.boxes.map(b=>'<div class="bx'+(b.c?' '+b.c:'')+'"><b>'+esc(b.l)+'</b>'+esc(b.t)+'</div>').join('');}
+/* #3411 'שאל את ה-AI' here only leads to the same card in the console (where the box and the reply are); it asks and answers nothing itself */
+const askLk=q=>window.__CONSOLE__?'<p><a class="lk" href="'+esc(window.__CONSOLE__+'#'+encodeURIComponent(q.repo+'|'+q.key))+'" data-open="1" data-ask="1">שאל את ה-AI</a></p>':'';
+function wireOpen(el){el.querySelectorAll('a[data-open]').forEach(a=>a.onclick=e=>{e.preventDefault();rpc('ui/open-link',{url:a.getAttribute('href')});});}/* #3035 the sandboxed app cannot follow a plain link: the host opens it */
 function q1(q){const el=document.createElement('section');el.className='q';el.dataset.k=q.repo+'|'+q.key;const f=facts(q);
  if(q.todo){el.innerHTML=head1(q,f)+boxes1(f)+
   ((q.steps||[]).length?'<ol class="st">'+q.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol>':'')+
   (q.missing?'<p class="err">'+esc(q.missing)+'</p>':q.tap_at&&q.check?'<p class="mut">בודק…</p>':'')+
-  '<div class="bt"><button class="main" data-todo="1">עשיתי, לבדוק</button></div>';
-  el.querySelector('button').onclick=()=>send(q,'done',el);return el;}
+  '<div class="bt"><button class="main" data-todo="1">עשיתי, לבדוק</button></div>'+askLk(q);
+  wireOpen(el);el.querySelector('button').onclick=()=>send(q,'done',el);return el;}
  const opts=q.options||[];const rec=q.recommended;const ordered=opts.slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
  el.innerHTML=head1(q,f)+boxes1(f)+
   (ordered.length?'<div class="bt">'+ordered.map((o,i)=>'<button class="'+(o===rec?'main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'</div>'
    :'<div class="free"><textarea rows="2" maxlength="2000" placeholder="התשובה שלך"></textarea><button class="main" data-free="1">שלח</button></div>')+
   (q.merge&&q.merge.link?'<p><a class="lk" href="'+esc(q.merge.link)+'" data-open="1">פתח בקונסולה</a></p>':'')+
-  ((q.gates||[]).length?'<details><summary>פרטים נוספים</summary><div class="dt">חוסם: '+q.gates.map(g=>esc(String(g).includes('#')?g:'#'+g)).join(', ')+'</div></details>':'');
- el.querySelectorAll('a[data-open]').forEach(a=>a.onclick=e=>{e.preventDefault();rpc('ui/open-link',{url:a.getAttribute('href')});});/* #3035 the sandboxed app cannot follow a plain link: the host opens it */
+  askLk(q)+((q.gates||[]).length?'<details><summary>פרטים נוספים</summary><div class="dt">חוסם: '+q.gates.map(g=>esc(String(g).includes('#')?g:'#'+g)).join(', ')+'</div></details>':'');
+ wireOpen(el);
  el.querySelectorAll('button').forEach(b=>b.onclick=()=>send(q,b.dataset.free?el.querySelector('textarea').value.trim():b.dataset.a,el));return el;}
 function left(t){return Math.max(0,Math.ceil((t-Date.now())/6e4));}
 function pend1(p){const el=document.createElement('section');el.className='q pend';
@@ -464,7 +603,7 @@ async function send(q,a,el){if(busy||!a)return;busy=true;el.classList.add('wait'
  await load();}
 (async()=>{await rpc('ui/initialize',{appInfo:{name:'console',version:'1'},appCapabilities:{},protocolVersion:'2025-11-21'});parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},'*');
  load();setInterval(()=>{if(!document.hidden)load();},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});})();`;
-const CON_CARD_CSS=`:root{color-scheme:light dark;--bg:#fbf8f1;--card:#fff;--tx:#222;--mut:#666;--ac:#2d7ff9;--ok:#2a9d4a;--ln:#e3ddd0}@media(prefers-color-scheme:dark){:root{--bg:#1d1d1f;--card:#2a2a2d;--tx:#eee;--mut:#aaa;--ln:#3c3c40}}
+const CON_CARD_CSS=`:root{color-scheme:light dark;--bg:#fbf8f1;--card:#fff;--tx:#222;--mut:#666;--ac:#2d7ff9;--ok:#2a9d4a;--bad:#c62828;--ln:#e3ddd0}@media(prefers-color-scheme:dark){:root{--bg:#1d1d1f;--card:#2a2a2d;--tx:#eee;--mut:#aaa;--ln:#3c3c40;--bad:#ff8a80}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,Arial,sans-serif;padding:12px;max-width:640px;margin-inline:auto;overflow-x:hidden}
 h1{font-size:22px;margin:0 0 8px}h2{font-size:16px;color:var(--mut);margin:16px 0 6px}.q{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:8px 0}.q.wait{opacity:.5}
 .bx{border-radius:10px;padding:8px 10px;margin:6px 0;background:rgba(128,128,128,.12);font-size:15px}.bx b{display:block;font-size:13px;margin-bottom:2px}.bx.g{background:rgba(42,157,74,.15)}.bx.a{background:rgba(184,110,0,.16)}.pj{font-size:13px;color:var(--mut)}.tx{margin:4px 0 10px;font-size:17px;overflow-wrap:anywhere}.bt{display:flex;flex-direction:column;gap:8px}
@@ -472,7 +611,7 @@ button{font:inherit;border:1px solid var(--ln);background:var(--card);color:var(
 textarea{width:100%;font:inherit;border:1px solid var(--ln);border-radius:10px;padding:8px;margin-bottom:8px;background:var(--bg);color:var(--tx)}
 #f{display:flex;flex-wrap:wrap;gap:6px}.chip{padding:6px 12px;min-height:36px;border-radius:99px}.chip.on{background:var(--ac);color:#fff}
 .pend{border-color:#9a6200}.done{color:var(--ok);padding:6px 4px;font-size:15px}.none{text-align:center;color:var(--mut);padding:20px}.err{color:#d33;margin:6px 0 0}details{margin-top:8px;color:var(--mut);font-size:14px}.st{margin:0 0 10px;padding-inline-start:22px}.mut{color:var(--mut);margin:0 0 8px}`;
-function conCardHtml(code){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>מחכה לך</title><style>'+CON_CARD_CSS+'</style></head><body><h1 id="t">מחכה לך</h1><div id="f"></div><div id="l"></div><script>window.__CODE__='+JSON.stringify(code)+';'+(CON_RPC_JS+CON_CARD_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
+function conCardHtml(code,origin){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>מחכה לך</title><style>'+CON_CARD_CSS+'</style></head><body><h1 id="t">מחכה לך</h1><div id="f"></div><div id="l"></div><script>window.__CODE__='+JSON.stringify(code)+';window.__CONSOLE__='+JSON.stringify(origin?origin+'/console':'')+';'+(CON_RPC_JS+CON_CARD_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- #887 messages from the chat: a new task (to the project's inbox) or a note to the inspector. The model writes a DRAFT only; the owner's tap on
    the card (the one-time code of #885) queues it; the watchdog (tools/runner/console.py) delivers it. Never an answer: nothing here touches questions. ---- */
 const CON_MSGS_H=20,CON_LATE_MS=18e5,CON_MSG_URI='ui://console/message.html';
@@ -605,7 +744,7 @@ const CON_TOPICS_CSS=`#sub{margin:-4px 0 12px;color:var(--mut)}#rg{display:flex;
 function conTopicsHtml(){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>נושאים</title><style>'+CON_CARD_CSS+CON_TOPICS_CSS+'</style></head><body><h1 id="t">נושאים</h1><p id="sub"></p><div id="rg"></div><div id="l"><p class="none">טוען…</p></div><p id="fresh" class="mut"></p><script>'+(CON_RPC_JS+CON_TOPICS_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- #888 the status card 'מה קורה': per project what is open, what waits, the last deploy ---- */
 const CON_STATE_MAX=10240;/* bytes of one project's json */
-const CON_JOURNAL_MAX=24576;/* #2760 the journal view (project 'journal') carries up to 120 events and a 24 h forecast */
+const CON_JOURNAL_MAX=26624;/* #2760 the journal view (project 'journal') carries up to 120 events and a 24 h forecast */
 const CON_JOURNAL_ADDS_PER_HOUR=20;/* #2761 D1 budget: at most 20 added rows an hour (one count read + one write each); a read lists at most 50 rows */
 const conFactoryMem=new Map();/* #3445 the 60 s answer cache of /api/console/factory when the platform has no Cache API (per isolate) */
 const CON_NOW_STALE_MS=9e5,CON_JOURNAL_STALE_MS=18e5,CON_JOURNAL_ADD_SOURCE='dot-api';
@@ -637,13 +776,14 @@ function conStateClean(o){
    Only these fields are kept (counts, scrubbed short titles; no play data can ride along, #786). */
 function conNowClean(o){
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length<=n;
- if(!o||typeof o!=='object'||Array.isArray(o)||!sx(o.lanes||'',300)||!sx(o.governor||'',300)||!sx(o.mode||'',60)||!sx(o.dot_sync||'',160)||typeof o.frozen!=='boolean')return null;
- const out={lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',dot_sync:o.dot_sync||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
+ if(!o||typeof o!=='object'||Array.isArray(o)||!sx(o.lanes||'',300)||!sx(o.governor||'',300)||!sx(o.mode||'',60)||!sx(o.dot_sync||'',160)||typeof o.frozen!=='boolean'||!(o.ask_ai==null||typeof o.ask_ai==='boolean'))return null;
+ const out={ask_ai:o.ask_ai===true,lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',dot_sync:o.dot_sync||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
  const c=o.counts||{};for(const k of ['running','allowed','needs_you','blocked','waiting','ready']){const v=c[k]==null?null:c[k];if(v!==null&&!nn(v))return null;out.counts[k]=v;}/* #3397: null = unknown (a stale lane line), kept as null, never shown as 0 */
  const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
- if(!list(o.running,12,x=>sx(x.step||'',40)&&(x.min==null||nn(x.min))&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7)))||!list(o.blocked,10,x=>true)||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)))return null;
- out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min,lane:x.lane||null,pr:x.pr==null?null:x.pr}));/* #3445 lane and PR of each worker, for the read-only factory API */
- out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t,w:typeof x.w==='string'?x.w.slice(0,100):''}));
+ const pj=x=>x==null||(typeof x==='string'&&x.length<=60);/* #3734 the project of a row: a name (text, at most 60), none when the sender has no registry */
+ if(!list(o.running,12,x=>sx(x.step||'',40)&&pj(x.project)&&(x.min==null||nn(x.min))&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7)))||!list(o.blocked,10,x=>pj(x.project))||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)&&sx(x.w||'',100)&&pj(x.project)))return null;
+ out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min,lane:x.lane||null,pr:x.pr==null?null:x.pr,project:x.project||''}));/* #3445 lane and PR of each worker, for the read-only factory API */
+ out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t,w:typeof x.w==='string'?x.w.slice(0,100):'',project:x.project||''}));
  /* #3397 the six tiles (value + why + source time; an unknown one has value null) and the work breakdown (five parts that sum to the open issues, each with its top reasons): ONE snapshot with the panel. Both optional (an older push has neither). */
  if(o.tiles!=null){if(!Array.isArray(o.tiles)||o.tiles.length>6)return null;out.tiles=[];
   for(const x of o.tiles){if(!x||!/^(needs_you|workers|can_start|done_today|health|week)$/.test(x.key)||!sx(x.why,200)||typeof x.unknown!=='boolean'||!(x.value==null||(Number.isInteger(x.value)&&x.value>=0&&x.value<=1e6)||sx(x.value,20))||!(x.at==null||(Number.isInteger(x.at)&&x.at>=0&&x.at<=4e9)))return null;
@@ -652,7 +792,16 @@ function conNowClean(o){
  if(o.work!=null){const w=o.work,P=['working','can_start','waits_for_you','blocked','parked'];if(typeof w!=='object'||Array.isArray(w)||!(w.total==null||nn(w.total))||!w.parts||typeof w.parts!=='object')return null;
   out.work={total:w.total==null?null:w.total,parts:{}};
   for(const k of P){const x=w.parts[k];if(!x||!nn(x.n)||!Array.isArray(x.reasons)||x.reasons.length>5||x.reasons.some(r=>!r||!sx(r.w,100)||!nn(r.n)))return null;out.work.parts[k]={n:x.n,reasons:x.reasons.map(r=>({w:r.w,n:r.n}))};}}
- out.tasks=(o.tasks||[]).map(x=>({n:x.n,t:x.t,s:x.s,p:x.p||'-'}));
+ out.tasks=(o.tasks||[]).map(x=>({n:x.n,t:x.t,s:x.s,p:x.p||'-',w:x.w||'',project:x.project||''}));
+ /* #3734 the switcher: the project names (at most 8, text) and, per project, the numbers that add up to the numbers of 'all' (a count, or null = unknown); both optional (an older push has neither) */
+ if(o.projects!=null){if(!Array.isArray(o.projects)||o.projects.length>8||!o.projects.every(x=>typeof x==='string'&&x.length>0&&x.length<=60))return null;out.projects=o.projects;}
+ if(o.by_project!=null){const b=o.by_project;if(typeof b!=='object'||Array.isArray(b)||Object.keys(b).length>8)return null;out.by_project={};
+  for(const k of Object.keys(b)){const x=b[k];if(!k||k.length>60||!x||typeof x!=='object'||Array.isArray(x))return null;const r={};
+   for(const f of ['working','can_start','waits_for_you','blocked','parked','prs','done_today','needs_you']){const v=x[f]==null?null:x[f];if(v!==null&&!nn(v))return null;r[f]=v;}out.by_project[k]=r;}}
+ /* #3410 the health screen: the fixed checks of #3401 (state word, one sentence, since) and the folded agent alarms (a number only); both optional, null = unknown */
+ if(o.health!=null){if(!Array.isArray(o.health)||o.health.length>6)return null;out.health=[];
+  for(const x of o.health){if(!x||!/^[a-z_]{1,20}$/.test(x.key||'')||!/^(ok|failing|unknown)$/.test(x.state)||!sx(x.label,40)||!sx(x.text,200)||!sx(x.since_local,12)||!pj(x.project))return null;out.health.push({key:x.key,label:x.label,state:x.state,text:x.text,since_local:x.since_local,project:x.project||''});}}
+ if(o.agent_alarms!=null){if(!nn(o.agent_alarms))return null;out.agent_alarms=o.agent_alarms;}
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
 const conCmdOk=o=>(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null);
@@ -670,13 +819,13 @@ function conJournalClean(o){conJWhy='';
  for(const k of ['requested','cap','actual']){const x=l[k];if(!ob(x)||!ST.includes(x.state)||!nul(x.v,v=>Number.isFinite(v)&&v>=0&&v<=1e6)||!nul(x.age_s,nn))return conJW('lanes.item');out.lanes[k]={v:x.v==null?null:x.v,state:x.state,age_s:x.age_s==null?null:x.age_s};}
  if(!arr(o.events,200))return conJW('events.count');
  for(const e of o.events){
-  const bf=!ob(e)?'not an object':!(Number.isFinite(e.t)&&e.t>=0)?'t':!sx(e.s,64)?'s':!['debug','info','warn','error','critical'].includes(e.v)?'v':!sx(e.e,64)?'e':!sx(e.c,64)?'c':(e.w!=null&&!sx(e.w,64))?'w':(e.k!=null&&!(nn(e.k)||sx(e.k,64)))?'k':(e.d!=null&&!sx(e.d,100,0))?'d':null;if(bf)return conJW('event.'+bf);
-  const r={t:e.t,s:e.s,v:e.v,e:e.e,c:e.c};if(e.w!=null)r.w=e.w;if(e.k!=null)r.k=e.k;if(e.d)r.d=e.d;out.events.push(r);}
+  const bf=!ob(e)?'not an object':!(Number.isFinite(e.t)&&e.t>=0)?'t':!sx(e.s,64)?'s':!['debug','info','warn','error','critical'].includes(e.v)?'v':!sx(e.e,64)?'e':!sx(e.c,64)?'c':(e.w!=null&&!sx(e.w,64))?'w':(e.k!=null&&!(nn(e.k)||sx(e.k,64)))?'k':(e.d!=null&&!sx(e.d,100,0))?'d':(e.p!=null&&!sx(e.p,60))?'p':null;if(bf)return conJW('event.'+bf);
+  const r={t:e.t,s:e.s,v:e.v,e:e.e,c:e.c};if(e.p!=null)r.p=e.p;if(e.w!=null)r.w=e.w;if(e.k!=null)r.k=e.k;if(e.d)r.d=e.d;out.events.push(r);}
  if(!ST.includes(f.state)||!sx(f.source,120)||!nul(f.updated_at,nn)||!arr(f.items,12)||!arr(f.windows,6)||!nul(f.more,nn))return conJW('forecast.head');
  const fc={state:f.state,source:f.source,updated_at:f.updated_at==null?null:f.updated_at,items:[],windows:[],more:f.more||0};
  for(const i of f.items){
-  if(!ob(i)||!nn(i.n)||!sx(i.t,80,0)||!sx(i.p,4)||!['running','ready','waiting','blocked','needs_you'].includes(i.st)||!arr(i.blockers,5)||!i.blockers.every(nn)||typeof i.in24!=='boolean'||(i.why!=null&&!sx(i.why,60))||(i.eta!=null&&!(ob(i.eta)&&nn(i.eta.lo)&&nn(i.eta.hi))))return conJW('forecast.item');
-  const r={n:i.n,t:i.t,p:i.p,st:i.st,blockers:i.blockers,eta:i.eta==null?null:{lo:i.eta.lo,hi:i.eta.hi},in24:i.in24};if(i.why)r.why=i.why;fc.items.push(r);}
+  if(!ob(i)||!nn(i.n)||!sx(i.t,80,0)||!sx(i.p,4)||!['running','ready','waiting','blocked','needs_you'].includes(i.st)||!arr(i.blockers,5)||!i.blockers.every(nn)||typeof i.in24!=='boolean'||(i.why!=null&&!sx(i.why,60))||(i.j!=null&&!sx(i.j,60))||(i.eta!=null&&!(ob(i.eta)&&nn(i.eta.lo)&&nn(i.eta.hi))))return conJW('forecast.item');
+  const r={n:i.n,t:i.t,p:i.p,st:i.st,blockers:i.blockers,eta:i.eta==null?null:{lo:i.eta.lo,hi:i.eta.hi},in24:i.in24};if(i.why)r.why=i.why;if(i.j)r.j=i.j;fc.items.push(r);}
  for(const x of f.windows){
   if(!ob(x)||!['retro','mode','frozen'].includes(x.what)||!ST.includes(x.state)||!nul(x.at,nn)||!nul(x.until,nn)||(x.name!=null&&!sx(x.name,30)))return conJW('forecast.window');
   const r={what:x.what,state:x.state};if(x.at!==undefined)r.at=x.at;if(x.until!==undefined)r.until=x.until;if(x.name)r.name=x.name;fc.windows.push(r);}
@@ -793,7 +942,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
  load();setInterval(()=>{if(!document.hidden)load();},60000);})();`;
 const CON_STATUS_CSS=`#sub{margin:-4px 0 12px;color:var(--mut)}.warn{color:#9a6200;font-weight:600;margin:4px 0}#ch{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.chip{min-height:44px;padding:0 16px;border-radius:22px}.chip.on{font-weight:600}
 .pc{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:8px 0}.pc.old{opacity:.75}.pc h2{margin:0 0 4px;font-size:18px;color:var(--tx)}.ag{margin:0 0 8px;font-size:14px;color:var(--mut)}
-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}dt{color:var(--mut);font-size:14px}dd{margin:0;overflow-wrap:anywhere}.it{margin:8px 0 0;padding-inline-start:18px;font-size:14px;color:var(--mut)}.hc .big{margin:4px 0;font-size:34px;font-weight:700;line-height:1.2}.hc.g .big{color:var(--ok)}.hc.y .big,.hc.r .big{color:#9a6200}.cn{margin:0 0 8px;font-size:18px}.rd{margin:8px 0;padding-inline-start:18px}.rd li{margin:6px 0;overflow-wrap:anywhere}.hs{font-weight:600;white-space:nowrap}`;
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}dt{color:var(--mut);font-size:14px}dd{margin:0;overflow-wrap:anywhere}.it{margin:8px 0 0;padding-inline-start:18px;font-size:14px;color:var(--mut)}.hc .big{margin:4px 0;font-size:34px;font-weight:700;line-height:1.2}.hc.g .big{color:var(--ok)}.hc.y .big{color:#9a6200}.hc.r .big{color:var(--bad)}.cn{margin:0 0 8px;font-size:18px}.rd{margin:8px 0;padding-inline-start:18px}.rd li{margin:6px 0;overflow-wrap:anywhere}.hs{font-weight:600;white-space:nowrap}`;
 function conStatusHtml(){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>מה קורה</title><style>'+CON_CARD_CSS+CON_STATUS_CSS+'</style></head><body><h1 id="t">מה קורה</h1><p id="sub"></p><div id="ch"></div><div id="l"><p class="none">טוען…</p></div><script>'+(CON_RPC_JS+CON_STATUS_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- MCP tools ---- */
 const CON_URI='ui://console/questions.html';
@@ -850,7 +999,7 @@ async function conTool(name,a,env){
  if(/^(propose_task|message_inspector|message_status|submit_message|drop_message)$/.test(name))return conMsgTool(name,a,env);
  return conMcpT('unknown tool',null,null,1);}
 /* ---- OAuth 2.1 (authorization code + PKCE S256, dynamic client registration, refresh) ---- */
-const conHtml=(b,s)=>new Response('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>קונסולה</title><style>body{font:18px system-ui,Arial;background:#fbf8f1;color:#222;margin:0;padding:24px;max-width:420px;margin-inline:auto}button,input{font:inherit;width:100%;padding:14px;border-radius:12px;border:1px solid #ccc;margin-top:12px}button{background:#2d7ff9;color:#fff;border:0}input{text-align:center;letter-spacing:6px}.e{color:#c22}</style></head><body>'+b+'</body></html>',{status:s||200,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
+const conHtml=(b,s)=>new Response('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>קונסולה</title><style>body{font:18px system-ui,Arial;background:#fbf8f1;color:#222;margin:0;padding:24px;max-width:420px;margin-inline:auto}button,input{font:inherit;width:100%;padding:14px;border-radius:12px;border:1px solid #ccc;margin-top:12px}button{background:#2d7ff9;color:#fff;border:0}input{text-align:center;letter-spacing:6px}.e{color:#c22}</style></head><body>'+b+'</body></html>',{status:s||200,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'same-origin'}});
 const conEsc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const conRedirOk=x=>{try{const r=new URL(x);return r.protocol==='https:'||(r.protocol==='http:'&&(r.hostname==='localhost'||r.hostname==='127.0.0.1'));}catch(e){return false;}};
 async function conB64url(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
@@ -883,12 +1032,20 @@ async function conOauth(req,env,u){
    if(q.get('response_type')!=='code'||q.get('code_challenge_method')!=='S256'||!/^[\w-]{43,128}$/.test(q.get('code_challenge')||''))return conHtml('<p class="e">בקשה לא תקינה</p>',400);
    const id=conRand(16);await env.DB.prepare('DELETE FROM con_txn WHERE at<?').bind(now-36e5).run();
    await env.DB.prepare('INSERT INTO con_txn(id,client,redirect,challenge,state,at) VALUES(?,?,?,?,?,?)').bind(id,q.get('client_id'),ru,q.get('code_challenge'),q.get('state')||'',now).run();
-   return conHtml('<h1>קונסולה</h1><form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="send"><button>שלח לי קוד</button></form>');}
+   /* #3786 the Google session approves (no mail secrets needed); the mail code stays only where its secrets exist. The approve button is a same-origin POST: the Strict session cookie is not sent on this cross-site GET */
+   const mailOn=!!(env.CONSOLE_OWNER_EMAIL&&env.CONSOLE_MAIL_KEY);
+   return conHtml('<h1>קונסולה</h1><form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="approve"><button>אישור חיבור (כניסה עם Google)</button></form>'+(mailOn?'<form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="send"><button>שלח לי קוד</button></form>':''));}
   if(!post)return J({error:'method'},405);
   const f=new URLSearchParams(await req.text()),txn=f.get('txn')||'';
   const t=await env.DB.prepare('SELECT * FROM con_txn WHERE id=? AND used=0 AND at>?').bind(txn,now-36e5).first();
   if(!t)return conHtml('<p class="e">הבקשה פגה, התחל שוב מהצ׳אט</p>',400);
   const form=(msg)=>conHtml('<h1>קונסולה</h1>'+(msg?'<p class="e">'+msg+'</p>':'<p>נשלח קוד למייל שלך</p>')+'<form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+txn+'"><input type="hidden" name="step" value="check"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus><button>כניסה</button></form>');
+  if(f.get('step')==='approve'){
+   if(!(await conAuthS(req,env,null)))return conHtml('<p class="e">צריך להיכנס קודם עם Google</p><p><a href="/api/console/auth/start">כניסה עם Google</a>, ואז לחזור לצ׳אט ולנסות שוב.</p>',403);
+   const w=await env.DB.prepare('UPDATE con_txn SET used=1 WHERE id=? AND used=0').bind(txn).run();if(!(w&&w.meta&&w.meta.changes===1))return conHtml('<p class="e">הבקשה כבר נוצלה</p>',400);
+   const ac=conRand(24);await env.DB.prepare('INSERT INTO con_tokens(hash,kind,client,exp,txn) VALUES(?,?,?,?,?)').bind(await conH(env,'authcode',ac),'authcode',t.client,now+6e4,txn).run();
+   const ru=new URL(t.redirect);ru.searchParams.set('code',ac);if(t.state)ru.searchParams.set('state',t.state);
+   return new Response(null,{status:302,headers:{location:ru.toString(),'cache-control':'no-store'}});}
   if(f.get('step')==='send'){
    if(!env.CONSOLE_OWNER_EMAIL||!env.CONSOLE_MAIL_KEY)return conHtml('<p class="e">שליחת מייל לא מוגדרת</p>',503);
    await env.DB.prepare('DELETE FROM con_mail WHERE at<?').bind(now-36e5).run();
@@ -943,7 +1100,7 @@ async function conMcp(req,env,u){
  if(m==='resources/list')return conRpcR(id,{resources:[{uri:CON_URI,name:'questions',mimeType:'text/html;profile=mcp-app'},{uri:CON_MSG_URI,name:'message',mimeType:'text/html;profile=mcp-app'},{uri:CON_TOPICS_URI,name:'topics',mimeType:'text/html;profile=mcp-app'},{uri:CON_STATUS_URI,name:'status',mimeType:'text/html;profile=mcp-app'}]});
  if(m==='resources/read'){const uri=b.params&&b.params.uri;if(uri!==CON_URI&&uri!==CON_MSG_URI&&uri!==CON_TOPICS_URI&&uri!==CON_STATUS_URI)return conRpcE(id,-32002,'resource not found');
   const code=await conNewOtc(env);
-  return conRpcR(id,{contents:[{uri,mimeType:'text/html;profile=mcp-app',text:uri===CON_URI?conCardHtml(code):uri===CON_TOPICS_URI?conTopicsHtml():uri===CON_STATUS_URI?conStatusHtml():conMsgHtml(code),_meta:{ui:{prefersBorder:false}}}]});}
+  return conRpcR(id,{contents:[{uri,mimeType:'text/html;profile=mcp-app',text:uri===CON_URI?conCardHtml(code,conOrigin(u)):uri===CON_TOPICS_URI?conTopicsHtml():uri===CON_STATUS_URI?conStatusHtml():conMsgHtml(code),_meta:{ui:{prefersBorder:false}}}]});}
  if(m==='tools/call'){const n=b.params&&b.params.name;if(!CON_TOOLS.some(t=>t.name===n))return conRpcE(id,-32602,'unknown tool');
   return conRpcR(id,await conTool(n,b.params.arguments||{},env));}
  return conRpcE(id,-32601,'method not found');}

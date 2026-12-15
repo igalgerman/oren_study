@@ -101,7 +101,7 @@ Per screen id (`scr.s`) and per mission id (`mis.m`), 28 days, minimum 10 visits
 | ID | Signal | Source | Formula | Y floor | R floor | Auto action | Data |
 |---|---|---|---|---|---|---|---|
 | K1 | quits | `mleft` vs `mdone` / `mskip` | `mleft` / (`mdone` + `mskip` + `mleft`) | 25% | 40% | E: P2 `needs-triage` "make mission <m> easier / shorter" | rollup |
-| K2 | long idle | `idle` (30 s no answer), `q` | idle events per question shown | 0.15 | 0.30 | E: same template, kind `idle` | rollup |
+| K2 | long idle | `idle` (30 s no answer), `q` | idle events per question shown; a screen or mission with no question is skipped (#4073) | 0.15 | 0.30 | E: same template, kind `idle` | rollup |
 | K3 | wrong taps | `ans` `ok:0`; `tap` with no `scr`, `ans`, `au` or `mis` within 1.5 s after it (a tap that did nothing) | wrong answers beyond the 2nd in a row per question, plus dead taps per visit | 0.3 | 0.6 | E: kind `wrong` | rollup |
 | K4 | back-and-forth | `scr` sequences A -> B -> A within 10 s, >= 2 times in one session | sessions with the pattern on this screen / sessions that visited it | 20% | 35% | E: kind `bounce` | rollup |
 

@@ -5,7 +5,7 @@ os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
 HERE = Path(__file__).resolve().parent
 sys.argv.append("--dry-run"); sys.path.insert(0, str(HERE))
-import runner as R, remote, watchdog as W, ai_observer as A, nightly as N
+import runner as R, remote, watchdog as W, ai_observer as A, nightly as N; R.FACTORY_MAX = 100   # #3766: not about the factory cap
 R.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 
 # 1. one helper: CREATE_NO_WINDOW on Windows, 0 elsewhere
@@ -211,7 +211,7 @@ try:
     assert len(calls) == 1, calls                                      # the pass still starts (issue 4 is readable)
     (R.RUNS / "pass_start.json").unlink(missing_ok=True)
     issues_now[:] = [iss(3, "ready-for-agent", "pack")]; calls.clear()
-    W.check_lanes([]); assert calls == [], calls                       # the only ready issue is unreadable: no pass, no crash
+    W.check_lanes([]); assert len(calls) == 1, calls                   # #3949: the only ready issue is unreadable: the pass still starts (it re-checks itself), no crash
 finally:
     R.gh, R.run, R.hc_json, R.where_of, W.pass_decision, R.pr_waits, W.log = saved
 # a pass started by a run (spawn_out with no args) is notify-off too and passes its parent on as --notify
