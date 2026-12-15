@@ -48,7 +48,7 @@ const taskKind=id=>KINDS.find(x=>x.re.test(String(id||'')))||null;
 const HARD='גַּם לִי זֶה קָשֶׁה. בּוֹא נְנַסֶּה יַחַד!';   /* #1013 after 2 misses on a question: one calm line, once per mission */
 /* #2239 the second miss on one question gets a hint that is NOT the first line; the next ones are silent (help and replay stay on tap) */
 /* #4062 picture sudoku: the calm line + ONE concrete hint on the second wrong placement (the cell that already has that picture lights up) */
-const SUDHINT={row:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בַּשּׁוּרָה. הִדְלַקְתִּי אוֹתָהּ.',col:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בַּטּוּר. הִדְלַקְתִּי אוֹתָהּ.',box:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בָּרִבּוּעַ. הִדְלַקְתִּי אוֹתָהּ.'};
+const SUDHINT={row:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בַּשּׁוּרָה. הִדְלַקְתִּי אוֹתָהּ.',col:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בַּטּוּר. הִדְלַקְתִּי אוֹתָהּ.',box:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בָּרִבּוּעַ. הִדְלַקְתִּי אוֹתָהּ.',none:HARD+' נַסּוּ תְּמוּנָה אַחֶרֶת בַּמָּקוֹם הַזֶּה. הִדְלַקְתִּי אוֹתוֹ.'};   /* #4243 no visible rule broken: light the cell itself */
 const HINT_GEN='נַסֵּה לִקְרֹא אֶת הַשְּׁאֵלָה עוֹד פַּעַם, לְאַט.';   /* kind unknown */
 const HINT_K={first:'אֱמֹר אֶת הַמִּלָּה לְאַט, וְהַקְשֵׁב לַצְּלִיל הָרִאשׁוֹן.',pw:'הִסְתַּכֵּל טוֹב בַּתְּמוּנָה, וּמְצָא אֶת הַמִּלָּה שֶׁמַּתְאִימָה לָהּ.',wp:'קְרָא אֶת הַמִּלָּה לְאַט, וּמְצָא אֶת הַתְּמוּנָה שֶׁמַּתְאִימָה.',
   sent:'קְרָא אֶת הַמִּשְׁפָּט עוֹד פַּעַם, מִלָּה אַחַר מִלָּה.',snd:'הַקְשֵׁב שׁוּב לַצְּלִיל הָרִאשׁוֹן שֶׁל הַמִּלָּה.',rhyme:'אֱמֹר אֶת הַמִּלִּים לְאַט, וְהַקְשֵׁב לַסּוֹף שֶׁלָּהֶן.',
