@@ -1,5 +1,6 @@
 // #4063: the "idle" event fires only after a quiet stretch on the open question; input restarts the wait; leaving cancels it.
 // shots.js runs in a vm with a fake clock and a fake page (no browser).
+const L = require('./lib');
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 function make() {
@@ -19,4 +20,4 @@ function make() {
 { const m = make(); m.on({ k: 'q', q: 'q1' }); m.advance(500); m.on({ k: 'scr', s: 'sWorld' }); m.advance(5000); ok('leaving the screen logs no idle', m.tracked.length === 0, m.tracked.join()); }
 { const m = make(); m.on({ k: 'q', q: 'q1' }); m.advance(1100); ok('quiet question logs one idle', m.tracked.join() === 'idle'); }
 { const m = make(); m.on({ k: 'q', q: 'q1' }); m.setQ('q2'); m.advance(1100); ok('another question open: no idle for the old one', m.tracked.length === 0); }
-console.log(res.join('\n')); process.exit(res.some(r => r.startsWith('FAIL')) ? 1 : 0);
+L.finish('idle4063', res);
