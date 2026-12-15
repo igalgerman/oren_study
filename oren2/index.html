@@ -1565,7 +1565,7 @@ function evShots(){try{const fam=evFam();if(!fam||kidSave||EV.shBusy||EV.busy||!
 function evFlush(why){try{const fam=evFam();if(kidSave||FAM.need)return;if(!fam){if(EV.buf.length&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}return;}const hide=why==='hide';
   if(!EV.ssOk&&!hide){evStart();return;}
   if(!EV.buf.length&&EV.drop<=EV.dm){if(!hide)evShots();return;}
-  if(!hide&&(EV.busy||(why!=='sync'&&Date.now()-EV.last<(window.__logGap!=null?window.__logGap:60000))))return;
+  if(!hide&&(EV.busy||(why!=='sync'&&why!=='pmark'&&Date.now()-EV.last<(window.__logGap!=null?window.__logGap:60000))))return;
   EV.last=Date.now();const nm=evMarks();const mk=(n,fresh)=>{const ev=(fresh?EV.buf.filter(e=>!EV.bset.has(e)):EV.buf).slice(0,n),o={fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),ev};if(ev.some(e=>e.osid||EV.bset.has(e)||(EV.ssB&&(e===EV.ssE||e===EV.prvE))))o.dup=1;return o;};/* #1683 the start row (and prv) still in flight in evStart may already be stored: the beacon carries them with dup:1 */
   if(hide){let n=Math.min(EV.buf.length,200+nm),o=mk(n,1);if(!o.ev.length){evKeep();return;}/* only what no beacon carried yet: the visibility change and the page hide come together */
     while(n>1&&JSON.stringify(o).length>58000){n=n>>1;o=mk(n,1);}
@@ -5162,7 +5162,7 @@ svg.tl{width:60px;height:60px;display:block}
 .pdask{font-size:16px;font-weight:700}
 .pnow .pdskipped{background:#e6f6ea;color:#1e7b34;border-color:#9fd6ae;cursor:default}   /* #614 the skip reached his device */
 /* #1080 watch-along marks: three one-tap chips under the "playing now" line (parent side only) */
-.pmarks{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px}.pmarks .pmark{margin:0;font-size:15px;padding:8px 12px;min-height:44px}.pmarks .pmok{color:#1e7b34;font-weight:800;font-size:13px}
+.pmarks{flex-basis:100%;display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px}.pmarks .pmark{margin:0;font-size:15px;padding:8px 12px;min-height:44px}.pmarks .pmok{color:#1e7b34;font-weight:800;font-size:13px}
 
 /* AGAIN (#39): the home button and the list of big tiles by day */
 .againbtn{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:900;padding:10px 22px;background:#fff;border-bottom:6px solid #3a8fc4;box-shadow:0 5px 0 rgba(0,0,0,.2)}
@@ -6544,7 +6544,7 @@ function nowTop(el){const DL=window.DAYLOG,PD=window.PDAY;el.innerHTML=DL?DL.now
       clearTimeout(nowPull);nowPull=setTimeout(()=>{if(el.isConnected)parPull();},st.s==='late'?(window.__parPullLate||30000):(window.__parPull||5000));}
     else{if(st)row.appendChild(h('span','pchip pdskipped','דולג ✓'));if(!st||st.c.a!==nw){const b=h('button','pchip pdskipnow','⏭ דלג עכשיו');b.onclick=()=>{PD.send('now',nw);sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);}}}
   const b=h('button','pchip bad',PAB.pause.now);b.onclick=()=>{stopNow();sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);
-  marksRow(el);}
+  marksRow(row);}
 /* #1080 watch-along marks: while he plays, three one-tap marks (bored / did not understand / loved it) from the parent's phone. A mark is ONE 'pmark' event in
    the private event log (D1 evlog): w = which, ks = the activity he is on, kt = when he last moved (his clock), t = the tap. Never written to the save (the kid's
    device reads the save and so can never show it), never to GitHub (#786). The panel only exists on the parent side, so the kid sees nothing. */
@@ -6552,7 +6552,7 @@ const MARKS=[['bored','😐','משעמם לו'],['lost','🤔','לא הבין'],
 function marksRow(el){const box=h('div','pmarks');box.setAttribute('role','group');box.setAttribute('aria-label','לסמן את הרגע');
   MARKS.forEach(([w,ic,tx])=>{const b=h('button','pchip pmark',`${ic} ${tx}`);b.dataset.w=w;b.onclick=()=>{
     const nw=O.realSave.now||{};/* read at the tap: the panel may be up to 30 s old */O.track('pmark',{w,ks:String(nw.id||''),kt:+nw.t||0});O.evFlush('pmark');
-    box.querySelectorAll('.pmok').forEach(x=>x.remove());box.appendChild(h('span','pmok','נרשם ✓'));};box.appendChild(b);});
+    box.querySelectorAll('.pmok').forEach(x=>x.remove());box.appendChild(h('span','pmok',`נרשם ✓ ${ic} ${tx}`));};box.appendChild(b);});
   el.appendChild(box);}
 /* while the parent panel is open: pull the family save every 30 s so the day view follows the kid live, also from another house;
    #612: and at once when the phone screen is opened again (a locked phone runs no timers) */
@@ -9361,7 +9361,7 @@ G.sync=()=>{const dl=T.S().daily;if(!dl||!Array.isArray(dl.t)||!Array.isArray(dl
   const seen={};let add=0;dl.t.forEach((id,j)=>{const k=id+'#'+(seen[id]=(seen[id]||0)+1);if(dl.done[j]===1&&!g.c.includes(k)&&g.n+add<MAXN){g.c.push(k);if(G.animal(g.n+add)&&g.a<GOAL)g.a++;add++;}});
   if(add){g.n+=add;O.persist();}return add;};
 /* the shore strip: the newest items (up to 24 in 8 columns, then smaller and more); the new ones (not yet seen) pop */
-const PH=11,BH=19;/* the path row above the items; #1024 the album book's own row, under the path stones and above the items */
+const PH=11,BH=30;/* the path row above the items; #1024 the album book's own row, under the path stones and above the items */
 G.H=(n,k)=>(n?Math.ceil(n/G.cols(n))*G.cell(n)+6+PH:0)+(k?BH:0);
 G.cols=n=>n<=16?8:n<=36?12:16;G.cell=n=>120/G.cols(n);
 G.shown=n=>Math.min(n,G.cols(n)*3);
@@ -9369,7 +9369,7 @@ G.shown=n=>Math.min(n,G.cols(n)*3);
 G.path=a=>{let s='<g class="gw"><rect x="0" y="91" width="120" height="'+PH+'" fill="transparent"/><path d="M14 96.5H106" stroke="#c9a56b" stroke-width="1.4" stroke-dasharray="2 2"/>';
   for(let q=0;q<GOAL;q++){const on=q<a;s+='<circle class="'+(on?'on':'')+'" cx="'+(14+q*23)+'" cy="96.5" r="4.2" fill="'+(on?'#ffd34d':'#e9dcc0')+'" stroke="'+(on?'#b88a00':'#b79b6a')+'" stroke-width=".9"/>';}
   return s+'</g>';};
-G.book=y=>'<g class="gbk" data-album="1" role="img" aria-label="'+TITLE+'" transform="translate(98 '+y+') scale(1.35)"><rect width="15" height="13" fill="transparent"/><path d="M1.5 2H13.5V11.5H1.5Z" fill="#d9534f" stroke="#8a2b27" stroke-width=".7"/><path d="M3 3.4H12.5V10.4H3Z" fill="#fff4d6"/><path d="M7.8 4.2L8.5 5.8L10.2 5.9L8.9 7L9.3 8.7L7.8 7.8L6.3 8.7L6.7 7L5.4 5.9L7.1 5.8Z" fill="#ffd23f" stroke="#e0a21a" stroke-width=".3"/></g>';
+G.book=y=>'<g class="gbk" data-album="1" role="img" aria-label="'+TITLE+'" transform="translate(86 '+y+') scale(2.2)"><rect width="15" height="13" fill="transparent"/><path d="M1.5 2H13.5V11.5H1.5Z" fill="#d9534f" stroke="#8a2b27" stroke-width=".7"/><path d="M3 3.4H12.5V10.4H3Z" fill="#fff4d6"/><path d="M7.8 4.2L8.5 5.8L10.2 5.9L8.9 7L9.3 8.7L7.8 7.8L6.3 8.7L6.7 7L5.4 5.9L7.1 5.8Z" fill="#ffd23f" stroke="#e0a21a" stroke-width=".3"/></g>';
 G.svg=()=>{const g=G.get(),n=g.n,st=g.k;if(!n&&!st)return {h:0,svg:''};const c=G.cols(n),w=G.cell(n),k=G.shown(n),from=n-k,sc=w/16,pt=n?PH:0,top=92+3+pt+(st?BH:0);
   let s='<g class="gd">'+(n?G.path(G.wk()):'')+(st?G.book(92+1+pt):'');
   for(let q=0;q<k;q++){const i=from+q,r=Math.floor(q/c),x=(q%c)*w,y=top+r*w,kd=G.kind(i);
