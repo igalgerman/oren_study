@@ -270,6 +270,6 @@ def nocard_tick(prs, merge_res, stuck=None):
     finally: MG.R.approver_first_stuck = _o
     return alarms
 _cards.clear(); nocard_tick([tp(5)], (0, "merged")); assert _cards == [9], _cards                      # PASS row: one card
-_cards.clear(); nocard_tick([pr(1, ago=90)], (1, MG.R.MODEL_GATE_REFUSAL), stuck=sorted(MG.R.CARD_STUCK)[0] if hasattr(MG.R.CARD_STUCK, "__iter__") else "refused")   # model-gate refusal, stuck approver
+_cards.clear(); nocard_tick([pr(1, ago=90)], (1, MG.R.MODEL_GATE_REFUSAL), stuck=sorted(MG.R.CARD_STUCK)[0])   # model-gate refusal, stuck approver
 assert _cards == [1], _cards
 MG._default_card = _orig_dc

@@ -408,9 +408,11 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
     if f"{pr}:{head}" not in carry_map() and not any(mark_of(c.get("body")) == mine for c in trust.only(cs)): auto_carry_live(pr, head, cs)      # #3596
     olds = chain(pr, head, carry_map())[1:]
     if olds and any(mark_of(c.get("body")) == (pr, o) and not closed_stale(c, cs) for c in trust.only(cs) for o in olds): return ""     # #1784: PR files unchanged since the asked head: the card stays, none is re-posted
-    known = (OQ._state().get("merge_ok") or {}).get(rec)            # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
+    mine_cs = [c for c in trust.only(cs) if mark_of(c.get("body")) == mine]
+    gone = bool(mine_cs) and all(closed_stale(c, cs) for c in mine_cs)     # #4004: every card of this head was retired (rerouted, stale): it is off the owner's list, so it neither holds the record nor blocks a new card
+    known = None if gone else (OQ._state().get("merge_ok") or {}).get(rec)   # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
     if known: return known
-    if any(mark_of(c.get("body")) == mine for c in trust.only(cs)) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""
+    if (mine_cs and not gone) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""
     for key, oh in old_head_cards(pr, head, cs, carry_map()):       # #1957: the head moved: the card of the old head leaves the list now (an answer to it never counts), ONE card stays: this head's
         try: (retire or (lambda k, t: OQ.mark_answered(k, t)))(key, f"retired: PR #{pr} has a new head")
         except Exception: pass
