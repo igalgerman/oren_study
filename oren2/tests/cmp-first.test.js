@@ -20,6 +20,9 @@ const r=await p.evaluate(()=>{const O=window.__oren4;const bad=[];
    if(q.opts[q.ans]!==(a<b?'<':a>b?'>':'='))bad.push('wrong answer');
    if(!/[א-ת]/.test(O.qSpeech(q)))bad.push('no spoken Hebrew');
   }}
+ const seen=new Set();for(let t=0;t<4000;t++)seen.add(O.qSpeech(lv.gen(0)));
+ if(seen.size!==30)bad.push('opener has '+seen.size+' distinct sentences, expected 30 (5 big x 3 small x 2 sides)');
+ const miss=[...seen].filter(x=>!list.includes(x));if(miss.length)bad.push(miss.length+' opener sentences missing from the pregen list');
  return bad;});
 await b.close();
 if(errs.length)r.push(...errs);
