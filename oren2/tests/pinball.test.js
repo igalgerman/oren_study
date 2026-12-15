@@ -24,7 +24,7 @@ const tag=L.variant==='phone'?'p':'d';const res=[];const ok=(n,c,i='')=>res.push
    const r=await p.evaluate(async([i,sd])=>{const c=window.__arc.cur,g=c.geo(),raf=()=>new Promise(r=>requestAnimationFrame(r));const dir=i?-1:1;
      const fb=document.querySelector('.pflip.'+sd).getBoundingClientRect(),fr=document.querySelector('.field.pin').getBoundingClientRect();
      const rest=sd==='l'?.5:Math.PI-.5,ang=()=>{const v=document.querySelector('.pflip.'+sd).style.transform.match(/rotate\((-?[\d.]+)rad/);return v?+v[1]:rest;};
-     for(;Math.abs(ang()-rest)>.02;)await raf();   /* the earlier flip is over: the flipper rests */
+     for(let k=0;k<1200&&Math.abs(ang()-rest)>.02;k++)await raf();   /* the earlier flip is over: the flipper rests */
      const sg=g.L*.5,mx=g.px[i]+dir*Math.cos(.5)*sg;c.setBall(mx,g.py+Math.sin(.5)*sg-26,0,0);const s0=c.score;let vmin=9;
      const key=i?'ArrowRight':'ArrowLeft';document.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
      for(let k=0;k<20;k++){await raf();vmin=Math.min(vmin,c.ball.vy);}

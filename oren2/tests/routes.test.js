@@ -26,7 +26,11 @@ const KNOWN = {};   // route id -> issue that fixes it (A1 findings)
   const tap = async sel => { if (!await vis(sel)) throw new Error('no visible ' + sel); await p.evaluate(sel => [...document.querySelectorAll(sel)].find(e => e.offsetParent !== null).click(), sel); await settle(); };
   const ran = () => p.evaluate(() => window.__ran.slice());
   const more = async () => { await home(); await tap('#sHome [data-act="more"]'); };
-  const tool = async name => { await more(); await tap('#sTal [data-act="o:math"]'); await sleep(500); await tap('#btnBack'); await sleep(400);   // the math tile starts the level; its back arrow is the way to the world screen
+  /* #3666 wait on the screen itself (15 s cap, then the check reports what it saw): the level is open once the visible screen is no longer the tiles; the back arrow is done once the world screen is visible */
+  const shown = f => p.waitForFunction(f, null, { timeout: 15000 }).catch(() => {});
+  const leftTiles = () => shown(() => { const s = [...document.querySelectorAll('#screens > *')].find(e => !e.hidden && e.id); return !!s && s.id !== 'sTal'; });
+  const atWorld = () => shown(() => { const s = [...document.querySelectorAll('#screens > *')].find(e => !e.hidden && e.id); return !!s && s.id === 'sWorld'; });
+  const tool = async name => { await more(); await tap('#sTal [data-act="o:math"]'); await leftTiles(); await tap('#btnBack'); await atWorld();   // the math tile starts the level; its back arrow is the way to the world screen
     const ok2 = await p.evaluate(n => { const t = [...document.querySelectorAll('#sWorld .tool')].find(e => e.textContent.includes(n)); if (t) t.click(); return !!t; }, name); if (!ok2) throw new Error('no tool ' + name); await sleep(400); };
   const on = await p.evaluate(() => window.TAL.BUILD.filter(x => window.TAL.bState(x) === 'on').map(x => x.id));
   const poolB = await p.evaluate(() => { const pool = window.TAL.dailyPool(); return window.TAL.BUILD.map(x => x.id + ':' + x.acts.filter(a => pool.includes(a.id)).length + ':' + x.acts.filter(a => a.peer).length); });
@@ -35,7 +39,7 @@ const KNOWN = {};   // route id -> issue that fixes it (A1 findings)
   const fixed = {
     'path step (the big play)': async () => { await home(); await tap('#sHome [data-act="go"]'); return (await here()) !== 'sHome' || (await ran()).length > 0 || 'home did not change'; },
     'something else (the 6 tiles)': async () => { await more(); return (await vis('#sTal [data-act^="o:"]')) || 'no tiles'; },
-    'the journey (math level, then the world screen)': async () => { await more(); await tap('#sTal [data-act="o:math"]'); await sleep(500); const lvl = await here(); await tap('#btnBack'); await sleep(400); return (await here()) === 'sWorld' && (await vis('#sWorld .tool')) || 'level ' + lvl + ' then ' + (await here()); },
+    'the journey (math level, then the world screen)': async () => { await more(); await tap('#sTal [data-act="o:math"]'); await leftTiles(); const lvl = await here(); await tap('#btnBack'); await atWorld(); return (await here()) === 'sWorld' && (await vis('#sWorld .tool')) || 'level ' + lvl + ' then ' + (await here()); },
     'the kingdom and the building world (build)': async () => { await tool('הַמַּמְלָכָה'); return (await here()) === 'sKing' && (await vis('#sKing')) || 'no kingdom: ' + (await here()); },
     'the teacher': async () => { await tool('הַמּוֹרֶה'); return (await here()) === 'sTeach' || 'no teacher: ' + (await here()); },
     'the times table': async () => { await tool('לוּחַ הַכֶּפֶל'); return (await here()) === 'sTable' || 'no table: ' + (await here()); },
