@@ -1,4 +1,4 @@
-"""#2084 ONE private channel factory-owner for the owner only: owner-ask and news land there (top-level, owner mention, read back FOUND), nothing in a public channel;
+"""#2084 ONE private channel factory-owner for the owner only. #3767 (owner order 12 Dec: the owner is not on Slack): owner-ask and news go the Dot route (top-level in the dot channel, no mention, read back FOUND), nothing in the owner channel or a public channel;
 the owner script creates it private with exactly the owner and the bot; a missing scope gives the script path, not a crash. Fakes only (fake ids, no token, dummy kid name).
 Run: python3 tools/runner/test_slack_owner_channel.py"""
 import importlib.util, os, subprocess, sys, tempfile
@@ -28,26 +28,27 @@ def item(topic, text): return {"op": "post", "topic": topic, "text": text, "by":
 br, hc, slack, flags, log = wired()
 assert br.owner_channel == OWN, "the owner channel id reaches the bridge"
 
-# ---- 2 owner-ask and news land in factory-owner: top-level, owner mention, read back FOUND ----
+# ---- 2 #3767 owner-ask and news go the Dot route: top-level FACTORY INFO in the dot channel, no owner mention, read back FOUND; the owner channel gets nothing ----
 assert br.outbox(item("owner-ask", "Is the test ok?")) == "posted"
 assert br.outbox(item("news", "A merge landed")) == "posted"
-assert slack.posts == [(OWN, f"<@{E.OWNER}> QUESTION FOR OWNER: Is the test ok?", None), (OWN, f"<@{E.OWNER}> A merge landed", None)], f"both top-level in the owner channel with the mention: {slack.posts}"
+assert slack.posts == [(DOTC, "FACTORY INFO QUESTION FOR OWNER: Is the test ok?", None), (DOTC, "FACTORY INFO A merge landed", None)], f"both top-level in the dot channel, no mention: {slack.posts}"
 assert sum("FOUND 1 of 1" in l for l in log) == 2, f"every write is read back and says FOUND: {log}"
+assert not [p for p in slack.posts if p[0] in (OWN, E.OWNER) or f"<@{E.OWNER}>" in p[1]], "no post to the owner channel, to the owner id or with an owner mention"
 
 # ---- 3 nothing of it lands in a public channel; other topics unchanged ----
-assert not [p for p in slack.posts if p[0] in PUBLIC | {FROM, DOTC}], "nothing in a public (or dot) channel"
+assert not [p for p in slack.posts if p[0] in PUBLIC | {FROM, OWN}], "nothing in a public, from-dot or owner channel"
 assert br.outbox(item("alarms", "disk low")) == "posted" and slack.posts[-1] == ("Calarms", "disk low", None), "existing topics unchanged (plain, own channel)"
-assert br.outbox({"op": "instant", "topic": "dot", "text": "status please", "by": "inspector"}) == "posted" and slack.posts[-1][0] == DOTC, "the dot channel is unchanged"
 
-# ---- 4 the guards of every post still hold in the owner channel ----
+# ---- 4 the guards of every post still hold on the Dot route ----
 n = len(slack.posts)
 assert br.outbox(item("news", f"hi {E.NAMES[0]}")) == "dropped" and br.outbox(item("news", "token xoxb-1111111111-aaaaaaaaaa")) == "dropped" and len(slack.posts) == n, "kid name and secrets are dropped"
-assert br.outbox(item("news", "hey <@U0BOT> @here")) == "posted" and slack.posts[-1][1] == f"<@{E.OWNER}> hey", "only the owner is mentioned"
+assert br.outbox(item("news", "hey <@U0BOT> @here")) == "posted" and slack.posts[-1][1] == "FACTORY INFO hey", "every mention is removed, the owner's too"
 
-# ---- 5 not set up yet: owner-ask keeps its old private channel; news is NOT sent public by this feature; the inspector learns the script path ----
+# ---- 5 an owner channel in the private folder is NOT used; no dot channel: refused, flagged, the inspector told (not silent) ----
 br, hc, slack, flags, log = wired(owner_channel="")
-assert br.outbox(item("owner-ask", "q?")) == "posted" and slack.posts[-1][0] == FROM, "no owner channel yet: owner-ask still goes to the private from-dot channel"
-assert "out:owner-channel-missing" in flags and any("2084_slack_owner_channel.py" in t for r, t in hc if r == "inspector"), "the missing channel is flagged and the inspector gets the script path"
+assert br.outbox(item("owner-ask", "q?")) == "posted" and slack.posts[-1][0] == DOTC, "no owner channel: the same Dot route"
+br, hc, slack, flags, log = wired(owner_channel=OWN); br.dot_channel = ""
+assert br.outbox(item("owner-ask", "q?")) == "refused" and not slack.posts and "out:owner-route-missing" in flags and any("OWNER ROUTE" in t for r, t in hc if r == "inspector"), "no dot channel: nothing posted anywhere else, flagged, the inspector is told"
 
 # ---- 6 the owner script ----
 S = HERE.parent / "owner_scripts" / "2084_slack_owner_channel.py"

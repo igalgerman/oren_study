@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """#2281 Every new open owner question (a KEEP card, and #3553: a merge-OK card too, which replaces #3114/#3125) is pushed automatically to Roy as ONE top-level `FACTORY CONFIRM <id> ...` in #factory-to-dot,
 with a decision brief (scope + revision, background, options incl. defer, trade-offs, recommendation, answer route). Slack-safe: no link, no dollar amount, no secret.
-- Works on the older route (the public-to-dot channel post); when the private owner channel exists the #2087/#2197 code route is queued too (`route`).
+- Works on the older route (the public-to-dot channel post); when the private dot channel exists the card is registered for the Dot yes too (`route`; #3767: no private owner channel, no code).
 - Once per card; again only when the PR head changes; two cards for the same PR head push once; a test card is never pushed.
 - A card that is closed or answered posts nothing: it is marked closed and its code is revoked (`close`).
 - Alarm (once per card) when a card has been open over ALARM_S and was not pushed.
 The push is not an approval: the answer stays in owner_q / the private code route. Watchdog hook: `tick()`.
-#3553 With the private owner channel each pushed card is also REGISTERED (`route_op`: an `approval_expect` op, key = the push id) so the owner's plain yes, relayed by the Dot as `ROY APPROVE <push id> "<his words>"`,
+#3553 With the private dot channel each pushed card is also REGISTERED (`route_op`: an `approval_expect` op, key = the push id) so the owner's plain yes, relayed by the Dot as `ROY APPROVE <push id> "<his words>"`,
 can count (dot_approve.py: verified dot id, one use, 2 h limit, read-back, audit). A merge-OK card is registered as class A; a registration older than the 2 h limit while the card is still open on the same head is pushed and registered again with a fresh pid (the old pid is closed). A merge-OK card is registered with kind merge_ok, its PR head as ref and the action `merge PR <n> head <head>`; a head that moves closes the old push id.
 Every other card (a KEEP question: money, keys, privacy, deletes) is never registered as class A (RED1 of the #3553 review): it is registered as class B (a hard stop) with its owner_q key as
 `qkey`, so the Dot yes is noted and counts ONLY together with the owner's own console / chat-card yes on that card (owner answer 12 Dec, #3553 re-spec); his console no closes it.
@@ -137,7 +137,7 @@ def push_tick(cards, st, now, post, alarm, close=None, route=None, private=False
 
 # ---------- the real glue (watchdog) ----------
 def _private():
-    try: import slack_bridge as SB; c = SB.load_conf(); return bool(getattr(c, "owner_channel", ""))
+    try: import slack_bridge as SB; c = SB.load_conf(); return bool(getattr(c, "dot_channel", ""))      # #3767 the owner is reached through the dot channel (the Dot route), not a private owner channel
     except Exception: return False
 
 def load_state(path):

@@ -6,7 +6,7 @@ Usage:  python3 slack_io.py run                       (the bridge process; the w
                                                        the bridge refuses an item without it; text is filtered again and goes out AT ONCE (#1889: 1 per second, burst 10,
                                                        identical text once per 10 min); --topic dot = a top-level post in the dot channel)
         python3 slack_io.py dot --text X --as inspector              (a request for the dot in factory-to-dot: queued, posted top-level, rate limited; #1857)
-        python3 slack_io.py dm --text X --as inspector               (an instant direct message to the owner; rate limited; the owner id never leaves the private folder; #1905)
+        python3 slack_io.py dm --text X --as inspector               (the old direct-message command: since #3767 it posts the text as a top-level FACTORY INFO line in the dot channel, the Dot route; rate limited; #1905)
         python3 slack_io.py answer <id> ok|no [--reason X] --as inspector   (the inspector's FACTORY OK|NO <id> for a Roy request, same thread; #1867)
         python3 slack_io.py task --number N --title X --labels a,b --as inspector   (a for-dot issue = one thread in factory-to-dot; #1867)
         python3 slack_io.py t2 <action> --as inspector               (a T2 action waits for the owner's reaction on its message; #1867)
@@ -286,7 +286,10 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
         if ch != T.dot_channels()[0] or not conf.dot_channel: raise RuntimeError("dot task channel unknown")
         return msgs.post(conf.dot_channel, text)
     if names: br.tasks = TI.DotTasks(br.tiers, task_post, br.send, alarm)
-    import slack_private_notice as PN; br.private_notice = lambda: PN.run(getattr(topics, "api", None), lambda ch, t: msgs.post(ch, t), br.owner_channel, alarm, clock=clock, marker=RUNS / "slack_private_notice.done")      # #2445
+    import slack_private_notice as PN
+    def notice_post(ch, t):      # #3767 the notice goes the Dot route (the dot channel); a refused post raises, so the notice alarms and is tried again
+        if br.owner_route(t) not in ("posted", "queued"): raise RuntimeError("owner route refused")
+    br.private_notice = lambda: PN.run(getattr(topics, "api", None), notice_post, br.dot_channel, alarm, clock=clock, marker=RUNS / "slack_private_notice.done")      # #2445
     br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
     def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel, questions or tasks)
         return set(br._dot_channels())
@@ -393,10 +396,10 @@ def main(argv):
         a.text = a.text if a.text is not None else a.text_pos
         if a.text is None: print("refused: no text"); return 2
         if a.instant and a.topic != "dot": print("refused: --instant is for --topic dot only"); return 2
-        if a.topic == "owner-ask":      # #2072 top-level QUESTION FOR OWNER with an owner mention in factory-from-dot
-            return queue_wait({"op": "post", "topic": "owner-ask", "text": a.text}, a.role)      # posted at once, top-level in factory-from-dot with the owner mention
+        if a.topic == "owner-ask":      # #2072 top-level QUESTION FOR OWNER; since #3767 in the dot channel, no owner mention
+            return queue_wait({"op": "post", "topic": "owner-ask", "text": a.text}, a.role)      # posted at once, top-level in the dot channel (#3767: the Dot route, no mention)
         if a.topic == "dot":      # #1889 the dot channel is a topic too: same limits as every post
-            return queue_wait({"op": "instant", "topic": "dot", "text": a.text}, a.role)      # posted at once in the dot channel; a QUESTION FOR OWNER keeps its owner mention
+            return queue_wait({"op": "instant", "topic": "dot", "text": a.text}, a.role)      # posted at once in the dot channel (#3767: no owner mention, a QUESTION FOR OWNER too)
     if a.cmd == "reply":
         if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED"); return 2
         return queue_wait({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role)

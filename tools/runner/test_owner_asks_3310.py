@@ -19,9 +19,9 @@ br.handle(E.EV(E.OWNER, "add a quest map\n1. fix the voice bug\n2. why stuck?", 
 # 2 survives a restart (a file) and the alarm is the ledger's: one, after 10 min
 assert len(L.queue(home)) == 3; sent = []
 L.tick(lambda r, t: sent.append(t), home, now[0] + 11 * 60); assert len(sent) == 1 and "quest" not in sent[0], sent
-# 3 "what is open" DMs the list; a request in the same message is still recorded
+# 3 "what is open" sends the list the Dot route (#3767: the dot channel, never a direct message); a request in the same message is still recorded
 br.handle(E.EV(E.OWNER, "fix the map. what is open?", channel="CMAIN", ts="9.2"))
-assert posts and "quest map" in posts[-1][1] and "fix the map" in posts[-1][1], posts
+assert posts and posts[-1][0] == "CTODOT01" and posts[-1][1].startswith("FACTORY INFO") and "quest map" in posts[-1][1] and "fix the map" in posts[-1][1], posts
 assert any(i["words"] == "fix the map." for i in L.load(home)["items"]), "the request next to the list question is not lost"
 # #4084 Slack echoes the inspector's replies under the owner's id in a Dot thread.
 before = L.load(home)["items"]

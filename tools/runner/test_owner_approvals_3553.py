@@ -40,11 +40,11 @@ b2, o2, H2 = mk(); assert not b2.approvals.expect("oq-bad-000002", "B", ref=HEAD
 # ---- 2. the owner's plain yes in the Dot chat counts once, bound to the exact head, with a read-back to the owner and an audit line ----
 br.handle(msg(f'ROY APPROVE {KEY} "yes, go ahead"'))
 c = counted(out); assert len(c) == 1 and KEY in c[0][1] and "yes, go ahead" in c[0][1] and ACT in c[0][1] and HEAD in c[0][1], "the count message names the exact action and head: " + str(c)
-rb = readbacks(out); assert len(rb) == 1 and rb[0][0] == OCH and ACT in rb[0][1] and "yes, go ahead" in rb[0][1], "read-back to the owner (private channel) with his words and the exact action: " + str(rb)
+rb = readbacks(out); assert len(rb) == 1 and rb[0][0] == DCH and rb[0][1].startswith("FACTORY INFO Counted") and ACT in rb[0][1] and "yes, go ahead" in rb[0][1], "read-back to the owner (the Dot route, #3767: the dot channel) with his words and the exact action: " + str(rb)
 assert any(e["action"] == "dot_approval" and e["result"] == "done" for e in audit(H)), "audit line"
 br.handle(msg(f'ROY APPROVE {KEY} "yes again"', ts="9.2")); assert len(counted(out)) == 1 and len(readbacks(out)) == 1, "one use: a second yes does not count"
 
-# ---- 3. no private owner channel: the read-back goes to the dot chat (never nowhere) ----
+# ---- 3. #3767 the owner channel id is never used: with or without it the read-back goes to the dot chat (never nowhere, never the owner channel) ----
 b3, o3, H3 = mk(); b3.owner_channel = ""; b3.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok"); b3.handle(msg(f'ROY APPROVE {KEY} "yes"'))
 assert len(counted(o3)) == 1 and [p for p in o3.posted if "Counted" in p[1] and p[0] == DCH], "read-back falls back to the dot channel"
 
@@ -82,13 +82,13 @@ for w in ("no", "yes do it", "yes if it is cheap", "כן אבל מחר", "?"):
 dot_yes(b7, "q-hard1", "yes", user=OTHER, ts="7.9"); dot_yes(b7, "q-hard1", "yes", user="U0DUET001", ts="7.8"); assert not counted(o7), "another sender / Duet is not the verified dot id"
 dot_yes(b7, "q-hard1", "כן"); assert not counted(o7), "a relayed / plain Dot yes alone NEVER approves a hard stop (owner answer 12 Dec, #3553 re-spec)"
 def noted(o): return [x for x in o.posted if "Noted, not yet counted" in x[1]]
-n7 = noted(o7); assert len(n7) == 1 and n7[0][0] == OCH and "pay the monthly invoice" in n7[0][1] and "console card" in n7[0][1] and not readbacks(o7), "never silent: the owner is told at once that his Dot yes is not counted yet and to answer yes on the console card: " + str(o7.posted)
+n7 = noted(o7); assert len(n7) == 1 and n7[0][0] == DCH and "pay the monthly invoice" in n7[0][1] and "console card" in n7[0][1] and not readbacks(o7), "never silent: the owner is told at once that his Dot yes is not counted yet and to answer yes on the console card: " + str(o7.posted)
 dot_yes(b7, "q-hard1", "כן", ts="8.15"); assert len(noted(o7)) == 1 and not counted(o7), "told once, not on every repeat"
 assert not b7.approvals.owner_tap("q-hard1", "duet", "כן") and not counted(o7), "Duet / relayed text is not the owner route"
 assert DA.OWNER_ROUTE and "console" in DA.OWNER_ROUTE and DA.CONSOLE_VIA == ("console", "chat-card"), "the supported owner-authenticated route is named"
 assert b7.approvals.owner_tap("q-hard1", "chat-card", "כן"); c7 = counted(o7)
 assert len(c7) == 1 and "q-hard1" in c7[0][1] and "class B" in c7[0][1] and "pay the monthly invoice" in c7[0][1], "dot yes + the owner's own console yes count: " + str(c7)
-rb7 = readbacks(o7); assert len(rb7) == 1 and rb7[0][0] == OCH and "pay the monthly invoice" in rb7[0][1] and "כן" in rb7[0][1], "read-back to the owner with his words and the exact action"
+rb7 = readbacks(o7); assert len(rb7) == 1 and rb7[0][0] == DCH and "pay the monthly invoice" in rb7[0][1] and "כן" in rb7[0][1], "read-back to the owner with his words and the exact action"
 assert any(e["action"] == "dot_approval" and e["result"] == "done" for e in audit(H7)), "audit line"
 dot_yes(b7, "q-hard1", "yes", ts="8.2"); assert len(counted(o7)) == 1, "one use"
 # the other order: the owner's console yes first, then the Dot yes
@@ -243,7 +243,7 @@ ops12.clear(); CM.tap_hard_stop("999999999999", "console"); assert ops12 and ops
 now[0] = 1000.0
 b18, o18, H18 = mk(); b18.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok"); now[0] += DA.APPROVE_S + 1
 b18.handle(msg(f'ROY APPROVE {KEY} "yes"')); assert not counted(o18) and not readbacks(o18), "a late yes does not count"
-nc = [p for p in o18.posted if p[0] == OCH and "Not counted" in p[1] and ACT in p[1] and "asked again" in p[1]]; assert len(nc) == 1, "the owner gets a plain read-back: not counted, asked again: " + str(o18.posted)
+nc = [p for p in o18.posted if p[0] == DCH and "Not counted" in p[1] and ACT in p[1] and "asked again" in p[1]]; assert len(nc) == 1, "the owner gets a plain read-back: not counted, asked again: " + str(o18.posted)
 b18.handle(msg(f'ROY APPROVE {KEY} "yes"', ts="9.2")); assert len([p for p in o18.posted if "Not counted" in p[1]]) == 1 and not counted(o18), "one use per pid: the spent pid says nothing more and never counts"
 assert not b18.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok"), "a spent pid is never re-registered"
 KEY3 = "oq-a1b2c3d4e5f6-333333"

@@ -88,7 +88,7 @@ def run(api, st, topic, new, old, apply=False, clock=time.time, sleep=time.sleep
 
 def default_channel(conf, topic):
     """The channel `topic` posts to before any switch (the same default the bridge's _drain uses)."""
-    return {"owner-ask": conf.owner_channel or conf.dot_from_channel, "news": conf.owner_channel, "factory-to-dot": conf.dot_channel}.get(topic) or ""
+    return {"owner-ask": conf.dot_channel, "news": conf.dot_channel, "factory-to-dot": conf.dot_channel}.get(topic) or ""      # #3767 owner-ask and news go the Dot route: the dot channel
 
 def main(argv=None):
     p = argparse.ArgumentParser(); p.add_argument("topic"); p.add_argument("--check", action="store_true")
