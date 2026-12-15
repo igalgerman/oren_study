@@ -19,6 +19,9 @@ WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in
             The page and the API answer from this; an entry older than 30 min is 'stale' (with its refresh time), one the cache never had is 'missing' (no title invented).
   day, week #3402 the `sample` events (one every 5 min, lane_count) in 15-min buckets over 24 h and hourly buckets over 7 days; a bucket = [most workers, allowed, can start,
             blocked, merges, problem flag, unknown flag, #3407 most waiting for you, why word of the last sample]; no sample in it = [null x6, 1] (no data, never filled in). Both arrays are never cut: the events give way (payload()).
+  nd, pj   #3738 `nd` = {from, q}: one character per 15-min quarter of the whole 7 days ("-" sampled, 1 the PC was off (recorded gap), 2 the PC was up but the watchdog's sampler was silent, 0 unknown = before
+            the journal has any event); no cap; `pj` = per project {day, week} buckets, ONE number each (workers + 100 x merged + 10000 x problem flag; None = no sample),
+            from worker_up / worker_gone / pr_merged / warn+ events and the cached labels of the tasks (no new sample, no new store). Both are never cut (payload()).
 #3736 THE DIARY: the small snapshot above stays for the home strip and the journal tab; EVERY event (not `sample`, not older than 14 days) also goes to the console's `events` table by `events_tick`:
 new events only (a cursor on the append order, key `events` of journal_view.json), at most 200 a push, at most once a minute, none when nothing is new, `purge: true` once a day (the console keeps 14 days).
 A detail with a private name, a secret or an email stays home; a question event goes without its detail. D1 budget: d1_budget.json `events`; tests: test_journal_events_push.py, tools/console/tests/diary.test.js.
@@ -181,6 +184,56 @@ def _incident(every):
     return {"state": "ok", "cid": _cut(cid, 64) or "unknown", "kind": _cut(d.get("kind") or "unknown", 40), "owner": _cut(owner or "unknown", 40), "source": _cut(r.get("source", ""), 64),
             "opened": int(opened), "resolved": int(r["ts"]), "resolution": _cut(_scrub(str(d.get("resolution") or "unknown")), 60) or "unknown", "open_min": mins, "repeats": d["repeats"]}
 
+# ---------- #3738 why a stretch has no data, and the timeline of one project ----------
+def _nodata(evs, gaps, now):
+    """-> {"from": epoch of the first quarter, "q": one character per 15-min quarter of the last 7 days (672 characters, the whole week, never cut)}: "-" the quarter has a `sample`; otherwise why it has none:
+    "1" the PC was off (a quarter at least half inside a recorded PC-off gap), "2" the PC was up (outside every recorded gap, the beat is tracked: pc_down records any gap over 10 min) but nothing sampled = the watchdog's
+    sampler was silent, "0" unknown (before the journal has any event: nothing was tracked yet). Only recorded facts: nothing is filled in."""
+    last = int(now // 900); first = last - 7 * 96 + 1
+    sampled = {int(e["ts"] // 900) for e in evs if e.get("event") == "sample"}
+    tracked = min((int(e["ts"] // 900) for e in evs), default=None)      # the oldest event of the week: before it nothing is known
+    out = []
+    for q in range(first, last + 1):
+        if q in sampled: out.append("-"); continue
+        a, b = q * 900, (q + 1) * 900
+        off = sum(max(0, min(b, e) - max(a, s)) for s, e in gaps)
+        out.append("1" if off >= 450 else "0" if tracked is None or q < tracked else "2")
+    return {"from": first * 900, "q": "".join(out)}
+
+def _per_project(evs, now, day, week, items, rules):
+    """-> {project: {"day": [...], "week": [...]}}, a bucket = ONE whole number, workers + 100 x merged PRs + 10000 x problem flag (small: the arrays are never cut), of the tasks of that project, in the same buckets as `day` / `week`; a bucket with no sample is None (no data).
+    From events the journal already holds: workers = worker_up / worker_gone (a worker already up before the 7 days is not counted), merges = pr_merged, problem = a warn+ event of one of its tasks.
+    The project of a task comes from its cached labels (`_project_of`); a task the cache does not know is in no project."""
+    names = list(rules[0] or {})
+    cache = {}
+    def proj(k):
+        if k not in cache: cache[k] = _project_of(k, items.get(str(k)), rules) if isinstance(k, int) and not isinstance(k, bool) else None
+        return cache[k]
+    mine = {p: [] for p in names}
+    for e in sorted(evs, key=lambda e: e["ts"]):
+        if e.get("event") in ("worker_up", "worker_gone", "pr_merged") or e.get("severity") in KEPT_SEV:
+            p = proj(e.get("task"))
+            if p in mine: mine[p].append(e)
+    out = {p: {} for p in names}
+    for key, buckets, step in (("day", day, 900), ("week", week, 3600)):
+        n = len(buckets); first = int(now // step) - n + 1
+        for p in names:
+            run, ptr, col = set(), 0, []
+            for i in range(n):
+                t0, t1 = (first + i) * step, (first + i + 1) * step
+                peak, m, pb = len(run), 0, 0
+                while ptr < len(mine[p]) and mine[p][ptr]["ts"] < t1:
+                    e = mine[p][ptr]; ptr += 1; ev = e.get("event")
+                    if ev == "worker_up": run.add(e["task"]); peak = max(peak, len(run))
+                    elif ev == "worker_gone": run.discard(e["task"])
+                    elif e["ts"] >= t0:
+                        if ev == "pr_merged": m += 1
+                        if e.get("severity") in KEPT_SEV: pb = 1
+                b = buckets[i]
+                col.append(None if b[6] == 1 and all(x is None for x in b[:6]) else min(peak, 99) + 100 * min(m, 99) + 10000 * pb)
+            out[p][key] = col
+    return out
+
 def build(runs, now, model, model_at, windows):
     """-> the state dict pushed as project `journal`. Pure over the files at `runs` (the journal store, journal_state.json); never writes the journal."""
     newest = J.newest_ts(runs)                          # #2895: the store holds 90 days in rotated files; the console gets ONLY the last 24 h (one small page) and the newest event time
@@ -200,13 +253,15 @@ def build(runs, now, model, model_at, windows):
     st["routine_from"] = int(kept_rou[0]["ts"]) if kept_rou else None   # #2910 a WHOLE number: the journal stamps float seconds, the console refuses a fraction (rule top); routine events are shown from this time on (None: none)
     w = JE.workers_view(runs, now)
     lv = JE.lanes_view(runs, now)
+    week_ev = J.read(since=now - 7 * 86400, runs=runs)                 # #3738 one read of the week: the reason of every no-data stretch and the per-project bands
+    gaps = PD.load(runs); day = JE.buckets(runs, now, 86400, 900); week = JE.buckets(runs, now, 7 * 86400, 3600)
     lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
     return {"v": 1, "at": int(now), "store": st, "events": [_event(e, proj) for e in evs],
             "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
             "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows, proj),
             "items": JI.lookup(runs, now),
-            "pc_off": [{"from": int(a), "to": int(b), "label": "PC off"} for a, b in [g for g in PD.load(runs) if g[1] >= now - 7 * 86400][-MAX_PC_OFF:]],      # #3564 a PC-off gap is shown as PC off, not as empty samples
-            "day": JE.buckets(runs, now, 86400, 900), "week": JE.buckets(runs, now, 7 * 86400, 3600)}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
+            "pc_off": [{"from": int(a), "to": int(b), "label": "PC off"} for a, b in [g for g in gaps if g[1] >= now - 7 * 86400][-MAX_PC_OFF:]],      # #3564 a PC-off gap is shown as PC off, not as empty samples
+            "day": day, "week": week, "nd": _nodata(week_ev, gaps, now), "pj": _per_project(week_ev, now, day, week, JI._load(runs)["items"], _project_rules())}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
 
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
@@ -215,7 +270,7 @@ def payload(repo, state):
     then the oldest warn+ events (failures, #3445), then the oldest incident events, then the rest of the forecast (#3004: incident events outlast routine ones), the 7 d and 24 h sample arrays (#3402) are never cut, they are left out only when the limit is under 4 KB above them. store.routine_from follows the cut. #3724 the newest MIN_PER_SOURCE events of every source are cut last, so every source stays in the push."""
     s = dict(state); s["events"] = list(s["events"]); fc = dict(s["forecast"]); fc["items"] = list(fc["items"]); s["forecast"] = fc
     s["store"] = dict(s["store"]); s["items"] = dict(s["items"]); s["items"]["list"] = list(s["items"]["list"])
-    if _size({"day": s.get("day"), "week": s.get("week")}) + ARRAYS_ROOM > MAX_BYTES: s["day"] = s["week"] = []      # #3402 only a limit far below the real one (24 KB) drops them
+    if _size({k: s.get(k) for k in ("day", "week", "nd", "pj")}) + ARRAYS_ROOM > MAX_BYTES: s["day"] = s["week"] = []; s.pop("nd", None); s["pj"] = {}      # #3402 only a limit far below the real one (24 KB) drops them (#3738: with the no-data reasons and the project bands)
     def tier(e): return 2 if e["e"].startswith("incident_") else 1 if e["v"] in KEPT_SEV else 0      # #3445 routine info, then warn+ (failures), then incidents
     protect = {id(e) for e in _newest_per_source(s["events"], MIN_PER_SOURCE, "s")}       # #3724 the newest events of every source are cut last
     newest_rou = next((e for e in reversed(s["events"]) if tier(e) == 0), None)      # #3724 the newest routine event is never cut: routine_from stays set while routine events exist
