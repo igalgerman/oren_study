@@ -603,7 +603,8 @@ function fakeD1() {
           localStorage.setItem('oren4-evst', JSON.stringify({ sid: 'oldsess001', st: { ok: 0, cli: 0, srv: 0, abt: 7, net: 3, mxb: 99, szb: 99, lst: 0, shs: 0, shd: 2, bcn: 0, nof: 0 } })); } });
       const p7 = await c7.newPage(); await p7.goto(BASE + '/'); await p7.waitForFunction(() => window.OREN && window.OREN.evlog().ss === 1, null, { timeout: 20000 }); const s7 = await p7.evaluate(() => window.OREN.evlog().sid);
       for (let k = 0; k < 20 && (await p7.evaluate(() => window.OREN.evlog().buf)) > 5; k++) { await p7.evaluate(() => window.OREN.evFlush('tick')); await sleep(300); } await sleep(500);
-      const n7 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s7 + '&n=5000', H)).json()).ev || []), o7 = ((await (await fetch(BASE + '/api/log/raw?sid=oldsess001&n=5000', H)).json()).ev || []);
+      let n7, o7; for (let k = 0; k < 100; k++) { n7 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s7 + '&n=5000', H)).json()).ev || []); o7 = ((await (await fetch(BASE + '/api/log/raw?sid=oldsess001&n=5000', H)).json()).ev || []);   /* #3666 read what the server holds until the old events have landed (a single read right after a sleep saw 589 of 600 under load) */
+        if (o7.filter(e => e.k === 'tap').length >= 590 && n7.concat(o7).some(e => e.k === 'prv')) break; await sleep(200); }
       const prv = n7.concat(o7).find(e => e.k === 'prv') || {}, ss7 = n7.find(e => e.k === 'ss');
       ok('#1602 a full store: the new page\'s session start lands first, the failed page\'s counts with it, and the stored old events arrive', !!ss7 && prv.abt === 7 && prv.net === 3 && prv.shd === 2 && o7.filter(e => e.k === 'tap').length >= 590, JSON.stringify({ prv, ss: !!ss7, old: o7.length }));
       ok('#1602 a non-touch desktop is neither a tablet nor a touch computer (dev desktop, tpc 0)', ss7 && ss7.tpc === 0 && ss7.dev === 'desktop', JSON.stringify(ss7));
@@ -716,7 +717,12 @@ function fakeD1() {
     ok('#1073 resize / orientation changes are logged once (debounced) with the new size', rs.length === 1 && rs[0].vw > 0 && rs[0].vh > 0, JSON.stringify(rs));
     // 8 (task time): pause is logged and a pause does not count in the answer time
     const pz = await p.evaluate(async () => { const O = window.OREN, n0 = window.__EV.n; O.evQ('pz1073', { m: 'x' }); await new Promise(r => setTimeout(r, 200)); O.pauseOn(); await new Promise(r => setTimeout(r, 700)); O.pauseOff(); await new Promise(r => setTimeout(r, 200)); O.evAns(1, { m: 'x' });
-      const ev = O.evBuf().filter(e => e.i > n0); return { pz: ev.filter(e => e.k === 'pz'), ans: ev.filter(e => e.k === 'ans').pop() }; });
+      const ev = O.evBuf().filter(e => e.i > n0); return { pz: ev.filter(e => e.k === 'pz'), ans: ev.filter(e => e.k === 'ans').pop(), n0, sid: O.evlog().sid }; });
+    /* #3666 a send between the two rows moves them out of the buffer (a loaded run saw [] or only the off row): the rows that left are read back from the server, joined by their index */
+    for (let k = 0; k < 50 && new Set(pz.pz.map(e => e.i)).size < 2; k++) { await p.evaluate(() => window.OREN.evFlush('tick')); await sleep(200);
+      const sv = ((await (await fetch(BASE + '/api/log/raw?k=pz&sid=' + pz.sid + '&n=5000', H)).json()).ev || []).filter(e => e.i > pz.n0);
+      const ids = new Set(pz.pz.map(e => e.i)); for (const e of sv) if (!ids.has(e.i)) pz.pz.push(e); }
+    pz.pz.sort((x, y) => x.i - y.i);
     ok('#1073 pause on / off are logged (the off row has the paused ms)', pz.pz.length === 2 && pz.pz[0].on === 1 && pz.pz[1].on === 0 && pz.pz[1].ms >= 650, JSON.stringify(pz.pz));
     ok('#1073 the answer time leaves the paused time out (real task time) and says how much was paused', pz.ans && pz.ans.ms >= 350 && pz.ans.ms < 700 && pz.ans.pz >= 650, JSON.stringify(pz.ans));
     // 6 + save sync: every pull / upload leaves one short row (ok / not found / failed + status); a failure while the page is hidden is marked page-close

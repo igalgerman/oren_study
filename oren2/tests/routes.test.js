@@ -16,10 +16,14 @@ const KNOWN = {};   // route id -> issue that fixes it (A1 findings)
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; O.WORLDS.forEach(w => { O.save.story[w.id + '-in'] = 1; });
     T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; T.S().set.noTrio = 1; O.persist();
     window.__ran = []; Object.keys(T.ACT).forEach(id => { T.ACT[id].run = function () { window.__ran.push(id); }; }); const os = T.openStories; T.openStories = (back, step) => { if (step && T.ACT[step]) T.ACT[step].run(back); else os(back, step); };   /* #3396 a story step opens the shelf: the stub counts it as run */ });   // a started activity is only written down: the walk is about the way in
-  const home = async () => { await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.dailyEnsure().f2 = 1; window.OREN.showMap(); window.__ran.length = 0; }); await sleep(300); };
+  /* #3666 after a click or a redraw, wait until the screen has really stopped changing (the visible screen, its size and the started-activity list the same on 3 frame pairs in a row) instead of a fixed 300 ms that a loaded machine overran (the cause of the flaky 'every route is reachable' check); a short 100 ms floor first */
+  const settle = async () => { await sleep(100); let prev = '', same = 0;
+    for (let k = 0; k < 60 && same < 3; k++) { const sig = await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => { const s = [...document.querySelectorAll('#screens > *')].find(e => !e.hidden && e.id); r((s ? s.id + ':' + s.innerHTML.length : '') + ':' + window.__ran.length); }))));
+      same = sig === prev ? same + 1 : 0; prev = sig; } };
+  const home = async () => { await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.dailyEnsure().f2 = 1; window.OREN.showMap(); window.__ran.length = 0; }); await settle(); };
   const here = () => p.evaluate(() => { const s = [...document.querySelectorAll('#screens > *')].find(e => !e.hidden && e.id); return s ? s.id : ''; });
   const vis = sel => p.evaluate(sel => [...document.querySelectorAll(sel)].some(e => e.offsetParent !== null && e.getBoundingClientRect().width > 0), sel);
-  const tap = async sel => { if (!await vis(sel)) throw new Error('no visible ' + sel); await p.evaluate(sel => [...document.querySelectorAll(sel)].find(e => e.offsetParent !== null).click(), sel); await sleep(300); };
+  const tap = async sel => { if (!await vis(sel)) throw new Error('no visible ' + sel); await p.evaluate(sel => [...document.querySelectorAll(sel)].find(e => e.offsetParent !== null).click(), sel); await settle(); };
   const ran = () => p.evaluate(() => window.__ran.slice());
   const more = async () => { await home(); await tap('#sHome [data-act="more"]'); };
   const tool = async name => { await more(); await tap('#sTal [data-act="o:math"]'); await sleep(500); await tap('#btnBack'); await sleep(400);   // the math tile starts the level; its back arrow is the way to the world screen
