@@ -68,6 +68,7 @@ assert W.budget({"level": "normal", "stalls": [[NOW - 5 * H, NOW - 4 * H]]}, S)[
 assert W.budget({"level": "normal", "stalls": [[NOW - 40 * H, NOW - 39 * H]]}, S)[0] == OK, "a stall before the window"
 assert W.budget({"level": "slow", "stall_at": NOW - 40 * H}, S)[0] == OK, "#2017 an old open stall_at before the start: no fail"
 assert W.budget({"level": "slow", "stall_at": NOW - 2 * H}, S)[0] == FAIL, "#2017 a new stall_at after the start: fail"
+assert W.budget({"level": "slow", "stall_at": NOW - 40 * H, "stall_sent": True}, S)[0] == FAIL, "#4263 an alerted stall still open crosses the start: fail"
 
 # ---- item 9: CI minutes per repo ----
 st, d = W.ci_minutes({I: 120.0, G: 80.0, D: 0.0}, {I: False, G: False, D: True}); assert st == OK and f"{G}: 80" in d, d
