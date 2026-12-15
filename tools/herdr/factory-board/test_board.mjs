@@ -559,6 +559,7 @@ await (async () => {
     let el; assert.doesNotThrow(() => { el = v.render() })
     const said = shown({ render: () => el })
     assert.ok(said.includes('boom-in-layout'), said)
+    assert.ok(said.includes('אי אפשר לצייר את הלוח'), said)   // the Hebrew headline (a wrong form such as 'להיצייר' fails here)
   })
   await run('4055 main.js: a stale PREVIEW board says the writer stopped and how to start it again or go back', async () => {
     globalThis.__boardText = null
