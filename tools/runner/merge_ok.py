@@ -43,7 +43,7 @@ READ_FAIL_ALARM = 3      # #4242: this many passes in a row with the file list u
 
 def card_info(pr):
     """#2644, #4242: how the PR's files and labels read NOW -> (state, why_he, plain_he). state 'ok' | 'cut' (GitHub lists fewer files than the PR changed:
-    the owner decides, the card says the list cannot be read) | 'failed' (a read failed after its retry: NO card is made from it, the caller tries again next pass).
+    the owner decides, the card says the list cannot be read) | 'failed' (a read failed: NO card is made from it, the caller tries again next pass).
     why_he = the plain Hebrew area (owner_areas) why this PR is the owner's; plain_he = what it changes (plain_change). Never raises."""
     try:
         import json, runner as R, owner_areas, merge_rules

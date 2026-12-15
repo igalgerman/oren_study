@@ -10,7 +10,7 @@ H, REPO = "c" * 40, "o/r"
 NO_LIST = "לא ניתן לקרוא את רשימת הקבצים"          # owner_areas.plain_he of "no readable file list"
 AREA = "כלי העבודה של המערכת"                       # a plain tools/runner/ area
 
-# ---- R._approver_files_read: retried once; a really cut list is told apart from a failed read ----
+# ---- R._approver_files_read: a really cut list is told apart from a failed read ----
 def fake_run(pages, total, fail_first=0, log_calls=None):
     """gh api repos/R/pulls/N -> {changed_files}; .../files?...&page=P -> the rows of page P. The first `fail_first` calls fail."""
     n = [0]
@@ -26,9 +26,12 @@ def fake_run(pages, total, fail_first=0, log_calls=None):
 rows = lambda n, start=0: [{"filename": f"tools/runner/f{i}.py", "status": "modified", "patch": "x"} for i in range(start, start + n)]
 _run = R.run
 try:
-    R.run = fake_run([rows(3)], 3, fail_first=1)                                  # the first gh call fails, the retry works
+    R.run = fake_run([rows(3)], 3)
     files, pt, st = R._approver_files_read(7)
     assert st == "ok" and [f["path"] for f in files] == [f"tools/runner/f{i}.py" for i in range(3)], (files, st)
+    R.run = fake_run([rows(3)], 3, fail_first=1)                                  # one failed gh call: 'failed' (no card from it), one call, no repeat in the pass
+    calls = []; R.run = fake_run([rows(3)], 3, fail_first=1, log_calls=calls)
+    assert R._approver_files_read(7)[2] == "failed" and len(calls) == 1, calls
     R.run = fake_run([rows(3)], 3, fail_first=99)                                 # keeps failing
     assert R._approver_files_read(7)[::2] == (None, "failed")
     R.run = fake_run([rows(2)], 3)                                                # count differs from changed_files (a page missing): failed, not cut
@@ -39,7 +42,7 @@ try:
     R.run = fake_run([rows(3)], 3)
     assert R._approver_files(7)[0] is not None                                    # the old two-value call still works
 finally: R.run = _run
-print("ok #4242 file-list read: retry, cut vs failed")
+print("ok #4242 file-list read: ok, failed, cut")
 
 # ---- the default card path of ensure_item (no post= / why= given, as mergegap._default_card calls it) ----
 posted, alarms = [], []

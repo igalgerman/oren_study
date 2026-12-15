@@ -897,7 +897,6 @@ def _issue_labels(n, log=None):
     except (ValueError, KeyError, TypeError, AttributeError): return None
 ISSUE_LABELS = _issue_labels          # tests swap in a fake (#1390)
 
-FILES_TRIES = 2        # #4242: one failed gh read of the file list is read again before anything is decided
 FILES_LIST_MAX = 3000  # GitHub lists at most 3000 files of a PR
 
 def _approver_files_once(pr, log=None):
@@ -921,16 +920,14 @@ def _approver_files_once(pr, log=None):
     cut = isinstance(total, int) and not isinstance(total, bool) and total > FILES_LIST_MAX and len(raw) >= FILES_LIST_MAX
     return None, {}, "cut" if cut else "failed"
 
-def _approver_files_read(pr, log=None, tries=None):
+def _approver_files_read(pr, log=None):
     """#1607, #4242: ALL files of the PR (paged, renames with their old path) + their patches + the state of the read ('ok' | 'cut' | 'failed').
-    A failed read is read again (FILES_TRIES): one bad gh call must not decide who the PR belongs to. Files None when it is not 'ok'."""
-    for _ in range(max(1, tries or FILES_TRIES)):
-        files, pt, state = _approver_files_once(pr, log)
-        if state != "failed": break
-    return files, pt, state
+    Files None when it is not 'ok'. No read is repeated inside one pass (the watchdog's gh budget counts calls, test_watchdog_gh_budget.py): a 'failed'
+    read is the caller's to try again on the next pass, and no owner card is made from it (merge_ok.card_info)."""
+    return _approver_files_once(pr, log)
 
 def _approver_files(pr, log=None):
-    """#1607: ALL files of the PR + their patches. Files None (-> the owner decides) when a read fails (after a retry, #4242) or the count differs from the PR's changed_files."""
+    """#1607: ALL files of the PR + their patches. Files None (-> the owner decides) when a read fails or the count differs from the PR's changed_files."""
     files, pt, _state = _approver_files_read(pr, log)
     return files, pt
 
