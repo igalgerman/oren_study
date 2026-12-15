@@ -1216,6 +1216,8 @@ def alarm_tick():
     now = time.time()
     starve_tick(now)
     nightly_ci_tick(now)
+    try: import creator; creator.tick(now, R.RUNS)   # #4315: the daily creator score, one alarm to the inspector
+    except Exception as e: log(f"creator score tick failed: {e!r}")
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now
     al = alarms_once(now) or []
@@ -2449,7 +2451,7 @@ def ticket_groom_tick():
     hour = int(R.CFG.get("ticket_groom_hour", TGR.HOUR))
     def file_issue(title, body):
         return R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
-                      "--label", "P2", "--label", "needs-triage"], timeout=120)
+                      "--label", "P2", "--label", "needs-triage", "--creator", "groom"], timeout=120)
     TGR.tick(time.time(), R.RUNS, R.gh, file_issue, tell, hour=hour, log=log)
     text = TGR.missed(time.time(), R.RUNS, hour=hour)
     if text: alarm("TICKET-GROOM-MISSED", "daily", text)
@@ -2466,7 +2468,7 @@ def findwork_tick():
     def file_issue(title, body):
         R.gh("label", "create", "groom", "--color", "C5DEF5", "--description", "groom creator kind (#4314)", "--force")   # a missing label fails the filing
         return R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
-                      "--label", "P2", "--label", "ready-for-agent", "--label", "groom"], timeout=120)   # #4314: kind label for the creator score
+                      "--label", "P2", "--label", "ready-for-agent", "--label", "groom", "--creator", "groom"], timeout=120)   # #4314: kind label for the creator score
     def start_credit_job():
         import credit_lane
         return credit_jobs.tick(R.CFG, R.RUNS, time.time(), pace_status="behind", prs_waiting=0, lane_state=credit_lane.sample(R.CFG, R.RUNS, time.time()).get("state"))

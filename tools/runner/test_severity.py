@@ -216,7 +216,7 @@ R.gh = fake_gh
 lows3 = S.parse_findings("FINDING: 3 @tools/runner/severity.py:2 medium A\nFINDING: 4 @tools/runner/severity.py:3 low B")
 R.post_followup(7, 5, lows3)
 creates = [c for c in calls if c[:2] == ("issue", "create")]
-check(len(creates) == 1 and S.followup_title("runner") in creates[0] and "followup,P3" in creates[0] and "fp:" in creates[0][-1], f"one follow-up issue created: {creates}")
+check(len(creates) == 1 and S.followup_title("runner") in creates[0] and "followup,P3,creator:followup" in creates[0] and "fp:" in creates[0][-1], f"one follow-up issue created: {creates}")
 calls.clear(); openrows[:] = [{"number": 9, "title": S.followup_title("runner"), "body": creates[0][-1]}]
 R.post_followup(7, 5, lows3)
 check(not [c for c in calls if c[:2] in (("issue", "create"), ("issue", "edit"))], "the same findings again: nothing new")
