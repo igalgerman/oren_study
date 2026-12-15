@@ -1621,7 +1621,7 @@ def tick():
         step("check_control", check_control, all_ts, recheck=True)
         step("control_mismatch_tick", control_mismatch_tick, all_ts)  # #1208
         step("control_tick", control_tick, ts)  # #890
-        step("handoff_tick", handoff_tick, all_ts)  # #924
+        bg_step("handoff_tick", handoff_tick, all_ts)  # #924, #3949: many 30 s hc calls: off the main loop (it held it for 120 s)
         step("wakeup_tick", wakeup_tick, all_ts)  # #1751
         step("msg_tick", msg_tick, all_ts)  # #3344 (replaces the first-line check answer_tick of #3205)
         step("cleanup", cleanup, all_ts)
