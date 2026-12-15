@@ -5,7 +5,7 @@ import json, sys, time, calendar
 from pathlib import Path
 sys.argv.append("--dry-run")
 import runner as R
-import nightly as N, retro_answers as RA, starts_per_pr as SP, ticket_groom as TG, parked as P, backlog_upkeep as BU, report_registry as RR
+import nightly as N, retro_answers as RA, starts_per_pr as SP, ticket_groom as GROOM, parked as P, backlog_upkeep as BU, report_registry as RR
 
 tmp = Path(tempfile.mkdtemp()); N.STATE = tmp / "nightly.state.json"
 R.CFG["inspector_handoff"] = str(tmp / "INSPECTOR_HANDOFF.md"); Path(R.CFG["inspector_handoff"]).write_text("# I\n\n## UPDATE\nold\n", encoding="utf-8")
@@ -69,7 +69,7 @@ def c_starts_per_pr():
     assert SP.comment_once(DATE, gh2, [], now) is None and not posts
 def c_ticket_groom_exempt():
     i = {"number": 900, "title": "Daily retro", "state": "OPEN", "labels": ["retro", "P2"], "body": "Standing", "createdAt": "2026-11-01T00:00:00Z", "updatedAt": "2026-12-14T00:00:00Z"}
-    res = TG.analyze([i], [], now + 5 * 86400)
+    res = GROOM.analyze([i], [], now + 5 * 86400)
     assert res["fixes"] == [] and res["file"] == [] and not [n for n, _ in res["left"] if n == 900], res
 def c_parked_reason():
     i = {"number": 900, "title": "Daily retro", "state": "OPEN", "labels": ["retro", "P2"], "body": "Standing", "updatedAt": "2026-12-14T00:00:00Z", "createdAt": "2026-11-01T00:00:00Z"}
