@@ -6808,13 +6808,14 @@ function armBtn(lbl,cls,fn,tab){const b=h('button','pchip '+(cls||''),lbl);let a
 function moreRow(row,...btns){const m=h('button','pchip pmore','⋯');m.setAttribute('aria-label','עוד');const a=h('span','practs');btns.forEach(b=>a.appendChild(b));
   m.onclick=()=>row.classList.toggle('open');row.append(m,a);return row;}
 /* #720 skipping a math world (all its levels for him) lives in the one skip section; what the skip does is unchanged */
+function worldRow(w){const got=w.levels.filter(l=>O.stars(l.id)).length;const row=h('div','prow',`<span class="pn">${w.name}</span>${BAR(got,w.levels.length,w.color)}<span class="pc">${got}/${w.levels.length}</span>`);return row;}
 function worldSkip(box){const sv=O.save;
   const ws=sec(box,'דילוג על עולם בחשבון','<div class="pnote">כל השלבים של העולם נחשבים עבורו.</div>');
-  O.WORLDS.forEach(w=>{const got=w.levels.filter(l=>O.stars(l.id)).length;const row=h('div','prow',`<span class="pn">${w.name}</span>${BAR(got,w.levels.length,w.color)}<span class="pc">${got}/${w.levels.length}</span>`);
+  O.WORLDS.forEach(w=>{const row=worldRow(w);
     row.appendChild(armBtn('⏭️ דילוג','',()=>{w.levels.forEach(l=>{if(!O.stars(l.id))sv.s[l.id]=1;});sv.story[w.id+'-in']=1;sv.story[w.id+'-out']=1;},'skip'));ws.appendChild(row);});}
 function progTab(box){const sv=O.save,s0=T.S();
   const ws=sec(box,'עולמות החשבון','<div class="pnote">לחיצה על ⋯: איפוס העולם.</div>');
-  O.WORLDS.forEach(w=>{const got=w.levels.filter(l=>O.stars(l.id)).length;const row=h('div','prow',`<span class="pn">${w.name}</span>${BAR(got,w.levels.length,w.color)}<span class="pc">${got}/${w.levels.length}</span>`);
+  O.WORLDS.forEach(w=>{const row=worldRow(w);
     moreRow(row,armBtn('↺ איפוס','bad',()=>{w.levels.forEach(l=>{delete sv.s[l.id];});delete sv.story[w.id+'-in'];delete sv.story[w.id+'-out'];w.units.forEach(u=>{if(sv.st)delete sv.st[u.id];});}));ws.appendChild(row);});
   const bs=sec(box,'בנייני עיר הכשרונות','<div class="pnote">לחיצה על ⋯: איפוס הבניין (הציורים נשמרים).</div>');
   BUILD.forEach(b=>{const got=b.acts.reduce((a,x)=>a+((s0.tl[x.id]||{}).s|0),0);const row=h('div','prow',`<span class="pn">${b.name}</span>${BAR(got,b.acts.length*3,b.color)}<span class="pc">${got}/${b.acts.length*3}</span>`);
