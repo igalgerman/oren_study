@@ -376,7 +376,7 @@ def fix_due_lookup(lookup, now=time.time, has_pr=None, max_calls=DUE_MAX_CALLS, 
     st = {"calls": 0, "t0": None}
     def due(n):
         t = now(); hit = _DUE_CACHE.get((n, id(lookup)))
-        if hit and t - hit[0] < DUE_TTL_S: return hit[1]
+        if hit and hit[2] is lookup and t - hit[0] < DUE_TTL_S: return hit[1]
         if has_pr is not None:
             try:
                 if not has_pr(n): return False
@@ -386,7 +386,7 @@ def fix_due_lookup(lookup, now=time.time, has_pr=None, max_calls=DUE_MAX_CALLS, 
         st["calls"] += 1
         try: v = fix_due(lookup(n))
         except (Exception, SystemExit): v = False
-        _DUE_CACHE[(n, id(lookup))] = (t, v)
+        _DUE_CACHE[(n, id(lookup))] = (t, v, lookup)  # holds lookup: its id can't be reused by a later function (stale hit, red CI)
         return v
     return due
 
