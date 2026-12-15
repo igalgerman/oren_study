@@ -422,9 +422,9 @@ function fakeD1() {
     await p.evaluate(() => { for (let k = 0; k < 3; k++) { window.OREN.track('tap', { s: 'x', tg: '#a' }); window.OREN.persist(); window.OREN.evFlush('tick'); } }); await sleep(500);
     ok('batching: saves and ticks within a minute make no extra send', posts === n0, String(posts - n0)); }
   // #4070 a parent's pmark goes out at once, inside the 60 s gap (no __logGap=0 here)
-  { await p.evaluate(() => { window.__logGap = 0; window.OREN.evFlush('tick'); }); await sleep(500); const n4 = posts;
-    await p.evaluate(() => { window.__logGap = 60000; window.__EV.last = Date.now(); window.OREN.track('pmark', { w: 'bored', ks: 'x', kt: 1 }); window.OREN.evFlush('pmark'); }); await sleep(600); const a = posts;
-    await p.evaluate(() => { window.__EV.last = Date.now(); window.OREN.track('tap', { s: 'x', tg: '#g' }); window.OREN.evFlush('tick'); }); await sleep(400);
+  { await p.evaluate(() => { window.__logGap = 0; window.OREN.evFlush('tick'); }); await sleep(300); const n4 = posts;
+    await p.evaluate(() => { window.__logGap = 60000; window.__EV.last = Date.now(); window.OREN.track('pmark', { w: 'bored', ks: 'x', kt: 1 }); window.OREN.evFlush('pmark'); }); await sleep(400); const a = posts;
+    await p.evaluate(() => { window.__EV.last = Date.now(); window.OREN.track('tap', { s: 'x', tg: '#g' }); window.OREN.evFlush('tick'); }); await sleep(250);
     ok('#4070 pmark skips the 60 s log gap (a plain tick still waits)', a > n4 && posts === a, JSON.stringify({ n4, a, posts })); }
   // #3249 a fast burst (synthetic taps, more than 200 and up to the 600 buffer limit, then past it) inside one 60 s gap: nothing is cut, EV.drop stays 0
   { const r = await p.evaluate(async () => { const O = window.OREN, E = window.__EV, sl = ms => new Promise(r => setTimeout(r, ms)); window.__logGap = 0; for (let k = 0; k < 20 && (E.buf.length || E.busy); k++) { O.evFlush('tick'); await sl(150); }
