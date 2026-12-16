@@ -13,6 +13,7 @@ import utf8run   # #1111: one UTF-8 helper
 def gh(args, **kw):
     """Every gh call goes through the privacy scrub (#783)."""
     cmd, inp = scrub.scrub_cmd(["gh", *args])[0], kw.pop("input", None)
+    import testguard; testguard.gh_write(cmd)   # #4343: a test never reaches the real issue filer (same guard as runner.run, #3678)
     kw.pop("text", None); kw.pop("universal_newlines", None)
     kw.setdefault("encoding", "utf-8"); kw.setdefault("errors", "replace")   # #981: never the console code page (cp1255)
     kw.setdefault("creationflags", 0x08000000 if os.name == "nt" else 0)   # #1890: no console flash in a tick

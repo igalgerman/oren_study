@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#4315 Creator tag on every issue + the daily creator score (no model).
 - Every issue is filed with ONE label `creator:<name>` (NAMES). The one filing path tools/file.py takes `--creator` (default `agent`);
-  the script filers that call gh directly add `label(name)` (test_creator.py fails with the list of filers that do not).
+  the script filers that call gh directly add `label(name)` (test_creators.py fails with the list of filers that do not).
 - score(): per creator over 7 days: score = merged / (filed minus still open under 2 days old), no-change-closed share
   (closed as not planned, or labelled wontfix/duplicate/no-change), average starts per merged task. `deploy` and `groom` are scored apart
   (kinds, not merge yield): deploy = share of its alarms closed by themselves in time (no false alarm), groom = issues it filed already ready-for-agent (readying of existing issues by the ticket groom leaves no label trace, so it is not counted).
@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 PREFIX = "creator:"
 NAMES = ("diagnosis", "followup", "retro", "deploy", "groom", "health", "main-red", "canary", "owner", "agent")
-SEPARATE = ("deploy", "groom")          # scored apart from merge yield
+SEPARATE = ("deploy", "groom", "retro", "canary", "main-red")   # scored apart from merge yield (#4343 1A): alarm and report creators are measured by their own number, not by merges (deploy: closed by itself; groom: ready issues; retro, canary, main-red: share closed with no change)
 YOUNG_S = 2 * 86400
 WINDOW_S = 7 * 86400
 LOW_SHARE, MIN_FILED, BURST_N, BURST_S = 0.4, 8, 5, 86400
@@ -64,6 +64,7 @@ def score(issues, merged, starts, now, window=WINDOW_S):
         r["no_change_share"] = _pct(r["no_change"], r["filed"])
         r["starts_per_merged"] = round(r["starts"] / r["merged"], 1) if r["merged"] else None
         if c == "deploy": r["alarm_closed_share"] = _pct(r["closed_self"], r["filed"])
+        if c in ("retro", "canary", "main-red"): r["own_measure"] = "no-change share"
     return out
 
 def alarms(scores, issues, merged, now):
@@ -110,7 +111,7 @@ def run_daily(now=None, dry=False, issues=None, events=None, send=None):
         if e.get("event") == "start": starts[e["issue"]] = starts.get(e["issue"], 0) + 1
     sc = score(issues, merged, starts, now); msgs = alarms(sc, issues, merged, now)
     lines = [f"{c}: filed {r['filed']}, merged {r['merged']}, score {r['score']}%, no-change {r['no_change_share']}%, starts/merged {r['starts_per_merged']}"
-             + (f", alarms closed by themselves {r['alarm_closed_share']}%" if "alarm_closed_share" in r else "") + (f", filed ready-for-agent {r['ready']}" if c == "groom" else "")
+             + (f", alarms closed by themselves {r['alarm_closed_share']}%" if "alarm_closed_share" in r else "") + (f", filed ready-for-agent {r['ready']}" if c == "groom" else "") + (" (alarm/report: own measure, no-change share)" if r.get("own_measure") else "")
              for c, r in sorted(sc.items())]
     text = "Creator score (7 days):\n" + "\n".join(lines)
     if msgs:
