@@ -165,4 +165,11 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   await Q.evaluate(async()=>{window.__famGap=60000;window.__famVerify=300;await window.OREN.famNow();});let puts=0;const old=KV.set.bind(KV);KV.set=(k,v)=>{puts++;return old(k,v);};
   await Q.evaluate(()=>{const O=window.OREN;O.save.gems+=1;O.persist();});await sleep(2500);KV.set=old;
   ok('a change waiting for the upload gap makes no extra upload after the check',puts===0,'puts '+puts);await Q.context().close();}
+ // 12 #4474 a backup imported after a family restore (this device's rst is higher) still takes effect
+ {const P=await mk();await P.goto(BASE()+'/');await P.waitForFunction(()=>window.OREN&&window.OREN.family&&window.TAL&&window.TAL.parentPanel,null,{timeout:20000});await sleep(300);
+  await P.evaluate(()=>{const O=window.OREN;O.famPull=()=>{};O.save.rst=5e12;O.save.gems=7;O.persist();});
+  await P.evaluate(()=>window.TAL.parentPanel('set'));await P.waitForSelector('#sPar .pta');
+  const bk=await P.evaluate(()=>{const o=JSON.parse(JSON.stringify(window.OREN.save));o.gems=99;o.rst=0;return JSON.stringify(o);});
+  await P.evaluate(t=>{document.querySelector('#sPar .pta').value=t;[...document.querySelectorAll('#sPar button')].find(b=>b.textContent.includes('שחזור מגיבוי')).click();},bk);await sleep(300);
+  ok('a backup import after a restore (rst higher here) is applied, not ignored',await P.evaluate(()=>window.OREN.save.gems)===99);await P.context().close();}
  await b.close();srv.close();L.finish('savesafe',res);})();
