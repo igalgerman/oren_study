@@ -91,7 +91,7 @@ def problems(reg, scripts_dir=None):
         if n == i and need[i] != i: bad.append(f"{i}: needs chain is a cycle")
     for p in sorted(sd.glob("*.py")):
         if p.name.startswith("_") or p.name in SKIP_FILES: continue
-        if p.name not in files: bad.append(f"{p.name}: not in the registry (add one entry to registry.json)")
+        if p.name not in files: bad.append(f"{p.name}: not in the registry (the script has its entry in tools/owner_scripts/registry.json: add one entry)")
     return bad
 
 def home_dir(home=None, backup_root=None):

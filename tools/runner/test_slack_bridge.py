@@ -529,6 +529,7 @@ B.watch(NOW + 700, {**old, **hb(700)}, st, alarm=w.alarm, restart=w.restart, cod
 B.watch(due - 5, {**old, **hb(due - NOW - 5)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert w.restarts == 0 and not w.alarms, "gap not over yet: still quiet"
 B.watch(due + 5, {**old, **hb(due - NOW + 5)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert w.restarts == 1 and not w.alarms, "gap over: the restart happens"
 B.watch(due + 5 + B.OLD_CODE_ALARM_S + 10, {**old, **hb(due - NOW + 15 + B.OLD_CODE_ALARM_S)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert len(w.alarms) == 1 and "OLD CODE" in w.alarms[0].upper(), "restart was due and did not take: one alarm"
+B.watch(due + 5 + B.OLD_CODE_ALARM_S + 700, {**old, **hb(due - NOW + 705 + B.OLD_CODE_ALARM_S)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert len(w.alarms) == 1, "alarms once: one more tick after the alarm adds none (#4432)"
 import tempfile, subprocess as _sp
 def code_ts(root):
     out = _sp.run(["git", "-C", str(root), "log", "-1", "--format=%ct", "--", *B.bridge_files(root)], capture_output=True, text=True).stdout.strip()
