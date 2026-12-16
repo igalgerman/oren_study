@@ -9,9 +9,16 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
   5. the PR carries no `blocked` label
 Config: `precheck = false` switches it off. `python3 tools/runner/precheck.py <pr-json-file> <issue>` or `--pr <n> <issue>` (#2455, the worker's own check) prints the result (exit 0 pass, 1 fail)."""
 import json, re, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import merge_rules
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
+# #4359: a nameless STARTUP_FAILURE / CANCELLED entry is no red the worker can fix or even name (a run cancelled by the concurrency group): the fix round found
+# nothing to push and BLOCKED the issue ("pushed no new commit", #4291 #4331 #4336)
+NAMELESS_SKIP = {"STARTUP_FAILURE", "CANCELLED"}
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 DEFAULT_MAX_LINES = 6000
 TEST_CHECKS = ("tools", "tests", "check")       # #2061/#3676: the CI jobs that are the tests (.github/workflows/tests.yml: python tool tests, game suites, build check); no review starts while one is pending
@@ -32,10 +39,12 @@ def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES):
     return ("fix", verdict_text(fails)) if fails else ("start", "")
 
 def failed_names(pr):
-    """Pure: the names of the CI checks of the PR that failed (a nameless STARTUP_FAILURE cannot be fixed by the worker: left out, #3269)."""
-    return sorted({c.get("name") or c.get("context") or c.get("workflowName") or "unnamed check" for c in pr.get("statusCheckRollup") or []
+    """Pure: the names of the CI checks of the PR that failed (a nameless STARTUP_FAILURE cannot be fixed by the worker: left out, #3269).
+    #4119: only the newest run per check counts (merge_rules.latest_checks, #2893): a run cancelled by the workflow's concurrency group (a push and a
+    label event at once) is not red when the newer run of the same check passed."""
+    return sorted({c.get("name") or c.get("context") or c.get("workflowName") or "unnamed check" for c in merge_rules.latest_checks(pr.get("statusCheckRollup") or [])
                    if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}
-                   and not (not (c.get("name") or c.get("context") or c.get("workflowName")) and (c.get("conclusion") or "").upper() == "STARTUP_FAILURE")})
+                   and not (not (c.get("name") or c.get("context") or c.get("workflowName")) and (c.get("conclusion") or "").upper() in NAMELESS_SKIP)})
 
 def without_failed(pr, names):
     """Pure (#3676): the PR as the pre-check sees it once the checks in `names` were quarantined as flaky (they passed on a rerun): those checks read as green."""
@@ -57,7 +66,7 @@ HINTS = {"tools": "python3 tools/run_tool_tests.py", "tests": "bash oren2/tests/
 
 GENERIC_HINT = "run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed"   # #2771
 
-STEP_RE = re.compile(r"\blive\b|\bproduction\b|owner[- ](?:key )?(?:step|action)|\bphone\b|real (?:card|device)", re.I)    # #4037: a point only a live read or a person can finish
+STEP_RE = re.compile(r"\blive\b|\bproduction\b|owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)", re.I)    # #4037: a point only a live read or a person can finish
 
 def needs_refs(labels, body):
     """Pure (#4037): why the PR must say `Refs` (not Fixes/Closes) for this issue: '' = no reason. A `main-red` issue, or a point in its `## Acceptance` section

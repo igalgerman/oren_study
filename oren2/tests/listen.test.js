@@ -249,7 +249,7 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   const lk = await q3.evaluate(() => { const r = document.querySelector('#sTal .chs'); return !!(r && r.classList.contains('lsn')); }); await sleep(300);
   const lk2 = await q3.evaluate(() => { const r = document.querySelector('#sTal .chs'); return !!(r && r.classList.contains('lsn')); });
   const early = await q3.evaluate(() => window.FRIEND.react.log.join());
-  await sleep(4800);   /* the 4 s cap opens the answers; the hint follows (QUIET after the voice stopped) */
+  await q3.waitForFunction(() => window.FRIEND.react.log.join() === 'hint', null, { timeout: 30000 }).catch(() => {}); await sleep(300);   /* #3666 the 4 s cap opens the answers; the hint follows (QUIET after the voice stopped): wait for the hint itself, not a fixed 4.8 s that a loaded machine overran; the short settle after it shows it came once */
   const hintLog = await q3.evaluate(() => window.FRIEND.react.log.join());
   ok('#1400 a question cut by hush does not open the resting answers early', lk && lk2, JSON.stringify({ lk, lk2 }));
   ok('#1400 hush, then silence: the hint comes once, after QUIET (not before)', early === '' && hintLog === 'hint', JSON.stringify({ early, hintLog }));
@@ -258,7 +258,7 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   await sleep(300); await rst(); await q3.evaluate(() => { window.FRIEND.react.QUIET = 900; window.FRIEND.react.log.length = 0; const O = window.OREN; O.save.frt = Date.now(); delete O.save.frh; window.TAL.ACT['sci-animals'].run(() => {}); });
   await q3.waitForFunction(() => window.__fa.length, null, { timeout: 4000 }).catch(() => {}); await sleep(100);
   await q3.evaluate(() => { const O = window.OREN; O.emit('voice', false, true); O.emit('voice', true); O.emit('voice', false); O.emit('voice', true); O.hush(); });   /* part 1 ends, part 2 starts and is cut: the last part never ends */
-  const cutEarly = await q3.evaluate(() => window.FRIEND.react.log.join()); await sleep(5200);
+  const cutEarly = await q3.evaluate(() => window.FRIEND.react.log.join()); await q3.waitForFunction(() => window.FRIEND.react.log.join() === 'hint', null, { timeout: 30000 }).catch(() => {}); await sleep(300);   /* #3666 wait for the hint itself, then a short settle: it came once */
   const cutLog = await q3.evaluate(() => window.FRIEND.react.log.join());
   ok('#3053 a sentence cut before its last part: no hint early, then the hint comes once', cutEarly === '' && cutLog === 'hint', JSON.stringify({ cutEarly, cutLog }));
   await c3.close();

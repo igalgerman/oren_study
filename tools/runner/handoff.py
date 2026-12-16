@@ -46,6 +46,22 @@ def piped_text(stream=None):
         return _read_within(stream, 0.5)
     except (OSError, ValueError): return ""
 
+OWNER_SECTIONS = ("OWNER LAST MESSAGE", "OPEN QUESTION TO OWNER")      # #4330: the inspector handoff always carries both
+
+def section(text, name):
+    """#4330: body of the `## <name>` section ('' when missing or empty)."""
+    m = re.search(r"^##[ \t]+" + re.escape(name) + r"[ \t]*\n(.*?)(?=^##[ \t]|\Z)", text or "", re.M | re.S)
+    return m.group(1).strip() if m else ""
+
+def owner_first(text):
+    """#4330: the two owner sections moved to the top, each once; the rest follows unchanged."""
+    top = [f"## {n}\n{section(text, n)}\n" for n in OWNER_SECTIONS if section(text, n)]
+    if not top: return text
+    rest = text
+    for n in OWNER_SECTIONS:
+        rest = re.sub(r"^##[ \t]+" + re.escape(n) + r"[ \t]*\n.*?(?=^##[ \t]|\Z)", "", rest, flags=re.M | re.S)
+    return "\n".join(top) + "\n" + rest.lstrip("\n")
+
 def save(role, d, piped=""):
     """d: runs, gh, repo, base, max_lines, scrub (module with require/scrub). -> (rc, line). rc 2 = refused. The state stays on this PC only (#2964).
     piped = text that was piped to the command (#1488): save only checks the live file, so piped text is refused, never dropped."""
@@ -55,6 +71,9 @@ def save(role, d, piped=""):
     except OSError: return 2, f"handoff save refused: no live file {p.name}"
     if len(text.splitlines()) > d["max_lines"]:
         return 2, f"handoff save refused: {role} state is over {d['max_lines']} lines"
+    if role == "inspector":
+        for n in OWNER_SECTIONS:
+            if not section(text, n): return 2, f"handoff save refused: the inspector state needs a filled '## {n}' section (the owner's exact last message / the open question or 'none', #4330)"
     try: d["scrub"].require()
     except RuntimeError: return 2, "handoff save refused: the scrub names list is missing (#876)"
     n = playdata_flag(text)
@@ -93,7 +112,7 @@ def tab_check(role, ts, addr):
 def show(role, d):
     """live file, else the template; then the private notes when present."""
     parts = []
-    try: parts.append(live_path(role, d["runs"]).read_text(encoding="utf-8"))
+    try: parts.append(owner_first(live_path(role, d["runs"]).read_text(encoding="utf-8")))
     except OSError:
         txt = None
         if txt is None:
@@ -147,6 +166,20 @@ def _epoch(ts):
     try: return calendar.timegm(time.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S"))
     except (ValueError, TypeError): return None
 
+FACTORY_RE = re.compile(r"<hc[ >]|HANDOFF (NOW|ALARM)\b|Context notice\b|WATCHDOG\b|ALARM\b|<task-notification|STUCK #\d+:|SOS #\d+\b|#\d+( parked| unparked| owner question|: (merged|its cloud|PR #|worktree|no lane|window|cloud start))")      # #4199: lines the factory sends itself (<hc from=...>, <hc> exit notes)
+
+# #4199: ONE marker for every line the factory types into a session: the msg.py header form `[from>to ...]`. runner.hc("send") adds it when missing.
+MARK_RE = re.compile(r"\[(?!owner>)[^\]\s>]+>[^\]\s]+[ \]]|\[from the dot\]")      # the target may be a herdr address (t:9)
+OWNER_RE = re.compile(r"\[owner>[^\]\s]+\]")      # owner words relayed by the console / Slack: they DO count as the owner
+
+def factory_text(to, text, frm="factory"):
+    """The text with the factory marker at the start (unchanged when it already has one)."""
+    t = str(text)
+    if t.lstrip().startswith("/"): return t      # a slash command (/reload-plugins, /clear) must start the line, or the session does not run it
+    return t if MARK_RE.match(t.lstrip()) or OWNER_RE.match(t.lstrip()) else f"[{frm}>{to}] {t}"
+
+PASTE_RE = re.compile(r"<pasted_content[^>]*>")
+
 def _owner_line(o):
     """A user line typed by the owner: not a tool result, not meta, not a message from another session (<hc from=). Only the first 20 chars are looked at."""
     if o.get("type") != "user" or o.get("isMeta") or o.get("isSidechain"): return False
@@ -154,7 +187,12 @@ def _owner_line(o):
     if isinstance(c, list):
         if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c): return False
         c = next((b.get("text") for b in c if isinstance(b, dict) and isinstance(b.get("text"), str)), "")
-    return isinstance(c, str) and not c.lstrip()[:20].startswith("<hc from=")
+    if not isinstance(c, str): return False
+    c = c.lstrip()
+    m = PASTE_RE.match(c)      # #4199: a factory line wrapped in <pasted_content ...>: look inside the wrapper
+    if m: c = c[m.end():].lstrip()
+    if OWNER_RE.match(c): return True
+    return not (MARK_RE.match(c) or FACTORY_RE.match(c[:60]))      # #4199: our own HANDOFF NOW / notices are not the owner
 
 def owner_last(path):
     """Epoch of the newest owner message in the tail, else None (None = no owner message in the last 256 KB, counts as quiet)."""
@@ -484,8 +522,14 @@ def _tick(d):
     elif rc == 4:         # busy at the last moment: just try again next tick
         msg = f"handoff: {role} busy at refresh time, retry next tick"
         event(sf.parent, now, role, "deferred", why=(line or "busy")[:80])
+        a["defers"] = a.get("defers", 0) + 1      # #4199: 3 deferrals in a row: back off like a failed save and raise ONE alarm naming the reason
+        if a["defers"] >= MAX_FAILS:
+            a["retry_at"] = now + BACKOFF_H[0] * 3600
+            if not a.get("defer_alarmed"):
+                a["defer_alarmed"] = now
+                (d.get("orch_alarm") or (lambda r, t: d["tell"]("orchestrator", t)))(role, f"HANDOFF ALARM: auto refresh of {role} deferred {a['defers']} times in a row (last: {(line or 'busy')[:100]}); no HANDOFF NOW for {BACKOFF_H[0]} h; by hand: `python tools/runner/recover.py refresh {role}`")
     else:
-        a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None); a.pop("alarmed", None)
+        a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None); a.pop("alarmed", None); a.pop("defers", None); a.pop("defer_alarmed", None)
         event(sf.parent, now, role, "refreshed", secs=round(time.time() - t_start), usage=bool((st.get("_req") or {}).get(role)))
         mem.pop(role, None); hard_st.pop(role, None); nev_st.pop(role, None); notice_st.pop(role, None)
         msg = f"handoff: refreshed {role} at {int((tokens or 0) / 1000)}k tokens" + (" (usage alarm)" if (st.get("_req") or {}).get(role) else "")   # refresh() already told the inspector (the orchestrator for the inspector)

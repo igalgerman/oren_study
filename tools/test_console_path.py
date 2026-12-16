@@ -9,7 +9,7 @@ GAME = ROOT / "oren2"  # game-tree-ok: only asserts the console is NOT in the ga
 # 1. the console source (page, api, github hook, its migrations) is under tools/console/
 PARTS = ["console_part.js", "console_page.html", "ghhook_part.js"]
 MIGR = ["0002_console.sql", "0003_console_auth.sql", "0004_todos.sql", "0005_console_msgs.sql",
-        "0006_pending_answers.sql", "0006_topics_view.sql", "0007_gh_events.sql", "0008_console_state.sql", "0009_console_cmds.sql", "0010_merge_cards.sql", "0010_journal_adds.sql", "0011_merge_card_link.sql", "0013_question_why.sql", "0014_console_login.sql"]
+        "0006_pending_answers.sql", "0006_topics_view.sql", "0007_gh_events.sql", "0008_console_state.sql", "0009_console_cmds.sql", "0010_merge_cards.sql", "0010_journal_adds.sql", "0011_merge_card_link.sql", "0013_question_why.sql", "0014_console_login.sql", "0015_questions_index.sql"]
 missing = [p for p in PARTS if not (CON / p).is_file()] + [f"migrations/{m}" for m in MIGR if not (CON / "migrations" / m).is_file()]
 assert not missing, "missing from tools/console/: " + ", ".join(missing)
 

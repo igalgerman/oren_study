@@ -266,7 +266,7 @@ def cloud_rows(events, since):
         mdl = e.get("model") or st["model"]
         def close(role, model=None):
             m = model or mdl
-            real = run_units(e, m) if role != "resolve" else 0
+            real = run_units(e, m)      # #4337: a resolve run reports tokens too
             timed = st["at"] is not None and ts > st["at"]
             if ts >= since and e.get("via") not in ("credit", "script") and (timed or real):
                 mins = (ts - st["at"]) / 60 if timed else 0.0

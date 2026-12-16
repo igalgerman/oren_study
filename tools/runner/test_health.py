@@ -528,3 +528,21 @@ H.track(_st, {"cache": {"open": [], "closed": [{"number": 5, "title": "Add a mis
 _ctx = H.track(_st, {"cache": {"open": [{"number": 5, "title": "Add a mission", "labels": []}, {"number": 6, "title": "Fix the thing", "labels": []}], "closed": []}}, 100100)
 assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
 print("test_health #2028 ok")
+
+# #2028 round 2: Q5 stayed red (35). More runner-made reopens: an issue closed WITHOUT in-progress (runner closed it, or a later tick) and then reopened by
+# the runner (finish_issue no-proof / CAUSES / health_revert, auto-resume) comes back WITH a flow label (blocked, needs-orchestrator, ready-for-agent, in-progress);
+# trends.py and main_red.py reopen their own titled issues. None of these is a regression; a plain reopen without flow labels still counts.
+_st = {}
+_closed = [{"number": n, "title": t, "labels": []} for n, t in ((10, "A"), (11, "B"), (12, "C"), (13, "Repeated runner failure: x"), (14, "Main red for 30+ minutes"), (15, "D"))]
+H.track(_st, {"cache": {"open": [], "closed": _closed}}, 200000)
+_L = lambda *a: [{"name": x} for x in a]
+_ctx = H.track(_st, {"cache": {"open": [{"number": 10, "title": "A", "labels": _L("blocked", "needs-orchestrator")}, {"number": 11, "title": "B", "labels": _L("ready-for-agent")},
+                                          {"number": 12, "title": "C", "labels": _L("in-progress")}, {"number": 13, "title": "Repeated runner failure: x", "labels": []},
+                                          {"number": 14, "title": "Main red for 30+ minutes", "labels": []}, {"number": 15, "title": "D", "labels": _L("bug")}], "closed": []}}, 200100)
+assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
+# round 3: logkey_check keeps #1567 open with ready-for-human; the revert follow-up and the game-health filer reopen with needs-orchestrator / ready-for-agent
+_st = {}
+H.track(_st, {"cache": {"open": [], "closed": [{"number": 20, "title": "E", "labels": []}]}}, 300000)
+_ctx = H.track(_st, {"cache": {"open": [{"number": 20, "title": "E", "labels": _L("ready-for-human")}], "closed": []}}, 300100)
+assert len(_ctx["reopened"]) == 0, _ctx["reopened"]
+print("test_health #2028 round 2 ok")

@@ -181,6 +181,15 @@ def needs_you_items(insp, now):
 
 AGENT_QUIET_S = 3600     # #3401: an agent alarm with no repeat for 60 min is shown as quiet
 
+def _alarm_name_he(key):
+    """#4081: the owner reads Hebrew: the incident key `RULE|subject` becomes its Hebrew name (runner/alarm_names.py); without the table, a generic Hebrew name, never the English key."""
+    try:
+        p = str(Path(__file__).resolve().parents[2] / "runner")
+        if p not in sys.path: sys.path.insert(0, p)
+        import alarm_names
+        return alarm_names.name_he(key)
+    except Exception: return "התראה של סוכן"
+
 def _agent_alarms(runs, now):
     """#3401: agent alarms = the journal's OPEN alarm incidents (journal_state.json, the one record journal_events writes), folded into ONE line:
     {count, items: [{name, since (when the incident was OPENED), who (the owner that handles it), quiet (no repeat for AGENT_QUIET_S)}]}. None = no journal state yet (unknown).
@@ -194,7 +203,7 @@ def _agent_alarms(runs, now):
         op = it.get("opened") if isinstance(it.get("opened"), (int, float)) and not isinstance(it.get("opened"), bool) else None
         last = it.get("last") if isinstance(it.get("last"), (int, float)) and not isinstance(it.get("last"), bool) else op
         if op is None: continue
-        items.append({"name": str(k)[:40], "since": int(op), "since_local": _hhmm(op), "who": str(it.get("owner") or "")[:30], "quiet": now - last >= AGENT_QUIET_S})
+        items.append({"name": _alarm_name_he(k), "since": int(op), "since_local": _hhmm(op), "who": str(it.get("owner") or "")[:30], "quiet": now - last >= AGENT_QUIET_S})
     return {"count": len(items), "items": items}
 
 def _open_lane_issues(gh):
@@ -960,7 +969,8 @@ HEALTH_KEYS = ("main_tests", "deploy", "this_pc", "game_site", "usage", "no_work
 HEALTH_SHOWN = HEALTH_KEYS[:5]   # the rows the owner sees listed (#3404); the sixth, no worker while work waits, shows as the strip's red mark
 HEALTH_PROJECT = {"game_site": "game"}   # #3734 the health rows that belong to one project (by kind); the others are the whole system's
 HEALTH_LABEL = {"main_tests": "בדיקות הענף הראשי", "deploy": "הפריסה האחרונה", "this_pc": "המחשב הזה", "game_site": "אתר המשחק", "usage": "קריאת השימוש", "no_worker": "עובד כשיש עבודה"}
-LIVE_STALE_S = 1800      # the live check runs at most every 10 min: older than this is unknown
+LIVE_STALE_S = 1800      # the live check runs at most every 10 min: older than this is a fault (#3956)
+LIVE_WAIT_S = 1200       # #3956: a new deploy is checked on the watchdog's next pass; still not checked after this long is a fault
 USAGE_READ_MAX_MIN = 30  # the panel's last read of the usage numbers older than this = failing (the file itself is fresh)
 
 def _num_of(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
@@ -1000,14 +1010,17 @@ def _health(runs, now, c, prev=None):
     else: put("this_pc", "ok", "המחשב הזה פעיל, השומר דופק")
     # game site: the live check (live_check.json: `checked` = last check, `read` = the live page was fetched, `told` = problems found, by first time)
     lc = _raw(runs, "live_check.json"); chk = _num_of((lc or {}).get("checked"))
-    if lc is None or chk is None or now - chk > LIVE_STALE_S: put("game_site", "unknown", "אין בדיקת אתר עדכנית")
-    elif lc.get("read") is False: put("game_site", "unknown", "אתר המשחק לא נקרא בבדיקה האחרונה")      # the live page could not be fetched: no evidence either way
+    if lc is None or chk is None: put("game_site", "unknown", "אין בדיקת אתר עדיין")      # the check never ran: no evidence either way
+    elif now - chk > LIVE_STALE_S: put("game_site", "failing", f"בדיקת האתר לא רצה מאז {_hhmm(chk)}; השומר של המחשב הזה אחראי להריץ אותה והמתאם בודק", chk)
+    elif lc.get("read") is False: put("game_site", "failing", f"אתר המשחק לא נקרא בבדיקה האחרונה ({_hhmm(chk)}); השומר ינסה שוב והמתאם בודק", chk)      # the live page could not be fetched
     else:
         told = [t for t in (lc.get("told") or {}).values() if _num_of(t) is not None] if isinstance(lc.get("told"), dict) else []
         seen = str((lc.get("ok") or {}).get("sha") or "") if isinstance(lc.get("ok"), dict) else ""   # #3725: the commit the live check compared the site with
         good = c.get("dep_ok")                                                                        # the newest deploy that succeeded: the one that should be live
         if told: put("game_site", "failing", "האתר באוויר לא תואם לפריסה האחרונה", min(told))
-        elif seen and good and good["sha"] != seen: put("game_site", "unknown", f"בדיקת האתר השוותה את {seen} ולא את הפריסה האחרונה {good['sha']}")   # the check is still behind the newest deploy
+        elif seen and good and good["sha"] != seen:                                                    # the check is still behind the newest deploy (#3956)
+            if now - good["ts"] <= LIVE_WAIT_S: put("game_site", "ok", f"הפריסה החדשה {good['sha']} עוד לא נבדקה באתר; הבדיקה האחרונה ({seen}) הייתה תקינה והבאה תרוץ בסבב הבא של השומר")
+            else: put("game_site", "failing", f"הפריסה {good['sha']} עוד לא נבדקה באתר (הבדיקה האחרונה השוותה את {seen}); השומר של המחשב הזה אחראי והמתאם בודק", good["ts"])
         elif seen: put("game_site", "ok", f"האתר באוויר תואם לפריסה {seen}")
         else: put("game_site", "ok", "האתר באוויר תואם לפריסה האחרונה")
     # usage reading

@@ -74,7 +74,7 @@ for bad in (c, e, f):
     assert rc == 2 and "REFUSED" in txt and url(d, "origin") == "https://github.com/me/oldrepo.git", (bad, txt)
 # owner to-do items (#895): one per script, <= 3 Hebrew steps, each step names the script
 seed = {x["slug"]: x for x in json.loads((Path(__file__).resolve().parents[1] / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8"))}
-for slug, script in (("infra-repo-create", "owner_create_repo.py"), ("infra-repo-settings", "owner_create_repo.py"), ("infra-remote-switch", "owner_switch_remote.py")):
+for slug, script in (("infra-repo-create-3977", "owner_create_repo.py"), ("infra-repo-settings-3977", "owner_create_repo.py"), ("infra-remote-switch", "owner_switch_remote.py")):
     it = seed[slug]; assert it["issue"] == 1635 and len(it["steps_he"]) <= 3 and any(script in st for st in it["steps_he"]), slug
     assert any("\u05d0" <= ch <= "\u05ea" for ch in it["title_he"] + "".join(it["steps_he"]))
 print("ok")

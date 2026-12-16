@@ -15,6 +15,7 @@ import causes as CA       # #2526: sent-back split
 import remote as RM         # cloud lanes (#136)
 import parked as PK         # #282: batch members, manual, later
 import stuck as SK          # #280: leftovers = open issues with no live state
+import usage_monitor as UM
 import usage_entities as UE   # #708: usage per entity
 import tester as TS         # #618: bugs found by the tester vs by the owner
 import doublework as DW     # #843: double work count
@@ -60,7 +61,7 @@ def forecast(open_n, closed_ts, opened_ts, now, history_h):
             "net": [open_n / x for x in sorted(nets, reverse=True)] if nets else None,
             "gross": [open_n / x for x in sorted(gross, reverse=True)] if gross else None}
 
-def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), owner_state=None):
+def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), owner_state=None, usage_hist=()):
     """Pure: everything the page and the text show. issues/prs as gh JSON (labels as names), events from stats.jsonl,
     cloud = rows of remote.cloud() (#136), qnums = issue numbers with an open owner question (#280)."""
     op = [i for i in issues if i["state"] == "OPEN"]
@@ -149,6 +150,7 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), ow
                   "deploys_ok": sum(1 for d in deploys if d["ts"] > now - 86400 and d.get("ok")),
                   "deploys_fail": sum(1 for d in deploys if d["ts"] > now - 86400 and d.get("ok") is False),
                   "stuck": sorted(stuck.items(), key=lambda x: -len(x[1]))[:6]},
+        "kpi": UM.kpi_line(UM.kpi([e for e in events if e.get("issue") not in can], list(usage_hist), now)),      # #4337: week points per merged PR
         "bug_sources": TS.bug_sources(issues),
         "double": DW.count_24h(R.RUNS, now),     # #843
         "recent": [{"n": i["number"], "title": i["title"], "at": c, "open_s": c - (created[i["number"]] or c)} for c, i in recent],
@@ -261,6 +263,7 @@ def text(m):
     lines = [f"Open issues: {m['open']}  (P0 {m['by_prio']['P0']}, P1 {m['by_prio']['P1']}, P2 {m['by_prio']['P2']}, P3 {m['by_prio']['P3']}, no priority {m['by_prio']['-']})",
              "  " + " · ".join(f"{name.lower()} {len(s[k])}" for k, name in STATES),
              f"Last 24 h: closed {m['closed_24h']}, new {m['opened_24h']}; PRs merged {m['merged_24h']} ({m['merged_7d']} in 7 days); open PRs {m['open_prs']}",
+             m["kpi"],
              f"Speed: closing {fc['c6']:.1f}/h (last 6 h), {fc['c24']:.1f}/h (24 h); new issues {fc['o6']:.1f}/h, {fc['o24']:.1f}/h",
              f"Forecast (estimate, {m['history_h']:.0f} h of history): " + fc_text(fc, m["now"], "all open issues"),
              "  " + (fc_text(m["fc_p0"], m["now"], f"the {m['p0_open']} open P0") if m["fc_p0"] else "no open P0"),
@@ -517,7 +520,8 @@ def page(m):
                  f'<li>Runner deploys: {tr["deploys_ok"]} ok, {tr["deploys_fail"]} failed (hand deploys are not recorded).</li>'
                  f'<li>Average times (runner records): build {S.fmt(m["avg_build"])}, review {S.fmt(m["avg_review"])}, start to merge {S.fmt(m["avg_merge"])}.</li>'
                  f'<li>Pull requests: {m["merged_24h"]} merged in 24 hours, {m["merged_7d"]} in 7 days, {m["open_prs"]} open now. '
-                 f'Issues closed: {m["closed_24h"]} in 24 hours, {m["closed_7d"]} in 7 days, {m["closed_total"]} in total.</li></ul>'
+                 f'Issues closed: {m["closed_24h"]} in 24 hours, {m["closed_7d"]} in 7 days, {m["closed_total"]} in total.</li>'
+                 f'<li>{e(m["kpi"])}</li></ul>'
                  + (f'<h3>Why issues got stuck (distinct issues, 24 hours)</h3><div class="scroll"><table>{stuck}</table></div>' if stuck else ""))
     def fc_block(f, what):
         if not f: return f"<p><b>{what}:</b> nothing open</p>"
@@ -742,7 +746,7 @@ def gather():
     ev = merge_deploys(S.read_events(R.RUNS / "stats.jsonl"), ci_deploys(deps=deps) if ci and deps is not None else [], ci)
     import owner_q
     qs = owner_q.open_list() or []                        # #193
-    m = model(issues, prs, ev, now, runner_log(), RM.cloud(), {int(r[1:]) for r in map(PK.owner_q_ref, qs) if r}, S.mergegap_state())
+    m = model(issues, prs, ev, now, runner_log(), RM.cloud(), {int(r[1:]) for r in map(PK.owner_q_ref, qs) if r}, S.mergegap_state(), usage_hist=UM.jsonl("usage_hist.jsonl", now - 8 * 86400))      # #4337
     w, wmt = _file("watchdog.log"); _, rmt = _file("runner.log"); ol, omt = _file("observer.last")
     _, bmt = _file("watchdog.beat"); wmt = bmt or wmt          # heartbeat every pass; the log is written only on events
     m["ov"] = oversight(w, wmt, rmt, ol, omt, now)

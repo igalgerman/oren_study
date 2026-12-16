@@ -240,7 +240,7 @@ const path = require('path');
         ok('#3405 facts: every kind icon is in the page\'s ONE icon set (no new icon)', [a, mg, st, o].every(f => icons.includes(f.kind.ic)), icons.join());
         ok('#3405 the chat card draws the same kind, boxes and a "עשיתי, לבדוק" step button, and no bare issue number in its head', /facts\(q\)/.test(c1.text) && /עשיתי, לבדוק/.test(c1.text) && !/'#'\+q\.issue/.test(c1.text)); }
       const fresh = new DatabaseSync(':memory:'); const mig = require('fs').readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8'); fresh.exec('CREATE TABLE questions(repo,key,project);CREATE TABLE notices(repo,project);INSERT INTO questions VALUES(\'r\',\'k\',NULL)'); fresh.exec(mig); fresh.exec(mig);
-      ok('todo migration 0004: runs twice, creates todos, old rows get the infra project', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1 && fresh.prepare('SELECT project p FROM questions').get().p === 'infra');
+      ok('todo migration 0004: runs twice and creates todos (#3419: it no longer updates old rows)', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1);
       // #2721 the todos polls (ORDER BY created_at DESC LIMIT) must use an index: no full scan, no temp sort (each poll read ~136 rows before)
       { const plan = (q) => sq.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
         const cols = 'key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing';
@@ -482,6 +482,10 @@ const path = require('path');
       ok('journal api #3564: pc_off is stored and served by the shared API; a bad range or label is refused', (await jb(x => { x.pc_off = [{ from: 1799900000, to: 1799914400, label: 'PC off' }]; })) === 200
         && (await jb(x => { x.pc_off = [{ from: 5, to: 1, label: 'PC off' }]; })) === 400 && (await jb(x => { x.pc_off = [{ from: 1, to: 5, label: 'asleep' }]; })) === 400
         && (await jb(x => { x.pc_off = new Array(21).fill({ from: 1, to: 5, label: 'PC off' }); })) === 400);
+      ok('journal api #3738: nd (the reason of every quarter of the 7 days, one character each, 672 at most) and pj (the buckets of a project) are stored; a bad code, a longer string, the old list shape, a bucket out of range or too many are refused', (await jb(x => { x.nd = { from: 1799900000, q: '-0122--1' }; x.pj = { game: { day: [null, 10203, 0], week: [5] }, infra: { day: [10100] } }; })) === 200
+        && (await jb(x => { x.nd = { from: 1, q: '-3' }; })) === 400 && (await jb(x => { x.nd = { from: 1.5, q: '-' }; })) === 400 && (await jb(x => { x.nd = { from: 1, q: '-'.repeat(673) }; })) === 400 && (await jb(x => { x.nd = [[1, 5, 1]]; })) === 400 && (await jb(x => { x.nd = { from: 1, q: '-'.repeat(672) }; })) === 200
+        && (await jb(x => { x.pj = { game: { day: [20000] } }; })) === 400 && (await jb(x => { x.pj = { game: { day: [1.5] } }; })) === 400 && (await jb(x => { x.pj = { game: { day: new Array(97).fill(1) } }; })) === 400
+        && (await jb(x => { x.pj = { a: {}, b: {}, c: {}, d: {}, e: {}, f: {}, g: {} }; })) === 400);
       { const day = new Array(96).fill([2, 4, 1, 0, 1, 0, 0]), wk = new Array(168).fill([null, null, null, null, null, null, 1]);
         ok('journal api #3402: the 24 h and 7 d sample buckets are stored whole and served by the shared API (null = no data)', (await jb(x => { x.day = day; x.week = wk; })) === 200
           && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).week[167][6] === 1 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).day[0][0] === 2);
@@ -843,6 +847,29 @@ const path = require('path');
     await c('/question', 'push-k', { ...Q, text_he: 'שוב' });
     const done = (await (await c('/questions?state=answered', 'read-k')).json()).questions;
     ok('console: an answered question keeps its answer and text', done.length === 1 && done[0].answer === 'כן' && done[0].text_he === 'שאלה חדשה?' && done[0].via === 'web');
+    // #3419 the mirror reads lite (no merge cards, no why texts) and only answers newer than its last good pull; the three lists use indexes
+    { const fsx = require('fs'), plan = q => sq.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
+      await c('/question', 'push-k', { ...Q, key: 'lite1', merge: { pr: 7, head: 'a'.repeat(40) }, why: { why: 'סיבה' } });
+      const full = (await (await c('/questions?state=open', 'read-k')).json()).questions.find(x => x.key === 'lite1');
+      const lite = (await (await c('/questions?state=open&lite=1', 'read-k')).json()).questions.find(x => x.key === 'lite1');
+      ok('#3419 lite list: same rows, no merge card and no why text (the mirror does not use them); the full list still has them', full && full.merge && lite && !lite.merge && !lite.why && lite.text_he === full.text_he);
+      const reads = []; const prep = sq.prepare.bind(sq); sq.prepare = q => { reads.push(q); return prep(q); };
+      await c('/questions?state=answered&lite=1&since=0', 'read-k'); sq.prepare = prep;
+      ok('#3419 lite list: the server never reads merge_cards or question_why', reads.length > 0 && !reads.some(q => /merge_card|question_why/.test(q)), reads.join(' ; '));
+      const n0 = (await (await c('/questions?state=answered&lite=1&since=0', 'read-k')).json()).questions.length, n1 = (await (await c('/questions?state=answered&lite=1&since=' + (Date.now() + 1e6), 'read-k')).json()).questions.length;
+      ok('#3419 since: answers older than the cut are not returned (' + n0 + ' then ' + n1 + ')', n0 >= 1 && n1 === 0);
+      ok('#3419 a bad since is refused', (await c('/questions?state=answered&since=abc', 'read-k')).status === 400);
+      const pOpen = plan("SELECT repo,key FROM questions WHERE answered_at IS NULL ORDER BY asked_at DESC LIMIT 200"), pAns = plan("SELECT repo,key FROM questions WHERE answered_at IS NOT NULL AND answered_at>1 ORDER BY asked_at DESC LIMIT 200"), pAll = plan("SELECT repo,key FROM questions ORDER BY asked_at DESC LIMIT 200");
+      ok('#3419 questions open list uses an index (' + pOpen + ')', /USING (COVERING )?INDEX/.test(pOpen));
+      ok('#3419 questions answered list uses an index (' + pAns + ')', /USING (COVERING )?INDEX/.test(pAns));
+      ok('#3419 questions asked_at list uses an index, no temp sort (' + pAll + ')', /USING (COVERING )?INDEX/.test(pAll) && !/TEMP B-TREE/.test(pAll));
+      const mg = fsx.readFileSync(path.join(L.CON, 'migrations', '0015_questions_index.sql'), 'utf8'), m15 = new DatabaseSync(':memory:');
+      m15.exec('CREATE TABLE questions(repo,key,asked_at,answered_at)'); m15.exec(mg); m15.exec(mg);
+      ok('#3419 migration 0015: runs twice and creates the questions indexes, the same statements as CON_SQL', m15.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='index' AND tbl_name='questions' AND name LIKE 'idx_questions%'").get().n >= 2 && (mg.match(/CREATE INDEX IF NOT EXISTS[^;]*;/g) || []).every(st => fsx.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8').includes(st.replace(/^--.*\n/, ''))));
+      const m4 = fsx.readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8');
+      ok('#3419 migration 0004 has no UPDATE (it re-ran a full scan on every deploy)', !/^\s*UPDATE/mi.test(m4)); }
+    { const pg = require('fs').readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');
+      ok('#3419 the page refreshes every 5 minutes (not 30 s), and reloads on focus and after a tap', /\},300000\);/.test(pg) && !/\},30000\);/.test(pg) && /addEventListener\('focus'/.test(pg) && /addEventListener\('click'/.test(pg)); }
     ok('console: unknown question -> 404', (await c('/answer', 'ans-k', { repo: Q.repo, key: 'zz', answer: 'x', via: 'web' })).status === 404);
     ok('console: bad body -> 400', (await c('/question', 'push-k', { ...Q, key: 'a b' })).status === 400 && (await c('/question', 'push-k', { ...Q, gates: ['x'] })).status === 400);
     // #1619 a question closed locally leaves the waiting list; it is not an owner answer and never shows as answered
@@ -940,7 +967,10 @@ const path = require('path');
       sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); const kenv = { ...penv, CONSOLE_SUBSCRIBE_KEY: 'sub-k' };
       await own(SUB(500)); for (let i = 0; i < 30; i++) await c('/push-subscribe', 'sub-k', SUB(600 + i), null, kenv);
       sent.length = 0; pushStatus = 201; await c('/question', 'push-k', { ...Q, key: 'p7' });
-      ok('push #3424: with 30 junk subscriptions the owner still gets the push, and at most 20 are sent', sent.length === 20 && sent.some(x => x.u.endsWith('/send/500')));   // #2160 not sent[0]: the sends run in parallel after an async signature, so their order is not fixed (it made this test flaky)
+      // #2293 flaky (Q6): count only the push-service calls and let a late send settle (a stray fetch of another task, or a send still in flight on a loaded runner, made the count differ)
+      for (let w = 0; w < 50 && sent.filter(x => x.u.startsWith('https://push.example.test/')).length < 20; w++) await new Promise(r => setTimeout(r, 40));
+      const ps = sent.filter(x => x.u.startsWith('https://push.example.test/'));
+      ok('push #3424: with 30 junk subscriptions the owner still gets the push, and at most 20 are sent', ps.length === 20 && ps.some(x => x.u.endsWith('/send/500')), 'sent=' + ps.length + ' of ' + sent.length);   // #2160 not sent[0]: the sends run in parallel after an async signature, so their order is not fixed (it made this test flaky)
       sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); }
     sent.length = 0; const noKeys = { ...penv, VAPID_PRIVATE_KEY: undefined }; await c('/question', 'push-k', { ...Q, key: 'p5' }, null, noKeys);
     ok('push: no VAPID secret -> no push, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p5'").get().n === 1);

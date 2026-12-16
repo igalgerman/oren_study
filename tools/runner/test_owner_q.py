@@ -783,7 +783,7 @@ class D1Open:
     def __init__(self, rows): self.rows, self.calls, self.get_code = {k: {"repo": k[0], "key": k[1], "answered_at": None} for k in rows}, [], 200
     def __call__(self, method, url, key, body=None):
         p = url.split("/api/console/")[1]; self.calls.append((p, key, body))
-        if p == "questions?state=open":
+        if p.startswith("questions?state=open"):
             return (self.get_code, {"questions": [dict(r) for r in self.rows.values() if r["answered_at"] is None]} if self.get_code == 200 else {})
         if p == "question-close":
             r = self.rows.get((body["repo"], body["key"])); ch = bool(r and r["answered_at"] is None)
@@ -952,10 +952,8 @@ def guarded(*a, **kw):                                                   # what 
     if not ok: return 1, why
     return 0, json.dumps({"data": {"repository": {"issue": {"comments": {"pageInfo": {"hasNextPage": False}, "nodes": []}}}}})
 BG.SHARES[RD] = 1
-why = []
-assert OQ.comments(64, guarded, why=why) is None and why and "retry in" in why[0] and "budget guard" in why[0], why   # other issue: refused WITH the hint
-why = []
-assert OQ.comments(205, guarded, why=why) == [] and not why, why           # the pinned questions issue is exempt from slow mode
+assert OQ.comments(64, guarded) is None and "retry in" in OQ.LAST_WHY and "budget guard" in OQ.LAST_WHY, OQ.LAST_WHY   # other issue: refused WITH the hint
+assert OQ.comments(205, guarded) == [] and not OQ.LAST_WHY, OQ.LAST_WHY    # the pinned questions issue is exempt from slow mode
 BG.observe_gql("app", 1950, 5000, now + 3000, now - BG.GQL_MAX_AGE - 5)    # an old low answer reading is stale
 assert BG.pct("app", now) == 99, BG.pct("app", now)
 OQ._save({"issue": 205, "posted": []}); OQ.CACHE_TTL = 0

@@ -2224,7 +2224,7 @@ print("ok #26 ended issue tabs settled")
 
 # #608: workers and reviewers never write 'approved' for the owner; the gate is the owner_q record (owner_q.py gate), never comment text
 for _p in (r.worker_prompt(5, "pack"), r.remote_worker_prompt(5, "pack"), r.review_prompt(5, 9), r.remote_review_prompt(5, 9)):
-    assert "on the owner's behalf" in _p and "owner_q.py gate #5" in _p, _p[-800:]
+    assert "on the owner's behalf" in _p and "owner_q.py gate '#5'" in _p, _p[-800:]
 print("ok #608 prompts: no approvals on the owner's behalf; the gate is the owner_q record")
 
 # #618: the reviewer adds a TEST level line; after a PASS the tester (cloud session test-<n>, Sonnet / Opus for T3) plays the preview
@@ -3313,3 +3313,38 @@ _t = _t2943(True); assert _t[0] == 0, _t
 _t = _t2943(False); assert _t[0] == "WAIT", _t                                       # no review at all: the approver is started, never 'gh pr merge failed'
 _t = _t2943(True, "code"); assert _t[0] == "WAIT", _t                                 # review on A, a worker code commit B, mech merge C: never merged without a review of the code
 print("ok #2943 review carries over two main merges; a gate refusal starts the approver")
+
+# #4197: a parent window id that no longer exists is dropped (the live orchestrator replaces it) and the worker still starts; notes still reach the orchestrator
+_saved = {k: getattr(r, k) for k in ("hc_json", "USE_HERDR", "NOTIFY")}
+try:
+    r.USE_HERDR = True
+    _wins = {"t15b3": {}, "orchestrator": {"state": "live", "parent": ""}, "t-live": {"state": "live"}}
+    r.hc_json = lambda *a, **k: _wins.get(a[1], {}) if a[:1] == ("get",) else {}
+    r.NOTIFY = "t15b3"                                                     # dead parent handed down by a notify-off pass
+    assert r.my_parent() == "orchestrator", r.my_parent()                  # replaced by the live orchestrator
+    assert r.parent_args() == ["--parent", "orchestrator"]
+    assert "t15b3" not in r.worker_run_cmd("issue-1", "/x", 1, "worker")   # the worker window starts without the dead id
+    r.NOTIFY = "t-live"; assert r.my_parent() == "t-live"                  # a live parent is kept
+    r.NOTIFY = "t15b3"; _wins["orchestrator"] = {}                          # nothing live: no parent at all, never the dead id
+    assert r.my_parent() == "" and r.parent_args() == []
+    assert "t15b3" not in r.run_cmd("run-1", ["1"], r.my_parent())
+finally:
+    for k, v in _saved.items(): setattr(r, k, v)
+print("ok #4197 dead parent window dropped")
+
+# #4267: a refused GitHub read is unknown, never 'no PR' and never a traceback (merged_proof, resolve_pr, the Ended handler's merged check)
+import remote as _rm4267
+_sv4267 = (_rm4267.pr_where, r.log_line)
+def _refuse4267(*a, **k): raise _rm4267.ReadRefused("GitHub read refused: x")
+_rm4267.pr_where = _refuse4267; r.log_line = lambda *a, **k: None
+try:
+    assert r.merged_proof(4267) == "", "a refused read costs only the proof line"
+    assert r.resolve_pr(4267, 1).startswith("STUCK GitHub read refused"), r.resolve_pr(4267, 1)
+    assert r.find_pr_merged(4267) is False, "a refused merged check is unknown: no escape"
+    assert r.is_transient(_rm4267.ReadRefused("x")) is True
+    # ci_integrate: 3 refused reads become GateUnreadable (a transient retry, no blocked label)
+    try: r.ci_integrate(4267, None, None); raise AssertionError("ci_integrate must raise GateUnreadable")
+    except r.GateUnreadable as e: assert r.is_transient(e)
+finally:
+    _rm4267.pr_where, r.log_line = _sv4267
+print("ok #4267 refused reads")
