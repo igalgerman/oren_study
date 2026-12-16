@@ -1369,7 +1369,7 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
     return (f"You are an unattended resolve worker {where}. Read CLAUDE.md and FLOW.md. "
             f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + ("" if ci else RESOLVE_KEEP) + REBUILD + "Run the tests you touched, commit "
             f"and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
-            "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line. "
+            "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line." + TOKEN_NOTE +      # #4337: the resolve run reports tokens too
             f"LAST STEP (mandatory): `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"` (or `RESULT: STUCK <why>`).")
 
 def resolve_cwd(repo):
@@ -4586,6 +4586,7 @@ def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, po
     if not s.get("ok"): return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"
     st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, warn=long_run_warn(n, "resolve"), warn_s=long_run_warn_s())
     if st["state"] == "ended": raise Ended("cloud resolve")
+    if st["state"] not in ("dead", "timeout"): note_tokens(n, "resolver", st.get("comments") or [])      # #4337: the resolve run's TOKENS line -> its resolve_done line
     if st["state"] == "dead": return f"RESULT: STUCK cloud resolve silent for {st.get('minutes')} min (stopped, #1756)"
     if st["state"] == "timeout": return f"RESULT: STUCK cloud resolve silent for {timeout_s // 60} min"
     return st["line"]
@@ -4946,23 +4947,29 @@ def post_polish(n, lane, pr, notes):
                 except OSError: pass
 
 def post_followup(n, pr, findings, from_followup=False):
-    """#3675: levels 3-5 of PR `pr` -> ONE deduped low-priority follow-up issue per PR (created, or appended to), never one per finding; a follow-up PR never spawns another;
-    above `followup_limit` open follow-ups levels 4-5 are only logged on the PR. Returns the plan (never raises)."""
+    """#3675 / #4312: levels 3-5 of PR `pr` -> ONE rolling follow-up issue per area (created, or appended to), never one per PR or finding; a finding whose cited file/line
+    is gone on main is dropped (one log line); at or over `followup_limit` open follow-ups nothing is filed (PR log only); a follow-up PR never spawns another. Returns the plan (never raises)."""
     try:
-        title = severity.followup_title(pr)
+        area = severity.followup_area(findings)
+        title = severity.followup_title(area)
+        limit = int(CFG.get("followup_limit", severity.FOLLOWUP_LIMIT))
+        def read(path):
+            r = subprocess.run(["git", "show", f"{REMOTE}/{BRANCH}:{path}"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=no_window())
+            return r.stdout if r.returncode == 0 else None
         with _POLISH_LOCK:
             rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "5000", "--json", "number,title,body")
             rows = json.loads(out) if rc == 0 else None
             if not isinstance(rows, list):
                 log_line(f"post_followup: follow-up list unreadable (rc {rc}); nothing filed for PR #{pr}"); return None
             mine = next((x for x in rows if x.get("title") == title), None)
-            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, int(CFG.get("followup_limit", severity.FOLLOWUP_LIMIT)))
+            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, limit, read=read, day=time.strftime("%Y-%m-%d"))
+            for f in plan["dropped"]: log_line(f"post_followup: PR #{pr}: dropped finding fp:{f['fp']} (@{f['where']} is gone on main)")
             if plan["pr_log"]:
-                gh("pr", "comment", str(pr), "--body", redact("Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{severity.FOLLOWUP_LIMIT}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"])))
+                gh("pr", "comment", str(pr), "--body", redact("Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{limit}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"])))
             if plan["action"] == "create":
                 gh("label", "create", severity.FOLLOWUP_LABEL, "--color", "ededed", "--force")
                 gh("issue", "create", "--title", title, "--label", severity.FOLLOWUP_LABEL + ",P3",
-                   "--body", redact(f"Low-priority review findings (levels 3-5) of PR #{pr} (issue #{n}). One issue per PR; it never spawns another. It runs only on a budget surplus.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n" + "\n".join(plan["issue_lines"])))
+                   "--body", redact(f"Rolling list of low-priority review findings (levels 3-5) for the {area} area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than {severity.FOLLOWUP_DAYS} days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n" + "\n".join(plan["issue_lines"])))
             elif plan["action"] == "append" and mine:
                 gh("issue", "edit", str(mine["number"]), "--body", redact((mine.get("body") or "").rstrip() + "\n" + "\n".join(plan["issue_lines"])))
         return plan
@@ -5226,6 +5233,11 @@ def pr_is_open(pr):
         rc, out = gh("pr", "view", str(pr), "--json", "state")
         return rc == 0 and str(json.loads(out or "{}").get("state", "")).upper() == "OPEN"
     except (ValueError, TypeError, AttributeError): return False
+
+def groom_comments(n):
+    """#4314: the comment texts of a groom issue (the still-check reads them); [] when unreadable (then the close is refused)."""
+    try: return [c.get("body", "") for c in json.loads(gh("issue", "view", str(n), "--json", "comments")[1] or "{}").get("comments", [])]
+    except Exception: return []
 
 def ensure_pr_ready(n, line=""):
     """#747: the worker said DONE: mark its draft PR ready, or open the PR from the pushed branch when it never did
@@ -5935,6 +5947,7 @@ def process_locked(issue, where="local"):
             pr = ensure_pr_ready(n, res if res.startswith("RESULT: DONE") else "")      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
             if not pr and (why := merged_elsewhere(n, res, since=started)): raise EndedMerged(why)   # #1841: a re-run of a merged batch is DONE
             if not pr and __import__("findwork").is_groom_title(issue.get("title")):    # #2734: a grooming task changes labels and comments only: DONE with no PR and no pushed lane branch is its normal end (ensure_pr_ready found no branch)
+                if not __import__("findwork").groom_close_ok(groom_comments(n)): raise Blocked("#4314: a groom issue closes only when a comment lists the issue numbers made ready (#123, ...); comment the list, then say RESULT: DONE")   # still-check
                 gh("issue", "close", str(n), "--comment", "Grooming done, no code and no PR (runner).")
                 set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE grooming, no PR"
             if not pr and __import__("findwork").is_health_regression_with_finding(issue.get("title"), res):   # #2738: a health regression shown as expected needs no PR: the orchestrator checks and closes it (never the runner), no STUCK

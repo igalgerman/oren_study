@@ -145,6 +145,15 @@ assert G.missed(t("2026-12-08 09:00"), runs7, hour=5) is None, "ran today: no al
 m2 = G.missed(t("2026-12-09 09:00"), runs7, hour=5); assert m2 and "2026-12-08" in m2, "a day later with no run: alarm names the last good day"
 assert G.missed(t("2026-12-09 09:00"), tempfile.mkdtemp(prefix="tg-"), hour=0) is None, "hour 0 = off"
 
+import json as _j, tempfile as _t, time as _tm   # #4314: the state says when a run found nothing
+_r = _t.mkdtemp(); _n = t("2026-12-08 09:00"); _o = G.tick(_n, _r, lambda *a: (0, "[]"), lambda *a: (0, ""), lambda *_: None, hour=1, events=[], log=lambda *_: None)
+assert _o and _j.loads((Path(_r) / "ticket_groom.json").read_text())["nothing"] is True
+# #4376: the tick test uses a fixed time, so it holds whatever the machine's clock/zone is (every offset puts the fixed 09:00 at another hour)
+import os as _os
+for _tz in ("UTC", "Asia/Jerusalem", "Etc/GMT+12", "Etc/GMT-14"):
+    _os.environ["TZ"] = _tz; _tm.tzset(); _r2 = _t.mkdtemp()
+    _n2 = time.mktime(time.strptime("2026-12-08 09:00", "%Y-%m-%d %H:%M"))
+    assert G.tick(_n2, _r2, lambda *a: (0, "[]"), lambda *a: (0, ""), lambda *_: None, hour=1, events=[], log=lambda *_: None), _tz
 print("test_ticket_groom: ok")
 
 # --- wiring: the watchdog runs it every pass (a daily check with no manual start) and the hour is a config key

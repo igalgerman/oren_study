@@ -159,7 +159,7 @@
    "Require status checks: tests",
    "Include administrators"
   ],
-  "check": "branch-rule",
+  "check": "branch-rule:sw-factory",
   "kind": "step"
  },
  {
@@ -170,7 +170,7 @@
   "steps_he": [
    "GitHub ← New repository"
   ],
-  "check": "repo-exists",
+  "check": "repo-exists:sw-factory",
   "kind": "step"
  },
  {
@@ -181,11 +181,11 @@
   "steps_he": [
    "GitHub ← New private repository"
   ],
-  "check": "repo-exists",
+  "check": "repo-exists:sw-factory",
   "kind": "step"
  },
  {
-  "slug": "infra-repo-create",
+  "slug": "infra-repo-create-3977",
   "project": "infra",
   "issue": 1635,
   "title_he": "ליצור את מאגר התשתית החדש (שלב 1)",
@@ -193,11 +193,11 @@
    "לפתוח PowerShell בתיקיית הפרויקט",
    "להריץ: python tools/split/owner_create_repo.py --repo igalgerman/sw-factory --dry-run, ואם הכול תקין להריץ שוב בלי --dry-run"
   ],
-  "check": "repo-exists",
+  "check": "repo-exists:sw-factory",
   "kind": "step"
  },
  {
-  "slug": "infra-repo-settings",
+  "slug": "infra-repo-settings-3977",
   "project": "infra",
   "issue": 1635,
   "title_he": "להחיל על מאגר התשתית את ההגדרות (שלב 2, אחרי הייבוא הראשון)",
@@ -206,7 +206,7 @@
    "אם הכול תקין להריץ שוב בלי --dry-run",
    "להריץ: python tools/split/game_settings.py --check-infra igalgerman/sw-factory ולראות OK"
   ],
-  "check": "branch-rule",
+  "check": "branch-rule:sw-factory",
   "kind": "step"
  },
  {

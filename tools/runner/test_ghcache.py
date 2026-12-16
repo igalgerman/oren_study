@@ -1433,3 +1433,21 @@ assert int(B.reset_at("app", _late)) == int(_r2), "the reset time is still known
 G.mark_limited("app", "API rate limit exceeded", now=_late)
 assert G._limits()["until"]["app"] == int(_r2 - _late) + 1 + _late, G._limits()
 print("ok #4267 reset_at own age limit")
+
+# ---------- #4359: a red rollup is never answered as ONE nameless collapsed entry ----------
+_n = time.time()
+def _red_cache(state):
+    G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs_complete": True, "open_prs": 2, "lanes": {}, "rate": {},
+             "prs": [{"number": n, "state": "OPEN", "headRefName": f"lane/{n}", "statusCheckRollup": [{"state": st, "conclusion": st}] if st else []}
+                     for n, st in ((41, state), (42, "SUCCESS"))]})
+    if G.DIRTY.exists(): G.DIRTY.unlink()
+for _red in ("FAILURE", "ERROR"):
+    _red_cache(_red)
+    assert G.answer(["gh", "pr", "view", "41", "--json", "statusCheckRollup"], now=_n + 1) is None, "red: a real read names the checks"
+    assert G.answer(["gh", "pr", "list", "--json", "number,statusCheckRollup"], now=_n + 1) is None, "a list with a red PR: real read"
+    assert G.answer(["gh", "pr", "view", "41", "--json", "state"], now=_n + 1) is not None, "no rollup asked: still cached"
+    assert G.answer(["gh", "pr", "list", "--json", "number"], now=_n + 1) is not None
+    assert G.answer(["gh", "pr", "view", "42", "--json", "statusCheckRollup"], now=_n + 1) is not None, "green stays cached (not red)"
+    assert G.pr_rollup(41, now=_n + 1) == _red, "the panel's cached rollup is untouched"
+_red_cache("PENDING"); assert G.answer(["gh", "pr", "view", "41", "--json", "statusCheckRollup"], now=_n + 1) is not None
+print("ok #4359 red rollup is read for real (named checks), green stays cached")
