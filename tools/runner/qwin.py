@@ -72,13 +72,21 @@ def dedupe(qs):
     keep = {q["key"] for q in out}
     return [q for q in qs if q["key"] in keep], dup
 
+HE_LETTERS = "אבגדהוזחט"
+
 def split_options(text):
-    """'question? 1) a 2) b' -> ('question?', ['a', 'b']); no numbered options -> (text, [])."""
-    parts = re.split(r"\s*(?<!\d)\b(\d)[.)]\s+", (text or "").strip())
+    """'question? 1) a 2) b' -> ('question?', ['a', 'b']); no numbered options -> (text, []).
+    #4442: Hebrew letters count too ('א) a ב) b' or '(א) a (ב) b'), in order from א."""
+    t = (text or "").strip()
+    parts = re.split(r"\s*(?<!\d)\b(\d)[.)]\s+", t)
     nums = parts[1::2]
     if len(nums) >= 2 and nums == [str(i) for i in range(1, len(nums) + 1)]:
         return parts[0].strip(), [o.strip() for o in parts[2::2]]
-    return (text or "").strip(), []
+    parts = re.split(r"(?:^|(?<=\s))\(?([" + HE_LETTERS + r"])[.)]\s+", t)
+    lets = parts[1::2]
+    if len(lets) >= 2 and lets == list(HE_LETTERS[:len(lets)]):
+        return parts[0].strip(), [o.strip() for o in parts[2::2]]
+    return t, []
 
 def headline(q):
     """#699: ('one Hebrew line', options, details): the first line of the question; everything else is details. The console card shows it (console_mirror)."""
