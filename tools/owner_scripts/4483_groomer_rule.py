@@ -10,8 +10,6 @@ Undo: run it again with --undo (same kind of PR, takes the rule out and puts the
 Run: python3 tools/owner_scripts/4483_groomer_rule.py [--check|--diff|--undo]   (any other flag stops with exit 2)"""
 import argparse, difflib, subprocess, sys, tempfile
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import projects   # the repo name comes from projects.toml
-REPO_NAME = projects.repo_for("infra")
 
 BASE = "owner/4483-claude-md"
 CAP = 10500
@@ -19,26 +17,33 @@ ANCHOR = "- A worker does only its own issue. Something else found? Open a new i
 RULE = ("- Groomer (inbox, #4342; each part only once built and on): closes, merges, edits, re-prioritises tasks when a second Opus check agrees, with undo. "
         "Owner and game tasks: ask him before closing (one question a day at most; no answer = keep); keep his words. "
         "Money, privacy, secrets, kid safety: never auto-closed. Running tasks: untouched. One owner summary a day.")
-TRIMS = (   # (old, new): side notes only; each old exactly once on main, each new exactly once after (so --undo can find it)
-    ("; the nightly report has a `CONFLICTS:` line with the top causes of conflict-resolve runs.", "."),
-    ("\n- Adding a project = one `[project.<name>]` block in `projects.toml`; the dashboard lists it with no code change.", ""),
-    ("Use the helper `oren2/tests/walk.js` (example: `tests/walk.test.js`). Not just the screens you looked at.", "Use the helper `oren2/tests/walk.js`."),   # game-tree-ok: quoted CLAUDE.md wording, no path is read
-    ("at the repo root (created lazily).", "at the repo root."),
-    ("`oren2/tests/run.sh` (all suites, in parallel) runs", "`oren2/tests/run.sh` runs"),   # game-tree-ok: quoted CLAUDE.md wording, no path is read
-    (f"currently {REPO_NAME} (the old repo {REPO_NAME.split('/')[0]}/a is history only).", f"currently {REPO_NAME}."),
-)
+ADDING = "\n- Adding a project = one `[project.<name>]` block in `projects.toml`; the dashboard lists it with no code change."
+def trims():
+    """(old, new): side notes only; each old exactly once on main, each new exactly once after (so --undo can find it). The repo name comes from
+    projects.toml, imported here and not at the top: the flag check must also work on a lone copy of this file."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import projects
+    repo = projects.repo_for("infra")
+    return (
+        ("; the nightly report has a `CONFLICTS:` line with the top causes of conflict-resolve runs.", "."),
+        (ADDING, ""),
+        ("Use the helper `oren2/tests/walk.js` (example: `tests/walk.test.js`). Not just the screens you looked at.", "Use the helper `oren2/tests/walk.js`."),   # game-tree-ok: quoted CLAUDE.md wording, no path is read
+        ("at the repo root (created lazily).", "at the repo root."),
+        ("`oren2/tests/run.sh` (all suites, in parallel) runs", "`oren2/tests/run.sh` runs"),   # game-tree-ok: quoted CLAUDE.md wording, no path is read
+        (f"currently {repo} (the old repo {repo.split('/')[0]}/a is history only).", f"currently {repo}."),
+    )
 # where an empty "new" leaves nothing to find, --undo puts the text back after this line
-AFTER = {TRIMS[1][0]: "- File every issue, PR and owner question through"}
+AFTER = {ADDING: "- File every issue, PR and owner question through"}
 TITLE = "CLAUDE.md: the groomer rule of the task-hygiene plan (#4483)"
 BODY = ("Owner script `tools/owner_scripts/4483_groomer_rule.py` (epic #4342, owner decisions of 15 and 16 Dec): adds the groomer rule to 'One backlog'; "
         "drops a few side notes to stay under the size cap. Undo: run the script with --undo.")
 
 def apply(text):
     """-> (new text, error). Every trimmed sentence and the anchor exactly once; the result under the cap."""
-    for old in [o for o, _ in TRIMS] + [ANCHOR]:
+    pairs = trims()
+    for old in [o for o, _ in pairs] + [ANCHOR]:
         if text.count(old) != 1: return text, f"a sentence expected in CLAUDE.md is there {text.count(old)} times (need exactly 1): '{old.strip()[:60]}...'"
     new = text
-    for old, repl in TRIMS: new = new.replace(old, repl)
+    for old, repl in pairs: new = new.replace(old, repl)
     new = new.replace(ANCHOR, ANCHOR + "\n" + RULE)
     return (new, "") if len(new) <= CAP else (text, f"CLAUDE.md would be {len(new)} characters (cap {CAP})")
 
@@ -46,7 +51,7 @@ def revert(text):
     """-> (text without the rule and with the side notes back, error)."""
     if text.count("\n" + RULE) != 1: return text, "the rule line is not in CLAUDE.md as this script wrote it: take it out by a normal PR"
     new = text.replace("\n" + RULE, "")
-    for old, repl in TRIMS:
+    for old, repl in trims():
         if old in new: continue
         if repl:
             if new.count(repl) != 1 and repl != ".": return text, f"cannot find where to put back '{old.strip()[:50]}...'"
