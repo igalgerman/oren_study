@@ -15,7 +15,7 @@ assert L.head_covered(7, B, RUNS) and not L.head_covered(7, C, RUNS)
 L.record(8, A, "opus", "high", "review", "fix", RUNS); L.record(8, B, "opus", "high", "review", "pass", RUNS); L.record(8, B, "opus", "high", "rereview", "fix", RUNS)
 assert not L.head_covered(8, B, RUNS)                               # the last real verdict of the head is FIX: not covered even with an earlier PASS
 L.record(9, A, "opus", "high", "review", "purple", RUNS)
-assert not L.head_covered(9, A, RUNS)
+assert L.head_covered(9, A, RUNS)                                   # PURPLE merge-safe: merge now, the question is already asked
 
 # 2. the merge step: replay FIX -> test-only commit -> _ci_integrate: rc 9, no owner card, no approver
 calls = []
@@ -28,4 +28,15 @@ R.RUNS = type(R.RUNS)(RUNS)
 L.record(107, A, "opus", "high", "review", "fix", RUNS)
 rc, out = R._ci_integrate(5, "wt", None, None, B, 107, "lane/5")
 assert rc == 9 and calls == [], (rc, out, calls)
+# 3. PURPLE merge-safe head reaches merge_ok_wait (no rc 9, no second question)
+L.record(109, A, "opus", "high", "review", "purple", RUNS)
+try: R._ci_integrate(5, "wt", None, None, A, 109, "lane/5")
+except Exception: pass
+assert calls == ["wait"], calls
+
+# 4. rereview_base: a FIX baseline gives a full-review prompt, a PASS baseline a delta prompt
+L.record(110, A, "opus", "high", "review", "fix", RUNS); L.record(110, B, "opus", "high", "review", "pass", RUNS)
+assert R.rereview_base(5, 110, A) == "" and R.rereview_base(5, 110, B) == B
+full = R.rereview_prompt(5, 110, R.rereview_base(5, 110, A), C, None)
+assert "no earlier reviewed head was recorded" in full and "quick re-review" not in full
 print("ok")
