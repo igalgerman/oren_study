@@ -141,6 +141,18 @@ assert "ready-for-agent" in ed and "Exactly the 8 notes" in ed[ed.index("--body-
 calls.clear()
 P.tick(gh978, told.append, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (1, "unknown flag: --repo"))
 assert not any(a[0] == "issue" and a[1] in ("edit", "create") and a[2:3] != ("list",) for a in calls[2:]), calls   # unreadable comments: nothing done
+# --- #1474 (reopened): a promoted list that already carries a P label (the observer adds P2 to a P-less one) ends with ONE P label ---
+calls.clear()
+withp = {**many, "labels": ["pack", "later", "P2"]}
+def gh1474(*a, **kw):
+    a = _bf(a, kw); calls.append(a)
+    if a[:2] == ("issue", "list"): return 0, json.dumps([{**withp, "labels": [{"name": l} for l in withp["labels"]]}])
+    if a[:2] == ("pr", "list"): return 0, "[]"
+    return 0, ""
+P.tick(gh1474, told.append, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (0, json.dumps(cms)))
+ed = next(a for a in calls if a[:3] == ("issue", "edit", "247"))
+assert "P3" in ed and [ed[k + 1] for k, x in enumerate(ed) if x == "--remove-label"].count("P2") == 1, ed
+assert [ed[k + 1] for k, x in enumerate(ed) if x == "--remove-label"].count("P2") == 1, ed
 print("ok #978 parked")
 
 # --- #978 (reopened): one promoted batch per lane, one collecting list per lane, hourly limit survives a reload, no note lost ---
