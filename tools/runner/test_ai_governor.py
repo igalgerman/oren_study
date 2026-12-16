@@ -89,9 +89,9 @@ q = sorted([mk(701), mk(702), mk(703, "P0"), mk(704, "express")], key=R.queue_ke
 R.AI_ORDER.clear()
 print("ok #707 AI governor")
 
-# #1218 usage cuts 3: canary 6 h, desk ping 24 h, governor at most hourly + records its own usage, cloud-clock gone, a switch turns it back
+# #1218 usage cuts 3: canary 6 h (#4344 row 12: once a day, 1440 min), desk ping 24 h, governor at most hourly + records its own usage, cloud-clock gone, a switch turns it back
 import canary as CA, desks as DK
-assert R.CFG["canary_minutes"] == 360 and R.CFG["desk_probe_hours"] == 24 and R.CFG["usage_cuts_3"] is True
+assert R.CFG["canary_minutes"] == 1440 and R.CFG["desk_probe_hours"] == 24 and R.CFG["usage_cuts_3"] is True
 assert CA.gap_minutes({"usage_cuts_3": True, "canary_minutes": 360}) == 360 and CA.gap_minutes({"usage_cuts_3": False, "canary_minutes": 360}) == 60
 assert DK.probe_hours({"usage_cuts_3": True, "desk_probe_hours": 24}) == 24 and DK.probe_hours({"usage_cuts_3": False, "desk_probe_hours": 24}) == 12
 assert not (Path(__file__).parents[2] / ".github" / "workflows" / "cloud-clock.yml").exists()

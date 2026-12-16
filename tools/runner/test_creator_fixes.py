@@ -210,7 +210,7 @@ check(CN.due({"started": T0 - 7 * 3600}, T0, 0) is None, "row 12: not after 6 h"
 check(CN.due({"started": T0 - 7 * 3600}, T0, T0 - 600) is None, "row 12: a tools change inside the day does not start another")
 check(CN.due({"started": T0 - 25 * 3600}, T0, 0) == "every 24 h", "row 12: once a day")
 with flag("canary", "off"):
-    check(CN.due({"started": T0 - 7 * 3600}, T0, 0) == "every 6 h", "row 12: flag off = today's cadence")
+    check(CN.due({"started": T0 - 7 * 3600}, T0, 0, gap_min=360) == "every 6 h", "row 12: flag off = today's cadence (config canary_minutes is 1440 since #4344, so the old gap is passed)")
 
 # ---------------------------------------------------------------- rows 1, 3, 4, 5 (merged on 15 Dec): one check each
 F = S.parse_findings("FINDING: 3 @tools/runner/a.py:2 first\nFINDING: 4 @tools/runner/gone.py:1 stale")

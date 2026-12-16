@@ -391,6 +391,12 @@ def cap_note():
         return "intake cap (log mode) would have: " + str(r)[:160]
     except Exception: return ""
 
+def _gate_note(now, runs):
+    """#4344: the skeptic (calls, tokens, pass and flag counts, flags on owner tasks) and the start gate, appended to the HYGIENE line; '' when neither ever ran."""
+    try:
+        import hygiene_hooks; return hygiene_hooks.note(now, runs)
+    except Exception: return ""
+
 def load_history(runs=None):
     d = _read_json(_runs(runs) / HIST)
     return d if isinstance(d, dict) else {}
@@ -419,7 +425,7 @@ def hygiene_line_now(now=None, runs=None, data=None, record=True):
         now = time.time() if now is None else now
         nums = numbers(load_inputs(now, runs) if data is None else data, now)
         before = before_values(load_history(runs), now)
-        text = line(nums, before, cap_note())
+        text = line(nums, before, cap_note()) + _gate_note(now, runs)
         if record: record_history(nums, now, runs)
         return text
     except Exception as e: return f"HYGIENE: unavailable ({e!r})"

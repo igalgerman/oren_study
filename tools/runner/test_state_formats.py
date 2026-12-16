@@ -26,6 +26,15 @@ def attr(mod, fn, name, *a):
     return lambda: getattr(m(mod), fn)(*a)
 
 
+def _skeptic_log():
+    S = m("skeptic"); assert len(S.read_log(RUNS)) == 3 and S.line_for(6, RUNS)["code"] == "Q2" and "Skeptic hint" in S.hint_for(6, RUNS)      # #4344: an old line without `assumed` / `doubtful` still reads
+def _skeptic_tick(issues):
+    m("skeptic").tick(NOW, RUNS, ask_fn=lambda t: (False, "no model in a test"), cache={"open": issues, "closed": [], "prs": []}, mode="on")
+def _gate_pass(name):
+    """#4344: the start gate reads its old state / needs-update record at the pass start and the first ask of an issue; a broken file means 'starts as today'."""
+    H = m("hygiene_hooks"); H.IO.clear(); H.IO["runs"] = str(RUNS)
+    iss = [{"number": 5, "title": "Follow-up: x", "body": "", "labels": [{"name": "creator:followup"}, {"name": "ready-for-agent"}], "createdAt": "2023-11-14T20:00:00Z"}]
+    H.begin_pass(iss, {"lanes": 1}, NOW, runs=RUNS, cache={"open": iss, "closed": [], "prs": []}); H.refuse(5); H.gate_tick(NOW, RUNS); H.IO.clear()
 def _gov_hold(): m("runner").gov_hold({"lanes": 3, "mode": "normal", "hold": 0}, NOW)
 def _limited():
     G = m("ghcache")
@@ -124,6 +133,12 @@ STATE_FILES = {
     "canary.json": call("canary", "_load"),
     "world_map.json": call("world_map", "map_age", NOW),                     # #4343 1C
     "groom_log.jsonl": lambda: m("hygiene_log").read(0),                      # #4343 1E
+    "skeptic_log.jsonl": _skeptic_log,                                        # #4344 2A
+    "skeptic_state.json": lambda: _skeptic_tick([]),                          # #4344 2A (the old shape: no narrow_until, no rate_day)
+    "skeptic_recheck.json": lambda: _skeptic_tick([{"number": 5, "title": "Add the alpha counter", "body": "", "labels": [{"name": "creator:agent"}], "createdAt": "2023-11-14T20:00:00Z"}]),   # #4344 2C layer B
+    "start_gate_state.json": lambda: _gate_pass("start_gate_state.json"),     # #4344 2C
+    "start_gate_log.jsonl": lambda: m("hygiene_hooks").note(NOW, RUNS),       # #4344 2C
+    "needs_update.json": lambda: _gate_pass("needs_update.json"),             # #4344 2C
     "working.json": lambda: m("lane_count").read_working(RUNS, NOW),
     "cloudwatch.json": call("cloudwatch", "_load"),
     "console_state.json": call("console_state", "_load"),
