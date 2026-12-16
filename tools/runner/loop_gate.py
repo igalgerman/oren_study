@@ -10,11 +10,12 @@ any error, or a fact that cannot be read, means the runner acts as today. No own
 4. The ladder after LADDER_RUNS (4) model runs (build, review, one fix, one check) (decide): green + pass = FINISH; only unproven points = FINISH; ONE proven
    blocking point = one last fix run with that exact list, then CI decides; anything else = a protected task goes to the orchestrator, an ordinary factory task is
    closed with one line (listed weekly); a protected task is never closed by the script. No diagnosis issue, no planner run.
-   finish_ok() is the ONE FINISH rule: the daily sweep (hygiene issue 4) imports it, never a copy.
+   finish_ok() is the ONE FINISH rule (a sweep that wants the same rule imports it, never a copy; no other caller today).
+   The last fix and a FINISH write a `gate` row to the review log (not a model PASS): the merge gate counts the head as covered, opus_pass does not (the Opus approver looks first).
 5. Acceptance quality gate (acceptance_quality / acceptance_gate): an ordinary task whose Acceptance has no checkable line or more than 8 points goes once to the
    inbox for a rewrite instead of starting a worker. Shadow first; it acts only when the switch is `on` AND the shadow log is 7 days old with fewer than
    1 in 10 would-holds wrongly held (the task was built and merged with no rewrite).
-Stats events: loop_stop (rung / why), loop_hold, loop_skip; the HYGIENE line counts them (note()).
+Stats events: loop_stop (rung / why), loop_hold; the HYGIENE line counts them (note()).
 Run: python3 tools/runner/test_loop_gate.py"""
 import json, re, sys, time
 from pathlib import Path
@@ -105,21 +106,20 @@ def last_pass_head(pr, runs=None):
     got = [r.get("head") for r in review_log.rows(runs) if r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview") and r.get("verdict") in review_log.PASSES]
     return got[-1] if got else ""
 
-def head_verdict_kind(pr, head, runs=None):
-    """The verdict of the newest model review row of exactly this head ('pass' | 'notes' | 'purple' | 'fix'), '' when the head has none."""
-    import review_log
-    got = [r.get("verdict") for r in review_log.rows(runs) if r.get("pr") == int(pr) and r.get("head") == head and r.get("kind") in ("review", "rereview") and r.get("verdict")]
-    return got[-1] if got else ""
+def _would_carry(pr, old, new, runs, cfg, git, main_ref):
+    """review_cut.skip_main_merge's test without its carry write (shadow reads only)."""
+    import mechsync, review_cut, review_log
+    return bool(review_cut.enabled(cfg) and review_log.opus_pass(pr, old, runs) and (mechsync.pr_files_unchanged(git, old, new, main_ref) or mechsync.pr_diff_unchanged(git, old, new, main_ref)))
 
-def skip_review(pr, head, runs, cfg, git, main_ref):
+def skip_review(pr, head, runs, cfg, git, main_ref, write=True):
     """-> why a review of `head` is not needed ('same-head' | 'main-merge'), '' = review it. A head with a verdict is not reviewed again; a head that is only clean
-    merges of main on a PASSed head (the PR's own lines are the same) is not either (CI decides). Reads only; never raises."""
+    merges of main on a PASSed head (the PR's own lines are the same) is not either (CI decides). write=False never carries the PASS row (shadow reads only); never raises."""
     try:
         import review_cut, review_log
         if not head: return ""
         if review_log.pass_on_head(pr, head, runs): return "same-head"
         old = last_pass_head(pr, runs)
-        if old and old != head and review_cut.skip_main_merge(pr, old, head, runs, cfg, git, main_ref): return "main-merge"
+        if old and old != head and (review_cut.skip_main_merge(pr, old, head, runs, cfg, git, main_ref) if write else _would_carry(pr, old, head, runs, cfg, git, main_ref)): return "main-merge"
     except Exception: pass
     return ""
 
@@ -153,6 +153,21 @@ def close_text(points):
     return ("Runner (loop gate, #4324): closed as not planned after " + str(LADDER_RUNS) + " model runs with a blocking review point left; listed in the weekly round. "
             "Undo: reopen this issue. Blocking: " + "; ".join(points)[:300])
 
+def escalation_text(n, points, runs_done, reviews):
+    """The issue comment when the ladder hands a PROTECTED task to the orchestrator (not the 'still RED after N fix rounds' text: the ladder counts model runs)."""
+    each = 9000 // max(1, len(reviews))
+    parts = [f"### Review {i}\n```\n{(t or '').strip()[-each:]}\n```" for i, t in enumerate(reviews, 1)]
+    return (f"Runner (loop gate, #4324): {runs_done} model runs and the review still blocks with: " + "; ".join(points)[:600]
+            + f". For the orchestrator: decide (fix by hand, split, or close). Reviews of #{n} in this run:\n\n" + "\n\n".join(parts))
+
+def record_gate(pr, head, n=None, runs=None):
+    """The head is covered for the merge gate without a model PASS: one `gate` row (review_log.head_covered counts it; opus_pass, pass_on_head and last_pass_head do not,
+    so the Opus approver still looks first and a later review is not skipped for it). Never raises."""
+    try:
+        import review_log
+        return review_log.record(pr, head, "loop-gate", "", "gate", "pass", runs or _runs(), task=n)
+    except Exception: return False
+
 def ci_state(red_checks, pending=False):
     """'red' when any check of the head failed, else 'pending' | 'green'."""
     return "red" if red_checks else ("pending" if pending else "green")
@@ -169,7 +184,8 @@ def exists_in_head(git, head):
 
 def last_fix_used(n, runs=None):
     """True when the ONE last fix run of the ladder was already taken for task n."""
-    return bool((_read(Path(runs or _runs()) / STATE, {}).get("last_fix") or {}).get(str(n)))
+    try: return bool((_read(Path(runs or _runs()) / STATE, {}).get("last_fix") or {}).get(str(n)))
+    except Exception: return False                 # a state file that is not a dict: as if never used (fail-open)
 
 def mark_last_fix(n, runs=None):
     try:
@@ -186,7 +202,7 @@ def skip_hook(n, pr, head, runs, cfg, git_factory, main_ref, stat=None, now=None
         def git(a):                                             # fetched only when a git question is asked at all
             if not box: box.append(git_factory())
             return box[0](a)
-        why = skip_review(pr, head, runs, cfg, git, main_ref)
+        why = skip_review(pr, head, runs, cfg, git, main_ref, write=(m == "on"))
         if why != "main-merge": return ""
         log("would-stop" if m == "shadow" else "stop", n, runs, now, rung="skip", action="skip-review", why=why, pr=pr)
         if m == "shadow": return ""
@@ -196,7 +212,7 @@ def skip_hook(n, pr, head, runs, cfg, git_factory, main_ref, stat=None, now=None
 
 # ---------- the loop hook: one call after a review verdict ----------
 FIX_FIRST = re.compile(r"VERDICT:\s*FIX\b")
-HEADER = "Loop gate (#4324): only the points on the VERDICT line above start this fix round; the other points of the review below are notes, do not fix them.\n\n"
+HEADER = "Loop gate (#4324): only the points on the VERDICT line above start this fix round; the other points of the review below are notes, do not fix them.\n"
 
 def after_review(n, pr, verdict, rv, group, ad, runs=None, now=None):
     """The ONE runner hook after a review's FIX verdict. ad = adapters {runs_done() -> int, own_pass() -> bool, red_checks() -> [names], exists(path, line), comment(text), stat(event, **kw),
@@ -214,8 +230,8 @@ def after_review(n, pr, verdict, rv, group, ad, runs=None, now=None):
             if not (j["unproven"] and j["proven"]): return None
             act, rung, d = "reduced", "proof", {**d, "why": "points with no file:line or test name are notes"}
         out = {"action": act, "why": d["why"], "points": d["points"] or j["proven"], "verdict": verdict, "rv": rv}
-        if act == "reduced": out.update(verdict=j["verdict"], rv=HEADER.replace("\n\n", "\n") + j["verdict"] + "\n\n" + (rv or ""))
-        elif act == "last-fix": out.update(verdict="VERDICT: FIX " + d["points"][0], rv=HEADER.replace("\n\n", "\n") + "VERDICT: FIX " + d["points"][0] + "\n\n" + (rv or ""))
+        if act == "reduced": out.update(verdict=j["verdict"], rv=HEADER + j["verdict"] + "\n\n" + (rv or ""))
+        elif act == "last-fix": out.update(verdict="VERDICT: FIX " + d["points"][0], rv=HEADER + "VERDICT: FIX " + d["points"][0] + "\n\n" + (rv or ""))
         elif act == "finish": out.update(verdict="VERDICT: PASS", rv=rv)
         log("would-stop" if m == "shadow" else "stop", n, runs, now, rung=rung, action=act, why=d["why"][:160], pr=pr)
         if m == "shadow": return None
@@ -265,7 +281,7 @@ def acceptance_acts(st, now, m=None):
     since = st.get("shadow_since")
     if not since or now - since < SHADOW_DAYS * 86400: return False
     done = [v for v in (st.get("would") or {}).values() if v.get("wrong") is not None]
-    return not done or sum(1 for v in done if v["wrong"]) / len(done) < WRONG_MAX
+    return bool(done) and sum(1 for v in done if v["wrong"]) / len(done) < WRONG_MAX      # no judged would-hold = no evidence = no action
 
 def acceptance_gate(issue, group, now=None, runs=None, ask=None, stat=None):
     """The start check of one pick. -> True = hold this pick (acts only per acceptance_acts); False = starts as today (also on any error or switch off). A task is asked ONCE
@@ -285,11 +301,11 @@ def acceptance_gate(issue, group, now=None, runs=None, ask=None, stat=None):
             log("acceptance-would" if not acts else "acceptance-hold", n, runs, now, why=why)
             if stat: stat(n, "loop_hold", why=why, acts=acts)
         held = acts and now - rec["at"] < HOLD_MAX_S
-        if acts and not rec["asked"]:
+        if acts and not rec["asked"] and ask:                       # no way to ask (no inbox) = never hold: nobody would see the line
+            ask(f"rewrite Acceptance: #{n} ({why}); make every point checkable (a test name, a file, a command or an observable result), at most {MAX_POINTS} points")
             rec["asked"] = True
-            if ask: ask(f"rewrite Acceptance: #{n} ({why}); make every point checkable (a test name, a file, a command or an observable result), at most {MAX_POINTS} points")
         _write(runs / STATE, st)
-        return bool(held)
+        return bool(held and rec["asked"])
     except Exception: return False
 
 def acceptance_tick(now, closed_issues, runs=None):

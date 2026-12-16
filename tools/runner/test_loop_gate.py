@@ -59,7 +59,6 @@ try:
     check("a PR with no PASS: review", LG.skip_review(99, H1, RUNS, {}, None, "origin/main") == "")
 finally: RC.skip_main_merge = orig
 check("last pass head", LG.last_pass_head(7, RUNS) == H1)
-check("verdict kind of a head", LG.head_verdict_kind(7, H3, RUNS) == "fix" and LG.head_verdict_kind(7, H2, RUNS) == "")
 
 # ---- 3 and 4. the decision: stop after a pass, then the ladder, a test per rung ----
 D = LG.decide
@@ -101,7 +100,11 @@ r7 = tempfile.mkdtemp(prefix="runs-skip-"); RL.record(7, H1, "opus", "medium", "
 mk_git = lambda: built.append(1) or (lambda a: (0, ""))
 st7 = []; stat7 = lambda ev, **kw: st7.append((ev, kw))
 try:
-    env("shadow"); check("skip hook, shadow: reviews as today, logs the would-skip", LG.skip_hook(7, 7, H2, r7, {}, mk_git, "origin/main", stat7, NOW) == "" and "would-stop" in (Path(r7) / LG.LOG).read_text() and not st7)
+    import mechsync as MS; _o1, _o2 = MS.pr_files_unchanged, MS.pr_diff_unchanged
+    MS.pr_files_unchanged = lambda git, old, new, main_ref: old == H1 and new == H2; MS.pr_diff_unchanged = lambda *a: False
+    try: env("shadow"); check("skip hook, shadow: reviews as today, logs the would-skip", LG.skip_hook(7, 7, H2, r7, {}, mk_git, "origin/main", stat7, NOW) == "" and "would-stop" in (Path(r7) / LG.LOG).read_text() and not st7)
+    finally: MS.pr_files_unchanged, MS.pr_diff_unchanged = _o1, _o2
+    check("skip hook, shadow: reads only, no carried PASS row is written", not RL.opus_pass(7, H2, r7) and not any(r.get("kind") == "carry" for r in RL.rows(r7)), RL.rows(r7))
     env("on"); check("skip hook, on: a main-merge-only head is not reviewed", LG.skip_hook(7, 7, H2, r7, {}, mk_git, "origin/main", stat7, NOW) == "main-merge" and st7 and st7[0][0] == "loop_stop")
     n0 = len(built); check("skip hook: a same-head PASS asks no git question (review_cut skips it)", LG.skip_hook(7, 7, H1, r7, {}, mk_git, "origin/main", stat7, NOW) == "" and len(built) == n0)
     check("skip hook: a head with own changes is reviewed", LG.skip_hook(7, 7, "d" * 40, r7, {}, mk_git, "origin/main", stat7, NOW) == "")
@@ -118,7 +121,22 @@ ex = LG.exists_in_head(fgit, "HEAD1")
 check("exists in head: file and line", ex("a.py", 3) is True and ex("a.py", 4) is False and ex("zz.py", 1) is False and ex("a.py", None) is True)
 check("exists in head: an unreadable head = cannot tell", LG.exists_in_head(fgit, "nope")("a.py", 1) is None)
 r8 = tempfile.mkdtemp(prefix="runs-lf-")
+(Path(r8) / LG.STATE).write_text("[1, 2]"); check("a state file that is not a dict: the last fix counts as unused (fail-open, no raise)", LG.last_fix_used(5, r8) is False)
+os.remove(Path(r8) / LG.STATE)
 check("the last fix is taken once", not LG.last_fix_used(5, r8) and (LG.mark_last_fix(5, r8) or True) and LG.last_fix_used(5, r8) and not LG.last_fix_used(6, r8))
+
+# ---- the gate row: covered for the merge gate, no model PASS (#4324) ----
+r9 = tempfile.mkdtemp(prefix="runs-gate-"); RL.record(30, H1, "opus", "high", "review", "fix", r9)
+check("a FIX head is not covered", not RL.head_covered(30, H1, r9) and not RL.head_covered(30, H2, r9))
+check("record_gate writes one row", LG.record_gate(30, H2, 5, r9) is True)
+check("the gate row covers the head for the merge gate", RL.head_covered(30, H2, r9))
+check("the gate row is no Opus PASS, no head PASS, no last PASS head (the approver looks first, a later review is not skipped)",
+      not RL.opus_pass(30, H2, r9) and RL.pass_on_head(30, H2, r9) == "" and LG.last_pass_head(30, r9) == "" and not RL.had_pass(30, r9))
+check("record_gate never raises", LG.record_gate(None, None, None, "/proc/nope/x") in (True, False))
+
+# ---- the escalation text is the ladder's own ----
+et = LG.escalation_text(5, ["a.py:1 x"], 4, ["VERDICT: FIX a.py:1 x"])
+check("escalation text: model runs, the points, the orchestrator; not 'fix rounds'", "4 model runs" in et and "a.py:1 x" in et and "orchestrator" in et and "fix rounds" not in et and "still RED" not in et, et)
 
 # ---- the hook after a review verdict (after_review) ----
 def ads(runs_done=2, own=False, red=(), last=False):
@@ -151,6 +169,9 @@ a, rec = ads(runs_done=5, last=True); h = LG.after_review(5, 50, "VERDICT: FIX t
 check("hook: the last fix is not repeated", h["action"] == "close", h)
 check("hook: a pre-check bounce, a PASS and a bare FIX are left alone", all(LG.after_review(5, 50, v, "b", "ordinary", ads(runs_done=9)[0], r6, NOW) is None for v in ("VERDICT: FIX pre-check (no review was started): tests red", "VERDICT: PASS", "VERDICT: FIX")))
 bad = ads()[0]; bad["runs_done"] = lambda: 1 / 0
+check("the header is one line plus the verdict (one newline, no replace)", LG.HEADER.endswith("them.\n") and "\n\n" not in LG.HEADER)
+a, rec = ads(runs_done=4); h = LG.after_review(5, 50, "VERDICT: FIX tools/runner/foo.py:12 the guard never fires", "RV", "ordinary", a, r6, NOW)
+check("hook: the fix prompt starts with the header, the verdict, a blank line, the review", h["rv"] == LG.HEADER + h["verdict"] + "\n\nRV", h["rv"])
 check("hook: any error = today's path (fail-open)", LG.after_review(5, 50, VM, "b", "ordinary", bad, r6, NOW) is None)
 env("on")
 
@@ -176,13 +197,17 @@ check("shadow: never holds", LG.acceptance_gate(mk(1, vague), "ordinary", T0, r2
 check("shadow: logs the would-hold once, asks nobody", len(stats) == 1 and stats[0][1] == "loop_hold" and not asked, (stats, asked))
 check("shadow again: no second stat for the same text", LG.acceptance_gate(mk(1, vague), "ordinary", T0 + 60, r2, ask, st) is False and len(stats) == 1)
 env("on")
+check("on, but nothing judged yet: no evidence, no hold", LG.acceptance_gate(mk(1, vague), "ordinary", T0 + 8 * 86400, r2, ask, st) is False and not asked)
+LG.acceptance_tick(T0 + 8 * 86400, [mk(1, good)], r2)                                     # #1 was rewritten: its would-hold was right (the first evidence)
 check("on but the shadow log is under 7 days: still no hold", LG.acceptance_gate(mk(1, vague), "ordinary", T0 + 3 * 86400, r2, ask, st) is False and not asked)
 T1 = T0 + 8 * 86400
 check("on after 7 days: the vague task is held", LG.acceptance_gate(mk(2, vague), "ordinary", T1, r2, ask, st) is True)
 check("it goes to the inbox once", len(asked) == 1 and "#2" in asked[0], asked)
 check("held again: no second inbox line", LG.acceptance_gate(mk(2, vague), "ordinary", T1 + 600, r2, ask, st) is True and len(asked) == 1)
+check("no way to ask (no inbox): never held, never marked asked (nobody would see the line)", LG.acceptance_gate(mk(6, vague), "ordinary", T1, r2, None, st) is False and not LG._read(Path(r2) / LG.STATE, {})["would"]["6"]["asked"])
+check("the inbox comes back: the task is asked and held", LG.acceptance_gate(mk(6, vague), "ordinary", T1 + 60, r2, ask, st) is True and len(asked) == 2 and "#6" in asked[1], asked)
 check("a rewrite ends the hold", LG.acceptance_gate(mk(2, good), "ordinary", T1 + 900, r2, ask, st) is False)
-check("the hold ends by itself after a day", LG.acceptance_gate(mk(2, vague), "ordinary", T1 + 2 * 86400, r2, ask, st) in (True, False) and True)
+check("the hold ends by itself after a day", LG.acceptance_gate(mk(2, vague), "ordinary", T1 + 2 * 86400, r2, ask, st) is False)
 check("a protected task is never held", LG.acceptance_gate(mk(3, vague), "careful", T1, r2, ask, st) is False and LG.acceptance_gate(mk(3, vague), "owner", T1, r2, ask, st) is False)
 check("P0 / bug / express are exempt", all(LG.acceptance_gate(mk(4, vague, ("ready-for-agent", l)), "ordinary", T1, r2, ask, st) is False for l in ("P0", "bug", "express")))
 env("off"); check("off: never holds", LG.acceptance_gate(mk(5, vague), "ordinary", T1, r2, ask, st) is False)

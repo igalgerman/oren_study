@@ -6086,7 +6086,7 @@ def process_locked(issue, where="local"):
             gh("issue", "close", str(n), "--comment", "Review report posted above (runner).")
             set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE report posted"
 
-        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False; sev_stronger = [False]; lg_last_fix = [False]
+        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False; sev_stronger = [False]; lg_last_fix = [False]; lg_finish = [False]
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
             mark_pass(n)
             pr = find_pr(n)
@@ -6185,17 +6185,20 @@ def process_locked(issue, where="local"):
                 if sv["park"]:                     # the binding tie-breaker: park (the run-cap park), no more fix rounds
                     severity_park(n, pr, sv["park"]); raise Blocked(f"tie-breaker parked PR #{pr}: {sv['park'][:200]}")
             if not tfail and parse_verdict(verdict)[0] == "fix" and __import__("loop_gate").mode() != "off":      # #4324: proof for red, stop after a pass, the 4-run ladder (shadow = logged only)
-                _lg = __import__("loop_gate").after_review(n, pr, verdict, rv, __import__("task_class").classify({**issue, "labels": [l for l in issue["labels"] if l != "in-progress"]}),
-                                                          loop_gate_ad(n, pr, reviewed["sha"], loop_gate_git(n, pr, wt, log), lane, log), RUNS)
+                try: _lg = __import__("loop_gate").after_review(n, pr, verdict, rv, __import__("task_class").classify({**issue, "labels": [l for l in issue["labels"] if l != "in-progress"]}),
+                                                               loop_gate_ad(n, pr, reviewed["sha"], loop_gate_git(n, pr, wt, log), lane, log), RUNS)
+                except Exception as e_: _lg = None; log_to(log, f"[runner] #4324: loop gate skipped (fail-open): {type(e_).__name__}: {e_}")      # the adapters are built here too: any error = as today
                 if _lg and _lg["action"] in ("close", "escalate"):
                     _why = f"loop gate: {_lg['why']}; blocking: " + "; ".join(_lg["points"])[:300]
                     if _lg["action"] == "close": loop_gate_close(n, pr, issue, __import__("loop_gate").close_text(_lg["points"]), log); return f"DONE closed by the loop gate ({_why[:120]})"
-                    gh("issue", "comment", str(n), "--body", redact(red_escalation(n, reviews + [rv or verdict]))); block(n, _why, log); return f"BLOCKED: {_why}"
+                    gh("issue", "comment", str(n), "--body", redact(__import__("loop_gate").escalation_text(n, _lg["points"], starts.count(n), reviews + [rv or verdict]))); block(n, _why, log); return f"BLOCKED: {_why}"
                 if _lg:
                     verdict, rv = _lg["verdict"], _lg["rv"]
                     if _lg["action"] == "last-fix": lg_last_fix[0] = True; __import__("loop_gate").mark_last_fix(n, RUNS)
+                    if _lg["action"] == "finish": lg_finish[0] = True
             kind, text, extra = parse_verdict(verdict)
-            if not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
+            if lg_finish[0]: __import__("loop_gate").record_gate(pr, reviewed["sha"], n, RUNS)      # #4324: a loop-gate FINISH covers the head for the merge gate; it is no model PASS (the Opus approver still looks first)
+            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
@@ -6261,7 +6264,7 @@ def process_locked(issue, where="local"):
             _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
             if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(fix_no_push_msg(pr, _pbr, reviewed["sha"]))
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)      # #3349: fix_session = fresh | resumed (+ the run's tokens)
-            if lg_last_fix[0]: reviewed["sha"] = head_oid(pr) or reviewed["sha"]; log_to(log, f"[runner] #4324 #{pr}: the last fix run is done: no new review, CI decides"); break      # #4324: the ladder's one last fix, then CI
+            if lg_last_fix[0]: reviewed["sha"] = head_oid(pr) or reviewed["sha"]; __import__("loop_gate").record_gate(pr, reviewed["sha"], n, RUNS); log_to(log, f"[runner] #4324 #{pr}: the last fix run is done: no new review, CI decides"); break      # #4324: the ladder's one last fix, then CI
             if bounced: rnd -= 1; step = "review"; tfail0 = False      # #3230: the next pass is the same round and a real review (a fix-first start is over)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
 
@@ -6759,7 +6762,7 @@ def run_pass():
         try:
             i = _byn.get(n)
             return bool(i) and LGT.mode() != "off" and LGT.acceptance_gate(i, __import__("task_class").classify({**i, "labels": [l for l in i["labels"] if l != "in-progress"]}), runs=RUNS,
-                        ask=lambda t: hc("send", "inbox", t, timeout=30) if USE_HERDR else None, stat=lambda k, ev, **kw: stat(k, "pack", ev, **kw))
+                        ask=(lambda t: hc("send", "inbox", t, timeout=30)) if USE_HERDR else None, stat=lambda k, ev, **kw: stat(k, "pack", ev, **kw))
         except Exception: return False
     def _refuse(n):      # #2747: remember WHY an issue was refused (the pass saves a reason code)
         if guard_refused(n): REFUSED[n] = "start-guard"      # #3109: the guard refused it a moment ago: the pass picks other work
