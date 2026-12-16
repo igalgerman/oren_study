@@ -2432,6 +2432,8 @@ def ci_gate_tick():
     import governor as GL
     try: GL.tick(now, R.RUNS, {**__import__("lane_count").running_for_governor(R.RUNS, now, live[1] if live else 0, _open_issues()), "working": (__import__("lane_count").read_working(R.RUNS, now) or {}).get("n")})      # #2414: at least one governor.log line every 5 min
     except Exception as e: log(f"governor log tick failed: {e!r}")
+    try: __import__("state_packet").write(__import__("state_packet").collect(R.RUNS))      # #4357: ONE stamped state packet for the control roles
+    except Exception as e: log(f"state packet failed: {e!r}")
     try:                                                           # #2461: running above allowed (+ extra express lanes in use) for 15 min -> one alarm with the list
         last = [x for x in GL.read(R.RUNS) if x.get("kind") == "tick"][-1]
         txt, _cig["over"] = GL.over_alarm(last["allowed"], last["running"], last.get("running_labels") or [], GL.extra_in_use(last.get("types"), int(R.CFG.get("express_lanes", 0))) + R.budget_zero.extra_running(last["running"], R.budget_zero.held(gv, now)), _cig.get("over"), now)      # #3501: runs already going finish during a budget 0
