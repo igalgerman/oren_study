@@ -21,6 +21,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
 import trust
+import hygiene_flags as HF   # #4343 part 1B, row 12: flag `canary` ("off" = today's cadence)
 import creator   # #4315: creator:<name> tag on every issue
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -44,10 +45,13 @@ def due(st, now, changed_at, gap_min=None):
     """-> why a new canary starts now, or None. #538: never within gap_min (canary_minutes) of the last start."""
     if st.get("run"): return None
     if not st.get("started"): return "first run"
+    if HF.on("canary") and now - st["started"] < DAY_S: return None      # #4343 row 12: once a day (a tools change no longer starts one, the daily run covers it)
     if now - st["started"] < (GAP_MIN if gap_min is None else gap_min) * 60: return None
     if changed_at and changed_at > st["started"]: return "tools/runner or tools/mods changed"
-    if now - st["started"] >= EVERY_H * 3600: return f"every {EVERY_H} h"
+    if now - st["started"] >= (24 if HF.on("canary") else EVERY_H) * 3600: return f"every {24 if HF.on('canary') else EVERY_H} h"
     return None
+
+DAY_S = 86400
 
 def steps_done(issue, pr, verdict):
     """issue: gh issue JSON, pr: {state} or None, verdict: the PR's last VERDICT line -> set of steps done."""

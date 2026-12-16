@@ -36,9 +36,9 @@ calls = run({"o/g": [commit("d" * 40, "SUCCESS"), commit("c" * 40, "FAILURE")]},
 assert len(calls) == 1 and calls[0][:3] == ["issue", "close", "77"] and "fixed" in calls[0][-1] and "ddddddd" in calls[0][-1], calls
 assert run({"o/g": [commit("d" * 40, "SUCCESS"), commit("c" * 40, "FAILURE")]}, DF) == []
 assert run({"o/g": [commit("e" * 40, "SUCCESS")]}) == []                            # green with no open issue: nothing
-# a failure then the green in the same tick (INFRA): opened, then fixed using the new number
+# a failure then the green in the same tick (INFRA): the still-true check (#4343) says it is not failing now: nothing is filed, nothing to close
 calls = run({"o/i": [commit("g" * 40, "SUCCESS"), commit("f" * 40, "FAILURE")]})
-assert [c[:2] for c in calls] == [["issue", "create"], ["issue", "close"]] and calls[1][2] == "77", calls
+assert calls == [], calls
 # the tour: a fail after a passing tour -> P0 bug + express undo (same texts as before); the same run again -> none
 calls = run({"o/g": [commit("h" * 40, "SUCCESS", ("FAILURE", "prev=pass; story: open a story -> no question"))]})
 assert len(calls) == 1 and "Live tour failed after deploy hhhhhhh" in calls[0], calls

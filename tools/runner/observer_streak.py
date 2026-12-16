@@ -95,7 +95,7 @@ class LiveIO:
     def _gh(self, *a):
         return self.run(["gh", *a, "--repo", self.R.REPO])
     def create(self, title, body, labels):
-        cmd = [sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--path", "tools/runner/observer_streak.py"]   # no label: never `manual`
+        cmd = [sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--path", "tools/runner/observer_streak.py", "--creator", "alarm"]   # no label: never `manual`
         for l in labels: cmd += ["--label", l]
         rc, out = self.run(cmd)
         m = re.search(r"/issues/(\d+)", out or "")
