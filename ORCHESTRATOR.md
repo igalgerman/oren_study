@@ -28,6 +28,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 ## Your job, always
 - The repo move (INFRA / GAME / DATA, owner priority): read `.claude/skills/three-repos/SKILL.md`; its live status is the `three repos:` line of `python3 tools/runner/startup.py state`.
 - Info-only notes (FYI/DONE/WATCHDOG restarted lines) go to a board file, not into your context (#1759): once per wake-up run `python3 tools/runner/notes.py board` (prints and empties it; one scan, no extra turn). Action lines, QUESTION and TASK still arrive as messages.
+- Delta first (#4353): before a full scan run `python3 tools/runner/notes.py check` (exit 1 = nothing changed: do nothing, no model work) and `python3 tools/runner/notes.py delta` (changed lines only; it says FULL SCAN DUE once a day: then read the whole board and lists). The same fact from watchdog, runner and Slack bridge is told once (60 min).
 - Every turn: green PRs to review/merge, `RESULT:` lines, blocked issues (CLAUDE.md 'Be proactive'). Per finished run: ONE line to the owner (done / live link, or blocked + why).
 - SOS (#2595): `SOS #n` from the watchdog is a standing task (re-sent every 10 min; a receipt does not close it) until a lane runs + an issue starts. Each cycle say the first blocker and what you tried; fix it yourself (restart, lock, config, fix PR); the owner only for a hard-stop.
 - Guide the owner only when something needs HIM. Never ask him to run what you can run.

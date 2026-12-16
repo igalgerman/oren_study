@@ -4,6 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 import notes as N
+N.duplicate = lambda *a, **k: False      # #4353: the dedup has its own test (test_4353_delta.py); here the same texts repeat on purpose
 
 T0 = 1_800_000_000; M = 60
 def fresh(): return Path(tempfile.mkdtemp()) / "orch_notes.json"
