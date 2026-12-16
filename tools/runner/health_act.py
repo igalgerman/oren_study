@@ -86,7 +86,7 @@ def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "
         if closed: gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
         gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": body})
         return ("reopened" if closed else "commented"), n
-    r = gh(f"repos/{repo}/issues", "POST", {"title": title, "body": body, "labels[]": list(labels)}) or {}
+    r = gh(f"repos/{repo}/issues", "POST", {"title": title, "body": body, "labels[]": [*labels, "creator:health"]}) or {}   # #4315
     return "created", r.get("number", 0)
 
 def _body(id, m, now):

@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
+import creator   # #4315: creator:<name> tag on every issue
 
 PARKED_ALERT_MIN = 1440
 PARK_H, POLISH_MAX, POLISH_H, EVERY_S = 2, 8, 24, 3600   # #1478: a polish list is ready at 8 notes (was 5)
@@ -242,7 +243,8 @@ def _carry(gh, i, rest, collecting, api=None):
             except Exception: pass
     if collecting: target, todo = str(collecting["number"]), parts
     else:
-        rc, out = gh("issue", "create", "--title", i["title"], "--label", _lane(i), "--label", "later", "--body-file", "-",
+        gh("label", "create", creator.label("followup"), "--color", "ededed", "--force")
+        rc, out = gh("issue", "create", "--title", i["title"], "--label", _lane(i), "--label", "later", "--label", creator.label("followup"), "--body-file", "-",
                      input="Rolling list of BLUE review notes (polish only), carried over from #%d.\n\n" % i["number"] + parts[0])
         new_no = _id(out, r"/issues/(\d+)")
         if rc: return None

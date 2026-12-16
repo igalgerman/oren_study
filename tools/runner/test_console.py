@@ -132,7 +132,7 @@ d, h, g, al, tick = world(); d.add(11, project="noinbox", repo="o/three", text="
 assert tick() is True and d.rows[11]["status"] == "queued"           # the label is made, the next tick files
 assert tick(NOW + 60) is False and not h.sent
 cr = g.of("create")[-1]; body = cr[cr.index("--body") + 1]
-assert cr[cr.index("--repo") + 1] == "o/three" and cr[cr.index("--label") + 1] == "needs-triage" and "<!-- console-msg:11 -->" in body, cr
+assert cr[cr.index("--repo") + 1] == "o/three" and cr[cr.index("--label") + 1] == "needs-triage,creator:owner" and "<!-- console-msg:11 -->" in body, cr
 assert "Zzkidname" not in " ".join(cr) and all(c[c.index("--repo") + 1] == "o/three" for c in g.calls), g.calls
 assert d.rows[11]["status"] == "sent" and d.rows[11]["issue"] == 101
 # a create that timed out but did create is never repeated

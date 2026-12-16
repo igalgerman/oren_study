@@ -23,6 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
+import creator   # #4315
 
 STATE = R.RUNS / "nightly.state.json"
 MAX_PROPOSALS, TIMEOUT_S, MODEL = 7, 900, "sonnet"
@@ -378,7 +379,7 @@ def ensure_standing(items, log):
     st = standing_in(items)
     if st: return st
     gh("label", "create", "retro", "--color", "c5def5", "--description", "Nightly retro proposals (#219)", "--force")
-    rc, out = gh("api", "-X", "POST", f"repos/{R.REPO}/issues", "-f", f"title={RETRO_TITLE}", "-f", "labels[]=retro", "-f", "labels[]=P2",
+    rc, out = gh("api", "-X", "POST", f"repos/{R.REPO}/issues", "-f", f"title={RETRO_TITLE}", "-f", "labels[]=retro", "-f", "labels[]=P2", "-f", "labels[]=" + creator.label("retro"),
                  "-f", "body=Standing issue (#4313). Each night's retro report is a new comment here (first line: Daily retro <date>). Never close this issue.")
     try: i = json.loads(out); st = {"number": i["number"], "url": i.get("html_url"), "title": RETRO_TITLE}
     except (ValueError, KeyError, TypeError): st = None

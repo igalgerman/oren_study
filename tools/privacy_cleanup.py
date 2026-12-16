@@ -178,7 +178,7 @@ def apply(recreate=(), skip_deletes=False):
     for n in recreate:
         i = _get(f"issues/{n}")
         if not i or "pull_request" in i: res.append(f"#{n} recreate: skipped (not an issue)"); continue
-        rc, out = _w("api", "-X", "POST", f"repos/{R.REPO}/issues", "-f", f"title={scrub.scrub(i['title'])}", "-f", f"body={scrub.scrub(i.get('body') or '')}")
+        rc, out = _w("api", "-X", "POST", f"repos/{R.REPO}/issues", "-f", f"title={scrub.scrub(i['title'])}", "-f", f"body={scrub.scrub(i.get('body') or '')}", "-f", "labels[]=creator:agent")   # #4315
         try: new = json.loads(out)["number"]
         except (ValueError, KeyError): new = 0
         if rc or not new: tally["failed"] += 1; res.append(f"#{n} recreate: failed"); continue
