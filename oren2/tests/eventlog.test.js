@@ -310,6 +310,10 @@ function fakeD1() {
       const sm = id => O.evBuf().slice(nS).filter(e => e.k === 'mleft' && e.m === id).map(e => e.att);
       const same = { s: [sm('gap-s'), mis('gap-s')], t: [sm('gap-t'), mis('gap-t')], all: O.evBuf().slice(nS).filter(e => /^(mis|mleft)$/.test(e.k)).map(e => e.k + e.m + (e.att||'') + (e.why||'')) };
       if (DL.cur()) DL.end('b');
+      // 1c. #4283 menu then level (same id): the level keeps its own attempt; a leftover attempt (parent play) is not kept either
+      const lv = {}, nM = O.evBuf().length, misA = id => O.evBuf().slice(nM).filter(e => e.k === 'mis' && e.m === id).map(e => e.att);
+      O.evMission('gap-m'); DL.begin('gap-m'); O.evMission('gap-m'); lv.menu = [DL.cur().att, misA('gap-m')]; DL.end('q'); lv.mleft = O.evBuf().slice(nM).filter(e => e.k === 'mleft' && e.m === 'gap-m').map(e => e.att);
+      O.evMission('gap-p'); DL.begin('gap-p'); O.evMission('gap-p'); lv.left = [DL.cur().att, misA('gap-p')]; DL.end('q');
       // 2. a board game opened from the games hub starts its own mission
       T.ACT['games-hub'].run(() => {}); await sl(100); const n1 = O.evBuf().length;
       document.querySelector('[data-act="game:four"]').click(); await sl(300);
@@ -325,9 +329,11 @@ function fakeD1() {
       const shown = O.evBuf().slice(n3).filter(e => e.k === 'tyinv').map(e => e.a || e.what || '');
       document.querySelector('.tinv .bigbtn.plain').click(); await sl(100);
       const all = O.evBuf().slice(n3).filter(e => e.k === 'tyinv').map(e => e.a || e.what || '');
-      return { same, ml, exp, hub, cm, acts, shown, all, went }; });
+      return { lv, same, ml, exp, hub, cm, acts, shown, all, went }; });
     ok('#4064 mleft carries the attempt of the mission it ends, not the next one', JSON.stringify(r.ml) === JSON.stringify(r.exp) && r.ml.every(x => x[1]), JSON.stringify(r));
     ok('#4245 the same mission started again keeps each attempt on its own mleft (both orders)', JSON.stringify(r.same.s[0]) === JSON.stringify(r.same.s[1]) && JSON.stringify(r.same.t[0]) === JSON.stringify(r.same.t[1]) && r.same.s[0].length === 2, JSON.stringify(r.same));
+    ok('#4283 menu then level: the level line keeps its own (second) attempt and its mleft names it', r.lv.menu[1].length === 2 && r.lv.menu[0] === r.lv.menu[1][1] && r.lv.menu[0] !== r.lv.menu[1][0] && r.lv.mleft.length === 1 && r.lv.mleft[0] === r.lv.menu[1][1], JSON.stringify(r.lv));
+    ok('#4283 a leftover attempt (parent play, never claimed) is not kept: the line takes the new attempt', r.lv.left[1].length === 2 && r.lv.left[0] === r.lv.left[1][1], JSON.stringify(r.lv));
     ok('#4064 a board game opened from the games hub starts its own mission (mis, m=four)', r.hub.includes('four'), JSON.stringify(r.hub));
     ok('#4064 the coding maze writes a question, then an answer', r.cm.includes('q') && r.cm.includes('ans'), JSON.stringify(r.cm));
     ok('#4064 the daily surprise and the riddle of the day are two different taps', r.acts.length === 2 && r.acts[0] && r.acts[1] && r.acts[0] !== r.acts[1], JSON.stringify(r.acts));
