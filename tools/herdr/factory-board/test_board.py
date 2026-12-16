@@ -1273,9 +1273,17 @@ class Snapshot3397(unittest.TestCase):
         self.lane_line(d)
         (d / "issue-10.lock").write_text("111\n", encoding="utf-8"); (d / "issue-11.lock").write_text("222\n", encoding="utf-8")   # 222 = dead pid
         b = B.build(d, NOW, lambda pid: int(pid) == 111)
-        self.assertEqual(b["lanes"]["issues"], [10]); self.assertEqual(b["counts"]["working"], 1)
-        self.assertEqual([r["n"] for r in b["running"]], [10])
-        self.assertEqual({x["key"]: x for x in b["tiles"]}["workers"]["value"], "1 מתוך 1")
+        self.assertEqual(b["lanes"]["issues"], [10]); self.assertEqual([r["n"] for r in b["running"]], [10])   # #3960: still listed as running
+        self.assertEqual(b["counts"]["working"], 0)   # #3960: but the tile's count is the lane line's (it does not count hand-started / express runs)
+
+    def test_3960_a_run_the_lane_line_does_not_count_does_not_raise_the_working_count(self):
+        """#3960: a live lock or window (review, hand-started, express) is listed but the Workers tile count is the lane line's count."""
+        d = self.fixture(extra=[self.issue(10, ["in-progress", "manual", "express"]), self.issue(11, ["in-progress"])])
+        self.lane_line(d)
+        (d / "issue-10.lock").write_text("111\n", encoding="utf-8"); (d / "issue-12.lock").write_text("112\n", encoding="utf-8")   # 12 = a review run, not in the lane line
+        b = B.build(d, NOW, lambda pid: int(pid) in (111, 112))
+        self.assertEqual(b["counts"]["working"], json.loads((d / "working.json").read_text(encoding="utf-8"))["n"])
+        self.assertIn(10, b["lanes"]["issues"]); self.assertIn(12, b["lanes"]["issues"])
 
     def test_3546_old_number_keeps_its_value_and_says_its_age(self):
         """#3546 -> #3602 (owner 12 Dec): a source older than 15 min keeps the LAST value on its tile, marked stale with its source time (the view shows the age); usage counts by when the panel READ it."""
