@@ -269,19 +269,32 @@ def _iso(s):
 
 # ---------- console API ----------
 def _u(c, p): return c["url"].rstrip("/") + p
+
+_FAILS = []   # #3949: why the last tick failed (what + HTTP status), for the watchdog alarm
+def _note(what, code):
+    r = f"{what}: {'HTTP ' + str(code) if code else 'no network'}"
+    if r not in _FAILS and len(_FAILS) < 5: _FAILS.append(r)
+    log("call failed, " + r)
+def fail_reason(): return "; ".join(_FAILS)
+
 def fetch(c, state="open"):
     code, d = CM.http("GET", _u(c, f"/api/console/todos?state={state}"), c.get("read_key") or "")
+    if code != 200: _note("read todos", code)
     return d.get("todos", []) if code == 200 else None
 
 def push(c, it):
     if it.get("why"):
         import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
-    return CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0] == 200
+    code = CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0]
+    if code != 200: _note("save todo", code)
+    return code == 200
 
 DONE_BY = ("check", "owner", "agent")   # the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
 def close(c, it, by, status="done"):
     by = by if by in DONE_BY else "agent"
-    return CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0] == 200
+    code = CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0]
+    if code != 200: _note("close todo", code)
+    return code == 200
 
 # ---------- add / seed ----------
 def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why=""):
@@ -522,6 +535,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
     new items to the dot (#2968; only with the real sender or an explicit `dot`). -> True when something failed. Never raises."""
     now = time.time() if now is None else now
     c = c or CM.conf()
+    _FAILS.clear()
     if not c: return False
     try:
         if send is None:
@@ -534,7 +548,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         seed_failed = False
         if now - st0.get("seed_at", 0) >= SEED_EVERY_S:               # #2628: the seed (one full read) at most once an hour
             try: seed_failed = bool(seed(c, ctx).get("failed")); st0["seed_at"] = now; _save(st0)       # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
-            except Exception as e: log(f"seed failed: {type(e).__name__}: {e}"); seed_failed = True
+            except Exception as e: log(f"seed failed: {type(e).__name__}: {e}"); seed_failed = True; _FAILS.append(f"seed: {type(e).__name__}")
         items = fetch(c, "open")
         if items is None: return True
         st, failed = _st(), seed_failed
@@ -598,7 +612,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         _save(st)
         return failed
     except Exception as e:
-        log(f"tick failed: {type(e).__name__}: {e}"); return True
+        log(f"tick failed: {type(e).__name__}: {e}"); _FAILS.append(f"tick: {type(e).__name__}"); return True
 
 # ---------- CLI ----------
 def main(argv=None):

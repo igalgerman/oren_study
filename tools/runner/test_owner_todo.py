@@ -275,6 +275,15 @@ T.SEED.write_text(json.dumps([{"project": "nosuchproject", "slug": "bad-one", "t
 T._save({}); assert T.tick(now=NOW + 20000, send=sent.append, ctx=ctx(), c=C) is True, "a failed seed entry makes the tick report a failure"
 T.SEED.write_text("[]", encoding="utf-8"); T._save({}); assert T.tick(now=NOW + 30000, send=sent.append, ctx=ctx(), c=C) is not True, "no seed failure: no failure"
 
+# #3949: a failed tick says WHY (the HTTP status of the failed console call), so the watchdog alarm is never a bare 'started failing'
+T.SEED.write_text("[]", encoding="utf-8"); T._save({}); _h0 = CM.http
+CM.http = lambda m, u, k, b=None: (503, {})
+assert T.tick(now=NOW + 40000, send=sent.append, ctx=ctx(), c=C) is True
+assert "503" in T.fail_reason() and "todos" in T.fail_reason(), T.fail_reason()
+CM.http = lambda m, u, k, b=None: (0, {})
+T._save({}); assert T.tick(now=NOW + 50000, send=sent.append, ctx=ctx(), c=C) is True and "no network" in T.fail_reason(), T.fail_reason()
+CM.http = _h0; fk.rows.clear(); T._save({}); assert T.tick(now=NOW + 60000, send=sent.append, ctx=ctx(), c=C) is not True and T.fail_reason() == "", "a good tick has no reason"
+
 # ---- daily reminder: once per 24 h, count per project, no titles ----
 fk.rows.clear(); T._save({}); sent.clear()
 for x in (_B("infra", "o/i", 1, "סוד פרטי א", "", ""), _B("infra", "o/i", 2, "סוד פרטי ב", "", ""), _B("game", "o/g", 3, "ג", "", "")): T.push(C, x)
