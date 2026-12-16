@@ -497,6 +497,14 @@ try: r.find_pr_repo(2108, run=_view_refused, line="RESULT: DONE https://github.c
 except r.ReadRefused: pass
 print("ok #381 refused pr view")
 
+# #4400 (PR #2146 note): a RESULT-line PR that truly does not exist (gh "no pull requests found", rc 1) is NOT a refused read: no ReadRefused, no retry loop
+def _view_absent(cmd, env=None):
+    line = " ".join(map(str, cmd))
+    if "pulls/9999" in line or "pr view" in line: return (1, "gh: Not Found (HTTP 404)")    # the REST read of a PR that does not exist
+    return (0, "{}") if "issue view" in line else (0, "[]")
+assert r.find_pr_repo(2108, run=_view_absent, line="RESULT: DONE https://github.com/%s/pull/9999" % r.REPO)[0] is None
+print("ok #4400 absent pr view is not refused")
+
 # #2185: a refused read waits the stated 'retry in N s' (bounded), and two runner processes at once do not both fail on the shared slot
 import budget as _B, tempfile as _tf
 assert r.retry_in("GitHub budget guard: under 40% left (x), runner reads at most every 15 s, retry in 12 s") == 12
