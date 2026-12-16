@@ -30,6 +30,7 @@ PLAIN_KINDS = ("keep_question", "design_override", "parent_action", "merge_ok") 
 PARENT_ACTIONS = ("pause_today", "resume_today")      # #2330 the only parent actions a code may approve (= parent_actions.DOT_ACTIONS, checked by test); a timed pause or next-by-topic is a later reviewed issue
 HARD_KINDS = ("secret", "key", "login", "money", "delete", "permission", "settings")      # #2197 hard stops: never a one-time code; #3553 registered as class B: the dot yes counts only with his console / chat-card yes
 OPTIONS_MAX = 4
+CARDS_TO_DOT = False      # #4467 owner order 16 Dec: owner-console decision and approval cards are NOT mirrored to the Dot (no new send, no retry, queued sends dropped); the console stays the one way to answer. Other Dot messages are unaffected.
 APPROVE_S = 2 * 3600      # #3553 a plain yes (and a hard-stop yes waiting for its tap) counts only this long after the question was registered; later = refused, the owner is asked again
 OWNER_ROUTE = "console login (via console / chat-card)"      # #3553 the supported owner-authenticated route for a hard stop; a relayed or plain Dot / Duet yes is never enough
 CONSOLE_VIA = ("console", "chat-card")      # #3553 the owner's own console login: the page, or the card in the Claude chat (OAuth + one-time code). The only owner sources besides his thumbs-up on a hard-stop card; relayed text (Duet, hc, Slack text, a comment) is never one
