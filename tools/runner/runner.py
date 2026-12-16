@@ -4825,6 +4825,42 @@ def fix_premerge(n, pr, br, update=None, log=None):
         log_line(f"{now()} #{n}: fix pre-merge of main failed ({e!r}); the fix round goes on")
         return "failed"
 
+def fix_fresh_on(cfg=None):
+    """#3349: the one-line switch `fix_fresh_session` in config.toml. On (default): a cloud fix round starts a NEW short session with a brief; off: the points go to the saved worker session (#134)."""
+    return bool((CFG if cfg is None else cfg).get("fix_fresh_session", True))
+
+def issue_acceptance(body):
+    """#3349: the text of the issue's '## Acceptance' section (up to the next '## ' heading), '' when there is none."""
+    m = re.search(r"^##\s*Acceptance[^\n]*\n(.*?)(?=^##\s|\Z)", body or "", re.S | re.M | re.I)
+    return (m.group(1).strip() if m else "")[:2500]
+
+def diff_summary(files, limit=1500):
+    """#3349: one entry per changed file of the PR (`path (+add -del)`), capped; `files` = the `files` of `gh pr view --json files`."""
+    out, used = [], 0
+    for f in files or []:
+        line = f"{f.get('path', '?')} (+{f.get('additions', 0)} -{f.get('deletions', 0)})"
+        if used + len(line) + 2 > limit: out.append(f"... and {len(files) - len(out)} more files"); break
+        out.append(line); used += len(line) + 2
+    return ", ".join(out)
+
+def pr_files(pr):
+    """#3349: the `files` list of PR `pr` ([] when unreadable). Never raises."""
+    try:
+        rc, out = gh("pr", "view", str(pr), "--json", "files")
+        return json.loads(out).get("files") or [] if rc == 0 else []
+    except Exception: return []
+
+def fresh_fix_prompt(n, review_text, br, issue_body, files):
+    """#3349: the short brief of a fresh fix session: the review points FIRST (the normal fix prompt), then the issue Acceptance, the PR branch and a diff summary.
+    The worker's whole history is not carried over."""
+    acc, ds = issue_acceptance(issue_body), diff_summary(files)
+    base = remote_fix_prompt(n, review_text, br)
+    brief = (f"\nBRIEF (#3349; this is a fresh session, you start without the earlier worker history): the issue Acceptance is:\n---\n{acc or '(none found: read the issue)'}\n---\n"
+             f"The PR on branch {br} changes: {ds or '(unknown: run git diff --stat against main)'}.\n")
+    head, sep, tail = base.partition("\n---\n")
+    pts, sep2, rest = tail.partition("\n---\n")
+    return head + sep + pts + sep2 + brief + rest if sep2 else base + brief
+
 def remote_fix_prompt(n, review_text, br=None):
     if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
@@ -4837,11 +4873,13 @@ def remote_fix_prompt(n, review_text, br=None):
             f" Budget (#4355): at most {FIX_MAX_TURNS} turns; run /compact early (when about half the context is used) and never re-read what you already read; at the cap post `RESULT: STUCK <what is left>`." + TOKEN_NOTE)
 
 @staged("fix")
-def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False):
+def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False, fresh=None, info=None):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
     model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it.
     lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
-    session is started and nothing is sent: this call only waits for that round's RESULT. release() runs when the wait ends, whatever way."""
+    session is started and nothing is sent: this call only waits for that round's RESULT. release() runs when the wait ends, whatever way.
+    fresh (#3349) = a function that builds the short brief: the round then always starts a NEW session with it (the saved session is not used).
+    info = a dict that gets fix_session = "fresh" | "resumed" (whether the points went to the saved worker session)."""
     review_text, why = fix_points(review_text, failing() if failing and not has_points(review_text) else None)    # #1997: never an empty list
     if not review_text:
         log_line(f"{now()} #{n}: {why}")
@@ -4853,7 +4891,11 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
     try:
         if not lock or mine:
             text = remote_fix_prompt(n, review_text, br)
-            sent_ok = bool(session and not model and (send(session, text).get("ok") or (warm and send(session, text).get("ok"))))   # #4355: warm = the session is still hot: one retry before a cold start
+            if fresh:
+                try: text = fresh() or text           # #3349: the short brief; a failure falls back to the full prompt
+                except Exception as e: log_line(f"{now()} #{n}: fresh fix brief failed ({e!r}); the full fix prompt is used")
+            sent_ok = bool(session and not model and not fresh and (send(session, text).get("ok") or (warm and send(session, text).get("ok"))))   # #4355: warm = the session is still hot: one retry before a cold start
+            if info is not None: info["fix_session"] = "resumed" if sent_ok else "fresh"      # #3349
             if model or not sent_ok:
                 s = start(n, text, CFG.get("main_checkout", "."), model=model) if model else start(n, text, CFG.get("main_checkout", "."))
                 if model and not s.get("ok"): s = start(n, text, CFG.get("main_checkout", "."))
@@ -6125,11 +6167,13 @@ def process_locked(issue, where="local"):
             red = text or rv[-1500:]
             if not (rnd == 1 and step == "fix"): model_sha, model_red = __import__("rereview").track(model_sha, model_red, ran, reviewed["sha"], red)   # #2879/#2901: only a model run sets the head + points; a pre-check bounce never replaces them
             fixed[0] = True                        # #1662: a real fix round: its starts always count
+            fix_info = {}                          # #3349: remote_fix says whether the round was fresh or resumed
             if where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
                 res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
                                  3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
-                                 life=lambda: remote.life(n), dead_s=stuck_dead_s(), warm=fix_warm(_fix_end.get(n), time.time()))      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
+                                 life=lambda: remote.life(n), dead_s=stuck_dead_s(), warm=fix_warm(_fix_end.get(n), time.time()),
+                                 fresh=(lambda: fresh_fix_prompt(n, rv, branch_of(n), issue.get("body"), pr_files(pr))) if fix_fresh_on() else None, info=fix_info)      # #3349: a fresh short session unless fix_fresh_session = false      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
                 _fix_end[n] = time.time()                  # #4355: the next round within 5 min resumes this session
                 remote_question(res)
             else:
@@ -6139,7 +6183,7 @@ def process_locked(issue, where="local"):
             relay_report(n, res)                         # #784
             _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
             if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(f"the fix round pushed no new commit and changed neither the PR description nor a label (head {reviewed['sha'][:7]} unchanged): not repeated, no new review (#4032, #4180)")
-            stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up)
+            stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)      # #3349: fix_session = fresh | resumed (+ the run's tokens)
             if bounced: rnd -= 1; step = "review"; tfail0 = False      # #3230: the next pass is the same round and a real review (a fix-first start is over)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
 
