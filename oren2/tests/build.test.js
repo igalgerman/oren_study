@@ -116,6 +116,13 @@ const shots = !!process.env.SHOTS;
     await parentDay(p);
     const pic = await p.evaluate(() => { const e = document.querySelector('#sPar .bwpic'); return e ? { svg: !!e.querySelector('svg'), btn: e.querySelectorAll('button,input,select').length, txt: e.textContent.trim() } : null; });
     ok(tag + ': #2241 different area: parent day tab still shows the picture, no buttons, caption "מה נועם בנה"', pic && pic.svg && !pic.btn && pic.txt === 'מה נועם בנה', JSON.stringify(pic));
+    // #4418 the pull while the day tab is open: a synced newest show of the same area drops the picture, another area brings it back, no reopen
+    await p.evaluate(() => { const L = window.OREN.save.set.show; L[L.length - 1].ar = 'meadow'; });
+    const pulled = async () => { await p.evaluate(() => window.TAL.parPull()); await sleep(150); return p.locator('#sPar .bwpic').count(); };
+    const nSame = await pulled();
+    await p.evaluate(() => { const L = window.OREN.save.set.show; L[L.length - 1].ar = 'beach'; });
+    const nOther = await pulled();
+    ok(tag + ': #4418 parPull: same area drops the picture, another area brings it back (no reopen)', nSame === 0 && nOther === 1, nSame + ' ' + nOther);
     if (shots) await L.shot(p, { path: L.SHOTDIR + '/build-' + tag + '-parent.png', fullPage: true });
     ok(tag + ': no horizontal overflow (parent)', await noOverflow(p));
     await p.context().close();
