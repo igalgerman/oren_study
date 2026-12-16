@@ -523,6 +523,15 @@
    "note": "wording of the CLAUDE.md 'Owner scripts' line: names the PC-setting class (the PR it makes needs his Merge)"
   },
   {
+   "id": "4474",
+   "file": "4474_restore_famsave.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "privacy",
+   "added": "2026-12-16T19:56:00Z",
+   "note": "standing tool (like the panel section it mirrors): lists the stored earlier versions of the family save by date and brings one back; keeps the current save first, --check, --restore N, undo printed; not run by agents on the real save"
+  },
+  {
    "id": "4483",
    "file": "4483_groomer_rule.py",
    "status": "pending",

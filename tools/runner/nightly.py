@@ -703,6 +703,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     try:
         import review_log, stats; text += "\n" + review_log.daily_line(stats.read_events(R.RUNS / "stats.jsonl"), now - 86400) + "\n" + review_log.cost_line(R.RUNS, now - 86400)      # #2644
     except Exception as e: text += f"\nAUTO-MERGE: unavailable ({e!r})"
+    try:
+        import world_map; text += "\n" + world_map.hygiene_line_now(now)      # #4343: the HYGIENE line: board numbers + the nine waste numbers W1..W9
+    except Exception as e: text += f"\nHYGIENE: unavailable ({e!r})"
     text += "\n" + adoption_now(now)[1]      # #2483
     try:
         import stage_times, stats, ghcache; text += "\n" + stage_times.line(stats.read_events(R.RUNS / "stats.jsonl"), stage_times.created_times(ghcache.load() or {}), now)      # #2474

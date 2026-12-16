@@ -5,8 +5,9 @@ PR's issues. The merge (runner.merge_block, tools/runner/merge.py) lets such a P
 answer 'מאשר מיזוג' exists for a merge-ok question of THIS head sha; a new head is a new question, so the gate closes again.
 The labels never come off by any other path. Review and CI stay required: this only changes where the owner clicks.
 Pure functions here; runner.py wires them in (merge_block, ci_integrate).
-#875: while the owner console is unavailable the question is answered in the chat with the inspector only (`qwin.py chat-answer`, exactly one of the two
-options; his own words go in --quote). There is no PC question page any more (it was the fallback of #1301)."""
+#875, #4488: the question is answered on the console card OR in the chat with the inspector (`qwin.py chat-answer`, exactly one of the two options; his own words
+go in --quote), whether the console is up or not: both count. #4488: a standing approval he gave in the chat for NAMED tasks (`qwin.py chat-standing`) counts for the merge
+card of a PR whose every issue is named (`standing_open`). There is no PC question page any more (it was the fallback of #1301)."""
 import contextlib, os, re, sys, threading, time
 from pathlib import Path
 
@@ -29,7 +30,7 @@ def owner_labels(labels):
     names = [l.get("name") if isinstance(l, dict) else l for l in labels or []]
     return [n for n in names if n in OWNER_LABELS]
 
-WHERE = " - answer the merge-OK question on the console card, or in the chat with the inspector while the console is down (#875)"
+WHERE = " - answer the merge-OK question on the console card, or in the chat with the inspector, console up or down (#875, #4488)"
 
 def refusal_hint(why):
     """Pure (#1301): the merge refusal for a Tier R label also says where the owner answers ('' stays '')."""
@@ -208,10 +209,36 @@ def gate_open(pr, head, issues, ics_by_issue, qcs, answers, carried=None):
     """Pure: True when EVERY issue of the PR has the owner's answer 'מאשר מיזוג' to a merge-ok question of exactly this head.
     ics_by_issue {n: comments of issue n}; qcs = the question comments; answers(n, ics, qcs) -> owner_q.gate (the answers to the questions about n)."""
     if not issues or not re.fullmatch(r"[0-9a-f]{40}", head or ""): return False
-    heads = chain(pr, head, carried)      # #1784: the head's own question, or the one of the head it was carried forward from
-    mine = [c for c in qcs or [] if (m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr) and m[2] in heads]
+    mine = cards_of(pr, head, qcs, carried)
     if not mine: return False
     return all(OK in [plain_answer(a) for a in answers(n, ics_by_issue.get(n), mine)] for n in issues)
+
+def cards_of(pr, head, qcs, carried=None):
+    """Pure: the merge-ok question comments of exactly this head (#1784: or of the head it was carried forward from)."""
+    heads = chain(pr, head, carried)
+    return [c for c in qcs or [] if (m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr) and m[2] in heads]
+
+def standing_issues(records):
+    """Pure (#4488): the issue numbers the owner named in his standing chat approvals. Only a record that is a dict, not revoked, with his quote (his words) counts;
+    anything else in the list is skipped, never raised on."""
+    out = set()
+    for r in records if isinstance(records, list) else []:
+        if not isinstance(r, dict) or r.get("revoked") or not isinstance(r.get("quote"), str) or not r["quote"].strip(): continue
+        for n in r.get("issues") if isinstance(r.get("issues"), list) else []:
+            if isinstance(n, bool): continue
+            if isinstance(n, str) and n.strip().isdigit(): n = int(n.strip())
+            if isinstance(n, int) and n > 0: out.add(n)
+    return out
+
+def standing_open(pr, head, issues, ics_by_issue, qcs, answers, records, carried=None):
+    """Pure (#4488): True when the owner's standing chat approval names EVERY issue of the PR (a changed scope, e.g. a batch with one more member, is not covered),
+    this head's merge card exists (a standing approval never replaces the card: review, CI and the head check stay), and no answer on the card is a refusal
+    (a 'not now' of his beats the standing approval). answers(n, ics, qcs) -> owner_q.gate."""
+    import owner_q as OQ
+    if not issues or not re.fullmatch(r"[0-9a-f]{40}", head or "") or not set(issues) <= standing_issues(records): return False
+    mine = cards_of(pr, head, qcs, carried)
+    if not mine: return False
+    return not any((a := answers(n, ics_by_issue.get(n), mine)) and OQ.refusal(a[-1]) for n in issues)
 
 def gate_state(pr, head, issues, read=None):
     """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""
@@ -224,7 +251,9 @@ def gate_state(pr, head, issues, read=None):
         ics[n], qcs = i, q
     if f"{pr}:{head}" not in carry_map() and qcs: auto_carry_live(pr, head, qcs)      # #3596: a head moved by a session's own merge of main: carry when the PR's own diff is the same
     local = OQ.local_chat()      # #2780: the same local chat record as owner_q.merge_state (#2634): the GitHub record may still be queued
-    return "open" if gate_open(pr, head, issues, ics, qcs, lambda n, i, q: OQ.gate(n, i, q, local), carry_map()) else "closed"
+    ans = lambda n, i, q: OQ.gate(n, i, q, local)
+    if gate_open(pr, head, issues, ics, qcs, ans, carry_map()): return "open"
+    return "open" if standing_open(pr, head, issues, ics, qcs, ans, OQ.local_standing(), carry_map()) else "closed"      # #4488: his standing chat approval for these named tasks
 
 PR_URL_RE = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 CLOSED_BY_RUNNER = "closed by the runner: PR merged/closed/new head (#1619)"   # the ANSWERED text: never an owner answer

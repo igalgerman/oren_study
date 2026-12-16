@@ -63,7 +63,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
    lrn:{k:{zz:{n:99,d:99999,l:2}},pl:{zz:3}},kn:{k:{zz:{ok:1}},pl:{zz:1},t:5e12},help:{items:{zz:{n:3,last:'2099-01-01'}},tb:Array.from({length:30},(_,i)=>'zz'+i),t:5},health:{'2099-01-01':{on:5,ba:1,dom:{zz:2}}},
    gems:777,av:{hair:'black',skin:'light',shirt:'blue',pants:'olive',pet:'cat'},k:{x:1},bw:{x:1},tc:[1],made:{x:1},art:[{x:1}],tunes:[{x:1}],daily:{d:'2099-01-01',t:['a'],done:[0]},typ:{x:1},kpic:{x:1},
    jar:[{x:1}],mood:[{x:1}],prof:{an:'owl',col:'#4fae4f',love:'music'},arc:{x:1},togL:{x:1},ship:{x:1},garden:{x:1},bag:{x:1},mom:{s:{n:3,d:'2099-01-01',t:1},r:{n:3,d:'2099-01-01',a:0}},frtch:'p1',carryK:'c1',
-   frt:5e12,wrT:5e12,rl:{r:2,up:1,dn:0},petMig:1,avOren:1,askw:['מילה'],mixw:{dog:3},mixs:{i:40,w:'dog'},gls:{d:'2099-01-01',i:['m1']},jw:{d:'2099-01-01',ids:['a','b'],done:[1,0],fin:0},frh:{read:{d:'2099-01-01',n:2,pd:'',pn:0}},lc:{zz:1},ck:{done:1},fo:{taught:1,lv:2},bg:{n:2,w:1},fwk:{w:1,c:{x:1},p:{}},frk:{x:1},frb:3,ez:{rep:'zz'},inv:{list:[]},rd:{lvl:2,solo:1},artT:5e12,kpicT:5e12,moodT:5e12,profT:5e12,jarT:5e12};
+   frt:5e12,wrT:5e12,rl:{r:2,up:1,dn:0},rst:0/* #4474 the restore stamp: a higher one replaces the whole save on the other device (tests/restoreui.test.js), so this round trip uses 0 */,petMig:1,avOren:1,askw:['מילה'],mixw:{dog:3},mixs:{i:40,w:'dog'},gls:{d:'2099-01-01',i:['m1']},jw:{d:'2099-01-01',ids:['a','b'],done:[1,0],fin:0},frh:{read:{d:'2099-01-01',n:2,pd:'',pn:0}},lc:{zz:1},ck:{done:1},fo:{taught:1,lv:2},bg:{n:2,w:1},fwk:{w:1,c:{x:1},p:{}},frk:{x:1},frb:3,ez:{rep:'zz'},inv:{list:[]},rd:{lvl:2,solo:1},artT:5e12,kpicT:5e12,moodT:5e12,profT:5e12,jarT:5e12};
   const keys=Object.keys(M).filter(k=>M[k]!=='local'&&k!=='t'&&k!=='ft');
   ok('every MERGE field has a round-trip sample',keys.every(k=>k in SAMPLE),keys.filter(k=>!(k in SAMPLE)).join(','));
   /* x is contained in a: every key / list item of x is there; a number equal (ft: the newest own value) or at least it (max, union, newer) */
@@ -165,4 +165,11 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   await Q.evaluate(async()=>{window.__famGap=60000;window.__famVerify=300;await window.OREN.famNow();});let puts=0;const old=KV.set.bind(KV);KV.set=(k,v)=>{puts++;return old(k,v);};
   await Q.evaluate(()=>{const O=window.OREN;O.save.gems+=1;O.persist();});await sleep(2500);KV.set=old;
   ok('a change waiting for the upload gap makes no extra upload after the check',puts===0,'puts '+puts);await Q.context().close();}
+ // 12 #4474 a backup imported after a family restore (this device's rst is higher) still takes effect
+ {const P=await mk();await P.goto(BASE()+'/');await P.waitForFunction(()=>window.OREN&&window.OREN.family&&window.TAL&&window.TAL.parentPanel,null,{timeout:20000});await sleep(300);
+  await P.evaluate(()=>{const O=window.OREN;O.famPull=()=>{};O.save.rst=5e12;O.save.gems=7;O.persist();});
+  await P.evaluate(()=>window.TAL.parentPanel('set'));await P.waitForSelector('#sPar .pta');
+  const bk=await P.evaluate(()=>{const o=JSON.parse(JSON.stringify(window.OREN.save));o.gems=99;o.rst=0;return JSON.stringify(o);});
+  await P.evaluate(t=>{document.querySelector('#sPar .pta').value=t;[...document.querySelectorAll('#sPar button')].find(b=>b.textContent.includes('שחזור מגיבוי')).click();},bk);await sleep(300);
+  ok('a backup import after a restore (rst higher here) is applied, not ignored',await P.evaluate(()=>window.OREN.save.gems)===99);await P.context().close();}
  await b.close();srv.close();L.finish('savesafe',res);})();
