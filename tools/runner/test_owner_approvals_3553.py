@@ -7,6 +7,7 @@ os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(pref
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import slack_bridge as B, tiers as TI, dot_approve as DA, roy_push as RP, dot_request as DR, merge_ok as MOK
+import dot_approve as _DAsw; _DAsw.CARDS_TO_DOT = True      # #4467 this suite tests the mirror itself, so the switch is on (test_no_card_mirror_4467 tests it off)
 
 OWNER, DOT, OTHER, DCH, ICH, OCH = "U0OWNER01", "U0DOT0001", "U0OTHER01", "C0DOTCHAN1", "C0INSPECT1", "C0OWNERCH1"
 now = [1000.0]

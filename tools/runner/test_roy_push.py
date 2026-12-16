@@ -5,6 +5,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import roy_push as OP, dot_factory as DF
+import dot_approve as _DAsw; _DAsw.CARDS_TO_DOT = True      # #4467 this suite tests the mirror itself, so the switch is on (test_no_card_mirror_4467 tests it off)
 
 def card(key="a1b2c3d4e5f6", n=2255, head="abc1234", extra=""):
     return {"key": key, "window": f"#{n}", "text": "", "at": "", "url": "https://github.com/x/y/issues/1#c1",

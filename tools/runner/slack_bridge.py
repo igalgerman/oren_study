@@ -113,6 +113,11 @@ def forward_text(ev, role="owner"):
     ch = _id(ev.get("channel", "")); ts = _ts(ev.get("ts", ""))
     return HEADER + f"> (from {role if role in ('owner', 'roy') else 'unknown'}, channel {ch}, ts {ts})\n" + quote(ev.get("text"))
 
+def DA_CARDS_TO_DOT():
+    """#4467 the owner-console card mirror switch (dot_approve.CARDS_TO_DOT), read at call time."""
+    try: import dot_approve; return bool(dot_approve.CARDS_TO_DOT)
+    except Exception: return False
+
 class Handshake:
     """Passive parser (no code sends a request or waits): 'ROY STATUS <id>' from Roy's id, then 'FACTORY OK <id>' in the SAME thread of the same
     channel matches once. Key = (channel, thread, id); a repeat, another thread / channel / id, or an unknown sender never matches."""
@@ -674,6 +679,7 @@ class Bridge:
                 if self.factory is None: return "refused"
                 return "queued" if self.factory.create(str(item.get("kind") or ""), str(item.get("text") or ""), str(item.get("requester") or "")) else "dropped"
             if op == "approval_expect":                                         # #1887 the inspector registers an open owner question (A or B)
+                if not DA_CARDS_TO_DOT(): return "dropped"                      # #4467 cards are not mirrored to the Dot: a queued registration is dropped, never sent later
                 return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or ""), str(item.get("action") or ""), str(item.get("kind") or ""), item.get("options") if isinstance(item.get("options"), list) else (), str(item.get("qkey") or "")) else "dropped"
             if op == "approval_owner_tap":                                      # #3553 the owner's console tap on a hard-stop card (via console|chat-card only; anything else is dropped)
                 if self.approvals is None or self.approvals.find(str(item.get("key") or "")) is None: return "dropped"      # a console answer to a card with no dot approval: nothing to tap, nothing audited
