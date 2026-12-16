@@ -273,4 +273,5 @@ assert g3("SYNC", "", T0, "SYNC: main behind") == "digested"
 line = A.night_line(P3, reset=False)
 assert "STUCK 4/1" in line and "SYNC 1/0" in line and line.startswith("ALARMS (since last report, opened/acted on):"), line
 A.night_line(P3); assert A.night_line(P3) == "ALARMS (since last report, opened/acted on): none"
+for o in A.ACTED + ("suppressed", "digested", "dropped"): assert repr(o) in A.raise_alarm.__doc__, o   # #4455: the docstring lists every return value ('inspector' was missing)
 print("test_alerts: ok (#3374 night line)")
