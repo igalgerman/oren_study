@@ -433,13 +433,28 @@ tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, tex
 check(not [f for f in tracked if f.rsplit("/", 1)[-1] == "AGENTS.md" or f.startswith(".agents/")], "no committed AGENTS.md or second copy of the skills")
 
 # ---------------------------------------------------------------- #4149 the owner script that installs the Python
-import importlib.util, io, zipfile
+import importlib.util, io, zipfile, contextlib
 spec = importlib.util.spec_from_file_location("codexpy", ROOT / "tools" / "owner_scripts" / "4149_codex_python.py")
 CP = importlib.util.module_from_spec(spec); spec.loader.exec_module(CP)
 w2 = TMP / "w2"; w2.mkdir(); cj = TMP / "cp.json"; cj.write_text(json.dumps({**CFG, "work": str(w2)}), encoding="utf-8")
 zb = io.BytesIO(); _z = zipfile.ZipFile(zb, "w"); _z.writestr("python.exe", "x"); _z.writestr("python312._pth", "python312.zip\n"); _z.close()
 check(CP.main(check=True, cfg_path=cj, fetch=lambda u: 1 / 0) == 0 and not (w2 / "python").exists() and "python" in json.loads(cj.read_text()), "--check changes nothing")
 check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: False) == 1 and not (w2 / "python").exists(), "an unsigned download is not used")
+def _fake(d): return False
+_fake.bad = ["foo.dll: status NotSigned, signer none"]
+_old = CP.verify_all; CP.verify_all = _fake
+_buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(_buf): _rc = CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=_fake)
+finally: CP.verify_all = _old
+check(_rc == 1 and "FAILED foo.dll: status NotSigned, signer none" in _buf.getvalue() and not (w2 / "python").exists(), "the refusal names each failing file")
+_P = "CN=Python Software Foundation, O=Python Software Foundation"
+_M = "CN=Microsoft Corporation, O=Microsoft Corporation"
+check(CP.judge([("python.exe", "Valid", _P), ("python312.dll", "Valid", _P), ("_ssl.pyd", "Valid", _P), ("vcruntime140.dll", "Valid", _M), ("libcrypto-3.dll", "Valid", "CN=Other Co")]) == [],
+      "a legit mix (PSF python*/pyd, other valid signer for others) is accepted")
+_b = CP.judge([("python.exe", "NotSigned", ""), ("sub\\x.pyd", "Valid", _M), ("vcruntime140.dll", "HashMismatch", _M), ("a.dll", "Valid", _M)])
+check(len(_b) == 3 and "python.exe: status NotSigned, signer none" in _b[0] and "sub\\x.pyd" in _b[1] and "vcruntime140.dll: status HashMismatch" in _b[2],
+      f"unsigned, wrongly signed python* and bad other files are refused and named: {_b}")
 check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: True) == 0
       and json.loads(cj.read_text())["python"] == str(w2 / "python" / "python.exe") and (w2 / "python" / "python.exe").is_file(), "a signed download is installed and set")
 check((w2 / "python" / "python3.exe").is_file() and not list((w2 / "python").glob("*._pth")), "python3.exe added, the isolating ._pth removed")
