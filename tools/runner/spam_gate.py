@@ -25,6 +25,13 @@ NO_ACTION = re.compile(r"(?i)\bno action (needed|required)\b|\bnothing (to do|ne
 # an alarm ABOUT a missing acknowledgement ("DOT NO ROY ACK", "no ack after 30 min") holds the ACK wording but is never an acknowledgement
 MISSING_ACK = re.compile(r"(?i)\bno\b(\s+\w+){0,3}\s+ack\b|\b(missing|without|lacks?|lacking|overdue|not|never|unanswered)\b(\s+\w+){0,2}\s+ack(nowledg\w*)?\b|\back(nowledg\w*)?\s+(missing|overdue|timeout|not\b)|\bunack|\bnot acknowledged\b|\balarm\b")
 
+# #2885 news and progress ("started, result follows", "blocked by the lane cap, will be retried at 22:40") wakes nobody. Dropped ONLY with this wording AND nothing that asks,
+# orders, fails or comes from the owner, and never under an ASK/TASK/ANSWER/ALARM head. A real RESULT ("DONE <url>") has no such wording and is delivered.
+PROGRESS = re.compile(r"(?i)\bresult follows\b|\bwill (be )?retr(y|ied) (at|in) \d|\bretry (at|in) \d|\bstill (running|working)\b|\bprogress (update|note)\b")
+PROGRESS_HARD = re.compile(r"\?|[֐-׿]|\b(owner|sos|question|ask|task|alarm|error|fail(ed|s|ing|ure|ures)?|stuck|broken|crash(ed)?|red|timeout|timed out|please|pls|need(s|ed)?|must|should|"
+                           r"can you|could you|would you|decide|decision|confirm|approve|answer|reply|respond|didn't|did not|cannot|unable|refused|denied|rejected)\b|n't\b", re.I)
+KIND_HEAD_ACT = re.compile(r"^\s*\[[^\]>]+>[^\]\s]+\s+(ASK|TASK|ANSWER|ALARM)\b")
+
 def _runs(runs=None): return Path(runs or os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 def _norm(t): return re.sub(r"\s+", " ", re.sub(r"\[[^\]]*>[^\]]*\]", "", str(t or ""))).strip()      # the [from>to KIND id] head holds a fresh id: ignore it
 def _key(to, t): return hashlib.sha1((str(to) + "\0" + _norm(t)).encode("utf-8", "replace")).hexdigest()[:16]
@@ -34,6 +41,7 @@ def classify(to, text):
     t = str(text or "")
     if not t.strip(): return "send", "empty"
     rest = _norm(NO_ACTION.sub(" ", t))
+    if PROGRESS.search(t) and not KIND_HEAD_ACT.match(t) and not PROGRESS_HARD.search(_norm(t)): return "drop", "progress note (no action, no answer needed)"
     if KIND_HEAD.match(t): return "send", "kinded message (ASK/TASK/ANSWER/RESULT/ALARM) is never dropped by wording"
     if re.search(r"n't\b", rest, re.I): return "send", "failure or negation"
     if NEEDS.search(rest): return "send", "needs action"
