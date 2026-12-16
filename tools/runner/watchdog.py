@@ -845,7 +845,8 @@ def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
     if not BO.due("todo"): return
     import owner_todo; importlib.reload(owner_todo)
-    (BO.failed if owner_todo.tick() else BO.ok)("todo", alert=tell)
+    if owner_todo.tick(): BO.failed("todo", alert=tell, reason=owner_todo.fail_reason())   # #3949: the alarm names the failed call and its HTTP status
+    else: BO.ok("todo", alert=tell)
     try: import dot_do; importlib.reload(dot_do); dot_do.tick()   # #3715: the result line of a Dot DO worker goes to its thread (no record = no call)
     except Exception as e: log(f"dot_do tick: {e}")
     try: import script_gate; script_gate.retry_pending()   # #2674: owner cards that failed (console 503) are retried until they exist
