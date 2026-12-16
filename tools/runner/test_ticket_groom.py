@@ -27,6 +27,11 @@ assert len(f4) == 1 and "ready-for-agent" not in f4[0]["remove"] and all(w in f4
 assert not [f for f in res["fixes"] if f["number"] == 5], "already needs-triage: no second comment"
 assert any(n == 5 for n, _ in res["left"]), "already flagged ones are counted as left"
 
+# --- #4231: a followup waits on purpose: never needs-triage, but a closed blocker is still lifted
+res = G.analyze([issue(90, labels=("followup", "P3"), body="x"), issue(91, labels=("followup", "blocked", "pack"), body="Blocked by: #92"), issue(92, state="CLOSED")], [], NOW)
+assert not [f for f in res["fixes"] if f["number"] == 90], res
+assert kinds(res, 91) == ["blocker-closed"], res
+
 # --- exempt issues are never touched (owner waits, parked on purpose, running, retro/alarm bookkeeping)
 ex = [issue(10 + i, labels=(l,), body="") for i, l in enumerate(("ready-for-human", "later", "manual", "in-progress", "retro", "ai-observer", "owner-order"))]
 assert G.analyze(ex, [], NOW)["fixes"] == [], "exempt"
