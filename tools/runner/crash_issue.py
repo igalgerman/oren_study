@@ -63,7 +63,7 @@ def real_comment(num, text):
 def comment_of(name, n): return f"Steps crashing here: also `{name}` ({n} times in a row, same exception type and crash site) (#2487)."
 
 def real_file(title, body, labels):
-    if os.environ.get("OREN_TEST") == "1" and HF.on("bug-reports"): return None   # #4343 row 9: a test never reaches the real filer (one test made 47 junk issues, #2148)
+    if os.environ.get("OREN_TEST") == "1": return None   # (independent of the flag)   # #4343 row 9: a test never reaches the real filer (one test made 47 junk issues, #2148)
     import main_red
     r = subprocess.run(file_cmd(title, body, labels), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=NOWIN)
     return main_red.issue_number(r.stdout) if r.returncode == 0 else None
@@ -95,7 +95,7 @@ def record(name, e, now=None, file=None, state_file=None, counts=None, log=None,
 def _count_repeat(g, st, now, state_file, log, comment):
     """#4343 row 9: a repeat of a cause that already has its issue is a COUNT on it: counted in the state, ONE count comment per cause per day (never a comment per crash)."""
     if not HF.on("bug-reports") or not g.get("issue"): return None
-    day = time.strftime("%Y-%m-%d", time.localtime(now)); g["more"] = int(g.get("more", 0)) + 1
+    day = __import__("israel_time").day(now); g["more"] = int(g.get("more", 0)) + 1
     first = g.get("cday") != day
     if first: g["cday"] = day
     _save(state_file, st)
@@ -127,7 +127,7 @@ def _file_now(name, e, n, key, now, state_file, log=None, file=None, comment=Non
             return None
         num = (file or real_file)(title_of(name, e), body_of(name, e, n), list(LABELS))
         if not num: return None                                  # not filed: no mark, the next crash tries again
-        st = _load(state_file); st[key] = {"issue": num, "steps": [name], "t": now, "cday": time.strftime("%Y-%m-%d", time.localtime(now))}; _save(state_file, st)   # #4343: cday = the filing day needs no count comment
+        st = _load(state_file); st[key] = {"issue": num, "steps": [name], "t": now, "cday": __import__("israel_time").day(now)}; _save(state_file, st)   # #4343: cday = the filing day needs no count comment
         if log: log(f"step {name} keeps crashing -> filed #{num} (#1827)")
         return num
     except Exception:

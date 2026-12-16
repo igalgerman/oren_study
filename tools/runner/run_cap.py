@@ -234,10 +234,19 @@ def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None,
         return "parked-final"
     landed = set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]) is True   # #3723: the adapter reads the labels back; True = blocked is on the issue
     diag = None
-    try: diag = file_issue(f"Diagnosis: #{n} hit the agent-run cap", f"Task #{n} hit its cap ({why}); {count} agent runs so far. "
+    try:
+        import diagnosis_rule as DR   # #4343 row 2: the diagnosis is a comment on the parent task, never a new issue, one per task, ever (flag `diagnosis` off = today's new issue)
+        dec = DR.decide({"number": n, "state": "open"}, ["worker"] * max(count, 1), max(count, 1), done=[n] if d.get("diag_done") else ())
+        if dec["action"] == "comment-diagnosis":
+            if DR.apply(dec, n, lambda k, t: (lambda r: r is not False and not (isinstance(r, tuple) and r and r[0]))(comment(k, t))): d["diag_done"] = True
+            diag = n                                                                          # the planner works on the parent itself
+        elif dec["action"] == "skip-done": diag = n
+    except Exception: dec = None
+    if diag is None:
+      try: diag = file_issue(f"Diagnosis: #{n} hit the agent-run cap", f"Task #{n} hit its cap ({why}); {count} agent runs so far. "
                            f"Find why the runs did not finish (missing Acceptance, too big, flaky test, conflict loop) and propose a smaller spec or a split. "
                            f"One planner run was started on this issue; a second failure of #{n} parks it for good. (#3674)")
-    except Exception: diag = None
+      except Exception: diag = None
     started = False
     if diag:
         try: started = bool(start_planner(diag, n, _prompt(n, diag, why)))

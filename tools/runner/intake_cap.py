@@ -99,7 +99,7 @@ def decide(creator, title, body, labels, cnt, mode="log", cap=MACHINE_CAP):
 def list_line(creator, title, body, now):
     """One dated line holding the whole finding (title and body), so nothing is dropped."""
     b = " ".join(str(body or "").split())[:2000]
-    return f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))} [{creator}] {title}" + (f" | {b}" if b else "")
+    return f"{__import__('israel_time').fmt(now)} [{creator}] {title}" + (f" | {b}" if b else "")
 
 def step_cap(avg7, cap, stepped, now):
     """The cap only goes down: 30 -> 25 -> 20 when the 7-day machine average is under 20, one step a week. -> new cap."""
@@ -260,14 +260,15 @@ def tick(now, runs, send=None, fetch=None, mode=None, repo=None, run=None):
         avg7 = machine7 / 7 if week and min(i["created"] for i in week) <= now - 6 * DAY else None
         new_cap = step_cap(avg7, cap, st.get("stepped"), now)
         if new_cap != cap: st["cap"], st["stepped"] = new_cap, now
-        day = time.strftime("%Y-%m-%d", time.localtime(now)); al = st.get("alarmed") if isinstance(st.get("alarmed"), dict) else {}
+        day = __import__("israel_time").day(now); al = st.get("alarmed") if isinstance(st.get("alarmed"), dict) else {}
         sent = []
         for subj, text in alarms(cnt, new_cap, *pile):
             if al.get(subj) == day: continue
             if send: send(subj, text)
             al[subj] = day; sent.append(subj)
         st["alarmed"] = al; st["last_tick"] = now; st["counts"] = {"total": cnt["total"], "machine": cnt["class"]["machine"], "avg7": avg7}
-        save(st, sp)
+        cur = load(sp)                                      # re-read: a `would` line written by file.py while the fetch ran must not be lost; only the keys this tick owns are set
+        cur.update({k: st[k] for k in ("alarmed", "last_tick", "counts", "cap", "stepped") if k in st}); save(cur, sp)
         return {"total": cnt["total"], "class": cnt["class"], "top3": cnt["top3"], "cap": new_cap, "avg7": avg7, "alarms": sent}
     except Exception: return None
 

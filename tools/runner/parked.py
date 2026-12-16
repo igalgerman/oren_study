@@ -307,7 +307,7 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
     issues, prs = got
     notes = []
     bm = batch_map(issues)
-    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    day = __import__("israel_time").day(now)
     if act and HF.on("batch") and st.get("batch_day") != day:        # #4343 row 10: once a day strike closed members, close a batch with no open member
         st["batch_day"] = day
         for p in batch_clean(issues):

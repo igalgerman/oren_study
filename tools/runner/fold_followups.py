@@ -49,7 +49,7 @@ def _num(out):
 def apply(gh, runs, day=None, now=None, apply_=True, say=print, log=None):
     """-> list of folds [{old, rolling, created, rolling_old_body, lines}]. apply_=False: the dry run (nothing written, nothing sent)."""
     import severity, hygiene_log
-    day = day or time.strftime("%Y-%m-%d"); now = time.time() if now is None else now
+    day = day or __import__("israel_time").day(); now = time.time() if now is None else now
     log = log or hygiene_log.log_action
     rows = _issues(gh)
     if rows is None: say("fold_followups: the follow-up list is unreadable; nothing done"); return []

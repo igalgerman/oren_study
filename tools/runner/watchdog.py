@@ -1237,7 +1237,7 @@ def alarm_tick():
     except Exception as e: log(f"world map tick failed: {e!r}")
     try: import intake_cap; intake_cap.tick(now, R.RUNS, send=lambda subj, t: alarm("HYGIENE", subj, t))   # #4343 1D: hourly new-task counts, one HYGIENE alarm a day each, to the inspector
     except Exception as e: log(f"intake cap tick failed: {e!r}")
-    try: import hygiene_summary; hygiene_summary.tick(now, R.RUNS, alarm=lambda t: alarm("HYGIENE", "daily", t))   # #4343 1E: the one daily owner summary at 07:45; none by 09:00 = one HYGIENE alarm
+    try: import hygiene_summary, world_map; hygiene_summary.tick(now, R.RUNS, waste=lambda: world_map.summary_waste(now, R.RUNS), alarm=lambda t: alarm("HYGIENE", "daily", t))   # #4343 1E: the one daily owner summary at 07:45; none by 09:00 = one HYGIENE alarm
     except Exception as e: log(f"hygiene summary tick failed: {e!r}")
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now

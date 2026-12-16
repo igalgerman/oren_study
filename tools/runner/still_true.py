@@ -40,7 +40,7 @@ def ready_after(kind, info=None, passes=None, key=None, need=None):
 
 # builtin checks: red main = the latest read of the head is still a failure; deploy failed = the deploy status is not success and not only a superseded/pregen run was
 # cancelled; health = the metric is still red; alarm text = the alarm key is still raised.
-register("main-red", lambda i: i.get("kind") == "red")
+register("main-red", lambda i: i.get("kind") == "red" and i.get("failed", 1) > 0)
 register("deploy", lambda i: i.get("status") not in ("success", "superseded") and not i.get("superseded_only"))
 register("health", lambda i: i.get("c") == "r")
 register("alarm-text", lambda i: bool(i.get("active")))

@@ -85,7 +85,7 @@ def tick(now, io, state_file, min_s=MIN_S):
         except Exception: ok = False
         if ok:
             st["rerun_at"] = now; _save(state_file, st); io.log("main_red: re-ran the failed checks once before filing (#4343)"); return "rerun"   # still red at the next read: filed at once, top priority, as before
-    if not found and not ST.ready_after("main-red", {"kind": kind}, key="main-red"): return "waiting"   # #4343: the shared still-true check
+    if not found and not ST.ready_after("main-red", {"kind": kind, "failed": sum(1 for r in d.get("runs") or [] if r.get("conclusion") in RED_CONCLUSIONS)}, key="main-red"): return "waiting"   # #4343: the shared still-true check
     if not found and st.get("issue") and io.reopen and io.comment:       # #3227: the streak's issue was closed (its fix merged) but main is still red: the same issue again, never a second one
         n = st["issue"]
         if io.reopen(n) and io.comment(n, f"Main is still red (same streak), now at commit {sha}: {link}"):

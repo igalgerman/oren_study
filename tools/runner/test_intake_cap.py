@@ -221,6 +221,13 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
     F.main(["pr", "--title", "p", "--head", "x"])
 check("a PR never goes through the cap", not any("rolling" in " ".join(c) for c in posted))
 
+# a `would` line written by file.py while tick fetched is not lost (tick re-reads before it saves)
+import tempfile as _t2
+rd2 = Path(_t2.mkdtemp()); sp2 = rd2 / "intake_cap.json"
+def fetch_race(n): I._record_would("health", "list", n, sp2); return ([], [])
+I.tick(NOW, rd2, fetch=fetch_race, mode="log")
+check("tick keeps a would line written while it fetched", any(x[1] == "health" for x in I.load(sp2).get("would", [])), I.load(sp2))
+
 if fails:
     print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok")

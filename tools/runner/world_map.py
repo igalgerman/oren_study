@@ -41,7 +41,7 @@ def _scrub(t, n=160):
         import scrub; t = scrub.scrub(str(t or ""))
     except Exception: t = str(t or "")
     return t[:n]
-def _day(now): return time.strftime("%Y-%m-%d", time.localtime(now))
+def _day(now): return __import__("israel_time").day(now)   # Israel day (#951)
 def _read_json(p):
     try: return json.loads(Path(p).read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
@@ -164,11 +164,12 @@ def creator_of(i):
         import creator; return (creator.of_labels(i.get("labels")) or [creator.title_creator(i.get("title")) or "unknown"])[0]
     except Exception: return "unknown"
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # once at import (tools/projects.py)
 _REG = []
 def project_of(files, labels):
     """-> (project, sub): the project of the first file the issue names (projects.toml), else by the core/pack labels."""
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parent.parent)); import projects
+        import projects
         if not _REG: _REG.append(projects.load())
         for f in files:
             p, warn = projects.project_for_path(f, _REG[0], warn=lambda m: None)
@@ -197,6 +198,7 @@ def numbers(data, now, issues=None):
     ev = None if ev is None else [e for e in ev if isinstance(e, dict) and e.get("issue") is not None]
     merged_i = {e["issue"] for e in ev or [] if e.get("event") == "merged"}
     for _, p in merged_prs(cache): merged_i |= {c.get("number") for c in p.get("closingIssuesReferences") or [] if isinstance(c, dict)} | {_pr_issue(p)}
+    merged_i -= {0, None}                                   # a merged PR with no linked issue is not issue 0
     closed_w = [i for i in closed if w and _ep(i.get("closedAt")) >= now - w * 86400]
     wv = {k: None for k in TARGETS}
     h = {k: None for k in ("open", "first_review_pass", "tokens_after_first_fix", "started_closed", "waiting_on_blocker", "blocked_over_2h", "fix2", "machine_per_day")}
@@ -468,3 +470,12 @@ if __name__ == "__main__":
     elif a == ["line"]: print(hygiene_line_now(record=False))
     elif a == ["stale"]: print(stale_alarm() or "fresh")
     else: print(__doc__); sys.exit(2)
+
+
+def summary_waste(now=None, runs=None, data=None):
+    """The waste numbers of the daily owner summary: {"started": W1, "closed_no_change": W2, "third_round": W4}, a number that cannot be read is left out (the line then says so). Never raises."""
+    try:
+        now = time.time() if now is None else now
+        w = numbers(load_inputs(now, runs) if data is None else data, now)["waste"]
+        return {k: w[c]["value"] for k, c in (("started", "W1"), ("closed_no_change", "W2"), ("third_round", "W4")) if w.get(c, {}).get("value") is not None}
+    except Exception: return {}

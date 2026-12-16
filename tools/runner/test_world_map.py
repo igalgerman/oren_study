@@ -92,6 +92,14 @@ nums = W.numbers({**data, "cache": cache2}, NOW); wv = {k: v["value"] for k, v i
 check("W1 started then closed no merge", wv["W1"] == 1.0, wv)         # 7 of them in 7 days (12 merged: not counted)
 check("W2 machine issues closed with no change", wv["W2"] == 1.0, wv)
 check("W3 and W7 unreadable: None, not 0", wv["W3"] is None and wv["W7"] is None, wv)
+# fix round: a merged PR with no linked issue is not issue 0, so a diagnosis issue naming no task does not count as finished work (W8)
+cache3 = {**cache2, "open": cache2["open"] + [iss(51, "Diagnosis with no task named", "", ("creator:diagnosis",), age_d=1)], "prs": cache2["prs"] + [pr(300, "no link here", state="MERGED", files=("tools/runner/zz.py",), merged_ago_h=1)]}
+w3_ = W.numbers({**data, "cache": cache3}, NOW)["waste"]["W8"]["value"]
+check("W8: an unlinked merged PR is not issue 0", w3_ == wv["W8"], (w3_, wv["W8"]))
+n0 = len(sys.path); W.project_of(["tools/runner/x.py"], []); W.project_of(["tools/runner/x.py"], [])
+check("project_of does not grow sys.path", len(sys.path) == n0, (n0, len(sys.path)))
+sw = W.summary_waste(NOW, data={**data, "cache": cache2})
+check("summary_waste: the numbers of the daily summary, unreadable ones left out", sw.get("started") == 1.0 and sw.get("closed_no_change") == 1.0 and "third_round" in sw and W.summary_waste(NOW, data={}) == {}, sw)
 check("W4 third round or later", wv["W4"] == round(2 / 7, 1), wv)
 check("W5 first review failed on spec", wv["W5"] == 1.0, wv)
 check("W6 same head reviewed twice", wv["W6"] == round(1 / 7, 1), wv)

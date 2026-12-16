@@ -43,6 +43,17 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
         cmd = ["api", "-X", "POST", f"repos/{repo}/issues", *_fields(title=title, body=body), *[x for l in lab for x in ("-f", f"labels[]={l}")]]
     return {"repo": repo, "project": project, "labels": lab, "cmd": cmd}
 
+def _alarm_state(new=None):
+    """#4343: the alarm-text counts and passes, .runs/alarm_text.json (read with a default; a bad file = empty)."""
+    import runner as R
+    p = R.RUNS / "alarm_text.json"
+    if new is not None:
+        try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(new), encoding="utf-8")
+        except OSError: pass
+        return new
+    try: d = json.loads(p.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
 def current_branch():
     r = utf8run.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True)
     return r.stdout.strip()
@@ -170,6 +181,17 @@ def main(argv=None):
         if cap and cap["action"] == "list": print(cap["ref"]); print(f"over the intake cap ({cap['reason']}): the finding is a line on its rolling list, no issue filed", file=sys.stderr); return 0
         if cap and cap["action"] == "later":
             o.label = [*o.label, *cap["labels"]]; pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"label later: {cap['reason']}", file=sys.stderr)
+        try:                                              # #4343 1B row 8: a "Seen on day X" alarm text is one open issue per cause (a repeat = a comment); made ready only after the still-true check passed twice
+            import alarm_text
+            if alarm_text.is_alarm_title(o.title):
+                st = _alarm_state()
+                res = alarm_text.for_filing(o.title, open_issues(pl["repo"]), lambda n, t: gh(["api", "-X", "POST", f"repos/{pl['repo']}/issues/{n}/comments", "-f", f"body={t}"], capture_output=True, text=True).returncode == 0, st)
+                _alarm_state(st)
+                if res[0] == "comment": print(f"same alarm cause as open #{res[1]}: a comment, no new issue", file=sys.stderr); return 0
+                if res[0] == "file" and not res[1] and "ready-for-agent" in pl["labels"]:
+                    o.label = [l for l in o.label if l != "ready-for-agent"]; pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator)
+                    pl["labels"] = [l for l in pl["labels"] if l != "ready-for-agent"]; pl["cmd"] = [c for i, c in enumerate(pl["cmd"]) if c != "labels[]=ready-for-agent" and not (c == "-f" and pl["cmd"][i + 1:i + 2] == ["labels[]=ready-for-agent"])]; print("not ready yet: the still-true check has not passed twice", file=sys.stderr)
+        except Exception: pass
         o.body, bl = add_blocked_by(pl["repo"], o.title, o.body)
         if bl: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"overlaps open {', '.join(f'#{n}' for n in bl)}: Blocked by added", file=sys.stderr)
     if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0

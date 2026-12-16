@@ -109,8 +109,8 @@ os.environ.pop("HYGIENE_OWNER_SUMMARY")
 runs3 = tmp(); al = []
 fail_send = lambda t: 0
 check("failed send before 09:00: no alarm", S.tick(il(8, 59), runs3, entries=ents, board=board, send=fail_send, alarm=al.append) is None and not al)
-check("not sent by 09:00: one HYGIENE alarm", S.tick(il(9, 0), runs3, entries=ents, board=board, send=fail_send, alarm=al.append) is None and len(al) == 1 and al[0].startswith("HYGIENE"), al)
-S.tick(il(9, 10), runs3, entries=ents, board=board, send=fail_send, alarm=al.append)
+check("not sent by 09:00: one HYGIENE alarm", S.tick(il(9, 15), runs3, entries=ents, board=board, send=fail_send, alarm=al.append) is None and len(al) == 1 and al[0].startswith("HYGIENE"), al)
+S.tick(il(9, 31), runs3, entries=ents, board=board, send=fail_send, alarm=al.append)
 check("the alarm is raised once a day", len(al) == 1, al)
 check("a send that raises is no crash", S.tick(il(9, 20), tmp(), entries=ents, send=lambda t: 1 / 0, alarm=al.append) is None and len(al) == 2)
 runs4 = tmp(); al4 = []
@@ -171,9 +171,38 @@ check("undo_for unknown number or day", S.undo_for(99, "2026-12-16", runs, d / L
 g5 = Gh(labels=()); ok, _ = S.undo(e1, g5, path=d / L.NAME)
 check("undo of a numbered line works end to end", ok and 10 in L.immune(d / L.NAME) and ["issue", "reopen", "10"] in [c[0] for c in g5.calls], g5.calls)
 
+# a failed send is not retried on every tick: it waits 15 minutes
+runs5 = tmp(); tries = []
+S.tick(il(8, 0), runs5, entries=ents, board=board, send=lambda t: tries.append(t) or 0)
+S.tick(il(8, 5), runs5, entries=ents, board=board, send=lambda t: tries.append(t) or 0)
+check("a failed send waits 15 minutes before the next try", len(tries) == 1, tries)
+S.tick(il(8, 20), runs5, entries=ents, board=board, send=lambda t: tries.append(t) or 0)
+check("and then tries again", len(tries) == 2, tries)
+
+# ---- undo on the entries the real producers write (parked, fold_followups, crash, alarm text, diagnosis)
+import parked as PK
+class G2:
+    def __init__(s): s.calls = []
+    def __call__(s, argv, input=None):
+        s.calls.append(argv); return (0, '{"labels":[]}') if argv[:2] == ["issue", "view"] else (0, "")
+prod = [
+    {"id": "p1", "kind": "close", "issue": 5, "source": "parked", "undo": {"reopen": 5, "old_body": "OLD", "members": [1, 2]}},
+    {"id": "p2", "kind": "rewrite", "issue": 6, "source": "parked", "undo": {"old_body": "OLD6"}},
+    {"id": "p3", "kind": "fold", "issue": 7, "source": "fold_followups", "undo": {"reopen": 7, "rolling": 9, "created": False, "rolling_old_body": "R"}},
+    {"id": "p4", "kind": "fold", "issue": 8, "source": "crash_issue", "undo": {"comment_on": 8}},
+    {"id": "p5", "kind": "fold", "issue": 11, "source": "alarm_text", "undo": {"comment_on": 11}},
+    {"id": "p6", "kind": "hold", "issue": 0, "source": "alarm_text", "undo": {"key": "k"}},
+    {"id": "p7", "kind": "fold", "issue": 12, "source": "diagnosis_rule", "undo": {"comment": "x"}},
+]
+for e in prod:
+    g = G2(); ok, msg = S.undo(e, g, path=Path(tempfile.mkdtemp()) / L.NAME)
+    check(f"undo works on the {e['source']} {e['kind']} entry", ok, (msg, g.calls))
+g = G2(); S.undo(prod[2], g, path=Path(tempfile.mkdtemp()) / L.NAME)
+check("fold_followups undo reopens the old issue and restores the rolling body", ["issue", "reopen", "7"] in g.calls and any(c[:3] == ["issue", "edit", "9"] for c in g.calls), g.calls)
+
 # ---- the watchdog wiring: one separate line, never raises ----
 wd = (HERE / "watchdog.py").read_text(encoding="utf-8")
-check("watchdog calls the tick on its own line", len(re.findall(r"^\s+try: import hygiene_summary; hygiene_summary\.tick\(", wd, re.M)) == 1)
+check("watchdog calls the tick on its own line", len(re.findall(r"^\s+try: import hygiene_summary(?:, world_map)?; hygiene_summary\.tick\(", wd, re.M)) == 1)
 check("the real send is only in real_send", len(re.findall(r"owner_push", (HERE / "hygiene_summary.py").read_text(encoding="utf-8"))) <= 4)
 
 if fails:

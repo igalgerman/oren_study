@@ -24,7 +24,7 @@ def file_alarm(title, body, active, open_issues, file, comment, state, now=None)
     counts = state.setdefault("counts", {})
     if same:
         n = min(i["number"] for i in same); counts[key] = counts.get(key, 1) + 1
-        if comment(n, f"Seen again ({counts[key]} times) on {time.strftime('%Y-%m-%d', time.localtime(now))}: {title[:140]}"):
+        if comment(n, f"Seen again ({counts[key]} times) on {__import__('israel_time').day(now)}: {title[:140]}"):
             import hygiene_log; hygiene_log.log_action("fold", n, "alarm_text", f"repeat of the same alarm cause: a comment, no second issue (count {counts[key]})", {"comment_on": n})
         return "comment", n
     if not ST.ready_after("alarm-text", {"active": active, "id": key}, passes=state.setdefault("passes", {}), key=key):
@@ -33,3 +33,31 @@ def file_alarm(title, body, active, open_issues, file, comment, state, now=None)
     n = file(title, body)
     if n: counts[key] = 1
     return "filed", n
+
+# ---- the real filer path (tools/file.py): an issue whose title starts "Seen on day" is one of these ----
+TITLE_RE = re.compile(r"(?i)^\s*seen on day\b")
+ACTIVE_S = 6 * 3600
+
+def is_alarm_title(title): return bool(TITLE_RE.match(title or "")) and HF.on("alarm-text")
+
+def alarm_active(title, now=None, sent=None):
+    """The still-true check's fact: True when the watchdog's alert log (.runs/alerts.json, key "RULE|subject") has an alert of a rule named in the title raised in the last 6 h; False when none; None when the log cannot be read."""
+    now = time.time() if now is None else now
+    try:
+        if sent is None:
+            import alerts; sent = alerts.load().get("sent") or {}
+        t = (title or "").lower()
+        return any(str(k).split("|")[0].lower() in t and now - float((v or {}).get("last", 0)) < ACTIVE_S for k, v in sent.items() if str(k).split("|")[0])
+    except Exception: return None
+
+def for_filing(title, open_issues, comment, state, active=None, now=None):
+    """The ONE call of tools/file.py for a "Seen on day" title. -> ("comment", n) a repeat of an open cause (comment posted, nothing filed) | ("file", ready: bool):
+    file it, with `ready-for-agent` only when ready (the still-true check passed twice). state = dict the caller persists (counts, passes)."""
+    now = time.time() if now is None else now
+    if active is None: active = alarm_active(title, now)
+    key = cause_key(title)
+    same = [i for i in open_issues or [] if cause_key(i.get("title")) == key]
+    if same:
+        out = file_alarm(title, "", bool(active), open_issues, lambda *a: None, comment, state, now)
+        return out
+    return "file", bool(ST.ready_after("alarm-text", {"active": active, "id": key}, passes=state.setdefault("passes", {}), key=key))

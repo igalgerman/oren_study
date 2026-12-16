@@ -209,9 +209,8 @@ check([1 for a, kw in w3.calls if a[:2] == ("issue", "edit") and "ready-for-agen
 check(CN.due({"started": T0 - 7 * 3600}, T0, 0) is None, "row 12: not after 6 h")
 check(CN.due({"started": T0 - 7 * 3600}, T0, T0 - 600) is None, "row 12: a tools change inside the day does not start another")
 check(CN.due({"started": T0 - 25 * 3600}, T0, 0) == "every 24 h", "row 12: once a day")
-check(not CN.approver_needed(["canary", "express"]) and CN.approver_needed(["pack"]), "row 12: no approver run for the canary PR")
 with flag("canary", "off"):
-    check(CN.due({"started": T0 - 7 * 3600}, T0, 0) == "every 6 h" and CN.approver_needed(["canary"]), "row 12: flag off = today's cadence and approver")
+    check(CN.due({"started": T0 - 7 * 3600}, T0, 0) == "every 6 h", "row 12: flag off = today's cadence")
 
 # ---------------------------------------------------------------- rows 1, 3, 4, 5 (merged on 15 Dec): one check each
 F = S.parse_findings("FINDING: 3 @tools/runner/a.py:2 first\nFINDING: 4 @tools/runner/gone.py:1 stale")
@@ -273,6 +272,52 @@ ST.unregister("deploy"); gh_calls.clear()
 done_ = DW.apply([("fail", "body")], [], _gh)
 check([c for c in gh_calls if c[:2] == ("issue", "create")], "deploy filer with no check files as today")
 ST.register("deploy", lambda i: i.get("status") not in ("success", "superseded") and not i.get("superseded_only"))
+
+# ---------------------------------------------------------------- the wiring into the real code paths (fix round)
+# row 2 in run_cap.on_cap: the diagnosis is a comment on the parent, no new issue; the planner runs on the parent; one per task
+import run_cap as RC, starts as STS
+cm, filed2, planned = [], [], []
+adapters = dict(set_labels=lambda n, add=(), remove=(): True, file_issue=lambda t, b: filed2.append(t) or 999,
+                start_planner=lambda diag, n, prompt: planned.append((diag, n)) or True, comment=lambda k, t: cm.append((k, t)) or True)
+rd = Path(tempfile.mkdtemp()); STS._write(77, {"count": 6}, rd)
+check(RC.on_cap(77, "run cap", runs=rd, now=T0, **adapters) == "replanned" and not filed2 and planned == [(77, 77)] and any(k == 77 and "only diagnosis" in t for k, t in cm), f"row 2 wired: comment on the parent, no issue, planner on the parent: {filed2} {planned} {cm}")
+check(STS._read(77, rd).get("diag_done") is True, "row 2 wired: the task is marked done (one per task)")
+with flag("diagnosis", "off"):
+    STS._write(78, {"count": 6}, rd); filed2.clear(); planned.clear()
+    RC.on_cap(78, "run cap", runs=rd, now=T0, **adapters)
+    check(filed2 and planned == [(999, 78)], "row 2 flag off: today's diagnosis issue")
+
+# row 8 in the real filer tools/file.py: a repeat is a comment; a first one is filed NOT ready until the check passed twice
+import subprocess
+tools = Path(__file__).resolve().parent.parent
+AT_STATE = {}
+cmts = []
+r1 = AT.for_filing("Seen on day 3: loop slow", [{"number": 40, "title": "Seen on day 1: loop slow"}], lambda n, t: cmts.append(n) or True, AT_STATE, active=True, now=T0)
+check(r1 == ("comment", 40) and cmts == [40], f"row 8: a repeat of an open cause is a comment: {r1}")
+r2 = AT.for_filing("Seen on day 3: other thing", [], lambda n, t: True, AT_STATE, active=True, now=T0)
+r3 = AT.for_filing("Seen on day 4: other thing", [], lambda n, t: True, AT_STATE, active=True, now=T0)
+check(r2 == ("file", False) and r3 == ("file", True), f"row 8: ready only after the check passed twice: {r2} {r3}")
+check(AT.for_filing("Seen on day 5: gone", [], lambda n, t: True, {}, active=False, now=T0) == ("file", False), "row 8: an alarm no longer raised is not made ready")
+check(AT.alarm_active("Seen on day 2: WATCHDOG slow", T0, {"WATCHDOG|x": {"last": T0 - 60}}) is True and AT.alarm_active("Seen on day 2: other", T0, {"WATCHDOG|x": {"last": T0 - 60}}) is False and AT.alarm_active("t", T0, "bad") is None, "row 8: the live fact comes from the alert log")
+import file as FILE
+check(FILE.__dict__.get("_alarm_state") and "alarm_text.for_filing" in (tools / "file.py").read_text(encoding="utf-8"), "row 8: tools/file.py calls alarm_text.for_filing")
+calls8 = []
+class _P:
+    returncode, stdout, stderr = 0, json.dumps({"html_url": "u", "number": 5}), ""
+def fake_gh8(args, **kw):
+    calls8.append(list(args))
+    return _P() if args[:3] != ["api", "-X", "POST"] or "issues" in args[3] and args[3].endswith("/issues") else _P()
+FILE.gh = fake_gh8; FILE.duplicates = lambda repo, title, run=None: []; FILE.add_blocked_by = lambda repo, t, b, run=None: (b, [])
+FILE.open_issues = lambda repo, run=None: []
+import io, contextlib
+with contextlib.redirect_stderr(io.StringIO()) as _e: rc8 = FILE.main(["issue", "--title", "Seen on day 9: brand new cause", "--body", "b", "--label", "ready-for-agent", "--creator", "health"])
+create = [c for c in calls8 if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
+check(rc8 == 0 and create and "labels[]=ready-for-agent" not in create[0], f"row 8 via file.py: filed without ready-for-agent on the first pass: {create}")
+
+with flag("bug-reports", "off"): check(CI.real_file("t", "b", []) is None, "row 9: the test guard does not depend on the bug-reports flag")
+
+# the state-format of the new alarm_text file is a plain dict
+check(isinstance(FILE._alarm_state(), dict), "alarm state reads as a dict")
 
 print("FAIL: " + "; ".join(fails) if fails else "ok test_creator_fixes")
 sys.exit(1 if fails else 0)

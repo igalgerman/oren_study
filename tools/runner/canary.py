@@ -53,10 +53,6 @@ def due(st, now, changed_at, gap_min=None):
 
 DAY_S = 86400
 
-def approver_needed(labels):
-    """#4343 row 12, pure: the canary's one-line PR gets the normal review but NO separate approver run (flag `canary`). The runner calls it where it asks for an approver (wiring: Build 2)."""
-    return not ("canary" in set(labels or ()) and HF.on("canary"))
-
 def steps_done(issue, pr, verdict):
     """issue: gh issue JSON, pr: {state} or None, verdict: the PR's last VERDICT line -> set of steps done."""
     labels = {l["name"] if isinstance(l, dict) else l for l in issue.get("labels", [])}

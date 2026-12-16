@@ -91,7 +91,7 @@ def rolling_line(gh, repo, id, n, text):
     f = [i for i in (gh(f"search/issues?q={q}") or {}).get("items") or [] if i.get("title") == ROLL_TITLE]
     num = f[0]["number"] if f else (gh(f"repos/{repo}/issues", "POST", {"title": ROLL_TITLE, "labels[]": ["later", "creator:health"],
             "body": "Rolling list of health readings that were answered and came back (#4343): one line each, no reopen. Not a task."}) or {}).get("number", 0)
-    if num: gh(f"repos/{repo}/issues/{num}/comments", "POST", {"body": f"- {time.strftime('%Y-%m-%d')} {id}: red again after #{n} was answered ({str(text)[:120]})"})
+    if num: gh(f"repos/{repo}/issues/{num}/comments", "POST", {"body": f"- {IT.day()} {id}: red again after #{n} was answered ({str(text)[:120]})"})
     return num
 
 def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "P1", "pack"), now=None, rule=None):

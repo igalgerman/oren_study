@@ -136,10 +136,24 @@ def default_board(now):
     except Exception: pass
     return b
 
+def cache_titles():
+    """{issue number: title} of the open and recently closed issues in the watchdog's GitHub cache (empty when it is stale or missing)."""
+    try:
+        import ghcache, runner as R
+        c = ghcache._usable(time.time()); sec = ghcache._section(c, R.REPO) if c else None
+        return {i["number"]: i["title"] for i in [*(sec or {}).get("open", []), *(sec or {}).get("closed", [])] if isinstance(i, dict) and i.get("title")}
+    except Exception: return {}
+
+def fill_titles(entries, titles=None):
+    """Names a task by what it is: an entry the producer logged without a title gets the title of its issue from the cache (a copy; the log is not changed)."""
+    t = cache_titles() if titles is None else titles
+    return [e if e.get("title") or not t.get(e.get("issue")) else {**e, "title": t[e["issue"]]} for e in entries]
+
 def send_summary(now, runs, entries=None, board=None, waste=None, question=None, alarms=(), send=None, names=None, path=None):
     """Builds, sends (injected send or the real one), saves the numbering of the day. -> (sent, lines). Raises only RealChannelInTest."""
     day, _ = il_parts(now)
     if entries is None: entries = L.read(now - 86400, path or Path(runs) / L.NAME)
+    entries = fill_titles(entries)
     lines = build(entries, board() if callable(board) else board, waste() if callable(waste) else waste, now, question, alarms, names)
     nums = number(entries)
     if nums:                                                      # the grouped summary points at this file
@@ -152,6 +166,8 @@ def send_summary(now, runs, entries=None, board=None, waste=None, question=None,
         _save(runs, st)
     return ok, lines
 
+RETRY_S = 15 * 60   # a failed send is tried again after this long, not on every tick
+
 def tick(now, runs, entries=None, board=None, waste=None, question=None, alarms=(), send=None, alarm=None, names=None, path=None):
     """Once per Israel day at/after 07:45 (state .runs/hygiene_summary.json). Not sent by 09:00 (or sent after 09:00): ONE HYGIENE alarm
     (alarm(text), injected; the watchdog passes its alarm). Never raises (except RealChannelInTest). Skipped under OREN_TEST unless send is injected.
@@ -161,7 +177,8 @@ def tick(now, runs, entries=None, board=None, waste=None, question=None, alarms=
         import hygiene_flags
         if not hygiene_flags.on("owner-summary"): return None
         day, hm = il_parts(now); st = _state(runs)
-        if st.get("day") == day or hm < SEND_AT: return None
+        if st.get("day") == day or hm < SEND_AT or now - float(st.get("tried", 0) or 0) < RETRY_S: return None
+        st["tried"] = now; _save(runs, st)                                  # a failed send waits RETRY_S before the next try (no gh calls on every tick)
         if board is None and send is None: board = lambda: default_board(now)
         try: ok, lines = send_summary(now, runs, entries, board, waste, question, alarms, send, names, path)
         except RealChannelInTest: raise
@@ -212,17 +229,25 @@ def undo(entry, gh=None, path=None, now=None):
         if kind == "close":
             if gh(["issue", "reopen", str(n)])[0] != 0: return False, f"reopen #{n} failed"
             if isinstance(u.get("labels"), list) and not _restore_labels(gh, n, u["labels"], exact=False): return False, f"#{n} reopened, labels not restored"
+            if isinstance(u.get("old_body"), str) and gh(["issue", "edit", str(n), "--body-file", "-"], input=u["old_body"])[0] != 0: return False, f"#{n} reopened, old body not restored"   # parked batch close
         elif kind == "fold":
-            mem = [int(m) for m in u.get("members") or []]
-            if not mem: return False, "no closed members saved"
-            for m in mem:
+            mem = [int(m) for m in (u.get("members") or [])] + ([int(u["reopen"])] if u.get("reopen") else [])   # fold_followups / parked: the closed issues
+            for m in dict.fromkeys(mem):
                 if gh(["issue", "reopen", str(m)])[0] != 0: return False, f"reopen #{m} failed"
+            if u.get("rolling"):                                                       # fold_followups: the rolling list it filled or made
+                if u.get("created"): ok = gh(["issue", "close", str(u["rolling"])])[0] == 0
+                elif isinstance(u.get("rolling_old_body"), str): ok = gh(["issue", "edit", str(u["rolling"]), "--body-file", "-"], input=u["rolling_old_body"])[0] == 0
+                else: ok = True
+                if not ok: return False, f"restoring the rolling list #{u['rolling']} failed"
+            # no closed issue (crash, alarm text, health, diagnosis, polish notes: a comment or a count only): nothing to restore
         elif kind == "rewrite":
-            if not isinstance(u.get("body"), str): return False, "no old body saved"
-            if gh(["issue", "edit", str(n), "--body-file", "-"], input=u["body"])[0] != 0: return False, f"restoring the body of #{n} failed"
+            body = u.get("body") if isinstance(u.get("body"), str) else u.get("old_body")
+            if not isinstance(body, str): return False, "no old body saved"
+            if gh(["issue", "edit", str(n), "--body-file", "-"], input=body)[0] != 0: return False, f"restoring the body of #{n} failed"
         elif kind == "label":
             if not isinstance(u.get("labels"), list): return False, "no old labels saved"
             if not _restore_labels(gh, n, u["labels"], exact=True): return False, f"restoring the labels of #{n} failed"
+        elif kind == "hold" and entry.get("source") == "alarm_text": pass              # an alarm not filed yet: nothing was changed
         else: return False, f"{kind}: no script undo, by hand"
         L.mark({"undone": entry.get("id"), "issue": n}, now, path); L.mark({"immune": n}, now, path)
         return True, f"undone {kind} of #{n}; immune"
