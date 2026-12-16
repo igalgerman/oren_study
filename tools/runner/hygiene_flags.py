@@ -11,6 +11,12 @@ FLAGS = {   # name -> default state
     "still-true": "on",           # 1B shared check
     "diagnosis": "on", "health": "on", "main-red": "on", "alarm-text": "on", "bug-reports": "on",
     "batch": "on", "polish": "on", "canary": "on",   # 1B: one flag per creator fix, "off" = today's behaviour
+    "skeptic": "off",             # 2A (#4344): the skeptic call at intake: off | on (lands dark; the orchestrator switches it on, step 1 of design section 10)
+    "marking": "on",              # 2B: the owner's own / careful / hands-off / ordinary marking; "off" = every flag counts as on an owner's task: nothing is applied
+    "start-gate": "log",          # 2C: the clock holds + the pick check: off | log | on (log: nothing is held or closed, the would-be is logged)
+    "flag-holds": "off",          # 2C: the 30 minute hold of a flagged ordinary task; goes on with the groomer (Build 3), never before
+    "done-lines": "off",          # 2D: the two definition-of-done prompt lines (Build 4): off | on | split (odd issue numbers only)
+    "severity-levels": "off",     # 2D: the review severity hook lines S1-S5 (Build 4): off | shadow | on
 }
 
 def _runs():

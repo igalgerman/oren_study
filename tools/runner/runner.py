@@ -2654,6 +2654,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mp-tdd skill (the project skill, .claude/skills/mp-tdd; test first). {SKILL_NOTE_CLOUD + TOKEN_NOTE}{'' if tools else REPO_MOVE_NOTE} Before you write the PR body, load the mp-pr skill (.claude/skills/mp-pr) and write the body in its shape (Summary, Evidence, Merge danger).\n"
             f"{ACCEPT}\n" + HOT_NOTE + owner_gate(n) + ("" if tools else SPEC) + REPORT)
     base += stack_note(n)                        # #3047: blocked only behind a PR that waits for the owner: build on its head
+    base += __import__("hygiene_hooks").prompt_lines(n, labels)      # #4344: step 0 (three questions), the skeptic's hint line, the done line (off)
     if bug:
         base += "This is a BUG: load the mp-diagnosing-bugs skill (.claude/skills/mp-diagnosing-bugs) (also docs/agents/skills/diagnosing-bugs.md), then tdd: reproduce it with a failing test, then fix it; say the root cause in the PR body.\n"
     if retry:                                    # #137: an earlier cloud session died without a RESULT comment
@@ -4444,6 +4445,7 @@ def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
         return base + (f"This is a read-only review issue: change NO files, make no commits, open no PR. Post your report as ONE issue comment "
                        f"(`gh issue comment {n} --repo {REPO} --body-file <file>`; write the file under oren2/tests/.tmp/). "
                        "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
+    base += __import__("hygiene_hooks").prompt_lines(n, labels)      # #4344: step 0 (three questions), the skeptic's hint line, the done line (off)
     if bug:
         base += ("This is a BUG: load the mattpocock-skills:diagnosing-bugs skill (also docs/agents/skills/diagnosing-bugs.md), then tdd: reproduce it with a failing test (add it to the relevant suite in oren2/tests/), then fix it so the test passes; "
                  "say the root cause in the PR body.\n")
@@ -4465,7 +4467,7 @@ TEST_LEVELS = ("Test level (#618): just before the VERDICT line, one line `TEST:
                "T3 live two-device (sync/save, parent <-> kid commands, time limits, the parent panel; NOT a mission or screen that only sets its own sentence or calls say/hush, #1482). The highest that applies; "
                "a missing TEST line counts as T2.")
 
-def review_colours(round1=""):
+def review_colours(round1="", n=None):
     colours = ("Verdict colours (the last line, exactly one; it starts with VERDICT: PASS, PASS-NOTES, PURPLE or FIX and never with a colour name, and nothing but the verdict word and its text follows): `VERDICT: PASS` (GREEN, nothing to say; write the word PASS, never the colour name GREEN); "
                "`VERDICT: PASS-NOTES <note>; <note>` (BLUE: nothing wrong for the kid or the parent, only polish such as naming, small cleanup, extra test idea, comment wording; one line, notes split by `;`); "
                "`VERDICT: PURPLE <question in one line> merge-safe` or `... hold` (PURPLE only for the owner-only kinds of CLAUDE.md 'Owner load' (#901): money or paid limits, "
@@ -4476,13 +4478,14 @@ def review_colours(round1=""):
                "a failing or missing test for the change, security, data loss, a broken build. "
                "A flaky check seen in the PR (a note like 'flaky 2 of 3') is `VERDICT: FIX` (#1475), unless it is fixed in the PR, or an issue for it exists AND the check then passed 3 of 3 runs. "
                "Justify each RED point in one line. Everything else is a BLUE note, never FIX.\n" + severity.RUBRIC_TEXT + "\n" + TEST_LEVELS)
+    colours += __import__("hygiene_hooks").review_lines(n)      # #4344: the SCOPE rule, the done line and the severity lines (the last two off)
     if round1:
         colours += ("\nThis is a re-review: check ONLY whether these round-1 RED points are fixed, raise NO new nits and no new points "
                     "(a new RED only if the fix itself broke something):\n---\n" + round1[-3000:] + "\n---")
     return colours
 
 def review_prompt(n, pr, round1="", plan=None):
-    colours = review_colours(round1)
+    colours = review_colours(round1, n)
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}. You may not edit files. Read CLAUDE.md, the issue "
             f"(`gh issue view {n} --repo {REPO}`), the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files) and the screenshots in "
             f"C:/work/Oren_study/shots/{n}/ (look at them; none expected when no oren2/ file changed). Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct "
@@ -4499,7 +4502,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            + SKILL_NOTE_CLOUD + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
+            + SKILL_NOTE_CLOUD + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n)
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", ""))
 
 def owner_phone_push(text):
@@ -4524,7 +4527,7 @@ def api_review_prompt(n, pr, round1="", plan=None):
             "#1577: before the verdict print one line `READ: diff=ok issue=ok gate=ok` ONLY if you really read the full diff, the issue with its comments and the owner gate; "
             "write `no` or `unknown` for any of them you could not read (a command was denied or failed). Never guess a verdict without reading them. "
             "#1744: run the helpers exactly as written (`" + py + " tools/runner/view.py ...`, `" + py + " tools/runner/owner_q.py gate ...`): no cd, no loop, no `&&` chain, one command per call. "
-            + SKILL_NOTE_CLOUD + owner_gate(n, py) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
+            + SKILL_NOTE_CLOUD + owner_gate(n, py) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n)
             + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else "") + (plan or {}).get("delta", ""))   # #2879
 
 def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, plan=None):
@@ -5973,6 +5976,7 @@ def process_locked(issue, where="local"):
         (d / "worker1.out").write_text(redact(out), encoding="utf-8")
         w_msg = requeue_on_limit(n, lane, res, requeue_limit_hit())
         if w_msg: return w_msg
+        if (hr := __import__("hygiene_hooks").worker_result(issue, res, lane)): return hr      # #4344: RESULT: NOT-NEEDED (evidence checked by script) / NEEDS-UPDATE
         if not res.startswith("RESULT: DONE"):
             raise Blocked(res or "worker gave no RESULT line")
         relay_report(n, res)                             # #784: a cloud worker without hc: the runner sends its Hebrew report to the inspector
@@ -6628,10 +6632,12 @@ def run_pass():
     if pw: gv["why"] = pw; log_line(f"{now()} {pw}")
     if diskwatch.stop_lanes_now(RUNS): log_line(f"{now()} " + diskwatch.stop_text(diskwatch.free_gb_now(), CFG))   # #1863
     held = held_refuse()
+    import hygiene_hooks as HH; HH.begin_pass(issues, gv)      # #4344: the start gate (clock holds, pick check); never raises, an error = starts as today
     REFUSED.clear()
     def _refuse(n):      # #2747: remember WHY an issue was refused (the pass saves a reason code)
         if guard_refused(n): REFUSED[n] = "start-guard"      # #3109: the guard refused it a moment ago: the pass picks other work
         elif held(n) or pr_waits(n): REFUSED[n] = "pr-wait"
+        elif HH.refuse(n): REFUSED[n] = "start-gate"          # #4344: a clock hold or a script close; any error or slow check = False
         elif refuse_logged(n): REFUSED[n] = "stale-session"
         return n in REFUSED
     pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', _refuse)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)

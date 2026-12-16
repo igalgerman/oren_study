@@ -14,7 +14,7 @@ import creator   # #4315: creator:<name> tag on every issue
 import hygiene_flags as HF   # #4343 part 1B: flags `batch` (row 10) and `polish` (row 11); "off" = today's behaviour
 import hygiene_log
 
-WEEK_S = 7 * 86400   # #4343 row 11: one polish list per lane per week
+WEEK_S = int(R.CFG.get("polish_list_days", 7)) * 86400   # #4343 row 11 / #4344: one polish list per lane per week (config polish_list_days)
 NON_CODE = re.compile(r"(?i)\b(ci (has )?(not|n't) (run|ran|started)|ci (is )?(still )?(pending|running)|no change(s)? (needed|required)|nothing to (do|change)|looks good|lgtm|n/?a|already (fixed|done)|not a (code )?(task|change)|tests? (still )?(pass|green))\b")
 PARKED_ALERT_MIN = 1440
 PARK_H, POLISH_MAX, POLISH_H, EVERY_S = 2, 8, 24, 3600   # #1478: a polish list is ready at 8 notes (was 5)

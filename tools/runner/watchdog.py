@@ -1226,6 +1226,16 @@ def nightly_ci_tick(now=None):
         nightly_ci_watch.tick(_nightly, get, say, now)
     except Exception as e: log(f"nightly ci tick failed: {e!r}")
 
+def skeptic_tick():
+    """#4344 2A/2C: the skeptic (ONE call for the new issues of a tick, an owner order its own call; lands off) and the start gate's one HYGIENE alarm. Its own step, so the
+    60 s call never delays the alarms. Both alarms go to the inspector (HYGIENE), never the owner; a dead model or a dead step delays no task (start_gate.py ends every hold by the clock)."""
+    now = time.time()
+    try:
+        import skeptic, hygiene_hooks
+        skeptic.tick(now, R.RUNS, comment=lambda n, t: R.gh("issue", "comment", str(n), "--body", t), send=lambda subj, t: alarm("HYGIENE", subj, t), log=log)
+        hygiene_hooks.gate_tick(now, R.RUNS, send=lambda t: alarm("HYGIENE", "start-gate", t))
+    except Exception as e: log(f"skeptic tick failed: {e!r}")
+
 def alarm_tick():
     """Every 10 min: idle alarms to the orchestrator (+ watchdog.log); the same alarm at most once an hour (finish: #376)."""
     now = time.time()
@@ -1398,7 +1408,7 @@ _step_err = {}     # (step name, error text) -> last time logged (#445)
 # #1268: while .runs/frozen exists these steps start no model run (review, conflict fix, intake, desk keep-alive, canary, observers, resume)
 # and send no stopped / idle / underuse alarm (the freeze stopped the work on purpose). `runner.py --unfreeze` removes the flag = the switch back.
 FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary_tick", "review_gap_tick", "resume_tick", "observer_tick",
-                         "ai_observer_tick", "nightly_tick", "alarm_tick", "usage_alarm_tick", "gov_agent_tick", "owner_run_tick", "ramp_check_tick", "findwork_tick", "week_fill_tick", "stuck_tick", "net_due_tick", "orch_idle_tick", "mergegap_tick"))
+                         "ai_observer_tick", "nightly_tick", "alarm_tick", "usage_alarm_tick", "gov_agent_tick", "owner_run_tick", "ramp_check_tick", "findwork_tick", "week_fill_tick", "stuck_tick", "net_due_tick", "orch_idle_tick", "mergegap_tick", "skeptic_tick"))
 
 # #1871: the watchdog hung 4 times with no log line (beat stale 6-10 min). Every step now runs in a worker thread with a HARD time limit:
 # over the limit it is abandoned (ONE log line), the loop goes on and the beat keeps moving. watchdog.step ("<name> <epoch>") names the step that is
@@ -3059,7 +3069,7 @@ def _tail_steps():
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
                          ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
-                         ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick)))
+                         ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick)))
 
 def _split_tail():
     steps = _tail_steps(); return [steps[i::TAIL_N] for i in range(TAIL_N)]

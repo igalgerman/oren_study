@@ -99,7 +99,8 @@ main_idle_min = 40               # #2328: main has no finished tests run this ma
 pool_wait_p90_min = 5            # #2468: job wait p90 (minutes) over this ...
 pool_wait_for_min = 30           # ... for this many minutes -> ONE alarm (Slack dot + orchestrator, no owner tag; pool_wait.py)
 # progress_quiet_hours = "23-7"   # #891: local hours with no no-progress alarm (default: none)
-canary_minutes = 360             # #538: at most one canary run (canary.py) per this many minutes (#1218: 60 -> 360)
+canary_minutes = 1440            # #538: at most one canary run (canary.py) per this many minutes (#1218: 60 -> 360; #4344, task-hygiene row 12: once a day, 360 -> 1440)
+polish_list_days = 7            # #4344, task-hygiene row 11: at most one polish list per lane per this many days (parked.py; was 5 hours, about 36 lists a week)
 usage_cuts_3 = true             # #1218 break-glass: false = the old canary 60 min, desk ping 12 h and governor steps on any trigger
 status_minutes = 10             # #306: cloud desks (desks.py): pinned links + live status every N min; keep-alive of the two cloud sessions; 0 = off
 desk_probe_hours = 24           # #306: a PING to each cloud desk this often (#1218: 12 -> 24); no answer -> a new session
