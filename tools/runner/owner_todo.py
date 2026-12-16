@@ -130,6 +130,7 @@ def run_check(check, repo, ctx):
         if name == "app-all":
             rc, d = ctx.gh("installation/repositories?per_page=1")
             return None if rc or not isinstance(d, dict) or "repository_selection" not in d else d["repository_selection"] == "all"
+        if name in ("branch-rule", "repo-exists") and arg: repo = repo.split("/")[0] + "/" + arg   # #3977: `name:<repo name>` = the NEW repo of the move (same owner; the console check pattern has no '/'), not the project's repo
         if name == "branch-rule":
             rc, d = ctx.gh(f"repos/{repo}/branches/main/protection")
             if rc or not isinstance(d, dict): return False if d is None and rc else None

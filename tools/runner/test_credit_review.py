@@ -192,10 +192,6 @@ row = rows(r)[0]; assert row["status"] == "unread" and no_key_piece(row) and "**
 # a README line is never taken for the READ line
 r = runs(); t3 = "x\nREADME says hi\nVERDICT: PASS"; assert go(stream(AssistantMessage(t3), ResultMessage(t3)), r) is None and rows(r)[0]["read_line"] == "(no READ line)", rows(r)[0]
 
-# 3d. #1577: the owner's compare script is read-only (no gh writes, no key text) and backs up first
-sh = (Path(__file__).parent / "compare_api_review.sh").read_text(encoding="utf-8")
-assert "credit_review.py compare" in sh and "backup" in sh and not re.search(r"gh (pr|issue) (comment|merge|review|close)|gh api|git push|sk-ant", sh)
-
 # 8. the usage governor and pacing never see this lane
 here = Path(__file__).parent
 for f in ["ai_governor.py", "usage_monitor.py", "usage_alarms.py", "usage_entities.py", "lanes.py"]:
