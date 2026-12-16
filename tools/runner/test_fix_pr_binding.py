@@ -32,13 +32,23 @@ r.head_oid = lambda pr: "fff9999"   # a new head = a new fix lock
 PRS.pop()
 assert r.cloud_job(7, "fix", "FIX x", start=st, prs_of=lambda n: PRS, pr_view=pv, pr_for=lambda k: (84, "lane/7")) == "started u"
 
-# 3: in the run, the branch is read from the PR, not from the issue number: a second PR appears mid-run, the branch stays
+# 3: in the run, every fix / resolve round (review FIX, red CI, conflict) takes the branch from the run's PR number, never from the issue number
 PRS.append({"number": 82, "headRefName": "lane/7-waiting", "body": "Refs #7"})
 r.gh = lambda *a, **k: (0, "lane/7-waiting\n") if a[:1] == ("api",) and "pulls/82" in a[1] else (1, "")
-r.branch_of = lambda n: "lane/7"            # the old lookup by issue number would now answer the wrong PR
-assert r.pr_branch(82, fallback="lane/7-waiting") == "lane/7-waiting"
-r.gh = lambda *a, **k: (1, "refused")        # an unreadable PR keeps the branch the run already had
-assert r.pr_branch(82, fallback="lane/7-waiting") == "lane/7-waiting"
+r.branch_of = lambda n: "lane/7"            # a second PR appeared mid-run: the issue-number lookup now answers the wrong branch
+assert r.run_branch(7, 82) == "lane/7-waiting"          # the resolve / ci-fix / integrate.sh rounds use run_branch(n, pr)
+assert r.run_branch(7, None) == "lane/7"                # no PR: as today
+r.gh = lambda *a, **k: (1, "refused")        # an unreadable PR: blocked, never the issue-number branch
+try: r.run_branch(7, 82); assert False, "must block"
+except r.Blocked: pass
+# the run loop code of every round names run_branch, and none looks the branch up by issue number any more
+import re as _re
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py")).read()
+start = src.index("def process_locked(")
+loop = src[start:src.index("\ndef ", start + 20)]
+assert loop.count("run_branch(n, pr)") >= 5, loop.count("run_branch(n, pr)")
+for line in loop.splitlines():
+    if "resolve_prompt(" in line or "tools/integrate.sh" in line or "_pbr = " in line: assert "branch_of(n)" not in line and "run_branch(n, pr)" in line, line
 
 # 4: DONE without a commit on that PR's head = blocked, the message names PR and head branch
 m = r.fix_no_push_msg(82, "lane/7-waiting", "abc1234def"); assert "#82" in m and "lane/7-waiting" in m and "abc1234" in m, m
