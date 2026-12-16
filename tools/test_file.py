@@ -176,3 +176,16 @@ post = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
 assert sorted(a for a in post if a.startswith(("labels[]=area:", "labels[]=sub:"))) == ["labels[]=area:credit", "labels[]=sub:s3"], post
 M.sub_list = real_subs
 print("ok: sub-projects")
+
+# #4354: no-PR alarm issues get no ready label; a near-same title within 10 minutes is refused
+import datetime as _dt
+assert F.drop_ready("Repeated runner failure: x", ["P1", "ready-for-agent"]) == ["P1"]
+assert F.drop_ready("Failure with no ticket: the run of #5", ["ready-for-agent"]) == []
+assert F.drop_ready("Add a thing", ["P1", "ready-for-agent"]) == ["P1", "ready-for-agent"]
+_now = _dt.datetime(2026, 12, 16, 9, 0, tzinfo=_dt.timezone.utc).timestamp()
+def _at(mins): return (_dt.datetime(2026, 12, 16, 9, 0, tzinfo=_dt.timezone.utc) - _dt.timedelta(minutes=mins)).isoformat().replace("+00:00", "Z")
+_it = [{"number": 1, "title": "Repeated runner failure: blocked on #12", "created_at": _at(5)}]
+assert F.near_same("repeated runner failure: blocked on #13!", _it, _now), "near-same title within 10 min is refused"
+assert not F.near_same("repeated runner failure: blocked on #13", [{**_it[0], "created_at": _at(11)}], _now), "older than 10 min is allowed"
+assert not F.near_same("a different title", _it, _now)
+print("ok: #4354 filer")

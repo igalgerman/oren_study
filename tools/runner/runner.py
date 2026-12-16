@@ -2631,7 +2631,17 @@ def relay_report(n, res, comments=None, send=None):
 SPEC = ("A 'Batch:' issue (title starts with Batch:) or an issue labelled 'spec': follow docs/agents/skills/implement-spec.md "
         "(one branch, sub-agents in parallel for independent parts, integrate, test once, one PR).\n")
 
-def remote_worker_prompt(n, lane, bug=False, retry=False, labels=()):
+# #4354 (token cut 2): a tools task loads only what it names; hot files are read by function
+HOT_NOTE = ("Hot files (tools/runner/runner.py, watchdog.py) are huge: find the function with Grep, then Read only that range (offset/limit); never read them whole (#4354).\n")
+TOOLS_READ = ("Read CLAUDE.md and FLOW.md only for the parts your task names (the worker rules in FLOW.md, 'Working rules', 'One backlog'); "
+              "the reviewer still checks every rule, so a rule you skipped is caught there (#4354). ")
+
+def is_tools_task(title, body):
+    """Pure (#4354): the issue names tools/ files and no game file (oren2/): it needs no game rules, no repo-move skill, no spec flow."""
+    t = f"{title or ''}\n{body or ''}"
+    return "tools/" in t and "oren2/" not in t and not str(title or "").startswith("Batch:")
+
+def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False):
     """Task for a cloud worker (#133): no herdr, no local paths. It reports through an issue comment (the runner polls GitHub).
     #1860: an owner order in lane A (owner-order + review) is read-only: no branch, no PR, one findings comment, then RESULT."""
     if lane == "review" and OWNER_ORDER in labels:
@@ -2639,9 +2649,9 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=()):
                 f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). " + owner_order.lane_a_prompt(n, REPO, cloud=True))
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
-            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
-            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mp-tdd skill (the project skill, .claude/skills/mp-tdd; test first). {SKILL_NOTE_CLOUD + TOKEN_NOTE}{REPO_MOVE_NOTE} Before you write the PR body, load the mp-pr skill (.claude/skills/mp-pr) and write the body in its shape (Summary, Evidence, Merge danger).\n"
-            f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
+            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. " + (TOOLS_READ if tools else "Read CLAUDE.md and FLOW.md, then the issue ") + "Then the issue " * bool(tools) +
+            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mp-tdd skill (the project skill, .claude/skills/mp-tdd; test first). {SKILL_NOTE_CLOUD + TOKEN_NOTE}{'' if tools else REPO_MOVE_NOTE} Before you write the PR body, load the mp-pr skill (.claude/skills/mp-pr) and write the body in its shape (Summary, Evidence, Merge danger).\n"
+            f"{ACCEPT}\n" + HOT_NOTE + owner_gate(n) + ("" if tools else SPEC) + REPORT)
     base += stack_note(n)                        # #3047: blocked only behind a PR that waits for the owner: build on its head
     if bug:
         base += "This is a BUG: load the mp-diagnosing-bugs skill (.claude/skills/mp-diagnosing-bugs) (also docs/agents/skills/diagnosing-bugs.md), then tdd: reproduce it with a failing test, then fix it; say the root cause in the PR body.\n"
@@ -2866,6 +2876,13 @@ def note_skills(task, bodies, session):
         import skill_usage; skill_usage.note_comments(task, bodies, session)
     except Exception as e: log_line(f"skill usage note: {e!r}")
 
+def _tools_issue(n):
+    """#4354: is issue n a tools task (is_tools_task)? Any error -> False (the full prompt)."""
+    try:
+        d = json.loads(gh("issue", "view", str(n), "--json", "title,body")[1] or "{}")
+        return is_tools_task(d.get("title"), d.get("body"))
+    except Exception: return False
+
 def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None, labels=()):
     """Start the cloud worker and wait for its comment. Returns the marker line (`RESULT: ...` / `QUESTION: ...`) like agent() does.
     on_start(start result) keeps the session id (#134: FIX points are sent back to this session).
@@ -2873,7 +2890,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
     #137: a refused start raises Refused; a session silent for timeout_s (died without RESULT) -> comment() + ONE new session, then STUCK."""
     urls = []
     for attempt in (1, 2):
-        task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft()), labels=labels)
+        task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft()), labels=labels, tools=_tools_issue(n))
         s = start(n, prefix + task, cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
             if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))   # #1425: the issue's own start limit, never a cloud refusal (no pause for other issues)

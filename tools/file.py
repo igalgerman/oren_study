@@ -51,6 +51,29 @@ def label_args(repo, number, labels):
 
 class DuplicateCheckError(Exception): pass
 
+# #4354: alarm issues that need no PR (the orchestrator checks and closes them) are filed without the ready label
+NO_PR_TITLES = ("Failure with no ticket", "Repeated runner failure:", "Health regression:")
+NEAR_S = 600   # #4354: a near-same title filed within 10 minutes is refused
+
+def drop_ready(title, labels):
+    """Pure: labels for `title`; a no-PR alarm issue never carries ready-for-agent."""
+    return [l for l in labels if l != "ready-for-agent"] if str(title).startswith(NO_PR_TITLES) else list(labels)
+
+def _norm(t):
+    import re
+    return re.sub(r"[^a-z0-9\u0590-\u05ff]+", " ", re.sub(r"#?\d+", "", str(t).lower())).strip()
+
+def near_same(title, items, now=None):
+    """Pure (#4354): issues (dicts with title, created_at ISO) created in the last NEAR_S s whose title equals ours once case, digits and punctuation are ignored."""
+    import datetime
+    now = now if now is not None else datetime.datetime.now(datetime.timezone.utc).timestamp()
+    out = []
+    for i in items:
+        try: ts = datetime.datetime.fromisoformat(str(i["created_at"]).replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError): continue
+        if 0 <= now - ts <= NEAR_S and _norm(i.get("title")) == _norm(title): out.append(i)
+    return out
+
 def duplicates(repo, title, run=None):
     """Open or closed issues in `repo` whose title equals ours (case-insensitive), last 200 by REST (#1448). An unreadable check raises DuplicateCheckError (#981)."""
     items = []
@@ -60,9 +83,10 @@ def duplicates(repo, title, run=None):
         try: got = json.loads(r.stdout or "")
         except (ValueError, TypeError): raise DuplicateCheckError("gh api issues gave empty or unreadable output")
         if not isinstance(got, list): raise DuplicateCheckError("gh api issues gave unexpected output")
-        items += [{"number": i["number"], "title": i["title"], "state": str(i.get("state", "")).upper()} for i in got if "pull_request" not in i]
+        items += [{"number": i["number"], "title": i["title"], "state": str(i.get("state", "")).upper(), "created_at": i.get("created_at", "")} for i in got if "pull_request" not in i]
         if len(got) < 100: break
-    return [i for i in items if i["title"].strip().lower() == title.strip().lower()]
+    exact = [i for i in items if i["title"].strip().lower() == title.strip().lower()]
+    return exact or near_same(title, items)      # #4354: a near-same title within 10 min counts as a duplicate
 
 def open_issues(repo, run=None):
     """Open issues (number, title, body) of `repo` by REST, for the intake overlap check (#2052). Unreadable -> []."""
@@ -118,6 +142,7 @@ def main(argv=None):
         import owner_round
         try: o.body = (o.body + "\n\n" + owner_round.marker(o.round, o.min)).strip()
         except ValueError as e: print(e, file=sys.stderr); return 2
+    if o.kind == "issue": o.label = drop_ready(o.title, o.label)
     proj, warn = resolve(o.project, o.path)
     if warn: print(warn, file=sys.stderr)
     if o.area: o.label = [*o.label, mission.AREA + o.area]
