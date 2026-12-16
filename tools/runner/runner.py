@@ -519,6 +519,8 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         start(i)
     for i in held:
         if not factory_over(n): start(i)
+    for i in held:                       # #4458 (owner 16 Dec): a lane still free and no game issue could take it: the cap does not leave it idle
+        if i not in chosen and slots > 0: start(i)
     FACTORY_HELD[:] = [i["number"] for i in held if i not in chosen] if slots > 0 else []      # #3873: ready issues only the factory cap still holds (pass_choice names them)
     return chosen
 

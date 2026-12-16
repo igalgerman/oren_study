@@ -105,6 +105,10 @@ def push_tick(cards, st, now, post, alarm, close=None, route=None, private=False
     """cards = open owner questions [{key, window, en, text, at}]. State st persists {sent, cards}. post(text)->bool, alarm(key, msg), close(key), route(card, rev, pid)."""
     sent, known = st.setdefault("sent", {}), st.setdefault("cards", {})
     opened = {c["key"] for c in cards}
+    if not DA.CARDS_TO_DOT:      # #4467 no card goes to the Dot (no new push, no retry of a failed one, no fresh registration): only close what was pushed before, once
+        for k in known.values():
+            if k.get("pid") and close: close(k.pop("pid"))
+        return st
     for c in cards:
         key = c["key"]
         if str(key).startswith("7e57") or str(c.get("window", "")).startswith("test-"): continue      # a test card never reaches Roy

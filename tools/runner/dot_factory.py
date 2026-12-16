@@ -7,7 +7,7 @@ the dot answers `ROY ACK <id>` (the #1903 ack rule) and `ROY RESULT <id> <its ow
 (`sync_line`, console 'now' card, `slack_io.py dot-tasks`). A sync with no ack, or a bridge that cannot post one, raises ONE alarm per hour at most."""
 import hashlib, re
 from pathlib import Path
-import slack_bridge as B, tiers as TI
+import slack_bridge as B, tiers as TI, dot_approve as DA
 
 KINDS, REQUESTERS, IDLE_S = ("research", "check"), ("inspector", "orchestrator"), 30 * 60
 RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}):? (\S.*)", re.S)
@@ -146,6 +146,7 @@ class FactoryTasks:
             if is_info(key): continue      # #1982 a sync has its own hourly-capped alarm (no repost: the next sync comes in 30 min)
             if isinstance(a.get("reposted"), bool): a["reposted"] = int(a["reposted"])      # state saved by the old #1903 code
             if a["state"] != "sent": continue
+            if a.get("kind") == "CONFIRM" and not DA.CARDS_TO_DOT: a["state"] = "closed"; continue      # #4467 a card is no longer mirrored to the Dot: no repost, no alarm
             i = a["reposted"]; wait = ACK_S if i == 0 else W.BACKOFF_S[min(i, len(W.BACKOFF_S) - 1)] if i < W.MAX_REPOSTS else W.BACKOFF_S[-1]
             if self.clock() - a["at"] <= wait: continue
             if i >= W.MAX_REPOSTS: a["state"] = "no-ack"; al["ids"].append(f"{a['kind']} {key}"); self.br.save(); continue
