@@ -1243,6 +1243,7 @@ class Snapshot3397(unittest.TestCase):
         empty = [k for k in (x["key"] for x in first) if by[k]["value"] is None and (by[k].get("last") or {}).get("value") is None]
         self.assertEqual(empty, [], f"tiles empty while a value existed: {empty}")
         for x in b["tiles"]:
+            if x["key"] == "health": self.assertEqual(x["value"], 1); continue   # #3956: a game site check that stopped is now a fault (one failing row), not unknown
             v = x["value"] if x["value"] is not None else x["last"]["value"]
             self.assertEqual(v, {y["key"]: y for y in first}[x["key"]]["value"], x["key"] + ": the last value is the one that was good")
         B.write(d, out, later + 60); b2 = json.loads(out.read_text(encoding="utf-8"))     # a second old write keeps the SAME last value (it is carried, not lost)
@@ -1435,8 +1436,9 @@ class Snapshot3397(unittest.TestCase):
         (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "read": True, "told": {}}), encoding="utf-8")
         self.assertEqual(gs()["state"], "ok")
         (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "read": False, "told": {}}), encoding="utf-8")   # fetch failed: a fresh check, no problem, no evidence
-        g = gs(); self.assertEqual(g["state"], "unknown"); self.assertIn("לא נקרא", g["text"])
-        h = {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]; self.assertTrue(h["unknown"])   # never a green tile on it
+        g = gs(); self.assertEqual(g["state"], "failing"); self.assertIn("לא נקרא", g["text"])   # #3956: a page that cannot be read is a fault with a reason, since when and who handles it
+        self.assertIn("השומר", g["text"]); self.assertEqual(g["since"], NOW - 60)
+        h = {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]; self.assertFalse(h["value"] == "תקין")   # never a green tile on it
         (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "told": {}}), encoding="utf-8")   # an older file without `read`: as before
         self.assertEqual(gs()["state"], "ok")
 
@@ -1464,9 +1466,10 @@ class Snapshot3397(unittest.TestCase):
         (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "at": NOW - B.LOOP_STALE_S - 1, "run": "t"}), encoding="utf-8")
         (d / "usage.json").unlink()
         b = B.build(d, NOW); by = {r["key"]: r for r in b["health"]}
-        for k in ("this_pc", "game_site", "main_tests", "usage"): self.assertEqual(by[k]["state"], "unknown", k)
+        for k in ("this_pc", "main_tests", "usage"): self.assertEqual(by[k]["state"], "unknown", k)
+        self.assertEqual(by["game_site"]["state"], "failing"); self.assertIn("השומר", by["game_site"]["text"])   # #3956: a stale site check is a fault, not "no data"
         h = {x["key"]: x for x in b["tiles"]}["health"]
-        self.assertTrue(h["unknown"]); self.assertIsNone(h["value"]); self.assertTrue(h["why"].startswith("לא ידוע"))   # unknown rows and nothing failing: the tile is unknown, not green
+        self.assertNotEqual(h["value"], "תקין")   # #3956: the stale site check is failing now, the tile is never green
         c = json.loads((d / "gh_cache.json").read_text(encoding="utf-8")); c.pop("deploys"); c.pop("deploy_runs"); (d / "gh_cache.json").write_text(json.dumps(c), encoding="utf-8")
         self.assertEqual({r["key"]: r for r in B.build(d, NOW)["health"]}["deploy"]["state"], "unknown")
 
@@ -1597,7 +1600,11 @@ class Snapshot3397(unittest.TestCase):
         (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "read": True, "told": {}, "ok": {"sha": SHA[:7]}}), encoding="utf-8")
         self.assertEqual(gs()["state"], "ok"); self.assertIn(SHA[:7], gs()["text"])
         (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "read": True, "told": {}, "ok": {"sha": "9999999"}}), encoding="utf-8")   # the check compared an older commit
-        self.assertEqual(gs()["state"], "unknown"); self.assertIn(SHA[:7], gs()["text"])
+        self.assertEqual(gs()["state"], "ok"); self.assertIn(SHA[:7], gs()["text"]); self.assertIn("9999999", gs()["text"])   # #3956: a deploy younger than the limit waits its turn: not "no data", not "verified"
+        self.assertNotIn("תואם", gs()["text"]); self.assertIn("עוד לא נבדק", gs()["text"])
+        put_deploy(d, B.LIVE_WAIT_S + 60)   # still behind after the limit: a fault with reason, since when (the deploy) and who handles it
+        g = gs(); self.assertEqual(g["state"], "failing"); self.assertEqual(g["since"], NOW - B.LIVE_WAIT_S - 60); self.assertIn("השומר", g["text"]); self.assertIn(SHA[:7], g["text"])
+        put_deploy(d, 300)
         (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "read": True, "told": {"build:" + SHA[:7]: NOW - 100}}), encoding="utf-8")
         self.assertEqual(gs()["state"], "failing")
 
