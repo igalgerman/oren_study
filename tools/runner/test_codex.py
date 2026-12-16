@@ -488,6 +488,32 @@ check("python" in json.loads(cj.read_text()) and not list(TMP.glob("cp.json.bak-
 # the settings backup cannot be made: the undo does not copy a file that does not exist
 rcw, out = denied_run(CP.shutil, "copy2", lambda src, dst: ".bak-" in str(dst))
 check(rcw == 1 and (w2 / "python" / "keep.txt").read_text() == "old" and "Everything put back" in out, f"a failing settings backup is put back cleanly: {out}")
+# verify_all itself, with a fake powershell (#4440): PSModulePath removed from the child env; a failing signature command is an error, not "bad files"
+class _R:
+    def __init__(s, rc, out, err): s.returncode, s.stdout, s.stderr = rc, out, err
+def _run_verify(rc, out, err):
+    seen = {}
+    def fake(cmd, **k): seen.update(k); return _R(rc, out, err)
+    _sr = CP.subprocess.run; _pm = os.environ.get("PSModulePath"); os.environ["PSModulePath"] = "C:\\pwsh7"; CP.subprocess.run = fake
+    try: ok = CP.verify_all(Path("C:/x"))
+    finally:
+        CP.subprocess.run = _sr
+        if _pm is None: os.environ.pop("PSModulePath", None)
+        else: os.environ["PSModulePath"] = _pm
+    return ok, seen
+_ok, _seen = _run_verify(0, "FILE|python.exe|Valid|" + _P + "\n", "")
+check(_ok and "env" in _seen and not any(k.upper() == "PSMODULEPATH" for k in _seen["env"]), "the powershell child runs without PSModulePath")
+_ok, _ = _run_verify(0, "FILE|a.dll||\n", "Get-AuthenticodeSignature : not recognized")
+check(not _ok and "could not run" in CP.verify_all.error and "not recognized" in CP.verify_all.error and CP.verify_all.bad == [], "empty status = the command failed, not bad files")
+_ok, _ = _run_verify(1, "", "boom")
+check(not _ok and "boom" in CP.verify_all.error and CP.verify_all.bad == [], "a failing powershell is an error")
+def _failv(d): return False
+_failv.bad = []; _failv.error = "the signature check could not run (exit 1): boom"
+_old = CP.verify_all; CP.verify_all = _failv; _buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(_buf): _rc = CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=_failv)
+finally: CP.verify_all = _old
+check(_rc == 1 and "boom" in _buf.getvalue() and "FAILED" not in _buf.getvalue(), "main refuses with the error, names no file as bad")
 check(subprocess.run([sys.executable, str(ROOT / "tools" / "owner_scripts" / "4149_codex_python.py"), "--bogus"], capture_output=True).returncode == 2, "an unknown flag exits 2")
 
 shutil.rmtree(TMP, ignore_errors=True)

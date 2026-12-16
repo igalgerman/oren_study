@@ -37,14 +37,16 @@ def judge(rows):
 def verify_all(folder):
     """True when EVERY .exe/.dll/.pyd in the folder has a Valid Windows signature, and python*.exe/python*.dll/.pyd are the Python Software Foundation's.
     It only reads the files: nothing of the download (or of the Codex-writable folder) is ever run as the owner. The failing files are left in verify_all.bad."""
-    verify_all.bad = []
+    verify_all.bad = []; verify_all.error = ""
     lit = str(folder).replace("'", "''")      # a ' in the path, escaped for the PowerShell '...' literal
     ps = (f"$r='{lit}'; Get-ChildItem -LiteralPath $r -Recurse -File | Where-Object {{ $_.Extension -in '.exe','.dll','.pyd' }} | ForEach-Object "
           f"{{ $s=Get-AuthenticodeSignature -LiteralPath $_.FullName; $c=''; if($s.SignerCertificate){{ $c=$s.SignerCertificate.Subject }}; "
           f"'FILE|' + $_.FullName.Substring($r.Length).TrimStart([char]92) + '|' + $s.Status + '|' + $c }}")
-    p = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, encoding="utf-8")
-    if p.returncode != 0: verify_all.bad = [f"PowerShell failed (exit {p.returncode}): {(p.stderr or '').strip()[:200]}"]; return False
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}      # started from PowerShell 7, Windows PowerShell 5.1 cannot load Microsoft.PowerShell.Security with the inherited PSModulePath
+    p = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, encoding="utf-8", env=env)
     rows = [tuple((l.split("|", 3) + ["", ""])[1:4]) for l in p.stdout.splitlines() if l.startswith("FILE|")]
+    if p.returncode != 0 or (rows and any(not r[1] for r in rows)):      # the signature command itself failed (an empty status): not "the files are bad"
+        verify_all.error = f"the signature check could not run (exit {p.returncode}): {(p.stderr or '').strip()[:300] or 'empty signature status'}"; return False
     if not rows: verify_all.bad = ["no .exe/.dll/.pyd files found"]; return False
     verify_all.bad = judge(rows)
     return not verify_all.bad
@@ -74,6 +76,8 @@ def main(check=False, cfg_path=None, fetch=None, verify=verify_all):
         src = tmp / "py"
         if not (src / "python.exe").is_file() or not verify(src):
             bad = getattr(verify_all, "bad", None) if verify is verify_all else None
+            err = getattr(verify_all, "error", "") if verify is verify_all else ""
+            if err: print(f"Could not verify the download: {err}. Nothing changed."); return 1
             print(f"Not every file of the download has a valid signature ({SIGNER} for python*): not used. Nothing changed."
                   + ("".join("\n  FAILED " + b for b in bad) if bad else "")); return 1
         for pth in src.glob("python*._pth"): pth.unlink()      # the embeddable default is isolated mode (no script folder, no PYTHONPATH): repo tests break
