@@ -138,6 +138,12 @@ function fakeD1() {
     ok('#4443 the later list survives a reload (kept on the server, not in this browser)', await keys() === 'gated,sz1' && D1.db.prepare("SELECT COUNT(*) n FROM con_later WHERE key='wyc'").get().n === 1);
     await p.locator('#laterlist [data-back]').click(); await p.waitForSelector('.q[data-k=wyc]');
     ok('#4443 one tap on "החזר" brings it back and counts again', (await keys()).split(',').includes('wyc') && (await p.title()) === before && (await p.locator('#laterlist').count()) === 0 && D1.db.prepare("SELECT COUNT(*) n FROM con_later").get().n === 0, await keys());
+    // #4443 a to-do step moved to later stays out of the list and the count after a reload (todoQ must carry the later flag)
+    await fetch(BASE + '/api/console/todo', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ key: 'ltd1', project: 'game', repo: 'test-owner/test-repo', issue: 895, kind: 'step', title_he: 'צעד לאחר כך', steps_he: ['א'], check: '' }) });
+    await p.evaluate(() => load()); await p.waitForSelector('.q[data-k=ltd1]'); const tb = await p.title();
+    await expand('ltd1'); await p.locator('.q[data-k=ltd1] [data-snooze]').click(); await p.waitForSelector('#laterlist [data-k=ltd1]'); await p.reload(); await p.waitForSelector('#laterlist [data-k=ltd1]');
+    ok('#4443 a to-do step moved to later stays out of the waiting list and count after a reload, is in the later list, and stays open', !(await keys()).split(',').includes('ltd1') && (await p.title()) !== tb && D1.db.prepare("SELECT status s FROM todos WHERE key='ltd1'").get().s === 'open', await keys());
+    D1.db.exec("DELETE FROM todos WHERE key='ltd1'"); D1.db.exec('DELETE FROM con_later'); await listMode();
     D1.db.exec("DELETE FROM questions WHERE key IN ('wyc','sz1')"); D1.db.exec("DELETE FROM question_why WHERE key IN ('wyc','sz1')"); await p.evaluate(() => { localStorage.removeItem('conSnooze'); return load(); }); }
   // #3737 a card with its Hebrew fields: the order, the buttons, one tap answers with 'נשלח' and the time, no key prompt
   { const CARD = { title: 'תשלום על שירות הקול', asked: 'לשלם עשרים דולר על שירות הקול החדש?', reco: 'כן, לשלם', yes: 'השירות נפתח היום', no: 'הקול נשאר כמו היום' };

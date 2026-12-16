@@ -180,7 +180,7 @@ async function load(){
  if(r.s!==200){if(fresh()){authed=true;$('#out').hidden=false;loadErr='שגיאה';draw();}return;}
  let nr=r.j.questions||[];
  const td=await api('todos?state=all').catch(()=>null),tErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so */
- if(!tErr)nr=nr.concat((td.j.todos||[]).map(todoQ));
+ if(!tErr)nr=nr.concat((td.j.todos||[]).map(t=>({...todoQ(t),...(t.later_until?{later_until:t.later_until}:{})})));
  nr=nr.map(q=>q.later_until?{...q,later:q.later_until}:q);      /* #4443 the server's 'אחר כך' */
  const n=await api('notices').catch(()=>null),nw=await api('now').catch(()=>null),ak=await api('asks').catch(()=>null),cm=await api('cmds').catch(()=>null),w=await api('state?project=weekly').catch(()=>null);
  if(!fresh())return;      /* a newer load already set the screen: this older answer is dropped */
@@ -200,12 +200,12 @@ async function load(){
 const LATER_OPEN=8.64e15,dkey=q=>(q.repo||'')+'|'+q.key;
 /* #4443 'אחר כך' is kept on the server (con_later), so every device agrees: the card leaves the waiting list and the count, shows in the 'אחר כך' list below, 'החזר' brings it back at once, a due time brings it back by itself. Nothing is answered or closed. */
 async function later(q,back){
- const r=await api('later',{method:'POST',body:JSON.stringify(back?{repo:q.repo,key:q.key,back:true}:{repo:q.repo,key:q.key,...(q.due>Date.now()?{until:q.due}:{})})}).catch(()=>null);
- if(!r||r.s!==200){msg2('לא נשמר, נסה שוב');return;}
- rows=rows.map(x=>dkey(x)===dkey(q)?{...x,later:back?0:(q.due>Date.now()?q.due:LATER_OPEN)}:x);
+ const r=await api('later',{method:'POST',body:JSON.stringify(back?{repo:q.repo,key:q.key,back:true}:{repo:q.repo,key:q.key})}).catch(()=>null);
+ if(!r||r.s!==200){flash('לא נשמר, נסה שוב');return;}
+ rows=rows.map(x=>dkey(x)===dkey(q)?{...x,later:back?0:LATER_OPEN}:x);
  if(!back&&mode==='one'&&route()!=='card'){const l=openList(sorted(rows,Date.now())),x=l[pos];if(x)oneKey=dkey(x);else{oneKey='';pos=l.length;}}      /* one by one: the next card comes */
  draw();}
-const msg2=t=>{const e=document.createElement('p');e.className='err';e.textContent=t;const a=$('#app');if(a)a.prepend(e);setTimeout(()=>e.remove(),4000);};
+const flash=t=>{const e=document.createElement('p');e.className='err';e.textContent=t;const a=$('#app');if(a)a.prepend(e);setTimeout(()=>e.remove(),4000);};
 function laterList(app,v){
  const l=(projFilter?v.later.filter(q=>qProj(q)===projFilter):v.later);if(!l.length)return;
  const sec=document.createElement('section');sec.id='laterlist';
