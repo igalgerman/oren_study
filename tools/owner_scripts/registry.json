@@ -521,6 +521,15 @@
    "reason": "settings",
    "added": "2026-12-14T23:01:10Z",
    "note": "wording of the CLAUDE.md 'Owner scripts' line: names the PC-setting class (the PR it makes needs his Merge)"
+  },
+  {
+   "id": "4483",
+   "file": "4483_groomer_rule.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-16T21:10:00Z",
+   "note": "writes the groomer rule (epic #4342) into CLAUDE.md by a PR with auto-merge; --check, --diff, --undo"
   }
  ]
 }
