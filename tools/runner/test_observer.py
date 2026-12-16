@@ -117,7 +117,8 @@ def test_no_make_ready_with_open_blocker():     # #2225
 
 def test_single_start_refuses_open_blocker():   # #2225
     logs, labels, ran = [], [], []
-    o = (R.issue_by_number, R.blocker_open, R.log_line, R.set_labels, R.process, R.DRY, R.ensure_labels)
+    names = ("issue_by_number", "blocker_open", "log_line", "set_labels", "process", "DRY", "ensure_labels")
+    o = {n: getattr(R, n) for n in names}
     try:
         R.ensure_labels = lambda: None
         R.issue_by_number = lambda n: {"number": n, "labels": ["ready-for-agent"], "title": "t", "body": "Blocked by: #1827"}
@@ -126,7 +127,8 @@ def test_single_start_refuses_open_blocker():   # #2225
         assert R.run_issue(2156) == 0 and ran == [] and labels == [] and any("#2156 waits for #1827" in l for l in logs)
         R.blocker_open = lambda m: False
         R.run_issue(2156); assert len(ran) == 1                                 # blocker closed: starts
-    finally: R.issue_by_number, R.blocker_open, R.log_line, R.set_labels, R.process, R.DRY, R.ensure_labels = o
+    finally:
+        for n, v in o.items(): setattr(R, n, v)
 
 def test_every_start_path_refuses_open_blocker():   # #2839
     """The poller, the watchdog orphan pickup and red_stale hand issues to process() without select(): process() itself must not start a fresh issue whose blocker is open."""
