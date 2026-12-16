@@ -184,9 +184,13 @@ const isScene=id=>!/:/.test(String(id));
 /* #2215 ROOT CAUSE: the story moved only from stepCheck, which needs the in-memory step (cur); leaving the screen inside the 600 ms the closing line waits, or a reload, or
    finishing the mission another way lost cur, so the step was done but the story stayed: the next step played the same scene's opening again. Now the day's path records
    the scene each step plays (d.sp, the story index when it started); a done step whose scene is still the current one moves the story, once (a second device that already moved it makes the index larger). */
-const spKey=(i,id)=>i+':'+id;
+const spKey=(i,id)=>i+':'+id;/* #4410 known limits (rare, accepted): the key is the step's place in the open list plus its id, so when pathFirst/pickOther reorder open steps that repeat an id (math) the key can name another copy; and two devices playing two different steps at once can lose one move (the story index only grows by one per scene). Neither loops or repeats an opening. */
 const spMoved=(d,i,id)=>{const k=d&&d.sp&&d.sp[spKey(i,id)];return k!=null&&SM()&&SM().idx(SM().pos())!==k;};
-FR.catchUp=()=>{const d=daily(),M=SM();if(!d||!M||!d.sp)return 0;let n=0;d.t.forEach((id,i)=>{if(d.done[i]===1&&isScene(id)&&d.sp[spKey(i,id)]===M.idx(M.pos())&&!(cur&&cur.i===i&&cur.id===id&&cur.d===d.d&&!cur.done)){M.advance();n++;}});return n;};
+/* #4410 the step the friend is playing right now and has not finished (its own stepCheck moves the story, not catchUp) */
+const isLive=(d,i,id)=>!!(cur&&cur.i===i&&cur.id===id&&cur.d===d.d&&!cur.done);
+/* a finished scene step whose recorded scene is still the story's current one: its move was missed */
+const missedMove=(d,i,id,M)=>d.done[i]===1&&isScene(id)&&d.sp[spKey(i,id)]===M.idx(M.pos())&&!isLive(d,i,id);
+FR.catchUp=()=>{const d=daily(),M=SM();if(!d||!M||!d.sp)return 0;let n=0;d.t.forEach((id,i)=>{if(missedMove(d,i,id,M)){M.advance();n++;}});return n;};
 FR.stepStart=(i,go)=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;return false;}cur={i,d:d.d,id:d.t[i]};
   FR.catchUp();/* #2215 a step finished earlier whose story move was missed moves it now, before this step picks its scene */const sm=SM();if(sm&&isScene(cur.id)){(d.sp=d.sp||{})[spKey(cur.i,cur.id)]=sm.idx(sm.pos());O.persist();}
   const fits=SM()&&SM().fit&&isScene(cur.id)?SM().fit(cur.id):false;   /* #1326 the scene that plays is of the kind of this step; #1444 no match (art, music, the chapter's last scene): the scene's own line stays (#386/#387), but no English words on it */

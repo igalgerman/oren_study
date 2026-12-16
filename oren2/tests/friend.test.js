@@ -658,7 +658,10 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     d = fresh(['math', 'read-first']); F.stepStart(0); const close = M.scene().close; fin(d, 0); await w(900); out.normal = M.idx(M.pos()); out.close = close;
     // E: a step finished twice (replayed) never moves it twice
     fin(d, 0); await w(900); F.stepCheck(); out.twice = M.idx(M.pos());
+    // G (#4410) the guard in stepCheck on its own: this device plays the step, the other device moves the story, then this device finishes: no second move
+    d = fresh(['math', 'read-first']); F.stepStart(0); O.save.mix = { c: 1, s: 2 }; fin(d, 0); F.stepCheck(); await w(900); out.guard = M.idx(M.pos());
     O.save.mix = { c: 1, s: 1 }; return out; });
+  ok('#4410 other device moved the story, then this device finishes its step: the story moves once, not twice', s2215.guard === 2, JSON.stringify(s2215));
   ok('#2215 finish and leave fast: the story moved one scene', s2215.leave === 2, JSON.stringify(s2215));
   ok('#2215 ...and the next step plays another scene, not the same opening again', !!s2215.nextScene && s2215.nextScene !== s2215.first, s2215.nextScene);
   ok('#2215 the friend forgot the step (went home) and it was finished anyway: the story still moved one scene', s2215.lost === 2, JSON.stringify(s2215));

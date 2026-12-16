@@ -845,6 +845,12 @@ assert "dot-results" not in CUT.TOPICS and CUT.refusal(CApi(), "dot-results", NE
 assert not any(KID in l or CUT.LIVE_LINE in l or CUT.TEST_LINE in l for l in lg), "no message text or name in the log"
 st = {}; go(CApi(), st); b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_channel = lambda t: CUT.post_channel(st, t)
 assert b.cutover_channel("owner-ask") == NEW and b.cutover_channel("news") == "", "bridge posts a switched topic to its new channel"
+# #4410 a dot post that waited for a token goes to the NEW channel when the topic was switched meanwhile (_drain asks cutover_channel at send time)
+b, out, ck = mki(); b.state["rt"] = {"tokens": 0.0, "t": ck(), "queue": [], "last": {}}
+assert b._realtime("dot", "queued before the switch") == "queued" and out.posted == [], "no token: the dot post waits"
+st = {}; go(CApi(), st, "factory-to-dot"); assert CUT.post_channel(st, "dot") == NEW
+b.cutover_channel = lambda t: CUT.post_channel(st, t); ck.t += B.RT_RATE_S * 2; b._drain()
+assert out.posted == [(NEW, "queued before the switch")], "the drained dot post went to NEW, not the old dot channel"
 print("ok #2194")
 # ---- #2270: code-change restarts of the bridge at most once per 30 min ----
 w, st = W(), {}; CT0 = NOW - 100; old0 = fresh | {"started": CT0 - 50}

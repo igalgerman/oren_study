@@ -17,5 +17,8 @@ if "Fixes #<this batch>" not in acc:
 if "Fixes #a, Fixes #b" not in acc:
     fails.append("Acceptance line must still ask for one Fixes line per member")
 if fails:
-    print("FAIL:"); [print(" -", f) for f in fails]; sys.exit(1)
+    print("FAIL:")
+    for f in fails:
+        print(" -", f)
+    sys.exit(1)
 print("ok")
