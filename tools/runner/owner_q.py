@@ -644,6 +644,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
+    if key not in s.get("posted", []) and not old: warn_no_choices(window, question, key)
     try: _note_why(key, question, gates, why, keep, card, why_you)
     except Exception as e: _log(f"why fields not kept: {type(e).__name__}: {e}")      # #3399: the fields never stop a question from being asked
     if not old and key not in s.get("posted", []):      # #2895: a NEW question in the factory journal (window + key only, never the text); never raises
@@ -683,6 +684,13 @@ def _issue_closed(n, gh=None):
         rc, out = _g(gh)("issue", "view", str(n), "--json", "state")
         return not rc and (json.loads(out) or {}).get("state") == "CLOSED"
     except Exception: return False
+
+def warn_no_choices(window, question, key):
+    """#4442: a card posted with no parseable choices (no answer buttons on the phone) logs ONE warning line; never refuses. Never raises."""
+    try:
+        import qwin
+        if not qwin.headline({"text": question or ""})[1]: _log(f"WARN: card {key} ({window}) has no parseable choices: no answer buttons")
+    except Exception: pass
 
 def _log(text):
     R.RUNS.mkdir(parents=True, exist_ok=True); R.log_to(LOG, f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}")

@@ -610,3 +610,12 @@ assert QW.headline({"text": "Which?\nOption A: green\nOption B: blue"})[1] == ["
 assert QW.headline({"text": "איזה? 1) ירוק, 2) כחול;"})[1] == ["ירוק", "כחול"]
 assert QW.headline({"text": "שאלה\nסתם פרט אחד\nעוד פרט"})[1] == []
 print("ok qwin #4442 choices on separate lines, option A:, trailing punctuation")
+
+# #4442 (2): a card with no parseable choices logs one warning line (no refusal)
+import owner_q as _OQ4442
+_seen = []; _old = _OQ4442._log; _OQ4442._log = _seen.append
+try:
+    _OQ4442.warn_no_choices("w", "שאלה בלי אפשרויות?", "k1"); _OQ4442.warn_no_choices("w", "איזה? 1) כן 2) לא", "k2")
+finally: _OQ4442._log = _old
+assert len(_seen) == 1 and "k1" in _seen[0] and "no parseable choices" in _seen[0], _seen
+print("ok qwin #4442 no-choices card logs one warning")
