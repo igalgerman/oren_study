@@ -14,7 +14,6 @@ import re
 import slack_bridge as B
 
 WAIT_S, KEEP, IDEA_S = 10 * 60, 300, 60 * 60
-REPORT_AGE_S = 24 * 3600      # #3323 an unfiled idea older than this is retired
 ISSUE_RE, REASON_RE = re.compile(r"#(\d{1,6})\b"), re.compile(r"NO ISSUE:\s*(\S.*)", re.I | re.S)
 # lines another module owns (their own audit and state): not free text. ROY NEED/RESULT are NOT here: when nothing took them (unknown id) their content still reaches the inspector.
 OWNED = re.compile(r"(ROY (ACK|NACK|APPROVE|CONFIRM|CODE|STATUS|REQUEST)|FACTORY (OK|NO|ACK|INFO|ETA|BLOCKED))\b")
@@ -131,11 +130,13 @@ class DotInbox:
                 r["reported"] = r.get("filed") or "NOT FILED yet"
                 self.br.outlog(f"drop inbox-ideas-list idea {r['channel']} {r['ts']}: {r['reported']} (#4159, resend: DotInbox.resend)"); self.br.save()
     def _retire_old(self, now):
-        """#3323 old open ideas of the noise kind are closed once with a logged reason, never listed again: a NO ISSUE / ROY NEED text, or unfiled for over 24 h."""
+        """#3323 old open ideas of the noise kind are closed once with a logged reason, never listed again: a NO ISSUE / ROY NEED text (an unfiled real idea is never retired by age: it keeps alarming)."""
         for r in self.items.values():
             if not r.get("idea") or r.get("filed"): continue
-            why = "NO ISSUE follow-up" if re.search(r"^> NO ISSUE\b", r["msg"], re.M | re.I) else "ROY NEED already answered" if re.search(r"^> ROY NEED\b", r["msg"], re.M) and r["closed"] else "stale: unfiled over 24 h" if now - r["at"] > REPORT_AGE_S else ""
-            if why: r["idea"] = False; r["not_idea"] = why; r["closed"] = True; self.br.save()
+            why = "NO ISSUE follow-up" if re.search(r"^> NO ISSUE\b", r["msg"], re.M | re.I) else "ROY NEED already answered" if re.search(r"^> ROY NEED\b", r["msg"], re.M) and r["closed"] else ""
+            if why:
+                r["idea"] = False; r["not_idea"] = why; r["closed"] = True; self.br.save()
+                self.br.outlog(f"drop idea {r['channel']} {r['ts']}: {why} (#3323)")
     def _idea_tick(self, now):
         late = [r for r in self.items.values() if r.get("idea") and not r.get("filed") and not r.get("idea_alarmed") and now - r["at"] > IDEA_S]
         if not late: return

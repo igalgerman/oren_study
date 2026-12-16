@@ -156,9 +156,9 @@ assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "
 assert not br.inbox.items[[k for k in br.inbox.items if k.endswith("800.6")][0]]["idea"], "an answered ROY NEED is not an idea"
 now[0] += 61 * 60; br.flush()
 al = to_inspector(hc, "RELAYED IDEA UNFILED"); assert len(al) == 1 and "800.7" in al[0] and "800.1" not in al[0] and "800.5" not in al[0] and "800.6" not in al[0], f"only the real idea alarms (got {al})"
-# old open ideas of the noise kind are closed once with a reason
+# an unfiled real idea is NOT retired by age (#3323 point 4): still an idea after 25 h
 br, hc, slack, flags = wired(); br.handle(dot("idea: old thing", "810.1")); now[0] += 25 * 3600; br.inbox.tick()
-r = list(br.inbox.items.values())[0]; assert not r["idea"] and r["closed"] and "stale" in r["not_idea"], r
+r = list(br.inbox.items.values())[0]; assert r["idea"] and not r["closed"], r
 
 # 14 #3323 owner safety: fail open. Anything that might ask for something stays an idea (and is always forwarded); every drop is listed and can be re-sent
 br, hc, slack, flags = wired()
