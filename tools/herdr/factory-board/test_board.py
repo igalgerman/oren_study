@@ -1198,6 +1198,63 @@ class Snapshot3397(unittest.TestCase):
         reasons = {r["why"] for r in p["parked"]["reasons"]}
         self.assertTrue(any("later" in r for r in reasons) and any("מיון" in r for r in reasons), reasons)
 
+    def cards(self, d, qs):
+        """#3727: rewrite the console's open cards of the fixture."""
+        f = d / "inspector_mod.json"; m = json.loads(f.read_text(encoding="utf-8")); m["console_qs"] = qs; m["owner_q"] = len(qs)
+        f.write_text(json.dumps(m), encoding="utf-8")
+
+    def held_owner(self, d, nums):
+        """#3727: the lane line's own record with the PRs that wait for a merge OK (held.owner)."""
+        (d / "working.json").write_text(json.dumps({"at": NOW, "labels": [], "ready": 0, "ready_nums": [], "held": {"owner": nums, "core": []}}), encoding="utf-8")
+
+    def test_3727_waits_for_you_only_with_an_open_card(self):
+        """The 12 Dec case: ready-for-human, or a PR held for a merge OK, but no card is open anywhere -> not 'waits for you'; the real reason shows."""
+        d = self.fixture(); self.cards(d, [{"text": "שאלה", "en": "q", "window": "#5", "url": "", "at": iso(60)[:19] + "Z"}])    # #6 has NO card now (the fixture's card is for #6)
+        w = B.build(d, NOW)["work"]
+        self.assertEqual(w["parts"]["waits_for_you"]["n"], 0)
+        six = next(x for x in w["parts"]["parked"]["items"] if x["n"] == 6)
+        self.assertIn("אין שאלה פתוחה", six["why"])
+        self.assertEqual(w["total"], sum(x["n"] for x in w["parts"].values()))
+        self.assertEqual(w["no_card"], [6])
+        self.cards(d, [{"text": "שאלה", "en": "q", "window": "#6", "url": "", "at": iso(60)[:19] + "Z"}])
+        w = B.build(d, NOW)["work"]
+        self.assertEqual((w["parts"]["waits_for_you"]["n"], w["no_card"]), (1, []))
+
+    def test_3727_a_held_pr_waits_for_you_only_with_a_merge_card(self):
+        d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
+        w = B.build(d, NOW)["work"]
+        self.assertEqual(w["parts"]["waits_for_you"]["n"], 0)
+        three = next(x for x in w["parts"]["parked"]["items"] if x["n"] == 3)
+        self.assertIn("ביקורת", three["why"]); self.assertIn(3, w["no_card"])
+        self.cards(d, [{"text": "אישור מיזוג PR #30", "en": "", "window": "#3", "url": "", "at": iso(60)[:19] + "Z"}])
+        w = B.build(d, NOW)["work"]
+        self.assertEqual([x["n"] for x in w["parts"]["waits_for_you"]["items"]], [3]); self.assertNotIn(3, w["no_card"])
+
+    def test_3727_unknown_cards_never_demote(self):
+        """No readable card list = unknown: the old rule stands, nothing is hidden and no alarm record is made."""
+        d = self.fixture(); (d / "inspector_mod.json").unlink()
+        w = B.build(d, NOW)["work"]
+        self.assertEqual(w["parts"]["waits_for_you"]["n"], 1); self.assertEqual(w["no_card"], [])
+
+    def test_3727_alarm_after_30_min_with_no_card(self):
+        d = self.fixture(); self.cards(d, []); out = d / "board.json"
+        b = B._nocard_gap(out, B.build(d, NOW))
+        self.assertEqual(b["no_card"], {"issues": [6], "since": NOW}); self.assertEqual(B.nocard_alarm(b), "")
+        out.write_text(json.dumps(b), encoding="utf-8")
+        later = B._nocard_gap(out, {**B.build(d, NOW), "at": NOW + 1900})      # the sources stay fresh; 31 min later
+        self.assertEqual(later["no_card"]["since"], NOW)
+        self.assertIn("#6", B.nocard_alarm(later)); self.assertEqual(B.nocard_alarm(later, NOW + 600), "")
+        later["work"]["no_card"] = []; self.assertEqual(B._nocard_gap(out, later)["no_card"], {"issues": [], "since": None})
+
+    def test_3727_write_sends_the_alarm_and_the_watchdog_routes_it_to_the_orchestrator(self):
+        d = self.fixture(); self.cards(d, []); out = d / "board.json"; got = []
+        out.write_text(json.dumps({"at": NOW - 4000, "no_card": {"issues": [6], "since": NOW - 4000}}), encoding="utf-8")
+        B.write(d, out, NOW, None, None, None, got.append)
+        self.assertEqual(len(got), 1); self.assertIn("WAITS-NO-CARD", got[0])
+        src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
+        fn = src.split("def names_alarm_send")[1].split("def board_tick")[0]
+        self.assertIn('alarm("WAITS-NO-CARD", "board", text); return', fn); self.assertLess(fn.index("WAITS-NO-CARD"), fn.index("slack_post"))   # the orchestrator path only, before the Slack/Dot copy
+
     def test_a_batch_member_is_parked_as_part_of_a_batch(self):
         d = self.fixture()
         gh = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
