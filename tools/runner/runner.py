@@ -9,7 +9,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -4492,7 +4492,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
     """#134: task for a cloud reviewer session. No terminal: the verdict is read from its PR comment. plan = review_plan (#1478)."""
     plan = plan or {}
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended in a cloud session. Change NO files, "
-            f"make no commits, push nothing, open nothing. Read CLAUDE.md, FLOW.md, the issue with its comments (`python3 tools/runner/view.py issue {n}` (trusted authors only)) "
+            f"make no commits, push nothing, open nothing. Read CLAUDE.md, FLOW.md, {review_cut.issue_read(n, 'python3', CFG)} "
             f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
@@ -4515,7 +4515,7 @@ def api_review_prompt(n, pr, round1="", plan=None):
     (a review cut off by an empty credit leaves nothing on the PR)."""
     py = credit_review.helper_py()     # #1766: once, used by every helper command below
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended. Change NO files, make no commits, push nothing, "
-            f"post nothing (the runner posts your comment). Read CLAUDE.md, FLOW.md, the issue with its comments (`{py} tools/runner/view.py issue {n}` (trusted authors only)) "
+            f"post nothing (the runner posts your comment). Read CLAUDE.md, FLOW.md, {review_cut.issue_read(n, py, CFG)} "
             f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             "(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Your final message IS the one PR comment: put the verdict on its own line starting with VERDICT: (no backticks). "
@@ -6044,6 +6044,9 @@ def process_locked(issue, where="local"):
                 else: step = "review"; log_to(log, f"[runner] #2682 #{pr}: no review points for the current head: no fix round, the review starts")
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0
+            elif step != "fix" and (same := review_cut.skip_same_head(pr, reviewed["sha"], RUNS, CFG)):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row)
+                log_to(log, f"[runner] #4356 #{pr}: head {reviewed['sha'][:7]} was already reviewed ({same}): no new review")
+                rv = verdict = "VERDICT: PASS (#4356: this head was already reviewed, no second review)"; ran = {}
             elif (pc := tests_gate(n, pr, log)) is not None:   # #2061/#3676: no reviewer starts while a test check is pending; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc; ran = {}
                 stat(n, lane, "precheck_fix", cause="precheck")     # #2054: reviews the pre-check bounced
@@ -6176,27 +6179,37 @@ def process_locked(issue, where="local"):
             pr = find_pr(n)
             new = head_oid(pr) if pr else ""
             if not new: raise Blocked(integrate_failure(outcome[1], outcome[2]))
-            stat(n, lane, "rereview")
-            since = utc()
-            plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478
-            base = rereview_base(n, pr, reviewed["sha"])            # #4127: a baseline with no PASS of its own (a FIX head) is a FULL review, never a delta
-            rv, verdict = remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60,
-                                        ended=over, task=rereview_prompt(n, pr, base, new, plan), backoff=time.sleep)
-            (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
-            kind_, text_, extra_ = parse_verdict(verdict)
-            record_review(pr, new, plan, "rereview", kind_, n, narrow=bool(base))          # #2644: re-reviews log model + effort too
-            if kind_ == "notes":
-                if not plan["polish"]: post_polish(n, lane, pr, text_)
-                post_decided(n, pr, text_)
-            if kind_ == "purple":
-                ask_owner(n, pr, text_, extra_)
-                if extra_ != "merge-safe": raise Parked(f"owner question: {text_[:200]}")
-            if kind_ not in ("pass", "notes", "purple"):
-                disable_auto(pr, log)
-                raise Blocked(f"re-review of the moved head {new[:7]}: " + (verdict or "reviewer gave no VERDICT line"))
-            stat(n, lane, "review_pass", **me, colour="rereview")
-            reviewed["sha"] = new
-            outcome = integrate_with_resolve(integrate, resolve, 2)
+            _gc = __import__("rereview").git_cwd(wt, ROOT)
+            _git = lambda a: run(["git", *a], cwd=_gc)[:2]
+            try: run(["git", "fetch", "-q", REMOTE, BRANCH], cwd=_gc, log=log)
+            except Exception: pass
+            if (_same := review_cut.skip_same_head(pr, new, RUNS, CFG)) or review_cut.skip_main_merge(pr, reviewed["sha"], new, RUNS, CFG, _git, f"{REMOTE}/{BRANCH}"):
+                log_to(log, f"[runner] #4356 #{pr}: head {new[:7]} " + ("was already reviewed" if _same else "is a clean merge of main on the reviewed head") + ": no re-review, CI decides")      # the log row is there (own or carried): the merge gate is unchanged
+                stat(n, lane, "review_pass", **me, colour="skipped")
+                reviewed["sha"] = new
+                outcome = integrate_with_resolve(integrate, resolve, 2)
+            else:
+                stat(n, lane, "rereview")
+                since = utc()
+                plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478
+                base = rereview_base(n, pr, reviewed["sha"])            # #4127: a baseline with no PASS of its own (a FIX head) is a FULL review, never a delta
+                rv, verdict = remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60,
+                                          ended=over, task=rereview_prompt(n, pr, base, new, plan), backoff=time.sleep)
+                (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
+                kind_, text_, extra_ = parse_verdict(verdict)
+                record_review(pr, new, plan, "rereview", kind_, n, narrow=bool(base))          # #2644: re-reviews log model + effort too
+                if kind_ == "notes":
+                  if not plan["polish"]: post_polish(n, lane, pr, text_)
+                  post_decided(n, pr, text_)
+                if kind_ == "purple":
+                  ask_owner(n, pr, text_, extra_)
+                  if extra_ != "merge-safe": raise Parked(f"owner question: {text_[:200]}")
+                if kind_ not in ("pass", "notes", "purple"):
+                  disable_auto(pr, log)
+                  raise Blocked(f"re-review of the moved head {new[:7]}: " + (verdict or "reviewer gave no VERDICT line"))
+                stat(n, lane, "review_pass", **me, colour="rereview")
+                reviewed["sha"] = new
+                outcome = integrate_with_resolve(integrate, resolve, 2)
         if outcome[0] == "giveup":
             stat(n, lane, "blocked", why="resolve gave up")
             files = outcome[1]

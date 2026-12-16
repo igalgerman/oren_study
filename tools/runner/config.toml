@@ -148,6 +148,7 @@ code_mode_every = 3             # Code Mode trial (owner 26 Nov): issues # divis
 live_tries = 3                  # #1343: the post-deploy live check that could not run is tried again by itself this many times
 live_retry_s = 120              # ... waiting this many seconds between tries; still not run -> the issue stays open + one alarm to the orchestrator
 ci_merge = true                 # #74: merge on a green PR "tests" check (gh pr merge --squash) instead of the local full suite; false = old integrate.sh
+review_cut = true               # #4356 token cut 4: reviewer reads the diff + the issue Acceptance list (not the thread); a head with a review PASS in the log, or a clean main merge of a reviewed head, gets no new review. false = today: full thread, every head reviewed
 ci_timeout_minutes = 60
 fix_log_tail_lines = 30          # #1997: log lines per failing check when a fix round has no reviewer points
 
