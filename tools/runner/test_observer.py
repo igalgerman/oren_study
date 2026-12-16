@@ -73,6 +73,15 @@ def test_no_p_label():
     with Fake() as f:
         assert ob.execute("fix_labels", 3, "x", snap(issue(3, "core"))) is True and f.labels == [(3, ["P2"], [])]
 
+def test_needs_triage_beside_ready_for_agent():      # #1474 reopened: stale needs-triage next to ready-for-agent is removed
+    assert ob.label_check(["P2", "ready-for-agent", "needs-triage"])[:2] == ([], ["needs-triage"])
+    assert not ob.label_check(["P2", "needs-triage"])[1]
+    assert label_acts(issue(7, "P2", "ready-for-agent", "needs-triage"))[0][:2] == ("fix_labels", 7)
+    with Fake() as f:
+        assert ob.execute("fix_labels", 7, "x", snap(issue(7, "P2", "ready-for-agent", "needs-triage"))) is True and f.labels == [(7, [], ["needs-triage"])]
+    # #4255 case: two P labels + all else fine is fixed in the same pass
+    assert ob.label_check(["P2", "P3", "ready-for-agent"])[:2] == ([], ["P3"])
+
 def test_two_model_or_effort_labels():
     assert ob.label_check(["P2", "model:opus", "model:sonnet"])[3][0][0] == "two-model"
     assert ob.label_check(["P2", "effort:high", "effort:low"])[3][0][0] == "two-effort"
