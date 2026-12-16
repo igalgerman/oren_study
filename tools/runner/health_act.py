@@ -16,6 +16,8 @@ import console_mirror as CM
 import console_state as CS
 import health as H
 import israel_time as IT
+import hygiene_flags as HF      # #4343 part 1B: flag `health` ("off" = today's behaviour)
+import still_true as ST
 
 HOUR, DAY = 3600, 86400
 VERIFY_S, SLOW_VERIFY_S, SLOW = 600, 1800, {"Q8", "G1", "G2", "G3"}
@@ -74,15 +76,43 @@ def window_s(id):
     m = re.search(r"(\d+)\s*(h|days?)\b", _label(id))
     return int(m[1]) * (HOUR if m[2] == "h" else DAY) if m else HOUR
 
-def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "P1", "pack"), now=None):
+ROLL_TITLE = "Health: rolling list of answered readings"
+
+def reopen_rule(closed_at, since, reopened):
+    """#4343 row 6, pure: a closed health issue and a metric that is red again -> 'reopen' | 'wait' | 'line'. 'line': it was reopened once already, so one line goes
+    to the rolling health list instead. 'wait': the red started before the answer (closed_at), so it is the reading that was already answered; only evidence dated after the answer reopens."""
+    if int(reopened or 0) >= 1: return "line"
+    if closed_at is not None and since is not None and since <= closed_at: return "wait"
+    return "reopen"
+
+def rolling_line(gh, repo, id, n, text):
+    """One dated line on the ONE rolling health list (created `later`, never worked). -> its number or 0."""
+    q = urllib.parse.quote(f'repo:{repo} is:issue is:open in:title "{ROLL_TITLE}"')
+    f = [i for i in (gh(f"search/issues?q={q}") or {}).get("items") or [] if i.get("title") == ROLL_TITLE]
+    num = f[0]["number"] if f else (gh(f"repos/{repo}/issues", "POST", {"title": ROLL_TITLE, "labels[]": ["later", "creator:health"],
+            "body": "Rolling list of health readings that were answered and came back (#4343): one line each, no reopen. Not a task."}) or {}).get("number", 0)
+    if num: gh(f"repos/{repo}/issues/{num}/comments", "POST", {"body": f"- {IT.day()} {id}: red again after #{n} was answered ({str(text)[:120]})"})
+    return num
+
+def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "P1", "pack"), now=None, rule=None):
     """The `trends.act` rule: search open AND closed first; open -> comment, closed -> reopen + comment, none -> create. -> (how, number).
-    #4037: a closed one is reopened only after the metric's own window has passed since it closed (the merged change cannot show in the metric earlier): -> ('wait', number)."""
+    #4037: a closed one is reopened only after the metric's own window has passed since it closed (the merged change cannot show in the metric earlier): -> ('wait', number).
+    #4343 row 6: rule = {"since", "reopened": {issue: count}, "line": fn(id, n, text)} (production only; flag `health`): an answered reading does not reopen (-> 'wait'), one
+    automatic reopen per issue, after that one line in the rolling health list (-> 'line')."""
     q = urllib.parse.quote(f'repo:{repo} is:issue in:title "{key}{id} "')
     found = [i for i in (gh(f"search/issues?q={q}") or {}).get("items") or [] if str(i.get("title", "")).startswith(f"{key}{id} ")]
     found.sort(key=lambda i: (str(i.get("state", "")).lower() != "open", -int(i.get("number", 0))))      # an open one wins, else the newest closed
     if found:
         i = found[0]; n = i["number"]; closed = str(i.get("state", "")).lower() != "open"
         if closed and i.get("closed_at") and (time.time() if now is None else now) - H.iso(i["closed_at"]) < window_s(id): return "wait", n
+        if closed and rule and HF.on("health"):
+            cnt = int((rule.get("reopened") or {}).get(str(n), 0)); act = reopen_rule(H.iso(i["closed_at"]) if i.get("closed_at") else None, rule.get("since"), cnt)
+            if act == "wait": return "wait", n
+            if act == "line":
+                rule["line"](id, n, body)
+                import hygiene_log; hygiene_log.log_action("fold", n, "health_act", f"{id}: red again after an answer; one line in the rolling health list, no second reopen", {"issue": n, "metric": id})
+                return "line", n
+            rule.setdefault("reopened", {})[str(n)] = cnt + 1
         if closed: gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
         gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": body})
         return ("reopened" if closed else "commented"), n
@@ -143,6 +173,7 @@ def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None, sleep=tim
                 if env["issue_closed"](l["issue"]): l["stage"] = "waiting"
             except Exception: pass
         if l["stage"] in ("none", "unfiled", "waiting"):              # no A path (or none worked here): ONE express issue; #4037: waiting = a closed one inside its window, tried again next tick
+            if env.get("still_true") and not ST.ready_after("health", {"c": c, "id": id}, passes=l.setdefault("sr", {}), key=id): continue   # #4343 row 6: not ready until the reading is still bad on a second read
             if len(st["issues_new"]) >= NEW_ISSUES_PER_DAY:
                 l["stage"] = "unfiled"; l["error"] = f"daily cap of {NEW_ISSUES_PER_DAY} new health issues reached"; continue
             for attempt in (1, 2):                                   # #1995: one retry after a delay, then the next tick; the title search runs again, so no second issue
@@ -356,8 +387,9 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         if st.get("seen") == hs.get("last"): return "same tick"
         st["seen"] = hs.get("last")
         env = {"gh": gh, "runs": (hs.get("track") or {}).get("runs") or [], "cache": cache or {}, "repo": repo, "start_pass": start_pass,
-               "issue_closed": lambda n: str((gh(f"repos/{repo}/issues/{n}") or {}).get("state", "open")).lower() == "closed"}
-        ladder(st, ms, now, default_actions(), filer or (lambda id, title, body: file_express(id, title, body, gh, repo)), env,
+               "issue_closed": lambda n: str((gh(f"repos/{repo}/issues/{n}") or {}).get("state", "open")).lower() == "closed", "still_true": filer is None}
+        rule = lambda id: {"since": (ms.get(id) or {}).get("since") or now, "reopened": st.setdefault("reopened", {}), "line": lambda i, n, t: rolling_line(gh, repo, i, n, t)}   # #4343 row 6
+        ladder(st, ms, now, default_actions(), filer or (lambda id, title, body: file_express(id, title, body, gh, repo, rule=rule(id))), env,
                log=lambda id, rule, text: actions_log(d, now, id, rule, text))
         return "ok"
     def p_alarm(): alarm_reds(st, ms, now, alarm); return "ok"
