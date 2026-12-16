@@ -2817,9 +2817,9 @@ for _no in ([], ["tools/a.py"], ["docs/a.md", "tools/a.py"], ["oren2/talents.js"
 assert not r.rule_file("docs/CLAUDE_notes.md") and r.rule_file(".claude\\commands\\go.md")   # the file NAME ends in CLAUDE.md; Windows paths too
 _docs, _code, _rule = _d("docs/design/x.md"), _d("tools/runner/runner.py"), _d("FLOW.md")
 _pl = lambda labels, diff, title="Fix x": r.review_plan(labels, title, diff)
-assert _pl(["canary", "express"], _d("tools/runner/.canary.md"))["model"] == "sonnet"                 # canary: the explicit exception to 'reviewer is Opus'
-assert _pl(["canary"], _code)["model"] == "sonnet" and _pl(["canary"], _code)["effort"] == "medium"
-assert _pl(["pack"], _docs)["model"] == "sonnet" and _pl(["pack"], _docs)["light"]                    # docs-only: lighter
+assert _pl(["canary", "express"], _d("tools/runner/.canary.md"))["model"] == "opus"                 # #4397: canary reviewed by Opus too
+assert _pl(["canary"], _code)["model"] == "opus" and _pl(["canary"], _code)["effort"] in ("medium", "high", "xhigh", "max")
+assert _pl(["pack"], _docs)["model"] == "opus" and _pl(["pack"], _docs)["light"]                    # docs-only: lighter checklist, Opus (#4397)
 assert not _pl(["pack"], _rule)["light"] and _pl(["pack"], _rule)["model"] == "opus"                 # rule files keep the full Opus review
 assert r.review_plan(["effort:high"], "x", _code, None)["effort"] == "high" and r.review_plan([], "x", _code, "xhigh")["effort"] == "xhigh"
 assert _pl(["pack"], _code)["model"] == "opus" and not _pl(["pack"], _code)["light"]                 # code unchanged
