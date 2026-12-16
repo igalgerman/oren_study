@@ -21,13 +21,15 @@ R = "ready-for-agent"
 def nums(x): return [i["number"] for i in x]
 # #3766 (owner 12 Dec): at most 40% of NEWLY STARTED normal work is factory (infra) work; hard, counted over the starts of the last 7 days
 G, N = "core", "infra"   # lane_of: no pack label counts as core, so the core-limit case uses pack infra issues below
-def sp(issues, **k): return nums(r.select(issues, 20, 20, **k))      # what really starts, lanes and core limit free
+def sp(issues, slots=20, **k): return nums(r.select(issues, slots, 20, **k))      # what really starts, lanes and core limit free
 def H(g, f): return {"game": g, "infra": f}
 q = [I(1,[R,N]), I(2,[R,N]), I(3,[R,N]), I(4,[R,G]), I(5,[R,G]), I(6,[R,G])]
-assert sp(q, history=H(0,0)) == [4,5,6,1,2], "40% cap: 3 game start, then 2 infra (2 of 5 = 40%); the 3rd infra waits (3 of 6 = 50%)"
-assert sp([I(1,[R,N]), I(2,[R,N])], history=H(0,0)) == [], "no game start in the window: factory work is held (hard cap, not an empty side giving its slot away)"
-assert sp([I(1,[R,N]), I(2,[R,N])], history=H(6,4)) == [], "10 starts, 4 infra: one more infra would be 5 of 11 = 45%: held"
-assert sp([I(1,[R,N]), I(2,[R,N])], history=H(6,3)) == [1], "exactly 40% is allowed (4 of 10), the next one is not"
+assert sp(q, 5, history=H(0,0)) == [4,5,6,1,2], "40% cap: 3 game start, then 2 infra (2 of 5 = 40%); the 3rd infra waits (3 of 6 = 50%)"
+assert sp([I(1,[R,N]), I(4,[R,G]), I(2,[R,N])], 1, history=H(0,0)) == [4], "a game issue is startable: it takes the slot, the cap holds factory work"
+assert sp([I(1,[R,N]), I(2,[R,N])], history=H(0,0)) == [1,2], "#4458: no game issue startable and lanes free: the cap does not leave them idle"
+assert sp([I(1,[R,N]), I(2,[R,N])], 1, history=H(0,0)) == [1], "#4458: only the free lanes are filled"
+assert sp([I(1,[R,N]), I(4,[R,G])], 1, history=H(6,4)) == [4], "10 starts, 4 infra: one more infra would be 45%: held while a game issue can start"
+assert sp([I(1,[R,N]), I(2,[R,N]), I(4,[R,G])], 2, history=H(6,3)) == [1,4], "exactly 40% is allowed (4 of 10), the next one is not"
 assert sp([I(4,[R,G]), I(5,[R,G])], history=H(0,50)) == [4,5], "game work is never held"
 r.FACTORY_MAX = 100; assert sp(q, history=H(0,0)) == [1,2,3,4,5,6], "100 = cap off: the plain order"; r.FACTORY_MAX = 40
 assert sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"]), I(9,[R,N,"owner-order"])], history=H(0,0))[:3] == [9,8,7], "owner order / express / P0 start at once, cap or not"
@@ -46,9 +48,9 @@ q1 = [I(1,[R,N,"P1"]), I(2,[R,N,"P1"]), I(4,[R,G,"P3"]), I(5,[R,G,"P3"])]
 assert nums(r.select(q1, 3, 5, history=H(0,0))) == [4,5,1], "game first, then the first infra issue"
 assert nums(r.select(q1, 1, 5, history=H(0,0))) == [4], "one lane, empty window: the P3 game issue starts, the P1 infra issue waits (cap)"
 qp = [I(1,[R,N,"pack"]), I(2,[R,N,"pack"]), I(4,[R,G]), I(5,[R,G])]
-assert nums(r.select(qp, 3, 1, history=H(0,0))) == [4], "core limit 1: only ONE game issue really starts (1 game of 2 starts = 50%), so no infra issue passes the cap"
+assert nums(r.select(qp, 3, 1, history=H(0,0))) == [4,1,2], "core limit 1: only ONE game issue really starts; the free lanes then go to factory work (#4458: the cap does not idle lanes)"
 qs = [I(1,[R,N,"pack"]), I(4,[R,G]), I(5,[R,G])]; busy_core = I(9,["in-progress",G])
-assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,4))) == [], "core limit full: no game issue starts, so none is counted and the infra issue waits (5 of 11 = 45%)"
+assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,4))) == [1], "core limit full: no game issue can start, a lane is free: #4458 the factory issue starts"
 assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,3))) == [1], "same, 4 of 10 = 40% is allowed"
 assert nums(r.select(qs, 1, 5, history=H(6,3))) == [1] and nums(r.select(qs, 1, 5, history=H(6,4))) == [4], "one lane: the infra issue is first in the queue and allowed at 40%; at 45% the game issue takes the lane"
 assert nums(r.select(qs, 3, 5, history=H(6,3))) == [1,4,5] and nums(r.select(qs, 3, 5, history=H(6,4))) == [4,5,1], "game picks that really start are counted: 8 game, 4 infra -> a 5th infra is 5 of 13 = 38%"

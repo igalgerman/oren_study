@@ -50,6 +50,8 @@ def _factory(out, issues, R):
         side = R.side_of(L)
         if side == "infra" and R.factory_over(n): held.append(k); continue
         n[side] += 1; keep.append(k)
+    if held and not any(R.side_of(lab.get(k, [])) != "infra" for k in keep):      # #4458: no game issue startable: the cap holds nothing (select() starts them)
+        keep, held = keep + held, []
     out["startable"] = keep
     if held: out["factory"] = held      # only present when used
     return out
