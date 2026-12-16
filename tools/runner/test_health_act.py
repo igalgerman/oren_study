@@ -192,9 +192,10 @@ for bad in ("push --force", "--force", "push -f", "pr merge", "/merge", "auto_me
 
 # ================= H7: the missing A actions =================
 class FakeGH:
-    def __init__(s, data=None): s.data, s.log = data or {}, []
-    def __call__(s, path, method="GET", fields=None):
-        s.log.append((method, path, fields))
+    def __init__(s, data=None, refuse=None): s.data, s.log, s.refuse = data or {}, [], refuse
+    def __call__(s, path, method="GET", fields=None, owner=False):
+        s.log.append((method, path, fields) if not owner else (method, path, fields, "owner"))
+        if s.refuse and (not owner or s.refuse == "all"): raise RuntimeError("gh api POST rc=1: HTTP 403 Resource not accessible by integration")
         for k, v in s.data.items():
             if path.startswith(k): return v
         return {}
@@ -208,6 +209,23 @@ g = FakeGH(); e = env_([run_(11, "tests", "main", "push", "failure")], g)
 ok, txt = ACT["Q3"](e); assert ok and g.log == [("POST", "repos/o/r/actions/runs/11/rerun-failed-jobs", None)], g.log
 ok, txt = ACT["Q3"](e); assert not ok and len(g.log) == 1, "a run is re-run only once (state)"
 g = FakeGH(); assert ACT["Q3"](env_([run_(11, "tests", "main", "push", "failure", attempt=2)], g))[0] is False and g.log == [], "an attempt-2 failure is not re-run again"
+# #3914: refused rerun -> logged, not remembered, retried as the owner login
+logs = []; lg = lambda *a: logs.append(a)
+g = FakeGH(refuse="app"); e = {**env_([run_(11, "tests", "main", "push", "failure")], g), "log": lg, "metric": "Q3"}
+ok, _ = ACT["Q3"](e); assert ok and [x[1:] if len(x) < 4 else x[-1] for x in g.log] == [("repos/o/r/actions/runs/11/rerun-failed-jobs", None), "owner"], g.log
+assert len(logs) == 1 and logs[0][0] == "Q3" and "11" in logs[0][2] and "403" in logs[0][2], logs
+assert ACT["Q3"](e)[0] is False and len(g.log) == 2, "accepted (as owner) rerun is sent once"
+logs.clear(); g = FakeGH(refuse="all"); e = {**env_([run_(11, "tests", "main", "push", "failure")], g), "log": lg, "metric": "Q3"}
+try: ACT["Q3"](e); raise SystemExit("must raise")
+except RuntimeError: pass
+assert len(logs) == 2 and "11" in logs[0][2] and "reran" not in e["st"] or "run:11" not in e["st"].get("reran", {}), (logs, e["st"])
+g.refuse = None; assert ACT["Q3"](e)[0] is True and g.log[-1][1].endswith("11/rerun-failed-jobs"), "a refused rerun is sent again"
+for mid, runs_, cache_ in (("Q2", [run_(22, "tests", "lane/6", "pull_request", "failure")], {"prs": [{"number": 6, "headRefName": "lane/6", "labels": []}]}),
+                           ("Q8", [run_(31, "deploy", "main", "workflow_run", "failure")], None)):
+    g = FakeGH(refuse="all"); e = {**env_(runs_, g, cache=cache_), "log": lg, "metric": mid}
+    try: ACT[mid](e); raise SystemExit("must raise")
+    except RuntimeError: pass
+    assert not e["st"].get("reran"), (mid, e["st"]); g.refuse = None; assert ACT[mid](e)[0], mid
 # Q2 PR failures: once per PR, never on a Tier R PR
 runs = [run_(21, "tests", "lane/5", "pull_request", "failure"), run_(22, "tests", "lane/6", "pull_request", "failure")]
 cache = {"prs": [{"number": 5, "headRefName": "lane/5", "labels": [{"name": "owner-merge"}]}, {"number": 6, "headRefName": "lane/6", "labels": []}]}
