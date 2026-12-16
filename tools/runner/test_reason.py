@@ -164,3 +164,12 @@ DS.write_pass(os.environ["RUNNER_RUNS"], 3, 0, "x", code="NO-START", issues=[7],
 _p = json.loads((Path(os.environ["RUNNER_RUNS"]) / "pass.json").read_text())
 assert _p["picked"] == [7, 8] and _p["dropped"] == {"8": "open-pr"} and _p["free"] == 1, _p
 print("ok #3643 reason and pass.json")
+
+# #4098: the lane count the pass reasons with is the lane state's count (runs off lane hold none); a full lane is named, never only the governor text
+assert X.lane_busy([4, 5, 6], lambda n: n in (4, 6)) == [5], "off-lane runs (core wait, past PASS) hold no lane"
+assert X.lane_busy([], lambda n: True) == [] and X.lane_busy([7], None) == [7]
+r = X.classify(**{**base, "gv": g1, "ready": 5, "busy": 1, "busy_list": [(9, "owner worker")]})
+assert r["code"] == "GOV-LANES" and "1 of 1 lane(s) busy" in r["text"] and "#9 (owner worker)" in r["text"], r      # no refusal: the full-lane fallthrough names who holds it
+r = X.classify(**{**base, "gv": g1, "ready": 5, "busy": len(X.lane_busy([4], lambda n: True))})
+assert r["code"] == "NO-START" and "1 lane(s) allowed, 0 working, 5 ready" in r["text"], r      # the incident: the only 'busy' run was off lane, so the lane is free and the text says so
+print("ok #4098 lane count in the reason")

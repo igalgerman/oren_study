@@ -144,8 +144,9 @@ def verify(live, key):
     if a[0] != 403: return got("GET /api/console/factory?key=<a dummy>", a, key, "403 (no key in the URL)")
     return ""
 
-def main(check=False, revoke=False, call=None, probe=None, dispatch=None, gen=None, home=None, tok=None, conf=None, wait=10, tries=60, out=print):
+def main(check=False, revoke=False, call=None, probe=None, dispatch=None, gen=None, home=None, tok=None, conf=None, wait=10, tries=60, out=print, keep=None):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed).
+    keep(name, value) (#4117) is offered the new key after it was shown: save it in Bitwarden / clipboard (_vault.offer); None = not offered (tests).
     call(method, path, body) -> (status, json) is the Cloudflare API (path after /accounts/<id>), probe(method, path, headers) -> (status, json) the console site (tests swap both)."""
     tok = token() if tok is None else tok
     if not tok: out("No CLOUDFLARE_API_TOKEN (environment or .env). Nothing changed."); return 1
@@ -215,6 +216,7 @@ def main(check=False, revoke=False, call=None, probe=None, dispatch=None, gen=No
     out("-" * 60); out("FACTORY_READ_KEY (shown ONCE; give it to Roy through his own tool settings, header x-console-key: <key>, address %s/api/console/factory; see docs/agents/factory-read-api.md):" % SITE); out(key); out("-" * 60)
     seen.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M")}), encoding="utf-8")
     pend.unlink(missing_ok=True)
+    if keep: keep(NAME, key)
     out("Not in Slack, not in the repo. Undo / revoke: " + _py.cmd(ME + " --revoke"))
     return 0
 
@@ -225,4 +227,9 @@ def parse(argv):
     return ap.parse_args(argv)
 
 if __name__ == "__main__":
-    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, revoke=a.revoke))
+    try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
+    except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
+    a = parse(sys.argv[1:])
+    try: import _vault; keep = _vault.offer      # #4117: after the key was shown: offer Bitwarden / clipboard
+    except ModuleNotFoundError: keep = None
+    sys.exit(main(check=a.check, revoke=a.revoke, keep=keep))

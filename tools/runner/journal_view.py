@@ -19,6 +19,12 @@ WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in
             The page and the API answer from this; an entry older than 30 min is 'stale' (with its refresh time), one the cache never had is 'missing' (no title invented).
   day, week #3402 the `sample` events (one every 5 min, lane_count) in 15-min buckets over 24 h and hourly buckets over 7 days; a bucket = [most workers, allowed, can start,
             blocked, merges, problem flag, unknown flag, #3407 most waiting for you, why word of the last sample]; no sample in it = [null x6, 1] (no data, never filled in). Both arrays are never cut: the events give way (payload()).
+  nd, pj   #3738 `nd` = {from, q}: one character per 15-min quarter of the whole 7 days ("-" sampled, 1 the PC was off (recorded gap), 2 the PC was up but the watchdog's sampler was silent, 0 unknown = before
+            the journal has any event); no cap; `pj` = per project {day, week} buckets, ONE number each (workers + 100 x merged + 10000 x problem flag; None = no sample),
+            from worker_up / worker_gone / pr_merged / warn+ events and the cached labels of the tasks (no new sample, no new store). Both are never cut (payload()).
+#3736 THE DIARY: the small snapshot above stays for the home strip and the journal tab; EVERY event (not `sample`, not older than 14 days) also goes to the console's `events` table by `events_tick`:
+new events only (a cursor on the append order, key `events` of journal_view.json), at most 200 a push, at most once a minute, none when nothing is new, `purge: true` once a day (the console keeps 14 days).
+A detail with a private name, a secret or an email stays home; a question event goes without its detail. D1 budget: d1_budget.json `events`; tests: test_journal_events_push.py, tools/console/tests/diary.test.js.
 Only counts, short ids and scrubbed titles; never play data (#786), never a prompt or a credential (the journal refuses them on write)."""
 import hashlib, json, os, sys, time
 from pathlib import Path
@@ -44,6 +50,12 @@ MAX_PC_OFF = 20               # #3564 the console API refuses more PC-off gaps t
 MIN_PER_SOURCE = 5            # #3724 the cut keeps at least the newest this many events of EVERY source that has events in the window (one constant)
 MAX_WARN_EVENTS, MAX_PUSHED = 40, 200      # #3445 the newest warn+ events that are not incidents (failures); the console takes at most 200 events
 FORECAST_STALE_S = 1800
+EVENTS_BATCH = 200            # #3736 the diary: at most this many events in one push (the console refuses more; d1_budget.json `events` says the same)
+EVENTS_EVERY_S = 60           # a push of the NEW events at most once a minute (none when there is nothing new)
+EVENTS_BACKFILL_S = 172800    # the first run sends the last 48 h only (14 days at once would eat the free write budget)
+EVENTS_KEEP_DAYS = 14         # the console keeps this long; an older event is not sent, and the console drops it when it asks for the daily purge
+PURGE_EVERY_S = 86400         # the daily job: `purge: true` in a push, once a day
+QUESTION_EVENTS = ("owner_question", "owner_answer")      # their detail is never sent (no question text leaves the PC in a diary row)
 SHOWN = ("running", "ready", "waiting", "blocked", "needs_you")      # the states of the scheduler's list that belong in a forecast
 SOURCE = "dashboard eta_plan (measured merge rate), via the console model"
 
@@ -172,6 +184,56 @@ def _incident(every):
     return {"state": "ok", "cid": _cut(cid, 64) or "unknown", "kind": _cut(d.get("kind") or "unknown", 40), "owner": _cut(owner or "unknown", 40), "source": _cut(r.get("source", ""), 64),
             "opened": int(opened), "resolved": int(r["ts"]), "resolution": _cut(_scrub(str(d.get("resolution") or "unknown")), 60) or "unknown", "open_min": mins, "repeats": d["repeats"]}
 
+# ---------- #3738 why a stretch has no data, and the timeline of one project ----------
+def _nodata(evs, gaps, now):
+    """-> {"from": epoch of the first quarter, "q": one character per 15-min quarter of the last 7 days (672 characters, the whole week, never cut)}: "-" the quarter has a `sample`; otherwise why it has none:
+    "1" the PC was off (a quarter at least half inside a recorded PC-off gap), "2" the PC was up (outside every recorded gap, the beat is tracked: pc_down records any gap over 10 min) but nothing sampled = the watchdog's
+    sampler was silent, "0" unknown (before the journal has any event: nothing was tracked yet). Only recorded facts: nothing is filled in."""
+    last = int(now // 900); first = last - 7 * 96 + 1
+    sampled = {int(e["ts"] // 900) for e in evs if e.get("event") == "sample"}
+    tracked = min((int(e["ts"] // 900) for e in evs), default=None)      # the oldest event of the week: before it nothing is known
+    out = []
+    for q in range(first, last + 1):
+        if q in sampled: out.append("-"); continue
+        a, b = q * 900, (q + 1) * 900
+        off = sum(max(0, min(b, e) - max(a, s)) for s, e in gaps)
+        out.append("1" if off >= 450 else "0" if tracked is None or q < tracked else "2")
+    return {"from": first * 900, "q": "".join(out)}
+
+def _per_project(evs, now, day, week, items, rules):
+    """-> {project: {"day": [...], "week": [...]}}, a bucket = ONE whole number, workers + 100 x merged PRs + 10000 x problem flag (small: the arrays are never cut), of the tasks of that project, in the same buckets as `day` / `week`; a bucket with no sample is None (no data).
+    From events the journal already holds: workers = worker_up / worker_gone (a worker already up before the 7 days is not counted), merges = pr_merged, problem = a warn+ event of one of its tasks.
+    The project of a task comes from its cached labels (`_project_of`); a task the cache does not know is in no project."""
+    names = list(rules[0] or {})
+    cache = {}
+    def proj(k):
+        if k not in cache: cache[k] = _project_of(k, items.get(str(k)), rules) if isinstance(k, int) and not isinstance(k, bool) else None
+        return cache[k]
+    mine = {p: [] for p in names}
+    for e in sorted(evs, key=lambda e: e["ts"]):
+        if e.get("event") in ("worker_up", "worker_gone", "pr_merged") or e.get("severity") in KEPT_SEV:
+            p = proj(e.get("task"))
+            if p in mine: mine[p].append(e)
+    out = {p: {} for p in names}
+    for key, buckets, step in (("day", day, 900), ("week", week, 3600)):
+        n = len(buckets); first = int(now // step) - n + 1
+        for p in names:
+            run, ptr, col = set(), 0, []
+            for i in range(n):
+                t0, t1 = (first + i) * step, (first + i + 1) * step
+                peak, m, pb = len(run), 0, 0
+                while ptr < len(mine[p]) and mine[p][ptr]["ts"] < t1:
+                    e = mine[p][ptr]; ptr += 1; ev = e.get("event")
+                    if ev == "worker_up": run.add(e["task"]); peak = max(peak, len(run))
+                    elif ev == "worker_gone": run.discard(e["task"])
+                    elif e["ts"] >= t0:
+                        if ev == "pr_merged": m += 1
+                        if e.get("severity") in KEPT_SEV: pb = 1
+                b = buckets[i]
+                col.append(None if b[6] == 1 and all(x is None for x in b[:6]) else min(peak, 99) + 100 * min(m, 99) + 10000 * pb)
+            out[p][key] = col
+    return out
+
 def build(runs, now, model, model_at, windows):
     """-> the state dict pushed as project `journal`. Pure over the files at `runs` (the journal store, journal_state.json); never writes the journal."""
     newest = J.newest_ts(runs)                          # #2895: the store holds 90 days in rotated files; the console gets ONLY the last 24 h (one small page) and the newest event time
@@ -191,13 +253,15 @@ def build(runs, now, model, model_at, windows):
     st["routine_from"] = int(kept_rou[0]["ts"]) if kept_rou else None   # #2910 a WHOLE number: the journal stamps float seconds, the console refuses a fraction (rule top); routine events are shown from this time on (None: none)
     w = JE.workers_view(runs, now)
     lv = JE.lanes_view(runs, now)
+    week_ev = J.read(since=now - 7 * 86400, runs=runs)                 # #3738 one read of the week: the reason of every no-data stretch and the per-project bands
+    gaps = PD.load(runs); day = JE.buckets(runs, now, 86400, 900); week = JE.buckets(runs, now, 7 * 86400, 3600)
     lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
     return {"v": 1, "at": int(now), "store": st, "events": [_event(e, proj) for e in evs],
             "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
             "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows, proj),
             "items": JI.lookup(runs, now),
-            "pc_off": [{"from": int(a), "to": int(b), "label": "PC off"} for a, b in [g for g in PD.load(runs) if g[1] >= now - 7 * 86400][-MAX_PC_OFF:]],      # #3564 a PC-off gap is shown as PC off, not as empty samples
-            "day": JE.buckets(runs, now, 86400, 900), "week": JE.buckets(runs, now, 7 * 86400, 3600)}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
+            "pc_off": [{"from": int(a), "to": int(b), "label": "PC off"} for a, b in [g for g in gaps if g[1] >= now - 7 * 86400][-MAX_PC_OFF:]],      # #3564 a PC-off gap is shown as PC off, not as empty samples
+            "day": day, "week": week, "nd": _nodata(week_ev, gaps, now), "pj": _per_project(week_ev, now, day, week, JI._load(runs)["items"], _project_rules())}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
 
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
@@ -206,7 +270,7 @@ def payload(repo, state):
     then the oldest warn+ events (failures, #3445), then the oldest incident events, then the rest of the forecast (#3004: incident events outlast routine ones), the 7 d and 24 h sample arrays (#3402) are never cut, they are left out only when the limit is under 4 KB above them. store.routine_from follows the cut. #3724 the newest MIN_PER_SOURCE events of every source are cut last, so every source stays in the push."""
     s = dict(state); s["events"] = list(s["events"]); fc = dict(s["forecast"]); fc["items"] = list(fc["items"]); s["forecast"] = fc
     s["store"] = dict(s["store"]); s["items"] = dict(s["items"]); s["items"]["list"] = list(s["items"]["list"])
-    if _size({"day": s.get("day"), "week": s.get("week")}) + ARRAYS_ROOM > MAX_BYTES: s["day"] = s["week"] = []      # #3402 only a limit far below the real one (24 KB) drops them
+    if _size({k: s.get(k) for k in ("day", "week", "nd", "pj")}) + ARRAYS_ROOM > MAX_BYTES: s["day"] = s["week"] = []; s.pop("nd", None); s["pj"] = {}      # #3402 only a limit far below the real one (24 KB) drops them (#3738: with the no-data reasons and the project bands)
     def tier(e): return 2 if e["e"].startswith("incident_") else 1 if e["v"] in KEPT_SEV else 0      # #3445 routine info, then warn+ (failures), then incidents
     protect = {id(e) for e in _newest_per_source(s["events"], MIN_PER_SOURCE, "s")}       # #3724 the newest events of every source are cut last
     newest_rou = next((e for e in reversed(s["events"]) if tier(e) == 0), None)      # #3724 the newest routine event is never cut: routine_from stays set while routine events exist
@@ -262,7 +326,12 @@ def scheduler_data(runs, now):
 
 _UNSET = object()
 def tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at=None, windows=None):
-    """One watchdog pass (cheap: local files only). -> True when the push failed (the caller's backoff counts it). Never raises, never calls a model."""
+    """One watchdog pass (cheap: local files only): the snapshot row for the home strip and the journal tab, then (#3736) the new events for the diary. -> True when a push failed (the caller's backoff counts it). Never raises, never calls a model."""
+    a = snapshot_tick(now, c, http, runs, model, model_at, windows)
+    b = events_tick(now, c, http, runs)
+    return a or b
+
+def snapshot_tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at=None, windows=None):
     import console_mirror as CM, console_state as CS
     now = time.time() if now is None else now
     c = c or CM.conf()
@@ -283,10 +352,92 @@ def tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at=None, wi
         if dg != st.get("digest") and since < MIN_GAP_S: return False                  # changed, but pushed less than 5 min ago: the next tick after the gap
         code, data = CS.post(c, body, http)
         if code != 200: CM.log(f"journal: not pushed (HTTP {code}{_why(data)}); retried next tick"); return True
-        _save(runs, {"digest": dg, "at": now, "bytes": _size(body["state"])})
+        _save(runs, {**_load(runs), "digest": dg, "at": now, "bytes": _size(body["state"])})      # #3736 the events cursor lives in the same file: keep it
         return False
     except Exception as e:
         CM.log(f"journal: tick failed: {type(e).__name__}: {e}"); return True
+
+# ---------- #3736 the diary: every NEW journal event, every minute, in batches ----------
+def _project_rules():
+    """-> ({name: {"kind", "labels"}}, default name) from the project registry (projects.toml); ({}, None) when it cannot be read."""
+    try:
+        import projects as P; reg = P.load()
+        return ({n: {"kind": v.get("kind"), "labels": list(v.get("labels") or [])} for n, v in (reg.get("project") or {}).items()}, reg.get("default"))
+    except Exception: return ({}, None)
+
+def _project_of(task, item, rules):
+    """The project of an event: its task's cached labels against the registry (a game project also owns the `core` lane label); an event with no task is a factory event (the default project);
+    a task the cache does not know has NO project (never guessed)."""
+    proj, dflt = rules
+    if task is None: return dflt
+    if not item: return None
+    labels = set(item.get("labels") or [])
+    for n, v in proj.items():
+        if labels & (set(v.get("labels") or []) | ({"core"} if v.get("kind") == "game" else set())): return n
+    return dflt
+
+def _diary_row(e, items, rules):
+    """One journal event -> the diary row the console stores ({id, t, s, v, e, c, w?, k?, ti?, p?, d?}), or None when it must not leave (a sample, too old, a private-looking detail)."""
+    if e.get("event") == "sample" or not isinstance(e.get("id"), str): return None
+    names = J._names()
+    try:      # the RAW values, before the scrub rewrites a private name into a neutral word: an event that holds one stays home
+        for v in list((e.get("detail") or {}).values()) + [e.get("worker"), e.get("correlation_id")]:
+            if isinstance(v, str): J._check_text("diary", v, names)
+    except J.Refused: return None
+    o = _event(e)
+    o["id"], o["t"] = e["id"], int(e["ts"])
+    if not (isinstance(o.get("k"), int) and not isinstance(o["k"], bool)): o.pop("k", None)
+    if e.get("event") in QUESTION_EVENTS: o.pop("d", None)
+    item = items.get(str(o["k"])) if "k" in o else None
+    if item and item.get("title"): o["ti"] = _cut(item["title"], 80)
+    p = _project_of(o.get("k"), item, rules)
+    if p: o["p"] = p
+    return o
+
+def events_batch(runs, now, es, items=None, rules=None):
+    """-> (rows, new state) : the next up-to-EVENTS_BATCH events APPENDED since the cursor in `es` ({"ms", "ids"}), oldest first; es empty = the last 48 h."""
+    items = items if items is not None else JI._load(runs)["items"]
+    rules = rules or _project_rules()
+    ms = es.get("ms") if isinstance(es.get("ms"), int) else int((now - EVENTS_BACKFILL_S) * 1000)
+    done = set(es.get("ids") or []) if es.get("ms") == ms else set()
+    fresh = [e for e in J.read(appended_after=ms, runs=runs) if e.get("id") not in done and e["ts"] >= now - EVENTS_KEEP_DAYS * 86400]
+    fresh.sort(key=lambda e: (J.append_ms(e), e.get("id", "")))
+    take = fresh[:EVENTS_BATCH]
+    rows = [r for r in (_diary_row(e, items, rules) for e in take) if r]
+    if not take: return [], {**es, "ms": ms, "ids": sorted(done)}
+    last = J.append_ms(take[-1])
+    ids = sorted({e["id"] for e in take if J.append_ms(e) == last} | (done if last == ms else set()))
+    return rows, {**es, "ms": last, "ids": ids}
+
+def events_tick(now=None, c=None, http=None, runs=None, items=None, projects=None):
+    """The diary push: the NEW events since the cursor (journal_view.json, key `events`), at most EVENTS_BATCH, at most once a minute, none when there is nothing new; `purge: true` once a day.
+    -> True when the push failed (the cursor stays, the same events go again). Never raises."""
+    import console_mirror as CM
+    now = time.time() if now is None else now
+    c = c or CM.conf()
+    if not c: return False
+    try:
+        runs = Path(runs or J.runs_dir()); st = _load(runs); es = dict(st.get("events") or {})
+        if now - es.get("at", 0) < EVENTS_EVERY_S: return False
+        try:
+            import scrub; scrub.require()                       # #876: no names list, nothing leaves
+        except RuntimeError as e:
+            CM.log(f"journal events: {e}"); return True
+        rows, nxt = events_batch(runs, now, es, items, projects)
+        purge = now - es.get("purge_at", 0) >= PURGE_EVERY_S
+        nxt["at"] = now
+        if not rows and not purge:
+            _save(runs, {**st, "events": nxt}); return False
+        body = {"events": rows}
+        if purge: body["purge"] = True
+        code, data = (http or CM.http)("POST", c["url"].rstrip("/") + "/api/console/events", c["push_key"], body)
+        if code != 200:
+            CM.log(f"journal events: not pushed (HTTP {code}{_why(data)}); retried next tick"); return True
+        if purge: nxt["purge_at"] = now
+        if isinstance(data, dict) and data.get("skipped"): CM.log(f"journal events: the console skipped {data['skipped']} of {len(rows)}")
+        _save(runs, {**st, "events": nxt}); return False
+    except Exception as e:
+        CM.log(f"journal events: tick failed: {type(e).__name__}: {e}"); return True
 
 def _why(data):
     """#2910 the server's own reason for a refusal (its short `error` text only, never the payload or a key)."""

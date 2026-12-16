@@ -203,7 +203,10 @@ const PHONE = L.variant === 'phone';
     if (!await until(() => wrap() && window.__quiz && window.__quiz.ans != null)) return { dt, why: 'no question' };
     const ans = window.__quiz.ans, ch = [...wrap().children], wrong = ch.findIndex((_, k) => k !== ans);
     await until(() => { if (!ch[wrong].classList.contains('bad')) ch[wrong].click(); return ch[wrong].classList.contains('bad'); });
-    let c0 = 0, v0 = 0; const hit = await until(() => { if (ch[ans].classList.contains('ok')) return true; c0 = window.__pop.conf; v0 = window.__pop.vib; ch[ans].click(); return ch[ans].classList.contains('ok'); });
+    // #2293 flaky: under load the first wrong click can move the quiz on (a new question, new buttons), so the right click used the old buttons and never popped.
+    // Each frame re-reads the CURRENT question and its buttons; the pop is judged from the counters of the click that really made an option 'ok'.
+    let c0 = 0, v0 = 0, hit = false; await until(() => { const cur = window.__quiz && window.__quiz.ans, w = wrap(); if (cur == null || !w) return false; const b = w.children[cur]; if (!b) return false;
+      c0 = window.__pop.conf; v0 = window.__pop.vib; b.click(); if (b.classList.contains('ok')) { hit = true; return true; } return false; });
     if (hit) { await Promise.resolve(); dt = (window.__pop.conf > c0 && window.__pop.vib > v0) ? 0 : -1; }
     return { dt }; });
   nt = await seq(); ppc1 = await ctr();

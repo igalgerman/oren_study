@@ -212,6 +212,15 @@ def needs_you_items(insp, now):
 
 AGENT_QUIET_S = 3600     # #3401: an agent alarm with no repeat for 60 min is shown as quiet
 
+def _alarm_name_he(key):
+    """#4081: the owner reads Hebrew: the incident key `RULE|subject` becomes its Hebrew name (runner/alarm_names.py); without the table, a generic Hebrew name, never the English key."""
+    try:
+        p = str(Path(__file__).resolve().parents[2] / "runner")
+        if p not in sys.path: sys.path.insert(0, p)
+        import alarm_names
+        return alarm_names.name_he(key)
+    except Exception: return "התראה של סוכן"
+
 def _agent_alarms(runs, now):
     """#3401: agent alarms = the journal's OPEN alarm incidents (journal_state.json, the one record journal_events writes), folded into ONE line:
     {count, items: [{name, since (when the incident was OPENED), who (the owner that handles it), quiet (no repeat for AGENT_QUIET_S)}]}. None = no journal state yet (unknown).
@@ -225,7 +234,7 @@ def _agent_alarms(runs, now):
         op = it.get("opened") if isinstance(it.get("opened"), (int, float)) and not isinstance(it.get("opened"), bool) else None
         last = it.get("last") if isinstance(it.get("last"), (int, float)) and not isinstance(it.get("last"), bool) else op
         if op is None: continue
-        items.append({"name": str(k)[:40], "since": int(op), "since_local": _hhmm(op), "who": str(it.get("owner") or "")[:30], "quiet": now - last >= AGENT_QUIET_S})
+        items.append({"name": _alarm_name_he(k), "since": int(op), "since_local": _hhmm(op), "who": str(it.get("owner") or "")[:30], "quiet": now - last >= AGENT_QUIET_S})
     return {"count": len(items), "items": items}
 
 def _open_lane_issues(gh):

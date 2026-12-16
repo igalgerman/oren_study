@@ -13,6 +13,11 @@ assert P.check(GOOD, 7) == [] and P.run(GOOD, 7) is None
 # each rule fails with its own plain reason
 def bad(**k): return P.check({**GOOD, **k}, 7)
 assert any("CI check failed: tests" in x for x in bad(statusCheckRollup=[{"name": "tests", "conclusion": "FAILURE"}]))
+# #4119: a bench run cancelled by its concurrency group is not red when the newer run of the same check on the head passed (newest run per check, #2893)
+_dup = [{"name": "bench", "workflowName": "bench", "conclusion": "CANCELLED", "startedAt": "2026-12-15T04:43:41Z"},
+        {"name": "bench", "workflowName": "bench", "conclusion": "SUCCESS", "startedAt": "2026-12-15T04:43:44Z"}]
+assert P.failed_names({"statusCheckRollup": _dup}) == [] and P.failed_names({"statusCheckRollup": _dup[::-1]}) == []
+assert P.failed_names({"statusCheckRollup": [{**_dup[1], "startedAt": "2026-12-15T04:40:00Z"}, _dup[0]]}) == ["bench"], "the newest run cancelled = red"
 assert any("too big" in x for x in bad(files=[f("a.py", 6000, 1)])) and not any("too big" in x for x in bad(files=[f("a.py", 6000)]))
 assert P.check({**GOOD, "files": [f("a.md", 6001)]}, 7, max_lines=0) == [], "cap 0 = off"
 assert any("node_modules" in x for x in bad(files=[f("oren2/node_modules/x/y.js")])) and any("package" in x for x in bad(files=[f("package-lock.json")]))
@@ -124,6 +129,14 @@ LIVE_BODY = "## Acceptance\n- [ ] the card shows the line\n- [ ] a LIVE: line me
 assert P.needs_refs([], LIVE_BODY) and P.needs_refs(["main-red", "P0"], "## Acceptance\n- [ ] main is green") and P.needs_refs([], "## Acceptance\n- [ ] the owner key step is done on the phone")
 assert not P.needs_refs(["pack"], "## Acceptance\n- [ ] a test covers it\n- [ ] the doc names it\n\n## Out of scope\n- a live read of production") and not P.needs_refs([], "")
 assert not P.needs_refs([], "Some text about live things\n## Acceptance\n- [ ] a test covers it"), "only the Acceptance section counts"
+# ---- #4222: `phone` inside a hyphenated suite name is no owner phone step ----
+def _acc(t): return "## Acceptance\n- [ ] " + t + "\n"
+assert P.needs_refs([], _acc("the suites console-desktop and console-phone pass")) == "", "A: console-phone is a CI suite"
+assert P.needs_refs([], _acc("the phone-width layout test passes")) == "", "B: phone-width is a test name"
+assert P.needs_refs([], _acc("test on the phone")), "C: a plain phone step still counts"
+assert P.needs_refs([], _acc("on the owner's phone.")), "D: phone before a full stop still counts"
+assert P.needs_refs([], _acc("a live-proof comment is posted")), "E: live-proof keeps counting"
+assert not P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info={"labels": [], "body": _acc("the suites console-desktop and console-phone pass")}), "Fixes is accepted for case A"
 info = {"labels": [], "body": LIVE_BODY}
 assert not P.check({**GOOD, "body": "Summary\nRefs o/r#7"}, 7, info=info), "Refs is right for a live step"
 assert any("Refs" in x and "live" in x for x in P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info=info)), "a closing word is refused"

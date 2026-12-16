@@ -319,7 +319,8 @@ finally:
     os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
 
 # ---- a to-do the owner did goes away by itself: the new checks, the seed reaching an open card, the chat's "done" ----
-assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": True})})) is True
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": True}), "repos/o/old/actions/permissions": (0, {"enabled": False})})) is True
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": True}), "repos/o/old/actions/permissions": (0, {"enabled": True})})) is False, "Actions still on"
 assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": False})})) is False
 assert T.run_check("repo-frozen:old", "o/i", ctx()) is None
 og = Path(tempfile.mkdtemp(prefix="og-")); subprocess.run(["git", "init", "-q"], cwd=og, check=True)

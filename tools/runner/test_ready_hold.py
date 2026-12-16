@@ -1,7 +1,7 @@
 """#2724: ready issues that cannot start (owner merge-OK on an open PR, core cap full) are not 'work ready'. Run: python3 tools/runner/test_ready_hold.py"""
 import os as _o; _D = _o.path.dirname(_o.path.abspath(__file__))
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
-import ready_hold as RH
+import ready_hold as RH, runner as _R; _R.FACTORY_MAX = 100   # #3766, #3873: not about the factory cap
 
 def iss(n, *labels, body=""): return {"number": n, "labels": ["ready-for-agent", *labels], "body": body, "createdAt": "2026-12-07T00:00:00Z"}
 def pr(n, *labels): return {"number": 900 + n, "state": "OPEN", "headRefName": f"lane/{n}", "body": f"Fixes #{n}", "labels": [{"name": l} for l in labels]}
@@ -77,7 +77,7 @@ ghcache.load = lambda *a, **k: fake; W.R.gate = lambda i: (i, []); W.R.core_limi
 try:
     live, full = W.live_idle_data(), W.live_idle_full()
     assert live == (1, 0, 4), live
-    assert full[:3] == live and full[3] == {"owner": 1, "core": 0, "owner_prs": 0}, full
+    assert full[:3] == live and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
     ready, busy, lanes = live                                                              # the shape starve_tick / findwork / ramp / use_it unpack
     findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
     ramp_check.tick(now, {"week_reset": now - 1800}, live, now, {}, lambda *a: None, lambda *a: None)

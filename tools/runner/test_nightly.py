@@ -24,10 +24,13 @@ class FakeClaude:
         return subprocess.CompletedProcess(cmd, self.rc, self.out, "")
 
 class FakeGH:
-    def __init__(self, existing=()): self.calls, self.existing = [], list(existing)
+    def __init__(self, existing=(), comments=()): self.calls, self.existing, self.comments = [], list(existing), list(comments)
     def __call__(self, argv, **kw):
         a = argv[1:]; self.calls.append(a)
-        if a[:2] == ["issue", "list"]: return 0, json.dumps([{"number": 1, "title": t} for t in self.existing])
+        if a[:2] == ["issue", "list"]: return 0, json.dumps([{"number": 1, "title": t, "state": "OPEN"} for t in self.existing])
+        if a[0] == "api" and "POST" in a and any(x.endswith("/issues") for x in a): return 0, json.dumps({"number": 300, "html_url": "https://github.com/x/y/issues/300"})     # #4313: the standing issue
+        if a[0] == "api" and "POST" in a and any(x.endswith("/comments") for x in a): return 0, json.dumps({"html_url": "https://github.com/x/y/issues/300#issuecomment-9"})
+        if a[0] == "api" and "/comments" in a[1]: return 0, json.dumps(self.comments)
         if a[:2] == ["issue", "create"]: return 0, "https://github.com/x/y/issues/300\n"
         if a[0] == "api" and "contents/ORCHESTRATOR.md?ref=main" in a[-1]:
             return 0, json.dumps({"sha": "f1", "content": base64.b64encode(b"# Orch\n\n## Rules\nx\n").decode()})
@@ -75,17 +78,20 @@ assert N.run_once(told.append, logs.append, now)
 cmd, kw = fc.calls[0]
 assert cmd[1:7] == ["-p", "--model", "sonnet", "--effort", "medium", "--no-session-persistence"] and kw["timeout"] == 900 and "retro.md" in kw["input"] and "handoff.md" in kw["input"]
 assert "Edit" not in cmd and "Write" not in cmd and not any("comment" in c or "create" in c or "edit" in c for c in cmd)
-cr = [c for c in g.calls if c[:2] == ["issue", "create"]][0]
-assert cr[cr.index("--title") + 1] == "Daily retro 2026-11-26" and cr[cr.index("--label") + 1] == "retro,P2"
-body = cr[cr.index("--body") + 1]
-assert "1. cap the core lane at 2" in body and "Evidence: 14:02 #166" in body and "be nicer" not in body
+ci = [c for c in g.calls if c[0] == "api" and "POST" in c and any(x.startswith("title=") for x in c)][0]
+assert "title=Daily retro" in ci and "labels[]=retro" in ci and "labels[]=P2" in ci, ci                      # #4313: the standing issue, made once
+assert not [c for c in g.calls if c[:2] == ["issue", "create"]]
+cm = [c for c in g.calls if c[0] == "api" and "POST" in c and any(x.startswith("body=<!-- retro-day 2026-11-26 -->") for x in c)][0]
+body = next(x for x in cm if x.startswith("body="))
+assert "Daily retro 2026-11-26" in body and "1. cap the core lane at 2" in body and "Evidence: 14:02 #166" in body and "be nicer" not in body
 assert Path(R.CFG["inspector_handoff"]).read_text(encoding="utf-8") == "# Inspector\n\n## UPDATE\nWatch #210.\n\n## Rules\nr\n"
 put = [c for c in g.calls if c[:3] == ["api", "-X", "PUT"]][0]
 assert "branch=nightly/handoff-2026-11-26" in put and "## Handoff (nightly)\nStart with #166." in base64.b64decode(next(x for x in put if x.startswith("content="))[8:]).decode()
 assert not any("ref=refs/heads/main" in x for c in g.calls for x in c)                       # never a direct push to main
 assert any("base=main" in c for c in g.calls if "pulls" in " ".join(c)) and "pull/301" in told[0] and "issues/300" in told[0]
-g2 = N.GH = FakeGH(existing=["Daily retro 2026-11-26"]); N.run_once(told.append, logs.append, now)
-assert not [c for c in g2.calls if c[:2] == ["issue", "create"]]                                   # never two retro issues a day
+g2 = N.GH = FakeGH(existing=["Daily retro"], comments=[{"body": "<!-- retro-day 2026-11-26 -->\nDaily retro 2026-11-26\nRETRO: x | EVIDENCE: #1"}]); N.run_once(told.append, logs.append, now)
+assert not [c for c in g2.calls if c[0] == "api" and "POST" in c and any(x.startswith("body=<!-- retro-day") for x in c)]      # never two reports a day (#4313)
+assert not [c for c in g2.calls if c[:2] == ["issue", "create"]]
 N.RUN = FakeClaude(timeout=True); assert N.run_once(told.append, logs.append, now) is None
 N.RUN = FakeClaude("x", rc=1); assert N.run_once(told.append, logs.append, now) is None
 print("ok run")

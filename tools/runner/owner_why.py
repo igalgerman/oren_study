@@ -12,6 +12,7 @@ REFUSAL = "not an owner question: the orchestrator decides"
 NO_REASON = "אין סיבה רשומה"
 WHY_LABEL, YOU_LABEL, BLOCKS_LABEL = "למה", "למה אצלך", "חוסם"
 MAX = 400
+from owner_card import CARD_KEYS      # #3737 the card fields kept next to why / why_you (one list, owner_card.py)
 
 def check(keep):
     """-> '' when `keep` is a KEEP kind, else the refusal line (exit 2 at the CLI)."""
@@ -32,7 +33,7 @@ def plain(t, n=MAX):
 
 MERGE_WHY_RE = re.compile(r"(?:בדיקה עצמאית|סקירת הקוד): (.*?)\. בדיקות אוטומטיות: (.*?)\.", re.S)      # #3500: the old cards say 'בדיקה עצמאית' 
 MERGE_YOU_RE = re.compile(r"אצלך כי: (.*?)\. 1\)", re.S)
-MERGE_YOU_DEFAULT = "קובץ של מנגנון המיזוג או תהליכי העבודה"      # the same plain sentence as merge_ok.card_reason when its rule is unreadable
+MERGE_YOU_DEFAULT = "קובץ של מנגנון המיזוג או תהליכי העבודה"      # the same plain sentence as merge_ok.card_info when its rule is unreadable
 
 def verdict_he(v):
     """Pure: the reviewer's verdict word in Hebrew (PASS = עברה, PASS-NOTES = עברה עם הערות); any other text stays as written."""
@@ -58,9 +59,9 @@ def blocks_of(gates, title_of=None):
         if t: titles.append(f"#{n} {t}")
     return {"n": len(nums), "titles": titles[:8]}
 
-def make(why="", keep="", why_you="", blocks=None):
+def make(why="", keep="", why_you="", blocks=None, card=None):
     """The card fields, trimmed; empty fields are left out. keep must be a KEEP kind (else dropped)."""
-    m = {"why": plain(why), "keep": keep if keep in KEEP else "", "why_you": plain(why_you), "blocks": blocks or {}}
+    m = {"why": plain(why), "keep": keep if keep in KEEP else "", "why_you": plain(why_you), "blocks": blocks or {}, "card": {k: plain(v, 200) for k, v in (card or {}).items() if k in CARD_KEYS and plain(v, 200)}}      # #3737: card = title, asked, reco, yes, no
     if m["keep"] and not m["why_you"]: m["why_you"] = KEEP[m["keep"]]
     if not (m["blocks"] or {}).get("n"): m["blocks"] = {}
     return {k: v for k, v in m.items() if v}
@@ -82,4 +83,6 @@ def scrubbed(meta):
     out = {k: SC.scrub(m[k]) for k in ("why", "keep", "why_you") if isinstance(m.get(k), str) and m[k]}
     b = m.get("blocks") or {}
     if b.get("n"): out["blocks"] = {"n": int(b["n"]), "titles": [SC.scrub(t) for t in b.get("titles") or []]}
+    c = {k: SC.scrub(m["card"][k]) for k in CARD_KEYS if isinstance((m.get("card") or {}).get(k), str) and m["card"][k]}
+    if c: out["card"] = c
     return out

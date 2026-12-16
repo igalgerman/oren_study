@@ -80,3 +80,16 @@ assert not F.is_health_regression_with_finding(None, None)
 _h = _rs.index("is_health_regression_with_finding"); _blk = _rs[_h:_rs.index("worker said DONE but no open PR")]
 assert "tell_orchestrator" in _blk and "needs-orchestrator" in _blk and '"issue", "close"' not in _blk, "runner: tells the orchestrator, never closes"
 print("ok #2738 health regression without a PR")
+
+T4314 = 1_800_000_000
+# #4314: a groom issue closes only when a comment lists the issue numbers made ready
+assert F.groom_close_ok(["Groomed: made ready #4301, #4302"]) and F.groom_close_ok(["x", "RESULT: DONE\nready: #12"])
+assert not F.groom_close_ok([]) and not F.groom_close_ok(["Grooming done, nothing to list"]) and not F.groom_close_ok(["see https://x/issues/ no number"])
+# groom is skipped when ticket_groom ran in the last 24 h and found nothing
+rg = tempfile.mkdtemp(prefix="fwg-")
+assert not F.groom_skip(rg, T4314)
+(Path(rg) / "ticket_groom.json").write_text(json.dumps({"at": T4314 - 3 * 3600, "nothing": True}))
+assert F.groom_skip(rg, T4314) and not F.groom_skip(rg, T4314 + 25 * 3600)
+(Path(rg) / "ticket_groom.json").write_text(json.dumps({"at": T4314 - 3 * 3600, "nothing": False})); assert not F.groom_skip(rg, T4314)
+(Path(rg) / "ticket_groom.json").write_text(json.dumps({"at": T4314 - 3 * 3600, "nothing": True}))
+r9, p9, f9, _, _, _ = go(T4314, runs=rg, credit=CRED_OK); assert r9 is None and not f9, "groom skipped after an empty ticket_groom run"

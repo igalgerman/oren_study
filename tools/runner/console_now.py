@@ -62,7 +62,7 @@ def by_project_of(names, parts, b, cn):
                    "done_today": done.get(nm) if done else None, "needs_you": nq.get(nm) if nq else None}
     return out
 
-def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
+def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission="", ask_ai=False):
     """-> {"project", "repo", "state"}. `b` = board.build()'s result; the lists are cut (tasks first, then blocked, then running, then the reasons) until it fits MAX_BYTES."""
     scrub = scrub or SC.scrub
     b = b or {}
@@ -91,7 +91,8 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
     hl = [{"key": r["key"], "label": CS.cut(scrub(r["label"]), 40), "state": r["state"], "text": CS.cut(scrub(r["text"]), 160), "since_local": CS.cut(str(r["since_local"]), 12), "project": CS.cut(str(r.get("project") or ""), 60)}
           for r in b.get("health") or [] if r.get("key") in BD_HEALTH_SHOWN] or None      # #3410: the fixed checks of #3401 with why and since (the sixth, no worker, is the strip's red mark, not a row)
     al = (b.get("agent_alarms") or {}).get("count")      # #3410: the folded agent alarms: only their number, never their names
-    s = {"lanes": CS.cut(f"עובדים {num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
+    s = {"ask_ai": ask_ai is True,      # #4081 the console shows "ask the AI" only while the watchdog delivers its messages (config console_msgs); switching it on is the owner's money decision
+         "lanes": CS.cut(f"עובדים {num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
          "dot_sync": CS.cut(scrub(dot_sync or ""), 160),      # #1982 one neutral line: last sync age + sent/acked/answered, STALE when it is
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
          "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
@@ -239,7 +240,7 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
         b = (board_fn or board_build)(now)                         # #3397: the one snapshot; the lists and numbers below are a cut of it
         if repo is None:
             import ghcache; repo = ghcache.REPO
-        body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), dot_sync=dot_sync_text(now), mission=mission_text())
+        body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), dot_sync=dot_sync_text(now), mission=mission_text(), ask_ai=R.CFG.get("console_msgs", False) is True)
         digest = hashlib.sha1(json.dumps(stable(body), sort_keys=True).encode()).hexdigest()
         since = now - st.get("pushed", 0)
         if (digest != st.get("digest") and since >= MIN_GAP_S) or since >= PUSH_EVERY_S:

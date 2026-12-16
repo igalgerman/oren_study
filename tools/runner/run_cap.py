@@ -171,6 +171,24 @@ def refused(n, labels, runs=None, lim=None):
     if d.get("parked"): return "parked at the cap"
     return token_block(n, d, runs)
 
+# ---------- #4032: a fix round that pushed no commit does not repeat
+def pr_state(head, body, labels):
+    """#4180: pure. What a fix round can change on its PR: `<head sha>|<body hash>|<sorted labels>`. A body-only or label-only fix (the pre-check
+    asked for Refs instead of Fixes, or for a label) needs no commit and still is progress."""
+    import hashlib
+    return f"{head or ''}|{hashlib.sha1((body or '').encode('utf-8')).hexdigest()[:12]}|{','.join(sorted(labels or []))}"
+
+def fix_pushed(n, before, after, runs=None):
+    """A fix round ended: True when the PR moved: a new head, or (#4180, `before`/`after` from pr_state) a changed PR description or label. The same state =
+    it did nothing: the head is marked, no second fix round starts on it (the next fix round needs a change by hand, a new head clears the mark by itself)."""
+    if not before or after != before: return True
+    d = starts._read(n, runs); d["nopush_head"] = before.split("|")[0]; starts._write(n, d, runs)
+    return False
+
+def fix_repeats(n, head, runs=None):
+    """True when a fix round already ended on exactly this head without a push (the runner and auto-resume start no fix round on it)."""
+    return bool(head) and starts._read(n, runs).get("nopush_head") == head
+
 # ---------- the governor
 def tighten(gv, base_cap, base_mult, minimum):
     """pure: the governor decision with run_cap and token_mult; over pace (pace_far / budget zero) lowers both."""

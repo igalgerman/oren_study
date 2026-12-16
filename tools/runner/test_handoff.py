@@ -77,4 +77,30 @@ with tempfile.TemporaryDirectory() as t:
     assert H.show("inbox", deps(t, GH())).strip() == "TEMPLATE"
     pp = H.private_path("inbox", Path(t) / "home"); pp.parent.mkdir(parents=True); pp.write_text("PRIVATE", encoding="utf-8")
     out = H.show("inbox", deps(t, GH())); assert out.index("TEMPLATE") < out.index("PRIVATE")
+
+# #4199: lines the factory sends itself never count as the owner; a real owner line does
+def _u(text, ts="2026-12-15T01:00:00"): return {"type": "user", "timestamp": ts, "message": {"content": text}}
+for fl in ("[factory>inbox] NEEDS YOU: intake-3 is open", "[orchestrator>inbox ASK ab12] hi", "[from the dot] do x", "HANDOFF NOW (inbox)", "<pasted_content id=x>[watchdog>inbox] LANES STARVED</pasted_content>"):
+    assert not H._owner_line(_u(fl)), fl
+for ol in ("fix the login", "#12 is wrong, look", "[1] first idea", "<pasted_content id=x>my own pasted notes</pasted_content>"):
+    assert H._owner_line(_u(ol)), ol
+assert H.factory_text("inbox", "LANES STARVED") == "[factory>inbox] LANES STARVED" and H.factory_text("inbox", "[a>b ASK 1] x") == "[a>b ASK 1] x"
+assert H.factory_text("orchestrator", "/reload-plugins") == "/reload-plugins" and H.factory_text("x", "/clear") == "/clear"      # slash commands stay unmarked
+# every sender goes through runner.hc, which adds the marker; no raw `hc send` outside it
+import runner as _R, re as _re
+_seen = []; _R.run = lambda cmd, timeout=0: (_seen.append(cmd) or (0, ""))
+_R.hc("send", "inbox", "DUE IGNORED x"); assert not H._owner_line(_u(_seen[-1][3])), _seen[-1]
+_R.hc("send", "orchestrator", "/reload-plugins"); assert _seen[-1][3] == "/reload-plugins", _seen[-1]      # mainsync.deliver_tick path
+_R.hc("send", "t:9", "HANDOFF NOW (inbox)"); assert not H._owner_line(_u(_seen[-1][3])), _seen[-1]      # herdr address target
+_R.hc("send", "inbox", "[owner>inbox] fix it"); assert _seen[-1][3] == "[owner>inbox] fix it" and H._owner_line(_u(_seen[-1][3]))      # relayed owner words still block
+_R.hc("send", "inbox", "[a>b ASK 1] x"); assert _seen[-1][3] == "[a>b ASK 1] x"
+_here = Path(__file__).parent
+for _f in _here.glob("*.py"):
+    if _f.name.startswith("test_"): continue
+    for _m in _re.finditer(r'"hc", "send", [^,]+, (.*)', _f.read_text(encoding="utf-8")):
+        assert "[dot>" in _m.group(1) or "[owner>" in _m.group(1) or "[from the dot]" in _m.group(1), (_f.name, _m.group(0))
+# a raw send list with a variable command (`[hc, "send", ...]`) is only allowed to a worker tab (owner_task.py), never to a control session
+for _f in _here.glob("*.py"):
+    if _f.name.startswith("test_") or _f.name == "owner_task.py": continue
+    assert not _re.search(r'\[\w+, "send", ', _f.read_text(encoding="utf-8")), (_f.name, "raw send list without the marker")
 print("ok")

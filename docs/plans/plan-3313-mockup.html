@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plan 3313 mockup: panel, console, questions, timeline</title>
+<style>
+:root{--bg:#f4f1ea;--card:#fff;--tx:#1f2328;--mut:#667085;--ln:#e2ddd0;--need:#b86e00;--needbg:#fff4dc;--run:#2d6fe0;--runbg:#e8f0ff;--ok:#1f7a3a;--okbg:#e6f5ea;--bad:#c62828;--badbg:#fdeaea;--unk:#8a8f98;--unkbg:#eeeeee}
+*{box-sizing:border-box}
+body{margin:0;background:#dcd8cf;color:var(--tx);font:15px/1.45 system-ui,"Segoe UI",Arial,sans-serif}
+header.top{background:#22252b;color:#eee;padding:12px 16px;position:sticky;top:0;z-index:5}
+header.top h1{font-size:17px;margin:0 0 2px}
+header.top p{margin:0 0 8px;font-size:13px;color:#b8bcc6}
+.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.tabs button{font:inherit;font-size:13px;border:1px solid #4a4f59;background:#2e323a;color:#ddd;border-radius:8px;padding:6px 10px;cursor:pointer}
+.tabs button.on{background:#2d6fe0;border-color:#2d6fe0;color:#fff}
+main{padding:18px;display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+section.scr{display:none;gap:22px;flex-wrap:wrap;align-items:flex-start;width:100%}
+section.scr.on{display:flex}
+.note{max-width:430px;background:#fffdf6;border:1px solid #e6dcb8;border-radius:10px;padding:12px 14px;font-size:14px}
+.note h3{margin:0 0 6px;font-size:15px}
+.note ul{margin:6px 0 0;padding-left:18px}
+.note li{margin:3px 0}
+.tag{display:inline-block;font-size:11px;border-radius:99px;padding:1px 8px;border:1px solid currentColor;margin-left:4px}
+/* ---------- phone (console, Hebrew RTL) ---------- */
+.phone{width:390px;min-height:700px;background:var(--bg);border-radius:26px;border:8px solid #22252b;padding:14px 14px 20px;direction:rtl;font-size:16px;position:relative}
+.phone h2{font-size:22px;margin:2px 0 10px}
+.phone .bar{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.phone .bar button{font:inherit;border:0;background:none;color:var(--run);cursor:pointer;font-size:15px;padding:6px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--card);border:1px solid var(--ln);border-radius:16px;padding:12px;cursor:pointer;min-height:104px;display:flex;flex-direction:column;gap:2px;position:relative}
+.tile .ic{font-size:22px;line-height:1}
+.tile .big{font-size:30px;font-weight:700;line-height:1.1}
+.tile .lb{font-size:14px;color:var(--mut)}
+.tile .st{font-size:13px;margin-top:auto}
+.tile.need{background:var(--needbg);border-color:var(--need)} .tile.need .big,.tile.need .st{color:var(--need)}
+.tile.bad{background:var(--badbg);border-color:var(--bad)} .tile.bad .big,.tile.bad .st{color:var(--bad)}
+.tile.ok .st{color:var(--ok)}
+.q{font-size:11px;color:var(--mut);border:1px solid var(--ln);border-radius:99px;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;cursor:help;background:#fff;position:absolute;top:8px;inset-inline-end:8px}
+.strip{background:var(--card);border:1px solid var(--ln);border-radius:16px;padding:10px 12px;margin-top:10px;cursor:pointer}
+.strip .lb{font-size:14px;color:var(--mut);display:flex;justify-content:space-between}
+.fresh{font-size:13px;color:var(--mut);margin-top:12px;text-align:center}
+.row{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:10px 12px;margin:8px 0;display:flex;gap:10px;align-items:flex-start}
+.row .ic{font-size:20px;line-height:1.2}
+.row .tx{flex:1;min-width:0}
+.row .t1{font-size:16px}
+.row .t2{font-size:13px;color:var(--mut)}
+.pill{font-size:12px;border-radius:99px;padding:1px 9px;white-space:nowrap;border:1px solid currentColor}
+.pill.run{color:var(--run);background:var(--runbg)} .pill.need{color:var(--need);background:var(--needbg)} .pill.ok{color:var(--ok);background:var(--okbg)} .pill.bad{color:var(--bad);background:var(--badbg)} .pill.unk{color:var(--unk);background:var(--unkbg)}
+.seg{display:flex;gap:0;border:1px solid var(--ln);border-radius:10px;overflow:hidden;margin:6px 0 10px}
+.seg button{flex:1;font:inherit;font-size:14px;border:0;background:var(--card);padding:8px;cursor:pointer;color:var(--tx)}
+.seg button.on{background:var(--run);color:#fff}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:16px;padding:14px;margin:10px 0}
+.card .kind{font-size:13px;color:var(--need);font-weight:600}
+.card h3{font-size:18px;margin:4px 0 8px}
+.card .box{border-radius:10px;padding:8px 10px;margin:6px 0;font-size:14px}
+.card .rec{background:var(--okbg)} .card .why{background:#f3f4f6} .card .you{background:var(--needbg)}
+.card .box b{display:block;font-size:12px;color:var(--mut);font-weight:600}
+.btns{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.btn{font:inherit;min-height:44px;border-radius:12px;border:1px solid var(--ln);background:var(--card);color:var(--tx);padding:9px 12px;cursor:pointer;text-align:start}
+.btn.main{background:var(--run);border-color:var(--run);color:#fff;font-weight:600}
+.links{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:14px}
+.links a{color:var(--run);cursor:pointer;text-decoration:none}
+.ai{display:none;margin-top:8px}.ai.on{display:block}
+.ai textarea{width:100%;font:inherit;border:1px solid var(--ln);border-radius:10px;padding:8px}
+.ai .ans{background:#f3f4f6;border-radius:10px;padding:8px 10px;font-size:14px;margin-top:6px}
+.prog{display:flex;gap:6px;justify-content:center;margin:6px 0}
+.prog i{width:26px;height:5px;border-radius:3px;background:var(--ln)} .prog i.on{background:var(--run)}
+.wnav{display:flex;justify-content:space-between;margin-top:8px}
+.stack{display:flex;height:26px;border-radius:8px;overflow:hidden;margin:8px 0 4px;border:1px solid var(--ln)}
+.stack span{display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff;cursor:pointer}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--mut)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline-end:4px}
+.grp{font-size:14px;color:var(--mut);margin:14px 0 2px}
+.whyline{background:#f3f4f6;border-radius:10px;padding:8px 10px;font-size:14px;margin:8px 0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chip{font:inherit;font-size:13px;border:1px solid var(--ln);background:var(--card);border-radius:99px;padding:5px 11px;cursor:pointer;color:var(--tx)}
+.chip.on{background:var(--tx);color:#fff;border-color:var(--tx)}
+.moment{background:var(--card);border:2px solid var(--run);border-radius:14px;padding:10px 12px;margin:8px 0;font-size:14px}
+.moment b{font-size:16px}
+.moment .nums{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:6px}
+.ev{display:flex;gap:8px;padding:7px 0;border-bottom:1px solid var(--ln);font-size:14px}
+.ev .tm{color:var(--mut);font-variant-numeric:tabular-nums;width:44px;flex:none}
+.hour{font-size:12px;color:var(--mut);margin-top:10px;font-weight:600}
+svg text{font-family:system-ui,Arial,sans-serif}
+/* ---------- panel (herdr dock, English, dark) ---------- */
+.panel{width:320px;background:#1d1f24;color:#e6e6e6;border-radius:10px;padding:14px;font-size:13.5px;border:1px solid #333}
+.panel .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.panel .hd b{font-size:15px}
+.panel .age{font-size:12px;color:#8fd19e}
+.ptiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.pt{background:#2a2d34;border-radius:10px;padding:8px;min-height:76px;cursor:pointer;position:relative}
+.pt .ic{font-size:15px}.pt .v{font-size:20px;font-weight:700;line-height:1.15}.pt .l{font-size:12px;color:#a6abb5}
+.pt.need .v{color:#f0b45a}.pt.bad .v{color:#ff8a80}
+.psec{margin-top:12px}
+.psec .ttl{display:flex;justify-content:space-between;color:#a6abb5;font-size:12.5px;margin-bottom:4px}
+.prow{display:flex;gap:8px;align-items:center;padding:6px 6px;border-radius:8px;cursor:pointer}
+.prow:hover{background:#2a2d34}
+.prow .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ppill{font-size:11.5px;border-radius:99px;padding:1px 8px;background:#2f3a52;color:#9ec1ff;white-space:nowrap}
+.ppill.need{background:#3a2f18;color:#f0b45a}.ppill.bad{background:#402424;color:#ff8a80}.ppill.ok{background:#1f3526;color:#8fd19e}
+.pbar{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:4px 0}
+.pbar span{cursor:help}
+.pmini{background:#2a2d34;border-radius:10px;padding:6px 8px;margin-top:8px;cursor:pointer}
+.plink{color:#9ec1ff;cursor:pointer;font-size:12.5px}
+/* ---------- tooltip + dialog ---------- */
+#tip{position:fixed;z-index:50;max-width:300px;background:#111;color:#fff;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.4;display:none;box-shadow:0 4px 18px rgba(0,0,0,.35);pointer-events:none}
+#tip b{color:#ffd58a}
+dialog{border:0;border-radius:14px;padding:0;width:420px;max-width:92vw;background:#23262c;color:#e6e6e6;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+.dlg{padding:16px}
+.dlg .kind{color:#f0b45a;font-size:12.5px;font-weight:600}
+.dlg h3{margin:4px 0 8px;font-size:17px}
+.dlg .box{border-radius:8px;padding:8px 10px;margin:6px 0;font-size:13.5px;background:#2e323a}
+.dlg .box b{display:block;font-size:11.5px;color:#a6abb5}
+.dlg .box.rec{background:#1f3526}.dlg .box.you{background:#3a2f18}
+.dlg .btns .btn{background:#2e323a;border-color:#444;color:#e6e6e6}
+.dlg .btns .btn.main{background:#2d6fe0;border-color:#2d6fe0;color:#fff}
+.dlg .foot{display:flex;justify-content:space-between;margin-top:12px;font-size:13px;color:#a6abb5}
+.dlg .foot a{color:#9ec1ff;cursor:pointer}
+.dlg .done{color:#8fd19e;font-weight:600;margin-top:8px;display:none}
+</style>
+</head>
+<body>
+<header class="top">
+ <h1>Plan 3313 mockup: one dashboard on the PC panel and on the console</h1>
+ <p>Invented sample data only. Nothing here is real, nothing is sent. Hover (PC) or tap the small ? (phone) for the "why". Console screens are Hebrew like the real console; the panel is English like the real panel.</p>
+ <div class="tabs" id="tabs"></div>
+</header>
+<main>
+
+<!-- ============ 1. PANEL ============ -->
+<section class="scr on" id="s-panel">
+ <div class="panel" id="panel"></div>
+ <div class="note"><h3>Screen 1: the factory panel (PC dock, 320 px)</h3>
+  <ul>
+   <li>Six tiles with icons. Each tile answers one question. Hover on any tile or row says <b>why</b> and how old the number is.</li>
+   <li>Click a tile: its list opens below (drill-down). Click a question: a dialog opens in the panel and the answer is given there.</li>
+   <li>One bar shows every open task once: working, can start, waits for you, blocked, parked. Hover a part for the reasons.</li>
+   <li>Health lists only what is true now. An alarm that ended is gone at the next refresh. Agent alarms are one quiet line.</li>
+   <li>Removed: the long governor sentence, repeated counts, the separate Agents / Work / Usage / Today folds (they become the drill-downs).</li>
+  </ul>
+ </div>
+</section>
+
+<!-- ============ 2. CONSOLE HOME ============ -->
+<section class="scr" id="s-home">
+ <div class="phone" id="home"></div>
+ <div class="note"><h3>Screen 2: console home (phone and browser)</h3>
+  <ul>
+   <li>The same six tiles, the same numbers and the same order as the panel. One snapshot feeds both.</li>
+   <li>Today's eight text tabs are gone. A tile opens its own screen; the back arrow returns here.</li>
+   <li>The small ? on a tile says why (tap on the phone, hover on the PC).</li>
+   <li>The control buttons (pace, stop, undo) move behind the gear.</li>
+  </ul>
+ </div>
+</section>
+
+<!-- ============ 3. NEEDS YOU ============ -->
+<section class="scr" id="s-needs">
+ <div class="phone" id="needs"></div>
+ <div class="note"><h3>Screen 3: the one place for everything that waits for you</h3>
+  <ul>
+   <li>Questions, merge approvals and to-do steps are one list. Two modes: all at once, or one by one.</li>
+   <li>Every card has: what is asked, the recommended answer, why, why it needs you and was not approved automatically, what it blocks.</li>
+   <li>"Ask AI" sends your question about this card to the agent; the reply shows on the card. It never counts as an answer.</li>
+   <li>Nothing opens by itself on the PC: no browser tab, no window, no toast. Only the count changes.</li>
+  </ul>
+ </div>
+</section>
+
+<!-- ============ 4. WORK ============ -->
+<section class="scr" id="s-work">
+ <div class="phone" id="work"></div>
+ <div class="note"><h3>Screen 4: work (who works, what can start, what is blocked, why)</h3>
+  <ul>
+   <li>One sentence on top says why there are not more workers right now.</li>
+   <li>The bar counts every open task exactly once. Tap a part to see its tasks and the reason for each.</li>
+   <li>Issue numbers appear only inside a row's details, never on the first view.</li>
+  </ul>
+ </div>
+</section>
+
+<!-- ============ 5. HEALTH ============ -->
+<section class="scr" id="s-health">
+ <div class="phone" id="health"></div>
+ <div class="note"><h3>Screen 5: health</h3>
+  <ul>
+   <li>Five fixed checks, each with a mark, a plain sentence and since when. A failed check says why and who is fixing it.</li>
+   <li>A row is computed again at every refresh, so an old alarm cannot stay. Missing data is grey "no data since", never red or green.</li>
+   <li>Agent alarms are folded: a count and "not for you".</li>
+  </ul>
+ </div>
+</section>
+
+<!-- ============ 6. TIMELINE ============ -->
+<section class="scr" id="s-time">
+ <div style="flex:1;min-width:340px;max-width:980px">
+  <div class="card" style="direction:rtl">
+   <div class="bar" style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:20px">ציר הזמן</h2>
+    <div class="chips" id="rng" style="margin:0"></div></div>
+   <div id="chart"></div>
+   <div class="moment" id="moment"></div>
+   <div class="chips" id="fchips"></div>
+   <div id="events"></div>
+  </div>
+ </div>
+ <div class="note"><h3>Screen 6: the journal as a timeline</h3>
+  <ul>
+   <li>Five bands on one time axis: workers (bars) against allowed (line), can start, blocked, merges, problems.</li>
+   <li>Click any time: the card says what the factory looked like at that moment, readable at a glance.</li>
+   <li>A stretch with no workers is shaded and says why (here: the PC was off at night).</li>
+   <li>Filters are chips, not dropdowns. The event list below follows the chips and the selected time. Events are plain sentences with icons.</li>
+  </ul>
+ </div>
+</section>
+</main>
+
+<div id="tip"></div>
+<dialog id="qdlg"><div class="dlg" id="dlg"></div></dialog>
+
+<script>
+"use strict";
+/* ---------------- invented sample data ---------------- */
+var S = {
+ at:'10:42',
+ needs:[
+  {icon:'🔀',kindE:'Merge approval',kindH:'אישור מיזוג',wait:'3 h',waitH:'3 שע׳',
+   titleE:'Approve merging the change that removes the old question page',titleH:'לאשר את השינוי שמסיר את דף השאלות הישן',
+   askE:'The change deletes the question page that opened browser tabs on the PC. Tests passed and an independent review found no problem.',
+   askH:'השינוי מוחק את דף השאלות שפתח לשוניות בדפדפן במחשב. הבדיקות עברו וסקירה עצמאית לא מצאה בעיה.',
+   recE:'Approve',recH:'לאשר',whyE:'It only removes code that had zero answers in three days.',whyH:'הוא רק מסיר קוד שלא קיבל אף תשובה בשלושה ימים.',
+   youE:'It changes the approval path itself. Only you may approve that.',youH:'הוא משנה את מסלול האישורים עצמו. רק אתה מאשר שינוי כזה.',
+   blocksE:'2 tasks wait for this',blocksH:'2 משימות מחכות לזה',optsE:['Approve','Not now'],optsH:['לאשר','לא עכשיו']},
+  {icon:'💰',kindE:'Money',kindH:'כסף',wait:'40 min',waitH:'40 דק׳',
+   titleE:'Raise the monthly limit for paid reviews?',titleH:'להעלות את התקרה החודשית לסקירות בתשלום?',
+   askE:'The paid review lane reached its monthly limit. Reviews continue on the normal plan, a little slower.',
+   askH:'מסלול הסקירות בתשלום הגיע לתקרה החודשית. הסקירות ממשיכות בתוכנית הרגילה, קצת לאט יותר.',
+   recE:'No, keep the limit',recH:'לא, להשאיר את התקרה',whyE:'The normal plan has room this week, so nothing is stuck.',whyH:'בתוכנית הרגילה יש מקום השבוע, אז שום דבר לא תקוע.',
+   youE:'It spends money beyond the approved limit.',youH:'זה מוציא כסף מעבר לתקרה שאושרה.',
+   blocksE:'Blocks nothing',blocksH:'לא חוסם כלום',optsE:['No, keep the limit','Yes, raise it'],optsH:['לא, להשאיר את התקרה','כן, להעלות']},
+  {icon:'🖱',kindE:'A step only you can do',kindH:'צעד שרק אתה יכול',wait:'1 day',waitH:'יום',
+   titleE:'Run one ready script: turn off two unused plug-ins',titleH:'להריץ סקריפט מוכן: לכבות שני תוספים שלא בשימוש',
+   askE:'One command. It backs up first, changes nothing if something looks wrong, and says how to undo.',
+   askH:'פקודה אחת. היא מגבה קודם, לא משנה כלום אם משהו נראה לא תקין, ואומרת איך לבטל.',
+   recE:'Run it, then tap "Done, check it"',recH:'להריץ, ואז ללחוץ "עשיתי, לבדוק"',whyE:'It makes every agent start-up smaller.',whyH:'זה מקטין כל הפעלה של סוכן.',
+   youE:'It edits settings. Agents may not edit settings.',youH:'זה עורך הגדרות. לסוכנים אסור לערוך הגדרות.',
+   blocksE:'Blocks nothing',blocksH:'לא חוסם כלום',optsE:['Done, check it','Not now'],optsH:['עשיתי, לבדוק','לא עכשיו']}
+ ],
+ workers:[
+  {icon:'🛠',tE:'Typing ladder: accuracy first',tH:'סולם הקלדה: דיוק קודם',stE:'building',stH:'בבנייה',min:12,cls:'run'},
+  {icon:'🔍',tE:'Back button inside a story',tH:'כפתור חזרה בתוך סיפור',stE:'in review',stH:'בסקירה',min:4,cls:'run'}
+ ],
+ allowed:3,
+ whyNoMoreE:'2 of 3 work. The third starts within 2 minutes: a worker finished at 10:41.',
+ whyNoMoreH:'2 מתוך 3 עובדים. השלישי יתחיל בתוך 2 דקות: עובד סיים ב-10:41.',
+ buckets:[
+  {k:'working',n:2,c:'#2d6fe0',E:'working',H:'בעבודה',whyE:'2 workers are busy right now.',whyH:'2 עובדים עסוקים עכשיו.'},
+  {k:'start',n:14,c:'#1f7a3a',E:'can start',H:'אפשר להתחיל',whyE:'Ready and nothing blocks them. They start as lanes free up, by priority.',whyH:'מוכנות ושום דבר לא חוסם אותן. הן יתחילו כשיתפנה עובד, לפי עדיפות.'},
+  {k:'you',n:3,c:'#b86e00',E:'wait for you',H:'מחכות לך',whyE:'3 tasks wait for your answer (see Needs you).',whyH:'3 משימות מחכות לתשובה שלך (ראה "מחכה לך").'},
+  {k:'blocked',n:9,c:'#c62828',E:'blocked',H:'חסומות',whyE:'7 wait for another task to finish first, 2 failed twice and wait for the orchestrator.',whyH:'7 מחכות שמשימה אחרת תסתיים קודם, 2 נכשלו פעמיים ומחכות למנהל העבודה.'},
+  {k:'parked',n:40,c:'#8a8f98',E:'parked',H:'בצד',whyE:'Put aside on purpose: later, manual or part of a batch.',whyH:'הונחו בצד בכוונה: מאוחר יותר, ידני או חלק מאצווה.'}
+ ],
+ done:{n:31,y:44,lastE:'last merge 12 min ago, live on the site at 10:31',lastH:'מיזוג אחרון לפני 12 דק׳, חי באתר מ-10:31'},
+ health:[
+  {ok:false,E:'Main tests',H:'הבדיקות הראשיות',dE:'Failing since 02:45: test group 3. A fix is in review.',dH:'נכשלות מ-02:45: קבוצת בדיקות 3. תיקון נמצא בסקירה.'},
+  {ok:true,E:'Last deploy',H:'פריסה אחרונה',dE:'Succeeded at 10:31.',dH:'הצליחה ב-10:31.'},
+  {ok:true,E:'This PC',H:'המחשב',dE:'Alive, last sign 1 min ago.',dH:'פעיל, סימן אחרון לפני דקה.'},
+  {ok:true,E:'Game site',H:'אתר המשחק',dE:'Up.',dH:'פעיל.'},
+  {ok:null,E:'Usage reading',H:'קריאת השימוש',dE:'No data since 10:20.',dH:'אין נתון מאז 10:20.'}
+ ],
+ agentAlarms:3,
+ week:{pct:58,proj:92,E:'On pace: 58% used, about 92% by the weekly reset.',H:'בקצב: נוצלו 58%, בערך 92% עד האיפוס השבועי.'}
+};
+/* timeline: 96 buckets of 15 min, oldest first, ending 10:45 */
+var T=(function(){var out=[],endMin=10*60+45,i;
+ for(i=0;i<96;i++){var m=(endMin-(95-i)*15+1440)%1440,h=m/60,b={m:m,w:2,a:3,s:14,bl:9,mg:0,off:false,red:false};
+  if(h>=2&&h<5.5){b.off=true;b.w=0;b.a=null;b.s=null;b.bl=null;}
+  else if(h>=5.5&&h<7){b.w=3;b.a=3;b.s=20-Math.round((h-5.5)*3);b.bl=8;b.mg=(i%2);}
+  else if(h>=7&&h<9){b.w=1;b.a=1;b.s=16;b.bl=11;b.mg=(i%4===0)?1:0;}
+  else if(h>=9&&h<11){b.w=(i%5===0)?1:2;b.a=3;b.s=17;b.bl=9;b.mg=(i%3===0)?2:1;}
+  else if(h>=11&&h<19){b.w=(i%7===0)?2:3;b.a=3;b.s=12+(i%4);b.bl=7;b.mg=i%3;}
+  else {b.w=(i%6===0)?0:2;b.a=2;b.s=10;b.bl=10;b.mg=(i%4===1)?1:0;}
+  if(h>=2.75&&h<10.75)b.red=true;
+  out.push(b);}
+ return out;})();
+var EV=[
+ {m:'10:41',k:'workers',ic:'👷',H:'עובד סיים את "כפתור חזרה בתוך סיפור" והעביר לסקירה'},
+ {m:'10:31',k:'merges',ic:'✅',H:'מוזג וחי באתר: "משחק חשבון: כפל עד 5"'},
+ {m:'10:20',k:'problems',ic:'⚠',H:'קריאת השימוש נעצרה: אין נתון מאז'},
+ {m:'10:02',k:'questions',ic:'🙋',H:'שאלה חדשה אליך: תקרת הסקירות בתשלום'},
+ {m:'09:48',k:'workers',ic:'👷',H:'עובד התחיל את "סולם הקלדה: דיוק קודם"'},
+ {m:'09:15',k:'merges',ic:'✅',H:'מוזג: "תיקון קול בעמוד הקריאה"'},
+ {m:'07:40',k:'problems',ic:'⚠',H:'נשאר עובד אחד מותר: תקציב היום נוצל. הסתיים ב-09:00'},
+ {m:'07:05',k:'questions',ic:'🙋',H:'ענית: לאשר מיזוג של "ניקוי התראות"'},
+ {m:'05:32',k:'restarts',ic:'🔁',H:'המחשב חזר לפעול. העבודה התחדשה בתוך 3 דקות'},
+ {m:'02:45',k:'problems',ic:'⚠',H:'הבדיקות הראשיות התחילו להיכשל: קבוצת בדיקות 3'},
+ {m:'02:00',k:'problems',ic:'⚠',H:'המחשב הפסיק לדווח. אין עובדים עד 05:32'},
+ {m:'00:50',k:'merges',ic:'✅',H:'מוזג: "מפת העולם: טיול שבועי"'}
+];
+/* ---------------- helpers ---------------- */
+function $(s){return document.querySelector(s);}
+function el(tag,cls,html){var e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e;}
+function hm(m){var h=Math.floor(m/60),x=m%60;return (h<10?'0':'')+h+':'+(x<10?'0':'')+x;}
+var tip=$('#tip');
+function why(e,html){e.addEventListener('mouseenter',function(ev){showTip(ev.currentTarget,html);});e.addEventListener('mouseleave',hideTip);
+ e.addEventListener('click',function(ev){if(ev.currentTarget.classList.contains('q')){ev.stopPropagation();showTip(ev.currentTarget,html);setTimeout(hideTip,3500);}});}
+function showTip(t,html){tip.innerHTML=html;tip.style.display='block';var r=t.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;
+ var x=Math.min(Math.max(8,r.left),window.innerWidth-w-8),y=r.bottom+6;if(y+h>window.innerHeight-8)y=r.top-h-6;tip.style.left=x+'px';tip.style.top=y+'px';
+ tip.style.direction=/[\u0590-\u05FF]/.test(html)?'rtl':'ltr';}
+function hideTip(){tip.style.display='none';}
+function sum(a,f){var s=0,i;for(i=0;i<a.length;i++)s+=f(a[i]);return s;}
+function mini(dark){var w=280,h=34,s='<svg viewBox="0 0 '+w+' '+h+'" width="100%" height="'+h+'" role="img">',i,bw=w/96;
+ for(i=0;i<96;i++){var b=T[i];if(b.off){s+='<rect x="'+(i*bw)+'" y="0" width="'+bw+'" height="'+h+'" fill="'+(dark?'#3a3d45':'#e6e2d8')+'"/>';continue;}
+  var bh=b.w/3*(h-6);s+='<rect x="'+(i*bw+0.3)+'" y="'+(h-bh)+'" width="'+(bw-0.6)+'" height="'+bh+'" fill="'+(b.w===0?'#c62828':'#2d6fe0')+'"/>';
+  if(b.w===0)s+='<rect x="'+(i*bw)+'" y="'+(h-3)+'" width="'+bw+'" height="3" fill="#c62828"/>';}
+ return s+'</svg>';}
+/* ---------------- screen switcher ---------------- */
+var SCR=[['s-panel','1 Panel (PC)'],['s-home','2 Console home'],['s-needs','3 Needs you'],['s-work','4 Work'],['s-health','5 Health'],['s-time','6 Timeline']];
+function go(id){SCR.forEach(function(x){$('#'+x[0]).classList.toggle('on',x[0]===id);});
+ Array.prototype.forEach.call($('#tabs').children,function(b){b.classList.toggle('on',b.dataset.s===id);});window.scrollTo(0,0);}
+SCR.forEach(function(x){var b=el('button','',x[1]);b.dataset.s=x[0];b.onclick=function(){go(x[0]);};$('#tabs').appendChild(b);});
+$('#tabs').children[0].classList.add('on');
+/* ---------------- 1. panel ---------------- */
+function drawPanel(){var p=$('#panel');p.innerHTML='';
+ p.appendChild(el('div','hd','<b>Factory</b><span class="age">data 10:42 · fresh</span>'));
+ var g=el('div','ptiles');
+ var bad=sum(S.health,function(x){return x.ok===false?1:0;});
+ var tiles=[
+  ['need','🙋',S.needs.length,'Needs you','<b>Why 3?</b> 1 merge approval, 1 money question, 1 step only you can do. The oldest waits 1 day. Click to answer here.',function(){openDlg(0);}],
+  ['','👷',S.workers.length+'/'+S.allowed,'Workers','<b>Why 2 of 3?</b> '+S.whyNoMoreE+'<br>3 are allowed because the week budget is on pace. Number is 20 s old.',null],
+  ['','▶',S.buckets[1].n,'Can start','<b>14 tasks can start.</b> 9 more are blocked, 3 wait for you, 40 are parked. Hover the bar below for the reasons.',null],
+  ['','✅',S.done.n,'Done today','<b>31 merged today</b> (44 yesterday). '+S.done.lastE+'.',null],
+  [bad?'bad':'','❤',bad?bad+' problem':'OK','Health','<b>Why 1 problem?</b> '+S.health[0].dE+' Nothing for you. Agent alarms are not counted here.',null],
+  ['','📈',S.week.pct+'%','Week','<b>Week budget.</b> '+S.week.E,null]];
+ tiles.forEach(function(t){var d=el('div','pt '+t[0],'<div class="ic">'+t[1]+'</div><div class="v">'+t[2]+'</div><div class="l">'+t[3]+'</div>');why(d,t[4]);if(t[5])d.onclick=t[5];g.appendChild(d);});
+ p.appendChild(g);
+ var m=el('div','pmini','<div style="display:flex;justify-content:space-between;color:#a6abb5;font-size:12px"><span>Workers, last 24 h</span><span>click: timeline</span></div>'+mini(true));
+ why(m,'<b>Last 24 h.</b> Blue: workers busy. Grey: no data (PC off 02:00 to 05:32). Red mark: zero workers while work could start.');m.onclick=function(){go('s-time');};p.appendChild(m);
+ var s1=el('div','psec','<div class="ttl"><span>Needs you ('+S.needs.length+')</span><span class="plink" id="p1by1">one by one ›</span></div>');
+ S.needs.forEach(function(q,i){var r=el('div','prow','<span>'+q.icon+'</span><span class="tx">'+q.titleE+'</span><span class="ppill need">⭐ '+q.recE.split(',')[0]+'</span>');
+  why(r,'<b>'+q.kindE+'</b>, waits '+q.wait+'.<br>Why you: '+q.youE+'<br>Click: answer in the panel.');r.onclick=function(){openDlg(i);};s1.appendChild(r);});
+ p.appendChild(s1);s1.querySelector('#p1by1').onclick=function(){openDlg(0);};
+ var s2=el('div','psec','<div class="ttl"><span>Working now ('+S.workers.length+' of '+S.allowed+')</span></div>');
+ S.workers.forEach(function(w){var r=el('div','prow','<span>'+w.icon+'</span><span class="tx">'+w.tE+'</span><span class="ppill">'+w.stE+' '+w.min+'m</span>');why(r,'<b>'+w.tE+'</b><br>'+w.stE+' for '+w.min+' min, cloud worker. Click opens its task page.');s2.appendChild(r);});
+ var wl=el('div','prow','<span>💬</span><span class="tx" style="white-space:normal;color:#a6abb5">'+S.whyNoMoreE+'</span>');s2.appendChild(wl);p.appendChild(s2);
+ var s3=el('div','psec','<div class="ttl"><span>All open tasks ('+sum(S.buckets,function(b){return b.n;})+')</span></div>');
+ var bar=el('div','pbar');var tot=sum(S.buckets,function(b){return b.n;});
+ S.buckets.forEach(function(b){var sp=el('span');sp.style.width=Math.max(4,b.n/tot*100)+'%';sp.style.background=b.c;why(sp,'<b>'+b.n+' '+b.E+'.</b> '+b.whyE);bar.appendChild(sp);});
+ s3.appendChild(bar);s3.appendChild(el('div','', '<span style="color:#a6abb5;font-size:12px">'+S.buckets.map(function(b){return b.n+' '+b.E;}).join(' · ')+'</span>'));p.appendChild(s3);
+ var s4=el('div','psec','<div class="ttl"><span>Health</span></div>');
+ S.health.forEach(function(h){var r=el('div','prow','<span>'+(h.ok===false?'✖':h.ok?'✔':'…')+'</span><span class="tx">'+h.E+'</span><span class="ppill '+(h.ok===false?'bad':h.ok?'ok':'')+'">'+(h.ok===false?'failing':h.ok?'ok':'no data')+'</span>');why(r,'<b>'+h.E+'.</b> '+h.dE);s4.appendChild(r);});
+ var aa=el('div','prow','<span>🔔</span><span class="tx" style="color:#a6abb5">'+S.agentAlarms+' agent alarms · not for you</span><span class="plink">›</span>');why(aa,'<b>Agent alarms.</b> The agents handle these. Each shows since when and who handles it. An alarm whose cause ended leaves the list at the next refresh.');s4.appendChild(aa);
+ p.appendChild(s4);}
+/* ---------------- panel dialog ---------------- */
+var dlgI=0;
+function openDlg(i){dlgI=i;drawDlg();var d=$('#qdlg');if(d.showModal)d.showModal();else d.setAttribute('open','');}
+function drawDlg(){var q=S.needs[dlgI],d=$('#dlg');
+ d.innerHTML='<div class="kind">'+q.icon+' '+q.kindE+' · waits '+q.wait+' · '+(dlgI+1)+' of '+S.needs.length+'</div><h3>'+q.titleE+'</h3><div>'+q.askE+'</div>'+
+  '<div class="box rec"><b>⭐ Recommended</b>'+q.recE+'</div><div class="box"><b>Why</b>'+q.whyE+'</div><div class="box you"><b>Why it needs you (not approved automatically)</b>'+q.youE+'</div>'+
+  '<div class="box"><b>What it blocks</b>'+q.blocksE+'</div><div class="btns" id="dbt"></div><div class="done" id="ddone">Received ✓ The panel shows the result when it is done.</div>'+
+  '<div class="foot"><a id="dprev">‹ previous</a><span><a id="dask">Ask AI</a> · <a>Other answer…</a> · <a>Details</a></span><a id="dnext">next ›</a></div>';
+ q.optsE.forEach(function(o,k){var b=el('button','btn'+(k===0?' main':''),(k===0?'⭐ ':'')+o);b.onclick=function(){$('#ddone').style.display='block';};$('#dbt').appendChild(b);});
+ $('#dprev').onclick=function(){dlgI=(dlgI+S.needs.length-1)%S.needs.length;drawDlg();};
+ $('#dnext').onclick=function(){dlgI=(dlgI+1)%S.needs.length;drawDlg();};
+ $('#dask').onclick=function(){$('#ddone').style.display='block';$('#ddone').textContent='Ask AI: type your question; the reply shows here. It is never an answer.';};}
+$('#qdlg').addEventListener('click',function(e){if(e.target===$('#qdlg'))$('#qdlg').close();});
+/* ---------------- 2. console home ---------------- */
+function tileH(cls,ic,big,lb,st,whyH,target){var d=el('div','tile '+cls,'<div class="ic">'+ic+'</div><div class="big">'+big+'</div><div class="lb">'+lb+'</div><div class="st">'+st+'</div>');
+ var q=el('span','q','?');why(q,whyH);d.appendChild(q);d.onclick=function(){go(target);};return d;}
+function drawHome(){var p=$('#home');p.innerHTML='';
+ p.appendChild(el('div','bar','<h2 style="margin:0">'+S.needs.length+' דברים מחכים לך</h2><button title="שליטה">⚙</button>'));
+ var g=el('div','grid');var bad=sum(S.health,function(x){return x.ok===false?1:0;});
+ g.appendChild(tileH('need','🙋',S.needs.length,'מחכה לך','הוותיק ביותר: יום','<b>למה 3?</b> אישור מיזוג אחד, שאלת כסף אחת וצעד אחד שרק אתה יכול לעשות.','s-needs'));
+ g.appendChild(tileH('','👷',S.workers.length+' מתוך '+S.allowed,'עובדים עכשיו','השלישי מתחיל מיד','<b>למה 2 מתוך 3?</b> '+S.whyNoMoreH,'s-work'));
+ g.appendChild(tileH('','▶',S.buckets[1].n,'אפשר להתחיל','9 חסומות · 3 מחכות לך','<b>14 משימות יכולות להתחיל.</b> 9 חסומות, 3 מחכות לך, 40 בצד. הסיבות במסך העבודה.','s-work'));
+ g.appendChild(tileH('ok','✅',S.done.n,'הסתיימו היום','אתמול 44','<b>31 מוזגו היום.</b> '+S.done.lastH+'.','s-time'));
+ g.appendChild(tileH(bad?'bad':'ok','❤',bad?'בעיה אחת':'תקין','בריאות',bad?'הבדיקות הראשיות נכשלות':'הכול תקין','<b>למה בעיה?</b> '+S.health[0].dH+' לא נדרש ממך כלום.','s-health'));
+ g.appendChild(tileH('','📈',S.week.pct+'%','תקציב שבועי','בקצב','<b>תקציב שבועי.</b> '+S.week.H,'s-health'));
+ p.appendChild(g);
+ var s=el('div','strip','<div class="lb"><span>עובדים ב-24 השעות האחרונות</span><span>לציר הזמן ‹</span></div><div style="direction:ltr">'+mini(false)+'</div>');s.onclick=function(){go('s-time');};p.appendChild(s);
+ p.appendChild(el('div','fresh','נתונים מ-'+S.at+' · מתעדכן לבד'));}
+/* ---------------- 3. needs you ---------------- */
+var mode='list',wi=0;
+function cardH(q,full){var c=el('div','card');
+ c.innerHTML='<div class="kind">'+q.icon+' '+q.kindH+' · מחכה '+q.waitH+'</div><h3>'+q.titleH+'</h3>'+(full?'<div>'+q.askH+'</div>':'')+
+  '<div class="box rec"><b>⭐ ההמלצה</b>'+q.recH+'</div>'+(full?'<div class="box why"><b>למה</b>'+q.whyH+'</div><div class="box you"><b>למה זה צריך אותך (ולא אושר אוטומטית)</b>'+q.youH+'</div><div class="box why"><b>מה זה חוסם</b>'+q.blocksH+'</div>':'');
+ var b=el('div','btns');q.optsH.forEach(function(o,k){var x=el('button','btn'+(k===0?' main':''),(k===0?'⭐ ':'')+o);x.onclick=function(){x.textContent='התקבל ✓';};b.appendChild(x);});c.appendChild(b);
+ var l=el('div','links','<a class="aa">🤖 שאל את ה-AI</a><a>תשובה אחרת…</a><a>פרטים</a>'+(full?'':'<a class="more">עוד ›</a>'));c.appendChild(l);
+ var ai=el('div','ai','<textarea rows="2" placeholder="מה לא ברור בשאלה הזאת?"></textarea><div class="ans">🤖 התשובה תופיע כאן, על הכרטיס. זו לא תשובה לשאלה עצמה.</div>');c.appendChild(ai);
+ l.querySelector('.aa').onclick=function(){ai.classList.toggle('on');};
+ var mo=l.querySelector('.more');if(mo)mo.onclick=function(){mode='one';wi=S.needs.indexOf(q);drawNeeds();};
+ return c;}
+function drawNeeds(){var p=$('#needs');p.innerHTML='';
+ var bar=el('div','bar','<button>‹ ראשי</button><span></span>');bar.firstChild.onclick=function(){go('s-home');};p.appendChild(bar);
+ p.appendChild(el('h2','',S.needs.length+' דברים מחכים לך'));
+ var sg=el('div','seg');[['list','הכול יחד'],['one','אחד אחד']].forEach(function(m){var b=el('button',mode===m[0]?'on':'',m[1]);b.onclick=function(){mode=m[0];drawNeeds();};sg.appendChild(b);});p.appendChild(sg);
+ if(mode==='list'){S.needs.forEach(function(q){p.appendChild(cardH(q,false));});p.appendChild(el('div','fresh','נענו לאחרונה ›'));}
+ else{var pr=el('div','prog');S.needs.forEach(function(_,i){pr.appendChild(el('i',i<=wi?'on':''));});p.appendChild(pr);
+  p.appendChild(el('div','fresh',(wi+1)+' מתוך '+S.needs.length));p.appendChild(cardH(S.needs[wi],true));
+  var n=el('div','wnav');var a=el('button','btn','› הקודם'),b=el('button','btn','דלג ‹');a.onclick=function(){wi=Math.max(0,wi-1);drawNeeds();};b.onclick=function(){wi=Math.min(S.needs.length-1,wi+1);drawNeeds();};n.appendChild(a);n.appendChild(b);p.appendChild(n);}}
+/* ---------------- 4. work ---------------- */
+var selB=null;
+var BL={start:['משחק חשבון: חיבור עד 20','סיפור חדש על הים','תיקון גודל כפתור במסך הבית'],you:['הסרת דף השאלות הישן','תקרת הסקירות בתשלום','כיבוי שני תוספים'],blocked:['מסך עיר חדש · מחכה ש"מפת העולם" תסתיים','תיקון שמירה · נכשל פעמיים, מנהל העבודה בודק'],parked:['רעיונות לעתיד · מאוחר יותר','ניקוי ידני · ידני'],working:['סולם הקלדה: דיוק קודם','כפתור חזרה בתוך סיפור']};
+function drawWork(){var p=$('#work');p.innerHTML='';
+ var bar=el('div','bar','<button>‹ ראשי</button><span></span>');bar.firstChild.onclick=function(){go('s-home');};p.appendChild(bar);
+ p.appendChild(el('h2','',S.workers.length+' מתוך '+S.allowed+' עובדים'));
+ p.appendChild(el('div','whyline','💬 '+S.whyNoMoreH));
+ S.workers.forEach(function(w){p.appendChild(el('div','row','<span class="ic">'+w.icon+'</span><div class="tx"><div class="t1">'+w.tH+'</div><div class="t2">'+w.min+' דק׳</div></div><span class="pill run">'+w.stH+'</span>'));});
+ var tot=sum(S.buckets,function(b){return b.n;});
+ p.appendChild(el('div','grp','כל המשימות הפתוחות ('+tot+')'));
+ var st=el('div','stack');S.buckets.forEach(function(b){var s=el('span','',b.n);s.style.width=Math.max(7,b.n/tot*100)+'%';s.style.background=b.c;s.onclick=function(){selB=b.k;drawWork();};why(s,'<b>'+b.n+' '+b.H+'.</b> '+b.whyH);st.appendChild(s);});p.appendChild(st);
+ var lg=el('div','legend');S.buckets.forEach(function(b){lg.appendChild(el('span','','<i style="background:'+b.c+'"></i>'+b.n+' '+b.H));});p.appendChild(lg);
+ var cur=S.buckets.filter(function(b){return b.k===(selB||'blocked');})[0];
+ p.appendChild(el('div','grp',cur.H+' ('+cur.n+')'));p.appendChild(el('div','whyline','💬 '+cur.whyH));
+ BL[cur.k].forEach(function(t){var a=t.split(' · ');p.appendChild(el('div','row','<span class="ic">'+(cur.k==='blocked'?'⛔':cur.k==='you'?'🙋':cur.k==='start'?'▶':cur.k==='working'?'🛠':'💤')+'</span><div class="tx"><div class="t1">'+a[0]+'</div>'+(a[1]?'<div class="t2">'+a[1]+'</div>':'')+'</div>'));});
+ if(cur.n>BL[cur.k].length)p.appendChild(el('div','fresh','עוד '+(cur.n-BL[cur.k].length)+' ›'));
+ p.appendChild(el('div','fresh','נתונים מ-'+S.at));}
+/* ---------------- 5. health ---------------- */
+function drawHealth(){var p=$('#health');p.innerHTML='';
+ var bar=el('div','bar','<button>‹ ראשי</button><span></span>');bar.firstChild.onclick=function(){go('s-home');};p.appendChild(bar);
+ p.appendChild(el('h2','','בעיה אחת, בטיפול'));
+ S.health.forEach(function(h){p.appendChild(el('div','row','<span class="ic">'+(h.ok===false?'✖':h.ok?'✔':'…')+'</span><div class="tx"><div class="t1">'+h.H+'</div><div class="t2">'+h.dH+'</div></div><span class="pill '+(h.ok===false?'bad':h.ok?'ok':'unk')+'">'+(h.ok===false?'נכשל':h.ok?'תקין':'אין נתון')+'</span>'));});
+ p.appendChild(el('div','grp','תקציב שבועי'));
+ p.appendChild(el('div','row','<span class="ic">📈</span><div class="tx"><div class="t1">'+S.week.pct+'% נוצלו</div><div class="t2">'+S.week.H+'</div><div style="height:8px;background:#eee;border-radius:4px;margin-top:6px"><div style="width:'+S.week.pct+'%;height:8px;background:var(--run);border-radius:4px"></div></div></div>'));
+ p.appendChild(el('div','grp','לא בשבילך'));
+ p.appendChild(el('div','row','<span class="ic">🔔</span><div class="tx"><div class="t1">'+S.agentAlarms+' התראות של הסוכנים</div><div class="t2">הסוכנים מטפלים. התראה שהסיבה שלה נגמרה יורדת מהרשימה לבד.</div></div><span class="pill unk">›</span>'));
+ p.appendChild(el('div','row','<span class="ic">📄</span><div class="tx"><div class="t1">הדוח השבועי</div><div class="t2">בריאות המערכת, בריאות המשחק, מה תוקן לבד</div></div><span class="pill unk">›</span>'));
+ p.appendChild(el('div','fresh','נתונים מ-'+S.at));}
+/* ---------------- 6. timeline ---------------- */
+var selT=88,filt='all';
+function drawChart(){var W=940,L=78,R=10,cw=(W-L-R)/96,rows=[['👷 עובדים',52],['▶ אפשר להתחיל',34],['⛔ חסומות',34],['✅ מוזגו',22],['⚠ בעיות',18]],y=6,i,s='';
+ var H=6+52+34+34+22+18+5*8+22;s+='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="direction:ltr;cursor:pointer" id="svg">';
+ var ys=[];rows.forEach(function(r){ys.push(y);s+='<text x="'+(L-6)+'" y="'+(y+r[1]/2+4)+'" font-size="12" text-anchor="end" fill="#667085">'+r[0]+'</text><rect x="'+L+'" y="'+y+'" width="'+(W-L-R)+'" height="'+r[1]+'" fill="#f7f5ef"/>';y+=r[1]+8;});
+ var redStart=null;
+ for(i=0;i<96;i++){var b=T[i],x=L+i*cw;
+  if(b.off){s+='<rect x="'+x+'" y="'+ys[0]+'" width="'+cw+'" height="'+(ys[3]+22-ys[0])+'" fill="#dedad0"/>';}
+  else{var hw=b.w/3*48;s+='<rect x="'+(x+0.6)+'" y="'+(ys[0]+52-hw)+'" width="'+(cw-1.2)+'" height="'+hw+'" fill="'+(b.w===0?'#c62828':'#2d6fe0')+'"/>';
+   if(b.w===0)s+='<rect x="'+x+'" y="'+(ys[0]+48)+'" width="'+cw+'" height="4" fill="#c62828"/>';
+   var ya=ys[0]+52-b.a/3*48;s+='<line x1="'+x+'" x2="'+(x+cw)+'" y1="'+ya+'" y2="'+ya+'" stroke="#1f2328" stroke-width="1.5" stroke-dasharray="3 2"/>';
+   var hs=b.s/20*30;s+='<rect x="'+(x+0.6)+'" y="'+(ys[1]+34-hs)+'" width="'+(cw-1.2)+'" height="'+hs+'" fill="#1f7a3a" opacity=".75"/>';
+   var hb=b.bl/20*30;s+='<rect x="'+(x+0.6)+'" y="'+(ys[2]+34-hb)+'" width="'+(cw-1.2)+'" height="'+hb+'" fill="#c62828" opacity=".55"/>';
+   if(b.mg)s+='<circle cx="'+(x+cw/2)+'" cy="'+(ys[3]+11)+'" r="'+(2+b.mg*1.6)+'" fill="#1f7a3a"/>';}
+  if(b.red&&redStart==null)redStart=x;if(!b.red&&redStart!=null){s+='<rect x="'+redStart+'" y="'+(ys[4]+4)+'" width="'+(x-redStart)+'" height="10" rx="5" fill="#c62828"/>';redStart=null;}
+  if(b.m%180===0)s+='<line x1="'+x+'" x2="'+x+'" y1="4" y2="'+(H-20)+'" stroke="#e2ddd0"/><text x="'+x+'" y="'+(H-6)+'" font-size="11" fill="#667085" text-anchor="middle">'+hm(b.m)+'</text>';}
+ if(redStart!=null)s+='<rect x="'+redStart+'" y="'+(ys[4]+4)+'" width="'+(L+96*cw-redStart)+'" height="10" rx="5" fill="#c62828"/>';
+ var offA=-1,offB=-1;for(i=0;i<96;i++){if(T[i].off){if(offA<0)offA=i;offB=i;}}
+ if(offA>=0)s+='<text x="'+(L+(offA+offB+1)/2*cw)+'" y="'+(ys[1]+20)+'" font-size="12" fill="#555" text-anchor="middle">המחשב היה כבוי: אין נתונים</text>';
+ var sx=L+selT*cw;s+='<rect x="'+sx+'" y="2" width="'+cw+'" height="'+(H-24)+'" fill="none" stroke="#2d6fe0" stroke-width="2"/>';
+ s+='</svg><div class="legend" style="margin-top:4px"><span><i style="background:#2d6fe0"></i>עובדים</span><span><i style="background:#1f2328"></i>קו מקווקו: מותר</span><span><i style="background:#c62828"></i>אפס עובדים כשיש עבודה / בעיה</span><span><i style="background:#dedad0"></i>אין נתונים</span></div>';
+ $('#chart').innerHTML=s;
+ $('#svg').addEventListener('click',function(e){var r=e.currentTarget.getBoundingClientRect(),px=(e.clientX-r.left)/r.width*W,k=Math.floor((px-L)/cw);if(k>=0&&k<96){selT=k;drawTime();}});}
+function drawMoment(){var b=T[selT],m=$('#moment');
+ if(b.off){m.innerHTML='<b>'+hm(b.m)+'</b> · אין נתונים: המחשב היה כבוי מ-02:00 עד 05:32. שום דבר לא מנוחש לאחור.';return;}
+ m.innerHTML='<b>'+hm(b.m)+'</b> · '+(b.w===0?'אין עובדים למרות שיש עבודה: עובד התפנה והבא עוד לא התחיל':b.w<b.a?b.w+' מתוך '+b.a+' עובדים: מקום אחד פנוי':'כל '+b.a+' העובדים המותרים עובדים')+
+  '<div class="nums"><span>👷 עובדים: <b>'+b.w+'</b> מתוך '+b.a+' מותרים</span><span>▶ אפשר להתחיל: <b>'+b.s+'</b></span><span>⛔ חסומות או מחכות: <b>'+b.bl+'</b></span><span>✅ מוזגו ברבע השעה: <b>'+b.mg+'</b></span><span>⚠ בעיות פתוחות: <b>'+(b.red?'1 (הבדיקות הראשיות)':'0')+'</b></span><span>🙋 מחכה לך: <b>'+(b.m>600?3:2)+'</b></span></div>';}
+function drawEvents(){var c=$('#fchips');c.innerHTML='';[['all','הכול'],['problems','⚠ בעיות'],['merges','✅ מיזוגים'],['workers','👷 עובדים'],['questions','🙋 שאלות'],['restarts','🔁 הפעלות מחדש']].forEach(function(f){var b=el('button','chip'+(filt===f[0]?' on':''),f[1]);b.onclick=function(){filt=f[0];drawEvents();};c.appendChild(b);});
+ var e=$('#events');e.innerHTML='';var last='';
+ EV.filter(function(x){return filt==='all'||x.k===filt;}).forEach(function(x){var h=x.m.slice(0,2);if(h!==last){e.appendChild(el('div','hour',h+':00'));last=h;}e.appendChild(el('div','ev','<span class="tm">'+x.m+'</span><span>'+x.ic+'</span><span>'+x.H+'</span>'));});
+ if(!e.children.length)e.appendChild(el('div','fresh','אין אירועים שמתאימים למסנן'));}
+function drawTime(){var r=$('#rng');r.innerHTML='';['6 שעות','24 שעות','7 ימים'].forEach(function(t,i){r.appendChild(el('button','chip'+(i===1?' on':''),t));});drawChart();drawMoment();drawEvents();}
+/* ---------------- start ---------------- */
+drawPanel();drawHome();drawNeeds();drawWork();drawHealth();drawTime();
+</script>
+</body>
+</html>

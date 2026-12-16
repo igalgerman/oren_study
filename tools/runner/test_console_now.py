@@ -249,6 +249,23 @@ assert len(ctl.sent) == 2 and api.cmds[-1]["status"] == "failed" and api.cmds[-1
 queue(19, "freeze", at=NOW); tick(NOW + 8000)
 assert ctl.freeze_started == 2 and api.cmds[-1]["status"] == "failed", "a command queued while the PC was off long ago does nothing"
 
+# ---- #4081 "ask the AI" is offered only while the watchdog delivers the console messages (config console_msgs): the snapshot says so, off by default
+assert CN.payload("o/x", {}, "", False, "")["state"]["ask_ai"] is False, "default: off"
+assert CN.payload("o/x", {}, "", False, "", ask_ai=True)["state"]["ask_ai"] is True
+assert CN.payload("o/x", {}, "", False, "", ask_ai="yes")["state"]["ask_ai"] is False, "only a real true counts"
+_cfg = dict(R.CFG)
+try:
+    _t = CN._load()["pushed"] + 1000
+    R.CFG.pop("console_msgs", None); tick(_t)
+    assert [c for c in api.calls if c[1] == "state"][-1][3]["state"]["ask_ai"] is False, "the config key missing: off"
+    R.CFG["console_msgs"] = True; tick(_t + 100)
+    assert [c for c in api.calls if c[1] == "state"][-1][3]["state"]["ask_ai"] is True, "console_msgs = true: the snapshot says on"
+    R.CFG["console_msgs"] = False; tick(_t + 200)
+    assert [c for c in api.calls if c[1] == "state"][-1][3]["state"]["ask_ai"] is False, "console_msgs = false (the shipped value): off"
+finally: R.CFG.clear(); R.CFG.update(_cfg)
+import tomllib
+assert tomllib.loads((Path(CN.__file__).parent / "config.toml").read_text(encoding="utf-8")).get("console_msgs") is False, "shipped off: switching it on adds paid session spend, the owner decides (CLAUDE.md Owner load: money)"
+
 # ---- no console.json: nothing happens, never raises
 assert CN.tick(now=NOW, c=None, http=api.http, ctl=ctl) is False
 print("ok: console_now")

@@ -28,7 +28,7 @@ const full = {
     { n: 102, title: 'A very long title for the second running task that must be cut short', url: 'https://github.com/o/r/issues/102', state: 'review', pr: { n: 55, url: 'https://github.com/o/r/pull/55' }, since: null }], done: [],
   work: { total: 21, parts: { working: part('working', 2, [{ why: 'סוכן עובד עליה', n: 2 }]), can_start: part('can_start', 7, [{ why: 'מוכנה, מחכה לנתיב פנוי', n: 7 }], [{ n: 21, title: 'First ready', why: 'מוכנה, מחכה לנתיב פנוי', p: 'P1' }, { n: 22, title: 'Second ready', why: 'מוכנה', p: null }]),
     waits_for_you: part('waits_for_you', 3, [{ why: 'מחכה להחלטה שלך', n: 3 }]), blocked: part('blocked', 5, [{ why: 'מחכה ל-#9 משהו', n: 3 }, { why: 'נכשלה פעמיים', n: 2 }]), parked: part('parked', 4, [{ why: 'נדחתה בכוונה (later)', n: 4 }]) } },
-  health: withRow('main_tests', 'failing', 'הבדיקה נכשלה בענף הראשי'), agent_alarms: { count: 4, items: [{ name: 'USAGE-UNDERUSE', since: now - 3600, since_local: '09:30', who: 'orchestrator', quiet: false }] },
+  health: withRow('main_tests', 'failing', 'הבדיקה נכשלה בענף הראשי'), agent_alarms: { count: 4, items: [{ name: 'שימוש נמוך', since: now - 3600, since_local: '09:30', who: 'orchestrator', quiet: false }] },
   history: hist, topics: [{ id: 'console', title: 'Console', status: 'ok', tone: 'plain', url: 'https://github.com/o/r/console', stale: false, needs_owner: false }] }
 const topics = [
   { id: 'game', title: 'Game', status: '2 PRs and 4 issues open', tone: 'plain', url: 'https://github.com/o/r', stale: false, age_min: null, needs_owner: false },
@@ -233,7 +233,7 @@ t('3954 / 3401: health: five rows with their words; a failing one says who, sinc
   assert.deepEqual(h.rows.map(r => [r.name, r.pill.text, r.pill.tone]), [['בדיקות הענף הראשי', 'נכשל', 'bad'], ['ההעלאה האחרונה לאוויר', 'תקין', 'ok'], ['המחשב הזה', 'תקין', 'ok'], ['אתר המשחק', 'תקין', 'ok'], ['קריאת השימוש', 'תקין', 'ok']])
   assert.equal(h.rows[0].detail, '', 'a failing row is its name and its chips'); assert.equal(h.rows[1].detail, 'הפריסה הצליחה'); assert.deepEqual(h.rows[0].chips.map(c => c.t), ['אין מטפל רשום', 'מאז 14:00', 'צפוי: לא ידוע']); assert.deepEqual(h.rows[1].chips, [])
   assert.equal(sum(h), 'בעיה אחת: בדיקות הענף הראשי · אין מטפל רשום')
-  assert.equal(h.foot, '4 התראות של סוכנים, לא בשבילך. הסוכנים מטפלים בהן.'); assert.equal(h.footHover, 'USAGE-UNDERUSE מאז 09:30 (orchestrator)')
+  assert.equal(h.foot, '4 התראות של סוכנים, לא בשבילך. הסוכנים מטפלים בהן.'); assert.equal(h.footHover, 'שימוש נמוך מאז 09:30 (orchestrator)')
   const w = fold(L(rdBoard()), 'health'); assert.deepEqual(w.rows[0].chips.map(c => c.t), ['מטפל: תקלה #12', 'מאז 14:00', 'צפוי עד 21:00', 'תקלה #12']); assert.equal(sum(w), 'בעיה אחת: בדיקות הענף הראשי · תקלה #12 מטפל · צפוי עד 21:00')
   assert.equal(sum(fold(L({ ...full, health: withRow('deploy', 'unknown', 'אין רישום') }), 'health')), 'בדיקה אחת בלי נתון'); assert.equal(sum(fold(L({ ...full, health: HEALTH_OK }), 'health')), 'הכול תקין')
   const none = fold(L({ ...full, health: null, agent_alarms: null }), 'health'); assert.deepEqual([sum(none), none.rows.length, none.foot], ['אין נתוני בריאות', 0, 'אין נתוני התראות סוכנים'])
@@ -619,7 +619,7 @@ await (async () => {
     const plain = await mount({ link: false }); assert.ok(shown(plain.v).includes('Calm the board')); assert.equal(anyLink(plain.v.render()), undefined)
   })
   await run('3404: all the visible text of the open panel is Hebrew (names and units from data excepted)', async () => {
-    const DATA = /Calm the board|A very long title[^|]*|Fix the voice|USAGE-UNDERUSE|orchestrator|later|First ready|Second ready|Parked one|Sub item|Factory|Dot|Slack|Console|ok|x\.py|python|API|PRs?\b|CI\b/g
+    const DATA = /Calm the board|A very long title[^|]*|Fix the voice|orchestrator|later|First ready|Second ready|Parked one|Sub item|Factory|Dot|Slack|Console|ok|x\.py|python|API|PRs?\b|CI\b/g
     const { v } = await mount({ board: JSON.stringify(viewBoard()), shared: OPEN })
     const bad = []
     for (const s of [...texts(v.render()).map(visual), ...calls(v.render(), 'tooltip').map(c => c[1].split('\n').map(visual).join(' '))]) if (LATIN.test(s.replace(DATA, ''))) bad.push(s)
@@ -704,6 +704,29 @@ t('board.py end to end on fixtures (no network)', () => {
   assert.equal(b.gh_pct, 80); assert.deepEqual(b.prs.map(p => p.why), ['draft', 'owner']); assert.deepEqual(b.lanes.issues, [5])
   assert.equal(b.queue, null); assert.equal(b.main_ci, null)
   assert.equal(b.today.merged[0] + b.today.merged[1] >= 0, true); assert.match(b.at_local, /^\d\d:\d\d$/); assert.equal(b.projects[0].issues, null, 'cache has no open list: unknown')
+})
+t('3738: the board history has data wherever the console timeline has data (one fixture: real samples, some with a count that was not known)', () => {
+  // the cause of the all-empty strip: a quarter whose sample had ONE unknown count (the merges since the last sample) has unknown = 1; the console draws it as data (workers known), the panel drew it as 'no data'
+  const dir = mkdtempSync(path.join(tmpdir(), 'strip-')), runner = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'runner')
+  const py = `
+import json, os, sys
+os.environ["RUNNER_RUNS"] = ${JSON.stringify(dir)}; os.environ["OREN_TEST"] = "1"
+sys.path.insert(0, ${JSON.stringify(runner)})
+import journal_events as JE
+from pathlib import Path
+import time; NOW = int(time.time())
+for k in range(0, 40, 2):       # a sample every second quarter; every one of them has merged = unknown (the count since the last sample could not be read)
+    JE.record_sample(Path(${JSON.stringify(dir)}), NOW // 900 * 900 - k * 900 + 60, why="governor", workers=2, allowed=3, can_start=1, waits_you=0, blocked=1, prs=1, merged=None, problems=0)
+bk = JE.buckets(${JSON.stringify(dir)}, NOW, 86400, 900)
+print(json.dumps([all(x is None for x in b[:6]) and (len(b) < 8 or (b[7] is None and b[8] is None)) for b in bk]))`
+  const consoleNoData = JSON.parse(execFileSync('python3', ['-c', py], { encoding: 'utf8' }))
+  const out = path.join(dir, 'board.json')
+  execFileSync('python3', [new URL('./board.py', import.meta.url).pathname, dir, out], { env: { ...process.env, PYTHONHASHSEED: '0' } })
+  const b = JSON.parse(readFileSync(out, 'utf8'))
+  assert.equal(consoleNoData.filter(x => !x).length, 20, 'the fixture has 20 quarters with data in the console')
+  assert.equal(b.history.filter(p => p.unknown === 1 && isFinite(p.running) && p.running !== null).length, 20, 'those quarters carry the unknown flag AND a worker count')
+  // 3954: the panel's strip is now the hourly boxes drawn from the log minutes (see the #4104 tests above); the quarter strip this checked is gone, the data check above stays
+  assert.equal(b.history.length, consoleNoData.length)
 })
 t('install.sh: herdr-app layout (mod.json + main.js + board.js) under herdr-app/mods, C:/ board path, stale copy removed', () => {
   const home = mkdtempSync(path.join(tmpdir(), 'app-')), runs = mkdtempSync(path.join(tmpdir(), 'runs-')), old = mkdtempSync(path.join(tmpdir(), 'old-'))

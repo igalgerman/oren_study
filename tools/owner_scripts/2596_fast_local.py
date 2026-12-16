@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owner script (#2596, #1486, #1673). Agents never run it. Sets fast_local = 1 in the untracked tools/runner/config.local.toml: ONE local worker on this PC
+"""Owner script (#2596, #1486, #1673). Agents run it only through tools/runner/script_gate.py after an independent approver (kind pc-setting, #4119); else the owner runs it. Sets fast_local = 1 in the untracked tools/runner/config.local.toml: ONE local worker on this PC
 for the fast path only (labels fast-path / owner-now, runner and tooling fixes), even with local_lanes = 0. Without it a fast task runs in the cloud.
 Rules: backup of config.local.toml first (outside the repo, path printed); changes nothing if the file is unexpected (does not parse, or the key is not a plain top-level number);
 all other keys stay; verifies the file reads back before it says Done; prints the undo.
@@ -66,4 +66,6 @@ def parse(argv):
     return ap.parse_args(argv)
 
 if __name__ == "__main__":
+    try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
+    except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
     a = parse(sys.argv[1:]); sys.exit(main(check=a.check, restore=a.restore))

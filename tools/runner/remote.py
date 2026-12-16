@@ -14,7 +14,7 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
@@ -38,11 +38,14 @@ def cfg():
 def sh(cmd, env=None):
     alt_env = None; app_only = False
     if cmd and os.path.basename(str(cmd[0])).lower() in ("gh", "gh.exe"):   # #2033: a full gh.exe path gets the App token too
+        testguard.gh_write(cmd, env)                      # #3678: a test never starts a real gh write (before any token work or process)
         import scrub; cmd, _ = scrub.scrub_cmd(cmd)      # #783: the kid's real name never reaches a GitHub write (canary writes through here)
         orig = dict(os.environ if env is None else env); orig.pop(ghauth.OWNER, None)
-        env = ghauth.apply(cmd, dict(os.environ if env is None else env), cfg=cfg())   # #363: the App token
+        minted = []                                        # #3678: what ghauth minted, not what GH_TOKEN already was in the environment
+        env = ghauth.apply(cmd, dict(os.environ if env is None else env), tok=lambda: minted.append(ghauth.token(cfg())) or minted[-1], cfg=cfg())   # #363: the App token
         app_only = bool(orig.pop(APP_ONLY, None)); env.pop(APP_ONLY, None)
-        if app_only and not env.get("GH_TOKEN"): return 1, "no App token: not posting under another login (#800)"
+        if app_only and not (minted and minted[0]) and not (os.environ.get("OREN_NO_APP_MINT") and env.get("GH_TOKEN")):   # #3678: a GH_TOKEN set by the session is the owner login, not the App; the merge workflow (OREN_NO_APP_MINT) sets the App's
+            return 1, "no App token: not posting under another login (#800)"
         if env.get("GH_TOKEN") and env.get("GH_TOKEN") != orig.get("GH_TOKEN") and not app_only: alt_env = orig   # #469: same call as the owner; #800: never for App-only posts
     cap = ghcache.tick_cap()                            # #365: inside a watchdog tick: bounded, a timeout is an answer, never raises
     cmd = list(map(str, cmd))                           # #1102: ONE list: ghcache.call() puts -i / -H on it for a conditional read and raw() runs it as it is then
@@ -128,7 +131,7 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     fixed = [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
     task = cap_prompt(task, task_budget(fixed))                  # #2570: a long prompt is capped to what is left of the whole command line, never refused
     task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
-    try: starts.take(n, name)                                    # #1259: every issue start counts, a named one too (approver-<pr>, test-<n>: #3674); take() skips a desk (n is no issue number)
+    try: starts.take(n, name)                                    # #1259: every issue start counts, a named one too (fix-/resolve-/review-...: #3674); approver-<pr> and test-<n> are logged but NOT counted (#4032); take() skips a desk (n is no issue number)
     except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([*fixed, task])                                # model: #303
@@ -291,7 +294,7 @@ def status(n, run=sh, since=None, now=None):
     if st["state"] in ("done", "stuck"):             # #1579: a QUESTION the worker posted before its RESULT still goes to the owner questions (owner_q.post posts once, never again after it was answered)
         try:
             import owner_q
-            for q in dropped_questions(comments): owner_q.post(f"remote-{n}", q, why="סשן העבודה בענן שאל שאלה לפני שסיים ומחכה לתשובה שלך", keep="judgment")   # #3399
+            for q in dropped_questions(comments): owner_q.post(f"remote-{n}", q, why="סשן העבודה בענן שאל שאלה לפני שסיים ומחכה לתשובה שלך", keep="judgment", card=owner_q.worker_card(f"#{n}"))   # #3399, #3737
         except Exception as e: log_line(f"#{n} dropped QUESTION not posted: {e}")
     st["comments"] = comments                        # #1597: the run's own comment bodies (the cloud worker's SKILLS-USED line)
     if not since and cur and (cur[0].get("body") or "").startswith(STARTED): since = cur[0].get("createdAt", "")
@@ -637,7 +640,7 @@ def main(argv):
         res = status(argv[1].lstrip("#"))
         if res["state"] == "question":                     # #193: the owner sees every question in ONE pinned issue
             import owner_q
-            res["posted"] = owner_q.post(f"remote-{argv[1].lstrip('#')}", res["line"], why="סשן העבודה בענן שאל שאלה ומחכה לתשובה שלך", keep="judgment")   # #3399
+            res["posted"] = owner_q.post(f"remote-{argv[1].lstrip('#')}", res["line"], why="סשן העבודה בענן שאל שאלה ומחכה לתשובה שלך", keep="judgment", card=owner_q.worker_card("#" + argv[1].lstrip("#")))   # #3399, #3737
     elif len(argv) == 3 and argv[0] == "send":
         res = send(argv[1], argv[2])
     elif argv == ["cloud"]:
