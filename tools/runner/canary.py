@@ -21,6 +21,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
 import trust
+import creator   # #4315: creator:<name> tag on every issue
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 EVERY_H = 6
@@ -235,7 +236,8 @@ def _open(run, st, now, why, log):
         except OSError as e: log(f"canary #{n} start counter not reset: {e}")
         run(["gh", "issue", "comment", str(n), "--repo", R.REPO, "--body", f"Canary run {stamp} ({why}): append `canary {stamp}` to `{FILE}` (see the body)."])
     else:
-        rc, out = run(["gh", "issue", "create", "--repo", R.REPO, "--title", TITLE, "--label", LABELS, "--body", issue_body(stamp)])
+        creator.ensure(lambda a: run([*a, "--repo", R.REPO]), "canary")
+        rc, out = run(["gh", "issue", "create", "--repo", R.REPO, "--title", TITLE, "--label", LABELS + "," + creator.label("canary"), "--body", issue_body(stamp)])
         try: n = int(out.strip().rstrip("/").rsplit("/", 1)[-1]) if rc == 0 else 0
         except ValueError: n = 0
         if not n: log(f"canary not opened: {out.strip()[:200]}"); return False
@@ -264,7 +266,8 @@ def _p0(run, step, n, detail, log):
     rc, out = run(["gh", "issue", "list", "--repo", R.REPO, "--state", "open", "--label", "P0", "--limit", "100", "--json", "number,title"])
     if rc: log(f"P0 for step {step} not checked (GitHub unreadable)"); return
     if any(i.get("title") == p0_title(step) for i in _json(rc, out, [])): return
-    run(["gh", "issue", "create", "--repo", R.REPO, "--title", p0_title(step), "--label", "P0,needs-orchestrator",
+    creator.ensure(lambda a: run([*a, "--repo", R.REPO]), "canary")
+    run(["gh", "issue", "create", "--repo", R.REPO, "--title", p0_title(step), "--label", "P0,needs-orchestrator," + creator.label("canary"),
          "--body", f"Opened by the canary (#330): canary #{n}, step '{step}': {detail}.\n\nFind why that step of the flow is broken, "
                    f"fix it, then close this issue. The next canary shows whether it works again."])
     log(f"P0 opened for step {step} (canary #{n})")

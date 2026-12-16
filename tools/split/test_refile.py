@@ -99,7 +99,7 @@ m = json.loads((tmp / "map.json").read_text())["map"]
 assert m == {"1": 1, "2": 2, "5": 3, "7": 4, "8": 5}, m
 assert not R.inside_repo(tmp / "map.json")
 assert {x["name"] for x in w.labels["o/new"]} == {x["name"] for x in LABELS}              # labels first, same set
-assert {l["name"] for l in new[1]["labels"]} == {"P1", "core"}                              # in-progress not copied
+assert {l["name"] for l in new[1]["labels"]} == {"P1", "core", "creator:agent"}                            # in-progress not copied
 assert "Re-filed from old issue 1" in new[1]["body"] and "Re-filed from old issue 2" in new[2]["body"]
 assert "#2" in new[1]["body"] and "(done, old issue 9)" in new[1]["body"] and "issues/3" not in new[1]["body"] and "(done, old issue 3)" in new[1]["body"]
 assert "Blocked by: #1" in new[2]["body"] and "Fixes #1" in new[2]["body"]

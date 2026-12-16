@@ -86,7 +86,7 @@ def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "
         if closed: gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
         gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": body})
         return ("reopened" if closed else "commented"), n
-    r = gh(f"repos/{repo}/issues", "POST", {"title": title, "body": body, "labels[]": list(labels)}) or {}
+    r = gh(f"repos/{repo}/issues", "POST", {"title": title, "body": body, "labels[]": [*labels, "creator:health"]}) or {}   # #4315
     return "created", r.get("number", 0)
 
 def _body(id, m, now):
@@ -103,7 +103,7 @@ def _try(st, id, actions, env, now, log):
     if not fn: return "none", None
     rule = ACTION_NAME.get(id, id); la = st.setdefault("last_action", {})
     if now - la.get(rule, 0) < ACTION_EVERY_S: return "wait", None
-    try: ok, text = fn({**env, "st": st.setdefault("env", {}), "now": now})
+    try: ok, text = fn({**env, "st": st.setdefault("env", {}), "now": now, "log": log, "metric": id})
     except Exception as e: ok, text = False, f"error {e!r}"[:150]
     la[rule] = now
     if ok: log(id, rule, text)
@@ -164,6 +164,22 @@ def _once(env, key):
     if key in done: return False
     done[key] = env["now"]; env["st"]["reran"] = dict(list(done.items())[-200:]); return True
 
+def _post_rerun(env, run_id, path, key):
+    """#3914: send a rerun request. A refusal is logged (metric, run id, GitHub's reason) and NOT remembered as done; if the App token was
+    refused, the same request is sent once more as the owner login (ghauth.OWNER). Raises when both are refused."""
+    log = env.get("log") or (lambda *a: None); metric = env.get("metric", "?"); rule = ACTION_NAME.get(metric, "rerun")
+    err = None
+    for owner in (False, True):
+        try:
+            env["gh"](path, "POST", None, owner=True) if owner else env["gh"](path, "POST")
+            return
+        except Exception as e:
+            err = e; why = (str(e).strip().splitlines() or [repr(e)])[0][:200]
+            try: log(metric, rule, f"refused rerun of run {run_id}" + (" (as owner)" if owner else "") + f": {why}")
+            except Exception: pass
+    env["st"].get("reran", {}).pop(key, None)                    # a refused rerun is not done: the next allowed try sends it again
+    raise err
+
 def _tier_r_branches(env):
     return {p.get("headRefName") for p in (env.get("cache") or {}).get("prs") or [] if H.labels(p) & H.OWNER_ONLY}
 
@@ -172,7 +188,7 @@ def a_rerun_main(env):
     r = next((r for r in _runs(env, H.TEST_WORKFLOW, head_branch="main") if r.get("conclusion") == "failure"), None)
     if not r or (r.get("run_attempt") or 1) >= 2: return False, "no first-attempt failed run on main"
     if not _once(env, f"run:{r['id']}"): return False, f"run {r['id']} was already re-run"
-    env["gh"](f"repos/{env['repo']}/actions/runs/{r['id']}/rerun-failed-jobs", "POST"); return True, f"rerun-failed-jobs of run {r['id']}"
+    _post_rerun(env, r["id"], f"repos/{env['repo']}/actions/runs/{r['id']}/rerun-failed-jobs", f"run:{r['id']}"); return True, f"rerun-failed-jobs of run {r['id']}"
 
 def a_rerun_pr(env):
     """Q2: a failed `tests` run of a PR -> rerun its failed jobs once per PR; never a PR held for the owner (Tier R) or one we cannot place."""
@@ -181,7 +197,7 @@ def a_rerun_pr(env):
         b = r.get("head_branch")
         if r.get("conclusion") != "failure" or (r.get("run_attempt") or 1) >= 2 or b in tier or b not in known: continue
         if _once(env, f"run:{r['id']}"):
-            env["gh"](f"repos/{env['repo']}/actions/runs/{r['id']}/rerun-failed-jobs", "POST"); return True, f"rerun-failed-jobs of run {r['id']} ({b})"
+            _post_rerun(env, r["id"], f"repos/{env['repo']}/actions/runs/{r['id']}/rerun-failed-jobs", f"run:{r['id']}"); return True, f"rerun-failed-jobs of run {r['id']} ({b})"
     return False, "no re-runnable failed PR run"
 
 def a_rerun_deploy(env, green=False):
@@ -190,7 +206,7 @@ def a_rerun_deploy(env, green=False):
     r = next((r for r in _runs(env, H.DEPLOY_WORKFLOW) if r.get("conclusion") in want and (green or (r.get("run_attempt") or 1) < 2)), None)
     if not r: return False, "no deploy run to re-run"
     if not _once(env, f"run:{r['id']}"): return False, f"deploy run {r['id']} was already re-run"
-    env["gh"](f"repos/{env['repo']}/actions/runs/{r['id']}/rerun", "POST"); return True, f"rerun of deploy run {r['id']}"
+    _post_rerun(env, r["id"], f"repos/{env['repo']}/actions/runs/{r['id']}/rerun", f"run:{r['id']}"); return True, f"rerun of deploy run {r['id']}"
 
 def a_dispatch_deploy(env):
     """G2 (game commit not deployed) and G3 (audio missing): dispatch the deploy workflow once; its `pregen` job is the voice pregen."""
@@ -308,12 +324,12 @@ def daily_line(ms, st, now, d):
     return ". ".join(parts) + "."
 
 # ---------- the entry the watchdog calls ----------
-def _gh_rest(path, method="GET", fields=None):
-    import runner as R
+def _gh_rest(path, method="GET", fields=None, owner=False):
+    import runner as R, ghauth
     cmd = ["gh", "api"] + (["-X", method] if method != "GET" else []) + [path]
     for k, v in (fields or {}).items():
         for x in (v if isinstance(v, list) else [v]): cmd += ["-f", f"{k}={x}"]
-    rc, out = R.run(cmd, timeout=60)
+    rc, out = R.run(cmd, timeout=60, env={ghauth.OWNER: "1"} if owner else None)
     if rc: raise RuntimeError(f"{' '.join(cmd[:4])} {path.split('?')[0]} rc={rc}: " + ((out or "").strip().splitlines() or ["no output"])[0][:150])
     return json.loads(out) if (out or "").strip() else {}
 

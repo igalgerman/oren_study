@@ -14,6 +14,7 @@ except ImportError: fcntl = None            # Windows PC: msvcrt lock below
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import dot_ops as D, tiers as TI
+import spam_gate as SG
 
 SWITCH = "dot/relay_owner_order"           # in the private folder
 DEFAULT_CAP = 3
@@ -163,7 +164,7 @@ QUOTE_MIN_WORDS = 3      # a one-word quote like yes never authorizes a start
 def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=time.time, alarm=None, run=None, owner_said=None):
     """-> ('ok', receipt) | ('no', reason). Order: sender, switch, parse, forbidden, verified owner message, cap, start.
     owner_said(quote) -> True only when the BRIDGE found the owner's own typed message (from the last 10 minutes) with these words (never the Dot's text); None = not verified = refused."""
-    now = clock(); run = run or D._run; alarm = alarm or (lambda m: D._run(["hc", "send", "inspector", "[dot>inspector] " + m]))
+    now = clock(); run = run or D._run; alarm = alarm or (lambda m: SG.send_via(D._run, "inspector", "[dot>inspector] " + m))
     def no(why, kind="refused", word=None):
         _audit(rid, kind, word or why.split(":")[0][:60], home, now); return "no", why
     if not sender or sender != dot_id(home): return no("refused: the sender is not the verified Dot id", word="wrong sender")

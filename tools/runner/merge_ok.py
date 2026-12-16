@@ -445,9 +445,11 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
     if f"{pr}:{head}" not in carry_map() and not any(mark_of(c.get("body")) == mine for c in trust.only(cs)): auto_carry_live(pr, head, cs)      # #3596
     olds = chain(pr, head, carry_map())[1:]
     if olds and any(mark_of(c.get("body")) == (pr, o) and not closed_stale(c, cs) for c in trust.only(cs) for o in olds): return ""     # #1784: PR files unchanged since the asked head: the card stays, none is re-posted
-    known = (OQ._state().get("merge_ok") or {}).get(rec)            # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
+    gone, nret = cards_gone(pr, head, cs)     # #4004: every card of this head was retired by the runner (rerouted, stale) and the owner never answered it: it is off the owner's list, so it neither holds the record nor blocks a new card
+    mine_cs = [c for c in trust.only(cs) if mark_of(c.get("body")) == mine]
+    known = None if gone else (OQ._state().get("merge_ok") or {}).get(rec)   # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
     if known: return known
-    if any(mark_of(c.get("body")) == mine for c in trust.only(cs)) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""
+    if (mine_cs and not gone) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""
     for key, oh in old_head_cards(pr, head, cs, carry_map()):       # #1957: the head moved: the card of the old head leaves the list now (an answer to it never counts), ONE card stays: this head's
         try: (retire or (lambda k, t: OQ.mark_answered(k, t)))(key, f"retired: PR #{pr} has a new head")
         except Exception: pass
@@ -457,15 +459,35 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         _read_ok(pr, head)
         why_text = area
     else: why_text, plain = (why or ""), (card_plain(pr) if post is None else "")
-    r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, why_text, plain=plain), gates=tuple(issues))
+    text = question(pr, head, title, verdict, repo, why_text, plain=plain)
+    if gone: text += f"\n(card re-posted after the retired one, #{nret})"     # #4004: same text = same key = owner_q._post answers '' (key already in `posted`): a re-posted card needs a new key
+    r = (post or OQ.post)(f"#{issues[0]}", text, gates=tuple(issues), keep="merge-system")
     if r is not None:                                               # posted or queued: remember it so no other wording or caller asks again
         s = OQ._state(); s.setdefault("merge_ok", {})[rec] = r or "posted"; s["merge_ok"] = dict(list(s["merge_ok"].items())[-200:]); OQ._save(s)
     return r
 
-def recorded(pr, head):
-    """(#1816) True when a card for this PR head was already asked (the local record ensure_item keeps in the owner_q state file)."""
+def cards_gone(pr, head, cs):
+    """Pure-ish (#4004): (True, n) when this head has n >= 1 cards and EVERY one was retired by the runner (closed_stale: an ANSWERED line with CLOSED_BY_RUNNER / `retired:`)
+    and none was answered by the owner (a thumbs-up/down reaction, or an answer in the console / chat not yet written to GitHub): such a head has no card on the owner's list.
+    An owner decline is never 'gone': it is never reopened. (False, 0) otherwise, also when `cs` is unreadable."""
     import owner_q as OQ
-    return bool((OQ._state().get("merge_ok") or {}).get(f"{pr}:{head}"))
+    mine = [c for c in trust.only(cs or []) if mark_of(c.get("body")) == (pr, head)]
+    if not mine: return False, 0
+    for c in mine:
+        m = OQ.KEY_RE.search(c.get("body") or "")
+        if not m or not closed_stale(c, cs) or OQ.owner_reacted(c) or OQ.answered_elsewhere(m[1]) or m[1] in OQ.local_chat(): return False, 0
+    return True, len(mine)
+
+def recorded(pr, head, cs=None):
+    """(#1816) True when a card for this PR head was already asked (the local record ensure_item keeps in the owner_q state file).
+    #4004: a record whose every card the runner retired (off the owner's list, never answered by him) does not count: the head needs a new card.
+    `cs` = the question comments (read now when None); unreadable = the record stands."""
+    import owner_q as OQ
+    if not (OQ._state().get("merge_ok") or {}).get(f"{pr}:{head}"): return False
+    if cs is None:
+        try: cs = OQ.question_comments()
+        except Exception: cs = None
+    return not cards_gone(pr, head, cs)[0]
 
 
 # ---- #2869: the owner console merge card: refusals and receipts (the answer path is the console card only) ----

@@ -580,6 +580,14 @@ def _flat(node):
     if isinstance(d.get("closingIssuesReferences"), dict): d["closingIssuesReferences"] = _nn(d["closingIssuesReferences"])
     return d
 
+def _collapsed_red(items, fields):
+    """#4359, pure: True when a read asks for `statusCheckRollup` and a returned PR holds only the cache's ONE nameless rollup state, and it is red
+    (FAILURE/ERROR). That entry is no check: the pre-check, the fix round and the merge gate need the named checks (newest run per check), so the real
+    `gh` answers. Green / pending / none stay cached."""
+    if "statusCheckRollup" not in fields: return False
+    return any(len(r := x.get("statusCheckRollup") or []) == 1 and not r[0].get("name") and not r[0].get("context")
+               and (r[0].get("state") or "").upper() in ("FAILURE", "ERROR") for x in items or [])
+
 def lead_json(out):
     """#3643, pure: the leading JSON value of `out` (anything after it, e.g. stderr text, is ignored); None when there is none."""
     try: return json.JSONDecoder().raw_decode((out or "").lstrip())[0]
@@ -910,16 +918,18 @@ def answer(cmd, now=None, max_age=None):
         pool = c["prs"] if cmd[1] == "pr" else c["open"] + c["closed"]
         it = next((x for x in pool if x["number"] == n), None)
         got = _pick([it], fields) if it else None
+        if got and _collapsed_red(got, fields): return None              # #4359: red -> a real read (it names the checks)
         return (0, json.dumps(got[0], ensure_ascii=False)) if got else None
     if o["pos"] or {"*", pre + "@" + cmd[1]} & dirty: return None     # #1246: a write drops only the lists of its kind and repo
     items = _issue_list(c, o) if cmd[1] == "issue" else _pr_list(c, o)
     got = _pick(items, fields) if items is not None else None
-    if cmd[1] == "pr" and got == []: return None                       # #381: an empty PR list may be only a stale cache (a cloud worker's PR is no write of ours): ask GitHub
+    if got and _collapsed_red(got, fields): return None                # #4359: a red PR in the list: real read, the checks have names
+    if cmd[1] == "pr" and got == [] and o.get("head"): return None                       # #381: an empty PR list may be only a stale cache (a cloud worker's PR is no write of ours): ask GitHub
     return (0, json.dumps(got, ensure_ascii=False)) if got is not None else None
 
 def pr_miss_reason(cmd, now=None):
     """#1248: why the cache did not answer this `gh pr ...` read: '' (it can), 'stale' (status file too old/missing), 'dirty' (a write since the
-    refresh), 'flag', 'repo', 'checks' (no cached form), 'unknown-pr', 'incomplete' (more PRs than the query holds), 'field:<names>' (the query lacks them)."""
+    refresh), 'flag', 'repo', 'checks' (no cached form), 'unknown-pr', 'empty' (an empty --head list: not trusted, #381), 'incomplete' (more PRs than the query holds), 'field:<names>' (the query lacks them)."""
     now = time.time() if now is None else now
     if answer(cmd, now) is not None: return ""
     c = _usable(now)
@@ -940,7 +950,9 @@ def pr_miss_reason(cmd, now=None):
     else:
         if o["pos"]: return "flag"
         if {"*", pre + "@pr"} & dirty: return "dirty"
-        if _pr_list(sec, o) is None: return "incomplete"
+        _l = _pr_list(sec, o)
+        if _l is None: return "incomplete"
+        if _l == [] and o.get("head"): return "empty"      # note of PR #2136: the #381 bypass, named
         it = next(iter(sec["prs"]), None)
     miss = [f for f in fields if it is not None and f not in it]
     return "field:" + ",".join(miss) if miss else "other"

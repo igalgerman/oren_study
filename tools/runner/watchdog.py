@@ -323,14 +323,21 @@ def tail_lines(out, n=3, width=300):
     """Pure (#1504): the last n non-empty lines of a command's output on one line, cut to `width` chars."""
     return " | ".join([l.strip() for l in (out or "").splitlines() if l.strip()][-n:])[-width:]
 
-def pass_reason(last):
-    """Pure (#1504): why the run-pass counts as failed = what the last start of it returned. Never empty."""
+def pass_reason(last, own=None):
+    """Pure (#1504): why the run-pass counts as failed = what the last start of it returned. Never empty.
+    #4336 own: the pass's own pass.json ({idle_cause, step}): why it started nothing for ready issues, named in the alarm (not only the launcher's rc)."""
     if not last: return "no earlier pass start is recorded"
     ready = ", ".join("#%s" % n for n in last.get("key") or []) or "none"
     rc, tail = last.get("rc"), last.get("tail") or ""
-    if rc is None: return f"the last pass start for ready issues {ready} has no recorded result"
-    if rc != 0: return f"the last pass start for ready issues {ready} exited rc {rc}: {tail or 'no output'}"
-    return f"the last pass start for ready issues {ready} returned rc 0 but started nothing" + (f" (output: {tail})" if tail else "")
+    if rc is None: base = f"the last pass start for ready issues {ready} has no recorded result"
+    elif rc != 0: base = f"the last pass start for ready issues {ready} exited rc {rc}: {tail or 'no output'}"
+    else: base = f"the last pass start for ready issues {ready} returned rc 0 but started nothing" + (f" (output: {tail})" if tail else "")
+    why = "; ".join(x for x in ((own or {}).get("step"), (own or {}).get("idle_cause")) if x)
+    return base + (f". The pass says: {why}" if why else "")
+
+def _pass_own():
+    try: return json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return None
 
 LANE_READ_BUDGET_S = 80   # #3719: reads of the lane check stop after this (step limit 120 s): the rest of the ready issues are no candidate this tick
 
@@ -371,7 +378,7 @@ def check_lanes(ts):
     if again and pass_worked(last, __import__("stats").read_events(R.RUNS / "stats.jsonl")[-500:]): again = False   # #1808: unless its window was live / an issue started
     if again and not BO.due("run-pass", now): return
     if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now) or R.budget_zero.held(_gov_file(), now)):   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
-        BO.failed("run-pass", now, tell, reason=pass_reason(last))                                      # #1504: the alarm names why
+        BO.failed("run-pass", now, tell, reason=pass_reason(last, _pass_own()))                                      # #1504: the alarm names why
     else: BO.ok("run-pass", now, tell)
     note_pass_start(key, now)
     orch = (R.hc_json("get", "orchestrator", "--json") or {}).get("address", "")
@@ -715,7 +722,7 @@ def handoff_tick(ts):
     handoff.tick(dict(alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
-        locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, **kw), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
+        locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, nowait=True, **kw), pending=lambda: recover.pending_roles(R.RUNS / "handoff.json", time.time()), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
         send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
 
@@ -838,7 +845,8 @@ def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
     if not BO.due("todo"): return
     import owner_todo; importlib.reload(owner_todo)
-    (BO.failed if owner_todo.tick() else BO.ok)("todo", alert=tell)
+    if owner_todo.tick(): BO.failed("todo", alert=tell, reason=owner_todo.fail_reason())   # #3949: the alarm names the failed call and its HTTP status
+    else: BO.ok("todo", alert=tell)
     try: import dot_do; importlib.reload(dot_do); dot_do.tick()   # #3715: the result line of a Dot DO worker goes to its thread (no record = no call)
     except Exception as e: log(f"dot_do tick: {e}")
     try: import script_gate; script_gate.retry_pending()   # #2674: owner cards that failed (console 503) are retried until they exist
@@ -871,6 +879,7 @@ def nightly_tick():
     nightly.retro_if_due(tell, log)
     nightly.batch_tick(lambda t: R.hc("send", "inbox", t, timeout=30)[0], log)
     nightly.prune_if_due(log)   # #304
+    nightly.followup_prune_if_due(log)   # #4312: rolling follow-up findings older than 7 days are dropped
     nightly.playlog_if_due(log)   # #641: yesterday's play events -> ~/.oren/playlog/<day>.json (private)
     nightly.worktrees_if_due(log)   # #326: helper worktrees whose branch is pushed and merged/closed
     nightly.night_report_if_due(tell, log)   # #282
@@ -938,6 +947,13 @@ def due_tick():
     """#241, every 10 min: a passed 'Due:' line in an open issue -> one 'Due reached' comment + the orchestrator (+ owner popup)."""
     import due
     due.tick(tell=tell, log=log, scope="owner" if cloud_ran() else None)     # #860: cloud-watch does the plain ones, the PC the `owner` popups
+    import task_trigger, time as _t
+    if _t.time() - _task_trigger_at[0] >= task_trigger.EVERY_S:      # #4352: watched groups / 'Due-task: executor' -> one TASK to the executor (PC, also while cloud-watch is fresh)
+        _task_trigger_at[0] = _t.time()
+        try: task_trigger.tick()
+        except Exception as e: log(f"task_trigger: {e!r}")
+
+_task_trigger_at = [0]
 
 def canary_tick():
     import canary; canary.tick(say=lambda t: alarm("CANARY", "", t), log=lambda m: log("canary: " + m))   # #330
@@ -1215,6 +1231,8 @@ def alarm_tick():
     now = time.time()
     starve_tick(now)
     nightly_ci_tick(now)
+    try: import creator; creator.tick(now, R.RUNS, send=lambda t: alarm("CREATOR-SCORE", "daily", t))   # #4315: the daily creator score, one alarm to the inspector
+    except Exception as e: log(f"creator score tick failed: {e!r}")
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now
     al = alarms_once(now) or []
@@ -1613,7 +1631,7 @@ def tick():
         step("check_control", check_control, all_ts, recheck=True)
         step("control_mismatch_tick", control_mismatch_tick, all_ts)  # #1208
         step("control_tick", control_tick, ts)  # #890
-        step("handoff_tick", handoff_tick, all_ts)  # #924
+        bg_step("handoff_tick", handoff_tick, all_ts)  # #924, #3949: many 30 s hc calls: off the main loop (it held it for 120 s)
         step("wakeup_tick", wakeup_tick, all_ts)  # #1751
         step("msg_tick", msg_tick, all_ts)  # #3344 (replaces the first-line check answer_tick of #3205)
         step("cleanup", cleanup, all_ts)
@@ -1973,6 +1991,22 @@ def locked_issues():
         if m and R.FileLock(f"issue-{m.group(1)}").held_by_other(): out.add(int(m.group(1)))
     return out
 
+def review_running(prs, ts):
+    """Pure (#4290): -> {PR numbers} whose issue has a LIVE review-<n> window: that review is already running, the orchestrator has nothing to add (no idle nudge)."""
+    live = {int(m.group(1)) for t in ts if t.get("state") == "live" for m in [re.match(r"^review-(\d+)$", t.get("name") or "")] if m}
+    import remote
+    out = set()
+    for p in prs:
+        n = _gap_issue(p)
+        if n is not None and n in live: out.add(p["number"])
+        elif any(remote.fixes(p.get("body"), i) for i in live): out.add(p["number"])
+    return out
+
+def nudge_list(prs, now, tier_r, owned=frozenset(), held=frozenset(), carded=frozenset(), review_running=frozenset()):
+    """Pure (#4290): the PRs worth waking the orchestrator for: waiting for a review, minus those only a run, the owner, a card or a running review can move."""
+    skip = set(owned) | set(held) | set(carded) | set(review_running)
+    return [n for n in waiting_reviews(prs, now, tier_r) if n not in skip]
+
 def orch_decision(state, waiting, st, now):
     """Pure: -> 'reset' | 'nudge' | 'escalate' | None. state = orchestrator terminal state; st = _orch-like dict."""
     idle = state in ("done", "idle", "blocked")
@@ -2009,7 +2043,7 @@ def orch_idle_tick(now=None, ts=None):
     try: carded = merge_ok_open(prs, OQ.open_list())                    # #542: an open merge-OK question = waits for the owner, not for a review
     except Exception: carded = set()
     tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, lambda n: R.ISSUE_LABELS(n, log))}   # #1708, #2002
-    waiting = [n for n in waiting_reviews(prs, now, tier_r) if n not in owned and n not in held and n not in carded]
+    waiting = nudge_list(prs, now, tier_r, owned, held, carded, review_running(prs, ts))   # #4290: a review already running is not nudged
     qf = queued_fix_prs(prs)
     fixing = [n for n in waiting_fixes(prs, now, qf) if n not in owned and n not in held and n not in carded]
     waiting += [n for n in fixing if n not in waiting]; waiting.sort()
@@ -2398,6 +2432,8 @@ def ci_gate_tick():
     import governor as GL
     try: GL.tick(now, R.RUNS, {**__import__("lane_count").running_for_governor(R.RUNS, now, live[1] if live else 0, _open_issues()), "working": (__import__("lane_count").read_working(R.RUNS, now) or {}).get("n")})      # #2414: at least one governor.log line every 5 min
     except Exception as e: log(f"governor log tick failed: {e!r}")
+    try: __import__("state_packet").write(__import__("state_packet").collect(R.RUNS))      # #4357: ONE stamped state packet for the control roles
+    except Exception as e: log(f"state packet failed: {e!r}")
     try:                                                           # #2461: running above allowed (+ extra express lanes in use) for 15 min -> one alarm with the list
         last = [x for x in GL.read(R.RUNS) if x.get("kind") == "tick"][-1]
         txt, _cig["over"] = GL.over_alarm(last["allowed"], last["running"], last.get("running_labels") or [], GL.extra_in_use(last.get("types"), int(R.CFG.get("express_lanes", 0))) + R.budget_zero.extra_running(last["running"], R.budget_zero.held(gv, now)), _cig.get("over"), now)      # #3501: runs already going finish during a budget 0
@@ -2448,7 +2484,7 @@ def ticket_groom_tick():
     hour = int(R.CFG.get("ticket_groom_hour", TGR.HOUR))
     def file_issue(title, body):
         return R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
-                      "--label", "P2", "--label", "needs-triage"], timeout=120)
+                      "--label", "P2", "--label", "needs-triage", "--creator", "groom"], timeout=120)
     TGR.tick(time.time(), R.RUNS, R.gh, file_issue, tell, hour=hour, log=log)
     text = TGR.missed(time.time(), R.RUNS, hour=hour)
     if text: alarm("TICKET-GROOM-MISSED", "daily", text)
@@ -2463,8 +2499,9 @@ def findwork_tick():
     try: alarms = json.loads((R.RUNS / "usage_alarms.json").read_text(encoding="utf-8")).get("active") or []
     except (OSError, ValueError): alarms = []
     def file_issue(title, body):
+        R.gh("label", "create", "groom", "--color", "C5DEF5", "--description", "groom creator kind (#4314)", "--force")   # a missing label fails the filing
         return R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
-                      "--label", "P2", "--label", "ready-for-agent"], timeout=120)
+                      "--label", "P2", "--label", "ready-for-agent", "--label", "groom", "--creator", "groom"], timeout=120)   # #4314: kind label for the creator score
     def start_credit_job():
         import credit_lane
         return credit_jobs.tick(R.CFG, R.RUNS, time.time(), pace_status="behind", prs_waiting=0, lane_state=credit_lane.sample(R.CFG, R.RUNS, time.time()).get("state"))
@@ -2501,12 +2538,11 @@ def progress_signals(cache, busy, lanes):
     """#891: the facts cause() needs; read only when an alarm goes out (one gh call for main's checks, nothing else)."""
     import canary, freeze
     now = time.time()
-    try: hold = R.gov_hold(json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")), now)   # #1491: 0 lanes on purpose -> the real rule + the expected resume time
-    except (OSError, ValueError): hold = None
     import progress_alarm as PA
-    try: _gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError): _gv = {}
-    import progress_alarm as PA
+    try: _gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))   # read once (#4432): hold and auto_limit0 share it
+    except (OSError, ValueError): _gv = None
+    hold = R.gov_hold(_gv, now) if _gv is not None else None   # #1491: 0 lanes on purpose -> the real rule + the expected resume time
+    _gv = _gv or {}
     s = {"auto_limit0": PA.auto_limit0(_gv), "gov_hold": hold, "stop": canary.gov_stop(), "frozen": freeze.is_frozen(R.RUNS), "all_busy": lanes > 0 and busy >= lanes,
          "tester_wait": PA.waiting_testers(R.RUNS)}      # #1396: runs that wait for their tester
     try: s["beat_age_s"] = now - int((R.RUNS / "watchdog.beat").read_text(encoding="utf-8"))
@@ -2896,6 +2932,7 @@ def _windows_or_none():
 _bd = {"last": 0.0}
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped) + Slack/Dot."""
+    if text.startswith("WAITS-NO-CARD"): alarm("WAITS-NO-CARD", "board", text); return   # #3727: for the orchestrator only (no Slack/Dot copy)
     rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
     if alarm(rule, "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
         try:

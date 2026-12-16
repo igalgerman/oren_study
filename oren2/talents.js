@@ -792,7 +792,7 @@ window.TAL_artSVG=s=>artSVG(s,'artsvg framed');
 const okArt=a=>typeof a==='string'&&/^[0-9a-f.]{256}$/.test(a);
 /* #2243 the show button on the draw and compose screens (same #679 flow as the building game): saves a copy for the parent panel; over the size cap the kid is told */
 function showBtn(row,make){const B=window.BW;if(!B||!B.send||O.isParentPlay)return null;const b=h('button','bigbtn blue bwshow',`<span aria-hidden="true">📤</span><span>${B.SHOWB}</span>`);
-  b.onclick=()=>{const it=make();if(!it){O.floatText(b,'עוֹד רֵיק!');sfx.no();return;}const r=B.send(it);if(r===true){b.disabled=true;b.classList.add('sent');O.floatText(b,B.SHOWSAID);O.sayNow=B.SHOWSAID;}else if(r==='big'){O.floatText(b,B.SHOWBIG);O.sayNow=B.SHOWBIG;}};row.append(b);return b;}
+  b.onclick=()=>{const it=make();if(!it){O.floatText(b,'עוֹד רֵיק!');sfx.no();return;}B.reply(b,B.send(it),m=>{O.sayNow=m;});};row.append(b);return b;}
 window.TAL_showBtn=showBtn;
 /* --- pixel editor: 8 colours, 3 tools, one save (the saved picture hangs in the kingdom) --- */
 const EDPAL=[0,2,3,4,5,8,10,12];
@@ -1383,7 +1383,8 @@ function marksRow(el){const box=h('div','pmarks');box.setAttribute('role','group
 /* while the parent panel is open: pull the family save every 30 s so the day view follows the kid live, also from another house;
    #612: and at once when the phone screen is opened again (a locked phone runs no timers) */
 let parLive=0;
-const parPull=()=>{O.parMark&&O.parMark();return Promise.resolve(O.famPull&&O.famPull()).then(()=>{if(!parentOn||$('#sPar').hidden)return;if(window.PDAY&&curTab==='day')window.PDAY.refresh();if(window.HEALTH&&window.HEALTH.remRefresh)window.HEALTH.remRefresh();if(curTab==='day'&&window.BW&&window.BW.parentShows){const old=document.querySelector('#sPar .bwshows'),nw=window.BW.parentShows();if(old&&nw)old.replaceWith(nw);else if(old)old.remove();else if(nw){const pb=document.querySelector('#sPar .pbody'),pc=pb&&pb.querySelector('.bwpic');if(pc)pc.after(nw);else if(pb)pb.insertBefore(nw,pb.querySelector(':scope > .btnrow'));}}});};
+const parPull=()=>{O.parMark&&O.parMark();return Promise.resolve(O.famPull&&O.famPull()).then(()=>{if(!parentOn||$('#sPar').hidden)return;if(window.PDAY&&curTab==='day')window.PDAY.refresh();if(window.HEALTH&&window.HEALTH.remRefresh)window.HEALTH.remRefresh();if(curTab==='day'&&window.BW&&window.BW.parentPic){const pb=document.querySelector('#sPar .pbody'),op=pb&&pb.querySelector('.bwpic'),np=window.BW.parentPic();/* #4418: a synced show of another area adds or drops the picture without reopening the tab */if(pb){if(op)op.remove();if(np)pb.insertBefore(np,pb.querySelector('.bwshows')||pb.querySelector(':scope > .btnrow'));}}if(curTab==='day'&&window.BW&&window.BW.parentShows){const old=document.querySelector('#sPar .bwshows'),nw=window.BW.parentShows();if(old&&nw)old.replaceWith(nw);else if(old)old.remove();else if(nw){const pb=document.querySelector('#sPar .pbody'),pc=pb&&pb.querySelector('.bwpic');if(pc)pc.after(nw);else if(pb)pb.insertBefore(nw,pb.querySelector(':scope > .btnrow'));}}});};
+T.parPull=parPull;/* #4418 test hook */
 function parLiveOn(){if(parLive)return;parLive=setInterval(()=>{if(!parentOn||$('#sPar').hidden){clearInterval(parLive);parLive=0;return;}parPull();},window.__parPull||30000);}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&parentOn&&!$('#sPar').hidden){parPull();parLiveOn();}});
 const sec=(box,t,html)=>{const d=h('section','psec',`<h3>${t}</h3>`);if(html)d.insertAdjacentHTML('beforeend',html);box.appendChild(d);return d;};

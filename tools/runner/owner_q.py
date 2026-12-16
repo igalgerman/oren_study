@@ -25,6 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
+import creator   # #4315: creator:<name> tag on every issue
 import ghcache, ghauth, trust, remote
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -350,7 +351,8 @@ class GateUnreadable(Exception):
 
 def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
-    or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts; a plain worker question (access, how-to) does not. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
+    or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts for the none/gated decision; a plain worker question (access, how-to) does not.
+    Once gated, an answer to ANY question of the gate opens it, matched like gate() does (#2114): so any answered **#n** question opens a marker gate, as the spec asks. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
     'hold' parks the issue anyway, 'merge-safe' merges by design."""
     if issue_comments is None or question_comments is None: return "error"
     ng = notgate_keys(question_comments)               # #3607
@@ -476,7 +478,8 @@ def find_issue(gh=None):
     if rc: return 0
     n = next((i["number"] for i in json.loads(out or "[]") if i["title"] == TITLE), 0)
     if not n:
-        rc, out = gh("issue", "create", "--title", TITLE, "--assignee", OWNER, "--label", "manual", "--body",
+        gh("label", "create", creator.label("owner"), "--color", "ededed", "--force")
+        rc, out = gh("issue", "create", "--title", TITLE, "--assignee", OWNER, "--label", "manual," + creator.label("owner"), "--body",
                      "כל שאלה שמחכה לך מופיעה כאן כתגובה (מכל חלון). ענה בתגובה; האורקסטרטור מעביר את התשובה.\n\n"
                      "(#193: the runner ignores this issue: label `manual`.)")
         m = re.search(r"/issues/(\d+)", out or "")
@@ -538,6 +541,7 @@ def _read_retry(call, args, tries=None):
         try: print(f"owner_q: gh read failed (try {i + 1}/{tries}) rc={rc}: {first}", file=sys.stderr)
         except Exception: pass
         if i < tries - 1:
+            if not ghcache.waiting_allowed(): break      # #911 (note of PR #2099): a runner pass holds pass.lock, no retry sleeps (as gate_read); the next pass reads again
             left = ghcache.quick_left()                  # inside a quick() budget (post, ask): no sleeping past it, the queue retries later
             if left is not None and left <= 1 + i: break
             READ_SLEEP(1 + i)
@@ -640,6 +644,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
+    if key not in s.get("posted", []) and not old: warn_no_choices(window, question, key)
     try: _note_why(key, question, gates, why, keep, card, why_you)
     except Exception as e: _log(f"why fields not kept: {type(e).__name__}: {e}")      # #3399: the fields never stop a question from being asked
     if not old and key not in s.get("posted", []):      # #2895: a NEW question in the factory journal (window + key only, never the text); never raises
@@ -679,6 +684,13 @@ def _issue_closed(n, gh=None):
         rc, out = _g(gh)("issue", "view", str(n), "--json", "state")
         return not rc and (json.loads(out) or {}).get("state") == "CLOSED"
     except Exception: return False
+
+def warn_no_choices(window, question, key):
+    """#4442: a card posted with no parseable choices (no answer buttons on the phone) logs ONE warning line; never refuses. Never raises."""
+    try:
+        import qwin
+        if not qwin.headline({"text": question or ""})[1]: _log(f"WARN: card {key} ({window}) has no parseable choices: no answer buttons")
+    except Exception: pass
 
 def _log(text):
     R.RUNS.mkdir(parents=True, exist_ok=True); R.log_to(LOG, f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}")
@@ -987,7 +999,8 @@ def archive(apply=False, gh=None, now=None):
     for p in plan:
         month = p["month"]; n = arch.get(month)
         if not n:
-            rc, out = gh("issue", "create", "--title", f"{ARCH_TITLE}{month})", "--label", "manual", "--body",
+            gh("label", "create", creator.label("owner"), "--color", "ededed", "--force")
+            rc, out = gh("issue", "create", "--title", f"{ARCH_TITLE}{month})", "--label", "manual," + creator.label("owner"), "--body",
                          "Archive of answered owner questions moved out of the pinned issue (#912). Not pinned; the gate still reads it.")
             m = re.search(r"/issues/(\d+)", out or "")
             if rc or not m: continue

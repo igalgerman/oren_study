@@ -7,7 +7,11 @@ ROOT = Path(__file__).resolve().parents[1]
 S = ROOT / ".claude" / "skills" / "batch" / "SKILL.md"
 t = S.read_text(encoding="utf-8")
 lines = t.splitlines()
-i = lines.index("## Acceptance") if "## Acceptance" in lines else -1
+i = -1
+for n, line in enumerate(lines):
+    if line == "## Acceptance":
+        i = n
+        break
 acc = lines[i + 1] if i >= 0 and i + 1 < len(lines) else ""
 fails = []
 if i < 0:
@@ -17,5 +21,8 @@ if "Fixes #<this batch>" not in acc:
 if "Fixes #a, Fixes #b" not in acc:
     fails.append("Acceptance line must still ask for one Fixes line per member")
 if fails:
-    print("FAIL:"); [print(" -", f) for f in fails]; sys.exit(1)
+    print("FAIL:")
+    for f in fails:
+        print(" -", f)
+    sys.exit(1)
 print("ok")

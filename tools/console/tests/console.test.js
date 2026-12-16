@@ -131,8 +131,19 @@ function fakeD1() {
     await expand('wyc'); const bx = await p.locator('.q[data-k=wyc] .box').allInnerTexts();
     ok('#3405 the boxes show the recorded why, why it needs you and what it blocks (count + titles), and the recommendation', bx.length === 4 && /ההמלצה\s+כן/.test(bx[0]) && /כי המפתח עולה כסף/.test(bx[1]) && /כסף או מגבלת תשלום/.test(bx[2]) && /2 משימות מחכות לזה: משימה א; משימה ב/.test(bx[3]), bx.join(' | '));
     const before = await p.title(); await p.locator('.q[data-k=wyc] [data-snooze]').click();
-    await listMode();
-    ok('#3405 "לא עכשיו": the card moves to the end, says so, is still counted, and nothing is answered', await keys() === 'gated,sz1,wyc' && /לא עכשיו ·/.test(await p.locator('.q[data-k=wyc] .pill').innerText()) && (await p.title()) === before && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('wyc','sz1') AND answered_at IS NOT NULL").get().n === 0, await keys());
+    await p.waitForSelector('#laterlist [data-k=wyc]'); await listMode();
+    // #4443 "לא עכשיו" is kept on the server: the card leaves the waiting list and the count, is in the "אחר כך" list, survives a reload, "החזר" brings it back, nothing is answered
+    ok('#4443 "לא עכשיו": the card leaves the waiting list and the count, shows in the "אחר כך" list, nothing is answered', await keys() === 'gated,sz1' && (await p.title()) !== before && /אחר כך \(1\)/.test(await p.locator('#laterhead').innerText()) && (await p.locator('#laterlist [data-k=wyc]').count()) === 1 && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('wyc','sz1') AND answered_at IS NOT NULL").get().n === 0, await keys());
+    await p.reload(); await p.waitForSelector('#laterlist [data-k=wyc]');
+    ok('#4443 the later list survives a reload (kept on the server, not in this browser)', await keys() === 'gated,sz1' && D1.db.prepare("SELECT COUNT(*) n FROM con_later WHERE key='wyc'").get().n === 1);
+    await p.locator('#laterlist [data-back]').click(); await p.waitForSelector('.q[data-k=wyc]');
+    ok('#4443 one tap on "החזר" brings it back and counts again', (await keys()).split(',').includes('wyc') && (await p.title()) === before && (await p.locator('#laterlist').count()) === 0 && D1.db.prepare("SELECT COUNT(*) n FROM con_later").get().n === 0, await keys());
+    // #4443 a to-do step moved to later stays out of the list and the count after a reload (todoQ must carry the later flag)
+    await fetch(BASE + '/api/console/todo', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ key: 'ltd1', project: 'game', repo: 'test-owner/test-repo', issue: 895, kind: 'step', title_he: 'צעד לאחר כך', steps_he: ['א'], check: '' }) });
+    await p.evaluate(() => load()); await p.waitForSelector('.q[data-k=ltd1]'); const tb = await p.title();
+    await expand('ltd1'); await p.locator('.q[data-k=ltd1] [data-snooze]').click(); await p.waitForSelector('#laterlist [data-k=ltd1]'); await p.reload(); await p.waitForSelector('#laterlist [data-k=ltd1]');
+    ok('#4443 a to-do step moved to later stays out of the waiting list and count after a reload, is in the later list, and stays open', !(await keys()).split(',').includes('ltd1') && (await p.title()) !== tb && D1.db.prepare("SELECT status s FROM todos WHERE key='ltd1'").get().s === 'open', await keys());
+    D1.db.exec("DELETE FROM todos WHERE key='ltd1'"); D1.db.exec('DELETE FROM con_later'); await listMode();
     D1.db.exec("DELETE FROM questions WHERE key IN ('wyc','sz1')"); D1.db.exec("DELETE FROM question_why WHERE key IN ('wyc','sz1')"); await p.evaluate(() => { localStorage.removeItem('conSnooze'); return load(); }); }
   // #3737 a card with its Hebrew fields: the order, the buttons, one tap answers with 'נשלח' and the time, no key prompt
   { const CARD = { title: 'תשלום על שירות הקול', asked: 'לשלם עשרים דולר על שירות הקול החדש?', reco: 'כן, לשלם', yes: 'השירות נפתח היום', no: 'הקול נשאר כמו היום' };
@@ -474,6 +485,12 @@ function fakeD1() {
       ok('#3408 range: the pure filter keeps what the range chip says (6 hours drops an event 7 hours old)', await p.evaluate(() => { const n = Date.now(); const e = [{ t: n / 1000 - 7 * 3600, e: 'x', s: 's', v: 'info', c: '1' }, { t: n / 1000 - 3600, e: 'y', s: 's', v: 'info', c: '2' }]; return journalRows(e, { span: 6 * 3600 }, n).length === 1 && journalRows(e, { span: 24 * 3600 }, n).length === 2; }));
       // follow this task: the chain of that task's events
       ok('#3408 follow: the details of an event with a task have a "עקוב אחרי המשימה הזו" button; an event with no task has none', await p.locator('.ev .more button[data-follow="77"]').count() === 5 && await p.locator('.ev', { hasText: 'incident_open' }).locator('button[data-follow]').count() === 0);
+      // #4395 a redraw (the late answer of the journal read, the 30 s refresh) must not fold a row the owner opened: it used to detach the row and the next click waited 30 s ("element is not visible")
+      { const w0 = p.locator('.ev', { hasText: 'worker_up' }); await w0.locator('summary').click();;
+        await p.evaluate(() => draw()); await p.evaluate(() => load());;
+        ok('#4395 an opened journal row stays open after the page redraws and reloads', await p.locator('.ev', { hasText: 'worker_up' }).evaluate(x => x.open) === true && await p.locator('.ev[open]').count() === 1);
+        await p.locator('.ev', { hasText: 'worker_up' }).locator('summary').click(); await p.evaluate(() => draw());
+        ok('#4395 a row the owner closed stays closed after a redraw', await p.locator('.ev[open]').count() === 0); }
       const w = p.locator('.ev', { hasText: 'worker_up' }); await w.locator('summary').click(); await w.locator('button[data-follow]').click(); await p.waitForTimeout(80);
       ok('#3408 follow: the list is that task\'s chain only (work started, worker up, held, merged and the note added for it: 5 of 15), in order, and the page says which task', await evN() === 5 && /5 מתוך 15/.test(await txt()) && /עוקב אחרי משימה #77/.test(await p.locator('#jfollow').innerText()) && (await raws()).sort().join() === 'note,work_held,work_merged,work_started,worker_up', (await raws()).join());
       await chip('merge'); ok('#3408 follow + chip together: only the merge of that task', await evN() === 1); await chip('all');
@@ -1037,7 +1054,7 @@ ok('#3734 a project that has something open does not show the empty line', (awai
         /* with no project the page draws the journal's own buckets (the fixture has no merge in them), with a project it counts that project's events */
         const a = await bandMerges('alpha'), b2 = await bandMerges('beta'), all2 = await bandMerges('');
         ok('#3734 the timeline follows the project: its merged band shows only that project\'s merges', a === want('alpha') && b2 === want('beta') && all2 === 0, JSON.stringify([a, b2, all2, want('alpha'), want('beta')]));
-        await goP('journal', 'alpha'); await np.locator('#tl rect.hit').last().click();
+        await goP('journal', 'alpha'); await np.locator('#tl rect.hit').last().hover();      /* #3738 a tap opens the diary (the card leaves the screen): hover moves the card, as the other timeline checks do */
         ok('#3734 with a project chosen the timeline card says the worker numbers are unknown (they are not split by project)', /לא ידוע/.test(await np.locator('#tlcard').innerText()), await np.locator('#tlcard').innerText()); }
       ok('#3734 the sign-in screen has no switcher row', await (async () => { sessOff(); await np.goto(BASE + '/console'); await np.waitForSelector('#gin'); const n = await np.locator('#pj button').count(); await sessOn(ctx); return n === 0; })());
     }
@@ -1050,6 +1067,37 @@ ok('#3734 a project that has something open does not show the empty line', (awai
     ok('#3726 an open step older than 7 days is marked old in the list', /ישן/.test(await card('צעד t3726old').innerText()));
     ok('#3726 a newer step is not marked old', !/ישן/.test(await card('צעד t3726new').innerText()));
     await op.close(); }
+  // #4285 overlapping loads: each card once, the newest answer wins, a failed or hung load blocks nothing
+  { const pt = key => fetch(BASE + '/api/console/todo', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ key, project: 'game', repo: 'test-owner/test-repo', issue: 895, kind: 'step', title_he: 'צעד חפיפה ' + key, steps_he: ['א'], check: '' }) });
+    const fin = key => fetch(BASE + '/api/console/todo-done', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ key, status: 'done', done_by: 'check' }) });
+    const lp = await ctx.newPage(); await lp.goto(BASE + '/console#/open'); await lp.waitForSelector('.q');
+    const cnt = (sel) => lp.locator(sel).count();
+    const show = () => lp.evaluate(() => { showAll = true; recent['test-owner/test-repo|ov1b'] = recent['test-owner/test-repo|ov3'] = 1; draw(); });      // a result row shows what THIS page answered (recent), as after a tap
+    // 1) two loads at once, the to-do answer slow: every card and result row once
+    await pt('ov1'); await pt('ov1b'); await fin('ov1b');
+    await lp.route('**/api/console/todos*', async r => { await new Promise(f => setTimeout(f, 400)); await r.continue(); });
+    await lp.evaluate(() => Promise.all([load(), load()])); await show(); await lp.unroute('**/api/console/todos*');
+    ok('#4285 two overlapping loads show each to-do card once', (await cnt('.q[data-k=ov1]')) === 1, String(await cnt('.q[data-k=ov1]')));
+    ok('#4285 two overlapping loads show each result row once', (await cnt('.rc[data-k=ov1b]')) === 1, String(await cnt('.rc[data-k=ov1b]')));
+    // 2) an older, slower load that ends last must not bring back an answered card
+    await pt('ov2'); await lp.evaluate(() => load()); await show();
+    let held = 0, release; const gate = new Promise(f => { release = f; });
+    await lp.route('**/api/console/todos*', async r => { if (held++) return r.continue(); const resp = await r.fetch(); await gate; await r.fulfill({ response: resp }); });
+    const old = lp.evaluate(() => load()); await lp.waitForTimeout(200);
+    await fin('ov2'); await lp.evaluate(() => load()); await show();
+    const goneNow = (await cnt('.q[data-k=ov2]')) === 0;
+    release(); await old; await show(); await lp.unroute('**/api/console/todos*');
+    ok('#4285 an older load that finishes last does not bring an answered card back', goneNow && (await cnt('.q[data-k=ov2]')) === 0, String(await cnt('.q[data-k=ov2]')));
+    // 3) a load that hangs, then one that fails: later loads still update the screen
+    await pt('ov3');
+    await lp.route('**/api/console/questions*', () => new Promise(() => {}));
+    lp.evaluate(() => { load(); }).catch(() => {}); await lp.waitForTimeout(100); await lp.unroute('**/api/console/questions*');
+    await lp.evaluate(() => load()); await show();
+    ok('#4285 a hung load does not stop a later load from showing new data', (await cnt('.q[data-k=ov3]')) === 1);
+    await lp.route('**/api/console/questions*', r => r.abort()); await lp.evaluate(() => load()); await lp.unroute('**/api/console/questions*');
+    await fin('ov3'); await lp.evaluate(() => load()); await show();
+    ok('#4285 after a failed load the next load updates the screen', (await cnt('.q[data-k=ov3]')) === 0 && (await cnt('.rc[data-k=ov3]')) === 1);
+    await lp.close(); }
   await b.close(); srv.close();
   L.finish('console-' + L.variant, res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exit(1); });   // exit: an open browser or server never holds a crashed run

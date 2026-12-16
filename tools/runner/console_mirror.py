@@ -183,6 +183,14 @@ def unlisted(qs, declined=()):
             seen.add(ident)
     return out
 
+def later_keys(c, st, now):
+    """#4443 {'repo|key'} of the cards the owner moved to later (kept on the console, every device): they are not in the needs-you count. The console says it with the read key; when it
+    cannot be read the last good set holds (st['later']), never a jump in the count. A card past its due time is not in the console's answer: it counts again."""
+    code, d = http("GET", c["url"].rstrip("/") + "/api/console/later", c.get("read_key") or "")
+    if code == 200 and isinstance(d.get("later"), list):
+        st["later"] = sorted({f"{x.get('repo')}|{x.get('key')}" for x in d["later"] if isinstance(x, dict)})
+    return set(st.get("later") or [])
+
 def listed_of(qs, st, declined=()):
     """#3726: the cards the console's Needs-you list really shows = the open questions push() mirrored: no notes, no round questions it held back, none that `unlisted` names (#4083)."""
     bad = unlisted(qs, declined)
@@ -366,6 +374,7 @@ def tick(now=None, answers=None):
     try:
         SC.require()                            # #876: no names list, nothing is sent
         failed, opens = False, {}
+        lat = later_keys(c, st, now)                         # #4443
         listed = []                                          # #3726: the console's list over every console project
         for project, repo in OQ.console_projects(c).items():      # #977: every console project, each with its own repo's questions
             with OQ.in_repo(repo): qs = OQ.open_list()
@@ -380,7 +389,7 @@ def tick(now=None, answers=None):
             try: import card_push; card_push.tick([q for q in shown(qs, sub) if q["key"] not in bad], sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
             except Exception as e: log(f"card push failed: {type(e).__name__}: {e}")
             opens[repo] = {q["key"] for q in qs if not QW.is_note(q) and q["key"] not in bad}
-            listed += listed_of(qs, sub, dec)
+            listed += [q for q in listed_of(qs, sub, dec) if f"{repo}|{q['key']}" not in lat]      # #4443 later: still mirrored, not counted
         if not failed:
             import modcache; st["listed"], st["listed_at"] = modcache.qs_of(listed), now    # #3726: only a complete pass saves the list (the needs-you tile counts it)
         if not failed: failed = close_gone(opens, c, st)       # #1619: D1 never keeps a question that is closed locally

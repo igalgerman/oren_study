@@ -120,7 +120,7 @@ assert M.gate_open(7, H1, [5], {5: [rec]}, [qc1], OQ.gate), "the owner's tap ope
 assert not M.gate_open(7, H2, [5], {5: [rec]}, [qc1], OQ.gate), "...and not of the moved head H2: it needs its own tap"
 posts = []
 OQ.question_comments = lambda *a, **k: [qc1]
-r = M.ensure_item(7, [5], H2, "t", "VERDICT: PASS", REPO, post=lambda w, text, gates=(): posts.append(text) or "url", live=lambda: ("OPEN", H2), why="")
+r = M.ensure_item(7, [5], H2, "t", "VERDICT: PASS", REPO, post=lambda w, text, gates=(), **kw: posts.append(text) or "url", live=lambda: ("OPEN", H2), why="")
 assert r == "url" and len(posts) == 1 and f"head {H2}" in posts[0] and f"גרסה {H2[:7]}" in posts[0], "a new card for the new head, with its own short id"
 
 # ---- #3035 the chat card of an open merge card carries the console link of exactly that card (built at run time from the console config) ----

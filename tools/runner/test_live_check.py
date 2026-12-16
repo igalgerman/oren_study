@@ -63,3 +63,24 @@ assert L.main(["--fixture", json.dumps({"commits": OK, "html": page("9f9f9f9")})
 assert L.main(["--fixture", json.dumps({"commits": OK, "html": page("1a2b3c4")})]) == 0
 assert "live_check" in (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
 print("ok #1827 live build equals the deployed build, the voice step reported")
+# #3956: a NEW successful deploy is checked on the next pass (the GAP_S gate is skipped once per deploy), also when the check finds a problem or the page cannot be read
+reads = []
+def fetcher(h): 
+    def f(): reads.append(1); return h
+    return f
+st3 = Path(tempfile.mkdtemp(prefix="lc-")) / "l.json"
+cA = {"deploys": {"o/g": [c("a", "1a2b3c4")]}}; cB = {"deploys": {"o/g": [c("b", "2b3c4d5"), c("a", "1a2b3c4")]}}
+nop = lambda *a, **k: None
+L.tick(cA, fetcher(page("1a2b3c4")), nop, st3, T0, log=nop, repo="o/g"); assert len(reads) == 1
+L.tick(cA, fetcher(page("1a2b3c4")), nop, st3, T0 + 60, log=nop, repo="o/g"); assert len(reads) == 1, "same deploy: still gated by GAP_S"
+L.tick(cB, fetcher(page("2b3c4d5")), nop, st3, T0 + 120, log=nop, repo="o/g"); assert len(reads) == 2, "new deploy: checked at once"
+L.tick(cB, fetcher(page("2b3c4d5")), nop, st3, T0 + 180, log=nop, repo="o/g"); assert len(reads) == 2, "one extra read per deploy only"
+assert json.loads(st3.read_text(encoding="utf-8"))["ok"]["sha"] == "bbbbbbb"
+# the new deploy's check finds a problem: still only one extra read; the page cannot be read: also one
+cC = {"deploys": {"o/g": [c("c", "3c4d5e6"), c("b", "2b3c4d5")]}}; cD = {"deploys": {"o/g": [c("d", "4d5e6f7"), c("c", "3c4d5e6")]}}
+L.tick(cC, fetcher(page("0000000")), nop, st3, T0 + 240, log=nop, repo="o/g"); n = len(reads)
+L.tick(cC, fetcher(page("0000000")), nop, st3, T0 + 300, log=nop, repo="o/g"); assert len(reads) == n, "problem found: no re-read inside the gap"
+L.tick(cD, fetcher(None), nop, st3, T0 + 360, log=nop, repo="o/g"); n = len(reads)
+L.tick(cD, fetcher(None), nop, st3, T0 + 420, log=nop, repo="o/g"); assert len(reads) == n, "unreadable page: no re-read inside the gap"
+L.tick(cD, fetcher(page("4d5e6f7")), nop, st3, T0 + 360 + L.GAP_S, log=nop, repo="o/g"); assert len(reads) == n + 1, "after the gap it reads again"
+print("ok")

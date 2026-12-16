@@ -139,7 +139,7 @@ def refile(src, dst, mapfile, listfile, apply, ns, reverse=False, checkout=None,
             if d != "create": continue
             labels = [l["name"] for l in by[n].get("labels", []) if l["name"] not in DROP_LABELS]
             args = ["-X", "POST", f"repos/{dst}/issues", "-f", f"title={by[n]['title']}", "-f", f"body={plain}{n}"]
-            for l in labels: args += ["-f", f"labels[]={l}"]
+            for l in [*labels, *([] if any(l.startswith("creator:") for l in labels) else ["creator:agent"])]: args += ["-f", f"labels[]={l}"]   # #4315
             state["map"][n] = json.loads(api(*args))["number"]
             mapping[n] = state["map"][n]; new_now += 1
             save(mapfile, state)

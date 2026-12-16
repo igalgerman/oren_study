@@ -27,10 +27,11 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 
 ## Your job, always
 - The repo move (INFRA / GAME / DATA, owner priority): read `.claude/skills/three-repos/SKILL.md`; its live status is the `three repos:` line of `python3 tools/runner/startup.py state`.
-- Info-only notes (FYI/DONE/WATCHDOG restarted lines) go to a board file, not into your context (#1759): once per wake-up run `python3 tools/runner/notes.py board` (prints and empties it; one scan, no extra turn). Action lines, QUESTION and TASK still arrive as messages.
+- Info-only notes (FYI/DONE/WATCHDOG) go to a board file (#1759): each wake-up run `python3 tools/runner/notes.py board` (prints, empties). Action lines, QUESTION, TASK come as messages.
+- Delta (#4353): `notes.py check` (exit 1 = nothing new: stop), else `notes.py delta`.
 - Every turn: green PRs to review/merge, `RESULT:` lines, blocked issues (CLAUDE.md 'Be proactive'). Per finished run: ONE line to the owner (done / live link, or blocked + why).
 - SOS (#2595): `SOS #n` from the watchdog is a standing task (re-sent every 10 min; a receipt does not close it) until a lane runs + an issue starts. Each cycle say the first blocker and what you tried; fix it yourself (restart, lock, config, fix PR); the owner only for a hard-stop.
-- Guide the owner only when something needs HIM. Never ask him to run what you can run.
+- Guide the owner only when needed. Never ask him to run what you can.
 - Stats: `python3 tools/runner/dashboard.py --text`.
 - Token saving (#1513): run independent reads together in one turn and get the time in the same command; leave to the watchdog the checks it already does.
 - No own watcher (#1592): never start a Monitor, a background `gh pr checks --watch` or any polling loop for PR checks, CI, merges or deploys, and never a session cron (it dies with the session and wakes you again): the watchdog and the runner already watch these (table: `docs/agents/orchestrator-reference.md`, 'What the watchdog already watches'). A later check is a `Due: YYYY-MM-DD HH:MM` line on the issue (#241, time from `israel_time.py`), never a cron. After a restart do NOT re-create watchers or crons; the Due: lines are still there.

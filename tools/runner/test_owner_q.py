@@ -536,7 +536,7 @@ assert [p["key"] for p in plan] == [KA, KB] and [len(p["comments"]) for p in pla
 r = OQ.archive(False, ga, now); assert r["moved"] == 0 and len(ga.issues[205]["comments"]) == 5 and not [i for i in ga.issues if i >= 900 and OQ.ARCH_TITLE in ga.issues[i]["title"]], "dry-run writes nothing"
 r = OQ.archive(True, ga, now)
 arch = [n for n, i in ga.issues.items() if i["title"].startswith(OQ.ARCH_TITLE)]
-assert r["moved"] == 3 and len(arch) == 1 and ga.issues[arch[0]]["title"] == OQ.ARCH_TITLE + "2026-09)" and "manual" in ga.issues[arch[0]]["args"] and not ga.issues[arch[0]].get("pinned")
+assert r["moved"] == 3 and len(arch) == 1 and ga.issues[arch[0]]["title"] == OQ.ARCH_TITLE + "2026-09)" and "manual,creator:owner" in ga.issues[arch[0]]["args"] and not ga.issues[arch[0]].get("pinned")
 assert len(ga.issues[arch[0]]["comments"]) == 3 and [c["body"] for c in ga.issues[205]["comments"]] == [qc["body"], "thanks"], "the pinned issue keeps the open ones"
 st = OQ._state(); assert st["archives"] == arch and st["seen"] == 2 and st["posted"] == [KA, KB, KC] and st["issue"] == 205, st
 # a gate that points at the archived question still finds its answer reaction / ANSWERED line
@@ -925,7 +925,7 @@ class Flaky:
         if self.calls <= self.fails: return 1, "HTTP 502: bad gateway\nmore"
         return 0, _ok
 _sl = OQ.time.sleep; OQ.time.sleep = lambda s: None
-_lg = []; _old_log = getattr(OQ, "_log_gh_fail", None)
+_old_gh, _old_gr = OQ.GH, OQ.gate_read
 try:
     g = Flaky(2); r = OQ.comments(7, g)
     assert r == [{"body": "x"}] and g.calls == 3, (r, g.calls)           # fails twice, then succeeds
@@ -936,7 +936,11 @@ try:
     buf = type('B', (_io.StringIO,), {'reconfigure': lambda self, **k: None})()
     with _cl.redirect_stdout(buf): rc = OQ.main(["gate", "64"])
     assert rc == 2 and "unreadable, retry" in buf.getvalue() and "no open question" not in buf.getvalue(), buf.getvalue()
-finally: OQ.time.sleep = _sl
+finally: OQ.time.sleep = _sl; OQ.GH, OQ.gate_read = _old_gh, _old_gr
+# note of PR #2099: inside a runner pass (no_wait) a failed read is tried once, no retry sleep
+_slp = []; OQ.READ_SLEEP = _slp.append; g = Flaky(9)
+with ghcache.no_wait(): OQ._read_retry(g, ["x"])
+assert g.calls == 1 and not _slp, (g.calls, _slp)
 print("ok owner_q #2093 comments retries 3x, gate says unreadable, retry")
 
 # #2095: a guard refusal is told to the caller (reason + retry hint), the pinned questions issue is exempt from slow mode,

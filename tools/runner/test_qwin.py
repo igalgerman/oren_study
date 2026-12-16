@@ -276,6 +276,11 @@ assert marked == [(key, "כן")] and any(f"owner-answer-final:{key}" in b for b 
 # a console answer wins when it came first: the question is answered, a chat answer for it is refused (no open question)
 key, t0 = scenario(); QW.answer(key, "לא", via="console"); assert marked == [(key, "לא")], marked
 opened.clear(); assert QW.chat_answer(key, "כן", "כן")[0] != 0 and marked == [(key, "לא")] and not any("final" in b for b in BODY(61))
+# note of PR #2099: the open list unreadable and no watchdog entry -> exit 2 "unreadable, retry", never "no open question"
+key, t0 = scenario(); QW.STATE.unlink(missing_ok=True); _ol2 = OQ.open_list; OQ.open_list = lambda gh=None: None    # no watchdog entry either
+try: rc, msg = QW.chat_answer(key, "כן", "הוא אמר כן")
+finally: OQ.open_list = _ol2
+assert rc == 2 and msg.startswith("unreadable, retry"), (rc, msg)
 # #2229: GitHub slow (rate limit / budget guard): chat-answer never waits past 30 s; every write is queued (post_or_queue), the answer is in force
 import ghcache as GC
 class Slow:
@@ -313,6 +318,7 @@ class FakeNet:
     def __init__(self): self.calls, self.fail, self.rows = [], False, []
     def __call__(self, method, url, key, body=None):
         if "/api/console/questions?state=open" in url: return 200, {"questions": []}   # #1619: the every-tick open-rows read of close_gone is not a push
+        if "/api/console/later" in url: return 200, {"later": []}      # #4443: the later list is a read-only GET each tick, not a push
         self.calls.append((method, url.split("test")[1], key, body))
         if self.fail: return 0, {}
         return 200, ({"questions": self.rows} if method == "GET" else {"ok": True})
@@ -586,3 +592,31 @@ P = QW.recover.RC_PREFIX
 _ins = lambda nm, pid=10: {**INS, "foreground": {"argv": ["claude", "--remote-control", nm], "pid": pid}}
 assert ok_i([10], [_ins(P + "inspector")]) and ok_i([10], [_ins(P + "inspector-1211-1530")])
 assert not ok_i([10], [_ins(P + "inspector-next")]) and not ok_i([10], [_ins(P + "inbox-1211-1530")]) and not ok_i([10], [_ins(P + "inspector-12")])
+
+# #4442: choices written with Hebrew letters still become buttons
+assert QW.split_options("איזה? א) ירוק ב) כחול") == ("איזה?", ["ירוק", "כחול"]), QW.split_options("איזה? א) ירוק ב) כחול")
+assert QW.split_options("איזה? (א) ירוק (ב) כחול (ג) אדום")[1] == ["ירוק", "כחול", "אדום"]
+assert QW.split_options("איזה? ב) ירוק ג) כחול")[1] == [] and QW.split_options("סתם טקסט")[1] == []
+assert QW.headline({"text": "שאלה? א. כן ב. לא"})[1] == ["כן", "לא"]
+print("ok qwin #4442 Hebrew-letter choices give buttons")
+# #4442 explanation boxes do not look like buttons (a side bar, not a rounded pill)
+assert "border-inline-start:4px" in (Path(__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8").split(".bx{",1)[1][:120]
+print("ok qwin #4442 boxes are not button-shaped")
+
+# #4442 (2): choices one per line under the question, 'אפשרות א:' / 'option A:', trailing comma or semicolon
+assert QW.headline({"text": "איזה צבע?\nא) ירוק,\nב) כחול;\nפרטים"})[:2] == ("איזה צבע?", ["ירוק", "כחול"]), QW.headline({"text": "איזה צבע?\nא) ירוק,\nב) כחול;\nפרטים"})
+assert QW.headline({"text": "איזה צבע?\n1) ירוק\n2) כחול"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "איזה צבע?\nאפשרות א: ירוק\nאפשרות ב: כחול"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "Which?\nOption A: green\nOption B: blue"})[1] == ["green", "blue"]
+assert QW.headline({"text": "איזה? 1) ירוק, 2) כחול;"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "שאלה\nסתם פרט אחד\nעוד פרט"})[1] == []
+print("ok qwin #4442 choices on separate lines, option A:, trailing punctuation")
+
+# #4442 (2): a card with no parseable choices logs one warning line (no refusal)
+import owner_q as _OQ4442
+_seen = []; _old = _OQ4442._log; _OQ4442._log = _seen.append
+try:
+    _OQ4442.warn_no_choices("w", "שאלה בלי אפשרויות?", "k1"); _OQ4442.warn_no_choices("w", "איזה? 1) כן 2) לא", "k2")
+finally: _OQ4442._log = _old
+assert len(_seen) == 1 and "k1" in _seen[0] and "no parseable choices" in _seen[0], _seen
+print("ok qwin #4442 no-choices card logs one warning")

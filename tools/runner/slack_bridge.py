@@ -113,6 +113,11 @@ def forward_text(ev, role="owner"):
     ch = _id(ev.get("channel", "")); ts = _ts(ev.get("ts", ""))
     return HEADER + f"> (from {role if role in ('owner', 'roy') else 'unknown'}, channel {ch}, ts {ts})\n" + quote(ev.get("text"))
 
+def DA_CARDS_TO_DOT():
+    """#4467 the owner-console card mirror switch (dot_approve.CARDS_TO_DOT), read at call time."""
+    try: import dot_approve; return bool(dot_approve.CARDS_TO_DOT)
+    except Exception: return False
+
 class Handshake:
     """Passive parser (no code sends a request or waits): 'ROY STATUS <id>' from Roy's id, then 'FACTORY OK <id>' in the SAME thread of the same
     channel matches once. Key = (channel, thread, id); a repeat, another thread / channel / id, or an unknown sender never matches."""
@@ -674,6 +679,7 @@ class Bridge:
                 if self.factory is None: return "refused"
                 return "queued" if self.factory.create(str(item.get("kind") or ""), str(item.get("text") or ""), str(item.get("requester") or "")) else "dropped"
             if op == "approval_expect":                                         # #1887 the inspector registers an open owner question (A or B)
+                if not DA_CARDS_TO_DOT(): return "dropped"                      # #4467 cards are not mirrored to the Dot: a queued registration is dropped, never sent later
                 return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or ""), str(item.get("action") or ""), str(item.get("kind") or ""), item.get("options") if isinstance(item.get("options"), list) else (), str(item.get("qkey") or "")) else "dropped"
             if op == "approval_owner_tap":                                      # #3553 the owner's console tap on a hard-stop card (via console|chat-card only; anything else is dropped)
                 if self.approvals is None or self.approvals.find(str(item.get("key") or "")) is None: return "dropped"      # a console answer to a card with no dot approval: nothing to tap, nothing audited
@@ -998,9 +1004,8 @@ def watch(now, beat, st, alarm, restart, configured=True, code_ts=None, self_res
     if code_ts and float(beat.get("started") or 0) < code_ts:          # #2008: the process predates the newest bridge-file commit on main
         if st.get("code_restart") != code_ts and now - st.get("code_restart_at", -1e18) >= CODE_RESTART_GAP_S:   # #2270: once per commit AND 30 min apart; a newer commit inside the gap waits (the next tick retries)
             st["code_restart"] = code_ts; st["code_restart_at"] = now; restart(); return   # same stop/start path
-        # #2522: the alarm clock starts when the restart was allowed (restart time if taken, else end of the gap), not at the commit
-        due = st["code_restart_at"] if st.get("code_restart") == code_ts else max(code_ts, st.get("code_restart_at", -1e18) + CODE_RESTART_GAP_S)
-        if now - due > OLD_CODE_ALARM_S and not st.get("oldcode"):
+        # #2522: the alarm clock starts when the restart was taken; inside the gap (no restart for this commit yet) the restart is not due, so no alarm (#4432)
+        if st.get("code_restart") == code_ts and now - st["code_restart_at"] > OLD_CODE_ALARM_S and not st.get("oldcode"):
             st["oldcode"] = True; alarm("SLACK BRIDGE OLD CODE (#2008): the bridge process started before the newest main commit touching its files (over 10 min ago) and the restart did not take. Runbook: docs/agents/slack-bridge.md.")
     else: st.pop("oldcode", None)
     since = beat.get("disconnected_since")

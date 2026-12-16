@@ -270,6 +270,52 @@ def nocard_tick(prs, merge_res, stuck=None):
     finally: MG.R.approver_first_stuck = _o
     return alarms
 _cards.clear(); nocard_tick([tp(5)], (0, "merged")); assert _cards == [9], _cards                      # PASS row: one card
-_cards.clear(); nocard_tick([pr(1, ago=90)], (1, MG.R.MODEL_GATE_REFUSAL), stuck=sorted(MG.R.CARD_STUCK)[0] if hasattr(MG.R.CARD_STUCK, "__iter__") else "refused")   # model-gate refusal, stuck approver
+_cards.clear(); nocard_tick([pr(1, ago=90)], (1, MG.R.MODEL_GATE_REFUSAL), stuck=sorted(MG.R.CARD_STUCK)[0])   # model-gate refusal, stuck approver
 assert _cards == [1], _cards
 MG._default_card = _orig_dc
+
+# ---- #4004 reopened: tier_r_step with the REAL card/post path against a fake GitHub: a retired card is re-posted as a NEW card; an owner decline is never reopened ----
+import merge_ok as M4, owner_q as OQ4
+class FakeGH:
+    """The questions issue as a list of comments; `gh issue comment` appends one."""
+    def __init__(self): self.cs = []
+    def __call__(self, *a, **kw):
+        if a[:2] == ("issue", "comment"): self.cs.append({"body": a[a.index("--body") + 1], "author": {"login": "igalgerman"}, "reactionGroups": []}); return 0, f"https://github.com/o/r/issues/205#issuecomment-{len(self.cs)}"
+        return 0, ""
+def run4004(fake, head, ans=None):
+    saved = (OQ4.find_issue, OQ4.comments, OQ4.question_comments, OQ4.GH, OQ4.hebrew_of, OQ4.touch, M4.pr_live, M4.approver_rejected, M4.card_info, M4.card_plain, OQ4.answered_elsewhere, OQ4.local_chat, OQ4._issue_title)
+    OQ4.find_issue = lambda gh=None: 205; OQ4.comments = lambda n, gh=None, why=None: list(fake.cs); OQ4.question_comments = lambda gh=None: list(fake.cs)
+    OQ4.GH = fake; OQ4.hebrew_of = lambda q: None; OQ4.touch = lambda n: None; OQ4._issue_title = lambda n: "t"
+    M4.pr_live = lambda pr, repo=None: ("OPEN", head); M4.approver_rejected = lambda *a, **k: False; M4.card_info = lambda pr: ("ok", "", ""); M4.card_plain = lambda pr: ""
+    OQ4.answered_elsewhere = (lambda k: k in (ans or ())); OQ4.local_chat = lambda: {k: {"answer": "no"} for k in (ans or ())}
+    al = []
+    try:
+        row = {**MG.stalled([pr(77, labels=["owner-merge"], head=head)], NOW, None, 0)[0], "title": "t", "verdict": "VERDICT: PASS", "body": "Fixes #5"}
+        MG.tier_r_step([row], {}, lambda k: (1, "x"), lambda *a: al.append(a), NOW, gate=lambda r: "closed", first=lambda r: "", rejected=lambda r: False, card_open=lambda r: True)
+    finally: (OQ4.find_issue, OQ4.comments, OQ4.question_comments, OQ4.GH, OQ4.hebrew_of, OQ4.touch, M4.pr_live, M4.approver_rejected, M4.card_info, M4.card_plain, OQ4.answered_elsewhere, OQ4.local_chat, OQ4._issue_title) = saved
+    return al
+H77 = "7" * 40
+_s = OQ4._state(); _snap = json.dumps(_s)
+try:
+    fk = FakeGH(); run4004(fk, H77)
+    assert len(fk.cs) == 1 and M4.recorded(77, H77, fk.cs), fk.cs                                       # first pass: one card, recorded
+    run4004(fk, H77); assert len(fk.cs) == 1                                                       # same head again: no second card
+    key1 = OQ4.KEY_RE.search(fk.cs[0]["body"])[1]
+    fk.cs.append({"body": f"ANSWERED owner-q:{key1} retired: rerouted to the Opus approver (#3295)\n" + OQ4.MARK, "author": {"login": "oren-study-bot"}})   # the runner retired it
+    assert not M4.recorded(77, H77, fk.cs)                                                                # the record of a retired card no longer counts
+    run4004(fk, H77)
+    cards = [c for c in fk.cs if "merge-ok PR #77" in c["body"]]
+    assert len(cards) == 2 and OQ4.KEY_RE.search(cards[1]["body"])[1] != key1, [c["body"][:80] for c in fk.cs]   # a NEW card with a NEW key really appears on GitHub
+    run4004(fk, H77); assert len([c for c in fk.cs if "merge-ok PR #77" in c["body"]]) == 2        # the new card stands: no third
+    # owner decline: never reopened. (a) thumbs-down reaction, (b) console/chat answer not yet pulled, (c) ANSWERED retired line is only the runner's
+    for how in ("reaction", "console"):
+        fk = FakeGH(); H = ("8" if how == "reaction" else "9") * 40; run4004(fk, H)
+        k = OQ4.KEY_RE.search(fk.cs[0]["body"])[1]; n0 = len(fk.cs)
+        fk.cs.append({"body": f"ANSWERED owner-q:{k} retired: PR #77 has a new head\n" + OQ4.MARK, "author": {"login": "oren-study-bot"}})   # a retired line exists too (worst case)
+        if how == "reaction": fk.cs[0]["reactionGroups"] = [{"content": "THUMBS_DOWN", "users": {"nodes": [{"login": M4.trust.OWNER}]}}]
+        run4004(fk, H, ans=(k,) if how == "console" else None)
+        assert how != "reaction" or M4.recorded(77, H, fk.cs)
+        assert len(fk.cs) == n0 + 1, (how, [c["body"][:60] for c in fk.cs])                       # nothing new posted (only the retired line we added)
+finally:
+    OQ4._save(json.loads(_snap))
+print("ok #4004 tier_r_step: retired card re-posted with a new key through the real post; a decline (thumbs-down / console answer) never reopened")
