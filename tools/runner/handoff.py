@@ -396,6 +396,7 @@ def _tick(d):
     notice_st = st.get("_notice") if isinstance(st.get("_notice"), dict) else {}      # #2098: role -> time of the context notice of this episode
     hard_dirty = False
     cands = []
+    pend = set(d["pending"]()) if d.get("pending") else set()      # #4204: roles whose refresh asked for the handoff and still waits for it: resumed first, the due rules do not apply again
     for role in d["roles"]:
         addr = d["live"].get(role)
         if not addr: mem.pop(role, None); continue
@@ -498,7 +499,7 @@ def _tick(d):
             if now - ep["since"] >= hard_alarm_s and not ep.get("alarm_at") and d.get("alarm"):
                 d["alarm"](role, f"{role} context {int((tokens or 0) / 1000)}k, over the hard size ({hard_thr // 1000}k) for {int((now - ep['since']) / 60)} min, still not refreshed: {why}")
                 ep["alarm_at"] = now; hard_dirty = True
-        if not why: cands.append((role, tokens, force, nsent if never_idle else None, tp, hard))
+        if not why or role in pend: cands.append((role, tokens, force, nsent if never_idle else None, tp, hard))
     if hard_dirty and not cands:
         try: cur = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
         except (OSError, ValueError): cur = {}
@@ -506,10 +507,15 @@ def _tick(d):
         try: sf.write_text(json.dumps(cur), encoding="utf-8")
         except OSError: pass
     if not cands: return ""
+    cands.sort(key=lambda c: c[0] not in pend)      # #4204: stable: a pending refresh before any new one
     role, tokens, force, sent_at, tp, was_hard = cands[0]
     t_start = time.time()
     # #1262: the real refresh skips its own busy-by-screen check when forced; #1654: a never-idle role is refreshed mid-turn, after its handoff file is newer than sent_at
     rc, line = d["refresh"](role, force=force, owner_last=lambda: owner_last(tp) if tp else None, wait_scale=min(WAIT_SCALE_MAX, 1 + (auto.get(role) or {}).get("fails", 0)), **({"mid_turn": True, "sent_at": sent_at, "hard": was_hard} if sent_at is not None else {}))      # #3350: a retry waits longer for the handoff   # #1353: owner_last = checked again before the kill
+    if rc == 5:      # #4204: asked, the role has not saved yet: nothing counted, nothing written; the next tick resumes (ONE log line per wait)
+        if mem.setdefault("_wait", {}).get(role) is None: mem["_wait"][role] = now; d["log"](f"handoff: {role} asked for its handoff, waiting without holding the loop")
+        return ""
+    mem.get("_wait", {}).pop(role, None)
     a = auto.setdefault(role, {})
     if rc == 3:           # the handoff was not written in time: nothing was killed
         a["fails"] = a.get("fails", 0) + 1
