@@ -26,7 +26,7 @@ RULE_HE = {
     "TOOL-BEHIND": "כלי מפגר אחרי הגרסה החדשה", "TOOL-UNREADABLE": "גרסת כלי לא נקראת", "TOOL-UPDATE-FAILED": "עדכון כלי נכשל", "TOOL-UPDATE-IDLE": "בדיקת עדכוני הכלים לא רצה",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס",
-    "CREATOR-SCORE": "ציון יוצרי המשימות היומי", "TASK-TRIGGER-MISSED": "משימה אוטומטית לא נשלחה", "REPORT-UNREAD": "דוח שלא נקרא", "REPORT-MISSING": "דוח חסר", "LANE-CAP-OLD": "מגבלת נתיבים ישנה",
+    "CREATOR-SCORE": "ציון יוצרי המשימות היומי", "HYGIENE": "מפת העולם של ניקוי המשימות ישנה", "TASK-TRIGGER-MISSED": "משימה אוטומטית לא נשלחה", "REPORT-UNREAD": "דוח שלא נקרא", "REPORT-MISSING": "דוח חסר", "LANE-CAP-OLD": "מגבלת נתיבים ישנה",
 }
 GENERIC = "התראה של סוכן"
 

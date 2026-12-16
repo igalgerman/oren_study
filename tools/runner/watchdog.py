@@ -1233,6 +1233,12 @@ def alarm_tick():
     nightly_ci_tick(now)
     try: import creator; creator.tick(now, R.RUNS, send=lambda t: alarm("CREATOR-SCORE", "daily", t))   # #4315: the daily creator score, one alarm to the inspector
     except Exception as e: log(f"creator score tick failed: {e!r}")
+    try: import world_map; world_map.tick(now, R.RUNS, send=lambda t: alarm("HYGIENE", "world-map", t), log=log)   # #4343: the world map once an hour; older than 26 h = one HYGIENE alarm (inspector only); never raises
+    except Exception as e: log(f"world map tick failed: {e!r}")
+    try: import intake_cap; intake_cap.tick(now, R.RUNS, send=lambda subj, t: alarm("HYGIENE", subj, t))   # #4343 1D: hourly new-task counts, one HYGIENE alarm a day each, to the inspector
+    except Exception as e: log(f"intake cap tick failed: {e!r}")
+    try: import hygiene_summary; hygiene_summary.tick(now, R.RUNS, alarm=lambda t: alarm("HYGIENE", "daily", t))   # #4343 1E: the one daily owner summary at 07:45; none by 09:00 = one HYGIENE alarm
+    except Exception as e: log(f"hygiene summary tick failed: {e!r}")
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now
     al = alarms_once(now) or []

@@ -123,6 +123,8 @@ def apply(acts, open_issues, gh, files_of=None, rerun=None):
         elif a[0] == "fail":
             if df: gh("issue", "comment", df, "--body", a[1]); done.append(f"commented on #{df}")
             else:
+                import still_true   # #4343: the shared still-true check; a False verdict (deploy no longer failing) files nothing; no verdict = file as today
+                if still_true.check("deploy", {"status": "failure"}) is False: done.append("deploy no longer failing: nothing filed"); continue
                 gh("label", "create", creator.label("deploy"), "--color", "ededed", "--force")
                 if gh("label", "create", "alarm", "--color", "B60205", "--description", "alarm creator kind (#4314)", "--force")[0]: done.append("label alarm not created")   # a missing label fails the create
                 rc, out = gh("issue", "create", "--title", TITLE, "--label", "P0", "--label", "alarm", "--label", creator.label("deploy"), "--body", a[1])
