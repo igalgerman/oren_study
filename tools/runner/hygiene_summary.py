@@ -239,7 +239,8 @@ def undo(entry, gh=None, path=None, now=None):
                 elif isinstance(u.get("rolling_old_body"), str): ok = gh(["issue", "edit", str(u["rolling"]), "--body-file", "-"], input=u["rolling_old_body"])[0] == 0
                 else: ok = True
                 if not ok: return False, f"restoring the rolling list #{u['rolling']} failed"
-            # no closed issue (crash, alarm text, health, diagnosis, polish notes: a comment or a count only): nothing to restore
+            if not mem and not u.get("rolling") and not ({"comment_on", "comment", "metric"} & set(u)):   # crash, alarm text, diagnosis, health: a comment or a count only (promised); polish notes dropped from a list restore nowhere
+                return False, "comment or note only: no script undo, by hand"
         elif kind == "rewrite":
             body = u.get("body") if isinstance(u.get("body"), str) else u.get("old_body")
             if not isinstance(body, str): return False, "no old body saved"

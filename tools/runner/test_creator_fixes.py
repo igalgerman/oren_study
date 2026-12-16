@@ -287,32 +287,58 @@ with flag("diagnosis", "off"):
     RC.on_cap(78, "run cap", runs=rd, now=T0, **adapters)
     check(filed2 and planned == [(999, 78)], "row 2 flag off: today's diagnosis issue")
 
-# row 8 in the real filer tools/file.py: a repeat is a comment; a first one is filed NOT ready until the check passed twice
-import subprocess
+# row 2, the planner through the REAL starts.take as remote.launch does it: the one plan-<n> start of a parked task is let through, not counted, once
+def real_planner(diag, task, prompt):
+    try: STS.take(diag, f"plan-{task}", runs=rd)
+    except STS.LimitHit: return False
+    return True
+STS._write(79, {"count": 6, "parked": T0}, rd); filed2.clear(); cm.clear()
+adapters2 = {**adapters, "start_planner": real_planner}
+check(RC.on_cap(79, "run cap", runs=rd, now=T0, **adapters2) == "replanned" and STS._read(79, rd).get("planner") is True, f"row 2: the planner started through the real starts.take: {STS._read(79, rd)}")
+check(STS._read(79, rd).get("count") == 6 and not STS._read(79, rd).get("planner_pending"), "row 2: the planner start is not counted and the exemption is used up")
+try: STS.take(79, "plan-79", runs=rd); check(False, "row 2: a second plan start is refused")
+except STS.LimitHit: pass
+try: STS.take(79, "worker", runs=rd); check(False, "row 2: a worker start of the parked task is still refused")
+except STS.LimitHit: pass
+check(not any("diagnosis issue #79" in t for _, t in cm) and any("the diagnosis is the comment above" in t for _, t in cm), f"row 2: the texts do not point at an issue that does not exist: {cm}")
+check("the comment above" in RC._prompt(79, 79, "x") and "Diagnosis issue: #79" not in RC._prompt(79, 79, "x") and "Diagnosis issue: #5" in RC._prompt(79, 5, "x"), "row 2: the planner prompt names the comment, not an issue")
+
+# row 8 in the real filer tools/file.py: a repeat is a comment; a first one is filed NOT ready until the check passed twice, and then the SAME issue is made ready
 tools = Path(__file__).resolve().parent.parent
 AT_STATE = {}
 cmts = []
-r1 = AT.for_filing("Seen on day 3: loop slow", [{"number": 40, "title": "Seen on day 1: loop slow"}], lambda n, t: cmts.append(n) or True, AT_STATE, active=True, now=T0)
-check(r1 == ("comment", 40) and cmts == [40], f"row 8: a repeat of an open cause is a comment: {r1}")
+r1 = AT.for_filing("Seen on day 3: loop slow", [{"number": 40, "title": "Seen on day 1: loop slow", "labels": ["ready-for-agent"]}], lambda n, t: cmts.append(n) or True, AT_STATE, active=True, now=T0)
+check(r1 == ("comment", 40, False) and cmts == [40], f"row 8: a repeat of an open ready cause is a comment: {r1} {cmts}")
 r2 = AT.for_filing("Seen on day 3: other thing", [], lambda n, t: True, AT_STATE, active=True, now=T0)
-r3 = AT.for_filing("Seen on day 4: other thing", [], lambda n, t: True, AT_STATE, active=True, now=T0)
-check(r2 == ("file", False) and r3 == ("file", True), f"row 8: ready only after the check passed twice: {r2} {r3}")
+check(r2 == ("file", False), f"row 8: first pass: filed, not ready: {r2}")
+r3 = AT.for_filing("Seen on day 4: other thing", [{"number": 41, "title": "Seen on day 3: other thing", "labels": []}], lambda n, t: True, AT_STATE, active=True, now=T0)
+check(r3 == ("comment", 41, True), f"row 8: the repeat is the second look: the open issue is made ready: {r3}")
 check(AT.for_filing("Seen on day 5: gone", [], lambda n, t: True, {}, active=False, now=T0) == ("file", False), "row 8: an alarm no longer raised is not made ready")
-check(AT.alarm_active("Seen on day 2: WATCHDOG slow", T0, {"WATCHDOG|x": {"last": T0 - 60}}) is True and AT.alarm_active("Seen on day 2: other", T0, {"WATCHDOG|x": {"last": T0 - 60}}) is False and AT.alarm_active("t", T0, "bad") is None, "row 8: the live fact comes from the alert log")
+check(AT.is_alarm_title("Board false alarm WAITS-NO-CARD: counts x") and AT.is_alarm_title("Seen on day 2: x") and not AT.is_alarm_title("Make the map bigger"), "row 8: alarm texts are recognised by a rule name or 'Seen on day'")
+check(AT.cause_of("Board false alarm WAITS-NO-CARD: a") == AT.cause_of("WAITS-NO-CARD fires again at night"), "row 8: one cause per alarm rule")
+sent_ = {"CI|x": {"last": T0 - 60}, "WATCHDOG|x": {"last": T0 - 60}}
+check(AT.alarm_active("Seen on day 2: WATCHDOG slow", T0, sent_) is True and AT.alarm_active("Seen on day 2: a special decide", T0, sent_) is False and AT.alarm_active("t", T0, "bad") is None, "row 8: the live fact comes from the alert log, whole words only")
 import file as FILE
-check(FILE.__dict__.get("_alarm_state") and "alarm_text.for_filing" in (tools / "file.py").read_text(encoding="utf-8"), "row 8: tools/file.py calls alarm_text.for_filing")
+saved8 = {k: getattr(FILE, k) for k in ("gh", "duplicates", "add_blocked_by", "open_issues")}
 calls8 = []
 class _P:
     returncode, stdout, stderr = 0, json.dumps({"html_url": "u", "number": 5}), ""
-def fake_gh8(args, **kw):
-    calls8.append(list(args))
-    return _P() if args[:3] != ["api", "-X", "POST"] or "issues" in args[3] and args[3].endswith("/issues") else _P()
-FILE.gh = fake_gh8; FILE.duplicates = lambda repo, title, run=None: []; FILE.add_blocked_by = lambda repo, t, b, run=None: (b, [])
-FILE.open_issues = lambda repo, run=None: []
+def fake_gh8(args, **kw): calls8.append(list(args)); return _P()
 import io, contextlib
-with contextlib.redirect_stderr(io.StringIO()) as _e: rc8 = FILE.main(["issue", "--title", "Seen on day 9: brand new cause", "--body", "b", "--label", "ready-for-agent", "--creator", "health"])
-create = [c for c in calls8 if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
-check(rc8 == 0 and create and "labels[]=ready-for-agent" not in create[0], f"row 8 via file.py: filed without ready-for-agent on the first pass: {create}")
+FILE.gh = fake_gh8; FILE.duplicates = lambda repo, title, run=None: []; FILE.add_blocked_by = lambda repo, t, b, run=None: (b, [])
+(R.RUNS / "alerts.json").write_text(json.dumps({"sent": {"WAITS-NO-CARD|x": {"last": time.time()}}}), encoding="utf-8")   # the alarm is raised now: the live fact
+openrows = []; FILE.open_issues = lambda repo, run=None: openrows
+try:
+    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+        rc8 = FILE.main(["issue", "--title", "Board false alarm WAITS-NO-CARD: new", "--body", "b", "--label", "ready-for-agent", "--creator", "health"])
+        create = [c for c in calls8 if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
+        calls8.clear(); openrows[:] = [{"number": 5, "title": "Board false alarm WAITS-NO-CARD: new", "labels": [{"name": "creator:health"}]}]
+        rc9 = FILE.main(["issue", "--title", "WAITS-NO-CARD again", "--body", "b", "--creator", "health"])
+    check(rc8 == 0 and create and "labels[]=ready-for-agent" not in create[0], f"row 8 via file.py: filed without ready-for-agent on the first pass: {create}")
+    check(rc9 == 0 and not [c for c in calls8 if c[3:4] and c[3].endswith("/issues")] and any(c[3].endswith("/issues/5/labels") for c in calls8 if len(c) > 3), f"row 8 via file.py: the second look makes #5 ready, nothing new filed: {calls8}")
+finally:
+    for k, v in saved8.items(): setattr(FILE, k, v)
+check("alarm_text.for_filing" in (tools / "file.py").read_text(encoding="utf-8"), "row 8: tools/file.py calls alarm_text.for_filing")
 
 with flag("bug-reports", "off"): check(CI.real_file("t", "b", []) is None, "row 9: the test guard does not depend on the bug-reports flag")
 

@@ -193,10 +193,13 @@ prod = [
     {"id": "p5", "kind": "fold", "issue": 11, "source": "alarm_text", "undo": {"comment_on": 11}},
     {"id": "p6", "kind": "hold", "issue": 0, "source": "alarm_text", "undo": {"key": "k"}},
     {"id": "p7", "kind": "fold", "issue": 12, "source": "diagnosis_rule", "undo": {"comment": "x"}},
+    {"id": "p8", "kind": "fold", "issue": 13, "source": "health_act", "undo": {"issue": 13, "metric": "m"}},
 ]
 for e in prod:
     g = G2(); ok, msg = S.undo(e, g, path=Path(tempfile.mkdtemp()) / L.NAME)
     check(f"undo works on the {e['source']} {e['kind']} entry", ok, (msg, g.calls))
+gn = G2(); okn, _ = S.undo({"id": "p9", "kind": "fold", "issue": 14, "source": "parked", "undo": {"notes": ["a"]}}, gn, path=Path(tempfile.mkdtemp()) / L.NAME)
+check("a fold that restored nothing (dropped polish notes) is not reported as undone", okn is False and not gn.calls)
 g = G2(); S.undo(prod[2], g, path=Path(tempfile.mkdtemp()) / L.NAME)
 check("fold_followups undo reopens the old issue and restores the rolling body", ["issue", "reopen", "7"] in g.calls and any(c[:3] == ["issue", "edit", "9"] for c in g.calls), g.calls)
 

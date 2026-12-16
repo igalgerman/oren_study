@@ -205,7 +205,8 @@ def governor_step(gv):
 
 # ---------- the at-cap flow
 def _prompt(n, diag, why):
-    return (f"Planner run (#3674) for issue #{n}: its agent runs hit the cap ({why}) and it is labelled blocked. Diagnosis issue: #{diag}. "
+    where = "The diagnosis is the comment above on this issue." if diag == n else f"Diagnosis issue: #{diag}."   # #4343: the diagnosis is a comment on the task itself
+    return (f"Planner run (#3674) for issue #{n}: its agent runs hit the cap ({why}) and it is labelled blocked. {where} "
             f"Read issue #{n} and its PR/comments, find why the runs did not finish, then do ONE of: (a) rewrite its Acceptance list smaller and clearer, or "
             f"(b) split it into smaller issues (`python3 tools/file.py issue ...`, `Blocked by` where they overlap) and close #{n} with a comment. "
             f"If you re-spec, remove the labels blocked and manual from #{n} and add ready-for-agent. Do not change code. "
@@ -249,12 +250,15 @@ def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None,
       except Exception: diag = None
     started = False
     if diag:
+        if diag == n:                                       # #4343: the planner runs on the capped task itself: starts.take lets exactly this one plan-<n> start through (stage replanned + planner_pending)
+            d.update(stage="replanned", stage_at=int(now), parked=d.get("parked") or int(now), planner_pending=True); starts._write(n, d, runs)
         try: started = bool(start_planner(diag, n, _prompt(n, diag, why)))
         except Exception: started = False
+        if diag == n: d = starts._read(n, runs); d.pop("planner_pending", None)
     d.update(stage="replanned", stage_at=int(now), parked=d.get("parked") or int(now), diag=diag, planner=started, why=why[:200])
     if landed: d["seen_blocked"] = int(now)           # #3723: the label is known to have landed, so a planner that frees the task before the first watchdog tick is a release, not a failed add
     starts._write(n, d, runs)
-    comment(n, f"Runner (#3674): {why}. Blocked; diagnosis issue {('#%s' % diag) if diag else 'could not be filed'}; "
+    comment(n, f"Runner (#3674): {why}. Blocked; {'the diagnosis is the comment above' if diag == n else ('diagnosis issue #%s' % diag) if diag else 'diagnosis issue could not be filed'}; "
                f"{'one planner run re-specs or splits it' if started else 'the planner did not start'}. A second failure parks it for good.")
     return "replanned"
 

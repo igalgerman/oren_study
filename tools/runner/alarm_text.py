@@ -19,8 +19,8 @@ def cause_key(title):
 def file_alarm(title, body, active, open_issues, file, comment, state, now=None):
     now = time.time() if now is None else now
     if not HF.on("alarm-text"): return "filed", file(title, body)
-    key = cause_key(title)
-    same = [i for i in open_issues or [] if cause_key(i.get("title")) == key]
+    key = cause_of(title)
+    same = [i for i in open_issues or [] if cause_of(i.get("title")) == key]
     counts = state.setdefault("counts", {})
     if same:
         n = min(i["number"] for i in same); counts[key] = counts.get(key, 1) + 1
@@ -34,30 +34,48 @@ def file_alarm(title, body, active, open_issues, file, comment, state, now=None)
     if n: counts[key] = 1
     return "filed", n
 
-# ---- the real filer path (tools/file.py): an issue whose title starts "Seen on day" is one of these ----
+# ---- the real filer path (tools/file.py): an alarm or observer text is an issue that says "Seen on day X" or names a watchdog alarm rule (alarm_names.RULE_HE) as a whole word ----
 TITLE_RE = re.compile(r"(?i)^\s*seen on day\b")
 ACTIVE_S = 6 * 3600
 
-def is_alarm_title(title): return bool(TITLE_RE.match(title or "")) and HF.on("alarm-text")
+def rule_in(title):
+    """The alarm rule named in the title as a WHOLE word (an upper-case rule such as WAITS-NO-CARD; a short one such as CI never matches inside another word), else ''."""
+    try:
+        import alarm_names
+        t = title or ""
+        return next((r for r in sorted(alarm_names.RULE_HE, key=len, reverse=True) if len(r) >= 3 and re.search(r"(?<![A-Za-z0-9-])" + re.escape(r) + r"(?![A-Za-z0-9-])", t)), "")
+    except Exception: return ""
+
+def is_alarm_title(title): return HF.on("alarm-text") and bool(TITLE_RE.match(title or "") or rule_in(title))
+
+def cause_of(title):
+    """The cause of an alarm text: the alarm rule it names, else the title with dates and numbers taken out."""
+    r = rule_in(title)
+    return ("rule:" + r.lower()) if r else cause_key(title)
 
 def alarm_active(title, now=None, sent=None):
-    """The still-true check's fact: True when the watchdog's alert log (.runs/alerts.json, key "RULE|subject") has an alert of a rule named in the title raised in the last 6 h; False when none; None when the log cannot be read."""
+    """The still-true check's fact: True when the watchdog's alert log (.runs/alerts.json, key "RULE|subject") has an alert of a rule named in the title (as a whole word) raised in the last 6 h; False when none; None when the log cannot be read."""
     now = time.time() if now is None else now
     try:
         if sent is None:
             import alerts; sent = alerts.load().get("sent") or {}
-        t = (title or "").lower()
-        return any(str(k).split("|")[0].lower() in t and now - float((v or {}).get("last", 0)) < ACTIVE_S for k, v in sent.items() if str(k).split("|")[0])
+        t = title or ""
+        return any(re.search(r"(?<![A-Za-z0-9-])" + re.escape(str(k).split("|")[0]) + r"(?![A-Za-z0-9-])", t, re.I) and now - float((v or {}).get("last", 0)) < ACTIVE_S
+                   for k, v in sent.items() if str(k).split("|")[0])
     except Exception: return None
 
 def for_filing(title, open_issues, comment, state, active=None, now=None):
-    """The ONE call of tools/file.py for a "Seen on day" title. -> ("comment", n) a repeat of an open cause (comment posted, nothing filed) | ("file", ready: bool):
-    file it, with `ready-for-agent` only when ready (the still-true check passed twice). state = dict the caller persists (counts, passes)."""
+    """The ONE call of tools/file.py for an alarm text. -> ("comment", n, ready_now) a repeat of an open cause: the comment is posted, nothing is filed, and ready_now is True when
+    that open issue is not ready yet and the still-true check has now passed twice (the filer then adds `ready-for-agent` to it) | ("file", ready) file a new one, ready only when the check passed twice.
+    state = dict the caller persists (counts, passes)."""
     now = time.time() if now is None else now
     if active is None: active = alarm_active(title, now)
-    key = cause_key(title)
-    same = [i for i in open_issues or [] if cause_key(i.get("title")) == key]
+    key = cause_of(title)
+    same = [i for i in open_issues or [] if cause_of(i.get("title")) == key]
     if same:
-        out = file_alarm(title, "", bool(active), open_issues, lambda *a: None, comment, state, now)
-        return out
+        n = min(i["number"] for i in same)
+        file_alarm(title, "", bool(active), open_issues, lambda *a: None, comment, state, now)
+        is_ready = any("ready-for-agent" in [(l.get("name") if isinstance(l, dict) else l) for l in i.get("labels") or []] for i in same)
+        ok = ST.ready_after("alarm-text", {"active": active, "id": key}, passes=state.setdefault("passes", {}), key=key)
+        return "comment", n, bool(ok and not is_ready and not state.setdefault("readied", {}).get(str(n)))
     return "file", bool(ST.ready_after("alarm-text", {"active": active, "id": key}, passes=state.setdefault("passes", {}), key=key))

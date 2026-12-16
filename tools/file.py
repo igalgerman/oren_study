@@ -31,11 +31,11 @@ def resolve(project, paths, reg=None):
 
 def _fields(**kv): return [x for k, v in kv.items() for x in ("-f", f"{k}={v}")]
 
-def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), creator_name="agent"):
+def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), creator_name="agent", drop=()):
     """#1448: REST only (`gh api`): a cloud session has no GraphQL, so no `gh issue create` / `gh pr create` porcelain.
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
     pr = P.get(project, reg); repo = pr["repo"]
-    lab = list(dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]))
+    lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
     if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
@@ -181,16 +181,17 @@ def main(argv=None):
         if cap and cap["action"] == "list": print(cap["ref"]); print(f"over the intake cap ({cap['reason']}): the finding is a line on its rolling list, no issue filed", file=sys.stderr); return 0
         if cap and cap["action"] == "later":
             o.label = [*o.label, *cap["labels"]]; pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"label later: {cap['reason']}", file=sys.stderr)
-        try:                                              # #4343 1B row 8: a "Seen on day X" alarm text is one open issue per cause (a repeat = a comment); made ready only after the still-true check passed twice
+        try:                                              # #4343 1B row 8: an alarm text is one open issue per cause (a repeat = a comment); made ready only after the still-true check passed twice
             import alarm_text
             if alarm_text.is_alarm_title(o.title):
                 st = _alarm_state()
                 res = alarm_text.for_filing(o.title, open_issues(pl["repo"]), lambda n, t: gh(["api", "-X", "POST", f"repos/{pl['repo']}/issues/{n}/comments", "-f", f"body={t}"], capture_output=True, text=True).returncode == 0, st)
+                if res[0] == "comment":
+                    if res[2] and gh(label_args(pl["repo"], res[1], ["ready-for-agent"]), capture_output=True, text=True).returncode == 0: st.setdefault("readied", {})[str(res[1])] = True; print(f"#{res[1]}: the alarm is still true on the second look: made ready", file=sys.stderr)
+                    _alarm_state(st); print(f"same alarm cause as open #{res[1]}: a comment, no new issue", file=sys.stderr); return 0
                 _alarm_state(st)
-                if res[0] == "comment": print(f"same alarm cause as open #{res[1]}: a comment, no new issue", file=sys.stderr); return 0
-                if res[0] == "file" and not res[1] and "ready-for-agent" in pl["labels"]:
-                    o.label = [l for l in o.label if l != "ready-for-agent"]; pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator)
-                    pl["labels"] = [l for l in pl["labels"] if l != "ready-for-agent"]; pl["cmd"] = [c for i, c in enumerate(pl["cmd"]) if c != "labels[]=ready-for-agent" and not (c == "-f" and pl["cmd"][i + 1:i + 2] == ["labels[]=ready-for-agent"])]; print("not ready yet: the still-true check has not passed twice", file=sys.stderr)
+                if not res[1] and "ready-for-agent" in pl["labels"]:
+                    pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator, drop=("ready-for-agent",)); print("not ready yet: the still-true check has not passed twice", file=sys.stderr)
         except Exception: pass
         o.body, bl = add_blocked_by(pl["repo"], o.title, o.body)
         if bl: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"overlaps open {', '.join(f'#{n}' for n in bl)}: Blocked by added", file=sys.stderr)
