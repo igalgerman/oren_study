@@ -2518,7 +2518,7 @@ def diag_close_tick():
     if time.time() - _dwatch["last"] < 600: return
     _dwatch["last"] = time.time()
     import diag_close as DC; importlib.reload(DC)
-    rc, out = R.gh("issue", "list", "--state", "open", "--search", "Diagnosis: in:title", "--limit", "50", "--json", "number,title,comments")
+    rc, out = R.gh("issue", "list", "--state", "open", "--search", "Diagnosis: in:title", "--limit", "1000", "--json", "number,title,comments")
     if rc: return
     try: issues = [{**i, "comments": [c.get("body", "") for c in i.get("comments") or []]} for i in json.loads(out or "[]")]
     except ValueError: return
