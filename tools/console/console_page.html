@@ -127,7 +127,7 @@ const todoQ=/*TODOQ*/;      /* a to-do row shown like a question (the chat card'
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let asks={},askErr=null,authed=false,recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={cat:'all',q:'',follow:null},tlFilt=null,workK='',workAll=false,todayAll=false,updAll=false,wkOpen=false;
+let asks={},askErr=null,authed=false,recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jOpen=new Set(),jf={cat:'all',q:'',follow:null},tlFilt=null,workK='',workAll=false,todayAll=false,updAll=false,wkOpen=false;
 projFilter=projFromUrl();
 const FIRST=5;
 /* #3734 the project switcher: ONE row at the top of every screen, 'הכול' + one button per project. The choice is kept in the address (?p=<name>), and every tile, list, the diary and the timeline follow it.
@@ -463,7 +463,7 @@ function jItem(k){
 }
 function jRow(e){
  const I=evInfo(e);
- return '<details class="row ev '+esc(e.v)+'"><summary><span class="tm">'+hmS(e.t)+'</span><svg class="ico" aria-hidden="true"><use href="#'+I.ic+'"/></svg><span class="tx">'+I.tx+(e.e==='run_usage'?'<span class="sm facts" style="display:block">'+factsHtml(runFacts(e))+'</span>':'')+'</span>'+(isBad(e.v)?'<span class="sv"><span aria-hidden="true">'+(SEVI[e.v]||'')+'</span> '+esc(SEVW[e.v]||e.v)+'</span>':'')+'</summary>'
+ return '<details class="row ev '+esc(e.v)+'" data-c="'+esc(e.t+'|'+e.e+'|'+e.c)+'"'+(jOpen.has(String(e.t+'|'+e.e+'|'+e.c))?' open':'')+'><summary><span class="tm">'+hmS(e.t)+'</span><svg class="ico" aria-hidden="true"><use href="#'+I.ic+'"/></svg><span class="tx">'+I.tx+(e.e==='run_usage'?'<span class="sm facts" style="display:block">'+factsHtml(runFacts(e))+'</span>':'')+'</span>'+(isBad(e.v)?'<span class="sv"><span aria-hidden="true">'+(SEVI[e.v]||'')+'</span> '+esc(SEVW[e.v]||e.v)+'</span>':'')+'</summary>'
   +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.k!=null?'משימה <bdi>#'+esc(e.k)+'</bdi>':'משימה: לא ידועה')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'
   +'<div>אירוע <bdi class="raw">'+esc(e.e)+'</bdi> · חומרה '+esc(SEVW[e.v]||e.v)+'</div>'+jItem(e.k)+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')
   +(e.k!=null?'<button type="button" data-follow="'+esc(e.k)+'">עקוב אחרי המשימה הזו</button>':'')+'</div></details>';
@@ -487,7 +487,9 @@ function jListWire(){
  l.querySelectorAll('button[data-follow]').forEach(b=>{b.onclick=()=>{jf.follow=b.dataset.follow;jUpdate();};});
  const f=l.querySelector('#jfollowoff');if(f)f.onclick=()=>{jf.follow=null;jUpdate();};
 }
-function jUpdate(){const l=document.querySelector('#jlist');if(!l||!journal)return;l.innerHTML=jListHtml();jListWire();}      /* only the list is drawn again: the page keeps its place and the search keeps its focus */
+/* #4395 a redraw keeps the rows the owner opened (the late journal answer or the 30 s refresh used to fold them): read the open rows off the page just before it is replaced */
+function jKeep(){document.querySelectorAll('#jlist details.ev[data-c]').forEach(d=>{if(d.open)jOpen.add(d.dataset.c);else jOpen.delete(d.dataset.c);});}
+function jUpdate(){const l=document.querySelector('#jlist');if(!l||!journal)return;jKeep();l.innerHTML=jListHtml();jListWire();}      /* only the list is drawn again: the page keeps its place and the search keeps its focus */
 /* #3407 the journal timeline: five bands (workers with the allowed line, can start, blocked, merged, problems) on ONE time axis, left to right; the buckets are the ones of #3402 (day = 96 x 15 min, week = 168 x 1 h),
    a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag, (#3407) most waiting for you, why word]; a bucket with no sample is hatched 'אין נתונים', nothing is filled in. Inline SVG, no library, no request of its own. */
 let tlR='24',tlSel=null,tlCtx=null,tlP='',dAt=null;
@@ -867,7 +869,7 @@ function draw(){
  document.title=v.count?'('+v.count+') מחכה לך':'מחכה לך';
  badge(v.count);
  const fq=document.activeElement&&(document.activeElement.id==='jq'||document.activeElement.id==='dq')&&document.activeElement.id;      /* #3408 typing in the search is not cut by the redraw */
- saveDrafts();const app=$('#app');app.innerHTML='';app.dataset.screen=sc;
+ saveDrafts();jKeep();const app=$('#app');app.innerHTML='';app.dataset.screen=sc;
  if(sc!=='home'&&sc!=='card'){const b=document.createElement('button');b.className='back';b.type='button';b.innerHTML='<svg class="ico" aria-hidden="true"><use href="#i-back"/></svg> חזרה';b.onclick=back;app.appendChild(b);}
  if(loadErr){const p=document.createElement('p');p.className='err';p.textContent=loadErr;app.appendChild(p);}
  if(sc==='home')drawHome(app);else if(sc==='card'&&!loadErr)drawLinked(app,linkKey());else if(sc==='card'||sc==='open')drawOpen(app,v);else if(sc==='done')drawDone(app);else if(sc==='work')drawWork(app);else if(sc==='today')drawToday(app);else if(sc==='health')drawHealth(app);else if(sc==='diary')drawDiary(app);else if(sc==='ctl')drawCtl(app);else if(sc==='journal')drawJournal(app);
