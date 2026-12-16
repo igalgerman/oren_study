@@ -474,6 +474,12 @@ function fakeD1() {
       ok('#3408 range: the pure filter keeps what the range chip says (6 hours drops an event 7 hours old)', await p.evaluate(() => { const n = Date.now(); const e = [{ t: n / 1000 - 7 * 3600, e: 'x', s: 's', v: 'info', c: '1' }, { t: n / 1000 - 3600, e: 'y', s: 's', v: 'info', c: '2' }]; return journalRows(e, { span: 6 * 3600 }, n).length === 1 && journalRows(e, { span: 24 * 3600 }, n).length === 2; }));
       // follow this task: the chain of that task's events
       ok('#3408 follow: the details of an event with a task have a "עקוב אחרי המשימה הזו" button; an event with no task has none', await p.locator('.ev .more button[data-follow="77"]').count() === 5 && await p.locator('.ev', { hasText: 'incident_open' }).locator('button[data-follow]').count() === 0);
+      // #4395 a redraw (the late answer of the journal read, the 30 s refresh) must not fold a row the owner opened: it used to detach the row and the next click waited 30 s ("element is not visible")
+      { const w0 = p.locator('.ev', { hasText: 'worker_up' }); await w0.locator('summary').click();;
+        await p.evaluate(() => draw()); await p.evaluate(() => load());;
+        ok('#4395 an opened journal row stays open after the page redraws and reloads', await p.locator('.ev', { hasText: 'worker_up' }).evaluate(x => x.open) === true && await p.locator('.ev[open]').count() === 1);
+        await p.locator('.ev', { hasText: 'worker_up' }).locator('summary').click(); await p.evaluate(() => draw());
+        ok('#4395 a row the owner closed stays closed after a redraw', await p.locator('.ev[open]').count() === 0); }
       const w = p.locator('.ev', { hasText: 'worker_up' }); await w.locator('summary').click(); await w.locator('button[data-follow]').click(); await p.waitForTimeout(80);
       ok('#3408 follow: the list is that task\'s chain only (work started, worker up, held, merged and the note added for it: 5 of 15), in order, and the page says which task', await evN() === 5 && /5 מתוך 15/.test(await txt()) && /עוקב אחרי משימה #77/.test(await p.locator('#jfollow').innerText()) && (await raws()).sort().join() === 'note,work_held,work_merged,work_started,worker_up', (await raws()).join());
       await chip('merge'); ok('#3408 follow + chip together: only the merge of that task', await evN() === 1); await chip('all');
