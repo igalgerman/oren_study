@@ -175,9 +175,9 @@ async function load(){
  if(r.s===403){signin();return;}
  authed=true;$('#out').hidden=false;
  if(r.s!==200){loadErr='שגיאה';draw();return;}
- loadErr='';const qs=r.j.questions||[];
+ loadErr='';rows=r.j.questions||[];
  const td=await api('todos?state=all').catch(()=>null);todoErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so */
- rows=todoErr?qs:qs.concat((td.j.todos||[]).map(todoQ));      /* #653 one assignment: two overlapping load() calls must never append their to-dos twice */
+ if(!todoErr)rows=rows.concat((td.j.todos||[]).map(todoQ));
  const live=new Set(rows.filter(q=>q.answered_at==null).map(dkey));for(const k in drafts)if(!live.has(k))delete drafts[k];      /* #3406 a draft of a card that is answered or gone is dropped */
  if(!pushDone){pushDone=true;pushInit();}
  const n=await api('notices').catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
