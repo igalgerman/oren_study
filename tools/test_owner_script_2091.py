@@ -108,4 +108,7 @@ r = subprocess.run([sys.executable, str(SCRIPT), "--nope"], capture_output=True,
 r = subprocess.run([sys.executable, str(SCRIPT), "--check"], capture_output=True, text=True, env=env); assert r.returncode == 1 and "Nothing changed" in r.stdout, r
 src = SCRIPT.read_text(encoding="utf-8")
 assert "agents never run" in src.lower() and "getpass" not in src
+# #4405: the marker write is split over lines (not one long line), and the marker keeps its two fields
+assert not [l for l in src.splitlines() if "pend.write_text" in l and "mkdir" in l], "marker write must not be one long line"
+import json as _j; assert set(_j.loads(mk[0].read_text())) == {"at", "note"}, "marker holds only at + note"
 print("ok #2091 owner script (dot read key)")
