@@ -107,7 +107,7 @@ def send_via(run, to, text, runs=None):
     """For a direct `hc send` (dot_exec, dot_ops, dot_do): `run` is the caller's command runner. -> (rc, out); (0, "dropped: ...") when the gate drops it."""
     ok, why = check(to, text, runs)
     if not ok: return 0, "dropped by the spam gate: " + why
-    res = run(["hc", "send", to, text])
+    res = run(["hc", "send", to, text if re.match(r"\s*\[[^\]>]+>", str(text)) else f"[dot>{to}] {text}"])      # #3310: every raw send carries its [from>to] head
     if res and res[0] == 0: delivered(to, text, runs)
     return res
 

@@ -99,4 +99,9 @@ for m in ["Lane 7 context: step one is the parser, step two the tests. Handover 
     assert G.classify("x", m)[0] == "send", "must deliver: " + m
 assert G.classify("x", "FYI nothing to do, lane 4 is tidy")[0] == "drop" and G.classify("x", "ROY ACK")[0] == "drop", "plain ack still dropped"
 assert "NEEDS.search(_norm(NO_ACTION" not in (HERE / "spam_gate.py").read_text(encoding="utf-8"), "dead second NEEDS check removed"
+# 13 (#3310 marker, main merge): send_via is the Dot-side raw send; a text without a [from>to] head gets "[dot>to] ", a head already there is kept as is
+R13 = Path(tempfile.mkdtemp()); c13 = []
+G.send_via(lambda c: (c13.append(c), (0, ''))[1], 'inspector', 'DOT REQUEST DENIED plain', R13)
+G.send_via(lambda c: (c13.append(c), (0, ''))[1], 'inspector', '[dot>inspector] DOT REQUEST DENIED headed', R13)
+assert [c[3] for c in c13] == ['[dot>inspector] DOT REQUEST DENIED plain', '[dot>inspector] DOT REQUEST DENIED headed'], c13
 print("ok #4162 spam gate")
