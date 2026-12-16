@@ -289,6 +289,7 @@ OTHER["pc_heartbeat"] = "#3564: one epoch number; a missing or bad file means no
 OTHER["conflict_skips.json"] = "#3808: {pr key: why it got no resolve run}, rewritten whole every tick and read with a default; a missing or bad file only repeats one log line"
 OTHER["gh_cache_error.json"] = "#3643: {at, text} of the last gh cache refresh error, read with a default; a missing or bad file means no error text in the stale alarm"
 OTHER["refresh_defer.json"] = "#4199: {role: {n, until}}, read with a default; a missing or bad file means no deferrals counted and no backoff"
+OTHER["refresh_pending.json"] = "#4204: {role: {addr, before, sent_at, saved_before, deadline, retried}}, read with a default; a missing or bad file means no refresh is waiting (the next refresh asks afresh)"
 OTHER["orch_seen.json"] = "#4353: {fact key: epoch it was told}, read with a default; a missing or bad file means one repeated note"
 OTHER["orch_full_scan.json"] = "#4353: {last: epoch of the last full scan}, read with a default; a missing or bad file means one extra full scan"
 OTHER["codex.json"] = "#4087: the Codex user's settings, written by the owner's setup command and read with .get; missing or incomplete = refused, nothing starts"
