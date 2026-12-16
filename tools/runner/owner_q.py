@@ -45,6 +45,7 @@ CHAT_RE = re.compile(r"<!-- owner-answer:([0-9a-f]{12}) via=inspector-chat -->")
 FINAL_RE = re.compile(r"<!-- owner-answer-final:([0-9a-f]{12}) -->")              # #803: written by the watchdog when the chat answer is in force
 UNDO_RE = re.compile(r"<!-- owner-answer-undo:([0-9a-f]{12}) -->")                # #803: an undo from before #1360; read only, so an undone answer stays undone
 CHAT_STATE = R.RUNS / "qwin_chat.json"                                             # #803: chat-answer state (qwin.py)
+STANDING_STATE = R.RUNS / "qwin_standing.json"                                     # #4488: the owner's standing merge approvals for named tasks (qwin.py chat-standing)
 GATES_RE = re.compile(r"<!-- gates: ([#\d ,]+) -->")   # #630: the issues this question gates (any window)
 ARCH_REACT_RE = re.compile(r"<!-- archived-reaction:([^\s]+?)(?: at=(\S+))? -->")   # #912: written by archive() when the owner had reacted to the moved question
 ARCH_TITLE = "Questions for the owner (archive "
@@ -250,6 +251,13 @@ def local_chat():
     try: d = json.loads(CHAT_STATE.read_text(encoding="utf-8"))
     except Exception: return {}
     return d if isinstance(d, dict) else {}
+
+def local_standing():
+    """#4488: the owner's standing merge approvals he gave in the inspector chat ([{issues, quote, at, revoked?}], written only by `qwin.py chat-standing`);
+    [] when unreadable (an unreadable record approves nothing)."""
+    try: d = json.loads(STANDING_STATE.read_text(encoding="utf-8"))
+    except Exception: return []
+    return d if isinstance(d, list) else []
 
 ANSWER_REACTIONS = ("THUMBS_UP", "THUMBS_DOWN")     # #2980: any other reaction (EYES, CONFUSED, ...) is not an answer: it neither opens the gate nor changes an earlier yes or no
 
