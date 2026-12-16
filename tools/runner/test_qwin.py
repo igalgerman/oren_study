@@ -318,6 +318,7 @@ class FakeNet:
     def __init__(self): self.calls, self.fail, self.rows = [], False, []
     def __call__(self, method, url, key, body=None):
         if "/api/console/questions?state=open" in url: return 200, {"questions": []}   # #1619: the every-tick open-rows read of close_gone is not a push
+        if "/api/console/later" in url: return 200, {"later": []}      # #4443: the later list is a read-only GET each tick, not a push
         self.calls.append((method, url.split("test")[1], key, body))
         if self.fail: return 0, {}
         return 200, ({"questions": self.rows} if method == "GET" else {"ok": True})
