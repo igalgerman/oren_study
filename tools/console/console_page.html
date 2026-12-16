@@ -180,7 +180,8 @@ async function load(){
  if(r.s!==200){if(fresh()){authed=true;$('#out').hidden=false;loadErr='שגיאה';draw();}return;}
  let nr=r.j.questions||[];
  const td=await api('todos?state=all').catch(()=>null),tErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so */
- if(!tErr)nr=nr.concat((td.j.todos||[]).map(todoQ));
+ if(!tErr)nr=nr.concat((td.j.todos||[]).map(t=>({...todoQ(t),...(t.later_until?{later_until:t.later_until}:{})})));
+ nr=nr.map(q=>q.later_until?{...q,later:q.later_until}:q);      /* #4443 the server's 'אחר כך' */
  const n=await api('notices').catch(()=>null),nw=await api('now').catch(()=>null),ak=await api('asks').catch(()=>null),cm=await api('cmds').catch(()=>null),w=await api('state?project=weekly').catch(()=>null);
  if(!fresh())return;      /* a newer load already set the screen: this older answer is dropped */
  loadApplied=my;authed=true;$('#out').hidden=false;loadErr='';rows=nr;todoErr=tErr;
@@ -196,18 +197,25 @@ async function load(){
 }
 /* #3405 ONE list for questions, merge approvals and to-do steps. A card: kind + wait, plain title, what is asked, the recommendation (green), why, why it is his (amber), what it blocks, buttons (recommended first), 'תשובה אחרת…', 'לא עכשיו', details.
    In the list it is folded to title + the recommended button + 'עוד'; 'עוד' opens that card in the one-by-one view (#3406). A linked card (#<id>), the one-by-one card and a card with a half-typed answer are always open. 'לא עכשיו' is this browser's own: the card goes to the end of the list for 4 hours, nothing is sent. */
-const SNOOZE_MS=4*36e5,dkey=q=>(q.repo||'')+'|'+q.key;
-const snoozeMap=()=>{try{return JSON.parse(LS.get('conSnooze')||'{}');}catch(e){return {};}};
-const isSnoozed=q=>(snoozeMap()[dkey(q)]||0)>Date.now();
-function snooze(q){const m=snoozeMap(),n=Date.now();for(const k in m)if(m[k]<=n)delete m[k];m[dkey(q)]=n+SNOOZE_MS;LS.set('conSnooze',JSON.stringify(m));
- if(mode==='one'&&route()!=='card'){const l=openList(sorted(rows,Date.now())),x=l[pos];if(x&&dkey(x)!==dkey(q))oneKey=dkey(x);else{oneKey='';pos=l.length;}}      /* one by one: the next card comes (the snoozed one went to the end) */
+const LATER_OPEN=8.64e15,dkey=q=>(q.repo||'')+'|'+q.key;
+/* #4443 'אחר כך' is kept on the server (con_later), so every device agrees: the card leaves the waiting list and the count, shows in the 'אחר כך' list below, 'החזר' brings it back at once, a due time brings it back by itself. Nothing is answered or closed. */
+async function later(q,back){
+ const r=await api('later',{method:'POST',body:JSON.stringify(back?{repo:q.repo,key:q.key,back:true}:{repo:q.repo,key:q.key})}).catch(()=>null);
+ if(!r||r.s!==200){flash('לא נשמר, נסה שוב');return;}
+ rows=rows.map(x=>dkey(x)===dkey(q)?{...x,later:back?0:LATER_OPEN}:x);
+ if(!back&&mode==='one'&&route()!=='card'){const l=openList(sorted(rows,Date.now())),x=l[pos];if(x)oneKey=dkey(x);else{oneKey='';pos=l.length;}}      /* one by one: the next card comes */
  draw();}
+const flash=t=>{const e=document.createElement('p');e.className='err';e.textContent=t;const a=$('#app');if(a)a.prepend(e);setTimeout(()=>e.remove(),4000);};
+function laterList(app,v){
+ const l=(projFilter?v.later.filter(q=>qProj(q)===projFilter):v.later);if(!l.length)return;
+ const sec=document.createElement('section');sec.id='laterlist';
+ sec.innerHTML='<p class="sm" id="laterhead">אחר כך ('+l.length+')</p>'+l.map(q=>'<div class="row lt" data-k="'+esc(q.key)+'"><p class="tx">'+esc(facts(q).title)+'</p><div>'+(q.later<LATER_OPEN?'<span class="sm">חוזר '+esc(new Date(q.later).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}))+' · </span>':'')+'<button class="link" data-back="'+esc(dkey(q))+'">החזר</button></div></div>').join('');
+ sec.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>later(l.find(q=>dkey(q)===b.dataset.back),true));app.appendChild(sec);}
 const isChecking=q=>!!(q.todo&&q.tap_at&&q.check&&!q.missing);
 function openCard(q,full){
  const f=facts(q),d=dkey(q),rec=q.recommended,opts=(q.options||[]).slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
  const open=full||!!drafts[d]||!!asks[d],el=document.createElement('section');el.className='q';el.dataset.k=q.key;el.dataset.d=d;el.dataset.kind=f.kind.k;
- const sn=isSnoozed(q);
- let h='<div class="kd"><svg class="ico" aria-hidden="true"><use href="#i-'+f.kind.ic+'"/></svg><span class="kw">'+esc(f.kind.word)+'</span><span class="sp"></span><span class="pill">'+(sn?'לא עכשיו · ':'')+(q.todo&&Date.now()-q.asked_at>6048e5?'ישן · ':'')+'מחכה '+ago(Date.now()-q.asked_at)+'</span></div><p class="tx">'+esc(f.title)+'</p>';
+  let h='<div class="kd"><svg class="ico" aria-hidden="true"><use href="#i-'+f.kind.ic+'"/></svg><span class="kw">'+esc(f.kind.word)+'</span><span class="sp"></span><span class="pill">'+(q.todo&&Date.now()-q.asked_at>6048e5?'ישן · ':'')+'מחכה '+ago(Date.now()-q.asked_at)+'</span></div><p class="tx">'+esc(f.title)+'</p>';
  if(open){
   if(f.asked)h+='<p class="ask">'+esc(f.asked)+'</p>';
   h+=f.boxes.map(x=>'<div class="box'+(x.c?' '+x.c:'')+'" data-b="'+x.k+'"><b>'+esc(x.l)+'</b>'+esc(x.t)+'</div>').join('');
@@ -230,7 +238,7 @@ function openCard(q,full){
  el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>answer(q,b.dataset.a,el));
  const fr=el.querySelector('[data-free]');if(fr)fr.onclick=()=>{const v=free.querySelector('textarea').value.trim();if(v)answer(q,v,el);};
  const td=el.querySelector('[data-todo]');if(td)td.onclick=()=>answer(q,'done',el);
- const sz=el.querySelector('[data-snooze]');if(sz)sz.onclick=()=>snooze(q);
+ const sz=el.querySelector('[data-snooze]');if(sz)sz.onclick=()=>later(q);
  const fd=el.querySelector('[data-fold]');if(fd)fd.onclick=()=>openOne(q);
  const ta=el.querySelector('.free textarea');if(ta)ta.oninput=saveDrafts;
  askWire(q,el);
@@ -295,7 +303,7 @@ function drawLinked(app,key){
  app.appendChild(d);app.appendChild(back);
 }
 /* #3406 the open cards in the order of the list ('לא עכשיו' last), filtered by project: the ONE list both modes draw from (so the weekly cap on judgment items, applied before a card is pushed here (#1079), holds in both) */
-function openList(v){const flt=projFilter?v.open.filter(q=>qProj(q)===projFilter):v.open;return flt.filter(q=>!isSnoozed(q)).concat(flt.filter(isSnoozed));}
+function openList(v){const flt=projFilter?v.open.filter(q=>qProj(q)===projFilter):v.open;return flt;}
 function setMode(m){if(m===mode)return;mode=m;LS.set('conMode',m);oneKey='';pos=0;draw();}
 function openOne(q){mode='one';LS.set('conMode','one');oneKey=dkey(q);draw();window.scrollTo(0,0);}
 function modeSwitch(app){const s=document.createElement('div');s.className='seg';s.setAttribute('role','group');s.setAttribute('aria-label','תצוגה');
@@ -316,13 +324,13 @@ function drawOne(app,all){
  nav.querySelector('[data-skip]').onclick=()=>{pos++;oneKey=pos<all.length?dkey(all[pos]):'';draw();};
 }
 function drawOpen(app,v){
- const doneBtn=()=>{const b=document.createElement('button');b.className='o dn';b.dataset.go='done';b.textContent='נענו לאחרונה: '+v.answered.length;app.appendChild(b);};/* #3403/#3405 the answered list lives behind this one link (the tab is gone) */
+ const doneBtn=()=>{laterList(app,v);const b=document.createElement('button');b.className='o dn';b.dataset.go='done';b.textContent='נענו לאחרונה: '+v.answered.length;app.appendChild(b);};/* #3403/#3405 the answered list lives behind this one link (the tab is gone) */
  if(openList(v).length)modeSwitch(app);
  /* an answer given here: the card says 'התקבל' at once, then the result (merged / refused, step checked) until the page is reloaded */
  rows.filter(q=>q.answered_at!=null&&q.via!=='closed-local'&&recent[dkey(q)]).sort((a,b)=>b.answered_at-a.answered_at).forEach(q=>{const d=document.createElement('section');d.className='row rc';d.dataset.k=q.key;d.innerHTML='<p class="tx">'+esc(short(q.text_he))+'</p><div><span class="ans">'+esc(receiptLine(q))+'</span></div>';app.appendChild(d);});
  if(todoErr)app.insertAdjacentHTML('beforeend','<p class="err" id="terr">לא הצלחתי לקרוא את הצעדים שלך</p>');
  if(!v.count&&!projFilter){app.insertAdjacentHTML('beforeend',mode==='one'?'<p class="none" id="alldone">✓ סיימת: אין מה לעשות</p>':'<p class="none">אין מה לעשות ✓</p>');doneBtn();return;}
- const all=openList(v);/* 'לא עכשיו' cards go last, they are still counted and listed */
+ const all=openList(v);
  if(projFilter&&!all.length){app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');doneBtn();return;}      /* #3734 nothing open for this project */
  if(mode==='one'){drawOne(app,all);doneBtn();return;}
  const list=showAll?all:all.slice(0,FIRST);
