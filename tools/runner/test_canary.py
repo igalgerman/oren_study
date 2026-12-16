@@ -1,6 +1,6 @@
 # Unit test for canary.py (#330) with a fake gh and a fake clock: python tools/runner/test_canary.py
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # tests never write to the live .runs
-os.environ["OREN_TEST"] = "1"
+os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_CANARY"] = "off"   # #4343 row 12: this suite pins today's 6 h cadence = the flag `canary` off; the daily rule is in test_creator_fixes.py
 import json, time
 import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import canary as C

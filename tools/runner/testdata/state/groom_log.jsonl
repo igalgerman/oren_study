@@ -1,0 +1,2 @@
+{"id": "1700000000-7-close", "ts": 1700000000, "kind": "close", "issue": 7, "source": "parked", "why": "x", "undo": {"labels": ["a"]}, "owner_task": false}
+{"id": "1700000001-8-fold", "ts": 1700000001, "kind": "fold", "issue": 8, "source": "crash_issue", "why": "y", "undo": {}}

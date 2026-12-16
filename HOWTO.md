@@ -39,7 +39,7 @@ Short control session contexts (#923): to give a control session a fresh start, 
 Nothing pops up on the PC by itself any more: no browser page, no window, no sound. A question waits until you look. Three ways to answer:
 - **The console** (the project in the Claude chat; type "שאלות"): the card 'מחכה לך'. The way for every question.
 - **The panel**: a dialog on the PC that you open yourself. Not built yet (a later task of #3313).
-- **The chat with the inspector**: tell it your answer in your own words; it records it with `qwin.py chat-answer` (only it can). A merge OK while the console is down is answered only here.
+- **The chat with the inspector**: tell it your answer in your own words; it records it with `qwin.py chat-answer` (only it can). A merge OK you give here counts too, also while the console is up; say it once for named tasks ("approve #61 and #62") and the inspector records a standing approval for their merge cards (`chat-standing`).
 
 ## Console in the Claude chat (#885)
 Project 'קונסולה' instructions (claude.ai): "זו הקונסולה שלי. בפתיחת כל שיחה, וכל פעם שאני כותב 'שאלות', הפעל את הכלי show_questions והצג את הכרטיס. אל תענה על שאלה במקומי, אל תנחש תשובה ואל תקרא ל-answer_question. כתוב עברית קצרה."

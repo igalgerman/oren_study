@@ -155,6 +155,27 @@ loc({k1: {"answer": M.OK, "final": True}}); assert M.gate_state(7, H2, [5], read
 assert M.gate_state(7, H1, [6], read=rd([q1])) == "closed", "another issue's question"
 OQ.CHAT_STATE = _cs
 
+# ---- #4488: a standing approval the owner gave in the inspector chat for NAMED tasks counts for their merge cards when they appear; a changed scope does not ----
+_cs, _st = OQ.CHAT_STATE, OQ.STANDING_STATE; OQ.CHAT_STATE = Path(tempfile.mkdtemp(prefix="lc-")) / "qwin_chat.json"; OQ.STANDING_STATE = OQ.CHAT_STATE.parent / "qwin_standing.json"
+def stand(*recs): OQ.STANDING_STATE.write_text(json.dumps(list(recs)), encoding="utf-8")
+S = lambda issues, **kw: {"issues": issues, "quote": "approve #5 and #6 merges", "at": "2030-01-01T00:00:00Z", **kw}
+assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "no standing record: the card still waits"
+stand(S([5])); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open", "the named task: its card opens the gate when it appears"
+assert M.gate_state(7, H1, [5], read=rd([])) == "closed", "no card for this head yet: nothing to approve (standing opens a card, never replaces it)"
+assert M.gate_state(7, H2, [5], read=rd([q1, q2])) == "open", "a new head of the named task gets its own card: covered"
+assert M.gate_state(7, H1, [5, 6], read=rd([q1])) == "closed", "scope changed: the PR now also carries an issue he did not name"
+stand(S([5, 6])); assert M.gate_state(7, H1, [5, 6], read=rd([q1])) == "open", "both named"
+stand(S([6])); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "another task's standing approval"
+stand(S([5], revoked=True)); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "revoked"
+stand(S([5], at="")); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open", "a record without a time still counts (the quote is what the owner said)"
+stand({"issues": [5]}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "no quote = not his words: refused"
+stand(S([5])); OQ.STANDING_STATE.write_text("not json", encoding="utf-8"); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "unreadable record: closed"
+stand(S([5])); loc({k1: {"answer": M.LATER, "final": True}}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "a 'not now' on the card beats the standing approval"
+loc({k1: {"answer": M.OK, "final": True}}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open"
+stand(S([5, "x"])); loc({}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open", "junk entries in the list are ignored"
+assert M.standing_issues([S([5, 6]), S([7], revoked=True), {"issues": [8]}, "x", S([" 9 ", True, 0, -1, "a"])]) == {5, 6, 9}
+OQ.CHAT_STATE, OQ.STANDING_STATE = _cs, _st
+
 # merge.py: merges only with --match-head-commit <the head the gate was checked for>; the labels are never edited
 R.MERGE_OK = lambda pr, head, issues: "open" if head == H1 else "closed"
 calls.clear(); PR["headRefOid"] = H1

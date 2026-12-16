@@ -11,7 +11,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
 import creator   # #4315: creator:<name> tag on every issue
+import hygiene_flags as HF   # #4343 part 1B: flags `batch` (row 10) and `polish` (row 11); "off" = today's behaviour
+import hygiene_log
 
+WEEK_S = 7 * 86400   # #4343 row 11: one polish list per lane per week
+NON_CODE = re.compile(r"(?i)\b(ci (has )?(not|n't) (run|ran|started)|ci (is )?(still )?(pending|running)|no change(s)? (needed|required)|nothing to (do|change)|looks good|lgtm|n/?a|already (fixed|done)|not a (code )?(task|change)|tests? (still )?(pass|green))\b")
 PARKED_ALERT_MIN = 1440
 PARK_H, POLISH_MAX, POLISH_H, EVERY_S = 2, 8, 24, 3600   # #1478: a polish list is ready at 8 notes (was 5)
 AT_FILE = R.RUNS / "parked-at.json"   # #978: the once-per-hour limit is on disk: a watchdog reload must not run the promotion again
@@ -60,6 +64,29 @@ def orphans(issues, bm):
             if i["state"] == "OPEN" and i["number"] in bm and bm[i["number"]]["state"] == "CLOSED"
             and not {"ready-for-agent", "in-progress"} & set(i["labels"])]
 
+def batch_clean(issues):
+    """#4343 row 10, pure: every OPEN batch whose members were fixed on the side -> [{"batch", "action": "close"|"strike", "closed": [n], "body": new body}].
+    A closed member's list line is struck (`- [x] ~~#n ...~~ (closed)`); a batch whose members are ALL known and closed is closed. A member not in `issues` counts as open."""
+    state = {i["number"]: i["state"] for i in issues}
+    out = []
+    for b in issues:
+        if b["state"] != "OPEN" or not is_batch(b): continue
+        ms = members(b) - {b["number"]}
+        closed = sorted(n for n in ms if state.get(n) == "CLOSED")
+        if not ms or not closed: continue
+        body = b.get("body") or ""
+        for n in closed: body = re.sub(rf"(?m)^(\s*-\s*)\[[ xX]\](\s*)(#{n}\b)(?!.*~~)(.*)$", r"\1[x]\2~~\3\4~~ (closed)", body)
+        if len(closed) == len(ms): out.append({"batch": b["number"], "action": "close", "closed": closed, "body": body})
+        elif body != (b.get("body") or ""): out.append({"batch": b["number"], "action": "strike", "closed": closed, "body": body})
+    return out
+
+def twin_lists(polish):
+    """#4343 row 11, pure: [(keep, drop)] of open polish lists of the SAME lane, none running or ready: the newest keeps the notes (as _carry already does), the older ones fold into it."""
+    by = {}
+    for i in polish:
+        if not _BUSY & set(i["labels"]): by.setdefault(_lane(i), []).append(i)
+    return [(max(v, key=lambda x: x["number"]), d) for v in by.values() if len(v) > 1 for d in v if d["number"] != max(v, key=lambda x: x["number"])["number"]]
+
 def unblockable(issues):
     """#1708: [(issue, blockers)] open issues labelled blocked whose 'Blocked by' issues are ALL known and closed. Never an issue that waits
     for the owner (ready-for-human), is parked on purpose (later/manual), runs, or names no blocker."""
@@ -98,13 +125,19 @@ def parked_alarms(issues, prs, qs, now, hours=PARK_H):
 
 def polish_notes(i, comments):
     """Epoch of every note ('- ' line) of a rolling polish list: body lines at the issue's creation, comment lines at the comment's."""
-    lines = lambda t: sum(1 for l in (t or "").splitlines() if l.startswith("- ") and l[2:].strip())   # #2729: an empty "- " is no note a worker can read
+    lines = lambda t: sum(1 for l in (t or "").splitlines() if l.startswith("- ") and l[2:].strip() and code_note(l))   # #2729: an empty "- " is no note a worker can read; #4343: nor is a note that is no code task
     out = [epoch(i.get("createdAt"))] * lines(i.get("body"))
     for c in comments: out += [epoch(c.get("created_at") or c.get("createdAt"))] * lines(c.get("body"))
     return [t for t in out if t]
 
-def polish_due(i, comments, now):
+def code_note(line):
+    """#4343 row 11, pure: False for a note that is not a code task ("CI not run yet", "no change needed", "looks good"); every note is kept with the flag `polish` off."""
+    return not HF.on("polish") or not NON_CODE.search(line or "")
+
+def polish_due(i, comments, now, last=None):
+    """last = when the lane's last list was promoted (#4343 row 11: with the flag on, not again within a week)."""
     if i["state"] != "OPEN" or not is_polish(i) or "ready-for-agent" in i["labels"]: return False
+    if last and HF.on("polish") and now - last < WEEK_S: return False
     ts = polish_notes(i, comments)
     return len(ts) >= POLISH_MAX or bool(ts) and now - min(ts) >= POLISH_H * 3600
 
@@ -121,7 +154,7 @@ def note_lines(i, comments):
     """Every note line ('- ...') of a polish list, oldest first (body, then comments)."""
     out = [l for l in (i.get("body") or "").splitlines() if l.startswith("- ")]
     for c in comments: out += [l for l in (c.get("body") or "").splitlines() if l.startswith("- ")]
-    return out
+    return [l for l in out if code_note(l)]
 
 def split_list(i, comments):
     """-> (body, rest): with more than POLISH_PR notes the issue keeps the oldest POLISH_PR as its task and `rest` are the other
@@ -222,7 +255,7 @@ def _last_at(st, disk=False):
 def _mark(st, now, disk=False):
     st["at"] = now
     if not disk: return
-    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now}))
+    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now, "polish_at": st.get("polish_at") or {}}))   # #4343 row 11: the per-lane promotion times live in the same file
     except OSError: pass
 
 def _id(out, pat):
@@ -274,6 +307,17 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
     issues, prs = got
     notes = []
     bm = batch_map(issues)
+    day = __import__("israel_time").day(now)
+    if act and HF.on("batch") and st.get("batch_day") != day:        # #4343 row 10: once a day strike closed members, close a batch with no open member
+        st["batch_day"] = day
+        for p in batch_clean(issues):
+            b = next(x for x in issues if x["number"] == p["batch"]); old = b.get("body") or ""
+            if p["action"] == "strike" and gh("issue", "edit", str(p["batch"]), "--body-file", "-", input=p["body"])[0] == 0:
+                hygiene_log.log_action("rewrite", p["batch"], "parked", f"batch: struck closed member(s) {', '.join('#%d' % n for n in p['closed'])}", {"old_body": old})
+                notes.append(f"batch #{p['batch']}: struck {len(p['closed'])} closed member(s)")
+            elif p["action"] == "close" and gh("issue", "close", str(p["batch"]), "--comment", "Every member of this batch is closed (fixed on the side): nothing left to run, batch closed (#4343).")[0] == 0:
+                hygiene_log.log_action("close", p["batch"], "parked", "batch with no open member closed", {"reopen": p["batch"], "old_body": old, "members": p["closed"]})
+                notes.append(f"batch #{p['batch']} closed (no open member)")
     for n, b in orphans(issues, bm) if act else []:
         gh("issue", "edit", str(n), "--add-label", "ready-for-agent")
         gh("issue", "comment", str(n), "--body", f"Batch #{b} closed while this issue stayed open: ready-for-agent is back (#282).")
@@ -283,25 +327,53 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         gh("issue", "comment", str(n), "--body", f"Blocked by {', '.join(f'#{b}' for b in bl)}: all closed, so blocked is removed and ready-for-agent set (#1708).")
         notes.append(f"#{n} unblocked ({', '.join(f'#{b}' for b in bl)} closed)")
     polish = sorted((i for i in _open(issues) if is_polish(i)), key=lambda i: i["number"]) if act else []
+    pat = _polish_at(st, disk)
+    if polish and HF.on("polish"):                         # #4343 row 11: twin lists of one lane are merged into the newest
+        gone = set()
+        for keep, drop in twin_lists(polish):
+            if any(polish_due(x, list_comments(x["number"], api) or [], now, pat.get(_lane(x))) for x in (keep, drop)): continue   # a due list is promoted first and carries its rest into the other (#978)
+            if _merge_twin(gh, keep, drop, api): gone.add(drop["number"]); notes.append(f"polish #{drop['number']} merged into #{keep['number']} (twin list)")
+        polish = [i for i in polish if i["number"] not in gone]
     busy = {_lane(i) for i in polish if _BUSY & set(i["labels"])}          # #978: one promoted batch per lane at a time
     for i in polish:
         lane = _lane(i)
         if _BUSY & set(i["labels"]) or lane in busy: continue
         cs = list_comments(i["number"], api)
-        if cs is None or not polish_due(i, cs, now): continue
+        if cs is None or not polish_due(i, cs, now, pat.get(lane)): continue
         head, rest = split_list(i, cs)
         undo = None
-        try: ok = _promote(gh, polish, i, lane, head, rest, api)
+        body = "\n".join(l for l in (i.get("body") or "").splitlines() if code_note(l) or not l.startswith("- ")) if HF.on("polish") else None   # #4343: no note that is not a code task
+        try: ok = _promote(gh, polish, i, lane, head, rest, api, body)
         except Exception as e:                             # #1097: gh itself crashed (WinError 206 ...): skip this list, the tick goes on
             log(f"parked: promotion of #{i['number']} failed: {e!r}"); continue
         if ok:
-            busy.add(lane)
+            busy.add(lane); pat[lane] = now; _mark(st, st.get("at", now), disk)
+            raw = [l for l in (i.get("body") or "").splitlines() + [l for c in cs for l in (c.get("body") or "").splitlines()] if l.startswith("- ") and not code_note(l)]
+            if raw: hygiene_log.log_action("fold", i["number"], "parked", f"{len(raw)} note(s) that are not code tasks left out of the promoted polish list", {"notes": raw})
             notes.append(f"#{i['number']} polish list is ready-for-agent (P3)" + (f", {len(rest)} notes carried on" if rest else ""))
     for _, t in parked_alarms(issues, prs, qs, now):      # #1028: through alerts.py, the same notice at most once a day
         (alarm or (lambda *a, **k: None))("parked", re.search(r"#\d+", t)[0], t, every=PARKED_ALERT_MIN)
     if notes:
         tell("PARKED (watchdog, #282): " + " · ".join(notes)); log("parked: " + " · ".join(notes))
     return notes
+
+def _polish_at(st, disk):
+    """#4343 row 11: {lane: when its last polish list was promoted}; kept in the state and (production) in AT_FILE so a watchdog reload keeps it."""
+    pat = st.setdefault("polish_at", {})
+    if disk:
+        try: pat.update({k: max(float(v), pat.get(k, 0)) for k, v in json.loads(AT_FILE.read_text()).get("polish_at", {}).items()})
+        except (OSError, ValueError, TypeError, AttributeError): pass
+    return pat
+
+def _merge_twin(gh, keep, drop, api=None):
+    """#4343 row 11: the notes of the older twin go into the newer list, then the twin is closed with a comment and logged. True when merged; nothing is lost on a failure."""
+    cs = list_comments(drop["number"], api)
+    if cs is None: return False
+    lines = note_lines(drop, cs)
+    if lines and _carry(gh, drop, lines, keep, api) is None: return False
+    if gh("issue", "close", str(drop["number"]), "--comment", f"Twin polish list: its {len(lines)} note(s) moved into #{keep['number']} (#4343).")[0] != 0: return False
+    hygiene_log.log_action("fold", drop["number"], "parked", f"twin polish list merged into #{keep['number']}", {"reopen": drop["number"], "into": keep["number"], "notes": lines})
+    return True
 
 def _live_lists(gh, polish, lane):
     """#3063: the lane's open, not-busy polish lists RIGHT NOW: the tick's snapshot plus a fresh search, because post_polish may have made
@@ -316,7 +388,7 @@ def _live_lists(gh, polish, lane):
         if x.get("title") == title and not _BUSY & set(labels) and x["number"] not in out: out[x["number"]] = {**x, "labels": labels}
     return list(out.values())
 
-def _promote(gh, polish, i, lane, head, rest, api):
+def _promote(gh, polish, i, lane, head, rest, api, body=None):
     """One due polish list -> ready-for-agent (carrying the rest first). True when promoted; False = nothing changed.
     A crash inside (exception) takes the carried copy back before it propagates (#1097)."""
     undo = None
@@ -328,7 +400,7 @@ def _promote(gh, polish, i, lane, head, rest, api):
                 if undo is None: return False
             rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later",
                        *[x for p in ("P0", "P1", "P2") if p in (i.get("labels") or []) for x in ("--remove-label", p)],   # #1474: one P label only
-                       "--body-file", "-", input=with_acceptance(head or i.get("body"), POLISH_PR if head else None))
+                       "--body-file", "-", input=with_acceptance(head or body or i.get("body"), POLISH_PR if head else None))
             if rc:                                         # not promoted: take the carried copy back, the notes stay here
                 if undo: undo()
                 return False

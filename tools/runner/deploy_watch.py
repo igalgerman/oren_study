@@ -118,11 +118,13 @@ def apply(acts, open_issues, gh, files_of=None, rerun=None):
     done = []
     df = next((str(i["number"]) for i in open_issues or [] if i.get("title") == TITLE), "")
     titles = {i.get("title"): str(i["number"]) for i in open_issues or []}
-    for a in acts:
+    for ai, a in enumerate(acts):
         if a[0] == "rerun": (rerun or rerun_failed)(a[1], a[2]); done.append("re-ran a flaky deploy once")
         elif a[0] == "fail":
             if df: gh("issue", "comment", df, "--body", a[1]); done.append(f"commented on #{df}")
             else:
+                import still_true   # #4343: the shared still-true check; a False verdict (deploy no longer failing) files nothing; no verdict = file as today
+                if still_true.check("deploy", {"status": "success" if any(b[0] == "fixed" for b in acts[ai + 1:]) else "failure"}) is False: done.append("deploy no longer failing: nothing filed"); continue   # live fact: a green deploy later in the same pass means it is not failing now
                 gh("label", "create", creator.label("deploy"), "--color", "ededed", "--force")
                 if gh("label", "create", "alarm", "--color", "B60205", "--description", "alarm creator kind (#4314)", "--force")[0]: done.append("label alarm not created")   # a missing label fails the create
                 rc, out = gh("issue", "create", "--title", TITLE, "--label", "P0", "--label", "alarm", "--label", creator.label("deploy"), "--body", a[1])
