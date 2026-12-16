@@ -461,7 +461,7 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
     else: why_text, plain = (why or ""), (card_plain(pr) if post is None else "")
     text = question(pr, head, title, verdict, repo, why_text, plain=plain)
     if gone: text += f"\n(card re-posted after the retired one, #{nret})"     # #4004: same text = same key = owner_q._post answers '' (key already in `posted`): a re-posted card needs a new key
-    r = (post or OQ.post)(f"#{issues[0]}", text, gates=tuple(issues))
+    r = (post or OQ.post)(f"#{issues[0]}", text, gates=tuple(issues), keep="merge-system")
     if r is not None:                                               # posted or queued: remember it so no other wording or caller asks again
         s = OQ._state(); s.setdefault("merge_ok", {})[rec] = r or "posted"; s["merge_ok"] = dict(list(s["merge_ok"].items())[-200:]); OQ._save(s)
     return r
