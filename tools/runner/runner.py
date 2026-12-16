@@ -4556,6 +4556,12 @@ def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, 
 
 REVIEW_START_RETRY_S = (60, 300)                   # #322: waits before the 2nd and 3rd cloud reviewer start
 
+def rereview_base(n, pr, old):
+    """#4127: the head a delta re-review compares against: `old` only when it has a review PASS of its own, else '' (a full review of the current head)."""
+    try:
+        import review_log; return old if review_log.pass_on_head(pr, old, RUNS) else ""
+    except Exception: return old
+
 def rereview_prompt(n, pr, old, new, plan=None):
     """#344: one quick cloud re-review after the head moved past the PASS with more than merges of main."""
     if not old:                                                  # #2142: no recorded sha: one review of the current head, not a diff against nothing
@@ -5442,6 +5448,12 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 9, f"PR #{pr}: no reviewed head sha, refusing to merge"   # #2142: rc 9 = process() re-reviews the current head once (never STUCK, never a merge without a verdict on the head)
     sha = carry_main_moves(pr, br, wt, sha, log)                 # #2943: main merged into the PR by someone else (twice, ...) since the review: the review moves with the head BEFORE any gate or mech_update reads it
     try:
+        import review_log
+        if not review_log.head_covered(pr, sha, RUNS):            # #4127: no PASS covers this head (FIX on it or an earlier head, a test-only fix round): never an owner card or approver; process() re-reviews it
+            log_to(log, f"[runner] #4127: PR #{pr} head {sha[:7]} has no review PASS: re-review before any merge card")
+            return 9, f"PR #{pr}: head {sha[:7]} has no review PASS (last verdict not PASS on this head): re-review first"
+    except Exception as e: log_to(log, f"[runner] #4127: review gate skipped: {type(e).__name__}: {e}")
+    try:
         def update_unless_red():                                 # #3492: the update merges main in and pushes a NEW head with pending checks: a red head is judged BEFORE that
             red = held_red(pr, log)
             if red: raise HeldRed(red)
@@ -6144,11 +6156,12 @@ def process_locked(issue, where="local"):
             stat(n, lane, "rereview")
             since = utc()
             plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478
+            base = rereview_base(n, pr, reviewed["sha"])            # #4127: a baseline with no PASS of its own (a FIX head) is a FULL review, never a delta
             rv, verdict = remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60,
-                                        ended=over, task=rereview_prompt(n, pr, reviewed["sha"], new, plan), backoff=time.sleep)
+                                        ended=over, task=rereview_prompt(n, pr, base, new, plan), backoff=time.sleep)
             (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
             kind_, text_, extra_ = parse_verdict(verdict)
-            record_review(pr, new, plan, "rereview", kind_, n, narrow=bool(reviewed["sha"]))          # #2644: re-reviews log model + effort too
+            record_review(pr, new, plan, "rereview", kind_, n, narrow=bool(base))          # #2644: re-reviews log model + effort too
             if kind_ == "notes":
                 if not plan["polish"]: post_polish(n, lane, pr, text_)
                 post_decided(n, pr, text_)
