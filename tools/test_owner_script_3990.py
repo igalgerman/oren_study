@@ -10,8 +10,9 @@ spec = importlib.util.spec_from_file_location("owner3990", SCRIPT); S = importli
 
 class Fake:
     """A pretend gcloud: state of the project; every call is recorded; a failing command can be set."""
-    def __init__(self, tts=True, budget=False, fn=False, fail=None, project="p-test", billing=True, cur="USD"):
+    def __init__(self, tts=True, budget=False, fn=False, fail=None, project="p-test", billing=True, cur="USD", topic=False, role=False, sa=False):
         self.tts, self.budget, self.fn, self.fail, self.project, self.billing, self.cur, self.calls = tts, budget, fn, fail, project, billing, cur, []
+        self.topic, self.role, self.sa = topic, role, sa
     def __call__(self, a):
         self.calls.append(a); j = " ".join(a)
         if self.fail and self.fail in j: return 1, "boom"
@@ -22,12 +23,20 @@ class Fake:
         if a[:2] == ["services", "list"]: return 0, (S.API if self.tts else "")
         if a[:3] == ["billing", "budgets", "list"]: return 0, (S.BUDGET_NAME if self.budget else "") if not any("filter" in x for x in a) else ("billingAccounts/AAAA-BBBB/budgets/xyz" if self.budget else "")
         if a[:2] == ["functions", "list"]: return 0, (f"projects/{self.project}/locations/x/functions/{S.NAME}" if self.fn else "")
+        if a[:3] == ["pubsub", "topics", "list"]: return 0, (f"projects/{self.project}/topics/{S.NAME}" if self.topic else "")
+        if a[:3] == ["iam", "roles", "list"]: return 0, (f"projects/{self.project}/roles/{S.ROLE_ID}" if self.role else "")
+        if a[:3] == ["iam", "service-accounts", "list"]: return 0, (f"{S.NAME}@{self.project}.iam.gserviceaccount.com" if self.sa else "")
+        for k, att in (("pubsub topics", "topic"), ("iam roles", "role"), ("iam service-accounts", "sa")):   # create / delete change the pretend state; deleting what is gone is NOT_FOUND
+            if " ".join(a[:2]) == k and a[2] == "create": setattr(self, att, True)
+            if " ".join(a[:2]) == k and a[2] == "delete":
+                if not getattr(self, att): return 1, "NOT_FOUND: it does not exist"
+                setattr(self, att, False)
         if a[:3] == ["billing", "budgets", "create"]: self.budget = True
         if a[:2] == ["functions", "deploy"]: self.fn = True
         if a[:3] == ["billing", "budgets", "delete"]: self.budget = False
         if a[:2] == ["functions", "delete"]: self.fn = False
         return 0, ""
-    writes = lambda self: [c for c in self.calls if not (c[:2] in (["config", "get-value"], ["projects", "describe"], ["services", "list"], ["functions", "list"]) or c[:3] in (["billing", "accounts", "describe"], ["billing", "projects", "describe"], ["billing", "budgets", "list"]))]
+    writes = lambda self: [c for c in self.calls if not (c[:2] in (["config", "get-value"], ["projects", "describe"], ["services", "list"], ["functions", "list"]) or c[:3] in (["pubsub", "topics", "list"], ["iam", "roles", "list"], ["iam", "service-accounts", "list"], ["billing", "accounts", "describe"], ["billing", "projects", "describe"], ["billing", "budgets", "list"]))]
 
 bk = Path(tempfile.mkdtemp(prefix="bk3990-"))
 # --check: reads only, no backup, no write command
@@ -53,6 +62,13 @@ f = Fake(fail="iam roles create"); assert S.main(run=f, backup_dir=bk / "f") == 
 f = Fake(budget=True, fn=True); assert S.main(undo=True, run=f, backup_dir=bk / "u") == 0
 w = f.writes(); assert w[0][:3] == ["billing", "budgets", "delete"] and w[0][3].endswith("/budgets/xyz") and w[-1][:2] == ["services", "enable"] and S.API in w[-1], w
 assert S.main(undo=True, run=(g := Fake()), backup_dir=bk / "u2") == 0 and g.writes() == [], "nothing of ours = nothing to undo"
+# a half-way stop (the deploy failed: topic, role, service account made; no budget, no function): --undo removes those three, a missing step is done, then a re-run works
+f = Fake(fail="functions deploy"); assert S.main(run=f, backup_dir=bk / "h") == 2 and f.topic and f.role and f.sa and not f.budget and not f.fn
+f.fail = None; assert S.main(run=f, backup_dir=bk / "h2") == 1, "half there: the install refuses and says to undo"
+n0 = len(f.calls); assert S.main(undo=True, run=f, backup_dir=bk / "h3") == 0 and not (f.topic or f.role or f.sa), "undo removes topic, role and service account"
+assert S.main(undo=True, run=f, backup_dir=bk / "h4") == 0, "a second undo finds nothing"
+f = Fake(topic=True, role=True, sa=True); f.role = True; assert S.main(undo=True, run=f, backup_dir=bk / "h5") == 0   # binding removal on a missing account/role may say not found: still done
+assert S.main(run=f, backup_dir=bk / "h6") == 0 and f.budget and f.fn, "re-run after undo works"
 # the function: only TTS, only at cost >= budget, safe on junk
 posts = []
 fake_mods = {"google": types.ModuleType("google"), "google.auth": types.ModuleType("google.auth"), "google.auth.transport": types.ModuleType("google.auth.transport"),

@@ -59,8 +59,13 @@ def read_state(run):
     rc, buds = run(["billing", "budgets", "list", f"--billing-account={ba}", "--format=value(displayName)"])
     if rc: return {}, f"cannot list budgets of billing account (needs Billing Account Viewer/Costs Manager): {buds}"
     rc, fns = run(["functions", "list", f"--project={proj}", f"--filter=name~/{NAME}$", "--format=value(name)"])
+    sa = f"{NAME}@{proj}.iam.gserviceaccount.com"   # a half-way stop can leave only these three behind, so look for them too
+    rc_t, tp = run(["pubsub", "topics", "list", f"--project={proj}", f"--filter=name~/topics/{NAME}$", "--format=value(name)"])
+    rc_r, rl = run(["iam", "roles", "list", f"--project={proj}", f"--filter=name~/roles/{ROLE_ID}$", "--format=value(name)"])
+    rc_s, sv = run(["iam", "service-accounts", "list", f"--project={proj}", f"--filter=email={sa}", "--format=value(email)"])
     st = {"project": proj, "number": num.strip(), "billing_account": ba, "tts_enabled": API in tts.split(),
-          "budget_exists": BUDGET_NAME in buds.split("\n"), "function_exists": bool(fns.strip()) if not rc else False}
+          "budget_exists": BUDGET_NAME in buds.split("\n"), "function_exists": bool(fns.strip()) if not rc else False,
+          "topic_exists": bool(tp.strip()) if not rc_t else False, "role_exists": bool(rl.strip()) if not rc_r else False, "sa_exists": bool(sv.strip()) if not rc_s else False}
     return st, ""
 
 def plan(st):
@@ -78,6 +83,9 @@ def plan(st):
          ["billing", "budgets", "create", f"--billing-account=@BA@", f"--display-name={BUDGET_NAME}", f"--budget-amount={BUDGET_USD}USD", "--calendar-period=month",
           f"--filter-projects=projects/{n}", "--threshold-rule=percent=1.0", f"--notifications-rule-pubsub-topic=projects/{p}/topics/{NAME}"]),
     ]
+
+ANY_OF_OURS = ("budget_exists", "function_exists", "topic_exists", "role_exists", "sa_exists")
+GONE = ("not found", "not_found", "does not exist", "no such")   # a step whose thing is already gone counts as done
 
 def undo_steps(st):
     p = st["project"]; sa = f"{NAME}@{p}.iam.gserviceaccount.com"
@@ -97,11 +105,11 @@ def main(check=False, undo=False, run=real_run, backup_dir=None):
     if bad: print(bad + " Nothing changed."); return 1
     print(f"Project: {st['project']}  billing account: {st['billing_account']}  {API}: {'on' if st['tts_enabled'] else 'OFF'}")
     if undo:
-        if not (st["budget_exists"] or st["function_exists"]): print("Nothing of ours is there. Nothing changed."); return 0
+        if not any(st[k] for k in ANY_OF_OURS): print("Nothing of ours is there. Nothing changed."); return 0
         steps = undo_steps(st)
     else:
         if st["budget_exists"] and st["function_exists"]: print(f"Already done: budget {BUDGET_NAME} and function {NAME} exist. Nothing changed."); return 0
-        if st["budget_exists"] or st["function_exists"]: print("Half of it is there already (budget or function). Run --undo first. Nothing changed."); return 1
+        if any(st[k] for k in ANY_OF_OURS): print("Half of it is there already (budget, function, topic, role or service account). Run --undo first. Nothing changed."); return 1
         if not st["tts_enabled"]: print(f"{API} is OFF in this project: nothing to guard (or the block already tripped; see the recovery doc). Nothing changed."); return 1
         steps = plan(st)
     for i, (what, _) in enumerate(steps, 1): print(f"  {i}. {what}")
@@ -117,6 +125,7 @@ def main(check=False, undo=False, run=real_run, backup_dir=None):
             if rc or not nm.strip(): print(f"Skipped (not found): {what}"); continue
             args = [nm.strip().split("\n")[0] if a == "@BUDGET@" else a for a in args]
         rc, out = run(args)
+        if rc and undo and any(g in out.lower() for g in GONE): print(f"ok (already gone): {what}"); continue
         if rc: print(f"FAILED: {what}: {out}\nStopped half-way. Undo: " + _py.cmd("tools/owner_scripts/3990_tts_budget_stop.py --undo")); return 2
         print(f"ok: {what}")
     shutil.rmtree(src, ignore_errors=True)
