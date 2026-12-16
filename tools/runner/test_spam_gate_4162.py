@@ -104,4 +104,12 @@ R13 = Path(tempfile.mkdtemp()); c13 = []
 G.send_via(lambda c: (c13.append(c), (0, ''))[1], 'inspector', 'DOT REQUEST DENIED plain', R13)
 G.send_via(lambda c: (c13.append(c), (0, ''))[1], 'inspector', '[dot>inspector] DOT REQUEST DENIED headed', R13)
 assert [c[3] for c in c13] == ['[dot>inspector] DOT REQUEST DENIED plain', '[dot>inspector] DOT REQUEST DENIED headed'], c13
+# 14 (16 Dec): news and progress wake nobody (#2885): "started, result follows" and "blocked by the lane cap, retried at 22:40" are dropped; anything that asks, fails or is the real result is delivered
+for m in ["[orchestrator>inspector RESULT m1a2b3] STATUS: the fix for #4100 is blocked by the lane cap and will be retried at 22:40",
+          "[inbox>orchestrator RESULT m4c5d6] started on #4200, result follows", "Progress update: still working on #4200, result follows"]:
+    assert G.classify("x", m)[0] == "drop", "progress note must be dropped: " + m
+for m in ["[inbox>orchestrator TASK m1] started on #4200, result follows, please review", "[x>y ASK m2] result follows? should I wait", "started, result follows - but the build failed",
+          "[w>o RESULT m3] DONE https://github.com/x/y/pull/9", "owner: result follows after the lane cap", "[w>o ALARM m4] blocked by the lane cap, will be retried at 22:40",
+          "SOS lane cap blocks everything, will be retried at 22:40", "will be retried at 22:40 - need your decision on the cap", "STATUS: stuck, retried at 22:40 did not help"]:
+    assert G.classify("x", m)[0] == "send", "must deliver: " + m
 print("ok #4162 spam gate")
