@@ -62,12 +62,12 @@ def analyze(issues, events, now):
         elif bl and all(state.get(b) == "CLOSED" for b in bl):
             fixes.append(_fix(n, "outdated-line", f"The 'Blocked by' line names {', '.join(f'#{b}' for b in bl)}, all closed: that line is outdated, nothing blocks this issue."))
         # incomplete
-        missing = []
+        missing = []   # #4231: a followup waits on purpose for budget, never incomplete
         if not ACCEPT_RE.search(body): missing.append("an '## Acceptance' list in the body")
         if not set(LANES) & L: missing.append("a lane label (core / pack / review)")
         if not any(l.startswith("model:") for l in L): missing.append("a model label")
         if not any(l.startswith("effort:") for l in L): missing.append("an effort label")
-        if missing:
+        if missing and "followup" not in L:
             if L & {"needs-triage", "needs-info"}: left.append((n, "incomplete, already waiting for triage: " + ", ".join(missing)))
             else:
                 drop = ["ready-for-agent"] if "ready-for-agent" in L and not ACCEPT_RE.search(body) else []

@@ -61,6 +61,9 @@ assert rs[95] == "batch #216" and rs[60] == "manual, waiting for owner question"
 assert rs[65] == "PR #400" and rs[66] == "running" and rs[73] == "waits for #71" and rs[72] == "blocked (needs-orchestrator)"
 assert rs[193] == "owner questions list" and rs[247].startswith("polish list")
 assert rs[50] is None and rs[61] is None and rs[70] is None and rs[74] is None, rs  # closed batch / no question / untriaged / date passed
+# #4231: an open followup issue waits on purpose for a budget surplus: a reason, no alarm
+assert dict(P.reasons([I(95, ["followup", "P3"])], [], set(), now))[95] == "follow-up (waits for budget surplus)"
+
 # #2633: an open 'later' blocker is done (R.pending_nums): the dependent is not "waits for #n"
 _l = [I(80, ["later"]), I(81, ["P2"], body="Blocked by: #80"), I(82, ["P2"], body="Blocked by: #83"), I(83, ["P2"])]
 _r = dict(P.reasons(_l, [], set(), now))

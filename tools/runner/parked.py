@@ -176,6 +176,7 @@ def reason(i, issues, prs, qs, bm, now):
     if bl: return "waits for " + ", ".join(f"#{b}" for b in bl)
     if "blocked" in L and "needs-orchestrator" in L: return "blocked (needs-orchestrator)"
     if "retro" in L: return "retro proposals (orchestrator)"
+    if "followup" in L: return "follow-up (waits for budget surplus)"   # #4231
     return None
 
 def reasons(issues, prs, qs, now):
