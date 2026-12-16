@@ -108,8 +108,8 @@ const { chromium } = require('playwright');
     ok('#1226 a seeded broken screen fails the walk and is named (opener throws, screen not shown)', seeded.broken.length === 2 && seeded.broken.some(x => x === 'sKing: seeded') && seeded.broken.some(x => /^sTal: did not open/.test(x)), seeded.broken.join(' | '));
     ok('#1226 the walk line names the broken screens', /^FAIL .*2 break it: .*sKing.*sTal/.test(W.walkLine('r', seeded)), W.walkLine('r', seeded));
     errs.length = e0; }
-  // #2170: every talents-city screen (the hub, each door, each building, 'something else') has ONE clear back control: visible, at least 44x44, labelled, the same place as everywhere, and a tap on it goes one level up
-  { const SAME = { x: 330, y: 5 };
+  // #2170: every talents-city screen (the hub, each door, each building, 'something else') has a clear back control (uniqueness against the home button is not checked): visible, at least 44x44, labelled, the same place as everywhere, and a tap on it goes one level up
+  { let SAME = null;   // #4400: the expected back position is read from the reference screen (the hub: first in TC), not hard-coded
     const TC = await p.evaluate(() => ['hub', 'other', ...window.TAL.GROUPS.map((g, i) => 'g' + i), ...window.TAL.BUILD.map(x => 'b:' + x.id)]);
     const open = id => p.evaluate(id => { document.querySelector('#ov').hidden = true; const T = window.TAL; if (id === 'hub') T.openHub(); else if (id === 'other') T.otherDay(); else if (/^g\d/.test(id)) T.openGroup(T.GROUPS[+id.slice(1)]); else T.openBuilding(T.BUILD.find(x => 'b:' + x.id === id)); }, id);
     const here = () => p.evaluate(() => !document.querySelector('#sTal').hidden && !!document.querySelector('#sTal .whead'));
@@ -120,6 +120,7 @@ const { chromium } = require('playwright');
       if (!r.vis || !r.hit) return 'no visible back control';
       if (r.w < 44 || r.h < 44) return 'back control too small ' + r.w + 'x' + r.h;
       if (!r.lab) return 'back control has no label';
+      if (!SAME) SAME = { x: r.x, y: r.y };   // the first screen walked (the hub) is the reference place
       return r.x === SAME.x && r.y === SAME.y ? true : 'back control in another place ' + r.x + ',' + r.y; });
     res.push(W.walkLine('#2170 every talents screen has one clear back control', w5));
     // a tap on it: door -> hub, hub -> home map
