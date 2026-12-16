@@ -1198,11 +1198,13 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     if work: lanes = {"issues": sorted(set((lanes or {}).get("issues") or []) | set(work))}
     done = _finished(runs, now)    # #2786: a held lock or an old label never keeps finished work on the board
     if lanes is not None: lanes = {"issues": [n for n in lanes["issues"] if n not in done]}
+    counted = set()
     ll_mode, ll = _lane_line(runs, now)    # #3397: the lane line's own count wins: the working lanes are the ones it counted (the 10 Dec board said 2 where the lane line said 0)
     if ll_mode == "ok":
         # #3546: the lane line does not count hand-started / express runs (`manual` + in-progress), but they hold a live lock: they still show as running (a finished run is dropped by `done`)
         held = {n for n in _locked(runs, alive) | _windowed(windows) if n not in done}
-        lanes = {"issues": sorted({n for n in ll.get("labels") or [] if isinstance(n, int) and not isinstance(n, bool)} | held)}
+        counted = {n for n in ll.get("labels") or [] if isinstance(n, int) and not isinstance(n, bool)}
+        lanes = {"issues": sorted(counted | held)}
     gh_at = (_raw(runs, "gh_cache.json") or {}).get("ts")
     gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
@@ -1221,7 +1223,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     # #3591: the owner does not want "no data" while work is plainly running: when the lane line is stale but the lanes file, the held locks or the in-progress labels show running work, that count is shown as an estimate
     # (its tile says so); a stale lane line with NO running work stays unknown (0 and "not read" cannot be told apart)
     working_est = ll_mode == "stale" and lanes is not None and bool(lanes["issues"])
-    working_n = None if lanes is None or (ll_mode == "stale" and not working_est) else len(lanes["issues"])
+    working_n = None if lanes is None or (ll_mode == "stale" and not working_est) else len(counted) if ll_mode == "ok" else len(lanes["issues"])   # #3960: with a fresh lane line its count is the tile's count; held / review / hand-started runs are listed, not counted
     at_working = ll["at"] if ll_mode == "ok" else (_last_at(runs, "lanes.json") or now) if working_est else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
