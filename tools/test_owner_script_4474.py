@@ -5,13 +5,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "owner_scripts" / "4474_restore_famsave.py"
 s = importlib.util.spec_from_file_location("o4474", SCRIPT); S = importlib.util.module_from_spec(s); s.loader.exec_module(S)
+MIG = HERE.parent / "oren2" / "cf" / "migrations"   # game-tree-ok: the deploy migrations the script runs against; skipped below when the game tree is not in this checkout
+if not MIG.is_dir(): print("skip #4474 owner script test: no game tree here"); sys.exit(0)
 FAM = S.FAM; DAY = 86400000; NOW = 1_800_000_000_000
 
 class Db:
     """a fake D1 over a real SQLite with the migrations; records every statement; fail=True answers None to everything"""
     def __init__(self, fail=False, enforce=None):
         self.c = sqlite3.connect(":memory:"); self.c.row_factory = sqlite3.Row; self.sql = []; self.fail = fail
-        for f in sorted((HERE.parent / "oren2" / "cf" / "migrations").glob("*.sql")): self.c.executescript(f.read_text(encoding="utf-8"))
+        for f in sorted(MIG.glob("*.sql")): self.c.executescript(f.read_text(encoding="utf-8"))
         self.c.execute("INSERT INTO famsave(id,data,updated) VALUES(?,?,1)", (FAM, json.dumps({"v": 4, "gems": 10})))
         for i, g in enumerate((20, 30, 40)): self.c.execute("INSERT INTO save_hist(src,id,data,at) VALUES('famsave',?,?,?)", (FAM, json.dumps({"v": 4, "gems": g}), NOW - (3 - i) * DAY))
         self.c.execute("INSERT INTO save_hist(src,id,data,at) VALUES('saves',?,?,?)", (FAM, json.dumps({"v": 4, "gems": 99}), NOW - DAY))   # not offered
