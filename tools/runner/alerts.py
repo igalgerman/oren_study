@@ -146,7 +146,8 @@ def disarm_failed_text(pr, err):
 # ---------- side effects ----------
 def raise_alarm(rule, subject, text, info=False, now=None, path=None, journal_runs=None, **kw):
     """#2759: every alarm is also an incident of the factory journal (journal_events.incident_*): the same rule + subject while its incident is open is a repeat of it,
-    never a new incident; each REAL send is one action. Only the real alert state (path None) or an explicit `journal_runs` (tests) is journalled. Never raises. See _raise_alarm."""
+    never a new incident; each REAL send is one action. Only the real alert state (path None) or an explicit `journal_runs` (tests) is journalled. Never raises.
+    -> 'told' | 'suppressed' | 'fallback' | 'inspector' (INSPECTOR_ONLY rule) | 'notice' | 'digested' | 'dropped'; see _raise_alarm."""
     now = time.time() if now is None else now
     out = _raise_alarm(rule, subject, text, info, now=now, path=path, **kw)
     if out in ACTED: _count_acted(rule, path)
