@@ -530,6 +530,15 @@
    "reason": "money",
    "added": "2026-12-15T15:45:00Z",
    "note": "planning only (owner 15 Dec): a 1 USD Google budget that switches off the TTS API; held until the owner says go, then set pending; design docs/design/3990-google-tts-budget-stop.md"
+  },
+  {
+   "id": "4474",
+   "file": "4474_restore_famsave.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "privacy",
+   "added": "2026-12-16T19:56:00Z",
+   "note": "standing tool (like the panel section it mirrors): lists the stored earlier versions of the family save by date and brings one back; keeps the current save first, --check, --restore N, undo printed; not run by agents on the real save"
   }
  ]
 }

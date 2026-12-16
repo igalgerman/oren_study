@@ -78,6 +78,22 @@ with tempfile.TemporaryDirectory() as t:
     pp = H.private_path("inbox", Path(t) / "home"); pp.parent.mkdir(parents=True); pp.write_text("PRIVATE", encoding="utf-8")
     out = H.show("inbox", deps(t, GH())); assert out.index("TEMPLATE") < out.index("PRIVATE")
 
+# #4330: the inspector handoff must carry the owner's last message and the open question; show prints them first
+with tempfile.TemporaryDirectory() as t:
+    live(t, "inspector", "## Now\nwork\n")
+    r = H.save("inspector", deps(t)); assert r[0] == 2 and "OWNER LAST MESSAGE" in r[1], r
+    live(t, "inspector", "## Now\nwork\n## OWNER LAST MESSAGE\nidea about severity\n")
+    r = H.save("inspector", deps(t)); assert r[0] == 2 and "OPEN QUESTION TO OWNER" in r[1], r
+    live(t, "inspector", "## Now\nwork\n## OWNER LAST MESSAGE\n\n## OPEN QUESTION TO OWNER\nnone\n")
+    assert H.save("inspector", deps(t))[0] == 2      # an empty section does not count
+    live(t, "inspector", "## Now\nwork\n## OWNER LAST MESSAGE\nidea about severity\n## OPEN QUESTION TO OWNER\nnone\n")
+    assert H.save("inspector", deps(t))[0] == 0
+    live(t, "inbox", "## Now\nok\n"); assert H.save("inbox", deps(t))[0] == 0      # other roles are not forced
+    out = H.show("inspector", deps(t)); assert out.startswith("## OWNER LAST MESSAGE\nidea about severity"), out
+    assert out.index("OPEN QUESTION TO OWNER") < out.index("## Now"), out
+    live(t, "inspector", "## Now\nwork\n## OWNER LAST MESSAGE\nA\n## OPEN QUESTION TO OWNER\nQ?\n## Next\nx\n")
+    out = H.show("inspector", deps(t)); assert out.index("Q?") < out.index("## Now") and out.count("OWNER LAST MESSAGE") == 1 and "## Next" in out, out
+
 # #4199: lines the factory sends itself never count as the owner; a real owner line does
 def _u(text, ts="2026-12-15T01:00:00"): return {"type": "user", "timestamp": ts, "message": {"content": text}}
 for fl in ("[factory>inbox] NEEDS YOU: intake-3 is open", "[orchestrator>inbox ASK ab12] hi", "[from the dot] do x", "HANDOFF NOW (inbox)", "<pasted_content id=x>[watchdog>inbox] LANES STARVED</pasted_content>"):

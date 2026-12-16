@@ -1,9 +1,11 @@
 # Unit test for canary.py (#330) with a fake gh and a fake clock: python tools/runner/test_canary.py
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # tests never write to the live .runs
-os.environ["OREN_TEST"] = "1"
+os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_CANARY"] = "off"   # #4343 row 12: this suite pins today's 6 h cadence = the flag `canary` off; the daily rule is in test_creator_fixes.py
 import json, time
 import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import canary as C
+assert C.GAP_MIN == 1440, "#4344 row 12: config canary_minutes = once a day"
+C.GAP_MIN = 360   # this suite pins today's 6 h cadence (flag `canary` off); the daily rule is in test_creator_fixes.py
 
 M = 60
 T0 = time.mktime(time.strptime("2026-11-26 14:00", "%Y-%m-%d %H:%M"))
@@ -16,7 +18,6 @@ assert C.due({"started": T0 - 3600}, T0, T0 - 600, gap_min=60) == "tools/runner 
 assert C.due({"started": T0 - 3600}, T0, T0 - 7200) is None, "the change was before the last canary"
 assert C.due({"started": 0, "run": {"n": 5}}, T0, T0) is None, "never two canaries at once"
 # #538: at most one canary per canary_minutes (default 60), whatever the reason
-assert C.GAP_MIN == 360
 assert C.due({"started": T0 - 300 * M}, T0, T0 - 10 * M) is None, "a tooling change 30 min after the last canary waits"
 assert C.due({"started": T0 - 361 * M}, T0, T0 - 10 * M) == "tools/runner or tools/mods changed"
 assert C.due({"started": T0 - 30 * M}, T0, T0 - 10 * M, gap_min=20) == "tools/runner or tools/mods changed", "canary_minutes from config"
@@ -115,7 +116,7 @@ gh, st = GH(), {}
 gh.pr_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 + 15 * M))
 tick(gh, st, T0)
 c = gh.writes("gh", "issue", "create")[0]
-assert c[c.index("--label") + 1] == "canary,express,P3,pack,ready-for-agent", c   # #450: its own express lane
+assert c[c.index("--label") + 1] == "canary,express,P3,pack,ready-for-agent,creator:canary", c   # #450: its own express lane
 body = c[c.index("--body") + 1]
 assert "## Acceptance" in body and C.FILE in body and "Out of scope" in body, "the runner refuses an issue without Acceptance (#186)"
 assert c[c.index("--title") + 1] == C.TITLE, "one rolling canary issue (#538)"
@@ -231,7 +232,7 @@ assert len(said) == 3 and "closed" in said[2], said
 p0 = [c for c in gh.writes("gh", "issue", "create") if "P0" in c[c.index("--label") + 1]]
 titles = [c[c.index("--title") + 1] for c in p0]
 assert titles == ["Canary: step 'start' of the flow is broken", "Canary: step 'review' of the flow is broken"], titles
-assert all(c[c.index("--label") + 1] == "P0,needs-orchestrator" for c in p0), p0
+assert all(c[c.index("--label") + 1] == "P0,needs-orchestrator,creator:canary" for c in p0), p0
 assert "#401" in p0[0][p0[0].index("--body") + 1]
 # an open P0 for the same step already exists: none is created
 gh, st, said[:] = GH(), {}, []

@@ -18,8 +18,7 @@ Hand work by the orchestrator/inspector carries the label `manual`, never `in-pr
 
 Priority: label `P0` (urgent) / `P1` / `P2` (normal, default) / `P3` (low). Tier (#437): `tier-1` (default, no label) / `tier-2` / `tier-3` splits work into rounds (the owner's 26 Nov game picks are `tier-2`).
 Queue order: `owner-order` (the owner's own orders: the fast path, no brake bypass, `docs/agents/flow-runner.md` 'Owner orders', #1860), then `express`, then P0 (any tier), then tier 1→3, then bugs, then P1→P3, then oldest; the panel's UP NEXT shows e.g. `P1 T2`.
-Game first (#3766, replaces the split #1228): at most `factory_max_pct` % (config.toml, 40) of the NEWLY STARTED normal work (real starts, 7 days) is factory (infra) work; hard: over the share a factory issue waits, even with no game issue ready. Owner order, express, P0, canary, fast path: at once, not counted. 100 = no cap.
-Runner diet (#3766, owner 12 Dec, this week): nothing new in `tools/runner` unless the same PR removes something (say what).
+Game first (#3766, replaces the split #1228): at most `factory_max_pct` % (config.toml, 40) of the NEWLY STARTED normal work (real starts, 7 days) is factory (infra) work; over the share a factory issue waits while a game issue can take the lane; a lane left free with no game issue startable goes to the factory issue (#4458, owner 16 Dec). Owner order, express, P0, canary, fast path: at once, not counted. 100 = no cap.
 
 **Watchdog self-restart (#2031):** the watchdog restarts itself at most once per 30 min when runner code changes on main; a `bug-fix` commit waits too (#2270: it used to restart at once, which allowed 66 a day). Every restart logs its reason.
 
@@ -90,7 +89,7 @@ Every code change is an issue the runner builds, reviews and merges. The executo
 
 **Task and report rule** (owner-approved wake table #2885 row 2; the one place, other docs link here; #1096, #1513, #3343): the inspector sends non-code tasks (checks, reports, investigations) straight to the executor as `TASK <id> [mode]: ...`, with no copy to the orchestrator. The executor answers whoever asked. Code, PRs and runner work still go through the orchestrator. Send: `python3 tools/runner/msg.py send <to> <KIND> "<text>"` (#3345; no Enter).
 
-Runner internals that only matter when you work on them (read `docs/agents/flow-runner.md` first): GitHub budget guard (#1104), conditional GitHub reads (#1102), GitHub budget watch (#1105), console topics table (#949). Rule that always holds: background readers slow down or stop on a low GitHub budget, writes are never slowed.
+Runner internals (only when you work on them; read `docs/agents/flow-runner.md` first): GitHub budget guard (#1104), conditional GitHub reads (#1102), GitHub budget watch (#1105), console topics table (#949), spam gate. Always: background readers slow down or stop on a low GitHub budget, writes are never slowed; wake an agent only to act or answer now (#2885, #4162).
 
 ## System health (#1068)
 Plain script, zero model tokens, never merges: `tools/runner/health.py`, `health_act.py`, `health_regress.py`, `bench.py`, `health_revert.py`, `health_score.py`; thresholds in `tools/runner/config.toml` `[health]`. Reading the card, regression layers, revert rules: [flow-health](docs/agents/flow-health.md). No owner step.

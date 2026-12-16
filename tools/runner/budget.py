@@ -19,6 +19,7 @@ SLOW_GAP = 30                       # s between two real reads of one background
 SHARES = {"runner": 2, "lanes": 2, "watchdog": 2}   # #1109: weight of a background reader's share while slow (default 1): its gap is SLOW_GAP / weight
 CRITICAL_OK = {"merge", "merge_ok", "canary"}   # caller names (script stems) that still read below 20%
 LOG_EVERY, KEEP_S = 300, 14 * 86400
+RESET_MAX_AGE = 3600                # #4267: the reset time of a real answer stays good this long (it is a clock time, not a count), so a rate-limit hit still waits for the real reset
 GQL_MAX_AGE = 150                   # #2095: a real GraphQL answer's reading older than this is stale (the refresh makes a new one every minute)
 STALE_S = 3600                      # a reading older than this is unknown (the refresh stores a new one every minute)
 
@@ -58,16 +59,16 @@ def observe_gql(who, remaining, limit, reset=None, now=None):
     rate_limit reading can disagree (86% there while the App budget was empty), so pct() takes the lower of the two."""
     d = _load(); g = dict(d.get("_gql") or {}); g[who] = [int(remaining), int(limit), time.time() if now is None else now, reset]; d["_gql"] = g; _save(d)
 
-def _gql(d, who, now):
+def _gql(d, who, now, max_age=None):
     """Fresh real-GraphQL readings {token: [remaining, limit, ts, reset]}; one older than STALE_S or past its own reset is unknown."""
     newer = {k: v[2] for k, v in _readings(d).items()}     # #2185: a newer rate_limit reading of the token (it carries the graphql pool too) is the live count: an older answer is stale
-    return {k: v for k, v in (d.get("_gql") or {}).items() if (who is None or k == who) and v[1] and now - v[2] <= GQL_MAX_AGE and not (v[3] and now >= v[3])
+    return {k: v for k, v in (d.get("_gql") or {}).items() if (who is None or k == who) and v[1] and now - v[2] <= (GQL_MAX_AGE if max_age is None else max_age) and not (v[3] and now >= v[3])
             and v[2] >= newer.get(k, 0)}
 
 def reset_at(who="app", now=None):
     """#1247: epoch s when the GraphQL budget of this token resets (from a real answer), or None."""
     now = time.time() if now is None else now
-    v = _gql(_load(), who, now).get(who)
+    v = _gql(_load(), who, now, RESET_MAX_AGE).get(who)
     return v[3] if v and v[3] and v[3] > now else None
 
 def pct(who=None, now=None):

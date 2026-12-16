@@ -10,7 +10,7 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
 (async () => {
   let mode = 'ok', n = 0;
   const srv = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { n++;
-    let j = {}; if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: t.map(() => mode === 'cap' ? 'cap' : 'hit') }; }
+    let j = {}; if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: t.map(() => mode === 'cap' ? 'cap' : mode === '403' ? 'google 403' : 'hit') }; }
     r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(j)); }); });
   await new Promise(r => srv.listen(0, r)); const site = 'http://127.0.0.1:' + srv.address().port;
   const run = (home, m, state) => { mode = m; const dir = path.join(home, '.cache', 'oren-pregen'); fs.mkdirSync(dir, { recursive: true });
@@ -43,5 +43,11 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
     const r = cp.spawnSync(process.execPath, [VM], { encoding: 'utf8', env: { ...process.env, PREGEN_DIR: a.dir, GITHUB_STEP_SUMMARY: sumF, GITHUB_OUTPUT: outF } });
     const o = fs.readFileSync(outF, 'utf8');
     ok(r.status === 0 && /^text=.*monthly voice cap reached/m.test(o) && /made \d+/.test(o), '#3903 voice-missing status text carries the cap flag (dashboard + night report read it)', o); }
+  // 7. #4295 Google answers 403 (API switched off by the budget block): same as the cap: stop at once (one call, no sleeping loop), ONE alarm a month
+  { n = 0; const h2 = tmp(); const f = await run(h2, '403');
+    ok(f.code === 0 && /^::error/m.test(f.log) && /403/.test(f.log) && /403/.test(f.sum) && f.state.capMonth === month, '#4295 google 403: stops with an ::error annotation + summary, month remembered', f.code + ' ' + f.log.slice(0, 300));
+    ok(!/waiting a minute/.test(f.log) && n <= 3, '#4295 google 403: no sleep loop (few calls)', 'calls ' + n);
+    const g = await run(h2, '403');
+    ok(g.code === 0 && !/^::error/m.test(g.log) && !g.sum.trim() && /stopping/.test(g.log), '#4295 google 403 again the same month: no second alarm', g.log.slice(0, 200)); }
   srv.close(); L.finish('pregen-cap', out);
 })().catch(e => { ok(false, 'crash ' + e.stack); L.finish('pregen-cap', out); });

@@ -39,7 +39,7 @@ for i in range(4): f2.rec("x_tick", E, T0 + 600 + i)
 assert f2.filed == [] and f2.comments == []
 # #2487: even after 24 h the same group never files a new issue
 for i in range(3): f.rec("x_tick", E, T0 + 25 * H + i)
-assert len(f.filed) == 1 and f.comments == []
+assert len(f.filed) == 1 and [c for c in f.comments if "Crash count" not in c[1]] == []   # #4343 row 9: a repeat is a count comment (once a day), never a new issue or a step comment
 # #2487: 3 steps with one cause = ONE issue listing 3 steps (the 1st in the issue, the others as comments); a 4th step with another cause = a 2nd issue
 g3 = Fake()
 for st_name in ("a_tick", "b_tick", "c_tick"):

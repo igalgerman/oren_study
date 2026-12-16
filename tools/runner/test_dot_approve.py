@@ -6,6 +6,7 @@ os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(pref
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import slack_bridge as B, tiers as TI, dot_approve as DA
+import dot_approve as _DAsw; _DAsw.CARDS_TO_DOT = True      # #4467 this suite tests the mirror itself, so the switch is on (test_no_card_mirror_4467 tests it off)
 
 OWNER, DOT, OTHER, DCH, ICH = "U0OWNER01", "U0DOT0001", "U0OTHER01", "C0DOTCHAN1", "C0INSPECT1"
 now = [1000.0]
@@ -91,6 +92,18 @@ assert len(logs) == 2 and "name" in logs[0] and "secret" in logs[1] and not any(
 assert DR.request("q-dr012", "A", "Merge PR 8? Recommended: yes.", "pr-8-aa", **kw) == "ok" and len(cq2) == 1
 assert DR.request("q-dr013", "A", "Merge PR 8 now, still yes.", "pr-8-aa", **kw) == "ok" and len(cq2) == 1, "second text, same head: no second card"
 assert DR.request("q-dr014", "A", "Merge PR 8? Recommended: yes.", "pr-8-bb", **kw) == "ok" and len(cq2) == 2 and cq2[1][0] == "dot-pr-8-bb", "moved head: one new card"
+# #4331 a copy of an already forwarded request (same text, new key, no ref) makes no second card and no second Dot post; a different real request / owner decision still goes
+cq4, ops4, seen4 = [], [], {}
+kw4 = dict(post=lambda w, t, **k: cq4.append(w), queue=ops4.append, seen=seen4)
+assert DR.request("q-dr030", "A", "Merge PR 30? Recommended: yes.", **kw4) == "ok" and len(cq4) == 1 and len(ops4) == 1
+assert DR.request("q-dr031", "A", "Merge PR 30? Recommended: yes.", **kw4) == "duplicate" and len(cq4) == 1 and len(ops4) == 1, "duplicate suppressed"
+assert DR.request("q-dr032", "A", "Merge PR 31? Recommended: yes.", **kw4) == "ok" and len(cq4) == 2 and len(ops4) == 2, "a real different request still goes"
+assert DR.request("q-dr033", "B", "Delete the old key? Recommended: no.", kind="delete", **kw4) == "ok" and len(ops4) == 3, "owner decision still goes"
+# #4331 after the approval life the owner is asked again: same text, fresh key is a real re-ask, not a copy
+import time as _t
+DR.NOW = lambda: _t.time() + DA.APPROVE_S + 1
+try: assert DR.request("q-dr034", "A", "Merge PR 30? Recommended: yes.", **kw4) == "ok" and len(ops4) == 4, "expired re-ask goes"
+finally: DR.NOW = _t.time
 # #1968 review: the real _names() path (names=None) sees the KID_NAME secret (dummy JSON) and blocks
 os.environ["KID_NAME"] = json.dumps({"he": "דמיקיד", "he_nikud": "דָּמִיקִיד", "en": "Dummykid"}); os.environ["PRIVATE_NAMES_FILE"] = os.path.join(tempfile.mkdtemp(), "none.txt")
 cq3, ops3, logs3 = [], [], []

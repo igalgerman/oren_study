@@ -4,7 +4,7 @@ fake GitHub, so the real chokepoint (runner.run -> scrub.scrub_cmd -> mission.ta
 import contextlib, io, json, os, subprocess, sys, tempfile
 from pathlib import Path
 TMP = tempfile.mkdtemp(prefix="runs-filers-")
-os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
+os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_DIAGNOSIS"] = "off"   # #4343: this test pins the diagnosis ISSUE of today; the comment mode is in test_creator_fixes.py
 os.environ.update(OREN_HOME=TMP, OREN_NO_APP_MINT="1", RUNNER_NO_HERDR="1")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -32,7 +32,7 @@ def fake_run(cmd, *a, **k):
         with contextlib.redirect_stdout(out): rc = F.main(cmd[2:])
         return subprocess.CompletedProcess(cmd, rc, out.getvalue(), "")
     if Path(cmd[0]).name.lower().startswith("gh"): return subprocess.CompletedProcess(cmd, 0, gh_fake(cmd), "")
-    if Path(cmd[0]).name.lower().startswith("git"): return subprocess.CompletedProcess(cmd, 0, "", "")
+    if Path(cmd[0]).name.lower().startswith("git"): return subprocess.CompletedProcess(cmd, 0, "x\ny\nz\n" if "show" in cmd else "", "")
     raise AssertionError(f"unexpected command: {cmd[:4]}")
 
 import file as F, mission as M, run_cap, severity

@@ -1,7 +1,7 @@
 # #1259: a lane can never loop (resume, fix, review, test again) without a limit.
 # python3 tools/runner/test_loop_limit.py
 import json, os, tempfile, importlib
-os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_DIAGNOSIS"] = "off"   # #4343: pins today's diagnosis issue
 import re, sys, trust
 _login = trust.login
 trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")

@@ -121,6 +121,8 @@ assert json.loads(out)["comments"][0]["body"] == "VERDICT: PASS"
 # cache up to MAX_AGE old still says []. The merge step then read 'no open PR' for a PR that was open. Empty -> real gh; a non-empty answer is still cached.
 assert ans("gh", "pr", "list", "--repo", R, "--head", "lane/777", "--state", "open", "--json", "number,headRefName") is None, "empty --head list -> real gh"
 assert ans("gh", "pr", "list", "--repo", R, "--state", "merged", "--json", "number,mergedAt") is not None, "non-empty stays cached"
+# note of PR #2136: the empty-list bypass is for --head lookups only; an empty open-PR poll (watchdog.py) stays cached
+assert ans("gh", "pr", "list", "--repo", R, "--state", "open", "--label", "nolabelhere", "--json", "number") is not None, "empty list without --head stays cached"
 
 # #637: comments keep url + reactionGroups (a thumbs-up answers an owner question); > 100 comments -> real gh (it pages)
 for sel in (G._COMMENTS, G._Q.split("prs:")[1], G._GATED_C):    # #911: reactions only for the gated issues (G._GATED_C), the rest is slim
@@ -892,6 +894,7 @@ G.mark_dirty("7", now=_n + 2, kind="pr")
 assert G.pr_miss_reason(["gh", "pr", "list", "--state", "open", "--json", "number"], now=_n + 3) == "dirty", "a PR write drops the PR lists until the next refresh"
 assert G.pr_miss_reason(["gh", "pr", "view", "7", "--json", "number"], now=_n + 3) == "dirty"
 G.DIRTY.write_text("", encoding="utf-8")
+assert _why("gh", "pr", "list", "--head", "lane/9999", "--state", "open", "--json", "number") == "empty", "note of PR #2136: an empty --head list that goes to GitHub is named 'empty', not 'other'"
 assert G.pr_miss_reason(["gh", "pr", "list", "--state", "open", "--json", "number"], now=_n + 500) == "stale"
 assert _why("gh", "pr", "list", "--state", "open", "--json", "number") == "", "a read the cache answers has no miss reason"
 G.CALLS.write_text("", encoding="utf-8"); G.MISS_LOG.write_text("", encoding="utf-8")
@@ -1422,3 +1425,32 @@ try:
     assert G.refresh_costs(5, now=time.time()) == [8], "refresh_costs reads only the infra refresh rows"
 finally: G.GAME = _g0
 print("ok #3834 game part is its own query; failed game call keeps infra; prs_complete counts nulls")
+
+# #4267: the reset time of a real answer outlives the count (GQL_MAX_AGE): a rate-limit hit with no Retry-After still waits for the real reset
+B.STATE.unlink(missing_ok=True); G.LIMITED.unlink(missing_ok=True)
+_r2 = NOW + 3000
+B.observe_gql("app", 0, 5000, _r2, NOW)
+_late = NOW + B.GQL_MAX_AGE + 60
+assert B.pct("app", _late) is None, "the count is stale after GQL_MAX_AGE"
+assert int(B.reset_at("app", _late)) == int(_r2), "the reset time is still known"
+G.mark_limited("app", "API rate limit exceeded", now=_late)
+assert G._limits()["until"]["app"] == int(_r2 - _late) + 1 + _late, G._limits()
+print("ok #4267 reset_at own age limit")
+
+# ---------- #4359: a red rollup is never answered as ONE nameless collapsed entry ----------
+_n = time.time()
+def _red_cache(state):
+    G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs_complete": True, "open_prs": 2, "lanes": {}, "rate": {},
+             "prs": [{"number": n, "state": "OPEN", "headRefName": f"lane/{n}", "statusCheckRollup": [{"state": st, "conclusion": st}] if st else []}
+                     for n, st in ((41, state), (42, "SUCCESS"))]})
+    if G.DIRTY.exists(): G.DIRTY.unlink()
+for _red in ("FAILURE", "ERROR"):
+    _red_cache(_red)
+    assert G.answer(["gh", "pr", "view", "41", "--json", "statusCheckRollup"], now=_n + 1) is None, "red: a real read names the checks"
+    assert G.answer(["gh", "pr", "list", "--json", "number,statusCheckRollup"], now=_n + 1) is None, "a list with a red PR: real read"
+    assert G.answer(["gh", "pr", "view", "41", "--json", "state"], now=_n + 1) is not None, "no rollup asked: still cached"
+    assert G.answer(["gh", "pr", "list", "--json", "number"], now=_n + 1) is not None
+    assert G.answer(["gh", "pr", "view", "42", "--json", "statusCheckRollup"], now=_n + 1) is not None, "green stays cached (not red)"
+    assert G.pr_rollup(41, now=_n + 1) == _red, "the panel's cached rollup is untouched"
+_red_cache("PENDING"); assert G.answer(["gh", "pr", "view", "41", "--json", "statusCheckRollup"], now=_n + 1) is not None
+print("ok #4359 red rollup is read for real (named checks), green stays cached")

@@ -62,12 +62,13 @@ def analyze(issues, events, now):
         elif bl and all(state.get(b) == "CLOSED" for b in bl):
             fixes.append(_fix(n, "outdated-line", f"The 'Blocked by' line names {', '.join(f'#{b}' for b in bl)}, all closed: that line is outdated, nothing blocks this issue."))
         # incomplete
-        missing = []
+        missing = []   # #4231: a followup waits on purpose for budget, never incomplete
         if not ACCEPT_RE.search(body): missing.append("an '## Acceptance' list in the body")
         if not set(LANES) & L: missing.append("a lane label (core / pack / review)")
         if not any(l.startswith("model:") for l in L): missing.append("a model label")
         if not any(l.startswith("effort:") for l in L): missing.append("an effort label")
-        if missing:
+        if "ready-for-agent" in L and ACCEPT_RE.search(body): missing = []   # #1474: already ready with its Acceptance: lane / model / effort are the runner's to fill, never needs-triage
+        if missing and "followup" not in L:
             if L & {"needs-triage", "needs-info"}: left.append((n, "incomplete, already waiting for triage: " + ", ".join(missing)))
             else:
                 drop = ["ready-for-agent"] if "ready-for-agent" in L and not ACCEPT_RE.search(body) else []
@@ -160,7 +161,7 @@ def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print):
             if file_issue(title, body)[0] == 0: told[key] = now; filed += 1
         r = {"ok": True, "fixed": fixed, "filed": filed, "left": res["left"]}
         line = report_line(r)
-        st.update(day=_day(now), at=now, report=line, told=told); _save(runs, st)
+        st.update(day=_day(now), at=now, report=line, told=told, nothing=not fixed and not filed and not res['left']); _save(runs, st)   # #4314: nothing = a run that found nothing (find-work groom is skipped 24 h)
         tell(line); log(line)
         return r
     except Exception as e:

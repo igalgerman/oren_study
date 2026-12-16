@@ -4,7 +4,7 @@ the watchdog parks tasks over cap or with no state change in 6 h, the governor t
 Run: python3 tools/runner/test_run_cap.py"""
 import os, re, sys, json, time, tempfile
 from pathlib import Path
-RUNS = Path(tempfile.mkdtemp(prefix="runs-runcap-")); os.environ["RUNNER_RUNS"] = str(RUNS); os.environ["OREN_TEST"] = "1"
+RUNS = Path(tempfile.mkdtemp(prefix="runs-runcap-")); os.environ["RUNNER_RUNS"] = str(RUNS); os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_DIAGNOSIS"] = "off"   # #4343: these cases pin today's diagnosis issue; the comment mode is in test_creator_fixes.py
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import starts, run_cap, remote
 

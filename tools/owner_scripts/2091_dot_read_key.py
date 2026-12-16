@@ -85,7 +85,9 @@ def main(check=False, revoke=False, call=None, probe=None, dispatch=None, gen=No
     key = (gen or newkey)()
     st, d = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: {"type": "secret_text", "value": key}}}}})
     if st != 200: out("Could not set the secret (HTTP %s%s). Nothing changed." % (st, err_text(d))); return 1
-    pend.parent.mkdir(parents=True, exist_ok=True); pend.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "note": "secret set, key not yet shown; a plain rerun makes a new key"}), encoding="utf-8")
+    pend.parent.mkdir(parents=True, exist_ok=True)
+    note = {"at": time.strftime("%Y-%m-%d %H:%M"), "note": "secret set, key not yet shown; a plain rerun makes a new key"}
+    pend.write_text(json.dumps(note), encoding="utf-8")
     if not redeploy(dispatch or dispatch_deploy, lambda: live("GET", "/api/log/raw?n=1", {"Authorization": "Bearer " + key}) == 200, wait, tries, out):
         out("The secret is set but the redeploy did not finish. Undo: " + _py.cmd("tools/owner_scripts/2091_dot_read_key.py --revoke") + " (or deploy by hand, see the step above, then run --check). The key was NOT shown. Or just run this script again: it makes a new key and tries the redeploy again."); return 2
     bad = verify(live, key)

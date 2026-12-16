@@ -190,6 +190,7 @@ def flow(verdict, ci_rc=0, labels=("P0", "pack"), path="tools/runner/runner.py",
     r.gitid.set_email = lambda *a, **k: None
     (r.RUNS / "stats.jsonl").write_text(json.dumps({"ts": int(time.time()) - 23 * 60, "issue": n, "event": "start"}) + "\n")   # an earlier run of this issue
     (r.RUNS / "runner.log").write_text("")
+    (r.RUNS / "review_log.jsonl").unlink(missing_ok=True)   # #4356: a PASS row of an earlier run on the same head would skip the review
     try: out = r.process_locked({"number": n, "labels": list(labels), "createdAt": "", "body": ""}, "remote")
     finally:
         for k, v in saved.items(): setattr(r, k, v)
@@ -249,6 +250,7 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
     for k, v in fakes.items(): setattr(r, k, v)
     for k, v in rfakes.items(): setattr(r.remote, k, v)
     r.gitid.set_email = lambda *a, **k: None
+    (r.RUNS / "review_log.jsonl").unlink(missing_ok=True)   # #4356: no PASS row of an earlier flow on the same head
     if premark: r.run_cap.fix_pushed(n, "a" * 40, "a" * 40)          # #4032: an earlier fix round on this head pushed nothing
     try: out = r.process({"number": n, "labels": list(labels), "createdAt": "", "body": ""}, "remote")
     finally:

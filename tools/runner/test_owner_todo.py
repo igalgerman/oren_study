@@ -46,6 +46,15 @@ cf = lambda *n: {"pages/projects/pg": (0, {"result": {"deployment_configs": {"pr
 assert T.run_check("pages-secret:K", "o/a", ctx(cf=cf("K"))) is True and T.run_check("pages-secret:K", "o/a", ctx(cf=cf("J"))) is False
 assert T.run_check("pages-secret:K", "o/a", ctx()) is None
 assert T.run_check("repo-exists", "o/a", ctx({"repos/o/a": (0, {"id": 1})})) is True
+# #3977: `repo-exists:<name>` / `branch-rule:<name>` read the NEW repo (same owner), never the project's repo; unreadable = open
+assert T.run_check("repo-exists:new", "o/a", ctx({"repos/o/a": (0, {"id": 1})})) is False      # the old repo exists, the new one does not: open
+assert T.run_check("repo-exists:new", "o/a", ctx({"repos/o/new": (0, {"id": 1})})) is True
+assert T.run_check("repo-exists:new", "o/a", ctx({"repos/o/new": (1, {"message": "x"})})) is None   # cannot read: stays open
+assert T.run_check("branch-rule:new", "o/a", ctx(br(**good))) is False                          # rule only on the old repo: open
+assert T.run_check("branch-rule:new", "o/a", ctx({"repos/o/new/branches/main/protection": (0, good), "repos/o/new": (0, {"allow_auto_merge": True})})) is True
+_seed = {x["slug"]: x for x in json.loads(T.SEED.read_text(encoding="utf-8"))}
+assert _seed["infra-repo-create-3977"]["check"] == "repo-exists:sw-factory" and _seed["infra-repo-settings-3977"]["check"] == "branch-rule:sw-factory"
+assert "infra-repo-create" not in _seed   # the old key's done row (closed by the wrong-repo check) stays history; the new slug = a new open card
 assert T.run_check("nonsense:1", "o/a", ctx()) == "unknown"
 import base64   # #1607: main-has:<path>=<text> (an owner script's change reached main)
 mh = lambda t: {"repos/o/a/contents/CLAUDE.md?ref=main": (0, {"content": base64.b64encode(t.encode("utf-8")).decode() + "\n"})}
@@ -260,7 +269,20 @@ assert len(fk.rows) == 2 and sent == ["➕ מחכה לך (2)"], (fk.rows, sent) 
 fk.rows[T.make_key("game", "o/g", "new-one")]["status"] = "done"
 sent.clear(); T.tick(now=NOW + 7200, send=sent.append, ctx=ctx(), c=C)
 assert len(fk.rows) == 2 and fk.rows[T.make_key("game", "o/g", "new-one")]["status"] == "done" and sent == [], (fk.rows, sent)   # a done key is never re-added
-T.projects = _proj; T.SEED.write_text("[]", encoding="utf-8")
+T.projects = _proj
+# note of PR #2129: a seed failure (a seed entry whose project has no repo) sets the tick's failed flag, so the to-do alarm sees it
+T.SEED.write_text(json.dumps([{"project": "nosuchproject", "slug": "bad-one", "title_he": "x", "steps_he": ["a"], "check": "none:test"}]), encoding="utf-8")
+T._save({}); assert T.tick(now=NOW + 20000, send=sent.append, ctx=ctx(), c=C) is True, "a failed seed entry makes the tick report a failure"
+T.SEED.write_text("[]", encoding="utf-8"); T._save({}); assert T.tick(now=NOW + 30000, send=sent.append, ctx=ctx(), c=C) is not True, "no seed failure: no failure"
+
+# #3949: a failed tick says WHY (the HTTP status of the failed console call), so the watchdog alarm is never a bare 'started failing'
+T.SEED.write_text("[]", encoding="utf-8"); T._save({}); _h0 = CM.http
+CM.http = lambda m, u, k, b=None: (503, {})
+assert T.tick(now=NOW + 40000, send=sent.append, ctx=ctx(), c=C) is True
+assert "503" in T.fail_reason() and "todos" in T.fail_reason(), T.fail_reason()
+CM.http = lambda m, u, k, b=None: (0, {})
+T._save({}); assert T.tick(now=NOW + 50000, send=sent.append, ctx=ctx(), c=C) is True and "no network" in T.fail_reason(), T.fail_reason()
+CM.http = _h0; fk.rows.clear(); T._save({}); assert T.tick(now=NOW + 60000, send=sent.append, ctx=ctx(), c=C) is not True and T.fail_reason() == "", "a good tick has no reason"
 
 # ---- daily reminder: once per 24 h, count per project, no titles ----
 fk.rows.clear(); T._save({}); sent.clear()
@@ -342,6 +364,17 @@ assert fk.rows[k]["status"] == "done" and fk.rows[k]["done_by"] == "owner"
 T._save({})
 
 T.SEED = REAL_SEED
+# ---- #3977: the old create card (closed by the wrong-repo check) is history; the seed opens the new one by itself while the new repo is missing ----
+fk.rows.clear(); T._save({})
+_oldk = T.make_key("infra", "o/i", "infra-repo-create"); fk.rows[_oldk] = dict(key=_oldk, project="infra", repo="o/i", kind="step", title_he="old", status="done", done_by="check", check="repo-exists")
+_old_only = lambda p: (0, {"id": 1, "allow_auto_merge": True, "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}}) if "sw-factory" not in p and p in ("repos/o/i", "repos/o/i/branches/main/protection") else (1, None)
+_m = T.Ctx(gh=_old_only, cf=lambda p: (1, None), now=NOW, cfg={}); _pm = T.projects; T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
+T.seed(C, _m)
+_new = {k: r for k, r in fk.rows.items() if k.endswith("infra-repo-create-3977") or k.endswith("infra-repo-settings-3977") or "3977" in k}
+assert len(_new) == 2 and all(r["status"] == "open" for r in _new.values()), _new
+assert fk.rows[_oldk]["status"] == "done"
+T.projects = _pm
+fk.rows.clear(); T._save({})
 # ---- seed: idempotent; already-done items are seeded as done ----
 fk.rows.clear(); T._save({})
 cfg2 = {"projects": {"game": {"repos": ["o/g"]}, "data": {"repos": ["o/d"]}, "infra": {"repos": ["o/i"]}}}
@@ -369,6 +402,12 @@ cf_set = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_va
 cf_none = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_vars": {}}}}})
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "done" and not fk.rows    # already set: no ask
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_none, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "added" and len(fk.rows) == 1
+# note of PR #2129: the seed saves a skip_if 'already set' as done, so the next tick finds the key and runs no Cloudflare check
+fk.rows.clear(); _cfn = []
+def cf_count(p): _cfn.append(p); return cf_set(p)
+assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_count, now=NOW, cfg={}), record_done=True, skip_if=pk["skip_if"]) == "done" and [r["status"] for r in fk.rows.values()] == ["done"]
+_n = len(_cfn); assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_count, now=NOW, cfg={}), record_done=True, skip_if=pk["skip_if"]) == "exists" and len(_cfn) == _n
+fk.rows.clear(); assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_none, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "added"   # back to the open item the tick test below needs
 T.SEED = Path(tempfile.mkdtemp()) / "e.json"; T.SEED.write_text("[]")   # tick test: no seed items
 sent = []; T.tick(now=NOW, send=sent.append, ctx=T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), c=C)
 assert [r["status"] for r in fk.rows.values()] == ["open"] and not [m for m in sent if m.startswith("✓")], sent   # secret set later: the item stays open
