@@ -4227,6 +4227,19 @@ def space_args():
     return ["--label", f"herdr.space={_SPACE}"] if _SPACE else []
 
 def hc(*args, timeout=300):
+    """#4162: every `send` passes the spam gate (spam_gate.check, fail open); a dropped one is logged, not sent, and reports rc 0."""
+    import spam_gate
+    if args[:1] == ("send",) and len(args) > 2:
+        try: ok, why = spam_gate.check(str(args[1]), args[2], RUNS)
+        except Exception: ok, why = True, ""
+        if not ok: return 0, "dropped by the spam gate (#4162): " + why
+    res = hc_raw(*args, timeout=timeout)
+    if args[:1] == ("send",) and len(args) > 2 and res[0] == 0:
+        try: spam_gate.delivered(str(args[1]), args[2], RUNS)      # recorded only after a delivered send: a failed one is retried, never taken for a repeat
+        except Exception: pass
+    return res
+
+def hc_raw(*args, timeout=300):
     cap = ghcache.tick_cap()
     if cap and getattr(ghcache._TICK, "hc_down", False): return 124, "skipped: herdr timed out earlier in this watchdog tick"   # #2033: one hung hc call per tick, like gh
     if args[:1] == ("send",) and len(args) > 2:      # #4199: every factory line to a session carries the marker the handoff check skips
