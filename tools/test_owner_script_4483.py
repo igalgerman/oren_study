@@ -27,7 +27,7 @@ for k, v in (("user.email", "t@example.com"), ("user.name", "t"), ("core.autocrl
 (work / "CLAUDE.md").write_text(text, encoding="utf-8", newline="\n"); sh(work, "add", "CLAUDE.md"); sh(work, "commit", "-qm", "c"); sh(work, "push", "-q", "origin", "HEAD:main"); sh(work, "fetch", "-q", "origin")
 if m.RULE not in text:
     sent = []
-    fake = lambda root, branch, title, body: (sent.append(branch) or (True, True))
+    fake = lambda root, branch, title, body: (sent.append(branch) or True)
     assert m.main(root=work, check=True, send=fake, tmp=t / "a") == 0 and not sent and not (t / "a").exists()
     assert m.main(root=work, diff=True, send=fake, tmp=t / "b") == 0 and not sent and not (t / "b").exists()
     assert m.main(root=work, undo=True, send=fake, tmp=t / "c") == 0 and not sent                      # nothing to undo
@@ -35,7 +35,7 @@ if m.RULE not in text:
     assert (t / "d/CLAUDE.md.bak-4483").read_text(encoding="utf-8") == text
     got = subprocess.run(["git", "show", f"{m.BASE}:CLAUDE.md"], cwd=bare, capture_output=True, text=True, encoding="utf-8").stdout
     assert m.RULE in got and (work / "CLAUDE.md").read_text(encoding="utf-8") == text                   # pushed; the working copy untouched
-    assert m.main(root=work, send=lambda *a: (True, False), tmp=t / "e") == 2                           # auto-merge refused: says so
+    assert m.main(root=work, send=lambda *a: False, tmp=t / "e") == 2                                   # the PR could not be opened: says so
 
 assert subprocess.run([sys.executable, str(P), "--nope"], capture_output=True).returncode == 2
 reg = json.loads((ROOT / "tools/owner_scripts/registry.json").read_text(encoding="utf-8"))["scripts"]

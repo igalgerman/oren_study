@@ -538,7 +538,7 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-16T21:10:00Z",
-   "note": "writes the groomer rule (epic #4342) into CLAUDE.md by a PR with auto-merge; --check, --diff, --undo"
+   "note": "writes the groomer rule (epic #4342) into CLAUDE.md by a PR the owner merges; --check, --diff, --undo"
   }
  ]
 }

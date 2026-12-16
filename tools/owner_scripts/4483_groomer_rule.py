@@ -2,7 +2,7 @@
 """#4483 owner script (run by the owner, never by agents): writes the groomer rule of 15/16 Dec 2026 (epic #4342) into CLAUDE.md ON MAIN.
 To stay under the CLAUDE.md size cap (tools/runner/startup.py, 10500) a few side notes are dropped; no other rule changes. --diff shows every word.
 One run does everything: it never touches your working copy; it takes CLAUDE.md from origin/main, changes it in a temporary git worktree on branch
-owner/4483-claude-md, commits, pushes, opens the PR (tools/file.py pr) and turns auto-merge on: GitHub merges it by itself when the tests pass.
+owner/4483-claude-md, commits, pushes and opens the PR (tools/file.py pr). Merging is your own press: auto-merge does not stay on for instruction-file changes.
 Backup first: main's CLAUDE.md is copied OUTSIDE the repo (your temp folder; the path is printed).
 Changes NOTHING when: main already has the rule, an expected sentence is not there exactly once, or the result would be over the cap.
 Undo: run it again with --undo (same kind of PR, takes the rule out and puts the side notes back).
@@ -10,6 +10,8 @@ Undo: run it again with --undo (same kind of PR, takes the rule out and puts the
 Run: python3 tools/owner_scripts/4483_groomer_rule.py [--check|--diff|--undo]   (any other flag stops with exit 2)"""
 import argparse, difflib, subprocess, sys, tempfile
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import projects   # the repo name comes from projects.toml
+REPO_NAME = projects.repo_for("infra")
 
 BASE = "owner/4483-claude-md"
 CAP = 10500
@@ -20,10 +22,10 @@ RULE = ("- Groomer (inbox, #4342; each part only once built and on): closes, mer
 TRIMS = (   # (old, new): side notes only; each old exactly once on main, each new exactly once after (so --undo can find it)
     ("; the nightly report has a `CONFLICTS:` line with the top causes of conflict-resolve runs.", "."),
     ("\n- Adding a project = one `[project.<name>]` block in `projects.toml`; the dashboard lists it with no code change.", ""),
-    ("Use the helper `oren2/tests/walk.js` (example: `tests/walk.test.js`). Not just the screens you looked at.", "Use the helper `oren2/tests/walk.js`."),
+    ("Use the helper `oren2/tests/walk.js` (example: `tests/walk.test.js`). Not just the screens you looked at.", "Use the helper `oren2/tests/walk.js`."),   # game-tree-ok: quoted CLAUDE.md wording, no path is read
     ("at the repo root (created lazily).", "at the repo root."),
-    ("`oren2/tests/run.sh` (all suites, in parallel) runs", "`oren2/tests/run.sh` runs"),
-    ("currently igalgerman/oren_study (the old repo igalgerman/a is history only).", "currently igalgerman/oren_study."),
+    ("`oren2/tests/run.sh` (all suites, in parallel) runs", "`oren2/tests/run.sh` runs"),   # game-tree-ok: quoted CLAUDE.md wording, no path is read
+    (f"currently {REPO_NAME} (the old repo {REPO_NAME.split('/')[0]}/a is history only).", f"currently {REPO_NAME}."),
 )
 # where an empty "new" leaves nothing to find, --undo puts the text back after this line
 AFTER = {TRIMS[1][0]: "- File every issue, PR and owner question through"}
@@ -70,10 +72,9 @@ def free_branch(root, base):
         if git(root, "rev-parse", "--verify", "-q", "refs/heads/" + b)[0] != 0 and git(root, "ls-remote", "--exit-code", "--heads", "origin", b)[0] != 0: return b
     return base
 
-def open_and_merge(root, branch, title, body):
-    """-> (opened, auto_merge_on). The PR through tools/file.py, then GitHub auto-merge: it waits for the required tests, nothing is bypassed."""
-    if subprocess.run([sys.executable, "tools/file.py", "pr", "--path", "CLAUDE.md", "--head", branch, "--title", title, "--body", body], cwd=root).returncode: return False, False
-    return True, subprocess.run(["gh", "pr", "merge", branch, "--squash", "--auto"], cwd=root).returncode == 0
+def open_pr(root, branch, title, body):
+    """-> True when the PR was opened (tools/file.py). Merging stays the owner's: the repo keeps auto-merge off for instruction-file changes."""
+    return subprocess.run([sys.executable, "tools/file.py", "pr", "--path", "CLAUDE.md", "--head", branch, "--title", title, "--body", body], cwd=root).returncode == 0
 
 def main(root=None, check=False, diff=False, undo=False, send=None, tmp=None):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
@@ -89,7 +90,7 @@ def main(root=None, check=False, diff=False, undo=False, send=None, tmp=None):
     if diff: sys.stdout.write(unified(text, new)); return 0
     if check:
         print(f"CHECK: would back up main's CLAUDE.md outside the repo, {'take out' if undo else 'add'} the groomer rule ({len(text)} -> {len(new)} characters, cap {CAP}) on a new branch, "
-              "commit, push, open the PR and turn auto-merge on. Nothing changed."); return 0
+              "commit, push and open the PR (you press Merge). Nothing changed."); return 0
     branch = free_branch(root, BASE + ("-undo" if undo else ""))
     tmp = Path(tmp or tempfile.mkdtemp(prefix="owner-4483-")); tmp.mkdir(parents=True, exist_ok=True)
     backup = tmp / "CLAUDE.md.bak-4483"; backup.write_text(text, encoding="utf-8", newline="\n"); print(f"Backup of main's CLAUDE.md: {backup}")
@@ -103,10 +104,9 @@ def main(root=None, check=False, diff=False, undo=False, send=None, tmp=None):
             if rc:
                 print(f"git {step[0]} failed: {out.strip()[:200]}\nUndo: git branch -D {branch}"); return 2
     finally: git(root, "worktree", "remove", "--force", str(wt))
-    opened, auto = (send or open_and_merge)(root, branch, title, BODY)
+    opened = (send or open_pr)(root, branch, title, BODY)
     if not opened: print(f"The branch {branch} is pushed, but opening the PR failed. Open it on GitHub, or undo: git push origin --delete {branch}"); return 2
-    if not auto: print(f"PR opened from {branch}, but auto-merge could not be turned on: press Merge on it in GitHub. To drop it: close the PR."); return 2
-    print(f"Done. PR opened from {branch}; GitHub merges it by itself when the tests pass. Nothing else to press.")
+    print(f"Done. PR opened from {branch}. Press Merge on it in GitHub (or say yes on its card) when the tests pass.")
     print(f"Undo (after the merge): run this file again with --undo. Before the merge: close the PR.")
     return 0
 
