@@ -61,10 +61,10 @@ def drop_ready(title, labels):
 
 def _norm(t):
     import re
-    return re.sub(r"[^a-z0-9\u0590-\u05ff]+", " ", re.sub(r"#?\d+", "", str(t).lower())).strip()
+    return re.sub(r"[^a-z0-9\u0590-\u05ff]+", " ", str(t).lower()).strip()
 
 def near_same(title, items, now=None):
-    """Pure (#4354): issues (dicts with title, created_at ISO) created in the last NEAR_S s whose title equals ours once case, digits and punctuation are ignored."""
+    """Pure (#4354): issues (dicts with title, created_at ISO) created in the last NEAR_S s whose title equals ours once case, punctuation and spaces are ignored (digits are kept, so run #12 and run #13 differ)."""
     import datetime
     now = now if now is not None else datetime.datetime.now(datetime.timezone.utc).timestamp()
     out = []

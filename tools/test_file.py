@@ -185,7 +185,10 @@ assert F.drop_ready("Add a thing", ["P1", "ready-for-agent"]) == ["P1", "ready-f
 _now = _dt.datetime(2026, 12, 16, 9, 0, tzinfo=_dt.timezone.utc).timestamp()
 def _at(mins): return (_dt.datetime(2026, 12, 16, 9, 0, tzinfo=_dt.timezone.utc) - _dt.timedelta(minutes=mins)).isoformat().replace("+00:00", "Z")
 _it = [{"number": 1, "title": "Repeated runner failure: blocked on #12", "created_at": _at(5)}]
-assert F.near_same("repeated runner failure: blocked on #13!", _it, _now), "near-same title within 10 min is refused"
+assert not F.near_same("repeated runner failure: blocked on #13!", _it, _now), "titles that differ only in a number are not near-same"
+assert F.near_same("Repeated runner failure: blocked on #12!", _it, _now), "case and punctuation only: near-same within 10 min is refused"
+for _a, _b in (("run #12", "run #13"), ("Token cut 1", "Token cut 2")):
+    assert not F.near_same(_b, [{"number": 2, "title": _a, "created_at": _at(1)}], _now), f"{_a} vs {_b} is not refused"
 assert not F.near_same("repeated runner failure: blocked on #13", [{**_it[0], "created_at": _at(11)}], _now), "older than 10 min is allowed"
 assert not F.near_same("a different title", _it, _now)
 print("ok: #4354 filer")
