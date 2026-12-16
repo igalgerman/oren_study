@@ -549,13 +549,13 @@ def _is_question_issue(n):
     s = _state()
     return n == s.get("issue") or n in (s.get("archives") or [])
 
-def comments(n, gh=None, why=None):
+def comments(n, gh=None):
     """All comments of issue n, oldest first, with author login, url and the reacting users (`gh issue view --json comments` has no
     reaction logins, so every owner thumbs-up was invisible). GraphQL, first:100 + after-cursor loop. None when unreadable.
     A test fake gh is called as gh('api', 'graphql', ...); the real one runs plain `gh api`.
     #911: reaction users are fetched only for the pinned questions issue (gate() and the archive read reactions of question comments only;
     an archived question carries its reaction as a marker): a read of any other issue costs ~1 point instead of ~9 per page.
-    #2095: `why` (a list) gets the reason of a failed read (e.g. the budget guard's 'retry in N s'); the pinned questions issue and its
+    #2095: the reason of a failed read (e.g. the budget guard's 'retry in N s') is left in LAST_WHY (#4267: the one way, no `why` list); the pinned questions issue and its
     archives are exempt from slow mode (the merge-path rule: only the critical rule stops them)."""
     global LAST_WHY
     LAST_WHY = ""
@@ -563,7 +563,6 @@ def comments(n, gh=None, why=None):
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
         LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
-        if why is not None: why.append(LAST_WHY)
         return None
     call = gh or GH
     if _is_real_gh(call): call = _api               # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
@@ -575,7 +574,6 @@ def comments(n, gh=None, why=None):
             rc, txt = _read_retry(call, args)                  # #2093: retried
         if rc:
             LAST_WHY = (txt or "").strip()[:200]
-            if why is not None and LAST_WHY: why.append(LAST_WHY)
             return None
         try:
             data = json.loads(txt)["data"]

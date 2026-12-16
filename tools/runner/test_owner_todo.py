@@ -46,6 +46,15 @@ cf = lambda *n: {"pages/projects/pg": (0, {"result": {"deployment_configs": {"pr
 assert T.run_check("pages-secret:K", "o/a", ctx(cf=cf("K"))) is True and T.run_check("pages-secret:K", "o/a", ctx(cf=cf("J"))) is False
 assert T.run_check("pages-secret:K", "o/a", ctx()) is None
 assert T.run_check("repo-exists", "o/a", ctx({"repos/o/a": (0, {"id": 1})})) is True
+# #3977: `repo-exists:<name>` / `branch-rule:<name>` read the NEW repo (same owner), never the project's repo; unreadable = open
+assert T.run_check("repo-exists:new", "o/a", ctx({"repos/o/a": (0, {"id": 1})})) is False      # the old repo exists, the new one does not: open
+assert T.run_check("repo-exists:new", "o/a", ctx({"repos/o/new": (0, {"id": 1})})) is True
+assert T.run_check("repo-exists:new", "o/a", ctx({"repos/o/new": (1, {"message": "x"})})) is None   # cannot read: stays open
+assert T.run_check("branch-rule:new", "o/a", ctx(br(**good))) is False                          # rule only on the old repo: open
+assert T.run_check("branch-rule:new", "o/a", ctx({"repos/o/new/branches/main/protection": (0, good), "repos/o/new": (0, {"allow_auto_merge": True})})) is True
+_seed = {x["slug"]: x for x in json.loads(T.SEED.read_text(encoding="utf-8"))}
+assert _seed["infra-repo-create-3977"]["check"] == "repo-exists:sw-factory" and _seed["infra-repo-settings-3977"]["check"] == "branch-rule:sw-factory"
+assert "infra-repo-create" not in _seed   # the old key's done row (closed by the wrong-repo check) stays history; the new slug = a new open card
 assert T.run_check("nonsense:1", "o/a", ctx()) == "unknown"
 import base64   # #1607: main-has:<path>=<text> (an owner script's change reached main)
 mh = lambda t: {"repos/o/a/contents/CLAUDE.md?ref=main": (0, {"content": base64.b64encode(t.encode("utf-8")).decode() + "\n"})}
@@ -319,7 +328,8 @@ finally:
     os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
 
 # ---- a to-do the owner did goes away by itself: the new checks, the seed reaching an open card, the chat's "done" ----
-assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": True})})) is True
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": True}), "repos/o/old/actions/permissions": (0, {"enabled": False})})) is True
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": True}), "repos/o/old/actions/permissions": (0, {"enabled": True})})) is False, "Actions still on"
 assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": False})})) is False
 assert T.run_check("repo-frozen:old", "o/i", ctx()) is None
 og = Path(tempfile.mkdtemp(prefix="og-")); subprocess.run(["git", "init", "-q"], cwd=og, check=True)
@@ -341,6 +351,17 @@ assert fk.rows[k]["status"] == "done" and fk.rows[k]["done_by"] == "owner"
 T._save({})
 
 T.SEED = REAL_SEED
+# ---- #3977: the old create card (closed by the wrong-repo check) is history; the seed opens the new one by itself while the new repo is missing ----
+fk.rows.clear(); T._save({})
+_oldk = T.make_key("infra", "o/i", "infra-repo-create"); fk.rows[_oldk] = dict(key=_oldk, project="infra", repo="o/i", kind="step", title_he="old", status="done", done_by="check", check="repo-exists")
+_old_only = lambda p: (0, {"id": 1, "allow_auto_merge": True, "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}}) if "sw-factory" not in p and p in ("repos/o/i", "repos/o/i/branches/main/protection") else (1, None)
+_m = T.Ctx(gh=_old_only, cf=lambda p: (1, None), now=NOW, cfg={}); _pm = T.projects; T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
+T.seed(C, _m)
+_new = {k: r for k, r in fk.rows.items() if k.endswith("infra-repo-create-3977") or k.endswith("infra-repo-settings-3977") or "3977" in k}
+assert len(_new) == 2 and all(r["status"] == "open" for r in _new.values()), _new
+assert fk.rows[_oldk]["status"] == "done"
+T.projects = _pm
+fk.rows.clear(); T._save({})
 # ---- seed: idempotent; already-done items are seeded as done ----
 fk.rows.clear(); T._save({})
 cfg2 = {"projects": {"game": {"repos": ["o/g"]}, "data": {"repos": ["o/d"]}, "infra": {"repos": ["o/i"]}}}

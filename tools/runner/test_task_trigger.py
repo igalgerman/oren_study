@@ -1,0 +1,73 @@
+"""#4352 task trigger: groups of watched issues and 'Due-task: executor' send ONE TASK each. Run: python3 tools/runner/test_task_trigger.py
+Fake gh, fake send, fake alarm: group close, all close, due passed, sent only once, missed = named alarm."""
+import os, tempfile; os.environ["RUNNER_RUNS"] = RUNS = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import json, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import task_trigger as T
+
+local = lambda s: time.mktime(time.strptime(s, "%Y-%m-%d %H:%M"))
+now = local("2026-12-16 10:00")
+CFG = {"final_report": "reports/owner-done-1216.md", "groups": {"a": [1, 2], "b": [3]}}
+issues = {1: "OPEN", 2: "OPEN", 3: "OPEN"}
+extra = []          # more issues (body) for Due-task
+def mk_gh():
+    def gh(*a):
+        if a[:2] == ("issue", "list"):
+            return 0, json.dumps([{"number": n, "state": s, "title": f"t{n}", "body": ""} for n, s in issues.items()] + extra)
+        return 1, "bad"
+    return gh
+sent, alarms, fail = [], [], [False]
+def send(to, text):
+    if fail[0]: return 1
+    sent.append((to, text)); return 0
+alarm = lambda rule, subject, text: alarms.append((rule, subject))
+def run(t, st):
+    return T.tick(gh=mk_gh(), send=send, alarm=alarm, now=t, cfg=CFG, st=st)
+
+st = {}
+assert run(now, st) == [] and sent == []                       # nothing closed
+issues[1] = "CLOSED"; assert run(now, st) == [] and sent == []  # group a not done yet
+issues[2] = "CLOSED"
+assert run(now, st) == ["group:a"], sent                       # last issue of a closes -> ONE task
+assert len(sent) == 1 and sent[0][0] == "executor" and "a" in sent[0][1] and "partial" in sent[0][1].lower()
+assert run(now + 60, st) == [] and len(sent) == 1               # only once
+st2 = json.loads(json.dumps(st))                                # restart: state survives
+assert run(now + 120, st2) == [] and len(sent) == 1
+issues[3] = "CLOSED"
+assert sorted(run(now + 180, st)) == ["final", "group:b"], sent  # all closed -> partial for b + ONE final
+fin = [s for _, s in sent if "owner-done-1216" in s]
+assert len(fin) == 1 and "Dot" in fin[0], sent
+assert run(now + 240, st) == [] and len(sent) == 3
+# state file on disk survives a restart (default state path)
+T.tick(gh=mk_gh(), send=send, alarm=alarm, now=now + 300, cfg=CFG)   # loads+saves .runs/task_trigger.json
+n = len(sent); T.tick(gh=mk_gh(), send=send, alarm=alarm, now=now + 400, cfg=CFG); assert len(sent) == n, "disk state: once only"
+
+# --- Due-task: executor ---
+issues.update({1: "OPEN", 2: "OPEN", 3: "OPEN"})
+sent.clear(); st = {}
+extra[:] = [{"number": 9, "state": "OPEN", "title": "re-measure", "body": "x\nDue: 2026-12-20 09:00\nDue-task: executor\n"},
+            {"number": 10, "state": "OPEN", "title": "plain", "body": "Due: 2026-12-18 09:00\n"},                 # no Due-task -> nothing
+            {"number": 11, "state": "OPEN", "title": "future", "body": "Due: 2026-12-30 09:00\nDue-task: executor"}]
+assert run(local("2026-12-19 10:00"), st) == [] and sent == []                   # time not passed
+assert run(local("2026-12-20 09:05"), st) == ["due:9:2026-12-20 09:00"] and len(sent) == 1 and "#9" in sent[0][1]
+assert run(local("2026-12-20 10:00"), st) == [] and len(sent) == 1               # once
+# PC was off: the next pass sends it
+sent.clear(); st = {}
+assert run(local("2026-12-21 08:00"), st) == ["due:9:2026-12-20 09:00"] and len(sent) == 1
+
+# --- missed = named alarm: a send that fails for more than 2 h raises ONE alarm ---
+sent.clear(); alarms.clear(); st = {}; fail[0] = True
+t0 = local("2026-12-20 09:05")
+run(t0, st); assert alarms == [], alarms                         # first failure: retry next pass
+run(t0 + 3600, st); assert alarms == []
+run(t0 + 2 * 3600 + 1, st); assert alarms == [("TASK-TRIGGER-MISSED", "due:9:2026-12-20 09:00")], alarms
+run(t0 + 3 * 3600, st); assert len(alarms) == 1, "one alarm per event"
+fail[0] = False
+assert run(t0 + 4 * 3600, st) == ["due:9:2026-12-20 09:00"] and len(sent) == 1   # retried and delivered
+
+# --- the alarm has a Hebrew name ---
+import alarm_names as AN
+assert AN.name_he("TASK-TRIGGER-MISSED") != AN.GENERIC
+# --- the shipped list file parses and names the owner's groups ---
+cfg = T.load_cfg(); assert cfg["groups"]["re-measure"] == [4358] and len(cfg["groups"]) == 5
+print("task_trigger tests OK")

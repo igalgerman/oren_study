@@ -146,7 +146,7 @@ function stripOf(b, now) {
   // #3591: the host stops a render after ~100 ms and the strip was a third of all the drawing (96 cells, each with a hover): neighbouring quarters of the same state are ONE run (one block, one hover: 'from–to: what')
   const points = [], runs = []
   for (const p of H) {
-    const none = p.unknown === 1 || !isN(p.running)
+    const none = !isN(p.running)   // #3738: no data = no worker count (the console timeline's rule); a quarter with a count that was not known keeps the others it has (before, ONE unknown count turned the whole quarter grey: all 96 empty)
     const kind = none ? 'none' : p.running > 0 ? 'busy' : isN(p.can_start) && p.can_start > 0 && isN(p.allowed) && p.allowed > 0 ? 'zero' : 'idle'
     const what = { none: 'אין נתונים', busy: plh(p.running, 'עובד אחד', 'עובדים'), zero: `אף עובד, ו-${p.can_start} משימות מוכנות`, idle: 'אין עובדים ואין מה להתחיל' }[kind]
     points.push({ kind })

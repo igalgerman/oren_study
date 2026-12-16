@@ -130,6 +130,7 @@ def run_check(check, repo, ctx):
         if name == "app-all":
             rc, d = ctx.gh("installation/repositories?per_page=1")
             return None if rc or not isinstance(d, dict) or "repository_selection" not in d else d["repository_selection"] == "all"
+        if name in ("branch-rule", "repo-exists") and arg: repo = repo.split("/")[0] + "/" + arg   # #3977: `name:<repo name>` = the NEW repo of the move (same owner; the console check pattern has no '/'), not the project's repo
         if name == "branch-rule":
             rc, d = ctx.gh(f"repos/{repo}/branches/main/protection")
             if rc or not isinstance(d, dict): return False if d is None and rc else None
@@ -174,9 +175,12 @@ def run_check(check, repo, ctx):
             import subprocess
             p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
             return None if p.returncode else re.split(r"[/:]", p.stdout.strip().rstrip("/").removesuffix(".git"))[-1] == arg
-        if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private; unreadable = stays open
-            rc, d = ctx.gh(f"repos/{repo.split('/')[0]}/{arg}")
-            return None if rc or not isinstance(d, dict) or "archived" not in d else bool(d["archived"] and d.get("private"))
+        if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private AND Actions off (#4258); unreadable = stays open
+            rp = f"repos/{repo.split('/')[0]}/{arg}"
+            rc, d = ctx.gh(rp); rc2, a = ctx.gh(rp + "/actions/permissions")
+            if rc or not isinstance(d, dict) or "archived" not in d: return None
+            if not (d["archived"] and d.get("private")): return False
+            return None if rc2 or not isinstance(a, dict) or "enabled" not in a else a["enabled"] is False
         if name == "slack-prefix":  # #1900: every allow-listed topic has its factory- channel (the owner's rename ran); no token / Slack unreadable = stays open
             import slack_bridge as SB, slack_io as SIO
             conf = SB.load_conf()

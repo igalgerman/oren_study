@@ -10,7 +10,7 @@
 [report.nightly_retro]
 period_h = 24
 grace_h = 3
-produced = { issue_title = "Daily retro " }
+produced = { issue_title = "Daily retro", touched = true }      # #4313: the standing issue; its updated_at moves with each day's comment
 consumer = "orchestrator"
 consumed = "file_marker"
 

@@ -251,11 +251,18 @@ def append(source, event, severity="info", worker=None, task=None, correlation_i
     finally: fh.close()
     return ev
 
+def append_ms(e):
+    """#3736 the append clock of an event in ms (the hex prefix of its id), 0 when the id has none."""
+    try: return int(str(e.get("id", "")).split("-")[0], 16)
+    except ValueError: return 0
+
 def read(since=None, until=None, source=None, severity=None, min_severity=None, worker=None, task=None, event=None,
-         correlation_id=None, limit=None, runs=None):
+         correlation_id=None, limit=None, runs=None, appended_after=None):
     """THE reader. Filters combine with AND. since/until: epoch seconds (ts >= since, ts < until). Reads the live file and every rotated file (a rotated file
-    that ended before `since` is skipped). -> events, oldest first by event time; limit keeps the newest."""
+    that ended before `since` is skipped). -> events, oldest first by event time; limit keeps the newest.
+    #3736 appended_after (ms, inclusive): only events APPENDED at or after that clock (an event dated weeks back but written now counts); only the files rotated since then are opened. Use it instead of `since`."""
     path = store_path(runs)
+    if appended_after is not None: since = appended_after / 1000 - 1
     files = [(t, f) for t, f in _segments(path) if since is None or t >= since] + [(None, path)]
     floor = SEVERITIES.index(min_severity) if min_severity in SEVERITIES else 0
     want_task = None if task is None else str(task)
@@ -267,7 +274,9 @@ def read(since=None, until=None, source=None, severity=None, min_severity=None, 
             try: e = json.loads(ln)
             except ValueError: continue
             if not isinstance(e, dict) or not isinstance(e.get("ts"), (int, float)): continue
-            if since is not None and e["ts"] < since: continue
+            if appended_after is not None: 
+                if append_ms(e) < appended_after: continue
+            elif since is not None and e["ts"] < since: continue
             if until is not None and e["ts"] >= until: continue
             if source is not None and e.get("source") != source: continue
             if severity is not None and e.get("severity") != severity: continue

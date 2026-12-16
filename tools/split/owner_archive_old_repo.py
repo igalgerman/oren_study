@@ -84,13 +84,14 @@ def backup(old, step, now):
     return p
 
 def verify(old, out):
-    """The T1 done check for the old repo: private + archived + no workflow can run (Actions off, nothing queued or running)."""
-    repo, actions, runs = state(old)
-    if repo is None: out(f"NOT OK: cannot read {old}"); return 1
-    bad = [w for w, ok in (("private", repo.get("private") is True), ("archived", repo.get("archived") is True), ("Actions off", actions is False),
-                           ("no workflow runs", runs == 0)) if not ok]
-    if bad: out("NOT OK: " + ", ".join(bad)); return 1
-    out(f"{old}: private, archived, Actions off, no runs\nOK"); return 0
+    """The T1 done check for the old repo: private + archived + Actions off (game_settings.check_archive, one place) and nothing queued or running."""
+    import game_settings as GS
+    keep, GS.RUN = GS.RUN, READ
+    try: rc = GS.check_archive(old, out)
+    finally: GS.RUN = keep
+    runs = state(old)[2]
+    if runs != 0: out("MISSING    no workflow runs (queued or running, or unreadable)"); rc = 1
+    out("NOT OK" if rc else "OK"); return rc
 
 def main(argv=None, out=print):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], allow_abbrev=False)

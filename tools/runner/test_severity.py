@@ -108,12 +108,12 @@ more = lows + F("FINDING: 4 @c.py:1 low D")
 pa = S.plan_followup(9, more, 0, existing_body=body_)
 check(pa["action"] == "append" and len(pa["issue_lines"]) == 1, "a new finding is appended to the PR's one issue (never a second issue)")
 check(S.plan_followup(9, lows + lows, 0)["issue_lines"].__len__() == 3, "duplicates inside one review are filed once")
-check(S.followup_title(9) == S.followup_title(9) and "PR #9" in S.followup_title(9), "one title per PR (the dedupe key)")
-check(S.is_followup_pr(S.followup_title(4)) and S.is_followup_pr("x", ["followup"]) and not S.is_followup_pr("Fix the map", ["core"]), "a follow-up is recognised by title or label")
+check(S.followup_title("runner") == S.followup_title("runner") and "runner" in S.followup_title("runner") and S.followup_title("game") != S.followup_title("runner"), "one title per area (the dedupe key)")
+check(S.is_followup_pr(S.followup_title("game")) and S.is_followup_pr("Follow-up from PR #4: x") and S.is_followup_pr("x", ["followup"]) and not S.is_followup_pr("Fix the map", ["core"]), "a follow-up is recognised by title or label")
 pf = S.plan_followup(9, lows, 0, from_followup=True)
 check(pf["action"] == "none" and pf["issue_lines"] == [] and len(pf["pr_log"]) == 3, "a follow-up never spawns another: its findings are only logged on its PR")
 po = S.plan_followup(9, lows, open_count=20)
-check(po["action"] == "create" and len(po["issue_lines"]) == 1 and "medium A" in po["issue_lines"][0] and len(po["pr_log"]) == 2, "over 20 open: levels 4-5 only logged on the PR, level 3 still filed")
+check(po["action"] == "none" and po["issue_lines"] == [] and len(po["pr_log"]) == 3, "20 open: no level is filed, all stay in the PR log (#4312)")
 check(S.plan_followup(9, F("FINDING: 4 a\nFINDING: 5 b"), open_count=25)["action"] == "none", "over 20 open and only 4-5: nothing filed")
 check(S.plan_followup(9, lows, open_count=19)["issue_lines"].__len__() == 3, "below the limit: 4-5 are filed")
 cfg = (Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")
@@ -199,7 +199,7 @@ r = R.severity_round(109, 5, 2, "FINDING: 2 @old.py:5 old thing\nVERDICT: FIX ol
 check(r["kind"] == "pass" and posted == [([3], False)], f"round 2: a new blocker on old code goes to the follow-up, got {r['verdict']!r} {posted}")
 # a follow-up PR never spawns another one
 posted.clear()
-R.severity_round(110, 6, 1, "FINDING: 4 a thing\nVERDICT: FIX x", "VERDICT: FIX x", poster=poster, title=S.followup_title(5), state_runs=RD)
+R.severity_round(110, 6, 1, "FINDING: 4 a thing\nVERDICT: FIX x", "VERDICT: FIX x", poster=poster, title=S.followup_title("game"), state_runs=RD)
 check(posted == [([4], True)], "the poster is told this is a follow-up PR")
 # old comments pass through
 old_c = "VERDICT: FIX a point that is long enough"
@@ -213,21 +213,20 @@ def fake_gh(*a, **k):
     return 0, "https://github.com/x/y/issues/9"
 import json
 R.gh = fake_gh
-lows3 = S.parse_findings("FINDING: 3 @a.py:2 medium A\nFINDING: 4 @a.py:3 low B")
+lows3 = S.parse_findings("FINDING: 3 @tools/runner/severity.py:2 medium A\nFINDING: 4 @tools/runner/severity.py:3 low B")
 R.post_followup(7, 5, lows3)
 creates = [c for c in calls if c[:2] == ("issue", "create")]
-check(len(creates) == 1 and S.followup_title(5) in creates[0] and "followup,P3" in creates[0] and "fp:" in creates[0][-1], f"one follow-up issue created: {creates}")
-calls.clear(); openrows[:] = [{"number": 9, "title": S.followup_title(5), "body": creates[0][-1]}]
+check(len(creates) == 1 and S.followup_title("runner") in creates[0] and "followup,P3" in creates[0] and "fp:" in creates[0][-1], f"one follow-up issue created: {creates}")
+calls.clear(); openrows[:] = [{"number": 9, "title": S.followup_title("runner"), "body": creates[0][-1]}]
 R.post_followup(7, 5, lows3)
 check(not [c for c in calls if c[:2] in (("issue", "create"), ("issue", "edit"))], "the same findings again: nothing new")
-calls.clear(); R.post_followup(7, 5, lows3 + S.parse_findings("FINDING: 5 @b.py:1 cosmetic C"))
+calls.clear(); R.post_followup(7, 5, lows3 + S.parse_findings("FINDING: 5 @tools/runner/runner.py:1 cosmetic C"))
 check([c[:3] for c in calls if c[:2] == ("issue", "edit")] == [("issue", "edit", "9")] and not [c for c in calls if c[:2] == ("issue", "create")], "a new finding is appended to the same issue")
-calls.clear(); R.post_followup(7, 8, S.parse_findings("FINDING: 4 @z.py:3 other low"), from_followup=True)
+calls.clear(); R.post_followup(7, 8, S.parse_findings("FINDING: 4 @tools/runner/nightly.py:3 other low"), from_followup=True)
 check(not [c for c in calls if c[:2] in (("issue", "create"), ("issue", "edit"))] and [c for c in calls if c[:2] == ("pr", "comment")], "from a follow-up PR: only a PR comment")
 calls.clear(); openrows[:] = [{"number": 100 + i, "title": f"t{i}", "body": ""} for i in range(20)]
-R.post_followup(7, 6, S.parse_findings("FINDING: 4 @a.py:3 low B\nFINDING: 3 @a.py:2 medium A"))
-cr = [c for c in calls if c[:2] == ("issue", "create")]
-check(len(cr) == 1 and "medium A" in cr[0][-1] and "low B" not in cr[0][-1] and [c for c in calls if c[:2] == ("pr", "comment")], "20 open: level 4 only logged on the PR, level 3 filed")
+R.post_followup(7, 6, S.parse_findings("FINDING: 4 @tools/runner/severity.py:3 low B\nFINDING: 3 @tools/runner/severity.py:2 medium A"))
+check(not [c for c in calls if c[:2] in (("issue", "create"), ("issue", "edit"))] and [c for c in calls if c[:2] == ("pr", "comment")], "20 open: nothing filed at any level, all logged on the PR (#4312)")
 
 # ---------- review round 1 fixes: cloud side runs post ONE comment, a tie-breaker PARK applies the run-cap park, the state lands in .runs/
 post_cmd = "gh pr comment 5 --repo o/r --body-file <file>"

@@ -14,11 +14,10 @@ def fake_gh(*a, **k): calls.append(a); return 1, "API rate limit exceeded for gr
 ghcache.reset_wait = lambda now=None: 60
 ghcache._TICK.cap = 60
 try:
-    why = []
-    assert OQ.comments(5, fake_gh, why) is None
+    assert OQ.comments(5, fake_gh) is None
     assert not calls, f"a limited tick read must not call gh: {calls}"
     assert not slept
-    assert why and "limited" in why[0], why
+    assert "limited" in OQ.LAST_WHY, OQ.LAST_WHY
 finally: ghcache._TICK.cap = None
 
 # not limited -> the read goes out (and in a tick a refused answer is not retried with sleeps)

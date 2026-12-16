@@ -539,6 +539,39 @@ def _try(fn, log, what):
     try: return fn()
     except Exception as e: log(f"{what} failed ({e!r})"); return None
 
+DEFER_MAX, DEFER_BACKOFF_S = 3, 3600      # #4199: 3 deferrals in a row -> ONE alarm, no HANDOFF NOW for an hour
+
+def _defer_path(d):
+    sf = d.get("state_file"); return Path(sf).with_name("refresh_defer.json") if sf else None
+
+def _defer_all(d):
+    p = _defer_path(d)
+    try: return json.loads(p.read_text(encoding="utf-8")) if p and p.exists() else {}
+    except (OSError, ValueError): return {}
+
+def _defer_get(d, role): return _defer_all(d).get(role) or {}
+
+def _defer_put(d, role, v):
+    p = _defer_path(d)
+    if not p: return
+    a = _defer_all(d)
+    if v: a[role] = v
+    else: a.pop(role, None)
+    try: p.write_text(json.dumps(a), encoding="utf-8")
+    except OSError: pass
+
+def _defer_clear(d, role):
+    if _defer_get(d, role): _defer_put(d, role, None)
+
+def _defer_note(d, role):
+    """The owner-wrote-after-handoff deferral: count it; at DEFER_MAX raise ONE alarm naming the reason and back off."""
+    v = _defer_get(d, role); n = int(v.get("n", 0)) + 1; v["n"] = n
+    if n >= DEFER_MAX:
+        v["until"] = d["now"]() + DEFER_BACKOFF_S; v["n"] = 0
+        try: d["tell"]("orchestrator", f"REFRESH DEFERRED {DEFER_MAX} times: {role}'s restart was held back because its handoff is older than the last owner message; no HANDOFF NOW for {DEFER_BACKOFF_S // 60} min")
+        except Exception: pass
+    _defer_put(d, role, v)
+
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
@@ -551,6 +584,7 @@ def refresh(role, d):
     t = d["find"](role)
     if not t: return 4, f"refresh {role}: no live session found"
     addr = t.get("address", "")
+    if _defer_get(d, role).get("until", 0) > d["now"](): return 4, f"refresh {role}: backed off after {DEFER_MAX} deferrals, no HANDOFF NOW until it ends"      # #4199
     try: queue = Path(d["queue"]).read_text(encoding="utf-8") if role == "executor" else ""
     except OSError: queue = ""
     screen = d["hc"]("read", addr)[1] if addr else ""
@@ -612,6 +646,7 @@ def refresh(role, d):
             d["sleep"](5)
     if ot is not None and live.exists() and live.stat().st_mtime < ot:
         line = f"refresh {role}: the owner wrote after the handoff, nothing killed"
+        _defer_note(d, role)
         d["log"](line); return 4, line
     old = _try(lambda: d["outgoing"](role, t), d["log"], f"archive: {role}") if d.get("outgoing") else None      # #3572: the session to archive, read BEFORE the kill and the new start
     say("killing the old session")
@@ -620,7 +655,7 @@ def refresh(role, d):
     t2 = d["find"](role) or {}; a2 = t2.get("address", "")      # #2429: the caller can see the session is new (address changed)
     say(f"started (rc {rc})")
     line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}")
-    d["log"](line)
+    d["log"](line); _defer_clear(d, role)
     if old and rc == 0 and d.get("archive_old"): _try(lambda: d["archive_old"](role, old), d["log"], f"archive: {role}")      # #3572: archive_old checks the successor is live
     try:
         sf = Path(d["state_file"]); st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}

@@ -33,6 +33,8 @@ assert not op([rec(k1, M.LATER)], [q1])                      # 'לא עכשיו'
 assert not op([rec(k1, M.OK)], [q1, q2], H2)                 # head moved: the answer was for H1 -> closed for H2
 assert op([rec(k1, M.OK), rec(k2, M.OK)], [q1, q2], H2)      # a new tap for the new head opens it again
 assert not op([rec(k1, M.OK)], [])                           # no question for the head
+stray = {"body": f"ANSWERED owner-q:{k1} yes\n" + OQ.MARK, "author": {"login": "igalgerman"}, "createdAt": "2026-12-12T07:32:00Z"}   # #3678: the stray body from the owner login
+assert not op([stray], [q1]) and OQ.answered_keys([stray]) == set(), "#3678: a stray ANSWERED comment never opens the merge gate"
 # #1299: owner_q.gate reads an inspector-chat answer back with a suffix; a chat OK equals OK, the 'not now' chat answer and a typed look-alike do not
 chat = lambda a: (lambda n, ics, qcs: [a])
 assert M.gate_open(7, H1, [5], {5: []}, [q1], chat(M.OK + " (inspector chat)")) and M.gate_open(7, H1, [5], {5: []}, [q1], chat(M.OK))
@@ -65,6 +67,7 @@ state = ["closed"]
 R.MERGE_OK = lambda pr, head, issues: state[0]
 R.REVIEW_OK = lambda *a, **k: True          # #2644: the Opus-review log is tested in test_automerge_gate.py
 R._approver_files = lambda pr, log=None: (None, {})   # #1945: no real gh; an unread patch keeps a workflow Tier R
+R._approver_files_read = lambda pr, log=None: ([{"path": "tools/runner/x.py"}], {}, "ok")   # #4242: the card's own file read (a failed read posts no card)
 try:
     R.merge_ok_wait(7, H1)
     raise SystemExit("closed gate did not wait")
@@ -445,3 +448,17 @@ assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=O
 assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3, RET(ka3)]) == "card-11" and len(posted11) == 1 and f"head {HB3}" in posted11[0]   # retired as rerouted: one new card
 assert M.gate_open(11, HB3, [5], {5: []}, [qa3], OQ.gate, M.carry_map()) is False          # the retired card is never an approval
 print("ok #3768 a card retired as rerouted is not the carried card: one new card for the carried head")
+
+# ---- #4255: closed_stale: the `retired:` ending, and a closing line still queued (post_or_queue) ----
+kq, qq = qcomment(12, "3" * 40)
+assert M.closed_stale(qq, [qq]) is False
+assert M.closed_stale(qq, [qq, RET(kq)]) is True, "the retired: ending counts as closed"
+assert M.closed_stale(qq, [qq, {"body": f"ANSWERED owner-q:{kq} {M.CLOSED_BY_RUNNER}\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}]) is True
+_s4 = OQ._state()
+try:
+    OQ.queue_answer(12, f"ANSWERED owner-q:{kq} retired: PR #12 has a new head\n" + OQ.MARK)
+    assert M.closed_stale(qq, [qq]) is True, "a queued closing line counts as closed"
+finally:
+    _s4b = OQ._state(); _s4b["pending_answers"] = [x for x in _s4b.get("pending_answers", []) if kq not in x.get("text", "")]; OQ._save(_s4b)
+assert M.closed_stale(qq, [qq]) is False
+print("ok #4255 closed_stale: retired ending and queued closing line")

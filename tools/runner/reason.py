@@ -20,7 +20,7 @@ def lane_busy(busy, off=None):
     so it said 'no free lane' while the lane state showed 0 working."""
     return [n for n in busy or [] if not (off and off(n))]
 
-def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step=""):
+def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step="", startable=None):
     """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'} (issues dropped by the start checks).
     #3206: busy = working lanes; picked/dropped/results = what emptied the picks (start_path)."""
     gv = gv or {}
@@ -45,7 +45,7 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     if not ready: return out("NO-READY", "no ready issue")
     free = busy is not None and isinstance(lanes, int) and lanes > busy
     if free or (sp and sp != "pass_now picked nothing"):      # #3206: a free lane (or picks that were emptied) and no refusal recorded: the exact step, never the generic "no free lane"
-        return out("NO-START", f"{lanes} lane(s) allowed, {busy} working, {ready} ready issue(s): " + (sp or "no refusal recorded, yet nothing started (unexplained: check the start path)"))
+        return out("NO-START", f"{lanes} lane(s) allowed, {busy} working, " + (f"{ready} labelled ready, {startable} startable" if startable is not None else f"{ready} ready issue(s)") + ": " + (sp or "no refusal recorded, yet nothing started (unexplained: check the start path)"))
     full = busy is not None and isinstance(lanes, int) and busy >= lanes      # #4098: no refusal and the lanes are full: name who holds them
     return out("GOV-LANES", (gv.get("why") or "no free lane") + (f": {busy} of {lanes} lane(s) busy" + (" (" + ", ".join(f"#{n} ({k})" for n, k in busy_list) + ")" if busy_list else "") if full else ""))
 
