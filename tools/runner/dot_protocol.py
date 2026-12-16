@@ -15,7 +15,8 @@ import dot_latency as _L      # #2739
 
 POST_CAP, MAX_PARTS = 900, 6        # characters per Slack post (the bridge cap is 1000), parts per message
 ETA_AFTER_S, OWN_ACK_S, ALARM_GAP_S = 10 * 60, 15 * 60, 3600
-OWN_STALE_S = 6 * 3600      # #2117 a dq- request with no ACK after 6 h is dropped from the own/alarm set (one log line), never counted again
+OWN_STALE_S = 6 * 3600      # #2117 a dq- request with no ACK after 6 h is dropped from the own/alarm set (one log line), never counted again. "Older than its run" means exactly this: an id 1-6 h old from an earlier run still counts (and can alarm) once until it is 6 h old
+MIG_HISTORY_TRIES = 3       # note of PR #2130: a refused history read is flagged once and given up after this many ticks
 POSTED_RE = re.compile(r"(?:FACTORY )?(?:ANSWER|CONFIRM|STATUS|INFO) ([A-Za-z0-9_-]{4,40})\b")      # #2117 a post in the dot channel that starts with this closes the roy_req of that id
 NUDGE_RE = re.compile(r"(?i)\b(nudge|follow[- ]?up|cannot find|can'?t find|still waiting|any update|no answer|did not get|didn'?t get)\b")
 STATUS_RE = re.compile(r"(?i)\s*(?:please\s+)?(?:status|what(?:'s| is| are)\s+(?:running|in progress|going on|active)|how(?:'s| is) it going)(?:\s+please)?\W*")      # the WHOLE request is a status question (fullmatch): "change the status of issue 5" is a real request
@@ -145,14 +146,20 @@ class RoyProtocol:
         """#2117 once: drop the old dq ids from the own/alarm set, close open requests that already have an answer line in the dot channel history. No Slack post."""
         br = self.br
         if not self.st.get("mig2117_own"):
-            gone = [k for k in list(self.st["own"]) + list(br.dot.pending if br.dot is not None else []) if str(k).startswith("dq-")]
+            ats = {**{k: o.get("at") for k, o in self.st["own"].items()}, **{k: p.get("at") for k, p in (br.dot.pending if br.dot is not None else {}).items()}}
+            gone = [k for k in list(self.st["own"]) + list(br.dot.pending if br.dot is not None else []) if str(k).startswith("dq-")
+                    and not (isinstance(ats.get(k), (int, float)) and now - ats[k] < OWN_ACK_S)]      # note of PR #2130: only ids older than the ACK window; a fresh one (made at the upgrade) keeps its normal flow
             for k in set(gone): self.st["own"].pop(k, None); (br.dot.pending.pop(k, None) if br.dot is not None else None)
-            self.st["own_ids"] = [k for k in self.st["own_ids"] if not str(k).startswith("dq-")]; self.st["mig2117_own"] = True
+            self.st["own_ids"] = [k for k in self.st["own_ids"] if k not in gone]; self.st["mig2117_own"] = True
             br.outlog(f"proto migration #2117: dropped {len(set(gone))} old dq ids from the own/alarm set")
         hist = getattr(br, "history", None); ch = br.dot_channel
         if hist is None or not ch: self.st["mig2117"] = True; return
         try: msgs = hist(ch)
-        except Exception: br.flag("proto:migrate-history"); return      # no history yet: retried on the next tick
+        except Exception:      # no history yet: retried on the next tick, flagged once, given up after MIG_HISTORY_TRIES (note of PR #2130)
+            n = self.st["mig_hist_fail"] = self.st.get("mig_hist_fail", 0) + 1
+            if n == 1: br.flag("proto:migrate-history")
+            if n >= MIG_HISTORY_TRIES: self.st["mig2117"] = True; br.outlog(f"proto migration #2117: history unreadable after {n} tries, given up")
+            return
         n = sum(1 for m in msgs if isinstance(m, dict) and self.posted(m.get("text")))
         self.st["mig2117"] = True; br.outlog(f"proto migration #2117: closed {n} open requests from the dot channel history")
 
