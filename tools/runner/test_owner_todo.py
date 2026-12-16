@@ -269,7 +269,11 @@ assert len(fk.rows) == 2 and sent == ["➕ מחכה לך (2)"], (fk.rows, sent) 
 fk.rows[T.make_key("game", "o/g", "new-one")]["status"] = "done"
 sent.clear(); T.tick(now=NOW + 7200, send=sent.append, ctx=ctx(), c=C)
 assert len(fk.rows) == 2 and fk.rows[T.make_key("game", "o/g", "new-one")]["status"] == "done" and sent == [], (fk.rows, sent)   # a done key is never re-added
-T.projects = _proj; T.SEED.write_text("[]", encoding="utf-8")
+T.projects = _proj
+# note of PR #2129: a seed failure (a seed entry whose project has no repo) sets the tick's failed flag, so the to-do alarm sees it
+T.SEED.write_text(json.dumps([{"project": "nosuchproject", "slug": "bad-one", "title_he": "x", "steps_he": ["a"], "check": "none:test"}]), encoding="utf-8")
+T._save({}); assert T.tick(now=NOW + 20000, send=sent.append, ctx=ctx(), c=C) is True, "a failed seed entry makes the tick report a failure"
+T.SEED.write_text("[]", encoding="utf-8"); T._save({}); assert T.tick(now=NOW + 30000, send=sent.append, ctx=ctx(), c=C) is not True, "no seed failure: no failure"
 
 # ---- daily reminder: once per 24 h, count per project, no titles ----
 fk.rows.clear(); T._save({}); sent.clear()
