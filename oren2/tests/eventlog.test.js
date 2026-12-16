@@ -302,7 +302,18 @@ function fakeD1() {
       DL.begin('gap-c'); DL.cur().n = 2; O.evMission('gap-c'); DL.begin('gap-d');
       const ml = O.evBuf().slice(n0).filter(e => e.k === 'mleft').map(e => [e.m, e.att]);
       const exp = [['gap-a', att('gap-a')], ['gap-b', att('gap-b')], ['gap-c', att('gap-c')]];
+      // 1b. #4245 the SAME mission id starts again before the first run's end is written: the first mleft keeps its own attempt (both orders)
+      const nS = O.evBuf().length, mis = id => O.evBuf().filter(e => e.k === 'mis' && e.m === id).map(e => e.att);
       if (DL.cur()) DL.end('b');
+      O.evMission('gap-s'); DL.begin('gap-s'); DL.cur().n = 2; O.evMission('gap-s'); DL.begin('gap-s'); DL.cur().n = 2;
+      DL.begin('gap-t'); O.evMission('gap-t'); DL.cur().n = 2; DL.begin('gap-t'); O.evMission('gap-t'); DL.cur().n = 2; DL.begin('gap-u');
+      const sm = id => O.evBuf().slice(nS).filter(e => e.k === 'mleft' && e.m === id).map(e => e.att);
+      const same = { s: [sm('gap-s'), mis('gap-s')], t: [sm('gap-t'), mis('gap-t')], all: O.evBuf().slice(nS).filter(e => /^(mis|mleft)$/.test(e.k)).map(e => e.k + e.m + (e.att||'') + (e.why||'')) };
+      if (DL.cur()) DL.end('b');
+      // 1c. #4283 menu then level (same id): the level keeps its own attempt; a leftover attempt (parent play) is not kept either
+      const lv = {}, nM = O.evBuf().length, misA = id => O.evBuf().slice(nM).filter(e => e.k === 'mis' && e.m === id).map(e => e.att);
+      O.evMission('gap-m'); DL.begin('gap-m'); O.evMission('gap-m'); lv.menu = [DL.cur().att, misA('gap-m')]; DL.end('q'); lv.mleft = O.evBuf().slice(nM).filter(e => e.k === 'mleft' && e.m === 'gap-m').map(e => e.att);
+      O.evMission('gap-p'); DL.begin('gap-p'); O.evMission('gap-p'); lv.left = [DL.cur().att, misA('gap-p')]; DL.end('q');
       // 2. a board game opened from the games hub starts its own mission
       T.ACT['games-hub'].run(() => {}); await sl(100); const n1 = O.evBuf().length;
       document.querySelector('[data-act="game:four"]').click(); await sl(300);
@@ -318,8 +329,11 @@ function fakeD1() {
       const shown = O.evBuf().slice(n3).filter(e => e.k === 'tyinv').map(e => e.a || e.what || '');
       document.querySelector('.tinv .bigbtn.plain').click(); await sl(100);
       const all = O.evBuf().slice(n3).filter(e => e.k === 'tyinv').map(e => e.a || e.what || '');
-      return { ml, exp, hub, cm, acts, shown, all, went }; });
+      return { lv, same, ml, exp, hub, cm, acts, shown, all, went }; });
     ok('#4064 mleft carries the attempt of the mission it ends, not the next one', JSON.stringify(r.ml) === JSON.stringify(r.exp) && r.ml.every(x => x[1]), JSON.stringify(r));
+    ok('#4245 the same mission started again keeps each attempt on its own mleft (both orders)', JSON.stringify(r.same.s[0]) === JSON.stringify(r.same.s[1]) && JSON.stringify(r.same.t[0]) === JSON.stringify(r.same.t[1]) && r.same.s[0].length === 2, JSON.stringify(r.same));
+    ok('#4283 menu then level: the level line keeps its own (second) attempt and its mleft names it', r.lv.menu[1].length === 2 && r.lv.menu[0] === r.lv.menu[1][1] && r.lv.menu[0] !== r.lv.menu[1][0] && r.lv.mleft.length === 1 && r.lv.mleft[0] === r.lv.menu[1][1], JSON.stringify(r.lv));
+    ok('#4283 a leftover attempt (parent play, never claimed) is not kept: the line takes the new attempt', r.lv.left[1].length === 2 && r.lv.left[0] === r.lv.left[1][1], JSON.stringify(r.lv));
     ok('#4064 a board game opened from the games hub starts its own mission (mis, m=four)', r.hub.includes('four'), JSON.stringify(r.hub));
     ok('#4064 the coding maze writes a question, then an answer', r.cm.includes('q') && r.cm.includes('ans'), JSON.stringify(r.cm));
     ok('#4064 the daily surprise and the riddle of the day are two different taps', r.acts.length === 2 && r.acts[0] && r.acts[1] && r.acts[0] !== r.acts[1], JSON.stringify(r.acts));
@@ -469,8 +483,9 @@ function fakeD1() {
     ok('#1450 long session: events past 2000 are still recorded (the last one is kept)', st.n >= 2500 && st.lastEv === '#c2499', JSON.stringify(st)); }
   // #1450 a hung send times out, busy clears, the batch goes back and a later batch is still sent; the failure is counted
   { const r = await p.evaluate(async () => { const O = window.OREN, of = window.fetch; window.__logGap = 0; window.__logTimeout = 300;
-      window.fetch = (u, o) => /api\/log/.test(u) ? new Promise((_, rej) => { o.signal.addEventListener('abort', () => rej(new Error('abort'))); }) : of(u, o);
-      const f0 = O.evlog().fail; O.evFlush('tick'); const busy1 = O.evlog().busy; for (let k = 0; k < 50 && O.evlog().busy; k++) await new Promise(r => setTimeout(r, 100)); const a = O.evlog();   /* #1736 wait for the timeout to fire (under load a fixed 700 ms was too short) */
+      let aborted; const abortSeen = new Promise(r => { aborted = r; });
+      window.fetch = (u, o) => /api\/log/.test(u) ? new Promise((_, rej) => { o.signal.addEventListener('abort', () => { rej(new Error('abort')); aborted(); }); }) : of(u, o);
+      const f0 = O.evlog().fail; O.evFlush('tick'); const busy1 = O.evlog().busy; await Promise.race([abortSeen, new Promise(r => setTimeout(r, 30000))]); for (let k = 0; k < 50 && O.evlog().busy; k++) await Promise.resolve(); const a = O.evlog();   /* #3940 wait on the abort event itself (no sleep, no poll of the clock): the rejection then settles in a few microtask turns, which are counted, not timed */
       window.fetch = of; return { f0, busy1, busy2: a.busy, f1: a.fail, buf: a.buf }; });
     ok('#1450 hung send: busy is set while it hangs, then the timeout clears it and counts a failure', r.busy1 === 1 && r.busy2 === 0 && r.f1 === r.f0 + 1 && r.buf > 0, JSON.stringify(r));
     const n0 = posts; await p.evaluate(() => { window.OREN.evFlush('tick'); }); for (let k = 0; k < 50 && posts === n0; k++) await sleep(100);
@@ -602,7 +617,8 @@ function fakeD1() {
           localStorage.setItem('oren4-evst', JSON.stringify({ sid: 'oldsess001', st: { ok: 0, cli: 0, srv: 0, abt: 7, net: 3, mxb: 99, szb: 99, lst: 0, shs: 0, shd: 2, bcn: 0, nof: 0 } })); } });
       const p7 = await c7.newPage(); await p7.goto(BASE + '/'); await p7.waitForFunction(() => window.OREN && window.OREN.evlog().ss === 1, null, { timeout: 20000 }); const s7 = await p7.evaluate(() => window.OREN.evlog().sid);
       for (let k = 0; k < 20 && (await p7.evaluate(() => window.OREN.evlog().buf)) > 5; k++) { await p7.evaluate(() => window.OREN.evFlush('tick')); await sleep(300); } await sleep(500);
-      const n7 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s7 + '&n=5000', H)).json()).ev || []), o7 = ((await (await fetch(BASE + '/api/log/raw?sid=oldsess001&n=5000', H)).json()).ev || []);
+      let n7, o7; for (let k = 0; k < 100; k++) { n7 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s7 + '&n=5000', H)).json()).ev || []); o7 = ((await (await fetch(BASE + '/api/log/raw?sid=oldsess001&n=5000', H)).json()).ev || []);   /* #3666 read what the server holds until the old events have landed (a single read right after a sleep saw 589 of 600 under load) */
+        if (o7.filter(e => e.k === 'tap').length >= 590 && n7.concat(o7).some(e => e.k === 'prv')) break; await sleep(200); }
       const prv = n7.concat(o7).find(e => e.k === 'prv') || {}, ss7 = n7.find(e => e.k === 'ss');
       ok('#1602 a full store: the new page\'s session start lands first, the failed page\'s counts with it, and the stored old events arrive', !!ss7 && prv.abt === 7 && prv.net === 3 && prv.shd === 2 && o7.filter(e => e.k === 'tap').length >= 590, JSON.stringify({ prv, ss: !!ss7, old: o7.length }));
       ok('#1602 a non-touch desktop is neither a tablet nor a touch computer (dev desktop, tpc 0)', ss7 && ss7.tpc === 0 && ss7.dev === 'desktop', JSON.stringify(ss7));
@@ -715,7 +731,12 @@ function fakeD1() {
     ok('#1073 resize / orientation changes are logged once (debounced) with the new size', rs.length === 1 && rs[0].vw > 0 && rs[0].vh > 0, JSON.stringify(rs));
     // 8 (task time): pause is logged and a pause does not count in the answer time
     const pz = await p.evaluate(async () => { const O = window.OREN, n0 = window.__EV.n; O.evQ('pz1073', { m: 'x' }); await new Promise(r => setTimeout(r, 200)); O.pauseOn(); await new Promise(r => setTimeout(r, 700)); O.pauseOff(); await new Promise(r => setTimeout(r, 200)); O.evAns(1, { m: 'x' });
-      const ev = O.evBuf().filter(e => e.i > n0); return { pz: ev.filter(e => e.k === 'pz'), ans: ev.filter(e => e.k === 'ans').pop() }; });
+      const ev = O.evBuf().filter(e => e.i > n0); return { pz: ev.filter(e => e.k === 'pz'), ans: ev.filter(e => e.k === 'ans').pop(), n0, sid: O.evlog().sid }; });
+    /* #3666 a send between the two rows moves them out of the buffer (a loaded run saw [] or only the off row): the rows that left are read back from the server, joined by their index */
+    for (let k = 0; k < 50 && new Set(pz.pz.map(e => e.i)).size < 2; k++) { await p.evaluate(() => window.OREN.evFlush('tick')); await sleep(200);
+      const sv = ((await (await fetch(BASE + '/api/log/raw?k=pz&sid=' + pz.sid + '&n=5000', H)).json()).ev || []).filter(e => e.i > pz.n0);
+      const ids = new Set(pz.pz.map(e => e.i)); for (const e of sv) if (!ids.has(e.i)) pz.pz.push(e); }
+    pz.pz.sort((x, y) => x.i - y.i);
     ok('#1073 pause on / off are logged (the off row has the paused ms)', pz.pz.length === 2 && pz.pz[0].on === 1 && pz.pz[1].on === 0 && pz.pz[1].ms >= 650, JSON.stringify(pz.pz));
     ok('#1073 the answer time leaves the paused time out (real task time) and says how much was paused', pz.ans && pz.ans.ms >= 350 && pz.ans.ms < 700 && pz.ans.pz >= 650, JSON.stringify(pz.ans));
     // 6 + save sync: every pull / upload leaves one short row (ok / not found / failed + status); a failure while the page is hidden is marked page-close

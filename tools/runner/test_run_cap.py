@@ -228,14 +228,41 @@ class FakeGh:
     def __init__(s, lands): s.lands = lands; s.calls = []
     def __call__(s, *a, **k):
         s.calls.append(a)
-        return (0, "ready-for-agent,blocked,manual\n" if s.lands else "ready-for-agent\n") if a[:2] == ("issue", "view") else (0, "")
+        return (0, json.dumps({"labels": [{"name": x} for x in (["ready-for-agent", "blocked", "manual"] if s.lands else ["ready-for-agent"])]})) if a[:2] == ("issue", "view") else (0, "")
 R.set_labels = lambda *a, **k: None
 R.gh = FakeGh(True); lab = R.cap_adapters()["set_labels"]
 check(lab(620, add=["blocked"], remove=["in-progress"]) is True and R.gh.calls and R.gh.calls[-1][:3] == ("issue", "view", "620"), "#3723: real adapter returns True when the labels read back show blocked")
+# #4236: the root cause of the failed read-back: a --jq read is not served by the cache or REST (issue_rest) but by GraphQL behind the budget guard
+import issue_rest
+check("--jq" not in R.gh.calls[-1] and issue_rest.read(["gh", "issue", "view", "620", *R.gh.calls[-1][3:]], lambda c: (0, json.dumps({"number": 620, "labels": [{"name": "blocked"}]})), "o/r") is not None,
+      "#4236: the read-back is a plain --json read that REST (issue_rest) answers, no --jq")
+check(issue_rest.read(["gh", "issue", "view", "620", "--json", "labels", "--jq", "[.labels[].name] | join(\",\")"], lambda c: (0, "{}"), "o/r") is None, "#4236: (the old read-back with --jq was not REST-able)")
 R.gh = FakeGh(False)
 check(R.cap_adapters()["set_labels"](620, add=["blocked"]) is False, "#3723: real adapter returns False when blocked did not land")
 R.gh = lambda *a, **k: (1, "")
 check(R.cap_adapters()["set_labels"](620, add=["blocked"]) is False, "#3723: real adapter returns False when the read fails")
+# #4236: the read fails (budget guard) but GitHub took the write (set_labels True): the label landed, so it is True; a write that failed too stays False
+R.set_labels = lambda *a, **k: True
+check(R.cap_adapters()["set_labels"](620, add=["blocked"]) is True, "#4236: read-back failed but the write succeeded: True")
+R.gh = lambda *a, **k: (0, "not json")
+check(R.cap_adapters()["set_labels"](620, add=["blocked"]) is True, "#4236: unreadable read-back + successful write: True")
+R.set_labels = lambda *a, **k: False
+check(R.cap_adapters()["set_labels"](620, add=["blocked"]) is False, "#4236: read-back failed and the write failed: False (the watchdog repairs it)")
+R.set_labels = lambda *a, **k: None
+# #4236 end to end: the read-back fails, the label landed, the planner frees the task before the first tick -> released, not blocked again
+class BadRead(Verified):
+    def set_labels(s, n, add=(), remove=()):
+        super().set_labels(n, add, remove)
+        return True if "blocked" in add else None            # what the adapter now says when only the read failed
+BR = BadRead()
+for _ in range(6): starts.take(612, "worker", runs=RUNS, lim=6)
+try: starts.take(612, "worker", runs=RUNS, lim=6)
+except starts.LimitHit: pass
+run_cap.on_cap(612, "6 model starts", **BR.kw())
+check(bool(starts._read(612, RUNS).get("seen_blocked")), "#4236: the label landed (the write said so): seen_blocked is recorded although the read-back failed")
+BR.set_labels(612, add=["ready-for-agent"], remove=["blocked", "manual"])
+got = run_cap.watchdog_tick([{"number": 612, "labels": ["ready-for-agent"], "updatedAt": ""}], **BR.kw(), lim=6)
+check(612 not in got and "blocked" not in BR.labels.get(612, set()) and starts.count(612, RUNS) == 0, f"#4236: freed before the first tick, read-back failed: released, not blocked again, got {got}")
 R.gh = FakeGh(True)
 check(R.cap_adapters()["set_labels"](620, remove=["blocked"]) is None and not R.gh.calls, "#3723: a label change without blocked is not read back")
 # end to end through the real adapters: landed -> seen_blocked is recorded; not landed -> it is not (the watchdog repairs it)

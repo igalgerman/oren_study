@@ -119,6 +119,9 @@ def ci(*items): return P.check({**GOOD, "statusCheckRollup": list(items)}, 7)
 assert ci({"conclusion": "STARTUP_FAILURE"}) == [], "nameless STARTUP_FAILURE is skipped (the review and merge gate still run)"
 w = ci({"conclusion": "FAILURE", "workflowName": "disarm-stale"})
 assert len(w) == 1 and "CI check failed: disarm-stale" in w[0] and "buildcheck.py" not in w[0], "reported under the workflow name"
+assert ci({"conclusion": "CANCELLED"}) == [], "#4359: a nameless CANCELLED entry is no fixable red (it blocked three issues with a no-push fix round)"
+assert P.failed_names({**GOOD, "statusCheckRollup": [{"conclusion": "CANCELLED"}, {"name": "tests", "conclusion": "SUCCESS"}]}) == []
+assert P.failed_names({**GOOD, "statusCheckRollup": [{"name": "tests", "conclusion": "CANCELLED"}]}) == ["tests"], "a named CANCELLED stays red"
 u = ci({"conclusion": "FAILURE"})
 assert len(u) == 1 and "unnamed check" in u[0] and "buildcheck.py" not in u[0] and P.GENERIC_HINT in u[0], "nameless FAILURE: generic hint"
 assert "buildcheck.py" in ci({"name": "check", "conclusion": "FAILURE"})[0], "a real job named check keeps the build hint"
@@ -129,6 +132,14 @@ LIVE_BODY = "## Acceptance\n- [ ] the card shows the line\n- [ ] a LIVE: line me
 assert P.needs_refs([], LIVE_BODY) and P.needs_refs(["main-red", "P0"], "## Acceptance\n- [ ] main is green") and P.needs_refs([], "## Acceptance\n- [ ] the owner key step is done on the phone")
 assert not P.needs_refs(["pack"], "## Acceptance\n- [ ] a test covers it\n- [ ] the doc names it\n\n## Out of scope\n- a live read of production") and not P.needs_refs([], "")
 assert not P.needs_refs([], "Some text about live things\n## Acceptance\n- [ ] a test covers it"), "only the Acceptance section counts"
+# ---- #4222: `phone` inside a hyphenated suite name is no owner phone step ----
+def _acc(t): return "## Acceptance\n- [ ] " + t + "\n"
+assert P.needs_refs([], _acc("the suites console-desktop and console-phone pass")) == "", "A: console-phone is a CI suite"
+assert P.needs_refs([], _acc("the phone-width layout test passes")) == "", "B: phone-width is a test name"
+assert P.needs_refs([], _acc("test on the phone")), "C: a plain phone step still counts"
+assert P.needs_refs([], _acc("on the owner's phone.")), "D: phone before a full stop still counts"
+assert P.needs_refs([], _acc("a live-proof comment is posted")), "E: live-proof keeps counting"
+assert not P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info={"labels": [], "body": _acc("the suites console-desktop and console-phone pass")}), "Fixes is accepted for case A"
 info = {"labels": [], "body": LIVE_BODY}
 assert not P.check({**GOOD, "body": "Summary\nRefs o/r#7"}, 7, info=info), "Refs is right for a live step"
 assert any("Refs" in x and "live" in x for x in P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info=info)), "a closing word is refused"

@@ -2,7 +2,7 @@
 """Owner one-time setup: create the ONE private Slack channel factory-owner for the owner only (#2084, #1486, #1673). Agents never run it.
 Creates the channel (name = the prefix rule: factory- + owner) as the bridge's bot, invites the owner (the bot is a member as its creator), and writes its id to the
 private file owner_channel in the private folder ~/.oren/slack (same as the dot channels script). owner-ask and news posts go there afterwards (restart the bridge). The dot is NOT invited.
-An existing channel with that name is reused ONLY when its members are exactly the owner and the bot; otherwise nothing is changed. Ids are never printed.
+An existing channel with that name is reused ONLY when it is private and its members are exactly the owner and the bot; otherwise nothing is changed. Ids are never printed.
 Rules: backup first (outside the repo, path printed); change nothing if something is unexpected; undo is printed.
   --check  = dry run: changes NOTHING (no channel, no file, no backup; it only reads the channel list) and says what it would do.
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).
@@ -44,10 +44,11 @@ def main(check=False, d=None, api=None):
     if not rd(d, "bot_token"): print("bot_token is missing in the private slack folder. Nothing changed."); return 1
     if not re.fullmatch(USER, owner): print("owner_id is missing or unexpected. Nothing changed."); return 1
     api = api or slack_api(rd(d, "bot_token"))
-    try: existing = {c["name"]: c["id"] for c in api("conversations.list", types="public_channel,private_channel", exclude_archived="true", limit=1000).get("channels", [])}      # read only
+    try: found = {c["name"]: c for c in api("conversations.list", types="public_channel,private_channel", exclude_archived="true", limit=1000).get("channels", [])}      # read only
     except SlackError as e: print(f"Cannot read the channel list ({e}).{scope_hint(e)} Nothing changed."); return 1
-    cid = existing.get(NAME)
+    ch = found.get(NAME); cid = ch["id"] if ch else None
     if cid:
+        if ch.get("is_private") is not True: print(f"{NAME} exists but is not a private channel. Make it private or archive it in Slack and run again. Nothing changed."); return 1   # #4263
         try: members = set(api("conversations.members", channel=cid, limit=1000).get("members", []))
         except SlackError as e: print(f"Cannot read the members of {NAME} ({e}).{scope_hint(e)} Nothing changed."); return 1
         want = {owner, bot} if bot else None

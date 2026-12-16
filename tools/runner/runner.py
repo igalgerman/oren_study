@@ -417,9 +417,9 @@ def open_blockers(body, issues):
     return [b for b in blockers(body) if b in pend]
 
 def side_of(labels):
-    """#1228: 'game' (label core or game) or 'infra' (label infra, or none: same rule as repos.route)."""
+    """#1228: 'game' (label core, game or area:game) or 'infra' (label infra, or none: same rule as repos.route). #4260: area:game alone is game too."""
     l = set(labels or ())
-    return "game" if "infra" not in l and ({"core", "game"} & l) else "infra"
+    return "game" if "infra" not in l and ({"core", "game", "area:game"} & l) else "infra"
 
 def exempt_labels(labels):
     """#3766: work that starts at once and is not counted in the factory cap: the owner's order, express, P0, the canary and the fast path (own slots)."""
@@ -897,20 +897,34 @@ def _issue_labels(n, log=None):
     except (ValueError, KeyError, TypeError, AttributeError): return None
 ISSUE_LABELS = _issue_labels          # tests swap in a fake (#1390)
 
-def _approver_files(pr, log=None):
-    """#1607: ALL files of the PR (paged, renames with their old path) + their patches. Files None (-> the owner decides) when a read fails
-    or the count differs from the PR's changed_files."""
+FILES_LIST_MAX = 3000  # GitHub lists at most 3000 files of a PR
+
+def _approver_files_read(pr, log=None):
+    """#1607, #4242: ALL files of the PR (paged, renames with their old path) + their patches + the state of the read: state 'ok', 'cut' (GitHub itself lists fewer files than the PR changed: more than 3000)
+    or 'failed' (a gh read failed or the count differs: transient). Files None unless 'ok'. No read is repeated inside a pass (the watchdog's gh budget counts calls,
+    test_watchdog_gh_budget.py): a 'failed' read is the caller's to try again on the next pass, and no owner card is made from it (merge_ok.card_info)."""
     import approver
     rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}"], log=log)
-    if rc: return None, {}
-    total, raw = json.loads(out).get("changed_files"), []
+    if rc: return None, {}, "failed"
+    try: total, raw = json.loads(out).get("changed_files"), []
+    except (ValueError, AttributeError): return None, {}, "failed"
     for page in range(1, 31):                                   # GitHub lists at most 3000 files
         rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}/files?per_page={approver.PAGE}&page={page}"], log=log)
-        js = json.loads(out) if rc == 0 else None
-        if not isinstance(js, list): return None, {}
+        try: js = json.loads(out) if rc == 0 else None
+        except ValueError: js = None
+        if not isinstance(js, list): return None, {}, "failed"
         raw += js
         if len(js) < approver.PAGE: break
-    return approver.file_list(raw, total), {f.get("filename"): f.get("patch") for f in raw if isinstance(f, dict)}
+    pt = {f.get("filename"): f.get("patch") for f in raw if isinstance(f, dict)}
+    files = approver.file_list(raw, total)
+    if files is not None: return files, pt, "ok"
+    cut = isinstance(total, int) and not isinstance(total, bool) and total > FILES_LIST_MAX and len(raw) >= FILES_LIST_MAX
+    return None, {}, "cut" if cut else "failed"
+
+def _approver_files(pr, log=None):
+    """#1607: ALL files of the PR + their patches. Files None (-> the owner decides) when a read fails or the count differs from the PR's changed_files."""
+    files, pt, _state = _approver_files_read(pr, log)
+    return files, pt
 
 def _approver_mark(pr, head, issues):
     """#1607: .runs/<n>/approver_<sha12> holds the one-time code of the approver run THIS runner started for this head (never on GitHub)."""
@@ -1096,12 +1110,13 @@ def _approver_ask(pr, sha, issues, d, log=None):
 APPROVER_ASK = _approver_ask          # tests swap in a fake (#1607)
 
 def _approver_first_kind(pr, labels, log=None):
-    """#3049: the kind ('' = none) when this PR is no owner card only because it is one of the three approver-first kinds. Unreadable -> '' (the old path)."""
+    """#3049: the kind ('' = none) when this PR is no owner card only because it is one of the three approver-first kinds. '' = none, None = the file list could not be read now (#4242), '' when GitHub cuts the list (the old path)."""
     import approver
     try:
-        files, pt = _approver_files(pr, log)
+        files, pt, state = _approver_files_read(pr, log)
+        if state == "failed": return None                      # #4242: unreadable is not 'no kind': the caller tries again next pass (None is falsy like '')
         return approver.approver_first(files, labels, pt) if files is not None else ""
-    except Exception: return ""
+    except Exception: return None
 APPROVER_FIRST = _approver_first_kind          # tests swap in a fake (#3049)
 
 MERGE_OK_POST = merge_ok_post_if_green     # tests swap in a fake (#1349)
@@ -1354,7 +1369,7 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
     return (f"You are an unattended resolve worker {where}. Read CLAUDE.md and FLOW.md. "
             f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + ("" if ci else RESOLVE_KEEP) + REBUILD + "Run the tests you touched, commit "
             f"and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
-            "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line. "
+            "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line." + TOKEN_NOTE +      # #4337: the resolve run reports tokens too
             f"LAST STEP (mandatory): `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"` (or `RESULT: STUCK <why>`).")
 
 def resolve_cwd(repo):
@@ -2517,7 +2532,8 @@ def live_proof_retry(proof=None, tries=None, wait=None, sleep=time.sleep):
 def merged_proof(n):
     """#792: ' PR: <full URL>' when issue n's merged PR is in another repo (GAME). The INFRA issue is closed by the runner with this proof line;
     a bare #5 on an INFRA issue would point at INFRA #5, so the reference is always the full URL."""
-    num, _, rp = remote.pr_where(n, run=run, state="merged")
+    try: num, _, rp = remote.pr_where(n, run=run, state="merged")
+    except remote.ReadRefused as e: log_line(f"#{n}: merged_proof unreadable, no PR line (#4267): {e}"); return ""    # a refused read costs only this cosmetic line, never the after-merge step
     return f" PR: {repos.pr_ref(rp, num)}" if num and rp != REPO else ""
 
 def finish_issue(n, text, live=None):
@@ -2651,6 +2667,15 @@ def head_oid_live(pr):
     try:
         rc, out = gh("api", f"repos/{cur_repo()}/pulls/{pr}", "--jq", ".head.sha")
         return (out or "").strip() if not rc else ""
+    except (ValueError, TypeError, AttributeError): return ""
+
+def pr_state_live(pr):
+    """#4180: pr_state of PR `pr` read UNCACHED (one REST read: head sha, body, labels); '' on any error (the caller then falls back to the head alone)."""
+    try:
+        rc, out = gh("api", f"repos/{cur_repo()}/pulls/{pr}")
+        if rc: return ""
+        d = json.loads(out or "{}")
+        return run_cap.pr_state((d.get("head") or {}).get("sha", ""), d.get("body") or "", [l.get("name", "") for l in d.get("labels") or []])
     except (ValueError, TypeError, AttributeError): return ""
 
 def run_over(issue_state, merged_at, since):
@@ -3730,6 +3755,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
         def one(cmd_):
             if step_cancelled(): return CANCELLED                    # #3669: a paged read or a retry inside one call stops too
             if (blocked := real_gh_blocked(cmd_, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
+            if is_gh: testguard.gh_write(cmd_, env_)                    # #3678: also a test that does not set OREN_TEST (its name test_*.py is enough)
             argv = [test_gh_path(cmd_, env_), *cmd_[1:]] if _test_gh_guarded(cmd_) else cmd_   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
             try:
                 p = subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
@@ -4127,11 +4153,15 @@ def park_issue(n, name, tail, since):
     return True
 
 def pid_alive(pid):
-    if os.name != "nt":                                  # CI on Linux (#152)
-        try: os.kill(int(pid), 0); return True
-        except (OSError, ValueError): return False
-    rc, out = run(["tasklist", "/FI", f"PID eq {pid}", "/NH"])
-    return f" {pid} " in out
+    """Is a process with this pid running (#2006, #4263: the one copy; credit_jobs reuses it). Windows: tasklist with a timeout (os.kill(pid, 0) would terminate it, or raise SystemError for a dead pid); elsewhere os.kill 0."""
+    try: pid = int(pid)
+    except (TypeError, ValueError): return False
+    if os.name == "nt":
+        try: out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=no_window()).stdout
+        except (OSError, subprocess.SubprocessError): return False
+        return f" {pid} " in out
+    try: os.kill(pid, 0); return True
+    except (OSError, SystemError, ValueError): return False
 
 class FileLock:
     """Cross-process lock: lock file holding our pid (+ #181: a note and the time taken); stale (dead pid) locks are taken over.
@@ -4556,6 +4586,7 @@ def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, po
     if not s.get("ok"): return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"
     st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, warn=long_run_warn(n, "resolve"), warn_s=long_run_warn_s())
     if st["state"] == "ended": raise Ended("cloud resolve")
+    if st["state"] not in ("dead", "timeout"): note_tokens(n, "resolver", st.get("comments") or [])      # #4337: the resolve run's TOKENS line -> its resolve_done line
     if st["state"] == "dead": return f"RESULT: STUCK cloud resolve silent for {st.get('minutes')} min (stopped, #1756)"
     if st["state"] == "timeout": return f"RESULT: STUCK cloud resolve silent for {timeout_s // 60} min"
     return st["line"]
@@ -4916,23 +4947,29 @@ def post_polish(n, lane, pr, notes):
                 except OSError: pass
 
 def post_followup(n, pr, findings, from_followup=False):
-    """#3675: levels 3-5 of PR `pr` -> ONE deduped low-priority follow-up issue per PR (created, or appended to), never one per finding; a follow-up PR never spawns another;
-    above `followup_limit` open follow-ups levels 4-5 are only logged on the PR. Returns the plan (never raises)."""
+    """#3675 / #4312: levels 3-5 of PR `pr` -> ONE rolling follow-up issue per area (created, or appended to), never one per PR or finding; a finding whose cited file/line
+    is gone on main is dropped (one log line); at or over `followup_limit` open follow-ups nothing is filed (PR log only); a follow-up PR never spawns another. Returns the plan (never raises)."""
     try:
-        title = severity.followup_title(pr)
+        area = severity.followup_area(findings)
+        title = severity.followup_title(area)
+        limit = int(CFG.get("followup_limit", severity.FOLLOWUP_LIMIT))
+        def read(path):
+            r = subprocess.run(["git", "show", f"{REMOTE}/{BRANCH}:{path}"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=no_window())
+            return r.stdout if r.returncode == 0 else None
         with _POLISH_LOCK:
             rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "5000", "--json", "number,title,body")
             rows = json.loads(out) if rc == 0 else None
             if not isinstance(rows, list):
                 log_line(f"post_followup: follow-up list unreadable (rc {rc}); nothing filed for PR #{pr}"); return None
             mine = next((x for x in rows if x.get("title") == title), None)
-            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, int(CFG.get("followup_limit", severity.FOLLOWUP_LIMIT)))
+            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, limit, read=read, day=time.strftime("%Y-%m-%d"))
+            for f in plan["dropped"]: log_line(f"post_followup: PR #{pr}: dropped finding fp:{f['fp']} (@{f['where']} is gone on main)")
             if plan["pr_log"]:
-                gh("pr", "comment", str(pr), "--body", redact("Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{severity.FOLLOWUP_LIMIT}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"])))
+                gh("pr", "comment", str(pr), "--body", redact("Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{limit}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"])))
             if plan["action"] == "create":
                 gh("label", "create", severity.FOLLOWUP_LABEL, "--color", "ededed", "--force")
                 gh("issue", "create", "--title", title, "--label", severity.FOLLOWUP_LABEL + ",P3",
-                   "--body", redact(f"Low-priority review findings (levels 3-5) of PR #{pr} (issue #{n}). One issue per PR; it never spawns another. It runs only on a budget surplus.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n" + "\n".join(plan["issue_lines"])))
+                   "--body", redact(f"Rolling list of low-priority review findings (levels 3-5) for the {area} area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than {severity.FOLLOWUP_DAYS} days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n" + "\n".join(plan["issue_lines"])))
             elif plan["action"] == "append" and mine:
                 gh("issue", "edit", str(mine["number"]), "--body", redact((mine.get("body") or "").rstrip() + "\n" + "\n".join(plan["issue_lines"])))
         return plan
@@ -5024,7 +5061,7 @@ def set_labels(n, add=(), remove=()):
     args = ["issue", "edit", str(n)]
     for a in add: args += ["--add-label", a]
     for r in remove: args += ["--remove-label", r]
-    gh(*args)
+    return gh(*args)[0] == 0                                # #4236: True = GitHub took the write (the cap adapter needs it when its read-back fails); the other callers ignore it
 
 def stuck_labels():
     """Labels for a runner/worker failure (STUCK, runner error, reviewer asked twice): the ORCHESTRATOR handles it, not the owner.
@@ -5041,10 +5078,15 @@ def cap_adapters():
         m = re.search(r"/issues/(\d+)\s*$", (out or "").strip())
         return int(m[1]) if rc == 0 and m else None
     def labels(k, add=(), remove=()):                                               # blocked also carries manual (no restart path takes it); a task parked for good: blocked + parked-final only
-        set_labels(k, add=[*add, "manual"] if "blocked" in add and "parked-final" not in add else add, remove=remove)
+        wrote = set_labels(k, add=[*add, "manual"] if "blocked" in add and "parked-final" not in add else add, remove=remove)
         if "blocked" not in add: return None
-        rc, out = gh("issue", "view", str(k), "--json", "labels", "--jq", "[.labels[].name] | join(\",\")")   # #3723: True only when blocked is really on the issue now
-        return rc == 0 and "blocked" in (out or "").strip().split(",")
+        # #4236: the read-back is `--json labels` with NO --jq: the cache and the REST path (issue_rest) cannot honour a --jq, so such a read went to GraphQL
+        # behind the budget guard and failed whenever that budget was low (#4128 and others), and the park looked like a label that never landed.
+        rc, out = gh("issue", "view", str(k), "--json", "labels")
+        if rc == 0:
+            try: return "blocked" in [x.get("name") for x in json.loads(out).get("labels") or []]   # True only when blocked is really on the issue now
+            except (ValueError, AttributeError, TypeError): pass
+        return wrote is True                                                        # #4236: the read failed: GitHub's answer to the write itself (rc 0 = it landed) decides, not a guess that it did not
     return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t))
 
 def limit_park(n, count, what):
@@ -5191,6 +5233,11 @@ def pr_is_open(pr):
         rc, out = gh("pr", "view", str(pr), "--json", "state")
         return rc == 0 and str(json.loads(out or "{}").get("state", "")).upper() == "OPEN"
     except (ValueError, TypeError, AttributeError): return False
+
+def groom_comments(n):
+    """#4314: the comment texts of a groom issue (the still-check reads them); [] when unreadable (then the close is refused)."""
+    try: return [c.get("body", "") for c in json.loads(gh("issue", "view", str(n), "--json", "comments")[1] or "{}").get("comments", [])]
+    except Exception: return []
 
 def ensure_pr_ready(n, line=""):
     """#747: the worker said DONE: mark its draft PR ready, or open the PR from the pushed branch when it never did
@@ -5469,7 +5516,8 @@ def merged_elsewhere(n, line="", state=None, since=None):
 
 def find_pr_merged(n, since=None):
     """since (ISO UTC, #2245): only a PR merged at/after it counts (a reopened issue's older merged PR is not done)."""
-    return remote.pr_for(n, run=run, state="merged", merged_since=since)[0] is not None     # #246: lane/<n> or claude/* head
+    try: return remote.pr_for(n, run=run, state="merged", merged_since=since)[0] is not None     # #246: lane/<n> or claude/* head
+    except remote.ReadRefused as e: log_line(f"#{n}: merged check unreadable, counted as not merged (#4267): {e}"); return False   # unknown, never an escape from the Ended handler / process()
 
 def deploy_main(log):
     """After CI merges (#74): bring the integrate checkout to main, deploy ONCE (skipped when this sha is already deployed).
@@ -5899,6 +5947,7 @@ def process_locked(issue, where="local"):
             pr = ensure_pr_ready(n, res if res.startswith("RESULT: DONE") else "")      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
             if not pr and (why := merged_elsewhere(n, res, since=started)): raise EndedMerged(why)   # #1841: a re-run of a merged batch is DONE
             if not pr and __import__("findwork").is_groom_title(issue.get("title")):    # #2734: a grooming task changes labels and comments only: DONE with no PR and no pushed lane branch is its normal end (ensure_pr_ready found no branch)
+                if not __import__("findwork").groom_close_ok(groom_comments(n)): raise Blocked("#4314: a groom issue closes only when a comment lists the issue numbers made ready (#123, ...); comment the list, then say RESULT: DONE")   # still-check
                 gh("issue", "close", str(n), "--comment", "Grooming done, no code and no PR (runner).")
                 set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE grooming, no PR"
             if not pr and __import__("findwork").is_health_regression_with_finding(issue.get("title"), res):   # #2738: a health regression shown as expected needs no PR: the orchestrator checks and closes it (never the runner), no STUCK
@@ -5990,6 +6039,7 @@ def process_locked(issue, where="local"):
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
+            state_before = pr_state_live(pr)          # #4180: head + PR description + labels before the fix round (a body-only or label-only fix is progress)
             stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), tags=causes.point_tags(verdict), **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
             fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
             if up:
@@ -6016,7 +6066,8 @@ def process_locked(issue, where="local"):
             if not res.startswith("RESULT: DONE"):
                 raise Blocked(res or "fix worker gave no RESULT line")
             relay_report(n, res)                         # #784
-            if not run_cap.fix_pushed(n, reviewed["sha"], head_oid_live(pr) or ""): raise Blocked(f"the fix round pushed no new commit (head {reviewed['sha'][:7]} unchanged): not repeated, no new review (#4032)")
+            _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
+            if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(f"the fix round pushed no new commit and changed neither the PR description nor a label (head {reviewed['sha'][:7]} unchanged): not repeated, no new review (#4032, #4180)")
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up)
             if bounced: rnd -= 1; step = "review"; tfail0 = False      # #3230: the next pass is the same round and a real review (a fix-first start is over)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
@@ -6181,7 +6232,8 @@ def close_windows(n):
 def resolve_pr(n, k):
     """#262 by hand (`runner.py <n> --resolve-pr --round=<k>`): issue n's open PR conflicts with main. #289: one resolve round as a
     CLOUD session on the PR branch (never a local worker; the watchdog itself uses watchdog.resolve_start). -> a line for runner.log."""
-    pr, br, prrepo = remote.pr_where(n, run=run)                  # #1376: the PR may be in GAME
+    try: pr, br, prrepo = remote.pr_where(n, run=run)             # #1376: the PR may be in GAME
+    except remote.ReadRefused as e: return f"STUCK GitHub read refused: {e} (#4267, retry later)"   # not 'no open PR', no traceback from the command line
     if not pr: return "STUCK no open PR"
     rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
     if rerr: return f"STUCK {rerr}"
