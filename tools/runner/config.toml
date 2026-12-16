@@ -151,6 +151,7 @@ ci_merge = true                 # #74: merge on a green PR "tests" check (gh pr 
 review_cut = true               # #4356 token cut 4: reviewer reads the diff + the issue Acceptance list (not the thread); a head with a review PASS in the log, or a clean main merge of a reviewed head, gets no new review. false = today: full thread, every head reviewed
 ci_timeout_minutes = 60
 fix_log_tail_lines = 30          # #1997: log lines per failing check when a fix round has no reviewer points
+fix_fresh_session = true         # #3349: true = a cloud fix round starts a NEW short session (brief: issue Acceptance, review points, PR branch, diff summary); false = the points go to the saved worker session (#134). fix_done records fix_session = fresh | resumed
 
 # #363 step A: the bots' gh calls use a GitHub App installation token (own rate limits); Claude sessions keep the owner login.
 # Not secret: the ids. The key file stays OUTSIDE the repo (never commit, print or copy it). Remove/0 the id = owner login again.
