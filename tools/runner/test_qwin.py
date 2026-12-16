@@ -601,3 +601,21 @@ print("ok qwin #4442 Hebrew-letter choices give buttons")
 # #4442 explanation boxes do not look like buttons (a side bar, not a rounded pill)
 assert "border-inline-start:4px" in (Path(__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8").split(".bx{",1)[1][:120]
 print("ok qwin #4442 boxes are not button-shaped")
+
+# #4442 (2): choices one per line under the question, 'אפשרות א:' / 'option A:', trailing comma or semicolon
+assert QW.headline({"text": "איזה צבע?\nא) ירוק,\nב) כחול;\nפרטים"})[:2] == ("איזה צבע?", ["ירוק", "כחול"]), QW.headline({"text": "איזה צבע?\nא) ירוק,\nב) כחול;\nפרטים"})
+assert QW.headline({"text": "איזה צבע?\n1) ירוק\n2) כחול"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "איזה צבע?\nאפשרות א: ירוק\nאפשרות ב: כחול"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "Which?\nOption A: green\nOption B: blue"})[1] == ["green", "blue"]
+assert QW.headline({"text": "איזה? 1) ירוק, 2) כחול;"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "שאלה\nסתם פרט אחד\nעוד פרט"})[1] == []
+print("ok qwin #4442 choices on separate lines, option A:, trailing punctuation")
+
+# #4442 (2): a card with no parseable choices logs one warning line (no refusal)
+import owner_q as _OQ4442
+_seen = []; _old = _OQ4442._log; _OQ4442._log = _seen.append
+try:
+    _OQ4442.warn_no_choices("w", "שאלה בלי אפשרויות?", "k1"); _OQ4442.warn_no_choices("w", "איזה? 1) כן 2) לא", "k2")
+finally: _OQ4442._log = _old
+assert len(_seen) == 1 and "k1" in _seen[0] and "no parseable choices" in _seen[0], _seen
+print("ok qwin #4442 no-choices card logs one warning")
