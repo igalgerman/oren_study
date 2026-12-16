@@ -121,6 +121,8 @@ assert json.loads(out)["comments"][0]["body"] == "VERDICT: PASS"
 # cache up to MAX_AGE old still says []. The merge step then read 'no open PR' for a PR that was open. Empty -> real gh; a non-empty answer is still cached.
 assert ans("gh", "pr", "list", "--repo", R, "--head", "lane/777", "--state", "open", "--json", "number,headRefName") is None, "empty --head list -> real gh"
 assert ans("gh", "pr", "list", "--repo", R, "--state", "merged", "--json", "number,mergedAt") is not None, "non-empty stays cached"
+# note of PR #2136: the empty-list bypass is for --head lookups only; an empty open-PR poll (watchdog.py) stays cached
+assert ans("gh", "pr", "list", "--repo", R, "--state", "open", "--label", "nolabelhere", "--json", "number") is not None, "empty list without --head stays cached"
 
 # #637: comments keep url + reactionGroups (a thumbs-up answers an owner question); > 100 comments -> real gh (it pages)
 for sel in (G._COMMENTS, G._Q.split("prs:")[1], G._GATED_C):    # #911: reactions only for the gated issues (G._GATED_C), the rest is slim
@@ -892,6 +894,7 @@ G.mark_dirty("7", now=_n + 2, kind="pr")
 assert G.pr_miss_reason(["gh", "pr", "list", "--state", "open", "--json", "number"], now=_n + 3) == "dirty", "a PR write drops the PR lists until the next refresh"
 assert G.pr_miss_reason(["gh", "pr", "view", "7", "--json", "number"], now=_n + 3) == "dirty"
 G.DIRTY.write_text("", encoding="utf-8")
+assert _why("gh", "pr", "list", "--head", "lane/9999", "--state", "open", "--json", "number") == "empty", "note of PR #2136: an empty --head list that goes to GitHub is named 'empty', not 'other'"
 assert G.pr_miss_reason(["gh", "pr", "list", "--state", "open", "--json", "number"], now=_n + 500) == "stale"
 assert _why("gh", "pr", "list", "--state", "open", "--json", "number") == "", "a read the cache answers has no miss reason"
 G.CALLS.write_text("", encoding="utf-8"); G.MISS_LOG.write_text("", encoding="utf-8")

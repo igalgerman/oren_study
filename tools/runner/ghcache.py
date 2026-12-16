@@ -924,12 +924,12 @@ def answer(cmd, now=None, max_age=None):
     items = _issue_list(c, o) if cmd[1] == "issue" else _pr_list(c, o)
     got = _pick(items, fields) if items is not None else None
     if got and _collapsed_red(got, fields): return None                # #4359: a red PR in the list: real read, the checks have names
-    if cmd[1] == "pr" and got == []: return None                       # #381: an empty PR list may be only a stale cache (a cloud worker's PR is no write of ours): ask GitHub
+    if cmd[1] == "pr" and got == [] and o.get("head"): return None                       # #381: an empty PR list may be only a stale cache (a cloud worker's PR is no write of ours): ask GitHub
     return (0, json.dumps(got, ensure_ascii=False)) if got is not None else None
 
 def pr_miss_reason(cmd, now=None):
     """#1248: why the cache did not answer this `gh pr ...` read: '' (it can), 'stale' (status file too old/missing), 'dirty' (a write since the
-    refresh), 'flag', 'repo', 'checks' (no cached form), 'unknown-pr', 'incomplete' (more PRs than the query holds), 'field:<names>' (the query lacks them)."""
+    refresh), 'flag', 'repo', 'checks' (no cached form), 'unknown-pr', 'empty' (an empty --head list: not trusted, #381), 'incomplete' (more PRs than the query holds), 'field:<names>' (the query lacks them)."""
     now = time.time() if now is None else now
     if answer(cmd, now) is not None: return ""
     c = _usable(now)
@@ -950,7 +950,9 @@ def pr_miss_reason(cmd, now=None):
     else:
         if o["pos"]: return "flag"
         if {"*", pre + "@pr"} & dirty: return "dirty"
-        if _pr_list(sec, o) is None: return "incomplete"
+        _l = _pr_list(sec, o)
+        if _l is None: return "incomplete"
+        if _l == [] and o.get("head"): return "empty"      # note of PR #2136: the #381 bypass, named
         it = next(iter(sec["prs"]), None)
     miss = [f for f in fields if it is not None and f not in it]
     return "field:" + ",".join(miss) if miss else "other"

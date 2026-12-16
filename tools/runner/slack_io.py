@@ -141,7 +141,13 @@ class SlackMsgApi:
     def read(self, ch, ts, thread_ts=None):      # #2074 the read-back: the one message at ts (needs channels:history / groups:history; a DM id raises missing_scope)
         if thread_ts: return api("conversations.replies", self.bot, channel=ch, ts=thread_ts, oldest=ts, latest=ts, inclusive=True, limit=5).get("messages", [])      # history never returns thread replies
         return api("conversations.history", self.bot, channel=ch, oldest=ts, latest=ts, inclusive=True, limit=1).get("messages", [])
-    def history(self, ch, limit=200): return api("conversations.history", self.bot, channel=ch, limit=limit).get("messages", [])      # #2117 one-time migration read
+    def history(self, ch, limit=200, pages=5):      # #2117 one-time migration read; note of PR #2130: follows next_cursor, at most `pages` pages
+        out, cur = [], None
+        for _ in range(pages):
+            d = api("conversations.history", self.bot, channel=ch, limit=limit, **({"cursor": cur} if cur else {}))
+            out += d.get("messages", []); cur = (d.get("response_metadata") or {}).get("next_cursor")
+            if not cur: break
+        return out
     def update(self, ch, ts, text):
         try: api("chat.update", self.bot, channel=ch, ts=ts, text=text)
         except RuntimeError as e:
