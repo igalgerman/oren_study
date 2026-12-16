@@ -109,8 +109,8 @@ const shots = !!process.env.SHOTS;
     // ---------- parent day tab: a picture of what he built ----------
     await parentDay(p);
     // #2241 same area as the newest shown creation: one picture (the row, with its reply buttons), no second .bwpic
-    const same = await p.evaluate(() => ({ pic: document.querySelectorAll('#sPar .bwpic').length, newest: document.querySelectorAll('#sPar .bwshow-row')[0].querySelectorAll(':scope > svg').length, btn: document.querySelectorAll('#sPar .bwshow-row')[0].querySelectorAll('.bwreply').length, ar: window.OREN.save.set.show.slice(-1)[0].ar }));
-    ok(tag + ': #2241 same area: one picture, no duplicate .bwpic, reply row under the shown one', same.pic === 0 && same.newest === 1 && same.btn === 1, JSON.stringify(same));
+    const same = await p.evaluate(() => ({ pic: document.querySelectorAll('#sPar .bwpic').length, newest: document.querySelectorAll('#sPar .bwshow-row')[0].querySelectorAll(':scope > svg').length, btn: document.querySelectorAll('#sPar .bwshow-row')[0].querySelectorAll('.bwreply').length, ar: window.OREN.save.set.show.slice(-1)[0].ar, built: Object.keys(window.OREN.save.bw.a || {}) }));
+    ok(tag + ': #2241 same area: one picture, no duplicate .bwpic, reply row under the shown one', same.pic === 0 && same.newest === 1 && same.btn === 1 && same.built.includes(same.ar) && same.ar !== 'beach', JSON.stringify(same));   // the newest shown area is a built one (the best), and not the 'beach' the next step switches to
     // different area: the parent picture stays
     await p.evaluate(() => { const O = window.OREN, L = O.save.set.show; L[L.length - 1].ar = 'beach'; });
     await parentDay(p);
