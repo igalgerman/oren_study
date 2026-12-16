@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Owner script: re-install the 'Oren recover' scheduled task so it runs recover.py with pythonw (no cmd.exe, no console window) (#1890, #1486, #1673). Agents never run it.
+"""Owner script: re-install our own logon recover scheduled task (see TASK; tools/runner/recover.py) so it runs recover.py with pythonw (no cmd.exe, no console window) (#1890, #1486, #1673).
+Agents run it only through tools/runner/script_gate.py after an independent approver (kind pc-setting, #4119); else the owner runs it.
 Rules: backup first (the task XML, outside the repo, path printed); change nothing if something is unexpected; the undo is printed.
   Windows only. Re-creating a task may need an administrator terminal: if it fails the script says so and the old task is untouched.
   Already on pythonw = nothing to do (no backup).

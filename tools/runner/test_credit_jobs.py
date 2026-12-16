@@ -87,33 +87,34 @@ finally: os.kill = _kill
 
 # 3b2. #2227: the Windows branch (tasklist) says live for a listed pid and dead for an unlisted one, never raises, never calls os.kill
 import types
-_jos, _jrun = J.os, J.subprocess.run
+import runner as _R                                  # #4263: the one pid_alive lives in runner
+_jos, _jrun = _R.os, _R.subprocess.run
 class _NoKill:
     name = "nt"
     def kill(self, *a): raise AssertionError("os.kill must not be used on Windows")
-J.os = _NoKill()
+_R.os = _NoKill()
 def _tasklist(cmd, **k):
     assert cmd[0] == "tasklist"
     pid = cmd[2].split()[-1]
     return types.SimpleNamespace(stdout=f"python.exe   {pid} Console 1 10 K\n" if pid == "4242" else "INFO: No tasks are running which match the specified criteria.\n")
-J.subprocess.run = _tasklist
+_R.subprocess.run = _tasklist
 try:
     assert J.pid_alive(4242) is True, "a listed pid is live on Windows"
     assert J.pid_alive(999999997) is False, "an unlisted pid is dead on Windows"
     assert J.pid_alive("junk") is False
     def _nobin(*a, **k): raise OSError("no tasklist")
-    J.subprocess.run = _nobin
+    _R.subprocess.run = _nobin
     assert J.pid_alive(4242) is False, "tasklist missing = not live, no raise"
-finally: J.os, J.subprocess.run = _jos, _jrun
+finally: _R.os, _R.subprocess.run = _jos, _jrun
 
 # 3c. #2006: an exception in tick is logged once (not swallowed silently)
 r = runs(); logged = []
-_o = J._state
+_o, _ol = J._state, J._log
 def _boom(*a, **k): raise RuntimeError("boom-2006")
 J._state = _boom; J._log = lambda msg: logged.append(msg)
 try:
     for _ in range(3): got = J.tick(CFG, r, T0, pace_status="behind", env=ENV, start_fn=lambda j, t: True)
-finally: J._state = _o
+finally: J._state, J._log = _o, _ol          # #4263: J._log is restored too
 assert got is None and len(logged) == 1 and "boom-2006" in logged[0], logged
 
 # 4. run_job: a complete run files its findings through the filing helper, once (dedupe), and writes one ledger row with the spend

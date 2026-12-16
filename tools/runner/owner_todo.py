@@ -130,6 +130,7 @@ def run_check(check, repo, ctx):
         if name == "app-all":
             rc, d = ctx.gh("installation/repositories?per_page=1")
             return None if rc or not isinstance(d, dict) or "repository_selection" not in d else d["repository_selection"] == "all"
+        if name in ("branch-rule", "repo-exists") and arg: repo = repo.split("/")[0] + "/" + arg   # #3977: `name:<repo name>` = the NEW repo of the move (same owner; the console check pattern has no '/'), not the project's repo
         if name == "branch-rule":
             rc, d = ctx.gh(f"repos/{repo}/branches/main/protection")
             if rc or not isinstance(d, dict): return False if d is None and rc else None
@@ -174,9 +175,12 @@ def run_check(check, repo, ctx):
             import subprocess
             p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
             return None if p.returncode else re.split(r"[/:]", p.stdout.strip().rstrip("/").removesuffix(".git"))[-1] == arg
-        if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private; unreadable = stays open
-            rc, d = ctx.gh(f"repos/{repo.split('/')[0]}/{arg}")
-            return None if rc or not isinstance(d, dict) or "archived" not in d else bool(d["archived"] and d.get("private"))
+        if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private AND Actions off (#4258); unreadable = stays open
+            rp = f"repos/{repo.split('/')[0]}/{arg}"
+            rc, d = ctx.gh(rp); rc2, a = ctx.gh(rp + "/actions/permissions")
+            if rc or not isinstance(d, dict) or "archived" not in d: return None
+            if not (d["archived"] and d.get("private")): return False
+            return None if rc2 or not isinstance(a, dict) or "enabled" not in a else a["enabled"] is False
         if name == "slack-prefix":  # #1900: every allow-listed topic has its factory- channel (the owner's rename ran); no token / Slack unreadable = stays open
             import slack_bridge as SB, slack_io as SIO
             conf = SB.load_conf()
@@ -265,19 +269,32 @@ def _iso(s):
 
 # ---------- console API ----------
 def _u(c, p): return c["url"].rstrip("/") + p
+
+_FAILS = []   # #3949: why the last tick failed (what + HTTP status), for the watchdog alarm
+def _note(what, code):
+    r = f"{what}: {'HTTP ' + str(code) if code else 'no network'}"
+    if r not in _FAILS and len(_FAILS) < 5: _FAILS.append(r)
+    log("call failed, " + r)
+def fail_reason(): return "; ".join(_FAILS)
+
 def fetch(c, state="open"):
     code, d = CM.http("GET", _u(c, f"/api/console/todos?state={state}"), c.get("read_key") or "")
+    if code != 200: _note("read todos", code)
     return d.get("todos", []) if code == 200 else None
 
 def push(c, it):
     if it.get("why"):
         import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
-    return CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0] == 200
+    code = CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0]
+    if code != 200: _note("save todo", code)
+    return code == 200
 
 DONE_BY = ("check", "owner", "agent")   # the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
 def close(c, it, by, status="done"):
     by = by if by in DONE_BY else "agent"
-    return CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0] == 200
+    code = CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0]
+    if code != 200: _note("close todo", code)
+    return code == 200
 
 # ---------- add / seed ----------
 def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why=""):
@@ -334,7 +351,9 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
     if dup:
         if (dup.get("title_he"), dup.get("steps_he"), dup.get("check")) != (it["title_he"], it.get("steps_he"), it["check"]): push(c, dict(it, key=dup["key"]))
         return "exists"
-    if skip_if and run_check(skip_if, it["repo"], ctx) is True: return "done"
+    if skip_if and run_check(skip_if, it["repo"], ctx) is True:
+        if record_done and not push(c, dict(it, status="done", done_by="skip_if")): return "failed"   # note of PR #2129: the seed saves 'already set', else its Cloudflare check re-runs every tick
+        return "done"
     r = run_item(dict(it, created_at=0), ctx) if it["check"] else None
     if r is True:
         if not record_done: return "done"
@@ -377,6 +396,7 @@ def open_snapshot(now):
     return ok
 
 def _open_of(items, now):
+    items = [i for i in items if not (isinstance(i.get("later_until"), (int, float)) and i["later_until"] > now * 1000)]      # #4443 moved to later on the console: not in the needs-you count (a due time that passed counts it again)
     return [{"key": i["key"], "kind": i.get("kind") or "step", "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None} for i in items]
 
 def daily_text(items, now):
@@ -516,6 +536,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
     new items to the dot (#2968; only with the real sender or an explicit `dot`). -> True when something failed. Never raises."""
     now = time.time() if now is None else now
     c = c or CM.conf()
+    _FAILS.clear()
     if not c: return False
     try:
         if send is None:
@@ -525,12 +546,13 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         st0 = _st()
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
         st0["poll_at"] = now; _save(st0)
+        seed_failed = False
         if now - st0.get("seed_at", 0) >= SEED_EVERY_S:               # #2628: the seed (one full read) at most once an hour
-            try: seed(c, ctx); st0["seed_at"] = now; _save(st0)       # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below)
-            except Exception as e: log(f"seed failed: {type(e).__name__}: {e}")
+            try: seed_failed = bool(seed(c, ctx).get("failed")); st0["seed_at"] = now; _save(st0)       # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
+            except Exception as e: log(f"seed failed: {type(e).__name__}: {e}"); seed_failed = True; _FAILS.append(f"seed: {type(e).__name__}")
         items = fetch(c, "open")
         if items is None: return True
-        st, failed = _st(), False
+        st, failed = _st(), seed_failed
         for it in items:                                               # #4083: an old item with no check at all gets the written reason (the owner's tap closes it)
             if not (it.get("check") or "").strip(): it["check"] = OLD_NO_CHECK; push(c, it)
         todo = [it for it in items if it.get("check") and (not no_check(it["check"]) or it.get("tap_at"))]   # #4083: a `none:` item is looked at only after the owner's 'done' tap
@@ -591,7 +613,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         _save(st)
         return failed
     except Exception as e:
-        log(f"tick failed: {type(e).__name__}: {e}"); return True
+        log(f"tick failed: {type(e).__name__}: {e}"); _FAILS.append(f"tick: {type(e).__name__}"); return True
 
 # ---------- CLI ----------
 def main(argv=None):

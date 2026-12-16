@@ -57,7 +57,7 @@ assert s["governor"].startswith("local 1/3") and s["mode"].startswith("fast") an
 assert s["deploy"] == {"at": NOW - 100, "ok": True}
 assert s["blocked"] and s["tasks"] and len(s["tasks"]) <= CN.MAX_TASKS and all(x["w"].startswith("מחכה ל-#1") for x in s["blocked"]), s["blocked"][:1]   # a blocked item names its blocker in words
 assert {t["s"] for t in s["tasks"]} <= {"needs_you", "ready", "waiting"}      # running + blocked have their own lists
-assert s["counts"] == {"running": 0, "allowed": 2, "needs_you": 60, "blocked": 60, "waiting": 120, "ready": 120}, s["counts"]   # the 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
+assert s["counts"] == {"running": 0, "allowed": 2, "needs_you": 0, "blocked": 60, "waiting": 180, "ready": 120}, s["counts"]   # #3727: the 60 ready-for-human issues have NO open card here (console_qs is empty): they are parked with their real reason, not "needs you". The 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
 assert [x["key"] for x in s["tiles"]] == list(BD.TILE_KEYS) and all(x["why"] for x in s["tiles"]), s["tiles"]
 assert s["work"]["total"] == 360 and sum(v["n"] for v in s["work"]["parts"].values()) == 360, s["work"]
 # #3410 the work screen gives every task row its own reason (w), the health screen gets the fixed rows of the snapshot and the folded agent-alarm count
@@ -237,6 +237,23 @@ ctl.down = False; tick(NOW + 7300 + CN.MAX_AGE_S + 60)
 assert len(ctl.sent) == 2 and api.cmds[-1]["status"] == "failed" and api.cmds[-1]["result"].startswith("too old"), "an old undo never runs: 'לא בוצעה'"
 queue(19, "freeze", at=NOW); tick(NOW + 8000)
 assert ctl.freeze_started == 2 and api.cmds[-1]["status"] == "failed", "a command queued while the PC was off long ago does nothing"
+
+# ---- #4081 "ask the AI" is offered only while the watchdog delivers the console messages (config console_msgs): the snapshot says so, off by default
+assert CN.payload("o/x", {}, "", False, "")["state"]["ask_ai"] is False, "default: off"
+assert CN.payload("o/x", {}, "", False, "", ask_ai=True)["state"]["ask_ai"] is True
+assert CN.payload("o/x", {}, "", False, "", ask_ai="yes")["state"]["ask_ai"] is False, "only a real true counts"
+_cfg = dict(R.CFG)
+try:
+    _t = CN._load()["pushed"] + 1000
+    R.CFG.pop("console_msgs", None); tick(_t)
+    assert [c for c in api.calls if c[1] == "state"][-1][3]["state"]["ask_ai"] is False, "the config key missing: off"
+    R.CFG["console_msgs"] = True; tick(_t + 100)
+    assert [c for c in api.calls if c[1] == "state"][-1][3]["state"]["ask_ai"] is True, "console_msgs = true: the snapshot says on"
+    R.CFG["console_msgs"] = False; tick(_t + 200)
+    assert [c for c in api.calls if c[1] == "state"][-1][3]["state"]["ask_ai"] is False, "console_msgs = false (the shipped value): off"
+finally: R.CFG.clear(); R.CFG.update(_cfg)
+import tomllib
+assert tomllib.loads((Path(CN.__file__).parent / "config.toml").read_text(encoding="utf-8")).get("console_msgs") is False, "shipped off: switching it on adds paid session spend, the owner decides (CLAUDE.md Owner load: money)"
 
 # ---- no console.json: nothing happens, never raises
 assert CN.tick(now=NOW, c=None, http=api.http, ctl=ctl) is False

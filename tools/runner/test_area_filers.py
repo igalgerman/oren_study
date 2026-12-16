@@ -32,7 +32,7 @@ def fake_run(cmd, *a, **k):
         with contextlib.redirect_stdout(out): rc = F.main(cmd[2:])
         return subprocess.CompletedProcess(cmd, rc, out.getvalue(), "")
     if Path(cmd[0]).name.lower().startswith("gh"): return subprocess.CompletedProcess(cmd, 0, gh_fake(cmd), "")
-    if Path(cmd[0]).name.lower().startswith("git"): return subprocess.CompletedProcess(cmd, 0, "", "")
+    if Path(cmd[0]).name.lower().startswith("git"): return subprocess.CompletedProcess(cmd, 0, "x\ny\nz\n" if "show" in cmd else "", "")
     raise AssertionError(f"unexpected command: {cmd[:4]}")
 
 import file as F, mission as M, run_cap, severity

@@ -539,6 +539,62 @@ def _try(fn, log, what):
     try: return fn()
     except Exception as e: log(f"{what} failed ({e!r})"); return None
 
+DEFER_MAX, DEFER_BACKOFF_S = 3, 3600      # #4199: 3 deferrals in a row -> ONE alarm, no HANDOFF NOW for an hour
+
+def _defer_path(d):
+    sf = d.get("state_file"); return Path(sf).with_name("refresh_defer.json") if sf else None
+
+def _defer_all(d):
+    p = _defer_path(d)
+    try: return json.loads(p.read_text(encoding="utf-8")) if p and p.exists() else {}
+    except (OSError, ValueError): return {}
+
+def _defer_get(d, role): return _defer_all(d).get(role) or {}
+
+def _defer_put(d, role, v):
+    p = _defer_path(d)
+    if not p: return
+    a = _defer_all(d)
+    if v: a[role] = v
+    else: a.pop(role, None)
+    try: p.write_text(json.dumps(a), encoding="utf-8")
+    except OSError: pass
+
+def _defer_clear(d, role):
+    if _defer_get(d, role): _defer_put(d, role, None)
+
+PEND_GRACE_S = 600      # #4204: a pending record this long past its deadline is stale (the watchdog was down): dropped, the next refresh asks afresh
+
+def _pend_path(d):
+    sf = d.get("state_file"); return Path(sf).with_name("refresh_pending.json") if sf else None
+
+def _pend_all(path):
+    try: return json.loads(Path(path).read_text(encoding="utf-8")) if path and Path(path).exists() else {}
+    except (OSError, ValueError): return {}
+
+def _pend_put(d, role, v):
+    p = _pend_path(d)
+    if not p: return
+    a = _pend_all(p)
+    if v: a[role] = v
+    else: a.pop(role, None)
+    try: p.write_text(json.dumps(a), encoding="utf-8")
+    except OSError: pass
+
+def pending_roles(state_file, now):
+    """#4204: the roles whose refresh asked for a handoff and still waits for it (a later tick resumes them). Stale records are left out."""
+    p = Path(state_file).with_name("refresh_pending.json") if state_file else None
+    return sorted(r for r, v in _pend_all(p).items() if isinstance(v, dict) and now <= v.get("deadline", 0) + PEND_GRACE_S)
+
+def _defer_note(d, role):
+    """The owner-wrote-after-handoff deferral: count it; at DEFER_MAX raise ONE alarm naming the reason and back off."""
+    v = _defer_get(d, role); n = int(v.get("n", 0)) + 1; v["n"] = n
+    if n >= DEFER_MAX:
+        v["until"] = d["now"]() + DEFER_BACKOFF_S; v["n"] = 0
+        try: d["tell"]("orchestrator", f"REFRESH DEFERRED {DEFER_MAX} times: {role}'s restart was held back because its handoff is older than the last owner message; no HANDOFF NOW for {DEFER_BACKOFF_S // 60} min")
+        except Exception: pass
+    _defer_put(d, role, v)
+
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
@@ -551,11 +607,17 @@ def refresh(role, d):
     t = d["find"](role)
     if not t: return 4, f"refresh {role}: no live session found"
     addr = t.get("address", "")
+    nowait = bool(d.get("nowait"))      # #4204: the watchdog's tick never waits inside the call: it asks, saves a pending record and returns 5; a later tick resumes
+    pend = (_pend_all(_pend_path(d)).get(role) or {}) if nowait else {}
+    if pend and (pend.get("addr") != addr or d["now"]() > pend.get("deadline", 0) + PEND_GRACE_S): pend = {}      # another session, or a stale record: start afresh
+    if _defer_get(d, role).get("until", 0) > d["now"](): return 4, f"refresh {role}: backed off after {DEFER_MAX} deferrals, no HANDOFF NOW until it ends"      # #4199
     try: queue = Path(d["queue"]).read_text(encoding="utf-8") if role == "executor" else ""
     except OSError: queue = ""
     screen = d["hc"]("read", addr)[1] if addr else ""
     mid = bool(d.get("mid_turn"))      # #1654: a never-idle role (handoff_never_idle_roles): its HANDOFF NOW was sent at d["sent_at"]; 'working' does not hold it, 'blocked' still does
-    if mid:
+    if pend:      # #4204: resumed: the role is writing its handoff (working is expected); only 'blocked' still holds it
+        why = f"{role} is blocked" if t.get("status", "") == "blocked" else ""
+    elif mid:
         why = f"{role} is blocked" if t.get("status", "") == "blocked" else ""
     elif d.get("force"):      # #1262: forced (overdue / hard size): only the mid-turn states hold it back, not the screen/queue guess
         why = f"{role} is {t.get('status')}" if t.get("status", "") in BUSY_STATES else ""
@@ -566,17 +628,19 @@ def refresh(role, d):
     live = Path(d["live_file"])
     before = live.stat().st_mtime if live.exists() else None
     sent_at = d.get("sent_at") if mid else None
+    if pend: before, sent_at = pend.get("before"), pend.get("sent_at")      # #4204: what the first call saw, so the wait goes on where it was
     ol = d.get("owner_last"); ot = ol() if callable(ol) else None      # #1353: read once
-    fresh = (not mid and before is not None and d["now"]() - before <= float(d.get("fresh_min", 10)) * 60
+    fresh = (not pend and not mid and before is not None and d["now"]() - before <= float(d.get("fresh_min", 10)) * 60
              and (ot is None or before >= ot) and saved_reply(screen))      # #1760: an idle role confirmed HANDOFF SAVED on a fresh file (newer than the owner's last message): use it, no second HANDOFF NOW
-    saved_before = saved_count(screen)      # #1787: a HANDOFF SAVED line NEW after our ask counts even when the file is unchanged and old
+    saved_before = pend["saved_before"] if pend else saved_count(screen)      # #1787: a HANDOFF SAVED line NEW after our ask counts even when the file is unchanged and old
     if fresh: sent_at = None
+    elif pend: pass      # #4204: asked by the first call: no second HANDOFF NOW
     elif sent_at is None:      # #1654: mid_turn = the HANDOFF NOW went out already (handoff.tick): never a second one
         hpy = d.get("handoff_py") or "tools/runner/handoff.py"; sd = d.get("state_dir")      # #1087: absolute paths (the inspector does not run in the repo)
         d["hc"]("send", addr, handoff_now_text(role, hpy, sd))
         d["hc"]("keys", addr, "enter")
-    deadline = d["now"]() + d["wait_min"] * 60
-    retried = sent_at is not None or fresh      # #3251: ONE more HANDOFF NOW when the first window ends with nothing (never in mid_turn: its ask went out already)
+    deadline = pend["deadline"] if pend else d["now"]() + d["wait_min"] * 60
+    retried = bool(pend["retried"]) if pend else (sent_at is not None or fresh)      # #3251: ONE more HANDOFF NOW when the first window ends with nothing (never in mid_turn: its ask went out already)
     if not fresh: say("waiting for handoff")
     while not fresh:
         say("waiting for handoff", force=False)
@@ -597,30 +661,39 @@ def refresh(role, d):
             cause = fail_cause(d["hc"]("read", addr)[1] if addr else "")
             line = f"refresh {role}: no handoff written in {d['wait_min']} min (asked twice): {cause}, nothing killed"
             d["log"](line); d["tell"]("inspector" if role != "inspector" else "orchestrator", f"REFRESH FAILED: {role} wrote no handoff ({cause}), left running")
+            _pend_put(d, role, None)
             return 3, line
+        if nowait:      # #4204: do not wait here (the tick step has a 120 s limit): keep the state, a later tick checks again
+            _pend_put(d, role, dict(addr=addr, before=before, sent_at=sent_at, saved_before=saved_before, deadline=deadline, retried=retried))
+            return 5, f"refresh {role}: waiting for its handoff (checked again next tick)"
         d["sleep"](5)
     if not fresh: ot = ol() if callable(ol) else None      # #1353: the owner wrote after the handoff was saved: it is stale, nothing is killed (retry next tick)
-    if ot is not None and live.exists() and live.stat().st_mtime < ot:
+    if ot is not None and live.exists() and live.stat().st_mtime < ot and not pend.get("restale"):
         # #2429: ONE new HANDOFF NOW (the old file predates the owner's last message), then the wait continues; still stale at the end = nothing killed
         say("owner wrote after handoff, asking for a new HANDOFF NOW")
         hpy = d.get("handoff_py") or "tools/runner/handoff.py"
         d["hc"]("send", addr, handoff_now_text(role, hpy, d.get("state_dir"))); d["hc"]("keys", addr, "enter")
         deadline = d["now"]() + d["wait_min"] * 60
+        if nowait:      # #4204: the wait for the new handoff goes on in the next ticks (the loop above, with the stale file as the 'before')
+            _pend_put(d, role, dict(addr=addr, before=live.stat().st_mtime, sent_at=None, saved_before=saved_count(d["hc"]("read", addr)[1]), deadline=deadline, retried=True, restale=True))
+            return 5, f"refresh {role}: owner wrote after the handoff, waiting for a new one (checked again next tick)"
         for _ in range(int(d["wait_min"] * 60 / 5) + 1):      # bounded by count too: a stuck clock must not loop forever
             if not (live.exists() and live.stat().st_mtime < ot and d["now"]() < deadline): break
             say("waiting for the new handoff", force=False)
             d["sleep"](5)
     if ot is not None and live.exists() and live.stat().st_mtime < ot:
         line = f"refresh {role}: the owner wrote after the handoff, nothing killed"
+        _defer_note(d, role); _pend_put(d, role, None)
         d["log"](line); return 4, line
     old = _try(lambda: d["outgoing"](role, t), d["log"], f"archive: {role}") if d.get("outgoing") else None      # #3572: the session to archive, read BEFORE the kill and the new start
+    if nowait: _pend_put(d, role, None)
     say("killing the old session")
     d["hc"]("keep", addr, "--off"); d["hc"]("kill", addr); d["hc"]("rm", addr)    # by ADDRESS, never by name
     rc = d["start"](role)
     t2 = d["find"](role) or {}; a2 = t2.get("address", "")      # #2429: the caller can see the session is new (address changed)
     say(f"started (rc {rc})")
     line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}")
-    d["log"](line)
+    d["log"](line); _defer_clear(d, role)
     if old and rc == 0 and d.get("archive_old"): _try(lambda: d["archive_old"](role, old), d["log"], f"archive: {role}")      # #3572: archive_old checks the successor is live
     try:
         sf = Path(d["state_file"]); st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
@@ -629,7 +702,7 @@ def refresh(role, d):
     # #2356: "restarted" goes to the watchdog log only (the line above); REFRESH FAILED still goes to the inspector
     return (0 if rc == 0 else 1), line
 
-def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False, progress=None, wait_scale=1):
+def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False, progress=None, wait_scale=1, nowait=False):
     """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)
     #1654 mid_turn: a never-idle role (config handoff_never_idle_roles) whose HANDOFF NOW was sent at sent_at is refreshed while 'working'."""
     import handoff
@@ -646,7 +719,7 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
         
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
         state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
-        mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress,
+        mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress, nowait=nowait,      # #4204
         outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old: _archive_old(R, r, old)))      # #3572
 
 def _outgoing(R, role, t):

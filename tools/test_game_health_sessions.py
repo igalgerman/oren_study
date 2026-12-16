@@ -147,6 +147,35 @@ def test_arcade_leave_is_not_a_mission_left():   # #3122
     x = rows_of(d)["sessions"][0]
     assert x["mis_left"] == 1, x["mis_left"]
 
+def _dead(*mk):   # #4185 dead taps of screen sQuiz after building one session with mk(d)
+    d = Day("dt").add("scr", s="sQuiz")
+    for f in mk: f(d)
+    d.end()
+    return {(x["kd"], x["id"]): x for x in rows_of(d)["rollup"]}[("scr", "sQuiz")]["dead_taps"]
+
+def test_response_in_the_same_millisecond_after_the_tap_counts():   # #4185
+    assert _dead(lambda d: d.add("tap", dt=5000, tg="#go", s="sQuiz").add("ans", dt=0, q="a", ok=1, s="sQuiz")) == 0
+    assert _dead(lambda d: d.add("tap", dt=5000, tg="#go", s="sQuiz").add("scr", dt=0, s="sNext")) == 0
+    assert _dead(lambda d: d.add("tap", dt=5000, tg="#go", s="sQuiz").add("au", dt=0, ev="play", s="sQuiz")) == 0
+    assert _dead(lambda d: d.add("tap", dt=5000, tg="#go", s="sQuiz").add("mis", dt=0, m="m1", s="sQuiz")) == 0
+
+def test_response_before_the_tap_does_not_count():   # #4185
+    assert _dead(lambda d: d.add("ans", dt=5000, q="a", ok=1, s="sQuiz").add("tap", dt=0, tg="#go", s="sQuiz")) == 1
+    assert _dead(lambda d: d.add("tap", dt=5000, tg="#go", s="sQuiz").add("ans", dt=3000, q="a", ok=1, s="sQuiz")) == 1   # too late (> 1.5 s)
+
+def test_choice_only_taps_are_not_dead():   # #4185 sudoku pictures, pixel colours and tools, logic-grid legend
+    for tg in ("button.sdp", "button.sw", "button.tbtn", "button.lg"):
+        assert _dead(lambda d: d.add("tap", dt=5000, tg=tg, s="sQuiz")) == 0, tg
+
+def test_tap_on_nothing_or_a_dead_button_still_counts():   # #4185
+    assert _dead(lambda d: d.add("tap", dt=5000, tg="div.bg", dead=1, s="sQuiz")) == 1
+    assert _dead(lambda d: d.add("tap", dt=5000, tg="#nothing", s="sQuiz")) == 1
+    assert _dead(lambda d: d.add("tap", dt=5000, tg="button.other", s="sQuiz")) == 1
+
+def test_rollup_rows_carry_the_dead_tap_rule_version():   # #4185
+    d = Day("v").add("scr", s="sQuiz").end()
+    assert all(x["dtv"] == GS.DEAD_TAP_RULE for x in rows_of(d)["rollup"])
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn): fn()

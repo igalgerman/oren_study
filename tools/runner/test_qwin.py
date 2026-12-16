@@ -4,7 +4,7 @@ Run: python3 tools/runner/test_qwin.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
 import fakegh; fakegh.install()   # #1161: never the real gh
-import json, re, sys, tempfile
+import json, re, sys, tempfile, time
 import re, trust   # #800: old fixtures have no author: default them to the owner (explicit authors still count; test_trust.py covers the real rules)
 _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
@@ -276,6 +276,11 @@ assert marked == [(key, "כן")] and any(f"owner-answer-final:{key}" in b for b 
 # a console answer wins when it came first: the question is answered, a chat answer for it is refused (no open question)
 key, t0 = scenario(); QW.answer(key, "לא", via="console"); assert marked == [(key, "לא")], marked
 opened.clear(); assert QW.chat_answer(key, "כן", "כן")[0] != 0 and marked == [(key, "לא")] and not any("final" in b for b in BODY(61))
+# note of PR #2099: the open list unreadable and no watchdog entry -> exit 2 "unreadable, retry", never "no open question"
+key, t0 = scenario(); QW.STATE.unlink(missing_ok=True); _ol2 = OQ.open_list; OQ.open_list = lambda gh=None: None    # no watchdog entry either
+try: rc, msg = QW.chat_answer(key, "כן", "הוא אמר כן")
+finally: OQ.open_list = _ol2
+assert rc == 2 and msg.startswith("unreadable, retry"), (rc, msg)
 # #2229: GitHub slow (rate limit / budget guard): chat-answer never waits past 30 s; every write is queued (post_or_queue), the answer is in force
 import ghcache as GC
 class Slow:
@@ -312,7 +317,8 @@ NOTE = {"key": "bbbbbbbbbbbb", "window": "ai-observer", "source": "ai-observer",
 class FakeNet:
     def __init__(self): self.calls, self.fail, self.rows = [], False, []
     def __call__(self, method, url, key, body=None):
-        if url.endswith("/api/console/questions?state=open"): return 200, {"questions": []}   # #1619: the every-tick open-rows read of close_gone is not a push
+        if "/api/console/questions?state=open" in url: return 200, {"questions": []}   # #1619: the every-tick open-rows read of close_gone is not a push
+        if "/api/console/later" in url: return 200, {"later": []}      # #4443: the later list is a read-only GET each tick, not a push
         self.calls.append((method, url.split("test")[1], key, body))
         if self.fail: return 0, {}
         return 200, ({"questions": self.rows} if method == "GET" else {"ok": True})
@@ -335,6 +341,15 @@ assert [c[1] for c in net.calls] == ["/api/console/question"], net.calls     # t
 # true: the D1 answer -> one qwin.answer with via; a second tick -> none
 net.calls.clear(); CM.tick(now=1200, answers=True); CM.tick(now=1300, answers=True)
 assert answers == [(Q1["key"], "כן", {"via": "console"})], answers
+# #3419: the answers read is lite (no merge cards / why texts) and asks only for answers newer than the last good pull minus 24 h
+_urls = []; _h = CM.http
+CM.http = lambda m, u, k, b=None: (_urls.append(u), _h(m, u, k, b))[1]
+_st = CM._load(); _st.pop("pull_ok", None); CM._save(_st); CM.tick(now=1210, answers=True)
+assert any("state=answered&lite=1&since=0" in u for u in _urls), _urls          # no good pull yet: everything
+_urls.clear(); CM.tick(now=1220, answers=True)
+_sn = [int(u.split("since=")[1]) for u in _urls if "state=answered" in u]
+assert _sn and abs(_sn[0] - (time.time() - 86400) * 1000) < 120_000, _sn         # after a good pull: its time minus 24 h
+CM.http = _h
 # #885: an answer tapped on the chat card (via=chat-card) is pulled with that via
 answers.clear(); st = CM._load(); st["pulled"] = []; CM._save(st); net.rows = [{"repo": R.REPO, "key": Q1["key"], "answer": "לא", "via": "chat-card"}]
 CM.tick(now=1250, answers=True); assert answers == [(Q1["key"], "לא", {"via": "chat-card"})], answers
@@ -577,3 +592,31 @@ P = QW.recover.RC_PREFIX
 _ins = lambda nm, pid=10: {**INS, "foreground": {"argv": ["claude", "--remote-control", nm], "pid": pid}}
 assert ok_i([10], [_ins(P + "inspector")]) and ok_i([10], [_ins(P + "inspector-1211-1530")])
 assert not ok_i([10], [_ins(P + "inspector-next")]) and not ok_i([10], [_ins(P + "inbox-1211-1530")]) and not ok_i([10], [_ins(P + "inspector-12")])
+
+# #4442: choices written with Hebrew letters still become buttons
+assert QW.split_options("איזה? א) ירוק ב) כחול") == ("איזה?", ["ירוק", "כחול"]), QW.split_options("איזה? א) ירוק ב) כחול")
+assert QW.split_options("איזה? (א) ירוק (ב) כחול (ג) אדום")[1] == ["ירוק", "כחול", "אדום"]
+assert QW.split_options("איזה? ב) ירוק ג) כחול")[1] == [] and QW.split_options("סתם טקסט")[1] == []
+assert QW.headline({"text": "שאלה? א. כן ב. לא"})[1] == ["כן", "לא"]
+print("ok qwin #4442 Hebrew-letter choices give buttons")
+# #4442 explanation boxes do not look like buttons (a side bar, not a rounded pill)
+assert "border-inline-start:4px" in (Path(__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8").split(".bx{",1)[1][:120]
+print("ok qwin #4442 boxes are not button-shaped")
+
+# #4442 (2): choices one per line under the question, 'אפשרות א:' / 'option A:', trailing comma or semicolon
+assert QW.headline({"text": "איזה צבע?\nא) ירוק,\nב) כחול;\nפרטים"})[:2] == ("איזה צבע?", ["ירוק", "כחול"]), QW.headline({"text": "איזה צבע?\nא) ירוק,\nב) כחול;\nפרטים"})
+assert QW.headline({"text": "איזה צבע?\n1) ירוק\n2) כחול"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "איזה צבע?\nאפשרות א: ירוק\nאפשרות ב: כחול"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "Which?\nOption A: green\nOption B: blue"})[1] == ["green", "blue"]
+assert QW.headline({"text": "איזה? 1) ירוק, 2) כחול;"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "שאלה\nסתם פרט אחד\nעוד פרט"})[1] == []
+print("ok qwin #4442 choices on separate lines, option A:, trailing punctuation")
+
+# #4442 (2): a card with no parseable choices logs one warning line (no refusal)
+import owner_q as _OQ4442
+_seen = []; _old = _OQ4442._log; _OQ4442._log = _seen.append
+try:
+    _OQ4442.warn_no_choices("w", "שאלה בלי אפשרויות?", "k1"); _OQ4442.warn_no_choices("w", "איזה? 1) כן 2) לא", "k2")
+finally: _OQ4442._log = _old
+assert len(_seen) == 1 and "k1" in _seen[0] and "no parseable choices" in _seen[0], _seen
+print("ok qwin #4442 no-choices card logs one warning")

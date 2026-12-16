@@ -15,6 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
+import creator   # #4315: creator:<name> tag on every issue
 
 TITLE = "Cloud desks: phone links"
 INBOX_TITLE, ASK_TITLE = "Game inbox (cloud)", "Game ask (cloud)"
@@ -137,7 +138,8 @@ def find_issue():
     if n:
         R.gh("issue", "edit", str(n), "--title", TITLE)   # idempotent rename of the old title
         return n
-    rc, out = R.gh("issue", "create", "--title", TITLE, "--assignee", R.REPO.split("/")[0], "--label", "manual", "--body", MARK)
+    R.gh("label", "create", creator.label("owner"), "--color", "ededed", "--force")
+    rc, out = R.gh("issue", "create", "--title", TITLE, "--assignee", R.REPO.split("/")[0], "--label", "manual," + creator.label("owner"), "--body", MARK)
     m = re.search(r"/issues/(\d+)", out or "")
     if rc or not m: return 0
     R.gh("issue", "pin", m[1])

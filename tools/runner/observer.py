@@ -109,6 +109,7 @@ def label_check(labels):
       - (ready-for-agent + blocked / ready-for-human: see contradiction(), #2489)
       - two P labels, none of them P0: keep the more urgent one (lowest number), remove the others.
       - no P label: add P2 (the default per FLOW.md).
+      - needs-triage together with ready-for-agent: remove needs-triage.
     UNCLEAR (one line to the orchestrator, no edit): two P labels with P0 among them (never escalate to P0 by guessing),
       two `model:` labels, two `effort:` labels."""
     L, add, remove, fixes, unclear = set(labels), [], [], [], []
@@ -119,6 +120,8 @@ def label_check(labels):
         if "P0" in ps: unclear.append(("two-p", f"has two P labels ({', '.join(ps)}) including P0"))
         else:
             remove += ps[1:]; fixes.append(f"two P labels ({', '.join(ps)}): kept {ps[0]}, removed {', '.join(ps[1:])}")
+    if "needs-triage" in L and "ready-for-agent" in L:   # #1474: ready wins (triage sets it last; the groom no longer adds both)
+        remove.append("needs-triage"); fixes.append("needs-triage together with ready-for-agent: removed needs-triage")
     for pre in ("model", "effort"):
         v = sorted(x for x in L if x.startswith(pre + ":"))
         if len(v) > 1: unclear.append((f"two-{pre}", f"has two {pre}: labels ({', '.join(v)})"))

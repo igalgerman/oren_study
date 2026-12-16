@@ -17,18 +17,19 @@ class GH:
         self.calls.append(list(a)); return (0, "https://github.com/o/i/issues/77\n") if a[:2] == ("issue", "create") else (0, "")
 GAMEF = ["oren2/talents.js"]
 def run(deploys, open_issues=(), files=GAMEF):
-    g = GH(); W.tick({"deploys": deploys, "open": list(open_issues)}, gh=g, log=lambda *_: None, path=ST, files_of=lambda r, s: files); return g.calls
+    g = GH(); W.tick({"deploys": deploys, "open": list(open_issues)}, gh=g, log=lambda *_: None, path=ST, files_of=lambda r, s: files); return [c for c in g.calls if c[0] != "label"]
 
 # the first run only records what is already there: no old issues
 assert run({"o/g": [commit("a" * 40, "FAILURE")]}) == [] and ST.exists()
 # a failed run -> one issue (P0, same text as the old workflow); the same run again -> none
 calls = run({"o/g": [commit("b" * 40, "FAILURE"), commit("a" * 40, "FAILURE")]})
 assert len(calls) == 1 and calls[0][:4] == ["issue", "create", "--title", "Deploy failed"] and "--label" in calls[0] and "P0" in calls[0], calls
-assert ("Deploy of " + "b" * 40 + " failed (deploy or live smoke check). Nothing new went live. Log: https://run/" + "b" * 40) in calls[0]
+assert W.fail_body("b" * 40, "https://run/" + "b" * 40) in calls[0]
 assert run({"o/g": [commit("b" * 40, "FAILURE"), commit("a" * 40, "FAILURE")]}) == []
 # another failure while the issue is open -> a comment on it, never a second issue
 DF = [{"number": 77, "title": "Deploy failed"}]
 calls = run({"o/g": [commit("c" * 40, "FAILURE"), commit("b" * 40, "FAILURE")]}, DF)
+assert "already tried" not in W.fail_body("c" * 40, "u") and "says whether" in W.fail_body("c" * 40, "u")
 assert calls == [["issue", "comment", "77", "--body", W.fail_body("c" * 40, "https://run/" + "c" * 40)]], calls
 # a green run -> the open issue gets its 'fixed' comment (and is closed); once
 calls = run({"o/g": [commit("d" * 40, "SUCCESS"), commit("c" * 40, "FAILURE")]}, DF)
@@ -42,7 +43,7 @@ assert [c[:2] for c in calls] == [["issue", "create"], ["issue", "close"]] and c
 calls = run({"o/g": [commit("h" * 40, "SUCCESS", ("FAILURE", "prev=pass; story: open a story -> no question"))]})
 assert len(calls) == 1 and "Live tour failed after deploy hhhhhhh" in calls[0], calls
 lab = [calls[0][i + 1] for i, x in enumerate(calls[0]) if x == "--label"]
-assert lab == ["P0", "bug", "express", "ready-for-agent", "pack"] and any("Repro: story: open a story -> no question" in x for x in calls[0]), calls
+assert lab == ["creator:deploy", "P0", "bug", "express", "ready-for-agent", "pack"] and any("Repro: story: open a story -> no question" in x for x in calls[0]), calls
 assert any("git revert --no-edit " + "h" * 40 in x for x in calls[0])
 assert run({"o/g": [commit("h" * 40, "SUCCESS", ("FAILURE", "prev=pass; story: open a story -> no question"))]}) == []
 calls = run({"o/g": [commit("i" * 40, "SUCCESS", ("FAILURE", "prev=fail; x"))]})
@@ -76,4 +77,23 @@ assert ghcache.deploys_of(node) == [{"oid": "z" * 40, "title": "t", "ctx": {"dep
                                     {"oid": "y" * 40, "title": "", "ctx": {}}]
 assert "deploys:defaultBranchRef" in ghcache._Q and (ghcache._Q + ghcache._GAME_Q).count("status{contexts{context state description targetUrl createdAt}}") == 2   # #3725: + createdAt
 assert W.tick({"open": []}, gh=GH(), path=ST) == []                                # an old cache without deploys: nothing
+
+# #4314: read the failing run before filing. Only a cancelled pregen / superseded run (deploy job itself green) files nothing; a known flake gets ONE re-run first.
+J_CANCEL = [{"name": "deploy", "conclusion": "success", "steps": []}, {"name": "pregen", "conclusion": "cancelled", "steps": []}]
+J_FLAKE = [{"name": "deploy", "conclusion": "failure", "steps": [{"name": "npm ci", "conclusion": "failure"}]}]
+J_REAL = [{"name": "deploy", "conclusion": "failure", "steps": [{"name": "Live smoke check", "conclusion": "failure"}]}]
+assert W.classify_run(J_CANCEL)[0] == "ignore" and W.classify_run(J_FLAKE)[0] == "flake" and W.classify_run(J_REAL)[0] == "real" and W.classify_run(None)[0] == "real"
+assert W.classify_run([{"name": "deploy", "conclusion": "cancelled", "steps": []}], "cancelled")[0] == "ignore"   # superseded by a newer push
+def runj(jobs, deploys, concl="failure", open_issues=()):
+    g = GH(); reruns = []
+    W.tick({"deploys": deploys, "open": list(open_issues)}, gh=g, log=lambda *_: None, path=ST, files_of=lambda r, s: GAMEF, jobs_of=lambda repo, url: (jobs, concl), rerun=lambda repo, url: reruns.append(url)); return g.calls, reruns
+runj(J_REAL, {"o/g": [commit("0" * 40, "SUCCESS")]})                                  # record state
+calls, rr = runj(J_CANCEL, {"o/g": [commit("1" * 40, "FAILURE"), commit("0" * 40, "SUCCESS")]})   # the 14 Dec case
+assert calls == [] and rr == [], (calls, rr)
+D = {"o/g": [commit("2" * 40, "FAILURE"), commit("0" * 40, "SUCCESS")]}
+calls, rr = runj(J_FLAKE, D); assert calls == [] and rr == ["https://run/" + "2" * 40], (calls, rr)   # flake: one re-run, no issue yet
+calls, rr = runj(J_FLAKE, D, "running"); assert calls == [] and rr == [], (calls, rr)     # the re-run is still running: wait (third tick)
+calls, rr = runj(J_FLAKE, D, "running"); assert calls == [] and rr == [], (calls, rr)     # and again
+calls, rr = runj(J_FLAKE, D); assert [c[:2] for c in calls] == [["label", "create"], ["label", "create"], ["issue", "create"]] and rr == [], (calls, rr)   # re-run concluded failed: now real; the alarm label is made first
+calls, rr = runj(J_REAL, {"o/g": [commit("3" * 40, "FAILURE"), commit("2" * 40, "FAILURE")]}); assert calls[1][:3] == ["label", "create", "alarm"] and "alarm" in calls[2], calls   # alarm kind label, created first
 print("PASS test_deploy_watch")

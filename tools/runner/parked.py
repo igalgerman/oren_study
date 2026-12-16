@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
+import creator   # #4315: creator:<name> tag on every issue
 
 PARKED_ALERT_MIN = 1440
 PARK_H, POLISH_MAX, POLISH_H, EVERY_S = 2, 8, 24, 3600   # #1478: a polish list is ready at 8 notes (was 5)
@@ -175,6 +176,7 @@ def reason(i, issues, prs, qs, bm, now):
     if bl: return "waits for " + ", ".join(f"#{b}" for b in bl)
     if "blocked" in L and "needs-orchestrator" in L: return "blocked (needs-orchestrator)"
     if "retro" in L: return "retro proposals (orchestrator)"
+    if "followup" in L: return "follow-up (waits for budget surplus)"   # #4231
     return None
 
 def reasons(issues, prs, qs, now):
@@ -242,7 +244,8 @@ def _carry(gh, i, rest, collecting, api=None):
             except Exception: pass
     if collecting: target, todo = str(collecting["number"]), parts
     else:
-        rc, out = gh("issue", "create", "--title", i["title"], "--label", _lane(i), "--label", "later", "--body-file", "-",
+        gh("label", "create", creator.label("followup"), "--color", "ededed", "--force")
+        rc, out = gh("issue", "create", "--title", i["title"], "--label", _lane(i), "--label", "later", "--label", creator.label("followup"), "--body-file", "-",
                      input="Rolling list of BLUE review notes (polish only), carried over from #%d.\n\n" % i["number"] + parts[0])
         new_no = _id(out, r"/issues/(\d+)")
         if rc: return None
@@ -324,6 +327,7 @@ def _promote(gh, polish, i, lane, head, rest, api):
                 undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None), api)
                 if undo is None: return False
             rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later",
+                       *[x for p in ("P0", "P1", "P2") if p in (i.get("labels") or []) for x in ("--remove-label", p)],   # #1474: one P label only
                        "--body-file", "-", input=with_acceptance(head or i.get("body"), POLISH_PR if head else None))
             if rc:                                         # not promoted: take the carried copy back, the notes stay here
                 if undo: undo()

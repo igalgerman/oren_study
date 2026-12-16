@@ -109,13 +109,20 @@ const shots = !!process.env.SHOTS;
     // ---------- parent day tab: a picture of what he built ----------
     await parentDay(p);
     // #2241 same area as the newest shown creation: one picture (the row, with its reply buttons), no second .bwpic
-    const same = await p.evaluate(() => ({ pic: document.querySelectorAll('#sPar .bwpic').length, newest: document.querySelectorAll('#sPar .bwshow-row')[0].querySelectorAll(':scope > svg').length, btn: document.querySelectorAll('#sPar .bwshow-row')[0].querySelectorAll('.bwreply').length, ar: window.OREN.save.set.show.slice(-1)[0].ar }));
-    ok(tag + ': #2241 same area: one picture, no duplicate .bwpic, reply row under the shown one', same.pic === 0 && same.newest === 1 && same.btn === 1, JSON.stringify(same));
+    const same = await p.evaluate(() => ({ pic: document.querySelectorAll('#sPar .bwpic').length, newest: document.querySelectorAll('#sPar .bwshow-row')[0].querySelectorAll(':scope > svg').length, btn: document.querySelectorAll('#sPar .bwshow-row')[0].querySelectorAll('.bwreply').length, ar: window.OREN.save.set.show.slice(-1)[0].ar, built: Object.keys(window.OREN.save.bw.a || {}) }));
+    ok(tag + ': #2241 same area: one picture, no duplicate .bwpic, reply row under the shown one', same.pic === 0 && same.newest === 1 && same.btn === 1 && same.built.includes(same.ar) && same.ar !== 'beach', JSON.stringify(same));   // the newest shown area is a built one (the best), and not the 'beach' the next step switches to
     // different area: the parent picture stays
     await p.evaluate(() => { const O = window.OREN, L = O.save.set.show; L[L.length - 1].ar = 'beach'; });
     await parentDay(p);
     const pic = await p.evaluate(() => { const e = document.querySelector('#sPar .bwpic'); return e ? { svg: !!e.querySelector('svg'), btn: e.querySelectorAll('button,input,select').length, txt: e.textContent.trim() } : null; });
     ok(tag + ': #2241 different area: parent day tab still shows the picture, no buttons, caption "מה נועם בנה"', pic && pic.svg && !pic.btn && pic.txt === 'מה נועם בנה', JSON.stringify(pic));
+    // #4418 the pull while the day tab is open: a synced newest show of the same area drops the picture, another area brings it back, no reopen
+    await p.evaluate(() => { const L = window.OREN.save.set.show; L[L.length - 1].ar = 'meadow'; });
+    const pulled = async () => { await p.evaluate(() => window.TAL.parPull()); await sleep(150); return p.locator('#sPar .bwpic').count(); };
+    const nSame = await pulled();
+    await p.evaluate(() => { const L = window.OREN.save.set.show; L[L.length - 1].ar = 'beach'; });
+    const nOther = await pulled();
+    ok(tag + ': #4418 parPull: same area drops the picture, another area brings it back (no reopen)', nSame === 0 && nOther === 1, nSame + ' ' + nOther);
     if (shots) await L.shot(p, { path: L.SHOTDIR + '/build-' + tag + '-parent.png', fullPage: true });
     ok(tag + ': no horizontal overflow (parent)', await noOverflow(p));
     await p.context().close();

@@ -10,6 +10,7 @@ _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if (c.get("body") or "").startswith("ANSWERED owner-q:") else "igalgerman") if isinstance(c, dict) else "")
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M, mergegap as MG, review_log as RL
+R._approver_files_read = lambda pr, log=None: ([{"path": "tools/runner/x.py"}], {}, "ok")   # #4242: no real gh; the card reads its file list
 
 H1, H2, H3 = "a" * 40, "b" * 40, "c" * 40
 REPO = "o/r"
@@ -21,7 +22,7 @@ def reset():
 class Issue:
     """A fake questions issue: post / mark_answered / open_list / question_comments over one list of comments."""
     def __init__(self): self.cs = []; self.answered = []; self.texts = {}
-    def post(self, w, qn, tail="", gh=None, gates=()):
+    def post(self, w, qn, tail="", gh=None, gates=(), **kw):
         key = OQ.key_of(w, qn); self.texts[key] = qn; self.cs.append({"body": OQ.body(key, w, qn, gates=gates), "author": {"login": "igalgerman"}}); return f"card-{len(self.cs)}"
     def mark(self, key, text="", gh=None):
         self.answered.append((key, text)); self.cs.append({"body": f"ANSWERED owner-q:{key} {text}\n{OQ.MARK}", "author": {"login": "oren-study-bot"}}); return True

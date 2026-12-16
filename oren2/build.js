@@ -108,7 +108,7 @@ function draw(drop){if(!root)return;const w=W(),st=allStars(),A=area(cur),ar=ope
   root.appendChild(bb);const s=bb.querySelector('.sel');if(s&&s.scrollIntoView&&bb.scrollWidth>bb.clientWidth)try{s.scrollIntoView({block:'nearest',inline:'nearest'});}catch(e){}
   const nx=BLOCKS.filter(b=>b.u>st).sort((a,b)=>a.u-b.u)[0];
   if(nx){const n=nx.u-st,l=h('button','bwnext',`<span class="bwsil">${nx.svg}</span><span>⭐ עוֹד ${n} לַקֻּבִּיָּה הַבָּאָה</span>`);l.onclick=()=>say(NEXT(n));root.appendChild(l);}
-  if(!O.isParentPlay&&diff(A,cur)>0){const sb=h('button','bwshow',`<span aria-hidden="true">📤</span><span>${SHOWB}</span>`);sb.onclick=()=>{const r=BW.show();if(r===true){sb.disabled=true;sb.classList.add('sent');say(SHOWSAID);}else if(r==='big'){say(SHOWBIG);O.floatText&&O.floatText(sb,SHOWBIG);}};root.appendChild(sb);}}
+  if(!O.isParentPlay&&diff(A,cur)>0){const sb=h('button','bwshow',`<span aria-hidden="true">📤</span><span>${SHOWB}</span>`);sb.onclick=()=>{BW.reply(sb,BW.show(),say);};root.appendChild(sb);}}
 function tap(x,y,c){const w=W(),A=area(cur),k=x+','+y,id=A[k];
   if(id){delete A[k];const back=(B[id]||{c:0}).c;S().gems=(S().gems|0)+back;O.updateGems(true);sfx.pop&&sfx.pop(1);O.floatText(c,'+'+back);persist();draw();return;}
   const b=B[sel];if(!b)return;
@@ -146,6 +146,8 @@ const diff=(A,id)=>{const s0=starter(id);let n=0;for(const k of new Set([...Obje
 BW.send=extra=>{const st=S();if(O.isParentPlay)return false;const it=Object.assign({i:Date.now().toString(36),t:Date.now()},extra);if(JSON.stringify(it).length>SHOW_BYTES)return 'big';
   st.set=st.set||{};st.set.show=[...(st.set.show||[]),it].slice(-SHOW_MAX);persist();try{O.famNow&&O.famNow();}catch(e){}return true;};
 BW.SHOWB=SHOWB;BW.SHOWSAID=SHOWSAID;BW.SHOWBIG=SHOWBIG;
+/* #4427: ONE place for what a show button does with BW.send's answer (true: sent, 'big': told, never silence); both show buttons use it */
+BW.reply=(b,r,say)=>{const m=r===true?SHOWSAID:r==='big'?SHOWBIG:null;if(!m)return;if(r===true){b.disabled=true;b.classList.add('sent');}O.floatText&&O.floatText(b,m);say(m);};
 BW.show=()=>{if(O.isParentPlay)return false;const A=area(cur),a={};for(const [k,id] of Object.entries(A))if(B[id])a[k]=id;return BW.send({ar:cur,a});};
 const pic=(A,id)=>{const bg={meadow:'#bfe6f5',beach:'#9fdcf5',sky:'#3b3f8f'}[id]||'#bfe6f5';
   return `<svg viewBox="0 0 128 128" role="img" aria-label="מה {{KID_NAME}} בנה"><rect width="128" height="128" fill="${bg}"/>${Object.entries(A).filter(([,b])=>B[b]).map(([k,b])=>{const [x,y]=k.split(',').map(Number);return B[b].svg.replace('<svg ',`<svg x="${x*16}" y="${y*16}" width="16" height="16" `);}).join('')}</svg>`;};

@@ -246,6 +246,8 @@ def t2(c):
 def t3(c):
     ca = c.get("cache") or {}
     if "open" not in ca: return None
+    cl = ca.get("closed") or []      # #4407: the kept closed list (ghcache CLOSED_KEEP) must reach back over the whole 7-day window, else unknown (grey), never a false red
+    if len(cl) < ca.get("closed_total", 0) and min((iso(i.get("closedAt")) or 1 << 60 for i in cl), default=0) > c["now"] - 7 * DAY: return None
     items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + (ca.get("closed") or []) if labels(i) & {"P0", "P1", "P2"}]
     pts = [(k, sum(1 for a, b in items if a <= c["now"] - (7 - k) * DAY < b)) for k in range(8)]
     # #1730: MEDIAN daily change, so a few burst days of filings (a batch, an audit; 10 and 12 Dec both burst) are not a trend; a steady rise still is
@@ -465,11 +467,21 @@ def s1(c):
         if t: worst = max(worst, PD.up_age(t, c["now"], PD.load()) / 60)   # #3564
     return worst
 
+def _owner_waiting(ca, p):
+    """#4407: the PR waits for the owner: its own Tier R label, the label on its linked issue (lane/<n> head or Fixes line; one read of the cache lists), or a Tier R path (the merge-gap rule)."""
+    if labels(p) & OWNER_ONLY: return True
+    try:
+        import mergegap
+        n = mergegap.conflicts.issue_of(p)
+        il = next((labels(i) for i in (ca.get("open") or []) + (ca.get("closed") or []) if n and i.get("number") == n), set())
+        return bool(il & OWNER_ONLY) or bool(mergegap._path_owner(p))
+    except Exception: return False
+
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
     ca = c.get("cache")
     if not ca or "prs" not in ca: return None          # no list = no data (grey)
-    ages = [PD.up_age(iso(p.get("createdAt")), c["now"], PD.load()) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not labels(p) & OWNER_ONLY and iso(p.get("createdAt"))]
+    ages = [PD.up_age(iso(p.get("createdAt")), c["now"], PD.load()) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not _owner_waiting(ca, p) and iso(p.get("createdAt"))]
     return max(ages) if ages else 0.0
 
 @metric("S3", "STUCK", "conflicting PR: minutes since first seen (worst)", th=(0.001, 30))
@@ -478,7 +490,7 @@ def s3(c):
     if not ca or "prs" not in ca: return None          # no list = no data (grey)
     seen, ages = c.get("dirty_seen") or {}, []
     for p in ca.get("prs") or []:
-        if _open_pr(p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY"):
+        if _open_pr(p) and not _owner_waiting(ca, p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY"):
             ages.append((c["now"] - seen.get(p["number"], c["now"])) / 60)
     if not ages: return 0.0
     v = max(ages)
@@ -686,7 +698,7 @@ def ready_numbers(cache, R=None):
         return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & {"blocked", "in-progress", "manual", "ready-for-human"}]
 
 _AUTO_REOPEN = ("Canary:", "Health:", "Health regression:", "Repeated runner failure:", "Main red for 30+ minutes")   # issues the canary / health filer / trends / main_red reopen on purpose
-_FLOW_LABELS = {"blocked", "needs-orchestrator", "ready-for-agent", "in-progress"}   # #2028: the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
+_FLOW_LABELS = {"blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
 
 def track(st, ctx, now):
     """Update the small trackers kept in state.json (first-seen times and rolling lists) from the cache; copy them into ctx."""
@@ -698,7 +710,7 @@ def track(st, ctx, now):
         return {int(k): v for k, v in st[key].items()}
     ctx["ready_seen"] = seen("ready_seen", set(ctx.get("ready") or []), 3 * DAY)
     ctx["blocked_seen"] = seen("blocked_seen", {i["number"] for i in ca.get("open") or [] if {"blocked"} <= labels(i) and "ready-for-human" not in labels(i)}, DAY)
-    ctx["dirty_seen"] = seen("dirty_seen", {p["number"] for p in ca.get("prs") or [] if _open_pr(p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY")}, DAY)
+    ctx["dirty_seen"] = seen("dirty_seen", {p["number"] for p in ca.get("prs") or [] if _open_pr(p) and not _owner_waiting(ca, p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY")}, DAY)
     if "open" in ca:      # an issue seen closed and open again later = reopened
         closed = {int(k): v for k, v in (st.get("seen_closed") or {}).items()}
         reop = [t for t in st.get("reopened") or [] if now - t <= 7 * DAY]

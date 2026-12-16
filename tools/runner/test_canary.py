@@ -47,6 +47,26 @@ assert run["at"]["start"] == T0 + 5 * M, "a step's first time is kept"
 assert C.late(run, T0 + 59 * M) is None and C.late(run, T0 + 61 * M) == ("close", 20)
 assert dict(C.STEPS) == {"start": 10, "pr": 30, "review": 20, "merge": 20, "close": 20}
 
+
+# ---------- #4128: refused GitHub reads never make the 'start' step look broken ----------
+_ref = lambda c, env=None: (1, "pr list, no answer (2247)")
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+_log = []
+C._check(_ref, {"run": _r}, T0 + 25 * M, lambda t: _log.append(t), lambda m: _log.append(m), stopped=lambda: False)
+assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _r["alarmed"], "issue read refused: the start clock waits, no alarm"
+assert any("refused" in x for x in _log), "and it says GitHub reads were refused"
+def _half(c, env=None):   # the issue reads fine, the PR list is refused
+    if c[:3] == ["gh", "issue", "view"]: return 0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}'
+    return 1, "pr list, no answer (2247)"
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+_log = []
+C._check(_half, {"run": _r}, T0 + 25 * M, lambda t: _log.append(t), lambda m: _log.append(m), stopped=lambda: False)
+assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _r["alarmed"], "PR list refused: the start clock waits, no alarm"
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+_ok = lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]")
+C._check(_ok, {"run": _r}, T0 + 25 * M, lambda t: None, lambda m: None, stopped=lambda: False)
+assert "held" not in _r and C.late(_r, T0 + 25 * M) == ("start", 10), "reads answered and still no start: a real failure still alarms"
+
 # ---------- fake GitHub ----------
 import restfake
 class GH:
@@ -95,7 +115,7 @@ gh, st = GH(), {}
 gh.pr_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 + 15 * M))
 tick(gh, st, T0)
 c = gh.writes("gh", "issue", "create")[0]
-assert c[c.index("--label") + 1] == "canary,express,P3,pack,ready-for-agent", c   # #450: its own express lane
+assert c[c.index("--label") + 1] == "canary,express,P3,pack,ready-for-agent,creator:canary", c   # #450: its own express lane
 body = c[c.index("--body") + 1]
 assert "## Acceptance" in body and C.FILE in body and "Out of scope" in body, "the runner refuses an issue without Acceptance (#186)"
 assert c[c.index("--title") + 1] == C.TITLE, "one rolling canary issue (#538)"
@@ -211,7 +231,7 @@ assert len(said) == 3 and "closed" in said[2], said
 p0 = [c for c in gh.writes("gh", "issue", "create") if "P0" in c[c.index("--label") + 1]]
 titles = [c[c.index("--title") + 1] for c in p0]
 assert titles == ["Canary: step 'start' of the flow is broken", "Canary: step 'review' of the flow is broken"], titles
-assert all(c[c.index("--label") + 1] == "P0,needs-orchestrator" for c in p0), p0
+assert all(c[c.index("--label") + 1] == "P0,needs-orchestrator,creator:canary" for c in p0), p0
 assert "#401" in p0[0][p0[0].index("--body") + 1]
 # an open P0 for the same step already exists: none is created
 gh, st, said[:] = GH(), {}, []

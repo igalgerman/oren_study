@@ -373,6 +373,12 @@ assert val("S1", {**base, "cache": prc})[1] == "g", "a commit on the lane branch
 pp = lambda age, *l, draft=False: {"number": 1, "state": "OPEN", "isDraft": draft, "createdAt": iso(T0 - age * M), "labels": lab(*l)}
 assert val("S2", {**base, "cache": {"prs": [pp(30)]}}) == (30.0, "g") and val("S2", {**base, "cache": {"prs": [pp(300)]}})[1] == "y" and val("S2", {**base, "cache": {"prs": [pp(800)]}})[1] == "r"
 assert val("S2", {**base, "cache": {"prs": [pp(800, "owner-merge"), pp(800, "no-automerge"), pp(800, draft=True), {**pp(800), "state": "MERGED"}]}}) == (0.0, "g")
+# #4407: a PR whose LINKED ISSUE carries owner-merge (PR only `blocked`) waits for the owner: S2 and S3 skip it
+lk = {"number": 9, "state": "OPEN", "createdAt": iso(T0 - 800 * M), "headRefName": "lane/3", "labels": lab("blocked"), "mergeable": "CONFLICTING"}
+lkc = {"open": [{"number": 3, "labels": lab("owner-merge")}], "prs": [lk]}
+assert val("S2", {**base, "cache": lkc}) == (0.0, "g") and val("S3", {**base, "cache": lkc, "dirty_seen": {9: T0 - 90 * M}}) == (0.0, "g"), "owner label only on the issue"
+lkn = {"open": [{"number": 3, "labels": lab("P1")}], "prs": [lk]}
+assert val("S2", {**base, "cache": lkn})[1] == "r" and val("S3", {**base, "cache": lkn, "dirty_seen": {9: T0 - 90 * M}})[1] == "r", "no owner label anywhere: still counted"
 # S3 conflicting PRs, minutes since first seen
 dirty = {"prs": [{"number": 5, "state": "OPEN", "mergeable": "CONFLICTING"}]}
 assert val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 10 * M}}) == (10.0, "y") and val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 40 * M}})[1] == "r"
@@ -402,6 +408,13 @@ table("F2", lambda x: {**base, "events": runs(5, x, 5)}, [(44, "g"), (45, "y"), 
 table("F3", lambda x: {**base, "events": runs(5, 10, x)}, [(39, "g"), (40, "y"), (89, "y"), (90, "r")], [base, {**base, "events": runs(4, 10, 50)}])
 table("F4", lambda x: {**base, "events": runs(5, 100, x - 100)}, [(179, "g"), (180, "y"), (359, "y"), (360, "r")], [base, {**base, "events": runs(4, 100, 100)}])
 blk = {"open": [{"number": 1, "labels": lab("blocked")}]}
+# #4407 T3: a closed list that does not reach back 7 days is unknown, one that does (or is complete) counts
+short = {**grow, "closed": [iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 2 * 86400))], "closed_total": 400}
+assert val("T3", {**base, "cache": short}) is None or val("T3", {**base, "cache": short})[1] not in "gyr", "short closed list: unknown"
+longc = {**short, "closed": [iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 8 * 86400))]}
+assert val("T3", {**base, "cache": longc})[1] == "r", "closed list covers the window: counted"
+assert val("T3", {**base, "cache": {**short, "closed_total": 1}})[1] == "r", "complete closed list: counted"
+
 for id in ("F5", "S4"):
     table(id, lambda x: {**base, "cache": blk, "blocked_seen": {1: T0 - x * M}}, [(359, "g"), (360, "y"), (1439, "y"), (1440, "r")], [base, {**base, "cache": None}])
 table("F7", lambda x: F7(x), [(9, "g"), (10, "y"), (17, "y"), (18, "r")], [base, F7(12, n=4)])
@@ -540,4 +553,9 @@ _ctx = H.track(_st, {"cache": {"open": [{"number": 10, "title": "A", "labels": _
                                           {"number": 12, "title": "C", "labels": _L("in-progress")}, {"number": 13, "title": "Repeated runner failure: x", "labels": []},
                                           {"number": 14, "title": "Main red for 30+ minutes", "labels": []}, {"number": 15, "title": "D", "labels": _L("bug")}], "closed": []}}, 200100)
 assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
+# round 3: logkey_check keeps #1567 open with ready-for-human; the revert follow-up and the game-health filer reopen with needs-orchestrator / ready-for-agent
+_st = {}
+H.track(_st, {"cache": {"open": [], "closed": [{"number": 20, "title": "E", "labels": []}]}}, 300000)
+_ctx = H.track(_st, {"cache": {"open": [{"number": 20, "title": "E", "labels": _L("ready-for-human")}], "closed": []}}, 300100)
+assert len(_ctx["reopened"]) == 0, _ctx["reopened"]
 print("test_health #2028 round 2 ok")

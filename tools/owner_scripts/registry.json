@@ -40,10 +40,12 @@
    "id": "1890",
    "file": "1890_recover_task.py",
    "status": "pending",
-   "kind": "owner-only",
+   "kind": "pc-setting",
    "added": "2026-12-06T05:56:00Z",
-   "reason": "gate",
-   "gate_reason": "approver DENY: rewrites a Windows scheduled task; the script says agents never run it"
+   "scope": "own-task",
+   "task": "recover",
+   "reason": "re-creates our own logon recover scheduled task (pythonw, no window); backup of its XML and undo; no other task, no keys, permissions, deletes or money",
+   "note": "re-marked #4119 (owner yes 14 Dec): the PC-setting class; agents run it through script_gate.py after an independent approver"
   },
   {
    "id": "1837",
@@ -245,9 +247,12 @@
    "id": "2596",
    "file": "2596_fast_local.py",
    "status": "pending",
-   "kind": "owner-only",
-   "reason": "settings",
-   "added": "2026-12-06T18:00:00Z"
+   "kind": "pc-setting",
+   "added": "2026-12-06T18:00:00Z",
+   "scope": "runner-config",
+   "config_key": "fast_local",
+   "reason": "sets one whole-number key of the untracked local runner config (one local worker for the fast path); backup, --restore and undo; no keys, permissions, Claude settings, privacy, deletes or money",
+   "note": "re-marked #4119 (owner yes 14 Dec): the PC-setting class; agents run it through script_gate.py after an independent approver"
   },
   {
    "id": "2635",
@@ -444,9 +449,12 @@
    "id": "3765",
    "file": "3765_week_stop_100.py",
    "status": "pending",
-   "kind": "owner-only",
-   "reason": "settings",
-   "added": "2026-12-12T18:30:00Z"
+   "kind": "pc-setting",
+   "added": "2026-12-12T18:30:00Z",
+   "scope": "runner-config",
+   "config_key": "governor_week_stop",
+   "reason": "sets one whole-number key of the untracked local runner config (weekly usage stop); backup and undo; no keys, permissions, Claude settings, privacy, deletes or money",
+   "note": "re-marked #4119 (owner yes 14 Dec): the PC-setting class; agents run it through script_gate.py after an independent approver"
   },
   {
    "id": "3732",
@@ -504,6 +512,15 @@
    "reason": "settings",
    "added": "2026-12-14T21:00:00Z",
    "note": "installs a pinned, signature-checked Python into the Codex work folder and sets it in the private codex.json"
+  },
+  {
+   "id": "4119",
+   "file": "4119_pc_setting_rule.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-14T23:01:10Z",
+   "note": "wording of the CLAUDE.md 'Owner scripts' line: names the PC-setting class (the PR it makes needs his Merge)"
   }
  ]
 }

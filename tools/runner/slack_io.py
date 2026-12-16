@@ -15,6 +15,7 @@ import argparse, re, base64, hashlib, json, os, socket, ssl, struct, subprocess,
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))   # #4051: tools/projects.py
 import slack_bridge as B
 import slack_threads as T
 import tiers as TI
@@ -95,8 +96,8 @@ class WS:
 def bridge_p0_open():
     """#1971 True when an open P0 issue names the Slack bridge (gh; any failure = False, the alarm stays as it was)."""
     try:
-        r = subprocess.run(["gh", "issue", "list", "--state", "open", "--label", "P0", "--limit", "100", "--json", "title,body"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=__import__("runner").no_window())   # #1861: no console window
-        return r.returncode == 0 and any(re.search(r"slack.?bridge|\bbridge\b", (i.get("title") or "") + " " + (i.get("body") or ""), re.I) for i in json.loads(r.stdout))
+        r = subprocess.run(["gh", "issue", "list", "-R", __import__("projects").repo_for("infra", __import__("projects").load()), "--state", "open", "--label", "P0", "--limit", "100", "--json", "title,body"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=__import__("runner").no_window())   # #1861: no console window
+        return r.returncode == 0 and any(re.search(r"slack.?bridge", (i.get("title") or "") + " " + (i.get("body") or ""), re.I) for i in json.loads(r.stdout))
     except Exception: return False
 
 def api(method, token, **params):
@@ -140,7 +141,13 @@ class SlackMsgApi:
     def read(self, ch, ts, thread_ts=None):      # #2074 the read-back: the one message at ts (needs channels:history / groups:history; a DM id raises missing_scope)
         if thread_ts: return api("conversations.replies", self.bot, channel=ch, ts=thread_ts, oldest=ts, latest=ts, inclusive=True, limit=5).get("messages", [])      # history never returns thread replies
         return api("conversations.history", self.bot, channel=ch, oldest=ts, latest=ts, inclusive=True, limit=1).get("messages", [])
-    def history(self, ch, limit=200): return api("conversations.history", self.bot, channel=ch, limit=limit).get("messages", [])      # #2117 one-time migration read
+    def history(self, ch, limit=200, pages=5):      # #2117 one-time migration read; note of PR #2130: follows next_cursor, at most `pages` pages
+        out, cur = [], None
+        for _ in range(pages):
+            d = api("conversations.history", self.bot, channel=ch, limit=limit, **({"cursor": cur} if cur else {}))
+            out += d.get("messages", []); cur = (d.get("response_metadata") or {}).get("next_cursor")
+            if not cur: break
+        return out
     def update(self, ch, ts, text):
         try: api("chat.update", self.bot, channel=ch, ts=ts, text=text)
         except RuntimeError as e:
@@ -161,7 +168,7 @@ def _status_now():
     return r["out"]
 def _hc_send(role, text):
     import runner as R
-    return R.hc("send", "inspector", text, timeout=30)[0] if role == "inspector" else 1      # the ONLY command Slack input can trigger
+    return R.hc("send", "inspector", f"[owner>inspector] {text}", timeout=30)[0] if role == "inspector" else 1      # the ONLY command Slack input can trigger
 
 def _outlog(line):
     """#1950 one result line per outbox item in slack_bridge.log (no message text)."""

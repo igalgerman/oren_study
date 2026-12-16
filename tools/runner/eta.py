@@ -67,19 +67,31 @@ def speed(issues, events, now=None):
     now = time.time() if now is None else now
     return {"per_hour": merges_per_hour(events, now), "cycle": {k: cycle_time(events, issues, k, now) for k in ("core", "pack")}}
 
-def eta(n, issues, events, now=None, pre=None):
+def allowed_lanes(runs=None):
+    """#4357: the lanes the governor allows now = `allowed` of the last tick line in .runs/governor.log; None when nothing is logged."""
+    try:
+        rows = [x for x in (json.loads(l) for l in (Path(runs or RUNS) / "governor.log").read_text(encoding="utf-8").splitlines() if l.strip().startswith("{")) if x.get("kind") == "tick" and "allowed" in x]
+    except (OSError, ValueError): return None
+    return int(rows[-1]["allowed"]) if rows else None
+
+def eta(n, issues, events, now=None, pre=None, lanes=None):
+    """lanes (#4357): the lanes the governor really allows. One lane merges at most once per cycle, so the merge rate is capped at lanes / cycle hours
+    (the measured rate of a busier hour must not promise more than the budget gives). None = no cap (as before)."""
     now = time.time() if now is None else now
     i = issues.get(n)
     if not i: return {"issue": n, "ts": None, "why": "unknown issue", "waits": []}
     if not _open(i): return {"issue": n, "ts": None, "why": "closed", "waits": []}
     k, ch = kind(i), chain(n, issues)
     per_hour, cyc = (pre["per_hour"], pre["cycle"][k]) if pre else (merges_per_hour(events, now), cycle_time(events, issues, k, now))
+    if lanes is not None and per_hour is not None:
+        per_hour = min(per_hour, lanes * H / cyc) if cyc else per_hour
     ahead = [j["number"] for j in issues.values() if j["number"] != n and j["number"] not in ch and _open(j)
              and {"ready-for-agent", "in-progress"} & set(_labels(j)) and kind(j) == k and _rank(j) <= _rank(i) and not [b for b in blockers(j) if _open(issues.get(b))]]
     l = _labels(i)
     waits = (["owner OK (merge)"] if "owner-merge" in l or "ready-for-human" in l else []) + (["preview day"] if "preview" in l else [])
-    r = {"issue": n, "kind": k, "ahead": len(ahead), "chain": len(ch), "per_hour": per_hour, "cycle": cyc, "waits": waits, "ts": None}
-    if not per_hour and ahead: r["why"] = "no merges in the last 6 h"
+    r = {"issue": n, "lanes": lanes, "kind": k, "ahead": len(ahead), "chain": len(ch), "per_hour": per_hour, "cycle": cyc, "waits": waits, "ts": None}
+    if lanes == 0 and ahead: r["why"] = "the governor allows 0 lanes"
+    elif not per_hour and ahead: r["why"] = "no merges in the last 6 h"
     elif cyc is None: r["why"] = "no merged issue of this kind yet"
     else: r["ts"] = now + int((len(ahead) / per_hour if per_hour else 0) * H) + int((len(ch) + 1) * cyc)
     return r
@@ -91,7 +103,9 @@ def format_eta(r, now=None):
     n = f"#{r['issue']}"
     if r.get("why") == "closed": return f"{n}: already closed"
     if r.get("why") == "unknown issue": return f"{n}: unknown issue"
-    basis = f"{r['ahead']} ahead, {r['per_hour']:.1f} merges/h, {r['chain']} blocker(s) open + itself x cycle " + (_hm(r["cycle"]) if r["cycle"] else "-")
+    ln = f"{r['lanes']} lane(s) allowed, " if r.get("lanes") is not None else ""
+    ln = ln.replace("(s)", "" if r.get("lanes") == 1 else "s")
+    basis = ln + f"{r['ahead']} ahead, {r['per_hour']:.1f} merges/h, {r['chain']} blocker(s) open + itself x cycle " + (_hm(r["cycle"]) if r["cycle"] else "-")
     w = ("; separately (not counted): " + ", ".join(r["waits"])) if r["waits"] else ""
     if r["ts"] is None: return f"{n}: no data ({r.get('why')}) -> no time given [{basis}]{w}"
     d = "today" if time.strftime("%Y%m%d", time.localtime(r["ts"])) == time.strftime("%Y%m%d", time.localtime(now)) else time.strftime("%a %d %b", time.localtime(r["ts"]))
@@ -152,7 +166,7 @@ def main(argv):
     if not issues: print("cannot read the issues (gh): no issues returned", file=sys.stderr); return 1
     events, now = stats.read_events(), time.time()
     for n in nums:
-        r = eta(n, issues, events, now); print(format_eta(r, now)); log_eta(r, now)
+        r = eta(n, issues, events, now, lanes=allowed_lanes()); print(format_eta(r, now)); log_eta(r, now)
     return 0
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))
