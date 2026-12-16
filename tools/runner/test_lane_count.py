@@ -132,7 +132,7 @@ assert "working 4 (#40, #51, #52, #70), allowed 2" in logs[0], logs      # the l
 assert alarms and "over the cap" in alarms[-1][1] and "working 4" in alarms[-1][1], alarms
 assert L.read_working(rd, T + 70)["labels"] == [40, 51, 52, 70]
 ok, why = L.fix_room(rd, 99, T + 70, ["ready-for-agent"], {"lanes": 2}); assert not ok and "over the cap" in why and "working 4" in why and "allowed 2" in why, why
-assert L.fix_room(rd, 99, T + 70, ["P0"], {"lanes": 2})[0] and L.fix_room(rd, 99, T + 70, ["express"], {"lanes": 2})[0]
+assert L.fix_room(rd, 99, T + 70, ["P0"], {"lanes": 2})[0] and not L.fix_room(rd, 99, T + 70, ["express"], {"lanes": 2})[0]      # #3478: express counts inside the cap
 assert L.fix_room(rd, 51, T + 70, ["in-progress"], {"lanes": 2})[0]          # issue 51 already holds a lane: no extra one
 assert L.fix_room(rd, 99, T + 70, [], {"lanes": 5})[0]                       # room left
 assert L.fix_room(rd, 99, T + 70, [], {"lanes": 2, "stop": True})[0] is False
@@ -277,7 +277,7 @@ sl11.clear(); c11[0] = T + 1000; Path(wd11 / "working.json").unlink()
 sl11b = lambda s: (sl11.append(s), c11.__setitem__(0, c11[0] + s))
 assert L.wait_for_fix_lane(wd11, 6, [], g11, lambda: c11[0], sl11b, poll_s=60, max_wait_s=7200, log=lambda m: None) is True
 assert L.STALE_WAIT_S <= sum(sl11) < L.STALE_WAIT_S + 120, sl11            # a count that never comes back does not hold the fix for ever: it goes after STALE_WAIT_S
-sl11.clear(); assert L.wait_for_fix_lane(wd11, 7, ["express"], g11, lambda: c11[0], sl11b, log=lambda m: None) and not sl11
+sl11.clear(); assert L.wait_for_fix_lane(wd11, 7, ["P0"], g11, lambda: c11[0], sl11b, log=lambda m: None) and not sl11
 # (b) own entry: working.json still lists 5 (counted before it went past PASS) AND 99 holds the only lane: 5 waits
 L.write_working(wd11, T + 5000, [5, 99], 0, 2); c11[0] = T + 5001; sl11.clear()
 def tick11b(s):
