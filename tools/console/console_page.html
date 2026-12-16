@@ -169,22 +169,28 @@ function signin(msg){
  authed=false;$('#h').textContent='מחכה לך';document.title='מחכה לך';$('#out').hidden=true;$('#pj').innerHTML='';$('#pn').innerHTML='';$('#st').textContent='';
  $('#app').innerHTML='<div class="bt"><a class="o main" id="gin" href="/api/console/auth/start">כניסה עם Google</a></div>'+(msg?'<p class="err">'+esc(msg)+'</p>':'');
 }
+/* #4285 overlapping loads (tap, focus, the 5-minute timer): each load reads into its OWN locals and the screen state is set in one go at the end, only if no newer-started load has already set it.
+   So two loads never add the to-do cards twice (no shared list to append to), an older slower load never brings back what a newer one removed, and a load that fails or hangs holds nothing up (no lock). */
+let loadSeq=0,loadApplied=0;
 async function load(){
+ const my=++loadSeq,fresh=()=>my>loadApplied;
  const r=await api('questions?state=all').catch(()=>null);
- if(!r){loadErr='אין חיבור';draw();return;}
- if(r.s===403){signin();return;}
- authed=true;$('#out').hidden=false;
- if(r.s!==200){loadErr='שגיאה';draw();return;}
- loadErr='';rows=r.j.questions||[];
- const td=await api('todos?state=all').catch(()=>null);todoErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so */
- if(!todoErr)rows=rows.concat((td.j.todos||[]).map(todoQ));
+ if(!r){if(fresh()){loadErr='אין חיבור';draw();}return;}
+ if(r.s===403){if(fresh())signin();return;}
+ if(r.s!==200){if(fresh()){authed=true;$('#out').hidden=false;loadErr='שגיאה';draw();}return;}
+ let nr=r.j.questions||[];
+ const td=await api('todos?state=all').catch(()=>null),tErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so */
+ if(!tErr)nr=nr.concat((td.j.todos||[]).map(todoQ));
+ const n=await api('notices').catch(()=>null),nw=await api('now').catch(()=>null),ak=await api('asks').catch(()=>null),cm=await api('cmds').catch(()=>null),w=await api('state?project=weekly').catch(()=>null);
+ if(!fresh())return;      /* a newer load already set the screen: this older answer is dropped */
+ loadApplied=my;authed=true;$('#out').hidden=false;loadErr='';rows=nr;todoErr=tErr;
  const live=new Set(rows.filter(q=>q.answered_at==null).map(dkey));for(const k in drafts)if(!live.has(k))delete drafts[k];      /* #3406 a draft of a card that is answered or gone is dropped */
  if(!pushDone){pushDone=true;pushInit();}
- const n=await api('notices').catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
- const nw=await api('now').catch(()=>null);if(nw&&nw.s===200)nowD=nw.j.at?nw.j:null;
- const ak=await api('asks').catch(()=>null);if(ak&&ak.s===200){asks={};for(const a of ak.j.asks||[])asks[dkey(a)]=a;}      /* #3411 the AI questions on the cards */
- const cm=await api('cmds').catch(()=>null);if(cm&&cm.s===200)cmds=cm.j.cmds||[];
- const w=await api('state?project=weekly').catch(()=>null);if(w&&w.s===200){const x=(w.j.states||[])[0];weekly=x?{at:x.at,s:x.state}:null;}
+ if(n&&n.s===200)notices=n.j.notices||[];
+ if(nw&&nw.s===200)nowD=nw.j.at?nw.j:null;
+ if(ak&&ak.s===200){asks={};for(const a of ak.j.asks||[])asks[dkey(a)]=a;}      /* #3411 the AI questions on the cards */
+ if(cm&&cm.s===200)cmds=cm.j.cmds||[];
+ if(w&&w.s===200){const x=(w.j.states||[])[0];weekly=x?{at:x.at,s:x.state}:null;}
  if(['journal','home','today'].includes(route()))await loadJournal();/* #3403 the home strip reads the same journal row */
  at=Date.now();draw();
 }

@@ -245,11 +245,11 @@ assert src.index("api_review(n, pr, rred, plan[") < src.index("elif where == \"r
 p = runner.api_review_prompt(1460, 5, "")
 assert "VERDICT:" in p and "`python3 tools/runner/owner_q.py gate '#1460'`" in p and "post nothing" in p and runner.review_colours("") in p
 
-# 11. #1511: the review plan reaches the API prompt (polish PR: NO_POLISH; docs-only: LIGHT_REVIEW + sonnet plan); a failed `gh pr comment` -> None (normal way)
+# 11. #1511: the review plan reaches the API prompt (polish PR: NO_POLISH; docs-only: LIGHT_REVIEW + opus plan); a failed `gh pr comment` -> None (normal way)
 pol = runner.review_plan([], runner.POLISH_TITLE + " x", "", None); assert pol["polish"]
 assert runner.NO_POLISH in runner.api_review_prompt(1, 2, "", pol) and runner.NO_POLISH not in runner.api_review_prompt(1, 2, "")
 doc = runner.review_plan([], "t", "diff --git a/docs/x.md b/docs/x.md\n--- a/docs/x.md\n+++ b/docs/x.md\n@@ -1 +1 @@\n-a\n+b\n", None)
-assert doc["light"] and doc["model"] == "sonnet" and runner.LIGHT_REVIEW in runner.api_review_prompt(1, 2, "", doc)
+assert doc["light"] and doc["model"] == "opus" and runner.LIGHT_REVIEW in runner.api_review_prompt(1, 2, "", doc)
 runner.RUNS = Path(runs()); runner.CFG = {**runner.CFG, "credit_review": ON["credit_review"]}; seen = []
 q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))
 runner.api_review(1462, 7, "", doc["model"], doc["effort"], d, lg, query_fn=q, plan=doc); assert q.calls and runner.LIGHT_REVIEW in q.calls[0][0]

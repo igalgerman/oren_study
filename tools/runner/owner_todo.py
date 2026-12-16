@@ -531,12 +531,13 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         st0 = _st()
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
         st0["poll_at"] = now; _save(st0)
+        seed_failed = False
         if now - st0.get("seed_at", 0) >= SEED_EVERY_S:               # #2628: the seed (one full read) at most once an hour
-            try: seed(c, ctx); st0["seed_at"] = now; _save(st0)       # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below)
-            except Exception as e: log(f"seed failed: {type(e).__name__}: {e}")
+            try: seed_failed = bool(seed(c, ctx).get("failed")); st0["seed_at"] = now; _save(st0)       # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
+            except Exception as e: log(f"seed failed: {type(e).__name__}: {e}"); seed_failed = True
         items = fetch(c, "open")
         if items is None: return True
-        st, failed = _st(), False
+        st, failed = _st(), seed_failed
         for it in items:                                               # #4083: an old item with no check at all gets the written reason (the owner's tap closes it)
             if not (it.get("check") or "").strip(): it["check"] = OLD_NO_CHECK; push(c, it)
         todo = [it for it in items if it.get("check") and (not no_check(it["check"]) or it.get("tap_at"))]   # #4083: a `none:` item is looked at only after the owner's 'done' tap

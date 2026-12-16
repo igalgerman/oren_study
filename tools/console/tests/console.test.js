@@ -1050,6 +1050,37 @@ ok('#3734 a project that has something open does not show the empty line', (awai
     ok('#3726 an open step older than 7 days is marked old in the list', /ישן/.test(await card('צעד t3726old').innerText()));
     ok('#3726 a newer step is not marked old', !/ישן/.test(await card('צעד t3726new').innerText()));
     await op.close(); }
+  // #4285 overlapping loads: each card once, the newest answer wins, a failed or hung load blocks nothing
+  { const pt = key => fetch(BASE + '/api/console/todo', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ key, project: 'game', repo: 'test-owner/test-repo', issue: 895, kind: 'step', title_he: 'צעד חפיפה ' + key, steps_he: ['א'], check: '' }) });
+    const fin = key => fetch(BASE + '/api/console/todo-done', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ key, status: 'done', done_by: 'check' }) });
+    const lp = await ctx.newPage(); await lp.goto(BASE + '/console#/open'); await lp.waitForSelector('.q');
+    const cnt = (sel) => lp.locator(sel).count();
+    const show = () => lp.evaluate(() => { showAll = true; recent['test-owner/test-repo|ov1b'] = recent['test-owner/test-repo|ov3'] = 1; draw(); });      // a result row shows what THIS page answered (recent), as after a tap
+    // 1) two loads at once, the to-do answer slow: every card and result row once
+    await pt('ov1'); await pt('ov1b'); await fin('ov1b');
+    await lp.route('**/api/console/todos*', async r => { await new Promise(f => setTimeout(f, 400)); await r.continue(); });
+    await lp.evaluate(() => Promise.all([load(), load()])); await show(); await lp.unroute('**/api/console/todos*');
+    ok('#4285 two overlapping loads show each to-do card once', (await cnt('.q[data-k=ov1]')) === 1, String(await cnt('.q[data-k=ov1]')));
+    ok('#4285 two overlapping loads show each result row once', (await cnt('.rc[data-k=ov1b]')) === 1, String(await cnt('.rc[data-k=ov1b]')));
+    // 2) an older, slower load that ends last must not bring back an answered card
+    await pt('ov2'); await lp.evaluate(() => load()); await show();
+    let held = 0, release; const gate = new Promise(f => { release = f; });
+    await lp.route('**/api/console/todos*', async r => { if (held++) return r.continue(); const resp = await r.fetch(); await gate; await r.fulfill({ response: resp }); });
+    const old = lp.evaluate(() => load()); await lp.waitForTimeout(200);
+    await fin('ov2'); await lp.evaluate(() => load()); await show();
+    const goneNow = (await cnt('.q[data-k=ov2]')) === 0;
+    release(); await old; await show(); await lp.unroute('**/api/console/todos*');
+    ok('#4285 an older load that finishes last does not bring an answered card back', goneNow && (await cnt('.q[data-k=ov2]')) === 0, String(await cnt('.q[data-k=ov2]')));
+    // 3) a load that hangs, then one that fails: later loads still update the screen
+    await pt('ov3');
+    await lp.route('**/api/console/questions*', () => new Promise(() => {}));
+    lp.evaluate(() => { load(); }).catch(() => {}); await lp.waitForTimeout(100); await lp.unroute('**/api/console/questions*');
+    await lp.evaluate(() => load()); await show();
+    ok('#4285 a hung load does not stop a later load from showing new data', (await cnt('.q[data-k=ov3]')) === 1);
+    await lp.route('**/api/console/questions*', r => r.abort()); await lp.evaluate(() => load()); await lp.unroute('**/api/console/questions*');
+    await fin('ov3'); await lp.evaluate(() => load()); await show();
+    ok('#4285 after a failed load the next load updates the screen', (await cnt('.q[data-k=ov3]')) === 0 && (await cnt('.rc[data-k=ov3]')) === 1);
+    await lp.close(); }
   await b.close(); srv.close();
   L.finish('console-' + L.variant, res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exit(1); });   // exit: an open browser or server never holds a crashed run

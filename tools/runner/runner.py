@@ -237,12 +237,11 @@ NO_POLISH = ("This PR works off a 'Polish backlog' list: post no new polish note
              "RED only for a missed note or a broken build, everything else is `VERDICT: PASS`.")
 
 def review_plan(labels, title, diff, effort=None):
-    """#1478: how this PR is reviewed -> {model, effort, light, polish}. Opus (floors) except the canary and a docs-only PR (Sonnet medium);
+    """#1478: how this PR is reviewed -> {model, effort, light, polish}. always Opus (floors, medium or higher; #4397: no Sonnet exception for the canary or a docs-only PR);
     an unreadable diff, a Tier R issue label and any rule/Tier R path keep the full review."""
     model, effort = floors("reviewer", None, effort, labels)
     tier_r = bool({"no-automerge", "owner-merge"} & set(labels))
     light = "canary" not in labels and not tier_r and docs_only(diff_files(diff))
-    if "canary" in labels or light: model, effort = "sonnet", "medium"
     return {"model": model, "effort": effort, "light": light, "polish": (title or "").startswith(POLISH_TITLE)}
 
 def blockers(body):
