@@ -606,7 +606,7 @@ function fakeD1() {
     ok('#3405 a to-do card shows its steps and the recorded why', (await t1.locator('.st2 li').count()) === 2 && /המפתח פג/.test(await t1.locator('.box[data-b=why]').innerText()) && /רק אתה יכול להיכנס לחשבון/.test(await t1.locator('.box[data-b=you]').innerText()));
     await t1.locator('[data-todo]').click(); await p.waitForSelector('.q[data-k=td1] .chk');
     ok('#3405 the tap says "התקבל, בודק…" at once, no button left, the check is asked (tap_at)', /התקבל, בודק/.test(await t1.innerText()) && (await t1.locator('[data-todo]').count()) === 0 && D1.db.prepare("SELECT status,tap_at t FROM todos WHERE key='td1'").get().t > 0);
-    await done('td1', 'check'); await p.evaluate(() => load()); await p.waitForSelector('.rc[data-k=td1]');
+    await done('td1', 'check'); await p.evaluate(() => load()); await p.waitForSelector('.rc[data-k=td1]'); await p.waitForFunction(() => document.querySelectorAll('.rc[data-k=td1]').length === 1);
     ok('#3405 when the check closes it, the result line says so', /✓ התקבל · הצעד נסגר \(נבדק\)/.test(await p.locator('.rc[data-k=td1]').innerText()) && (await t1.count()) === 0);
     await listMode();
     await p.locator('.q[data-k=td3] [data-todo]').click(); await p.waitForSelector('.q[data-k=td3] .chk');
