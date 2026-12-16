@@ -35,3 +35,11 @@ assert "mp-tdd" in R.remote_worker_prompt(1, "pack") and "mp-pr" in R.remote_wor
 assert "SKILL-LOAD-FAILED" in R.SKILL_NOTE_CLOUD and "mattpocock-skills:" not in R.SKILL_NOTE_CLOUD
 assert "mattpocock-skills:tdd" in R.worker_prompt(1, "pack")   # local sessions keep the plugin name first
 print("OK role skills")
+# #4354: a tools task loads only what it names; the full prompt stays the default
+_t = R.remote_worker_prompt(1, "pack", tools=True); _f = R.remote_worker_prompt(1, "pack")
+assert R.is_tools_task("Fix runner", "edit tools/runner/runner.py") and not R.is_tools_task("x", "tools/a.py and oren2/talents.js")
+assert "three-repos" not in _t and "implement-spec.md" not in _t and "only for the parts your task names" in _t
+assert "three-repos" in _f and "implement-spec.md" in _f and "Read CLAUDE.md and FLOW.md" in _f
+assert "by function" not in _t and "never read them whole" in _t and "never read them whole" in _f
+assert "mp-tdd" in _t and "mp-pr" in _t and "FLOW.md" in _t
+print("OK #4354 prompt")
