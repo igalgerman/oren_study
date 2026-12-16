@@ -23,16 +23,33 @@ def settings_path():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner")); import scrub      # the private home folder, as the launcher reads it
     return Path(os.environ.get("CODEX_SETTINGS") or scrub.HOME / "codex.json")
 
+def judge(rows):
+    """rows = [(name, status, signer)] of every .exe/.dll/.pyd. -> the list of failing files as 'name: status, signer' (empty = all good).
+    A file fails when its status is not Valid, or when it is a python*/.pyd file not signed by the Python Software Foundation (other files: any valid signer)."""
+    bad = []
+    for name, status, signer in rows:
+        base = name.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        psf = base.startswith("python") or base.endswith(".pyd")
+        if status != "Valid" or (psf and SIGNER.lower() not in (signer or "").lower()):
+            bad.append(f"{name}: status {status or '?'}, signer {signer or 'none'}")
+    return bad
+
 def verify_all(folder):
     """True when EVERY .exe/.dll/.pyd in the folder has a Valid Windows signature, and python*.exe/python*.dll/.pyd are the Python Software Foundation's.
-    It only reads the files: nothing of the download (or of the Codex-writable folder) is ever run as the owner."""
+    It only reads the files: nothing of the download (or of the Codex-writable folder) is ever run as the owner. The failing files are left in verify_all.bad."""
+    verify_all.bad = []; verify_all.error = ""
     lit = str(folder).replace("'", "''")      # a ' in the path, escaped for the PowerShell '...' literal
-    ps = (f"$bad=0; $n=0; Get-ChildItem -LiteralPath '{lit}' -Recurse -File | Where-Object {{ $_.Extension -in '.exe','.dll','.pyd' }} | ForEach-Object "
-          f"{{ $n++; $s=Get-AuthenticodeSignature -LiteralPath $_.FullName; $psf = $_.Name -like 'python*' -or $_.Extension -eq '.pyd'; "
-          f"if($s.Status -ne 'Valid' -or ($psf -and $s.SignerCertificate.Subject -notlike '*{SIGNER}*')){{ $bad++ }} }}; "
-          f"if($n -gt 0 -and $bad -eq 0){{ 'SIGNED-OK' }}")
-    p = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, encoding="utf-8")
-    return p.returncode == 0 and "SIGNED-OK" in p.stdout
+    ps = (f"$r='{lit}'; Get-ChildItem -LiteralPath $r -Recurse -File | Where-Object {{ $_.Extension -in '.exe','.dll','.pyd' }} | ForEach-Object "
+          f"{{ $s=Get-AuthenticodeSignature -LiteralPath $_.FullName; $c=''; if($s.SignerCertificate){{ $c=$s.SignerCertificate.Subject }}; "
+          f"'FILE|' + $_.FullName.Substring($r.Length).TrimStart([char]92) + '|' + $s.Status + '|' + $c }}")
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}      # started from PowerShell 7, Windows PowerShell 5.1 cannot load Microsoft.PowerShell.Security with the inherited PSModulePath
+    p = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, encoding="utf-8", env=env)
+    rows = [tuple((l.split("|", 3) + ["", ""])[1:4]) for l in p.stdout.splitlines() if l.startswith("FILE|")]
+    if p.returncode != 0 or (rows and any(not r[1] for r in rows)):      # the signature command itself failed (an empty status): not "the files are bad"
+        verify_all.error = f"the signature check could not run (exit {p.returncode}): {(p.stderr or '').strip()[:300] or 'empty signature status'}"; return False
+    if not rows: verify_all.bad = ["no .exe/.dll/.pyd files found"]; return False
+    verify_all.bad = judge(rows)
+    return not verify_all.bad
 
 def main(check=False, cfg_path=None, fetch=None, verify=verify_all):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
@@ -58,7 +75,11 @@ def main(check=False, cfg_path=None, fetch=None, verify=verify_all):
         except (OSError, zipfile.BadZipFile) as e: print(f"The download failed ({e}). Nothing changed."); return 1
         src = tmp / "py"
         if not (src / "python.exe").is_file() or not verify(src):
-            print(f"Not every file of the download has a valid signature ({SIGNER} for python*): not used. Nothing changed."); return 1
+            bad = getattr(verify_all, "bad", None) if verify is verify_all else None
+            err = getattr(verify_all, "error", "") if verify is verify_all else ""
+            if err: print(f"Could not verify the download: {err}. Nothing changed."); return 1
+            print(f"Not every file of the download has a valid signature ({SIGNER} for python*): not used. Nothing changed."
+                  + ("".join("\n  FAILED " + b for b in bad) if bad else "")); return 1
         for pth in src.glob("python*._pth"): pth.unlink()      # the embeddable default is isolated mode (no script folder, no PYTHONPATH): repo tests break
         shutil.copy2(src / "python.exe", src / ALIAS)
         had_old = exe.parent.exists()
