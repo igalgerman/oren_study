@@ -37,6 +37,7 @@
   "digest_tick": 0,
   "disk_tick": 0,
   "fixlock_sweep": 0,
+  "diag_close_tick": 0,
   "due_tick": 0,
   "express_cap_tick": 0,
   "findwork_tick": 0,

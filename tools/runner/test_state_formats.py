@@ -161,6 +161,7 @@ STATE_FILES = {
     "owner_q.json": call("owner_q", "_state"),
     "qwin.json": call("qwin", "load"),
     "qwin_chat.json": call("qwin", "load_chat"),
+    "qwin_standing.json": call("owner_q", "local_standing"),      # #4488
     "ramp_check.json": call("ramp_check", "_load"),
     "repo_access.json": call("repo_access", "_state"),
     "privacy_scrub.json": call("scrub", "_load"),

@@ -563,6 +563,37 @@ assert marked == [(key, MOK.LATER)] and mo_gate(HEAD1) == "closed"
 key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False
 for dt in (60, 1800, 7300, 90000): QW.tick(h7.ts(), now=t0 + dt)
 nothing_opened(key); R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)
+# #4488: the console is UP (conf ok, answers on, the mirror reaches the card): a chat OK from the live inspector terminal still counts, for exactly that head
+key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False and R.CFG["console_answers"] and CM.CONF.exists()
+assert mo_gate(HEAD1) == "closed"
+assert QW.chat_answer(key, MOK.OK, "אני מאשר את המיזוג")[0] == 0 and marked == [(key, MOK.OK)], marked
+assert mo_gate(HEAD1) == "open" and mo_gate(HEAD2) == "closed", "#4488: a chat OK with the console up opens the gate for its head only"
+# ... but a record from any session that is not the inspector is refused, console up or down: nothing is written, the gate stays closed
+for ch in ([99], []):
+    key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False; chain[0] = ch; g3.calls.clear()
+    rc, msg = QW.chat_answer(key, MOK.OK, "כן"); assert rc == 1 and "not the inspector" in msg and not marked and not g3.calls and mo_gate(HEAD1) == "closed", (ch, rc, msg)
+chain[0] = [10]
+# a question back is still no answer, console up too
+key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False
+assert QW.chat_answer(key, "מאשר מיזוג?", "q")[0] != 0 and not marked and mo_gate(HEAD1) == "closed"
+# #4488: a standing approval for NAMED tasks (`chat-standing`): the live inspector only, his exact words, the issue numbers; opens only the cards of those tasks
+OQ.STANDING_STATE = QW.STANDING_STATE = tmp / "standing.json"
+for ch in ([99], []):
+    chain[0] = ch; rc, msg = QW.chat_standing("61,62", "approve 61 and 62", ""); assert rc == 1 and not OQ.STANDING_STATE.exists(), (ch, rc, msg)
+chain[0] = [10]
+assert QW.chat_standing("61,62", "", "")[0] == 2 and QW.chat_standing("abc", "x", "")[0] == 2 and QW.chat_standing("", "x", "")[0] == 2, "needs issue numbers and his quote"
+assert not OQ.STANDING_STATE.exists()
+key, t0 = mo4(); assert mo_gate(HEAD1) == "closed"
+assert QW.chat_standing("#61, 62", "approve 61 and 62 merges", "")[0] == 0
+rec = json.loads(OQ.STANDING_STATE.read_text(encoding="utf-8"))[0]; assert rec["issues"] == [61, 62] and rec["quote"] == "approve 61 and 62 merges" and rec["at"], rec
+assert mo_gate(HEAD1) == "open", "his standing approval opens the card of the named tasks (issues 61 + 62) when it exists"
+assert QW.chat_standing("61", "approve 61 only", "")[0] == 0 and mo_gate(HEAD1) == "open", "an earlier record stays until revoked"
+assert QW.chat_standing("62", "stop approving 62", "revoke")[0] == 0 and QW.chat_standing("61,62", "stop", "revoke")[0] == 0 and mo_gate(HEAD1) == "closed", "revoked: closed again"
+assert QW.chat_standing("61,62", "again 61 and 62", "")[0] == 0 and mo_gate(HEAD1) == "open"
+assert QW.main(["chat-standing", "61,62", "--quote", "the same"]) == 0 and QW.main(["chat-standing", "61,62", "--quote", "undo", "--revoke"]) == 0 and mo_gate(HEAD1) == "closed"
+assert QW.main(["chat-standing", "61,62", "--bogus", "--quote", "q"]) == 2, "unknown flags are refused"
+OQ.STANDING_STATE = QW.STANDING_STATE = OQ.R.RUNS / "qwin_standing.json"
+R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)
 # the refusal of a Tier R PR says where the owner answers: the card, or the chat with the inspector (no page)
 assert "chat with the inspector" in MOK.refusal_hint("PR has label no-automerge") and "page" not in MOK.refusal_hint("PR has label no-automerge")
 print("ok qwin #875 merge-ok while the console is down: the inspector chat only")
