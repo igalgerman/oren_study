@@ -183,7 +183,7 @@ def main(argv=None):
             o.label = [*o.label, *cap["labels"]]; pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"label later: {cap['reason']}", file=sys.stderr)
         try:                                              # #4343 1B row 8: an alarm text is one open issue per cause (a repeat = a comment); made ready only after the still-true check passed twice
             import alarm_text
-            if alarm_text.is_alarm_title(o.title):
+            if o.creator == "alarm" and alarm_text.HF.on("alarm-text"):   # by WHO files (watchdog, inspector, observer pass --creator alarm), not by the title
                 st = _alarm_state()
                 res = alarm_text.for_filing(o.title, open_issues(pl["repo"]), lambda n, t: gh(["api", "-X", "POST", f"repos/{pl['repo']}/issues/{n}/comments", "-f", f"body={t}"], capture_output=True, text=True).returncode == 0, st)
                 if res[0] == "comment":

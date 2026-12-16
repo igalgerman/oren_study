@@ -2528,7 +2528,7 @@ def budget_watch_tick():
     c = ghcache.load() or {}
     def file_issue(title, body):
         rc, out = R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
-                         "--label", "P1", "--label", "ready-for-agent"], timeout=120)
+                         "--label", "P1", "--label", "ready-for-agent", "--creator", "alarm"], timeout=120)
         log(f"gh budget issue filed rc={rc}: {out[-200:]}")
     now = time.time()
     BW.tick(now, owner_push.send, file_issue, [i.get("number") for i in c.get("closed") or []], log)
