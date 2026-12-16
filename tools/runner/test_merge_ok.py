@@ -105,7 +105,7 @@ PR["labels"] = [{"name": "no-automerge"}]
 M.ensure_item = orig_ensure
 # ensure_item posts once per head through owner_q (post de-dups by window+question)
 seen = []
-def fake_post(w, qn, tail="", gh=None, gates=()):
+def fake_post(w, qn, tail="", gh=None, gates=(), **kw):
     seen.append((w, qn, gates)); return "u"
 M.ensure_item(7, [5, 6], H1, "t", "VERDICT: PASS", REPO, post=fake_post, live=lambda: ("OPEN", H1), existing=[])
 assert seen[0][0] == "#5" and seen[0][2] == (5, 6) and f"head {H1}" in seen[0][1]
@@ -228,7 +228,7 @@ print("ok #1390 issue labels and Tier R paths hold the merge")
 
 # ---- #1252: ONE question per (PR, head), whatever its wording; #1389: only for an open PR whose head is the question's head ----
 seen2, OKL = [], lambda: ("OPEN", H1)
-fp2 = lambda w, qn, tail="", gh=None, gates=(): seen2.append((w, qn)) or "u"
+fp2 = lambda w, qn, tail="", gh=None, gates=(), **kw: seen2.append((w, qn)) or "u"
 def ens(existing, live=OKL, head=H1):
     seen2.clear(); s0 = OQ._state(); s0.pop("merge_ok", None); OQ._save(s0)   # these cases test the GitHub-side checks: no local record
     return M.ensure_item(7, [5], head, "t", "VERDICT: PASS", REPO, post=fp2, live=live, existing=existing)
@@ -252,7 +252,7 @@ assert M.stale_reason(None, H1) is None and M.mark_of(f"x\nmerge-ok PR #7 head {
 qtext = M.question(7, H1, "t", "VERDICT: PASS", REPO)
 def queue(): s2 = OQ._state(); s2["pending"] = [{"window": "#9", "question": qtext, "tail": "", "gates": [5]}]; OQ._save(s2)
 asked_now = []; orig_post, orig_live = OQ.post, M.pr_live
-OQ.post = lambda w, qn, tail="", gh=None, gates=(): asked_now.append(qn)
+OQ.post = lambda w, qn, tail="", gh=None, gates=(), **kw: asked_now.append(qn)
 OQ._issue_closed = lambda n, gh=None: False
 for live_, expect in ((("MERGED", H1), "dropped"), (("OPEN", H2), "dropped"), (None, "kept"), (("OPEN", H1), "posted")):
     queue(); asked_now.clear(); M.pr_live = lambda pr, repo=None, l=live_: l; OQ._flush_one()
@@ -298,7 +298,7 @@ assert M.pending_stale(_q["text"], lambda pr, repo=None: "oops") is None        
 # #1664: the local per-(PR, head) record: a second post with other title/verdict/issue, even when GitHub does not yet show the first comment, posts nothing and returns the first card
 s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)
 seen3 = []
-fp3 = lambda w, qn, tail="", gh=None, gates=(): seen3.append((w, qn)) or "card-1"
+fp3 = lambda w, qn, tail="", gh=None, gates=(), **kw: seen3.append((w, qn)) or "card-1"
 a1 = M.ensure_item(7, [5], H1, "first title", "VERDICT: PASS", REPO, post=fp3, live=OKL, existing=[])
 a2 = M.ensure_item(7, [6, 5], H1, "other title", "VERDICT: PASS-NOTES x", REPO, post=fp3, live=OKL, existing=[])
 assert a1 == "card-1" and a2 == "card-1" and len(seen3) == 1, (a1, a2, seen3)             # ONE card, the second call returns the first card key
@@ -307,7 +307,7 @@ s_ = OQ._state(); s_.pop("merge_ok", None); OQ._save(s_)
 # ---- #2018 (duplicate card for one key, seen on PR 1991): every way a second ask for the same PR+head can arrive posts NO second card ----
 for setup in ("on GitHub, no local record", "in the pending queue", "other wording and issue order"):
     s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)
-    seen4 = []; fp4 = lambda w, qn, tail="", gh=None, gates=(): seen4.append(qn) or "card-4"
+    seen4 = []; fp4 = lambda w, qn, tail="", gh=None, gates=(), **kw: seen4.append(qn) or "card-4"
     qtext = M.question(7, H1, "t", "PASS", REPO)
     if setup == "on GitHub, no local record":
         k_ = OQ.key_of("#5", qtext); ex = [{"body": OQ.body(k_, "#5", qtext, gates=(5,)), "author": {"login": "igalgerman"}}]
@@ -326,7 +326,7 @@ import threading, time as _t
 H3 = "c" * 40
 s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)
 store = []                                              # fake questions issue: comments (newest last)
-def fp57(w, qn, tail="", gh=None, gates=()):
+def fp57(w, qn, tail="", gh=None, gates=(), **kw):
     _t.sleep(0.05)                                      # a slow gh: the second asker would post too without the lock
     k = OQ.key_of(w, qn); store.append({"body": OQ.body(k, w, qn, gates=gates), "author": {"login": "igalgerman"}}); return "card-" + k
 def rt57(key, text):
@@ -406,7 +406,7 @@ M.carry(9, HA, HB)
 OKB = lambda: ("OPEN", HB)
 def ans(key, text): return {"body": f"ANSWERED owner-q:{key} {text}\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
 posted9 = []
-def fp9(window, text, gates=()): posted9.append(text); return "card-9"
+def fp9(window, text, gates=(), **kw): posted9.append(text); return "card-9"
 assert M.ensure_item(9, [5], HB, "t", "VERDICT: PASS", REPO, post=fp9, live=OKB, existing=[qa]) == "" and not posted9   # still-open old card: carried, none posted
 assert M.ensure_item(9, [5], HB, "t", "VERDICT: PASS", REPO, post=fp9, live=OKB, existing=[qa, ans(ka, M.CLOSED_BY_RUNNER)]) == "card-9" and f"head {HB}" in posted9[0]   # closed as stale: one card for the current head
 assert M.gate_open(9, HB, [5], {5: []}, [qa], OQ.gate, M.carry_map()) is False
@@ -423,7 +423,7 @@ s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)
 cards = []
 _sv = (M.pr_live, OQ.post, OQ.question_comments)
 M.pr_live = lambda pr, repo=None: ("OPEN", H2)
-OQ.post = lambda w, qn, tail="", gh=None, gates=(): cards.append(qn) or "card-url"
+OQ.post = lambda w, qn, tail="", gh=None, gates=(), **kw: cards.append(qn) or "card-url"
 OQ.question_comments = lambda gh=None: []          # GitHub does not show the card yet (the record alone must hold)
 try:
     got = [R.merge_ok_sweep([sweep_pr(H2)], issue_labels=nolab) for _ in range(3)]
@@ -441,13 +441,27 @@ HA3, HB3 = "1" * 40, "2" * 40
 ka3, qa3 = qcomment(11, HA3)
 M.carry(11, HA3, HB3)
 posted11 = []
-def fp11(window, text, gates=()): posted11.append(text); return "card-11"
+def fp11(window, text, gates=(), **kw): posted11.append(text); return "card-11"
 RET = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted to the Opus approver (#3295)\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
 OKB3 = lambda: ("OPEN", HB3)
 assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3]) == "" and not posted11      # card A still open: carried, none posted
 assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3, RET(ka3)]) == "card-11" and len(posted11) == 1 and f"head {HB3}" in posted11[0]   # retired as rerouted: one new card
 assert M.gate_open(11, HB3, [5], {5: []}, [qa3], OQ.gate, M.carry_map()) is False          # the retired card is never an approval
 print("ok #3768 a card retired as rerouted is not the carried card: one new card for the carried head")
+
+# ---- #4004 reopened: the card of THIS head was retired as rerouted, the approver start was refused by the run cap: ONE new card for the same head ----
+H4 = "3" * 40
+k4, q4 = qcomment(12, H4)
+posted12 = []
+def fp12(window, text, gates=(), **kw): posted12.append(text); return "card-12"
+OK4 = lambda: ("OPEN", H4)
+s4 = OQ._state(); s4.setdefault("merge_ok", {})[f"12:{H4}"] = "old-card"; OQ._save(s4)     # the local record of the retired card
+try:
+    assert M.ensure_item(12, [5], H4, "t", "VERDICT: PASS", REPO, post=fp12, live=OK4, existing=[q4]) == "old-card" and not posted12   # card still open: none posted
+    assert M.ensure_item(12, [5], H4, "t", "VERDICT: PASS", REPO, post=fp12, live=OK4, existing=[q4, RET(k4)]) == "card-12" and len(posted12) == 1   # retired: one new card
+finally:
+    s4 = OQ._state(); s4.get("merge_ok", {}).pop(f"12:{H4}", None); OQ._save(s4)
+print("ok #4004 a card of this head retired as rerouted does not block a new card")
 
 # ---- #4255: closed_stale: the `retired:` ending, and a closing line still queued (post_or_queue) ----
 kq, qq = qcomment(12, "3" * 40)

@@ -15,6 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import tiers as TI
+import spam_gate as SG
 import scrub
 
 DENIED_MSG = "DENIED: hard stop ({kind}). The owner decides this directly; the inspector was told."
@@ -89,7 +90,7 @@ def call(op, args=None, home=None, run=None, alarm=None, rules=None, repo=None, 
     """-> {'ok', 'out', 'reason'}. Order: allow-list, typed args, hard-stop deny list, run, audit."""
     args = {} if args is None else args
     if run is None: run = (lambda cmd: _run(cmd, DEADLINE[op])) if isinstance(op, str) and op in DEADLINE else _run
-    alarm = alarm or (lambda m: _run(["hc", "send", "inspector", "[dot>inspector] " + m]))
+    alarm = alarm or (lambda m: SG.send_via(_run, "inspector", "[dot>inspector] " + m))
     table = (rules or TI.rules())["dot_ops"]; 
     def done(ok, why, out="", result=None):
         _audit(op, args if isinstance(args, dict) else {}, result or ("done" if ok else "refused"), why, home, clock())

@@ -44,7 +44,7 @@ def issue_number(out):
 def file_cmd(title, body, labels, python=None, root=None):
     """The ONE way issues are filed (#956): tools/file.py. The repo comes from projects.toml."""
     root = Path(root or HERE.parent.parent)
-    return [python or sys.executable, str(root / "tools" / "file.py"), "issue", "--title", title, "--body", body, *[x for l in labels for x in ("--label", l)]]
+    return [python or sys.executable, str(root / "tools" / "file.py"), "issue", "--title", title, "--body", body, "--creator", "main-red", *[x for l in labels for x in ("--label", l)]]
 
 def _load(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))

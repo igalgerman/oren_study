@@ -9,6 +9,7 @@ INFRA, through R.gh (App token, the #783 scrub):
 Each (repo, sha, context, state) is handled once (.runs/deploy_watch.json); the very first run only records what is there (no old issues)."""
 import json, os, re, time
 from pathlib import Path
+import creator   # #4315: creator:<name> tag on every issue
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
@@ -122,8 +123,9 @@ def apply(acts, open_issues, gh, files_of=None, rerun=None):
         elif a[0] == "fail":
             if df: gh("issue", "comment", df, "--body", a[1]); done.append(f"commented on #{df}")
             else:
+                gh("label", "create", creator.label("deploy"), "--color", "ededed", "--force")
                 if gh("label", "create", "alarm", "--color", "B60205", "--description", "alarm creator kind (#4314)", "--force")[0]: done.append("label alarm not created")   # a missing label fails the create
-                rc, out = gh("issue", "create", "--title", TITLE, "--label", "P0", "--label", "alarm", "--body", a[1])
+                rc, out = gh("issue", "create", "--title", TITLE, "--label", "P0", "--label", "alarm", "--label", creator.label("deploy"), "--body", a[1])
                 df = (out or "").strip().rstrip("/").rsplit("/", 1)[-1] if rc == 0 else ""; done.append(f"opened {TITLE}" if rc == 0 else f"FAILED to open {TITLE} (rc {rc})")
         elif a[0] == "fixed" and df:
             gh("issue", "close", df, "--comment", a[1]); done.append(f"fixed #{df}"); df = ""
@@ -132,9 +134,9 @@ def apply(acts, open_issues, gh, files_of=None, rerun=None):
             t = tester.tour_fail_actions(a[3], a[1], a[2], a[4], game=bool(fl) and any(is_game_file(f) for f in fl))
             n = titles.get(t["title"])
             if n: gh("issue", "comment", n, "--body", "The tour failed again on a rerun: " + a[3]); done.append(f"commented on #{n}"); continue
-            cmd = ["issue", "create", "--title", t["title"], "--body", t["body"]]
+            cmd = ["issue", "create", "--title", t["title"], "--body", t["body"], "--label", creator.label("deploy")]
             for l in t["labels"]: cmd += ["--label", l]
-            gh(*cmd); done.append("opened " + t["title"] + (" (+ undo)" if t["undo"] else ""))
+            gh("label", "create", creator.label("deploy"), "--color", "ededed", "--force"); gh(*cmd); done.append("opened " + t["title"] + (" (+ undo)" if t["undo"] else ""))
     return done
 
 def _load(path):

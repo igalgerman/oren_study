@@ -43,7 +43,7 @@ assert [c[:2] for c in calls] == [["issue", "create"], ["issue", "close"]] and c
 calls = run({"o/g": [commit("h" * 40, "SUCCESS", ("FAILURE", "prev=pass; story: open a story -> no question"))]})
 assert len(calls) == 1 and "Live tour failed after deploy hhhhhhh" in calls[0], calls
 lab = [calls[0][i + 1] for i, x in enumerate(calls[0]) if x == "--label"]
-assert lab == ["P0", "bug", "express", "ready-for-agent", "pack"] and any("Repro: story: open a story -> no question" in x for x in calls[0]), calls
+assert lab == ["creator:deploy", "P0", "bug", "express", "ready-for-agent", "pack"] and any("Repro: story: open a story -> no question" in x for x in calls[0]), calls
 assert any("git revert --no-edit " + "h" * 40 in x for x in calls[0])
 assert run({"o/g": [commit("h" * 40, "SUCCESS", ("FAILURE", "prev=pass; story: open a story -> no question"))]}) == []
 calls = run({"o/g": [commit("i" * 40, "SUCCESS", ("FAILURE", "prev=fail; x"))]})
@@ -94,6 +94,6 @@ D = {"o/g": [commit("2" * 40, "FAILURE"), commit("0" * 40, "SUCCESS")]}
 calls, rr = runj(J_FLAKE, D); assert calls == [] and rr == ["https://run/" + "2" * 40], (calls, rr)   # flake: one re-run, no issue yet
 calls, rr = runj(J_FLAKE, D, "running"); assert calls == [] and rr == [], (calls, rr)     # the re-run is still running: wait (third tick)
 calls, rr = runj(J_FLAKE, D, "running"); assert calls == [] and rr == [], (calls, rr)     # and again
-calls, rr = runj(J_FLAKE, D); assert [c[:2] for c in calls] == [["label", "create"], ["issue", "create"]] and rr == [], (calls, rr)   # re-run concluded failed: now real; the alarm label is made first
-calls, rr = runj(J_REAL, {"o/g": [commit("3" * 40, "FAILURE"), commit("2" * 40, "FAILURE")]}); assert calls[0][:3] == ["label", "create", "alarm"] and "alarm" in calls[1], calls   # alarm kind label, created first
+calls, rr = runj(J_FLAKE, D); assert [c[:2] for c in calls] == [["label", "create"], ["label", "create"], ["issue", "create"]] and rr == [], (calls, rr)   # re-run concluded failed: now real; the alarm label is made first
+calls, rr = runj(J_REAL, {"o/g": [commit("3" * 40, "FAILURE"), commit("2" * 40, "FAILURE")]}); assert calls[1][:3] == ["label", "create", "alarm"] and "alarm" in calls[2], calls   # alarm kind label, created first
 print("PASS test_deploy_watch")

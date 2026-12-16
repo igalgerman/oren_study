@@ -115,7 +115,7 @@ gh, st = GH(), {}
 gh.pr_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 + 15 * M))
 tick(gh, st, T0)
 c = gh.writes("gh", "issue", "create")[0]
-assert c[c.index("--label") + 1] == "canary,express,P3,pack,ready-for-agent", c   # #450: its own express lane
+assert c[c.index("--label") + 1] == "canary,express,P3,pack,ready-for-agent,creator:canary", c   # #450: its own express lane
 body = c[c.index("--body") + 1]
 assert "## Acceptance" in body and C.FILE in body and "Out of scope" in body, "the runner refuses an issue without Acceptance (#186)"
 assert c[c.index("--title") + 1] == C.TITLE, "one rolling canary issue (#538)"
@@ -231,7 +231,7 @@ assert len(said) == 3 and "closed" in said[2], said
 p0 = [c for c in gh.writes("gh", "issue", "create") if "P0" in c[c.index("--label") + 1]]
 titles = [c[c.index("--title") + 1] for c in p0]
 assert titles == ["Canary: step 'start' of the flow is broken", "Canary: step 'review' of the flow is broken"], titles
-assert all(c[c.index("--label") + 1] == "P0,needs-orchestrator" for c in p0), p0
+assert all(c[c.index("--label") + 1] == "P0,needs-orchestrator,creator:canary" for c in p0), p0
 assert "#401" in p0[0][p0[0].index("--body") + 1]
 # an open P0 for the same step already exists: none is created
 gh, st, said[:] = GH(), {}, []
