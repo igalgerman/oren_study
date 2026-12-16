@@ -38,3 +38,4 @@ sudokufriend desktop
 cmp-first
 sudokutap desktop
 famrestore
+restoreui
