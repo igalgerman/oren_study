@@ -22,8 +22,13 @@ assert res["fixes"] == [] and res["left"] == [] and res["file"] == [], res
 res = G.analyze([issue(3, body="## Problem\nno list"), issue(4, labels=("ready-for-agent", "P2")), issue(5, "Five", labels=("needs-triage", "P2"), body="x")], [], NOW)
 f3 = [f for f in res["fixes"] if f["number"] == 3]
 assert len(f3) == 1 and f3[0]["kind"] == "incomplete" and "needs-triage" in f3[0]["add"] and "ready-for-agent" in f3[0]["remove"] and "Acceptance" in f3[0]["comment"], f3
-f4 = [f for f in res["fixes"] if f["number"] == 4]
-assert len(f4) == 1 and "ready-for-agent" not in f4[0]["remove"] and all(w in f4[0]["comment"] for w in ("lane", "model", "effort")) and "Acceptance" not in f4[0]["comment"], f4
+# #1474 (reopened): ready-for-agent with an Acceptance list is never given needs-triage for a missing lane / model / effort label
+assert not [f for f in res["fixes"] if f["number"] == 4], res["fixes"]
+res6 = G.analyze([issue(6, labels=("pack", "P2")), issue(7, labels=("ready-for-agent", "pack", "P2"), body="no list")], [], NOW)
+f6 = [f for f in res6["fixes"] if f["number"] == 6]
+assert len(f6) == 1 and "needs-triage" in f6[0]["add"] and all(w in f6[0]["comment"] for w in ("model", "effort")), f6   # not ready: still flagged
+f7 = [f for f in res6["fixes"] if f["number"] == 7]
+assert len(f7) == 1 and "ready-for-agent" in f7[0]["remove"], f7   # ready but no Acceptance: unchanged
 assert not [f for f in res["fixes"] if f["number"] == 5], "already needs-triage: no second comment"
 assert any(n == 5 for n, _ in res["left"]), "already flagged ones are counted as left"
 
