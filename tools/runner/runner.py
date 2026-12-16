@@ -5442,6 +5442,12 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 9, f"PR #{pr}: no reviewed head sha, refusing to merge"   # #2142: rc 9 = process() re-reviews the current head once (never STUCK, never a merge without a verdict on the head)
     sha = carry_main_moves(pr, br, wt, sha, log)                 # #2943: main merged into the PR by someone else (twice, ...) since the review: the review moves with the head BEFORE any gate or mech_update reads it
     try:
+        import review_log
+        if not review_log.head_covered(pr, sha, RUNS):            # #4127: no PASS covers this head (FIX on it or an earlier head, a test-only fix round): never an owner card or approver; process() re-reviews it
+            log_to(log, f"[runner] #4127: PR #{pr} head {sha[:7]} has no review PASS: re-review before any merge card")
+            return 9, f"PR #{pr}: head {sha[:7]} has no review PASS (last verdict not PASS on this head): re-review first"
+    except Exception: pass
+    try:
         def update_unless_red():                                 # #3492: the update merges main in and pushes a NEW head with pending checks: a red head is judged BEFORE that
             red = held_red(pr, log)
             if red: raise HeldRed(red)
