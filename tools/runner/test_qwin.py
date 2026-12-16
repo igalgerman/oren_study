@@ -591,3 +591,13 @@ P = QW.recover.RC_PREFIX
 _ins = lambda nm, pid=10: {**INS, "foreground": {"argv": ["claude", "--remote-control", nm], "pid": pid}}
 assert ok_i([10], [_ins(P + "inspector")]) and ok_i([10], [_ins(P + "inspector-1211-1530")])
 assert not ok_i([10], [_ins(P + "inspector-next")]) and not ok_i([10], [_ins(P + "inbox-1211-1530")]) and not ok_i([10], [_ins(P + "inspector-12")])
+
+# #4442: choices written with Hebrew letters still become buttons
+assert QW.split_options("איזה? א) ירוק ב) כחול") == ("איזה?", ["ירוק", "כחול"]), QW.split_options("איזה? א) ירוק ב) כחול")
+assert QW.split_options("איזה? (א) ירוק (ב) כחול (ג) אדום")[1] == ["ירוק", "כחול", "אדום"]
+assert QW.split_options("איזה? ב) ירוק ג) כחול")[1] == [] and QW.split_options("סתם טקסט")[1] == []
+assert QW.headline({"text": "שאלה? א. כן ב. לא"})[1] == ["כן", "לא"]
+print("ok qwin #4442 Hebrew-letter choices give buttons")
+# #4442 explanation boxes do not look like buttons (a side bar, not a rounded pill)
+assert "border-inline-start:4px" in (Path(__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8").split(".bx{",1)[1][:120]
+print("ok qwin #4442 boxes are not button-shaped")
