@@ -4798,6 +4798,25 @@ def fix_text_first(text):
     v = remote.verdict_from([text])[0]
     return (v + "\n" + text[-3000:]) if v and len(text) > len(v) + 1 else text[-6000:]
 
+FIX_MAX_TURNS = int(CFG.get("fix_max_turns", 40))      # #4355: a fix run is told its turn cap; the wall cap below stops a runaway that ignores it
+FIX_WALL_S = int(CFG.get("fix_wall_s", 5400))          # #4355: a fix run is stopped after 90 min (was 3 h; the 60 min silent stop still fires first)
+_fix_end = {}                                          # #4355: issue -> end time of its last cloud fix round (this process)
+FIX_WARM_S = 300                                       # #4355: a second round within 5 min of the last one resumes the same session (prompt cache still warm)
+
+def fix_warm(last_end, now):
+    """Pure (#4355): True when the last fix round of this issue ended less than FIX_WARM_S ago."""
+    return last_end is not None and 0 <= now - last_end < FIX_WARM_S
+
+def fix_premerge(n, pr, br, update=None, log=None):
+    """#4355: a clean merge of main is done by script (mech_update, no model) BEFORE any fix model run, so no fix round is spent only for it.
+    -> 'merged' | 'current' | 'conflict' (the fix run resolves it, with its points) | 'failed'. Never raises."""
+    try:
+        rc, _out, new = (update or mech_update)(pr, br, log)
+        return "merged" if new and not rc else "conflict" if rc == 2 else "failed" if rc else "current"
+    except Exception as e:
+        log_line(f"{now()} #{n}: fix pre-merge of main failed ({e!r}); the fix round goes on")
+        return "failed"
+
 def remote_fix_prompt(n, review_text, br=None):
     if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
@@ -4806,10 +4825,11 @@ def remote_fix_prompt(n, review_text, br=None):
             f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD
             + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE
-            + "A reviewer point about a missed Acceptance point is fixed only when its proof is named." + TOKEN_NOTE)
+            + "A reviewer point about a missed Acceptance point is fixed only when its proof is named."
+            f" Budget (#4355): at most {FIX_MAX_TURNS} turns; run /compact early (when about half the context is used) and never re-read what you already read; at the cap post `RESULT: STUCK <what is left>`." + TOKEN_NOTE)
 
 @staged("fix")
-def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None):
+def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
     model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it.
     lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
@@ -4825,18 +4845,19 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
     try:
         if not lock or mine:
             text = remote_fix_prompt(n, review_text, br)
-            if model or not (session and send(session, text).get("ok")):
+            sent_ok = bool(session and not model and (send(session, text).get("ok") or (warm and send(session, text).get("ok"))))   # #4355: warm = the session is still hot: one retry before a cold start
+            if model or not sent_ok:
                 s = start(n, text, CFG.get("main_checkout", "."), model=model) if model else start(n, text, CFG.get("main_checkout", "."))
                 if model and not s.get("ok"): s = start(n, text, CFG.get("main_checkout", "."))
                 if not s.get("ok"):
                     return f"RESULT: STUCK remote fix start failed: {s.get('error', '?')}"
                 if on_start: on_start(s)
             if lock and mine and len(lock) > 2: lock[2]()          # #3137: the session started (or got the points): the lock is a real round
-        st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s)
+        st = wait_remote(get_status, sleep, clock, min(timeout_s, FIX_WALL_S), poll_s, ended, life, dead_s)      # #4355: wall cap
         if st["state"] == "ended": raise Ended("cloud fix")
         if st["state"] == "dead": return f"RESULT: STUCK remote fix silent for {st.get('minutes')} min (stopped, #1756)"
         if st["state"] == "timeout":
-            return f"RESULT: STUCK remote fix silent for {timeout_s // 3600}h"
+            return f"RESULT: STUCK remote fix silent for {min(timeout_s, FIX_WALL_S) // 60} min (wall cap, #4355)"
         note_tokens(n, "fix", st.get("comments") or [])            # #2051: this round's comments only (status since the round start)
         return st["line"]
     finally:
@@ -6070,6 +6091,7 @@ def process_locked(issue, where="local"):
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
+            _pm = fix_premerge(n, pr, branch_of(n), log=log); log_to(log, f"[runner] #4355 #{n}: main merged by script before the fix run: {_pm}")      # #4355: no model for a clean merge; the head moves here, so state_before is read after it
             state_before = pr_state_live(pr)          # #4180: head + PR description + labels before the fix round (a body-only or label-only fix is progress)
             stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), tags=causes.point_tags(verdict), **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
             fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
@@ -6090,7 +6112,8 @@ def process_locked(issue, where="local"):
                 since = utc()
                 res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
                                  3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
-                                 life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
+                                 life=lambda: remote.life(n), dead_s=stuck_dead_s(), warm=fix_warm(_fix_end.get(n), time.time()))      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
+                _fix_end[n] = time.time()                  # #4355: the next round within 5 min resumes this session
                 remote_question(res)
             else:
                 out, res = staged_call("fix", n, agent, f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), worker_prompt(n, lane, rv, bug="bug" in issue["labels"]), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)      # #2668: the local fix holds its lane: stage-<n> = fix
