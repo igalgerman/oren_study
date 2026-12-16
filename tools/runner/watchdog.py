@@ -2536,12 +2536,11 @@ def progress_signals(cache, busy, lanes):
     """#891: the facts cause() needs; read only when an alarm goes out (one gh call for main's checks, nothing else)."""
     import canary, freeze
     now = time.time()
-    try: hold = R.gov_hold(json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")), now)   # #1491: 0 lanes on purpose -> the real rule + the expected resume time
-    except (OSError, ValueError): hold = None
     import progress_alarm as PA
-    try: _gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError): _gv = {}
-    import progress_alarm as PA
+    try: _gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))   # read once (#4432): hold and auto_limit0 share it
+    except (OSError, ValueError): _gv = None
+    hold = R.gov_hold(_gv, now) if _gv is not None else None   # #1491: 0 lanes on purpose -> the real rule + the expected resume time
+    _gv = _gv or {}
     s = {"auto_limit0": PA.auto_limit0(_gv), "gov_hold": hold, "stop": canary.gov_stop(), "frozen": freeze.is_frozen(R.RUNS), "all_busy": lanes > 0 and busy >= lanes,
          "tester_wait": PA.waiting_testers(R.RUNS)}      # #1396: runs that wait for their tester
     try: s["beat_age_s"] = now - int((R.RUNS / "watchdog.beat").read_text(encoding="utf-8"))
