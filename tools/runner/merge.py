@@ -40,7 +40,7 @@ def alarm(text, pr=None, gh=None):
             gh("api", "-X", "POST", path, "-f", f"body=ALARM AUTO-MERGE-DISARM (merge workflow): {text}\n{mark}")
         except Exception: pass
 
-GENERATED = ("oren2/index.html", "oren2/cf/public/index.html")     # #3809: built copies, rebuilt by every game PR from the sources: a shared build output alone is no shared change
+GENERATED = ("oren2/index.html", "oren2/cf/public/index.html")     # #3809: built copies, rebuilt by every game PR from the sources: a shared build output alone is no shared change (game-tree-ok: only path names compared, nothing is read)
 
 def main_changed_files(since, gh):
     """#3809: {path} changed by the commits on main made since `since` (ISO time); None when GitHub could not be read."""
