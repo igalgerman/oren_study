@@ -44,10 +44,18 @@ def _put(path, data):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_bytes(data)
 
+def _inside(rel):
+    """A relative path that stays under the task folder: no absolute path, drive, `..` part or backslash tricks."""
+    parts = str(rel).replace("\\", "/").split("/")
+    if not rel or str(rel).startswith(("/", "\\")) or ":" in parts[0] or ".." in parts:
+        raise Refused(f"a path outside the task folder: {rel}")
+    return rel
+
 def hand_in(src, task, files):
-    """Copy the tracked files (never .git) into the new task folder -> manifest {path: sha256}."""
+    """Copy the tracked files (never .git) into the new task folder -> manifest {path: sha256}. A path that leaves the folder is refused."""
     manifest = {}
     for rel in files:
+        _inside(rel)
         p = Path(src) / rel
         if ".git" in rel.split("/") or not p.is_file(): continue
         data = p.read_bytes()
@@ -82,6 +90,7 @@ def hand_back(system, task, dest, manifest, made):
         data = {rel: p.read_bytes() for rel, p in sorted(found.items())
                 if not (rel in made or SKIP_DIRS & set(rel.split("/")[:-1]) or rel.endswith(".pyc"))}
     except OSError as e: raise Refused(f"the task folder cannot be read ({type(e).__name__})")
+    for rel in manifest: _inside(rel)
     new = [r for r in data if r not in manifest]
     changed = [r for r, d in data.items() if r in manifest and hashlib.sha256(d).hexdigest() != manifest[r]]
     gone = sorted(r for r in manifest if r not in found)
