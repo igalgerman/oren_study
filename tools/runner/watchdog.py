@@ -2778,7 +2778,7 @@ def main_idle_tick():
     if r == "alarmed": log("main_idle_tick: alarmed")
 
 _sos = {"last": 0}
-_sos_git = {"at": 0.0, "heads": None}; _SOS_GIT_TTL = 300   # #3632: the branch heads of the stall alarm, refreshed every 5 min
+_sos_dates = {}; _sos_git = {"at": 0.0, "heads": None}; _SOS_GIT_TTL = 300   # #3632: the branch heads of the stall alarm, refreshed every 5 min
 def _bulk_refuse(issues):
     """#3153: stall_refuse from bulk reads (open PRs of each repo, one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), one ls-remote, one fetch when a head is unknown locally): the calls do not grow with the ready count."""
     import repos
@@ -2803,8 +2803,10 @@ def _bulk_refuse(issues):
         if any(R.remote.git_run(["cat-file", "-e", sha])[0] != 0 for sha in mine): R.remote.git_run(["fetch", "--no-tags", "--quiet", "origin"], timeout=20)    # one fetch per refresh, never per issue
         _sos_git.update(at=now, heads=heads)
     def date(sha):
-        rc_, d = R.remote.git_run(["show", "-s", "--format=%cI", sha])
-        return d.strip() if rc_ == 0 else ""
+        if sha in _sos_dates: return _sos_dates[sha]      # #4172: a commit date never changes: kept across ticks
+        rc_, d = R.remote.git_run(["show", "-s", "--format=%cI", sha], timeout=20)
+        if rc_ != 0: return ""
+        _sos_dates[sha] = d.strip(); return _sos_dates[sha]
     return R.stall_refuse_bulk(issues, prs, heads, date)
 
 def sos_tick(rts, now=None):
