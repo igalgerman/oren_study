@@ -5,6 +5,7 @@ the cap (at once; #3373: the under-use warning is folded into the one idle alarm
 N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
 import json, os
 from pathlib import Path
+import idle_kind
 
 
 STALE_WAIT_S = 600                # #2977: a run waiting for a fix lane waits this long for an unread lane count, then goes (a broken read never holds a fix for ever)
@@ -167,22 +168,28 @@ def state_line(nums, allowed, extra=0, ready=None):
     return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
 
 def factor(gv, n_ready, poller_ok, paused="", blocker="", working=None):
-    """Pure: the plain limiting factor. Order: poller down, no ready work, cloud starts paused (#3334: the E kind of the scoreboard), lanes free (#3373), CI gate, day limit, governor.
-    #3373: when the governor allowed more lanes than work runs (`working` < its lanes) the governor is NOT the limit: the factor is kind A of idle_kind (startable work, free
-    lane, nothing started) with the runner pass's own blocker; it never names the governor, the CI gate or the day limit then. Governor words only for a full or zero allowance."""
+    """Pure: the plain limiting factor. #3373: the kind comes from idle_kind.classify (the ONE function the console and the scoreboard read too); this only turns the kind
+    into the lane-line words. poller down first (no kind), then: C 'no ready work', E 'cloud starts paused', A (0 workers, a lane allowed) 'lanes free, nothing started: <blocker>',
+    1..M-1 workers 'lanes free: N of M working' (+ blocker), and for a full allowance (working >= M) or 0 lanes (B) the governor words: CI gate, day limit, governor.
+    `working` None (count unknown) = the governor words, as before. Neither A nor the partial case ever names the governor, the CI gate or the day limit."""
     if not poller_ok: return "poller down"
-    if not n_ready: return "no ready work"
-    if paused: return "cloud starts paused"
-    if working is not None and working < allowed_of(gv or {}): return "lanes free, nothing started" + (f": {blocker}" if blocker else "")
+    m = allowed_of(gv or {})
+    k = idle_kind.classify(0 if working is None else working, m, n_ready, paused=paused, blocker=blocker, gov_why=str((gv or {}).get("why") or ""))["kind"]
+    if working is None and k in ("A", "B"): k = "unknown"      # C and E do not depend on the worker count; with it unknown only the governor words are left
+    if k == "C": return "no ready work"
+    if k == "E": return "cloud starts paused"
+    bl = f": {blocker}" if blocker else ""
+    if k == "A": return "lanes free, nothing started" + bl
+    if k == "working" and working < m: return f"lanes free: {working} of {m} working" + bl
     cg = (gv or {}).get("ci_gate") or {}
     if cg.get("reason") and "CI gate" in str((gv or {}).get("why")): return "CI gate: " + str(cg["reason"])      # only when the gate really lowered the lanes (ci_gate.apply writes it on every pass)
     a = (gv or {}).get("auto") or {}
     if isinstance(a, dict) and a.get("room", 1) is not None and a.get("room", 1) <= 0: return "day limit used"
-    return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120] + (f"; runner pass: {blocker}" if blocker else "")      # #4098: the under-use alarm names the pass's own blocker
+    return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120] + (f"; runner pass: {blocker}" if blocker else "")      # #4098: the idle alarm names the pass's own blocker
 
 def check(st, n, m, n_ready, why, now, extra=0):
     """Pure: -> (event or None, state). event = {"kind": over|clear, "text"}. over: N>M at once. #3373: the under-use warning (N<M with ready work) is gone: the ONE idle
-    alarm is idle_kind.check (watchdog starve_tick)."""
+    alarm is idle_kind.check (watchdog idle_tick)."""
     st = dict(st or {}); kind = st.get("kind")
     base = f"working {n}, allowed {m}"
     if n > m + extra: want = "over"

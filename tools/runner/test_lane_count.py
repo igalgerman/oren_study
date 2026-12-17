@@ -46,7 +46,7 @@ d = Path(tempfile.mkdtemp()); (d / "governor.json").write_text(json.dumps(gate |
 issues = [iss(1, "in-progress")] + [iss(10 + i, "ready-for-agent") for i in range(4)]
 def tick(now, issues=issues): return L.tick(now, issues, d, logs.append, lambda r, s, t: alarms.append((r, t)))
 tick(T); assert len(logs) == 1 and "working 1" in logs[0] and "allowed 3" in logs[0] and "ready 4" in logs[0], logs
-assert "limiting factor lanes free, nothing started" in logs[0] and "CI gate" not in logs[0] and "governor" not in logs[0], logs      # #3373: the governor allowed 3 and 1 works: it is not the limit
+assert "limiting factor lanes free: 1 of 3 working" in logs[0] and "CI gate" not in logs[0] and "governor" not in logs[0], logs      # #3373: the governor allowed 3 and 1 works: it is not the limit
 tick(T + 30); assert len(logs) == 1                                  # not twice in one minute
 tick(T + 10 * M); tick(T + 60 * M); assert not alarms and not any("under-use" in l for l in logs), (logs, alarms)      # #3373: no under-use warning from the lane count
 big = issues + [iss(2, "in-progress"), iss(3, "in-progress"), iss(5, "in-progress")]                          # N=4 > M=3: over the cap, at once
@@ -315,7 +315,7 @@ g3 = {"lanes": 3, "rule": "week budget", "why": "auto lanes", "ci_gate": {"reaso
 f = L.factor(g3, 4, True, "", "NO-START: #7 (saved 1 min ago)", 0)
 assert f == "lanes free, nothing started: NO-START: #7 (saved 1 min ago)" and "governor" not in f and "CI gate" not in f, f
 assert L.factor(g3, 4, True, "", "", 0) == "lanes free, nothing started", "no blocker recorded: still no governor"
-assert L.factor({**g3, "auto": {"room": 0}}, 4, True, "", "", 2) == "lanes free, nothing started", "a day limit is not the reason while a lane is free"
+assert L.factor({**g3, "auto": {"room": 0}}, 4, True, "", "", 2) == "lanes free: 2 of 3 working", "a day limit is not the reason while a lane is free"
 assert L.factor(g3, 4, True, "", "", 3).startswith("governor"), "full lanes: the governor IS the limit"
 assert L.factor({"lanes": 0, "rule": "budget 0", "why": "w"}, 4, True, "", "", 0).startswith("governor"), "allowed 0: the governor"
 assert L.factor(g3, 4, True, "cloud pause", "", 0) == "cloud starts paused" and L.factor(g3, 0, True, "", "", 0) == "no ready work"
@@ -325,4 +325,15 @@ assert JE.why_kind(f) == "no start" and JE.why_kind(L.factor(g3, 4, True, "", ""
 d3 = Path(tempfile.mkdtemp()); (d3 / "governor.json").write_text(json.dumps(g3), encoding="utf-8"); lg3 = []
 L.tick(T, [iss(10 + i, "ready-for-agent") for i in range(4)], d3, lg3.append, lambda *a: None, open_prs=0)
 assert "working 0" in lg3[0] and "limiting factor lanes free, nothing started" in lg3[0] and "governor" not in lg3[0], lg3
+# #3373 Acceptance 1: the lane line reads idle_kind.classify (the console and the scoreboard read it too): per case the kind of factor == the kind of classify
+import idle_kind
+for name, gv, nr, w, pz, want_word in (("0 of 3", g3, 4, 0, "", "lanes free, nothing started"), ("1 of 3", g3, 4, 1, "", "lanes free: 1 of 3 working"),
+        ("3 of 3", g3, 4, 3, "", "governor"), ("0 of 0", {"lanes": 0, "rule": "budget 0", "why": "w"}, 4, 0, "", "governor"),
+        ("paused", g3, 4, 0, "cloud pause", "cloud starts paused"), ("none ready", g3, 0, 0, "", "no ready work")):
+    f = L.factor(gv, nr, True, pz, "", w); k = idle_kind.classify(w, L.allowed_of(gv), nr, paused=pz)["kind"]
+    assert f.startswith(want_word), (name, f)
+    got = {"lanes free, nothing started": "A", "lanes free: 1 of 3 working": "working", "cloud starts paused": "E", "no ready work": "C"}.get(want_word, "B" if L.allowed_of(gv) == 0 else "working")
+    assert got == k, (name, f, k)           # factor's words and classify's kind say the same thing
+assert L.factor(g3, 4, True, "", "NO-START: #7 (saved 1 min ago)", 1) == "lanes free: 1 of 3 working: NO-START: #7 (saved 1 min ago)", "1 of 3 working keeps the pass blocker and never says 'nothing started'"
+assert JE.why_kind(L.factor(g3, 4, True, "", "", 1)) == "partly idle", "1 of 3 working is not 'no start'"
 print("ok #3373 lane line reason")

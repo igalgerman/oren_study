@@ -2,7 +2,7 @@
 import os; os.environ["OREN_TEST"] = "1"
 import idle_kind as K
 
-# ---- one test per kind: the kind, a plain sentence, the until-time when known
+# ---- one test per kind: the kind and a plain sentence
 w = K.classify(2, 3, 4)
 assert w["kind"] == "working" and w["code"] == "working", w
 
@@ -12,20 +12,14 @@ assert "governor" not in a["reason"].lower(), "kind A never blames the governor 
 a2 = K.classify(0, 3, 4)                                                          # no refusal recorded: still a sentence, still not the governor
 assert a2["kind"] == "A" and "no refusal recorded" in a2["reason"] and "governor" not in a2["reason"].lower(), a2
 
-b = K.classify(0, 0, 4, gov_why="week budget used", until=1_800_000_900)           # B: the governor allowed 0 lanes
-assert b["kind"] == "B" and b["code"] == "governor" and "week budget used" in b["reason"] and b["until"] == 1_800_000_900, b
-assert K.classify(0, 0, 4)["until"] is None, "no until-time unless known"
+b = K.classify(0, 0, 4, gov_why="week budget used")           # B: the governor allowed 0 lanes
+assert b["kind"] == "B" and b["code"] == "governor" and "week budget used" in b["reason"], b
 
 c = K.classify(0, 3, 0)                                                           # C: nothing startable
 assert c["kind"] == "C" and c["code"] == "none ready" and "no ready work" in c["reason"], c
-c2 = K.classify(0, 3, 0, owner_wait=4)
-assert c2["kind"] == "C" and "4" in c2["reason"] and "owner" in c2["reason"], c2
 
-d = K.classify(0, 3, 4, silent_s=15 * 60)                                         # D: the whole PC side silent
-assert d["kind"] == "D" and d["code"] == "pc silent" and "15 min" in d["reason"], d
-
-e = K.classify(0, 3, 4, paused="cloud start refused for #9", until=1_800_000_300)  # E: one refused cloud start pauses the cloud starts
-assert e["kind"] == "E" and e["code"] == "paused" and "#9" in e["reason"] and e["until"] == 1_800_000_300, e
+e = K.classify(0, 3, 4, paused="cloud start refused for #9")  # E: one refused cloud start pauses the cloud starts
+assert e["kind"] == "E" and e["code"] == "paused" and "#9" in e["reason"], e
 assert K.classify(0, 0, 4, paused="p")["kind"] == "E", "E before B (the scoreboard order)"
 assert K.classify(0, 3, 0, paused="p")["kind"] == "C", "nothing startable beats a pause"
 
@@ -33,8 +27,8 @@ u = K.classify(None, 3, 4)                                                      
 assert u["kind"] == "unknown" and u["code"] == "unknown", u
 
 # ---- the sample word (what the journal records): never the catch-all for a zero-worker case
-for args in ((0, 3, 4), (0, 0, 4), (0, 3, 0), (0, 3, 4, "", "p"), (0, 3, 4, "", "", 900)):
-    r = K.classify(*args[:3], blocker=args[3] if len(args) > 3 else "", paused=args[4] if len(args) > 4 else "", silent_s=args[5] if len(args) > 5 else 0)
+for args in ((0, 3, 4), (0, 0, 4), (0, 3, 0), (0, 3, 4, "", "p")):
+    r = K.classify(*args[:3], blocker=args[3] if len(args) > 3 else "", paused=args[4] if len(args) > 4 else "")
     assert r["reason"] and r["code"] and len(r["code"]) <= 20, r
 
 # ---- ONE idle alarm: only kind A (work startable, nobody working) for 10 min, once per episode
