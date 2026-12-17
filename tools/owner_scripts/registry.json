@@ -410,10 +410,9 @@
    "id": "1635b",
    "file": "../split/owner_switch_remote.py",
    "status": "standing",
-   "kind": "owner-only",
-   "reason": "settings",
+   "kind": "agent",
    "added": "2026-12-12T06:00:00Z",
-   "note": "needs --old/--new; owner-only: agents never run it (PR 3660 review); #3366"
+   "note": "needs --old/--new; only edits local git config (backup + undo, no secret/delete); runs via script_gate (#3978)"
   },
   {
    "id": "1637",
