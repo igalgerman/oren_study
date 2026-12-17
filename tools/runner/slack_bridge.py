@@ -792,6 +792,16 @@ class Bridge:
             except Exception as e: self.flag("out:post-failed"); self.outlog(f"out post {topic} failed {type(e).__name__}"); self._topic_failed(topic, e)
         self.save()
 
+    def _drop_closed_asks(self):
+        """#3986 an ask closed in the registry (ask_registry.answer) leaves every alarm set of the bridge (pending, own, queued ids): the bridge holds slack_state.json, so it does the drop itself."""
+        try:
+            import ask_registry as AR
+            ids = AR.closed_ids(self.home)
+            if not ids: return
+            gone = self.dot.drop(ids) if self.dot is not None else []
+            if self.proto is not None: self.proto.drop(ids)
+            if gone: self.outlog(f"ask {', '.join(gone)} closed in the registry: dropped from the alarm sets (#3986)")
+        except Exception: self.flag("ask_registry:failed")
     def flush(self):
         """The timers of the bridge: the dot queue (rate limit), its no-answer alarm (#1857), the waiting posts."""
         if self.approvals is not None:
@@ -803,6 +813,7 @@ class Bridge:
         if self.inbox is not None:
             try: self.inbox.tick()                                               # #2588 the dot's plain messages: retry the forward, ONE alarm after 10 min without a reply
             except Exception: self.flag("inbox:failed")
+        self._drop_closed_asks()
         if self.proto is not None:
             try: self.proto.tick()                                               # #2076 ETA after 10 min, nudges, own requests without ROY ACK
             except Exception: self.flag("proto:failed")
