@@ -273,6 +273,27 @@ for k in range(1, 4): assert g3("STUCK", "a", T0 + k * M, f"STUCK #1: waits {k +
 assert g3("SYNC", "", T0, "SYNC: main behind") == "digested"
 line = A.night_line(P3, reset=False)
 assert "STUCK 4/1" in line and "SYNC 1/0" in line and line.startswith("ALARMS (since last report, opened/acted on):"), line
-A.night_line(P3); assert A.night_line(P3) == "ALARMS (since last report, opened/acted on): none"
+A.night_line(P3); assert A.night_line(P3).startswith("ALARMS (since last report, opened/acted on): none")
 for o in A.ACTED + ("suppressed", "digested", "dropped"): assert repr(o) in A.raise_alarm.__doc__, o   # #4455: the docstring lists every return value ('inspector' was missing)
 print("test_alerts: ok (#3374 night line)")
+
+# ---- #3584: `events` lists alarm incidents from the journal; the night line shows sent and resolved apart
+import tempfile as _tf
+JR = Path(_tf.mkdtemp(prefix="ev3584-")); P9 = Path(_tf.mkdtemp()) / "alerts.json"
+def go9(rule, subj, now, text="SECRET alarm text"):
+    return A.raise_alarm(rule, subj, text, False, now=now, path=P9, orch_state="live", health={}, tell=lambda t: 0, inspector=lambda t: 0, push=lambda *a: 1, inspector_state="live", journal_runs=JR)
+go9("STUCK", "run-secret-9", T0); go9("STUCK", "run-secret-9", T0 + 5 * M)       # repeat: same incident
+go9("IDLE", "lane-x", T0 + 10 * M)
+go9("STUCK", "other-subj", T0 + 30 * 3600)      # sweep: STUCK and IDLE close as quiet_24h
+txt = A.events_text(48, now=T0 + 31 * 3600, runs=JR)
+rows = txt.splitlines()
+assert len(rows) == 3, txt      # STUCK run (repeat folded in) + late STUCK + IDLE
+assert sum(r.startswith("STUCK") for r in rows) == 2, txt          # a repeat is not a second line
+assert "secret" not in txt.lower() and "alarm text" not in txt and "run-" not in txt and "lane-x" not in txt, txt
+assert any(r.startswith("STUCK") and "resolved: quiet_24h" in r for r in rows) and any(r.startswith("STUCK") and r.endswith("open") for r in rows), txt
+nl = A.night_line(P9, reset=False, now=T0 + 31 * 3600, runs=JR, hours=48)
+assert "sent/resolved: IDLE 0/1 · STUCK 2/1" in nl, nl      # STUCK: 2 sends, 1 closed (the late one is still open)
+assert A.sent_resolved_line(1, now=T0 + 31 * 3600, runs=JR) == "STUCK 1/0", A.sent_resolved_line(1, now=T0 + 31 * 3600, runs=JR)      # sent, never closed -> resolved 0
+assert "no alarm events" in A.events_text(1, now=T0 + 99 * 3600, runs=JR)
+import factory_journal as _J; assert _J.KEEP_DAYS >= 7      # #3584: the journal keeps events 90 days, so alarm incidents stay readable for 7+ days
+print("OK #3584 alarm events")
