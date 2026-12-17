@@ -19,7 +19,7 @@ Model and effort are chosen for every run; there is no default. Models: what the
 2. **Hard stop for new tasks.** `run` is refused when the plan week is at `start_pct` (75) or more, and says why.
 3. **A task in the middle goes on to `max_pct` (80), never above.** A run (fix runs too) is checked every `poll_s`; at 80% every process of the Codex user is ended, nothing is pushed, and `RESULT: LIMIT` is reported. A `fix` is refused at 80% or more.
 
-A missing usage reading, or one older than `max_age_min` (180), refuses the run and says how old it is.
+A missing usage reading, or one older than `max_age_min` (180), is first refreshed by one tiny Codex ping (low effort, an empty folder, no repo; logged with the plan percent before and after, stat `ping`, #4613); if the ping fails or the reading stays old or unknown, the run is refused and says why.
 
 ## Same rules as Claude
 | Claude | Codex |
