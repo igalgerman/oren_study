@@ -1041,7 +1041,7 @@ def mirror_tick():
     if not game: return
     sys.path.insert(0, str(R.ROOT / "tools" / "split"))
     import mirror
-    out = mirror.tick(R.CFG.get("main_checkout", str(R.ROOT)), game, say=lambda t: alarm("MIRROR", "", t))
+    out = mirror.tick(R.CFG.get("main_checkout", str(R.ROOT)), game, say=lambda t: alarm(mirror.rule_of(t), "", t))   # #3780: a pause is the instant rule MIRROR-PAUSED
     if out not in ("nothing to mirror", "stopped", "paused"): log("mirror: " + out)
 
 def deploy_watch_tick():
