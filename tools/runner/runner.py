@@ -5183,6 +5183,72 @@ def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), post
         out.update(verdict=line, kind="notes" if decided else "pass", text="; ".join(decided))
     return out
 
+def loop_gate_git(n, pr, wt, log):
+    """#4324: a git(args) -> (rc, out) for the loop gate's own-lines checks, after a best-effort fetch of main and the PR branch."""
+    _gc = __import__("rereview").git_cwd(wt, ROOT)
+    try:
+        _p, _br, _repo = remote.pr_where(n, run=run)
+        run(["git", "fetch", "-q", REMOTE, BRANCH, _br or branch_of(n)], cwd=_gc, log=log)
+    except Exception: pass
+    return lambda a: run(["git", *a], cwd=_gc)[:2]
+
+def loop_gate_ad(n, pr, head, git, lane, log):
+    """#4324: the adapters loop_gate.after_review reads and writes through (task facts, PR facts, the PR note, the stats event)."""
+    import loop_gate as LG
+    def red():
+        try: return merge_rules.red_checks(json.loads(gh("pr", "view", str(pr), "--json", "statusCheckRollup", log=log)[1] or "{}").get("statusCheckRollup"))
+        except (ValueError, TypeError, AttributeError): return []
+    return {"runs_done": lambda: starts.count(n), "own_pass": lambda: LG.own_pass(pr, head, RUNS, git, f"{REMOTE}/{BRANCH}"), "red_checks": red,
+            "exists": LG.exists_in_head(git, head), "comment": lambda t: gh("pr", "comment", str(pr), "--body", redact(t), log=log),
+            "stat": lambda ev, **kw: stat(n, lane, ev, **kw), "last_fix_used": LG.last_fix_used(n, RUNS)}
+
+def loop_gate_close(n, pr, issue, text, log):
+    """#4324 ladder, the last rung of an ORDINARY factory task: one line on the issue, the issue and its PR closed (not planned), one action-log line (listed weekly), never a protected task."""
+    gh("issue", "close", str(n), "--reason", "not planned", "--comment", redact(text), log=log)
+    disable_auto(pr, log)
+    gh("pr", "close", str(pr), "--comment", redact(text), log=log)
+    import hygiene_log
+    hygiene_log.log_action("close", n, "loop_gate", text[:200], undo={"reopen": n}, title=issue.get("title") or "", path=RUNS / hygiene_log.NAME)
+    set_labels(n, remove=["in-progress"]); close_windows(n)
+
+def lg_group(issue):
+    """#4324: the task_class group of a task for the loop gate (its own `in-progress` label does not make it protected)."""
+    return __import__("task_class").classify({**issue, "labels": [l for l in issue.get("labels") or [] if l != "in-progress"]})
+
+def loop_gate_after(n, pr, verdict, rv, issue, head, wt, lane, log):
+    """#4324: the loop gate's after-review hook, fail-open: the adapters are built inside the try, any error = None (the runner acts as today)."""
+    try: return __import__("loop_gate").after_review(n, pr, verdict, rv, lg_group(issue), loop_gate_ad(n, pr, head, loop_gate_git(n, pr, wt, log), lane, log), RUNS)
+    except Exception as e_: log_to(log, f"[runner] #4324: loop gate skipped (fail-open): {type(e_).__name__}: {e_}"); return None
+
+def loop_gate_finish_rows(pr, head, n, ran, narrow=False):
+    """#4324: a loop-gate FINISH: the review that really ran is logged as what it said (FIX, its model, effort and tokens; #2644), then the `gate` row covers the head
+    for the merge gate (no model PASS: the Opus approver still looks first). ran = None when no model review ran this round."""
+    if ran: record_review(pr, head, ran, "review", "fix", n, narrow=narrow)
+    return __import__("loop_gate").record_gate(pr, head, n, RUNS)
+
+def loop_gate_last_fix(n, pr, reviewed, log):
+    """#4324: the ladder's one last fix run is done: the NEW head is read live (the cached head can be 180 s old after the push, #4032) and gets the `gate` row,
+    so the merge path does not re-review (rc 9). An empty read writes no row (the merge path then reviews it, as today). -> the head covered, '' when none."""
+    head = head_oid_live(pr)
+    if head:
+        reviewed["sha"] = head; __import__("loop_gate").record_gate(pr, head, n, RUNS)
+        log_to(log, f"[runner] #4324 #{pr}: the last fix run is done: no new review, CI decides")
+    else: log_to(log, f"[runner] #4324 #{pr}: the last fix run is done, but its head could not be read: no gate row (the merge path reviews it)")
+    return head
+
+def lg_ask():
+    """#4324: how the Acceptance gate asks the inbox (herdr), None when there is no inbox (no inbox = no hold: nobody would see the line)."""
+    return (lambda t: hc("send", "inbox", t, timeout=30)) if USE_HERDR else None
+
+def issue_close_live(n):
+    """#4324: body + state reason of issue n read UNCACHED (one REST read; the cache's closed rows have no body). None on any error (judged next tick)."""
+    try:
+        rc, out = gh("api", f"repos/{cur_repo()}/issues/{n}")
+        if rc: return None
+        d = json.loads(out or "{}")
+        return {"body": d.get("body") or "", "state_reason": d.get("state_reason") or ""} if isinstance(d, dict) else None
+    except (ValueError, TypeError, AttributeError): return None
+
 def ask_owner(n, pr, question, flag):
     """PURPLE: the question goes to the owner via the orchestrator (never to the worker); on hold the issue is parked."""
     gh("issue", "comment", str(n), "--body", redact(f"Reviewer PURPLE question for the owner ({flag}, PR #{pr}): {question}"))
@@ -6058,7 +6124,7 @@ def process_locked(issue, where="local"):
             gh("issue", "close", str(n), "--comment", "Review report posted above (runner).")
             set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE report posted"
 
-        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False; sev_stronger = [False]
+        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False; sev_stronger = [False]; lg_last_fix = [False]; lg_finish = [False]
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
             mark_pass(n)
             pr = find_pr(n)
@@ -6126,6 +6192,9 @@ def process_locked(issue, where="local"):
             elif step != "fix" and (same := review_cut.skip_same_head(pr, reviewed["sha"], RUNS, CFG)):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row)
                 log_to(log, f"[runner] #4356 #{pr}: head {reviewed['sha'][:7]} was already reviewed ({same}): no new review")
                 rv = verdict = "VERDICT: PASS (#4356: this head was already reviewed, no second review)"; ran = {}
+            elif step != "fix" and (lgs := __import__("loop_gate").skip_hook(n, pr, reviewed["sha"], RUNS, CFG, lambda: loop_gate_git(n, pr, wt, log), f"{REMOTE}/{BRANCH}", stat=lambda ev, **kw: stat(n, lane, ev, **kw))):   # #4324: only main was merged on a PASSed head: no second review
+                log_to(log, f"[runner] #4324 #{pr}: head {reviewed['sha'][:7]}: {lgs}: no new review, CI decides")
+                rv = verdict = f"VERDICT: PASS (#4324: no second review, {lgs})"; ran = {}
             elif (pc := tests_gate(n, pr, log)) is not None:   # #2061/#3676: no reviewer starts while a test check is pending; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc; ran = {}
                 stat(n, lane, "precheck_fix", cause="precheck")     # #2054: reviews the pre-check bounced
@@ -6153,8 +6222,19 @@ def process_locked(issue, where="local"):
                 rv, verdict = sv["rv"], sv["verdict"]; sev_stronger[0] = sv["stronger"]
                 if sv["park"]:                     # the binding tie-breaker: park (the run-cap park), no more fix rounds
                     severity_park(n, pr, sv["park"]); raise Blocked(f"tie-breaker parked PR #{pr}: {sv['park'][:200]}")
+            if not tfail and parse_verdict(verdict)[0] == "fix" and __import__("loop_gate").mode() != "off":      # #4324: proof for red, stop after a pass, the 4-run ladder (shadow = logged only)
+                _lg = loop_gate_after(n, pr, verdict, rv, issue, reviewed["sha"], wt, lane, log)      # fail-open: any error = as today
+                if _lg and _lg["action"] in ("close", "escalate"):
+                    _why = f"loop gate: {_lg['why']}; blocking: " + "; ".join(_lg["points"])[:300]
+                    if _lg["action"] == "close": loop_gate_close(n, pr, issue, __import__("loop_gate").close_text(_lg["points"]), log); return f"DONE closed by the loop gate ({_why[:120]})"
+                    gh("issue", "comment", str(n), "--body", redact(__import__("loop_gate").escalation_text(n, _lg["points"], starts.count(n), reviews + [rv or verdict]))); block(n, _why, log); return f"BLOCKED: {_why}"
+                if _lg:
+                    verdict, rv = _lg["verdict"], _lg["rv"]
+                    if _lg["action"] == "last-fix": lg_last_fix[0] = True; __import__("loop_gate").mark_last_fix(n, RUNS)
+                    if _lg["action"] == "finish": lg_finish[0] = True
             kind, text, extra = parse_verdict(verdict)
-            if not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
+            if lg_finish[0]: loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=bool(rred))      # #4324: the real review (FIX) is logged, then the gate row (no model PASS)
+            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
@@ -6220,6 +6300,7 @@ def process_locked(issue, where="local"):
             _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
             if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(fix_no_push_msg(pr, _pbr, reviewed["sha"]))
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)      # #3349: fix_session = fresh | resumed (+ the run's tokens)
+            if lg_last_fix[0]: loop_gate_last_fix(n, pr, reviewed, log); break      # #4324: the ladder's one last fix, then CI (the new head read live)
             if bounced: rnd -= 1; step = "review"; tfail0 = False      # #3230: the next pass is the same round and a real review (a fix-first start is over)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
 
@@ -6711,10 +6792,18 @@ def run_pass():
     held = held_refuse()
     import hygiene_hooks as HH; HH.begin_pass(issues, gv)      # #4344: the start gate (clock holds, pick check); never raises, an error = starts as today
     REFUSED.clear()
+    import loop_gate as LGT; _byn = {i["number"]: i for i in issues}
+    if LGT.mode() != "off": LGT.acceptance_tick(time.time(), (ghcache.load() or {}).get("closed"), issue_close_live, RUNS)      # #4324: a would-hold whose task was completed with the same Acceptance text was wrongly held (body + reason read live)
+    def _lg_hold(n):      # #4324: the Acceptance quality gate (shadow first); any error = starts as today
+        try:
+            i = _byn.get(n)
+            return bool(i) and LGT.mode() != "off" and LGT.acceptance_gate(i, lg_group(i), runs=RUNS, ask=lg_ask(), stat=lambda k, ev, **kw: stat(k, "pack", ev, **kw))
+        except Exception: return False
     def _refuse(n):      # #2747: remember WHY an issue was refused (the pass saves a reason code)
         if guard_refused(n): REFUSED[n] = "start-guard"      # #3109: the guard refused it a moment ago: the pass picks other work
         elif held(n) or pr_waits(n): REFUSED[n] = "pr-wait"
         elif HH.refuse(n): REFUSED[n] = "start-gate"          # #4344: a clock hold or a script close; any error or slow check = False
+        elif _lg_hold(n): REFUSED[n] = "acceptance-quality"   # #4324: an ordinary task with no checkable Acceptance line (or over 8 points) goes to the inbox for a rewrite
         elif refuse_logged(n): REFUSED[n] = "stale-session"
         return n in REFUSED
     pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', _refuse)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)

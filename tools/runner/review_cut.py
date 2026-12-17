@@ -26,6 +26,6 @@ def skip_main_merge(pr, old, new, runs, cfg, git, main_ref):
     try:
         import mechsync
         if not review_log.opus_pass(pr, old, runs): return False
-        if not (mechsync.pr_files_unchanged(git, old, new, main_ref) or mechsync.pr_diff_unchanged(git, old, new, main_ref)): return False
+        if not mechsync.only_main_moved(git, old, new, main_ref): return False
         return bool(review_log.carry(pr, old, new, runs)) or review_log.opus_pass(pr, new, runs)
     except Exception: return False
