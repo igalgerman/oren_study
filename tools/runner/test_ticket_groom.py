@@ -168,6 +168,9 @@ for _tz in ("UTC", "Asia/Jerusalem", "Etc/GMT+12", "Etc/GMT-14"):
 # --- #3525: a freshly promoted polish list (ready-for-agent, P3, lane, model, effort, Acceptance) produces no "incomplete" fix
 res = G.analyze([issue(8, "Polish backlog (pack)", labels=("pack", "ready-for-agent", "P3", "model:sonnet", "effort:medium"))], [], NOW)
 assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
+# --- #3649: a collecting polish list (lane + later) produces no "incomplete" fix
+res = G.analyze([issue(9, "Polish backlog (pack)", labels=("pack", "later"))], [], NOW)
+assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
 print("test_ticket_groom: ok")
 
 # --- wiring: the watchdog runs it every pass (a daily check with no manual start) and the hour is a config key
