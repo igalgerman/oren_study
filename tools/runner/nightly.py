@@ -3,7 +3,7 @@
    `claude -p --model sonnet --no-session-persistence` (read-only tools, 15 min timeout, never two at once) follows
    docs/agents/skills/retro.md over the DAY (runner/watchdog logs, stats.jsonl, trends summary, ai_observer.last, tails of the
    orchestrator/inspector transcripts) and docs/agents/skills/handoff.md. Python then:
-   - posts ONE comment 'Daily retro <date>' on the standing issue 'Daily retro' (#4313; labels retro, P2, never closed) with at most 7 ranked proposals,
+   - posts ONE comment 'Daily retro <date>' on the standing issue 'Daily retro' (#4313; labels retro, P2, never closed) with at most 3 ranked proposals (#3761),
      each tied to evidence (proposals without evidence are dropped; one an issue already covers is not posted again). Nothing is applied; the orchestrator turns accepted ones into tickets.
    - refreshes the UPDATE section of INSPECTOR_HANDOFF.md (config inspector_handoff, outside the repo)
    - refreshes the '## Handoff (nightly)' section of ORCHESTRATOR.md through a PR on branch nightly/handoff-<date> (never a direct push).
@@ -27,7 +27,7 @@ import runner as R
 import creator   # #4315
 
 STATE = R.RUNS / "nightly.state.json"
-MAX_PROPOSALS, TIMEOUT_S, MODEL = 7, 900, "sonnet"
+MAX_PROPOSALS, TIMEOUT_S, MODEL = 3, 900, "sonnet"
 TOOLS = ["Read", "Grep", "Glob", "Bash(gh issue list:*)", "Bash(gh issue view:*)", "Bash(gh pr list:*)", "Bash(gh pr view:*)", "Bash(git log:*)"]
 RUN = subprocess.run         # tests swap in a fake claude
 GH = R.run                   # tests swap in a fake gh (argv list -> (rc, out))
@@ -45,7 +45,7 @@ Play data never goes to GitHub (#786): RETRO lines are conclusions about the gam
 Every proposal must point to a concrete moment (a log line, an issue #n, a time HH:MM). No evidence -> leave it out.
 Output exactly this, nothing else:
 RETRO: <proposal, one line> | EVIDENCE: <log line / #n / HH:MM>
-(at most {max} RETRO lines, most valuable first; none when there is nothing real)
+(at most {max} RETRO lines, most valuable first; fewer or none is fine, none when there is nothing real)
 HANDOFF-INSPECTOR:
 <short handoff for the next inspector session: state, open threads, what to watch>
 HANDOFF-ORCHESTRATOR:
@@ -102,7 +102,7 @@ def project_dir(path):
 RETRO_RE = re.compile(r"^\s*[-*\d.]*\s*`?RETRO:\s*(.+?)\s*\|\s*EVIDENCE:\s*(.*?)`?\s*$", re.I)
 
 def parse(out):
-    """Pure -> (proposals [(text, evidence)] max 7, without-evidence dropped; inspector handoff; orchestrator handoff) or None (no markers)."""
+    """Pure -> (proposals [(text, evidence)] max 3, without-evidence dropped; inspector handoff; orchestrator handoff) or None (no markers)."""
     out = out or ""
     props = [(m[1].strip(), m[2].strip()) for m in map(RETRO_RE.match, out.splitlines()) if m and m[2].strip() and m[2].strip() not in ("-", "none", "n/a")]
     hi, ho = out.find("HANDOFF-INSPECTOR:"), out.find("HANDOFF-ORCHESTRATOR:")
@@ -397,9 +397,14 @@ def post_day_comment(text, date, log, rest=False, items=None):
     lines = text.splitlines(); keep = []; props = [(m[1].strip(), m[2].strip()) for m in map(RETRO_RE.match, lines) if m]
     _, covered = drop_covered(props, list_all_issues(rest))
     cov = {p[0] for p, _ in covered}
+    n = 0
     for l in lines:
         m = RETRO_RE.match(l)
-        if not (m and m[1].strip() in cov): keep.append(l)
+        if m and m[1].strip() in cov: continue
+        if m:    # #3761: only the first MAX_PROPOSALS RETRO lines are posted to be answered or filed
+            n += 1
+            if n > MAX_PROPOSALS: continue
+        keep.append(l)
     note = [f"RETRO-DEDUP: {len(covered)} proposal(s) not posted again, already covered: " + ", ".join(s.split()[-1] for _, s in covered)] if covered else []
     body = "\n".join([day_mark(date), f"{RETRO_TITLE} {date}", *note, *keep])
     rc, out = gh("api", "-X", "POST", f"repos/{R.REPO}/issues/{st['number']}/comments", "-f", f"body={body}")
