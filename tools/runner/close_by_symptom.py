@@ -2,7 +2,7 @@
 """#3338 (epic #3309 topic 3, plan step 5): a retro fix issue closes by SYMPTOM, not by merge. Counts only: no play data, no kid name, no retro text in what is written.
 The link is the one that exists: RETRO n (day report) -> `ANSWER n: #ticket` -> the later `SYMPTOM: <the RETRO text> | NOW: .. | COUNT: a -> b` lines. No key in the ticket body.
 Judging, over the first TWO nights counted after the ticket closed (= its fix merged): night count 0 = gone; lower than when filed (the first SYMPTOM line's `a`) = better; else still there.
-Both nights still there -> the PC step (nightly.py post-retro, the cloud session stays read-only) reopens the ticket ONCE with the evidence, hands it to the orchestrator (not a lane), counts it on the SCOREBOARD line.
+Both nights still there -> the PC step (nightly.py cloud_retro, which runs on the PC watchdog once the day's comment appears; the cloud session stays read-only) reopens the ticket ONCE with the evidence, hands it to the orchestrator (not a lane), counts it on the SCOREBOARD line.
 `watched(...)` = the symptoms whose SYMPTOM line the retro keeps writing (prompt in docs/agents/cloud-tasks.md). Pure helpers + `step(io)`; `real_io()` is REST only."""
 import re, sys, json, time
 from pathlib import Path
@@ -19,15 +19,17 @@ ANSWER = re.compile(r"^\s*ANSWER\s+(\d+)\s*:\s*#(\d+)\s*$", re.M | re.I)
 def _norm(t): return re.sub(r"\s+", " ", (t or "").strip().lower())
 def same(sym, rec):
     a, b = _norm(sym), _norm(rec)
-    return bool(a and b) and (a == b or a.startswith(b[:60]) or b.startswith(a[:60]))
+    return bool(a and b) and a == b
 
 def parse_reports(comments):
     """Pure: comment bodies (oldest first) -> [{date, recs [text], syms [(name, before, after)], answers {n: ticket}}]."""
     out = []
     for r in RA.day_reports(comments):
-        out.append({"date": r["date"], "recs": [x["text"] for x in RA.parse_recs(r["body"])],
+        recs = RA.parse_recs(r["body"])
+        inline = {x["n"]: int(m[1]) for x in recs for m in [re.match(r"#(\d+)\s*$", x["answer"])] if m}      # `| ANSWER: #n` at the end of the RETRO line
+        out.append({"date": r["date"], "recs": [x["text"] for x in recs],
                     "syms": [(m[1], int(m[2]), int(m[3])) for m in SYMLINE.finditer(r["body"])],
-                    "answers": {int(m[1]): int(m[2]) for a in r["answers"] for m in ANSWER.finditer(a)}})
+                    "answers": {**inline, **{int(m[1]): int(m[2]) for a in r["answers"] for m in ANSWER.finditer(a)}}})
     return out
 
 def tracked(reports):
@@ -80,7 +82,7 @@ def step(io, now=None):
         return []
 
 def real_io():
-    """REST io for the PC (nightly.py post-retro)."""
+    """REST io for the PC (nightly.py cloud_retro)."""
     import runner as R, nightly as N, projects
     def api(*a):
         rc, out = R.gh("api", *a); return rc, out

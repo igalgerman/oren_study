@@ -65,6 +65,24 @@ assert "did not move" in ev and "4" in ev and "2026-12-04" in ev and "2026-12-05
 # 4) goes to the orchestrator, not straight to a lane: the comment/notify says so, the labels are changed by reopen()
 assert len(io.notes) == 1 and "#500" in io.notes[0] and io.notes[0].startswith("[") is False
 assert C.HAND_LABELS == {"add": ["blocked", "needs-orchestrator"], "remove": ["ready-for-agent", "in-progress"]}
+# real_io().reopen applies the hand-off labels (fake gh)
+import runner as R
+calls = []
+R.gh = lambda *a: (calls.append(a) or (0, "{}"))
+R.REPO = "o/r"
+assert C.real_io().reopen(7, "x") is True
+flat = [" ".join(map(str, c)) for c in calls]
+assert any("issues/7" in c and "state=open" in c for c in flat)
+for l in C.HAND_LABELS["add"]: assert any("issues/7/labels" in c and f"labels[]={l}" in c and "POST" in c for c in flat), l
+for l in C.HAND_LABELS["remove"]: assert any("DELETE" in c and f"issues/7/labels/{l}" in c for c in flat), l
+# inline `| ANSWER: #n` on the RETRO line is tracked; two RETRO lines sharing a long prefix do not share a SYMPTOM
+inl = [f"<!-- retro-day 2026-12-01 -->\nRETRO: {S1} | EVIDENCE: #1 | ANSWER: #501"]
+assert [(t["ticket"], t["name"]) for t in C.tracked(C.parse_reports(inl))] == [(501, S1)]
+assert not C.same(S1 + " on mondays", S1)
+# the cloud-side hook is gone: post-retro does not reopen; the PC relay (cloud_retro) does
+src = (HERE / "nightly.py").read_text(encoding="utf-8")
+assert "close_by_symptom" in src.split("def cloud_retro")[1].split("def retro_if_due")[0]
+assert "close_by_symptom" not in src.split('"post-retro"')[1]
 # 5) no second reopen, no new issue (the ticket closed again and the number is still bad)
 io.closed = {500: "2026-12-06"}
 assert C.step(io, now=2000) == [] and len(io.reopened) == 1 and len(io.notes) == 1

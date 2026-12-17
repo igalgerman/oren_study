@@ -531,6 +531,8 @@ def cloud_retro(tell, log, hour, now):
     if FALLBACK_MARK not in (found.get("body") or ""): st["proven"] = True
     save_state(st)
     close_old_retros(RETRO_TITLE, log)      # #2483 / #4313
+    try: import close_by_symptom; log(f"close by symptom: reopened {close_by_symptom.step(close_by_symptom.real_io())}")      # #3338: the PC step (this runs on the PC watchdog, the cloud retro stays read-only)
+    except Exception as e: log(f"close by symptom: skipped ({e!r})")
     if insp: write_inspector_handoff(insp, log)
     pr = orchestrator_handoff_pr(orch, date, log, found.get("url")) if orch else None
     tell(f"NIGHTLY RETRO {date} (cloud task): {len(props)} proposal(s) in {found.get('url') or '#' + str(found.get('number'))}"
@@ -858,6 +860,4 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["retro"]: print(run_once(tell=print))
     elif sys.argv[1:2] == ["post-retro"] and len(sys.argv) == 4:      # #4313: the cloud retro posts its report through this (REST only, already-covered check first)
         print(post_day_comment(Path(sys.argv[3]).read_text(encoding="utf-8"), sys.argv[2], print, rest=True) or "not posted")
-        try: import close_by_symptom; print("close by symptom: reopened", close_by_symptom.step(close_by_symptom.real_io()))      # #3338: the PC step reopens a fix whose symptom did not move
-        except Exception as e: print(f"close by symptom: skipped ({e!r})")
     else: print(__doc__)
