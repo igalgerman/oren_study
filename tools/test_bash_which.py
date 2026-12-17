@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BAD = re.compile(r"""subprocess\.\w+\(\s*\[\s*["']bash["']""")
 bad = []
-for p in list((ROOT / "tools").rglob("test_*.py")) + list((ROOT / "oren2").rglob("test_*.py")):
+for p in list((ROOT / "tools").rglob("test_*.py")) + (list((ROOT / "oren2").rglob("test_*.py")) if (ROOT / "oren2").is_dir() else []):  # game-tree-ok: guarded by is_dir(), a missing game tree passes
     if p.name == Path(__file__).name: continue
     try: txt = p.read_text(encoding="utf-8")
     except OSError: continue
