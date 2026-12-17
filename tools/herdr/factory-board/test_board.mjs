@@ -327,6 +327,14 @@ t('3404 / 3474: the comma after a number or date sits on its left in right-to-le
   const f = fold(L({ ...full, credit: { lane: 'on', why: '', reviews: 5, spent: 10, grants: [], balance: 99, cap: 229, spent_of_cap: 100, pace } }), 'credit')
   const line = f.body.find(x => x.text && x.text.startsWith('בקצב הזה')); assert.equal(line.text, 'בקצב הזה הקרדיט נגמר בעוד כ-3.4 ימים, לפני 29.1, הערכה'); assert.equal(visual(line.text), 'הכרעה ,29.1 ינפל ,םימי 3.4-כ דועב רמגנ טידרקה הזה בצקב')
 })
+t('3612: a pace figure that is the month-limit headroom is labelled as such and shows the account balance beside it; a plain one is unchanged', () => {
+  const pace = { status: 'behind', left: 0, per_day: 0, need_per_day: 0, days: 14, ends: '2027-01-29', unused: 0, runs_out_days: null, console_note: '2027-01-10' }
+  const lines = p => fold(L({ ...full, credit: { lane: 'on', why: '', reviews: 1, spent: 1, grants: [], balance: 31, cap: 229, spent_of_cap: 100, pace: p } }), 'credit').body.map(x => x.text).join('\n')
+  const a = lines({ ...pace, by_limit: true, account: 31 })
+  assert.ok(a.includes('נשארו $0 עד תקרת החודש (בחשבון בערך $31)'), a)
+  const b = lines({ ...pace, left: 31, by_limit: false, account: 31 })
+  assert.ok(b.includes('נשארו $31.') && !b.includes('תקרת החודש'), b)
+})
 const shift = o => JSON.parse(JSON.stringify(o), (k, v) => typeof v === 'number' && v > now - 200000 && v <= now + 100 ? v - now + real : v)   // the view draws with the real clock: every time of the fixture moves with it
 const fresh = () => shift({ ...full, at: now - 5 })
 // ---- main.js against a recording stub of the herdr-app modules (#1233). The stub cannot know the real API (that is checked on the PC with herdr-app check + shot);
