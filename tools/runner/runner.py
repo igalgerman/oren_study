@@ -5330,7 +5330,19 @@ def cap_adapters():
             try: return "blocked" in [x.get("name") for x in json.loads(out).get("labels") or []]   # True only when blocked is really on the issue now
             except (ValueError, AttributeError, TypeError): pass
         return wrote is True                                                        # #4236: the read failed: GitHub's answer to the write itself (rc 0 = it landed) decides, not a guess that it did not
-    return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t))
+    def task_state(k):                                                               # #4311: the live state of the task (open | closed)
+        rc, out = gh("issue", "view", str(k), "--json", "state")
+        try: return (json.loads(out).get("state") or "open").lower() if rc == 0 else "open"
+        except (ValueError, AttributeError): return "open"
+    def pr_status(k):                                                                # #4311: {green, reviewed} of the task's open PR, None = no PR / unreadable
+        import merge_rules, conflicts
+        num, _ = remote.pr_for(k, run=run)
+        if not num: return None
+        rc, out = gh("pr", "view", str(num), "--json", "statusCheckRollup,comments,isDraft")
+        if rc != 0: return None
+        p = json.loads(out)
+        return {"green": not p.get("isDraft") and merge_rules.rollup_green(p.get("statusCheckRollup")), "reviewed": conflicts.last_verdict(p).startswith("PASS")}
+    return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t), task_state=task_state, pr_status=pr_status)
 
 def limit_park(n, count, what):
     """#1259 (starts.ON_LIMIT): issue n reached its run cap or token ceiling: the at-cap flow of #3674 (run_cap.on_cap): blocked + manual, ONE

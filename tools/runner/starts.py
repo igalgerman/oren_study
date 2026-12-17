@@ -13,6 +13,7 @@ import localcfg   # #1837: config.toml + the owner's config.local.toml
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # same as runner.py / remote.py
 DEFAULT_LIMIT = 6      # #3674: cap 6 agent runs per task (was 10)
+FREE = ("resolve-", "review", "plan-")   # #4311: only worker and fix runs count toward the cap; a merge-main resolve, a review and a planner run are logged, never counted (a park and the token ceiling still hold)
 GATE = ("approver-", "test-")      # #4032: the merge gate of a reviewed PR (approver, tester) is not the task's work: logged, never counted against the cap
 
 def limit():
@@ -87,7 +88,7 @@ def take(n, what, head="", runs=None, lim=None, now=None):
         d.pop("planner_pending", None)
         d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": "", "free": True, "planner": True}); d["log"] = d["log"][-50:]
         _write(k, d, runs); return
-    free = what.startswith(GATE)                                 # #4032: a gate start takes no start; the token ceiling and a park still hold
+    free = what.startswith(GATE + FREE)                                 # #4032: a gate start takes no start; the token ceiling and a park still hold
     if c < lim or free:                                          # #3674: the token ceiling holds like the cap (3x the median task of the last 7 days)
         try: import run_cap; over = run_cap.token_block(k, d, runs)
         except Exception: over = ""
@@ -156,7 +157,10 @@ def end_run(n, runs=None):
 def reset(n, runs=None):
     """After a look by hand: the count starts at 0 again (the labels blocked/manual are removed by hand).
     #3831: the token ceiling counts only runs after this moment (tok_since = now), so a rolling issue's old runs do not add up."""
-    _write(n, {"tok_since": int(time.time())}, runs)
+    old = _read(n, runs)
+    new = {"tok_since": int(time.time())}
+    if old.get("diag_done"): new["diag_done"] = True      # #4311: a task never gets a second diagnosis, a hand reset does not give it back
+    _write(n, new, runs)
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "reset":

@@ -41,7 +41,7 @@ for i, (name, go) in enumerate(paths.items()):
     before, logged = starts.count(n, RUNS), len(starts._read(n, RUNS).get("log", []))
     try: go(n)
     except Exception: pass
-    gate = name in ("approver", "tester")      # #4032: a gate start goes through take() (logged) but is not counted
+    gate = name in ("approver", "tester", "review", "resolve")      # #4032: a gate start goes through take() (logged) but is not counted; #4311: so are a review and a merge-main resolve
     if starts.count(n, RUNS) != before + (0 if gate else 1) or len(starts._read(n, RUNS).get("log", [])) != logged + 1: bad.append(name)
 check(not bad, f"launch paths that do not count: {bad}")
 
@@ -92,7 +92,7 @@ check(not run_cap.refused(202, ["ready-for-agent"], runs=RUNS), "plain ready tas
 for _ in range(6): starts.take(203, "worker", runs=RUNS, lim=6)
 check("cap" in (run_cap.refused(203, ["ready-for-agent"], runs=RUNS, lim=6) or ""), "task at cap 6 not refused")
 check(not run_cap.refused(203, ["ready-for-agent"], runs=RUNS, lim=7), "task below a raised cap refused")
-try: starts.take(203, "review", runs=RUNS, lim=6); check(False, "7th run was not refused")
+try: starts.take(203, "remote-203", runs=RUNS, lim=6); check(False, "7th run was not refused")
 except starts.LimitHit: pass
 # the real dispatcher uses it
 starts.ON_LIMIT = None      # the at-cap flow is tested directly below (World adapters), not through the real runner hooks
@@ -553,7 +553,10 @@ except starts.LimitHit: gate_ok = False
 check(gate_ok and starts.count(4100, RUNS) == 6, "#4032: the tester start is not counted either")
 try: starts.take(4100, "review-4100", runs=RUNS, lim=6); rv_ok = True
 except starts.LimitHit: rv_ok = False
-check(not rv_ok, "#4032: a work start (review) at the cap is still refused")
+check(rv_ok and starts.count(4100, RUNS) == 6, "#4311: a review start is no worker/fix run: it starts at the cap and is not counted")
+try: starts.take(4100, "remote-4100", runs=RUNS, lim=6); w_ok = True
+except starts.LimitHit: w_ok = False
+check(not w_ok, "#4032: a worker start at the cap is still refused")
 starts._write(4101, {"count": 2, "parked": 1, "stage": "parked-final", "log": []}, RUNS)
 try: starts.take(4101, "approver-1", runs=RUNS, lim=6); pf_ok = True
 except starts.LimitHit: pf_ok = False
