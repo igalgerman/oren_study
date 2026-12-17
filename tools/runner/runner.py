@@ -1095,6 +1095,18 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
         if post(p["number"], info["sha"], issues, p.get("title") or "", info["verdict"]) not in (None, ""): out.append(p["number"])
     return out
 
+def skip_model_run(pr, sha, log=None, git_factory=None, opus_only=False):
+    """#4611: the one question every path asks before it starts a model run for PR head `sha` (process() review, watchdog gap review, Opus approver): is this head only clean
+    merges of main on an Opus-PASSed head? -> 'same-head' | 'main-merge' (the PASS row is carried, so the merge gate is satisfied) | '' (run it). git_factory = () -> git(args) -> (rc, out) (the process() review reuses its own checkout);
+    else one best-effort fetch of main and the PR branch in the main checkout, made only when an older Opus PASS exists. Never raises."""
+    def factory():
+        if git_factory: return git_factory()
+        br = pr_field(gh("pr", "view", str(pr), "--json", "headRefName", log=log)[1], "headRefName")
+        run(["git", "fetch", "-q", REMOTE, BRANCH, br], cwd=str(MAIN_CHECKOUT), log=log)
+        return lambda a: run(["git", *a], cwd=str(MAIN_CHECKOUT))[:2]
+    try: return review_cut.skip_head(pr, sha, RUNS, CFG, factory, f"{REMOTE}/{BRANCH}", opus_only=opus_only)
+    except Exception: return ""
+
 def _approver_ask(pr, sha, issues, d, log=None):
     """#1607: for a PR with no owner-only reason, start ONE separate Opus approver session per head with a one-time code only it sees
     (marker file; never raises, a failure is logged). The owner's merge-OK item is still posted after it: an approval that arrives opens the
@@ -1105,6 +1117,8 @@ def _approver_ask(pr, sha, issues, d, log=None):
         mark = _approver_mark(pr, sha, issues)
         refused = _approver_refused(pr, sha, issues)
         if mark.exists() or refused.exists(): return False      # once per head (no reads on later passes); #4004: a cap-refused head is not asked again
+        if (why_ := skip_model_run(pr, sha, log, opus_only=True)):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run
+            log_to(log, f"[runner] #4611 #{pr}: head {sha[:7]}: {why_}: no approver run, the Opus review carries"); return False
         files, pt = _approver_files(pr, log)
         why = approver.needs_owner(files, d.get("labels"), pt)
         mark.parent.mkdir(parents=True, exist_ok=True)
@@ -3363,7 +3377,7 @@ def held_merge_ok(n, info, gate=None):
     except (OSError, ValueError): return False
     if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
     if info.get("ci_red"): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
-    if h.get("model") and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830
+    if h.get("model") and not _approver_code(h.get("pr"), h.get("sha"), h.get("issues") or [n]) and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830; #4611: only while NO approver works on this head: an approver run on it is not thrown away (a release made a main merge, a new head, a new approver + review every time main moved: 7 heads, 14 Opus runs in 5 h)
     if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
         if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
         return True
@@ -6286,9 +6300,9 @@ def process_locked(issue, where="local"):
                 else: step = "review"; log_to(log, f"[runner] #2682 #{pr}: no review points for the current head: no fix round, the review starts")
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0
-            elif step != "fix" and (same := review_cut.skip_same_head(pr, reviewed["sha"], RUNS, CFG)):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row)
-                log_to(log, f"[runner] #4356 #{pr}: head {reviewed['sha'][:7]} was already reviewed ({same}): no new review")
-                rv = verdict = "VERDICT: PASS (#4356: this head was already reviewed, no second review)"; ran = {}
+            elif step != "fix" and (same := skip_model_run(pr, reviewed["sha"], log, git_factory=lambda: loop_gate_git(n, pr, wt, log))):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row); #4611: or it is only clean merges of main on an Opus-PASSed head (carried)
+                log_to(log, f"[runner] #4356 #{pr}: head {reviewed['sha'][:7]}: {same}: no new review" + (" (#4611: only main moved on the reviewed head)" if same == "main-merge" else ""))
+                rv = verdict = f"VERDICT: PASS (#4356/#4611: {same}, no second review)"; ran = {}
             elif step != "fix" and (lgs := __import__("loop_gate").skip_hook(n, pr, reviewed["sha"], RUNS, CFG, lambda: loop_gate_git(n, pr, wt, log), f"{REMOTE}/{BRANCH}", stat=lambda ev, **kw: stat(n, lane, ev, **kw))):   # #4324: only main was merged on a PASSed head: no second review
                 log_to(log, f"[runner] #4324 #{pr}: head {reviewed['sha'][:7]}: {lgs}: no new review, CI decides")
                 rv = verdict = f"VERDICT: PASS (#4324: no second review, {lgs})"; ran = {}
