@@ -154,6 +154,11 @@ def decide(rnd, runs=None):
     """What the runner does at review round rnd: a pending REPAIR never delays or replaces a fix round. -> 'fix' for rounds 1 and 2; later rounds are severity_levels.next_step."""
     return "fix" if rnd <= 2 else "later"
 
+def fix_rounds(n, rounds, runs=None):
+    """#4347: the fix rounds a run of task n gets: `rounds` (today), or exactly ONE after an applied REPAIR (then `after_two_rounds` parks it). Off = today. Never raises."""
+    try: return 1 if repair_mode() != "off" and was_repaired(n, runs) else rounds
+    except Exception: return rounds
+
 def after_two_rounds(n, points, tags=(), runs=None, now=None, pr=None):
     """The runner's step when a blocker is still open after fix round 2 (no round 3). -> {action: none|repair|park, why}. Repair off = none (today: to the orchestrator);
     first time = request a repair; after a repair = park (the second failure). Never raises."""

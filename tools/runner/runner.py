@@ -6206,7 +6206,8 @@ def process_locked(issue, where="local"):
         plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
         if step == "merge" and polish0 and not plan["polish"]: post_polish(n, lane, pr, polish0)   # #1467: BLUE notes of the newer PASS-NOTES, once
         rnd = free_bounces = 0               # #3230: rnd counts real fix rounds; a pre-check bounce ("no review was started") is no round (precheck.count_fix)
-        while rnd < FIX_ROUNDS + 1:
+        _rounds = __import__("loops").fix_rounds(n, FIX_ROUNDS, RUNS)      # #4347 4A: after a REPAIR exactly ONE more fix round, then after_two_rounds parks
+        while rnd < _rounds + 1:
             rnd += 1
             tfail = tfail0 and rnd == 1
             if step == "merge": break
@@ -6332,7 +6333,7 @@ def process_locked(issue, where="local"):
                 gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(fm, fe)} ({'TEST: FAIL' if tfail else 'review FIX'}, fix round {rnd}).")
             _after, free_bounces = precheck.count_fix(rnd - 1, free_bounces, verdict); bounced = _after == rnd - 1      # #3230: a pre-check bounce is no review: no round, no BLOCKED
             if not bounced: reviews.append(rv or verdict)
-            if rnd == FIX_ROUNDS + 1 and not bounced:               # #303: still RED after the Opus round -> the orchestrator, with every review
+            if rnd == _rounds + 1 and not bounced:               # #303: still RED after the Opus round -> the orchestrator, with every review
                 _rep = __import__("loops").after_two_rounds(n, [text or (rv or "")[-300:]], causes.point_tags(verdict), RUNS, pr=pr)      # #4347 4A: no round 3: the task TEXT is repaired once (off = as today); a second failure parks it
                 if _rep["action"] == "park": severity_park(n, pr, _rep["why"]); raise Blocked(f"REPAIR did not help on PR #{pr}: {_rep['why']}")
                 stat(n, lane, "blocked", why="red after the Opus round"); stat(n, lane, "red_escalated")

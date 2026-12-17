@@ -19,7 +19,12 @@ F = S.parse_findings
 # ---------- the rubric text names the five levels; the machine line is the old one
 for needle in ("S1 blocker", "S2 wrong behaviour", "S3 should-fix", "S4 minor", "S5 nit", "broken build, data loss, security, kid-facing break"):
     check(needle in SL.RUBRIC_S, f"the S1-S5 rubric text names {needle!r}")
-check(SL.RUBRIC_S in S.RUBRIC_TEXT or SL.RUBRIC_S in R.review_colours(), "the reviewer prompt carries the S1-S5 names")
+flags(severity_levels="off")
+check(SL.RUBRIC_S not in S.RUBRIC_TEXT and SL.RUBRIC_S not in R.review_colours() and SL.RUBRIC_S not in S.APPROVER_RULES, "severity-levels off: no S1-S5 text in the reviewer or approver prompt (as after Build 3)")
+for _m in ("shadow", "on"):
+    flags(severity_levels=_m)
+    check(SL.RUBRIC_S in R.review_colours(), f"severity-levels {_m}: the reviewer prompt carries the S1-S5 names")
+flags(severity_levels="off")
 check(SL.NAMES == {1: "S1 blocker", 2: "S2 wrong behaviour", 3: "S3 should-fix", 4: "S4 minor", 5: "S5 nit"}, "the owner's names")
 old = F("FINDING: 2 [code] @a.py:3 old style line\nFINDING: 4 low thing\n")
 check([f["level"] for f in old] == [2, 4] and old[0]["where"] == "a.py:3", "an old FINDING line still parses")

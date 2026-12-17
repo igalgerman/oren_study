@@ -70,7 +70,7 @@ def review_lines(n=None):
         out = []
         if mode() == "on": out.append(SG.SCOPE_REVIEW)
         if done_active(n): out.append(DONE_REVIEW)
-        if HF.state("severity-levels") != "off": out.append(SEVERITY + (" SHADOW: write the level, change nothing." if HF.state("severity-levels") == "shadow" else ""))
+        if HF.state("severity-levels") != "off": out.append(SEVERITY + " " + __import__("severity").RUBRIC_S + (" SHADOW: write the level, change nothing." if HF.state("severity-levels") == "shadow" else ""))
         return (" " + " ".join(out)) if out else ""
     except Exception: return ""
 

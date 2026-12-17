@@ -217,6 +217,37 @@ import runner as _R
 _ev0 = L._events_cached; L._events_cached = lambda: fails_ev(40, 3)
 check("rule 11 has its own refusal reason", "rule 11" in _R._refuse_why({"number": 40, "labels": []}, lambda n: False, None, {}))
 L._events_cached = _ev0
+
+# ---------- after a REPAIR: exactly ONE more fix round, then a park that counts as ONE blocked event for rules 11/31 (review of #4521)
+rp = fresh(); flags(repair="on", groom="on", owner_rules="on")
+check("before a REPAIR a run gets today's fix rounds", L.fix_rounds(50, _R.FIX_ROUNDS, rp) == _R.FIX_ROUNDS)
+L.request(50, [MISSED], runs=rp, now=NOW); L.mark_repaired(50, rp, NOW)
+check("after a REPAIR the run gets exactly one more fix round", L.fix_rounds(50, _R.FIX_ROUNDS, rp) == 1)
+def sim_run(n, runs):
+    """The runner's review loop (process_locked) with a reviewer that stays RED: -> (fix rounds given, final step)."""
+    rounds, rnd, given = L.fix_rounds(n, _R.FIX_ROUNDS, runs), 0, 0
+    while rnd < rounds + 1:
+        rnd += 1
+        if rnd == rounds + 1: return given, L.after_two_rounds(n, ["still red"], runs=runs, now=NOW)["action"]
+        given += 1
+    return given, "none"
+check("a repaired task still RED after its one fix round parks (no second round)", sim_run(50, rp) == (1, "park"), sim_run(50, rp))
+check("a task never repaired gets both fix rounds, then a REPAIR request", sim_run(52, rp) == (_R.FIX_ROUNDS, "repair"), sim_run(52, rp))
+_src = (HERE / "runner.py").read_text(encoding="utf-8")
+check("the runner's review loop uses loops.fix_rounds for its bound and its last round", '__import__("loops").fix_rounds(n, FIX_ROUNDS, RUNS)' in _src and "while rnd < _rounds + 1:" in _src and "if rnd == _rounds + 1 and not bounced:" in _src)
+flags(repair="off")
+check("repair off: a repaired task gets today's rounds", L.fix_rounds(50, _R.FIX_ROUNDS, rp) == _R.FIX_ROUNDS)
+flags(repair="on")
+_got = []; _stat0, _cap0, _da0 = _R.stat, _R.run_cap.on_cap, _R.disable_auto
+_R.stat = lambda n, lane, ev, **kw: _got.append(ev); _R.run_cap.on_cap = lambda n, why, **kw: "parked"; _R.disable_auto = lambda *a, **k: None
+try:
+    _R.severity_park(50, 9, "the task failed again after its text was repaired")
+    _why = _R.block_reason("REPAIR did not help on PR #9: the task failed again after its text was repaired", "")     # the Blocked handler's one stat
+    _R.stat(50, "core", "blocked", why=_why)
+finally: _R.stat, _R.run_cap.on_cap, _R.disable_auto = _stat0, _cap0, _da0
+check("a REPAIR park writes exactly ONE blocked stat (severity_park writes none, the Blocked handler one)", _got.count("blocked") == 1, _got)
+_pk = [{"issue": 50, "event": "groomed", "ts": 1}, blk(50, _why, 2)]
+check("one REPAIR park raises the failed-attempt count of rules 11/31 by exactly 1", L.failed_attempts(_pk, 50) == 1, L.failed_attempts(_pk, 50))
 flags(owner_rules="off")
 check("owner-rules off: nothing changes", L.rung_after_failures(40, ("sonnet", "medium"), fails_ev(40, 5)) == ("sonnet", "medium") and not L.retry_stopped(40, fails_ev(40, 5)))
 flags(owner_rules="on")
