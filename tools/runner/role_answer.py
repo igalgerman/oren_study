@@ -8,6 +8,7 @@ Live wiring:
    ALARM_S -> ONE alarm per ask (alarm(rule, subject, text) = watchdog.answer_alarm: alerts.raise_alarm with the silent role as unreachable,
    so the owner push + the inspector, and Slack + Dot by dot_digest.slack_post). Only times and role names are kept, never message text.
 State: .runs/role_answer.json = {"open": {role: sent_ts}, "lat": [(role, secs)], "alarmed": {role: sent_ts}}. Never raises on the live path."""
+import atomic_io as AW
 import json, os, threading, time
 from pathlib import Path
 
@@ -71,7 +72,7 @@ def load(runs=None):
 def save(st, runs=None):
     p = _runs(runs) / STATE
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+    AW.write_text(p, json.dumps(st))
 
 def log_line(runs, text, now):
     with open(_runs(runs) / LOG, "a", encoding="utf-8", newline="\n") as f:

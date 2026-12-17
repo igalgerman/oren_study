@@ -47,6 +47,7 @@ Every minute it checks, deterministically:
 It never answers questions or presses keys in other windows; it only tells the orchestrator and starts the runner.
 Usage: python watchdog.py [--once | --lock | --alarms-once]
 """
+import atomic_io as AW
 import argparse, calendar, contextlib, os, hashlib, importlib, json, re, shutil, subprocess, sys, time, threading
 from pathlib import Path
 
@@ -1421,8 +1422,8 @@ _exit = os._exit   # tests inject a fake
 def _beat_write(text=None):
     """liveness: the beat (an int, read by the dashboard, health and beatcheck) + the running step's name in watchdog.step. Never raises."""
     try:  # atomic: a reader never sees a truncated, empty beat
-        _b = R.RUNS / "watchdog.beat"; _t = _b.with_name(f"watchdog.beat.{os.getpid()}.{threading.get_ident()}.tmp")
-        _t.write_text(str(int(time.time())), encoding="utf-8"); os.replace(_t, _b)
+        _b = R.RUNS / "watchdog.beat"
+        AW.write_text(_b, str(int(time.time())))
     except OSError: pass
     if text is not None:
         try: (R.RUNS / "watchdog.step").write_text(text, encoding="utf-8")

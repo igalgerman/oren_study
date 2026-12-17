@@ -12,6 +12,7 @@ Alarms (rule HYGIENE, one each per day, to the inspector, via the injected send(
 more new than closed by over 20 two days in a row. The cap steps down by itself 30 -> 25 -> 20 when the 7-day machine average is under 20 (once a week), never up.
 One switch (hygiene_flags "intake-cap"): off | log | on, default log: in log mode nothing is blocked, would_have() says what would have been.
 A count that cannot be read means "file as today". State: .runs/intake_cap.json. Only numbers and creator names, never play data."""
+import atomic_io as AW
 import calendar, json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -134,7 +135,7 @@ def load(path=None):
 def save(st, path=None):
     try:
         p = _path(path); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+        AW.write_text(p, json.dumps(st))
     except Exception: pass
 
 def current_cap(path=None):

@@ -5,6 +5,7 @@ chat-answer path (owner_q) with his own words. Only the owner's Slack user id co
 Secrets are dropped and flagged everywhere; the kid's name and play-data paths too, except on a verified private channel on the `private_channels` allow-list (#2425). The flag has the reason, never the text.
 Tokens: the owner's private folder only (~/.oren/slack: bot_token, app_token, owner_id, optional roy_id and channel), see load_conf; never in the repo, a log, a repr or the heartbeat file.
 Runbook: docs/agents/slack-bridge.md. Test: tools/runner/test_slack_bridge.py"""
+import atomic_io as AW
 import ast, hashlib, json, os, re, time
 from pathlib import Path
 
@@ -929,7 +930,7 @@ class Heartbeat:
         self.doc.update(kw); self.doc.update(beat=self.clock(), pid=os.getpid()); self.doc.setdefault("started", self.doc["beat"])   # #2008: process start
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp"); tmp.write_text(json.dumps(self.doc), encoding="utf-8"); os.replace(tmp, self.path)
+            AW.write_text(self.path, json.dumps(self.doc))
         except OSError: pass
 
 def run(io, br, hb, sleep=time.sleep, stop=lambda: False, outbox=lambda: [], recv_s=OUTBOX_POLL_S, questions=lambda: None):

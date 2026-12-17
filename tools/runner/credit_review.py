@@ -18,6 +18,7 @@ Rules (issue #1460 Acceptance):
   way on the plan, the lane stays off until the key file changes, and ONE owner alert says the key needs renewing (a different text from "credit used up", which sends none).
 - Budget limit per run (`max_budget_usd`); one ledger line per run in `.runs/credit_review_ledger.jsonl` (`compare` writes one line per compared PR, flagged compare=true).
 Run the tests: python3 tools/runner/test_credit_review.py"""
+import atomic_io as AW
 import asyncio, json, os, re, sys, time
 import credit_cap, pace
 from datetime import date
@@ -80,7 +81,7 @@ def load_state(runs=None):
 def save_state(st, runs=None):
     try:
         p = _state_path(runs); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+        AW.write_text(p, json.dumps(st))
     except OSError: pass
 
 def off_reason(cfg, env=None):
@@ -343,8 +344,7 @@ def note_skip(runs, now, why):
         p = Path(runs) / "credit_skips.jsonl"
         with open(p, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(now), "why": str(why)[:120]}) + "\n")
         if p.stat().st_size > 200_000:
-            tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-            tmp.write_text("\n".join(p.read_text(encoding="utf-8").splitlines()[-500:]) + "\n", encoding="utf-8"); os.replace(tmp, p)
+            AW.write_text(p, "\n".join(p.read_text(encoding="utf-8").splitlines()[-500:]) + "\n")
     except Exception: pass
 
 def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None, query_fn=None, log=lambda m: None, alert=None, today=None, phone=None):

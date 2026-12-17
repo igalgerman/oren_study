@@ -7,6 +7,7 @@
   missed_due(epoch, gaps)   a Due time that fell inside a gap ("missed during PC off")
   (the console gets the gaps as `pc_off` from journal_view and draws them as 'PC off')
 Pure functions take `gaps` = [(start, end)]; only load/check/beat touch files. No play data, no model, no network."""
+import atomic_io as AW
 import json, os, time
 from pathlib import Path
 
@@ -35,8 +36,7 @@ def _save(gaps, runs):
     p = Path(runs) / "pc_down.json"
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        t = p.with_name(p.name + f".{os.getpid()}.tmp")
-        t.write_text(json.dumps({"gaps": [{"start": s, "end": e} for s, e in gaps]}), encoding="utf-8"); os.replace(t, p)
+        AW.write_text(p, json.dumps({"gaps": [{"start": s, "end": e} for s, e in gaps]}))
     except OSError: pass
 
 def overlap(a, b, gaps):

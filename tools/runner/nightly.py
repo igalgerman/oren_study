@@ -17,6 +17,7 @@ after retro_hour -> one note to the orchestrator. "local" = the old headless run
 Usage: python tools/runner/nightly.py retro   (one local retro run now)
        python tools/runner/nightly.py post-retro <YYYY-MM-DD> <file>   (#4313: post the day's report as a comment on the standing 'Daily retro' issue; REST only)
 """
+import atomic_io as AW
 import base64, calendar, json, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
@@ -222,8 +223,7 @@ def load_state():
 def save_state(st):
     R.RUNS.mkdir(parents=True, exist_ok=True)
     # #2135: write a temp file and swap it in, so a reader in the retro thread never sees a half-written (empty) file and wipes the other keys
-    tmp = STATE.with_name(f"{STATE.name}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(st), encoding="utf-8", newline="\n"); tmp.replace(STATE)
+    AW.write_text(STATE, json.dumps(st), newline="\n")
 
 def _read(p):
     try: return Path(p).read_text(encoding="utf-8", errors="replace")
