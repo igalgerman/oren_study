@@ -12,7 +12,7 @@ import slack_bridge as B, tiers as TI, dot_approve as DA
 KINDS, REQUESTERS, IDLE_S = ("research", "check"), ("inspector", "orchestrator"), 30 * 60
 RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}):? (\S.*)", re.S)
 ACK_RE = re.compile(r"ROY (ACK|NACK) ([A-Za-z0-9_-]{4,40})(?: (\S.*))?", re.S)
-WATCH_RE = re.compile(r"FACTORY (TASK|CONFIRM|ACTION|SYNC) ([A-Za-z0-9_-]{4,40}):?(?: |$)")
+WATCH_RE = re.compile(r"(?:\(1/\d+\) )?FACTORY (TASK|CONFIRM|ACTION|SYNC) ([A-Za-z0-9_-]{4,40}):?(?: |$)")      # #3948 part 1 of a long post starts with "(1/n) ": still tracked; parts 2..n start "(i/n) " and never match
 SYNC_RE = re.compile(r"ROY RESULT (sy-[0-9a-f]{6}):? (\S.*)", re.S)
 import dot_waits as W
 SYNC_EVERY_S, SYNC_ALARM_S, SYNC_KEEP = 30 * 60, W.ALARM_GAP_S, 10      # #1982 cadence, at most one stale alarm per this, items kept
