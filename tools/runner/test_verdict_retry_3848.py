@@ -27,3 +27,16 @@ once, calls = seq(("a", "")); assert R.review_ask_again(once) == ("a", "") and l
 p = R.remote_review_prompt(1, 2)
 assert all(w in p for w in ("PASS", "PASS-NOTES", "PURPLE", "FIX")) and "never the colour name" in p
 print("ok")
+# 6. cloud path: each attempt gets its own since, so the first unknown comment is not re-read (fix round #3848)
+import inspect
+src = inspect.getsource(R)
+assert "sinces.append(utc())" in src and "since=_s" in src and "since = utc()\n                rv, verdict = review_ask_again" not in src
+comments = []; starts = []
+def fake_once():                       # like remote_review: waits for a comment newer than its own since
+    t = len(starts) + 1; starts.append(t); since = t * 10
+    seen = [c for c in comments if c[0] >= since]
+    if not seen: comments.append((since + 1, "VERDICT: OK" if t == 1 else "VERDICT: PASS"))
+    c = [c for c in comments if c[0] >= since][0]
+    return ("b", c[1])
+assert R.review_ask_again(fake_once) == ("b", "VERDICT: PASS") and len(starts) == 2
+print("ok")
