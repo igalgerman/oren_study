@@ -92,7 +92,7 @@ Every code change is an issue the runner builds, reviews and merges. The executo
 Runner internals (only when you work on them; read `docs/agents/flow-runner.md` first): GitHub budget guard (#1104), conditional GitHub reads (#1102), GitHub budget watch (#1105), console topics table (#949), spam gate. Always: background readers slow down or stop on a low GitHub budget, writes are never slowed; wake an agent only to act or answer now (#2885, #4162).
 
 ## System health (#1068)
-Plain script, zero model tokens, never merges: `tools/runner/health.py`, `health_act.py`, `health_regress.py`, `bench.py`, `health_revert.py`, `health_score.py`; thresholds in `tools/runner/config.toml` `[health]`. Reading the card, regression layers, revert rules: [flow-health](docs/agents/flow-health.md). No owner step.
+Plain script, zero model tokens, never merges: `tools/runner/health.py`, `health_act.py`, `health_regress.py`, `bench.py`, `health_score.py`; thresholds in `tools/runner/config.toml` `[health]`. Reading the card, regression layers; revert: use /undo: [flow-health](docs/agents/flow-health.md). No owner step.
 
 ## Owner scripts and owner steps (#1667, #3972)
 Agents run owner scripts themselves (`tools/runner/script_gate.py`) wherever the hard stops allow; what stays his is ONE ready command, never manual steps. A merged PR that leaves a step only he can do needs a line `OWNER-ACTION: <step>` or the label `owner-action`. Details: `docs/agents/owner-apply.md`.
