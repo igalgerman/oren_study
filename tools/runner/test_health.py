@@ -564,3 +564,44 @@ H.track(_st, {"cache": {"open": [], "closed": [{"number": 20, "title": "E", "lab
 _ctx = H.track(_st, {"cache": {"open": [{"number": 20, "title": "E", "labels": _L("ready-for-human")}], "closed": []}}, 300100)
 assert len(_ctx["reopened"]) == 0, _ctx["reopened"]
 print("test_health #2028 round 2 ok")
+
+# ---------- #3658: a frozen GitHub cache copy is grey, never a number ----------
+class _R3658:
+    REPO = "o/r"
+    def total_lanes(self): return 2
+    def gate(self, issues): return issues, []
+    def ready_issues(self, issues): return [i for i in issues if "ready-for-agent" in i["labels"]]
+    def run(self, a): return 1, ""
+    off_lane = None; CANARY_SLOT = 0
+_ip = {"number": 7, "labels": _L("in-progress"), "comments": [{"createdAt": iso(T0 - 3600)}]}      # last sign of life an hour before the freeze
+_rd = {"number": 8, "labels": _L("ready-for-agent"), "comments": []}
+_mk = lambda ts: {"ts": ts, "open": [_ip, _rd], "prs": [], "closed": [], "deploys": {}}
+_snap = lambda now, ca, st: H.snapshot(now, tempfile.mkdtemp(prefix="h3658-"), st, cache=ca, gh=lambda p: "{}", http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "", conf={}, R=_R3658())
+_gv = lambda ctx, id: val(id, ctx)
+# stale (older than 15 min) = grey for S1-S4 and every other cache metric; the old copy is not read
+_stale = _snap(T0, _mk(T0 - 16 * M), {})
+assert _stale.get("cache_stale") and _stale["cache"] is None
+_rows, _ = H.collect(_stale)
+for _r in _rows:
+    if _r["id"] in H.CACHE_IDS: assert (_r["v"], _r["c"]) == (None, "n"), _r
+    if _r["id"] == "F5": assert "x" not in _r
+assert {"S1", "S2", "S3", "S4"} <= set(H.CACHE_IDS)
+# fresh = unchanged: S1 measures the hour of silence
+_fresh = _snap(T0, _mk(T0 - 14 * M), {})
+assert not _fresh.get("cache_stale") and val("S1", _fresh)[0] >= 59, val("S1", _fresh)
+assert [r for r in H.collect(_fresh)[0] if r["id"] == "S1"][0]["c"] == "r"       # a real silence through a fresh copy is still red
+# trackers neither updated nor reset by a stale tick
+_trk = {}; _snap(T0, _mk(T0 - 1 * M), _trk); _cut = lambda t: json.dumps({k: v for k, v in t.items() if k != "runs_at"}, sort_keys=True)      # runs_at = the Actions-runs timer, not fed by the cache
+_before = _cut(_trk)
+_snap(T0 + 20 * M, _mk(T0 - 1 * M), _trk)
+assert _cut(_trk) == _before, "stale tick must not touch trackers"
+# frozen-cache replay: the copy freezes at T0, the clock runs on; no S1 number reaches rollup.jsonl, so no drift
+_d = Path(tempfile.mkdtemp(prefix="h3658r-")); _frozen = _mk(T0)
+H.hdir(_d); (_d / "health" / "rollup.jsonl").write_text("")      # no first-run backfill: only live ticks are judged
+for _k in range(0, 7):
+    _now = T0 + 2 * HR + _k * 5 * M * 3       # 2 h to 3.5 h after the freeze
+    H.tick(_now, runs=_d, snap=lambda n, r, st, **kw: _snap(n, _frozen, st))
+H.tick(T0 + 5 * HR, runs=_d, snap=lambda n, r, st, **kw: _snap(n, _frozen, st))
+_rl = H.read_rows(_d / "health" / "rollup.jsonl")
+assert not [r for r in _rl if r["id"] in H.CACHE_IDS], ("grey ticks add nothing to the rollup", [r for r in _rl if r["id"] in H.CACHE_IDS][:3])
+print("test_health #3658 ok")
