@@ -196,7 +196,7 @@ def collect(R, now=None, runs=None):
     progress = [(i["number"], i.get("body", "")) for i in open_ if "in-progress" in i["labels"]]
     import doublework
     tasks = {}
-    for n in sp.get("startable", []):
+    for n in sorted(sp.get("startable", []) + sp.get("same_file", [])):      # #3626: same-file issues left "startable" but this check still names them SAME-FILE
         body = next((i.get("body", "") for i in open_ if i["number"] == n), "")
         f = {}
         try:

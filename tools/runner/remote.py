@@ -387,8 +387,8 @@ def open_prs(n, run=sh):
     return out
 
 def pr_view(pr, run=sh):
-    """#4033: {number, headRefName, body} of PR `pr` (None when unreadable)."""
-    rc, txt = rest1(run, "pr", "view", pr, "--repo", repos.pr_repo(), "--json", "number,headRefName,body")
+    """#4033: {number, headRefName, body, headRefOid, labels (#3647)} of PR `pr` (None when unreadable)."""
+    rc, txt = rest1(run, "pr", "view", pr, "--repo", repos.pr_repo(), "--json", "number,headRefName,body,headRefOid,labels")
     d = _json(rc, txt, None)
     return d if isinstance(d, dict) and d.get("number") else None
 
