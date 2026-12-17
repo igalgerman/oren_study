@@ -176,6 +176,11 @@ import usage_report; assert usage_report.DAILY_BUDGET == P.daily(r.CFG) == P.DEF
 cfgtxt = (here / "tools/runner/config.toml").read_text(encoding="utf-8")
 assert re.search(r"^usage_pace_daily = 14\b", cfgtxt, re.M) and "usage_pace_far" in cfgtxt                  # the off switch is a config line
 wd = (here / "tools/runner/watchdog.py").read_text(encoding="utf-8"); assert '("pace_tick", pace_tick)' in wd
+# #3778 a heavy day before the weekly reset does not count in the first day after it
+_T = 1_800_000_000.0
+_h = [{"at": _T - 24 * 3600 + k * 3600, "week": 60 + 3.0 * k} for k in range(12)] + [{"at": _T - 12 * 3600 + k * 3600, "week": 0.1 * k} for k in range(13)]
+_p = P.projected(_h, 1.2, _T + 100 * 3600, _T)
+assert _p is not None and _p < 15, _p
 print("ok #1337 daily pace target")
 # #1491 the night floor 0 keeps its real rule name when the pace is also ahead (the line and the alarm name the real reason)
 _g0 = {"lanes": 0, "stop": False, "rule": "night floor 0 (over the week budget)", "why": "week 37%", "need": -0.3}
