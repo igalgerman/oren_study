@@ -1,11 +1,6 @@
 """#3935 a head the owner already answered (yes, no or 'not now') never gets another merge card until the head changes.
 Acceptance, each with its test below:
- 1. the cause. The runner logs of 12-14 Dec are not in a cloud session; the PUBLIC record of the questions issue (#205, PR 3660 head db8a52e: answer 12 Dec 18:24, next card 18:55;
-    answer 12 Dec 19:10, next card 13 Dec 15:51; answer 14 Dec 18:03, next card 19:00; PR 3636 the same) was replayed against main: ensure_item posts nothing there, and the watchdog's
-    declined() guard holds when its reads work. Two paths DO post for an answered head on main, both replayed below (each fails on main):
-    (a) escalate_head / reissue (the approver-rejected escalation) look only for an OPEN card; an unreadable declined() read (False = decide nothing) lets it through;
-    (b) flush_pending posts a QUEUED card (GitHub was limited when it was made) after the owner answered its head: pending_stale checks the PR and head, never his answer.
-    The retired-before-the-answer case ('gone', #4004) is the third, with the answer only in the console / chat, not yet on GitHub.
+ 1. (moved to #4625: naming the exact path from the 12-14 Dec runner logs; this file only proves the guards below, it claims no cause)
  2. a head with a recorded answer gets no new card, also after the approver-rejected escalation (the tests fail without the fix)
  3. a duplicate card that is already open is retired with no answer recorded for the owner
  4. a head answered 'not now' gets no 'card still open' push or alarm until the head changes
@@ -50,7 +45,7 @@ def rec(key, text): return {"body": OQ.answer_body(key, text), "author": {"login
 def merge_cards(iss): return [q for q in iss.open() if M.is_merge_ok(q["text"])]
 def no_owner_answer(iss): return not any("owner-answer:" in (c.get("body") or "") for c in iss.cs)
 
-# ---- 1+2) the cause: the owner's console answer is mirrored AFTER the runner retired the card: the head is re-asked ----
+# ---- 2) a console answer noted after the runner retired the card: the head is not re-asked ----
 reset(); iss = Issue(); assert ask(iss, H1).startswith("card-")
 key = merge_cards(iss)[0]["key"]
 iss.mark(key, "retired: rerouted to the Opus approver (#3295)")                  # the runner retired the card (off the owner's list)
