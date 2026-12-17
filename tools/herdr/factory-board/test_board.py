@@ -416,7 +416,7 @@ class T(unittest.TestCase):
         insp = {"ts": NOW, "at": NOW, "data": {"owner_q": 2, "console_qs": [cq(1), cq(2)], "todos": [{"key": "free", "kind": "step", "title": "do", "issue": 3, "at": NOW}, {"key": "held", "kind": "step", "title": "later", "issue": 2, "at": NOW}]}}
         b = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": insp, "owner_waiting.json": {"rows": {"held": {"on": "x", "when": "y"}, "c1": {"on": "x", "when": "y"}, "c2": {"on": "x", "when": "y"}}}}), NOW)
         mine = b["work"]["parts"]["waits_for_you"]
-        self.assertEqual((mine["n"], mine["asked"]), (2, 0), "labelled as his, but nothing asks him now")
+        self.assertEqual((mine["n"], mine["asked"]), (0, 0), "labelled as his, but no open card asks him now (#3727): not in his part")
         wk = {"parts": {"waits_for_you": {}}}
         self.assertEqual(B.yours_now(wk, {1: "waits_for_you", 2: "waits_for_you", 3: "parked"}, {2}), {1: "parked", 2: "waits_for_you", 3: "parked"})
         self.assertEqual(wk["parts"]["waits_for_you"]["asked"], 1)
