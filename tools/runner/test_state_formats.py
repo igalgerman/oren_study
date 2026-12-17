@@ -279,7 +279,7 @@ STATE_FILES = {
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "skill_usage_state.json": lambda: m("skill_usage").load_state(RUNS / "skill_usage_state.json"),
     "slack_bridge_watch.json": _wd("slack_bridge_watch.json"),
-    "slack_state.json": lambda: m("console_now").dot_sync_text(NOW),
+    "slack_state.json": lambda: m("slack_io")._load_state(),      # #3370 an old file with the removed digest / dot_sync keys is still read
     "usage_alarm.json": lambda: m("usage_entities").load_sent(RUNS),
     "gh_gql_alarm.json": lambda: m("ghcache")._gql_last(RUNS / "gh_gql_alarm.json"),
     "sos.json": lambda: m("sos").tick(NOW, __import__("types").SimpleNamespace(lanes=0, ready=1, starts=[], poller=None, code=None, kill=lambda p: None, restart=lambda p: None, send=lambda t: 0, log=lambda t: None), RUNS / "sos.json"),
@@ -307,6 +307,7 @@ OTHER["groom_ladder.json"] = "#4345: {levels, moved, stop, until, day}, read wit
 OTHER["groom_review.json"] = "#4345: {verdicts, decoy_log, decoys}, read with a {} default; a missing or bad file means no review history (the ladder moves nothing)"
 OTHER["groom_pending.json"] = "#4345: {issue:action: ts} of reviews that could not run, read with a {} default; a missing or bad file means nothing pending"
 OTHER["groom_questions.json"] = "#4345: {waiting, asked, today, owner_undos}, read with a {} default; a missing or bad file may ask one question again (no answer = keep)"
+OTHER["groom_week_allow.json"] = "#4589: {ts, by} one-shot owner allowance for one groom run past the week-budget skip, only its existence is read; a missing or bad file means no allowance (old behaviour)"
 OTHER["groom_events.json"] = "#4345: {last, true, pauses, counts seen}, read with a {} default; a missing or bad file means each trigger may fire once more"
 OTHER["hygiene_history.json"] = "#4343: {day: waste numbers} for the 7-days-before value, read with a default; a missing or bad file prints no data"
 OTHER["hygiene_summary.json"] = "#4343: {day sent, numbering per day}, read with a default; a missing or bad file means the summary may be sent again once"

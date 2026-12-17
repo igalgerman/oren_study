@@ -316,12 +316,12 @@ _ri = [{"number": 5, "title": "Daily retro 2026-12-03"}, {"number": 6, "title": 
 g = N.GH = RetroGH(_ri); N.close_old_retros("Daily retro 2026-12-05", logs.append)
 _closed = [c[2] for c in g.calls if c[:2] == ["issue", "close"]]
 assert _closed == ["5", "6"], _closed                                                        # only the older retro issues; the kept one and other issues stay open
-_props = [("cap the core lane at two", "e"), ("rerun flaky reading suite alone", "e"), ("add a new owner dashboard", "e")]
-_iss = [{"number": 20, "title": "Cap the core lane at two", "state": "OPEN"}, {"number": 21, "title": "Rerun flaky reading suite alone", "state": "CLOSED"}, {"number": 22, "title": "Unrelated", "state": "OPEN"}]
-_ad = N.adoption(_props, _iss)
-assert [s for _, s in _ad] == ["filed #20", "merged #21", "none"], _ad
-assert N.adoption_line(_ad) == "RETRO-ADOPTION: 2 of 3 filed, 1 merged", N.adoption_line(_ad)
-assert N.adoption_line([]) == "RETRO-ADOPTION: no recommendations yesterday"
+_kept, _cov = N.drop_covered([("cap the core lane at two", "e"), ("rerun flaky reading suite alone", "e"), ("add a new owner dashboard", "e")],
+    [{"number": 20, "title": "Cap the core lane at two", "state": "OPEN"}, {"number": 21, "title": "Rerun flaky reading suite alone", "state": "CLOSED"}, {"number": 22, "title": "Unrelated", "state": "OPEN"}])
+assert [p for p, _ in _kept] == ["add a new owner dashboard"] and [s for _, s in _cov] == ["filed #20", "merged #21"], (_kept, _cov)
+# #3762: the 'Yesterday's recommendations' comment and the adoption line are gone
+assert not any(hasattr(N, n) for n in ("adoption", "adoption_line", "adoption_now", "adoption_comment")), "adoption code removed"
+assert "Yesterday's recommendations" not in open(N.__file__).read() and "RETRO-ADOPTION" not in open(N.__file__).read()
 print("ok #2483 retro")
 print("ok #1910 merged list")
 

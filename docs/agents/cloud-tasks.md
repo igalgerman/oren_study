@@ -78,7 +78,7 @@ above (summary endpoint or tools/playlog.py with `LOG_READ_KEY` from the environ
 body with `PLAYLOG: HTTP <status>, <n> sessions` (status code and session count only, never the key or raw events).
 #4313: there is ONE standing issue `Daily retro` (labels `retro`, `P2`, never closed); each day's report is a COMMENT on it, never a new issue. Write the report below to a file
 (first line `<!-- retro-day <date> -->`, then `Daily retro <date>`) and post it with `python3 tools/runner/nightly.py post-retro <date> <file>` (REST only; it creates the standing issue when missing,
-does nothing when the day's comment exists, and drops every RETRO line that an open or closed issue already covers, the 60%-word-overlap adoption check). Do not use `gh issue create`.
+does nothing when the day's comment exists, and drops every RETRO line that an open or closed issue already covers, the 60%-word-overlap check). Do not use `gh issue create`.
 The report is exactly this body:
 ```
 Nightly retro (cloud scheduled task, #289). Nothing was applied: the orchestrator turns the accepted ones into tickets.

@@ -6,7 +6,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-dotproto-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import slack_bridge as B, slack_io as IO, slack_e2e as E, dot_protocol as P
+import slack_bridge as B, slack_io as IO, slack_fakes as E, dot_protocol as P
 
 TO, FROM = "CTODOT01", "CFROMDOT1"
 STATE = """freeze: off
@@ -257,6 +257,6 @@ doc = (HERE.parents[1] / "docs" / "agents" / "dot-protocol.md")
 assert doc.exists(), "docs/agents/dot-protocol.md exists"
 txt = doc.read_text(encoding="utf-8")
 for w in ("FACTORY ACK", "FACTORY ETA", "nudge", "r-live-1853", "NOT VERIFIED", "(1/3)"): assert w in txt, f"the doc covers {w}"
-for f in ("docs/agents/slack-bridge.md", "docs/agents/slack-map.md", ".claude/skills/three-repos/SKILL.md"):
+for f in ("docs/agents/slack-bridge.md", ".claude/skills/three-repos/SKILL.md"):
     assert "dot-protocol.md" in (HERE.parents[1] / f).read_text(encoding="utf-8"), f"{f} links the protocol page"
 print("OK dot_protocol")
