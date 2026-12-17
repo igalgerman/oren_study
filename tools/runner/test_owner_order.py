@@ -135,7 +135,15 @@ S = O.states(c3, NOW)
 assert S == {1: "running", 2: "in review", 3: "tracker", 4: "owner card", 5: "chained behind #1", 6: "chained behind #2", 7: "in review", 8: "merged", 9: "stuck", 10: "owner card", 11: "in review", 12: "tracker"}, S
 assert not O.is_tracker({"title": "Fix the trackers page"}) and not O.is_tracker({"title": "Epicenter quest"}), "whole word only"
 assert O.reportable(c3, NOW) == {7: "in review", 9: "stuck"}, "only a stale PR and a dead run are reported; 6 waits behind #2 whose PR is moving"
-assert O.reportable({**c3, "open": [oi(6, body="Blocked by: #2"), oi(2, upd=5 * H)], "prs": []}, NOW) == {6: "chained behind #2", 2: "stuck"}, "an idle blocker is reported"
+assert O.reportable({**c3, "open": [oi(6, body="Blocked by: #2"), oi(2, upd=5 * H)], "prs": []}, NOW) == {2: "stuck"}, "#4361: an idle head is reported, its tail waits quietly behind it"
+# --- #4361: a planned serial chain of 3 orders (head <- mid <- tail) is a normal wait ---
+def chain(head_labels=(OO, "pack"), head_upd=5 * H):
+    return {"open": [oi(21, head_labels, upd=head_upd), oi(22, body="Blocked by: #21", upd=5 * H), oi(23, body="Blocked by: #22", upd=5 * H)], "prs": [], "game": {"prs": []}}
+assert O.reportable(chain((OO, "pack", "in-progress"), head_upd=H // 2), NOW) == {}, "head running, mid and tail open over 2 h: no alarm"
+assert O.reportable(chain(), NOW, allowed=3) == {21: "stuck"}, "head idle over 2 h and lanes allowed: the head only"
+assert O.reportable(chain(), NOW, allowed=0) == {}, "governor 0 lanes: no alarm for the chain"
+assert O.reportable({"open": [oi(31, upd=5 * H)], "prs": []}, NOW, allowed=0) == {}, "0 lanes: nothing can start, a free order is quiet too"
+assert O.reportable({"open": [oi(31, upd=5 * H)], "prs": []}, NOW, allowed=2) == {31: "stuck"}, "the real alarm for an unblocked order over 2 h still fires"
 # one batched line per sweep, with the states; silent issues are not marked sent (they alarm later if they get stuck)
 sent3 = []; st4 = {}
 os3 = O.orders(c3)

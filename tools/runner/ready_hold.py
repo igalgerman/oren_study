@@ -21,20 +21,46 @@ def owner_held(prs):
         out |= {int(n) for n in FIXES.findall(p.get("body") or "")}
     return out
 
+def open_pr_issues(prs):
+    """#4408: issue numbers with an open PR (head lane/<n> or a Fixes line)."""
+    out = set()
+    for p in prs or []:
+        if p.get("state", "OPEN") != "OPEN": continue
+        m = re.fullmatch(r"lane/(\d+)", p.get("headRefName") or "")
+        out |= {int(m[1])} if m else set()
+        out |= {int(n) for n in FIXES.findall(p.get("body") or "")}
+    return out
+
+def _hold_file(R, n):
+    """#4408: the runner's merge_ok_hold record of issue n as a dict ({} = the file exists but is unreadable), None = no hold file."""
+    if not hasattr(R, "_resume_file"): return None
+    f = R._resume_file(n, "merge_ok_hold")
+    if not f.exists(): return None
+    try:
+        import json; d = json.loads(f.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
 def split(issues, prs, max_core, core_held=0, runner=None, waits=None):
-    """issues: open issues with label NAMES (and body); prs: the cache's PR list. -> {"startable": [n], "owner": [n], "core": [n]}."""
+    """issues: open issues with label NAMES (and body); prs: the cache's PR list. -> {"startable": [n], "owner": [n], "core": [n]}.
+    #4408: only the owner really holds an issue in "owner". Extra keys, present only when used: "approver" (the hold is the Opus approver's, model: true: no owner card by design),
+    "refused" (the owner answered 'not now' on the head's card: nothing to ask). An owner LABEL on an issue with no open PR holds nothing (prs None = unknown: the label counts as before)."""
     R = runner or __import__("runner")
     held = owner_held(prs)
-    waits = waits or (lambda n: hasattr(R, "_resume_file") and R._resume_file(n, "merge_ok_hold").exists())      # #2730: the runner's own hold file = the PR waits for the owner's merge-OK, whatever labels the PR has
+    with_pr = None if prs is None else open_pr_issues(prs)
+    custom = waits is not None
+    waits = waits or (lambda n: _hold_file(R, n) is not None)      # #2730: the runner's own hold file = the PR waits for the owner's merge-OK, whatever labels the PR has
     out, core = {"startable": [], "owner": [], "core": []}, core_held
     refused = getattr(R, "guard_refused", lambda n: False)      # #3109: the start guard refused it a moment ago: not startable work
     for i in sorted(R.ready_issues(issues), key=lambda i: i["number"]):
         if refused(i["number"]): out.setdefault("guard", []).append(i["number"])      # only present when used
-        elif i["number"] in held or waits(i["number"]) or OWNER_LABELS & set(i["labels"]): out["owner"].append(i["number"])
+        elif waits(i["number"]) or i["number"] in held or (OWNER_LABELS & set(i["labels"]) and (with_pr is None or i["number"] in with_pr)):
+            h = {} if custom else (_hold_file(R, i["number"]) or {})      # #4408: who holds it
+            out.setdefault("approver" if h.get("model") else "refused" if h.get("refused") else "owner", []).append(i["number"])
         elif R.lane_of(i["labels"]) == "core":
             if core >= max_core: out["core"].append(i["number"])
             else: core += 1; out["startable"].append(i["number"])
         else: out["startable"].append(i["number"])
+    out.setdefault("owner", [])
     return _factory(out, issues, R)
 
 def _factory(out, issues, R):
@@ -63,7 +89,7 @@ def main_cause(counts):
 
 def text(sp):
     """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
-    held = [(n, k) for k in ("owner", "core", "factory") for n in (sp or {}).get(k, [])]
+    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory") for n in (sp or {}).get(k, [])]
     return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
 
 def blocked(issues, runner=None):
@@ -98,6 +124,8 @@ def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None):
             out[n] = "waits for " + ", ".join(f"#{b}" for b in R.blockers(i.get("body")) if b in pend and b != n) + " (Blocked by, still open)"
         elif n in sp.get("guard", []): out[n] = "the start guard refused it a moment ago"
         elif n in sp["owner"]: out[n] = "held by the owner (Tier R label or PR waiting for the merge-OK)" + (" [open PR]" if n in held else "")
+        elif n in sp.get("approver", []): out[n] = "held by the Opus approver (no owner card needed)"
+        elif n in sp.get("refused", []): out[n] = "the owner answered 'not now' on its merge card"
         elif n in sp["core"]: out[n] = "core limit full"
         else: out[n] = "startable (the next pass starts it when a lane is free)"
     return out

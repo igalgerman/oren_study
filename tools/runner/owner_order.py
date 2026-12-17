@@ -149,8 +149,16 @@ def is_tracker(i):
     """An issue that stays open by design: 'tracker' / 'epic' as a whole word anywhere in the title (e.g. #3175 'Quest mapping tracker: ...'), or a label `tracker` / `epic`."""
     return bool(_TRACKER.search(i.get("title") or "")) or bool({"tracker", "epic"} & set(_names(i)))
 
-def _state(cache, i, now, after_s):
-    """-> (state word, quiet): quiet = a normal wait, no alarm."""
+def _head(byn, i):
+    """#4361: the first issue of a Blocked-by chain that is not itself blocked by an open issue (cycle-safe)."""
+    seen = {i["number"]}
+    while True:
+        nxt = [b for b in _blockers(i.get("body")) if b in byn and b not in seen]
+        if not nxt: return i
+        seen.add(nxt[0]); i = byn[nxt[0]]
+
+def _state(cache, i, now, after_s, allowed=None):
+    """-> (state word, quiet): quiet = a normal wait, no alarm. #4361: allowed = the governor's lanes; 0 = nothing can start, so a waiting order is quiet."""
     n, L = i["number"], _names(i)
     if is_tracker(i): return "tracker", True
     prs = _prs_of(cache, n)
@@ -158,10 +166,12 @@ def _state(cache, i, now, after_s):
     if OWNER_WAIT & set(L): return "owner card", True     # counted in the owner-card alarm
     byn = {x["number"]: x for x in cache.get("open") or []}
     ch = [b for b in _blockers(i.get("body")) if b in byn]
-    if ch: return f"chained behind #{ch[0]}", any(_moving(cache, byn[b], now, after_s) for b in ch)
+    if ch:
+        hd = _head(byn, i)       # #4361: a planned serial chain waits behind its HEAD; only the head can alarm (its own state), the tail is a normal wait
+        return f"chained behind #{ch[0]}", (allowed == 0 or any(_moving(cache, byn[b], now, after_s) for b in ch) or _moving(cache, hd, now, after_s) or is_order(_names(hd)))
     if _moving(cache, i, now, after_s): return ("running" if "in-progress" in L else "in review"), True
-    if any(p.get("state") == "OPEN" for p in prs): return "in review", False
-    return "stuck", False
+    if any(p.get("state") == "OPEN" for p in prs): return "in review", allowed == 0
+    return "stuck", allowed == 0
 
 def _open(cache):
     return [i for i in cache.get("open") or [] if is_order(_names(i)) and i.get("number") is not None and _iso(i.get("createdAt"))]
@@ -170,12 +180,12 @@ def states(cache, now, after_s=ALARM_S):
     """{issue: state word} of the open orders: running, in review, owner card, chained behind #n, tracker, merged, stuck."""
     return {i["number"]: _state(cache, i, now, after_s)[0] for i in _open(cache)}
 
-def reportable(cache, now, after_s=ALARM_S):
-    """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait."""
+def reportable(cache, now, after_s=ALARM_S, allowed=None):
+    """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait. #4361: allowed 0 (governor, no lanes) = none; None = unknown, as before."""
     out = {}
     for i in sorted(_open(cache), key=lambda i: _iso(i["createdAt"])):
         if now - _iso(i["createdAt"]) <= after_s: continue
-        w, quiet = _state(cache, i, now, after_s)
+        w, quiet = _state(cache, i, now, after_s, allowed)
         if not quiet: out[i["number"]] = w
     return out
 

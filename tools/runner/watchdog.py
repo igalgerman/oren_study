@@ -2681,6 +2681,11 @@ def goal_tick():
     GL.tick(c, time.time(), st, lambda n, t: alarm("GOAL", f"#{n}", t), tell_owner, close)
     GL.save_state(st, f)
 
+def _allowed_or_none():
+    """#4361: the governor's allowed lanes, None when governor.json is missing or unreadable (then no lane rule is applied)."""
+    import lane_count; gv = _gov_file()
+    return lane_count.allowed_of(gv) if gv else None
+
 def owner_order_tick():
     """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
     import ghcache, owner_order as OO; importlib.reload(OO)
@@ -2688,7 +2693,7 @@ def owner_order_tick():
     if not c: return
     f = str(R.RUNS / OO.STATE); st = OO.load_state(f)
     now = time.time()
-    done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now))
+    done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none()))
     if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
 
 def ask_ledger_tick():
