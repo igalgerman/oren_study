@@ -533,16 +533,23 @@ class Bridge:
             import dot_exec as X
             if not X.wants_answerer(body): return False
             rec = self.roy[rid]; rec["answerer"] = True      # before the run starts: its answer must already count as the answerer's
-            ok, why = self.answerer(rid, body, answered=lambda: bool(rec.get("answer")), fallback=lambda w: self._answerer_failed(rid, body, w))
+            ok, why = self.answerer(rid, body, answered=lambda: self._final(rec, rid), fallback=lambda w: self._answerer_failed(rid, body, w))
         except Exception as e: ok, why = False, f"the answerer failed to start ({type(e).__name__})"
         if ok: self.roy[rid]["sent"] = True; return True
         self.roy[rid].pop("answerer", None); self._note_roy(rid, body, "dot answerer not used: " + str(why)[:160]); return False
 
+    @staticmethod
+    def _final(r, rid):
+        """#3354 True only for an ok-with-text or no answer of THIS request id (an eta / blocked line is not an answer)."""
+        a = str(r.get("answer") or "")
+        return a.startswith(f"FACTORY NO {rid}") or a.startswith(f"FACTORY OK {rid} ") and bool(a[len(f"FACTORY OK {rid} "):].strip())
+
     def _answerer_failed(self, rid, body, why):
         """#3354 the run failed, timed out or ended with no answer: the inspector gets the request now, with the reason. Once."""
         r = self.roy.get(rid)
-        if not r or r.get("answer") or r.get("sent_to_inspector"): return
-        r["sent_to_inspector"] = True; self._note_roy(rid, body, "dot answerer failed: " + " ".join(str(why).split())[:160]); self._send_roy(rid); self.save()
+        if not r or self._final(r, rid) or r.get("sent_to_inspector"): return
+        r.pop("answerer", None); r["sent_to_inspector"] = True;      # the inspector's answer after this is not the answerer's
+        self._note_roy(rid, body, "dot answerer failed: " + " ".join(str(why).split())[:160]); self._send_roy(rid); self.save()
 
     def _intake_receipt(self, rid, ch, ts):
         """#2354 dot_run returned None but filed an issue (the OWNER_WORDS path): post the receipt line in the request's thread, once. Ids only."""

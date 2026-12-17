@@ -145,4 +145,14 @@ sent.clear(); Hoff = home(False); br = mk(Hoff); wire(br, Hoff, lambda p, pr: (T
 check("switch off: the inspector gets the ASK with the reason", len(sent) == 1 and "ee0001" in sent[0][1] and "switch is off" in sent[0][1], sent)
 # a hard-stop question never reaches the run
 sent.clear(); ran = []; br = mk(H); wire(br, H, lambda p, pr: ran.append(1) or (True, "")); post(br, "ROY REQUEST ff0001 ASK show me the api key", "2.6"); check("a hard-stop ASK never starts a run", ran == [])
+# eta-only run: not an answer, the inspector still gets it; its later answer is not by=answerer
+sent.clear(); br = mk(H); fb = []
+def ans_eta(p, prompt): br._outbox({"by": "inspector", "op": "answer", "id": "gg0001", "verdict": "eta", "detail": "soon", "role": "inspector"}); return True, "done"
+wire(br, H, ans_eta); post(br, "ROY REQUEST gg0001 ASK why is the lane idle?", "2.7")
+check("an eta-only run: the answered check is false", not br._final(br.roy["gg0001"], "gg0001"))
+br._answerer_failed("gg0001", "ASK why is the lane idle?", "ended with no answer")
+check("an eta-only run still falls back to the inspector", len(sent) == 1 and "gg0001" in sent[0][1], sent)
+check("the fallback clears the answerer mark", "answerer" not in br.roy["gg0001"])
+br._outbox({"by": "inspector", "op": "answer", "id": "gg0001", "verdict": "ok", "detail": "the lane waits for a review", "role": "inspector"})
+check("an inspector answer after a fallback is not by=answerer", br.roy["gg0001"].get("by") != "answerer", br.roy["gg0001"].get("by"))
 print("ok #3354 dot answerer")
