@@ -60,16 +60,14 @@ def _ask(window, question):
     import owner_q
     return owner_q.post(window, question, why="הגיע מועד שנקבע למשימה והיא מחכה להחלטה שלך", keep="judgment", card=owner_q.worker_card(window))   # #3399, #3737
 
-def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None, scope=None):
-    """-> [issue numbers reminded now], or None when not run (too soon / gh error).
-    scope (#860): None = every issue; 'plain' = not the `owner` ones (cloud-watch); 'owner' = only the `owner` ones (the PC while cloud-watch is fresh)."""
+def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None):
+    """-> [issue numbers reminded now], or None when not run (too soon / gh error)."""
     gh, now, st = gh or R.gh, now or time.time(), _st if st is None else st
     if now - st.get("at", 0) < EVERY_S: return None
     st["at"] = now
     rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,state,labels,body,comments")
     if rc: log("due: GitHub unreadable"); return None
     issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out or "[]")]
-    if scope: issues = [i for i in issues if ("owner" in i["labels"]) == (scope == "owner")]
     done = []
     for i in issues:
         if i.get("state", "OPEN") != "OPEN" : continue

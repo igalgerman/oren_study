@@ -411,16 +411,9 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         (d / "daily.txt").write_text(text + "\n", encoding="utf-8")
         (daily or (lambda t: alarm("HEALTH-DAILY", il_day(now), t, info=True)))(text)
         st["daily_day"] = il_day(now); return "sent"
-    def _env(rg):
-        import health_revert as RV
-        def pr_merged_at(n):
-            m = (gh(f"repos/{repo}/pulls/{n}") or {}).get("merged_at"); return H.iso(m) if m else None
-        def reopen(n, text):
-            gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"}); gh(f"repos/{repo}/issues/{n}/labels", "POST", {"labels": ["needs-orchestrator"]}); gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": text})   # #2028: the label keeps Q5 from counting it
-        return {**RV.default_env(repo=repo, log=lambda id, rule, text: actions_log(d, now, id, rule, text)), "gh": gh, "pr_merged_at": pr_merged_at, "reopen": reopen}
     def p_regress():
-        """#1224 (H9, H10, H12): hourly drift + step change; a single relevant suspect may get the automatic revert PR (health_revert.consider)."""
-        import health_regress as HR, health_revert as RV
+        """#1224 (H9, H10, H12): hourly drift + step change; the revert of a bad merge is /undo."""
+        import health_regress as HR
         rg = st.setdefault("regress_state", {})
         sha, cfg = HR.read_config()                                                         # fresh each tick (runner.CFG is read only at import)
         HR.track_config(rg, cfg, now, sha=sha)                                              # every call: a change is kept 24 h
@@ -434,15 +427,8 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         rg["budget_seen"] = lv or rg.get("budget_seen")
         ctx = {"config_changes": rg.get("cfg_changes") or [], "outside": HR.outside_signals(info, H.stats.read_events(rd_ / "stats.jsonl"), now),
                "load": (ms.get("I4") or {}).get("c") in ("y", "r")}
-        env = {**_env(rg), "later": prs}
-        rv = st.setdefault("revert_state", {})
-        out_ = HR.run(d, ms, rg, now, prs=prs, ctx=ctx, filer=HR.make_filer(gh, repo), revert=lambda s_, id, step, m: RV.consider(s_, id, step, m, now, rv, env))
+        out_ = HR.run(d, ms, rg, now, prs=prs, ctx=ctx, filer=HR.make_filer(gh, repo))
         return "ok" if not out_.get("errors") else "errors " + json.dumps(out_["errors"])[:100]
-    def p_revert():
-        import health_revert as RV
-        rv = st.setdefault("revert_state", {})
-        if rv.get("revert"): RV.followup(rv, ms, now, _env(rv))
-        return "ok"
     def p_weekly():
         """#1224 (H13): the Sunday component line, after the daily line."""
         import health_score as HS
@@ -451,7 +437,7 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         (d / "weekly.txt").write_text(line + "\n", encoding="utf-8")
         (daily or (lambda t: alarm("HEALTH-WEEKLY", il_day(now), t, info=True)))(line)
         return "sent"
-    for name, fn in (("ladder", p_ladder), ("alarm", p_alarm), ("card", p_card), ("daily", p_daily), ("regress", p_regress), ("revert", p_revert), ("weekly", p_weekly)): part(name, fn)
+    for name, fn in (("ladder", p_ladder), ("alarm", p_alarm), ("card", p_card), ("daily", p_daily), ("regress", p_regress), ("weekly", p_weekly)): part(name, fn)
     try: save_act(d, st)
     except OSError: pass
     return out

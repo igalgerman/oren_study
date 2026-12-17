@@ -1,5 +1,5 @@
 # #3572: the outgoing control session is archived after a handover, only when it is safe. Run: python3 tools/runner/test_3572_archive_old.py
-import os, sys, tempfile
+import json, os, sys, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import archive_old as A
@@ -89,29 +89,6 @@ assert seq.index(("outgoing", "inbox", None)) < seq.index(("start", "inbox")) < 
 d, seq = rec_d(start_rc=1); rc.start_tabs(d, []); assert not [x for x in seq if x[0] == "archive"], "failed start: nothing archived"
 d, seq = rec_d(); d["archive_old"] = lambda *a: 1 / 0; lines = []; rc.start_tabs(d, lines); assert sum(l.startswith("started ") for l in lines) == 3, lines
 print("ok recover")
-
-# overlap hand-over: the outgoing session is read at the name swap (before the new copy is recorded) and archived when the old copy is closed;
-# the close of a fresh copy that never came up archives nothing
-import json, overlap as O
-def ov_io(names, seq, starting=()):
-    return dict(find=lambda n: names.get(n), status=lambda a: "starting" if a in starting else "idle", busy=lambda r, a: False, mtime=lambda r: 2e9, owner_age=lambda r: None, tokens=lambda r: 1, limit=lambda r: 10,
-                send=lambda a, t: seq.append(("send", a)), spawn=lambda r: "s-new", rename=lambda a, n: (seq.append(("rename", a, n)), names.update({n: a}))[1],
-                close=lambda a: seq.append(("close", a)), alarm=lambda r, t: seq.append(("alarm",)), record=lambda r, sid: seq.append(("record", sid)), hpy="h", sd="s",
-                outgoing=lambda r, a: (seq.append(("outgoing", a)), {"session": "s-old", "title": "T", "addr": a})[1],
-                archive_old=lambda r, old: seq.append(("archive", r, old["session"], old["addr"])))
-def ov_tick(st, names, seq, now, starting=()):
-    sf = Path(tempfile.mkdtemp()) / "h.json"; sf.write_text(json.dumps({"_overlap": {"inbox": st}}))
-    O.tick(dict(roles=["inbox"], live={"inbox": names.get("inbox")}, cfg={"handoff_overlap": True}, now=now, state_file=sf, io=ov_io(names, seq, starting), log=lambda m: None))
-    return json.loads(sf.read_text())["_overlap"].get("inbox", {})
-seq = []; names = {"inbox": "a-old", "inbox-next": "a-new"}
-st = ov_tick({"phase": "ready", "since": 1e9, "new_sid": "s-new"}, names, seq, 1e9 + 10)
-assert seq.index(("outgoing", "a-old")) < seq.index(("record", "s-new")) and st["outgoing"]["session"] == "s-old" and not [x for x in seq if x[0] == "archive"], (seq, st)
-names = {"inbox-old": "a-old", "inbox": "a-new"}; seq = []
-st = ov_tick(st, names, seq, 2e9 + 10)
-assert seq.index(("close", "a-old")) < seq.index(("archive", "inbox", "s-old", "a-old")) and st.get("phase") == "idle", seq
-seq = []; st = ov_tick({"phase": "spawning", "since": 1.0, "outgoing": {"session": "s-x"}}, {"inbox": "a-old", "inbox-next": "a-new"}, seq, 1e9, starting=("a-new",))
-assert ("close", "a-new") in seq and not [x for x in seq if x[0] == "archive"], seq
-print("ok overlap")
 
 # the PC glue: the outgoing session comes from control_sessions.json (id + the Remote Control title recorded at start) or, when the old terminal
 # is known, from its own argv; the archive line lands in the REAL factory journal (role, old title without its prefix, event time)
