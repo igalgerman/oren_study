@@ -2189,17 +2189,40 @@ def pass_lock_tick(now=None, kill=None, say=None):
 
 _GH_BUSY = threading.Event()
 GH_RETRY_MAX_S = 300     # #3546
+GH_SLOW_S = 300          # #3459: a refresh that has run this long (no error, just slow) is cut: a second read starts, so the cache never ages while GitHub answers
 _GH_TRY = {"at": 0.0}
-def ghcache_tick(start=None):
-    """#329: refresh .runs/gh_cache.json (one batched GraphQL query) in a thread: a slow or rate-limited GitHub never holds the tick.
-    Never two at once; skipped when the cache is younger than 50 s."""
+_GH_RUN = {"at": 0.0, "gen": 0}      # #3459: when the running refresh started; its generation (a cut thread must not free the newer read's lock)
+
+def _GH_END(gen):
+    """#3459: a refresh thread ends: frees the lock only when it is still the current read."""
+    if gen == _GH_RUN["gen"]: _GH_BUSY.clear()
+
+def gh_refresh_failed(err, now=None):
+    """#3459: a refresh failed. A rate-limit answer backs off as before (2, 4 ... 60 min); anything else (an HTML answer, cut-off JSON, a connection error, a
+    locked cache file) is transient: the next try in 30 s, 60 s, then at most every 2 min. ONE failing alert, one recovered (quiet_min), not per try."""
     import ghcache
+    text = str(err)
+    log(f"gh cache refresh failed: {text}"[:300]); ghcache.note_error(text)
+    BO.failed("gh-cache", now, alert=gh_alert, quiet_min=_gh_quiet(), transient=not ghcache.rate_limited(text))      # old cache stays; readers fall back to gh when it is stale
+
+def ghcache_tick(start=None, now=None):
+    """#329: refresh .runs/gh_cache.json (one batched GraphQL query) in a thread: a slow or rate-limited GitHub never holds the tick.
+    Never two at once (#3459: unless the running one has been silent for GH_SLOW_S: it is cut and its cause logged); skipped when the cache is younger than 50 s."""
+    import ghcache
+    now = time.time() if now is None else now
     try: ghcache.purge_rate_limited()                                   # #1240: heals sessions that call gh directly
     except Exception as e: log(f"gh cache purge: {e!r}"[:200])
     c = ghcache.load()
+    if _GH_BUSY.is_set():
+        busy = now - _GH_RUN["at"]
+        if busy < GH_SLOW_S: return False
+        live = dict(ghcache.LIVE); call = live.get("call") or "no call running"
+        cause = f"SLOW cut: refresh busy {busy:.0f}s, in `{call}`" + (f" for {now - live['at']:.0f}s" if live.get("at") else "")
+        log(f"gh cache refresh slow, no error: {cause}"[:300]); ghcache.note_refresh(now, "-", int(now - (c or {}).get("ts", now)), cause)
+        _GH_RUN["gen"] += 1; _GH_BUSY.clear()
     # #842 backoff; #3546: but never longer than GH_RETRY_MAX_S between tries (the 60 min backoff left the console's data 90 min old)
-    if _GH_BUSY.is_set() or (c and time.time() - c.get("ts", 0) < 50) or not (BO.due("gh-cache") or time.time() - _GH_TRY["at"] >= GH_RETRY_MAX_S): return False
-    _GH_TRY["at"] = time.time()
+    if (c and now - c.get("ts", 0) < 50) or not (BO.due("gh-cache", now) or now - _GH_TRY["at"] >= GH_RETRY_MAX_S): return False
+    _GH_TRY["at"] = now; _GH_RUN["at"] = now; gen = _GH_RUN["gen"]
     _GH_BUSY.set()
     def work():
         owner = (lambda cmd: R.run(cmd, env={ghauth.OWNER: "1"}, timeout=120)) if ghauth.app_cfg(R.CFG) else None   # #363: owner budget too
@@ -2210,8 +2233,8 @@ def ghcache_tick(start=None):
             cc = ghcache.load()
             if not ghwebhook.should_refresh(time.time() - (cc or {}).get("ts", 0)): BO.ok("gh-cache", alert=gh_alert, quiet_min=_gh_quiet()); return   # live feed, nothing new
             ghcache.refresh(lambda cmd: R.run(cmd, timeout=120), run_owner=owner); ghwebhook.refreshed(); BO.ok("gh-cache", alert=gh_alert, quiet_min=_gh_quiet())
-        except Exception as e: log(f"gh cache refresh failed: {e}"[:300]); __import__("ghcache").note_error(str(e)); BO.failed("gh-cache", alert=gh_alert, quiet_min=_gh_quiet())      # old cache stays; readers fall back to gh when it is stale
-        finally: _GH_BUSY.clear()
+        except Exception as e: gh_refresh_failed(e)
+        finally: _GH_END(gen)
     (start or (lambda f: threading.Thread(target=f, daemon=True).start()))(work)
     return True
 

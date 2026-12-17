@@ -20,6 +20,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 CACHE, DIRTY, CALLS = RUNS / "gh_cache.json", RUNS / "gh_dirty.log", RUNS / "gh_calls.log"
+REFRESH_LOG = RUNS / "gh_refresh.log"   # #3459: one line per successful cache refresh (time, duration, cache age before), kept KEEP_REFRESH s; also the SLOW / CUT causes
+KEEP_REFRESH = 3 * 86400
+SLOW_S = 120                            # #3459: a refresh that takes longer than this is logged with its cause
+LIVE = {}                               # #3459: the call a running refresh is in right now ({"call": "api graphql", "at": time}); the watchdog names it when it cuts a stuck refresh
 STALE_LOG = RUNS / "gh_stale.log"   # #1106: one line per read that fell back to plain gh because the status file was stale or missing
 MISS_LOG = RUNS / "gh_miss.log"   # #1248: one line per PR read that went to GitHub: "<ts> <reason> <caller>"
 ETAGS = RUNS / "gh_etag"   # #1102: one small file per (identity, command line, page): {etag, out, ts}
@@ -513,6 +517,41 @@ def note_stale(state, age, now=None):
     """#1106: a reader could not use the file (stale or missing): say so, with the caller; it then reads GitHub itself."""
     _append(STALE_LOG, f"{now if now is not None else time.time():.0f} {state} {age if age is not None else '-'} {caller_of(['gh'])}")
 
+def note_refresh(now, dur, age_before, cause=""):
+    """#3459: one line `ts dur age_before [cause]` in gh_refresh.log; lines older than KEEP_REFRESH are dropped. dur '-' = an event line (a cut refresh), not a refresh."""
+    _append(REFRESH_LOG, f"{now:.0f} {dur if isinstance(dur, str) else f'{dur:.0f}'} {age_before} {cause}".rstrip())
+    try:
+        keep = [l for l in _lines(REFRESH_LOG) if _ts_ok(l, now - KEEP_REFRESH)]
+        REFRESH_LOG.write_text("".join(x + "\n" for x in keep), encoding="utf-8")
+    except OSError: pass
+
+def age_percentiles(t0, t1, qs=(0.5, 0.9)):
+    """#3459, pure on the log: the cache age over TIME in [t0, t1] (it grows from 0 at each refresh until the next one, and until t1 after the last): the ages that
+    the cache was younger than for q of the time. -> tuple of seconds per q; () when fewer than 2 refreshes lie in the window."""
+    ts = sorted(float(l.split()[0]) for l in _lines(REFRESH_LOG) if len(l.split()) > 2 and l.split()[1] != "-" and _ts_ok(l, t0) and float(l.split()[0]) <= t1)
+    if len(ts) < 2: return ()
+    gaps = [b - a for a, b in zip(ts, ts[1:])] + ([t1 - ts[-1]] if t1 > ts[-1] else [])
+    total = sum(gaps)
+    def over(x): return sum(max(0.0, g - x) for g in gaps) / total      # share of the time the age was above x
+    out = []
+    for q in qs:
+        lo, hi = 0.0, max(gaps)
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            if over(mid) > 1 - q: lo = mid
+            else: hi = mid
+        out.append(hi)
+    return tuple(out)
+
+def age_report(t0, t1):
+    """#3459: `python3 tools/runner/ghcache.py age [hours]`: the median and 90th percentile cache age of the window, and the share of time over the 3 min target."""
+    p = age_percentiles(t0, t1)
+    if not p: return "no refreshes logged in this window"
+    ts = sorted(float(l.split()[0]) for l in _lines(REFRESH_LOG) if len(l.split()) > 2 and l.split()[1] != "-" and _ts_ok(l, t0) and float(l.split()[0]) <= t1)
+    gaps = [b - a for a, b in zip(ts, ts[1:])] + ([t1 - ts[-1]] if t1 > ts[-1] else [])
+    over = sum(max(0.0, g - 180) for g in gaps) / sum(gaps)
+    return f"cache age over {len(ts)} refreshes: median {p[0] / 60:.1f} min, p90 {p[1] / 60:.1f} min, over 3 min {over * 100:.0f}% of the time"
+
 def stale_report(t0, t1):
     """#1106: the fallbacks of the window, per state and caller ('' when none)."""
     n, who = {}, {}
@@ -768,11 +807,29 @@ def read_allowed(cmd, who="app", now=None):
     return budget.allow(caller_of(cmd).split(":")[0], who, now, merge_path=in_merge_reads())
 _refreshing = False     # #1104: refresh() is the only source of a fresh budget reading: the guard never refuses it
 
-def refresh(run, now=None, run_owner=None):
+def refresh(run, now=None, run_owner=None, clock=None):
+    """#3459: also times every call (LIVE names the call in progress; the slowest one is the cause when the refresh was slow) and logs the refresh in gh_refresh.log."""
     global _refreshing
+    clock = clock or time.monotonic
+    box = {"n": 0, "s": 0.0, "call": ""}
+    def timed(f):
+        if f is None: return None
+        def g(cmd):
+            LIVE.update(call=" ".join(str(x) for x in cmd[1:4]), at=time.time()); t = clock()
+            try: return f(cmd)
+            finally:
+                d = clock() - t; box["n"] += 1
+                if d > box["s"]: box["s"], box["call"] = d, LIVE.get("call", "")
+        return g
     _refreshing = True
-    try: return _refresh(run, now, run_owner)
-    finally: _refreshing = False
+    t0 = clock(); prev_ts = (load() or {}).get("ts", 0)
+    try:
+        c = _refresh(timed(run), now, timed(run_owner))
+        dur = clock() - t0
+        n = time.time() if now is None else now
+        note_refresh(n, dur, int(n - prev_ts) if prev_ts else "-", f"SLOW {box['call']} {box['s']:.0f}s ({box['n']} calls)" if dur > SLOW_S else "")
+        return c
+    finally: _refreshing = False; LIVE.clear()
 
 def _refresh(run, now=None, run_owner=None):
     """The ONE reader (watchdog, once a minute). run(cmd) -> (rc, out). Writes and returns the cache; raises on a gh error (old cache stays).
@@ -1358,4 +1415,6 @@ if __name__ == "__main__":     # python tools/runner/ghcache.py top [minutes]: g
         t = time.time(); print(graphql_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t))
     elif sys.argv[1:2] == ["prlist"]:       # #2289: real `gh pr list` calls per hour of the last N minutes
         t = time.time(); print(pr_list_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t))
+    elif sys.argv[1:2] == ["age"]:          # #3459: the cache age (median, 90th percentile) over the last N hours (default 24), from gh_refresh.log
+        t = time.time(); print(age_report(t - 3600 * float((sys.argv[2:3] or ["24"])[0]), t))
     else: print(__doc__)

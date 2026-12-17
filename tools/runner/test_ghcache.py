@@ -332,6 +332,63 @@ assert W.ghcache_tick(start=started.append) is True and len(started) == 1, "back
 W._GH_BUSY.clear(); _BO._save({})
 print("ok #3546 gh cache retry cap")
 
+# ---------- #3459: transient refresh errors retry fast; every refresh is logged; a slow refresh is cut and logged with its cause ----------
+alerts3459 = []
+real_alarm = W.alarm; W.alarm = lambda *a, **k: alerts3459.append(a)
+try:
+    _BO._save({}); W._GH_BUSY.clear(); t = 7_000_000.0; W._GH_RUN["at"] = 0.0
+    waits = []
+    for err in ("gh graphql rc 1: <html><title>502 Bad Gateway</title>", "gh graphql: unexpected answer {\"data\": {\"rep", "[Errno 110] connection timed out", "locked: gh_cache.json", "gh graphql rc 1: <html>"):
+        W.gh_refresh_failed(RuntimeError(err), now=t)
+        waits.append(_BO.load()["gh-cache"]["next"] - t); t = _BO.load()["gh-cache"]["next"]
+    assert waits[0] <= 60 and max(waits) <= 120, waits                    # transient: next try within 60 s, never over 2 min
+    for _ in range(12): W.gh_refresh_failed(RuntimeError("<html>"), now=t); t = _BO.load()["gh-cache"]["next"]
+    assert len([a for a in alerts3459 if "FAILING" in a[0] or "failing" in str(a)]) <= 1, alerts3459   # the failing alert: once, not per try
+    n_alerts = len(alerts3459)
+    for _ in range(3): W.gh_refresh_failed(RuntimeError("<html>"), now=t); t = _BO.load()["gh-cache"]["next"]
+    assert len(alerts3459) == n_alerts, "no new alert per try"
+    _BO._save({}); W.gh_refresh_failed(RuntimeError("GraphQL: API rate limit already exceeded"), now=t)
+    assert _BO.load()["gh-cache"]["next"] - t == 120, "a rate-limit answer backs off as before (2 min, then 4, 8 ...)"
+    W.gh_refresh_failed(RuntimeError("API rate limit"), now=t + 120); assert _BO.load()["gh-cache"]["next"] - (t + 120) == 240
+    _BO._save({})
+    # every successful refresh leaves a line (time, duration, age before); the report prints median and 90th percentile age
+    G.REFRESH_LOG.write_text("", encoding="utf-8")
+    for ts in (1000, 1060, 1120, 1180, 1240, 1300, 1360, 1420, 1480, 1540, 1600, 2200):     # a 10 min gap in the middle
+        G.note_refresh(ts, 3, 60, "")
+    r = G.age_report(1000, 2200)
+    assert "median" in r and "p90" in r, r
+    med, p90 = G.age_percentiles(1000, 2200)
+    assert 25 <= med <= 65 and 400 <= p90 <= 600, (med, p90)
+    old = time.time() - 4 * 86400; G.note_refresh(old, 3, 60, ""); G.note_refresh(time.time(), 3, 60, "")
+    assert not any(l.startswith(f"{old:.0f}") for l in G.REFRESH_LOG.read_text().splitlines()), "older than the kept time: dropped"
+    kept = time.time() - 30 * 3600; G.note_refresh(kept, 3, 60, "")
+    assert any(l.startswith(f"{kept:.0f} ") for l in G.REFRESH_LOG.read_text().splitlines()), "30 h old: still kept (at least 24 h)"
+    # a refresh that is only SLOW (no error) is cut after GH_SLOW_S: a second read starts, the cause is logged
+    started.clear(); W._GH_BUSY.set(); t = time.time()
+    W._GH_RUN.update(at=t - 100, gen=0)
+    assert W.ghcache_tick(start=started.append, now=t) is False and not started, "busy 100 s: still waiting"
+    W._GH_RUN.update(at=t - W.GH_SLOW_S - 10, gen=0); G.LIVE.update(call="api graphql", at=t - 290)
+    G._save({**G.load(), "ts": t - 700})
+    assert W.ghcache_tick(start=started.append, now=t) is True and len(started) == 1, "busy for over GH_SLOW_S: read again, the cache must not stay over 10 min old"
+    wl = W.LOG.read_text(encoding="utf-8").splitlines()[-1]
+    assert "slow" in wl and "api graphql" in wl, wl
+    assert any("SLOW" in l and "api graphql" in l for l in G.REFRESH_LOG.read_text().splitlines()), "the cause is in the refresh log"
+    gen_now = W._GH_RUN["gen"]; W._GH_BUSY.clear(); W._GH_RUN["gen"] = gen_now + 1   # the cut thread ends later: it must not free the new read's lock
+    W._GH_BUSY.set(); W._GH_END(gen_now); assert W._GH_BUSY.is_set(), "an old thread never clears a newer read"
+    W._GH_END(gen_now + 1); assert not W._GH_BUSY.is_set()
+    # a refresh with a slow call but no error: log line with the cause
+    slow_clock = [100.0]
+    def slow_gh(cmd, _c=slow_clock):
+        _c[0] += 400 if cmd[2] == "graphql" else 0
+        return fake_gh(cmd)
+    G.REFRESH_LOG.write_text("", encoding="utf-8")
+    G.refresh(slow_gh, now=NOW + 5, clock=lambda: slow_clock[0])
+    line = G.REFRESH_LOG.read_text().splitlines()[-1]
+    assert " SLOW " in line and "graphql" in line, line
+finally:
+    W.alarm = real_alarm; _BO._save({}); W._GH_BUSY.clear()
+print("ok #3459 gh cache fast retry, refresh log, slow refresh")
+
 # ---------- review fix: CI from the cache counts as green for the watchdog (#225 nudge, merge-lock alarm) ----------
 def pr_node(n, st):
     return {"number": n, "isDraft": False, "autoMergeRequest": None, "createdAt": "2026-11-26T10:00:00Z", "updatedAt": "2026-11-26T10:00:00Z",
