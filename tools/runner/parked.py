@@ -336,7 +336,9 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
             if any(polish_due(x, list_comments(x["number"], api) or [], now, pat.get(_lane(x))) for x in (keep, drop)): continue   # a due list is promoted first and carries its rest into the other (#978)
             if _merge_twin(gh, keep, drop, api): gone.add(drop["number"]); notes.append(f"polish #{drop['number']} merged into #{keep['number']} (twin list)")
         polish = [i for i in polish if i["number"] not in gone]
-    busy = {_lane(i) for i in polish if _BUSY & set(i["labels"])}          # #978: one promoted batch per lane at a time
+    open_nums = R.pending_nums(_open(issues))             # #3649: same rule as issue selection
+    stuck = lambda i: "in-progress" not in i["labels"] and any(b in open_nums and b != i["number"] for b in R.blockers(i.get("body")))   # a released list that cannot start holds no slot
+    busy = {_lane(i) for i in polish if _BUSY & set(i["labels"]) and not stuck(i)}          # #978: one promoted batch per lane at a time
     for i in polish:
         lane = _lane(i)
         if _BUSY & set(i["labels"]) or lane in busy: continue
