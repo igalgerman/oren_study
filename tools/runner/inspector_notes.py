@@ -66,6 +66,8 @@ def night_now(now=None):
     now = time.time() if now is None else now
     mc = Path(R.CFG.get("main_checkout", str(R.ROOT)))
     d = Path.home() / ".claude" / "projects" / nightly.project_dir(mc.parent)
+    # This folder may also hold other sessions' transcripts (any session started in that folder). The count stays right: only
+    # messages whose head is `[from>inspector ...]` (HEAD above) are counted, and those reach only the inspector.
     texts = []
     try: texts = [p.read_text(encoding="utf-8", errors="replace") for p in d.glob("*.jsonl") if now - p.stat().st_mtime < 86400]
     except OSError: pass
