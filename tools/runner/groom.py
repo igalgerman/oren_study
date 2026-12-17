@@ -672,7 +672,7 @@ def run(stage, now=None, runs=None, cache=None, check=False):
             pk = packet(ctx, rest, stage, st)
             try:
                 import loops as LP
-                pk += LP.repair_packet(rest, runs, now)
+                pk += LP.repair_packet(rest, runs, now) + LP.stopped_packet(rest, runs)
                 if stage == "nightly": pk += LP.cause_request(runs, now)
             except Exception: pass
             if stage == "nightly" and lad.get("cause_lines"):

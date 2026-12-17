@@ -381,6 +381,8 @@ def tick(now, runs=None, alarm=None):
                 (alarm or IO.get("alarm") or (lambda s, t: None))("loops-no-cause", f"HYGIENE: {len(old)} loop case(s) have waited over 3 days with no cause line (e.g. #{old[0]['issue']}). Owner: orchestrator. Action: is the groomer's daily read running (.runs/groom_runs.jsonl)?")
                 out["alarm"] = True
         if repair_mode() != "off": out["gate"] = gate_tick(now, runs)
+        q = queue_stopped(runs, None, now)
+        if q: out["stopped"] = q
         return out
     except Exception: return {}
 
@@ -403,4 +405,60 @@ def repair_packet(scope, runs=None, now=None):
         if not rows: return ""
         return "\n\nREPAIR REQUESTS (a review blocker is still open; make the text checkable, keep every point):\n" + "\n".join(
             f"#{r['issue']} ({r.get('kind')}{', spec missed' if 'spec_miss' in (r.get('tags') or []) else ''}): " + " | ".join(r["points"][:4]) for r in rows)
+    except Exception: return ""
+
+# ---------- owner decisions of 16 Dec (switch `owner-rules`, default on) ----------
+_EV = {"sig": None, "ev": []}
+def _events_cached():
+    """The factory log, re-read only when the file changed (the start pass asks for every candidate)."""
+    try:
+        import stats; p = Path(stats.LOG); sg = (p.stat().st_mtime_ns, p.stat().st_size)
+        if _EV["sig"] != sg: _EV["ev"] = stats.read_events(); _EV["sig"] = sg
+        return _EV["ev"]
+    except Exception: return []
+
+def owner_rules_on(): return HF.state("owner-rules") != "off"
+
+def failed_attempts(events, n):
+    """Worker attempts of task n that ended blocked (each `blocked` event of the factory log)."""
+    return sum(1 for e in (events if events is not None else _events_cached()) if isinstance(e, dict) and e.get("issue") == n and e.get("event") == "blocked")
+
+def rung_after_failures(n, rung, events=None):
+    """Rule 31: Opus does the work only if the owner named it or the risk needs it; after 2 Sonnet failures the task moves up to Opus. -> (model, effort). Never lowers."""
+    try:
+        m, e = rung
+        if owner_rules_on() and m == "sonnet" and failed_attempts(events, n) >= 2: return ("opus", "medium")
+    except Exception: pass
+    return rung
+
+def retry_stopped(n, events=None):
+    """Rule 11: after 3 failed worker attempts stop retrying (the task is handed to a decision)."""
+    try: return owner_rules_on() and failed_attempts(events, n) >= 3
+    except Exception: return False
+
+def decide_line(n, events=None):
+    return f"#{n}: {failed_attempts(events, n)} failed worker attempts: stop retrying and decide: drop (close it), simplify (rewrite it smaller) or split it (rule 11)."
+
+def queue_stopped(runs=None, events=None, now=None):
+    """The tasks past 3 failed attempts go to the groomer's queue once each. -> the newly queued numbers."""
+    try:
+        if not owner_rules_on(): return []
+        runs = _runs(runs); now = time.time() if now is None else now
+        ev = events if events is not None else _events_cached(); counts = {}
+        for e in ev:
+            if isinstance(e, dict) and e.get("event") == "blocked" and e.get("issue") is not None: counts[e["issue"]] = counts.get(e["issue"], 0) + 1
+        st = _read(runs / STATE, {}); done = set(st.get("stopped_queued") or []); new = sorted(n for n, c in counts.items() if c >= 3 and n not in done)
+        if not new: return []
+        import groom as G
+        gst = G._read(runs / G.STATE, {}); q = gst.setdefault("queue", {})
+        for n in new: q.setdefault(str(n), {"ts": now, "why": "retry-stopped"})
+        G._write(runs / G.STATE, gst); st["stopped_queued"] = sorted(done | set(new))[-500:]; _write(runs / STATE, st)
+        return new
+    except Exception: return []
+
+def stopped_packet(scope, runs=None, events=None):
+    try:
+        if not owner_rules_on(): return ""
+        ev = events if events is not None else _events_cached(); rows = [decide_line(n, ev) for n in sorted(set(scope)) if retry_stopped(n, ev)]
+        return ("\n\nSTOPPED AFTER 3 FAILED ATTEMPTS (decide each: CLOSE = drop, REWRITE = simplify, SPLIT):\n" + "\n".join(rows)) if rows else ""
     except Exception: return ""

@@ -9,7 +9,7 @@ The rounds (kept: two fix rounds, the frozen scope, the tie-breaker, PASS-NOTES,
   no round 3  an S1 or S2 point still open after fix round 2 sends the task to REPAIR (loops.py), once, on the same PR; a second failure parks it;
   batch    S3 and S4 not fixed go out as ONE block of lines in the rolling follow-up list of the PR's area (deduped on `fp:` across every list and the Polish backlog);
   S5       written to the PR log only; never filed, never a reason for a round."""
-import json, sys, time
+import json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -23,6 +23,12 @@ FIX_ROUNDS = 2                       # the two fix rounds that exist (runner.FIX
 
 def mode(): return HF.state("severity-levels")
 
+WORDING = re.compile(r"\b(wording|typo|spelling|rephrase|rephrasing|phrasing|word choice|comment text|docstring|reword)\b", re.I)
+
+def is_wording(f):
+    """Owner decision of 16 Dec: a wording note from a review is fixed at once or dropped (never batched, never filed)."""
+    return f.get("level") in (3, 4) and bool(WORDING.search(f.get("text") or ""))
+
 def round_points(rnd, findings, disagreed=None):
     """-> {fix, batch, dropped} (lists of effective findings). rnd = the review round just done (1 = first review). Round 1: every S1-S4 point goes to the worker, except the ones it
     disagrees with (`disagreed` = {fp: reason}, they go to the batch). Round 2 and later: S1 and S2 only. S5 is always dropped. With no S1 or S2 point there is no fix round at all."""
@@ -30,11 +36,14 @@ def round_points(rnd, findings, disagreed=None):
     s12 = [f for f in eff if f["level"] in S.BLOCKING]
     s34 = [f for f in eff if f["level"] in (3, 4)]
     dropped = [f for f in eff if f["level"] == 5]
-    if not s12: return {"fix": [], "batch": s34, "dropped": dropped}
+    keep = lambda fs: ([f for f in fs if not is_wording(f)], [f for f in fs if is_wording(f)])      # a wording note left over is dropped, never batched
+    if not s12:
+        b, w = keep(s34); return {"fix": [], "batch": b, "dropped": dropped + w}
     if rnd <= 1:
-        no = set(disagreed or ())
-        return {"fix": s12 + [f for f in s34 if f["fp"] not in no], "batch": [f for f in s34 if f["fp"] in no], "dropped": dropped}
-    return {"fix": s12, "batch": s34, "dropped": dropped}
+        no = set(disagreed or ()); b, w = keep([f for f in s34 if f["fp"] in no])
+        return {"fix": s12 + [f for f in s34 if f["fp"] not in no], "batch": b, "dropped": dropped + w}
+    b, w = keep(s34)
+    return {"fix": s12, "batch": b, "dropped": dropped + w}
 
 def next_step(fix_rounds_done, blockers, repaired=False, tiebreak=""):
     """-> 'pass' | 'fix' | 'repair' | 'park'. There is no third fix round: with a blocker still open after FIX_ROUNDS rounds the task text is repaired (once);
@@ -51,8 +60,9 @@ def batch(pr, findings, open_count, lists=(), read=None, day="", existing_body=N
     eff = [S.effective(f) for f in findings or []]
     seen = set()
     for b in list(lists or ()) + ([existing_body] if existing_body else []): seen |= S.existing_fps(b)
-    todo = [f for f in eff if f["level"] in (3, 4) and f["fp"] not in seen]
+    todo = [f for f in eff if f["level"] in (3, 4) and f["fp"] not in seen and not is_wording(f)]
     plan = S.plan_followup(pr, todo, open_count, existing_body, False, limit, read=read, day=day)
+    plan["wording_log"] = [f"- [wording] {f['text']} (PR #{pr}) dropped: a wording note is fixed at once or dropped" for f in eff if is_wording(f)]
     plan["s5_log"] = [f"- [S5 nit] {('@' + f['where'] + ' ') if f['where'] else ''}{f['text']} (PR #{pr}) dropped: a nit is never filed" for f in eff if f["level"] == 5]
     return plan
 

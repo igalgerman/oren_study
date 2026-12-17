@@ -60,6 +60,19 @@ check(full["action"] == "none" and not full["issue_lines"] and len(full["pr_log"
 roll = SL.batch(77, fsb, 3, lists=[], read=lambda p: "x\n" * 50, day="d", existing_body="- some fp:11111111")
 check(roll["action"] == "append", "the batch is lines on the rolling list of the area that exists")
 
+
+# ---------- owner decision of 16 Dec: a wording note from a review is fixed at once or dropped (never batched, never filed)
+wf = [S.effective(f) for f in F("FINDING: 2 @a.py:1 wrong total\nFINDING: 4 @b.py:2 wording: rephrase the comment above the loop\nFINDING: 3 @b.py:3 typo in the docstring\nFINDING: 4 @c.py:4 minor B\n")]
+check(SL.is_wording(wf[1]) and SL.is_wording(wf[2]) and not SL.is_wording(wf[3]) and not SL.is_wording(wf[0]), "a wording note is told by its words")
+w1 = SL.round_points(1, wf)
+check([f["level"] for f in w1["fix"]] == [2, 4, 3, 4] and not w1["batch"], "round 1: a wording note is fixed at once, with the rest")
+w2 = SL.round_points(2, wf)
+check([f["level"] for f in w2["fix"]] == [2] and [f["where"] for f in w2["batch"]] == ["c.py:4"] and sorted(f["where"] for f in w2["dropped"]) == ["b.py:2", "b.py:3"], "round 2 and later: a wording note left over is dropped, never batched")
+wb = SL.batch(9, wf, 3, lists=[], read=lambda p: "x\n" * 50, day="d")
+check(len(wb["issue_lines"]) == 1 and "minor B" in wb["issue_lines"][0] and len(wb["wording_log"]) == 2, "the batch never carries a wording note; it is written to the PR log only")
+nw = SL.round_points(1, [f for f in wf if f["level"] > 2])
+check(nw["fix"] == [] and not any(SL.is_wording(f) for f in nw["batch"]) and len(nw["dropped"]) == 2, "no round: a wording note is dropped, not filed")
+
 # ---------- the runner step with the switch: off = today, shadow = counts, on = S levels
 rv = "FINDING: 1 @a.py:1 crash on empty list\nFINDING: 3 @a.py:2 medium A\nFINDING: 4 @a.py:3 minor B\nFINDING: 5 @a.py:4 nit C\nVERDICT: FIX crash"
 posted = []

@@ -184,6 +184,22 @@ L.tick(NOW + 4 * D, r5, lambda s, t: alarms.append(s)); L.tick(NOW + 4 * D + 60,
 check("one alarm when loop cases wait over 3 days with no cause line", alarms == ["loops-no-cause"], alarms)
 check("the nightly line shows the causes", "loop causes" in L.note(NOW + 100, r))
 
+
+# ---------- owner decisions of 16 Dec: rule 31 (Sonnet fails twice -> Opus) and rule 11 (3 failed attempts -> stop and decide)
+flags(owner_rules="on")
+def fails_ev(n, k, model="sonnet"): return [{"issue": n, "event": "start", "ts": NOW + 10 * i, "model": model} for i in range(k + 1)] + [{"issue": n, "event": "blocked", "ts": NOW + 10 * i + 5} for i in range(k)]
+check("failed worker attempts are counted from the factory log", L.failed_attempts(fails_ev(40, 2), 40) == 2 and L.failed_attempts(fails_ev(40, 2), 41) == 0)
+check("rule 31: after 2 Sonnet failures the task moves up to Opus", L.rung_after_failures(40, ("sonnet", "medium"), fails_ev(40, 2)) == ("opus", "medium"))
+check("rule 31: one Sonnet failure keeps Sonnet", L.rung_after_failures(40, ("sonnet", "high"), fails_ev(40, 1)) == ("sonnet", "high"))
+check("rule 31: an Opus or Fable worker is never lowered or changed", L.rung_after_failures(40, ("opus", "high"), fails_ev(40, 4)) == ("opus", "high") and L.rung_after_failures(40, ("claude-fable-5-2", "high"), fails_ev(40, 4))[0] == "claude-fable-5-2")
+check("rule 11: a third failed attempt stops the retries; the task is handed to a decision", not L.retry_stopped(40, fails_ev(40, 2)) and L.retry_stopped(40, fails_ev(40, 3)))
+check("rule 11: the decision line names drop, simplify or split", all(w in L.decide_line(40, fails_ev(40, 3)) for w in ("drop", "simplify", "split")))
+flags(owner_rules="off")
+check("owner-rules off: nothing changes", L.rung_after_failures(40, ("sonnet", "medium"), fails_ev(40, 5)) == ("sonnet", "medium") and not L.retry_stopped(40, fails_ev(40, 5)))
+flags(owner_rules="on")
+r6 = fresh(); L.queue_stopped(r6, fails_ev(41, 3) + fails_ev(42, 1), NOW)
+check("rule 11: the stopped task is queued for the groomer once; it sees the decision line", list(G._read(r6 / G.STATE, {}).get("queue", {})) == ["41"] and all(w in L.stopped_packet([41], r6, fails_ev(41, 3)) for w in ("drop", "simplify", "split")))
+
 # ---------- the cause lines come out of the groom run's own output (no extra run)
 gh = FakeGH([issue(1)]); flags(groom="on", learning="on", repair="on")
 seen = []
