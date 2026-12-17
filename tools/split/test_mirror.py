@@ -107,10 +107,17 @@ print("ok re-arm + stuck PR alert (#2273)")
 sh(gw, "checkout", "-q", "-B", "w", "origin/main"); put(gw, {"oren2/talents.js": "// GAME wins\n"}); C.git(gw, "add", "-A"); C.commit(gw, "game edits same line"); C.git(gw, "push", "-q", "origin", "w:main"); reset_gw()
 commit_infra({"oren2/talents.js": "// infra other\n"}); prs.clear(); alarms.clear()
 r = tick(); assert r == "paused: conflict" and len(alarms) == 1 and sh(infra, "rev-parse", "HEAD")[:12] in alarms[0] and not prs, (r, alarms)
+# #3780: a pause is ONE action line: the commit, the reason, the first git error line (path and reason, never text) and what to do
+a0 = alarms[0]; assert a0.startswith(M.ACTION) and "Do:" in a0 and "mirror.py --resume" in a0 and "oren2/talents.js" in a0 and "patch failed" in a0, a0
+assert "GAME wins" not in a0 and "infra other" not in a0, a0
+assert M.rule_of(a0) == "MIRROR-PAUSED" and M.rule_of("MIRROR PR #1: rerun failed for run 5; will retry") == "MIRROR"
+pause1 = M.load()["pauses"]; assert f"pause #{pause1}" in a0
 assert sh(gw, "status", "--porcelain") == "" and not [x for x in sh(gbare, "for-each-ref", "--format=%(refname:short)").split() if x.startswith("mirror/")]
 assert tick(2000.0) == "paused" and len(alarms) == 1 and len(prs) == 0
 # lag alarm: paused for over 30 minutes = ONE alarm, once
 tick(1000.0 + 31 * 60); tick(1000.0 + 40 * 60); assert len(alarms) == 2 and "lag" in alarms[1]
+assert alarms[1].startswith(M.ACTION) and "Do:" in alarms[1] and "mirror.py --resume" in alarms[1] and M.rule_of(alarms[1]) == "MIRROR-PAUSED", alarms[1]   # #3780: the lag alarm of a paused mirror is an action line too
+assert M.load()["pauses"] == pause1                      # the lag alarm is not a new pause
 print("ok conflict pause + lag alarm")
 
 # ---- --resume after the conflict is solved in GAME (the clashing edit is undone there): the mirror goes on
@@ -124,6 +131,7 @@ print("ok resume")
 commit_infra({"oren2/leak.js": "hi Zorro\n"}); prs.clear(); alarms.clear()
 r = tick(6000.0); assert r == "paused: verify" and len(alarms) == 1 and "oren2/leak.js" in alarms[0] and "Zorro" not in alarms[0] and not prs, (r, alarms)
 assert sh(gw, "status", "--porcelain") == ""
+assert M.load()["pauses"] == pause1 + 1 and f"pause #{pause1 + 1}" in alarms[0] and alarms[0].startswith(M.ACTION) and "Do:" in alarms[0], alarms   # #3780: a new pause after a resume is a new line
 print("ok verify hit")
 
 # ---- restart: state in GAME + runs file; a PR closed without merge pauses; --stop
