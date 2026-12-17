@@ -419,6 +419,10 @@ def open_retro_issue(props, date, log):
 def write_inspector_handoff(text, log):
     p = Path(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"))
     try:
+        import recover; tpl = Path(R.CFG.get("main_checkout", str(R.ROOT))) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md"
+        try:
+            if tpl.exists() and recover.sync_handoff(p, tpl): log(f"handoff: {p} stable parts rewritten from the template (#3360)")
+        except (OSError, ValueError) as e: log(f"handoff: template sync failed: {e!r}")
         p.write_text(replace_section(_read(p), INSPECTOR_HEADING, text), encoding="utf-8", newline="\n"); log(f"handoff: {p} UPDATE refreshed")
     except OSError as e: log(f"handoff: could not write {p}: {e!r}")
 
@@ -725,6 +729,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     try:
         import scoreboard; text += "\n" + scoreboard.line_now(now)      # #3334: the one SCOREBOARD line
     except Exception as e: text += "\nSCOREBOARD: unknown"
+    try:
+        import inspector_notes; text += "\n" + inspector_notes.night_now(now)      # #3357: tagged / untagged notes to the inspector (counts only); more than 5 untagged = ONE alarm
+    except Exception as e: text += f"\ninspector notes: unavailable ({e!r})"
     ml = merged_list_now(now) if prs is None else merged_list_now(now, prs)      # #1910
     if ml: text += "\n" + ml
     try:

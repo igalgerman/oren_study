@@ -19,23 +19,29 @@ for u in ("OWNER ANSWERED in 'Questions for the owner' (#5): yes", "STUCK #7: no
 for n in ("NIGHTLY RETRO 2026-11-29: 3 proposal(s)", "TREND: new issue 'x'", "PARKED (watchdog, #282): a", "#4 unparked"):
     assert not N.urgent(n), n
 
-# non-urgent notes wait; urgent goes at once; the interval flush sends ONE message with all of them
-P = fresh(); sent, send = mk()
+# non-urgent notes wait; urgent goes at once; the interval flush (#3346) moves the non-urgent ones to the board file: NO send, no wake
+P = fresh(); sent, send = mk(); B = fresh().with_name("board.txt")
 N.note("TREND: a", send, now=T0, path=P, every_min=30, on=True)
 N.note("PARKED (watchdog, #282): b", send, now=T0 + 5 * M, path=P, every_min=30, on=True)
 assert sent == [], sent
 N.note("STUCK #1: bad", send, now=T0 + 6 * M, path=P, every_min=30, on=True)
 assert sent == ["STUCK #1: bad"], sent
-assert N.flush(send, now=T0 + 20 * M, path=P, every_min=30, on=True) == 0 and len(sent) == 1       # too early
-assert N.flush(send, now=T0 + 31 * M, path=P, every_min=30, on=True) == 2
-assert len(sent) == 2 and "TREND: a" in sent[1] and "PARKED (watchdog, #282): b" in sent[1], sent[1]
-assert N.flush(send, now=T0 + 99 * M, path=P, every_min=30, on=True) == 0 and len(sent) == 2      # empty: nothing sent
-
-# a failed send keeps the notes for the next flush
-P = fresh()
-N.note("TREND: z", lambda t: 0, now=T0, path=P, every_min=30, on=True)
-assert N.flush(lambda t: 1, now=T0 + 31 * M, path=P, every_min=30, on=True) == 0
-sent, send = mk(); assert N.flush(send, now=T0 + 32 * M, path=P, every_min=30, on=True) == 1 and "TREND: z" in sent[0]
+assert N.flush(send, now=T0 + 20 * M, path=P, every_min=30, on=True, board_file=B) == 0 and len(sent) == 1       # too early
+assert N.flush(send, now=T0 + 31 * M, path=P, every_min=30, on=True, board_file=B) == 2
+assert len(sent) == 1, sent                                   # #3346: a non-urgent note causes no send
+bl = B.read_text(encoding="utf-8"); assert "TREND: a" in bl and "#282 PARKED" in bl, bl
+assert N.flush(send, now=T0 + 99 * M, path=P, every_min=30, on=True, board_file=B) == 0 and len(sent) == 1      # empty
+# an urgent line that got into the queue anyway is still sent, the rest goes to the board
+P = fresh(); sent, send = mk(); B = fresh().with_name("board.txt")
+N._save(P, {"first": T0, "items": ["TREND: q", "ALARM: x"]})
+assert N.flush(send, now=T0 + 31 * M, path=P, every_min=30, on=True, board_file=B) == 2
+assert len(sent) == 1 and "ALARM: x" in sent[0] and "TREND: q" not in sent[0], sent
+assert "TREND: q" in B.read_text(encoding="utf-8")
+# a failed send of an urgent line keeps it queued; the non-urgent one is on the board already
+P = fresh(); B = fresh().with_name("board.txt")
+N._save(P, {"first": T0, "items": ["TREND: q", "ALARM: x"]})
+assert N.flush(lambda t: 1, now=T0 + 31 * M, path=P, every_min=30, on=True, board_file=B) == 0
+assert N._load(P).get("items") == ["ALARM: x"], N._load(P)
 
 # switch off: every note goes at once
 P = fresh(); sent, send = mk()
