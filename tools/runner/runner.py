@@ -3095,6 +3095,13 @@ def parse_verdict(line):
         return ("purple", text, flag)
     return ({"PASS-NOTES": "notes", "PASS": "pass", "FIX": "fix"}[kind], text, "")
 
+def review_ask_again(once):
+    """#3848: run a review (once() -> (body, verdict line)); a VERDICT line with an unknown word (GREEN text, BLUE, RED, OK) is asked again ONCE.
+    The second answer is returned as it is: an unknown word is never a pass (parse_verdict says none), the caller blocks it."""
+    rv, verdict = once()
+    if (verdict or "").lstrip().startswith("VERDICT:") and parse_verdict(verdict)[0] == "none": rv, verdict = once()
+    return rv, verdict
+
 # #264: a blocked issue whose PR is open resumes by itself at the right step (max AUTO_RESUMES times), never parked on the owner.
 AUTO_RESUMES = 2
 
@@ -6284,14 +6291,17 @@ def process_locked(issue, where="local"):
             elif (api := api_review(n, pr, rred, plan["model"], plan["effort"], d, log, plan=plan)) is not None:   # #1460: the API credit lane (None = credit used up / off: the normal way below)
                 rv, verdict = api
             elif where == "remote":                  # #134: the reviewer is a cloud session too; its VERDICT is a PR comment
-                since = utc()
-                rv, verdict = remote_review(n, pr, rred, with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60, ended=over,
-                                            task=remote_review_prompt(n, pr, rred, plan), backoff=time.sleep)
-                if ran and parse_verdict(verdict)[0] == "none": hand_review_note(pr, reviewed["sha"], n, ran, "lane", since=since)      # #3647: the wait ended without a verdict: a late comment is still logged (watchdog review_gap_tick settles it)
+                sinces = []                      # #3848: a fresh since per attempt, else the retry re-reads the first unknown comment
+                def _remote_once():
+                    sinces.append(utc()); _s = sinces[-1]
+                    return remote_review(n, pr, rred, with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=_s), poll_sleep, time.time, 3600, 60, ended=over,
+                                         task=remote_review_prompt(n, pr, rred, plan), backoff=time.sleep)
+                rv, verdict = review_ask_again(_remote_once)      # #3848: an unknown verdict word: asked again once
+                if ran and parse_verdict(verdict)[0] == "none": hand_review_note(pr, reviewed["sha"], n, ran, "lane", since=sinces[-1])      # #3647: the wait ended without a verdict: a late comment is still logged (watchdog review_gap_tick settles it)
             else:
                 ran = {"model": rm, "effort": reff}
-                rv, verdict = agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, rred, plan), wt, READ_TOOLS,
-                                    d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
+                rv, verdict = review_ask_again(lambda: agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, rred, plan), wt, READ_TOOLS,
+                                                             d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff))      # #3848
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
             if ran and not (rnd == 1 and step == "fix"):          # #3675: the verdict follows the 1-5 findings; security second run, frozen scope, escalation, follow-up
                 def side_review(tag, prompt):
