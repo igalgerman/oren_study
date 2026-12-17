@@ -389,6 +389,14 @@ assert len(fk.rows) == total
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+# ---- #4544: the full read fails -> the seed pushes nothing (no empty 'have') and says failed ----
+_fe = T.fetch; _pushed = []; _pp = T.push
+T.fetch = lambda c, state="open": None; T.push = lambda c, it: _pushed.append(it) or True
+_nf = T.seed(C, x); assert _nf["failed"] == 1 and _nf["added"] == 0 and not _pushed, (_nf, _pushed)
+T.fetch = _fe; T.push = _pp
+assert T.by_key([{"key": "a"}, {"key": "b"}]) == {"a": {"key": "a"}, "b": {"key": "b"}} and T.by_key(None) == {}
+_js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")
+assert "ON questions(answered_at)" in _js and "ON todos(status,created_at)" in _js, "indexes missing"
 # ---- #3972: an OPEN card whose seed text changed gets the new text; a done one is left alone ----
 _open = next(r for r in fk.rows.values() if r["status"] == "open"); _done = next(r for r in fk.rows.values() if r["status"] == "done")
 _want = list(_open["steps_he"]); _open["steps_he"] = ["old step"]; _done["steps_he"] = ["old done step"]
