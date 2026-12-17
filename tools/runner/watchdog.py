@@ -2039,6 +2039,25 @@ def nudge_list(prs, now, tier_r, owned=frozenset(), held=frozenset(), carded=fro
     skip = set(owned) | set(held) | set(carded) | set(review_running)
     return [n for n in waiting_reviews(prs, now, tier_r) if n not in skip]
 
+def approver_rejected_prs(prs, waiting, reader=None):
+    """Pure-ish (#3662): -> {PR numbers} among `waiting` with a review PASS on the CURRENT head AND an approver REJECT for exactly that head.
+    They wait for the owner / a rebase (e.g. stacked on another PR), not for a second review. The verdict is read only for such a PR that has an
+    approver run of ours for its head (no gh call for the others). `reader(pr, sha, issues) -> 'rejected'|...`; any failure = not rejected (as before)."""
+    reader = reader or (lambda pr, sha, issues: R._approver_stuck(pr, sha, issues))
+    by = {p["number"]: p for p in prs}
+    out = set()
+    for n in waiting:
+        p = by.get(n) or {}
+        sha = p.get("headRefOid") or ""
+        if not sha or not reviewed_pass(p): continue
+        try:
+            i = _gap_issue(p)
+            issues = [i] if i is not None else []
+            if not R._approver_code(n, sha, issues): continue          # no approver run for this head: nothing to read
+            if reader(n, sha, issues) == "rejected": out.add(n)
+        except Exception: continue
+    return out
+
 def orch_decision(state, waiting, st, now):
     """Pure: -> 'reset' | 'nudge' | 'escalate' | None. state = orchestrator terminal state; st = _orch-like dict."""
     idle = state in ("done", "idle", "blocked")
@@ -2076,6 +2095,8 @@ def orch_idle_tick(now=None, ts=None):
     except Exception: carded = set()
     tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, lambda n: R.ISSUE_LABELS(n, log))}   # #1708, #2002
     waiting = nudge_list(prs, now, tier_r, owned, held, carded, review_running(prs, ts))   # #4290: a review already running is not nudged
+    rej = approver_rejected_prs(prs, waiting)                                              # #3662: PASS + approver REJECT on this head: waits for the owner/rebase, not a review
+    waiting = [n for n in waiting if n not in rej]
     qf = queued_fix_prs(prs)
     fixing = [n for n in waiting_fixes(prs, now, qf) if n not in owned and n not in held and n not in carded]
     waiting += [n for n in fixing if n not in waiting]; waiting.sort()
