@@ -335,6 +335,17 @@ with tempfile.TemporaryDirectory() as d:
     assert rc.ensure_handoff(live, tpl) is True and live.read_bytes() == tpl.read_bytes()
     live.write_text("live state", encoding="utf-8")
     assert rc.ensure_handoff(live, tpl) is False and live.read_bytes() == b"live state"
+    # #3360: the nightly run rewrites the stable parts from the template and keeps ## UPDATE
+    t = tpl.read_text(encoding="utf-8"); assert "date -u" not in t and "one-line FYI" not in t
+    stale = t.replace("## START HERE", "## START HERE\nSend a one-line FYI to the orchestrator; Israel time from `date -u`.\n") + "\nUPDATE TEXT of last night\nline two\n"
+    live.write_text(stale, encoding="utf-8")
+    assert rc.sync_handoff(live, tpl) is True
+    got = live.read_text(encoding="utf-8")
+    assert "date -u" not in got and "one-line FYI" not in got, "the stale stable part is replaced"
+    assert got.rstrip().endswith("UPDATE TEXT of last night\nline two") and got.splitlines().count("## UPDATE") == 1, "UPDATE is kept"
+    assert "## JOB LIST (#3360)" in got and rc.sync_handoff(live, tpl) is False, "second run: nothing to change"
+    gone = Path(d) / "new" / "H.md"; assert rc.sync_handoff(gone, tpl) is True and gone.read_text(encoding="utf-8") == t, "missing live file: created from the template"
+    live.write_text("old text without sections", encoding="utf-8"); assert rc.sync_handoff(live, tpl) is True and live.read_text(encoding="utf-8") == t
 
 # #923: refresh. busy_reason, same argv for phone chats, handoff first words, no --continue/--resume
 q_run = "| id | mode | status | task | result |\n|---|---|---|---|---|\n| 1 | haiku | running | x | |\n"

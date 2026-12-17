@@ -289,12 +289,46 @@ def push(c, it):
     if code != 200: _note("save todo", code)
     return code == 200
 
-DONE_BY = ("check", "owner", "agent")   # the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
+DONE_BY = ("check", "owner", "agent", "retired", "credit_review")   # #3538: retired and credit_review are accepted by the console too; the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
+BLIND_S = 24 * 3600
+def blind_reason(check):
+    """#3538: why a check answers 'could not tell' in this process (confirmed: the Pages secret read needs the Cloudflare token + account id from the environment/config)."""
+    if (check or "").startswith("pages-secret:") and not (os.environ.get("CLOUDFLARE_API_TOKEN") and (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or CM.R.CFG.get("cloudflare_account_id"))): return "no Cloudflare token/account id in this process"
+    return "the check could not be read (no answer)"
+def blind_note(st, it, now):
+    """A check that answered 'could not tell' for 24 h raises ONE alarm line naming the card and the reason (the tick's _FAILS -> watchdog alarm)."""
+    b = st.setdefault("blind", {}); k = it["key"]; e = b.setdefault(k, {"since": now})
+    if now - e["since"] >= BLIND_S and not e.get("alarmed"):
+        e["alarmed"] = True; _FAILS.append(f"check unreadable >24h: {k} ({it.get('check')}): {blind_reason(it.get('check'))}")
+        return True        # the tick must report a failure, else the watchdog never alarms and alarmed=True stops a second try
+    return False
 def close(c, it, by, status="done"):
     by = by if by in DONE_BY else "agent"
     code = CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0]
     if code != 200: _note("close todo", code)
     return code == 200
+
+# ---------- relabel (#3453) ----------
+SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "owner_scripts"
+def script_of(check):
+    """The owner script file a card's check names (`script-done:<file>` or `script:<file>`), else ''."""
+    m = re.match(r"script(?:-done)?:(.+)$", (check or "").strip()); return m.group(1).strip() if m else ""
+
+def relabel_title(it, scripts_dir=None):
+    """#3453 pure: the title an open script card should have under the CURRENT registry/rules (its old [label] tail replaced), or the same title."""
+    f = script_of(it.get("check")); p = (scripts_dir or SCRIPTS_DIR) / f if f else None
+    if not p or not p.is_file(): return it.get("title_he", "")
+    import script_gate as SG
+    return SG.todo_title(p, re.sub(r"\s*\[[^\]]*\]\s*$", "", it.get("title_he") or ""))
+
+def relabel(c, items, scripts_dir=None):
+    """Push the corrected title of every open script card whose label no longer matches the registry (same key: no second card). -> number changed."""
+    n = 0
+    for it in items:
+        if it.get("status", "open") != "open": continue
+        t = relabel_title(it, scripts_dir)
+        if t != it.get("title_he") and push(c, dict(it, title_he=t)): it["title_he"] = t; n += 1
+    return n
 
 # ---------- add / seed ----------
 def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why=""):
@@ -553,6 +587,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         items = fetch(c, "open")
         if items is None: return True
         st, failed = _st(), seed_failed
+        try: relabel(c, items)                                         # #3453: an open script card takes its label from the current registry
+        except Exception as e: log(f"relabel failed: {type(e).__name__}: {e}")
         for it in items:                                               # #4083: an old item with no check at all gets the written reason (the owner's tap closes it)
             if not (it.get("check") or "").strip(): it["check"] = OLD_NO_CHECK; push(c, it)
         todo = [it for it in items if it.get("check") and (not no_check(it["check"]) or it.get("tap_at"))]   # #4083: a `none:` item is looked at only after the owner's 'done' tap
@@ -579,9 +615,11 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
                     if it.get("check") not in RETIRED: send("✓ " + it["title_he"])
                     it["status"] = "done"
                 else: failed = True
+            elif r is None: failed = blind_note(st, it, now) or failed                   # #3538: a check nobody can read is told, never silently open
             elif it.get("tap_at") and r is not None and not it.get("missing"):
                 why = "לא מוכר לבדיקה אוטומטית" if r == "unknown" else "עדיין חסר"
                 push(c, dict(it, missing=why))
+        _ro = {it["key"] for it, r in zip(todo, results) if r is None}; st["blind"] = {k: v for k, v in (st.get("blind") or {}).items() if k in _ro}   # #3538: readable again -> forgotten
         items = [i for i in items if i.get("status") == "open"]
         for k in extra_duplicates(items):                              # #4083: the same step open twice (an older record): only the oldest stays, the others close at once
             dup = next(i for i in items if i["key"] == k)

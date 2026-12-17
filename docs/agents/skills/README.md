@@ -5,7 +5,7 @@ Every skill copy in this folder and every plugin skill we rely on is wired into 
 Usage is checked by `tools/runner/skill_usage.py`: a local session by its transcript (Stop hook), a cloud session by its own `SKILLS-USED:` / `SKILL-LOAD-FAILED:` comment lines (the runner reads them with the RESULT / VERDICT comment). Both write `.runs/skill_usage.jsonl` (one row per session, last wins); the watchdog alarms when a session ended without a required skill.
 
 ## Loadable in cloud sessions
-The four plugin skills used in prompts also exist as project skills `.claude/skills/mp-tdd`, `mp-pr`, `mp-code-review`, `mp-triage` (copies of mattpocock-skills 1.3.2, MIT notice inside). Cloud (remote) worker and reviewer prompts name the project copy `mp-<name>` first and never the plugin name (`SKILL_NOTE_CLOUD`, #3329; the plugin cannot load there); local sessions keep the plugin name first and fall back to `mp-<name>`; both count as `<name>` in the usage check. `.claude/settings.json` keeps `enabledPlugins` for the plugin.
+The four plugin skills used in prompts also exist as project skills `.claude/skills/mp-tdd`, `mp-pr`, `mp-code-review`, `mp-triage` (copies of mattpocock-skills 1.3.2, MIT notice inside). Cloud (remote) worker and reviewer prompts name the project copy `mp-<name>` first and never the plugin name (`SKILL_NOTE_CLOUD`, #3329; the plugin cannot load there); local sessions keep the plugin name first and fall back to `mp-<name>`; both count as `<name>` in the usage check. `.claude/settings.json` keeps `enabledPlugins` for the plugin. The cloud bug prompt (`remote_worker_prompt` with `bug=True`) also loads the project skill `mp-diagnosing-bugs`.
 
 | Skill | Source | Step that uses it | Required (checked) |
 |---|---|---|---|
@@ -20,6 +20,7 @@ The four plugin skills used in prompts also exist as project skills `.claude/ski
 | `to-questionnaire` | `to-questionnaire.md` | orchestrator owner questions: `ORCHESTRATOR.md` and `docs/agents/orchestrator-reference.md` ("Owner questions") tell it to write them this way | - |
 | `handoff` | `handoff.md` | nightly run (`nightly.py`) | - |
 | `retro` | `retro.md` | owner `/retro` | - |
+| `groom` | project skill `.claude/skills/groom` | the inbox role's groom runs, started by the watchdog (`groom.py` proposer and `groom_review.py` reviewer prompts name it; schedule D3, #4345) | - |
 
 ## Load failure is visible
 Order for every worker/reviewer (the `SKILL_NOTE` in the runner prompts): plugin skill, then the project copy `mp-<name>`, then by hand with the line `SKILL-LOAD-FAILED: <name>` in the comment. Every comment also carries `SKILLS-USED: <names>`; a cloud comment without it counts as "used nothing", so a required skill shows up as `missing` in `.runs/skill_usage.jsonl` and the alarm.

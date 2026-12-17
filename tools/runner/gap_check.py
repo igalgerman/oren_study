@@ -10,6 +10,7 @@ A BAD reason has a fixed remedy (REMEDIES), then the check is read again to see 
 The incident key is the set of BAD reason codes (never task ids). HELD ends when that set changes, a worker starts, the gap closes, or by a manual clear (`gap_check.py clear`).
 The request is only honoured while fresh (REQUEST_TTL_S): a dead checker never keeps lanes capped. Runs in its own daemon thread (start_thread, one per process) so a slow watchdog loop
 cannot delay it; `python3 tools/runner/gap_check.py once|loop|status|clear` runs it by hand. #3373 (one reason + one idle alarm) reuses GOOD / BAD / explain(). Never raises into the caller."""
+import atomic_io as AW
 import json, os, sys, threading, time
 from pathlib import Path
 
@@ -80,8 +81,8 @@ def load(runs=None):
 
 def save(runs, st):
     try:
-        p = _path(runs); p.parent.mkdir(parents=True, exist_ok=True); tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8"); os.replace(tmp, p)
+        p = _path(runs); p.parent.mkdir(parents=True, exist_ok=True)
+        AW.write_text(p, json.dumps(st, ensure_ascii=False))
     except OSError: pass
 
 def governor_cap(runs=None, now=None):

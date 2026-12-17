@@ -8,6 +8,7 @@
 - tick(): the watchdog hook, the map at most once an hour, never raises. stale_alarm(now, send): a map older than 26 h -> ONE `HYGIENE` alarm (inspector only), never raises.
 Privacy (test_world_map.py): GitHub facts and run counts only. No play data, no kid's name (titles and log lines pass scrub.scrub), no owner chat text, no issue body or comment text.
 Run: python3 tools/runner/world_map.py build | line | stale"""
+import atomic_io as AW
 import calendar, hashlib, json, os, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -15,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 MAP, HIST, FAIL = "world_map.json", "hygiene_history.json", "world_map_fail.json"
 VERSION = 1
 STALE_S, TICK_S = 26 * 3600, 3600
-MACHINE = ("diagnosis", "followup", "retro", "deploy", "groom", "health", "main-red", "canary")     # creators that are scripts, not people or role sessions
+MACHINE = ("diagnosis", "followup", "retro", "deploy", "groom", "health", "main-red", "canary", "groomer")     # creators that are scripts, not people or role sessions
 WINDOW_D, CLOSED_D = 7, 14
 TARGETS = {f"W{n}": 0 for n in range(1, 10)}
 WASTE_NAMES = {"W1": "started then closed, no merge", "W2": "machine issues closed with no change", "W3": "reopened more than once", "W4": "fix runs in round 3 or later",
@@ -340,13 +341,8 @@ def load_inputs(now, runs=None):
     return data
 
 def write_map(m, runs=None):
-    d = _runs(runs); d.mkdir(parents=True, exist_ok=True); p = d / MAP; tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
-    for i in range(5):
-        try: os.replace(tmp, p); return p
-        except PermissionError:
-            if i == 4: raise
-            time.sleep(0.2)
+    d = _runs(runs); d.mkdir(parents=True, exist_ok=True); p = d / MAP
+    AW.write_text(p, json.dumps(m, ensure_ascii=False), retries=4)
     return p
 
 def build_now(now=None, runs=None, write=True):
@@ -395,8 +391,12 @@ def cap_note():
 def _gate_note(now, runs):
     """#4344: the skeptic (calls, tokens, pass and flag counts, flags on owner tasks) and the start gate, appended to the HYGIENE line; '' when neither ever ran."""
     try:
-        import hygiene_hooks; return hygiene_hooks.note(now, runs)
-    except Exception: return ""
+        import hygiene_hooks; out = hygiene_hooks.note(now, runs)
+    except Exception: out = ""
+    try:
+        import groom; out += groom.note(now, runs)          # #4345: the groomer's runs, actions, questions, closes stop and ladder
+    except Exception: pass
+    return out
 
 def load_history(runs=None):
     d = _read_json(_runs(runs) / HIST)
@@ -416,8 +416,8 @@ def record_history(nums, now, runs=None):
         if k in days: return False
         days[k] = {n: v["value"] for n, v in nums["waste"].items()}
         for old in sorted(days)[:-20]: days.pop(old)
-        d.mkdir(parents=True, exist_ok=True); p = d / HIST; tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(hist), encoding="utf-8"); os.replace(tmp, p); return True
+        d.mkdir(parents=True, exist_ok=True); p = d / HIST
+        AW.write_text(p, json.dumps(hist)); return True
     except Exception: return False
 
 def hygiene_line_now(now=None, runs=None, data=None, record=True):

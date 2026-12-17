@@ -42,6 +42,11 @@ def default_run(cmd, input=None):
     import runner as R
     return R.run(cmd, input=input)
 
+def default_rerun(run_id, repo):
+    """#3456: rerun the failed jobs of one run through runner.rerun_failed (the owner's login; the App token is refused). -> (rc, out)."""
+    import runner as R
+    return R.rerun_failed(run_id, repo)
+
 # ---------- reading the two trees ----------
 def infra_head(src): return C.git(src, "rev-parse", "main")[1].strip()
 
@@ -110,9 +115,10 @@ def pause(st, why, say, key):
     st["paused"] = why; save(st)
     say(f"MIRROR paused at INFRA {key}: {why}")
 
-def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
+def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None, rerun=None):
     """-> short text of what happened. Never raises for a GitHub or git problem it can name; never pushes main."""
     run = run or default_run; now = now or time.time()
+    rerun = rerun or (lambda rid: default_rerun(rid, game_repo))
     src, game = Path(src), Path(game)
     st = load()
     if st["stopped"]: return "stopped"
@@ -127,8 +133,11 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
             red = red_checks(d.get("statusCheckRollup"))
             st["red"] = ", ".join(n for n, _ in red); save(st)
             if red and st["rerun"] != st["pr"]:                   # #3362: a red check gets ONE rerun
+                bad = [(rid, out) for rid in sorted({r for _, r in red if r}) for rc, out in [rerun(rid)] if rc]
+                if bad:                                           # #3456: a refused rerun is not 'still red'; it is not counted, so the next tick tries again
+                    say(f"MIRROR PR #{st['pr']}: rerun failed for run {bad[0][0]} ({(bad[0][1] or '')[:60]}); will retry")
+                    return lag_check(st, say, now) or f"PR #{st['pr']} has a red check ({st['red']}): rerun failed"
                 st["rerun"] = st["pr"]; save(st)
-                for rid in sorted({r for _, r in red if r}): run(["gh", "api", "-X", "POST", f"repos/{game_repo}/actions/runs/{rid}/rerun-failed-jobs"])
                 return lag_check(st, say, now) or f"PR #{st['pr']} has a red check ({st['red']}): rerun once"
             if not red:
                 note = "" if d.get("autoMergeRequest") else arm_auto_merge(st["pr"], run, game_repo)   # #2273: re-armed on every tick until GitHub shows it armed
@@ -138,6 +147,7 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
             say(f"MIRROR PR #{st['pr']} closed: {st['red']} still red after one rerun; opening a new one")
             replaced = True
         pr = st["pr"]; st.update(pr=None, seen="", rerun=None, red="")
+        if s == "MERGED": st.update(behind_since=None, lag_alarmed=False)   # a merge ends the episode: back-to-back PRs must not add up to a false lag alarm
         if s != "MERGED" and not replaced: save(st); return pause(st, f"PR #{pr} was closed without merging", say, head[:12]) or "paused"
         save(st)
     if st["paused"]: return lag_check(st, say, now) or "paused"
@@ -159,12 +169,23 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
     return open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now)
 
 def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now):
+    """#3457: the branch is built in a temporary worktree of the game checkout, so that checkout is never dirty or detached."""
     br = f"mirror/{head[:12]}"
+    # a replaced PR for the same head finds its branch already on the remote: new commit, same name = rejected push (flaky in CI)
+    if C.git(game, "ls-remote", "--heads", "origin", br, check=False)[1].strip(): br += f"-{int(now)}"
     C.guard_branch(br)
+    wt = Path(tempfile.mkdtemp(prefix="mirror-wt-")) / "game"
+    C.git(game, "worktree", "prune", check=False)
+    C.git(game, "branch", "-qD", br, check=False)
+    C.git(game, "worktree", "add", "-q", "-B", br, str(wt), "origin/main")
+    try: return _build_pr(st, src, wt, last, head, paths, run, say, game_repo, now, br)
+    finally:
+        C.git(game, "worktree", "remove", "--force", str(wt), check=False); shutil.rmtree(wt.parent, ignore_errors=True)
+        C.git(game, "worktree", "prune", check=False); C.git(game, "branch", "-qD", br, check=False)
+
+def _build_pr(st, src, game, last, head, paths, run, say, game_repo, now, br):
     patch = delta_patch(src, last, head, paths) if paths else b""
-    C.git(game, "checkout", "-q", "-B", br, "origin/main")
-    def leave():
-        C.git(game, "reset", "-q", "--hard", "origin/main"); C.git(game, "checkout", "-q", "--detach"); C.git(game, "branch", "-qD", br, check=False)
+    def leave(): pass                                             # the caller removes the worktree and the branch
     if patch and subprocess.run(["git", "-C", str(game), "apply", "--index", "-"], input=patch, capture_output=True, creationflags=C.NOWIN).returncode:
         subprocess.run(["git", "-C", str(game), "reset", "-q", "--hard"], capture_output=True, creationflags=C.NOWIN)
         leave()

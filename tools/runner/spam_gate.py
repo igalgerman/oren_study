@@ -7,6 +7,7 @@ Anything unsure, any error in the gate, any message that holds an action word, a
 with a changed text is DELIVERED. A dropped message is written to .runs/spam_dropped.jsonl (id, ts, to, reason, text; local, never GitHub) and can be listed and re-sent:
   python3 tools/runner/spam_gate.py list | resend <id> | replay <to> <file>
 Dropping happens before the send (nothing is queued), so a real message is never behind a dropped one. Under OREN_TEST the log goes to RUNNER_RUNS."""
+import atomic_io as AW
 import json, os, re, sys, time, hashlib
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -74,7 +75,7 @@ def delivered(to, text, runs=None, now=None):
     try:
         now = time.time() if now is None else now; r = _runs(runs); r.mkdir(parents=True, exist_ok=True); sp = r / SEEN; seen = _load(sp); seen[_key(to, text)] = now
         if len(seen) > KEEP_SEEN: seen = dict(sorted(seen.items(), key=lambda kv: kv[1])[-KEEP_SEEN // 2:])
-        tmp = sp.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(seen), encoding="utf-8"); os.replace(tmp, sp)
+        AW.write_text(sp, json.dumps(seen))
     except Exception: pass
 
 # a repeat is "noise" when it is a list or an alarm/status line, never a message that asks something of the agent or comes from the owner

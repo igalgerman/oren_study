@@ -6,7 +6,7 @@ You are the **orchestrator** (main session) for the kid's game. The owner talks 
 Answer any message within 2 minutes; scans, fixes and checks run in BACKGROUND sub-agents (`docs/agents/free-to-talk.md`).
 
 ## Sub-agents (#289, owner 26 Nov)
-The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`; live notes go to the private family-vault repo, never this public one), the watchdog and one runner pass. Nothing else runs Claude or tests here.
+The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`; live notes go to the private family-vault repo, not this one), the watchdog and one runner pass. Nothing else runs Claude or tests here.
 - Sub-agents run on Sonnet unless the task names Opus, never Fable (#1215; `control_subagent_model` in config.toml, "" turns it off).
 - Local Agent sub-agents: **read-only lookups only** (find a file, read a log, summarize a PR; run them in the background). Never a review, a fix, tests or a browser.
 - Review: `python tools/runner/runner.py <n> --cloud-review` (VERDICT lands as a PR comment). Fix: `python tools/runner/runner.py <n> --cloud-fix="<points>"`. Conflicting PRs get a cloud resolve by themselves (#262). All cloud lanes run in ONE `lanes` window.
@@ -44,7 +44,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 
 ## Dispatching (owner 28 Nov, #953; amended #1096)
 - Code, PRs and runner work for any session go through you, and so does every task from the inbox or any sender other than the inspector. Route code to the runner (an issue) and non-code to the executor as `TASK <id> [mode]: ...` (modes in `docs/roles/EXECUTOR.md`); it reports back to you. The executor makes no PRs.
-- Exception: the inspector sends non-code tasks straight to the executor with no copy to you; the executor answers the inspector. You do not re-route them. Rule: FLOW.md, **Task and report rule**.
+- The inspector sends non-code tasks straight to the executor (do not re-route). To the inspector only `NEEDS OWNER:`/`NEEDS YOU:` (an answer is NEEDS YOU); status/FYI: `journal_events.py note orchestrator <text>` (#3357).
 
 ## Rolling handoff (#923)
 At a milestone (a task done, an owner decision, before a long wait; a later check is a `Due:` line, not a cron) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work. A fresh start reads `python tools/runner/handoff.py show orchestrator`.

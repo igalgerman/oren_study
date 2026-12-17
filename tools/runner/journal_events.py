@@ -42,6 +42,7 @@ anything that looks like a prompt, credential or personal data, and a refused re
   python3 tools/runner/journal_events.py workers|lanes|incidents   (prints the view as JSON, read only)
   python3 tools/runner/journal_events.py status | task <n>   (#3449: what the factory does now / what happened to task n; snapshot + journal only)
   python3 tools/runner/journal_events.py prs   (#3448: approved PRs not merged, one line each; reads only the merge-gap snapshot)"""
+import atomic_io as AW
 import json, os, sys, time, uuid
 import pc_down as PD
 from pathlib import Path
@@ -82,7 +83,7 @@ def _update(runs, fn):
                 try: fh.seek(0); msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1); break
                 except OSError: time.sleep(0.05)
         st = _load(runs); out = fn(st)
-        tmp = d / f"{STATE}.{os.getpid()}.tmp"; tmp.write_text(json.dumps(st, separators=(",", ":")), encoding="utf-8"); os.replace(tmp, d / STATE)
+        AW.write_text(d / STATE, json.dumps(st, separators=(",", ":")))
         return out
     finally: fh.close()
 
@@ -566,6 +567,8 @@ def main(argv=None):
     if a[:1] == ["prs"]: print("\n".join(prs_lines(None))); return 0
     if a[:1] == ["status"]: print("\n".join(status_lines(None))); return 0
     if len(a) == 2 and a[0] == "task" and a[1].isdigit(): print("\n".join(task_lines(None, int(a[1])))); return 0
-    print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>", file=sys.stderr); return 2
+    if len(a) >= 3 and a[0] == "note":      # #3357: an agent's status/FYI line goes to the factory journal instead of waking the inspector: note <source> <text...>
+        e = note(None, a[1], "note", detail={"note": " ".join(a[2:])}); print("noted" if e else "refused (looks private or too long)"); return 0 if e else 1
+    print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>|note <source> <text>", file=sys.stderr); return 2
 
 if __name__ == "__main__": sys.exit(main())

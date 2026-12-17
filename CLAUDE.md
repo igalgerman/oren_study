@@ -39,7 +39,7 @@
 - When unsure whether something is needed — ask, or leave it out.
 
 ## Rules that hold on every screen (#745)
-- An issue about something that must hold on every screen (voice, back/forward, help) gets this Acceptance point: "an automatic test walks every screen and fails with the list of screens that break the rule". Use the helper `oren2/tests/walk.js` (example: `tests/walk.test.js`). Not just the screens you looked at.
+- An issue about something that must hold on every screen (voice, back/forward, help) gets this Acceptance point: "an automatic test walks every screen and fails with the list of screens that break the rule". Use the helper `oren2/tests/walk.js`.
 
 ## Play data never goes to GitHub (#786)
 - Play data never goes to GitHub: the play log, play numbers, the kid's answers or words, session recordings and per-day summaries are written ONLY to the private data folder of `tools/playlog.py` (its `HOME`), never to an issue, PR, comment, label, commit or file in this repo. A finding posted to GitHub is a conclusion about the game, as a task or proposal ('make mission X easier'), with no raw numbers, answers, minutes per day or quoted words of the kid. Cloud sessions post only the conclusion line (the detail can be recomputed with the read key). CI: `tools/test_no_playdata_to_github.py` (#786).
@@ -54,7 +54,7 @@
 ## Project layout
 - `oren2/` — the main game. Edit `talents.js`, `talents.css`, `arcade.js`, `arcade.css` and the core in `core.html` (#791: `index.html` is a build output now, never edit it), then run `python3 build_talents.py` (injects the parts into the core and writes `index.html` and `cf/public/index.html`).
 - The kid's name is never written in the game source (#791): write the token `{{KID_NAME}}` (Hebrew), `{{KID_NAME_NIKUD}}` (with nikud) or `{{KID_NAME_EN}}`, a prefix inside it (`{{KID_NAME|ל}}`, `{{KID_NAME_NIKUD|לְ}}`; the list: `oren2/kidname.json`); tests use the dummy name the build fills in. CI (`kidname` workflow) fails on the real name.
-- Tests: `oren2/tests/run.sh` (all suites, in parallel) runs in CI (GitHub Actions) and cloud sessions only, never on the owner's PC (#284: it refuses there).
+- Tests: `oren2/tests/run.sh` runs in CI (GitHub Actions) and cloud sessions only, never on the owner's PC (#284: it refuses there).
 - Publish: the committed built copies (`oren2/index.html`, `oren2/cf/public/`) hold the DUMMY build (a neutral placeholder name, #791); the deploy job builds the real one from the `KID_NAME` secret. The Claude artifact from `oren2/index.html` (dummy name); the website via `oren2/cf/tools/deploy.sh` (Cloudflare Pages, project `oren-game`).
 - Voice: after pregen, run `node oren2/cf/tools/voicecheck.js` so new sentences are pronunciation-checked (parent picks spellings at https://oren-game.pages.dev/api/tts/listen; results at /api/tts/review).
 - Game voice is fixed: Google he-IL-Chirp3-HD-Kore at 0.9. After adding/changing missions or kid text, run `node oren2/cf/tools/pregen.js` after deploy so all audio exists in advance (resumable, ~700 new sentences/day).
@@ -66,7 +66,7 @@ Several Claude sessions may work at once. Read `FLOW.md` (rules) — the owner's
 
 ### Issue tracker
 
-Issues live in GitHub Issues; the repo comes from `projects.toml` (#956), currently igalgerman/oren_study (the old repo igalgerman/a is history only). `gh` CLI, see `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues; the repo comes from `projects.toml` (#956), currently igalgerman/oren_study. `gh` CLI, see `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -74,17 +74,17 @@ Default five roles (needs-triage, needs-info, ready-for-agent, ready-for-human, 
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root (created lazily). See `docs/agents/domain.md`.
+Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
 ## One backlog, no duplicates (every session: orchestrator, intake/grill-me, workers)
 - The only source of truth for work is GitHub issues in igalgerman/oren_study (open AND closed). Before creating any issue or starting any work:
   `gh issue list -R igalgerman/oren_study --state all --limit 200 --json number,title,state,labels` and read the related ones.
 - Already exists (open or done)? Don't create it again — add a comment to that issue instead, or reopen it.
-- Overlaps an open issue (same screen or same files)? Add `Blocked by: #n` so they run one after the other, never in parallel. `tools/file.py issue` does it automatically when the new issue names a file an open issue names (#2052); the nightly report has a `CONFLICTS:` line with the top causes of conflict-resolve runs.
+- Overlaps an open issue (same screen or same files)? Add `Blocked by: #n` so they run one after the other, never in parallel. `tools/file.py issue` does it automatically when the new issue names a file an open issue names (#2052).
 - Everything that touches the core gets the `core` label (at most the core limit run at once: a rule moves it between `max_core_min` and `max_core_max` (#903), `max_core` in tools/runner/config.toml is the owner override).
 - A worker does only its own issue. Something else found? Open a new issue (after the check above), don't fix it on the side.
+- Groomer (inbox, #4342; each part only once built and on): closes, merges, edits, re-prioritises tasks when a second Opus check agrees, with undo. Owner and game tasks: ask him before closing (one question a day at most; no answer = keep); keep his words. Money, privacy, secrets, kid safety: never auto-closed. Running tasks: untouched. One owner summary a day.
 
 ## Where things go (#956)
 - `projects.toml` is the registry: per project its repo, kind, paths, test, labels. It is the only place that names a repo; no hard-coded repo names in tools (CI: `tools/test_projects.py`).
 - File every issue, PR and owner question through `python3 tools/file.py issue|pr|question --title ... --body ... [--path <file> | --project <name>]`. The registry picks the repo (files under `oren2/` -> game, `tools/` -> infra, unknown -> infra + warning), runs the duplicate check and adds the standard labels. Sessions do not use raw `gh issue create -R ...`.
-- Adding a project = one `[project.<name>]` block in `projects.toml`; the dashboard lists it with no code change.

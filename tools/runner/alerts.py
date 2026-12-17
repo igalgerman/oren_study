@@ -265,11 +265,47 @@ def lines(now=None, path=None):
     a = attention(now, path)
     return ["NEEDS-ATTENTION (alarms, orchestrator not reachable): " + " · ".join(a)] if a else []
 
-def night_line(path=None, reset=True):
-    """#3374: one line for the night report: per rule `opened/acted on` since the last report (opened = raised, acted on = really sent to someone)."""
+def alarm_incidents(hours=24, now=None, runs=None):
+    """#3584 pure read of the factory journal: one dict per alarm incident that opened, was acted on or was resolved in the last `hours` h:
+    {rule, opened, sends, state 'open'|'resolved', how, closed}. A repeat is not a second incident (one correlation id); no alarm text, no subject. Never raises."""
+    now = time.time() if now is None else now
+    try:
+        import factory_journal as J
+        evs = J.read(since=now - hours * 3600, source="alerts", runs=runs)
+    except Exception: return []
+    inc = {}
+    for e in evs:
+        cid, d = e.get("correlation_id"), e.get("detail") or {}
+        if not cid or e.get("event") not in ("incident_open", "incident_action", "incident_resolved"): continue
+        i = inc.setdefault(cid, {"rule": "?", "opened": None, "sends": 0, "state": "open", "how": None, "closed": None})
+        if e["event"] == "incident_open": i["rule"], i["opened"] = d.get("rule") or "?", e["ts"]
+        elif e["event"] == "incident_action": i["sends"] += 1
+        else: i["state"], i["how"], i["closed"] = "resolved", d.get("resolution") or "unknown", e["ts"]
+    return sorted(inc.values(), key=lambda i: i["opened"] or i["closed"] or 0)
+
+def events_text(hours=24, now=None, runs=None):
+    """#3584: one neutral line per alarm incident: rule, opened time, sends, state (rule name and times only)."""
+    out = []
+    for i in alarm_incidents(hours, now, runs):
+        st = "open" if i["state"] == "open" else f"resolved: {i['how']} {hm(i['closed'])}"
+        out.append(f"{i['rule']} opened {hm(i['opened']) if i['opened'] else '?'} sends {i['sends']} {st}")
+    return "\n".join(out) or f"no alarm events in the last {hours} h"
+
+def sent_resolved_line(hours=24, now=None, runs=None):
+    """#3584: per rule `sent/resolved` counts (journal incidents) for the period; '' when there is none."""
+    c = {}
+    for i in alarm_incidents(hours, now, runs):
+        r = c.setdefault(i["rule"], [0, 0]); r[0] += i["sends"]; r[1] += i["state"] == "resolved"
+    return " · ".join(f"{r} {s}/{x}" for r, (s, x) in sorted(c.items()))
+
+def night_line(path=None, reset=True, now=None, runs=None, hours=24):
+    """#3374: one line for the night report: per rule `opened/acted on` since the last report (opened = raised, acted on = really sent to someone).
+    #3584: then, from the journal incidents of the last 24 h, per rule `sent/resolved`, separately (a rule with sends and no close shows resolved 0)."""
     st = load(path); c = st.get("counts") or {}; a = st.get("acted") or {}
     if reset and c: st["counts"] = {}; st["acted"] = {}; _save(st, path)
-    return "ALARMS (since last report, opened/acted on): " + (" · ".join(f"{r} {n}/{a.get(r, 0)}" for r, n in sorted(c.items())) if c else "none")
+    line = "ALARMS (since last report, opened/acted on): " + (" · ".join(f"{r} {n}/{a.get(r, 0)}" for r, n in sorted(c.items())) if c else "none")
+    sr = sent_resolved_line(hours, now, runs)
+    return line + (f" | last {hours} h sent/resolved: " + sr if sr else "")
 
 # ---------- #2885: how many alarms of which rule, from the watchdog log ----------
 def wakeups(lines, now, hours=12):
@@ -296,6 +332,8 @@ def report_text(rep, hours=48):
     return "\n".join([head] + [f"- {r} {tot[r]} (" + ", ".join(f"{k} {n}" for k, n in sorted(rep[r].items())) + ")" for r in sorted(tot, key=lambda r: -tot[r])])
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["events"]:      # #3584
+        print(events_text(int(sys.argv[2]) if len(sys.argv) > 2 else 24)); sys.exit(0)
     if sys.argv[1:2] == ["report"]:
         h = int(sys.argv[2]) if len(sys.argv) > 2 else 48
         try: ls = (R.RUNS / "watchdog.log").read_text(encoding="utf-8", errors="replace").splitlines()

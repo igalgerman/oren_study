@@ -8,7 +8,7 @@ CFG = tomllib.loads((Path(__file__).parent / "config.toml").read_text(encoding="
 ROLES = ("orchestrator", "inspector", "executor", "inbox")
 MAX_SOFT = {r: 120000 for r in ROLES}   # ceilings (#4353: owner order 16 Dec, one number = handoff_restart_tokens)
 MAX_HARD = 130000
-MAX_GAP_H = {"orchestrator": 1.0}     # the orchestrator's refresh gap ceiling (hours)
+MAX_GAP_H = {"orchestrator": 1.0, "executor": 1.5}   # #3430: the executor gap     # the orchestrator's refresh gap ceiling (hours)
 
 role = CFG.get("handoff_context_tokens_role") or {}
 missing = [r for r in ROLES if r not in role]

@@ -42,8 +42,10 @@ E.RUN = fake_gh
 with contextlib.redirect_stdout(io.StringIO()): assert E.sync(infra, gw, "o/g") == 0          # first import
 assert sh(gbare, "for-each-ref", "--format=%(refname:short)").split() == ["main"]             # #1370: the first import IS main, no rename step
 sh(gw, "fetch", "-q", "origin"); assert M.last_mirrored(gw) == sh(infra, "rev-parse", "HEAD")    # the mirror starts from the import's Synced-From trailer
+rerun_rc = [0]
+def fake_rerun(rid): reruns.append(["rerun", rid]); return rerun_rc[0], ("" if not rerun_rc[0] else "Resource not accessible")
 def tick(now=1000.0):
-    sh(gw, "fetch", "-q", "origin"); return M.tick(infra, gw, run=fake_gh, say=alarms.append, now=now)
+    sh(gw, "fetch", "-q", "origin"); return M.tick(infra, gw, run=fake_gh, say=alarms.append, now=now, rerun=fake_rerun)
 def merge_pr():                                       # the mirror PR is merged (squash = the branch tip becomes main here)
     br = "mirror/" + sh(infra, "rev-parse", "HEAD")[:12]
     sh(gbare, "update-ref", "refs/heads/main", f"refs/heads/{br}"); sh(gbare, "branch", "-D", br); pr_state[0] = "MERGED"
@@ -198,11 +200,21 @@ RED = [{"name": "tests (5)", "status": "COMPLETED", "conclusion": "FAILURE", "de
 M.resume(); M.save({**M.load(), "stopped": False, "pr": None, "paused": "", "behind_since": None, "lag_alarmed": False, "seen": ""})
 commit_infra({"oren2/c3362.js": "// a\n"}); pr_state[0] = "OPEN"; armed[0] = True; prs.clear(); alarms.clear(); reruns.clear(); closes.clear(); checks[0] = []
 K0 = 300000.0; r = tick(K0); assert r.startswith("mirror PR"), r; first = M.load()["pr"]
-checks[0] = RED; r = tick(K0 + 60); assert len(reruns) == 1 and "777" in " ".join(reruns[0]) and not closes and "rerun" in r, (r, reruns)
+checks[0] = RED; r = tick(K0 + 60); assert len(reruns) == 1 and reruns[0][1] == "777" and not closes and "rerun" in r, (r, reruns)
 checks[0] = [{**RED[0], "status": "IN_PROGRESS", "conclusion": ""}]; tick(K0 + 120); assert len(reruns) == 1 and not closes   # rerun running: wait
 checks[0] = RED; prs.clear(); r = tick(K0 + 240)                                                                       # still red after the rerun
 assert len(closes) == 1 and r.startswith("mirror PR") and len(prs) == 1, (r, closes, prs)
 print("ok red mirror PR: rerun once, then replace (#3362)")
+# ---- #3456: a refused rerun is reported as such (not 'still red'), is not counted as done, and is retried next tick
+M.save({**M.load(), "pr": first, "rerun": None, "red": ""}); pr_state[0] = "OPEN"; checks[0] = RED; reruns.clear(); closes.clear(); alarms.clear(); rerun_rc[0] = 1
+r = tick(K0 + 400); assert "rerun failed" in r and "still red" not in r and not closes and M.load()["rerun"] is None, (r, closes)
+assert any("rerun" in a and "failed" in a for a in alarms) and not any("still red" in a for a in alarms), alarms
+rerun_rc[0] = 0; r = tick(K0 + 460); assert "rerun once" in r and M.load()["rerun"] == first and len(reruns) == 2, (r, reruns)
+print("ok failed rerun call is reported, not 'still red' (#3456)")
+# ---- the lag clock restarts when the mirror PR merges (back-to-back PRs must not add up)
+M.save({**M.load(), "pr": first, "behind_since": K0, "lag_alarmed": True, "paused": "", "rerun": None}); pr_state[0] = "MERGED"; checks[0] = []; alarms.clear()
+r = tick(K0 + 3000); st = M.load(); assert st["behind_since"] in (None, K0 + 3000) and not st["lag_alarmed"] and not alarms, (st, alarms)   # cleared; a follow-up PR starts a NEW clock at now
+print("ok lag clock reset on merge")
 # lag alarm: after 24 h behind it repeats once a day and names the red check
 st = {**M.load(), "pr": 5, "paused": "", "behind_since": K0, "lag_alarmed": False, "red": "tests (5)"}; alarms.clear()
 M.lag_check(st, alarms.append, K0 + 31 * 60); assert len(alarms) == 1 and "tests (5)" in alarms[0], alarms
@@ -211,6 +223,27 @@ M.lag_check(st, alarms.append, K0 + 25 * 3600); assert len(alarms) == 2 and "tes
 M.lag_check(st, alarms.append, K0 + 26 * 3600); assert len(alarms) == 2                                                  # once a day
 M.lag_check(st, alarms.append, K0 + 50 * 3600 + 120); assert len(alarms) == 3
 print("ok lag alarm repeats daily and names the red check (#3362)")
+# ---- #3457: the mirror branch is built in a temporary worktree; the game checkout is never dirty or detached, and the worktree is always removed
+def wt_count(): return len([l for l in sh(gw, "worktree", "list").splitlines() if l.strip()])
+M.resume(); M.save({**M.load(), "pr": None, "paused": "", "behind_since": None, "lag_alarmed": False, "seen": ""}); pr_state[0] = "OPEN"; armed[0] = True; prs.clear(); alarms.clear()
+sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "main"); sh(gw, "reset", "-q", "--hard", "origin/main")
+head0 = sh(gw, "rev-parse", "HEAD"); seen_during = []
+def spy_gh(cmd, input=None):
+    if "pulls" in " ".join(cmd): seen_during.append((sh(gw, "status", "--porcelain"), sh(gw, "rev-parse", "--abbrev-ref", "HEAD"), wt_count()))
+    return fake_gh(cmd, input)
+commit_infra({"oren2/c3457.js": "// w\n"}); sh(gw, "fetch", "-q", "origin")
+r = M.tick(infra, gw, run=spy_gh, say=alarms.append, now=K0 + 9000, rerun=fake_rerun); assert r.startswith("mirror PR"), r
+assert seen_during == [("", "main", 2)], seen_during          # clean, still on main, one extra worktree while it worked
+assert sh(gw, "rev-parse", "HEAD") == head0 and sh(gw, "rev-parse", "--abbrev-ref", "HEAD") == "main" and not sh(gw, "status", "--porcelain")
+assert wt_count() == 1 and not sh(gw, "branch", "--list", "mirror/*"), sh(gw, "worktree", "list")
+# a failing run (conflict) removes the worktree too
+merge_pr(); M.save({**M.load(), "pr": None, "seen": "", "paused": ""}); sh(gw, "fetch", "-q", "origin")
+put(gw.parent / "g2", {}); g2 = gw.parent / "g2"; subprocess.run(["git", "clone", "-q", str(gbare), str(g2)], check=True, capture_output=True)
+put(g2, {"oren2/talents.js": "// changed in game\n"}); sh(g2, "add", "-A"); sh(g2, "commit", "-qm", "game"); sh(g2, "push", "-q", "origin", "main")
+commit_infra({"oren2/talents.js": "// changed in infra\n"}); sh(gw, "fetch", "-q", "origin"); head1 = sh(gw, "rev-parse", "HEAD"); alarms.clear()
+r = M.tick(infra, gw, run=fake_gh, say=alarms.append, now=K0 + 20000, rerun=fake_rerun); assert r == "paused: conflict", r
+assert wt_count() == 1 and sh(gw, "rev-parse", "HEAD") == head1 and not sh(gw, "status", "--porcelain") and not sh(gw, "branch", "--list", "mirror/*")
+print("ok mirror works in a temporary worktree (#3457)")
 print("test_mirror ok")
 
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself
