@@ -122,29 +122,43 @@ def _state(home):
     try: return json.loads((_dir(home) / "round.json").read_text())
     except (OSError, ValueError): return {}
 
+def _save_state(home, st): (_dir(home) / "round.json").write_text(json.dumps(st))
+
 def already_forwarded(home, key):
     """The orchestrator and the watchdog ask this before they forward a card: a card is forwarded once."""
     return key in (_state(home).get("forwarded") or {})
 
+def mark_forwarded(key, now=None, home=None):
+    """Called by owner_q.post only AFTER the card was really posted: from then on it is never forwarded again."""
+    import time
+    now = time.time() if now is None else now
+    st = _state(home); st.setdefault("forwarded", {})[key] = israel_time.day(now); _save_state(home, st)
+
 def release(home, cards, now):
-    """The cards to put to the owner NOW: nothing before the fixed hour or after today's round was sent; else every card not forwarded before (each once). -> list of cards."""
+    """Opens the ONE round of the day: nothing before the fixed hour or after today's round was opened; else every card not forwarded before. -> list of cards
+    (also kept as today's round keys: only these may leave today, see forward_ok). A card counts as forwarded only when mark_forwarded is called after its post worked."""
     il = israel_time.now_il(now); d = israel_time.day(now); st = _state(home)
     if il.hour < ROUND_HOUR or st.get("round_day") == d: return []
-    fw = st.setdefault("forwarded", {})
+    fw = st.get("forwarded") or {}
     out = [c for c in cards if c["key"] not in fw]
-    for c in out: fw[c["key"]] = d; log_asked(home, c["key"], now)
-    st["round_day"] = d; (_dir(home) / "round.json").write_text(json.dumps(st)); return out
+    for c in out: log_asked(home, c["key"], now)
+    st["round_day"] = d; st["round_keys"] = [c["key"] for c in out]; _save_state(home, st); return out
+
+def open_round(cards, now=None, home=None):
+    """The caller of release (owner_q.flush_pending): only while the class list is approved. -> the cards released now."""
+    import time
+    now = time.time() if now is None else now
+    return release(home, cards, now) if approved(home) else []
 
 def forward_ok(key, now=None, home=None):
-    """The forward path of the orchestrator and the watchdog (owner_q.post) asks this first. -> True = put the card to the owner now.
-    Off (class list not approved by the owner) = always True, as before. On: a card already forwarded is never forwarded again; nothing leaves before the fixed hour
-    (ONE round a day); a card that leaves is recorded as forwarded and counted as asked."""
+    """The forward path (owner_q.post) asks this first; it changes nothing. -> True = put the card to the owner now.
+    Off (class list not approved by the owner) = always True. On: a card already forwarded never goes again; only the keys released in today's round go
+    (a new card after the round, or before the hour, is held by the caller and waits for the next round)."""
     import time
     now = time.time() if now is None else now
     if not approved(home): return True
     if already_forwarded(home, key) or israel_time.now_il(now).hour < ROUND_HOUR: return False
-    st = _state(home); st.setdefault("forwarded", {})[key] = israel_time.day(now); (_dir(home) / "round.json").write_text(json.dumps(st)); log_asked(home, key, now)
-    return True
+    st = _state(home); return st.get("round_day") == israel_time.day(now) and key in (st.get("round_keys") or [])
 
 def digest_tick(send, now=None, home=None):
     """Watchdog tick: ONCE a day, from the round hour on, send the digest (only while the class list is approved). -> True when sent."""
@@ -154,7 +168,7 @@ def digest_tick(send, now=None, home=None):
     st = _state(home); d = israel_time.day(now)
     if st.get("digest_day") == d: return False
     if not send(digest(home, now)): return False
-    st["digest_day"] = d; (_dir(home) / "round.json").write_text(json.dumps(st)); return True
+    st["digest_day"] = d; _save_state(home, st); return True
 
 def main(argv):
     import time

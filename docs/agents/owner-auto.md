@@ -14,5 +14,6 @@ settings and permissions, CLAUDE.md / FLOW.md / HOWTO.md, secrets / keys / login
 Every applied item is one line in the ONE daily digest: what, why, how to undo (`owner_auto.py digest`). The same digest shows `questions asked today` (target: under 3; `OVER TARGET` when 3 or more).
 
 ## One round a day
-Questions that remain go out in ONE round at 09:00 Israel time (`owner_auto.release`). A card forwarded once is never forwarded again: the orchestrator and the watchdog call `owner_auto.already_forwarded(home, key)` before forwarding and skip it.
+Questions that remain go out in ONE round at 09:00 Israel time. `owner_q.flush_pending` opens the round (`owner_auto.open_round` -> `release`) with every held card of all projects; only those keys may leave that day. `owner_q.post` HOLDS a card the guard refuses (before 09:00, or new after the round): it stays in `pending`, never dropped. A card is marked forwarded (`mark_forwarded`) only after its post worked, so a failed post retries in the same round; a forwarded card is never forwarded again.
+Not wired yet: `decide()` and `log_applied()` (the auto-apply itself, so the digest is empty for now): follow-up issue #4601.
 State is private (`<data folder>/owner_auto/`), never GitHub.
