@@ -3,7 +3,7 @@
   1. the console owner-question card (owner_q.post: one card per ref+text, so one per PR head; the key is the request key), plain words + a recommendation;
   2. the same text to Slack (queued as the `approval_expect` op: dot channel post; the bridge dedupes per key and ref).
 Answering on the console card is the owner answer (owner_q path). A Slack answer or `ROY ACK` never counts (dot_approve.py, unchanged).
-This is the only place that joins owner_q and the Slack queue: the bridge itself imports no owner_q (slack_e2e checks).
+This is the only place that joins owner_q and the Slack queue: the bridge itself imports no owner_q (a test checks).
 #2087 with --action "<exact action>" (class A only) the bridge also posts a one-time code for it to the private owner channel; the owner approves in his dot chat with that code (dot_approve.py).
 #3553 merge-OK cards use this route again (replaces #3114/#3125): `--kind merge_ok --ref <pr-head> --action "merge PR <n> head <head>"`, class A only; the console card is made first. The owner's plain yes through the Dot counts for that exact head only (dot_approve.py).
 #2197 --kind keep_question|design_override (plain decisions: a code per exact action; keep_question takes up to 4 --option "<answer>", one code each) or a hard-stop kind

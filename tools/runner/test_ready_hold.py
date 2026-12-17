@@ -80,7 +80,7 @@ try:
     assert full[:3] == live and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
     ready, busy, lanes = live                                                              # the shape idle_tick / findwork / ramp / use_it unpack
     findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
-    ramp_check.tick(now, {"week_reset": now - 1800}, live, now, {}, lambda *a: None, lambda *a: None)
+    ramp_check.tick(now, {"week_reset": now - 1800}, live, {}, lambda *a: None)
     called = []; use_it.retry_tick(now, {}, live, {}, lambda: called.append(1)); use_it.idle_tick(now, {}, live, now, {}, lambda *a: None)
     seen, _starve_check = [], idle_kind.check
     idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None: seen.append((busy, ready)) or None

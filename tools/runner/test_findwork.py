@@ -64,7 +64,7 @@ print("test_findwork: ok")
 assert F.is_groom_title("Find work: groom the backlog (2026-12-07 12:00)") and not F.is_groom_title("Fix the map") and not F.is_groom_title(None)
 assert F.GROOM_PREFIX == "Find work: groom"
 _rs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py"), encoding="utf-8").read(); _k = _rs.index("worker said DONE but no open PR")
-assert "is_groom_title" in _rs[_k - 1300:_k], "runner: the grooming task is closed before the Blocked line"
+assert "is_groom_title" in _rs[_k - 2200:_k], "runner: the grooming task is closed before the Blocked line"
 assert "worker said DONE but no open PR" in _rs[_k:_k + 100], "other issues still block"
 # the task text: the Acceptance list goes into the issue body (a comment is not read)
 assert "under '## Acceptance'" in F.BODY and "comment is not read" in F.BODY
@@ -77,7 +77,7 @@ assert not F.is_health_regression_with_finding(H, "RESULT: DONE"), "no finding"
 assert not F.is_health_regression_with_finding(H, "RESULT: STUCK x")
 assert not F.is_health_regression_with_finding("Fix the map", "RESULT: DONE no PR needed")
 assert not F.is_health_regression_with_finding(None, None)
-_h = _rs.index("is_health_regression_with_finding"); _blk = _rs[_h:_rs.index("worker said DONE but no open PR")]
+_h = _rs.index("is_health_regression_with_finding"); _blk = _rs[_h:_rs.index("is_health_expected_no_pr")]
 assert "tell_orchestrator" in _blk and "needs-orchestrator" in _blk and '"issue", "close"' not in _blk, "runner: tells the orchestrator, never closes"
 print("ok #2738 health regression without a PR")
 
@@ -93,3 +93,15 @@ assert F.groom_skip(rg, T4314) and not F.groom_skip(rg, T4314 + 25 * 3600)
 (Path(rg) / "ticket_groom.json").write_text(json.dumps({"at": T4314 - 3 * 3600, "nothing": False})); assert not F.groom_skip(rg, T4314)
 (Path(rg) / "ticket_groom.json").write_text(json.dumps({"at": T4314 - 3 * 3600, "nothing": True}))
 r9, p9, f9, _, _, _ = go(T4314, runs=rg, credit=CRED_OK); assert r9 is None and not f9, "groom skipped after an empty ticket_groom run"
+
+# --- #3657: a `Health:` issue whose worker ended DONE EXPECTED with no PR is closed by the runner (no STUCK)
+HE = "Health: C6 issues to merge, median 24 h"
+assert F.is_health_expected_no_pr(HE, "RESULT: DONE EXPECTED (no PR)")
+assert F.is_health_expected_no_pr(HE, "RESULT: DONE expected: reading is as designed")
+assert not F.is_health_expected_no_pr(HE, "RESULT: DONE https://github.com/x/pull/1"), "a real PR result is not EXPECTED"
+assert not F.is_health_expected_no_pr(HE, "RESULT: STUCK expected")
+assert not F.is_health_expected_no_pr("Fix the map", "RESULT: DONE EXPECTED")
+assert not F.is_health_expected_no_pr(None, None)
+_k = _rs.index("is_health_expected_no_pr"); _blk = _rs[_k:_rs.index("worker said DONE but no open PR")]
+assert '"issue", "close"' in _blk, "runner closes the Health: issue before the Blocked line"
+print("ok #3657 EXPECTED without a PR closes")

@@ -9,7 +9,7 @@ os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"   # #325/#229: tests never touch the live .runs or start real side jobs
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import slack_accept as A, slack_e2e as E
+import slack_accept as A, slack_fakes as E
 
 # ---- the regression: the dot's request in the live id setup reaches the inspector and is answered in its thread
 clk = E.Clk(); br, hc, slack, flags = A.wired(clk)

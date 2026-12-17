@@ -71,6 +71,11 @@ def is_health_regression_with_finding(title, res):
     if not str(title or "").startswith(HEALTH_PREFIX) or not t.startswith("RESULT: DONE"): return False
     return bool(t[len("RESULT: DONE"):].strip(" :-\t"))
 
+def is_health_expected_no_pr(title, res):
+    """#3657: a `Health:` issue whose worker ended `RESULT: DONE EXPECTED ...` (the reading is as designed) with no PR: the runner closes it, no STUCK line."""
+    t = str(res or "").strip()
+    return str(title or "").startswith("Health: ") and t.startswith("RESULT: DONE") and bool(re.match(r"[\s:-]*expected\b", t[len("RESULT: DONE"):], re.I))
+
 BODY = ("Find work (filed by the watchdog, #2005): the usage alarms say budget is going unused while fewer issues are ready than lanes are free.\n\n"
         "Do: groom the backlog so more issues are ready-for-agent. Read the open issues that are not ready (needs-triage, needs-info, no Acceptance, no lane) and for each "
         "give a P-level, an Acceptance list and a lane yourself, and write each Acceptance list in the issue BODY under '## Acceptance' (a comment is not read: the runner refuses the issue); batch small ones (/batch); mark what is ready `ready-for-agent`. Also look for polish notes, review-lane "
