@@ -2028,7 +2028,7 @@ def cap_hold(chosen, busy_n, cap, tester=None):
     """Pure (#3422): the bypass starts (tester wait, fast path) hold no lane, so the governor cap never slowed them (21 cloud starts in 3 h at cap 1).
     With the lanes full (busy_n >= cap) they wait like normal work; only P0 / main-red and an owner-now task (the owner asked for it) go past.
     The canary keeps its own slot (#910: one cheap Sonnet probe, never more than one).
-    Which path the real 21 starts took (canary, express, past-PASS rounds, review) is #3478 (needs stats.jsonl on the PC)."""
+    #3478: the table of the real starts showed an express fix round (fix_room) went past the cap; it now counts inside it (only P0 goes at once)."""
     if busy_n < max(cap, 1): return chosen      # the owner floor (rule 1516): at least 1 lane
     byp = lambda c: (tester and tester(c["number"])) or fast_ok(c.get("labels", []))
     free_ok = lambda c: {"P0", "main-red", fast_path.NOW} & set(c.get("labels", [])) or (CANARY_SLOT > 0 and "canary" in c.get("labels", []))
@@ -2063,7 +2063,7 @@ def lane_fix_state():
     except Exception: return (), None
 
 def wait_fix_lane(n, labels, log=None, ended=None):
-    """#2977: the fix round after a review FIX waits for a free lane before the run takes its lane back (clear_pass); P0 / express go at once, a stale count never blocks."""
+    """#2977: the fix round after a review FIX waits for a free lane before the run takes its lane back (clear_pass); P0 goes at once, express counts inside the cap (#3478), a stale count never blocks."""
     try:
         import lane_count
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
@@ -4680,7 +4680,7 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
         if not has_points(text): text = head_fix_points(pr)     # #2682: no points given -> only the review of the current head; failing checks alone never start a round
         if not text: return f"refused: no fix round for #{n}: no review points for the current head of PR #{pr}; run --cloud-review first"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br, pr)
-    if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 / express and a lane already counted go)
+    if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 and a lane already counted go)
         ok, why = fix_cap(n)
         if not ok: return f"refused: {why}"
     lk = None
