@@ -383,6 +383,8 @@ def post_day_comment(text, date, log, rest=False, items=None):
         keep.append(l)
     note = [f"RETRO-DEDUP: {len(covered)} proposal(s) not posted again, already covered: " + ", ".join(s.split()[-1] for _, s in covered)] if covered else []
     body = "\n".join([day_mark(date), f"{RETRO_TITLE} {date}", *note, *keep])
+    try: body += __import__("loops").retro_section()      # #4347 4C: the fix-loop causes and the lessons are ONE section of this comment, never a new issue
+    except Exception: pass
     rc, out = gh("api", "-X", "POST", f"repos/{R.REPO}/issues/{st['number']}/comments", "-f", f"body={body}")
     log(f"retro: comment for {date} on #{st['number']} rc {rc}, {len(covered)} covered proposal(s) dropped")
     if rc: return None

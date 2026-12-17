@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """#1824 push guard: a lane branch must never carry the kid's real name in a commit (added line or message), even one a later
 commit removes (PR 1805 had it in commits 1-3 of a public branch). Names come from the KID_NAME secret (JSON, env) or the
-private names file (tools/runner/scrub.py: ~/.oren/private_names.txt), never from the repo. Counting is the CI name check's
+private names file (tools/runner/scrub.py: ~/.oren/private_names.txt), never from the repo.
+#3710: a SEPARATE list of private project names (`private_projects.txt` in the same folder, env PRIVATE_PROJECT_NAMES) is refused the same way (case-insensitive, any text; counts only, never the name). Counting is the CI name check's
 (its count_forms in the game's ci folder: nikud-blind, ALLOW list; no game tree = it cannot count: warns, exit 0). It prints only commit short ids, paths and counts, never a form.
 --strict (CI): a KID_NAME that is not JSON, no name, or no game tree FAIL (exit 1) instead of warning.
 Usage: python3 tools/name_guard.py [--check] [--hook] [--strict] [RANGE]    RANGE default origin/main..HEAD
@@ -77,7 +78,12 @@ def ranges_from_hook(stdin, base="origin/main"):
         out.append(f"{base}..{p[1]}" if p[3] == ZERO else f"{p[3]}..{p[1]}")
     return out
 
-def main(argv=None, stdin=None, env=None, names=None, cwd=ROOT, count=None):
+def count_projects(text, names, _unused=None):
+    """#3710: occurrences of any private project name (case-insensitive, anywhere in the text)."""
+    low = text.lower()
+    return sum(low.count(n.lower()) for n in names)
+
+def main(argv=None, stdin=None, env=None, names=None, cwd=ROOT, count=None, project_names=None):
     args = list(sys.argv[1:] if argv is None else argv)
     flags = [a for a in args if a.startswith("-") and a not in ("--check", "--hook", "--strict")]
     if flags: print("name_guard: unknown flag " + flags[0]); return 2
@@ -85,21 +91,30 @@ def main(argv=None, stdin=None, env=None, names=None, cwd=ROOT, count=None):
     strict = "--strict" in args
     try: f = known_forms(env, names, strict)
     except ValueError as e: print("name_guard: " + str(e)); return 1
-    if f is None:
+    if project_names is None:
+        import scrub; project_names = scrub.project_names()         # #3710: the private project names, a separate list from the kid's
+    if f is None and not project_names:
         if strict: print("name_guard: no name configured: cannot check (strict)"); return 1
         print("name_guard: WARNING no name configured (KID_NAME or the private names file): cannot check; the CI kidname workflow will"); return 0
-    if count is None and not counter_available():
+    if f is not None and count is None and not counter_available():
         if strict: print("name_guard: no game tree here: cannot count names (strict)"); return 1
-        print("name_guard: WARNING no game tree here: cannot count names; the CI kidname workflow will"); return 0
+        print("name_guard: WARNING no game tree here: cannot count names; the CI kidname workflow will")
+        f = None
+        if not project_names: return 0
     rngs = pos or (ranges_from_hook(stdin) if stdin is not None else ["origin/main..HEAD"])
-    bad = []
+    bad, pbad = [], []
     try:
-        for r in rngs: bad += scan_log(git_log(r, cwd), *f, count=count)
+        for r in rngs:
+            log = git_log(r, cwd)
+            if f is not None: bad += scan_log(log, *f, count=count)
+            if project_names: pbad += scan_log(log, project_names, [], count=count_projects)
     except RuntimeError as e: print("name_guard: " + str(e)); return 1
     for c, p, n in bad: print(f"{c} {p}: {n}")
+    for c, p, n in pbad: print(f"{c} {p}: {n} (private project name)")
+    if pbad: print(f"name_guard: a private project name is in {len(pbad)} place(s) of the pushed commits: fix with a rewritten local commit BEFORE pushing")
     print(f"name_guard: the real name is in {len(bad)} place(s) of the pushed commits: fix with a rewritten local commit BEFORE pushing" if bad
-          else "name_guard: ok, the pushed commits hold no real name")
-    return 1 if bad else 0
+          else "name_guard: ok, the pushed commits hold no real name" if not pbad else "name_guard: no real name, but see the private project names above")
+    return 1 if bad or pbad else 0
 
 if __name__ == "__main__":
     sys.exit(main(stdin=sys.stdin if "--hook" in sys.argv[1:] else None))
