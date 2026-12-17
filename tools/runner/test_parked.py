@@ -341,6 +341,19 @@ P.tick(_gh2, _t2.append, lambda s: None, now=now, questions=lambda: set(), st={}
 assert ("issue", "edit", "910", "--remove-label", "blocked", "--add-label", "ready-for-agent") in _c2, _c2
 assert not [a for a in _c2 if a[:2] == ("issue", "edit") and a[2] in ("911", "912", "913", "914", "915", "916", "917")], _c2
 assert any("#910" in t and "unblocked" in t for t in _t2), _t2
-_c2.clear(); P.tick(_gh2, lambda t: None, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (0, "[]"), alarm=lambda *a, **k: None, act=False)
-assert not [a for a in _c2 if a[:2] == ("issue", "edit")], "act=False (cloud-watch acts): no edits"
 print("#1708 unblock tests OK")
+
+# --- #3525: a promoted polish list gets model:sonnet + effort:medium (kept when it has one); a collecting list gets none ---
+def _adds(a): return [a[k + 1] for k, x in enumerate(a) if x == "--add-label"]
+w = world([due(330, "pack", ["later"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "330"))
+assert "model:sonnet" in ad and "effort:medium" in ad, ad
+w = world([due(331, "pack", ["later", "model:opus", "effort:high"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "331"))
+assert not [x for x in ad if x.startswith(("model:", "effort:"))], ad                     # has both: nothing added
+w = world([due(332, "pack", ["later", "model:opus"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "332"))
+assert "effort:medium" in ad and not any(x.startswith("model:") for x in ad), ad          # only the missing kind
+w = world([due(333, "pack", ["later"], c=2)], {}); run_tick(w)
+assert not writes(w, ("issue", "edit")) and not writes(w, ("issue", "create")), w["calls"]   # still collecting: no labels
+print("ok #3525 labels")

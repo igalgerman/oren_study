@@ -17,11 +17,9 @@ governor_reserve = 5            # owner reserve %: week ceiling C = 99 - reserve
 governor_reserve_release_h = 12
 governor_5h_cap = 97            # lanes never plan the 5h window past this % (a cap, not a goal)
 governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
-burn_b0_dt_squared = false      # #1256: true = old floor-branch base burn (gaps weighted by dt squared)
-governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes, no ai_ready.json)
+governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage sample every 10 min (false = off)
-governor_no_reading_lanes = 0   # #864: 0 = off (the #704 rule: hold, then the floor). N > 0 and no usage.json at all or older than 2 h (runner off the PC, no panel): a fixed N lanes (within the ceiling and the ready work); a fresh reading = normal pacing at the next pass
 auto_lanes = true             # #2412/#2875: lanes are automatic and week-only (auto_lanes.py: today = what is left to the target spread over the days left, at most 18%, lower when the week cannot afford it); `--lanes-mode` is refused, use `governor.py rule`. false = the old measured-cost + override rules
 auto_week_goal = 100           # #2875: owner 8 Dec: ideally the week ends at 100 % (was 99). The 99 % limit-hit stop and governor_week_stop stay, so it never runs out early
 auto_week_reserve = 0          # #2875: points of the week kept free by the lane plan (was 3): the plan aims at auto_week_goal - this. Your override goes in config.local.toml
@@ -31,7 +29,6 @@ budget_on_share = 0.45        # #3541: worker off -> start one when the week can
 budget_off_share = 0.30       # #3541: worker on -> no new starts below this share (running tasks finish); share 1.0 = the normal rule
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 week_end_free_h = 3             # #2875 (owner 8 Dec: 100 % is the must goal): in the last hours before the weekly reset no reserve and no stop below 100; 0 = off
-ai_governor = false             # #2479: off by default (24 of 24 AI decisions equalled the core plan; ~48 headless starts per 2.5 days). #1137: true = the AI overlay on the lane plan again (rollback); false = the core plan + your --lanes-mode override alone
 usage_pace_daily = 14           # #1337: THE daily pace target, points of the weekly meter per day, cumulative over the week; a pace, not a ceiling (ahead: fewer lanes, far ahead: only P0/express/main-red start, behind: speeds up again). 0 = off
 usage_pace_far = 7              # #1337: points ahead of the target = far ahead (half a day)
 usage_pace_limit = 100          # #1337: owner alert when the week is on course to end at/above this %
@@ -86,7 +83,6 @@ control_space = "sw-factory"           # #140/#25: the ONE main space: tabs orch
 herdr_space_old = ["oren-workers", "Oren workers"]   # #1211: names tried when the space above is not found (renamed spaces)
 control_space_old = ["oren", "Oren control"]
 recover_issue = 138              # #140: recover reports what it did in one comment on this issue (freeze/recover epic)
-cloud_watch = false             # #2482: retired. The 10-min GitHub cron ran ~3 times a day (GitHub throttles schedules), so it was no PC-down backup; workflow and cloud idle job removed, the PC runs every check (cloudwatch.py stays dormant)
 
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
 observer_minutes = 10   # 0 = off
@@ -128,11 +124,8 @@ handoff_hard_tokens = 130000    # #1262, #2098, #2880 (was 200000): at this size
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
 handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
 handoff_hard_alarm_min = 45     # #1383: over the hard size and still not refreshed after this long = ONE alarm naming the role and the reason (a busy role got one HANDOFF NOW first)
+cloud_archive = false           # #3617: the switch for the real archive path (costs money, owner OK first: tools/file.py question). false = nothing is archived and nothing is logged; true = after a safe handover the outgoing session is archived by `archive_cmd`, one journal line each
 archive_cmd = []                # #3572: argv that archives the outgoing control session after a handover ("{session}" = its local session id, "{title}" = its Remote Control title); [] = no scripted way known (none found on the PC): a warn line in the factory journal, never a guess. Set it with tools/owner_scripts/3572_archive_cmd.py
-handoff_overlap = false         # #1382: true = a control session over its context limit is replaced by overlap (fresh copy starts, names swap when the owner is quiet, the old copy finishes and closes; no quiet moment needed); false = today's refresh (handoff_auto rules)
-handoff_overlap_save_min = 10   # #1382: the old copy gets this long to save its handoff (else an alarm, nothing started)
-handoff_overlap_spawn_min = 10  # #1382: the fresh copy gets this long to come up (else it is closed and an alarm is raised)
-handoff_overlap_close_min = 30  # #1382: the old copy gets this long to finish and close after the swap (else an alarm, hourly, never a silent twin)
 handoff_never_idle = true       # #1654: a control session that never goes idle (status working) and is over handoff_context_tokens handoff_never_idle_after_min gets ONE HANDOFF NOW and is refreshed handoff_never_idle_wait_s later, at a quiet moment (owner silent handoff_request_quiet_min); false = off
 handoff_never_idle_roles = ["orchestrator"]   # #1654: the roles this applies to (the owner-facing roles are never refreshed mid-turn)
 handoff_never_idle_after_min = 5   # #1654: over the limit this long and still working = never idle (the 160k bound of the orchestrator: handoff_alarm_min 30 is too late)
@@ -331,8 +324,7 @@ credit_lanes_min = 1      # #2897: the raised lane floor (credit_review.credit_l
 # used only in the request header of a listed job's direct API call (never `claude -p`). Spend is logged in .runs/api_credit.json; jobs use the key until the API refuses, then the subscription path again.
 [api_credit]
 enabled = false
-jobs = ["ai_governor"]       # tool-less jobs only; direct API calls (the credit does not cover Claude Code / claude -p)
-monthly_usd = 0          # the credit included in the plan, in USD (only for the unused alert)
+jobs = []                    # no job uses it now (the AI governor, its only job, was removed, #3380). Tool-less jobs only; direct API calls (the credit does not cover Claude Code / claude -p)
 owner_confirmed_no_autoreload = false   # the owner sets this true only after he confirms auto-reload is off; until then no job uses the key
 cycle_day = 1            # day of the month the credit renews
 

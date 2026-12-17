@@ -515,8 +515,12 @@ def _tick(d):
     cands.sort(key=lambda c: c[0] not in pend)      # #4204: stable: a pending refresh before any new one
     role, tokens, force, sent_at, tp, was_hard = cands[0]
     t_start = time.time()
+    try: import alerts as _A; _A.mark_refreshing(role, sf.parent, t_start)      # #3695: alarms to the role wait for the fresh session
+    except Exception: pass
     # #1262: the real refresh skips its own busy-by-screen check when forced; #1654: a never-idle role is refreshed mid-turn, after its handoff file is newer than sent_at
     rc, line = d["refresh"](role, force=force, owner_last=lambda: owner_last(tp) if tp else None, wait_scale=min(WAIT_SCALE_MAX, 1 + (auto.get(role) or {}).get("fails", 0)), **({"mid_turn": True, "sent_at": sent_at, "hard": was_hard} if sent_at is not None else {}))      # #3350: a retry waits longer for the handoff   # #1353: owner_last = checked again before the kill
+    try: _A.clear_refreshing(role, sf.parent)
+    except Exception: pass
     if rc == 5:      # #4204: asked, the role has not saved yet: nothing counted, nothing written; the next tick resumes (ONE log line per wait)
         if mem.setdefault("_wait", {}).get(role) is None: mem["_wait"][role] = now; d["log"](f"handoff: {role} asked for its handoff, waiting without holding the loop")
         return ""

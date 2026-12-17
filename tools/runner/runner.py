@@ -61,14 +61,12 @@ def tier_of(labels):
     """#437: 1-3 from a tier-1..tier-3 label; tier 1 when missing."""
     return next((n for n in (1, 2, 3) if f"tier-{n}" in labels), 1)
 
-AI_ORDER = {}      # #707: issue number -> rank from the AI governor (applied order)
-
 OWNER_ORDER = "owner-order"      # #1860: an order the owner gave himself: first in the queue, nothing else changes (no extra lane, no brake bypass)
 
 def queue_key(i):
     """#1860: owner-order first; #437: express, then P0 (any tier), then tier 1 < 2 < 3, then bug, then P1..P3, then oldest."""
     l = i["labels"]; p = priority_of(l)
-    return (fast_path.NOW not in l, OWNER_ORDER not in l, "express" not in l, p != 0, AI_ORDER.get(i.get("number"), 10**6), tier_of(l), "bug" not in l, p, i["createdAt"])    # #707: the AI governor's order sits after express/P0
+    return (fast_path.NOW not in l, OWNER_ORDER not in l, "express" not in l, p != 0, tier_of(l), "bug" not in l, p, i["createdAt"])
 
 MODEL_IDS = {"haiku": "haiku", "sonnet": "sonnet", "opus": "opus", "fable": "claude-fable-5-2"}
 _MODEL_RANK = ["haiku", "sonnet", "opus", "fable"]
@@ -1475,11 +1473,10 @@ GOV = {"stop": float(CFG.get("governor_stop", 99)), "week_stop": float(CFG.get("
        "end_free_h": float(CFG.get("week_end_free_h", 0)),     # #2875
        "cap_5h": float(CFG.get("governor_5h_cap", 97)), "ceiling": int(CFG.get("governor_ceiling", 16)),
        "b": 0.20, "b0": 0.1, "k": 8.0,              # priors (709 fits them): week-% per busy lane-hour, base burn %/h, 5h-% per week-%
-       "fix_inputs": bool(CFG.get("governor_inputs_fix", True)),   # #1220: one lane unit, local lanes counted, a stale file -> the floor, ai_ready.json written; false = the old inputs
+       "fix_inputs": bool(CFG.get("governor_inputs_fix", True)),   # #1220: one lane unit, local lanes counted, a stale file -> the floor; false = the old inputs
        "floor": int(CFG.get("governor_floor", 1)),   # #1134/#1260: lanes never end below this while work is ready (floor_clamp); 1 by day
        "night_from": 23, "night_to": 7,              # #1516: only for reading an old 'night floor 0' governor.json (night_zero_held); no night rule any more
        "tail_h": 0.5, "hyst": 0.6, "step": 2,       # in-flight tail; hysteresis; max lane change per pass
-       "no_reading_lanes": int(CFG.get("governor_no_reading_lanes", 0)), "no_reading_s": 2 * 3600,    # #864: 0 = off; no usage.json or older than 2 h -> this many lanes
        "stale_s": 15 * 60, "frozen_s": 45 * 60, "hold_s": 30 * 60}    # #704: stale reading -> hold, then the floor (never remote_lanes)
 def _ts(iso):
     try: return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
@@ -1519,7 +1516,6 @@ def _wk(h):
     return None
 
 BURN_FIT_MIN_POINTS = float(CFG.get("burn_fit_min_points", 3))     # #988: week-% the week must have moved since the reset before fitting
-BURN_B0_DT_SQ = bool(CFG.get("burn_b0_dt_squared", False))      # #1256: switch back to the old floor-branch weighting (one long gap dominated)
 BURN_B_FLOOR, BURN_B_CEIL = 0.02, 2.0
 _BURN_LOGGED = set()                                                # #988: floor/ceiling logged once per kind (cleared when a fit is fine)
 
@@ -1551,7 +1547,7 @@ def burn_fit(hist, now, g=None):
         key = "floor"
         idle = [r for r in rows if r[1] == 0]                   # #1491: passes with no busy lane measure the real base burn; once >= 45 min of them exist the
         use = idle if sum(r[0] for r in idle) >= 0.75 else rows  # old lane burn still inside the 6 h window must not count as base burn (it held the night at 0)
-        b0f = szy / szz if BURN_B0_DT_SQ else sum(r[2] for r in use) / sum(r[0] for r in use)   # #1256: sum(dw)/sum(dt); old dt^2 weighting only with burn_b0_dt_squared = true
+        b0f = sum(r[2] for r in use) / sum(r[0] for r in use)   # #1256: sum(dw)/sum(dt)
         if key not in _BURN_LOGGED:
             _BURN_LOGGED.add(key); log_line(f"burn_fit hit the {key} (b {b:.3f}): b stays the prior {out['b']}, b0 fitted alone {b0f:.2f}")
         if b0f > 0: out.update(b0=b0f, fit=True, b_meas=0.0)
@@ -1590,17 +1586,6 @@ def eff_fields(wins):
     """#245: governor.json fields: eff/wasted of the current window (the panel text shows the last finished one, eff_text)."""
     cur = wins[-1] if wins and not wins[-1]["done"] else None
     return {"eff": cur and cur["eff"], "wasted": cur["wasted"] if cur else 0}
-
-def stale_stop(usage, now, g):
-    """Pure (#864): True when the last (old) reading still shows a stop that has not reset yet: week >= week_stop or 5h >= stop.
-    Then the fixed no-reading lane count is not used; the #704 path keeps the stop."""
-    if not usage: return False
-    for pct, reset, lim in (("week_pct", "week_reset", g.get("week_stop", 97)), ("five_h_pct", "five_h_reset", g.get("stop", 99))):
-        try: v = float(usage.get(pct))
-        except (TypeError, ValueError): continue
-        r = _ts(usage.get(reset))
-        if v >= lim and (r is None or r > now): return True
-    return False
 
 def stale_reading(usage, hist, now, g):
     """Pure (#704): True when the usage reading cannot be trusted: no/old file (older than stale_s), or the 5h value unchanged for frozen_s
@@ -1692,15 +1677,6 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
     newwk = new_week(prev_week_reset, _ts((usage or {}).get("week_reset")) if isinstance(usage, dict) else None, now)
     prev0 = prev                                             # the count as given (an old-week reading may only lower it)
     if newwk: prev = None                                    # #3740: the old week's count is not carried over
-    if g.get("no_reading_lanes", 0) > 0 and (not usage or _ts(usage.get("at")) is None or now - _ts(usage.get("at")) > g["no_reading_s"]) and not stale_stop(usage, now, g):
-        n = g["no_reading_lanes"]                           # #864: no panel (runner off the PC): a configured fixed lane count, within N_hi (ceiling, busy + ready work), the floor and +-step per pass
-        hi = min(g["ceiling"], busy + ready if ready is not None else g["ceiling"])
-        lo = g.get("floor", 1) if ready is None or ready > 0 else 0      # the floor only while work is ready (or its count is unknown)
-        n = max(lo, min(n, hi))
-        if prev is not None: n = max(prev - g["step"], min(prev + g["step"], n))
-        gv = {"lanes": n, "stop": False, "pct": None, "projected": None, "reset": None, "week_projected": None, "week_pct": None,
-              "why": f"no usage reading: fixed {n} lanes"}
-        return week_gate(gv, g)
     if stale_reading(usage, hist, now, g):
         since = stale_since or now
         wk = None
@@ -1998,6 +1974,8 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         issues = [{**i, "labels": i["labels"] + ["in-progress"]} if i["number"] in fx and "in-progress" not in i["labels"] else i for i in issues]
         off = lambda n: (off0(n) or fin0(n)) and n not in fx
     import lane_count; busy = lane_count.working(issues, None, CANARY_SLOT > 0)      # #910: a running canary in its own slot is no busy lane; #3062: the one lane definition
+    hand = [n for n in lane_count.hand_started(issues) if n not in busy and not off(n)]      # #3655: a hand-started run (owner-task: manual + in-progress, not parked) holds a lane too: the gate counts it, so a pass never starts new work above the allowed number
+    busy = sorted(set(busy) | set(hand))
     rbusy = remote_count(busy, where, off)
     slots = min(local_lanes + remote_lanes, max(int(gv.get("lanes") or 0), 1)) if gv.get("lanes") is not None else local_lanes + remote_lanes      # #3422: the cap is the governor's allowed number (the one the lane line and both alarms compare with), not allowed + the local lane on top; floor 1 (rule 1516)
     out, dropped = [], set()
@@ -2013,7 +1991,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, slots, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
+        picks = select(pool, max(0, slots - len(hand)), core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                        open_nums=pending_nums(issues), due=due)   # #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
         if not bad: out = picks; break
@@ -2104,20 +2082,17 @@ def stop_filter(chosen, gv, glass=None):
     ok = lambda c: (glass_ok(c.get("labels", []), BREAK_GLASS if glass is None else glass) or fast_ok(c.get("labels", []))) and "canary" not in c.get("labels", [])
     return [c for c in chosen if ok(c)] if (gv.get("pct") or 0) < 100 and (W is None or W < 98) else []
 
-AI_LABELS = {}      # #707: issue number -> labels, filled by run_pass for the AI governor floors
-
 def floor_clamp(gv, ready, now=None, waiting=None):
-    """Pure (#1134): the LAST step, after the AI overlay and the override: ready work and no stop -> at least GOV['floor'] lanes.
+    """Pure (#1134): the LAST step, after the override: ready work and no stop -> at least GOV['floor'] lanes.
     ready None (unknown) or 0 = no floor. lanes_now() can still cut starts after this on a safety pause (refused / silent cloud, #841).
     #1138: when the budget cannot pay the floor (need < 0, or N_week under the floor) usage is lowered by model/effort, not by stopping:
-    no budget shift +1 and no AI model/effort raises (workers run at their floor model/effort); the lanes stay at the floor."""
+    no budget shift +1 (workers run at their floor model/effort); the lanes stay at the floor."""
     n = floor_now(GOV, gv.get("need"), now if now is not None else gv.get("now"))
     if gv.get("stop") or not (ready or waiting) or gv.get("pace_brake"): return gv      # #3289: `waiting` = ready-for-agent issues + open PRs: the floor holds when the core ready count is 0 or unknown but the queue has work. #1516: the pace brake (0 lanes, at most 1 h) is the one 0 the floor does not lift
     out = gv
     tight = (gv.get("need") is not None and gv["need"] <= 0) or (gv.get("n_week") is not None and gv["n_week"] < n)
-    if tight and (gv.get("shift") or (gv.get("ai") or {}).get("raise")):
-        out = {**out, "shift": 0, "ai": {**gv["ai"], "raise": []} if gv.get("ai") else gv.get("ai"),
-               "why": f"{gv['why']}; budget tight: no model/effort raises"}
+    if tight and gv.get("shift"):
+        out = {**out, "shift": 0, "why": f"{gv['why']}; budget tight: no model/effort raises"}
     if out["lanes"] >= n: return out
     return {**out, "lanes": n, "rule": f"floor {n} (ready work)", "why": f"floor {n} (ready work): {out['lanes']} -> {n} lanes; {out['why']}"}
 
@@ -2152,7 +2127,6 @@ def decision_line(gv, busy=0, now=None):
     if gv.get("ready") is not None: ins.append(f"{gv['ready']} ready")
     if gv.get("pct") is not None: ins.append(f"5h {gv['pct']:.0f}%")
     if gv.get("credit_line"): ins.append(gv["credit_line"])     # #1465: the API credit review lane (reviewing / used up / key bad / bottleneck)
-    if (gv.get("ai") or {}).get("lanes") is not None and gv["ai"]["lanes"] != n: ins.append(f"AI said {gv['ai']['lanes']}")
     zn = zero_note(gv, now) if n == 0 else None
     return f"{n} lanes | rule: {rule} | " + ", ".join(ins) + (f" | {zn['text']}" if zn else "")
 
@@ -2211,8 +2185,8 @@ def rules_step(gv, now):
     except Exception: return gv
 
 def cost_step(gv, core_lanes, hist, now, prev):
-    """#1342: the lane count from the measured cost of an agent hour (lane_cost.py), AFTER the AI overlay: this step alone sets the count, the AI's lanes
-    are ignored (its order stays). `core_lanes` = the core plan's count before the AI step. Never raises; any error = the core's count."""
+    """#1342: the lane count from the measured cost of an agent hour (lane_cost.py), this step alone sets the count.
+    `core_lanes` = the core plan's count before this step. Never raises; any error = the core's count."""
     try:
         if auto_on():                                # #2412: lanes are automatic and week-only (auto_lanes.py); lane_cost.py is the old step
             import auto_lanes
@@ -2377,22 +2351,14 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     prev_log, prev = prev, (None if newwk else prev)
     gv = forecast_step(gv, rates, now, hist)
     gv = credit_step(gv, remote_busy, now)
-    core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
+    core_lanes = gv["lanes"]                         # #1342: the core plan's count
     if DRY: return budget_zero_step(away_step(rules_step(floor_clamp(override_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now), ready, waiting=waiting), now), now), now, prev_zero, bz_mem)
-    try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
-        if not CFG.get("ai_governor", False): AI_ORDER.clear()          # #1137/#2479: off (the default): the core plan alone (no step, no order)
-        elif gv.get("n_hi") is not None and not gv.get("stop"):
-            import ai_governor as AG
-            AG.maybe_start(gv, now)
-            gv = AG.overlay(gv, now, lambda n: AI_LABELS.get(n, []))
-            AI_ORDER.clear(); AI_ORDER.update({n: k for k, n in enumerate((gv.get("ai") or {}).get("order", []))})
-    except Exception: pass
-    gv = cost_step(gv, core_lanes, hist, now, prev)   # #1342: the lanes from the measured cost per agent-hour (the AI governor only orders issues); the core's count when nothing is measured yet
+    gv = cost_step(gv, core_lanes, hist, now, prev)   # #1342: the lanes from the measured cost per agent-hour; the core's count when nothing is measured yet
     gv = {**gv, "formula_lanes": gv["lanes"], "lane_rule": gv.get("rule") or str(gv.get("why", ""))[:120]}     # #2414: what the formula wants; every later step that moves the count stamps its own name
     gv = lane_stamp(gv, "CI gate", lambda g: ci_step(g, now))                  # #2358: CI health + merge backlog lower the count (before the pace and the owner override)
     gv = lane_stamp(gv, "behind", lambda g: behind_step(g, hist, now, ready))  # #2228: BEHIND raises the lanes (guard open), before the pace and the owner override, which still win
     gv = lane_stamp(gv, "pace", lambda g: pace_step(g, now))                   # #1337: the daily pace target first (fewer lanes / urgent only)
-    gv = lane_stamp(gv, "owner override", lambda g: override_step(g, now))     # #712/#1137 the owner's mode (always wins), AFTER the AI, inside the core's bounds
+    gv = lane_stamp(gv, "owner override", lambda g: override_step(g, now))     # #712/#1137 the owner's mode (always wins), inside the core's bounds
     gv = lane_stamp(gv, "floor", lambda g: floor_clamp(g, ready, waiting=waiting))   # #3289: also after the boost-free steps; #1134: the floor (>= 1 lane for ready work)
     gv = lane_stamp(gv, "governor rule", lambda g: rules_step(g, now))         # #2875: time-limited rules, inside floor..ceiling
     gv = lane_stamp(gv, "away stop", lambda g: away_step(g, now))              # #3528: away and the week at 98 %: no new worker
@@ -3507,6 +3473,14 @@ def stall_refuse_bulk(issues, prs_by_repo, heads, branch_date=None, now=None):
     remote branch (one ls-remote), branch_date(sha) = ISO commit date (the caller fetched unknown heads once). Same rules as pr_waits / fresh_probe."""
     now = time.time() if now is None else now
     by = {i["number"]: i for i in issues}
+    _dates = {}
+    def dated_sha(sha):                                   # #4172: a commit date never changes: one `git show` per sha, not per issue and per call
+        if sha not in _dates: _dates[sha] = branch_date(sha) if branch_date else ""
+        return _dates[sha]
+    _busy = []
+    def busy_list():                                      # #4172: built once (was a scan of every open issue per probed issue)
+        if not _busy: _busy.append([(m["number"], m.get("body", "")) for m in issues if "in-progress" in [l["name"] if isinstance(l, dict) else l for l in m.get("labels", [])]])
+        return _busy[0]
     def lookup(n):
         hit = bulk_find_pr(n, prs_by_repo, (by.get(n) or {}).get("comments"))
         if not hit: return None
@@ -3515,12 +3489,11 @@ def stall_refuse_bulk(issues, prs_by_repo, heads, branch_date=None, now=None):
         return pr_resume_info(pj)
     def probe(n):
         if _resume_file(n, "resume").exists() or pending_answer(n) or lookup(n): return ""
-        dated = [(h, branch_date(sha) if branch_date else "") for h, sha in heads if doublework.is_issue_branch(h, n)]
+        dated = [(h, dated_sha(sha)) for h, sha in heads if doublework.is_issue_branch(h, n)]
         if doublework.fresh_branch(dated, n, now, remote._epoch): return "fresh branch"
         i = by.get(n) or {}
         if FileLock(f"issue-{n}").held_by_other() or doublework.live_session(i.get("comments") or [], now, remote.current_run, remote.state_from, remote._epoch): return "a cloud session works on it"
-        busy = [(m["number"], m.get("body", "")) for m in issues if "in-progress" in [l["name"] if isinstance(l, dict) else l for l in m.get("labels", [])]]
-        return doublework.overlap_why(n, i.get("body", ""), busy)
+        return doublework.overlap_why(n, i.get("body", ""), busy_list())
     return stall_refuse(waits=lambda n: pr_waits(n, lookup=lookup), probe=probe)
 
 def stall_ready(issues, refuse=None):
@@ -5865,7 +5838,7 @@ def waiting_count(issues):
     return len(ai_ready_list(lane_issues(issues))) + int(_open_prs() or 0)
 
 def ai_ready_list(issues):
-    """#1220: the ready issues for the AI governor's context (.runs/ai_ready.json): [{number, labels}]."""
+    """#1220: the ready-for-agent issues that are not running or blocked: [{number, labels}]."""
     return [{"number": i["number"], "labels": i["labels"]} for i in issues
             if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
 
@@ -6831,15 +6804,8 @@ def run_pass():
         for m, step in auto_resume(issues, resume_lookup_safe, set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
             log_line(f"{now()} #{m}: auto-resume at {step}")
     import lane_count; busy = lane_count.working(issues, None, CANARY_SLOT > 0)      # #910: the canary slot is outside the governor count; #3062: the one lane definition
-    AI_LABELS.clear(); AI_LABELS.update({i["number"]: i["labels"] for i in issues})
-    if GOV["fix_inputs"] and not DRY:
-        try: (RUNS / "ai_ready.json").write_text(json.dumps(ai_ready_list(issues)), encoding="utf-8")
-        except Exception: pass
     gv = governor_pass(remote_busy(busy), ready=ready_count(issues), waiting=waiting_count(issues), models=busy_models(issues), stages=stage_runs(issues), running=running_info(issues, busy))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
     core_limit_pass(issues, gv, core_held_n=0 if DRY else core_held())   # #903: the core limit rule, one step per pass (once an hour inside)
-    for r in (gv.get("ai") or {}).get("raise", []):          # #707: raises only add model:/effort: labels above the inbox ones
-        for i in issues:
-            if i["number"] == r["issue"]: i["labels"] += [f"model:{r['model']}"] * bool(r.get("model")) + [f"effort:{r['effort']}"] * bool(r.get("effort"))
     dw = dead_why(dead_state(), time.time())      # #841: dead cloud sessions pause cloud starts
     if dw: gv["why"] = dw; log_line(f"{now()} {dw}: no new cloud starts")
     pw = pause_why(refusal_state(), time.time())      # #1364: say a cloud refusal pause, with reason and end time

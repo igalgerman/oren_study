@@ -200,3 +200,17 @@ assert sent == [("CFROMDOT1", "1800.1", "FACTORY OK 9 done")] and res["g1"]["sta
 assert looked and all(t == "1800.1" for _, _, t in looked), "#3286 the read-back looked up the THREAD id (the stub finds nothing without it)"
 print("ok #3286 follow-up thread reply")
 
+
+# 3670 a note the inbox recorded can be acknowledged by its own ts (also when the thread list forgot it), and the ack closes it
+br, hc, slack, flags = wired()
+br.handle(dot("evidence only: card text was wrong", "1900.1")); br.handle(dot("one more follow-up note", "1900.7", thread_ts="1900.1"))
+br.state["dot_threads"] = []      # the bounded thread list no longer holds them
+sent = []; br.reply = lambda ch, th, t: (sent.append((ch, th, t)), "1900.9")[1]
+br.readback = lambda ch, ts, th=None: [{"ts": "1900.9", "text": sent[-1][2]}]
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "1900.1", "text": "FACTORY ACK NO ISSUE: evidence for #3643"}) in ("posted", "not-verified"), "#3670 a top-level note is acknowledged by its ts"
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "1900.7", "text": "FACTORY ACK NO ISSUE: card wording"}) in ("posted", "not-verified"), "#3670 a follow-up is acknowledged by its own ts"
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "9999.1", "text": "FACTORY ACK x"}) == "refused", "#3670 an unknown thread stays refused"
+rep = br.inbox.report()
+assert rep == [] or all("NOT FILED" not in l for l in rep), f"#3670 acknowledged notes are not listed as not filed: {rep}"
+assert br.inbox.items[f"{FROM}:1900.7"]["closed"] and br.inbox.items[f"{FROM}:1900.7"].get("filed"), "#3670 the ack closed and filed the follow-up"
+print("ok #3670 reply to a recorded note")

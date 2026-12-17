@@ -297,13 +297,20 @@ def q6(c):
     if c.get("flaky") is None: return None
     return float(sum(1 for t in c["flaky"].values() if c["now"] - 7 * DAY < t <= c["now"]))
 
+def _canary_limit_h():
+    """#3665: how long without an OK canary run is still on schedule = the canary's own interval + its give-up time (canary.py), not a fixed 3 h."""
+    try:
+        import canary as CA
+        return (24 if CA.HF.on("canary") else CA.EVERY_H) + CA.GIVE_UP_H
+    except Exception: return 6 + 3      # canary.py cannot load: the old 6 h interval + 3 h give-up
+
 @metric("Q7", "QUALITY", "canary: failures among the last 3 runs", unit="")
 def q7(c):
     h = sorted(c.get("canary_hist") or [])
     if not h: return None
     last3 = h[-3:]; fails = sum(1 for _, ok in last3 if not ok)
     last_ok = max((t for t, ok in h if ok), default=0)
-    if not last3[-1][1] or c["now"] - last_ok > 3 * HOUR: return fails, "r"
+    if not last3[-1][1] or c["now"] - last_ok > _canary_limit_h() * HOUR: return fails, "r"
     return fails, "y" if fails else "g"
 
 @metric("Q8", "QUALITY", "deploy: 0 ok, 1 ok after a failed one, 2 failed", unit="")
@@ -540,12 +547,23 @@ def collect(ctx):
     now, cfg, rows, errs = ctx["now"], ctx.get("cfg") or {}, [], {}
     ctx.setdefault("cfg", cfg)
     for id, spec in SPECS.items():
+        if ctx.get("cache_stale") and id in CACHE_IDS:      # #3658: stale copy = no value (grey), the collector is not even asked
+            rows.append({"ts": int(now), "id": id, "v": None, "c": "n"}); continue
         try: v, c = norm(spec, spec["fn"](ctx), cfg)
         except Exception as e: errs[id] = repr(e); continue
         row = {"ts": int(now), "id": id, "v": v, "c": c}
-        if id == "F5": row["x"] = state_counts(ctx.get("cache"), ctx.get("ready") or [])
+        if id == "F5" and not ctx.get("cache_stale"): row["x"] = state_counts(ctx.get("cache"), ctx.get("ready") or [])
         rows.append(row)
     return rows, errs
+
+# #3658: metrics read from the GitHub cache copy (or from trackers fed by it). While the copy is older than CACHE_STALE_S they are grey, never a number from the old copy or a 0 for "unknown".
+CACHE_IDS = ("F1", "F4", "F5", "T1", "T2", "T3", "C1", "C2", "Q5", "Q8", "O1", "O2", "G2", "G3", "S1", "S2", "S3", "S4")
+CACHE_STALE_S = 15 * 60      # the stale-cache alarm's limit (watchdog.gh_stale_tick)
+
+def cache_stale(cache, now):
+    """True when the cache copy carries a `ts` older than 15 min (a copy without `ts`, as in tests, counts as fresh)."""
+    ts = (cache or {}).get("ts")
+    return isinstance(ts, (int, float)) and now - ts > CACHE_STALE_S
 
 BACKFILL = ("F2", "F3", "F4", "F6", "F8", "T1", "Q1", "C6")     # the metrics that read only stats.jsonl / usage_hist
 
@@ -737,9 +755,11 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
     def p_events(): ctx["events"] = stats.read_events(runs / "stats.jsonl")
     def p_cache():
         ctx["cache"] = cache if cache is not None else _json(runs / "gh_cache.json")
+        if cache_stale(ctx["cache"], now): ctx["cache_stale"], ctx["cache"] = True, None      # #3658: nothing below reads, tracks or resets from the old copy
         ctx["ready"] = ready_numbers(ctx["cache"], R) if ctx["cache"] else []
         if ctx["cache"]: track(st, ctx, now)
     def p_lanes():
+        if ctx.get("cache_stale"): return      # #3658: trackers neither updated nor reset
         Rr = R or __import__("runner")
         cache = ctx.get("cache") or {}
         iss = [{**i, "labels": labels(i)} for i in cache.get("open") or []]
@@ -833,6 +853,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         ctx["flaky"] = flaky_update(st, ctx["runs"], now, gh=gh_, repo=R_.REPO, allow=al)
     def p_deploy():
         """Q8, G2, G3 from gh_cache `deploys` (no extra call) + the deploy-workflow runs; G2 = game commits after the deployed sha (git)."""
+        if ctx.get("cache_stale"): return      # #3658
         deps = (ctx.get("cache") or {}).get("deploys") or {}
         game = _game_repo()
         ctx["deploy_states"] = deploy_states(deps, game if game in deps else None)

@@ -15,7 +15,7 @@ assert W.pick_intake(issues, [{"name": "intake-3", "state": "live"}]) is None
 assert W.pick_intake(issues, [{"name": "intake-3", "state": "finished"}])["number"] == 3
 assert W.pick_intake([I(2, ["ready-for-agent"], "2026-11-01")], []) is None
 
-# check_intake starts exactly one window, and tells the orchestrator once
+# check_intake starts exactly one window, and tells the orchestrator nothing at open (#3521)
 runs, told = [], []
 W.R.gh = lambda *a, **k: (0, '[{"number":3,"title":"t3","labels":[{"name":"needs-info"}],"createdAt":"2026-11-03"},{"number":4,"title":"t4","labels":[{"name":"needs-triage"}],"createdAt":"2026-11-04"}]')
 W.R.run = lambda cmd, **k: (runs.append(cmd), (0, ""))[1]
@@ -28,7 +28,9 @@ c = runs[0]
 assert c[c.index("--name") + 1] == "intake-3" and "--outlive-parent" in c and "herdr.space=sp1" in c, c
 assert "/grill-me" in c[-1] and "#3" in c[-1] and "/to-tickets" in c[-1], c[-1]
 assert "## Acceptance" in c[-1] and "{n}" not in c[-1], c[-1]          # #186: the intake writes the Acceptance section
-assert told == ["NEEDS YOU: intake-3 is open"], told
+assert told == [], told   # #3521: opening a window sends no NEEDS YOU (the window has asked nothing yet)
+# #3521: a window that waits for the owner is told once, via the normal waiting line
+assert W.needs_you_line("intake-3", "QUESTION: which one?", "").startswith("NEEDS YOU: intake-3 which one?")
 # #29: every new ticket goes through the triage steps (mattpocock-skills:triage)
 for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check", "CLAUDE.md"):
     assert step in c[-1], (step, c[-1])
@@ -94,4 +96,13 @@ W.screen_text = lambda n: "...\nQUESTION: which one?"
 assert W.mark_waiting(done)[0]["waiting"] is True
 W.screen_text = lambda n: "all done"
 assert W.mark_waiting(done)[0]["waiting"] is False
+# #3652: ready-for-agent + needs-triage is never picked or counted; only needs-triage still is
+both, only = I(7, ["needs-triage", "ready-for-agent"], "2026-11-01T00:00:00Z"), I(8, ["needs-triage"], "2026-11-08T00:00:00Z")
+assert W.pick_intake([both], []) is None
+assert W.pick_intake([both, only], [])["number"] == 8
+assert [x["number"] for x in W.stale_triage([both, only], [], 4e9)] == [8]
+edits = []
+W.R.gh = lambda *a, **k: (edits.append(a), (0, '[{"number":7,"title":"t","labels":[{"name":"needs-triage"},{"name":"ready-for-agent"}],"createdAt":"2026-11-01"}]'))[1]
+runs.clear(); W.check_intake([])
+assert not runs and any(a[:3] == ("issue", "edit", "7") and "needs-triage" in a for a in edits), (runs, edits)
 print("test_intake ok")

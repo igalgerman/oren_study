@@ -24,11 +24,6 @@ def _save(path, st):
     try: Path(path).parent.mkdir(parents=True, exist_ok=True); Path(path).write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
 
-def hour_rows():
-    import d1_meter
-    r = d1_meter.read_meter(window=3600)
-    return r
-
 def _probe(c, http, send, st, now, label):
     t0 = time.monotonic()
     try: code = (http("GET", c["url"].rstrip("/") + PATH, c.get("read_key") or "") or (0,))[0]
@@ -66,7 +61,7 @@ def tick(now=None, c=None, http=None, send=None, log=None, path=None, meter=None
             _probe(c, http, send, st, now, il.strftime("%H:%M") + " retry"); log("probe retry done")
     if now - st.get("d1", 0) >= HOURLY_S:
         st["d1"] = now
-        r = (meter or hour_rows)()
+        import d1_meter; r = (meter or (lambda: d1_meter.read_meter(window=3600)))()
         if r is None: log("D1 rows_read skipped: no token saved or no answer")
         else:
             log(f"D1 rows_read last hour: {r[0]}")
