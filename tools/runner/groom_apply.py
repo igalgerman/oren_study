@@ -86,7 +86,10 @@ def apply(p, ctx, run, now, runs, gh=None):
             tg = G.group_of({**(ctx["issues"].get(t) or {}), **tc}, ctx["issues"], running=t in ctx.get("running", set()))
             if tg not in ("ordinary", "careful"): return {"ok": False, "why": f"the target #{t} is {tg} live: its text is never rewritten by itself (D4-D6, rule 18)"}
             snap[t] = _snap(tc)
-            if not _edit_body(gh, t, p["new_text"]): return {"ok": False, "why": "editing the target failed"}
+            new_body = p["new_text"]
+            if p.get("append"):                                            # #4486 rules 28, 9, 20: several members into one survivor: each adds its own section to the LIVE body
+                new_body = (tc.get("body") or "") if p["append"] in (tc.get("body") or "") else (tc.get("body") or "").rstrip("\n") + "\n\n" + p["append"]
+            if not _edit_body(gh, t, new_body): return {"ok": False, "why": "editing the target failed"}
             if a == "FOLD-LEFTOVER" and p.get("priority") in G.PRIOS and G._prio_rank(p["priority"]) < G._prio_rank(G._prio_of(tc)):
                 _labels(gh, t, [p["priority"]], [l for l in tc["labels"] if l in G.PRIOS])
             _comment(gh, t, f"{head}: #{n} was folded into this task; its points are in the list above. Undo: `python3 tools/runner/groom_apply.py undo {n}`.")
@@ -96,6 +99,8 @@ def apply(p, ctx, run, now, runs, gh=None):
             body = owner_words(cur.get("body"), p["new_text"]) if p.get("group") == "owner" else p["new_text"]
             if not _edit_body(gh, n, body): return {"ok": False, "why": "edit failed"}
             _comment(gh, n, f"{head}: the text was rewritten so each point can be checked; no point was dropped. The old text is saved. {undo_hint}")
+        elif a == "NOTE":                                      # #4486 rule 34: the state note on top; no comment (a comment would count as a new comment and trigger the next update)
+            if not _edit_body(gh, n, p["new_text"]): return {"ok": False, "why": "edit failed"}
         elif a == "REPAIR":                                    # #4347 4A: the text is made checkable (two keys already agreed); the owner's words stay in full
             body = owner_words(cur.get("body"), p["new_text"]) if p.get("group") == "owner" else p["new_text"]
             if not _edit_body(gh, n, body): return {"ok": False, "why": "edit failed"}
@@ -208,7 +213,7 @@ def select(entries, issue=None, run=None, day=None):
     undone = {d.get("undone") for d in entries if d.get("undone")}
     out = [e for e in entries if e.get("source") == "groomer" and e.get("kind") and e.get("id") not in undone
            and (issue is None or e.get("issue") == issue) and (run is None or (e.get("undo") or {}).get("run") == run) and (day is None or G.day(e.get("ts", 0)) == day)]
-    return sorted(out, key=lambda e: -e.get("ts", 0))                       # newest first: a later action is undone before an earlier one on the same issue
+    return [e for _, e in sorted(enumerate(out), key=lambda ie: (-ie[1].get("ts", 0), -ie[0]))]      # newest first: a later action is undone before an earlier one (same second: the later line of the log first, #4486: several members into one survivor)
 
 def undo(issue=None, run=None, day=None, check=False, gh=None, runs=None):
     """-> list of (entry id, ok, text)."""
