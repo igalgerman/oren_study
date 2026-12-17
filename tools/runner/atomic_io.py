@@ -40,7 +40,7 @@ def write_text(path, text, retries=0, newline=None, tmp=None, wait=0.2):
     try:
         tmp.write_text(text, encoding="utf-8", **({"newline": newline} if newline else {}))
         for i in range(retries + 1):
-            try: os.replace(tmp, path); return
+            try: tmp.replace(path); return
             except PermissionError:
                 if i == retries: raise
                 time.sleep(wait)

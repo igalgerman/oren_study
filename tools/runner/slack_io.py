@@ -187,7 +187,9 @@ def _write_result(rid, d):
     rid = re.sub(r"[^A-Za-z0-9_-]", "", str(rid))[:40]
     if not rid: return
     RESULTS.mkdir(parents=True, exist_ok=True)
-    AW.write_text(RESULTS / (rid + ".json"), json.dumps(d), retries=RESULT_TRIES - 1, wait=RESULT_WAIT)   # #3240 a second reader may lock the file for a moment (Windows)
+    dst = RESULTS / (rid + ".json")
+    try: AW.write_text(dst, json.dumps(d), retries=RESULT_TRIES - 1, wait=RESULT_WAIT)   # #3240 a second reader may lock the file for a moment (Windows)
+    except PermissionError: raise PermissionError(f"{dst}")
     try:      # old results go away
         for f in RESULTS.glob("*.json"):
             if time.time() - f.stat().st_mtime > 3600: f.unlink()
