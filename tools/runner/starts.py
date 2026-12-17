@@ -88,7 +88,7 @@ def take(n, what, head="", runs=None, lim=None, now=None):
         d.pop("planner_pending", None)
         d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": "", "free": True, "planner": True}); d["log"] = d["log"][-50:]
         _write(k, d, runs); return
-    free = what.startswith(GATE + FREE)                                 # #4032: a gate start takes no start; the token ceiling and a park still hold
+    free = what.startswith(GATE + FREE)                                 # #4032: a gate start takes no start; #4311: a FREE start (resolve / review / plan) neither; the token ceiling and a park still hold
     if c < lim or free:                                          # #3674: the token ceiling holds like the cap (3x the median task of the last 7 days)
         try: import run_cap; over = run_cap.token_block(k, d, runs)
         except Exception: over = ""

@@ -356,6 +356,20 @@ except STS.LimitHit: ok_ = False
 check(ok_ and STS.count(90, rd4) == 6, "#4311: the cap is not hit by waits and merge rounds, 6 worker/fix runs still fill it")
 try: STS.take(90, "remote-90", runs=rd4, lim=6); check(False, "#4311: the 7th worker/fix run hits the cap")
 except STS.LimitHit: pass
+# the two in-run merge-main resolve paths (runner.py resolve_round): the cloud start (take_as via with_effort -> remote.start -> launch) and the local agent() take the free name
+import remote as RM, runner as RN
+rd5 = Path(tempfile.mkdtemp()); oldrun = STS.RUNS
+STS.RUNS = rd5
+try:
+    RM.HC = "hc"
+    ok_run = lambda cmd, env=None: (0, json.dumps({"ok": True, "session": "s", "url": "u"}) if "--cloud" in cmd else "")
+    RN.with_effort(RM.launch, "medium", None, take_as="resolve-91-1")(91, "t", "/tmp", run=ok_run)
+    RN.with_effort(RM.launch, "medium", None, take_as=None)(91, "t", "/tmp", run=ok_run)
+    check(STS.count(91, rd5) == 1, f"#4311: an in-run cloud merge-main resolve is free, a red-CI fix start counts: {STS.count(91, rd5)}")
+finally: STS.RUNS = oldrun
+import inspect
+src_ = inspect.getsource(RN)
+check('take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}"' in src_ and src_.count('take_as=None if kind["ci"]') == 2, "#4311: both resolve_round paths (cloud + local agent) pass the free name for a merge-main resolve")
 # still-true: closed -> nothing; open + green reviewed PR -> ONE ready comment; neither -> the diagnosis comment
 def cap_case(n, **kw):
     STS._write(n, {"count": 6}, rd4); cm.clear(); filed2.clear(); planned.clear()

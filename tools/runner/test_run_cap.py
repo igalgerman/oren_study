@@ -84,7 +84,7 @@ check(not nocount, f"remote.send call sites that do not count: {nocount}")
 
 # the local (herdr / hidden) agent paths count too
 rsrc = SRC["runner.py"]
-check(len(re.findall(r"starts\.take\(n, name\)", rsrc)) >= 2, "runner.agent() local paths must call starts.take before the run")
+check(len(re.findall(r"starts\.take\(n, take_as or name\)", rsrc)) >= 2, "runner.agent() local paths must call starts.take before the run")
 
 # ---------- 2. a blocked or at-cap task is refused by the dispatcher
 check(run_cap.refused(201, ["ready-for-agent", "blocked"], runs=RUNS), "blocked task not refused")
