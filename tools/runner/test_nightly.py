@@ -45,7 +45,7 @@ OUT = ("thinking...\nRETRO: cap the core lane at 2 | EVIDENCE: 14:02 #166 waited
 props, insp, orch = N.parse(OUT)
 assert props == [("cap the core lane at 2", "14:02 #166 waited 59 min for a core slot"), ("rerun flaky reading suite alone", "runner.log 16:40 #210 BLOCKED reading")]
 assert insp == "Watch #210." and orch == "Start with #166."
-assert N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0][6] == ("p6", "#6") and len(N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0]) == 7
+assert N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0][2] == ("p2", "#2") and len(N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0]) == 3
 assert N.parse("nothing useful") is None and N.parse("") is None
 assert N.replace_section("# A\n\n## UPDATE\nold\nold2\n\n## Next\nkeep\n", "## UPDATE", "new") == "# A\n\n## UPDATE\nnew\n\n## Next\nkeep\n"
 assert N.replace_section("# A\n", "## UPDATE", "new") == "# A\n\n## UPDATE\nnew\n" and N.replace_section("", "## UPDATE", "n") == "## UPDATE\nn\n"

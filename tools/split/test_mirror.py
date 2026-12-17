@@ -221,6 +221,7 @@ rerun_rc[0] = 0; r = tick(K0 + 460); assert "rerun once" in r and M.load()["reru
 print("ok failed rerun call is reported, not 'still red' (#3456)")
 # ---- the lag clock restarts when the mirror PR merges (back-to-back PRs must not add up)
 M.save({**M.load(), "pr": first, "behind_since": K0, "lag_alarmed": True, "paused": "", "rerun": None}); pr_state[0] = "MERGED"; checks[0] = []; alarms.clear()
+sh(gbare, "branch", "-D", "mirror/" + sh(infra, "rev-parse", "HEAD")[:12], ok=True)   # a merged PR's branch is gone; left behind, the next push clashed whenever its commit time differed by a second (flaky)
 r = tick(K0 + 3000); st = M.load(); assert st["behind_since"] in (None, K0 + 3000) and not st["lag_alarmed"] and not alarms, (st, alarms)   # cleared; a follow-up PR starts a NEW clock at now
 print("ok lag clock reset on merge")
 # lag alarm: after 24 h behind it repeats once a day and names the red check
