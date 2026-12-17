@@ -103,7 +103,7 @@ d3, _ = mkruns(1); w3 = json.loads((d3 / "working.json").read_text(encoding="utf
 c3 = CN.payload("o/x", BD.build(d3, NOW), "", False, "")["state"]
 # #3591 (owner: no needless "no data"): the stale lane line, but one in-progress issue is plainly running -> that count is sent (an estimate); ready stays unknown
 assert c3["counts"]["running"] == 1 and c3["counts"]["ready"] is None, c3["counts"]
-assert c3["lanes"].startswith("עובדים 1 מתוך") and "? משימות יכולות להתחיל" in c3["lanes"], c3["lanes"]
+assert c3["lanes"].startswith("עובדים ≈1 מתוך") and "? משימות יכולות להתחיל" in c3["lanes"], c3["lanes"]
 # a stale lane line and NO running work: 0 and "not read" cannot be told apart, so running stays unknown, never 0
 d4, _ = mkruns(0); w4 = json.loads((d4 / "working.json").read_text(encoding="utf-8")); w4["at"] = NOW - 9000; (d4 / "working.json").write_text(json.dumps(w4), encoding="utf-8")
 c4 = CN.payload("o/x", BD.build(d4, NOW), "", False, "")["state"]

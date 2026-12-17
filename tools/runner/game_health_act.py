@@ -36,14 +36,22 @@ def _verify_s(id): return SLOW_VERIFY_S if id in SLOW else VERIFY_S
 def alarm_text(id, area, what):
     return f"game health {id} red" + (f" on {area}" if area else "") + (f"; {what}" if what else "")
 
-def _file(c, st, now, filer):
-    """-> 'filed' | 'waiting' (a cap) | 'error'. filer -> ('created' | 'reopened' | 'commented', number). An open duplicate gets a comment there, not
-    a new issue, so it never uses the cap; a reopened one (a regression after a fix) counts like a new one (as #1068)."""
+def _file(c, st, now, filer, earlier=None, log=lambda *a: None):
+    """-> 'filed' | 'waiting' (a cap) | 'held' (#3757) | 'error'. filer -> ('created' | 'reopened' | 'commented', number). An open duplicate gets a comment there, not
+    a new issue, so it never uses the cap; a reopened one (a regression after a fix) counts like a new one (as #1068).
+    #3757: a confusion red first looks for the earlier game-health issue of the same check and area, however old (`earlier(c)` -> None | {state, number, verdict, act}):
+    closed and no / too little play since, or not red on the play since -> nothing is filed or reopened (one log line); closed and still red -> that issue is reopened, no new one."""
     conf = c["check"] in CONFUSION
     st["issues_new"] = [t for t in st.get("issues_new") or [] if now - t < DAY]
     st["conf_new"] = [t for t in st.get("conf_new") or [] if now - t < 7 * DAY]
+    e = None
+    if conf and earlier:
+        try: e = earlier(c)
+        except Exception: e = None                       # unreadable: as before (the filer's own duplicate check)
+        if e and e["state"] == "closed" and e["verdict"] in ("none", "few", "ok"):
+            log(c["check"], "held", f"earlier #{e['number']} closed, {e['verdict']} play since: nothing filed"); return "held"
     if len(st["issues_new"]) >= CAP_DAY or (conf and len(st["conf_new"]) >= CAP_CONF_WEEK): return "waiting"
-    try: how, _ = filer(c)
+    try: how, _ = e["act"]() if e else filer(c)
     except Exception: return "error"
     if how not in ("created", "reopened", "commented"): return "error"
     if how in ("created", "reopened"):
@@ -58,7 +66,7 @@ def _notice(st, key, now, alarm, id, area, what):
     al[key] = now
     alarm("HEALTH", f"game:{key}", alarm_text(id, area, what))
 
-def ladder(st, reds, now, actions, filer, alarm, since=None, env=None, log=lambda *a: None):
+def ladder(st, reds, now, actions, filer, alarm, since=None, env=None, log=lambda *a: None, earlier=None):
     """One pass. st = act.json; reds = [{id, area?, kind?}]; actions = {check id: fn(env) -> (ok, text)}; filer(conclusion) -> (how, ref); alarm = watchdog.alarm."""
     L, since, env = st.setdefault("ladder", {}), since or {}, env or {}
     now = int(now)
@@ -103,11 +111,13 @@ def ladder(st, reds, now, actions, filer, alarm, since=None, env=None, log=lambd
             l["done"] = 1                                           # stop: the notice, then the neutral issue below
             _notice(st, key, now, alarm, id, area, "the automatic fix failed twice")
             l["stage"] = "none"
-        if l["stage"] in ("none", "waiting", "unfiled"):
+        if l["stage"] == "held" and now < l.get("recheck_at", 0): continue      # #3757: judged again after a day (more play may have come)
+        if l["stage"] in ("none", "waiting", "unfiled", "held"):
             if not (area and kind):
                 _notice(st, key, now, alarm, id, area, "no automatic action and nothing to file"); l["stage"] = "unfiled_noarea"; continue
-            out = _file({"check": id, "area_id": area, "kind": kind, "since": since.get(key) or "0000-W00"}, st, now, filer)
+            out = _file({"check": id, "area_id": area, "kind": kind, "since": since.get(key) or "0000-W00"}, st, now, filer, earlier, log)
             if out == "filed": l["stage"] = "filed"
+            elif out == "held": l["stage"], l["recheck_at"] = "held", now + DAY
             elif out == "waiting": l["stage"] = "waiting"
             else: l["stage"] = "unfiled"; _notice(st, key, now, alarm, id, area, "the issue could not be filed")
     return st
@@ -122,17 +132,51 @@ def again_text(check, area):
     """The neutral comment on an existing game-health issue (ids only, #786)."""
     return f"Game health (#1069): {check} red again" + (f" on {area}" if area else "") + "."
 
+def _reopen(gh, repo, n, c, closed):
+    """Comment on (and when `closed`, reopen) the game-health issue n; ids only (#786)."""
+    if closed:
+        gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
+        gh(f"repos/{repo}/issues/{n}/labels", "POST", {"labels": ["ready-for-agent"]})   # #2028: back in the flow, not a regression for Q5
+    gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": again_text(c["check"], c.get("area_id"))})
+    return ("reopened" if closed else "commented"), n
+
 def on_duplicate(c, err, gh):
     """tools/file.py rc 2 -> (how, number). Its stderr names the duplicate (`duplicate of #N (OPEN|CLOSED) in owner/repo`); anything else
     (argparse or a usage error also exit 2) raises, so the ladder reports 'could not be filed' instead of counting it as filed."""
     m = DUP.search(err or "")
     if not m: raise RuntimeError("tools/file.py exit 2 without a duplicate line")
-    n, state, repo = int(m[1]), m[2], m[3]
-    if state == "CLOSED":
-        gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
-        gh(f"repos/{repo}/issues/{n}/labels", "POST", {"labels": ["ready-for-agent"]})   # #2028: back in the flow, not a regression for Q5
-    gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": again_text(c["check"], c.get("area_id"))})
-    return ("reopened" if state == "CLOSED" else "commented"), n
+    return _reopen(gh, m[3], int(m[1]), c, m[2] == "CLOSED")
+
+MAX_PAGES = 100      # 10 000 issues: "however old" (#3757), the file.py duplicate check reads only the last 200
+
+def find_earlier(gh, repo, check, area, pages=MAX_PAGES):
+    """#3757: the newest game-health issue (open or closed, any age) for this check and area -> {number, state, closed_ms} or None.
+    Any kind: the title is `Game health: <check> <area>: <task>`. Reads the issue list page by page by REST; a read that fails raises."""
+    import datetime
+    prefix = f"game health: {check} {area}:".lower(); best = None
+    for page in range(1, pages + 1):
+        got = gh(f"repos/{repo}/issues?state=all&per_page=100&page={page}")
+        if not isinstance(got, list): raise RuntimeError("issue list unreadable")
+        for i in got:
+            if "pull_request" in i or not str(i.get("title", "")).strip().lower().startswith(prefix): continue
+            if best is None or i["number"] > best["number"]:
+                ms = None
+                if i.get("closed_at"): ms = int(datetime.datetime.fromisoformat(i["closed_at"].replace("Z", "+00:00")).timestamp() * 1000)
+                best = {"number": i["number"], "state": "closed" if str(i.get("state")).lower() == "closed" else "open", "closed_ms": ms}
+        if len(got) < 100: break
+    return best
+
+def default_earlier(gh, repo, roll, now_ms, cfg=None):
+    """#3757: earlier(c) for _file: finds the earlier issue and, when closed, judges the area on play since it closed (game_health.judge_since)."""
+    import game_health as GH
+    def earlier(c):
+        if not repo: return None
+        e = find_earlier(gh, repo, c["check"], c["area_id"])
+        if not e: return None
+        if e["state"] == "open": return {**e, "verdict": "open", "act": lambda: _reopen(gh, repo, e["number"], c, False)}
+        v = GH.judge_since(roll, c["check"], c["area_id"], e["closed_ms"] or 0, now_ms, cfg)
+        return {**e, "verdict": v, "act": lambda: _reopen(gh, repo, e["number"], c, True)}
+    return earlier
 
 def default_filer(gh=None):
     import game_health_file as F
@@ -164,8 +208,13 @@ def run(now=None, home=None, alarm=None, filer=None, actions=None, gh=None, repo
         def log(id, rule, text):
             with open(d / "actions.log", "a", encoding="utf-8", newline="\n") as f:
                 f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))} {id} {rule} {' '.join(str(text).split())[:200]}\n")
+        earlier = None
+        try:
+            import game_health as GH, game_health_sessions as GS
+            earlier = default_earlier(gh, repo, GS.read_rows(d / "rollup.jsonl"), now * 1000, GH.load_cfg())      # #3757
+        except Exception: earlier = None
         ladder(st, state["reds"], now, default_actions() if actions is None else actions, filer or default_filer(gh), alarm,
-               since=state.get("since") or {}, env={"gh": gh, "repo": repo}, log=log)
+               since=state.get("since") or {}, env={"gh": gh, "repo": repo}, log=log, earlier=earlier)
         (d / "act.json").write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
         return {"ok": True, "reds": len(state["reds"])}
     except Exception as e:

@@ -406,7 +406,7 @@ def pick_intake(issues, ts, tried=None, now=None):
     tried = tried or {}
     now = time.time() if now is None else now
     live = {t.get("name") for t in ts if t.get("state") == "live"}
-    cand = [i for i in issues if {"needs-triage", "needs-info"} & set(i["labels"]) and f"intake-{i['number']}" not in live
+    cand = [i for i in issues if {"needs-triage", "needs-info"} & set(i["labels"]) and "ready-for-agent" not in i["labels"] and f"intake-{i['number']}" not in live
             and now - tried.get(i["number"], 0) >= INTAKE_COOLDOWN_MIN * 60]
     return min(cand, key=lambda i: (tried.get(i["number"], 0), i.get("createdAt") or "", i["number"])) if cand else None
 
@@ -416,7 +416,7 @@ def stale_triage(issues, ts, now, min_age=INTAKE_STALE_MIN):
     have = {t.get("name") for t in ts}
     out = []
     for i in issues:
-        if "needs-triage" not in i["labels"] or f"intake-{i['number']}" in have: continue
+        if "needs-triage" not in i["labels"] or "ready-for-agent" in i["labels"] or f"intake-{i['number']}" in have: continue   # #3652: already triaged
         try: t0 = calendar.timegm(time.strptime((i.get("createdAt") or "")[:19], "%Y-%m-%dT%H:%M:%S"))
         except ValueError: continue
         if now - t0 >= min_age * 60: out.append(i)
@@ -436,6 +436,9 @@ def check_intake(ts):
     issues = [{**x, "labels": [l["name"] for l in x["labels"]]} for x in json.loads(out)]
     try: tried = {int(k): v for k, v in json.loads(INTAKE_TRIED.read_text(encoding="utf-8")).items()}
     except (OSError, ValueError): tried = {}
+    for x in issues:    # #3652: ready-for-agent + leftover needs-triage -> the watchdog tick removes needs-triage
+        if "ready-for-agent" in x["labels"] and "needs-triage" in x["labels"]:
+            R.gh("issue", "edit", str(x["number"]), "--remove-label", "needs-triage")
     stale = stale_triage(issues, ts, time.time())
     if stale: alarm("INTAKE-IDLE", "needs-triage", "needs-triage older than %d min with no intake window: %s" % (INTAKE_STALE_MIN, ", ".join(f"#{x['number']}" for x in stale)), info=True)
     now = time.time()
@@ -1038,7 +1041,7 @@ def mirror_tick():
     if not game: return
     sys.path.insert(0, str(R.ROOT / "tools" / "split"))
     import mirror
-    out = mirror.tick(R.CFG.get("main_checkout", str(R.ROOT)), game, say=lambda t: alarm("MIRROR", "", t))
+    out = mirror.tick(R.CFG.get("main_checkout", str(R.ROOT)), game, say=lambda t: alarm(mirror.rule_of(t), "", t))   # #3780: a pause is the instant rule MIRROR-PAUSED
     if out not in ("nothing to mirror", "stopped", "paused"): log("mirror: " + out)
 
 def deploy_watch_tick():
@@ -2036,6 +2039,25 @@ def nudge_list(prs, now, tier_r, owned=frozenset(), held=frozenset(), carded=fro
     skip = set(owned) | set(held) | set(carded) | set(review_running)
     return [n for n in waiting_reviews(prs, now, tier_r) if n not in skip]
 
+def approver_rejected_prs(prs, waiting, reader=None):
+    """Pure-ish (#3662): -> {PR numbers} among `waiting` with a review PASS on the CURRENT head AND an approver REJECT for exactly that head.
+    They wait for the owner / a rebase (e.g. stacked on another PR), not for a second review. The verdict is read only for such a PR that has an
+    approver run of ours for its head (no gh call for the others). `reader(pr, sha, issues) -> 'rejected'|...`; any failure = not rejected (as before)."""
+    reader = reader or (lambda pr, sha, issues: R._approver_stuck(pr, sha, issues))
+    by = {p["number"]: p for p in prs}
+    out = set()
+    for n in waiting:
+        p = by.get(n) or {}
+        sha = p.get("headRefOid") or ""
+        if not sha or not reviewed_pass(p): continue
+        try:
+            i = _gap_issue(p)
+            issues = [i] if i is not None else []
+            if not R._approver_code(n, sha, issues): continue          # no approver run for this head: nothing to read
+            if reader(n, sha, issues) == "rejected": out.add(n)
+        except Exception: continue
+    return out
+
 def orch_decision(state, waiting, st, now):
     """Pure: -> 'reset' | 'nudge' | 'escalate' | None. state = orchestrator terminal state; st = _orch-like dict."""
     idle = state in ("done", "idle", "blocked")
@@ -2073,6 +2095,8 @@ def orch_idle_tick(now=None, ts=None):
     except Exception: carded = set()
     tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, lambda n: R.ISSUE_LABELS(n, log))}   # #1708, #2002
     waiting = nudge_list(prs, now, tier_r, owned, held, carded, review_running(prs, ts))   # #4290: a review already running is not nudged
+    rej = approver_rejected_prs(prs, waiting)                                              # #3662: PASS + approver REJECT on this head: waits for the owner/rebase, not a review
+    waiting = [n for n in waiting if n not in rej]
     qf = queued_fix_prs(prs)
     fixing = [n for n in waiting_fixes(prs, now, qf) if n not in owned and n not in held and n not in carded]
     waiting += [n for n in fixing if n not in waiting]; waiting.sort()

@@ -96,4 +96,13 @@ W.screen_text = lambda n: "...\nQUESTION: which one?"
 assert W.mark_waiting(done)[0]["waiting"] is True
 W.screen_text = lambda n: "all done"
 assert W.mark_waiting(done)[0]["waiting"] is False
+# #3652: ready-for-agent + needs-triage is never picked or counted; only needs-triage still is
+both, only = I(7, ["needs-triage", "ready-for-agent"], "2026-11-01T00:00:00Z"), I(8, ["needs-triage"], "2026-11-08T00:00:00Z")
+assert W.pick_intake([both], []) is None
+assert W.pick_intake([both, only], [])["number"] == 8
+assert [x["number"] for x in W.stale_triage([both, only], [], 4e9)] == [8]
+edits = []
+W.R.gh = lambda *a, **k: (edits.append(a), (0, '[{"number":7,"title":"t","labels":[{"name":"needs-triage"},{"name":"ready-for-agent"}],"createdAt":"2026-11-01"}]'))[1]
+runs.clear(); W.check_intake([])
+assert not runs and any(a[:3] == ("issue", "edit", "7") and "needs-triage" in a for a in edits), (runs, edits)
 print("test_intake ok")
