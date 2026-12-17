@@ -4,7 +4,7 @@
     (#800), `TEST: PASS` for T2+ (#618), every check green (the merge workflow's own run is ignored).
   where(cfg): `merge_where` of config.toml: "pc" (default) = the runner on the PC merges as before; "actions" = the merge workflow merges.
 The label / owner-gate rules stay in runner.merge_block (the one guard, #636); merge.py runs both."""
-import sys
+import json, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -15,6 +15,25 @@ OWN_WORKFLOW = "merge"        # the check run of .github/workflows/merge.yml: it
 def where(cfg):
     """'pc' | 'actions'; anything else (or unset) = 'pc'."""
     return "actions" if (cfg or {}).get("merge_where") == "actions" else "pc"
+
+def armed_state(pr, gh):
+    """#3806: is auto-merge still armed on PR `pr`? -> True | False (also False for a closed or merged PR: nothing is left to disarm) | None (the call failed, unknown)."""
+    rc, out = gh("pr", "view", str(pr), "--json", "state,autoMergeRequest")
+    if rc: return None
+    try: d = json.loads(out)
+    except (ValueError, TypeError): return None
+    if not isinstance(d, dict): return None
+    if (d.get("state") or "OPEN").upper() != "OPEN": return False
+    return bool(d.get("autoMergeRequest"))
+
+def disarm_error(pr, gh, err=""):
+    """#3806: a `gh pr merge --disable-auto` call failed with `err`. A cancelled or timed-out call says nothing about the PR, and a closed or merged PR has nothing to disarm, so check the PR
+    again before an alarm: not armed (or closed / merged) -> ''; still armed or unknown -> disarm once more, then check again. -> '' (no alarm due) | the error text of the last failed try."""
+    if armed_state(pr, gh) is False: return ""
+    rc, out = gh("pr", "merge", str(pr), "--disable-auto")
+    if rc == 0: return ""
+    err = (out or "").strip() or err or f"gh pr merge --disable-auto failed (exit {rc})"
+    return "" if armed_state(pr, gh) is False else err
 
 OK_STATES = ("SUCCESS", "SKIPPED", "NEUTRAL")
 

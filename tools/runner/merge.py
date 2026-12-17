@@ -45,7 +45,8 @@ def is_armed(p): return bool((p or {}).get("autoMergeRequest"))
 def disarm(pr, gh):
     """#2972: take GitHub's auto-merge off. -> '' (done) | the error text."""
     rc, out = gh("pr", "merge", str(pr), "--disable-auto")
-    return "" if rc == 0 else (out or "").strip() or f"gh pr merge --disable-auto failed (exit {rc})"
+    if rc == 0: return ""
+    return MR.disarm_error(pr, gh, (out or "").strip() or f"gh pr merge --disable-auto failed (exit {rc})")   # #3806: a cancelled call or a finished PR is no alarm
 
 def refuse(pr, line, gh, armed=None):
     """#2972: a guard refused PR `pr`: if its auto-merge is armed (armed=None: read it) take it off, so GitHub cannot merge a head the guard refused on an old arming.
