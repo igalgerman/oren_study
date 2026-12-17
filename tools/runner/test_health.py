@@ -217,7 +217,12 @@ ch = lambda *ok: [(T0 - (len(ok) - i) * 30 * M, o) for i, o in enumerate(ok)]
 assert val("Q7", {**base, "canary_hist": ch(True, True, True)})[1] == "g"
 assert val("Q7", {**base, "canary_hist": ch(True, False, True)})[1] == "y"
 assert val("Q7", {**base, "canary_hist": ch(True, True, False)})[1] == "r"
-assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True)]})[1] == "r", "no canary for 3 h"
+import canary as _CA   # #3665: the age limit is the canary's own schedule (interval + give-up time), not a fixed 3 h
+_lim_h = (24 if _CA.HF.on("canary") else _CA.EVERY_H) + _CA.GIVE_UP_H
+assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True)]})[1] == "g", "quiet 4 h, on schedule: not red (#3665)"
+assert val("Q7", {**base, "canary_hist": [(T0 - (_lim_h - 1) * HR, True)]})[1] == "g", "just inside the schedule"
+assert val("Q7", {**base, "canary_hist": [(T0 - (_lim_h + 1) * HR, True)]})[1] == "r", "overdue: no OK run for interval + give-up"
+assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True), (T0 - HR, False)]})[1] == "r", "last run failed stays red"
 assert val("Q7", {**base, "canary_hist": []})[1] == "n"
 # Q8 deploy success: the `deploy` commit statuses in gh_cache `deploys` (#815), newest first; commits without a deploy status are skipped
 def dep(*states, voice=None, repo="o/game"):
