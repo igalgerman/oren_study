@@ -2143,6 +2143,9 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     by_pr = {p["number"]: p for p in prs}
     for pr, n, sha in todo:
         seen[str(pr)] = sha
+        if (why := R.skip_model_run(pr, sha)):                                # #4611: only clean merges of main on an Opus-PASSed head (or this head already has its PASS): no cloud review, no alarm
+            log(f"#4611 review gap: PR #{pr} head {sha[:7]}: {why}: no review (the PASS carries)")
+            continue
         if n:
             plan = dict(zip(("model", "effort"), R.floors("reviewer", None, None, _labels(by_pr.get(pr, {})))))      # #3647: the start passes model + effort (the log row says what ran)
             s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", **plan)

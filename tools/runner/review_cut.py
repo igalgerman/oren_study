@@ -29,3 +29,15 @@ def skip_main_merge(pr, old, new, runs, cfg, git, main_ref):
         if not mechsync.only_main_moved(git, old, new, main_ref): return False
         return bool(review_log.carry(pr, old, new, runs)) or review_log.opus_pass(pr, new, runs)
     except Exception: return False
+
+def skip_head(pr, head, runs, cfg, git_factory, main_ref, opus_only=False):
+    """#4611: THE one check before any model run (review, re-review, gap review, Opus approver) for `head`: -> 'same-head' (this exact head already has a review PASS
+    in the log; opus_only: an Opus medium+ one) | 'main-merge' (only clean merges of main on the newest Opus-PASSed head: the PASS is carried to `head`, CI decides)
+    | '' (run the model). git_factory() -> git(args) -> (rc, out) is called only when an older Opus PASS head exists. Never raises (any doubt = '')."""
+    if not enabled(cfg) or not head: return ""
+    try:
+        if (review_log.opus_pass(pr, head, runs) if opus_only else review_log.pass_on_head(pr, head, runs)): return "same-head"
+        old = review_log.last_opus_pass_head(pr, runs)
+        if old and old != head and skip_main_merge(pr, old, head, runs, cfg, git_factory(), main_ref): return "main-merge"
+    except Exception: pass
+    return ""
