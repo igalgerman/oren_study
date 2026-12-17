@@ -34,6 +34,18 @@ rows = [{"labels": [{"name": "core"}], "ts": NOW - 60}, {"labels": ["game"], "ts
         {"labels": [], "ts": NOW - 130}, {"labels": ["core"], "ts": NOW - 3 * 86400}]
 assert S.count_game(rows, "ts", NOW) == (2, 2) and S.count_game(None, "ts", NOW) is None and S.pair(None) == "unknown"
 
+# #3497: merged PRs are counted by FILES (nightly.is_game_pr), the same way as the GAME line: the two numbers of one report never differ
+import nightly as N
+merged = [{"ts": NOW - 60, "files": ["oren2/talents.js"]}, {"ts": NOW - 90, "files": ["oren2/docs/x.md", "README.md"]},   # game; docs only = factory
+          {"ts": NOW - 120, "files": ["tools/runner/runner.py"]}, {"ts": NOW - 130, "files": [], "game_repo": True},   # factory; a PR in the game repo = game
+          {"ts": NOW - 300, "files": ["oren2/arcade.js", "tools/x.py"], "game_repo": False}, {"ts": NOW - 3 * 86400, "files": ["oren2/core.html"]}]
+assert S.count_merged(merged, NOW) == (3, 2) and S.count_merged(None, NOW) is None
+g1, t1, _, _ = N.game_share(merged, NOW)
+assert S.count_merged(merged, NOW) == (g1, t1 - g1), "SCOREBOARD and GAME count game PRs the same way"
+assert N.game_line(merged, NOW).startswith(f"GAME: {g1} of {t1} merged PRs in 24 h")
+assert S.count_merged([{"ts": NOW - 60, "files": ["tools/x.py"], "labels": ["core"]}], NOW) == (0, 1), "a label no longer makes a merged PR game"
+assert "merged PRs game 3 / factory 2" in S.line_now(NOW, merged=lambda: merged, issues=lambda: None, prs=lambda: [], log=lambda: None, open_issues=lambda: [])
+
 # alarms by cause, top 3, polish lists
 al = [f"{ts(i)} alarm {r} subj: told: text" for i, r in enumerate(["CANARY"] * 4 + ["DEPLOY"] * 3 + ["LANES"] * 2 + ["MERGE-GAP"])]
 assert S.alarm_top(al, NOW) == "CANARY 4, DEPLOY 3, LANES 2" and S.alarm_top([], NOW) == "none" and S.alarm_top(None, NOW) is None
@@ -41,7 +53,7 @@ assert S.polish_open([{"title": "Polish backlog (core)"}, {"title": "Polish back
 assert S.longest_wait(None, NOW) is None and S.longest_wait([], NOW) == 0
 
 # the whole line: counts only; an unreadable source is `unknown`, never 0
-full = S.line_now(NOW, merged=lambda: rows, issues=lambda: rows, prs=lambda: [], log=lambda: lines + al, open_issues=lambda: [{"title": "Polish backlog (core)"}], reopened=lambda: 2)
+full = S.line_now(NOW, merged=lambda: [{"ts": NOW - 60, "files": ["oren2/talents.js"]}, {"ts": NOW - 90, "game_repo": True, "files": []}, {"ts": NOW - 120, "files": ["tools/x.py"]}, {"ts": NOW - 130, "files": ["FLOW.md"]}], issues=lambda: rows, prs=lambda: [], log=lambda: lines + al, open_issues=lambda: [{"title": "Polish backlog (core)"}], reopened=lambda: 2)
 assert full.startswith("SCOREBOARD: merged PRs game 2 / factory 2 · new issues game 2 / factory 2 · zero-worker min with ready work 5 (A 3,"), full
 assert "longest green PR wait 0 min" in full and "alarms top 3 CANARY 4, DEPLOY 3, LANES 2" in full and full.endswith("open Polish lists 1 · fixes reopened by symptom 2") and "\n" not in full
 def boom(): raise RuntimeError("down")

@@ -245,7 +245,7 @@ try:
     assert not W.resolve_start({"n": 60, "pr": 5, "round": 1, "branch": "lane/60", "repo": GAME_REPO}, launch=lambda *a, **k: calls.append("started") or {"ok": True}) and "started" not in calls
 finally:
     _repos.GAME, R.CFG, _remote.os.path.isdir = _g0, _cfg0, _isdir; _remote.CFG = _cfg0
-assert "game=" in inspect.getsource(W.conflicts_tick) and "in_repo" in inspect.getsource(W.conflicts_tick)
+assert "game=" in inspect.getsource(W.conflicts_tick) and "read_game" in inspect.getsource(W.conflicts_tick)
 print("ok #1376 watchdog resolve in the GAME checkout")
 
 # #3808: a dirty PR that gets no resolve run says why, once per change of reason

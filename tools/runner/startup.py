@@ -158,6 +158,10 @@ def live_state(cache=None, gh=_gh, runs=None):
             L[-1] = (f"governor: auto lanes {a.get('lanes')}: burn {a.get('cost', 0):.2f}%/h per agent, week reserve {a.get('reserve', 0):g}% (aim {a.get('target', 0) - a.get('reserve', 0):g}%), "
                      f"today {a.get('used', 0):.1f} of {a.get('limit', 0):.1f}% -> " + ("lanes at the floor, day limit used" if a.get("room", 1) <= 0 else "room left today") + f" (stop={g.get('stop')})")   # #2412: `lanes` is the governor's PLANNED count (not running agents) and `pct` the 5h meter; the rule says where a high number comes from (e.g. use it or lose it = up to the ceiling)
     except Exception: L.append("governor: unknown")
+    try:      # #4607: a timed 0-lane window and its end
+        import gov_rules, governor; pl = gov_rules.pause_line(gov_rules.load(runs), time.time(), governor._il)
+        if pl: L.append(pl)
+    except Exception: pass
     try:      # #2597: one true working count (local and cloud) against the governor's allowed number
         import lane_count
         li = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])]} for i in (c.get("open") or [])] if c else None

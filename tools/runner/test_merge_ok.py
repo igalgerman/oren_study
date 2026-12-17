@@ -547,3 +547,18 @@ finally:
     _s4b = OQ._state(); _s4b["pending_answers"] = [x for x in _s4b.get("pending_answers", []) if kq not in x.get("text", "")]; OQ._save(_s4b)
 assert M.closed_stale(qq, [qq]) is False
 print("ok #4255 closed_stale: retired ending and queued closing line")
+
+# ---- #3451: declined(pr, head, issues): the owner's latest answer on a card of exactly this head is a 'not now'; a new head is a new question ----
+_cs = OQ.CHAT_STATE; OQ.CHAT_STATE = Path(tempfile.mkdtemp(prefix="lc-")) / "qwin_chat.json"
+loc({})
+assert M.declined(7, H1, [5], read=rd([q1])) is False, "no answer yet: not declined"
+loc({k1: {"answer": M.LATER, "final": True}})
+assert M.declined(7, H1, [5], read=rd([q1])) is True, "'not now' on this head's card"
+assert M.declined(7, H1, [5], read=lambda n: ([rec(k1, M.LATER)], [q1])) is True, "the same answer as a GitHub answer record"
+assert M.declined(7, H2, [5], read=rd([q1, q2])) is False, "a new head is a new question, as today"
+loc({k1: {"answer": M.OK, "final": True}})
+assert M.declined(7, H1, [5], read=rd([q1])) is False, "a yes is no decline"
+assert M.declined(7, H1, [5], read=lambda n: (None, None)) is False, "unreadable: decide nothing"
+assert M.declined(7, H1, [], read=rd([q1])) is False, "no issue named: nothing to read"
+OQ.CHAT_STATE = _cs
+print("ok #3451 merge_ok.declined")

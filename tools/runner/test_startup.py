@@ -61,6 +61,13 @@ t = S.live_state(cache, runs=runs); assert "no 5h limit on this plan" in t and "
 (runs / "governor.json").write_text(json.dumps({"lanes": 2, "stop": False, "pct": 41.0, "mode": "5h+week", "rule": "x"}), encoding="utf-8")
 t = S.live_state(cache, runs=runs); assert "pct=41.0" in t and "no 5h limit" not in t, t
 print("ok #2395 startup: no 5h limit on this plan")
+# #4607: an active 0-lane pause shows with its end time; none after it ended
+import time, gov_rules as _GR
+_now = time.time(); _st, _r, _ = _GR.add_rule(_GR.load(runs / "none"), "pause", 0, 6, "week at 81%", _GR.OWNER, _now, quote="allow 0 lanes"); _GR.save(_st, runs)
+t = S.live_state(cache, runs=runs); assert "lane pause: 0 lanes until" in t and "week at 81%" in t, t
+_GR.save(_GR.load(runs / "none"), runs)
+t = S.live_state(cache, runs=runs); assert "lane pause" not in t, t
+print("ok #4607 startup: pause window shown")
 # closed issues: the cache answers; only an issue it does not know costs one R.gh read
 seen = []
 def gh2(*a): seen.append(a); return 0, json.dumps({"state": "CLOSED"} if a[2] == "77" else {"state": "OPEN"})

@@ -343,6 +343,16 @@ assert not [a for a in _c2 if a[:2] == ("issue", "edit") and a[2] in ("911", "91
 assert any("#910" in t and "unblocked" in t for t in _t2), _t2
 print("#1708 unblock tests OK")
 
+# --- #3499: the pinned phone-links issue (desks.MARK in its body) is a standing issue: it has a reason, it is not in the "no reason" list ---
+import desks as _D
+_ph = I(317, ["manual"], title="Cloud desks: phone links", body=_D.MARK + "\n## Phone links (open in the Claude app)\n")
+assert P.reason(_ph, [_ph], [], set(), P.batch_map([_ph]), now) == "standing phone links", P.reason(_ph, [_ph], [], set(), P.batch_map([_ph]), now)
+_other = I(318, ["manual"], title="something else", body="no marker here")
+assert P.reason(_other, [_other], [], set(), P.batch_map([_other]), now) is None
+assert "ALARM no reason" not in P.night_report([_ph], [], set(), now), P.night_report([_ph], [], set(), now)
+assert "ALARM no reason: #318" in P.night_report([_ph, _other], [], set(), now)
+print("#3499 phone-links reason tests OK")
+
 # --- #3525: a promoted polish list gets model:sonnet + effort:medium (kept when it has one); a collecting list gets none ---
 def _adds(a): return [a[k + 1] for k, x in enumerate(a) if x == "--add-label"]
 w = world([due(330, "pack", ["later"], c=40)], {}); run_tick(w)

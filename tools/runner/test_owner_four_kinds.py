@@ -82,7 +82,7 @@ done = []
 mark = lambda key, text="": done.append((key, text)) or True
 live = lambda pr, repo=None: ("OPEN", H)
 open_qs = [card(11, "k11"), card(12, "k12"), card(13, "k13")]
-out = MO.retire_stale(open_qs, live, mark, carried={}, rerouted=lambda pr, head, issues: pr in (11, 13))
+out = MO.retire_stale(open_qs, live, mark, carried={}, rerouted=lambda pr, head, issues, repo=None: pr in (11, 13))
 assert out == ["k11", "k13"] and [d[0] for d in done] == ["k11", "k13"], (out, done)       # 12 is a kept kind: its card stays
 assert all("Opus approver" in d[1] for d in done)
 done.clear(); assert MO.retire_stale(open_qs, live, mark, carried={}) == []                   # without the hook nothing changes

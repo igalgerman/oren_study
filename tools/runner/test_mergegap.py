@@ -319,3 +319,43 @@ try:
 finally:
     OQ4._save(json.loads(_snap))
 print("ok #4004 tier_r_step: retired card re-posted with a new key through the real post; a decline (thumbs-down / console answer) never reopened")
+
+# ---- #3451: a recorded 'not now' for the CURRENT head: no card, no 'reissue it' alarm, listed as held by the owner (not waiting); a new head is a new question ----
+def declined_run(declined, sha, st=None, now=NOW):
+    cards, al = [], []
+    st = {} if st is None else st
+    row = {"pr": 7, "n": 5, "sha": sha, "held": "tier-r", "untested": False, "since": now - 3 * 3600, "body": "Fixes #5", "title": "t", "verdict": "VERDICT: PASS", "p0": False, "auto": False}
+    MG.tier_r_step([row], st, lambda k: (0, ""), lambda *a: al.append(a), now, card=lambda r: cards.append(r) or "", gate=lambda r: "closed", first=lambda r: "",
+                   rejected=lambda r: False, card_open=lambda r: False, escalate=lambda r: "", declined=declined)
+    return cards, al, st
+HA, HB = "a" * 40, "b" * 40
+cards, al, st = declined_run(lambda r: r["sha"] == HA, HA)
+assert cards == [] and al == [], (cards, al)                                    # 'not now' on this head: nothing posted, nothing said
+assert st["7"].get("declined") == HA and "owner" not in st["7"], st            # marked: not waiting for the owner, held by his answer
+cards, al, st = declined_run(lambda r: r["sha"] == HA, HB)
+assert len(cards) == 1 and len(al) == 1 and "reissues" in al[0][2], (cards, al)  # a new head after the answer: a new question, the old alarm as today
+assert "declined" not in st["7"] and st["7"]["owner"] == HB
+st2 = {"7": {"declined": HA}}                                                   # the decline is gone (new answer / new head): the mark is dropped
+cards, al, st2 = declined_run(lambda r: False, HA, st2); assert "declined" not in st2["7"] and len(cards) == 1
+def dboom(r): raise RuntimeError("gh down")
+cards, al, st = declined_run(dboom, HA); assert len(cards) == 0 and "card could not be made" in al[0][2], (cards, al)   # unreadable: the old error path, never silent
+# #3514: the entry for the PR is gone when the pop runs: no error, no alarm (fails with state[k].pop)
+for _g, _d in ((lambda r: (_s.clear(), "open")[1], lambda r: False), (lambda r: "closed", lambda r: (_s.clear(), False)[1])):
+    _s, _al = {}, []
+    MG.tier_r_step([{"pr": 7, "n": 5, "sha": HA, "held": "tier-r", "untested": False, "since": NOW, "body": "Fixes #5", "title": "t", "verdict": "VERDICT: PASS", "p0": False, "auto": False}], _s, lambda k: (0, ""), lambda *a: _al.append(a), NOW, card=lambda r: "", gate=_g, first=lambda r: "", rejected=lambda r: False, card_open=lambda r: False, escalate=lambda r: "", declined=_d)
+    assert not any("could not be made" in a[2] for a in _al), _al
+
+# snapshot: the row says 'held by owner: not now' for the declined head only
+p_dec = pr(7, ago=45, labels=("owner-merge",), head=HA)
+row = [r for r in MG.snapshot([p_dec], declined={"7": HA}) if r["pr"] == 7][0]
+assert row["reason"] == "held by owner: not now" and row["who"].startswith("owner"), row
+row = [r for r in MG.snapshot([p_dec], declined={"7": HB}) if r["pr"] == 7][0]
+assert row["reason"] == "owner merge OK", row                                   # an old head's decline does not hold the new head
+row = [r for r in MG.snapshot([p_dec]) if r["pr"] == 7][0]; assert row["reason"] == "owner merge OK"
+# the whole tick: the mark is kept in the state file and reaches mergegap_prs.json (what `journal_events.py prs` prints)
+pth = Path(tempfile.mkdtemp(prefix="mg-")) / "mergegap.json"
+MG.tick(lambda *a: (0, json.dumps([p_dec])) if a[:2] == ("pr", "list") else (0, "[]"), lambda k, **kw: (1, "REFUSED: PR has label owner-merge"), lambda *a, **k: None, pth, now=NOW,
+        card=lambda r: "", gate=lambda r: "closed", declined=lambda r: True)
+assert json.loads(pth.read_text())["7"]["declined"] == HA
+assert [r["reason"] for r in json.loads((pth.parent / MG.SNAP).read_text())["rows"] if r["pr"] == 7] == ["held by owner: not now"]
+print("ok #3451 mergegap: 'not now' for this head is no alarm and no card")
