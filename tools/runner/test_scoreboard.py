@@ -41,12 +41,12 @@ assert S.polish_open([{"title": "Polish backlog (core)"}, {"title": "Polish back
 assert S.longest_wait(None, NOW) is None and S.longest_wait([], NOW) == 0
 
 # the whole line: counts only; an unreadable source is `unknown`, never 0
-full = S.line_now(NOW, merged=lambda: rows, issues=lambda: rows, prs=lambda: [], log=lambda: lines + al, open_issues=lambda: [{"title": "Polish backlog (core)"}])
+full = S.line_now(NOW, merged=lambda: rows, issues=lambda: rows, prs=lambda: [], log=lambda: lines + al, open_issues=lambda: [{"title": "Polish backlog (core)"}], reopened=lambda: 2)
 assert full.startswith("SCOREBOARD: merged PRs game 2 / factory 2 · new issues game 2 / factory 2 · zero-worker min with ready work 5 (A 3,"), full
-assert "longest green PR wait 0 min" in full and "alarms top 3 CANARY 4, DEPLOY 3, LANES 2" in full and full.endswith("open Polish lists 1") and "\n" not in full
+assert "longest green PR wait 0 min" in full and "alarms top 3 CANARY 4, DEPLOY 3, LANES 2" in full and full.endswith("open Polish lists 1 · fixes reopened by symptom 2") and "\n" not in full
 def boom(): raise RuntimeError("down")
-bad = S.line_now(NOW, merged=boom, issues=lambda: None, prs=lambda: None, log=lambda: None, open_issues=lambda: None)
+bad = S.line_now(NOW, merged=boom, issues=lambda: None, prs=lambda: None, log=lambda: None, open_issues=lambda: None, reopened=boom)
 assert bad == ("SCOREBOARD: merged PRs unknown · new issues unknown · zero-worker min with ready work unknown · longest green PR wait unknown"
-               " · alarms top 3 unknown · open Polish lists unknown"), bad
+               " · alarms top 3 unknown · open Polish lists unknown · fixes reopened by symptom unknown"), bad
 assert " 0 " not in bad.replace("top 3", "")
 print("test_scoreboard: ok")

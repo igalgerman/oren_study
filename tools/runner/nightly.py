@@ -858,4 +858,6 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["retro"]: print(run_once(tell=print))
     elif sys.argv[1:2] == ["post-retro"] and len(sys.argv) == 4:      # #4313: the cloud retro posts its report through this (REST only, already-covered check first)
         print(post_day_comment(Path(sys.argv[3]).read_text(encoding="utf-8"), sys.argv[2], print, rest=True) or "not posted")
+        try: import close_by_symptom; print("close by symptom: reopened", close_by_symptom.step(close_by_symptom.real_io()))      # #3338: the PC step reopens a fix whose symptom did not move
+        except Exception as e: print(f"close by symptom: skipped ({e!r})")
     else: print(__doc__)
