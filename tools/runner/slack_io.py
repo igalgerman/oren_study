@@ -225,7 +225,7 @@ def _saver(st, path=None, clock=time.time):
         try:
             B.prune_state(st, clock()); data = json.dumps(st)
             if data == last[0]: return
-            f.parent.mkdir(parents=True, exist_ok=True); AW.write_text(f, data); last[0] = data
+            f.parent.mkdir(parents=True, exist_ok=True); AW.write_text(f, data); last[0] = data      # #3379: atomic, cleans its temp
         except OSError: pass
     return save
 
