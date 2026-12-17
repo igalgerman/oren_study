@@ -297,13 +297,20 @@ def q6(c):
     if c.get("flaky") is None: return None
     return float(sum(1 for t in c["flaky"].values() if c["now"] - 7 * DAY < t <= c["now"]))
 
+def _canary_limit_h():
+    """#3665: how long without an OK canary run is still on schedule = the canary's own interval + its give-up time (canary.py), not a fixed 3 h."""
+    try:
+        import canary as CA
+        return (24 if CA.HF.on("canary") else CA.EVERY_H) + CA.GIVE_UP_H
+    except Exception: return 6 + 3      # canary.py cannot load: the old 6 h interval + 3 h give-up
+
 @metric("Q7", "QUALITY", "canary: failures among the last 3 runs", unit="")
 def q7(c):
     h = sorted(c.get("canary_hist") or [])
     if not h: return None
     last3 = h[-3:]; fails = sum(1 for _, ok in last3 if not ok)
     last_ok = max((t for t, ok in h if ok), default=0)
-    if not last3[-1][1] or c["now"] - last_ok > 3 * HOUR: return fails, "r"
+    if not last3[-1][1] or c["now"] - last_ok > _canary_limit_h() * HOUR: return fails, "r"
     return fails, "y" if fails else "g"
 
 @metric("Q8", "QUALITY", "deploy: 0 ok, 1 ok after a failed one, 2 failed", unit="")

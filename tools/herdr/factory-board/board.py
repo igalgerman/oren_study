@@ -51,6 +51,12 @@ def _read_at(ra):
     try: return datetime.fromisoformat(ra.replace("Z", "+00:00")).timestamp()
     except Exception: return None
 
+def _usage_read_at(usage):
+    """#3464: when the panel last SUCCESSFULLY read the usage numbers: `checked_at` (moves on every good read), else `read_at` (an older file; it moves only when a number changes). Epoch s or None."""
+    if not isinstance(usage, dict): return None
+    t = _read_at(usage.get("checked_at"))
+    return t if t is not None else _read_at(usage.get("read_at"))
+
 def _lanes_file(runs, now):
     """#1233: lanes.py writes lanes.json only while the poller runs and deletes it on exit. Missing file = {"issues": []}.
     Fresh = its issues. Present but stale (> STALE_S) or not valid JSON = None (unknown)."""
@@ -342,7 +348,7 @@ def _stamp(runs, name, key):
 
 def _input_at(runs, gh_at):
     """#3398: when each input of the panel was last read (epoch s or None): lanes, GitHub cache, usage, CI. The view turns it into ages."""
-    ra = _read_at((_raw(runs, "usage.json") or {}).get("read_at"))
+    ra = _usage_read_at(_raw(runs, "usage.json"))
     return {"lanes": _stamp(runs, "lanes.json", "at"), "github": gh_at, "usage": int(ra) if ra is not None else _stamp(runs, "usage.json", "ts"), "ci": _stamp(runs, "main_ci.json", "at")}
 
 def view_sync(runs, app_home=None):
@@ -1188,7 +1194,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         five, week = bk.get("five_hour") or {}, bk.get("seven_day") or {}
         u = {"five_h": five.get("pct", usage.get("five_h_pct")), "week": week.get("pct", usage.get("week_pct")),
              "five_h_reset": _reset_text(five.get("reset", usage.get("five_h_reset")), False), "week_reset": _reset_text(week.get("reset", usage.get("week_reset")), True)}
-        ra = _read_at(usage.get("read_at"))   # #1413: when the panel last READ the numbers (the file's own time can be newer than its numbers)
+        ra = _usage_read_at(usage)   # #1413, #3464: when the panel last READ the numbers (checked_at, else read_at; the file's own time can be newer than its numbers)
         u["read_at_local"] = _hhmm(ra) if ra is not None else None
         u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
     ny = needs_you_items(insp.get("data") or insp, now) if insp is not None else None     # #3726: the one list; the panel's number and rows are this list, like the tile
