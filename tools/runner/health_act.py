@@ -182,6 +182,7 @@ def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None, sleep=tim
                     if how in ("created", "reopened"): st["issues_new"].append(now)
                     l["stage"], l["issue"] = ("waiting" if how == "wait" else "filed"), n; l.pop("error", None); break
                 except Exception as e:
+                    if l["stage"] == "waiting": break                # #3657: a failed title search keeps a waiting metric waiting: no 'could not be filed' notice, next tick tries again
                     l["stage"] = "unfiled"; l["error"] = (str(e).strip().splitlines() or [repr(e)])[0][:200] or repr(e)[:200]
                     if attempt == 1: sleep(FILE_RETRY_S)
     return st
