@@ -287,25 +287,25 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
     try: sp.write_text(json.dumps(S), encoding="utf-8")
     except OSError: pass
 
-def fix_room(runs, n, now, labels, gv, express_label=("express", "P0"), own=True, stale_ok=True):
-    """#2668: may `runner.py --cloud-fix` start a fix round for issue n? -> (ok, why). Reads the one working count (working.json). A P0 / express issue and an
+def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok=True):
+    """#2668: may `runner.py --cloud-fix` start a fix round for issue n? -> (ok, why). Reads the one working count (working.json). A P0 issue (#3478: express counts inside the cap, #1261) and an
     issue that already holds a lane always go (`own`); a stale or unknown count never blocks (`stale_ok`); otherwise working must be below allowed (stop = 0), else it says plainly it waits.
     #2977: a run past review PASS asks with own=False (its old entry in a lagging count is no lane held: it is not counted against itself, and does not let it through)
     and, for the first STALE_WAIT_S, stale_ok=False (an unread count is not a free lane: two runs took the one lane on a stale file, 12-13 Dec)."""
     if set(labels or []) & set(express_label): return True, ""
     r = read_working(runs, now)
-    if not r: return (True, "") if stale_ok else (False, f"the lane count was not read; the fix round for #{n} waits for it (P0 / express go at once)")
+    if not r: return (True, "") if stale_ok else (False, f"the lane count was not read; the fix round for #{n} waits for it (P0 goes at once)")
     if own and n in r.get("labels", []): return True, ""
     held = r["n"] - (not own and n in r.get("labels", []))
     gv = gv or {}; m = allowed_of(gv)
     if held == 0 and m == 0:        # #3037 floor (#1516): nothing works, nothing allowed: one hand fix round goes, unless a safety stop or the pace brake holds
-        if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 / express go at once)"
+        if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 goes at once)"
         bu = float((gv.get("pace") or {}).get("brake_until") or 0) if gv.get("pace_brake") else 0
         if bu > now:
             import datetime
-            return False, f"pace brake: the fix round for #{n} waits until {datetime.datetime.fromtimestamp(bu).strftime('%H:%M')} (P0 / express go at once)"
+            return False, f"pace brake: the fix round for #{n} waits until {datetime.datetime.fromtimestamp(bu).strftime('%H:%M')} (P0 goes at once)"
         return True, ""
-    if held >= m: return False, f"over the cap: working {held}, allowed {m}; the fix round for #{n} waits until a lane is free (P0 / express go at once)"
+    if held >= m: return False, f"over the cap: working {held}, allowed {m}; the fix round for #{n} waits until a lane is free (P0 goes at once)"
     return True, ""
 
 def claim(runs, n, now):
@@ -317,7 +317,7 @@ def claim(runs, n, now):
 
 def wait_for_fix_lane(runs, n, labels, gv, clock, sleep, poll_s=60, max_wait_s=7200, log=None, ended=None):
     """#2977: the fix round after a review FIX waits for a free lane (the run sits past review PASS = holds none, #2329; taking it back with no room check made
-    working 2, allowed 1). Polls fix_room (P0 / express and a stale or unknown count go at once). -> True = go (lane claimed), False = the run ended while waiting.
+    working 2, allowed 1). Polls fix_room (P0 and a stale or unknown count go at once). -> True = go (lane claimed), False = the run ended while waiting.
     After max_wait_s it goes anyway (a lane never blocks the fix for ever); the wait is said once in the log."""
     log = log or (lambda m: None); t0 = clock(); said = False
     while True:
