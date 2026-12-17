@@ -52,7 +52,7 @@ def records_with_cloud(since=0, runs=None):
 
 # #2051: real tokens per cloud run. A cloud session writes `TOKENS: input=N output=N cache_read=N` (run_tokens.py prints it) in its comment;
 # the runner copies the numbers into the run's stats.jsonl line. A run line always has the fields (0 = the session did not report).
-RUN_ROLE = {"worker_done": "worker", "fix_done": "fix", "review_pass": "reviewer", "review_fix": "reviewer", "test_pass": "tester", "test_fail": "tester"}
+RUN_ROLE = {"worker_done": "worker", "fix_done": "fix", "review_pass": "reviewer", "review_fix": "reviewer", "test_pass": "tester", "test_fail": "tester", "resolve_done": "resolver"}   # #4337: a resolve run reports tokens too
 TOK_FIELDS = ("input", "output", "cache_read")
 _NUM = r"(\d[\d,_.]*)"
 _TOK_LINE = re.compile(r"TOKENS\W{0,4}[ \t]*:(.*)$", re.M)       # #2051: the line may be wrapped in `code`, **bold** or a list dash
@@ -75,22 +75,45 @@ def run_fields(event, tokens=None):
     t = tokens or {}
     return {"role": role, **{k: int(t.get(k) or 0) for k in TOK_FIELDS}}
 
-def missing_token_lines(events):
-    """pure: run lines (RUN_ROLE events) without role or a numeric input/output/cache_read field -> the offending lines (the test fails on any)."""
-    return [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE
-            and not (e.get("role") and all(isinstance(e.get(k), int) for k in TOK_FIELDS))]
-
 def token_coverage(events, since=0):
     """pure (#2051): ONE line, how many run lines carry real numbers: 'Token coverage: 166 of 790 runs reported (21%); worker a/b, ...'."""
     runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since]
     if not runs: return "Token coverage: no runs"
     got = lambda e: all(isinstance(e.get(k), int) for k in TOK_FIELDS) and sum(e[k] for k in TOK_FIELDS) > 0
     per = []
-    for role in ("worker", "fix", "reviewer", "tester"):
+    for role in ("worker", "fix", "reviewer", "tester", "resolver"):
         r = [e for e in runs if RUN_ROLE[e["event"]] == role]
         if r: per.append(f"{role} {sum(map(got, r))}/{len(r)}")
     n = sum(map(got, runs))
     return f"Token coverage: {n} of {len(runs)} runs reported ({100 * n // len(runs)}%); " + ", ".join(per)
+
+ZERO_MAX = 2.0     # #4337: % of the run lines that may carry zero tokens
+
+def zero_token_check(events, since=0):
+    """pure (#4337): -> (ok, text). A run line with a real model call (not the script pre-check or the API credit, `via`) and zero tokens is a gap:
+    over ZERO_MAX percent of the run lines the named check ZERO-TOKEN-RUNS fails and names the runs; never a silent zero."""
+    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since and e.get("via") not in ("credit", "script") and e.get("where") != "local"]      # a local run has no cloud comment to carry the line
+    zero = [e for e in runs if not all(isinstance(e.get(k), int) for k in TOK_FIELDS) or sum(e[k] for k in TOK_FIELDS) == 0]
+    pct = 100.0 * len(zero) / len(runs) if runs else 0.0
+    if pct < ZERO_MAX: return True, f"zero-token runs {len(zero)} of {len(runs)} ({pct:.1f}%, limit {ZERO_MAX:.0f}%)"
+    names = ", ".join(f"#{e.get('issue')} {e['event']}" for e in zero[:5])
+    return False, (f"ZERO-TOKEN-RUNS: {len(zero)} of {len(runs)} run lines ({pct:.0f}%) had a model call and no tokens (limit {ZERO_MAX:.0f}%): {names}. "
+                   "Fix: the session must put the run_tokens.py TOKENS line in its comment (runner.TOKEN_NOTE in its prompt)")
+
+def kpi(events, hist, now):
+    """pure (#4337): week points (the account week meter, usage_hist) over the merged PRs of the last 7 days: -> {points, merged, game, per_merge, per_game}.
+    A game PR = a `merged` stat line with area game (runner.pr_area). per_game = all the week's points / the game PRs."""
+    pts = week_burn(hist, now, 7 * DAY)
+    mg = [e for e in events if isinstance(e, dict) and e.get("event") == "merged" and now - 7 * DAY <= e.get("ts", 0) <= now]
+    game = [e for e in mg if e.get("area") == "game"]
+    return {"points": pts, "merged": len(mg), "game": len(game),
+            "per_merge": pts / len(mg) if pts is not None and mg else None, "per_game": pts / len(game) if pts is not None and game else None}
+
+def kpi_line(k):
+    """pure (#4337): the ONE dashboard line."""
+    if k["per_merge"] is None: return "Week points per merged PR: no data yet (needs two week-meter samples and a merged PR in 7 days)"
+    g = f"per merged game PR: {k['per_game']:.1f} ({k['game']} game PRs)" if k["per_game"] is not None else "per merged game PR: no game PR merged"
+    return f"Week points per merged PR: {k['per_merge']:.1f} ({k['points']:.1f} points, {k['merged']} PRs); {g}"
 
 def token_report(events, since=0):
     """pure: stats events -> text lines: tokens per merged issue (input+output+cache_read of all its runs), and per role: runs, cache-read share,
@@ -102,7 +125,7 @@ def token_report(events, since=0):
     for e in runs: per[e["issue"]] = per.get(e["issue"], 0) + sum(e[k] for k in TOK_FIELDS)
     got = [per[n] for n in merged if n in per]
     out = [f"Tokens per merged issue: {sum(got) / len(got) / 1000:.0f}k avg over {len(got)} issues" if got else "Tokens per merged issue: no data"]
-    for role in ("worker", "fix", "reviewer", "tester"):
+    for role in ("worker", "fix", "reviewer", "tester", "resolver"):
         r = [e for e in runs if e["role"] == role]
         if not r: continue
         tot = sum(sum(e[k] for k in TOK_FIELDS) for e in r) or 1
@@ -183,7 +206,7 @@ def report(lines, cuts, now=None, events=None):
         got = shares(pre).get(c["entity"], 0) - shares(post).get(c["entity"], 0)
         out.append(f"Last cut ({c['entity']}): promised {c['promised_pct']:.0f} pts, saved {got:.0f} pts -> {'YES' if got >= 0.8 * c['promised_pct'] else 'NO'}")
     else: out.append("Last cut: none recorded")
-    if events is not None: out += [token_coverage(events, now - 7 * DAY)] + token_report(events, now - 7 * DAY)
+    if events is not None: out += [token_coverage(events, now - 7 * DAY), zero_token_check(events, now - DAY)[1]] + token_report(events, now - 7 * DAY)
     return "\n".join(out)
 
 def screen(gv, hist, running, waiting, plan, now=None, split=""):
@@ -214,7 +237,8 @@ def tick(tell=print, log=print, now=None, alarm=None):
         t = totals([r for r in lines if r.get("ts", 0) >= now - DAY])
         st = _read("usage_monitor.json", {})
         ok, why = meter_check(t, week_burn(jsonl("usage_hist.jsonl", now - DAY), now), proxy_tokens([r for r in lines if r.get("ts", 0) >= now - DAY]))
-        a = red_alarm(t, _read("governor.json", {})) or (None if ok else "RED hooks: " + why)
+        zok, zwhy = zero_token_check(jsonl("stats.jsonl", now - DAY), now - DAY)      # #4337
+        a = red_alarm(t, _read("governor.json", {})) or (None if ok else "RED hooks: " + why) or (None if zok else zwhy)
         if a and now - st.get("alarm_at", 0) >= 3 * 3600:
             st["alarm_at"] = now
             if alarm: alarm("USAGE-HOOKS", "", "ALARM (usage): " + a)

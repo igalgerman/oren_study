@@ -26,7 +26,11 @@ def run(api, home, names, owner, dot, apply=False):
         return 2, ["refused: a channel name is outside the allow list (factory- dot channels only). Nothing changed."]
     if not (re.fullmatch(USER, owner or "") and re.fullmatch(USER, dot or "")) or owner == dot:
         return 1, ["owner_id or dot_id is missing or unexpected. Nothing changed."]
-    chans = api("conversations.list", types="public_channel,private_channel", exclude_archived="true", limit=1000).get("channels", [])
+    chans, cur = [], ""
+    while True:    # follow the cursor, one page may not hold every channel
+        r = api("conversations.list", types="public_channel,private_channel", exclude_archived="true", limit=1000, **({"cursor": cur} if cur else {}))
+        chans += r.get("channels", []); cur = (r.get("response_metadata") or {}).get("next_cursor") or ""
+        if not cur: break
     by = {}
     for c in chans: by.setdefault(c["name"], c)
     todo = []
@@ -54,6 +58,6 @@ def run(api, home, names, owner, dot, apply=False):
             except OSError: pass
             saved.append(f); out.append(f"  {n}: public, ready")
         except Exception as e:
-            out.append(f"Stopped half-way at {n}: {type(e).__name__}. Undo: " + (f"restore {bak}" if bak else "delete " + (", ".join(saved) or "nothing was saved")) + "; archive any channel it made in Slack.")
+            out.append(f"Stopped half-way at {n}: {type(e).__name__}: {str(e)[:120]}. Undo: " + (f"restore {bak}" if bak else "delete " + (", ".join(saved) or "nothing was saved")) + "; archive any channel it made in Slack.")
             return 3, out
     out.append("Done. Undo: " + (f"restore {bak}" if bak else "delete " + ", ".join(saved)) + " and archive the new channels in Slack. Then restart the bridge by pid."); return 0, out

@@ -7,7 +7,7 @@ import re
 
 OWNER_LABELS = {"no-automerge", "owner-merge"}
 FIXES = re.compile(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s+(?:\S*#)(\d+)")
-NAMES = {"owner": "owner merge-OK on an open PR", "core": "core limit full", "startable": "startable work (governor / pass)"}
+NAMES = {"factory": "factory start cap (config factory_max_pct)", "owner": "owner merge-OK on an open PR", "core": "core limit full", "startable": "startable work (governor / pass)"}
 
 def _names(x): return [l.get("name") if isinstance(l, dict) else l for l in x.get("labels") or []]
 
@@ -35,6 +35,25 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None):
             if core >= max_core: out["core"].append(i["number"])
             else: core += 1; out["startable"].append(i["number"])
         else: out["startable"].append(i["number"])
+    return _factory(out, issues, R)
+
+def _factory(out, issues, R):
+    """#3873: the factory start cap (#3766) also holds startable issues: move them to out['factory'], same rule as select() (first start of the week counts, exempt labels do not)."""
+    if not (hasattr(R, "factory_over") and hasattr(R, "side_counts") and R.FACTORY_MAX < 100): return out
+    try: n = dict(R.side_counts(R.stats.read_events(R.RUNS / "stats.jsonl")))
+    except Exception: return out
+    lab = {i["number"]: i["labels"] for i in issues}
+    keep, held = [], []
+    for k in out["startable"]:
+        L = lab.get(k, [])
+        if R.exempt_labels(L): keep.append(k); continue
+        side = R.side_of(L)
+        if side == "infra" and R.factory_over(n): held.append(k); continue
+        n[side] += 1; keep.append(k)
+    if held and not any(R.side_of(lab.get(k, [])) != "infra" for k in keep):      # #4458: no game issue startable: the cap holds nothing (select() starts them)
+        keep, held = keep + held, []
+    out["startable"] = keep
+    if held: out["factory"] = held      # only present when used
     return out
 
 def main_cause(counts):
@@ -44,7 +63,7 @@ def main_cause(counts):
 
 def text(sp):
     """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
-    held = [(n, k) for k in ("owner", "core") for n in (sp or {}).get(k, [])]
+    held = [(n, k) for k in ("owner", "core", "factory") for n in (sp or {}).get(k, [])]
     return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
 
 def blocked(issues, runner=None):

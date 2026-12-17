@@ -150,9 +150,8 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
     if not last: st["seen"] = ""; save(st); return "GAME has no first import yet"
     paths = delta_paths(src, last, head)
     drift = drift_paths(src, game, head)
-    if not paths and drift: paths = []; st["drift"] = True   # #2050: only the exec bit differs (the one-off fix of GAME)
-    else: st.pop("drift", None)
-    if not paths and not st.get("drift"):
+    if not paths and not drift:                                # #2050: an exec-bit-only difference (drift) still opens a PR
+        st.pop("drift", None)
         st.update(seen=head, behind_since=None, lag_alarmed=False); save(st)
         return "no allowlisted change"
     if not st["behind_since"]: st["behind_since"] = now

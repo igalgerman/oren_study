@@ -398,7 +398,7 @@ async function evlog(req,env,u){const now=Date.now();
    #3870 the HARD BLOCK: the one place that calls Google is synth(); it first RESERVES the characters it will send (the length of the text
    actually sent) in ONE atomic statement on the D1 counter, and calls Google only if that succeeded. No counter = no call (fail closed).
    TTS_CAP is the cap the owner sets; TTS_STOP is what is enforced: never above the free tier (TTS_FREE) minus a safety margin. */
-const TTS_CAP=250000;const TTS_FREE=1000000,TTS_MARGIN=50000,TTS_STOP=Math.min(TTS_CAP,TTS_FREE-TTS_MARGIN);const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const VOICES=/^(he-IL-((Standard|Wavenet)-[A-D]|Chirp3-HD-[A-Za-z]+)|en-US-Chirp3-HD-[A-Za-z]+)$/;
+const TTS_CAP=950000;const TTS_FREE=1000000,TTS_MARGIN=50000,TTS_STOP=Math.min(TTS_CAP,TTS_FREE-TTS_MARGIN);const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const VOICES=/^(he-IL-((Standard|Wavenet)-[A-D]|Chirp3-HD-[A-Za-z]+)|en-US-Chirp3-HD-[A-Za-z]+)$/;
 async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
 async function tts(req,env,u){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(!env.GOOGLE_TTS_KEY)return new Response('{"ok":false,"why":"no key"}',{status:503,headers:JH});
  if(u.pathname==='/api/tts/status')return J({ok:true,ver:await ttsVer(env),d1:!!env.DB});/* the game adds &k=ver to its audio URLs: a bump = fresh audio everywhere */
@@ -603,7 +603,7 @@ async function synth(env,voice,rate,text,only){text=noEmoji(text);if(voice.start
  if(rs==='cap')return {length:0,status:429,why:'monthly cap'};if(rs!=='ok')return {length:0,status:503,why:'counter'};
  let r=null;try{r=await fetch('https://texttospeech.googleapis.com/v1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
    body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3',speakingRate:rate}})});}catch(e){}
- if(!r||!r.ok){await ttsAdd(env,mk,-text.length);return {length:0,status:r?r.status:502};}/* nothing was made: give the characters back */
+ if(!r||!r.ok){if(r&&r.status>=400&&r.status<500)await ttsAdd(env,mk,-text.length);return {length:0,status:r?r.status:502};}/* give the characters back only on a 4xx (Google surely did not bill); a throw, timeout or 5xx may have been billed: keep it counted */
  const s=atob((await r.json()).audioContent);const bin=new Uint8Array(s.length);for(let i=0;i<s.length;i++)bin[i]=s.charCodeAt(i);return bin;}
 /* Create game sentences in advance: POST {texts:[...]} up to 15, each a text (game voice) or {t,v,r} (e.g. the English voice); cached ones are skipped,
    one KV write per new sentence and the month counter written once per call. */
@@ -699,6 +699,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/sw.js')return new Response(SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
  if(p.startsWith('/api/tts'))return tts(req,env,u).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
  if(p==='/api/log'&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST','access-control-allow-headers':'content-type','access-control-max-age':'86400'}});/* #1602 a copy of the game on another address (the Claude artifact, a local file) logs to the family site */
+ /* #1650 guard: keep this route BEFORE any later catch-all; a catch-all must itself answer prod /api/log (POST and OPTIONS), or the game's event log is lost */
  if(p==='/api/log'||p.startsWith('/api/log/')){const r=await evlog(req,env,u).catch(e=>J({error:'log',why:String(e&&e.message||e).slice(0,200)},503));if(p==='/api/log'&&req.method==='POST'){const h=new Headers(r.headers);h.set('access-control-allow-origin','*');return new Response(r.body,{status:r.status,headers:h});}return r;}
  if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return consoleMcp(req,env,u).catch(e=>J({error:'console'},503));/* #885 owner console in the Claude chat */
  if(p==='/api/gh-webhook'||p==='/api/gh-events')return ghHookApi(req,env,u).catch(e=>J({error:'ghhook'},503));/* #1110 */
@@ -708,6 +709,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
  const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1],u);
+ if(p==='/api/savehist'||p==='/api/savehist/restore')return famHist(req,env,u).catch(e=>J({error:'hist',why:String(e&&e.message||e).slice(0,200)},503));/* #4474 */
  if(p==='/api/pair')return famPair(req,env,u).catch(()=>J({error:'pair'},503));/* #1614 */
  if(p==='/pair')return new Response(PAIR,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
  if(p==='/manifest.webmanifest')return new Response(MAN,{headers:{'content-type':'application/manifest+json'}});

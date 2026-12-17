@@ -136,3 +136,59 @@ assert d["duplicates_source"] == "live" and calls and all("-X" not in c for c in
 GC.CACHE.unlink(); d, calls = dry2("Cached ONE")                                                # missing -> live
 assert d["duplicates_source"] == "live"
 print("ok")
+
+# 9 (#3957): every issue / question gets exactly one `area:` tag; a PR gets none
+def tags(labels): return [l for l in labels if l.startswith("area:")]
+assert tags(F.plan("issue", "infra", "Console: x", "b")["labels"]) == ["area:console"]
+assert tags(F.plan("question", "infra", "x", "b")["labels"]) == ["area:factory"]
+assert tags(F.plan("issue", "game", "x", "b")["labels"]) == ["area:game"]
+assert tags(F.plan("issue", "infra", "x", "b", paths=["tools/herdr/factory-board/board.py"])["labels"]) == ["area:panel"]
+assert tags(F.plan("issue", "infra", "Console: x", "b", labels=["area:dot"])["labels"]) == ["area:dot"]
+assert tags(F.plan("pr", "infra", "Console: x", "b", head="h")["labels"]) == []
+for bad in (["--area", "nope"], ["--area", "dot", "--label", "area:game"]):
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err): rc = F.main(["issue", "--title", "x", "--body", "b", *bad])
+    assert rc == 2 and "tag" in err.getvalue(), (bad, rc, err.getvalue())
+calls.clear()
+F.gh = lambda args, **kw: (calls.append(args), subprocess.CompletedProcess(args, 0, "[]", ""))[1]
+with contextlib.redirect_stdout(io.StringIO()): F.main(["issue", "--title", "x", "--body", "b", "--area", "credit"])
+post = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
+assert [a for a in post if a.startswith("labels[]=area:")] == ["labels[]=area:credit"], post
+print("ok: tags")
+
+# 10 (#3957 level 2): --sub; every issue of a project with sub-projects gets one (a FAKE list), one of a project without gets none
+import mission as M
+real_subs = M.sub_list
+fake = {"console": {"s1": {"name": "S1", "words": "ask", "default": False}, "s2": {"name": "S2", "words": "", "default": True}}, "credit": {"s3": {"name": "S3", "words": "", "default": True}}}
+M.sub_list = lambda cfg=None: fake
+def subs_of(labels): return [l for l in labels if l.startswith(("area:", "sub:"))]
+assert subs_of(F.plan("issue", "infra", "Console: ask", "b")["labels"]) == ["area:console", "sub:s1"]
+assert subs_of(F.plan("issue", "infra", "Console: x", "b")["labels"]) == ["area:console", "sub:s2"]
+assert subs_of(F.plan("issue", "infra", "herdr panel", "b")["labels"]) == ["area:panel"]
+assert subs_of(F.plan("pr", "infra", "Console: x", "b", head="h")["labels"]) == []
+for bad in (["--sub", "nope"], ["--area", "console", "--sub", "s3"], ["--sub", "s1", "--label", "sub:s2"]):
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err): rc = F.main(["issue", "--title", "x", "--body", "b", *bad])
+    assert rc == 2 and "sub" in err.getvalue(), (bad, rc, err.getvalue())
+calls.clear()
+with contextlib.redirect_stdout(io.StringIO()): F.main(["issue", "--title", "x", "--body", "b", "--sub", "s3"])
+post = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
+assert sorted(a for a in post if a.startswith(("labels[]=area:", "labels[]=sub:"))) == ["labels[]=area:credit", "labels[]=sub:s3"], post
+M.sub_list = real_subs
+print("ok: sub-projects")
+
+# #4354: no-PR alarm issues get no ready label; a near-same title within 10 minutes is refused
+import datetime as _dt
+assert F.drop_ready("Repeated runner failure: x", ["P1", "ready-for-agent"]) == ["P1"]
+assert F.drop_ready("Failure with no ticket: the run of #5", ["ready-for-agent"]) == []
+assert F.drop_ready("Add a thing", ["P1", "ready-for-agent"]) == ["P1", "ready-for-agent"]
+_now = _dt.datetime(2026, 12, 16, 9, 0, tzinfo=_dt.timezone.utc).timestamp()
+def _at(mins): return (_dt.datetime(2026, 12, 16, 9, 0, tzinfo=_dt.timezone.utc) - _dt.timedelta(minutes=mins)).isoformat().replace("+00:00", "Z")
+_it = [{"number": 1, "title": "Repeated runner failure: blocked on #12", "created_at": _at(5)}]
+assert not F.near_same("repeated runner failure: blocked on #13!", _it, _now), "titles that differ only in a number are not near-same"
+assert F.near_same("Repeated runner failure: blocked on #12!", _it, _now), "case and punctuation only: near-same within 10 min is refused"
+for _a, _b in (("run #12", "run #13"), ("Token cut 1", "Token cut 2")):
+    assert not F.near_same(_b, [{"number": 2, "title": _a, "created_at": _at(1)}], _now), f"{_a} vs {_b} is not refused"
+assert not F.near_same("repeated runner failure: blocked on #13", [{**_it[0], "created_at": _at(11)}], _now), "older than 10 min is allowed"
+assert not F.near_same("a different title", _it, _now)
+print("ok: #4354 filer")

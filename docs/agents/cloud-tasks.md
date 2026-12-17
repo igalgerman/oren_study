@@ -5,14 +5,14 @@ never the paid API, never `claude -p` on the PC). Config: `ai_observer_where = "
 (`tools/runner/config.toml`; `"local"` = the old headless run on the PC). The PC watchdog only relays (no LLM there):
 - `ai_observer.relay`: every 5 min it reads the newest comment on the open issue labelled `ai-observer` ('AI observer (cloud)')
   and sends new `OBSERVER:` lines to the orchestrator (6 h repeat filter, never to the owner questions, #899). Silent 3 h -> one note.
-- `nightly.cloud_retro`: from `retro_hour` on it looks for the issue `Daily retro <date>` and writes the inspector handoff
+- `nightly.cloud_retro`: from `retro_hour` on it looks for the day's comment (`Daily retro <date>`) on the standing issue `Daily retro` (#4313) and writes the inspector handoff
   (`inspector_handoff`, outside the repo) and the ORCHESTRATOR.md handoff PR. None 2 h after `retro_hour` -> one note.
 - #525 (the triggers never ran, 27 Nov): no trigger-made observer comment for 3 h -> nothing for the owner when the reason is known
   (governor week stop, the fallback ran). Else ONE owner to-do item (#895) and, until that list exists, an owner push notice:
   'cloud AI observer silent since HH:MM - log in again (/login) or check claude.ai/code -> Scheduled', at most every 24 h,
   never through `owner_q` (#899). Until one trigger-made comment is seen, the watchdog itself starts the AI observer prompt below (every `ai_observer_period_h` = 3 h) as a
   cloud job (`remote.launch`, window `cloud-observer`, no runner lane), and the retro prompt once a day when no
-  `Daily retro <date>` exists 2 h after `retro_hour` (window `cloud-retro`). A fallback run starts its comment / issue body
+  day's retro comment exists 2 h after `retro_hour` (window `cloud-retro`). A fallback run starts its comment body
   with the line `<!-- fallback #525 -->`, so it never counts as proof that the trigger works.
 
 #857 (Actions clock): removed in #1218 (it always failed with no secrets and duplicated the claude.ai schedule); the observer and retro run from their claude.ai scheduled tasks.
@@ -32,7 +32,7 @@ this file from `main`. If this file is not on main: stop at once.
 
 ## PC silence alarm (#866)
 The PC pushes its state to the owner console (D1 `console_state`) at least every 10 min while the factory works, so the newest push time is its beat. The console worker answers
-`GET|POST https://oren-game.pages.dev/api/console/pc-watch` (header `x-console-key` = the console WATCH key `CONSOLE_WATCH_KEY`, no body; the READ key gets 403 here, #3503): it reads that beat and returns `{"action":"send"|"back"|"no","age_min":N}`.
+`GET|POST https://oren-game.pages.dev/api/console/pc-watch` (header `x-console-key` = the console WATCH key `CONSOLE_WATCH_KEY`, no body; the READ key gets 403 here; the owner makes the key with `tools/owner_scripts/3503_console_watch_key.py`, never printed, #3503): it reads that beat and returns `{"action":"send"|"back"|"no","age_min":N}`.
 - `send`: the PC pushed nothing for 30 min -> ONE `pcwatch-silent` notice on the console page and one web push per device (the push has no text; the notice says it). Nothing more inside the episode, however long it lasts.
 - `back`: the PC pushed again after a `send` -> ONE `pcwatch-back` notice and one push. Then it is quiet until the next 30 min silence.
 - `no`: fresh beat, no push ever seen yet, or already told. Never an owner question (#899); it only tells him.
@@ -75,13 +75,16 @@ Follow docs/agents/skills/retro.md for the DAY (today's issues, PRs, runner/revi
 the `ai-observer` issue comments), then docs/agents/skills/handoff.md for the two handoffs. Every proposal points to a concrete
 moment (an issue/PR #n, a comment time HH:MM); no evidence -> leave it out. Play log: read today's with the section "Play log"
 above (summary endpoint or tools/playlog.py with `LOG_READ_KEY` from the environment, never ask for the key) and end the issue
-body with `PLAYLOG: HTTP <status>, <n> sessions` (status code and session count only, never the key or raw events). If the issue `Daily retro <date>` exists: stop.
-Else create it (labels `retro`, `P2`) with exactly this body:
+body with `PLAYLOG: HTTP <status>, <n> sessions` (status code and session count only, never the key or raw events).
+#4313: there is ONE standing issue `Daily retro` (labels `retro`, `P2`, never closed); each day's report is a COMMENT on it, never a new issue. Write the report below to a file
+(first line `<!-- retro-day <date> -->`, then `Daily retro <date>`) and post it with `python3 tools/runner/nightly.py post-retro <date> <file>` (REST only; it creates the standing issue when missing,
+does nothing when the day's comment exists, and drops every RETRO line that an open or closed issue already covers, the 60%-word-overlap adoption check). Do not use `gh issue create`.
+The report is exactly this body:
 ```
 Nightly retro (cloud scheduled task, #289). Nothing was applied: the orchestrator turns the accepted ones into tickets.
 
 SYMPTOM: <symptom of last night's retro> | NOW: gone|still there | COUNT: <last night> -> <now>
-(#1826: first, one SYMPTOM line per RETRO line of the previous `Daily retro`, counts only (issues, PRs, alarms), never play data; gone = count 0; `python3 tools/runner/retro_answers.py` helpers build the line)
+(#1826: first, one SYMPTOM line per RETRO line of the previous day's report on `Daily retro`, counts only (issues, PRs, alarms), never play data; gone = count 0; `python3 tools/runner/retro_answers.py` helpers build the line)
 RETRO: <proposal, one line> | EVIDENCE: <#n / HH:MM>
 (at most 7 RETRO lines, most valuable first)
 HANDOFF-INSPECTOR:

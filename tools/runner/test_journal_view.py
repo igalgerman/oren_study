@@ -172,28 +172,28 @@ class API:
 reset()
 ev(1, task=10)
 api = API()
-assert JV.tick(now=NOW, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={}) is False
+assert JV.snapshot_tick(now=NOW, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={}) is False
 assert len(api.calls) == 1 and api.calls[0][1] == "state" and api.calls[0][2] == "pk" and api.calls[0][3]["project"] == "journal"
-JV.tick(now=NOW + 60, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+JV.snapshot_tick(now=NOW + 60, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
 assert len(api.calls) == 1, "unchanged and young: no push"
 ev(50, task=11)
-JV.tick(now=NOW + 120, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+JV.snapshot_tick(now=NOW + 120, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
 assert len(api.calls) == 1, "a change inside the 5 min gap is NOT pushed yet (at most 12 row writes an hour, not one per minute)"
-JV.tick(now=NOW + JV.MIN_GAP_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+JV.snapshot_tick(now=NOW + JV.MIN_GAP_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
 assert len(api.calls) == 2, "after the gap the new event is pushed"
-JV.tick(now=NOW + JV.MIN_GAP_S + 1 + JV.PUSH_EVERY_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+JV.snapshot_tick(now=NOW + JV.MIN_GAP_S + 1 + JV.PUSH_EVERY_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
 assert len(api.calls) == 3, "unchanged but 10 min old: pushed again (the page's own 'old' test needs it)"
 T6 = NOW + 2000
 # the write rate: a new event EVERY minute for an hour is at most 12 pushes
 n0 = len(api.calls)
-for m in range(60): ev(100 + m, task=500 + m); JV.tick(now=T6 + 60 * m, c=CONF, http=api.http, runs=TMP, model=model(), model_at=T6, windows={})
+for m in range(60): ev(100 + m, task=500 + m); JV.snapshot_tick(now=T6 + 60 * m, c=CONF, http=api.http, runs=TMP, model=model(), model_at=T6, windows={})
 assert len(api.calls) - n0 <= 12, f"{len(api.calls) - n0} writes in an hour"
 api.fail = True; ev(300, task=12)
-assert JV.tick(now=T6 + 4000, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={}) is True, "a failed push reports failure"
+assert JV.snapshot_tick(now=T6 + 4000, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={}) is True, "a failed push reports failure"
 api.fail = False
-JV.tick(now=T6 + 4060, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={})
+JV.snapshot_tick(now=T6 + 4060, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={})
 assert api.calls[-1][3]["state"]["events"][-1]["k"] == 12, "retried next tick with the data it missed"
-assert JV.tick(now=NOW, c=None, http=api.http, runs=TMP) is False, "no console config = nothing to do"
+assert JV.snapshot_tick(now=NOW, c=None, http=api.http, runs=TMP) is False, "no console config = nothing to do"
 
 # ---- #2910 a refused push logs the server's reason (short error text), never the payload or the key; text of 2-unit characters is cut like the console counts
 import console_mirror as CM
@@ -201,7 +201,7 @@ logged = []; _lg = CM.log; CM.log = logged.append
 try:
     reset(); ev(400, task=12)
     refuse = lambda method, url, key, body=None: (400, {"error": "bad request", "echo": "SECRETPAYLOAD"})
-    assert JV.tick(now=NOW + 9000, c=CONF, http=refuse, runs=TMP, model=model(), model_at=NOW, windows={}) is True
+    assert JV.snapshot_tick(now=NOW + 9000, c=CONF, http=refuse, runs=TMP, model=model(), model_at=NOW, windows={}) is True
 finally: CM.log = _lg
 assert any("HTTP 400: bad request" in l for l in logged) and not any("SECRETPAYLOAD" in l or "pk" == l for l in logged), logged
 assert len(JV._cut("\U0001F512" * 80, 80)) == 40 and JV._cut("abc", 80) == "abc", "cut counts UTF-16 units"
@@ -228,7 +228,7 @@ names = [e["e"] for e in s["events"]]
 assert names[0] == "incident_open" and "incident_owner" in names and "incident_action" in names and names[-1] == "incident_resolved", names
 assert s["events"][0]["v"] == "error" and s["events"][0]["s"] == "sos" and s["incidents_open"] == 0
 assert "no merge" not in json.dumps(s) and "workers_unknown" not in names, "only what was recorded"
-sent = API(); JV.tick(now=NOW, c=CONF, http=sent.http, runs=TMP, model=model(), model_at=NOW, windows={})
+sent = API(); JV.snapshot_tick(now=NOW, c=CONF, http=sent.http, runs=TMP, model=model(), model_at=NOW, windows={})
 assert sent.calls[-1][3]["state"]["events"][0]["e"] == "incident_open", "the pushed body carries the stall"
 
 # ---- 8. the forecast uses EXISTING scheduler data only: console_now's saved model (its eta_plan), no gh, no network, no new poll
@@ -249,7 +249,7 @@ os.remove(os.path.join(TMP, "frozen")); os.remove(os.path.join(TMP, "override.js
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "journal_view.py"), encoding="utf-8").read()
 assert not [w for w in ("subprocess", "urllib", "requests", "gh ", "claude") if "import " + w in src or '["' + w in src], "no gh call, no network call, no model in the view builder"
 default = API(); os.remove(os.path.join(TMP, "journal_view.json"))
-assert JV.tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False and default.calls[-1][3]["state"]["forecast"]["state"] == "ok", "the tick finds the saved model itself"
+assert JV.snapshot_tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False and default.calls[-1][3]["state"]["forecast"]["state"] == "ok", "the tick finds the saved model itself"
 wd = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read()
 import re as _re
 body = _re.search(r"def console_views_tick\(\):.*?\n\n", wd, _re.S).group(0)
@@ -279,8 +279,8 @@ rt = [e for e in body["events"] if e["v"] == "info" and not e["e"].startswith("i
 assert 10 <= len(rt) <= JV.MAX_EVENTS and body["store"]["routine_from"] == min(e["t"] for e in rt) and body["store"]["routine_from"] > NOW - 47 * 3600 + 250 * 400, "routine info events: only the newest ones, and routine_from says where they start"
 assert JV._size(body) <= JV.MAX_BYTES and len(body["events"]) <= 200, "inside the size limit and the console's 200-event cap"
 # the size cut drops routine events first, never a failure
-big = JV.payload("r", {**b, "events": [{"t": NOW - i, "s": "runner", "v": "warn", "e": "work_failed", "c": f"c{i}", "k": 2000 + i, "d": "x" * 99} for i in range(70)] + b["events"]})["state"]
-assert sum(1 for e in big["events"] if e["e"] == "work_failed") >= 70 and JV._size(big) <= JV.MAX_BYTES, "a cut for size takes routine events before any failure"
+big = JV.payload("r", {**b, "events": [{"t": NOW - i, "s": "runner", "v": "warn", "e": "work_failed", "c": f"c{i}", "k": 2000 + i, "d": "x" * 99} for i in range(45)] + b["events"]})["state"]      # #3738: 45, not 70: the no-data reasons and the project bands (about 3 KB) take their room before the events
+assert sum(1 for e in big["events"] if e["e"] == "work_failed") >= 45 and JV._size(big) <= JV.MAX_BYTES, "a cut for size takes routine events before any failure"
 
 print("ok test_journal_view")
 
@@ -324,7 +324,7 @@ assert all(sorted(e["k"] for e in _by[so] if e["e"] == "task_failed")[-JV.MIN_PE
 assert any(e["e"] == "tick_done" for e in _p["events"]), "the routine events are not all gone"
 assert isinstance(_p["store"]["routine_from"], int), f"routine_from is set while routine events exist (the newest failures and the large incidents fill the cut): {_p['store']['routine_from']}"
 assert _p["store"]["routine_from"] == min(e["t"] for e in _p["events"] if e["e"] == "tick_done"), "routine_from is where the kept routine events start"
-assert JV._size(_p) <= JV.MAX_BYTES <= 24576, f"size under the console limit: {JV._size(_p)}"
+assert JV._size(_p) <= JV.MAX_BYTES <= 26624, f"size under the console limit: {JV._size(_p)}"
 assert len(_p["day"]) == 96 and len(_p["week"]) == 168, "the sample arrays are never cut"
 # the fold: 30 repeats WITH a count, then 3 repeats WITHOUT one; the open event stays (#3004), the repeats become the newest one with its count
 reset()
@@ -338,3 +338,50 @@ for _cid, _n, _t in (("inc-a-1", 30, T3 - 800 + 30), ("inc-b-1", 3, T3 - 600 + 2
     assert len(_r) == 1 and f"repeats={_n}" in _r[0]["d"] and _r[0]["t"] == _t, (_cid, _r)
     assert len([e for e in _ev if e["c"] == _cid and e["e"] == "incident_open"]) == 1, "the open event stays"
 print("ok #3724 every source in the push, repeats folded, routine_from kept")
+
+# ---- #3738 every stretch with no data says why (PC off / the sampler was silent while the PC was up / unknown), and the timeline has per-project bands
+import pc_down as PD, journal_items as JI
+reset()
+T8 = NOW + 400; B8 = T8 // 900 * 900                     # the newest quarter starts at B8; quarter k = B8 - k * 900
+def _smp(k): JE.record_sample(__import__("pathlib").Path(TMP), B8 - k * 900 + 60, why="governor", workers=1, allowed=2, can_start=1, waits_you=0, blocked=0, prs=0, merged=0, problems=0)
+for k in (0, 5, 6): _smp(k)
+J.append(runs=TMP, source="runner", event="tick_done", ts=B8 - 1 * 900 + 100)                    # k=1: the PC worked (an event), but no sample = the sampler (the watchdog) was silent
+PD._save([(B8 - 4 * 900 - 60, B8 - 1 * 900 + 60)], TMP)                                          # k=2,3,4: the PC was off
+_ndb = JV.build(TMP, T8, None, None, {})["nd"]
+_why = lambda k: _ndb["q"][(B8 - k * 900 - _ndb["from"]) // 900]
+assert (_why(1), _why(2), _why(3), _why(4)) == ("2", "1", "1", "1"), f"watchdog silent / PC off: {_ndb['q'][-6:]}"
+assert _why(0) == "-" and _why(5) == "-" and _why(6) == "-", "a quarter with a sample is not a no-data quarter"
+assert _why(7) == "0", "before the journal has any event nothing was tracked: unknown (never filled in with a guess)"
+assert len(_ndb["q"]) == 672 and set(_ndb["q"]) <= set("-012") and _ndb["from"] == (B8 // 900 - 671) * 900, "the whole 7 days, one character per quarter, no cap"
+# a quarter outside every recorded PC-off gap, after the first event, with no sample and no other event: the PC was up (the beat is tracked), the sampler was silent
+J.append(runs=TMP, source="runner", event="tick_done", ts=B8 - 40 * 900)
+_n2 = JV.build(TMP, T8, None, None, {})["nd"]; assert _n2["q"][(B8 - 20 * 900 - _n2["from"]) // 900] == "2" and _n2["q"][(B8 - 50 * 900 - _n2["from"]) // 900] == "0", "up outside the gaps after the first event, unknown before it"
+_day = JV.build(TMP, T8, None, None, {})["day"]
+assert all((b[6] == 1 and all(x is None for x in b[:6])) == (_ndb["q"][(B8 - (95 - i) * 900 - _ndb["from"]) // 900] != "-") for i, b in enumerate(_day)), "every no-data bucket of the day has a reason, and only those"
+# more than 40 stretches (120 samples, every other quarter) and an OLD PC-off gap: it is still pushed (no cap) and still says PC off
+reset(); PD._save([(B8 - 600 * 900, B8 - 590 * 900)], TMP)
+for k in range(0, 240, 2): _smp(k)
+J.append(runs=TMP, source="runner", event="tick_done", ts=B8 - 671 * 900)
+_n3 = JV.build(TMP, T8, None, None, {})["nd"]
+assert len(__import__("re").findall(r"-+|[^-]+", _n3["q"])) > 40, "more than 40 stretches"
+assert _n3["q"][(B8 - 595 * 900 - _n3["from"]) // 900] == "1", "an old PC-off quarter is labelled even with more than 40 stretches after it"
+assert JV._size(JV.payload("r", JV.build(TMP, T8, None, None, {}))["state"]) <= JV.MAX_BYTES
+print("ok #3738 every no-data stretch carries a reason")
+# per project: workers (worker_up / worker_gone), merges (pr_merged), problems (a warn+ event of one of its tasks), from the cached labels of the task (no cache = no project, never guessed)
+reset(); PD._save([], TMP)
+for k in (0, 1, 2): _smp(k)
+J.append(runs=TMP, source="watchdog", event="worker_up", task=77, ts=B8 - 1 * 900 + 10); J.append(runs=TMP, source="watchdog", event="worker_gone", task=77, ts=B8 - 900 + 500)
+J.append(runs=TMP, source="watchdog", event="worker_up", task=5, ts=B8 - 900 + 20); J.append(runs=TMP, source="watchdog", event="worker_up", task=999, ts=B8 - 900 + 30)     # 999: not in the cache
+J.append(runs=TMP, source="github", event="pr_merged", task=77, ts=B8 - 2 * 900 + 100, detail={"pr": 1})
+J.append(runs=TMP, source="runner", event="test_result", severity="warn", task=5, ts=B8 + 50, detail={"result": "fail"})
+JI.refresh(TMP, T8, cache={"ts": T8 - 10, "open": [{"number": 77, "title": "Pack task", "state": "OPEN", "updatedAt": "2027-01-15T06:00:00Z", "labels": [{"name": "pack"}]}, {"number": 5, "title": "Infra task", "state": "OPEN", "updatedAt": "2027-01-15T06:00:00Z", "labels": []}]})
+_pj = JV.build(TMP, T8, None, None, {})["pj"]
+assert set(_pj) == {"game", "infra"} and len(_pj["game"]["day"]) == 96 and len(_pj["game"]["week"]) == 168, sorted(_pj)
+_dec = lambda v: None if v is None else [v % 100, v // 100 % 100, v // 10000]        # workers, merges, problem flag
+_pj = {p: {k: [_dec(v) for v in a] for k, a in d.items()} for p, d in _pj.items()}
+assert _pj["game"]["day"][95 - 1][:2] == [1, 0] and _pj["game"]["day"][95 - 2][:2] == [0, 1] and _pj["game"]["day"][95][:2] == [0, 0], "game: a worker in the quarter before the newest (gone again in it), one merge two quarters back"
+assert _pj["infra"]["day"][95 - 1][0] == 1 and _pj["infra"]["day"][95][0] == 1 and _pj["infra"]["day"][95][2] == 1 and _pj["game"]["day"][95][2] == 0, "infra: its worker keeps running, its failed test is the problem flag; the other project has none"
+assert _pj["game"]["day"][0] is None and _pj["infra"]["week"][0] is None, "a bucket with no sample has no per-project value either"
+assert _pj["game"]["day"][95 - 1][0] + _pj["infra"]["day"][95 - 1][0] == 2, "the task the cache does not know (999) is in no project"
+assert JV._size(JV.payload("r", JV.build(TMP, T8, None, None, {}))["state"]) <= JV.MAX_BYTES
+print("ok #3738 per-project buckets")

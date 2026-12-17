@@ -379,6 +379,9 @@ b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": "x0", "b
 for i in range(B.RT_BURST * 20): clk.t += 0.001; b.outbox({"op": "post", "topic": "alarms", "text": f"y{i}", "by": "inspector"}); b.flush()
 assert len(out.posted) <= B.RT_BURST + 1, "a flood never goes out faster than the bucket allows"
 assert len(b.state["rt"]["queue"]) <= B.RT_QUEUE_MAX and "out:rate-queue-full" in out.flags, "the wait queue is bounded; overflow is flagged by reason"
+b, out, clk = mki()      # #4022 a scrub-dropped instant post is told to the inspector (rule only, never the text), like a rate refusal
+assert b.outbox({"op": "post", "topic": "alarms", "text": f"hello {KID}", "by": "inspector"}) == "dropped" and out.posted == []
+assert len(out.sent) == 1 and out.sent[0][0] == "inspector" and "alarms" in out.sent[0][1] and KID not in out.sent[0][1], "the inspector hears of the scrub drop, without the text"
 b, out, clk = mki()
 assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "posted"; clk.t += 30
 assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "refused" and len(out.posted) == 1 and "out:duplicate" in out.flags, "identical text to the same topic: once"
@@ -526,6 +529,7 @@ B.watch(NOW + 700, {**old, **hb(700)}, st, alarm=w.alarm, restart=w.restart, cod
 B.watch(due - 5, {**old, **hb(due - NOW - 5)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert w.restarts == 0 and not w.alarms, "gap not over yet: still quiet"
 B.watch(due + 5, {**old, **hb(due - NOW + 5)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert w.restarts == 1 and not w.alarms, "gap over: the restart happens"
 B.watch(due + 5 + B.OLD_CODE_ALARM_S + 10, {**old, **hb(due - NOW + 15 + B.OLD_CODE_ALARM_S)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert len(w.alarms) == 1 and "OLD CODE" in w.alarms[0].upper(), "restart was due and did not take: one alarm"
+B.watch(due + 5 + B.OLD_CODE_ALARM_S + 700, {**old, **hb(due - NOW + 705 + B.OLD_CODE_ALARM_S)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert len(w.alarms) == 1, "alarms once: one more tick after the alarm adds none (#4432)"
 import tempfile, subprocess as _sp
 def code_ts(root):
     out = _sp.run(["git", "-C", str(root), "log", "-1", "--format=%ct", "--", *B.bridge_files(root)], capture_output=True, text=True).stdout.strip()
@@ -842,6 +846,12 @@ assert "dot-results" not in CUT.TOPICS and CUT.refusal(CApi(), "dot-results", NE
 assert not any(KID in l or CUT.LIVE_LINE in l or CUT.TEST_LINE in l for l in lg), "no message text or name in the log"
 st = {}; go(CApi(), st); b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_channel = lambda t: CUT.post_channel(st, t)
 assert b.cutover_channel("owner-ask") == NEW and b.cutover_channel("news") == "", "bridge posts a switched topic to its new channel"
+# #4410 a dot post that waited for a token goes to the NEW channel when the topic was switched meanwhile (_drain asks cutover_channel at send time)
+b, out, ck = mki(); b.state["rt"] = {"tokens": 0.0, "t": ck(), "queue": [], "last": {}}
+assert b._realtime("dot", "queued before the switch") == "queued" and out.posted == [], "no token: the dot post waits"
+st = {}; go(CApi(), st, "factory-to-dot"); assert CUT.post_channel(st, "dot") == NEW
+b.cutover_channel = lambda t: CUT.post_channel(st, t); ck.t += B.RT_RATE_S * 2; b._drain()
+assert out.posted == [(NEW, "queued before the switch")], "the drained dot post went to NEW, not the old dot channel"
 print("ok #2194")
 # ---- #2270: code-change restarts of the bridge at most once per 30 min ----
 w, st = W(), {}; CT0 = NOW - 100; old0 = fresh | {"started": CT0 - 50}

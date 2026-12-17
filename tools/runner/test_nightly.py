@@ -24,10 +24,13 @@ class FakeClaude:
         return subprocess.CompletedProcess(cmd, self.rc, self.out, "")
 
 class FakeGH:
-    def __init__(self, existing=()): self.calls, self.existing = [], list(existing)
+    def __init__(self, existing=(), comments=()): self.calls, self.existing, self.comments = [], list(existing), list(comments)
     def __call__(self, argv, **kw):
         a = argv[1:]; self.calls.append(a)
-        if a[:2] == ["issue", "list"]: return 0, json.dumps([{"number": 1, "title": t} for t in self.existing])
+        if a[:2] == ["issue", "list"]: return 0, json.dumps([{"number": 1, "title": t, "state": "OPEN"} for t in self.existing])
+        if a[0] == "api" and "POST" in a and any(x.endswith("/issues") for x in a): return 0, json.dumps({"number": 300, "html_url": "https://github.com/x/y/issues/300"})     # #4313: the standing issue
+        if a[0] == "api" and "POST" in a and any(x.endswith("/comments") for x in a): return 0, json.dumps({"html_url": "https://github.com/x/y/issues/300#issuecomment-9"})
+        if a[0] == "api" and "/comments" in a[1]: return 0, json.dumps(self.comments)
         if a[:2] == ["issue", "create"]: return 0, "https://github.com/x/y/issues/300\n"
         if a[0] == "api" and "contents/ORCHESTRATOR.md?ref=main" in a[-1]:
             return 0, json.dumps({"sha": "f1", "content": base64.b64encode(b"# Orch\n\n## Rules\nx\n").decode()})
@@ -49,18 +52,15 @@ assert N.replace_section("# A\n", "## UPDATE", "new") == "# A\n\n## UPDATE\nnew\
 # #2884: the orchestrator handoff never pushes ORCHESTRATOR.md over its cap (read from startup.py)
 import startup as _S
 _cap = dict(_S.CAPS["orchestrator"])["ORCHESTRATOR.md"]
-_base = "# Orch\n\nrules " + "r" * 7000 + "\n\n## Handoff (nightly)\nold\n\n## Tail\nkeep me\n"
+_base = "# Orch\n\nrules " + "r" * 7000 + "\n\n## Handoff (nightly)\nDo first: run `journal_events.py prs`; answer any RETRO line.\nold item\n\n## Tail\nkeep me\n"
 _long = " ".join(f"Sentence number {i} is here." for i in range(400))
-_fit = N.fit_section(_base, N.ORCH_HEADING, _long, _cap)
-assert len(_fit) <= _cap, len(_fit)
-assert _fit.startswith("# Orch\n\nrules " + "r" * 7000 + "\n\n") and _fit.endswith("## Tail\nkeep me\n")
-_body = _fit.split(N.ORCH_HEADING + "\n", 1)[1].split("\n\n## Tail")[0]
-assert _body.endswith(N.CUT_MARK) and _body.startswith("Sentence number 0 is here. Sentence number 1") and "number 399" not in _body
-assert _body[:-len(N.CUT_MARK)].rstrip().endswith(".")                      # whole sentences only
+_fit, _left = N.fit_section(_base, N.ORCH_HEADING, _long, _cap)       # #3800: too long -> day's items left out, standing kept
+assert len(_fit) <= _cap and _left == _long and "Do first: run `journal_events.py prs`; answer any RETRO line." in _fit
+assert "cut: over cap" not in _fit and "old item" not in _fit and _fit.endswith("## Tail\nkeep me\n")
+_fit2, _left2 = N.fit_section(_base, N.ORCH_HEADING, "Do first: bogus\nStart with #166.", _cap)   # a model-written 'Do first:' never replaces the standing one
+assert _left2 == "" and "Do first: run `journal_events.py prs`" in _fit2 and "bogus" not in _fit2 and "Start with #166." in _fit2 and "old item" not in _fit2
 # #3516: the handoff leaves headroom, so a PR merged at the same time cannot push the file over the cap (main stayed red for hours)
 assert N.ORCH_CAP() <= _cap - 300 and N.ORCH_CAP() > _cap - 1000, N.ORCH_CAP()
-_short = "Start with #166. Then #210."
-assert N.fit_section(_base, N.ORCH_HEADING, _short, _cap) == N.replace_section(_base, N.ORCH_HEADING, _short) and N.CUT_MARK not in N.fit_section(_base, N.ORCH_HEADING, _short, _cap)
 assert N.project_dir("C:/work/Oren_study/a") == "C--work-Oren-study-a"
 tr = "\n".join(json.dumps(e) for e in [{"type": "user", "message": {"content": "hi  there"}}, {"type": "assistant", "message": {"content": [{"type": "text", "text": "ok"}, {"type": "tool_use"}]}}, {"type": "system"}]) + "\nbad"
 assert N.transcript_tail(tr) == "user: hi there\nassistant: ok"
@@ -78,17 +78,20 @@ assert N.run_once(told.append, logs.append, now)
 cmd, kw = fc.calls[0]
 assert cmd[1:7] == ["-p", "--model", "sonnet", "--effort", "medium", "--no-session-persistence"] and kw["timeout"] == 900 and "retro.md" in kw["input"] and "handoff.md" in kw["input"]
 assert "Edit" not in cmd and "Write" not in cmd and not any("comment" in c or "create" in c or "edit" in c for c in cmd)
-cr = [c for c in g.calls if c[:2] == ["issue", "create"]][0]
-assert cr[cr.index("--title") + 1] == "Daily retro 2026-11-26" and cr[cr.index("--label") + 1] == "retro,P2"
-body = cr[cr.index("--body") + 1]
-assert "1. cap the core lane at 2" in body and "Evidence: 14:02 #166" in body and "be nicer" not in body
+ci = [c for c in g.calls if c[0] == "api" and "POST" in c and any(x.startswith("title=") for x in c)][0]
+assert "title=Daily retro" in ci and "labels[]=retro" in ci and "labels[]=P2" in ci, ci                      # #4313: the standing issue, made once
+assert not [c for c in g.calls if c[:2] == ["issue", "create"]]
+cm = [c for c in g.calls if c[0] == "api" and "POST" in c and any(x.startswith("body=<!-- retro-day 2026-11-26 -->") for x in c)][0]
+body = next(x for x in cm if x.startswith("body="))
+assert "Daily retro 2026-11-26" in body and "1. cap the core lane at 2" in body and "Evidence: 14:02 #166" in body and "be nicer" not in body
 assert Path(R.CFG["inspector_handoff"]).read_text(encoding="utf-8") == "# Inspector\n\n## UPDATE\nWatch #210.\n\n## Rules\nr\n"
 put = [c for c in g.calls if c[:3] == ["api", "-X", "PUT"]][0]
 assert "branch=nightly/handoff-2026-11-26" in put and "## Handoff (nightly)\nStart with #166." in base64.b64decode(next(x for x in put if x.startswith("content="))[8:]).decode()
 assert not any("ref=refs/heads/main" in x for c in g.calls for x in c)                       # never a direct push to main
 assert any("base=main" in c for c in g.calls if "pulls" in " ".join(c)) and "pull/301" in told[0] and "issues/300" in told[0]
-g2 = N.GH = FakeGH(existing=["Daily retro 2026-11-26"]); N.run_once(told.append, logs.append, now)
-assert not [c for c in g2.calls if c[:2] == ["issue", "create"]]                                   # never two retro issues a day
+g2 = N.GH = FakeGH(existing=["Daily retro"], comments=[{"body": "<!-- retro-day 2026-11-26 -->\nDaily retro 2026-11-26\nRETRO: x | EVIDENCE: #1"}]); N.run_once(told.append, logs.append, now)
+assert not [c for c in g2.calls if c[0] == "api" and "POST" in c and any(x.startswith("body=<!-- retro-day") for x in c)]      # never two reports a day (#4313)
+assert not [c for c in g2.calls if c[:2] == ["issue", "create"]]
 N.RUN = FakeClaude(timeout=True); assert N.run_once(told.append, logs.append, now) is None
 N.RUN = FakeClaude("x", rc=1); assert N.run_once(told.append, logs.append, now) is None
 print("ok run")

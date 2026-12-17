@@ -269,15 +269,15 @@ with tempfile.TemporaryDirectory() as t:
     assert tomllib.loads((Path(H.__file__).parent / "config.toml").read_text(encoding="utf-8"))["handoff_context_tokens"] == 150000
     # ---- #1758: the orchestrator, inspector and executor refresh at ~100k (config.toml, one place); inbox keeps 150k
     _cfg = tomllib.loads((Path(H.__file__).parent / "config.toml").read_text(encoding="utf-8"))
-    assert _cfg["handoff_context_tokens_role"] == {"orchestrator": 60000, "inspector": 70000, "executor": 70000, "inbox": 90000}
-    assert H.role_limit(_cfg, "orchestrator") == 60000 and H.role_limit(_cfg, "inbox") == 90000 and H.role_limit({}, "orchestrator") == 150000
+    assert _cfg["handoff_context_tokens_role"] == {r: 120000 for r in ("orchestrator", "inspector", "executor", "inbox")}  # #4353
+    assert H.role_limit(_cfg, "orchestrator") == 120000 and H.role_limit(_cfg, "inbox") == 120000 and H.role_limit({}, "orchestrator") == 150000
     def env13(tokens, roles=("inbox",), **k):
         e = Env(setup(tokens=tokens, roles=roles), roles=roles, **k); e.alarms = []; e.sf = runs / f"h13-{next(SEQ)}.json"; return e
     def run13(e, now, cfg=None):
         dd = e.d(now); dd["cfg"] = cfg or {}; dd["alarm"] = lambda role, text: e.alarms.append((role, text)); return H.tick(dd)
     for tk, want in ((149_999, []), (150_000, ["inbox"]), (160_000, ["inbox"])):
         e = env13(tk); run13(e, NOW - 400); run13(e, NOW); assert e.refreshed == want, (tk, e.refreshed)
-    for role, tk, want in (("orchestrator", 59_999, []), ("orchestrator", 60_000, ["orchestrator"]), ("inspector", 70_000, ["inspector"]), ("inbox", 89_999, []), ("inbox", 90_000, ["inbox"])):
+    for role, tk, want in (("orchestrator", 119_999, []), ("orchestrator", 120_000, ["orchestrator"]), ("inspector", 120_000, ["inspector"]), ("inbox", 119_999, []), ("inbox", 120_000, ["inbox"])):  # #4353
         e = env13(tk, roles=(role,)); run13(e, NOW - 400, _cfg); run13(e, NOW, _cfg); assert e.refreshed == want, (role, tk, e.refreshed)
     e = env13(160_000); run13(e, NOW, {"handoff_auto": False}); assert not e.refreshed and not e.sf.exists(), "the switch turns it all off"
     # numbers for the status line / dashboard
@@ -414,5 +414,34 @@ with tempfile.TemporaryDirectory() as t:
     for r in RC.CONTROL:
         argv = RC.control_argv(r, "/mc", "/mc/plug", "claude", "python", "/mc/w.py", "/mc/m")[1]
         assert any("handoff.py show " + r in str(x) for x in argv), f"{r}: the start prompt must tell it to run handoff show"
+
+    # ---- #4199: lines the factory itself sends are not the owner's; a real owner line still counts
+    f = t / "factory.jsonl"
+    write(f, [user("hello", NOW - 7200)] + [user(x, NOW - 60) for x in (
+        "HANDOFF NOW: update your state file, run `python h.py save inbox`, reply HANDOFF SAVED.",
+        "Context notice: 150k tokens, hand-off at the next quiet moment",
+        "WATCHDOG: control tab x runs a session", "ALARM: something", "HANDOFF ALARM: auto refresh failed",
+        "<hc> exited with code 1", "  HANDOFF NOW: indented")])
+    assert abs(H.owner_last(f) - (NOW - 7200)) < 1, "factory lines (HANDOFF NOW, Context notice, WATCHDOG/ALARM, <hc> exit) are not owner messages"
+    write(f, [user("hello", NOW - 7200)] + [user(x, NOW - 60) for x in (
+        '<pasted_content id="a1">\n<hc from="x">hi</hc>', "<pasted_content id=\"b\">HANDOFF NOW: x", "<pasted_content>\n<hc> exited with code 1",
+        "<task-notification>\n<summary>done</summary>", "STUCK #12: window w waits", "SOS #5 (standing task)", "#7: merged, but it is not a game issue",
+        "#7 parked: waiting for you", "#7 owner question (x): y")])
+    assert abs(H.owner_last(f) - (NOW - 7200)) < 1, "pasted factory lines, task notifications, STUCK/SOS/#n templates are not owner messages"
+    write(f, [user("hello", NOW - 7200), user("#4199: please look at the screen", NOW - 40), user("<pasted_content id=\"z\">my own notes about the game", NOW - 30)])
+    assert abs(H.owner_last(f) - (NOW - 30)) < 1, "a real owner paste and an owner line that starts with an issue number still count"
+    write(f, [user("hello", NOW - 7200), user("HANDOFF NOW: x", NOW - 60), user("please look at this", NOW - 30)])
+    assert abs(H.owner_last(f) - (NOW - 30)) < 1, "a real owner line after the save still counts"
+    write(f, [user("HANDOFF NOW: x", NOW - 60)]); assert H.owner_last(f) is None
+    # a real owner line after the save blocks the restart (recover.refresh, checked at the kill)
+    assert wr(1000, 2000)[0] == 4, "real owner line after the save: nothing killed"
+    # ---- #4199: 3 deferrals in a row: back off, ONE alarm naming the reason, no HANDOFF NOW until the backoff ends
+    e = req_env(rc=4); e.orch_alarm = lambda r, tx: e.alarms.append((r, tx)); e.run(NOW)
+    e.run(NOW + 60); e.run(NOW + 120)
+    assert len(e.refreshed) == 3, "deferrals 1-3 retry on the next ticks"
+    assert len(e.alarms) == 1 and "deferred" in e.alarms[0][1] and "refresh inspector" in e.alarms[0][1], e.alarms
+    e.run(NOW + 180); e.run(NOW + 600); assert len(e.refreshed) == 3 and len(e.alarms) == 1, "backed off: no further refresh ask, no second alarm"
+    e.rc = 0; e.run(NOW + 3 * 3600); assert len(e.refreshed) == 4, "after the backoff it tries again"
+    assert "defers" not in json.loads(e.sf.read_text()).get("_auto", {}).get("inspector", {}), "success clears the deferral count"
 
 print("test_handoff_auto: ok")

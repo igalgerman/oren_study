@@ -5,11 +5,13 @@
  - ASK / STATUS: the answer is the script output of the `snapshot` op (cached files, #2279), never free text; the legacy `status` op (short deadline) only when the snapshot fails.
  - ADD TASK: the `add_task` op (tools/file.py: duplicate check, label needs-triage, never owner-order); the answer is its link.
  - a hard stop (money, secrets, force push, merge, gate records, settings...) is refused with the reason, in code (dot_ops.hard_stop) and alarms the inspector once.
- - no owner word: nothing here carries a sender id, so no owner answer or order can come from a dot request."""
+ - DO <task> "<owner words>" (#3715): dot_do.py, an owner worker, only while the owner's private switch dot/relay_owner_order is on and under its daily cap.
+ - no owner word (except that switch): nothing here carries a sender id, so no owner answer or order can come from a dot request."""
 import json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dot_ops as D
+import spam_gate as SG
 
 # #2356: an ADD TASK that names the owner, a priority, an approval or a decision is not a plain track-this ask: the inspector must see it (it is still filed).
 OWNER_WORDS = re.compile(r"\b(owner|priority|prioriti[sz]e|urgent|P[0-3]|approv\w*|decision|decide|decid\w*)\b", re.I)
@@ -23,8 +25,8 @@ def _issue_label(t):
     p = t.split(); return {"number": _num(p[0]), "label": p[1]} if len(p) == 2 and _num(p[0]) is not None else None
 def _tell(t): return {"text": UNTRUSTED + t} if t else None
 def _ask_owner(t):
-    p = [x.strip() for x in t.split("|")]; head = p[0].split() if p else []
-    return {"window": head[0], "keep": head[1], "why": p[1], "question": p[2]} if len(p) == 3 and len(head) == 2 and p[1] and p[2] else None
+    p = [x.strip() for x in t.split("|")]; head = p[0].split() if p else []      # #3737: <window> <keep> | <title> | <reco> | <why> | <yes> | <no> | <question>
+    return {"window": head[0], "keep": head[1], "title": p[1], "reco": p[2], "why": p[3], "yes": p[4], "no": p[5], "question": p[6]} if len(p) == 7 and len(head) == 2 and all(p[1:]) else None
 def _todo(t):
     p = [x.strip() for x in t.split("|")]
     if not 3 <= len(p) <= 5 or not all(p[:3]): return None
@@ -37,7 +39,7 @@ def _card(t): return {"number": _num(t)} if _num(t) is not None else None
 def _ci(t): return {} if not t else {"number": _num(t)} if _num(t) is not None else None
 TYPED = {"COMMENT": ("issue_comment", "COMMENT <issue> <text>", _issue_text), "LABEL": ("issue_label", "LABEL <issue> <label>", _issue_label),
          "UNLABEL": ("issue_unlabel", "UNLABEL <issue> <label>", _issue_label), "TELL ORCHESTRATOR": ("task_orchestrator", "TELL ORCHESTRATOR <text>", _tell),
-         "TELL EXECUTOR": ("task_executor", "TELL EXECUTOR <text>", _tell), "ASK OWNER": ("ask_owner", "ASK OWNER <window> <keep> | <why> | <question>", _ask_owner),
+         "TELL EXECUTOR": ("task_executor", "TELL EXECUTOR <text>", _tell), "ASK OWNER": ("ask_owner", "ASK OWNER <window> <keep> | <title> | <reco> | <why> | <yes> | <no> | <question>", _ask_owner),
          "TODO ADD": ("owner_todo_add", "TODO ADD <project> | <title> | <steps> [| <why> [| <why_you>]]", _todo),
          "CI": ("ci_state", "CI [<pr>]", _ci), "CARD": ("task_card", "CARD <issue>", _card), "BUGS": ("open_bugs", "BUGS", _none),
          "QUESTIONS": ("owner_questions_open", "QUESTIONS", _none), "USAGE": ("usage_line", "USAGE", _none), "THROUGHPUT": ("throughput", "THROUGHPUT", _none),
@@ -75,9 +77,16 @@ ANSWER_MAX = 500          # the snapshot text is a few short parts, #2279
 
 def _line(s): return " ".join(str(s).split())[:ANSWER_MAX]
 
-def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time):
+DO_RE = re.compile(r"DO(?:\s+(\S.*))?", re.S)      # #3715 DO <task> "<owner words>": an owner worker, behind the owner's private switch (dot_do.py)
+
+def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, sender=None, channel=None, thread=None, run=None, owner_said=None):
+    d = DO_RE.fullmatch((body or "").strip())
+    if d:
+        import dot_do
+        r = dot_do.do(d[1], rid=rid, sender=sender, channel=channel, thread=thread, home=home, clock=clock, alarm=alarm, run=run, owner_said=owner_said)
+        return r[0], _line(r[1])
     t = TYPED_RE.fullmatch((body or "").strip())
-    if t: return typed(t, call or D.call, alarm or (lambda msg: D._run(["hc", "send", "inspector", msg])), home, clock)      # #3352
+    if t: return typed(t, call or D.call, alarm or (lambda msg: SG.send_via(D._run, "inspector", "[dot>inspector] " + msg)), home, clock)      # #3352
     m = VERB.fullmatch((body or "").strip())
     if not m: return None
     verb, text = m[1], " ".join((m[2] or "").split())
@@ -85,10 +94,10 @@ def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time):
     if verb == "ASK":                                           # #2356: free text (analysis, why, plans) is never answered by the script: only the hard-stop refusal is; the rest goes to the inspector
         kind = D.hard_stop("status", {"question": text})
         if not kind: return None
-        (alarm or (lambda msg: D._run(["hc", "send", "inspector", msg])))(f"DOT REQUEST DENIED (#2034): ASK hits hard stop {kind}")
+        (alarm or (lambda msg: SG.send_via(D._run, "inspector", "[dot>inspector] " + msg)))(f"DOT REQUEST DENIED (#2034): ASK hits hard stop {kind}")
         return "no", _line(D.DENIED_MSG.format(kind=kind))
     call = call or D.call
-    alarm = alarm or (lambda msg: D._run(["hc", "send", "inspector", msg]))
+    alarm = alarm or (lambda msg: SG.send_via(D._run, "inspector", "[dot>inspector] " + msg))
     if verb == "ADD TASK":
         if OWNER_WORDS.search(text) and not D.hard_stop("add_task", {"title": text[:80], "body": text}):
             r0 = call("add_task", {"title": text[:80], "body": text})   # filed as needs-triage (never owner-order) ...

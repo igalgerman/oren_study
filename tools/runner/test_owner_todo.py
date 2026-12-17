@@ -4,6 +4,7 @@ import os, re, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="ru
 import json, time
 from pathlib import Path
 import owner_todo as T, console_mirror as CM
+def _B(*a, **k): k.setdefault("no_check_why", "test item"); return T.build(*a, **k)   # #4083: every item has a check or a reason
 
 DAY, NOW = 86400, 1_800_000_000
 # no repo name in the to-do code
@@ -31,9 +32,11 @@ assert T.run_check("secret:X", "o/a", ctx()) is None                      # erro
 ia = lambda sel: {"installation/repositories?per_page=1": (0, {"repository_selection": sel})}
 assert T.run_check("app-all", "o/a", ctx(ia("all"))) is True and T.run_check("app-all", "o/a", ctx(ia("selected"))) is False
 assert T.run_check("app-all", "o/a", ctx()) is None
-br = lambda **kw: {"repos/o/a/branches/main/protection": (0, kw)}
+br = lambda auto=True, **kw: {"repos/o/a/branches/main/protection": (0, kw), "repos/o/a": (0, {"allow_auto_merge": auto})}
 good = {"required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}}
 assert T.run_check("branch-rule", "o/a", ctx(br(**good))) is True
+assert T.run_check("branch-rule", "o/a", ctx(br(auto=False, **good))) is False   # #3938 the rule is there but auto-merge is still off: phase 2 is not done
+assert T.run_check("branch-rule", "o/a", ctx({"repos/o/a/branches/main/protection": (0, good)})) is None   # the repo read failed: stays open
 assert T.run_check("branch-rule", "o/a", ctx(br(required_status_checks={"contexts": ["tests"]}, enforce_admins={"enabled": False}))) is False
 assert T.run_check("branch-rule", "o/a", ctx(br(required_status_checks={"contexts": ["x"]}, enforce_admins={"enabled": True}))) is False
 il = lambda d: {"repos/o/a/interaction-limits": (0, {"expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW + d * DAY))})}
@@ -43,6 +46,15 @@ cf = lambda *n: {"pages/projects/pg": (0, {"result": {"deployment_configs": {"pr
 assert T.run_check("pages-secret:K", "o/a", ctx(cf=cf("K"))) is True and T.run_check("pages-secret:K", "o/a", ctx(cf=cf("J"))) is False
 assert T.run_check("pages-secret:K", "o/a", ctx()) is None
 assert T.run_check("repo-exists", "o/a", ctx({"repos/o/a": (0, {"id": 1})})) is True
+# #3977: `repo-exists:<name>` / `branch-rule:<name>` read the NEW repo (same owner), never the project's repo; unreadable = open
+assert T.run_check("repo-exists:new", "o/a", ctx({"repos/o/a": (0, {"id": 1})})) is False      # the old repo exists, the new one does not: open
+assert T.run_check("repo-exists:new", "o/a", ctx({"repos/o/new": (0, {"id": 1})})) is True
+assert T.run_check("repo-exists:new", "o/a", ctx({"repos/o/new": (1, {"message": "x"})})) is None   # cannot read: stays open
+assert T.run_check("branch-rule:new", "o/a", ctx(br(**good))) is False                          # rule only on the old repo: open
+assert T.run_check("branch-rule:new", "o/a", ctx({"repos/o/new/branches/main/protection": (0, good), "repos/o/new": (0, {"allow_auto_merge": True})})) is True
+_seed = {x["slug"]: x for x in json.loads(T.SEED.read_text(encoding="utf-8"))}
+assert _seed["infra-repo-create-3977"]["check"] == "repo-exists:sw-factory" and _seed["infra-repo-settings-3977"]["check"] == "branch-rule:sw-factory"
+assert "infra-repo-create" not in _seed   # the old key's done row (closed by the wrong-repo check) stays history; the new slug = a new open card
 assert T.run_check("nonsense:1", "o/a", ctx()) == "unknown"
 import base64   # #1607: main-has:<path>=<text> (an owner script's change reached main)
 mh = lambda t: {"repos/o/a/contents/CLAUDE.md?ref=main": (0, {"content": base64.b64encode(t.encode("utf-8")).decode() + "\n"})}
@@ -54,9 +66,25 @@ assert T.run_check("main-has:CLAUDE.md=", "o/a", ctx(mh("x"))) is False
 import json as _json
 _seed = {i["slug"]: i for i in _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "owner_todo_seed.json"), encoding="utf-8"))}
 _i = _seed["claude-md-owner-merge-3295"]
-assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "3295_owner_load.py" in _i["steps_he"][0] and "--check" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
+assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "owner_run.py --only 3295" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
 assert T.run_check(_i["check"], "o/a", ctx(mh("rule ... (#3295)"))) is True and T.run_check(_i["check"], "o/a", ctx(mh("old rule"))) is False
 _a = _seed["console-answer-key-3589"]; assert _a["issue"] == 3589 and _a["check"] == "pages-secret:CONSOLE_ANSWER_KEY" and len(_a["steps_he"]) <= 3
+# #3969: factory-key-shown = the marker the key script writes; the first factory-read-key card (game-site check) is retired, so it closes without a key being looked for
+import playlog as _pl
+_old, _pl.HOME = _pl.HOME, Path(tempfile.mkdtemp(prefix="fk-"))
+assert T.run_check("factory-key-shown", "o/a", ctx()) is False
+(_pl.HOME / "factory_key_shown").write_text("{}")
+assert T.run_check("factory-key-shown", "o/a", ctx()) is True
+_pl.HOME = _old
+assert "pages-secret:FACTORY_READ_KEY" in T.RETIRED and T.run_check("pages-secret:FACTORY_READ_KEY", "o/a", ctx()) is True
+assert _seed["factory-read-key-3969"]["check"] == "factory-key-shown" and "factory-read-key" not in _seed
+# #3972: a card for a pending owner script holds ONE ready command (never "--check then without"), and the id is a registered one
+_reg = _json.load(open(Path(__file__).resolve().parents[1] / "owner_scripts" / "registry.json", encoding="utf-8"))["scripts"]
+_pending = [e for e in _reg if e["status"] == "pending"]
+for _s in _seed.values():
+    _txt = " ".join(_s["steps_he"])
+    for _id in re.findall(r"owner_run\.py --only (\S+)", _txt): assert any(e["id"] == _id for e in _reg), (_s["slug"], _id)
+    assert not any(e["file"] in _txt for e in _pending), (_s["slug"], "name the ONE command (owner_run.py --only <id>), not the script file")
 # #1837: local-config = the PC's main checkout has config.local.toml and a clean config.toml (real git, temp repo)
 import subprocess
 lc = Path(tempfile.mkdtemp(prefix="lc-")); (lc / "tools" / "runner").mkdir(parents=True)
@@ -124,13 +152,23 @@ _lp["ans"] = (503, ""); assert T.run_check("console-login", "o/a", ctx()) is Fal
 _lp["ans"] = (302, "https://evil.test/"); assert T.run_check("console-login", "o/a", ctx()) is False, "a redirect somewhere else is not Google"
 _lp["ans"] = (0, ""); assert T.run_check("console-login", "o/a", ctx()) is None, "no answer: unknown, stays open"
 T.CM.CONF = _CM_conf2
-_i = _seed["console-login-3732"]; assert _i["issue"] == 3732 and _i["check"] == "console-login" and "3732_console_login.py" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3, "the owner to-do card: the script is its step, at most three steps, a done check"
+_i = _seed["console-login-3732"]; assert _i["issue"] == 3732 and _i["check"] == "console-login" and "owner_run.py --only 3732" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3, "the owner to-do card: the script is its step, at most three steps, a done check"
 # #2635: cf-read-token = the file cf_read.token in the private folder holds a token (fake value)
 _cf = Path(tempfile.mkdtemp(prefix="cf-")); _PL.HOME = _cf
 assert T.run_check("cf-read-token", "o/a", ctx()) is False, "no file: missing"
 (_cf / "cf_read.token").write_text("junk"); assert T.run_check("cf-read-token", "o/a", ctx()) is False, "not a token shape"
 (_cf / "cf_read.token").write_text("FAKETOKEN_" + "x" * 30 + "\n"); assert T.run_check("cf-read-token", "o/a", ctx()) is True
 _PL.HOME = _PL_home
+# #3321: dot-do-on = the Dot DO switch file in the private folder (OREN_HOME) says on; missing or anything unexpected = still open
+_dh = Path(tempfile.mkdtemp(prefix="dotdo-")); _old_oh = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_dh)
+try:
+    assert T.run_check("dot-do-on", "o/a", ctx()) is False, "no switch file: off"
+    (_dh / "dot").mkdir(); (_dh / "dot" / "relay_owner_order").write_text('{"on": false, "daily_cap": 3}'); assert T.run_check("dot-do-on", "o/a", ctx()) is False
+    (_dh / "dot" / "relay_owner_order").write_text('{"on": true, "daily_cap": 3}'); assert T.run_check("dot-do-on", "o/a", ctx()) is True
+    (_dh / "dot" / "relay_owner_order").write_text("junk"); assert T.run_check("dot-do-on", "o/a", ctx()) is False
+finally:
+    os.environ.pop("OREN_HOME", None) if _old_oh is None else os.environ.__setitem__("OREN_HOME", _old_oh)
+_i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open
@@ -151,6 +189,7 @@ class Fake:
             if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
             s.rows[body["key"]] = dict(body, status=body.get("status", "open"), created_at=body.get("created_at", NOW * 1000)); return 200, {"ok": True}
         if p == "/todo-done":
+            if body["done_by"] not in ("check", "owner", "agent"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
             r = s.rows[body["key"]]; r.update(status=body["status"], done_by=body["done_by"]); return 200, {"ok": True}
         if p == "/todos": return 200, {"todos": [r for r in s.rows.values() if "all" in url or "full" in url or r["status"] == "open"]}
         if p == "/notices": return 200, {"notices": s.notices}
@@ -160,21 +199,21 @@ C = {"url": "https://x.test", "push_key": "p", "read_key": "r"}
 sent = []
 
 # ---- add: runs the check once; already done -> not added; second add = exists ----
-it = T.build("game", "o/g", 791, "KID", "a|b", "secret:KID_NAME")
+it = _B("game", "o/g", 791, "KID", "a|b", "secret:KID_NAME")
 assert T.add(C, it, ctx(sec("KID_NAME") and {"repos/o/g/actions/secrets?per_page=100": (0, {"secrets": [{"name": "KID_NAME"}]})})) == "done" and not fk.rows
 assert T.add(C, it, ctx({"repos/o/g/actions/secrets?per_page=100": (0, {"secrets": []})})) == "added" and len(fk.rows) == 1
 assert T.add(C, it, ctx()) == "exists" and len(fk.rows) == 1
 
 # ---- #1523: two different titles never share a key (Hebrew letters were dropped from the slug) ----
 t1, t2 = "להגדיר גישת API לשרת", "לחדש את מפתח ה-API של הענן"
-b1, b2 = T.build("infra", "o/i", 1, t1, "a"), T.build("infra", "o/i", 2, t2, "b")
+b1, b2 = _B("infra", "o/i", 1, t1, "a"), _B("infra", "o/i", 2, t2, "b")
 assert b1["key"] != b2["key"] and re.fullmatch(r"[\w.:#-]+", b1["key"]) and re.fullmatch(r"[\w.:#-]+", b2["key"]), (b1["key"], b2["key"])
-assert T.build("infra", "o/i", 1, t1, "a")["key"] == b1["key"]                    # the same title = the same key
-assert T.build("infra", "o/i", 9, "  " + t1 + " ", "x")["key"] == b1["key"]       # stray spaces do not make a new item
+assert _B("infra", "o/i", 1, t1, "a")["key"] == b1["key"]                    # the same title = the same key
+assert _B("infra", "o/i", 9, "  " + t1 + " ", "x")["key"] == b1["key"]       # stray spaces do not make a new item
 fk.rows.clear()
 assert T.add(C, b1, ctx()) == "added" and T.add(C, b2, ctx()) == "added" and len(fk.rows) == 2   # the second is NOT dropped as 'exists'
 assert T.add(C, b1, ctx()) == "exists" and len(fk.rows) == 2                      # the same title again = exists
-assert T.build("p", "o/a", 1, "t", "", slug="fixed")["key"] == "p:o.a:fixed"      # an explicit slug (seed, deploy_flip) keeps its key
+assert _B("p", "o/a", 1, "t", "", slug="fixed")["key"] == "p:o.a:fixed"      # an explicit slug (seed, deploy_flip) keeps its key
 # an item stored under the OLD key (slug of the ASCII words only) keeps it, and its own title is still 'exists'
 fk.rows.clear(); old = dict(b1, key=T.make_key("infra", "o/i", T.slugify(t1)))
 T.push(C, old)
@@ -186,7 +225,7 @@ REAL_SEED = T.SEED
 T.SEED = Path(tempfile.mkdtemp(prefix="seed-")) / "empty.json"; T.SEED.write_text("[]", encoding="utf-8")   # the tick tests below run with no seed items
 # ---- tick: passing check closes ONE '✓ title'; failing stays; error stays; new item pings once ----
 fk.rows.clear(); T._save({})
-a = T.build("game", "o/g", 1, "אחד", "x", "secret:A"); b = T.build("infra", "o/i", 2, "שניים", "y", "secret:B"); c3 = T.build("infra", "o/i", 3, "שלוש", "z", "")
+a = _B("game", "o/g", 1, "אחד", "x", "secret:A"); b = _B("infra", "o/i", 2, "שניים", "y", "secret:B"); c3 = _B("infra", "o/i", 3, "שלוש", "z", "")
 for x in (a, b, c3): T.push(C, x)
 G = {"repos/o/g/actions/secrets?per_page=100": (0, {"secrets": [{"name": "A"}]}), "repos/o/i/actions/secrets?per_page=100": (1, None)}
 assert T.tick(now=NOW, send=sent.append, ctx=ctx(G), c=C) is False
@@ -195,14 +234,23 @@ assert fk.rows[a["key"]]["status"] == "done" and fk.rows[a["key"]]["done_by"] ==
 assert fk.rows[b["key"]]["status"] == "open" and fk.rows[c3["key"]]["status"] == "open"          # error / owner-confirm items stay open
 assert T.tick(now=NOW + 60, send=sent.append, ctx=ctx(G), c=C) is False and sent == ["✓ אחד"]     # not again
 # #875: the retired check "ask-page-off" passes at once: a card still open from #3303 closes with NO '✓' notice, and the seed no longer makes it
-rt = T.build("infra", "o/i", 3303, "לכבות את דף השאלות", "x", "ask-page-off"); T.push(C, rt); sent.clear()
+rt = _B("infra", "o/i", 3303, "לכבות את דף השאלות", "x", "ask-page-off"); T.push(C, rt); sent.clear()
 assert T.run_check("ask-page-off", "o/i", ctx(G)) is True
 T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C)
-assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "retired" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
+assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "agent" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
 assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no longer makes the card"
+# #3967: the DIAG_KEY secret step is retired: the open card passes with no secret set, and the seed no longer makes it
+assert T.run_check("secret:DIAG_KEY", "o/a", ctx()) is True and "secret:DIAG_KEY" in T.RETIRED
+assert "diag-key-actions-secret" not in REAL_SEED.read_text(encoding="utf-8")
 # a new item after the first pass raises ONE count ping
-T.push(C, T.build("data", "o/d", 4, "ארבע", "", "")); sent.clear()
+T.push(C, _B("data", "o/d", 4, "ארבע", "", "")); sent.clear()
 T.tick(now=NOW + 180, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ מחכה לך (3)"], sent
+# #3726: the tick saves the open list (key, kind, title, when it was made) for the needs-you tile; an old or missing list is None = unknown, never []
+snap = T.open_snapshot(NOW + 180)
+assert snap is not None and sorted(x["title"] for x in snap) == sorted(r["title_he"] for r in fk.rows.values() if r["status"] == "open"), snap
+assert all(set(x) == {"key", "kind", "title", "at"} and x["kind"] == "step" for x in snap), snap
+assert T.open_snapshot(NOW + 180 + 1201) is None, "a list older than 20 min is unknown"
+_st0 = T._st(); T._save({}); assert T.open_snapshot(NOW + 180) is None, "no list saved = unknown"; T._save(_st0)
 # a tapped item whose check still fails says what is missing
 fk.rows[b["key"]]["tap_at"] = NOW * 1000; sent.clear()
 T.tick(now=NOW + 240, send=sent.append, ctx=ctx({"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": []})}), c=C)
@@ -210,22 +258,35 @@ assert fk.rows[b["key"]].get("missing") and fk.rows[b["key"]]["status"] == "open
 
 # ---- #2116: the tick seeds by itself: a new slug in the seed file appears, once, never again, with ONE ping ----
 _proj = T.projects; T.projects = lambda cfg=None, reg=None: {"game": ["o/g"], "infra": ["o/i"]}
-T.SEED.write_text(json.dumps([{"project": "game", "slug": "new-one", "title_he": "חדש", "steps_he": ["a"], "check": ""}]), encoding="utf-8")
+T.SEED.write_text(json.dumps([{"project": "game", "slug": "new-one", "title_he": "חדש", "steps_he": ["a"], "check": "none:test"}]), encoding="utf-8")
 fk.rows.clear(); T._save({}); sent.clear()
 T.tick(now=NOW, send=sent.append, ctx=ctx(), c=C)                      # first pass: baseline, item appears
 assert [r["title_he"] for r in fk.rows.values()] == ["חדש"], fk.rows
-T.SEED.write_text(json.dumps([{"project": "game", "slug": "new-one", "title_he": "חדש", "steps_he": ["a"], "check": ""},
-                              {"project": "game", "slug": "newer", "title_he": "חדש יותר", "steps_he": ["a"], "check": ""}]), encoding="utf-8")
+T.SEED.write_text(json.dumps([{"project": "game", "slug": "new-one", "title_he": "חדש", "steps_he": ["a"], "check": "none:test"},
+                              {"project": "game", "slug": "newer", "title_he": "חדש יותר", "steps_he": ["a"], "check": "none:test"}]), encoding="utf-8")
 sent.clear(); T.tick(now=NOW + 3600, send=sent.append, ctx=ctx(), c=C)   # #2628: the seed runs hourly
 assert len(fk.rows) == 2 and sent == ["➕ מחכה לך (2)"], (fk.rows, sent)   # one ping for the one new item
 fk.rows[T.make_key("game", "o/g", "new-one")]["status"] = "done"
 sent.clear(); T.tick(now=NOW + 7200, send=sent.append, ctx=ctx(), c=C)
 assert len(fk.rows) == 2 and fk.rows[T.make_key("game", "o/g", "new-one")]["status"] == "done" and sent == [], (fk.rows, sent)   # a done key is never re-added
-T.projects = _proj; T.SEED.write_text("[]", encoding="utf-8")
+T.projects = _proj
+# note of PR #2129: a seed failure (a seed entry whose project has no repo) sets the tick's failed flag, so the to-do alarm sees it
+T.SEED.write_text(json.dumps([{"project": "nosuchproject", "slug": "bad-one", "title_he": "x", "steps_he": ["a"], "check": "none:test"}]), encoding="utf-8")
+T._save({}); assert T.tick(now=NOW + 20000, send=sent.append, ctx=ctx(), c=C) is True, "a failed seed entry makes the tick report a failure"
+T.SEED.write_text("[]", encoding="utf-8"); T._save({}); assert T.tick(now=NOW + 30000, send=sent.append, ctx=ctx(), c=C) is not True, "no seed failure: no failure"
+
+# #3949: a failed tick says WHY (the HTTP status of the failed console call), so the watchdog alarm is never a bare 'started failing'
+T.SEED.write_text("[]", encoding="utf-8"); T._save({}); _h0 = CM.http
+CM.http = lambda m, u, k, b=None: (503, {})
+assert T.tick(now=NOW + 40000, send=sent.append, ctx=ctx(), c=C) is True
+assert "503" in T.fail_reason() and "todos" in T.fail_reason(), T.fail_reason()
+CM.http = lambda m, u, k, b=None: (0, {})
+T._save({}); assert T.tick(now=NOW + 50000, send=sent.append, ctx=ctx(), c=C) is True and "no network" in T.fail_reason(), T.fail_reason()
+CM.http = _h0; fk.rows.clear(); T._save({}); assert T.tick(now=NOW + 60000, send=sent.append, ctx=ctx(), c=C) is not True and T.fail_reason() == "", "a good tick has no reason"
 
 # ---- daily reminder: once per 24 h, count per project, no titles ----
 fk.rows.clear(); T._save({}); sent.clear()
-for x in (T.build("infra", "o/i", 1, "סוד פרטי א", "", ""), T.build("infra", "o/i", 2, "סוד פרטי ב", "", ""), T.build("game", "o/g", 3, "ג", "", "")): T.push(C, x)
+for x in (_B("infra", "o/i", 1, "סוד פרטי א", "", ""), _B("infra", "o/i", 2, "סוד פרטי ב", "", ""), _B("game", "o/g", 3, "ג", "", "")): T.push(C, x)
 for r in fk.rows.values(): r["created_at"] = (NOW - 2 * DAY) * 1000
 T.tick(now=NOW, send=sent.append, ctx=ctx(), c=C)
 d = [s for s in sent if s.startswith("⏳")]; assert len(d) == 1 and "infra 2" in d[0] and "game 1" in d[0] and "סוד" not in d[0], sent
@@ -239,7 +300,7 @@ from zoneinfo import ZoneInfo
 sun = datetime(2026, 11, 29, 20, 5, tzinfo=ZoneInfo("Asia/Jerusalem")).timestamp()    # a Sunday
 assert T.israel_now(sun).weekday() == 6
 fk.rows.clear(); T._save({"seen": [], "daily": sun}); sent.clear()
-T.push(C, T.build("infra", "o/i", 9, "אישור מיזוג", "", "", kind="merge-ok"))
+T.push(C, _B("infra", "o/i", 9, "אישור מיזוג", "", "", kind="merge-ok"))
 note = [{"text_he": "בחרתי באפשרות המומלצת", "at": sun * 1000 - 1000}]
 T.tick(now=sun - 4 * 3600, send=sent.append, ctx=ctx(), c=C, notices=note); assert not [s for s in sent if "סיכום" in s]   # 16:05 = too early
 T.tick(now=sun, send=sent.append, ctx=ctx(), c=C, notices=note)
@@ -279,11 +340,45 @@ try:
 finally:
     os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
 
+# ---- a to-do the owner did goes away by itself: the new checks, the seed reaching an open card, the chat's "done" ----
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": True}), "repos/o/old/actions/permissions": (0, {"enabled": False})})) is True
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": True}), "repos/o/old/actions/permissions": (0, {"enabled": True})})) is False, "Actions still on"
+assert T.run_check("repo-frozen:old", "o/i", ctx({"repos/o/old": (0, {"archived": True, "private": False})})) is False
+assert T.run_check("repo-frozen:old", "o/i", ctx()) is None
+og = Path(tempfile.mkdtemp(prefix="og-")); subprocess.run(["git", "init", "-q"], cwd=og, check=True)
+octx = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={}, main=og)
+assert T.run_check("origin:new-repo", "o/i", octx) is None, "no origin yet: unknown"
+subprocess.run(["git", "remote", "add", "origin", "https://example.invalid/o/old-repo.git"], cwd=og, check=True)
+assert T.run_check("origin:new-repo", "o/i", octx) is False
+subprocess.run(["git", "remote", "set-url", "origin", "git@example.invalid:o/new-repo.git"], cwd=og, check=True)
+assert T.run_check("origin:new-repo", "o/i", octx) is True
+import io, contextlib, credit_review as CR
+fk.rows.clear(); it = _B("infra", "o/i", 3447, "סבב הקרדיט נעצר", "x", "", "step", "credit-stop-credit"); T.push(C, it)
+assert T.close(C, it, "credit_review") and fk.rows[it["key"]]["status"] == "done", "the credit card closes when the round runs again"
+T.push(C, _B("infra", "o/i", 1, "להדביק", "x", "", "step", "paste-it")); k = T.make_key("infra", "o/i", "paste-it")
+_conf = CM.conf; CM.conf = lambda: C
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    assert T.main(["done", "no-such"]) == 1 and T.main(["done", "paste-it"]) == 0
+CM.conf = _conf
+assert fk.rows[k]["status"] == "done" and fk.rows[k]["done_by"] == "owner"
+T._save({})
+
 T.SEED = REAL_SEED
+# ---- #3977: the old create card (closed by the wrong-repo check) is history; the seed opens the new one by itself while the new repo is missing ----
+fk.rows.clear(); T._save({})
+_oldk = T.make_key("infra", "o/i", "infra-repo-create"); fk.rows[_oldk] = dict(key=_oldk, project="infra", repo="o/i", kind="step", title_he="old", status="done", done_by="check", check="repo-exists")
+_old_only = lambda p: (0, {"id": 1, "allow_auto_merge": True, "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}}) if "sw-factory" not in p and p in ("repos/o/i", "repos/o/i/branches/main/protection") else (1, None)
+_m = T.Ctx(gh=_old_only, cf=lambda p: (1, None), now=NOW, cfg={}); _pm = T.projects; T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
+T.seed(C, _m)
+_new = {k: r for k, r in fk.rows.items() if k.endswith("infra-repo-create-3977") or k.endswith("infra-repo-settings-3977") or "3977" in k}
+assert len(_new) == 2 and all(r["status"] == "open" for r in _new.values()), _new
+assert fk.rows[_oldk]["status"] == "done"
+T.projects = _pm
+fk.rows.clear(); T._save({})
 # ---- seed: idempotent; already-done items are seeded as done ----
 fk.rows.clear(); T._save({})
 cfg2 = {"projects": {"game": {"repos": ["o/g"]}, "data": {"repos": ["o/d"]}, "infra": {"repos": ["o/i"]}}}
-allok = lambda p: (0, {"secrets": [{"name": n} for n in ("PRIVATE_NAMES",)], "repository_selection": "all", "id": 1, "expires_at": "2099-01-01T00:00:00Z",
+allok = lambda p: (0, {"secrets": [{"name": n} for n in ("PRIVATE_NAMES",)], "repository_selection": "all", "id": 1, "allow_auto_merge": True, "expires_at": "2099-01-01T00:00:00Z",
                        "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}})
 x = T.Ctx(gh=lambda p: allok(p), cf=lambda p: (1, None), now=NOW, cfg={})
 T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
@@ -294,15 +389,25 @@ assert len(fk.rows) == total
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+# ---- #3972: an OPEN card whose seed text changed gets the new text; a done one is left alone ----
+_open = next(r for r in fk.rows.values() if r["status"] == "open"); _done = next(r for r in fk.rows.values() if r["status"] == "done")
+_want = list(_open["steps_he"]); _open["steps_he"] = ["old step"]; _done["steps_he"] = ["old done step"]
+assert T.seed(C, x)["failed"] == 0 and _open["steps_he"] == _want and _done["steps_he"] == ["old done step"], (_open, _done)
 # ---- #1586: console-push-keys: the secret only skips the ask (no auto-close, the owner confirms the live phone notification) ----
 pk = [x for x in json.loads(T.SEED.read_text(encoding="utf-8")) if x["slug"] == "console-push-keys"][0]
-assert pk["check"] == "" and pk["skip_if"] == "pages-secret:VAPID_PRIVATE_KEY" and len(pk["steps_he"]) == 3 and "python3" not in pk["steps_he"][0]
+assert pk["check"].startswith("none:") and pk["skip_if"] == "pages-secret:VAPID_PRIVATE_KEY" and len(pk["steps_he"]) == 3 and "python3" not in pk["steps_he"][0]
 fk.rows.clear()
-it = T.build("game", "o/g", 1586, pk["title_he"], pk["steps_he"], pk["check"], "step", pk["slug"])
+it = _B("game", "o/g", 1586, pk["title_he"], pk["steps_he"], pk["check"], "step", pk["slug"])
 cf_set = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_vars": {"VAPID_PRIVATE_KEY": {}}}}}})
 cf_none = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_vars": {}}}}})
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "done" and not fk.rows    # already set: no ask
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_none, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "added" and len(fk.rows) == 1
+# note of PR #2129: the seed saves a skip_if 'already set' as done, so the next tick finds the key and runs no Cloudflare check
+fk.rows.clear(); _cfn = []
+def cf_count(p): _cfn.append(p); return cf_set(p)
+assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_count, now=NOW, cfg={}), record_done=True, skip_if=pk["skip_if"]) == "done" and [r["status"] for r in fk.rows.values()] == ["done"]
+_n = len(_cfn); assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_count, now=NOW, cfg={}), record_done=True, skip_if=pk["skip_if"]) == "exists" and len(_cfn) == _n
+fk.rows.clear(); assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_none, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "added"   # back to the open item the tick test below needs
 T.SEED = Path(tempfile.mkdtemp()) / "e.json"; T.SEED.write_text("[]")   # tick test: no seed items
 sent = []; T.tick(now=NOW, send=sent.append, ctx=T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), c=C)
 assert [r["status"] for r in fk.rows.values()] == ["open"] and not [m for m in sent if m.startswith("✓")], sent   # secret set later: the item stays open
@@ -366,7 +471,7 @@ CM.http = fk.http; fk.rows.clear(); T._save({}); posted = []
 dot = lambda it: posted.append(it["key"]) or True
 T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C, dot=dot)
 base = len(posted)
-T.push(C, T.build("game", "o/game", 1, "later item", "a"))
+T.push(C, _B("game", "o/game", 1, "later item", "a"))
 for dt in (60, 120): T.tick(now=NOW + dt, send=lambda m: None, ctx=ctx(), c=C, dot=dot)
 assert base == 0 and len(posted) == 1, (base, posted)
 # the SQL: both reads are bounded (read from the worker source)

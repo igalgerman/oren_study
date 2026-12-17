@@ -6,10 +6,13 @@ The owner answers on the console card, on the panel (not built yet, #3313), or i
     inspector terminal (is_inspector); it writes a bot record `via=inspector-chat`, nothing else, and it is in force at once (#1360: final marker right after
     the record; the tick only retries a missing marker). #907: the chain is walked by opening each process, so a shell that Git Bash replaced (exited, still
     held) does not end it; a parent created after its child (a reused pid) or one that cannot be opened ends it.
-  - #875 a merge-ok question (Tier R PR) is answered on the console card, or in the inspector chat while the console is down (`merge_ok.WHERE`): the chat takes
+  - #875, #4488 a merge-ok question (Tier R PR) is answered on the console card or in the inspector chat, console up or down (`merge_ok.WHERE`): the chat takes
     only the two exact options. There is no page fallback any more (it replaced #1301's).
+  - #4488 a standing approval for named tasks: `qwin.py chat-standing "<issues>" --quote "<his exact words>" [--revoke]` (inspector only, local private file): the merge
+    card of a PR whose every issue is named counts as approved when it appears; a changed scope, or his 'not now' on the card, does not.
   - a reply that is a question back (ends with '?', names no option) is never an answer: relayed, the question stays open
 Usage: python tools/runner/qwin.py chat-answer <key> "<answer>" --quote "<quote>"
+       python tools/runner/qwin.py chat-standing "<issues, like 61,62>" --quote "<quote>" [--revoke]
        python tools/runner/qwin.py whoami   (#907 read-only self-test: the chain and the verdict, posts nothing)
 """
 import json, os, re, sys, time
@@ -25,6 +28,7 @@ import recover
 
 STATE = R.RUNS / "qwin.json"
 CHAT_STATE = OQ.CHAT_STATE
+STANDING_STATE = OQ.STANDING_STATE
 
 # swapped by the tests
 def _hc(*a, **kw): return R.hc(*a, **kw)
@@ -72,19 +76,41 @@ def dedupe(qs):
     keep = {q["key"] for q in out}
     return [q for q in qs if q["key"] in keep], dup
 
+HE_LETTERS = "אבגדהוזחט"
+
 def split_options(text):
-    """'question? 1) a 2) b' -> ('question?', ['a', 'b']); no numbered options -> (text, [])."""
-    parts = re.split(r"\s*(?<!\d)\b(\d)[.)]\s+", (text or "").strip())
+    """'question? 1) a 2) b' -> ('question?', ['a', 'b']); no numbered options -> (text, []).
+    #4442: Hebrew letters count too ('א) a ב) b' or '(א) a (ב) b'), in order from א."""
+    t = (text or "").strip()
+    parts = re.split(r"\s*(?<!\d)\b(\d)[.)]\s+", t)
     nums = parts[1::2]
     if len(nums) >= 2 and nums == [str(i) for i in range(1, len(nums) + 1)]:
         return parts[0].strip(), [o.strip() for o in parts[2::2]]
-    return (text or "").strip(), []
+    parts = re.split(r"(?:^|(?<=\s))\(?([" + HE_LETTERS + r"])[.)]\s+", t)
+    lets = parts[1::2]
+    if len(lets) >= 2 and lets == list(HE_LETTERS[:len(lets)]):
+        return parts[0].strip(), [o.strip() for o in parts[2::2]]
+    return t, []
+
+def _lines_options(rest):
+    """#4442: choices one per line ('א) x', '1. x', 'אפשרות א: x', 'Option A: x') -> (details without them, options); fewer than two in order -> (rest, [])."""
+    pick, keep = [], []
+    for ln in rest.split("\n"):
+        m = re.match(r"\s*(?:\(?(\d|[" + HE_LETTERS + r"])[.)]|(?:אפשרות|option)\s+(\d|[" + HE_LETTERS + r"A-Za-z])\s*[:.)-])\s*(\S.*)$", ln, re.I)
+        if m: pick.append(((m.group(1) or m.group(2)).lower(), m.group(3).strip()))
+        else: keep.append(ln)
+    ks = [k for k, _ in pick]
+    ok = len(ks) >= 2 and (ks == [str(i) for i in range(1, len(ks) + 1)] or ks == list(HE_LETTERS[:len(ks)]) or ks == list("abcdefgh"[:len(ks)]))
+    if not ok: return rest, []
+    return "\n".join(keep).strip(), [o for _, o in pick]
 
 def headline(q):
     """#699: ('one Hebrew line', options, details): the first line of the question; everything else is details. The console card shows it (console_mirror)."""
     first, _, rest = (q.get("text", "") or "").strip().partition("\n")
     text, opts = split_options(first)
-    return text, opts, rest.strip()
+    rest = rest.strip()
+    if not opts: rest, opts = _lines_options(rest)
+    return text, [o.rstrip(",;،؛ ") for o in opts], rest
 
 def question_back(text, q_text):
     """#894: a reply that is a question back (ends with '?' and names no option) is never an answer."""
@@ -343,6 +369,26 @@ def _chat_answer(key, text, quote):
     if OQ.queued_keys() & {key}: return 0, "recorded: in force at once (GitHub record queued, flush_pending posts it)"   # #2229
     return 0, "recorded: in force at once"
 
+def chat_standing(issues, quote, mode=""):
+    """#4488: the inspector records a STANDING merge approval the owner gave in the chat for NAMED tasks (`issues` = '61,62' or '#61 #62'; his exact words in `quote`).
+    Only the live inspector terminal (like chat-answer); local private file only (nothing goes to GitHub); `mode` 'revoke' withdraws those issues. It opens only the merge
+    CARD of a PR whose every issue is named (merge_ok.standing_open): review, CI and the head check stay, a 'not now' on the card beats it, a changed scope is not covered.
+    -> (exit code, message)."""
+    quote = R.redact((quote or "").strip())
+    nums = [int(x) for x in re.findall(r"\d+", issues or "")] if re.fullmatch(r"[\s#,\d]+", issues or "") else []
+    if not nums: return 2, "issue numbers are required, like 61,62"
+    if not quote or len(quote) > 500: return 2, "--quote is required (1-500 characters: the owner's exact words)"
+    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+    recs = OQ.local_standing()
+    recs.append({"issues": sorted(set(nums)), "quote": quote, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **({"revoked": True} if mode == "revoke" else {})})
+    if mode == "revoke":                                 # a revoke closes every earlier record that names one of these issues: the list keeps no stale approval
+        for r in recs[:-1]:
+            if isinstance(r, dict) and set(r.get("issues") or []) & set(nums): r["revoked"] = True
+    STANDING_STATE.parent.mkdir(parents=True, exist_ok=True); tmp = STANDING_STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(recs, ensure_ascii=False), encoding="utf-8"); os.replace(tmp, STANDING_STATE)
+    log(f"standing merge approval {'revoked' if mode == 'revoke' else 'recorded'} for {nums}")
+    return 0, f"{'revoked' if mode == 'revoke' else 'recorded'}: standing merge approval for " + ", ".join(f"#{n}" for n in nums)
+
 def _issues_of(e): return [n for n in dict.fromkeys([e.get("issue", 0), *e.get("gates", [])]) if n]
 
 def _post_all(e, text):
@@ -389,6 +435,11 @@ def main(argv):
     if len(argv) >= 3 and argv[0] == "chat-answer":
         quote = argv[argv.index("--quote") + 1] if "--quote" in argv[:-1] else ""
         rc, msg = chat_answer(argv[1], argv[2], quote); print(msg); return rc
+    if len(argv) >= 2 and argv[0] == "chat-standing":      # #4488: chat-standing <issues> --quote "<his exact words>" [--revoke]
+        rest = argv[2:]
+        if any(a not in ("--quote", "--revoke") and not (i and rest[i - 1] == "--quote") for i, a in enumerate(rest)): print("unknown flag; use --quote <words> [--revoke]"); return 2
+        quote = rest[rest.index("--quote") + 1] if "--quote" in rest[:-1] else ""
+        rc, msg = chat_standing(argv[1], quote, "revoke" if "--revoke" in rest else ""); print(msg); return rc
     if argv[:1] == ["whoami"]:
         rc, msg = whoami(); print(msg); return rc
     print(__doc__); return 2

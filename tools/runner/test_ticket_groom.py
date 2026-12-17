@@ -22,10 +22,20 @@ assert res["fixes"] == [] and res["left"] == [] and res["file"] == [], res
 res = G.analyze([issue(3, body="## Problem\nno list"), issue(4, labels=("ready-for-agent", "P2")), issue(5, "Five", labels=("needs-triage", "P2"), body="x")], [], NOW)
 f3 = [f for f in res["fixes"] if f["number"] == 3]
 assert len(f3) == 1 and f3[0]["kind"] == "incomplete" and "needs-triage" in f3[0]["add"] and "ready-for-agent" in f3[0]["remove"] and "Acceptance" in f3[0]["comment"], f3
-f4 = [f for f in res["fixes"] if f["number"] == 4]
-assert len(f4) == 1 and "ready-for-agent" not in f4[0]["remove"] and all(w in f4[0]["comment"] for w in ("lane", "model", "effort")) and "Acceptance" not in f4[0]["comment"], f4
+# #1474 (reopened): ready-for-agent with an Acceptance list is never given needs-triage for a missing lane / model / effort label
+assert not [f for f in res["fixes"] if f["number"] == 4], res["fixes"]
+res6 = G.analyze([issue(6, labels=("pack", "P2")), issue(7, labels=("ready-for-agent", "pack", "P2"), body="no list")], [], NOW)
+f6 = [f for f in res6["fixes"] if f["number"] == 6]
+assert len(f6) == 1 and "needs-triage" in f6[0]["add"] and all(w in f6[0]["comment"] for w in ("model", "effort")), f6   # not ready: still flagged
+f7 = [f for f in res6["fixes"] if f["number"] == 7]
+assert len(f7) == 1 and "ready-for-agent" in f7[0]["remove"], f7   # ready but no Acceptance: unchanged
 assert not [f for f in res["fixes"] if f["number"] == 5], "already needs-triage: no second comment"
 assert any(n == 5 for n, _ in res["left"]), "already flagged ones are counted as left"
+
+# --- #4231: a followup waits on purpose: never needs-triage, but a closed blocker is still lifted
+res = G.analyze([issue(90, labels=("followup", "P3"), body="x"), issue(91, labels=("followup", "blocked", "pack"), body="Blocked by: #92"), issue(92, state="CLOSED")], [], NOW)
+assert not [f for f in res["fixes"] if f["number"] == 90], res
+assert kinds(res, 91) == ["blocker-closed"], res
 
 # --- exempt issues are never touched (owner waits, parked on purpose, running, retro/alarm bookkeeping)
 ex = [issue(10 + i, labels=(l,), body="") for i, l in enumerate(("ready-for-human", "later", "manual", "in-progress", "retro", "ai-observer", "owner-order"))]
@@ -145,6 +155,16 @@ assert G.missed(t("2026-12-08 09:00"), runs7, hour=5) is None, "ran today: no al
 m2 = G.missed(t("2026-12-09 09:00"), runs7, hour=5); assert m2 and "2026-12-08" in m2, "a day later with no run: alarm names the last good day"
 assert G.missed(t("2026-12-09 09:00"), tempfile.mkdtemp(prefix="tg-"), hour=0) is None, "hour 0 = off"
 
+import json as _j, tempfile as _t, time as _tm   # #4314: the state says when a run found nothing
+_r = _t.mkdtemp(); _n = t("2026-12-08 12:00")   # fixed noon: the real clock before 01:00 made tick() skip (too early)
+_o = G.tick(_n, _r, lambda *a: (0, "[]"), lambda *a: (0, ""), lambda *_: None, hour=1, events=[], log=lambda *_: None)
+assert _o and _j.loads((Path(_r) / "ticket_groom.json").read_text())["nothing"] is True
+# #4376: the tick test uses a fixed time, so it holds whatever the machine's clock/zone is (every offset puts the fixed 09:00 at another hour)
+import os as _os
+for _tz in ("UTC", "Asia/Jerusalem", "Etc/GMT+12", "Etc/GMT-14"):
+    _os.environ["TZ"] = _tz; _tm.tzset(); _r2 = _t.mkdtemp()
+    _n2 = time.mktime(time.strptime("2026-12-08 09:00", "%Y-%m-%d %H:%M"))
+    assert G.tick(_n2, _r2, lambda *a: (0, "[]"), lambda *a: (0, ""), lambda *_: None, hour=1, events=[], log=lambda *_: None), _tz
 print("test_ticket_groom: ok")
 
 # --- wiring: the watchdog runs it every pass (a daily check with no manual start) and the hour is a config key

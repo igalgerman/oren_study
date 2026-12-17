@@ -17,7 +17,9 @@ SECURITY_KINDS = ("security", "data-loss", "secrets", "migration")
 ACCEPTANCE = "acceptance"
 FOLLOWUP_LIMIT = 20                       # open follow-up issues; above it levels 4-5 are only logged on the PR (config key followup_limit)
 FOLLOWUP_LABEL = "followup"
-FOLLOWUP_TITLE = "Follow-up from PR #"
+FOLLOWUP_TITLE = "Follow-up from PR #"    # the old one-issue-per-PR title: still recognised, never filed again (#4312)
+FOLLOWUP_ROLL = "Follow-up ("             # #4312: ONE rolling issue per area: "Follow-up (runner): rolling list of leftover findings"
+FOLLOWUP_DAYS = 7                         # a finding this old that was never started is dropped by the daily cleanup
 FP_TOKEN = re.compile(r"\bfp:([0-9a-f]{8})\b")
 
 RUBRIC_TEXT = (
@@ -135,9 +137,32 @@ def normalize_verdict(line, body, second=None):
     return "VERDICT: PASS-NOTES " + notes if notes else "VERDICT: PASS"
 
 # ---------- approver: one rubric, three checks
+# #4130: a REJECT that says the decision is not the approver's to make (approval rules, instruction files, permissions, keys, money, privacy, deletes, 'only the owner')
+# is never turned into an approval. Two layers. (1) STRUCTURED and fail-closed: every REJECT carries one line `OWNER-ONLY: yes|no`; only a single clear `no` lets the
+# #3675 rubric below overrule the REJECT; `yes`, a missing line, an unreadable value or two different lines = the rejection stands = the owner's card.
+# (2) a text net over the free wording (English and Hebrew; the approver writes its reason in Hebrew), for a `no` that contradicts its own reason.
+RE_OWNER_FLAG = re.compile(r"^[ \t>*_`-]*OWNER-ONLY[ \t]*:[ \t]*(.*)$", re.I | re.M)
+RE_OWNER_ONLY = re.compile(
+    r"\bonly\s+(the\s+)?owner\b|\bowner[- ]only\b|\bthe\s+owner\s+(alone|must|has\s+to)\b"
+    r"|\b(may|must|can|should)\s*(not|never)\s+(be\s+)?approve[ds]?\b|\bcannot\s+approve\b|\bcan'?t\s+approve\b|\bnot\s+(allowed|permitted)\s+to\s+approve\b|\bnot\s+(mine|my\s+(call|decision))\b"
+    r"|\bnot\s+(for\s+)?the\s+approver\b|\bnot\s+the\s+approver'?s?\b|\bnot\s+(for\s+)?an?\s+(automatic|automated)\b"
+    r"|רק\s+ה?בעלים|הבעלים\s+בלבד|החלטה\s+של\s+הבעלים|אסור\s+לי\s+לאשר|לא\s+(יכול|רשאי)\s+(לאשר|לאשרו)"
+    r"|רק\s+אתה|רק\s+על\s+יד[יך]|בלבד\s+שלך|צריכה\s+להיות\s+שלך|להחלטה\s+שלך|נשאר(ת)?\s+אצלך|שלך\s+ולא\s+של", re.I | re.M)
+
+def owner_flag(body):
+    """Pure (#4130): 'yes' | 'no' | '' (missing, unreadable or contradicting lines) from the `OWNER-ONLY:` line(s) of the approver's comment."""
+    vals = {re.sub(r"[\s*_`.!]", "", m.group(1).lower()) for m in RE_OWNER_FLAG.finditer(body or "")}
+    return next(iter(vals)) if len(vals) == 1 and vals <= {"yes", "no"} else ""
+
+def owner_only_reject(body):
+    """Pure (#4130): True when the approver's REJECT must stand as the owner's decision: its flag is not a clear `no`, or its own words say the call is the owner's."""
+    if owner_flag(body) != "no": return True
+    return bool(RE_OWNER_ONLY.search(RE_OWNER_FLAG.sub("", body or "")))
+
 def approver_decision(body):
     """-> ('approve'|'reject', why). The approver checks only: Acceptance met, tests green, blockers resolved (`CHECKS: acceptance=ok tests=ok blockers=ok`); it may add a NEW
-    finding only at level 1 with evidence; a level 2-5 finding of its own never rejects. A REJECT line with no CHECKS / FINDING line at all (older run) stays a reject."""
+    finding only at level 1 with evidence; a level 2-5 finding of its own never rejects. A REJECT line with no CHECKS / FINDING line at all (older run) stays a reject. #4130: and only with a clear `OWNER-ONLY: no` line (fail-closed)."""
+    if owner_only_reject(body): return "reject", "no clear `OWNER-ONLY: no` (or its words say the owner decides): the reject stands"
     m = re.search(r"^\s*CHECKS:(.*)$", body or "", re.I | re.M)
     fs = parse_findings(body)
     if not m and not fs: return "reject", "no CHECKS or FINDING line: the reject stays"
@@ -150,6 +175,7 @@ def approver_decision(body):
     return "approve", "levels 2-5 and findings without evidence never reject"
 
 APPROVER_RULES = ("#3675 rubric: you check ONLY three things and write them on one line `CHECKS: acceptance=ok|no tests=ok|no blockers=ok|no` (Acceptance met, the tests green, the earlier blockers resolved). "
+                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: approval rules, instruction files, permissions, keys, money, privacy, deletes, outward sends, anything only the owner may decide; a missing or unclear line counts as yes). "
                   "You may add a NEW finding only at level 1 with `evidence:` (`FINDING: 1 [kind] @file:line <text> evidence: <proof>`); a level 2-5 finding of yours never rejects. " + RUBRIC_TEXT)
 
 # ---------- round plan: levels 3-5 never get their own round
@@ -167,32 +193,60 @@ def round_plan(findings, attempted=()):
 # ---------- bounded follow-ups
 def is_followup_pr(title="", labels=()):
     """A PR / issue that is itself a follow-up never spawns another."""
-    return (title or "").startswith(FOLLOWUP_TITLE) or FOLLOWUP_LABEL in {l.get("name") if isinstance(l, dict) else l for l in labels or []}
+    t = title or ""
+    return t.startswith(FOLLOWUP_TITLE) or t.startswith(FOLLOWUP_ROLL) or FOLLOWUP_LABEL in {l.get("name") if isinstance(l, dict) else l for l in labels or []}
 
 def existing_fps(body):
     return set(FP_TOKEN.findall(body or ""))
 
-def followup_lines(findings, pr):
-    return [f"- [{f['level']}/{LEVELS[f['level']]}] {('@' + f['where'] + ' ') if f['where'] else ''}{f['text']} (PR #{pr}) fp:{f['fp']}" for f in findings]
+def followup_area(findings):
+    """#4312: the area (game|runner|tools|other) a PR's findings sit in, by the files they cite (run_cap.area_of_paths); 'other' when none is cited."""
+    import run_cap
+    return run_cap.area_of_paths([(f.get("where") or "").rsplit(":", 1)[0] for f in findings or [] if f.get("where")]) or "other"
 
-def plan_followup(pr, findings, open_count, existing_body=None, from_followup=False, limit=FOLLOWUP_LIMIT):
-    """Pure: -> {action: create|append|none, issue_lines: [...], pr_log: [...]}.
-    One deduped low-priority issue per PR (existing_body = the PR's follow-up issue body, None = none yet). A follow-up PR never spawns another (everything is logged on the PR).
-    Above `limit` open follow-ups, levels 4-5 are only logged on the PR; level 3 still goes to the issue."""
+def followup_title(area): return f"{FOLLOWUP_ROLL}{area}): rolling list of leftover findings"
+
+def still_true(f, read):
+    """#4312: the cited file (and line) still exists on main. read(path) -> the file text, or None when the file is gone. A finding that cites no file is kept."""
+    where = f.get("where") or ""
+    if not where: return True
+    path, _, line = where.rpartition(":") if re.search(r":\d+$", where) else (where, "", "")
+    text = read(path)
+    if text is None: return False
+    return not line or int(line) <= max(1, len(text.splitlines()))
+
+def followup_lines(findings, pr, day=""):
+    return [f"- [{f['level']}/{LEVELS[f['level']]}] {('@' + f['where'] + ' ') if f['where'] else ''}{f['text']} (PR #{pr}) fp:{f['fp']}" + (f" d:{day}" if day else "") for f in findings]
+
+def plan_followup(pr, findings, open_count, existing_body=None, from_followup=False, limit=FOLLOWUP_LIMIT, read=None, day=""):
+    """Pure: -> {action: create|append|none, issue_lines, pr_log, dropped}. #4312: ONE rolling issue per area (existing_body = that area's issue body, None = none yet).
+    A finding whose cited file/line is gone on main (`read`) is dropped (listed in `dropped`, one log line). At or over `limit` open follow-ups NO level is filed (all stay in the PR log).
+    A follow-up PR never spawns another (everything is logged on the PR)."""
     todo = [f for f in findings or [] if f["level"] > 2]
     seen = existing_fps(existing_body)
-    fresh, dup = [], set()
+    fresh, dup, dropped = [], set(), []
     for f in todo:
         if f["fp"] in seen or f["fp"] in dup: continue
-        dup.add(f["fp"]); fresh.append(f)
-    if from_followup: return {"action": "none", "issue_lines": [], "pr_log": followup_lines(fresh, pr)}
-    over = open_count >= limit
-    issue = [f for f in fresh if not (over and f["level"] >= 4)]
-    logged = [f for f in fresh if over and f["level"] >= 4]
-    if not issue: return {"action": "none", "issue_lines": [], "pr_log": followup_lines(logged, pr)}
-    return {"action": "append" if existing_body is not None else "create", "issue_lines": followup_lines(issue, pr), "pr_log": followup_lines(logged, pr)}
+        dup.add(f["fp"])
+        if read is not None and not still_true(f, read): dropped.append(f); continue
+        fresh.append(f)
+    if from_followup: return {"action": "none", "issue_lines": [], "pr_log": followup_lines(fresh, pr), "dropped": dropped}
+    if open_count >= limit: return {"action": "none", "issue_lines": [], "pr_log": followup_lines(fresh, pr), "dropped": dropped}
+    if not fresh: return {"action": "none", "issue_lines": [], "pr_log": [], "dropped": dropped}
+    return {"action": "append" if existing_body is not None else "create", "issue_lines": followup_lines(fresh, pr, day), "pr_log": [], "dropped": dropped}
 
-def followup_title(pr): return f"{FOLLOWUP_TITLE}{pr}: low-priority review findings"
+def prune_body(body, today, days=FOLLOWUP_DAYS):
+    """#4312, pure: drop the finding lines (`d:YYYY-MM-DD`) older than `days` from a rolling follow-up body, add a one-line note. -> (new_body, dropped_count)."""
+    import datetime
+    keep, n = [], 0
+    for line in (body or "").splitlines():
+        m = re.search(r"\bd:(\d{4}-\d\d-\d\d)\s*$", line)
+        try: old = bool(m) and (datetime.date.fromisoformat(today) - datetime.date.fromisoformat(m[1])).days > days
+        except ValueError: old = False
+        if old: n += 1
+        else: keep.append(line)
+    if n: keep.append(f"- (cleanup {today}: dropped {n} finding(s) older than {days} days, never started)")
+    return "\n".join(keep), n
 
 def followup_refused(labels, gv):
     """Dispatcher: a follow-up issue runs only on a budget surplus: not over the daily pace, no budget-zero, no stop (it sorts last, P3, so it only takes a lane normal work leaves free)."""

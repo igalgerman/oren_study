@@ -107,8 +107,26 @@ def _dot_alarms(p0, n=3):
     for i in range(n): d.pending[f"dq-00000{i}"] = {"ts": str(i), "at": c[0]}
     c[0] += 4 * 3600 + 60; d.check(); d.check(); c[0] += 61 * 60; d.check(); d.check()
     return al
-assert len(_dot_alarms(True)) == 1 and "3" in _dot_alarms(True)[0] and "DOT NO ANSWER" in _dot_alarms(True)[0], "P0 open: 3 ids in one hour = one alarm with count 3"
+assert len(_dot_alarms(True)) == 1 and "3 dot ids" in _dot_alarms(True)[0] and "DOT NO ANSWER" in _dot_alarms(True)[0], "P0 open: 3 ids in one hour = one alarm with count 3"
 assert len(_dot_alarms(False)) == 3, "no bridge P0: one alarm per request, unchanged"
+# #4051 bridge_p0_open: -R repo from projects.toml, match only the Slack bridge, a gh failure = False
+import slack_io as SIO, subprocess as _sp, json as _json, projects as _pj
+def _p0(out, rc=0, boom=False):
+    seen = []
+    def fake(cmd, **kw):
+        seen.append(cmd)
+        if boom: raise OSError("no gh")
+        return _sp.CompletedProcess(cmd, rc, _json.dumps(out), "")
+    real = SIO.subprocess.run; SIO.subprocess.run = fake
+    try: return SIO.bridge_p0_open(), seen
+    finally: SIO.subprocess.run = real
+r, seen = _p0([{"title": "Slack bridge is down", "body": ""}])
+assert r is True and "-R" in seen[0] and seen[0][seen[0].index("-R") + 1] == _pj.repo_for("infra", _pj.load()), "match, and gh gets -R from projects.toml"
+assert _p0([{"title": "Slack-bridge dead", "body": ""}])[0] is True, "slack-bridge spelling matches"
+assert _p0([{"title": "Cloud bridge to the game broke", "body": "a bridge"}])[0] is False, "a P0 naming some other bridge does not match"
+assert _p0([])[0] is False, "no P0 = False"
+assert _p0([{"title": "slack bridge", "body": ""}], rc=1)[0] is False, "gh error exit = False"
+assert _p0([], boom=True)[0] is False, "gh failure = False"
 print("OK slack_threads")
 
 # ---------- #1867 the bridge loop calls Tiers and DotTasks; Roy's two-way requests (fake Slack client, temp private folder) ----------

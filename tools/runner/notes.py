@@ -76,9 +76,36 @@ def _pace_factor(now):
         import pace; return pace.wake_factor(pace.load(), now)
     except Exception: return 1
 
-def note(text, send, now=None, path=None, every_min=None, on=None, board_path_arg=None):
-    """send(text)->rc. Urgent or batching off -> send now, rc returned; else queued, returns 0."""
+# #4353: the same fact from the watchdog, the runner and the Slack bridge arrives ONCE (a duplicate inside DEDUP_MIN is dropped, never a model wake)
+DEDUP_MIN = 60
+FULL_SCAN_H = 24          # #4353: the delta read is the rule; one full scan of the board and lists a day stays
+
+def fact_key(text):
+    """The fact of a note without its head, ids, clock times and numbers: the same fact from two senders gets the same key."""
+    t = re.sub(r"^\s*\[[^\]]*\]\s*", "", text or "")
+    t = re.sub(r"\bm[0-9a-f]{6}\b|\d{1,2}:\d{2}(?::\d{2})?|\d{4}-\d{2}-\d{2}", "", t.lower())
+    t = re.sub(r"\(\s*\)|\bat\s*$", "", t)
+    t = re.sub(r"^(?:watchdog|runner|slack(?: bridge)?|bridge)\s*[:(\-]+\s*", "", " ".join(t.split()))
+    return " ".join(t.split())[:140]
+
+def _seen_path(path=None):
+    if path: return path
+    import runner as R
+    return R.RUNS / "orch_seen.json"
+
+def duplicate(text, now=None, path=None, window_min=DEDUP_MIN):
+    """True when the same fact was already told inside window_min (and does not record again); else records it -> False."""
+    p = _seen_path(path); d = _load(p); now = time.time() if now is None else now
+    d = {k: v for k, v in d.items() if isinstance(v, (int, float)) and now - v < window_min * 60}
+    k = fact_key(text)
+    if k and k in d: _save(p, d); return True
+    if k: d[k] = now
+    _save(p, d); return False
+
+def note(text, send, now=None, path=None, every_min=None, on=None, board_path_arg=None, seen_path=None):
+    """send(text)->rc. Urgent or batching off -> send now, rc returned; else queued, returns 0. A duplicate fact is dropped (#4353)."""
     on, every_min = _cfg(on, every_min)
+    if duplicate(text, now, seen_path): return 0
     if info_only(text): return board(text, board_path_arg)      # #1759: info-only kinds never wake or fill the session
     if not on or urgent(text): return send(text)
     p = _path(path); d = _load(p); now = time.time() if now is None else now
@@ -98,8 +125,35 @@ def flush(send, now=None, path=None, every_min=None, on=None):
     _save(p, {})
     return len(items)
 
+def _full_path(path=None):
+    if path: return path
+    import runner as R
+    return R.RUNS / "orch_full_scan.json"
+
+def delta(now=None, board_file=None, notes_file=None, full_file=None, full_h=FULL_SCAN_H):
+    """#4353 the orchestrator's cheap first look: -> {"items": [changed lines], "full": bool}. Items = the board lines (emptied) + queued batched notes (kept for flush).
+    Empty items and full False = nothing to do: the session does not wake the model. full is True once a day (or never scanned): then read the whole board and lists."""
+    now = time.time() if now is None else now
+    items = read_board(board_file) + list((_load(_path(notes_file)).get("items")) or [])
+    fp = _full_path(full_file); last = _load(fp).get("last", 0)
+    full = now - last >= full_h * 3600
+    if full: _save(fp, {"last": now})
+    return {"items": items, "full": full}
+
+def pending(board_file=None, notes_file=None):
+    """Count of changed items waiting (board lines + queued notes), WITHOUT emptying anything. 0 = no model wake."""
+    try: b = [l for l in board_path(board_file).read_text(encoding="utf-8").splitlines() if l.strip()]
+    except OSError: b = []
+    return len(b) + len(_load(_path(notes_file)).get("items") or [])
+
 if __name__ == "__main__":
     import sys
-    if sys.argv[1:] == ["board"]:
+    a = sys.argv[1:]
+    if a == ["board"]:
         ls = read_board(); print("\n".join(ls) if ls else "board: empty")
-    else: print("usage: notes.py board"); sys.exit(2)
+    elif a == ["check"]:      # exit 0 = something changed (wake the model), exit 1 = nothing to do
+        n = pending(); print(f"changed: {n}" if n else "nothing changed"); sys.exit(0 if n else 1)
+    elif a == ["delta"]:
+        r = delta(); print("\n".join(r["items"]) if r["items"] else "delta: empty")
+        if r["full"]: print("FULL SCAN DUE: read the whole board and lists once today")
+    else: print("usage: notes.py board | check | delta"); sys.exit(2)

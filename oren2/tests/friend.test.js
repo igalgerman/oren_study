@@ -269,7 +269,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   for (const id of ids) {
     const r = await p.evaluate(id => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX; O.save.mix = { c: 2, s: 3 };
       const d = T.dailyEnsure(); d.t = ['read-first', id]; d.done = [1, 0]; d.bs = 0; O.persist();
-      const mid = d.t[1], fit = M.fit(mid); F.stepStart(1); const sc = M.scene(); const lead = F._lead(); d.done[1] = 1;
+      const fit = M.fit(id); F.stepStart(1); const sc = M.scene(); const lead = F._lead(); d.done[1] = 1;
       const ov = document.querySelector('#ov'); ov.innerHTML = '<div class="card"><h2>x</h2><div class="btnrow"><button class="bigbtn">ok</button></div></div>'; ov.hidden = false;
       F.stepCheck(); const pic = ov.querySelector('.frsp'), shp = pic && pic.querySelectorAll('.shp').length, nw = pic && pic.querySelectorAll('.shp.nw').length;
       F._lead(''); ov.hidden = true; ov.innerHTML = ''; return { open: fit ? lead.includes(sc.open) : lead.includes(M.neutral) && !lead.includes(sc.open),   /* #2262 a scene of another kind: the neutral line */ pic: !!pic, shp, nw, item: pic && pic.getAttribute('aria-label') === M.scene({ c: sc.c, s: sc.s }).item }; }, id);   /* #1326 the label names the piece drawn (by position) */
@@ -603,17 +603,18 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   // --- #1571 the opening card is HEARD: the mission starts only after its button (a path step, as the home play button starts it) ---
   const o1571 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, w = ms => new Promise(r => setTimeout(r, ms)); window.__mixIntro = true; const out = {};
     const said = []; const say0 = O.say; O.say = function (t) { said.push(String(t)); return say0.apply(this, arguments); };
-    const run = async (ids, back) => { delete O.save.mixIntro; O.save.mix = { c: 1, s: 1 }; const d = T.dailyEnsure(); d.t = ids; d.done = ids.map(() => 0); O.showMap(); await w(500); said.length = 0; const sn0 = String(O.sayNow || '') + String(O.leadTxt || '');
-      window.TAL_step(0); await w(300); const up = !!document.querySelector('.frintro'), scr = (document.querySelector('.screen.on, .scr.on') || {}).id, cur = window.__sq && window.__sq.cur && window.__sq.cur.t; const during = said.slice().concat(cur ? [String(cur)] : []); await w(1500); const during2 = said.slice();
+    let cur0 = false; const run = async (ids, back) => { delete O.save.mixIntro; O.save.mix = { c: 1, s: 1 }; const d = T.dailyEnsure(); d.t = ids; d.done = ids.map(() => 0); O.showMap(); await w(500); said.length = 0; const sn0 = String(O.sayNow || '') + String(O.leadTxt || '');
+      window.TAL_step(0); await w(300); const up = !!document.querySelector('.frintro'), scr = (document.querySelector('.screen.on, .scr.on') || {}).id, cur = window.__sq && window.__sq.cur && window.__sq.cur.t; cur0 = /הַמְּבַלְבֵּל/.test(String(cur || '')) || /הַמְּבַלְבֵּל/.test(String(O.sayNow || '')); const during = said.slice().concat(cur ? [String(cur)] : []); await w(1500); const during2 = said.slice();
       const mixLine = during.some(x => /הַמְּבַלְבֵּל/.test(x)), other = during2.filter(x => !/הַמְּבַלְבֵּל|בּוֹנִים סְפִינָה|מְקָרֶבֶת/.test(x)); const sn = String(O.sayNow || '') + String(O.leadTxt || ''); if (sn !== sn0) other.push('sayNow:' + sn);
-      if (back) { history.back(); await w(600); const stuck = !!document.querySelector('.frintro'); said.length = 0; await w(1500); return { up, mixLine, other, stuck, later: said.length }; }
-      said.length = 0; const seen = new Set(); const poll = setInterval(() => { const c = window.__sq && window.__sq.cur; if (c && c.t) seen.add(String(c.t)); if (O.sayNow) seen.add(String(O.sayNow)); }, 20); document.querySelector('.frintro button').click(); await w(2500); clearInterval(poll); said.push(...seen); const gone = !document.querySelector('.frintro'); return { up, mixLine, other, gone, after: said.filter(x => !/זֶה הַמְּבַלְבֵּל|בּוֹנִים סְפִינָה|מְקָרֶבֶת/.test(x)).length }; };
+      if (back) { history.back(); await w(600); const stuck = !!document.querySelector('.frintro'); said.length = 0; await w(1500); return { up, mixLine, other, stuck, later: said.length, unseen: !O.save.mixIntro }; }
+      said.length = 0; const seen = new Set(); const poll = setInterval(() => { const c = window.__sq && window.__sq.cur; if (c && c.t) seen.add(String(c.t)); if (O.sayNow) seen.add(String(O.sayNow)); }, 20); document.querySelector('.frintro button').click(); await w(2500); clearInterval(poll); said.push(...seen); const gone = !document.querySelector('.frintro'); return { up, mixLine, curOpen: cur0, other, gone, after: said.filter(x => !/זֶה הַמְּבַלְבֵּל|בּוֹנִים סְפִינָה|מְקָרֶבֶת/.test(x)).length }; };
     const s0 = O.save.s, st0 = JSON.stringify(O.save.story); O.save.s = {}; out.math = await run(['math', 'read-first'], false); O.save.s = s0;   // a fresh save: a math level is open (else the step opens the journey)
      out.non = await run(['read-first', 'math'], false); out.back = await run(['read-first', 'math'], true);
     O.say = say0; window.__mixIntro = false; return out; });
-  ok('#1571 math first step: the opening line is spoken, nothing else while the card is up, the mission speaks after "יוֹצְאִים!"', o1571.math.up && o1571.math.mixLine && !o1571.math.other.length && o1571.math.gone && o1571.math.after > 0, JSON.stringify(o1571.math));
+  ok('#1571 math first step: the opening line is spoken, nothing else while the card is up, the mission speaks after "יוֹצְאִים!"', o1571.math.up && o1571.math.mixLine && o1571.math.curOpen && !o1571.math.other.length && o1571.math.gone && o1571.math.after > 0, JSON.stringify(o1571.math));
   ok('#1571 non-math first step: same', o1571.non.up && o1571.non.mixLine && !o1571.non.other.length && o1571.non.gone && o1571.non.after > 0, JSON.stringify(o1571.non));
   ok('#1571 back while the card is up: no stuck card and the mission never starts', o1571.back.up && !o1571.back.stuck && o1571.back.later === 0, JSON.stringify(o1571.back));
+  ok('#3938 back while the card is up: the opening is not marked seen (shows again next time)', o1571.back.unseen === true, JSON.stringify(o1571.back));
   // --- #1565 the opening once per family; each finished step moves the story one scene; the log and the parent line show it ---
   const s1565 = await p.evaluate(() => { const O = window.OREN, F = window.FRIEND, M = window.STORYMIX; window.__mixIntro = true;
     O.save.mix = { c: 1, s: 1 }; delete O.save.mixIntro; const a = F.mixIntro(); const b = F.mixIntro(), flag = O.save.mixIntro; document.querySelectorAll('.frintro').forEach(e => e.remove());
@@ -657,7 +658,10 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     d = fresh(['math', 'read-first']); F.stepStart(0); const close = M.scene().close; fin(d, 0); await w(900); out.normal = M.idx(M.pos()); out.close = close;
     // E: a step finished twice (replayed) never moves it twice
     fin(d, 0); await w(900); F.stepCheck(); out.twice = M.idx(M.pos());
+    // G (#4410) the guard in stepCheck on its own: this device plays the step, the other device moves the story, then this device finishes: no second move
+    d = fresh(['math', 'read-first']); F.stepStart(0); O.save.mix = { c: 1, s: 2 }; fin(d, 0); F.stepCheck(); await w(900); out.guard = M.idx(M.pos());
     O.save.mix = { c: 1, s: 1 }; return out; });
+  ok('#4410 other device moved the story, then this device finishes its step: the story moves once, not twice', s2215.guard === 2, JSON.stringify(s2215));
   ok('#2215 finish and leave fast: the story moved one scene', s2215.leave === 2, JSON.stringify(s2215));
   ok('#2215 ...and the next step plays another scene, not the same opening again', !!s2215.nextScene && s2215.nextScene !== s2215.first, s2215.nextScene);
   ok('#2215 the friend forgot the step (went home) and it was finished anyway: the story still moved one scene', s2215.lost === 2, JSON.stringify(s2215));
@@ -760,11 +764,12 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     O.save.story.intro = 1; O.save.mixIntro = 1; O.save.mix = { c: 1, s: 1 }; const d = T.dailyEnsure(); d.t = ['read-first', 'read-first']; d.done = [0, 0]; d.bs = 0; delete d.sp; O.persist(); window.__fast = true;
     window.TAL_step(0); await w(900); const tap = async (right, n) => { for (let i = 0; i < 40 && O.tapTooSoon && O.tapTooSoon(); i++) await w(50);
       const q = window.__quiz, ch = [...q.wrap.querySelector('.chs').children], k = right ? q.ans : ch.findIndex((x, j) => j !== q.ans && !x.disabled); speechSynthesis.log = []; F.log.length = 0; const l0 = 0;   /* the log keeps only the last 50 lines: count from empty */
-      for (let i = 0; i < n; i++) ch[k].click(); await w(60); return { lines: F.log.length - l0, said: speechSynthesis.log.length, ev: F.lastEvent, bar: !!document.querySelector('#sTal .bar, #sTal .bub, .frc .bub, .frbub') }; };
+      let calls = 0; const so = O.say; O.say = function () { calls++; return so.apply(this, arguments); };   /* speechSynthesis.log stays empty under __fast: count the real say calls */
+      for (let i = 0; i < n; i++) ch[k].click(); await w(60); O.say = so; return { lines: F.log.length - l0, said: calls, ev: F.lastEvent, bar: !!document.querySelector('#sTal .bar, #sTal .bub, .frc .bub, .frbub') }; };
     out.rdb = document.querySelectorAll('#sTal .rdb, #sTal .hagain').length; out.rdbOk = [...document.querySelectorAll('#sTal .rdb, #sTal .hagain')].every(x => x.offsetParent !== null);
     let said = 0; const sn = O.say; O.say = function () { said++; return sn.apply(this, arguments); }; const rb = document.querySelector('#sTal .rdb, #sTal .hagain'); if (rb) rb.click(); await w(100); out.replaySaid = said; O.say = sn;
     out.wrong = await tap(false, 3); const oldQ = window.__quiz; d.done = [0, 0]; O.persist(); window.TAL_step(0); for (let i = 0; i < 60 && window.__quiz === oldQ; i++) await w(50); await w(500); out.right = await tap(true, 3); O.showMap(); return out; });
-  ok('#2352 a wrong answer tapped three times fast gives one automatic feedback, not a stack', q2352.wrong.lines <= 1 && q2352.wrong.said <= 1, JSON.stringify(q2352.wrong));
+  ok('#2352 a wrong answer tapped three times fast gives one automatic feedback, not a stack', q2352.wrong.lines === 1 && q2352.wrong.said <= 1, JSON.stringify(q2352.wrong));
   ok('#2352 a right answer tapped three times fast gives one automatic feedback, not a stack', q2352.right.lines === 1 && q2352.right.said <= 1, JSON.stringify(q2352.right));
   ok('#2352 the replay / read-aloud controls stay on the screen and replay on a tap', q2352.rdb >= 1 && q2352.rdbOk && q2352.replaySaid >= 1, JSON.stringify([q2352.rdb, q2352.rdbOk, q2352.replaySaid]));
   // skipped audio: the speech engine never ends an utterance and drops all of them; the visible move (the answer marked, the friend's bubble) still shows and the game goes on
@@ -778,7 +783,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     const ids = (T.dailyPool ? T.dailyPool() : []).concat(Object.keys(T.ACT)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 70);   /* ~2 scenes (a math one, a reading one) per mission */
     for (const id of ids) for (const ps of [[1, 1], [1, 3]]) { O.save.mix = { c: ps[0], s: ps[1] }; const d = T.dailyEnsure(); d.t = ['read-first', id]; d.done = [1, 0]; d.bs = 0; delete d.sp; O.persist(); F._lead('');
       const fit = M.fit(id); F.stepStart(1); const sc = M.scene(), lead = F._lead(''); F._lead(''); n++;   /* the scene that plays (a matching one may be swapped in, #2262) */
-      if (!lead || !(lead.includes(sc.open) || lead.includes(M.neutral)) || (!fit && lead.includes(sc.open))) bad.push(mid + '@' + sc.c + '.' + sc.s); }
+      if (!lead || !(lead.includes(sc.open) || lead.includes(M.neutral)) || (!fit && lead.includes(sc.open))) bad.push(id + '@' + sc.c + '.' + sc.s); }
     O.save.mix = { c: 1, s: 1 }; return { n, bad: bad.slice(0, 8) }; });
   ok('#2352 story intro matches the mission that plays on every screen (' + si2352.n + ' mission x scene pairs)', si2352.n > 20 /* the walk is capped for time */ && !si2352.bad.length, JSON.stringify(si2352));
   ok('#572 no page errors', !errs.length, errs.join(' | '));

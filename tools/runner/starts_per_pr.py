@@ -44,23 +44,28 @@ def _events():
     return out
 
 def comment_once(date, gh, events=None, now=None, repo=None):
-    """Post the day's comment on 'Daily retro <date>' once. -> the posted text, or None (done already, no retro issue yet, or a gh error)."""
+    """Post the day's comment on the standing 'Daily retro' issue (#4313; an old dated 'Daily retro <date>' still works) once. -> the posted text, or None (done already, no retro issue yet, or a gh error)."""
     stf = RUNS / "starts_per_pr.json"
     try: st = json.loads(stf.read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
     if st.get("day") == date: return None
     title = f"Daily retro {date}"
-    rc, out = gh("issue", "list", "--state", "all", "--search", f'"{title}" in:title', "--json", "number,title")
-    try: num = next((i["number"] for i in json.loads(out or "[]") if i.get("title") == title), None) if rc == 0 else None
-    except ValueError: num = None
+    rc, out = gh("issue", "list", "--state", "all", "--search", '"Daily retro" in:title', "--limit", "100", "--json", "number,title")      # #4313: the standing issue 'Daily retro' (else an old dated one)
+    try: items = json.loads(out or "[]") if rc == 0 else []
+    except ValueError: items = []
+    dated = next((i["number"] for i in items if i.get("title") == title), None)      # a dated issue of that very day (the day of the switch) wins
+    standing = None if dated else next((i["number"] for i in items if i.get("title") == "Daily retro"), None)
+    num = dated or standing
     if num is None: return None
     if repo is None:
         import runner as R; repo = R.REPO
     path = f"repos/{repo}/issues/{num}/comments"
     marker = f"<!-- usage-line {date} -->"
-    rc, out = gh("api", path + "?per_page=100")
-    try: have = rc == 0 and marker in "".join(c.get("body") or "" for c in json.loads(out or "[]"))
-    except ValueError: have = False
+    rc, out = gh("api", path + "?per_page=100", "--paginate")
+    try: text = "".join(c.get("body") or "" for c in json.loads((out or "[]").replace("][", ",")))
+    except (ValueError, AttributeError): text = ""
+    have = rc == 0 and marker in text
+    if standing and f"<!-- retro-day {date} -->" not in text: return None      # #4313: no report of the day yet (a comment now would hide a missing retro from the report registry)
     now = time.time() if now is None else now
     evs = _events() if events is None else events
     try: import run_cap; cap_line = "\n" + run_cap.summary_line(RUNS, now)       # #3674: tasks at the run cap (rounds per task) + the downgrade rate; the only place a task parked for good shows

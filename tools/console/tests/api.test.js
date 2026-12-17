@@ -174,6 +174,13 @@ const path = require('path');
         const sh2 = (await call('show_questions', {})).structuredContent.questions;
         ok('#3399 the chat card gets the fields too, and says "אין סיבה רשומה" for a card without them', sh2.find(q => q.key === 'wy1').why.why_you === 'כסף או מגבלת תשלום' && sh2.find(q => q.key === 'wyold').why === undefined && /אין סיבה רשומה/.test(c1.text) && /למה זה צריך אותך \(ולא אושר אוטומטית\)/.test(c1.text) && /מה זה חוסם/.test(c1.text) && /ההמלצה/.test(c1.text));
         ok('#3399 the console page shows the same lines', /facts=\(?function conCardFacts/.test(await (await w('/console')).text()) && !/whyLines/.test(await (await w('/console')).text()));
+        // #3737 the Hebrew card fields (title, asked, reco, yes, no) ride in why.card: kept in their own side table, trimmed, unknown keys dropped, an old question has none
+        { const CARD = { title: 'תשלום על שירות הקול', asked: 'לשלם עשרים דולר?', reco: 'כן', yes: 'השירות נפתח', no: 'הקול נשאר', junk: 'x' };
+          await td('question', wq('wy3', { why: 'כי אין קול', keep: 'money', card: CARD })); await td('question', wq('wy4', { card: { junk: 'x' } }));
+          const l3 = (await (await td('questions?state=open', null, 'rk', 'GET')).json()).questions, b3 = k => l3.find(q => q.key === k);
+          ok('#3737 a question keeps its card fields (trimmed to the five known ones) next to the why', JSON.stringify(b3('wy3').why.card) === JSON.stringify({ title: CARD.title, asked: CARD.asked, reco: 'כן', yes: 'השירות נפתח', no: 'הקול נשאר' }) && b3('wy3').why.why === 'כי אין קול');
+          ok('#3737 a card with no known field has no card; an old question has none', b3('wy4').why === undefined && b3('wy1').why.card === undefined);
+          sq.prepare("DELETE FROM question_card WHERE key LIKE 'wy%'").run(); }
         sq.prepare("DELETE FROM questions WHERE key LIKE 'wy%'").run(); sq.prepare("DELETE FROM todos WHERE key LIKE 'wyt%'").run(); sq.prepare("DELETE FROM question_why WHERE key LIKE 'wy%'").run(); }
       ok('todo api: a push without the key / with the read key is forbidden', (await td('todo', row('t1'), '')).status === 403 && (await td('todo', row('t1'), 'rk')).status === 403 && (await td('todos', null, 'pk', 'GET')).status === 403);
       ok('todo api: more than 3 steps, a bad kind or a bad check is refused', (await td('todo', row('t1', { steps_he: ['1', '2', '3', '4'] }))).status === 400 && (await td('todo', row('t1', { kind: 'x' }))).status === 400 && (await td('todo', row('t1', { check: 'a b' }))).status === 400);
@@ -215,6 +222,23 @@ const path = require('path');
         ok('#3405 todo-tap: a step with a check stays open and waits for it (tap_at set, missing cleared)', (await (await tp({ repo: 'igalgerman/a', key: 'tp2' })).json()).checking === true && sq.prepare("SELECT status,tap_at t,missing m FROM todos WHERE key='tp2'").get().status === 'open' && sq.prepare("SELECT tap_at t FROM todos WHERE key='tp2'").get().t > 0);
         ok('#3405 todo-tap: a closed step is a 409, nothing reopened; it never writes an answer', (await tp({ repo: 'igalgerman/a', key: 'tp1' })).status === 409 && (await tp({ repo: 'igalgerman/a', key: 'nope' })).status === 409 && sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n === nq0);
         sq.prepare("DELETE FROM todos WHERE key LIKE 'tp%'").run(); }
+      // #4443 "later" is kept on the server: a question, a merge card or a to-do step moved to later leaves the waiting count on every device, stays in a visible later list,
+      // one tap brings it back, and an item with a due time returns by itself then
+      { const T2 = { ...tenv, CONSOLE_ANSWER_KEY: 'ak' }, lt = (o, k) => w('/api/console/later', { method: 'POST', headers: { 'x-console-key': k === undefined ? 'ak' : k }, body: JSON.stringify(o) }, T2);
+        const R = 'igalgerman/a'; await td('todo', row('lt1')); await td('todo', row('lt2'));
+        sq.prepare("INSERT INTO questions(repo,key,project,gates,text_he,options,asked_at) VALUES(?,?,?,?,?,?,?)").run(R, 'lq1', 'infra', '[]', 'שאלה', '[]', Date.now());
+        const srt4 = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conSortCollapse[\s\S]*?(?=\nfunction conRows)/.exec(require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'))[0]))).default;
+        const listed = async () => { const q = await (await w('/api/console/questions?state=open', { headers: { 'x-console-key': 'rk' } }, T2)).json(), t = await (await w('/api/console/todos?state=open', { headers: { 'x-console-key': 'rk' } }, T2)).json(); return [...q.questions, ...t.todos]; };
+        const count = async () => { const rows = await listed(); const x = srt4(rows.map(r => ({ ...r, answered_at: null, later: r.later_until })), Date.now()); return x; };
+        const c0 = (await count()).count;
+        ok('#4443 later: no key, the read key or the push key is refused; a GET and a bad body too', (await lt({ repo: R, key: 'lt1' }, '')).status === 403 && (await lt({ repo: R, key: 'lt1' }, 'rk')).status === 403 && (await lt({ repo: R, key: 'lt1' }, 'pk')).status === 403 && (await w('/api/console/later', { headers: { 'x-console-key': 'pk' } }, T2)).status === 403 && (await lt({ repo: 'bad repo', key: 'lt1' })).status === 400 && (await lt({ repo: R, key: 'lt1', until: 'x' })).status === 400);
+        ok('#4443 later: a step and a question moved to later leave the count and are in the later list, none is done or answered', (await lt({ repo: R, key: 'lt1' })).status === 200 && (await lt({ repo: R, key: 'lq1' })).status === 200 && (await count()).count === c0 - 2 && (await count()).later.map(q => q.key).sort().join() === 'lq1,lt1' && sq.prepare("SELECT status s FROM todos WHERE key='lt1'").get().s === 'open' && sq.prepare("SELECT answered_at a FROM questions WHERE key='lq1'").get().a === null);
+        ok('#4443 later: the console list for the runner names them (later_until), so its count drops too', (await listed()).filter(r => r.later_until).map(r => r.key).sort().join() === 'lq1,lt1' && (await (await w('/api/console/later', { headers: { 'x-console-key': 'rk' } }, T2)).json()).later.map(r => r.key).sort().join() === 'lq1,lt1');
+        ok('#4443 later: one tap brings an item back', (await lt({ repo: R, key: 'lt1', back: true })).status === 200 && (await count()).count === c0 - 1 && (await count()).later.map(q => q.key).join() === 'lq1');
+        ok('#4443 later: with a due time the item returns by itself then, and not before', (await lt({ repo: R, key: 'lt2', until: Date.now() + 60000 })).status === 200 && (await count()).later.some(q => q.key === 'lt2')
+          && (sq.prepare("UPDATE con_later SET until=? WHERE key='lt2'").run(Date.now() - 1), true) && !(await count()).later.some(q => q.key === 'lt2') && (await count()).open.some(q => q.key === 'lt2'));
+        ok('#4443 later: a due time in the past is refused (it would be a tap that does nothing)', (await lt({ repo: R, key: 'lt2', until: 5 })).status === 400);
+        sq.prepare("DELETE FROM todos WHERE key LIKE 'lt%'").run(); sq.prepare("DELETE FROM questions WHERE key='lq1'").run(); sq.prepare('DELETE FROM con_later').run(); }
       // #3405 conCardFacts: ONE pure function for the page and the chat card (kind, recommendation, why, why you, what it blocks; "no reason recorded" for an old card)
       { const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), fx = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conCardFacts[\s\S]*?\n(?=\/\* ---- ONE pure)/.exec(src)[0]))).default;
         const W = { why: 'כי כן', why_you: 'כסף', keep: 'money', blocks: { n: 2, titles: ['א', 'ב'] } };
@@ -233,7 +257,7 @@ const path = require('path');
         ok('#3405 facts: every kind icon is in the page\'s ONE icon set (no new icon)', [a, mg, st, o].every(f => icons.includes(f.kind.ic)), icons.join());
         ok('#3405 the chat card draws the same kind, boxes and a "עשיתי, לבדוק" step button, and no bare issue number in its head', /facts\(q\)/.test(c1.text) && /עשיתי, לבדוק/.test(c1.text) && !/'#'\+q\.issue/.test(c1.text)); }
       const fresh = new DatabaseSync(':memory:'); const mig = require('fs').readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8'); fresh.exec('CREATE TABLE questions(repo,key,project);CREATE TABLE notices(repo,project);INSERT INTO questions VALUES(\'r\',\'k\',NULL)'); fresh.exec(mig); fresh.exec(mig);
-      ok('todo migration 0004: runs twice, creates todos, old rows get the infra project', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1 && fresh.prepare('SELECT project p FROM questions').get().p === 'infra');
+      ok('todo migration 0004: runs twice and creates todos (#3419: it no longer updates old rows)', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1);
       // #2721 the todos polls (ORDER BY created_at DESC LIMIT) must use an index: no full scan, no temp sort (each poll read ~136 rows before)
       { const plan = (q) => sq.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
         const cols = 'key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing';
@@ -338,6 +362,34 @@ const path = require('path');
       sq.exec('DELETE FROM console_msgs');
       let n20 = 0; for (let i = 0; i < 20; i++) if (!(await call(i % 2 ? 'propose_task' : 'message_inspector', { text_he: 'הודעה ' + i })).isError) n20++;
       ok('msg rate limit: at most 20 messages per hour', n20 === 20 && (await call('propose_task', { text_he: 'אחת יותר מדי' })).isError && sq.prepare('SELECT COUNT(*) n FROM console_msgs').get().n === 20);
+      // ----- #3411 ask the AI about a card: a console message to the inspector carrying the card key; never an answer -----
+      sq.exec("DELETE FROM console_msgs; INSERT OR REPLACE INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at) VALUES('o/r','ask-1','infra',9,'[]','שאלה?','[\"כן\",\"לא\"]','כן',1000),('o/r','ask-2','infra',9,'[]','עוד שאלה?','[]','',1000)");
+      const ASESS = 'cd'.repeat(32); sq.prepare('INSERT OR REPLACE INTO con_sessions(hash,at,exp) VALUES(?,?,?)').run(require('crypto').createHash('sha256').update(ASESS).digest('hex'), Date.now(), Date.now() + 864e5);
+      const ask = (o, k) => w('/api/console/ask', { method: 'POST', headers: k === undefined ? { cookie: 'con_sess=' + ASESS, origin: 'https://oren.test' } : k ? { 'x-console-key': k } : {}, body: JSON.stringify(o) }, menv);   // default: the owner's session; k = a key; '' = nothing
+      const asks = async () => (await (await api('asks', null, 'rk')).json()).asks;
+      const qs1 = JSON.stringify(sq.prepare('SELECT * FROM questions ORDER BY repo,key').all()), pa1 = sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='pending_answers'").get().n && JSON.stringify(sq.prepare('SELECT * FROM pending_answers').all());
+      ok('ask: the read key, the push key, a foreign-origin session and nothing at all are all 403 (only the owner\'s own session can ask), and nothing was queued', (await ask({ repo: 'o/r', key: 'ask-1', text: 'הוראה' }, 'rk')).status === 403 && (await ask({ repo: 'o/r', key: 'ask-1', text: 'הוראה' }, 'pk')).status === 403 && (await w('/api/console/ask', { method: 'POST', headers: { cookie: 'con_sess=' + ASESS, origin: 'https://evil.example' }, body: JSON.stringify({ repo: 'o/r', key: 'ask-1', text: 'הוראה' }) }, menv)).status === 403 && sq.prepare('SELECT COUNT(*) n FROM console_msgs').get().n === 0);
+      ok('ask: no key and no session is refused, a bad card is refused or unknown', (await ask({ repo: 'o/r', key: 'ask-1', text: 'מה?' }, '')).status === 403 && (await ask({ repo: 'bad', key: 'ask-1', text: 'מה?' })).status === 400 && (await ask({ repo: 'o/r', key: 'nope-1', text: 'מה?' })).status === 404 && (await ask({ repo: 'o/r', key: 'ask-1', text: '  ' })).status === 400 && (await ask({ repo: 'o/r', key: 'ask-1', text: 'א'.repeat(1001) })).status === 400);
+      const a1 = await (await ask({ repo: 'o/r', key: 'ask-1', text: 'מה לא ברור?' })).json();
+      ok('ask: queues ONE inspector row at once (no draft, no tap), with the card key, project and repo of the card', a1.ok === true && row(a1.id).kind === 'inspector' && row(a1.id).status === 'queued' && row(a1.id).project === 'infra' && row(a1.id).repo === 'o/r' && /^\[כרטיס o\/r\|ask-1\] מה לא ברור\?$/.test(row(a1.id).text_he));
+      ok('ask: the watchdog list carries it like any console message', (await (await api('msgs')).json()).msgs.some(x => x.id === a1.id && x.kind === 'inspector'));
+      ok('ask: one question at a time per card (a second is 409), another card is free', (await ask({ repo: 'o/r', key: 'ask-1', text: 'עוד' })).status === 409 && (await ask({ repo: 'o/r', key: 'ask-2', text: 'שאלה על השנייה' })).status === 200);
+      sq.prepare('UPDATE console_msgs SET created_at=? WHERE id=?').run(Date.now() - 3 * 864e5, a1.id);
+      ok('ask: an unanswered question blocks a new one however old it is (the page hides the link by the same rule)', (await ask({ repo: 'o/r', key: 'ask-1', text: 'עוד' })).status === 409);
+      let ls = (await asks()).find(x => x.repo === 'o/r' && x.key === 'ask-1');
+      ok('ask: the card shows waiting (queued) with the text, no reply yet', ls && ls.status === 'queued' && ls.reply === null && ls.text === 'מה לא ברור?');
+      await api('msg-sent', { id: a1.id }); ls = (await asks()).find(x => x.key === 'ask-1');
+      ok('ask: after the tick sent it the card shows sent', ls.status === 'sent' && ls.reply === null && (await ask({ repo: 'o/r', key: 'ask-1', text: 'עוד' })).status === 409);
+      await api('msg-reply', { id: a1.id, reply: 'זה נוגע ל…' }); ls = (await asks()).find(x => x.key === 'ask-1');
+      ok('ask: the reply shows on that card with its time', ls.reply === 'זה נוגע ל…' && ls.replied_at > 0);
+      ok('ask: after the reply a new question on the card is allowed; the card shows the newest', (await ask({ repo: 'o/r', key: 'ask-1', text: 'ושאלה נוספת' })).status === 200 && (await asks()).find(x => x.key === 'ask-1').text === 'ושאלה נוספת');
+      ok('ask: the asks list needs a key or a session', (await api('asks', null, '')).status === 403);
+      ok('ask: never an answer: question rows and pending answers are untouched', JSON.stringify(sq.prepare('SELECT * FROM questions ORDER BY repo,key').all()) === qs1 && (!pa1 || JSON.stringify(sq.prepare('SELECT * FROM pending_answers').all()) === pa1));
+      { const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), blk = /p==='\/api\/console\/ask'[\s\S]*?(?=\n \/\* end ask)/.exec(src);
+        ok('ask: the route code never names an answer table or the answer path', !!blk && !/questions SET|pending_answers|answered_at\s*=|\/answer|conRecord/.test(blk[0])); }
+      sq.exec('DELETE FROM console_msgs');
+      { const qc = (await (await mcp(T, 'resources/read', { uri: 'ui://console/questions.html' })).json()).result.contents[0].text;
+        ok('ask (#3411): the panel question card has the same words "שאל את ה-AI" and leads to the console, with no box and no call of its own', /שאל את ה-AI/.test(qc) && /window\.__CONSOLE__="https:\/\/oren\.test\/console"/.test(qc) && !/call\('ask'|api\/console\/ask/.test(qc)); }
       const mf5 = new DatabaseSync(':memory:'), mig5 = require('fs').readFileSync(path.join(L.CON, 'migrations', '0005_console_msgs.sql'), 'utf8'); mf5.exec(mig5); mf5.exec(mig5);
       ok('msg migration 0005: runs twice, creates both tables', mf5.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name IN ('console_msgs','console_projects')").get().n === 2); }
     // ----- #949 topics table + range view: pushed by a plain script (push key), read by the card; no model, no write from the card -----
@@ -447,14 +499,22 @@ const path = require('path');
       ok('journal api #3564: pc_off is stored and served by the shared API; a bad range or label is refused', (await jb(x => { x.pc_off = [{ from: 1799900000, to: 1799914400, label: 'PC off' }]; })) === 200
         && (await jb(x => { x.pc_off = [{ from: 5, to: 1, label: 'PC off' }]; })) === 400 && (await jb(x => { x.pc_off = [{ from: 1, to: 5, label: 'asleep' }]; })) === 400
         && (await jb(x => { x.pc_off = new Array(21).fill({ from: 1, to: 5, label: 'PC off' }); })) === 400);
+      ok('journal api #3738: nd (the reason of every quarter of the 7 days, one character each, 672 at most) and pj (the buckets of a project) are stored; a bad code, a longer string, the old list shape, a bucket out of range or too many are refused', (await jb(x => { x.nd = { from: 1799900000, q: '-0122--1' }; x.pj = { game: { day: [null, 10203, 0], week: [5] }, infra: { day: [10100] } }; })) === 200
+        && (await jb(x => { x.nd = { from: 1, q: '-3' }; })) === 400 && (await jb(x => { x.nd = { from: 1.5, q: '-' }; })) === 400 && (await jb(x => { x.nd = { from: 1, q: '-'.repeat(673) }; })) === 400 && (await jb(x => { x.nd = [[1, 5, 1]]; })) === 400 && (await jb(x => { x.nd = { from: 1, q: '-'.repeat(672) }; })) === 200
+        && (await jb(x => { x.pj = { game: { day: [20000] } }; })) === 400 && (await jb(x => { x.pj = { game: { day: [1.5] } }; })) === 400 && (await jb(x => { x.pj = { game: { day: new Array(97).fill(1) } }; })) === 400
+        && (await jb(x => { x.pj = { a: {}, b: {}, c: {}, d: {}, e: {}, f: {}, g: {} }; })) === 400);
       { const day = new Array(96).fill([2, 4, 1, 0, 1, 0, 0]), wk = new Array(168).fill([null, null, null, null, null, null, 1]);
         ok('journal api #3402: the 24 h and 7 d sample buckets are stored whole and served by the shared API (null = no data)', (await jb(x => { x.day = day; x.week = wk; })) === 200
           && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).week[167][6] === 1 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).day[0][0] === 2);
         ok('journal api #3402: bad buckets are refused (97 day buckets, a short bucket, a negative count, a flag of 2)', (await jb(x => { x.day = new Array(97).fill(day[0]); })) === 400 && (await jb(x => { x.day = [[1, 2, 3]]; })) === 400
           && (await jb(x => { x.day = [[-1, 0, 0, 0, 0, 0, 0]]; })) === 400 && (await jb(x => { x.week = [[0, 0, 0, 0, 0, 2, 0]]; })) === 400);
         ok('journal api #3402: a push with no buckets (an older sender) is still accepted', (await jb(x => {})) === 200); }
+      ok('journal api #3734: the project of an event (p) and of a forecast row (j) is stored and read back; a project that is not text, or is over 60 characters, is refused (400)',
+        (await jb(x => { x.events[0].p = 'proj-a'; x.forecast.items = [{ n: 5, t: 'x', p: 'P1', st: 'ready', blockers: [], eta: null, in24: false, why: 'x', j: 'proj-b' }]; })) === 200
+        && (j => j.events[0].p === 'proj-a' && j.forecast.items[0].j === 'proj-b')(JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json))
+        && (await jb(x => { x.events[0].p = 7; })) === 400 && (await jb(x => { x.events[0].p = 'p'.repeat(61); })) === 400);
       const big = JV(); big.events = new Array(80).fill({ t: 1799999990, s: 'runner', v: 'warn', e: 'work_held', c: 'task-1234567', k: 1234, w: 'cloud-1234', d: 'x'.repeat(100) });
-      ok('journal api: 80 long events (over 10 KB) fit its own 24 KB limit, 25 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(25000) })).status === 413);
+      ok('journal api: 80 long events (over 10 KB) fit its own 26 KB limit (#3734: the project is on every event), 27 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(27000) })).status === 413);
       ok('journal api: ids up to 64 characters (what the journal itself accepts) are taken, 65 are refused; a float "until" is refused (the sender writes whole seconds)',
         (await jb(x => { x.events[0].s = 's'.repeat(64); x.events[0].e = 'e'.repeat(64); })) === 200 && (await jb(x => { x.events[0].e = 'e'.repeat(65); })) === 400 && (await jb(x => { x.forecast.windows[1].until = 1800007200.5; })) === 400);
       { // #2910 what journal_view builds (title and detail made of 2-unit characters) must pass the validator: the cut counts UTF-16 units like JS does
@@ -661,6 +721,13 @@ const path = require('path');
         && (n => n.tasks[0].w === 'מוכנה, מחכה לנתיב פנוי' && n.health.length === 1 && n.health[0].state === 'failing' && n.health[0].since_local === '13:20' && n.agent_alarms === 4)(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json())
         && (await badNow({ ...NOW, health: [{ key: 'deploy', label: 'x', state: 'red', text: 'x', since_local: '1' }] })) === 400 && (await badNow({ ...NOW, health: new Array(7).fill({ key: 'deploy', label: 'x', state: 'ok', text: 'x', since_local: '1' }) })) === 400
         && (await badNow({ ...NOW, agent_alarms: -1 })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 9, t: 'x', s: 'ready', p: 'P2', w: 'x'.repeat(101) }] })) === 400);
+      ok('now api #3734: every row carries its project (running, blocked, tasks); the projects list and the per-project numbers are stored and read back; a project that is not text or is over 60 characters is refused (400)',
+        (await badNow({ ...NOW, running: [{ n: 7, t: 'רץ', step: 'building', project: 'proj-a' }], blocked: [{ n: 8, t: 'חסום', w: 'x', project: 'proj-b' }], tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2', w: 'x', project: 'proj-a' }],
+          projects: ['proj-a', 'proj-b'], by_project: { 'proj-a': { working: 1, can_start: 1, waits_for_you: 0, blocked: 0, parked: 0, prs: 0, done_today: 2, needs_you: 4 }, 'proj-b': { working: 0, can_start: null, waits_for_you: 0, blocked: 1, parked: 0, prs: 1, done_today: 0 } } })) === 200
+        && (n => n.running[0].project === 'proj-a' && n.blocked[0].project === 'proj-b' && n.tasks[0].project === 'proj-a' && !('prs' in n) && n.projects.join() === 'proj-a,proj-b'
+          && n.by_project['proj-a'].done_today === 2 && n.by_project['proj-b'].can_start === null && n.by_project['proj-b'].prs === 1 && n.by_project['proj-a'].needs_you === 4 && n.by_project['proj-b'].needs_you === null)(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json())
+        && (await badNow({ ...NOW, running: [{ n: 7, t: 'x', step: 's', project: 5 }] })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 9, t: 'x', s: 'ready', p: 'P2', w: 'x', project: 'p'.repeat(61) }] })) === 400
+        && (await badNow({ ...NOW, projects: new Array(9).fill('a') })) === 400 && (await badNow({ ...NOW, by_project: { a: { working: -1 } } })) === 400 && (await badNow({ ...NOW, by_project: { a: { needs_you: 'x' } } })) === 400);
       ok('now api #3397 review: an unknown count (null: a stale lane line) is stored as null, never turned into 0; a negative count is refused',
         (await badNow({ ...NOW, counts: { ...NOW.counts, running: null, ready: null } })) === 200 && (c => c.running === null && c.ready === null && c.blocked === 1)((await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()).counts)
         && (await badNow({ ...NOW, counts: { ...NOW.counts, running: -1 } })) === 400);
@@ -797,6 +864,29 @@ const path = require('path');
     await c('/question', 'push-k', { ...Q, text_he: 'שוב' });
     const done = (await (await c('/questions?state=answered', 'read-k')).json()).questions;
     ok('console: an answered question keeps its answer and text', done.length === 1 && done[0].answer === 'כן' && done[0].text_he === 'שאלה חדשה?' && done[0].via === 'web');
+    // #3419 the mirror reads lite (no merge cards, no why texts) and only answers newer than its last good pull; the three lists use indexes
+    { const fsx = require('fs'), plan = q => sq.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
+      await c('/question', 'push-k', { ...Q, key: 'lite1', merge: { pr: 7, head: 'a'.repeat(40) }, why: { why: 'סיבה' } });
+      const full = (await (await c('/questions?state=open', 'read-k')).json()).questions.find(x => x.key === 'lite1');
+      const lite = (await (await c('/questions?state=open&lite=1', 'read-k')).json()).questions.find(x => x.key === 'lite1');
+      ok('#3419 lite list: same rows, no merge card and no why text (the mirror does not use them); the full list still has them', full && full.merge && lite && !lite.merge && !lite.why && lite.text_he === full.text_he);
+      const reads = []; const prep = sq.prepare.bind(sq); sq.prepare = q => { reads.push(q); return prep(q); };
+      await c('/questions?state=answered&lite=1&since=0', 'read-k'); sq.prepare = prep;
+      ok('#3419 lite list: the server never reads merge_cards or question_why', reads.length > 0 && !reads.some(q => /merge_card|question_why/.test(q)), reads.join(' ; '));
+      const n0 = (await (await c('/questions?state=answered&lite=1&since=0', 'read-k')).json()).questions.length, n1 = (await (await c('/questions?state=answered&lite=1&since=' + (Date.now() + 1e6), 'read-k')).json()).questions.length;
+      ok('#3419 since: answers older than the cut are not returned (' + n0 + ' then ' + n1 + ')', n0 >= 1 && n1 === 0);
+      ok('#3419 a bad since is refused', (await c('/questions?state=answered&since=abc', 'read-k')).status === 400);
+      const pOpen = plan("SELECT repo,key FROM questions WHERE answered_at IS NULL ORDER BY asked_at DESC LIMIT 200"), pAns = plan("SELECT repo,key FROM questions WHERE answered_at IS NOT NULL AND answered_at>1 ORDER BY asked_at DESC LIMIT 200"), pAll = plan("SELECT repo,key FROM questions ORDER BY asked_at DESC LIMIT 200");
+      ok('#3419 questions open list uses an index (' + pOpen + ')', /USING (COVERING )?INDEX/.test(pOpen));
+      ok('#3419 questions answered list uses an index (' + pAns + ')', /USING (COVERING )?INDEX/.test(pAns));
+      ok('#3419 questions asked_at list uses an index, no temp sort (' + pAll + ')', /USING (COVERING )?INDEX/.test(pAll) && !/TEMP B-TREE/.test(pAll));
+      const mg = fsx.readFileSync(path.join(L.CON, 'migrations', '0015_questions_index.sql'), 'utf8'), m15 = new DatabaseSync(':memory:');
+      m15.exec('CREATE TABLE questions(repo,key,asked_at,answered_at)'); m15.exec(mg); m15.exec(mg);
+      ok('#3419 migration 0015: runs twice and creates the questions indexes, the same statements as CON_SQL', m15.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='index' AND tbl_name='questions' AND name LIKE 'idx_questions%'").get().n >= 2 && (mg.match(/CREATE INDEX IF NOT EXISTS[^;]*;/g) || []).every(st => fsx.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8').includes(st.replace(/^--.*\n/, ''))));
+      const m4 = fsx.readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8');
+      ok('#3419 migration 0004 has no UPDATE (it re-ran a full scan on every deploy)', !/^\s*UPDATE/mi.test(m4)); }
+    { const pg = require('fs').readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');
+      ok('#3419 the page refreshes every 5 minutes (not 30 s), and reloads on focus and after a tap', /\},300000\);/.test(pg) && !/\},30000\);/.test(pg) && /addEventListener\('focus'/.test(pg) && /addEventListener\('click'/.test(pg)); }
     ok('console: unknown question -> 404', (await c('/answer', 'ans-k', { repo: Q.repo, key: 'zz', answer: 'x', via: 'web' })).status === 404);
     ok('console: bad body -> 400', (await c('/question', 'push-k', { ...Q, key: 'a b' })).status === 400 && (await c('/question', 'push-k', { ...Q, gates: ['x'] })).status === 400);
     // #1619 a question closed locally leaves the waiting list; it is not an owner answer and never shows as answered
@@ -840,7 +930,11 @@ const path = require('path');
       ok('console page: the answer goes through /api/console/answer and the list through /api/console/questions', h.includes("api('answer'") && h.includes('questions?state=all'));
       ok('console page: /console/ also works, no extra panels (one page, no external scripts)', (await m.default.fetch(new Request('https://oren.test/console/'), cenv)).status === 200 && !/<script[^>]+src=/.test(h));
       const mn = await m.default.fetch(new Request('https://oren.test/console.webmanifest'), cenv), mj = JSON.parse(await mn.text());
-      ok('console manifest: installs (name, start_url /console, standalone, icons, RTL)', mn.status === 200 && /manifest\+json/.test(mn.headers.get('content-type')) && mj.start_url === '/console' && mj.display === 'standalone' && mj.dir === 'rtl' && mj.icons.length === 2 && mj.name.length > 0); } }
+      ok('console manifest: installs (name, start_url /console, standalone, icons, RTL)', mn.status === 200 && /manifest\+json/.test(mn.headers.get('content-type')) && mj.start_url === '/console' && mj.display === 'standalone' && mj.dir === 'rtl' && mj.icons.length === 2 && mj.name.length > 0);
+      { const sw = await m.default.fetch(new Request('https://oren.test/sw.js'), cenv), t = await sw.text();   // #3965 the page registers /sw.js: this site must serve it (it answered 404, so 'לא הצלחתי להפעיל התראות')
+        ok('#3965 /sw.js is served by the console site: javascript, shows one notification on a push, a tap opens /console', sw.status === 200 && /javascript/.test(sw.headers.get('content-type')) && /addEventListener\('push'/.test(t) && /showNotification/.test(t) && /notificationclick/.test(t) && /\/console/.test(t) && sw.headers.get('cache-control') === 'no-cache');
+        const pg2 = await (await m.default.fetch(new Request('https://oren.test/console'), cenv)).text();
+        ok('#3965 the notifications error says which step failed (permission, service worker, subscribe, send to the site)', ['permission', 'worker', 'subscribe', 'server'].every(s => pg2.includes("step='" + s + "'") && pg2.includes(s + ":'")) && pg2.includes('pushFail(step,e)') && !/>לא הצלחתי להפעיל התראות</.test(pg2)); } } }
   // #879 Web Push for new owner questions: subscription stored, one push per new question (no payload, VAPID), none for notices / updates / answered ones, dead endpoints dropped
   { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:'); const cr = require('crypto');
     const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
@@ -890,7 +984,10 @@ const path = require('path');
       sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); const kenv = { ...penv, CONSOLE_SUBSCRIBE_KEY: 'sub-k' };
       await own(SUB(500)); for (let i = 0; i < 30; i++) await c('/push-subscribe', 'sub-k', SUB(600 + i), null, kenv);
       sent.length = 0; pushStatus = 201; await c('/question', 'push-k', { ...Q, key: 'p7' });
-      ok('push #3424: with 30 junk subscriptions the owner still gets the push, and at most 20 are sent', sent.length === 20 && sent.some(x => x.u.endsWith('/send/500')) && sent[0].u.endsWith('/send/500'));
+      // #2293 flaky (Q6): count only the push-service calls and let a late send settle (a stray fetch of another task, or a send still in flight on a loaded runner, made the count differ)
+      for (let w = 0; w < 50 && sent.filter(x => x.u.startsWith('https://push.example.test/')).length < 20; w++) await new Promise(r => setTimeout(r, 40));
+      const ps = sent.filter(x => x.u.startsWith('https://push.example.test/'));
+      ok('push #3424: with 30 junk subscriptions the owner still gets the push, and at most 20 are sent', ps.length === 20 && ps.some(x => x.u.endsWith('/send/500')), 'sent=' + ps.length + ' of ' + sent.length);   // #2160 not sent[0]: the sends run in parallel after an async signature, so their order is not fixed (it made this test flaky)
       sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); }
     sent.length = 0; const noKeys = { ...penv, VAPID_PRIVATE_KEY: undefined }; await c('/question', 'push-k', { ...Q, key: 'p5' }, null, noKeys);
     ok('push: no VAPID secret -> no push, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p5'").get().n === 1);

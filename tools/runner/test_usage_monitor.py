@@ -177,7 +177,7 @@ assert M.records_with_cloud(0, runs=rb) == [] and M.records_with_cloud(0, runs=r
 # tick uses them: only cloud runs, the meter moved -> no 'hooks recorded 0 tokens' alarm
 (Path(RUNS) / "usage_sessions.jsonl").write_text(""); (Path(RUNS) / "usage_monitor.json").unlink()
 (Path(RUNS) / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ST))
-out = []; M.tick(tell=out.append, now=now); assert out == [], out
+out = []; M.tick(tell=out.append, now=now); assert all("hooks recorded 0 tokens" not in o for o in out) and all("ZERO-TOKEN-RUNS" in o for o in out), out      # #4337: these fixture runs carry no tokens: only the named zero-token alarm may speak
 # #2051 real tokens per cloud run: parse, stat() writes the fields, the daily page shows them, a run line without them fails
 import runner as R, run_tokens as RT
 assert M.parse_tokens(["x", "TOKENS: input=10 output=5 cache_read=900\nRESULT: DONE"]) == {"input": 10, "output": 5, "cache_read": 900} and M.parse_tokens(["nothing"]) is None
@@ -185,11 +185,11 @@ R.RUNS = Path(tempfile.mkdtemp(prefix="runs-2051-"))
 R.stat(7, "pack", "start"); R.note_tokens(7, "worker", ["TOKENS: input=100 output=50 cache_read=850"])
 R.stat(7, "pack", "worker_done", where="remote"); R.stat(7, "pack", "review_pass"); R.stat(7, "pack", "merged")
 E = [json.loads(l) for l in (R.RUNS / "stats.jsonl").read_text().splitlines()]
-assert not M.missing_token_lines(E), M.missing_token_lines(E)
+import run_facts as RF; assert not RF.missing_facts(E), RF.missing_facts(E)      # #4086: replaces missing_token_lines (role, tokens, harness, model, effort)
 wd = next(e for e in E if e["event"] == "worker_done"); assert (wd["role"], wd["input"], wd["output"], wd["cache_read"]) == ("worker", 100, 50, 850), wd
 rp = next(e for e in E if e["event"] == "review_pass"); assert rp["role"] == "reviewer" and rp["cache_read"] == 0   # unreported = 0, still present
 assert "role" not in E[0] and "role" not in E[-1]
-assert M.missing_token_lines([{"event": "worker_done", "issue": 1, "ts": 1}]) and M.missing_token_lines([{"event": "test_fail", "role": "tester", "input": 1, "output": 1}])
+assert RF.missing_facts([{"event": "worker_done", "issue": 1, "ts": 1}]) and RF.missing_facts([{"event": "test_fail", "role": "tester", "input": 1, "output": 1}])
 rep = M.report([], [], now=__import__("time").time(), events=E)
 assert "Tokens per merged issue: 1k avg over 1 issues" in rep and "worker: 1 runs, cache-read 85%, avg context 1k" in rep, rep
 tt = Path(RUNS) / "tr.jsonl"

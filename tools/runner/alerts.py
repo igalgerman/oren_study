@@ -96,7 +96,7 @@ def own_usage(rule, subject):
     """The orchestrator's own usage alarm is dropped (#1334): the handoff/restart of #1087 does the work, the message only woke it."""
     return rule == "USAGE-ENTITY" and str(subject or "").startswith("orchestrator")
 
-INSPECTOR_ONLY = ("USAGE-OVERUSE", "owner-q-state-unreadable")    # #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
+INSPECTOR_ONLY = ("USAGE-OVERUSE", "owner-q-state-unreadable", "CREATOR-SCORE", "HYGIENE")    # #4343: a world map older than 26 h (world_map.stale_alarm), inspector only. #4315: the daily creator score alarm (never the orchestrator, never an owner push). #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
 
 def flush_digest(tell, now=None, path=None, digest_h=None):
     """-> number of alarms sent. ONE message with every held alarm once `digest_h` hours passed since the first; a failed send keeps them."""
@@ -146,7 +146,8 @@ def disarm_failed_text(pr, err):
 # ---------- side effects ----------
 def raise_alarm(rule, subject, text, info=False, now=None, path=None, journal_runs=None, **kw):
     """#2759: every alarm is also an incident of the factory journal (journal_events.incident_*): the same rule + subject while its incident is open is a repeat of it,
-    never a new incident; each REAL send is one action. Only the real alert state (path None) or an explicit `journal_runs` (tests) is journalled. Never raises. See _raise_alarm."""
+    never a new incident; each REAL send is one action. Only the real alert state (path None) or an explicit `journal_runs` (tests) is journalled. Never raises.
+    -> 'told' | 'suppressed' | 'fallback' | 'inspector' (INSPECTOR_ONLY rule) | 'notice' | 'digested' | 'dropped'; see _raise_alarm."""
     now = time.time() if now is None else now
     out = _raise_alarm(rule, subject, text, info, now=now, path=path, **kw)
     if out in ACTED: _count_acted(rule, path)

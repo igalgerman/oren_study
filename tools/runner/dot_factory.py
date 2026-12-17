@@ -7,13 +7,13 @@ the dot answers `ROY ACK <id>` (the #1903 ack rule) and `ROY RESULT <id> <its ow
 (`sync_line`, console 'now' card, `slack_io.py dot-tasks`). A sync with no ack, or a bridge that cannot post one, raises ONE alarm per hour at most."""
 import hashlib, re
 from pathlib import Path
-import slack_bridge as B, tiers as TI
+import slack_bridge as B, tiers as TI, dot_approve as DA
 
 KINDS, REQUESTERS, IDLE_S = ("research", "check"), ("inspector", "orchestrator"), 30 * 60
-RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}) (\S.*)", re.S)
+RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}):? (\S.*)", re.S)
 ACK_RE = re.compile(r"ROY (ACK|NACK) ([A-Za-z0-9_-]{4,40})(?: (\S.*))?", re.S)
-WATCH_RE = re.compile(r"FACTORY (TASK|CONFIRM|ACTION|SYNC) ([A-Za-z0-9_-]{4,40}):?(?: |$)")
-SYNC_RE = re.compile(r"ROY RESULT (sy-[0-9a-f]{6}) (\S.*)", re.S)
+WATCH_RE = re.compile(r"(?:\(1/\d+\) )?FACTORY (TASK|CONFIRM|ACTION|SYNC) ([A-Za-z0-9_-]{4,40}):?(?: |$)")      # #3948 part 1 of a long post starts with "(1/n) ": still tracked; parts 2..n start "(i/n) " and never match
+SYNC_RE = re.compile(r"ROY RESULT (sy-[0-9a-f]{6}):? (\S.*)", re.S)
 import dot_waits as W
 SYNC_EVERY_S, SYNC_ALARM_S, SYNC_KEEP = 30 * 60, W.ALARM_GAP_S, 10      # #1982 cadence, at most one stale alarm per this, items kept
 ACK_S = W.ACK_S      # #2032 (was 60 s, #1903) first ack wait 15 min; then quiet reposts (backoff), ONE alarm after the last wait
@@ -129,6 +129,12 @@ class FactoryTasks:
     def _ack_from_approval(self, key):
         a = self.acks.get(key)
         if a is not None and a.get("state") in ("sent", "no-ack"): a["state"] = "acked"; self.br.save()
+    def close_ack(self, key):
+        """#3518 a card that was answered, retired or closed: its open ack closes for good (no repost, no alarm); a queued DOT NO ACK line for it is dropped."""
+        a = self.acks.get(key); al = self.br.state.get("ack_alarm") or {}
+        al["ids"] = [i for i in al.get("ids", []) if i.split(" ")[-1] != key]
+        if a is None or a.get("state") not in ("sent", "no-ack"): return False
+        a["state"] = "closed"; self.br.save(); return True
     def _tick_acks(self):
         """#2032 quiet retry: repost after ACK_S, then 1 h, then 4 h (reposted counts them, max 3, never a burst); ONE alarm per item after the last wait;
         the alarm lines of one hour are one digest. A late ROY ACK/NACK is accepted in every state (_ack)."""
@@ -140,6 +146,7 @@ class FactoryTasks:
             if is_info(key): continue      # #1982 a sync has its own hourly-capped alarm (no repost: the next sync comes in 30 min)
             if isinstance(a.get("reposted"), bool): a["reposted"] = int(a["reposted"])      # state saved by the old #1903 code
             if a["state"] != "sent": continue
+            if a.get("kind") == "CONFIRM" and not DA.CARDS_TO_DOT: a["state"] = "closed"; continue      # #4467 a card is no longer mirrored to the Dot: no repost, no alarm
             i = a["reposted"]; wait = ACK_S if i == 0 else W.BACKOFF_S[min(i, len(W.BACKOFF_S) - 1)] if i < W.MAX_REPOSTS else W.BACKOFF_S[-1]
             if self.clock() - a["at"] <= wait: continue
             if i >= W.MAX_REPOSTS: a["state"] = "no-ack"; al["ids"].append(f"{a['kind']} {key}"); self.br.save(); continue

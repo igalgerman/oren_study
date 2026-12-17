@@ -385,6 +385,7 @@ def gql_alarm(now=None, limit=GQL_ALARM_PER_H, tell=None, state=None, every_s=36
 
 def note_call(now=None, who="app", caller=None, endpoint="", status=""):
     """One real GitHub call. status '304' (#1102) = answered 'not modified': logged, but not a call that counts against the limit."""
+    _tick_count("gh")      # #3949: the running watchdog step counts its real gh calls
     _append(CALLS, f"{now if now is not None else time.time():.0f} {who} {caller or caller_of(['gh'])}" + (f" {endpoint.replace(' ', '_')}" if endpoint else "") + (f" {status}" if status else ""))
 
 def _lines(path):
@@ -579,6 +580,14 @@ def _flat(node):
     if isinstance(d.get("closingIssuesReferences"), dict): d["closingIssuesReferences"] = _nn(d["closingIssuesReferences"])
     return d
 
+def _collapsed_red(items, fields):
+    """#4359, pure: True when a read asks for `statusCheckRollup` and a returned PR holds only the cache's ONE nameless rollup state, and it is red
+    (FAILURE/ERROR). That entry is no check: the pre-check, the fix round and the merge gate need the named checks (newest run per check), so the real
+    `gh` answers. Green / pending / none stay cached."""
+    if "statusCheckRollup" not in fields: return False
+    return any(len(r := x.get("statusCheckRollup") or []) == 1 and not r[0].get("name") and not r[0].get("context")
+               and (r[0].get("state") or "").upper() in ("FAILURE", "ERROR") for x in items or [])
+
 def lead_json(out):
     """#3643, pure: the leading JSON value of `out` (anything after it, e.g. stderr text, is ignored); None when there is none."""
     try: return json.JSONDecoder().raw_decode((out or "").lstrip())[0]
@@ -607,11 +616,6 @@ def stale_alarm(st, cache_ts, now, err=""):
     if st.get("alarmed"): return None
     st["alarmed"] = True
     return f"GH CACHE STALE: not refreshed for {int(age // 60)} min · last error: {err or 'none recorded'}"
-
-def cache_stale(now=None, max_age=STALE_ALARM_S):
-    """#3643: True when .runs/gh_cache.json is missing or older than max_age (readers then fall back to live gh)."""
-    c = load()
-    return not c or (time.time() if now is None else now) - c.get("ts", 0) > max_age
 
 def _gql(run, cmd, key="repository", label="refresh"):
     """One GraphQL call: retry on a 5xx, keep the data of a partial answer (rc 1 with data, #3643), raise on no data. -> the answer's `data` dict."""
@@ -914,16 +918,18 @@ def answer(cmd, now=None, max_age=None):
         pool = c["prs"] if cmd[1] == "pr" else c["open"] + c["closed"]
         it = next((x for x in pool if x["number"] == n), None)
         got = _pick([it], fields) if it else None
+        if got and _collapsed_red(got, fields): return None              # #4359: red -> a real read (it names the checks)
         return (0, json.dumps(got[0], ensure_ascii=False)) if got else None
     if o["pos"] or {"*", pre + "@" + cmd[1]} & dirty: return None     # #1246: a write drops only the lists of its kind and repo
     items = _issue_list(c, o) if cmd[1] == "issue" else _pr_list(c, o)
     got = _pick(items, fields) if items is not None else None
-    if cmd[1] == "pr" and got == []: return None                       # #381: an empty PR list may be only a stale cache (a cloud worker's PR is no write of ours): ask GitHub
+    if got and _collapsed_red(got, fields): return None                # #4359: a red PR in the list: real read, the checks have names
+    if cmd[1] == "pr" and got == [] and o.get("head"): return None                       # #381: an empty PR list may be only a stale cache (a cloud worker's PR is no write of ours): ask GitHub
     return (0, json.dumps(got, ensure_ascii=False)) if got is not None else None
 
 def pr_miss_reason(cmd, now=None):
     """#1248: why the cache did not answer this `gh pr ...` read: '' (it can), 'stale' (status file too old/missing), 'dirty' (a write since the
-    refresh), 'flag', 'repo', 'checks' (no cached form), 'unknown-pr', 'incomplete' (more PRs than the query holds), 'field:<names>' (the query lacks them)."""
+    refresh), 'flag', 'repo', 'checks' (no cached form), 'unknown-pr', 'empty' (an empty --head list: not trusted, #381), 'incomplete' (more PRs than the query holds), 'field:<names>' (the query lacks them)."""
     now = time.time() if now is None else now
     if answer(cmd, now) is not None: return ""
     c = _usable(now)
@@ -944,7 +950,9 @@ def pr_miss_reason(cmd, now=None):
     else:
         if o["pos"]: return "flag"
         if {"*", pre + "@pr"} & dirty: return "dirty"
-        if _pr_list(sec, o) is None: return "incomplete"
+        _l = _pr_list(sec, o)
+        if _l is None: return "incomplete"
+        if _l == [] and o.get("head"): return "empty"      # note of PR #2136: the #381 bypass, named
         it = next(iter(sec["prs"]), None)
     miss = [f for f in fields if it is not None and f not in it]
     return "field:" + ",".join(miss) if miss else "other"
@@ -1212,7 +1220,38 @@ def rest_pr_read(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     try: return pr_read.read(orig, sub, REPO)
     finally: _SUB.on = False; cmd[:] = orig
 
+# #3949: inside a watchdog tick the same read (same argv, same identity) is answered from memory for MEMO_S seconds: the ticks asked the same PR/issue
+# questions again and again, each one a new gh process (about 2,800 in 30 min on a loaded PC). Only successful reads; ANY write clears it; a step that
+# sits on the merge path (or the cache refresh itself) sets _TICK.nomemo and always reads live. Outside a tick (cap unset) nothing is memoised.
+MEMO_S = 90
+_MEMO, _MEMO_LOCK = {}, threading.Lock()
+
+def memo_clear():
+    with _MEMO_LOCK: _MEMO.clear()
+
+def _tick_count(kind):
+    c = getattr(_TICK, "count", None)
+    if c is not None: c[kind] = c.get(kind, 0) + 1
+
 def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
+    """#3949: the memo around _call (see MEMO_S)."""
+    if not cmd or cmd[0] != "gh": return raw()
+    if is_write(cmd):
+        try: return _call(cmd, raw, now, sleep, alt, who)
+        finally: memo_clear()
+    if not tick_cap() or getattr(_TICK, "nomemo", False) or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
+    t, key = time.time() if now is None else now, (tuple(map(str, cmd)), who)
+    with _MEMO_LOCK: hit = _MEMO.get(key)
+    if hit and t - hit[0] < MEMO_S and t >= hit[0]:
+        _tick_count("memo"); return hit[1]
+    res = _call(cmd, raw, now, sleep, alt, who)
+    if res[0] == 0:
+        with _MEMO_LOCK:
+            if len(_MEMO) > 500: _MEMO.clear()
+            _MEMO[key] = (t, res)
+    return res
+
+def _call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     """The one gh entry point: cache first for reads; real calls counted; writes mark dirty.
     #469: alt() = the same call as the other identity. A rate limit switches to it at once (no sleep); both limited -> BOTH_WAIT, retry.
     No alt (one identity): the old Retry-After / 60 s wait. Inside quick(): all waiting stays within its deadline."""

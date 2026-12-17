@@ -94,12 +94,12 @@ def row_from_comments(role, bodies, session="", now=None):
     text = "\n".join(str(b or "") for b in bodies)
     # #2830: only skill names count; a remark on the line (in brackets or plain words) is not a skill
     known = {x for v in REQUIRED.values() for x in v}
-    raw = lambda rx: {n for m in rx.findall(text) for x in re.split(r"[,\s]+", nobr(m)) if x.strip("`.;")
-                      for n in [short(x.strip("`.;"))] if n in known}
+    toks = lambda rx: [x.strip("`.;") for m in rx.findall(text) for x in re.split(r"[,\s]+", nobr(m)) if x.strip("`.;")]
+    raw = lambda rx: {n for x in toks(rx) for n in [short(x)] if n in known}
     # #1724: compare the names as written (without the plugin prefix): the plugin name failing and its project copy mp-<name> loading is the
     # accepted fallback, so a failure only cancels a use of the SAME name
     # #1939: a failed PLUGIN name (with a 'plugin:' prefix) is the accepted fallback case: it never cancels a use (workers write short names)
-    pre = {x.strip("`.;").split(":")[-1].lower() for m in FAILED.findall(text) for x in re.split(r"[,\s]+", nobr(m)) if ":" in x.strip("`.;")}
+    pre = {x.split(":")[-1].lower() for x in toks(FAILED) if ":" in x}
     f_raw, u_raw = raw(FAILED) - pre, raw(USED)
     failed = sorted({short(x) for x in f_raw | pre}); used = sorted({short(x) for x in u_raw - f_raw})
     return {"ts": int(now or time.time()), "session": str(session)[:40], "role": role, "used": used, "failed": failed,

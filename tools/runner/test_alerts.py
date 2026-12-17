@@ -174,7 +174,7 @@ assert gd(f, "USAGE-ENTITY", "inbox", T0 + 300 * M, "ALARM (usage): inbox 12% of
 f = Fake(); assert gd(f, "USAGE-OVERUSE", "", T0 + 970 * M, "ALARM (usage): OVERUSE: week projected 150%") == "inspector"
 assert f.told == [] and f.tg == [] and len(f.ins) == 1 and "OVERUSE" in f.ins[0], (f.told, f.tg, f.ins)
 assert gd(f, "USAGE-OVERUSE", "", T0 + 975 * M, "ALARM (usage): OVERUSE again") == "suppressed" and len(f.ins) == 1
-A.flush_digest(f.tell, now=T0 + 2000 * M, path=P2, digest_h=3); assert f.told and not any("OVERUSE" in t for t in f.told), f.told   # the OVERUSE text never reaches the orchestrator digest
+assert A.flush_digest(f.tell, now=T0 + 2000 * M, path=P2, digest_h=3) == 1 and len(f.told) == 1 and "inbox 12% of the day" in f.told[0] and "OVERUSE" not in f.told[0], f.told   # the OVERUSE text never reaches the orchestrator digest
 # #2709: a failing inspector send is logged, not swallowed
 import io, contextlib
 f = Fake(); err = io.StringIO(); f.ins_rc = 1
@@ -196,6 +196,7 @@ W.alarms_once = lambda now: [("pr5", "PR #5 has not moved for 90 min")]; W.alarm
 assert told == [] , told                                                                 # a quiet PR is digested, not instant
 W._alarm["last"] = 0.0; W.alarms_once = lambda now: [("free", "2 lane(s) free for 20 min while work is ready")]; W.alarm_tick()
 assert len(told) == 1 and "lane(s) free" in told[0], told                                # the earlier PR alarm does not suppress the free-lanes alarm
+assert A.flush_digest(W._send_orch, now=time.time() + 4 * 3600) == 1 and "PR #5 has not moved" in told[-1] and len(told) == 2, told   # #4479: the held quiet-PR alarm really goes out with the digest
 # replay: 30 passes of mixed idle alarms + 2 real stalls (starve, under-use)
 told.clear(); A.R.RUNS = Path(tempfile.mkdtemp(prefix="runs-r-")); W._alarm.update(last=0.0, sent={})
 for i in range(30):
@@ -273,4 +274,5 @@ assert g3("SYNC", "", T0, "SYNC: main behind") == "digested"
 line = A.night_line(P3, reset=False)
 assert "STUCK 4/1" in line and "SYNC 1/0" in line and line.startswith("ALARMS (since last report, opened/acted on):"), line
 A.night_line(P3); assert A.night_line(P3) == "ALARMS (since last report, opened/acted on): none"
+for o in A.ACTED + ("suppressed", "digested", "dropped"): assert repr(o) in A.raise_alarm.__doc__, o   # #4455: the docstring lists every return value ('inspector' was missing)
 print("test_alerts: ok (#3374 night line)")

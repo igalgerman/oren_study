@@ -15,6 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import tiers as TI
+import spam_gate as SG
 import scrub
 
 DENIED_MSG = "DENIED: hard stop ({kind}). The owner decides this directly; the inspector was told."
@@ -75,20 +76,21 @@ def commands(op, a, repo):
         "handoff_show": [py, f"{R}/handoff.py", "show", a.get("role", "")],
         "notes_board": [py, f"{R}/notes.py", "board"],
         "add_task": [py, f"{T}/file.py", "issue", "--title", a.get("title", ""), "--body", a.get("body", ""), "--label", "needs-triage"] + (["--dry-run"] if a.get("dry") == 1 else []),   # #2196
-        "ask_owner": [py, f"{R}/owner_q.py", "ask", a.get("window", ""), a.get("question", ""), "--why", a.get("why", ""), "--keep", a.get("keep", "")],   # #3399: the dot names why and the KEEP kind; none = refused (the orchestrator decides)
+        "ask_owner": [py, f"{R}/owner_q.py", "ask", a.get("window", ""), a.get("question", ""), "--why", a.get("why", ""), "--keep", a.get("keep", ""),
+                      "--title", a.get("title", ""), "--reco", a.get("reco", ""), "--yes", a.get("yes", ""), "--no", a.get("no", "")],   # #3399: the dot names why and the KEEP kind; none = refused (the orchestrator decides); #3737: and the whole Hebrew card
         "task_orchestrator": ["hc", "send", "orchestrator", "[from the dot] " + a.get("text", "")],
         "task_executor": ["hc", "send", "executor", "[from the dot] " + a.get("text", "")],
         "issue_comment": scrub.scrub_cmd(["gh", "api", "-X", "POST", f"{g}/issues/{n}/comments", "-f", "body=" + a.get("text", "")])[0],
         "issue_label": scrub.scrub_cmd(["gh", "api", "-X", "POST", f"{g}/issues/{n}/labels", "-f", "labels[]=" + a.get("label", "")])[0],
         "issue_unlabel": scrub.scrub_cmd(["gh", "api", "-X", "DELETE", f"{g}/issues/{n}/labels/{a.get('label', '')}"])[0],
-        "owner_todo_add": [py, f"{R}/owner_todo.py", "add", "--project", a.get("project", ""), "--title", a.get("title", ""), "--steps", a.get("steps", ""), "--why", a.get("why", ""), "--why-you", a.get("why_you", "")],   # #3399
+        "owner_todo_add": [py, f"{R}/owner_todo.py", "add", "--project", a.get("project", ""), "--title", a.get("title", ""), "--steps", a.get("steps", ""), "--why", a.get("why", ""), "--why-you", a.get("why_you", ""), "--no-check-why", "added from the dot chat: no automatic check was given; the owner taps done"],   # #3399, #4083
     }[op]
 
 def call(op, args=None, home=None, run=None, alarm=None, rules=None, repo=None, clock=time.time):
     """-> {'ok', 'out', 'reason'}. Order: allow-list, typed args, hard-stop deny list, run, audit."""
     args = {} if args is None else args
     if run is None: run = (lambda cmd: _run(cmd, DEADLINE[op])) if isinstance(op, str) and op in DEADLINE else _run
-    alarm = alarm or (lambda m: _run(["hc", "send", "inspector", m]))
+    alarm = alarm or (lambda m: SG.send_via(_run, "inspector", "[dot>inspector] " + m))
     table = (rules or TI.rules())["dot_ops"]; 
     def done(ok, why, out="", result=None):
         _audit(op, args if isinstance(args, dict) else {}, result or ("done" if ok else "refused"), why, home, clock())
