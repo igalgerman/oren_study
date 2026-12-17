@@ -88,6 +88,13 @@ def c_report_registry():
     assert RR.check("nightly_retro", reg, now, gh, "o/r", RR.ROOT, tmp) == [], "a comment an hour ago = produced"
     gh_old = lambda p: {"items": [{"number": 900, "title": "Daily retro", "created_at": iso(now - 900 * 3600), "updated_at": iso(now - 40 * 3600), "state": "open", "body": ""}]}
     assert any("REPORT MISSING" in t for _, t in RR.check("nightly_retro", reg, now, gh_old, "o/r", RR.ROOT, tmp))
+def c_post_keeps_first_three():
+    """#3761: a synthetic report with 5 RETRO lines: only the first 3 are posted."""
+    N.GH = g = GH([], items=(STAND,))
+    txt = "".join(f"RETRO: unique idea number {w} | EVIDENCE: #{i}\n" for i, w in enumerate(["alpha", "bravo", "charlie", "delta", "echo"])) + "HANDOFF-INSPECTOR:\nx\n"
+    N.post_day_comment(txt, DATE, [].append)
+    body = g.posted()[0]
+    assert body.count("RETRO:") == 3 and "alpha" in body and "charlie" in body and "delta" not in body and "echo" not in body and "HANDOFF-INSPECTOR" in body, body
 def c_adoption_before_post():
     covered = [{"number": 20, "title": "Cap the core lane at two", "state": "OPEN"}]
     N.GH = g = GH([], items=(STAND,), others=covered)     # no report for the day yet
@@ -108,7 +115,7 @@ def c_three_day_drop():
 
 CHECKS = {"nightly.day_report": c_nightly_day_report, "nightly.cloud_retro (watchdog handoff relay)": c_nightly_cloud_retro_relay, "nightly.close_old_retros": c_nightly_close_old_retros,
           "retro_answers.py": c_retro_answers, "starts_per_pr.py": c_starts_per_pr, "ticket_groom.py exempt list": c_ticket_groom_exempt, "parked.py": c_parked_reason,
-          "backlog_upkeep.py": c_backlog_upkeep, "report_registry.py (nightly_retro)": c_report_registry, "adoption check before a post": c_adoption_before_post, "3-day drop": c_three_day_drop}
+          "backlog_upkeep.py": c_backlog_upkeep, "report_registry.py (nightly_retro)": c_report_registry, "adoption check before a post": c_adoption_before_post, "post keeps first 3 (#3761)": c_post_keeps_first_three, "3-day drop": c_three_day_drop}
 broken = []
 for name, fn in CHECKS.items():
     try: fn()
