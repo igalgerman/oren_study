@@ -431,10 +431,10 @@ function budgetFold(b, showPaid) {
   if (P) {
     const used = Math.round(P.left) <= 0, days = P.runs_out_days
     const soon = used ? '' : isN(days) ? (Math.round(days) <= 1 ? 'ייגמר בתוך יום' : Math.round(days) === 2 ? 'ייגמר בעוד כיומיים' : `ייגמר בעוד כ-${Math.round(days)} ימים`) : ''
-    summary.push({ t: used ? '· קרדיט API:' : `· קרדיט API: נשארו ${dolr(P.left)}${soon ? ',' : ''}`, tone: 'mute' })
+    summary.push({ t: used ? '· קרדיט API:' : `· קרדיט API: נשארו ${dolr(P.left)}${P.by_limit ? ' עד התקרה' : ''}${soon ? ',' : ''}`, tone: 'mute' })
     if (used) summary.push({ t: 'נוצל לפי היומן שלנו', tone: 'need' })
     else if (soon) summary.push({ t: soon, tone: 'need' })
-    lines.push({ t: used ? `קרדיט API: לפי היומן שלנו הקרדיט נוצל. ב-24 השעות האחרונות הוצאו ${cents(P.per_day)}. הקרדיט מתחדש ב-${day(P.ends)}. היתרה האמיתית בקונסולה.` : `קרדיט API: נשארו ${dolr(P.left)}. ב-24 השעות האחרונות הוצאו ${cents(P.per_day)}. הקרדיט מתחדש ב-${day(P.ends)}.`, tone: 'text' })
+    lines.push({ t: used ? `קרדיט API: לפי היומן שלנו הקרדיט נוצל. ב-24 השעות האחרונות הוצאו ${cents(P.per_day)}. הקרדיט מתחדש ב-${day(P.ends)}. היתרה האמיתית בקונסולה.` : `קרדיט API: נשארו ${dolr(P.left)}${P.by_limit ? ` עד תקרת החודש${isN(P.account) ? ` (בחשבון בערך ${dolr(P.account)})` : ''}` : ''}. ב-24 השעות האחרונות הוצאו ${cents(P.per_day)}. הקרדיט מתחדש ב-${day(P.ends)}.`, tone: 'text' })
     if (!used) lines.push({ t: isN(days) ? `כדי שהקרדיט יספיק עד החידוש אפשר להוציא עד ${cents(P.need_per_day)} ליום. בקצב של היום הוא ${soon}, לפני החידוש. זו הערכה.` : `בקצב הזה הקרדיט יספיק עד החידוש${isN(P.unused) ? `, ויישארו כ-${dolr(P.unused)}` : ''}. זו הערכה.`, tone: isN(days) ? 'need' : 'text' })
   } else if (C && isN(C.balance)) {
     summary.push({ t: `· קרדיט API: נשארו ${dolr(C.balance)}`, tone: 'mute' })

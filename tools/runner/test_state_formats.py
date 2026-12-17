@@ -287,6 +287,7 @@ STATE_FILES = {
     "sos_held.json": lambda: m("sos").held_tick(NOW, {7: "x"}, 0, 0, 0, RUNS / "sos_held.json", lambda t: 0),
     "sos_starts.json": lambda: m("sos").starts(RUNS),
     "review_log.jsonl": _review_log,
+    "hand_reviews.jsonl": lambda: m("hand_review").settle(7, [], runs=RUNS) is not None,      # #3647: starts of hand / gap cloud reviews waiting for their verdict comment
     "sos_ticks.jsonl": _sos_ticks,
     "owner_task.json": _owner_task,
     "journal_state.json": _journal_state,
