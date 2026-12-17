@@ -6,7 +6,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-dotinbox-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import slack_bridge as B, slack_io as IO, slack_e2e as E
+import slack_bridge as B, slack_io as IO, slack_fakes as E
 
 TO, FROM = "CTODOT01", "CFROMDOT1"
 now = [50_000.0]

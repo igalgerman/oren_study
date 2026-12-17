@@ -340,7 +340,6 @@ cycle_day = 1            # day of the month the credit renews
 # #2032 owner 4 Dec: no short timeouts for the dot and Slack, be error tolerant (the dot may answer only while its chat is open). Minutes. The bridge-down alarm is NOT here (it stays short).
 ack_wait_min = 15            # first wait for ROY ACK; then quiet reposts at backoff_min (at most len(backoff_min)), ONE alarm after the last wait
 backoff_min = [15, 60, 240]
-sync_stale_min = 120         # a FACTORY SYNC with no ROY ACK is stale only after this
 no_answer_min = 240          # a request with no FACTORY OK/NO / answer: one alarm after this
 alarm_gap_min = 60           # at most one dot alarm line per this (several items = one digest line)
 substantive_min = 30         # #2739 a dot request with no substantive answer (a receipt, ETA or blocked reply does not count): one alarm naming who holds it

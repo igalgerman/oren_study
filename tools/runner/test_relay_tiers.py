@@ -37,7 +37,7 @@ def mk():
     return T.Tiers(d, {"owner": OWNER, "dot": DOT}, alarm=alarms.append, clock=lambda: now[0])
 t = mk()
 assert t.request(OWNER, "status")["ok"] and t.request(DOT, "status")["ok"], "T0 automatic from verified ids"
-assert t.request(OWNER, "slack_post", {"channel": "factory-alarms", "text": "hi"})["ok"]
+assert t.request(OWNER, "slack_post", {"channel": "factory-inspector", "text": "hi"})["ok"]
 assert not t.request(OWNER, "slack_post", {"channel": "C-other", "text": "hi"})["ok"], "channel not on the list"
 assert t.request(DOT, "reminder_add", {"text": "call back", "minutes": 30})["tier"] == "T1" and t.request(DOT, "reminder_add", {"text": "call back", "minutes": 30})["ok"]
 assert not t.request(DOT, "reminder_add", {"text": "x", "minutes": "30"})["ok"], "typed args"
