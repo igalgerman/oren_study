@@ -197,7 +197,21 @@ check("rule 11: the decision line names drop, simplify or split", all(w in L.dec
 flags(groom="off")
 check("rule 11: with groom off the pick is never refused (its decide step cannot run)", not L.retry_stopped(40, fails_ev(40, 3)))
 flags(groom="shadow")
-check("rule 11: groom shadow stops the retries too", L.retry_stopped(40, fails_ev(40, 3)))
+check("rule 11: groom shadow does not refuse (the groomer applies nothing, nobody could decide)", not L.retry_stopped(40, fails_ev(40, 3)))
+flags(groom="on")
+def blk(n, why, ts): return {"issue": n, "event": "blocked", "ts": ts, "why": why}
+nonw = [blk(7, "runner error OSError", 1), blk(7, "resolve gave up", 2), blk(7, "tester (L2): x", 3)]
+check("rule 11: runner error, resolve and tester blocks do not count", L.failed_attempts(nonw, 7) == 0 and not L.retry_stopped(7, nonw + nonw))
+check("rule 31: runner errors do not move a Sonnet task to Opus", L.rung_after_failures(7, ("sonnet", "medium"), nonw + nonw) == ("sonnet", "medium"))
+wk = [blk(7, "stuck", 1), blk(7, "red after the Opus round", 2), blk(7, "worker stalled", 3)]
+check("rule 11: three worker blocks still stop the task", L.retry_stopped(7, wk))
+check("a groomer REWRITE restarts the count: a new pick is allowed", not L.retry_stopped(7, wk + [{"issue": 7, "event": "groomed", "ts": 4}]) and L.failed_attempts(wk + [{"issue": 7, "event": "groomed", "ts": 4}, blk(7, "stuck", 5)], 7) == 1)
+check("an unblock restarts the count", L.failed_attempts(wk + [{"issue": 7, "event": "unblocked", "ts": 4}], 7) == 0)
+r7 = fresh(); L.queue_stopped(r7, wk, NOW); L.mark_decided(7, r7, NOW + 5)
+check("a groomer decision clears stopped_queued, writes the reset event, and the task can be queued again", 7 not in (L._read(r7 / L.STATE, {}).get("stopped_queued") or []) and any(e.get("event") == "groomed" for e in L._jsonl(r7 / "stats.jsonl")))
+ev7 = wk + [{"issue": 7, "event": "groomed", "ts": 4}] + [blk(7, "stuck", 5), blk(7, "stuck", 6), blk(7, "stuck", 7)]
+check("after the reset, three new worker blocks queue it for the groomer again", L.queue_stopped(r7, ev7, NOW + 10) == [7])
+flags(groom="on")
 check("rule 31: keeps the higher effort", L.rung_after_failures(40, ("sonnet", "high"), fails_ev(40, 2)) == ("opus", "high"))
 import runner as _R
 _ev0 = L._events_cached; L._events_cached = lambda: fails_ev(40, 3)

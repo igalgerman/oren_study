@@ -132,6 +132,7 @@ def apply(p, ctx, run, now, runs, gh=None):
         if a in ("PRIORITY", "IMPORTANCE"): _comment(gh, n, f"{head}: {why_line}. {undo_hint}")
         HL.log_action(G.LOG_KIND[a], n, "groomer", f"{a.lower()}: {why_line}"[:300], undo={"run": run, "action": a, "group": p.get("group"), "rule": p.get("rule"), "snap": {str(k): v for k, v in snap.items()},
                       "children": children, "target": p.get("target")}, now=now, path=Path(runs) / HL.NAME, owner_task=p.get("group") == "owner", title=cur.get("title") or "")
+        if a in ("REWRITE", "REPAIR", "SPLIT"): __import__("loops").mark_decided(n, runs, now)      # rule 11/31: the failed-attempt count starts again on the new text
         return {"ok": True, "why": ""}
     except Exception as e: return {"ok": False, "why": f"apply failed: {e!r}"[:200]}
 

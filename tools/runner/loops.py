@@ -419,9 +419,30 @@ def _events_cached():
 
 def owner_rules_on(): return HF.state("owner-rules") != "off"
 
+NOT_WORKER = ("runner error", "resolve gave up", "tester")      # blocked events the worker did not cause: the runner crashed, the conflict resolver gave up, a tester level blocked
+RESETS = ("groomed", "unblocked")                                  # a groomer REWRITE / REPAIR / SPLIT of the task, or its unblock: the count starts again
+
+def worker_block(e):
+    """True for a `blocked` event the worker caused (its run ended stuck or RED after the review rounds); never a runner error, a resolve give-up or a tester block."""
+    return isinstance(e, dict) and e.get("event") == "blocked" and not str(e.get("why") or "").lower().startswith(NOT_WORKER)
+
 def failed_attempts(events, n):
-    """Worker attempts of task n that ended blocked (each `blocked` event of the factory log)."""
-    return sum(1 for e in (events if events is not None else _events_cached()) if isinstance(e, dict) and e.get("issue") == n and e.get("event") == "blocked")
+    """Worker attempts of task n that ended blocked by the worker, counted after the last groomer decision (`groomed`) or unblock of that task."""
+    cnt = 0
+    for e in sorted((e for e in (events if events is not None else _events_cached()) if isinstance(e, dict) and e.get("issue") == n), key=lambda e: e.get("ts") or 0):
+        if e.get("event") in RESETS: cnt = 0
+        elif worker_block(e): cnt += 1
+    return cnt
+
+def mark_decided(n, runs=None, now=None, event="groomed"):
+    """A groomer decision on task n (REWRITE, REPAIR, SPLIT) or an unblock: the failed-attempt count of rules 11/31 starts again, and the task may be queued for a decision again."""
+    try:
+        runs = _runs(runs); now = time.time() if now is None else now
+        _append(runs / "stats.jsonl", {"ts": int(now), "issue": n, "lane": "groom", "event": event})
+        st = _read(runs / STATE, {}); q = st.get("stopped_queued") or []
+        if n in q: st["stopped_queued"] = [x for x in q if x != n]; _write(runs / STATE, st)
+        _EV["sig"] = None
+    except Exception: pass
 
 def rung_after_failures(n, rung, events=None):
     """Rule 31: Opus does the work only if the owner named it or the risk needs it; after 2 Sonnet failures the task moves up to Opus. -> (model, effort). Never lowers."""
@@ -432,7 +453,7 @@ def rung_after_failures(n, rung, events=None):
     return rung
 
 def _groom_on():
-    try: return HF.state("groom") != "off"
+    try: return HF.state("groom") == "on"      # shadow applies nothing (its proposals only go to the would-log), so a refusal then could never be decided
     except Exception: return False
 
 def retry_stopped(n, events=None):
@@ -448,9 +469,8 @@ def queue_stopped(runs=None, events=None, now=None):
     try:
         if not owner_rules_on(): return []
         runs = _runs(runs); now = time.time() if now is None else now
-        ev = events if events is not None else _events_cached(); counts = {}
-        for e in ev:
-            if isinstance(e, dict) and e.get("event") == "blocked" and e.get("issue") is not None: counts[e["issue"]] = counts.get(e["issue"], 0) + 1
+        ev = events if events is not None else _events_cached()
+        counts = {n: failed_attempts(ev, n) for n in {e["issue"] for e in ev if isinstance(e, dict) and worker_block(e) and e.get("issue") is not None}}
         st = _read(runs / STATE, {}); done = set(st.get("stopped_queued") or []); new = sorted(n for n, c in counts.items() if c >= 3 and n not in done)
         if not new: return []
         import groom as G

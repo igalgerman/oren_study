@@ -5038,6 +5038,7 @@ def resume_remote(n, answer):
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
     answer_file(n).write_text(json.dumps({"answer": answer}, ensure_ascii=False), encoding="utf-8")
     wait_done(n, {"type": "owner_answer"}, rebuild=rebuild_wait)      # #2471
+    stat(n, "-", "unblocked")      # rules 11/31: the failed-attempt count starts again
     set_labels(n, remove=["blocked", "ready-for-human"])
     gh("issue", "comment", str(n), "--body", redact("Runner: the owner answered; the cloud session gets the answer and the issue resumes."))
     tell_orchestrator(f"#{n} unparked: the owner answered ({answer[:200]}); the runner resumes its cloud session.")
