@@ -860,14 +860,16 @@ def _batch_of(op):
                 if int(m) != i.get("number"): out[int(m)] = i["number"]
     return out
 
-def _work(gh, working, ready, held, proj=None, cards=None):
+def _work(gh, working, ready, held, proj=None, cards=None, running=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
     issue, named in words), parked (put aside on purpose: later, manual, part of a batch, held; plus the rest that is not ready). Each part: n, its top reasons with counts, and the first items.
     #3727: an issue is in "waits for you" only when it has an open card (a question or a merge card: `cards` = the issue numbers the console lists, None = unknown: the old rule stands);
     without one it shows the real reason and its number goes to `no_card`.
     None when the open list is not complete (unknown, never a partial sum). -> (breakdown, part_of): part_of maps EVERY open issue to its part, built before the
-    ITEMS_MAX cut (the fix-issue state must not be unknown because its part has more than ITEMS_MAX items)."""
+    ITEMS_MAX cut (the fix-issue state must not be unknown because its part has more than ITEMS_MAX items).
+    #3885: a running issue that is not in the cached open list (the cache is older than the lane line) is still working: `running` (the board's running rows) gives it a working item
+    under the project its row says, so "all" equals the sum of the projects; it is not in part_of (it is not an open issue of the cache)."""
     if not gh or not isinstance(gh.get("open"), list) or not gh.get("open_complete"): return None, {}
     op = [i for i in gh["open"] if isinstance(i, dict) and isinstance(i.get("number"), int)]
     by = {i["number"]: i for i in op}; batch = _batch_of(op); held = held or {}
@@ -897,12 +899,14 @@ def _work(gh, working, ready, held, proj=None, cards=None):
         parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i), "project": _side(proj, L)})   # #3734 the project of the task (the same rule as the running rows)
     names = _project_names(proj)
     out, part_of = {}, {x["n"]: k for k, items in parts.items() for x in items}
+    extra = [r for r in running or [] if isinstance(r, dict) and isinstance(r.get("n"), int) and r["n"] in working and r["n"] not in by]
+    parts["working"] += [{"n": r["n"], "title": str(r.get("title") or "")[:70], "why": "סוכן עובד עליה", "p": None, "project": r.get("project")} for r in sorted(extra, key=lambda r: r["n"])]
     for k, items in parts.items():
         cnt = {}
         for x in items: cnt[x["why"]] = cnt.get(x["why"], 0) + 1
         out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX],
                   "by_project": {nm: sum(1 for x in items if x["project"] == nm) for nm in names}}   # #3734 counted before the cut: the projects add up to `n`
-    return {"total": len(op), "parts": out, "no_card": no_card}, part_of
+    return {"total": len(op) + len(extra), "parts": out, "no_card": no_card}, part_of
 
 IDLE_HE = (("core limit", "מגבלת משימות הליבה הושגה"), ("start failed", "ההתחלה נכשלה"), ("no ready", "אין משימה מוכנה"), ("budget", "תקציב השבוע לא מספיק"), ("stop", "המווסת עצר עבודה חדשה"), ("paused", "ההפעלה מושהית"))
 
@@ -1242,7 +1246,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
     cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny if i["kind"] != "todo"} | {i["issue"] for i in ny if i["kind"] == "todo" and isinstance(i.get("issue"), int)}    # #3727: the issues that have an open question or merge card (the console's list); #4408: an open to-do step of the issue is its card too
-    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards)
+    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running)
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     areas, area_done = _areas(runs, gh, part_of, now, prev_done)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))

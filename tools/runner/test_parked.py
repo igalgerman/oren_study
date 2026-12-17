@@ -367,3 +367,16 @@ assert "effort:medium" in ad and not any(x.startswith("model:") for x in ad), ad
 w = world([due(333, "pack", ["later"], c=2)], {}); run_tick(w)
 assert not writes(w, ("issue", "edit")) and not writes(w, ("issue", "create")), w["calls"]   # still collecting: no labels
 print("ok #3525 labels")
+
+# --- #3649: a released list that waits for an open issue holds no slot; an unblocked or running one still does ---
+_blk = I(9, ["pack"], title="blocker", body="x")
+_hold = {**due(340, "pack", ["ready-for-agent", "P3"]), "body": "Rolling list...\n\nBlocked by: #9"}
+w = world([_blk, _hold, due(341, "pack", ["later"], c=40)], {341: []}); run_tick(w)
+assert [a[2] for a in writes(w, ("issue", "edit")) if "ready-for-agent" in a] == ["341"], w["calls"]
+_free = {**_hold, "body": "Rolling list...\n\nBlocked by: #8"}         # blocker #8 is not open: not blocked
+w = world([_blk, _free, due(341, "pack", ["later"], c=40)], {341: []}); run_tick(w)
+assert not [a for a in writes(w, ("issue", "edit")) if a[2] == "341"], w["calls"]
+_run = {**_hold, "labels": ["pack", "in-progress"]}
+w = world([_blk, _run, due(341, "pack", ["later"], c=40)], {341: []}); run_tick(w)
+assert not [a for a in writes(w, ("issue", "edit")) if a[2] == "341"], w["calls"]
+print("ok #3649 blocked list frees slot")
