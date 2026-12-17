@@ -469,12 +469,12 @@
   {
    "id": "3321",
    "file": "3321_dot_powers.py",
-   "status": "done",
-   "done_check": "dot-do-on",
+   "status": "pending",
+   "done_check": "dot-powers-on",
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-13T19:00:00Z",
-   "note": "done: found finished by the executor check of 14 Dec (#4108); its own check re-runs on the owner's PC (--ready marks it done there)"
+   "note": "#3354: now also installs the Dot answerer (one read-only Sonnet run with its own tool profile); pending again until the owner runs it once more (done = DO switch on and answerer on)"
   },
   {
    "id": "3503",

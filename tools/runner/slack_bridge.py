@@ -283,6 +283,7 @@ class Bridge:
         self._pub_alarmed = set()
         self.owner_channel = ""      # #2084 id of the private factory-owner channel (owner-ask and news go there; set by the glue from the private folder)
         self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
+        self.answerer = None         # #3354 dot_answerer.start (set by the glue): a free-text ASK / non-verb request is answered by ONE read-only run; None = the inspector as before
         self.intake_home = None      # #2354 the private folder intake_trace.json lives in (None = OREN_HOME, the same one dot_exec writes)
         self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
         self.inbox = None            # #2588 dot_inbox.DotInbox (set by the glue): the dot's plain messages reach the inspector, no reply in 10 min = one alarm
@@ -515,7 +516,31 @@ class Bridge:
             if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else "", by="script"); return True
             self._intake_receipt(rid, ch, ts)                                   # #2354 an owner-word ADD TASK is filed and goes on to the inspector: the sender still gets its receipt
         if not why and self.proto is not None and self.proto.auto_status(rid): rec["sent"] = True; return True      # #2076 a status-type request: answered by code from the live state
+        if not why and self._try_answerer(rid, body): return True      # #3354 only a request the code did not answer
         self._send_roy(rid); return True
+
+    def _note_roy(self, rid, body, text):
+        """#3354 one visible line in the request text the inspector gets (before the quoted request)."""
+        r = self.roy[rid]; q = quote(body); i = r["msg"].rfind(q)
+        r["msg"] = r["msg"][:i] + f"> ({text})\n" + r["msg"][i:] if i >= 0 else r["msg"] + f"\n> ({text})"
+
+    def _try_answerer(self, rid, body):
+        """#3354 start the read-only answerer run for a free-text request. True = it runs (the inspector is NOT asked now). False = the inspector gets the request as today, with the reason in its text."""
+        if self.answerer is None: return False
+        try:
+            import dot_exec as X
+            if not X.wants_answerer(body): return False
+            rec = self.roy[rid]; rec["answerer"] = True      # before the run starts: its answer must already count as the answerer's
+            ok, why = self.answerer(rid, body, answered=lambda: bool(rec.get("answer")), fallback=lambda w: self._answerer_failed(rid, body, w))
+        except Exception as e: ok, why = False, f"the answerer failed to start ({type(e).__name__})"
+        if ok: self.roy[rid]["sent"] = True; return True
+        self.roy[rid].pop("answerer", None); self._note_roy(rid, body, "dot answerer not used: " + str(why)[:160]); return False
+
+    def _answerer_failed(self, rid, body, why):
+        """#3354 the run failed, timed out or ended with no answer: the inspector gets the request now, with the reason. Once."""
+        r = self.roy.get(rid)
+        if not r or r.get("answer") or r.get("sent_to_inspector"): return
+        r["sent_to_inspector"] = True; self._note_roy(rid, body, "dot answerer failed: " + " ".join(str(why).split())[:160]); self._send_roy(rid); self.save()
 
     def _intake_receipt(self, rid, ch, ts):
         """#2354 dot_run returned None but filed an issue (the OWNER_WORDS path): post the receipt line in the request's thread, once. Ids only."""
@@ -666,7 +691,7 @@ class Bridge:
         if not isinstance(item, dict) or item.get("by") != "inspector": return "refused"
         op, topic = item.get("op"), item.get("topic")
         if op == "answer":      # #1867; #2076 an ok carries its answer text in `detail` (slack_io answer --text), a receipt alone never closes
-            r = self.answer(str(item.get("id") or ""), item.get("verdict"), str(item.get("reason") or ""), detail=str(item.get("detail") or ""), by=item.get("role")); self.save(); return r
+            r = self.answer(str(item.get("id") or ""), item.get("verdict"), str(item.get("reason") or ""), detail=str(item.get("detail") or ""), by="answerer" if (self.roy.get(str(item.get("id") or "")) or {}).get("answerer") else item.get("role")); self.save(); return r
         if op == "correct":      # #2775
             r = self.correct(str(item.get("id") or ""), str(item.get("text") or "")); self.save(); return r
         if self.api_topics is None: return "refused"

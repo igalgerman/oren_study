@@ -286,7 +286,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     alarm = lambda m: br.send("inspector", m)
     br.dot_channel = conf.dot_channel or ""; br.dot_from_channel = conf.dot_from_channel or ""; br.owner_channel = getattr(conf, "owner_channel", "") or ""; br.cutover_channel = lambda t: CUT.post_channel(CUT.load(), t); br.cutover_reads = lambda: CUT.all_read_channels(CUT.load(), clock(), CUT.DOT_TOPICS); br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.home = home; br.bot_id = conf.bot_id
     if names: br.approvals = DA.Approvals(st.setdefault("approvals", {}), br, card_channel=(lambda: topics.ensure("inspector")), clock=clock, names=names)      # #1887
-    if names: import dot_exec; br.dot_run = dot_exec.execute      # #2034
+    if names: import dot_exec, dot_answerer; br.dot_run = dot_exec.execute; br.answerer = dot_answerer.start      # #2034; #3354
     if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names, sync=True)      # #1887
     def task_post(ch, text):      # #2010 a for-dot task is a thread in factory-to-dot (its id from the private folder); nothing else is a dot task channel
         if ch != T.dot_channels()[0] or not conf.dot_channel: raise RuntimeError("dot task channel unknown")

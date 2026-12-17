@@ -4,7 +4,7 @@ runner's own reader (dot_do.switch), not by the script. Run: python3 tools/test_
 import importlib.util, json, subprocess, sys, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / "runner")); import dot_do
+sys.path.insert(0, str(HERE / "runner")); import dot_do, dot_answerer
 SCRIPT = HERE / "owner_scripts" / "3321_dot_powers.py"
 spec = importlib.util.spec_from_file_location("owner3321", SCRIPT)
 S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
@@ -60,10 +60,50 @@ assert r("--bogus").returncode == 2 and r("--check", "--bogus").returncode == 2 
 x = r("--check"); assert x.returncode == 0 and "Nothing changed" in x.stdout and not (h5 / "dot").exists(), x.stdout + x.stderr
 x = r(); assert x.returncode == 0 and dot_do.switch(h5) == (True, 3), x.stdout + x.stderr   # real run through the program, OREN_HOME as the private folder
 x = r("--undo"); assert x.returncode == 0 and dot_do.switch(h5) == (False, 0)
+# ---- #3354 the same script installs / removes the Dot answerer (switch + read-only profile) ----
+def ans(h): return h / "dot" / "answerer"
+def prof(h): return h / "dot" / "answerer_profile.json"
+check_only = lambda h, **k: run(h, check=True, **k)
+assert S.PROFILE == {"tools": dot_answerer.TOOLS, "model": dot_answerer.MODEL, "timeout_s": dot_answerer.TIMEOUT_S} and dot_answerer.profile_problems(S.PROFILE) == [], "the script writes exactly the profile the runner accepts"
+ha = home(); rc, o = check_only(ha, backup_dir=tmp / "a1")
+assert rc == 0 and "answerer switch: OFF" in o and "DO switch: OFF" in o and "Nothing changed" in o and not (ha / "dot").exists() and not (tmp / "a1").exists(), o
+rc, o = run(ha, backup_dir=tmp / "a2"); assert rc == 0 and dot_answerer.enabled(ha)[0] == S.PROFILE and dot_do.switch(ha) == (True, 3), o
+rc, o = check_only(ha, backup_dir=tmp / "a3"); assert rc == 0 and "answerer switch: ON, profile installed" in o and "DO switch: ON" in o and "Already" in o, o
+rc, o = run(ha, undo=True, backup_dir=tmp / "a4")
+assert rc == 0 and dot_answerer.enabled(ha)[0] is None and not prof(ha).exists() and dot_do.switch(ha) == (False, 0) and json.loads(ans(ha).read_text(encoding="utf-8")) == {"on": False}, o
+assert json.loads((tmp / "a4" / "answerer_profile.json").read_text(encoding="utf-8")) == S.PROFILE and (tmp / "a4" / "answerer").is_file(), "the profile and the switch are backed up first"
+rc, o = run(ha, undo=True, backup_dir=tmp / "a5"); assert rc == 0 and "Already" in o and not (tmp / "a5").exists()
+# the owner already ran the old script (DO on, no answerer): the new run adds only the answerer and keeps the DO cap
+hb = home('{"on": true, "daily_cap": 7}'); rc, o = run(hb, backup_dir=tmp / "b1"); assert rc == 0 and dot_do.switch(hb) == (True, 7) and dot_answerer.enabled(hb)[0] == S.PROFILE, o
+# a widened profile is replaced by the canonical one on ON, and removed on undo; the runner would have refused the widened one
+hw = home(); (hw / "dot").mkdir(exist_ok=True); w = dict(S.PROFILE, tools=S.PROFILE["tools"] + ["Write"]); prof(hw).write_text(json.dumps(w)); ans(hw).write_text('{"on": true}')
+assert dot_answerer.enabled(hw)[0] is None; rc, o = run(hw, backup_dir=tmp / "w1"); assert rc == 0 and dot_answerer.enabled(hw)[0] == S.PROFILE, o
+# an unexpected answerer file: nothing changes, nothing is backed up, both directions, and the content is not printed
+for n, (f, bad) in enumerate(((ans, "[["), (ans, '{"on": true, "x": "SECRET-ANS-1"}'), (ans, '{"on": "yes"}'), (prof, "junk"), (prof, '{"tools": []}'), (prof, '{"tools": [], "model": "x", "timeout_s": 1, "env": "SECRET-ANS-2"}'))):
+    for undo in (False, True):
+        hx = home('{"on": false, "daily_cap": 3}'); f(hx).write_text(bad, encoding="utf-8"); rc, o = run(hx, undo=undo, backup_dir=tmp / f"x{n}{undo}")
+        assert rc == 1 and f(hx).read_text(encoding="utf-8") == bad and not (tmp / f"x{n}{undo}").exists() and "SECRET" not in o and "Nothing changed" in o, (bad, rc, o)
+# a write of the answerer files that fails is rolled back to the old state (DO switch too)
+h6 = home('{"on": false, "daily_cap": 2}'); real = S.write; calls = []
+def flaky(p, d):
+    calls.append(p.name)
+    if p.name == "answerer_profile.json": raise OSError("disk full")
+    real(p, d)
+S.write = flaky
+try: rc, o = run(h6, backup_dir=tmp / "f1")
+finally: S.write = real
+assert rc == 1 and "restored" in o and json.loads(sw(h6).read_text(encoding="utf-8")) == {"on": False, "daily_cap": 2} and not ans(h6).exists() and not prof(h6).exists(), o
+# as a program: --check shows both switches and changes nothing; the real run and --undo go through OREN_HOME
+h7 = home(); r7 = lambda *f: subprocess.run([sys.executable, str(SCRIPT), *f], capture_output=True, text=True, env={"OREN_HOME": str(h7), "PATH": ""})
+x = r7("--check"); assert x.returncode == 0 and "DO switch" in x.stdout and "answerer switch" in x.stdout and not (h7 / "dot").exists(), x.stdout + x.stderr
+x = r7(); assert x.returncode == 0 and dot_answerer.enabled(h7)[0] is not None and dot_do.switch(h7)[0], x.stdout + x.stderr
+x = r7("--undo"); assert x.returncode == 0 and dot_answerer.enabled(h7)[0] is None and not dot_do.switch(h7)[0] and not prof(h7).exists()
+assert r7("--bogus").returncode == 2
+
 # registered as owner-only with a KEEP reason
 reg = {e["id"]: e for e in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]}
 e = reg["3321"]; assert e["file"] == "3321_dot_powers.py" and e["kind"] == "owner-only" and e["status"] in ("pending", "done", "blocked", "retired") and e["reason"] in ("settings", "privacy"), e
 # the to-do item and its done check read the same switch
 todo = {i["slug"]: i for i in json.loads((HERE / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8"))}
 t = todo["dot-do-on"]; assert t["check"] == "dot-do-on" and t["issue"] == 3321 and 1 <= len(t["steps_he"]) <= 3 and "owner_run.py --only 3321" in " ".join(t["steps_he"]), t
-print("ok #3321 dot powers owner script")
+print("ok #3321 / #3354 dot powers owner script")

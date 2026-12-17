@@ -72,10 +72,10 @@ assert opens()[0]["check"] == T.OLD_NO_CHECK and T.audit(opens()) == [], opens()
 # ---------------- 2. the same step asked twice is ONE item ----------------
 fk.rows.clear(); T._save({})
 reg = json.loads((HERE.parent / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]
-assert next(e for e in reg if e["file"] == "3321_dot_powers.py")["done_check"] == "dot-do-on", "the Dot switch script closes by its own state check"
+assert next(e for e in reg if e["file"] == "3321_dot_powers.py")["done_check"] == "dot-powers-on", "the Dot switch script closes by its own state check"
 a = OA.card("infra", "o/i", 3945, "להפעיל את מתג הדוט", "tools/owner_scripts/3321_dot_powers.py")
 b = OA.card("infra", "o/i", 3716, "מתג הפקודות של הדוט", "3321_dot_powers.py")        # another issue, another words, the same owner script
-assert a["check"] == b["check"] == "dot-do-on" and a["key"] == b["key"], (a, b)
+assert a["check"] == b["check"] == "dot-powers-on" and a["key"] == b["key"], (a, b)
 assert T.add(C, a, ctx()) == "added" and T.add(C, b, ctx()) == "exists" and len(opens()) == 1, "two adds for one script = one item"
 assert opens()[0]["title_he"] == "מתג הפקודות של הדוט", "the second add updated the open item"
 # a script with no state check of its own: its done record is the check, and the key is the script's too

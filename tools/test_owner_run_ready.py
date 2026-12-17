@@ -151,7 +151,7 @@ assert by["2785"]["status"] == "retired" and "3540" in by["2785"]["note"]       
 for i in ("2425", "3596", "talk_rule"): assert by[i]["status"] == "blocked" and "size cap" in by[i]["note"], i   # each would push a rules file over its cap
 assert by["2885"]["status"] == "blocked" and "size cap" in by["2885"]["note"]
 for i in ("2240", "2091"): assert by[i]["status"] == "done", "the dry runs of these two exit 1 here, so they must not be pending (the run-all would skip them anyway)"
-DONE = "2422 1732 1837 2055 2067 1858 2240 2415 2091 2635 2634 2807 3503 3445 3730 3732 3321 3972 4112".split()      # the list of #4108
+DONE = "2422 1732 1837 2055 2067 1858 2240 2415 2091 2635 2634 2807 3503 3445 3730 3732 3972 4112".split()      # the list of #4108
 assert not [i for i in DONE if by[i]["status"] != "done"], [i for i in DONE if by[i]["status"] != "done"]
 assert all(by[i].get("note") for i in by if by[i]["status"] == "blocked"), "a held script names what holds it"
 # no pending script whose own check says it is already done: it must be marked done (fails with the list); and every script works from another folder (#4100)
