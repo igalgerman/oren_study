@@ -314,17 +314,30 @@ def mark_of(text):
 
 URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 
+_PASS = threading.local()   # #4587: .on = the dict of the retire pass running in THIS thread (pass_reads()); unset/None = every read is live, as before
+
+@contextlib.contextmanager
+def pass_reads():
+    """#4587: inside this block pr_live reads each PR ONCE and keeps its body and labels, so approver_working of the same card needs no second `gh pr view`
+    (the watchdog's retire pass asked 2 reads per open card per loop). Never used by the merge path or a chat answer: they call pr_live outside it."""
+    prev = getattr(_PASS, "on", None); _PASS.on = {}
+    try: yield
+    finally: _PASS.on = prev
+
 def pr_live(pr, repo=None):
     """(state, head) of PR `pr` read from GitHub now: ('OPEN'|'MERGED'|'CLOSED', head sha), or None when it cannot be read (never a guess).
     `repo` names the PR's repo; None = the runner's current PR repo (`gh pr view`)."""
     import json, runner as R
+    seen = getattr(_PASS, "on", None)
     try:
-        rc, out = (R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"]) if repo else R.gh("pr", "view", str(pr), "--json", "state,headRefOid"))
+        if repo: rc, out = R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"])
+        else: rc, out = R.gh("pr", "view", str(pr), "--json", "state,headRefOid" + (",body,labels" if seen is not None else ""))
         d = json.loads(out) if rc == 0 and (out or "").strip() else None
     except (ValueError, OSError): return None
     if not isinstance(d, dict): return None
     if repo: state = "MERGED" if d.get("merged") else (d.get("state") or "").upper(); head = (d.get("head") or {}).get("sha") or ""
     else: state, head = (d.get("state") or "").upper(), d.get("headRefOid") or ""
+    if seen is not None and state and head: seen[(repo or "", pr)] = {"body": d.get("body") or "", "labels": d.get("labels") or []}
     return (state, head) if state and head else None
 
 def stale_reason(live, head):
@@ -456,12 +469,16 @@ def approver_rejected(pr, head, issues=None):
 
 def approver_working(pr, head, issues=None):
     """(#3295) True when this open card's PR is now an approver-first kind (the owner's card for it was removed) and the Opus approver works on exactly this head
-    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays)."""
+    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays).
+    #4587: inside pass_reads() the body and labels pr_live just read for this PR are used (no second `gh pr view`)."""
     try:
         import json, runner as R
-        rc, out = R.gh("pr", "view", str(pr), "--json", "body,labels")
-        if rc != 0: return False
-        d = json.loads(out or "{}")
+        hit = next((v for (rp, n), v in (getattr(_PASS, "on", None) or {}).items() if n == pr), None)
+        if hit is not None: d = dict(hit)
+        else:
+            rc, out = R.gh("pr", "view", str(pr), "--json", "body,labels")
+            if rc != 0: return False
+            d = json.loads(out or "{}")
         if not issues: issues = R.pr_issues(d.get("body") or "")
         if not R.APPROVER_FIRST(pr, d.get("labels") or []): return False
         return R.approver_first_stuck(pr, head, [int(n) for n in issues]) in ("", "not started")   # #3615: no approver PASS on this head and not rejected / silent: the card is moot (the sweep starts the approver)

@@ -1662,7 +1662,7 @@ def conflicts_tick(ts):
         rc, out = _pl_read(conflicts.FIELDS + ",files")      # #3632: the loop's one PR snapshot, not an own list + one view per PR
         return json.loads(out) if rc == 0 else None
     import remote
-    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, in_repo=R.in_repo, read_prs=snap, note=log, find=lambda n: remote.pr_where(n, run=R.run))   # #1376; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
+    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, in_repo=R.in_repo, read_prs=snap, note=log, find=lambda n: remote.pr_where(n, run=R.run), read_game=lambda: _snap_repo(R.repos.GAME))   # #1376; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
 
 def name_redo_tick():
     """#2660: a PR with a red name-check gets a comment and a cloud redo on a fresh branch (name_redo.py); one pass per tick, within the hour."""
@@ -2719,16 +2719,20 @@ def main_idle_tick():
 
 _sos = {"last": 0}
 _sos_dates = {}; _sos_git = {"at": 0.0, "heads": None}; _SOS_GIT_TTL = 300   # #3632: the branch heads of the stall alarm, refreshed every 5 min
+def _snap_repo(rp):
+    """#3153, #4587: the loop's ONE open-PR snapshot of repo rp (one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), then one plain gh call).
+    The stall alarm (sos_tick) and the conflict check (conflicts_tick, GAME PRs) both ask for it: the second asker gets the first one's answer."""
+    def one(*a):                                  # exactly one --repo (pr_list adds it); REST first, then one plain gh call
+        rc, out = R.remote.rest1(R.run, *a)
+        return (rc, out) if rc == 0 else R.run(["gh", *a])
+    return _pr_snap("" if rp == R.remote.REPO else rp, one, repo=rp)      # #3274: a refused (too large) read retries on the small form; None = unreadable; #3153: one read per repo per loop, shared with the other PR steps
+
 def _bulk_refuse(issues):
     """#3153: stall_refuse from bulk reads (open PRs of each repo, one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), one ls-remote, one fetch when a head is unknown locally): the calls do not grow with the ready count."""
     import repos
     prs = {}
     for rp in repos.both(R.remote.REPO):
-        def one(*a):                                  # exactly one --repo (pr_list adds it); REST first, then one plain gh call
-            rc, out = R.remote.rest1(R.run, *a)
-            return (rc, out) if rc == 0 else R.run(["gh", *a])
-        import pr_list
-        prs[rp] = _pr_snap("" if rp == R.remote.REPO else rp, one, repo=rp)      # #3274: a refused (too large) read retries on the small form; None = unreadable; #3153: one read per repo per loop, shared with the other PR steps
+        prs[rp] = _snap_repo(rp)
         out = ""
         if prs[rp] is None:                           # a failed read is no 'no PRs': every issue stays out of this tick (refuse_unreadable), like the per-issue ReadRefused
             err = R.remote.ReadRefused(f"GitHub read refused: pr list {rp}: {(out or 'no answer').strip()[:100]}")

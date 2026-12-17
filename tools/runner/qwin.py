@@ -395,11 +395,26 @@ def _issues_of(e): return [n for n in dict.fromkeys([e.get("issue", 0), *e.get("
 def _post_all(e, text):
     for n in _issues_of(e): _app_post(n, text)
 
-def _find_chat(e):
+CHAT_READ_TTL_S = 300   # #4587: an open question's issues are read for a chat answer record at most this often (the watchdog loop is 2+ min: it read every issue every loop)
+_chat_read = {}         # (repo, issue) -> (read at, {key: state}); #4587: kept across loops; a write of ours to the issue (touch) drops it
+
+def _chat_states(n, now, reads=None):
+    """#4587: the chat-answer records on issue n, read ONCE per CHAT_READ_TTL_S however many open questions name n (gates) and however many loops pass.
+    A failed read is not kept. `reads` (tests) counts the real reads."""
+    k = (OQ.repo_now(), n); hit = _chat_read.get(k)
+    if hit and 0 <= now - hit[0] < CHAT_READ_TTL_S and not {OQ._ck(n), "*"} & R.ghcache._dirty_since(hit[0]): return hit[1]
+    cs = OQ.comments(n)
+    if reads is not None: reads.append(n)
+    if cs is None: _chat_read.pop(k, None); return {}
+    st = OQ.chat_states(cs); _chat_read[k] = (now, st)
+    return st
+
+def _find_chat(e, now=None, reads=None):
     """The chat answer on the question's issues (bot-written, #800) -> {key: {'answer','quote','final','undo'}}."""
     out = {}
+    now = time.time() if now is None else now
     for n in _issues_of(e):
-        for k, v in OQ.chat_states(OQ.comments(n) or []).items():
+        for k, v in _chat_states(n, now, reads).items():
             o = out.setdefault(k, {"answer": v["answer"], "quote": v.get("quote", ""), "final": False, "undo": False})
             o["final"] |= v["final"]; o["undo"] |= v["undo"]
     return out
@@ -421,12 +436,13 @@ def chat_tick(st, qs, now):
             st[q["key"]] = {"name": win_name(q), "issue": issue_no(q), "source": q.get("source", ""), "gates": q.get("gates", []), "text": q.get("text", "")}
     for key, e in st.items():
         if e.get("answered") or key not in open_keys or is_note(e): continue
-        found = _find_chat(e).get(key)
+        found = _find_chat(e, now).get(key)
         if not found or found["undo"] or (cs.get(key) or {}).get("undo"): continue   # #1360: an answer the owner undid (before #1360) stays undone
         c = cs.setdefault(key, {"answer": found["answer"], "quote": found.get("quote", ""), "seen": now, "name": e.get("name", key),
                                 "issue": e.get("issue", 0), "gates": e.get("gates", []), "merge_ok": is_merge_ok(e)})
         if c.get("final"): continue
         finalize(key, e, c, now)
+        for n in _issues_of(e): _chat_read.pop((OQ.repo_now(), n), None)       # #4587: finalize wrote to these issues: read them again next time
     save_chat(cs)
 
 def main(argv):
