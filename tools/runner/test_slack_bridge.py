@@ -556,6 +556,39 @@ with tempfile.TemporaryDirectory() as d:
     assert code_ts(d) >= t1 and "tools/runner/helper.py" in B.bridge_files(d) and "tools/runner/other.py" not in B.bridge_files(d), "files = bridge modules + what they import"
 assert code_ts("/nonexistent-dir") is None
 
+# ---------- #3369: restart only for its own files, small safe state, single instance ----------
+with tempfile.TemporaryDirectory() as d:
+    r = Path(d) / "tools" / "runner"; r.mkdir(parents=True)
+    for n in ("slack_bridge.py", "slack_x.py", "dot_a.py", "tiers.py", "relay.py", "roy_push.py", "tiers.json", "slack_allow.json", "scrub.py", "runner.py", "test_slack_x.py"): (r / n).write_text("")
+    (r / "slack_bridge.py").write_text("import scrub, runner\n")
+    own = B.own_files(d)
+    assert all(f"tools/runner/{n}" in own for n in ("slack_bridge.py", "slack_x.py", "dot_a.py", "tiers.py", "relay.py", "roy_push.py", "tiers.json", "slack_allow.json")), own
+    assert "tools/runner/runner.py" not in own and "tools/runner/scrub.py" not in own and "tools/runner/test_slack_x.py" not in own
+    assert B.other_files(d) == ["tools/runner/runner.py", "tools/runner/scrub.py"], B.other_files(d)
+w, st = W(), {}
+OT = NOW - 50; started = {**fresh, "started": NOW - 100}
+B.watch(NOW, started, st, alarm=w.alarm, restart=w.restart, other_ts=OT, hour=14); assert w.restarts == 0, "other runner change in the day: no restart"
+B.watch(NOW, started, st, alarm=w.alarm, restart=w.restart, other_ts=OT, hour=4); assert w.restarts == 1, "quiet window: one restart"
+B.watch(NOW + 60, started, st, alarm=w.alarm, restart=w.restart, other_ts=OT, hour=4); assert w.restarts == 1, "not twice in a day"
+B.watch(NOW + 90000, started, st, alarm=w.alarm, restart=w.restart, other_ts=OT + 100000, hour=4); assert w.restarts == 2, "next day: again"
+# state: pruned, written only when changed, atomic
+import slack_io as _SIO
+D7 = 7 * 86400; T0 = 10 * D7
+stt = {"roy_req": {"a": {"answered": True, "at": T0 - D7 - 5}, "b": {"answered": True, "at": T0 - 10}, "c": {"answered": False, "at": T0 - 9 * D7}},
+       "factory_acks": {"a": {"state": "acked", "at": T0 - D7 - 5}, "b": {"state": "sent", "at": T0 - 9 * D7}},
+       "approvals": {"a": {"state": "expired", "at": T0 - D7 - 5}, "b": {"state": "waiting", "at": T0 - 9 * D7}},
+       "dot_inbox": {"a": {"closed": True, "at": T0 - D7 - 5}, "b": {"closed": False, "at": T0 - 9 * D7}}}
+B.prune_state(stt, T0)
+assert set(stt["roy_req"]) == {"b", "c"} and set(stt["factory_acks"]) == {"b"} and set(stt["approvals"]) == {"b"} and set(stt["dot_inbox"]) == {"b"}, "closed old gone, open and recent kept"
+sf = Path(tempfile.mkdtemp()) / "st.json"; save = _SIO._saver(stt, sf, clock=lambda: T0)
+save(); m1 = sf.stat().st_mtime_ns; assert not list(sf.parent.glob("*.tmp")) and json.loads(sf.read_text()) == stt
+sf.write_text("MARK"); save(); assert sf.read_text() == "MARK", "unchanged state: no write"
+stt["roy_req"]["z"] = {"answered": False, "at": T0}; save(); assert "z" in json.loads(sf.read_text())["roy_req"]
+assert len(json.dumps({"roy_req": {}})) < 200_000
+lk = Path(tempfile.mkdtemp()) / "l.lock"
+assert _SIO.take_lock(lk, pid=111, alive=lambda p: True) and not _SIO.take_lock(lk, pid=222, alive=lambda p: True), "a second live copy is refused"
+assert _SIO.take_lock(lk, pid=222, alive=lambda p: False) and _SIO.lock_pid(lk) == 222, "a dead holder is replaced"
+
 # ---------- tokens: loaded from the private folder only, never printed ----------
 home = Path(tempfile.mkdtemp()); (home / "slack").mkdir()
 assert B.load_conf(home) is None, "no tokens -> not configured"
