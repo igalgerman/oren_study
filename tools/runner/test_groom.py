@@ -333,5 +333,28 @@ st = G._read(Path(runss) / G.STATE, {}); dday = G.day(NOW)
 check("state: the TELL cap (5 a day) holds across 7 runs", len(K.TOLD) == 5 and (st.get("told") or {}).get(dday) == 5, (len(K.TOLD), st.get("told")))
 check("state: the ROOTCAUSE cap (2 a day) holds across 7 runs", len(K.FILED) == 2 and (st.get("rootcause") or {}).get(dday) == 2, (len(K.FILED), st.get("rootcause")))
 
+# ---- #4589: one owner allowance past the week-budget skip ----
+tight = {"week_pct": 95.0, "week_projected": 99.0}
+ALLOW = "groom_week_allow.json"
+r0 = K.setup(G, FakeGH([issue(1)]), prs=[], propose=lambda t: (True, "", 1000), root=ROOT, week=tight)
+G.allow_week_skip(NOW, r0)
+check("allowance: the file exists after allow", (Path(r0) / ALLOW).exists())
+gh = FakeGH([issue(1)]); K.flags(groom="on")
+seen = []
+r1 = K.setup(G, gh, prs=[], propose=lambda t: (seen.append(t) or (True, "", 1000)), root=ROOT, week=tight)
+G.allow_week_skip(NOW, r1)
+rec = G.run("nightly", NOW, r1)
+check("allowance: the first run goes past the week skip and says so", "tight" not in rec["line"] and rec.get("week_override") == "owner", rec)
+check("allowance: it clears itself", not (Path(r1) / ALLOW).exists())
+rec2 = G.run("nightly", NOW + 10, r1)
+check("allowance: the second run skips again", "tight" in rec2["line"] and not rec2.get("week_override"), rec2)
+gh, rec, r, seen = run_with([issue(1)], "", week=tight)
+check("allowance: none = old behaviour", "tight" in rec["line"] and not seen, rec)
+gh = FakeGH([issue(1)]); K.flags(groom="on")
+r3 = K.setup(G, gh, prs=[], propose=lambda t: (True, "", 1000), root=ROOT, week=tight, tokens=G.CEILING)
+G.allow_week_skip(NOW, r3)
+rec = G.run("nightly", NOW, r3)
+check("allowance: the daily ceiling still applies and keeps the allowance", "ceiling" in rec["line"] and (Path(r3) / ALLOW).exists(), rec)
+
 if fails: print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok test_groom")
