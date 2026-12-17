@@ -359,10 +359,14 @@ def extra_duplicates(items):
         (extra if any(same_step(k, i) for k in keep) else keep).append(i)
     return [i["key"] for i in extra]
 
+def by_key(rows):
+    """key -> row, for the 'have' read of add() and seed()."""
+    return {x["key"]: x for x in (rows or [])}
+
 def add(c, it, ctx, record_done=False, skip_if="", have=None):
     """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'.
     skip_if (#1586): a state check that only decides 'already set = no ask' (nothing recorded); the item's own check stays '' when the owner must confirm."""
-    if have is None: have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: "full" = every row (the bounded "all" would forget old done items)
+    if have is None: have = by_key(fetch(c, "full"))   # #2628: "full" = every row (the bounded "all" would forget old done items)
     if it["key"] in have:                      # #4083: the same step asked again (the same key): an OPEN item takes the new words and check, no second item
         old = have[it["key"]]
         if old.get("status", "open") == "open" and (old.get("title_he"), old.get("steps_he"), old.get("check")) != (it["title_he"], it.get("steps_he"), it["check"]): push(c, it)
@@ -385,7 +389,9 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
 def seed(c, ctx, cfg=None):
     """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
     n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
-    have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
+    rows = fetch(c, "full")   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
+    if rows is None: log("seed skipped: the full read failed"); n["failed"] += 1; return n     # #4544: never seed against an empty 'have' (it would push every entry as new)
+    have = by_key(rows)
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
