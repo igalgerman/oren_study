@@ -51,6 +51,12 @@ def _read_at(ra):
     try: return datetime.fromisoformat(ra.replace("Z", "+00:00")).timestamp()
     except Exception: return None
 
+def _usage_read_at(usage):
+    """#3464: when the panel last SUCCESSFULLY read the usage numbers: `checked_at` (moves on every good read), else `read_at` (an older file; it moves only when a number changes). Epoch s or None."""
+    if not isinstance(usage, dict): return None
+    t = _read_at(usage.get("checked_at"))
+    return t if t is not None else _read_at(usage.get("read_at"))
+
 def _lanes_file(runs, now):
     """#1233: lanes.py writes lanes.json only while the poller runs and deletes it on exit. Missing file = {"issues": []}.
     Fresh = its issues. Present but stale (> STALE_S) or not valid JSON = None (unknown)."""
@@ -342,7 +348,7 @@ def _stamp(runs, name, key):
 
 def _input_at(runs, gh_at):
     """#3398: when each input of the panel was last read (epoch s or None): lanes, GitHub cache, usage, CI. The view turns it into ages."""
-    ra = _read_at((_raw(runs, "usage.json") or {}).get("read_at"))
+    ra = _usage_read_at(_raw(runs, "usage.json"))
     return {"lanes": _stamp(runs, "lanes.json", "at"), "github": gh_at, "usage": int(ra) if ra is not None else _stamp(runs, "usage.json", "ts"), "ci": _stamp(runs, "main_ci.json", "at")}
 
 def view_sync(runs, app_home=None):
@@ -1066,7 +1072,8 @@ def _tiles(runs, now, c):
         reason = _rule_he((c["plan"] or {}).get("rule")) if c["plan"] else "אין שורת מווסת"
         zu = (c["plan"] or {}).get("zero_until")
         if zu: reason += f", חזרה צפויה {_il().now_il(zu):%d.%m %H:%M}"      # #3501: the budget 0 says until when
-        out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים{c.get('est_note', '')}, {cn['allowed']} מותרים ({reason}). {c['why_no']}", min(c["at_working"], c["at_gov"])))
+        out.append(_known("workers", f"{'≈' if c.get('est_note') else ''}{cn['working']} מתוך {cn['allowed']}",   # #3648: an estimated count carries ≈ on the tile itself, a verified one has none
+                           f"{cn['working']} עובדים{c.get('est_note', '')}, {cn['allowed']} מותרים ({reason}). {c['why_no']}", min(c["at_working"], c["at_gov"])))
     # 3 can start
     if cn["can_start"] is None: out.append(_unknown("can_start", "שורת הנתיבים או קובץ התור", c["at_ready_last"]))
     else:
@@ -1188,7 +1195,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         five, week = bk.get("five_hour") or {}, bk.get("seven_day") or {}
         u = {"five_h": five.get("pct", usage.get("five_h_pct")), "week": week.get("pct", usage.get("week_pct")),
              "five_h_reset": _reset_text(five.get("reset", usage.get("five_h_reset")), False), "week_reset": _reset_text(week.get("reset", usage.get("week_reset")), True)}
-        ra = _read_at(usage.get("read_at"))   # #1413: when the panel last READ the numbers (the file's own time can be newer than its numbers)
+        ra = _usage_read_at(usage)   # #1413, #3464: when the panel last READ the numbers (checked_at, else read_at; the file's own time can be newer than its numbers)
         u["read_at_local"] = _hhmm(ra) if ra is not None else None
         u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
     ny = needs_you_items(insp.get("data") or insp, now) if insp is not None else None     # #3726: the one list; the panel's number and rows are this list, like the tile
@@ -1263,7 +1270,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "usage": u,
             "projects": proj_rows,
             "today": today, "done_by_project": _merged_today_by_project(gh, reg, ((today or {}).get("merged") or [None])[0], now),   # #3734 the merges of today per project (they add up to the tile)
-            "counts": counts, "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now
+            "counts": counts, "working_estimate": bool(working_est), "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now
             "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False, "sha": dep["sha"]},   # #3397
             "credit": credit,
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)

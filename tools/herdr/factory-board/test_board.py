@@ -442,6 +442,28 @@ class Install(unittest.TestCase):
         for bad in (None, "", "not a time", True, [1]):   # junk = no claim, never a crash
             self.assertIsNone(read({**real, "read_at": bad})["read_age_min"], bad)
         self.assertIsNone(B.build(mk({"usage.json": {"at": NOW, "week_pct": 29}}), NOW)["usage"]["read_age_min"])   # no read_at = no claim
+    def test_3464_usage_age_counts_from_the_last_good_read_not_the_last_change(self):
+        """#3464: read_at moves only when a number changes; checked_at moves on every successful read. Unchanged numbers over 30 min with a fresh checked_at = age fresh, health row ok, tile not stale."""
+        ms = lambda s: iso(s)[:-1] + ".000Z"
+        u = {"buckets": [{"kind": "five_hour", "pct": 3, "reset": None}, {"kind": "seven_day", "pct": 24, "reset": None}],
+             "read_at": ms(5400), "checked_at": ms(60), "at": ms(60)}      # numbers unchanged for 90 min, read again 1 min ago
+        def build(v):
+            d = mk({"usage.json": v, "lanes.json": {"at": NOW - 10, "issues": []}}); os.utime(d / "usage.json", (NOW, NOW)); return B.build(d, NOW)
+        b = build(u)
+        self.assertEqual(b["usage"]["read_age_min"], 1)                                   # the second read counts, not the old change
+        self.assertEqual(b["input_at"]["usage"], NOW - 60)                                  # the panel's usage age
+        self.assertEqual({x["key"]: x for x in b["tiles"]}["week"]["at"], NOW - 60)
+        self.assertFalse({x["key"]: x for x in b["tiles"]}["week"].get("stale"))
+        row = lambda bb: next(r for r in bb["health"] if r["key"] == "usage")
+        self.assertEqual(row(b)["state"], "ok")                                            # was a false 'failing'
+        # no checked_at (an older file): read_at is the fallback, so an old reading is still old
+        old = build({k: v for k, v in u.items() if k != "checked_at"})
+        self.assertEqual(old["usage"]["read_age_min"], 90); self.assertEqual(row(old)["state"], "failing")
+        # a junk checked_at falls back to read_at, never crashes
+        self.assertEqual(build({**u, "checked_at": "junk"})["usage"]["read_age_min"], 90)
+        # a checked_at that is old too (the reader is really stuck) is old
+        self.assertEqual(build({**u, "checked_at": ms(7200)})["usage"]["read_age_min"], 120)
+
     def test_1413_plan_is_lanes_allowed_busy_and_the_governor_line(self):
         d = mk({"governor.json": {"at": NOW - 30, "lanes": 2, "stop": False, "line": "2 lanes | rule: behind pace | week 29%", "week_projected": 66.4}, "lanes.json": {"at": NOW, "issues": [5]}})
         p = B.build(d, NOW)["plan"]
@@ -1397,6 +1419,7 @@ class Snapshot3397(unittest.TestCase):
         w = json.loads((d / "working.json").read_text(encoding="utf-8")); w["at"] = NOW - 5000; (d / "working.json").write_text(json.dumps(w), encoding="utf-8")
         b = B.build(d, NOW); t = {x["key"]: x for x in b["tiles"]}["workers"]
         self.assertIsNotNone(b["counts"]["working"]); self.assertIsNotNone(t["value"]); self.assertFalse(t["unknown"]); self.assertIn("ספירה לפי הנתיבים והמנעולים", t["why"])
+        self.assertTrue(str(t["value"]).startswith("≈") and b["working_estimate"])      # #3648: the tile value itself carries the estimate mark
 
     def test_governor_rule_is_a_short_hebrew_phrase(self):
         """#3397 review: the workers tile names the governor rule in Hebrew, never the English decision line."""

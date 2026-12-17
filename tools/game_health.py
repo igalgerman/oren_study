@@ -188,18 +188,39 @@ def rate_check(id, kd, T, fn, cfg, now_unused=None):
         out.append(R(id, c, i, KIND[id] if c == "r" else None, v))
     return out
 
+def _div(a, b): return a / b if b else 0.0
+RATE = {   # the confusion checks' rate per area (one definition for the weekly run and for judge_since)
+    "K1": lambda x: _div(x["left"], x["done"] + x["skip"] + x["left"]) if x["done"] + x["skip"] + x["left"] else None,
+    "K2": lambda x: _div(x["idle"], x["q"]) if x["q"] else None,
+    "K3": lambda x: _div(x["wrong"] + x["dead_taps"], x["n"]),
+    "K4": lambda x: _div(x["bounce"], x["rows"]),
+    "C4": lambda x: _div(x["dead"], x["n"])}
+
 def confusion(roll, now, cfg):
     S, M = totals(roll, "scr", now), totals(roll, "mis", now)
-    div = lambda a, b: a / b if b else 0.0
-    out = rate_check("K1", "mis", M, lambda x: div(x["left"], x["done"] + x["skip"] + x["left"]) if x["done"] + x["skip"] + x["left"] else None, cfg)
+    out = rate_check("K1", "mis", M, RATE["K1"], cfg)
     for kd, T in (("scr", S), ("mis", M)):
-        out += [x for x in rate_check("K2", kd, T, lambda x: div(x["idle"], x["q"]) if x["q"] else None, cfg) if x["c"] != "n"]
-        out += [x for x in rate_check("K3", kd, T, lambda x: div(x["wrong"] + x["dead_taps"], x["n"]), cfg) if x["c"] != "n"]
-    out += rate_check("K4", "scr", S, lambda x: div(x["bounce"], x["rows"]), cfg)
-    out += rate_check("C4", "scr", S, lambda x: div(x["dead"], x["n"]), cfg)
+        out += [x for x in rate_check("K2", kd, T, RATE["K2"], cfg) if x["c"] != "n"]
+        out += [x for x in rate_check("K3", kd, T, RATE["K3"], cfg) if x["c"] != "n"]
+    out += rate_check("K4", "scr", S, RATE["K4"], cfg)
+    out += rate_check("C4", "scr", S, RATE["C4"], cfg)
     for id in ("K2", "K3"):
         if not any(x["id"] == id for x in out): out.append(R(id, "n"))
     return out
+
+def judge_since(roll, check, area, since_ms, now_ms, cfg=None):
+    """#3757: the confusion check `check` on `area`, judged ONLY from play after `since_ms` (when the earlier issue for it closed; its fix was played from then on).
+    -> "none" (no play on the area since), "few" (under MIN_VISITS visits since: too little to judge, the same minimum as the weekly check), "red" or "ok".
+    The 2x-median rule still compares with the other areas' last 28 days. Reads rows only; returns a word, never a number (#786)."""
+    if check not in ("K1", "K2", "K3", "K4"): return "none"
+    kd = {"K1": "mis", "K4": "scr"}.get(check) or next((r.get("kd") for r in roll if r.get("id") == area and r.get("kd")), None)
+    after = [r for r in roll if r.get("id") == area and r.get("kd") == kd and r.get("ts", 0) >= since_ms]
+    if kd is None or not any(r.get("n", 0) > 0 for r in after): return "none"
+    T, Tp = totals(roll, kd, now_ms), totals(after, kd, now_ms)
+    if area not in Tp or Tp[area]["n"] < MIN_VISITS: return "few"
+    T[area] = Tp[area]
+    r = next((x for x in rate_check(check, kd, T, RATE[check], cfg) if x.get("area") == area), None)
+    return "red" if r and r["c"] == "r" else "ok"
 
 def n4(roll, now, cfg):
     t = th(cfg, "N4"); out = []

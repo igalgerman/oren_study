@@ -253,17 +253,6 @@ got = HR.merged_prs(lambda args: log, {"prs": [{"number": 612, "labels": [{"name
 assert len(got) == 1 and got[0]["number"] == 612 and got[0]["sha"] == "aaa111" and got[0]["ts"] == 1800000100 and got[0]["paths"] == ["tools/runner/runner.py", "tools/runner/test_runner.py"], got
 assert got[0]["labels"] == ["owner-merge"] and got[0]["issues"] == [600]
 assert HR.merged_prs(lambda args: "", {}, NOW) == []
-# the run calls revert() for ONE suspect only
-rv = []
-d2 = Path(tempfile.mkdtemp(prefix="hd-")); st = {}
-HR.run(d2, {"F2": {"c": "y", "v": 1, "since": 0}}, st, NOW, rows=sr, prs=[P(1, 0, "tools/runner/runner.py"), P(2, 60, "tools/runner/lanes.py")], ctx={}, filer=filer, dirs={"F2": "low"}, step_only=True, revert=lambda *a: rv.append(a))
-HR.run(d2, {"F2": {"c": "y", "v": 1, "since": 0}}, st, NOW + HR_, rows=sr2, prs=[P(1, 0, "tools/runner/runner.py"), P(2, 60, "tools/runner/lanes.py")], ctx={}, filer=filer, dirs={"F2": "low"}, step_only=True, revert=lambda *a: rv.append(a))
-assert rv == [], "two suspects: no revert"
-d2 = Path(tempfile.mkdtemp(prefix="hd-")); st = {}
-for k in (0, 1):
-    HR.run(d2, {"F2": {"c": "y", "v": 1, "since": 0}}, st, NOW + k * HR_, rows=sr2 if k else sr, prs=[P(1, 0, "tools/runner/runner.py")], ctx={}, filer=filer, dirs={"F2": "low"}, step_only=True, revert=lambda *a: rv.append(a))
-assert len(rv) == 1 and rv[0][0]["number"] == 1 and rv[0][1] == "F2", "one suspect: the revert gets the PR"
-
 # ---------- no LLM, no network, no kid names ----------
 src = (Path(__file__).parent / "health_regress.py").read_text(encoding="utf-8")
 for bad in ("anthropic", "claude -p", "urllib.request", "requests.", "--force", "gh pr merge", "oren2/"):

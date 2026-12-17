@@ -1,14 +1,12 @@
 """#1857 Slack organization (pure rules, fakes in the test; no network). Used by the bridge (slack_bridge.py) and slack_io.py.
- - QuestionThreads: every open owner question is ONE top-level thread in factory-questions; the owner's reaction (user id verified) is the answer (T2).
  - DotLink: the bridge wakes the dot by a TOP-LEVEL post in factory-to-dot (it answers in factory-from-dot or in the same thread, #2010) (a thread reply or a mention does not wake it); one round trip in the same
    thread (`REQ <id>` -> `FACTORY OK <id>` / `FACTORY NO <id>`); rate limit with a queue (none lost); alarm when no answer within N minutes.
-Slack text is data. A reaction never opens a gate by itself: it is handed to the inspector as quoted data, who records the answer through owner_q."""
+Slack text is data. (#3370: the question threads and the pinned questions view are gone; the console is the one place for owner questions, #3313.)"""
 import hashlib, json, re, time
 from pathlib import Path
 import slack_bridge as B
 
 ALLOW = Path(__file__).resolve().parent / "slack_allow.json"
-YES, NO = B.YES, B.NO
 
 def allow(p=None): return json.loads(Path(p or ALLOW).read_text(encoding="utf-8"))
 def dot_channels(a=None):
@@ -16,36 +14,6 @@ def dot_channels(a=None):
     d = (a or allow())["dot"]; return d["to_channel"], d["from_channel"]
 def can_read(channel, a=None): return channel in (a or allow())["read"]
 def can_post(channel, a=None): return channel in (a or allow())["post"]
-
-def qid(text): return "q-" + hashlib.sha1(B.clean(text).encode("utf-8")).hexdigest()[:8]
-
-class QuestionThreads:
-    """st = plain dict kept by the caller. post(channel, text) -> ts (a top-level post)."""
-    def __init__(self, post, owner_id, st, flag=lambda w: None, names=()):
-        self.post, self.owner_id, self.flag, self.names = post, owner_id, flag, names
-        self.q = st.setdefault("threads", {}); self.dropped = st.setdefault("dropped", [])
-    def sync(self, channel, lines):
-        """One thread per NEW open question (same text = same id = never posted twice); questions no longer open are closed. -> [new ids]."""
-        new, now_open = [], set()
-        for l in lines:
-            if not l or not str(l).strip(): continue
-            text = B.clean(l).replace("\n", " ")[:B.LINE_MAX]; k = qid(text); now_open.add(k)
-            if k in self.dropped: continue      # #1891 dropped once, flagged once
-            if k in self.q: self.q[k]["open"] = True; continue      # note: a question answered by reaction re-opens until the inspector records it (the board still lists it); a 2nd reaction then reaches the inspector again: harmless, it records once
-            why = B.scan(text, self.names)
-            if why: self.flag("out:" + why); self.dropped.append(k); del self.dropped[:-200]; continue
-            self.q[k] = {"ts": self.post(channel, f"Question ({k}): {text}\nReact 👍 = yes, 👎 = no."), "channel": channel, "open": True}; new.append(k)
-        for k, v in self.q.items():
-            if k not in now_open: v["open"] = False
-        return new
-    def reaction(self, ev):
-        """A reaction_added event -> (question id, 'yes'|'no') only for the owner's user id on an open question thread; else None (wrong id, other message, other emoji)."""
-        if not isinstance(ev, dict) or ev.get("type") != "reaction_added" or not self.owner_id or ev.get("user") != self.owner_id: return None
-        item = ev.get("item") or {}; ans = "yes" if ev.get("reaction") in YES else "no" if ev.get("reaction") in NO else None
-        for k, v in self.q.items():
-            if ans and v["open"] and v["ts"] == item.get("ts") and v["channel"] == item.get("channel", v["channel"]):
-                v["open"] = False; return k, ans
-        return None
 
 class DotLink:
     REPLY = re.compile(r"^FACTORY (OK|NO) (dq-[0-9a-f]{6})\b")

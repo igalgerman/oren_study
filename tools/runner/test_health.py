@@ -217,7 +217,12 @@ ch = lambda *ok: [(T0 - (len(ok) - i) * 30 * M, o) for i, o in enumerate(ok)]
 assert val("Q7", {**base, "canary_hist": ch(True, True, True)})[1] == "g"
 assert val("Q7", {**base, "canary_hist": ch(True, False, True)})[1] == "y"
 assert val("Q7", {**base, "canary_hist": ch(True, True, False)})[1] == "r"
-assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True)]})[1] == "r", "no canary for 3 h"
+import canary as _CA   # #3665: the age limit is the canary's own schedule (interval + give-up time), not a fixed 3 h
+_lim_h = (24 if _CA.HF.on("canary") else _CA.EVERY_H) + _CA.GIVE_UP_H
+assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True)]})[1] == "g", "quiet 4 h, on schedule: not red (#3665)"
+assert val("Q7", {**base, "canary_hist": [(T0 - (_lim_h - 1) * HR, True)]})[1] == "g", "just inside the schedule"
+assert val("Q7", {**base, "canary_hist": [(T0 - (_lim_h + 1) * HR, True)]})[1] == "r", "overdue: no OK run for interval + give-up"
+assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True), (T0 - HR, False)]})[1] == "r", "last run failed stays red"
 assert val("Q7", {**base, "canary_hist": []})[1] == "n"
 # Q8 deploy success: the `deploy` commit statuses in gh_cache `deploys` (#815), newest first; commits without a deploy status are skipped
 def dep(*states, voice=None, repo="o/game"):
@@ -543,7 +548,7 @@ assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
 print("test_health #2028 ok")
 
 # #2028 round 2: Q5 stayed red (35). More runner-made reopens: an issue closed WITHOUT in-progress (runner closed it, or a later tick) and then reopened by
-# the runner (finish_issue no-proof / CAUSES / health_revert, auto-resume) comes back WITH a flow label (blocked, needs-orchestrator, ready-for-agent, in-progress);
+# the runner (finish_issue no-proof / CAUSES, auto-resume) comes back WITH a flow label (blocked, needs-orchestrator, ready-for-agent, in-progress);
 # trends.py and main_red.py reopen their own titled issues. None of these is a regression; a plain reopen without flow labels still counts.
 _st = {}
 _closed = [{"number": n, "title": t, "labels": []} for n, t in ((10, "A"), (11, "B"), (12, "C"), (13, "Repeated runner failure: x"), (14, "Main red for 30+ minutes"), (15, "D"))]
@@ -553,9 +558,50 @@ _ctx = H.track(_st, {"cache": {"open": [{"number": 10, "title": "A", "labels": _
                                           {"number": 12, "title": "C", "labels": _L("in-progress")}, {"number": 13, "title": "Repeated runner failure: x", "labels": []},
                                           {"number": 14, "title": "Main red for 30+ minutes", "labels": []}, {"number": 15, "title": "D", "labels": _L("bug")}], "closed": []}}, 200100)
 assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
-# round 3: logkey_check keeps #1567 open with ready-for-human; the revert follow-up and the game-health filer reopen with needs-orchestrator / ready-for-agent
+# round 3: logkey_check keeps #1567 open with ready-for-human; the game-health filer reopens with needs-orchestrator / ready-for-agent
 _st = {}
 H.track(_st, {"cache": {"open": [], "closed": [{"number": 20, "title": "E", "labels": []}]}}, 300000)
 _ctx = H.track(_st, {"cache": {"open": [{"number": 20, "title": "E", "labels": _L("ready-for-human")}], "closed": []}}, 300100)
 assert len(_ctx["reopened"]) == 0, _ctx["reopened"]
 print("test_health #2028 round 2 ok")
+
+# ---------- #3658: a frozen GitHub cache copy is grey, never a number ----------
+class _R3658:
+    REPO = "o/r"
+    def total_lanes(self): return 2
+    def gate(self, issues): return issues, []
+    def ready_issues(self, issues): return [i for i in issues if "ready-for-agent" in i["labels"]]
+    def run(self, a): return 1, ""
+    off_lane = None; CANARY_SLOT = 0
+_ip = {"number": 7, "labels": _L("in-progress"), "comments": [{"createdAt": iso(T0 - 3600)}]}      # last sign of life an hour before the freeze
+_rd = {"number": 8, "labels": _L("ready-for-agent"), "comments": []}
+_mk = lambda ts: {"ts": ts, "open": [_ip, _rd], "prs": [], "closed": [], "deploys": {}}
+_snap = lambda now, ca, st: H.snapshot(now, tempfile.mkdtemp(prefix="h3658-"), st, cache=ca, gh=lambda p: "{}", http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "", conf={}, R=_R3658())
+_gv = lambda ctx, id: val(id, ctx)
+# stale (older than 15 min) = grey for S1-S4 and every other cache metric; the old copy is not read
+_stale = _snap(T0, _mk(T0 - 16 * M), {})
+assert _stale.get("cache_stale") and _stale["cache"] is None
+_rows, _ = H.collect(_stale)
+for _r in _rows:
+    if _r["id"] in H.CACHE_IDS: assert (_r["v"], _r["c"]) == (None, "n"), _r
+    if _r["id"] == "F5": assert "x" not in _r
+assert {"S1", "S2", "S3", "S4"} <= set(H.CACHE_IDS)
+# fresh = unchanged: S1 measures the hour of silence
+_fresh = _snap(T0, _mk(T0 - 14 * M), {})
+assert not _fresh.get("cache_stale") and val("S1", _fresh)[0] >= 59, val("S1", _fresh)
+assert [r for r in H.collect(_fresh)[0] if r["id"] == "S1"][0]["c"] == "r"       # a real silence through a fresh copy is still red
+# trackers neither updated nor reset by a stale tick
+_trk = {}; _snap(T0, _mk(T0 - 1 * M), _trk); _cut = lambda t: json.dumps({k: v for k, v in t.items() if k != "runs_at"}, sort_keys=True)      # runs_at = the Actions-runs timer, not fed by the cache
+_before = _cut(_trk)
+_snap(T0 + 20 * M, _mk(T0 - 1 * M), _trk)
+assert _cut(_trk) == _before, "stale tick must not touch trackers"
+# frozen-cache replay: the copy freezes at T0, the clock runs on; no S1 number reaches rollup.jsonl, so no drift
+_d = Path(tempfile.mkdtemp(prefix="h3658r-")); _frozen = _mk(T0)
+H.hdir(_d); (_d / "health" / "rollup.jsonl").write_text("")      # no first-run backfill: only live ticks are judged
+for _k in range(0, 7):
+    _now = T0 + 2 * HR + _k * 5 * M * 3       # 2 h to 3.5 h after the freeze
+    H.tick(_now, runs=_d, snap=lambda n, r, st, **kw: _snap(n, _frozen, st))
+H.tick(T0 + 5 * HR, runs=_d, snap=lambda n, r, st, **kw: _snap(n, _frozen, st))
+_rl = H.read_rows(_d / "health" / "rollup.jsonl")
+assert not [r for r in _rl if r["id"] in H.CACHE_IDS], ("grey ticks add nothing to the rollup", [r for r in _rl if r["id"] in H.CACHE_IDS][:3])
+print("test_health #3658 ok")
