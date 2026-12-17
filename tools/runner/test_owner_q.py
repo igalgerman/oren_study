@@ -1383,3 +1383,15 @@ assert _calls[0] == 5 and len(_a3613) == 1 and OQ.STATE.read_bytes() == _before3
 assert [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3613: no temp file left after a failed save"
 OQ.state_alarm = _real_alarm3613; OQ._retry_sleep = _real_sleep3613
 print("ok owner_q #3613 PermissionError retried on load and save, one alarm when it still fails")
+
+# ---- #4594 (Acceptance 3): post() is never held or dropped by owner_auto, even with an approved list at 07:59 Israel ----
+import owner_auto as _OA, calendar as _cal, tempfile as _tf
+_H = Path(_tf.mkdtemp()); _OA.approve(home=_H, gate_open=True)
+_g4594 = FakeGH(); OQ.GH = _g4594; _g4594.fail = True          # GitHub is down: the card is recorded as pending, never dropped
+_s = OQ._state(); _s["pending"] = []; _s.pop("issue", None); OQ._save(_s)
+_q4594 = "QUESTION: NEEDS YOU: pick the colour for the star (blue / green)? 4594 post test"
+OQ.post("orchestrator", _q4594, gh=_g4594)
+_k4594 = OQ.key_of("orchestrator", _q4594)
+assert any(OQ.key_of(p["window"], p["question"]) == _k4594 for p in OQ._state().get("pending", [])), "post_never_dropped_by_owner_auto: the card is pending"
+assert not hasattr(_OA, "forward_ok"), "no forward guard in owner_auto"
+print("ok owner_q #4594 post_never_dropped_by_owner_auto")
