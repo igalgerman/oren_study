@@ -174,6 +174,23 @@ stand(S([5])); loc({k1: {"answer": M.LATER, "final": True}}); assert M.gate_stat
 loc({k1: {"answer": M.OK, "final": True}}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open"
 stand(S([5, "x"])); loc({}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open", "junk entries in the list are ignored"
 assert M.standing_issues([S([5, 6]), S([7], revoked=True), {"issues": [8]}, "x", S([" 9 ", True, 0, -1, "a"])]) == {5, 6, 9}
+# #4523: the merge guard (runner.merge_block -> gate_refusal) shares the standing decision of the card: owner_q.merge_state says CLOSED (no answer on the card), the standing approval opens it
+stand(); loc({}); assert M.standing_state(7, H1, [5], read=rd([q1])) == "closed" and M.standing_state(7, H1, [5], read=lambda n: (None, None)) == "error"
+_g, _mo, _stn = R.GATE, R.MERGE_OK, R.STANDING
+R.GATE = lambda n: "closed"                                  # owner_q.merge_state: the card of #5 is unanswered
+R.MERGE_OK = lambda pr, head, issues: M.gate_state(pr, head, issues, read=rd([q1]))
+R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd([q1]))
+PR["labels"] = [{"name": "no-automerge"}]; PR["headRefOid"] = H1
+stand(S([5])); loc({}); assert R.merge_block(7) == "", "standing record names #5, the head's card exists, no answer: the merge guard allows"
+loc({k1: {"answer": M.LATER, "final": True}}); assert "no-automerge" in R.merge_block(7), "a 'not now' on the card still refuses"
+loc({}); stand(S([6])); assert "no-automerge" in R.merge_block(7), "issue not named: refused"
+stand(S([5], revoked=True)); assert "no-automerge" in R.merge_block(7), "revoked: refused"
+# an issue the standing record does not cover stays CLOSED even when the card says open (the guard refuses with the owner-gate text)
+PR["body"] = "Fixes #5\nFixes #6"; stand(S([5, 6])); R.MERGE_OK = lambda pr, head, issues: "open"; R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd([q1])); assert R.merge_block(7) == "", "both named"
+stand(S([5])); assert "CLOSED" in R.merge_block(7), "#6 not named: the owner gate of #6 stays closed"
+PR["body"] = "Fixes #5"
+R.STANDING = lambda pr, head, issues: "error"; stand(S([5])); assert "CLOSED" in R.merge_block(7), "unreadable standing decision: refused"
+R.GATE, R.MERGE_OK, R.STANDING = _g, _mo, _stn
 OQ.CHAT_STATE, OQ.STANDING_STATE = _cs, _st
 
 # merge.py: merges only with --match-head-commit <the head the gate was checked for>; the labels are never edited

@@ -240,20 +240,36 @@ def standing_open(pr, head, issues, ics_by_issue, qcs, answers, records, carried
     if not mine: return False
     return not any((a := answers(n, ics_by_issue.get(n), mine)) and OQ.refusal(a[-1]) for n in issues)
 
-def gate_state(pr, head, issues, read=None):
-    """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""
+def _reads(pr, head, issues, read):
+    """(issues' comments, question comments, answers fn) or None when unreadable; the one read behind gate_state and standing_state (#4523)."""
     import owner_q as OQ
     read = read or OQ.gate_read
     ics, qcs = {}, None
     for n in issues:
         i, q = read(n)
-        if i is None or q is None: return "error"
+        if i is None or q is None: return None
         ics[n], qcs = i, q
     if f"{pr}:{head}" not in carry_map() and qcs: auto_carry_live(pr, head, qcs)      # #3596: a head moved by a session's own merge of main: carry when the PR's own diff is the same
     local = OQ.local_chat()      # #2780: the same local chat record as owner_q.merge_state (#2634): the GitHub record may still be queued
-    ans = lambda n, i, q: OQ.gate(n, i, q, local)
+    return ics, qcs, (lambda n, i, q: OQ.gate(n, i, q, local))
+
+def gate_state(pr, head, issues, read=None):
+    """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""
+    import owner_q as OQ
+    r = _reads(pr, head, issues, read)
+    if r is None: return "error"
+    ics, qcs, ans = r
     if gate_open(pr, head, issues, ics, qcs, ans, carry_map()): return "open"
     return "open" if standing_open(pr, head, issues, ics, qcs, ans, OQ.local_standing(), carry_map()) else "closed"      # #4488: his standing chat approval for these named tasks
+
+def standing_state(pr, head, issues, read=None):
+    """#4523: 'open' only through the owner's standing chat approval (standing_open: every issue named, the head's card exists, no 'not now'); else 'closed'; 'error' when unreadable.
+    The merge guard (runner.merge_block) asks this where owner_q.merge_state says CLOSED because the card has no tap: ONE decision with gate_state, never a second reading of the record."""
+    import owner_q as OQ
+    r = _reads(pr, head, issues, read)
+    if r is None: return "error"
+    ics, qcs, ans = r
+    return "open" if standing_open(pr, head, issues, ics, qcs, ans, OQ.local_standing(), carry_map()) else "closed"
 
 PR_URL_RE = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 CLOSED_BY_RUNNER = "closed by the runner: PR merged/closed/new head (#1619)"   # the ANSWERED text: never an owner answer

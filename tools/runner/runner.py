@@ -819,6 +819,9 @@ def _split_guards():
 def _merge_ok_state(pr, head, issues):
     import merge_ok; return merge_ok.gate_state(pr, head, issues)
 MERGE_OK = _merge_ok_state          # tests swap in a fake (#904)
+def _standing_state(pr, head, issues):
+    import merge_ok; return merge_ok.standing_state(pr, head, issues)
+STANDING = _standing_state          # tests swap in a fake (#4523)
 
 # #1945 ONE exception: a .github/workflows/*.yml diff that only changes timeout-minutes / retry-attempt caps (numbers; no other line, step, secret, trigger or permission) is not Tier R (caps_only_patch); it still needs the review PASS.
 # #1390: paths that make a PR Tier R (owner-merge) with no label at all: the merge gate, the owner questions, the workflows, secrets
@@ -1022,7 +1025,10 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     if why: return why
     why = stack_refusal(pr_issues(body))                         # #3047: a PR stacked on a blocker's unmerged PR waits for it
     if why: return why
-    return gate_refusal(body, GATE_APPROVED, pr, sha or d.get("headRefOid") or "") if by_approver else gate_refusal(body, GATE)   # #3520: an approver-approved head ignores an unanswered merge-OK card of an older head
+    head = sha or d.get("headRefOid") or ""
+    why = gate_refusal(body, GATE_APPROVED, pr, head) if by_approver else gate_refusal(body, GATE)   # #3520: an approver-approved head ignores an unanswered merge-OK card of an older head
+    if why and "is CLOSED" in why and STANDING(pr, head, pr_issues(body)) == "open": return ""   # #4523: the owner's standing chat approval (merge_ok.standing_open) opens the issue gate as it opens the card; a 'not now', an unnamed issue or an unreadable record keeps it CLOSED
+    return why
 
 def checks_green(checks):
     """Pure (#904): `gh pr checks --json name,bucket` -> True when there are checks and every one passed (or was skipped)."""
