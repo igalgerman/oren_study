@@ -370,6 +370,8 @@ function fakeD1() {
         && (await tl.locator('text.nt').allTextContents()).join() === 'אין נתונים מהשומר');      // #3738 only the wide block has its reason in words; the 2 h PC-off one (8 slots) has none, the legend explains it
       ok('#3407 card: "governor" is the catch-all of the lane count, so a zero-worker bucket tagged with it never gets an invented reason ("הסיבה לא ידועה"); a real one (nothing ready) keeps its words; no worker allowed stays as is',
         await p.evaluate(() => [tlSentence([0, 3, 2, 4, 0, 0, 0, 1, 'governor']), tlSentence([0, 3, 0, 4, 0, 0, 0, 1, 'none ready']), tlSentence([0, 0, 0, 4, 0, 0, 0, 1, 'governor'])].join('|')) === 'אף עובד לא עובד: הסיבה לא ידועה|אף עובד לא עובד: אין משימות מוכנות להתחלה|אף עובד לא מותר כרגע');
+      ok('#3373 card: a zero-worker bucket whose reason is "no start" (lanes allowed, work ready, nothing started) says so in a plain sentence, never "the reason is not known"',
+        await p.evaluate(() => tlSentence([0, 3, 2, 4, 0, 0, 0, 1, 'no start'])) === 'אף עובד לא עובד: יש מקום לעובד ויש משימה מוכנה, אבל שום עבודה לא התחילה');
       if (L.variant === 'desktop') { await slot(1).hover(); await p.mouse.move(0, 0); await slot(0).hover();
         ok('#3407 card: hovering a time shows its card too (desktop)', /כל 3 העובדים המותרים עובדים/.test(await card.innerText())); }
       await tl.locator('.chips button', { hasText: '6 שעות' }).click();

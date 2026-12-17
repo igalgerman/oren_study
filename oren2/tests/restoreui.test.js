@@ -65,7 +65,7 @@ const until = async (f, ms = 8000) => { for (let i = 0; i < ms / 100; i++) { if 
   ok('the list shows no play data: no gems number, no level numbers', !/(^|\D)(10|50)(\D|$)/.test(items.join(' ').replace(/\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{1,2}:\d{2}/g, '')), items.join('|'));
   await A.click('#sPar .pbk'); await sleep(150);
   const conf = await A.evaluate(() => { const c = document.querySelector('#sPar .pbkconf'); return c ? c.textContent : null; });
-  ok('a tap on a date asks first (confirm step), says the current save is kept, and changes nothing yet', !!conf && /תישמר/.test(conf) && kv().gems === 50 && !HIDREQ.includes('restore'), conf);
+  ok('a tap on a date asks first (confirm step), says the current save is kept and that settings and the play time of today come back with it (#4492), and changes nothing yet', !!conf && /תישמר/.test(conf) && /ההגדרות/.test(conf) && /זמן המשחק/.test(conf) && kv().gems === 50 && !HIDREQ.includes('restore'), conf);
   await A.click('#sPar .pbkno'); await sleep(100);
   ok('cancel closes the confirm step and changes nothing', await A.evaluate(() => !(document.querySelector('#sPar .pbkconf') || { textContent: '' }).textContent) && kv().gems === 50 && !HIDREQ.includes('restore'));
   await A.click('#sPar .pbk'); await A.click('#sPar .pbkyes');

@@ -1168,20 +1168,7 @@ def pick_alarms(al, sent, fin, finish, now):
         new.append(t)
     return new, sent, fin
 
-_starve = {}
-_nowork = {}
-def nowork_tick(now=None):
-    """#3200: lanes idle and fewer independent startable issues than free lanes for 15 min -> ONE alarm (orchestrator + Slack/Dot) with cause and counts. Never raises."""
-    try:
-        import nowork; now = time.time() if now is None else now
-        d = live_idle_full()
-        if not d: return
-        ready, busy, lanes, held = d
-        msg = nowork.check(_nowork, busy, R.governor_now(now)["lanes"], ready, int(held.get("owner", 0)) + int(held.get("owner_prs", 0)), now, cards=int(held.get("owner_prs", 0)), tasks=int(held.get("owner", 0)))
-        if msg:
-            alarm("STARVE", "nowork", msg); push_idle_slack([msg])
-    except Exception as e: log(f"nowork tick failed: {e!r}")
-
+_idle = {}
 _ghstale = {}
 def gh_stale_tick(now=None):
     """#3643: gh cache older than 15 min while the watchdog is alive -> ONE alarm per episode naming the last refresh error; it also says the STARVE check is blind meanwhile. True when stale. Never raises."""
@@ -1194,10 +1181,10 @@ def gh_stale_tick(now=None):
         return bool(_ghstale)
     except Exception as e: log(f"gh stale tick failed: {e!r}"); return False
 
-def starve_tick(now=None):
-    """#2438: running lanes < allowed while ready work waits STARVE_MIN (10) min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
+def idle_tick(now=None):
+    """#2438, #3373: THE one idle alarm (idle_kind.check, kind A): running lanes < allowed while startable work waits 10 min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
     try:
-        import starve; now = time.time() if now is None else now
+        import idle_kind; now = time.time() if now is None else now
         if gh_stale_tick(): return      # #3643: stale cache = the check cannot count; the stale alarm names the cause
         d = live_idle_data()
         if not d: return
@@ -1205,11 +1192,10 @@ def starve_tick(now=None):
         try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
         except Exception: why = ""
         rs = R.refusal_state()      # #2543: the issue of the last refused cloud start is the one blocking
-        msg = starve.check(_starve, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None)
+        msg = idle_kind.check(_idle, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None)
         if msg:
             alarm("STARVE", "lanes", msg); push_idle_slack([msg])
-    except Exception as e: log(f"starve tick failed: {e!r}")
-    nowork_tick(now)
+    except Exception as e: log(f"idle tick failed: {e!r}")
 
 _nightly = {}
 def nightly_ci_tick(now=None):
@@ -1264,7 +1250,7 @@ def groom_tick():
 def alarm_tick():
     """Every 10 min: idle alarms to the orchestrator (+ watchdog.log); the same alarm at most once an hour (finish: #376)."""
     now = time.time()
-    starve_tick(now)
+    idle_tick(now)
     nightly_ci_tick(now)
     try: import creator; creator.tick(now, R.RUNS, send=lambda t: alarm("CREATOR-SCORE", "daily", t))   # #4315: the daily creator score, one alarm to the inspector
     except Exception as e: log(f"creator score tick failed: {e!r}")
@@ -1719,7 +1705,8 @@ def conflicts_tick(ts):
     def snap():
         rc, out = _pl_read(conflicts.FIELDS + ",files")      # #3632: the loop's one PR snapshot, not an own list + one view per PR
         return json.loads(out) if rc == 0 else None
-    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, in_repo=R.in_repo, read_prs=snap, note=log)   # #1376; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
+    import remote
+    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, in_repo=R.in_repo, read_prs=snap, note=log, find=lambda n: remote.pr_where(n, run=R.run))   # #1376; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
 
 def name_redo_tick():
     """#2660: a PR with a red name-check gets a comment and a cloud redo on a fresh branch (name_redo.py); one pass per tick, within the hour."""
@@ -2351,7 +2338,7 @@ def _open_issues():
 
 def live_idle_data():
     """#1067: (ready issues, busy lanes now, lanes) from the gh cache and the lane config; None when GitHub cannot be read. Never a pass output line.
-    Always the 3-tuple: starve_tick, ramp_check, use_it and findwork unpack exactly 3 (#2724 round 2)."""
+    Always the 3-tuple: idle_tick, ramp_check, use_it and findwork unpack exactly 3 (#2724 round 2)."""
     d = live_idle_full()
     return d[:3] if d else None
 
@@ -2933,14 +2920,15 @@ def slack_bridge_tick():
     st = read_state(sp)
     beat = SI.read_beat()
     def restart(): SI.stop(beat); log(f"slack bridge: restart rc={SI.start()}")
-    def code_ts():   # #2008: commit time of the newest main commit touching the bridge's files
+    def code_ts(files):   # #2008: commit time of the newest main commit touching these files (#3369: own set = at once, the rest = once a day)
         try:
-            out = subprocess.run(["git", "-C", str(R.ROOT), "log", "-1", "--format=%ct", "--", *SB.bridge_files(R.ROOT)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=R.no_window()).stdout.strip()
+            if not files: return None
+            out = subprocess.run(["git", "-C", str(R.ROOT), "log", "-1", "--format=%ct", "--", *files], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=R.no_window()).stdout.strip()
             return float(out) if out else None
         except (OSError, ValueError, subprocess.SubprocessError): return None
     before = st.get("code_restart")
     SB.watch(time.time(), beat, st, lambda t: (log("slack bridge alarm: " + t[:120]), _send_orch(t)), restart,
-             code_ts=code_ts(), self_restart=_self_restart_at(), configured=bool((R.CFG.get("slack") or {}).get("enabled", True)) and SB.load_conf() is not None)
+             code_ts=code_ts(SB.own_files(R.ROOT)), other_ts=code_ts(SB.other_files(R.ROOT)), hour=time.localtime().tm_hour, self_restart=_self_restart_at(), configured=bool((R.CFG.get("slack") or {}).get("enabled", True)) and SB.load_conf() is not None)
     if st.get("code_restart") != before: log("slack bridge: old code, a newer main commit touches its files -> restarted (#2008)")
     try:   # #3368: one alarm to the orchestrator when a `*:failed` flag repeats; cap the flags log at 1 MB
         import slack_flags_watch as SFW
