@@ -8,6 +8,7 @@ a reading older than STALE_S counts as unknown = normal.
   < 20%: 'critical' - only the merger and the canary read (CRITICAL_OK); a background read is refused at once (rc 1, no gh call).
   Back to normal by itself when the reset raises the remaining budget. Writes are never slowed. No owner step.
 Rate log: one line per 5 min in .runs/gh_rate.log: `ts level pct who=remaining/limit readers: name=n ...`, kept 14 days."""
+import atomic_io as AW
 import json, os, re, time
 import testguard
 from pathlib import Path
@@ -37,7 +38,7 @@ def _load():
 def _save(d):
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
-        tmp = STATE.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(d), encoding="utf-8"); os.replace(tmp, STATE)
+        AW.write_text(STATE, json.dumps(d))
     except OSError: pass
 
 def observe(who, remaining, limit, now=None, pool="core"):

@@ -8,6 +8,7 @@
 - tick(): the watchdog hook, the map at most once an hour, never raises. stale_alarm(now, send): a map older than 26 h -> ONE `HYGIENE` alarm (inspector only), never raises.
 Privacy (test_world_map.py): GitHub facts and run counts only. No play data, no kid's name (titles and log lines pass scrub.scrub), no owner chat text, no issue body or comment text.
 Run: python3 tools/runner/world_map.py build | line | stale"""
+import atomic_io as AW
 import calendar, hashlib, json, os, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -340,13 +341,8 @@ def load_inputs(now, runs=None):
     return data
 
 def write_map(m, runs=None):
-    d = _runs(runs); d.mkdir(parents=True, exist_ok=True); p = d / MAP; tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
-    for i in range(5):
-        try: os.replace(tmp, p); return p
-        except PermissionError:
-            if i == 4: raise
-            time.sleep(0.2)
+    d = _runs(runs); d.mkdir(parents=True, exist_ok=True); p = d / MAP
+    AW.write_text(p, json.dumps(m, ensure_ascii=False), retries=4)
     return p
 
 def build_now(now=None, runs=None, write=True):
@@ -420,8 +416,8 @@ def record_history(nums, now, runs=None):
         if k in days: return False
         days[k] = {n: v["value"] for n, v in nums["waste"].items()}
         for old in sorted(days)[:-20]: days.pop(old)
-        d.mkdir(parents=True, exist_ok=True); p = d / HIST; tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(hist), encoding="utf-8"); os.replace(tmp, p); return True
+        d.mkdir(parents=True, exist_ok=True); p = d / HIST
+        AW.write_text(p, json.dumps(hist)); return True
     except Exception: return False
 
 def hygiene_line_now(now=None, runs=None, data=None, record=True):

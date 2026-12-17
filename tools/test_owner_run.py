@@ -73,6 +73,13 @@ bad = R.problems([dict(reg[0], secret=True)] + reg[1:], sd); assert any("secret 
 bad = R.problems([dict(reg[0], status="maybe")] + reg[1:], sd); assert any("status" in b for b in bad), bad
 bad = R.problems([dict(reg[0], file="nope.py")] + reg[1:], sd); assert any("does not exist" in b for b in bad), bad
 assert R.problems(reg, sd) == []
+# #3378: a done or retired script may have left the tree: its entry keeps id, file name, status and the last commit sha; pending/blocked/standing still need the file
+gone = dict(reg[0], id="g1", file="gone.py", status="done", sha="0123456789abcdef0123456789abcdef01234567")
+assert R.problems(reg + [gone], sd) == [], R.problems(reg + [gone], sd)
+assert R.problems(reg + [dict(gone, status="retired")], sd) == []
+assert any("does not exist" in b for b in R.problems(reg + [dict(gone, sha=None)], sd)), "no sha = the file must exist"
+assert any("does not exist" in b for b in R.problems(reg + [dict(gone, sha="zz")], sd)), "a sha must be hex"
+assert any("does not exist" in b for b in R.problems(reg + [dict(gone, status="pending", added="2026-01-01T00:00:00Z")], sd)), "a pending script needs its file"
 # #875: a retired script is registered but never pending: not checked, not run, no 2 h alarm
 rt = [dict(e, id="r1", file=e["file"], status="retired") for e in reg[:1]]
 assert R.problems(rt + reg[1:], sd) == [] and not [e for e in R.effective(rt, set(), None) if e["status"] == "pending"]
@@ -127,7 +134,7 @@ assert "1 (owner-only: gate - never: an irreversible delete)" in txt and "agent-
 # the registry check: an agent-kind script that the static gate rules refuse must be owner-only
 sys.path.insert(0, str(Path(__file__).resolve().parent / "runner")); import script_gate as G
 for e in R.load_registry():
-    if e.get("kind", "agent") == "agent": assert G.eligible(R.SCRIPTS / e["file"]) == "", f"{e['id']}: agent kind but the gate refuses it: {G.eligible(R.SCRIPTS / e['file'])}"
+    if e.get("kind", "agent") == "agent" and (R.SCRIPTS / e["file"]).is_file(): assert G.eligible(R.SCRIPTS / e["file"]) == "", f"{e['id']}: agent kind but the gate refuses it: {G.eligible(R.SCRIPTS / e['file'])}"
 # the TEMPLATE tells every new owner script to register itself (Acceptance line for owner-script issues)
 tpl = (R.SCRIPTS / "TEMPLATE.py").read_text(encoding="utf-8")
 assert "registry.json" in tpl and "Acceptance line" in tpl and "owner_run.py" in tpl, "TEMPLATE.py must state the registry rule"

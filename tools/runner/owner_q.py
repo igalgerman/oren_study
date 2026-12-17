@@ -19,6 +19,7 @@ Usage:
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
 #2838: only an approving answer opens a gate: the owner's latest answer being a no / not now (or a thumbs-down) keeps it CLOSED, so a question needs no "do not answer" warning.
 """
+import atomic_io as AW
 import contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
@@ -440,11 +441,22 @@ def state_alarm(msg):
     try: alerts.raise_alarm("owner-q-state-unreadable", "owner_q", msg)
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
 
+LOCK_TRIES = 5                          # #3613: a transient Windows lock (two writers, antivirus, sync) on the state file: 5 tries, 0.2-1 s apart
+def _retry_sleep(secs): time.sleep(secs)    # tests swap this
+
+def _retry_perm(fn):
+    """#3613: fn() with up to LOCK_TRIES tries on PermissionError; the last error is raised. Other errors are not retried."""
+    for i in range(LOCK_TRIES):
+        try: return fn()
+        except PermissionError:
+            if i == LOCK_TRIES - 1: raise
+            _retry_sleep(min(1.0, 0.2 * (i + 1)))      # 0.2, 0.4, 0.6, 0.8 s
+
 def _read_state():
     """-> (state, ok). A missing file is a normal first start (empty state, ok). An unreadable one (bad JSON, partial file, OSError) is not ok:
     its bytes are copied aside once and one alarm goes out (#3278)."""
     path = _state_path(); empty = {"issue": 0, "posted": []}
-    try: return json.loads(path.read_text(encoding="utf-8")), True
+    try: return json.loads(_retry_perm(lambda: path.read_text(encoding="utf-8"))), True   # #3613: retried, one alarm only after the last try
     except FileNotFoundError: return empty, True
     except Exception as e:
         try: raw = path.read_bytes()
@@ -469,11 +481,15 @@ def _save(s):
     R.RUNS.mkdir(parents=True, exist_ok=True)
     path = _state_path()
     if not _read_state()[1]: return
+    AW.sweep(path)                                           # #3379: old temp files of this helper (> 1 h)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(json.dumps(s)); f.flush(); os.fsync(f.fileno())
-        os.replace(tmp, path)
+        try: _retry_perm(lambda: os.replace(tmp, path))                      # #3613: same retry; the old file stays whole while it fails
+        except PermissionError as e:
+            state_alarm(f"owner_q state file {path.name} could not be saved after {LOCK_TRIES} tries ({type(e).__name__}); the old file is untouched. Saves are failing until the lock goes.")
+            raise
     finally:
         with contextlib.suppress(OSError): tmp.unlink()
 

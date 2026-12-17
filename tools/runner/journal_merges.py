@@ -14,6 +14,7 @@ BACKFILL (acceptance 5, only where the source is exact, never guessed): merges f
 merges and test results from stats.jsonl (ts, issue, event). Written with the SOURCE's own time, once per event (the dedupe key is event + task / pr + second), so running it twice
 adds nothing. NOT filled in: workers, lanes, incidents, owner questions, restarts, Dot requests, message wakes (no record with an exact time exists before this journal).
   python3 tools/runner/journal_merges.py check|reconcile|backfill [--hours N] [--limit N]"""
+import atomic_io as AW
 import calendar, json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -134,7 +135,7 @@ def tick(runs=None, now=None, gh=None):
         n = reconcile(d, merged_prs(raw), since=now - J.KEEP_DAYS * 86400)
         if first: n += backfill_reviews(d, now) + backfill_stats(d, now)
         d.mkdir(parents=True, exist_ok=True)
-        tmp = d / f"{STATE}.{os.getpid()}.tmp"; tmp.write_text(json.dumps({"at": now, "backfilled": True}), encoding="utf-8"); os.replace(tmp, d / STATE)
+        AW.write_text(d / STATE, json.dumps({"at": now, "backfilled": True}))
         return n
     except Exception: return 0
 

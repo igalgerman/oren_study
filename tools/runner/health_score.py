@@ -11,6 +11,7 @@ Loop time: watchdog.tick() writes its duration to .runs/health/tick.json {ts, s}
 Weekly line (Sunday from 08:00 Israel time, once per date): which components got worse and better. Event line: .runs/health/events.jsonl
 {ts, kind, role} from the watchdog tell() and the owner answers path, kept 30 days; no text of the note.
 Usage: python3 tools/runner/health_score.py --text      (prints the scorecard from the live .runs/health files)"""
+import atomic_io as AW
 import json, os, re, statistics, sys, time
 from pathlib import Path
 
@@ -311,8 +312,7 @@ def write_tick(seconds, now=None, runs=None, steps=()):
     try:
         now = int(time.time() if now is None else now)
         p = H.hdir(runs or RUNS) / "tick.json"
-        tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"ts": now, "s": round(float(seconds), 2), **({"steps": {str(n): float(v) for n, v in steps}} if steps else {})}), encoding="utf-8"); os.replace(tmp, p)
+        AW.write_text(p, json.dumps({"ts": now, "s": round(float(seconds), 2), **({"steps": {str(n): float(v) for n, v in steps}} if steps else {})}))
         return True
     except Exception:
         return False

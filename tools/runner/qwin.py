@@ -15,6 +15,7 @@ Usage: python tools/runner/qwin.py chat-answer <key> "<answer>" --quote "<quote>
        python tools/runner/qwin.py chat-standing "<issues, like 61,62>" --quote "<quote>" [--revoke]
        python tools/runner/qwin.py whoami   (#907 read-only self-test: the chain and the verdict, posts nothing)
 """
+import atomic_io as AW
 import json, os, re, sys, time
 from pathlib import Path
 
@@ -384,8 +385,8 @@ def chat_standing(issues, quote, mode=""):
     if mode == "revoke":                                 # a revoke closes every earlier record that names one of these issues: the list keeps no stale approval
         for r in recs[:-1]:
             if isinstance(r, dict) and set(r.get("issues") or []) & set(nums): r["revoked"] = True
-    STANDING_STATE.parent.mkdir(parents=True, exist_ok=True); tmp = STANDING_STATE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(recs, ensure_ascii=False), encoding="utf-8"); os.replace(tmp, STANDING_STATE)
+    STANDING_STATE.parent.mkdir(parents=True, exist_ok=True)
+    AW.write_text(STANDING_STATE, json.dumps(recs, ensure_ascii=False))
     log(f"standing merge approval {'revoked' if mode == 'revoke' else 'recorded'} for {nums}")
     return 0, f"{'revoked' if mode == 'revoke' else 'recorded'}: standing merge approval for " + ", ".join(f"#{n}" for n in nums)
 
