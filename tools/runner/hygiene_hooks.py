@@ -70,7 +70,7 @@ def review_lines(n=None):
         out = []
         if mode() == "on": out.append(SG.SCOPE_REVIEW)
         if done_active(n): out.append(DONE_REVIEW)
-        if HF.state("severity-levels") != "off": out.append(SEVERITY + (" SHADOW: write the level, change nothing." if HF.state("severity-levels") == "shadow" else ""))
+        if HF.state("severity-levels") != "off": out.append(SEVERITY + " " + __import__("severity").RUBRIC_S + (" SHADOW: write the level, change nothing." if HF.state("severity-levels") == "shadow" else ""))
         return (" " + " ".join(out)) if out else ""
     except Exception: return ""
 
@@ -302,6 +302,9 @@ def note(now=None, runs=None):
         if ev or seen: out += f" | start gate {mode()}: {len(seen)} picks, {sum(seen.values())} stopped, {sum(e['kind'].startswith('would-') for e in ev)} would-stop"
         try:
             import loop_gate; out += loop_gate.note(now, runs)      # #4324: the re-spend gate's stops and Acceptance holds
+        except Exception: pass
+        try:
+            import loops, severity_levels; out += loops.note(now, runs) + severity_levels.note(runs, now)      # #4347: the split test, repair and learning, severity S1-S5
         except Exception: pass
         return out
     except Exception: return ""

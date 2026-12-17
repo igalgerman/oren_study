@@ -324,6 +324,7 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         notes.append(f"#{n} back to ready-for-agent (batch #{b} closed)")
     for n, bl in unblockable(issues):      # #1708: the blocker is done: the issue is startable again
         gh("issue", "edit", str(n), "--remove-label", "blocked", "--add-label", "ready-for-agent")
+        __import__("loops").mark_decided(n, event="unblocked")      # rules 11/31: the failed-attempt count starts again
         gh("issue", "comment", str(n), "--body", f"Blocked by {', '.join(f'#{b}' for b in bl)}: all closed, so blocked is removed and ready-for-agent set (#1708).")
         notes.append(f"#{n} unblocked ({', '.join(f'#{b}' for b in bl)} closed)")
     polish = sorted((i for i in _open(issues) if is_polish(i)), key=lambda i: i["number"])
