@@ -376,7 +376,7 @@ def _tick(d):
     ctx = d.setdefault("_ctx", {})
     thr, idle_s = int(cfg.get("handoff_context_tokens", 150000)), float(cfg.get("handoff_idle_s", 180))
     quiet, every = float(cfg.get("handoff_owner_quiet_min", 20)), float(cfg.get("handoff_every_h", 4))
-    every_by_role = cfg.get("handoff_every_h_role") or {}      # #1513: per-role gap (the orchestrator is refreshed after 1.5 h when over the limit)
+    every_by_role = cfg.get("handoff_every_h_role") or {}      # #1513: per-role gap (the orchestrator is refreshed after its own, shorter gap when over the limit)
     req_min = int(cfg.get("handoff_request_min_tokens", 120000))      # #1482
     req_quiet = float(cfg.get("handoff_request_quiet_min", 2))      # #1087: owner quiet for a usage-alarm refresh
     sf = Path(d["state_file"])
