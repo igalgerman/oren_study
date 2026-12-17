@@ -162,6 +162,13 @@ def shown(qs, st):
 
 LISTED_FRESH_S = 1200      # #3726: the saved list is current for 20 min (the watchdog loop can take 10 min); an older one is unknown
 
+def MOK_noted():
+    """#3935: {'pr:head'} the owner answered 'no' / 'not now' (merge_ok.note_answer); never raises."""
+    try:
+        import merge_ok as MOK
+        return MOK.noted_refusals()
+    except Exception: return set()
+
 def declined_set(st):
     """#4083: {'pr:head'} of the merge cards the owner answered 'not now' (merge_card_answer keeps them): that head is not shown again, a new head is a new card."""
     d = st.get("declined")
@@ -226,6 +233,7 @@ def merge_card_answer(c, st, r, mk, opens):
             if why == MOK.WHY_RELAY: MOK.forget(mk["pr"], mk["head"])
         opens.get(repo, set()).discard(k)
         log(f"merge card {repo}|{k}: answer refused ({why})"); return True
+    with OQ.in_repo(repo): MOK.note_answer(mk["pr"], mk["head"], ans, k)      # #3935: his answer to this head is kept even if the card was retired before it was pulled: the head is never asked again
     if ans == MOK.LATER:                                # #4083: 'not now' for exactly this head: the card does not come back on the list until the head changes
         d = st.setdefault("declined", {}); d[f"{mk['pr']}:{mk['head']}"] = time.time()
         for dk in sorted(d, key=d.get)[:-300]: d.pop(dk)
@@ -383,7 +391,7 @@ def tick(now=None, answers=None):
             try: close_stale_merge_ok(qs, repo)             # #1619: before the push, so a moot merge-OK card is never sent again
             except Exception as e: log(f"merge-OK close failed: {type(e).__name__}: {e}")
             sub = st if repo == R.REPO else st.setdefault("repos", {}).setdefault(repo, {})   # the main repo's state stays where it was
-            dec = declined_set(st)                           # #4083
+            with OQ.in_repo(repo): dec = declined_set(st) | MOK_noted()      # #4083; #3935: and the 'no' / 'not now' answers noted by the runner (chat, GitHub record)
             failed = push(qs, c, sub, project, now, repo, dec) or failed
             bad = unlisted(qs, dec)
             try: import card_push; card_push.tick([q for q in shown(qs, sub) if q["key"] not in bad], sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm

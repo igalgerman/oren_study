@@ -516,7 +516,7 @@ def fp11(window, text, gates=(), **kw): posted11.append(text); return "card-11"
 RET = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted to the Opus approver (#3295)\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
 OKB3 = lambda: ("OPEN", HB3)
 assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3]) == "" and not posted11      # card A still open: carried, none posted
-assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3, RET(ka3)]) == "card-11" and len(posted11) == 1 and f"head {HB3}" in posted11[0]   # retired as rerouted: one new card
+assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3, RET(ka3)], answered=lambda: False) == "card-11" and len(posted11) == 1 and f"head {HB3}" in posted11[0]   # retired as rerouted: one new card
 assert M.gate_open(11, HB3, [5], {5: []}, [qa3], OQ.gate, M.carry_map()) is False          # the retired card is never an approval
 print("ok #3768 a card retired as rerouted is not the carried card: one new card for the carried head")
 
@@ -529,7 +529,7 @@ OK4 = lambda: ("OPEN", H4)
 s4 = OQ._state(); s4.setdefault("merge_ok", {})[f"12:{H4}"] = "old-card"; OQ._save(s4)     # the local record of the retired card
 try:
     assert M.ensure_item(12, [5], H4, "t", "VERDICT: PASS", REPO, post=fp12, live=OK4, existing=[q4]) == "old-card" and not posted12   # card still open: none posted
-    assert M.ensure_item(12, [5], H4, "t", "VERDICT: PASS", REPO, post=fp12, live=OK4, existing=[q4, RET(k4)]) == "card-12" and len(posted12) == 1   # retired: one new card
+    assert M.ensure_item(12, [5], H4, "t", "VERDICT: PASS", REPO, post=fp12, live=OK4, existing=[q4, RET(k4)], answered=lambda: False) == "card-12" and len(posted12) == 1   # retired: one new card
 finally:
     s4 = OQ._state(); s4.get("merge_ok", {}).pop(f"12:{H4}", None); OQ._save(s4)
 print("ok #4004 a card of this head retired as rerouted does not block a new card")

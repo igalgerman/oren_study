@@ -15,6 +15,14 @@ def card_name(q):
     text, _, _ = QW.headline(q)
     return SC.scrub((text or q.get("text") or "").strip())[:120]
 
+def head_declined(q):
+    """#3935: True for a merge card whose head the owner answered 'not now' (or 'no'): no push and no 'still open' alarm until the head changes (a new head is another card). Never raises."""
+    try:
+        import merge_ok as MO
+        mk = MO.mark_of(q.get("text")) or (tuple(q["mark"]) if q.get("mark") else None)
+        return bool(mk and f"{mk[0]}:{mk[1]}" in MO.noted_refusals())
+    except Exception: return False
+
 def tick(qs, st, now=None, notify=None, alarm=None):
     """qs = open cards (notes are not cards); st = the persistent dict. -> list of ('push'|'alarm', key) done this pass."""
     now = time.time() if now is None else now
@@ -27,7 +35,7 @@ def tick(qs, st, now=None, notify=None, alarm=None):
     for k in [k for k in cards if k not in live]: cards.pop(k)
     done = []
     for q in qs:
-        if QW.is_note(q) or str(q["key"]).startswith("7e57") or str(q.get("window", "")).startswith("test-"): continue
+        if QW.is_note(q) or str(q["key"]).startswith("7e57") or str(q.get("window", "")).startswith("test-") or head_declined(q): continue
         c = cards.setdefault(q["key"], {"first": now})
         age, name = now - c["first"], card_name(q)
         if age >= PUSH_AFTER_S and not c.get("pushed"):
