@@ -171,6 +171,8 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None, rerun=
 def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now):
     """#3457: the branch is built in a temporary worktree of the game checkout, so that checkout is never dirty or detached."""
     br = f"mirror/{head[:12]}"
+    # a replaced PR for the same head finds its branch already on the remote: new commit, same name = rejected push (flaky in CI)
+    if C.git(game, "ls-remote", "--heads", "origin", br, check=False)[1].strip(): br += f"-{int(now)}"
     C.guard_branch(br)
     wt = Path(tempfile.mkdtemp(prefix="mirror-wt-")) / "game"
     C.git(game, "worktree", "prune", check=False)
