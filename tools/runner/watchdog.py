@@ -91,6 +91,12 @@ def _pr_snap(key, gh, repo=""):
         e["ev"].set()
     return e["prs"]
 
+def _pr_snap_done(key):
+    """#4587: this loop's finished snapshot of `key` (a successful read, whichever thread made it), else None. The tail groups (sos_tick) run on their own threads after the main
+    loop's `_in_tick` is off, so _pr_snap alone would read again there: they ask this first."""
+    with _pr_snap_lock: e = _pr_snap_box.get(key)
+    return e["prs"] if e and e["ev"].is_set() else None
+
 def _pl_read(fields):
     """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list.
     #3153: inside a tick the list is the loop's one snapshot, cut to the asked fields."""
@@ -1098,7 +1104,7 @@ def alarms_once(now=None):
     _alarm["finish"] = finish                                                     # #376: pick_alarms compares the rate
     try: asked = asked_issues(OQ.open_list())
     except Exception as e: log(f"pr asked: {e!r}"); asked = set()
-    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, stats.owner_wait_prs(prs, st) | asked_prs(prs, asked)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
+    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, stats.owner_wait_prs(prs, st) | stats.declined_prs(prs, st) | asked_prs(prs, asked)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
 def read_state(path, default=None):
@@ -1224,6 +1230,11 @@ def alarm_tick():
     except Exception as e: log(f"intake cap tick failed: {e!r}")
     try: import hygiene_summary, world_map; hygiene_summary.tick(now, R.RUNS, waste=lambda: world_map.summary_waste(now, R.RUNS), alarm=lambda t: alarm("HYGIENE", "daily", t), question=lambda: groom_question(now), weekly=lambda: groom_weekly(now))   # #4343 1E: the one daily owner summary at 07:45; none by 09:00 = one HYGIENE alarm; #4345 3D: the groomer's one question and weekly line
     except Exception as e: log(f"hygiene summary tick failed: {e!r}")
+    try:      # #4607: a 0-lane pause that outlasts its end is an alarm
+        import gov_rules; gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")); t = gov_rules.overrun(gv, gov_rules.load(R.RUNS), now)
+        if t: alarm("IDLE", "pause-overrun", "IDLE ALARM (watchdog): " + t)
+    except (OSError, ValueError): pass
+    except Exception as e: log(f"pause overrun check failed: {e!r}")
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now
     al = alarms_once(now) or []
@@ -1663,7 +1674,7 @@ def conflicts_tick(ts):
         rc, out = _pl_read(conflicts.FIELDS + ",files")      # #3632: the loop's one PR snapshot, not an own list + one view per PR
         return json.loads(out) if rc == 0 else None
     import remote
-    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, in_repo=R.in_repo, read_prs=snap, note=log, find=lambda n: remote.pr_where(n, run=R.run))   # #1376; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
+    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, read_prs=snap, note=log, find=lambda n: remote.pr_where(n, run=R.run), read_game=lambda: _snap_repo(R.repos.GAME))   # #1376; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
 
 def name_redo_tick():
     """#2660: a PR with a red name-check gets a comment and a cloud redo on a fresh branch (name_redo.py); one pass per tick, within the hour."""
@@ -2733,16 +2744,23 @@ def main_idle_tick():
 
 _sos = {"last": 0}
 _sos_dates = {}; _sos_git = {"at": 0.0, "heads": None}; _SOS_GIT_TTL = 300   # #3632: the branch heads of the stall alarm, refreshed every 5 min
+def _snap_repo(rp):
+    """#3153, #4587: the loop's ONE open-PR snapshot of repo rp (one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), then one plain gh call).
+    The conflict check (conflicts_tick, main loop, GAME PRs) reads it first; the stall alarm (sos_tick, a tail thread after `_in_tick` is off) takes that one."""
+    def one(*a):                                  # exactly one --repo (pr_list adds it); REST first, then one plain gh call
+        rc, out = R.remote.rest1(R.run, *a)
+        return (rc, out) if rc == 0 else R.run(["gh", *a])
+    key = "" if rp == R.remote.REPO else rp
+    done = _pr_snap_done(key)
+    if done is not None: return done                # #4587: conflicts_tick (main loop) already read it this loop: the tail's stall alarm takes that one
+    return _pr_snap(key, one, repo=rp)      # #3274: a refused (too large) read retries on the small form; None = unreadable; #3153: one read per repo per loop, shared with the other PR steps
+
 def _bulk_refuse(issues):
     """#3153: stall_refuse from bulk reads (open PRs of each repo, one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), one ls-remote, one fetch when a head is unknown locally): the calls do not grow with the ready count."""
     import repos
     prs = {}
     for rp in repos.both(R.remote.REPO):
-        def one(*a):                                  # exactly one --repo (pr_list adds it); REST first, then one plain gh call
-            rc, out = R.remote.rest1(R.run, *a)
-            return (rc, out) if rc == 0 else R.run(["gh", *a])
-        import pr_list
-        prs[rp] = _pr_snap("" if rp == R.remote.REPO else rp, one, repo=rp)      # #3274: a refused (too large) read retries on the small form; None = unreadable; #3153: one read per repo per loop, shared with the other PR steps
+        prs[rp] = _snap_repo(rp)
         out = ""
         if prs[rp] is None:                           # a failed read is no 'no PRs': every issue stays out of this tick (refuse_unreadable), like the per-issue ReadRefused
             err = R.remote.ReadRefused(f"GitHub read refused: pr list {rp}: {(out or 'no answer').strip()[:100]}")

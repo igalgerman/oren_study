@@ -295,6 +295,17 @@ def refused_gate(pr, head, issues, read=None):
     ics, qcs, ans, _ = r
     return any(refused(n, ics[n], gated_on(n, pr, qcs), ans) for n in issues)
 
+def declined(pr, head, issues, read=None):
+    """#3451: True when the owner's LATEST answer on a merge card of exactly this head (or the head it was carried from) is a 'no' / 'not now', on any issue of the PR
+    (owner_q.refusal, each card read on its own: a later yes on another card never hides it). A new head has no such card, so it is a new question. Unreadable -> False (decide nothing)."""
+    try:
+        r = _reads(pr, head, issues, read)
+        if r is None: return False
+        ics, qcs, ans, _local = r
+        mine = cards_of(pr, head, qcs, carry_map())
+        return bool(mine) and any(refused(n, ics[n], mine, ans) for n in issues)
+    except Exception: return False
+
 def standing_state(pr, head, issues, read=None):
     """#4523: 'open' only through the owner's standing chat approval (standing_open: every issue named, the head's card exists, no 'not now') and no other gated question of the issues unanswered or refused; else 'closed'; 'error' when unreadable.
     The merge guard (runner.merge_block) asks this where owner_q.merge_state says CLOSED: ONE decision with gate_state."""
@@ -321,17 +332,30 @@ def mark_of(text):
 
 URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 
+_PASS = threading.local()   # #4587: .on = the dict of the retire pass running in THIS thread (pass_reads()); unset/None = every read is live, as before
+
+@contextlib.contextmanager
+def pass_reads():
+    """#4587: inside this block pr_live reads each PR ONCE and keeps its body and labels, so approver_working of the same card needs no second `gh pr view`
+    (the watchdog's retire pass asked 2 reads per open card per loop). Never used by the merge path or a chat answer: they call pr_live outside it."""
+    prev = getattr(_PASS, "on", None); _PASS.on = {}
+    try: yield
+    finally: _PASS.on = prev
+
 def pr_live(pr, repo=None):
     """(state, head) of PR `pr` read from GitHub now: ('OPEN'|'MERGED'|'CLOSED', head sha), or None when it cannot be read (never a guess).
     `repo` names the PR's repo; None = the runner's current PR repo (`gh pr view`)."""
     import json, runner as R
+    seen = getattr(_PASS, "on", None)
     try:
-        rc, out = (R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"]) if repo else R.gh("pr", "view", str(pr), "--json", "state,headRefOid"))
+        if repo: rc, out = R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"])
+        else: rc, out = R.gh("pr", "view", str(pr), "--json", "state,headRefOid" + (",body,labels" if seen is not None else ""))
         d = json.loads(out) if rc == 0 and (out or "").strip() else None
     except (ValueError, OSError): return None
     if not isinstance(d, dict): return None
     if repo: state = "MERGED" if d.get("merged") else (d.get("state") or "").upper(); head = (d.get("head") or {}).get("sha") or ""
     else: state, head = (d.get("state") or "").upper(), d.get("headRefOid") or ""
+    if seen is not None and state and head: seen[(repo or "", pr)] = {"body": d.get("body") or "", "labels": d.get("labels") or []}
     return (state, head) if state and head else None
 
 def stale_reason(live, head):
@@ -353,7 +377,7 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
     (the ANSWERED line only: no answer is recorded for the owner, the gate is untouched) and leaves the owner's list. An unreadable PR leaves it.
     #3015: `rejected(pr, head, issues) -> bool`: an approver REJECT for the card's head replaces the card that says PASS: `escalate(q, pr, head)` posts the deliberate card that says the
     approver rejected (#2644: never parked silently; the old one gets its ANSWERED line, never an owner answer). Without `escalate` it is only retired. A card that says the approver rejected stays.
-    live(pr, repo) -> (state, head)|None. -> the retired keys."""
+    #3295: `rerouted(pr, head, issues, repo=)` -> bool. live(pr, repo) -> (state, head)|None. -> the retired keys."""
     out = []
     for q in open_qs or []:
         if not isinstance(q, dict) or not isinstance(q.get("text"), str): continue      # #2560: a string where an object is expected: skip it, never raise
@@ -365,7 +389,7 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
             why = stale_reason(lv, mk[1])
             if why is None: continue
             if not why:
-                if rerouted and rerouted(mk[0], mk[1], q.get("gates")):      # #3295: a card of a kind that moved to the Opus approver while it waited: the approver decides, the card leaves the owner's list
+                if rerouted and rerouted(mk[0], mk[1], q.get("gates"), repo=u[1] if u else None):      # #3295; #4587: the card's repo (the in-pass read is keyed by it): a card of a kind that moved to the Opus approver while it waited: the approver decides, the card leaves the owner's list
                     if mark(q["key"], f"retired: rerouted to the Opus approver (#3295)"): out.append(q["key"])
                     continue
                 if rejected and not is_rejection(q["text"]) and rejected(mk[0], mk[1], q.get("gates")):      # #3015: the card says PASS, the approver said REJECT
@@ -461,14 +485,18 @@ def approver_rejected(pr, head, issues=None):
         return R.APPROVER_STUCK(pr, head, [int(n) for n in issues]) == "rejected"
     except Exception: return False
 
-def approver_working(pr, head, issues=None):
+def approver_working(pr, head, issues=None, repo=None):
     """(#3295) True when this open card's PR is now an approver-first kind (the owner's card for it was removed) and the Opus approver works on exactly this head
-    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays)."""
+    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays).
+    #4587: inside pass_reads() the body and labels pr_live just read for this card's PR (`repo` = the card's repo, the same key pr_live stored it under) are used (no second `gh pr view`)."""
     try:
         import json, runner as R
-        rc, out = R.gh("pr", "view", str(pr), "--json", "body,labels")
-        if rc != 0: return False
-        d = json.loads(out or "{}")
+        hit = (getattr(_PASS, "on", None) or {}).get((repo or "", pr))
+        if hit is not None: d = dict(hit)
+        else:
+            rc, out = R.gh("pr", "view", str(pr), "--json", "body,labels")
+            if rc != 0: return False
+            d = json.loads(out or "{}")
         if not issues: issues = R.pr_issues(d.get("body") or "")
         if not R.APPROVER_FIRST(pr, d.get("labels") or []): return False
         return R.approver_first_stuck(pr, head, [int(n) for n in issues]) in ("", "not started")   # #3615: no approver PASS on this head and not rejected / silent: the card is moot (the sweep starts the approver)
