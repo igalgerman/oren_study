@@ -297,3 +297,23 @@ assert A.sent_resolved_line(1, now=T0 + 31 * 3600, runs=JR) == "STUCK 1/0", A.se
 assert "no alarm events" in A.events_text(1, now=T0 + 99 * 3600, runs=JR)
 import factory_journal as _J; assert _J.KEEP_DAYS >= 7      # #3584: the journal keeps events 90 days, so alarm incidents stay readable for 7+ days
 print("OK #3584 alarm events")
+
+# ---- #3695: a planned orchestrator refresh is not "unreachable"; WAITING-* never copied to the inspector; other copies are labelled
+P5 = Path(_tf.mkdtemp()) / "alerts.json"; RUNS5 = Path(_tf.mkdtemp())
+def go5(f, rule, subj, now, orch="live", text="x review them now", runs=RUNS5):
+    return A.raise_alarm(rule, subj, text, False, now=now, path=P5, orch_state=orch, health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", refresh_runs=runs, digest_h=0)
+A.mark_refreshing("orchestrator", RUNS5, T0)
+f = Fake(tell_rc=1)      # send fails during the refresh
+assert go5(f, "WAITING-REVIEW", "prs-1", T0 + 3) == "deferred" and f.ins == [] and f.tg == [], (f.ins, f.tg)
+f = Fake(); assert go5(f, "STUCK", "run-1", T0 + 5, orch="gone") == "deferred" and f.ins == [] and f.tg == []      # unreachable while refreshing: no copy, no push
+A.clear_refreshing("orchestrator", RUNS5)
+f = Fake(); r5 = go5(f, "WAITING-REVIEW", "prs-1", T0 + 60); assert r5 == "told" and len(f.told) == 1, r5      # retried for the fresh session
+assert A.refreshing("orchestrator", T0 + 20 * M, RUNS5) is False
+A.mark_refreshing("orchestrator", RUNS5, T0); assert A.refreshing("orchestrator", T0 + 20 * M, RUNS5) is False      # a stale marker (dead refresh) does not hold alarms
+# WAITING-REVIEW / WAITING-FIX: orchestrator really gone -> owner push, never the inspector
+for r in ("WAITING-REVIEW", "WAITING-FIX"):
+    f = Fake(); go5(f, r, "prs-2", T0 + 99 * M, orch="gone"); assert f.ins == [] and len(f.tg) == 1, (r, f.ins, f.tg)
+# any other fallback copy says it is a copy
+f = Fake(); go5(f, "STUCK", "run-7", T0 + 99 * M, orch="gone")
+assert len(f.ins) == 1 and f.ins[0].startswith("[copy of an orchestrator alarm"), f.ins
+print("OK #3695 refresh-aware fallback")

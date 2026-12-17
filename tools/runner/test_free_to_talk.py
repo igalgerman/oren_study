@@ -48,7 +48,7 @@ import alerts as AL
 pushed, ins = [], []
 assert AL.raise_alarm("ROLE-SILENT", "orchestrator", "ALARM text", path=Path(T.mkdtemp()) / "a.json", orch_state="silent", health={}, tell=lambda t: 0,
                       inspector=lambda t: ins.append(t), push=lambda t, s=False: pushed.append(t), inspector_state="live", digest_h=0) == "fallback"
-assert pushed and ins == ["ALARM text"], (pushed, ins)
+assert pushed and ins == [AL.COPY_NOTE + "ALARM text"], (pushed, ins)
 # 4. #3441: the first answer is the real reply to the message, also a few seconds after it (times kept to the sub-second, not truncated)
 import handoff as _H
 def _iso(t): return _t.strftime("%Y-%m-%dT%H:%M:%S", _t.gmtime(int(t))) + ("%.3f" % (t % 1))[1:] + "Z"
