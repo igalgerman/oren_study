@@ -1,9 +1,9 @@
 """#2747: the real reason a runner pass starts nothing, as a CODE saved with the pass (.runs/pass.json, via dot_snapshot.write_pass).
-classify() is pure (first matching branch wins); saved()/alarm_why() read the saved code back for the stall alarms (starve_tick)."""
+classify() is pure (first matching branch wins); saved()/alarm_why() read the saved code back for the stall alarms (idle_tick)."""
 import json, time
 from pathlib import Path
 
-MAX_AGE_S = 15 * 60      # #3136: a saved reason older than 15 min is not a reason (#3206: a little longer than the 10 min starve window, starve.STARVE_MIN, so that alarm still reads it)
+MAX_AGE_S = 15 * 60      # #3136: a saved reason older than 15 min is not a reason (#3206: a little longer than the 10 min idle window, idle_kind.STARVE_MIN, so that alarm still reads it)
 
 def start_path(picked, dropped, results, step=""):
     """#3206: what emptied the pass's picks between pass_now and the start, as text ('' when nothing to say).

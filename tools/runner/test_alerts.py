@@ -197,14 +197,14 @@ assert told == [] , told                                                        
 W._alarm["last"] = 0.0; W.alarms_once = lambda now: [("free", "2 lane(s) free for 20 min while work is ready")]; W.alarm_tick()
 assert len(told) == 1 and "lane(s) free" in told[0], told                                # the earlier PR alarm does not suppress the free-lanes alarm
 assert A.flush_digest(W._send_orch, now=time.time() + 4 * 3600) == 1 and "PR #5 has not moved" in told[-1] and len(told) == 2, told   # #4479: the held quiet-PR alarm really goes out with the digest
-# replay: 30 passes of mixed idle alarms + 2 real stalls (starve, under-use)
+# replay: 30 passes of mixed idle alarms + 2 real stalls (idle lanes, over the cap)
 told.clear(); A.R.RUNS = Path(tempfile.mkdtemp(prefix="runs-r-")); W._alarm.update(last=0.0, sent={})
 for i in range(30):
     W._alarm["last"] = 0.0; W.alarms_once = lambda now, i=i: [(f"pr{i % 4}", f"PR #{i % 4} has not moved for {60 + i} min"), (f"bl{i % 3}", f"#{i % 3} blocked for 3 h")]
     W.alarm_tick()
     if i == 10: W.alarm("STARVE", "lanes", "STARVE: 2 lanes idle, ready work waits")
-    if i == 20: W.alarm("LANES-COUNT", "lanes", "ALARM (lanes): WARN under-use: working 1, allowed 3")
-assert sum("STARVE" in t for t in told) == 1 and sum("under-use" in t for t in told) == 1 and len(told) < 30, told
+    if i == 20: W.alarm("LANES-COUNT", "lanes", "ALARM (lanes): WARN over the cap: working 4, allowed 3")
+assert sum("STARVE" in t for t in told) == 1 and sum("over the cap" in t for t in told) == 1 and len(told) < 30, told
 print("test_alerts: ok (#2748 keyed idle alarms)")
 
 # ---------- #3255: unchanged, already answered alarms give no new turn ----------

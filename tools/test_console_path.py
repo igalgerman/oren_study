@@ -1,5 +1,6 @@
 """#1379 the owner console lives in INFRA (tools/console/), not in the game folder.
 Fails with the list of what is still in the game folder. Run: python3 tools/test_console_path.py"""
+import shutil
 import os, re, sqlite3, subprocess, sys, tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,7 +49,7 @@ if GAME.is_dir():  # game-tree-ok
     gone = {"CONSOLE_DIR": str(tmp / "no-console-here")}
     assert "function consoleApi" not in build(tmp / "without.js", **gone)
     # ... but a deploy of such a build is refused (never a production site without its console)
-    r = subprocess.run(["bash", "cf/tools/deploy.sh"], cwd=GAME, capture_output=True, text=True, env={**os.environ, **gone, "DEPLOY_ENABLED": "1", "DEPLOY_BRANCH": "main"})
+    r = subprocess.run([shutil.which("bash") or "bash", "cf/tools/deploy.sh"], cwd=GAME, capture_output=True, text=True, env={**os.environ, **gone, "DEPLOY_ENABLED": "1", "DEPLOY_BRANCH": "main"})
     assert r.returncode == 1 and "console folder missing" in r.stdout, r.stdout + r.stderr
 
 # 4b. the console suites live with the console (INFRA CI runs them); the game suites need nothing from tools/ (the game-only tree, #1369)

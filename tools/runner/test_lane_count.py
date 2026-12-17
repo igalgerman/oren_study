@@ -1,4 +1,4 @@
-# #2597: working lanes N vs allowed M: one state line, under-use / over-cap warning, clear, one log line a minute. python3 tools/runner/test_lane_count.py
+# #2597: working lanes N vs allowed M: one state line, over-cap warning (#3373: the under-use warning is the ONE idle alarm now, idle_kind), clear, one log line a minute. python3 tools/runner/test_lane_count.py
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import sys, json
 from pathlib import Path
@@ -33,49 +33,40 @@ assert L.factor({"lanes": 3, "rule": "r"}, 0, True) == "no ready work"
 assert L.factor({"lanes": 3}, 2, False) == "poller down"
 assert "day limit" in L.factor({"lanes": 3, "auto": {"room": 0}}, 2, True)
 assert L.factor({"lanes": 3, "rule": "week budget"}, 2, True).startswith("governor")
-# 2) under-use: N<M with ready work; warn only after 10 min; names the factor
-st = {}
-ev, st = L.check(st, 1, 3, 4, "CI gate: 6 PRs waiting", T); assert ev is None
-ev, st = L.check(st, 1, 3, 4, "CI gate: 6 PRs waiting", T + 9 * M); assert ev is None
-ev, st = L.check(st, 1, 3, 4, "CI gate: 6 PRs waiting", T + 10 * M)
-assert ev and ev["kind"] == "under" and "CI gate" in ev["text"] and "working 1" in ev["text"] and "allowed 3" in ev["text"], ev
-ev, st = L.check(st, 1, 3, 4, "CI gate: 6 PRs waiting", T + 11 * M); assert ev is None           # one raise per warning (the watchdog re-raises it by period)
-# cleared when N == M, once
-ev, st = L.check(st, 3, 3, 4, "x", T + 12 * M); assert ev and ev["kind"] == "clear" and "warn" not in st.get("kind", ""), ev
-ev, st = L.check(st, 3, 3, 4, "x", T + 13 * M); assert ev is None
-# under-use with no ready work is no warning
+# 2) #3373: no under-use warning any more (N<M with ready work is the ONE idle alarm, idle_kind.check): check() never returns "under"
+ev, st = L.check({}, 1, 3, 4, "CI gate: 6 PRs waiting", T); assert ev is None
+ev, st = L.check(st, 1, 3, 4, "CI gate: 6 PRs waiting", T + 60 * M); assert ev is None, ev
 ev, st = L.check({}, 0, 3, 0, "no ready work", T); ev, st = L.check(st, 0, 3, 0, "no ready work", T + 30 * M); assert ev is None
 # 3) over the cap: at once, and clears
 ev, st = L.check({}, 5, 3, 2, "governor", T); assert ev and ev["kind"] == "over" and "working 5" in ev["text"], ev
 ev, st = L.check(st, 3, 3, 2, "governor", T + M); assert ev and ev["kind"] == "clear"
-# under-use warning also clears when N rises to M, and when the ready work is gone
-ev, st = L.check({}, 1, 3, 4, "g", T); ev, st = L.check(st, 1, 3, 4, "g", T + 10 * M); assert ev["kind"] == "under"
-ev, st = L.check(st, 1, 3, 0, "no ready work", T + 11 * M); assert ev and ev["kind"] == "clear"
-
 # 4) the minute tick: one log line per minute with N, M, factor, ready; warn and clear each write one line; state in a file
 logs, alarms = [], []
 d = Path(tempfile.mkdtemp()); (d / "governor.json").write_text(json.dumps(gate | {"lanes": 3}), encoding="utf-8")
 issues = [iss(1, "in-progress")] + [iss(10 + i, "ready-for-agent") for i in range(4)]
 def tick(now, issues=issues): return L.tick(now, issues, d, logs.append, lambda r, s, t: alarms.append((r, t)))
-tick(T); assert len(logs) == 1 and "working 1" in logs[0] and "allowed 3" in logs[0] and "ready 4" in logs[0] and "CI gate" in logs[0], logs   # the log names the CI gate
+tick(T); assert len(logs) == 1 and "working 1" in logs[0] and "allowed 3" in logs[0] and "ready 4" in logs[0], logs
+assert "limiting factor lanes free: 1 of 3 working" in logs[0] and "CI gate" not in logs[0] and "governor" not in logs[0], logs      # #3373: the governor allowed 3 and 1 works: it is not the limit
 tick(T + 30); assert len(logs) == 1                                  # not twice in one minute
-tick(T + 10 * M); assert any("WARN under-use" in l for l in logs) and alarms and alarms[-1][0] == "LANES-COUNT" and "CI gate" in alarms[-1][1], (logs, alarms)
-n = len(alarms); tick(T + 11 * M); assert len(alarms) == n          # the standing task is raised once, not every minute
-tick(T + 20 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress")])    # N == M
+tick(T + 10 * M); tick(T + 60 * M); assert not alarms and not any("under-use" in l for l in logs), (logs, alarms)      # #3373: no under-use warning from the lane count
+big = issues + [iss(2, "in-progress"), iss(3, "in-progress"), iss(5, "in-progress")]                          # N=4 > M=3: over the cap, at once
+tick(T + 70 * M, big); assert alarms and alarms[-1][0] == "LANES-COUNT" and alarms[-1][1].startswith("WARN over the cap"), (logs, alarms)
+n = len(alarms); tick(T + 71 * M, big); assert len(alarms) == n          # the standing task is raised once, not every minute
+tick(T + 72 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress")])    # N == M
 assert any("CLEAR" in l for l in logs) and alarms[-1][1].startswith("CLEARED"), (logs, alarms)
 # the tick uses the runner's rule: a post-PASS run (off lane) is not counted
-logs.clear(); L.tick(T + 60 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress"), iss(4, "in-progress")], d, logs.append, lambda *a: alarms.append(a), off_lane=lambda n: n == 4); assert "working 3" in logs[0], logs
+logs.clear(); L.tick(T + 80 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress"), iss(4, "in-progress")], d, logs.append, lambda *a: alarms.append(a), off_lane=lambda n: n == 4); assert "working 3" in logs[0], logs
 # reading them failed (None) = poller down, no warning, logged
 logs.clear(); tick(T + 90 * M, None); assert len(logs) == 1 and "poller down" in logs[0], logs
 # #3374: tell once per change of state: no "STILL" repeat every 30 min while nothing changed, one line when the limiting factor changes
 d_keep, alarms_keep = d, alarms; logs, alarms = [], []
 d = Path(tempfile.mkdtemp()); (d / "governor.json").write_text(json.dumps(gate | {"lanes": 3}), encoding="utf-8")
-tick(T); tick(T + 10 * M); assert len(alarms) == 1 and alarms[0][1].startswith("WARN under-use"), alarms
-for k in (11, 45, 90, 400): tick(T + k * M)
+tick(T, big); assert len(alarms) == 1 and alarms[0][1].startswith("WARN over the cap"), alarms
+for k in (11, 45, 90, 400): tick(T + k * M, big)
 assert len(alarms) == 1 and not any("STILL" in a[1] for a in alarms), alarms
 (d / "governor.json").write_text(json.dumps(gate | {"lanes": 3, "ci_gate": {"reason": "9 PRs waiting"}}), encoding="utf-8")
-tick(T + 401 * M); assert len(alarms) == 2 and alarms[-1][1].startswith("CHANGED") and "9 PRs waiting" in alarms[-1][1], alarms[-1]
-tick(T + 402 * M); tick(T + 500 * M); assert len(alarms) == 2, alarms
+tick(T + 401 * M, big); assert len(alarms) == 2 and alarms[-1][1].startswith("CHANGED") and "9 PRs waiting" in alarms[-1][1], alarms[-1]
+tick(T + 402 * M, big); tick(T + 500 * M, big); assert len(alarms) == 2, alarms
 tick(T + 501 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress")]); assert len(alarms) == 3 and alarms[-1][1].startswith("CLEARED"), alarms[-1]
 d, alarms = d_keep, alarms_keep; logs = []
 # 5) #2614: ONE count for the governor log, alarm and panel: tick writes working.json (local + cloud split), governor.tick reads it
@@ -169,7 +160,7 @@ d8 = Path(tempfile.mkdtemp()); (d8 / "governor.json").write_text(json.dumps({"la
 L.tick(T, held_only, d8, lg8.append, lambda r, s, t: al8.append(t), ready_split=lambda i: spl)
 assert "ready 0 startable, 2 held (#201 owner, #202 core)" in lg8[0] and "no ready work" in lg8[0], lg8
 L.tick(T + 20 * M, held_only, d8, lg8.append, lambda r, s, t: al8.append(t), ready_split=lambda i: spl)
-assert not al8, al8                                   # held work is no under-use warning
+assert not al8, al8                                   # held work raises no warning
 lg8.clear(); L.tick(T + 40 * M, held_only, d8, lg8.append, lambda r, s, t: None, ready_split=lambda i: 1 / 0); assert "ready 2" in lg8[0], lg8   # split failed: old count
 # the governor's Q (runner.ready_count) counts startable only
 import runner as R8
@@ -315,7 +306,34 @@ _rd = tempfile.mkdtemp(); (__import__("pathlib").Path(_rd) / "fixlock").mkdir()
 _iss = [{"number": 3353, "labels": ["in-progress"]}, {"number": 9, "labels": ["manual", "in-progress"]}, {"number": 5, "labels": ["in-progress"]}]
 assert L.busy_kinds([5, 9, 3353], _iss, _rd, _t.time()) == [(5, "lane"), (9, "owner worker"), (3353, "fix round")], L.busy_kinds([5, 9, 3353], _iss, _rd, _t.time())
 
-# #4098: the under-use alarm names the pass's blocker
+# #4098: the lane line names the pass's blocker (while the governor is the limit); #3373: with a free lane it is kind A, never the governor
 assert "runner pass: NO-START: #7" in L.factor({"why": "auto lanes"}, 3, True, "", "NO-START: #7 (saved 1 min ago)"), "blocker named"
 assert "runner pass" not in L.factor({"why": "auto lanes"}, 3, True), "no blocker, no suffix"
 print("ok #4098 alarm blocker")
+# #3373: the lane line never names the governor when the governor allowed lanes (kind A: startable work, free lanes, nothing running)
+g3 = {"lanes": 3, "rule": "week budget", "why": "auto lanes", "ci_gate": {"reason": "6 PRs waiting"}}
+f = L.factor(g3, 4, True, "", "NO-START: #7 (saved 1 min ago)", 0)
+assert f == "lanes free, nothing started: NO-START: #7 (saved 1 min ago)" and "governor" not in f and "CI gate" not in f, f
+assert L.factor(g3, 4, True, "", "", 0) == "lanes free, nothing started", "no blocker recorded: still no governor"
+assert L.factor({**g3, "auto": {"room": 0}}, 4, True, "", "", 2) == "lanes free: 2 of 3 working", "a day limit is not the reason while a lane is free"
+assert L.factor(g3, 4, True, "", "", 3).startswith("governor"), "full lanes: the governor IS the limit"
+assert L.factor({"lanes": 0, "rule": "budget 0", "why": "w"}, 4, True, "", "", 0).startswith("governor"), "allowed 0: the governor"
+assert L.factor(g3, 4, True, "cloud pause", "", 0) == "cloud starts paused" and L.factor(g3, 0, True, "", "", 0) == "no ready work"
+# the sample word the journal records for a zero-worker minute is the specific reason, never the catch-all 'governor' while lanes are allowed
+import journal_events as JE
+assert JE.why_kind(f) == "no start" and JE.why_kind(L.factor(g3, 4, True, "", "", 3)) == "governor" and JE.why_kind("no ready work") == "none ready"
+d3 = Path(tempfile.mkdtemp()); (d3 / "governor.json").write_text(json.dumps(g3), encoding="utf-8"); lg3 = []
+L.tick(T, [iss(10 + i, "ready-for-agent") for i in range(4)], d3, lg3.append, lambda *a: None, open_prs=0)
+assert "working 0" in lg3[0] and "limiting factor lanes free, nothing started" in lg3[0] and "governor" not in lg3[0], lg3
+# #3373 Acceptance 1: the lane line reads idle_kind.classify (the console and the scoreboard read it too): per case the kind of factor == the kind of classify
+import idle_kind
+for name, gv, nr, w, pz, want_word in (("0 of 3", g3, 4, 0, "", "lanes free, nothing started"), ("1 of 3", g3, 4, 1, "", "lanes free: 1 of 3 working"),
+        ("3 of 3", g3, 4, 3, "", "governor"), ("0 of 0", {"lanes": 0, "rule": "budget 0", "why": "w"}, 4, 0, "", "governor"),
+        ("paused", g3, 4, 0, "cloud pause", "cloud starts paused"), ("none ready", g3, 0, 0, "", "no ready work")):
+    f = L.factor(gv, nr, True, pz, "", w); k = idle_kind.classify(w, L.allowed_of(gv), nr, paused=pz)["kind"]
+    assert f.startswith(want_word), (name, f)
+    got = {"lanes free, nothing started": "A", "lanes free: 1 of 3 working": "working", "cloud starts paused": "E", "no ready work": "C"}.get(want_word, "B" if L.allowed_of(gv) == 0 else "working")
+    assert got == k, (name, f, k)           # factor's words and classify's kind say the same thing
+assert L.factor(g3, 4, True, "", "NO-START: #7 (saved 1 min ago)", 1) == "lanes free: 1 of 3 working: NO-START: #7 (saved 1 min ago)", "1 of 3 working keeps the pass blocker and never says 'nothing started'"
+assert JE.why_kind(L.factor(g3, 4, True, "", "", 1)) == "partly idle", "1 of 3 working is not 'no start'"
+print("ok #3373 lane line reason")

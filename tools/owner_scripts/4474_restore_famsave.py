@@ -82,7 +82,8 @@ def main(check=False, restore=None, db=None, home=None, tok=None, now=None, out=
     chk = db("SELECT data FROM famsave WHERE id=?", (FAM,)) if ok else None
     try: good = bool(chk) and json.loads(chk[0]["data"]).get("rst") == rst
     except Exception: good = False
-    undo = _py.cmd(ME + " --restore " + str(keptid)) if keptid else "none (there was no current save)"
+    undo = (_py.cmd(ME + " --restore " + str(keptid)) if keptid else
+            ("the kept copy could not be read back: find it with " + _py.cmd(ME + " --list") + " (the entry just before this restore)") if cur else "none (there was no current save)")   # #4492
     if not good: out("The restore did not complete. Check with: " + _py.cmd(ME + " --list") + ". Undo: " + undo); return 2
     out("Done: version %d is the family save. Other devices take it at their next sync. Undo: %s" % (restore, undo)); return 0
 
@@ -96,4 +97,6 @@ def parse(argv):
 if __name__ == "__main__":
     try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
     except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
-    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, restore=None if a.list else a.restore))
+    a = parse(sys.argv[1:])
+    if a.list and a.restore is not None: print("--list and --restore together: pick one. Nothing changed."); sys.exit(2)   # #4492
+    sys.exit(main(check=a.check, restore=None if a.list else a.restore))
