@@ -1152,10 +1152,11 @@ def idle_tick(now=None):
         d = live_idle_data()
         if not d: return
         ready, busy, _ = d
+        busy = max(busy, len(__import__("lane_count").started_recent(R.RUNS, now)))      # #3626: a run that just started counts as working (its start event), before the lock / label show it
         try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
         except Exception: why = ""
         rs = R.refusal_state()      # #2543: the issue of the last refused cloud start is the one blocking
-        msg = idle_kind.check(_idle, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None)
+        msg = idle_kind.check(_idle, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=__import__("lane_count").full_at(R.RUNS))
         if msg:
             alarm("STARVE", "lanes", msg); push_idle_slack([msg])
     except Exception as e: log(f"idle tick failed: {e!r}")
@@ -2121,12 +2122,20 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
     except (ValueError, KeyError, TypeError): parked = set()
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
+    try:                                                                      # #3647: a verdict of a hand / gap / late-lane review start is logged (model + effort of the start), whenever its comment came
+        import hand_review
+        for p in prs:
+            if hand_review.settle(p["number"], p.get("comments") or [], head_now=p.get("headRefOid") or "", runs=R.RUNS): log(f"#3647 review log: PR #{p['number']} verdict of a cloud review start logged")
+    except Exception as e: log(f"#3647 review log settle failed: {e!r}")
     seen = read_state(path)
     todo = [g for g in unreviewed_green(prs, now, owned) if seen.get(str(g[0])) != g[2]]
+    by_pr = {p["number"]: p for p in prs}
     for pr, n, sha in todo:
         seen[str(pr)] = sha
         if n:
-            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}")
+            plan = dict(zip(("model", "effort"), R.floors("reviewer", None, None, _labels(by_pr.get(pr, {})))))      # #3647: the start passes model + effort (the log row says what ran)
+            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", **plan)
+            if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
         else: res = "no issue number for the PR"
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no review after {REVIEW_GAP_MIN} min; cloud review: {res}")

@@ -28,14 +28,31 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None):
     waits = waits or (lambda n: hasattr(R, "_resume_file") and R._resume_file(n, "merge_ok_hold").exists())      # #2730: the runner's own hold file = the PR waits for the owner's merge-OK, whatever labels the PR has
     out, core = {"startable": [], "owner": [], "core": []}, core_held
     refused = getattr(R, "guard_refused", lambda n: False)      # #3109: the start guard refused it a moment ago: not startable work
+    parked, same_file = _parked_fn(R), _same_file_fn(issues)
     for i in sorted(R.ready_issues(issues), key=lambda i: i["number"]):
         if refused(i["number"]): out.setdefault("guard", []).append(i["number"])      # only present when used
+        elif parked(i["number"]): out.setdefault("parked", []).append(i["number"])      # #3626: at the model-start cap: the start would be refused / parked
+        elif same_file(i): out.setdefault("same_file", []).append(i["number"])          # #3626: names a file an in-progress issue names: it waits for that one
         elif i["number"] in held or waits(i["number"]) or OWNER_LABELS & set(i["labels"]): out["owner"].append(i["number"])
         elif R.lane_of(i["labels"]) == "core":
             if core >= max_core: out["core"].append(i["number"])
             else: core += 1; out["startable"].append(i["number"])
         else: out["startable"].append(i["number"])
     return _factory(out, issues, R)
+
+def _parked_fn(R):
+    """#3626: n -> True when issue n reached the model-start cap (or was parked by it): the runner refuses its next start, so it is not startable work."""
+    S = getattr(R, "starts", None)
+    def f(n):
+        try: lim = S.limit(); return bool(S.hit(n) or (lim > 0 and S.count(n) >= lim))
+        except Exception: return False
+    return f if S is not None else (lambda n: False)
+
+def _same_file_fn(issues):
+    """#3626: issue -> True when an in-progress issue names the same file (doublework.overlap_why, the rule the start uses: only one of them runs)."""
+    import doublework
+    others = [(i["number"], i.get("body") or "") for i in issues if "in-progress" in i["labels"]]
+    return (lambda i: bool(others and doublework.overlap_why(i["number"], i.get("body") or "", others)))
 
 def _factory(out, issues, R):
     """#3873: the factory start cap (#3766) also holds startable issues: move them to out['factory'], same rule as select() (first start of the week counts, exempt labels do not)."""
@@ -63,7 +80,7 @@ def main_cause(counts):
 
 def text(sp):
     """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
-    held = [(n, k) for k in ("owner", "core", "factory") for n in (sp or {}).get(k, [])]
+    held = [(n, k) for k in ("owner", "core", "factory", "same_file", "parked") for n in (sp or {}).get(k, [])]
     return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
 
 def blocked(issues, runner=None):
