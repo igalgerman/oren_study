@@ -6646,12 +6646,21 @@ def guard_run(n, fn):
             except Exception: pass                  # the crash itself is what matters: never hide it behind a failed note
         raise
 
+_BLOCKER_CACHE = {}      # {m: (time, open)}; #4172
+BLOCKER_TTL_S = 60
+
 def blocker_open(m):
-    """#2225: True when issue #m is open and not labelled 'later' (a 'later' blocker counts as done, #465). Unreadable = not open."""
+    """#2225: True when issue #m is open and not labelled 'later' (a 'later' blocker counts as done, #465). Unreadable = not open.
+    #4172: one tick asks the same blocker many times (pending_nums -> _unchained per call, in the stall alarm too): a good answer is kept BLOCKER_TTL_S; a failed read is never kept."""
+    t = time.time(); hit = _BLOCKER_CACHE.get(m)
+    if hit and t - hit[0] < BLOCKER_TTL_S: return hit[1]
     rc, out = gh("issue", "view", str(m), "--json", "state,labels")
     try: d = json.loads(out)
     except ValueError: return False
-    return rc == 0 and d.get("state") == "OPEN" and "later" not in [l["name"] for l in d.get("labels", [])]
+    if rc != 0: return False
+    v = d.get("state") == "OPEN" and "later" not in [l["name"] for l in d.get("labels", [])]
+    _BLOCKER_CACHE[m] = (t, v)
+    return v
 
 def run_issue(n):
     try: issue = issue_by_number(n)
