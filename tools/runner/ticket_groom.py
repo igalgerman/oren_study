@@ -68,7 +68,7 @@ def analyze(issues, events, now):
         if not any(l.startswith("model:") for l in L): missing.append("a model label")
         if not any(l.startswith("effort:") for l in L): missing.append("an effort label")
         if "ready-for-agent" in L and ACCEPT_RE.search(body): missing = []   # #1474: already ready with its Acceptance: lane / model / effort are the runner's to fill, never needs-triage
-        if missing and "followup" not in L:
+        if missing and "followup" not in L and not ("later" in L and (i.get("title") or "").startswith("Polish backlog (")):   # #3649: a collecting polish list is not incomplete
             if L & {"needs-triage", "needs-info"}: left.append((n, "incomplete, already waiting for triage: " + ", ".join(missing)))
             else:
                 drop = ["ready-for-agent"] if "ready-for-agent" in L and not ACCEPT_RE.search(body) else []
