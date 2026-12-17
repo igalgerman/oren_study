@@ -1224,6 +1224,11 @@ def alarm_tick():
     except Exception as e: log(f"intake cap tick failed: {e!r}")
     try: import hygiene_summary, world_map; hygiene_summary.tick(now, R.RUNS, waste=lambda: world_map.summary_waste(now, R.RUNS), alarm=lambda t: alarm("HYGIENE", "daily", t), question=lambda: groom_question(now), weekly=lambda: groom_weekly(now))   # #4343 1E: the one daily owner summary at 07:45; none by 09:00 = one HYGIENE alarm; #4345 3D: the groomer's one question and weekly line
     except Exception as e: log(f"hygiene summary tick failed: {e!r}")
+    try:      # #4607: a 0-lane pause that outlasts its end is an alarm
+        import gov_rules; gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")); t = gov_rules.overrun(gv, gov_rules.load(R.RUNS), now)
+        if t: alarm("IDLE", "pause-overrun", "IDLE ALARM (watchdog): " + t)
+    except (OSError, ValueError): pass
+    except Exception as e: log(f"pause overrun check failed: {e!r}")
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now
     al = alarms_once(now) or []
