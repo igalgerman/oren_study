@@ -649,7 +649,7 @@ l1 = B.log_line(calls, now=NOW + 1010)
 assert l1 and "watchdog:api=2" in l1 and "merge:api=1" in l1 and " normal " in l1, l1
 assert B.log_line(calls, now=NOW + 1100) is None and B.log_line(calls, now=NOW + 1010 + 300)
 B.LOG.write_text(f"{NOW - 15 * 86400} normal 99% old\n" + B.LOG.read_text())
-B.log_line(calls, now=NOW + 1010 + 700)
+B.log_line(calls, now=NOW + 1010 + 700, prune_now=NOW)   # #3420: pruning follows REAL time (a test gives it)
 assert len(B.LOG.read_text().splitlines()) == 3, "the 14-day-old line is dropped"
 # recovery through the REAL path (no `-i` answers): critical / slow, GitHub already back at 100%, the watchdog refresh must clear the level
 def real_refresh(pct_left, state_pct, who_level, now):
