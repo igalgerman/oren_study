@@ -86,7 +86,7 @@ Nightly retro (cloud scheduled task, #289). Nothing was applied: the orchestrato
 SYMPTOM: <symptom of last night's retro> | NOW: gone|still there | COUNT: <last night> -> <now>
 (#1826: first, one SYMPTOM line per RETRO line of the previous day's report on `Daily retro`, counts only (issues, PRs, alarms), never play data; gone = count 0; `python3 tools/runner/retro_answers.py` helpers build the line)
 RETRO: <proposal, one line> | EVIDENCE: <#n / HH:MM>
-(at most 7 RETRO lines, most valuable first)
+(at most 3 RETRO lines, most valuable first; fewer or none is fine, #3761. The PC step that posts the report keeps only the first 3)
 HANDOFF-INSPECTOR:
 <short handoff for the next inspector session: state, open threads, what to watch>
 HANDOFF-ORCHESTRATOR:
