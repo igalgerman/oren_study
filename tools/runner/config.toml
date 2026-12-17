@@ -139,7 +139,7 @@ handoff_never_idle_after_min = 5   # #1654: over the limit this long and still w
 handoff_never_idle_wait_s = 120   # #1654: time the session gets to write its handoff after HANDOFF NOW
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours
-handoff_every_h_role = { orchestrator = 1.0, executor = 1.5 }   # #3430: the executor too: 1.5 h (a 4 h gap left it over 70k for hours, the CONTEXT-OVER line repeating)   # #3330: 1.5 -> 1.0 h (13 refreshes/day at ~136k context = the gap, not the limit, set the pace; the limit can only act if the gap is shorter). #1513: per-role override of handoff_every_h (the orchestrator re-reads its own long context: refresh again after 1.5 h when over handoff_context_tokens)
+handoff_every_h_role = { orchestrator = 1.0, executor = 1.5 }   # #3430: the executor too: 1.5 h (a 4 h gap left it over 70k for hours, the CONTEXT-OVER line repeating)   # #3330: 1.5 -> 1.0 h (13 refreshes/day at ~136k context = the gap, not the limit, set the pace; the limit can only act if the gap is shorter). #1513: per-role override of handoff_every_h (the orchestrator re-reads its own long context: refresh again after the per-role gap when over handoff_context_tokens; the orchestrator gap is now 1.0 h, #3330)
 handoff_request_min_tokens = 120000   # #1482: a usage alarm never refreshes a session smaller than this many tokens (0 = no minimum)
 inspector_handoff = "C:/work/Oren_study/INSPECTOR_HANDOFF.md"   # #219: the nightly run refreshes its UPDATE section
 pregen = false   # #325: voice pregen runs in GitHub Actions after each deploy (deploy_in_ci); the PC never starts it
