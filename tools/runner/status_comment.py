@@ -15,12 +15,8 @@ def _gh():
     import runner as R
     return lambda argv, input=None: R.run(["gh", *argv, "--repo", R.REPO], input=input, timeout=60)
 
-def _api(gh, argv, input=None):
-    """`gh api` calls take their repo from the {owner}/{repo} placeholders; the injected fake and the real one both get the same argv."""
-    return gh(argv, input)
-
 def _find(gh, issue, mark):
-    rc, out = _api(gh, ["api", f"repos/{{owner}}/{{repo}}/issues/{int(issue)}/comments?per_page=100"])
+    rc, out = gh(["api", f"repos/{{owner}}/{{repo}}/issues/{int(issue)}/comments?per_page=100"])
     if rc: return None
     try: rows = json.loads(out)
     except (ValueError, TypeError): return None
@@ -42,7 +38,7 @@ def post(gh, issue, key, text, log=None, now=None):
     if cur is None: return False                                             # unreadable: write nothing (a second comment is worse than a late one)
     if cur:
         if str(cur.get("body") or "") == body: return True                  # same text: nothing to do, nothing to log
-        rc, _ = _api(gh, ["api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/issues/comments/{int(cur['id'])}", "-f", f"body={body}"])
+        rc, _ = gh(["api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/issues/comments/{int(cur['id'])}", "-f", f"body={body}"])
         if rc: return False
     else:
         rc, _ = gh(["issue", "comment", str(int(issue)), "--body", body])

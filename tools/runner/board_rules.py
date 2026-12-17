@@ -219,7 +219,9 @@ def due_proposals(ctx, st):
     for n in moved_often(st, ctx):
         if G.group_in(ctx, n) != "owner": continue
         up = step_up(_prio(ctx["issues"][n]))
-        if up: out.append(G.proposal(n, "PRIORITY", 32, [], f"rule 32: the due date moved {st['due'][str(n)]['moves']} times: priority one step up", source="script", priority=up))
+        left = [x for x in G.points(ctx["issues"][n].get("body")) if re.match(r"\s*(?:-|\*|\d+[.)])\s*\[ \]", x)]
+        rest = f"; still open ({len(left)}): " + " | ".join(G._one(x, 70) for x in left[:4]) if left else "; no open Acceptance point"
+        if up: out.append(G.proposal(n, "PRIORITY", 32, [], f"rule 32: the due date moved {st['due'][str(n)]['moves']} times: priority one step up" + rest, source="script", priority=up))
     return out
 
 def due_request(ctx, st):

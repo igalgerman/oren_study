@@ -7,6 +7,7 @@ register(ctx, runs): records the clear ones in `.runs/date_checks.json` (script,
 exit 0 = pass (the groomer then proposes the close, evidence type `check`, through the proposer + reviewer pair); any other exit = fail (apply_fail opens the task with what is wrong:
 a comment with the output tail, `later` off, `ready-for-agent` on, a closed task reopened); exit 3 = unclear (`Judge: yes` -> the AI answers pass or fail; else nothing closes and the
 result stays `unclear`). The AI is never asked for a clear pass or a clear fail. The command output tail is scrubbed and cut to 600 characters (no play data: the commands are repo tools).
+Only trusted-author tasks and read-only checks (test_*.py, never owner_scripts) are taken (finding 1). A fail keeps `opened: false` until apply_fail went through (retried each tick).
 Test: tools/runner/test_board_rules.py."""
 import datetime, json, re, subprocess, sys, time
 from pathlib import Path
@@ -20,6 +21,13 @@ SAFE_TOKEN = re.compile(r"^[\w./=:,@+-]+$")
 TIMEOUT_S = 120
 JUDGE_RC = 3
 
+CHECK_TOOLS = ()                   # read-only check tools that are not test_*.py (a short list, each one named here by its path)
+def read_only(path):
+    """#4486 finding 1: only a test or a listed check tool runs from a task; never tools/owner_scripts/ (those go through script_gate, #2422)."""
+    parts = path.split("/")
+    if "owner_scripts" in parts or path.startswith("tools/owner_scripts"): return False
+    return parts[-1].startswith("test_") or path in CHECK_TOOLS
+
 def parse(body):
     """-> {date, cmd [argv], judge} or None (no date, no command, a command that is not a plain repo tool, a bad date)."""
     d, p = DATE_RE.search(body or ""), PASS_RE.search(body or "")
@@ -28,7 +36,7 @@ def parse(body):
     except ValueError: return None
     cmd = p[1].strip().strip("`").split()
     if len(cmd) < 2 or cmd[0] != "python3" or not all(SAFE_TOKEN.match(t) for t in cmd): return None
-    if not (cmd[1].startswith("tools/") and cmd[1].endswith(".py")) or ".." in cmd[1]: return None
+    if not (cmd[1].startswith("tools/") and cmd[1].endswith(".py")) or ".." in cmd[1] or not read_only(cmd[1]): return None
     return {"date": d[1], "cmd": cmd, "judge": bool(JUDGE_RE.search(body or ""))}
 
 def _path(runs): return Path(runs) / STATE
@@ -41,10 +49,13 @@ def _save(runs, d):
     except OSError: pass
 
 def register(ctx, runs):
-    """Record every open task with a clear check. -> how many were newly recorded or changed. A recorded check that already ran is kept as it is."""
+    """Record every open task of a trusted author (trust.ok: the owner or the App bot, #800; the repo is public) with a clear check. -> how many were newly recorded or changed.
+    A recorded check that already ran is kept as it is."""
+    import trust
     st, n_new = load(runs), 0
     for n in ctx["open"]:
         i = ctx["issues"].get(n) or {}
+        if not trust.ok(i): continue
         spec = parse(i.get("body"))
         if not spec: continue
         old = st.get(str(n))
@@ -78,9 +89,18 @@ def run_due(now, runs, run_cmd=None, ask=None):
             res = "pass" if a.startswith("pass") else "fail" if a.startswith("fail") else "unclear"
         elif rc == JUDGE_RC: res = "unclear"
         else: res = "fail"
-        e.update({"result": res, "ts": now, "detail": _tail(text)}); out.append({"issue": int(k), "date": e["date"], "result": res, "detail": e["detail"]})
+        e.update({"result": res, "ts": now, "detail": _tail(text), "opened": res != "fail"}); out.append({"issue": int(k), "date": e["date"], "result": res, "detail": e["detail"]})
     if out: _save(runs, st)
     return out
+
+def unopened(runs):
+    """Failed checks whose task was not opened yet (log mode, a gh write that failed): retried on every tick until apply_fail works."""
+    return [{"issue": int(k), "date": e["date"], "result": "fail", "detail": e.get("detail") or ""} for k, e in sorted(load(runs).items(), key=lambda kv: int(kv[0]))
+            if e.get("result") == "fail" and e.get("opened") is False]
+
+def mark_opened(runs, n):
+    st = load(runs)
+    if str(n) in st: st[str(n)]["opened"] = True; _save(runs, st)
 
 def passed(ctx, n, ref):
     e = (ctx.get("date_checks") or {}).get(str(n)) or {}

@@ -821,9 +821,15 @@ def _board_tick(now, runs, c):
     if now - (st.get("board_tick") or 0) < 3600: return
     st["board_tick"] = now; _write(runs / STATE, st)
     if not any(DC.DATE_RE.search(str(i.get("body") or "")) for i in c.get("open") or [] if isinstance(i, dict)) and not DC.load(runs): return
+    live = mode() == "on" and HF.state("board-rules") == "on"
+    if not live:                                                      # log / shadow: write down what would happen, run nothing, save nothing
+        ctx = world(now, c); would = [str(n) for n in ctx["open"] if (DC.parse((ctx["issues"].get(n) or {}).get("body")) or {}) and __import__("trust").ok(ctx["issues"].get(n) or {})]
+        if would: _append(runs / WOULD, {"ts": now, "rule": 33, "action": "RUN-DATE-CHECKS", "issues": would[:20]})
+        return
     ctx = world(now, c); DC.register(ctx, runs)
-    for r in DC.run_due(now, runs, ask=_io("judge")):
-        if r["result"] == "fail" and mode() == "on" and HF.state("board-rules") == "on": DC.apply_fail(r, GA._gh())
+    DC.run_due(now, runs, ask=_io("judge"))
+    for r in DC.unopened(runs):                                       # a fail opens its task; a failed gh write is retried on the next tick
+        if DC.apply_fail(r, GA._gh()): DC.mark_opened(runs, r["issue"])
 
 def _brief(p): return {k: p.get(k) for k in ("issue", "action", "rule", "target", "group", "priority", "importance", "reason")}
 

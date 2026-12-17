@@ -385,6 +385,8 @@ def report_text(rep, hours=48):
     return "\n".join([head] + [f"- {r} {tot[r]} (" + ", ".join(f"{k} {n}" for k, n in sorted(rep[r].items())) + ")" for r in sorted(tot, key=lambda r: -tot[r])])
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["acted"] and len(sys.argv) >= 3:      # #4486 rule 27: the orchestrator says it acted on an alarm: `python3 tools/runner/alerts.py acted <rule> [subject]`
+        ok = mark_acted(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""); print("marked" if ok else "no such alarm"); sys.exit(0 if ok else 1)
     if sys.argv[1:2] == ["events"]:      # #3584
         print(events_text(int(sys.argv[2]) if len(sys.argv) > 2 else 24)); sys.exit(0)
     if sys.argv[1:2] == ["report"]:

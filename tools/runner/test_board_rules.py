@@ -170,6 +170,7 @@ for cur, want in (("P3", "P2"), ("P2", "P1"), ("P1", "P0"), ("P0", None)):
     check(f"32: an owner task goes {cur} -> {want}", (not ps and want is None) or (len(ps) == 1 and ps[0]["action"] == "PRIORITY" and ps[0]["priority"] == want and ps[0]["rule"] == 32), ps)
 gh, c = ctx_of([due(7, "2027-02-10 10:00", labels=("owner-order", "P3"))])
 ps = B.due_proposals(c, {"due": {"7": {"cur": "2027-02-10 10:00", "moves": 3}}})
+check("32: the reason lists the Acceptance points still open", "still open (1)" in ps[0]["reason"] or "no open Acceptance point" in ps[0]["reason"], ps[0]["reason"])
 check("32: the owner-task raise passes the group rules (apply, not a question)", G.permit({**ps[0], "group": "owner"}, "owner", c)[0] == "apply", G.permit(ps[0], "owner", c))
 check("32: the owner-task raise verifies", G.verify({**ps[0], "confidence": "high"}, c)[0], G.verify({**ps[0], "confidence": "high"}, c))
 bad = {**ps[0], "priority": "P1", "confidence": "high"}
@@ -195,9 +196,9 @@ body = "Check the retry count after the release.\nCheck after: 2027-01-20\nPass 
 spec = DC.parse(body)
 check("33: a task with a date and a pass command is parsed", spec == {"date": "2027-01-20", "cmd": ["python3", "tools/runner/test_x.py", "--flag"], "judge": False}, spec)
 check("33: no pass command = pass/fail unclear = stays a task", DC.parse("Check after: 2027-01-20\nlook at it\n") is None)
-check("33: an unsafe command is never taken", DC.parse("Check after: 2027-01-20\nPass when: rm -rf /\n") is None and DC.parse("Check after: 2027-01-20\nPass when: python3 tools/x.py; rm y\n") is None and DC.parse("Check after: 2027-01-20\nPass when: python3 ../x.py\n") is None)
-check("33: a bad date is not taken", DC.parse("Check after: 2027-13-45\nPass when: python3 tools/x.py\n") is None)
-check("33: judge flag", DC.parse("Check after: 2027-01-20\nPass when: python3 tools/x.py\nJudge: yes\n")["judge"] is True)
+check("33: an unsafe command is never taken", DC.parse("Check after: 2027-01-20\nPass when: rm -rf /\n") is None and DC.parse("Check after: 2027-01-20\nPass when: python3 tools/test_x.py; rm y\n") is None and DC.parse("Check after: 2027-01-20\nPass when: python3 ../x.py\n") is None)
+check("33: a bad date is not taken", DC.parse("Check after: 2027-13-45\nPass when: python3 tools/test_x.py\n") is None)
+check("33: judge flag", DC.parse("Check after: 2027-01-20\nPass when: python3 tools/test_x.py\nJudge: yes\n")["judge"] is True)
 rd = Path(tempfile.mkdtemp()); calls = []; asked = []
 iss = [issue(60, title="check after", body=body, labels=("later", "P3")), issue(61, title="not yet", body=body.replace("2027-01-20", "2027-03-01"), labels=("later", "P3")),
        issue(62, title="no script", body="Check after: 2027-01-20\n" + pts("a (t.py)"))]
@@ -225,6 +226,25 @@ DC.apply_fail(res[0], gh)
 check("33: fail opens the task with what is wrong", "ready-for-agent" in gh.issues[60]["labels"] and "later" not in gh.issues[60]["labels"] and any("retries are 0" in c_["body"] for c_ in gh.issues[60]["comments"]), (gh.issues[60]["labels"], gh.issues[60]["comments"]))
 gh, c = ctx_of([issue(60, body=body, state="CLOSED", labels=("P3",))]); DC.apply_fail(res[0], gh)
 check("33: a closed task is reopened on a fail", gh.issues[60]["state"] == "OPEN")
+# finding 1: untrusted author and non-read-only commands never run
+check("33: owner_scripts are never taken", DC.parse("Check after: 2027-01-20\nPass when: python3 tools/owner_scripts/1881_restart_all.py\n") is None)
+check("33: a non-test tool is never taken", DC.parse("Check after: 2027-01-20\nPass when: python3 tools/runner/groom.py\n") is None)
+rdx = Path(tempfile.mkdtemp()); foreign = issue(70, body=body, labels=("later", "P3")); foreign["author"] = {"login": "someone-else"}
+gh, c = ctx_of([foreign, issue(71, body=body, labels=("later", "P3"))])
+check("33: only trusted authors are registered", DC.register(c, rdx) == 1 and set(DC.load(rdx)) == {"71"}, DC.load(rdx))
+# finding 2: a fail keeps opened=false until apply_fail went through; log mode runs nothing
+rdr = Path(tempfile.mkdtemp()); gh, c = ctx_of([issue(60, body=body, labels=("later", "P3"))]); DC.register(c, rdr)
+res = DC.run_due(later, rdr, runner_rc(1, "FAIL: x"))
+check("33: a fail is saved as not opened", [r["issue"] for r in DC.unopened(rdr)] == [60] and DC.load(rdr)["60"]["opened"] is False)
+gh.fail = {"comment"}; check("33: a failed write is not marked opened", not DC.apply_fail(DC.unopened(rdr)[0], gh) and DC.unopened(rdr))
+gh.fail = set(); check("33: the retry opens it", DC.apply_fail(DC.unopened(rdr)[0], gh) and (DC.mark_opened(rdr, 60) or True) and not DC.unopened(rdr))
+rdl = tempfile.mkdtemp(); K.flags(groom="log", board_rules="on"); calls.clear()
+G._board_tick(NOW + 7 * DAY, Path(rdl), {"open": [issue(60, body=body, labels=("later", "P3"))]})
+check("33: log mode runs nothing and saves no result", not calls and not DC.load(rdl))
+# rule 27 caller
+import alerts as AL
+ap = Path(tempfile.mkdtemp()) / "alerts.json"; ap.write_text(json.dumps({"items": {"x-rule|a": {"born": 1}}}), encoding="utf-8")
+check("27: mark_acted is reachable by the CLI", AL.mark_acted("x-rule", path=ap) and json.loads(ap.read_text())["items"]["x-rule|a"].get("acted_at"))
 # judgement only when needed
 rd3 = Path(tempfile.mkdtemp()); jb = body + "Judge: yes\n"; gh, c = ctx_of([issue(60, body=jb, labels=("later", "P3"))]); DC.register(c, rd3)
 res = DC.run_due(later, rd3, runner_rc(3, "needs a look"), ask=lambda t: (asked.append(t) or "pass"))
