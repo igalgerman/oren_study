@@ -238,22 +238,62 @@ def standing_open(pr, head, issues, ics_by_issue, qcs, answers, records, carried
     if not issues or not re.fullmatch(r"[0-9a-f]{40}", head or "") or not set(issues) <= standing_issues(records): return False
     mine = cards_of(pr, head, qcs, carried)
     if not mine: return False
-    return not any((a := answers(n, ics_by_issue.get(n), mine)) and OQ.refusal(a[-1]) for n in issues)
+    return not any(refused(n, ics_by_issue.get(n), mine, answers) for n in issues)
 
-def gate_state(pr, head, issues, read=None):
-    """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""
+def refused(n, ics, qs, answers):
+    """Pure (#4523): True when the owner's LATEST answer on ANY ONE of the questions qs is a 'no' / 'not now' (owner_q.refusal), each question read on its own:
+    a later yes on another question never hides it. answers(n, ics, qcs) -> owner_q.gate."""
+    import owner_q as OQ
+    return any((a := answers(n, ics, [c])) and OQ.refusal(a[-1]) for c in qs)
+
+def pr_card(pr, c):
+    """Pure: True for a merge-ok card of PR pr (any head)."""
+    return bool((m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr))
+
+def gated_on(n, pr, qcs):
+    """Pure (#4523): the questions gated on issue n (`--gates n`) and every merge card of PR pr (any head, carried or not); a card marked not-a-gate is left out (owner_q.notgate_keys)."""
+    import owner_q as OQ
+    ng = OQ.notgate_keys(qcs)
+    return [c for c in qcs or [] if (m := OQ.KEY_RE.search(c.get("body") or "")) and m[1] not in ng and (n in OQ.gates_of(c.get("body")) or pr_card(pr, c))]
+
+def _reads(pr, head, issues, read):
+    """(issues' comments, question comments, answers fn, local chat record) or None when unreadable; the one read behind gate_state and standing_state (#4523)."""
     import owner_q as OQ
     read = read or OQ.gate_read
     ics, qcs = {}, None
     for n in issues:
         i, q = read(n)
-        if i is None or q is None: return "error"
+        if i is None or q is None: return None
         ics[n], qcs = i, q
     if f"{pr}:{head}" not in carry_map() and qcs: auto_carry_live(pr, head, qcs)      # #3596: a head moved by a session's own merge of main: carry when the PR's own diff is the same
     local = OQ.local_chat()      # #2780: the same local chat record as owner_q.merge_state (#2634): the GitHub record may still be queued
-    ans = lambda n, i, q: OQ.gate(n, i, q, local)
+    return ics, qcs, (lambda n, i, q: OQ.gate(n, i, q, local)), local
+
+def _standing(pr, head, issues, ics, qcs, ans, local):
+    """#4523: the ONE standing decision of gate_state and standing_state (runner.merge_block): standing_open (every issue named, the head's card exists), no owner
+    'no' / 'not now' as the latest answer of ANY question gated on an issue (the head's card, an older head's card of this PR, carried or not, another `--gates n`
+    question; each read on its own), and owner_q.merge_state over the questions other than this PR's merge cards is none/open (an unanswered other question still waits)."""
+    import owner_q as OQ
+    if not standing_open(pr, head, issues, ics, qcs, ans, OQ.local_standing(), carry_map()): return False
+    for n in issues:
+        if refused(n, ics[n], gated_on(n, pr, qcs), ans): return False
+        if OQ.merge_state(n, ics[n], [c for c in qcs if not pr_card(pr, c)], local) not in ("none", "open"): return False
+    return True
+
+def gate_state(pr, head, issues, read=None):
+    """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""
+    r = _reads(pr, head, issues, read)
+    if r is None: return "error"
+    ics, qcs, ans, local = r
     if gate_open(pr, head, issues, ics, qcs, ans, carry_map()): return "open"
-    return "open" if standing_open(pr, head, issues, ics, qcs, ans, OQ.local_standing(), carry_map()) else "closed"      # #4488: his standing chat approval for these named tasks
+    return "open" if _standing(pr, head, issues, ics, qcs, ans, local) else "closed"      # #4488: his standing chat approval for these named tasks
+
+def standing_state(pr, head, issues, read=None):
+    """#4523: 'open' only through the owner's standing chat approval (standing_open: every issue named, the head's card exists, no 'not now') and no other gated question of the issues unanswered or refused; else 'closed'; 'error' when unreadable.
+    The merge guard (runner.merge_block) asks this where owner_q.merge_state says CLOSED: ONE decision with gate_state."""
+    r = _reads(pr, head, issues, read)
+    if r is None: return "error"
+    return "open" if _standing(pr, head, issues, *r) else "closed"
 
 PR_URL_RE = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 CLOSED_BY_RUNNER = "closed by the runner: PR merged/closed/new head (#1619)"   # the ANSWERED text: never an owner answer

@@ -16,7 +16,6 @@ ALLOWED = {
     "runner/owner_todo.py": "git path in the local-config done check (git status)",
     "runner/sounds.py": "herdr's own config.toml, not the runner's",
     "split/common.py": "git rename map of the split",
-    "owner_scripts/862_merge_secrets.py": "owner script, edits the tracked file itself",
     "owner_scripts/796_game_checkout.py": "owner script, edits the tracked file itself (uncomments one line)",
     "runner/runner.py": "git path of the dirty file in sync_main (#2067), not a read",
     "owner_scripts/2067_game_checkout_key.py": "owner script, moves one key out of the tracked file",

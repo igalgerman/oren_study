@@ -12,6 +12,7 @@ after the note date (never a stale number: an older cycle's note is ignored); wi
 Balance = the cycle's credit - the ledger's cost_usd since the cycle start (the lane's own spend log: .runs/credit_review_ledger.jsonl). State: .runs/credit_pace.json
 (lanes, floor, the cycle start and the last cycle's spend).
 """
+import atomic_io as AW
 import calendar, json, math, os, re
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -90,7 +91,7 @@ def _state(runs):
 def _save(runs, st):
     try:
         p = Path(runs) / "credit_pace.json"; p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+        AW.write_text(p, json.dumps(st))
     except OSError: pass
 
 def compute(cfg, runs, now, today=None):

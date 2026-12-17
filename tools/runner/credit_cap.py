@@ -10,6 +10,7 @@ Rules (config `[credit_cap]`, rollback: `enabled = false`):
 - Alarm: ONE per day when the day's spend reaches `alarm_pct` (80) of the cap. Alarms go to the orchestrator / owner push / Slack / Dot path (alerts.raise_alarm),
   never to GitHub; the text holds no dollar amounts.
 State: .runs/credit_cap.json. Run the tests: python3 tools/runner/test_credit_cap.py"""
+import atomic_io as AW
 import json, os, time
 from datetime import date, datetime
 from pathlib import Path
@@ -65,7 +66,7 @@ def _state(runs):
 def _save(runs, st):
     try:
         p = Path(runs) / "credit_cap.json"; p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+        AW.write_text(p, json.dumps(st))
     except OSError: pass
 
 def plan_under_pace(pace_state, now):

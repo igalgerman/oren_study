@@ -16,6 +16,7 @@ order). A job's targets rotate until the whole area has been covered; a job that
 Spend: one ledger row per run in credit_review_ledger.jsonl (`job` field, issue 0), the file the pace reads, so the jobs lower the "behind" gap by themselves.
 #2480: no scheduled starts by default (`[credit_jobs] scheduled = false`): `tick` starts nothing; a job runs only when started by name (`credit_jobs.py run <job> <target>`).
 Run the tests: python3 tools/runner/test_credit_jobs.py"""
+import atomic_io as AW
 import asyncio, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 
@@ -58,7 +59,7 @@ def _state(runs=None):
 def _save(st, runs=None):
     try:
         p = _path(runs); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+        AW.write_text(p, json.dumps(st))
     except OSError: pass
 
 def queue(cfg, runs=None):
