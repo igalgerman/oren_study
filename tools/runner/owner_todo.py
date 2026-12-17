@@ -289,7 +289,17 @@ def push(c, it):
     if code != 200: _note("save todo", code)
     return code == 200
 
-DONE_BY = ("check", "owner", "agent")   # the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
+DONE_BY = ("check", "owner", "agent", "retired", "credit_review")   # #3538: retired and credit_review are accepted by the console too; the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
+BLIND_S = 24 * 3600
+def blind_reason(check):
+    """#3538: why a check answers 'could not tell' in this process (confirmed: the Pages secret read needs the Cloudflare token + account id from the environment/config)."""
+    if (check or "").startswith("pages-secret:") and not (os.environ.get("CLOUDFLARE_API_TOKEN") and (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or CM.R.CFG.get("cloudflare_account_id"))): return "no Cloudflare token/account id in this process"
+    return "the check could not be read (no answer)"
+def blind_note(st, it, now):
+    """A check that answered 'could not tell' for 24 h raises ONE alarm line naming the card and the reason (the tick's _FAILS -> watchdog alarm)."""
+    b = st.setdefault("blind", {}); k = it["key"]; e = b.setdefault(k, {"since": now})
+    if now - e["since"] >= BLIND_S and not e.get("alarmed"):
+        e["alarmed"] = True; _FAILS.append(f"check unreadable >24h: {k} ({it.get('check')}): {blind_reason(it.get('check'))}")
 def close(c, it, by, status="done"):
     by = by if by in DONE_BY else "agent"
     code = CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0]
@@ -603,9 +613,11 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
                     if it.get("check") not in RETIRED: send("✓ " + it["title_he"])
                     it["status"] = "done"
                 else: failed = True
+            elif r is None: blind_note(st, it, now)                    # #3538: a check nobody can read is told, never silently open
             elif it.get("tap_at") and r is not None and not it.get("missing"):
                 why = "לא מוכר לבדיקה אוטומטית" if r == "unknown" else "עדיין חסר"
                 push(c, dict(it, missing=why))
+        _ro = {it["key"] for it, r in zip(todo, results) if r is None}; st["blind"] = {k: v for k, v in (st.get("blind") or {}).items() if k in _ro}   # #3538: readable again -> forgotten
         items = [i for i in items if i.get("status") == "open"]
         for k in extra_duplicates(items):                              # #4083: the same step open twice (an older record): only the oldest stays, the others close at once
             dup = next(i for i in items if i["key"] == k)

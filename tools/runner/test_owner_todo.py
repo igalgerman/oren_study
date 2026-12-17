@@ -189,7 +189,7 @@ class Fake:
             if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
             s.rows[body["key"]] = dict(body, status=body.get("status", "open"), created_at=body.get("created_at", NOW * 1000)); return 200, {"ok": True}
         if p == "/todo-done":
-            if body["done_by"] not in ("check", "owner", "agent"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
+            if body["done_by"] not in ("check", "owner", "agent", "retired", "credit_review"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
             r = s.rows[body["key"]]; r.update(status=body["status"], done_by=body["done_by"]); return 200, {"ok": True}
         if p == "/todos": return 200, {"todos": [r for r in s.rows.values() if "all" in url or "full" in url or r["status"] == "open"]}
         if p == "/notices": return 200, {"notices": s.notices}
@@ -237,7 +237,7 @@ assert T.tick(now=NOW + 60, send=sent.append, ctx=ctx(G), c=C) is False and sent
 rt = _B("infra", "o/i", 3303, "לכבות את דף השאלות", "x", "ask-page-off"); T.push(C, rt); sent.clear()
 assert T.run_check("ask-page-off", "o/i", ctx(G)) is True
 T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C)
-assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "agent" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
+assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "retired" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
 assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no longer makes the card"
 # #3967: the DIAG_KEY secret step is retired: the open card passes with no secret set, and the seed no longer makes it
 assert T.run_check("secret:DIAG_KEY", "o/a", ctx()) is True and "secret:DIAG_KEY" in T.RETIRED
@@ -504,3 +504,18 @@ assert T.relabel(None, _items, _sd) == 1 and _pushed[0]["key"] == _card["key"] a
 assert T.relabel(None, _items, _sd) == 0 and len(_pushed) == 1, "second pass pushes nothing"
 T.push = _p0
 print("ok relabel")
+
+# #3538: the automatic closes (retired, credit_review) are words the console rule accepts; the fake enforces the same rule as console_part.js
+for _w in ("retired", "credit_review", "check"):
+    fk.rows["k3538"] = {"key": "k3538", "status": "open"}
+    assert T.close(C, {"key": "k3538"}, _w) is True and fk.rows["k3538"]["done_by"] == _w, _w
+assert T.DONE_BY == ("check", "owner", "agent", "retired", "credit_review")
+print("ok 3538 done_by")
+
+# #3538 point 2: confirmed (pages-secret needs the Cloudflare token); an unreadable check alarms once after 24 h, naming card and reason
+_os = {}; _it = {"key": "k-blind", "check": "pages-secret:X"}; _n0 = len(T._FAILS)
+os.environ.pop("CLOUDFLARE_API_TOKEN", None)
+T.blind_note(_os, _it, 1000); assert len(T._FAILS) == _n0, "not yet"
+T.blind_note(_os, _it, 1000 + T.BLIND_S); assert len(T._FAILS) == _n0 + 1 and "k-blind" in T._FAILS[-1] and "Cloudflare" in T._FAILS[-1], T._FAILS[-1]
+T.blind_note(_os, _it, 1000 + 2 * T.BLIND_S); assert len(T._FAILS) == _n0 + 1, "one alarm only"
+print("ok 3538 blind")
