@@ -153,7 +153,10 @@ function tf(k){
  if(k==='needs_you')v=bp&&bp.needs_you!=null?bp.needs_you:openN();      /* the tile counts the inspector's cards (by_project.needs_you adds up to it), not the cards the console holds */
  else if(k==='health'){if(!nowD.health)return {...t,value:null,unknown:true};const b=nowD.health.filter(inH).filter(r=>r.state==='failing').length;v=b||'תקין';}
  else v=bp?({workers:bp.working,can_start:bp.can_start,done_today:bp.done_today})[k]:null;
- return {key:k,value:v==null?null:v,why:v==null?'אין פירוט לפי פרויקט':'',unknown:v==null,at:t.at};}
+ const est=k==='workers'&&v!=null?estNote():'';      /* #3885 an estimated count stays an estimate for a project: the mark and the note are not lost */
+ return {key:k,value:v==null?null:est?'≈'+v:v,why:v==null?'אין פירוט לפי פרויקט':est,unknown:v==null,at:t.at};}
+/* #3885 the workers count is an ESTIMATE (#3591: the lane line is stale, the count comes from the lanes and locks): the snapshot marks its value with ≈ and names it in its why; '' when it is exact or unknown */
+function estNote(){const t=tileOf('workers');return t&&!t.unknown&&/^≈/.test(String(t.value))?(String(t.why||'').match(/\((ספירה[^)]*)\)/)||[])[1]||'ספירה משוערת':'';}
 /* a project with nothing open says so (grey), never an empty screen */
 function projEmpty(){if(!projFilter)return false;const bp=nowD&&nowD.by_project&&nowD.by_project[projFilter];
  return openN()===0&&!!bp&&['working','can_start','waits_for_you','blocked','parked','prs'].every(k=>bp[k]===0);}
@@ -748,7 +751,8 @@ function drawWork(app){
  const d=nowD;if(!d){app.insertAdjacentHTML('beforeend',NOD);return;}
  if(projEmpty()){app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');return;}      /* #3734 */
  const t=tileOf('workers'),why=t&&!projFilter?(t.unknown?t.why:cut(t.why,/\)\.\s*(.+)$/)):'',w=projWork(d);
- let h=OLD()+(why?'<p class="sm" id="wwhy">'+esc(why)+'</p>':'')+'<section class="row">'+(d.running.filter(inP).length?d.running.filter(inP).map(x=>rowH('wrow','<svg class="ico" aria-hidden="true"><use href="#i-work"/></svg><span class="tx">'+esc(x.t)+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n))).join(''):'<p class="sm">אין עובדים עכשיו</p>')+'</section>';
+ const est=estNote();
+ let h=OLD()+(est?'<p class="sm" id="west">'+esc(est)+'</p>':'')+(why?'<p class="sm" id="wwhy">'+esc(why)+'</p>':'')+'<section class="row">'+(d.running.filter(inP).length?d.running.filter(inP).map(x=>rowH('wrow','<svg class="ico" aria-hidden="true"><use href="#i-work"/></svg><span class="tx">'+esc(x.t)+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n))).join(''):'<p class="sm">אין עובדים עכשיו</p>')+'</section>';
  if(!w)h+='<p class="sm">אין פירוט על שאר המשימות</p>';
  else{
   const sel=workK&&w.parts[workK]?workK:(WP.find(([k])=>k!=='working'&&w.parts[k].n>0)||WP[1])[0],rs=workRows(sel),P=projFilter?{n:w.parts[sel].n,reasons:rsnOf(rs)}:w.parts[sel],nm=WP.find(x=>x[0]===sel)[1],shown=workAll?rs:rs.slice(0,FIRST);
