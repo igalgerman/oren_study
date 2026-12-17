@@ -63,6 +63,11 @@ def red_checks(checks):
         if st in FAILED_STATES and not (not name and st in ("STARTUP_FAILURE", "CANCELLED")): out.add(name or "unnamed check")
     return sorted(out)
 
+def ci_started(checks):
+    """#3809: when the CI of a PR head started: the earliest start of its checks (newest run per check, #2893; the merge workflow's own run never counts). '' = unknown."""
+    starts = [c.get("startedAt") or c.get("completedAt") or c.get("createdAt") or "" for c in latest_checks([x for x in checks or [] if x.get("workflowName") != OWN_WORKFLOW])]
+    return min([t for t in starts if t] or [""])
+
 def rollup_green(checks):
     """#2805: a non-empty rollup whose every entry passed or was skipped (#2893: judged on the newest run per check)."""
     checks = latest_checks(checks)
