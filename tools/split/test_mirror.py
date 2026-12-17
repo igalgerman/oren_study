@@ -192,6 +192,28 @@ merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100755"
 infra_bit("oren2/talents.js", False); r = tick(11000.0); assert "mirror PR" in r, r
 merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100644"
 print("ok INFRA removing the exec bit is mirrored (#4263)")
+# ---- #3811: a file newly added to GAME_FILES reaches GAME on the next mirror run (its content did not change since the last mirrored commit, so no delta names it)
+# cause: the mirror applies only the files that CHANGED between the last mirrored INFRA commit and INFRA main; an allowlist change alone changes no file.
+NEWF = "tools/newgame.txt"
+commit_infra({NEWF: "new game file\n"}, "add a file the allowlist does not name yet")
+assert "no allowlisted change" in tick(11500.0) and not M.load()["pr"]
+commit_infra({"oren2/c3811.js": "// x\n"}, "an unrelated game change moves the last mirrored commit past the new file")
+r = tick(11600.0); assert r.startswith("mirror PR"), r
+merge_pr(); reset_gw(); assert mode_main(NEWF) is None
+_d = C.is_game_path.__defaults__; C.is_game_path.__defaults__ = (_d[0], _d[1] + (NEWF,), _d[2])      # the allowlist change: GAME_FILES gets the file (HEAD does not move; the main sync brings the change itself)
+try:
+    commit_infra({"HOWTO.md": "flow after allowlist\n"}, "the allowlist commit itself (outside the allowlist)")
+    r = tick(11700.0); assert r.startswith("mirror PR"), r                                                  # before the fix: 'no allowlisted change'
+    brn = "mirror/" + sh(infra, "rev-parse", "HEAD")[:12]
+    assert sh(gbare, "show", f"{brn}:{NEWF}") == "new game file", "the new file is in the mirror PR"
+    assert sh(gbare, "diff", "--name-only", "main", brn).split().count(NEWF) == 1
+    merge_pr(); reset_gw(); assert mode_main(NEWF) == "100644"
+    assert tick(11800.0) in ("nothing to mirror", "no allowlisted change") and not M.load()["pr"]           # now in GAME: no second PR
+    # a file a GAME commit deleted on purpose (it WAS in GAME) is not brought back
+    sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "-B", "main", "origin/main"); sh(gw, "rm", "-q", NEWF); sh(gw, "commit", "-qm", "deleted in GAME on purpose"); sh(gw, "push", "-q", "origin", "HEAD:main")
+    assert tick(12500.0) in ("nothing to mirror", "no allowlisted change") and not M.load()["pr"] and tick(12600.0) == "nothing to mirror"
+finally: C.is_game_path.__defaults__ = _d
+print("ok a newly allowlisted file is mirrored once, a deliberate GAME delete stays (#3811)")
 # ---- #2450: an idle tick (INFRA unchanged, fetched < 5 min ago) runs no git fetch (only the one rev-parse of INFRA main)
 import subprocess as _sp
 _calls = []; _real = _sp.run

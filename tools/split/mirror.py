@@ -88,6 +88,20 @@ def drift_paths(src, game, head):
     i, g = modes_of(src, head, True), modes_of(game, "origin/main")
     return sorted(p for p in i.keys() & g.keys() if (i[p] == "100755") != (g[p] == "100755"))
 
+def empty_tree(src):
+    """git's empty tree, written into the repo when it is not there yet (`git diff` cannot name an object that is not stored): a diff from it adds a file whole."""
+    return subprocess.run(["git", "-C", str(src), "hash-object", "-w", "-t", "tree", "--stdin"], input=b"", capture_output=True, check=True, creationflags=C.NOWIN).stdout.decode().strip()
+
+def new_paths(src, game, head):
+    """#3811: INFRA paths of the allowlist that GAME main has never had: a file newly added to GAME_FILES (or moved into a game folder) has no content change
+    since the last mirrored commit, so no delta names it. A file GAME once had and deleted on purpose is not new (its history shows it) and stays deleted."""
+    have = set(C.git(game, "ls-tree", "-r", "--name-only", "origin/main")[1].splitlines())
+    out = []
+    for p in C.git(src, "ls-tree", "-r", "--name-only", head)[1].splitlines():
+        g = C.to_game(p)
+        if g and g not in have and not C.git(game, "log", "-1", "--format=%H", "origin/main", "--", g, check=False)[1].strip(): out.append(p)
+    return sorted(out)
+
 def tree_of(repo, ref, to_game=False):
     """{game path: blob sha} of the exported tree at `ref` (GAME: everything but the state file)."""
     out = C.git(repo, "ls-tree", "-r", ref)[1].splitlines(); d = {}
@@ -169,10 +183,12 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None, rerun=
     C.set_identity(game)
     C.git(game, "fetch", "-q", "origin")                          # git only, no GitHub API call
     st["fetched"] = now; save(st)
-    if st["seen"] == head and not st["behind_since"] and not drift_paths(src, game, head): return "nothing to mirror"   # #2064: drift is checked on every tick
+    if st["seen"] == head and not st["behind_since"] and not drift_paths(src, game, head) and not new_paths(src, game, head): return "nothing to mirror"   # #2064: drift is checked on every tick; #3811: so is a file GAME never had
     last = last_mirrored(game)
     if not last: st["seen"] = ""; save(st); return "GAME has no first import yet"
     paths = delta_paths(src, last, head)
+    fresh = new_paths(src, game, head)                            # #3811: files GAME has never had, added whole (not as a delta from `last`)
+    paths = sorted(set(paths) | set(fresh))
     drift = drift_paths(src, game, head)
     if not paths and not drift:                                # #2050: an exec-bit-only difference (drift) still opens a PR
         st.pop("drift", None)
@@ -180,9 +196,9 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None, rerun=
         return "no allowlisted change"
     if not st["behind_since"]: st["behind_since"] = now
     st["seen"] = head; save(st)
-    return open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now)
+    return open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now, fresh)
 
-def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now):
+def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now, fresh=()):
     """#3457: the branch is built in a temporary worktree of the game checkout, so that checkout is never dirty or detached."""
     br = f"mirror/{head[:12]}"
     C.guard_branch(br)
@@ -190,13 +206,14 @@ def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now):
     C.git(game, "worktree", "prune", check=False)
     C.git(game, "branch", "-qD", br, check=False)
     C.git(game, "worktree", "add", "-q", "-B", br, str(wt), "origin/main")
-    try: return _build_pr(st, src, wt, last, head, paths, run, say, game_repo, now, br)
+    try: return _build_pr(st, src, wt, last, head, paths, run, say, game_repo, now, br, fresh)
     finally:
         C.git(game, "worktree", "remove", "--force", str(wt), check=False); shutil.rmtree(wt.parent, ignore_errors=True)
         C.git(game, "worktree", "prune", check=False); C.git(game, "branch", "-qD", br, check=False)
 
-def _build_pr(st, src, game, last, head, paths, run, say, game_repo, now, br):
-    patch = delta_patch(src, last, head, paths) if paths else b""
+def _build_pr(st, src, game, last, head, paths, run, say, game_repo, now, br, fresh=()):
+    old = [p for p in paths if p not in fresh]
+    patch = (delta_patch(src, last, head, old) if old else b"") + (delta_patch(src, empty_tree(src), head, list(fresh)) if fresh else b"")   # #3811: a new file is added whole
     def leave(): pass                                             # the caller removes the worktree and the branch
     ap = subprocess.run(["git", "-C", str(game), "apply", "--index", "-"], input=patch, capture_output=True, creationflags=C.NOWIN) if patch else None
     if ap is not None and ap.returncode:
