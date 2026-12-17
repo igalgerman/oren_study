@@ -188,15 +188,17 @@ def test_p1_green_with_a_real_session_today():
         assert T.tick(now=NOW / 1000, home=h, get=get_of(events() + probe_events(0)), uni=UNI, put=lambda *a, **k: 200)["ok"]
         assert p1(h) == ("g", [])
 
-def test_p1_red_after_two_days_only_bots_and_the_date_is_kept_across_ticks():
-    """The tick window is 24 h: the last real day comes from the private presence.json, so a later tick with only probes still sees it."""
+def test_p1_red_after_two_whole_days_only_bots_and_the_date_is_kept_across_ticks():
+    """The tick window is 24 h: the last real day comes from the private presence.json, so a later tick with only probes still sees it.
+    #3835: red after RED_DAYS WHOLE empty days (last real day 3 days back), as back_after_gap counts; no play with probes arriving is red on the page but is not in `reds` (no alarm)."""
     with tempfile.TemporaryDirectory() as h:
-        T.tick(now=(NOW - 2 * DAYMS) / 1000, home=h, get=get_of(real_events(2)), uni=UNI, put=lambda *a, **k: 200)
+        T.tick(now=(NOW - 3 * DAYMS) / 1000, home=h, get=get_of(real_events(3)), uni=UNI, put=lambda *a, **k: 200)
         assert p1(h)[0] == "g"
-        T.tick(now=(NOW - DAYMS) / 1000, home=h, get=get_of(probe_events(1)), uni=UNI, put=lambda *a, **k: 200)   # a later tick: its window holds only probes; 1 day since
+        T.tick(now=(NOW - 2 * DAYMS) / 1000, home=h, get=get_of(probe_events(2)), uni=UNI, put=lambda *a, **k: 200)
+        T.tick(now=(NOW - DAYMS) / 1000, home=h, get=get_of(probe_events(1)), uni=UNI, put=lambda *a, **k: 200)   # a later tick: its window holds only probes; 2 days since = one whole empty day short
         assert p1(h) == ("g", [])
         T.tick(now=NOW / 1000, home=h, get=get_of(probe_events(0)), uni=UNI, put=lambda *a, **k: 200)
-        assert p1(h) == ("r", ["P1"])
+        assert p1(h) == ("r", []), p1(h)   # still red on the page (checks) but not an alarm input (reds)
         pres = json.loads((Path(h) / "game_health" / "presence.json").read_text())
         assert set(pres) == {"first_seen", "last_real_day", "last_probe_day"} and all(len(str(v)) == 10 for v in pres.values())   # dates only
 
@@ -205,15 +207,24 @@ def test_p1_grey_not_red_on_a_young_store_with_no_real_session():
         T.tick(now=NOW / 1000, home=h, get=get_of(probe_events(0)), uni=UNI, put=lambda *a, **k: 200)
         assert p1(h) == ("n", [])   # first tick ever: too early to call it, never a false alarm
 
-def test_p1_reaches_the_alarm_ladder():
+def _p1_alarms(ev):
     import game_health_act as ACT
     with tempfile.TemporaryDirectory() as h:
         d = Path(h) / "game_health"; d.mkdir(parents=True, exist_ok=True)
         (d / "presence.json").write_text(json.dumps({"first_seen": "2020-01-01", "last_real_day": "2020-01-02", "last_probe_day": None}))
-        T.tick(now=NOW / 1000, home=h, get=get_of(probe_events(0)), uni=UNI, put=lambda *a, **k: 200)
+        pages = []
+        T.tick(now=NOW / 1000, home=h, get=get_of(ev), uni=UNI, put=lambda page, week=None, **k: pages.append(page) or 200)
         got = []
         ACT.run(now=NOW / 1000, home=h, alarm=lambda rule, subject, text, **kw: got.append(text), filer=lambda c: ("created", None), actions={})
-        assert got == ["game health P1 red; no automatic action and nothing to file"], got
+        return got, p1(h), [r["id"] for r in pages[0]["red"]]
+
+def test_p1_logging_broken_reaches_the_alarm_ladder():   # #3835: an alarm for logging_broken (no probe arrives: there is an action, look at the logging)
+    got, p, page_red = _p1_alarms([])
+    assert p[0] == "r" and page_red == ["P1"] and got == ["game health P1 red; no automatic action and nothing to file"], (got, p)
+
+def test_p1_no_play_sends_no_alarm_but_stays_red_on_the_page():   # #3835: nobody played, nothing to do
+    got, p, page_red = _p1_alarms(probe_events(0))
+    assert p == ("r", []) and page_red == ["P1"] and got == [], (got, p, page_red)
 
 def test_back_note_goes_to_the_orchestrator_once_per_episode_through_the_tick():   # #3390
     sent = []; tell = lambda t: sent.append(t) or True

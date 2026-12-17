@@ -6,7 +6,7 @@ COVERAGE: the test scans the tool sources for every file name under .runs; a nam
 nor in OTHER (with the reason it is not a state file) FAILS with its name, so a new state file cannot be added without a fixture.
 Changing a format: keep reading the old one, then add the old shape to the fixture (FLOW.md, "State files").
 Run: python3 tools/runner/test_state_formats.py"""
-import importlib, os, re, shutil, sys, tempfile, time
+import importlib, json, os, re, shutil, sys, tempfile, time
 from pathlib import Path
 RUNS = Path(tempfile.mkdtemp(prefix="runs-state-"))
 os.environ["RUNNER_RUNS"] = str(RUNS); os.environ["OREN_TEST"] = "1"
@@ -99,6 +99,14 @@ def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
 def _review_log():
     R = m("review_log"); assert R.opus_pass(7, "abc1234", RUNS) and not R.opus_pass(8, "fed4321", RUNS); R.carry(7, "abc1234", "new9999", RUNS)
+def _skill_usage():
+    """#3836: a row written before the fix (session id cut to 40 chars) is still read by the alarm, and the same session written again with its full id replaces it."""
+    S = m("skill_usage"); rows = [json.loads(l) for l in (RUNS / "skill_usage.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert "worker without pr x1" in S.alarm_text(rows, now=rows[0]["ts"] + 5)
+    full = rows[0]["session"] + "WXYZ"
+    S.record({"ts": rows[0]["ts"] + 9, "session": full, "role": "worker", "used": ["pr", "tdd"], "failed": [], "missing": []}, RUNS)
+    after = [json.loads(l) for l in (RUNS / "skill_usage.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(after) == len(rows) and full in [r["session"] for r in after] and rows[0]["session"] not in [r["session"] for r in after], after
 def _pc_mem():
     """#2762: the old row file is appended to (record_mem), never rewritten from scratch: an old row must survive and the new one must be added."""
     _sub("pc_mem.jsonl", "health"); P = m("pcload")
@@ -293,6 +301,7 @@ STATE_FILES = {
     "journal_state.json": _journal_state,
     "journal_merges.json": _journal_merges, "newest.json": _journal_newest, "trim.json": _journal_trim, "items.json": _journal_items,
     "pc_mem.jsonl": _pc_mem,
+    "skill_usage.jsonl": _skill_usage,      # #3836: old rows hold the session id cut to 40 chars
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
@@ -356,7 +365,7 @@ OTHER["close_by_symptom.json"] = "#3338: {reopened: {ticket: epoch}}, read with 
 def _other(reason, names): OTHER.update({n: reason for n in names.split()})
 _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
-       "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl wording_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
+       "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl wording_gate.jsonl sessions.jsonl silence.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl disk_stops.jsonl")
 _other("rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)", "gov_route.json")
 _other("one date a day; an unreadable file means the canary is sent once more (#3151)", "game_canary_day.json")
