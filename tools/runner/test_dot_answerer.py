@@ -43,6 +43,10 @@ check("the command grants exactly the profile tools, on sonnet, and denies write
 den = cmd[cmd.index("--disallowedTools") + 1:]
 priv = str(A.home().resolve())
 check("path limit: Read, Grep and Glob are denied in the private data folder", all(f"{t}(/{priv}/**)" in den for t in ("Read", "Grep", "Glob")), den[:3])
+from pathlib import PureWindowsPath
+wd = A.read_denials(dirs=[PureWindowsPath("C:/Users/x/.data"), PureWindowsPath("C:\\Users\\x\\.ssh")])
+check("path limit on Windows: the private folder is //c/Users/x/.data/** for Read, Grep and Glob (not //C:\\Users...)",
+      all(f"{t}(//c/Users/x/.data/**)" in wd and f"{t}(//c/Users/x/.ssh/**)" in wd for t in ("Read", "Grep", "Glob")) and not any("C:" in d or "\\" in d for d in wd), wd[:3])
 check("path limit: secrets, token files and login folders are denied", all(any(g in d for d in den) for g in ("**/.env", "**/*token*", "**/*secret*", "**/*.key", "/.ssh/", "/etc/")))
 check("path limit: the allowed tools are unchanged and no deny rule is also granted", not set(den) & set(cmd[cmd.index("--allowedTools") + 1:cmd.index("--disallowedTools")]))
 

@@ -35,10 +35,12 @@ def private_dirs(h=None):
     out = [str(Path(home(h)).resolve())]
     for d in SYSTEM_DIRS: out.append(str(Path(os.path.expanduser(d))))
     return list(dict.fromkeys(out))
-def read_denials(h=None):
+def read_denials(h=None, dirs=None):
+    """-> the deny rules for Read, Grep and Glob. The path form is credit_review.read_deny's (one place: Linux /x -> //x, Windows C:\\x -> //c/x, where the bridge runs); dirs = a test's folders."""
+    from credit_review import read_deny
     out = []
     for t in FILE_TOOLS:
-        out += [f"{t}(/{d}/**)" if d.startswith("/") else f"{t}(//{d}/**)" for d in private_dirs(h)]
+        out += [t + read_deny(Path(d) / "**")[len("Read"):] for d in (private_dirs(h) if dirs is None else dirs)]
         out += [f"{t}({g})" for g in SECRET_GLOBS]
     return out
 # words that must never appear in a granted tool (writes, labels, sends, merges, secrets)
