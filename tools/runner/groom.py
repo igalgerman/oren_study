@@ -12,7 +12,7 @@ triggers queued) and `weekly` (Saturday 02:00: a full pass, rule 26; tasks 3+ de
 D4 the owner's tasks and game tasks: a close is a QUESTION to him (owner_classes.py), no answer = keep. D5 money, privacy, secrets, kid-safety: never closed (looked at only).
 D6 running tasks are not touched. D7 no finished run in 26 h while on = one HYGIENE alarm. Rule 24: a run has a token limit and is skipped when the week budget is tight.
 Switch: flag `groom` (off | shadow | on), lands OFF: nothing runs and no GitHub write happens. Never raises into the watchdog."""
-import json, os, re, shutil, subprocess, sys, time
+import json, re, shutil, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -634,15 +634,15 @@ def run(stage, now=None, runs=None, cache=None, check=False):
     now = time.time() if now is None else now; runs = _runs(runs)
     rec = {"ts": now, "run": f"{int(now)}-{stage}", "stage": stage, "scope": 0, "proposed": 0, "dropped": [], "questions": 0, "applied": 0, "rejected": 0, "shadow": 0,
            "tokens": 0, "line": ""}
-    st = _read(runs / STATE, {})
+    st = _read(runs / STATE, {}); base = json.loads(json.dumps(st))      # `base`: the file as this run read it; _end writes only what the run changed
     try:
         m = mode()
         if m == "off": rec["line"] = "off"; return rec
         import groom_ladder as GL
         lad = GL.load(runs)
-        if model_parts_off(now): rec["line"] = "skipped: the daily token ceiling (4 M) is reached"; return _end(rec, runs, st, finished=False)
-        if week_tight(now): rec["line"] = "skipped: the week budget is tight (rule 24)"; return _end(rec, runs, st, finished=False)
-        if not GL.allows_stage(lad, stage): rec["line"] = f"skipped: the ladder holds {stage} runs ({GL.level(lad, 'groom')})"; return _end(rec, runs, st, finished=False)
+        if model_parts_off(now): rec["line"] = "skipped: the daily token ceiling (4 M) is reached"; return _end(rec, runs, st, False, base)
+        if week_tight(now): rec["line"] = "skipped: the week budget is tight (rule 24)"; return _end(rec, runs, st, False, base)
+        if not GL.allows_stage(lad, stage): rec["line"] = f"skipped: the ladder holds {stage} runs ({GL.level(lad, 'groom')})"; return _end(rec, runs, st, False, base)
         lk = st.get("lock", 0)
         if lk and now - lk < TIMEOUT_S + 120: rec["line"] = "skipped: another groom run holds the lock"; return rec
         st["lock"] = now; _write(runs / STATE, st)
@@ -650,13 +650,12 @@ def run(stage, now=None, runs=None, cache=None, check=False):
         ctx["fp_of"] = lambda n: (ctx["fp"](ctx["issues"][n]) if n in ctx["issues"] else "")
         ctx["rejections"] = _jsonl(runs / "groom_rejections.jsonl")
         ctx["immune"] = HL.immune(runs / HL.NAME)
-        wm_issues = (ctx.get("map") or {}).get("runs") or {}
         ctx["startable"] = sum(1 for n in ctx["open"] if "ready-for-agent" in ctx["issues"][n].get("labels", []) and not ctx["blockers"].get(n))
         ctx["lanes"] = (_read(runs / "governor.json", {}).get("lanes") or 1)
         scope = scope_for(stage, ctx, st)
         rec["scope"] = len(scope)
         stuck = stuck_lists(ctx)
-        if not scope and not stuck: rec["line"] = "nothing in scope"; return _end(rec, runs, st, finished=True, ctx=ctx, scope=scope)
+        if not scope and not stuck: rec["line"] = "nothing in scope"; return _end(rec, runs, st, True, base, ctx=ctx)
         props = proof_proposals(ctx, scope)
         props += [p for p in stuck if p["issue"] not in {q["issue"] for q in props}]
         proven = {p["issue"] for p in props}
@@ -726,10 +725,10 @@ def run(stage, now=None, runs=None, cache=None, check=False):
             if not st.get("first_full"):
                 st["first_full"] = now
                 _tell(f"Groomer, first full pass: {nn} of {len(scope)} tasks judged not needed (closed, folded, shelved or asked); no target number of closes.")
-        return _end(rec, runs, st, finished=True, ctx=ctx, scope=scope)
+        return _end(rec, runs, st, True, base, ctx=ctx)
     except Exception as e:
         rec["line"] = f"failed: {e!r}"[:200]
-        return _end(rec, runs, st, finished=False)
+        return _end(rec, runs, st, False, base)
 
 def _brief(p): return {k: p.get(k) for k in ("issue", "action", "rule", "target", "group", "priority", "importance", "reason")}
 
@@ -753,7 +752,25 @@ def _tell(text):
     try: (_io("tell") or (lambda t: __import__("runner").tell_orchestrator(t)))(_scrub(text, 600))
     except Exception: pass
 
-def _end(rec, runs, st, finished, ctx=None, scope=()):
+def _merge_state(cur, base, st):
+    """The run's own changes (st against base, one level deep) go onto the file as it is NOW: what groom_apply, the events or the owner classes saved during the run
+    (holds, told, rootcause, kept, queue) is never written over with the old copy."""
+    for k in set(base) | set(st):
+        a, b = base.get(k), st.get(k)
+        if a == b: continue
+        if isinstance(a if a is not None else {}, dict) and isinstance(b if b is not None else {}, dict):
+            a, b = a or {}, b or {}
+            d = cur.get(k) if isinstance(cur.get(k), dict) else {}
+            for s2 in set(a) | set(b):
+                if a.get(s2) != b.get(s2):
+                    if s2 in b: d[s2] = b[s2]
+                    else: d.pop(s2, None)
+            cur[k] = d
+        elif k in st: cur[k] = b
+        else: cur.pop(k, None)
+    return cur
+
+def _end(rec, runs, st, finished, base=None, ctx=None):
     """Rule 14: after each cleanup one short line (closed, reopened, merged); more than 1 in 10 reopened = closing stops until the rule is fixed."""
     try:
         st.pop("lock", None)
@@ -770,7 +787,9 @@ def _end(rec, runs, st, finished, ctx=None, scope=()):
             d = day(rec["ts"]); st.setdefault("day_runs", {})[d] = (st.get("day_runs") or {}).get(d, 0) + 1
             st["day_runs"] = {k: v for k, v in st["day_runs"].items() if k >= day(rec["ts"] - 3 * DAY)}
         st.setdefault("last_run", {})[rec["stage"]] = rec["ts"]
-        _write(runs / STATE, st)
+        cur = _merge_state(_read(runs / STATE, {}), base if base is not None else {}, st)
+        cur.pop("lock", None)                       # the lock this run set is its own
+        _write(runs / STATE, cur)
         _append(runs / RUNLOG, rec)
         _write_restore(runs, rec["run"])
     except Exception: pass

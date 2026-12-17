@@ -309,5 +309,29 @@ check("undo one day", len(res) == 2 and sorted(gh2.issues[6]["labels"]) == sorte
 import hygiene_summary as HS
 check("the daily summary's undo reaches the groomer's snapshot undo", "groom_apply" in Path(HS.__file__).read_text(encoding="utf-8"))
 
+# ---- review of PR 4516: run() must not write its old copy of groom_state.json over what groom_apply saved (holds, told, rootcause) ----
+runss = tempfile.mkdtemp(prefix="groom-runs-"); K.flags(groom="on"); K.TOLD.clear(); K.FILED.clear()
+ghs = FakeGH([issue(8), issue(9), issue(10, labels=("creator:agent", "pack", "ready-for-agent")), issue(11, labels=("creator:agent", "pack", "ready-for-agent"))]); step = [0]
+def propose_state(t):
+    k = step[0]
+    if k == 0: return True, line(issue=8, action="HOLD", target=9, reason="waits for #9"), 1
+    return True, "\n".join([line(issue=100 + k, action="TELL", text=f"line {k}"), line(issue=100 + k, action="ROOTCAUSE", text=f"cause {k}")]), 1
+K.setup(G, ghs, propose=propose_state, root=ROOT, runs=runss, world={"flow": {}, "runs": {}})
+G._write(Path(runss) / "governor.json", {"lanes": 1})
+G.run("nightly", NOW, runss)
+st = G._read(Path(runss) / G.STATE, {})
+check("state: a HOLD applied in run() is still in groom_state.json after the run", "8" in (st.get("holds") or {}) and "groomer hold" in ghs.issues[8]["body"], (st, ghs.issues[8]["body"]))
+check("state: the run's own keys are written too", st.get("last_run", {}).get("nightly") == NOW and "lock" not in st and (st.get("judged") or {}).get("8"), st)
+G._expire_holds(NOW + 71 * 3600, Path(runss), G._read(Path(runss) / G.STATE, {}), {})
+check("state: a hold is not removed before 72 h", "groomer hold" in ghs.issues[8]["body"] and "8" in (G._read(Path(runss) / G.STATE, {}).get("holds") or {}))
+G._expire_holds(NOW + 73 * 3600, Path(runss), G._read(Path(runss) / G.STATE, {}), {})
+check("state: the hold ends by the clock after 72 h (line gone, record gone)", "groomer hold" not in ghs.issues[8]["body"] and not (G._read(Path(runss) / G.STATE, {}).get("holds") or {}), (ghs.issues[8]["body"], G._read(Path(runss) / G.STATE, {})))
+for k in range(1, 8):
+    step[0] = k; ghs.issues[100 + k] = issue(100 + k, title=f"fresh {k}")
+    G.run("nightly", NOW + k * 60, runss)
+st = G._read(Path(runss) / G.STATE, {}); dday = G.day(NOW)
+check("state: the TELL cap (5 a day) holds across 7 runs", len(K.TOLD) == 5 and (st.get("told") or {}).get(dday) == 5, (len(K.TOLD), st.get("told")))
+check("state: the ROOTCAUSE cap (2 a day) holds across 7 runs", len(K.FILED) == 2 and (st.get("rootcause") or {}).get(dday) == 2, (len(K.FILED), st.get("rootcause")))
+
 if fails: print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok test_groom")
