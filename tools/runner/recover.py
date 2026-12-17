@@ -46,6 +46,25 @@ def ensure_handoff(path, template):
     p.write_bytes(Path(template).read_bytes())
     return True
 
+def sync_handoff(path, template, heading="## UPDATE"):
+    """#3360 Rewrite every stable part of the live inspector handoff from the repo template and keep the live `## UPDATE` section (up to the next '## ' heading).
+    A missing live file is created from the template. -> True when the file changed. Never raises on a read error of the live file (then it is left alone)."""
+    p, t = Path(path), Path(template).read_text(encoding="utf-8")
+    try: live = p.read_text(encoding="utf-8") if p.exists() else None
+    except OSError: return False
+    def section(text):
+        lines = text.splitlines(keepends=True)
+        i = next((k for k, l in enumerate(lines) if l.rstrip() == heading), None)
+        if i is None: return None
+        j = next((k for k in range(i + 1, len(lines)) if lines[k].startswith("## ")), len(lines))
+        return lines[:i], lines[i:j], lines[j:]
+    new = t
+    keep, mine = section(live or ""), section(t)
+    if keep and mine: new = "".join(mine[0]) + "".join(keep[1]) + "".join(mine[2])
+    if live == new: return False
+    p.parent.mkdir(parents=True, exist_ok=True); p.write_text(new, encoding="utf-8", newline="\n")
+    return True
+
 def role_model(role, models=None):
     """#1128: (model, effort) of a control role from [control_models] (config.toml). No entry = sonnet; effort "" = no --effort flag."""
     m = (models or {}).get(role) or {}
