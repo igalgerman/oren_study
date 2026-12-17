@@ -5,6 +5,7 @@ import json, time
 import runner as R
 
 FIRST_MIN, MAX_MIN = 2, 60
+TRANSIENT_FIRST_S, TRANSIENT_MAX_S = 30, 120    # #3459: a transient error (HTML answer, cut-off JSON, connection error): 30 s, then at most 2 min
 
 def _path(path=None): return path or (R.RUNS / "backoff.json")
 
@@ -18,12 +19,17 @@ def _save(st, path=None):
 
 def delay_min(fails): return min(MAX_MIN, FIRST_MIN * 2 ** max(0, fails - 1))
 
+def delay_s(fails, transient=False):
+    """#3459: seconds to wait after `fails` failures in a row: 2, 4 ... 60 min; a transient error only 30, 60, 120 s (never longer)."""
+    if transient: return min(TRANSIENT_MAX_S, TRANSIENT_FIRST_S * 2 ** min(10, max(0, fails - 1)))
+    return delay_min(fails) * 60
+
 def due(job, now=None, path=None):
     """True when the job may try now (never failed, or its wait is over)."""
     now = time.time() if now is None else now
     return now >= float(load(path).get(job, {}).get("next", 0))
 
-def failed(job, now=None, alert=None, path=None, quiet_min=None, reason=""):
+def failed(job, now=None, alert=None, path=None, quiet_min=None, reason="", transient=False):
     """A try failed: wait longer next time. Default: alert only on the first failure. #1098 quiet_min: alert ONCE, only when the
     job has been failing for quiet_min minutes or its wait reached 8 min; the text names the real next retry time.
     #1504 reason: the alert names why (the caller's exit code / last lines), never a bare 'started failing'."""
@@ -31,9 +37,10 @@ def failed(job, now=None, alert=None, path=None, quiet_min=None, reason=""):
     st = load(path); e = st.get(job) or {"fails": 0}
     e["fails"] = int(e.get("fails", 0)) + 1
     e.setdefault("since", now)
-    e["next"] = now + delay_min(e["fails"]) * 60
+    wait = delay_s(e["fails"], transient)
+    e["next"] = now + wait
     if quiet_min is None: send = e["fails"] == 1
-    else: send = not e.get("alerted") and (now - e["since"] >= quiet_min * 60 or delay_min(e["fails"]) >= 8)
+    else: send = not e.get("alerted") and (now - e["since"] >= quiet_min * 60 or wait >= 8 * 60)
     if send: e["alerted"] = True
     st[job] = e; _save(st, path)
     if send and alert:
