@@ -5,6 +5,7 @@
 - Once per event: state .runs/task_trigger.json survives restarts. A failed send is retried each pass; not sent 2 h after the event -> ONE alarm TASK-TRIGGER-MISSED.
   A TASK with no RESULT is covered by the msg.py 30-minute alarm.
 Runs from watchdog.due_tick (the PC watchdog, also while cloud-watch is fresh). Texts name issues only, never play data. Test: test_task_trigger.py"""
+import atomic_io as AW
 import json, os, re, sys, time
 from pathlib import Path
 
@@ -25,7 +26,7 @@ def _load_state():
 
 def _save_state(st):
     p = _runs() / "task_trigger.json"; p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+    AW.write_text(p, json.dumps(st))
 
 def _send(to, text):
     import msg

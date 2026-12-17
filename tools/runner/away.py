@@ -3,6 +3,7 @@
   - the points kept for the owner are AWAY_KEPT (2) of the week in all, not the busy-day Friday/Saturday points (owner_days.py), so the budget and the lane plan have room at once;
   - no new worker starts when the week is at AWAY_STOP (98 %) or more (a stop, like the week stop).
 It ends by itself at its end time or at the weekly reset (the reset known when it was turned on). Pure functions; file IO only in load()/save()/clear()."""
+import atomic_io as AW
 import json, os
 from pathlib import Path
 
@@ -20,7 +21,7 @@ def load(runs=None):
 
 def save(st, runs=None):
     p = Path(runs or RUNS); p.mkdir(parents=True, exist_ok=True)
-    tmp = p / (NAME + ".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p / NAME)
+    AW.write_text(p / NAME, json.dumps(st))
 
 def turn_on(hours, now, week_reset=None, runs=None):
     """-> (ok, text). The end is now + hours, never after the weekly reset (when known)."""

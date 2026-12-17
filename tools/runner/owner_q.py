@@ -19,6 +19,7 @@ Usage:
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
 #2838: only an approving answer opens a gate: the owner's latest answer being a no / not now (or a thumbs-down) keeps it CLOSED, so a question needs no "do not answer" warning.
 """
+import atomic_io as AW
 import contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
@@ -469,6 +470,7 @@ def _save(s):
     R.RUNS.mkdir(parents=True, exist_ok=True)
     path = _state_path()
     if not _read_state()[1]: return
+    AW.sweep(path)                                           # #3379: old temp files of this helper (> 1 h)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
         with open(tmp, "w", encoding="utf-8") as f:

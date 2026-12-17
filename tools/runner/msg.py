@@ -7,6 +7,7 @@ so the receiver tells an agent's text from the owner's typing (the owner-ask rec
   ALARM_S (30 min) -> tick() raises ONE alarm to the sender (one per id; the watchdog step `msg_tick`; a failed alarm send is retried at the next tick; an id is dropped a day after its alarm, or after a day of failed alarms). This replaces the first-line check of role_answer.py (#3205).
 - Under OREN_TEST nothing is sent (#2802) unless a fake `hc` is passed. Unknown kind or flag, or no sender (`--from` or OREN_ROLE, set at role start by recover.control_argv): exit 2. Never edit an id by hand.
 State: .runs/msg_open.json = {"open": {id: {"from", "to", "kind", "at", "alarmed"}}}. Only ids, role names and times, never text."""
+import atomic_io as AW
 import json, os, sys, time, secrets
 from pathlib import Path
 
@@ -29,7 +30,7 @@ def load(runs=None):
 
 def save(st, runs=None):
     p = _runs(runs) / STATE; p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+    AW.write_text(p, json.dumps(st))
 
 def _real_hc(*a, **k):
     sys.path.insert(0, str(HERE)); import runner; return runner.hc(*a, **k)

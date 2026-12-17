@@ -11,6 +11,7 @@ Usage:  python3 slack_io.py run                       (the bridge process; the w
         python3 slack_io.py task --number N --title X --labels a,b --as inspector   (a for-dot issue = one thread in factory-to-dot; #1867)
         python3 slack_io.py t2 <action> --as inspector               (a T2 action waits for the owner's reaction on its message; #1867)
         python3 slack_io.py topic create|archive T --as inspector    (the inspector manages a topic channel from the allow-list)"""
+import atomic_io as AW
 import argparse, re, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -186,12 +187,9 @@ def _write_result(rid, d):
     rid = re.sub(r"[^A-Za-z0-9_-]", "", str(rid))[:40]
     if not rid: return
     RESULTS.mkdir(parents=True, exist_ok=True)
-    tmp = RESULTS / (rid + ".tmp"); tmp.write_text(json.dumps(d), encoding="utf-8")
-    for i in range(RESULT_TRIES):    # #3240 a second reader may lock the file for a moment (Windows): wait a little and try again
-        try: tmp.replace(RESULTS / (rid + ".json")); break
-        except PermissionError:
-            if i == RESULT_TRIES - 1: raise PermissionError(f"{RESULTS / (rid + '.json')}")
-            time.sleep(RESULT_WAIT)
+    dst = RESULTS / (rid + ".json")
+    try: AW.write_text(dst, json.dumps(d), retries=RESULT_TRIES - 1, wait=RESULT_WAIT)   # #3240 a second reader may lock the file for a moment (Windows)
+    except PermissionError: raise PermissionError(f"{dst}")
     try:      # old results go away
         for f in RESULTS.glob("*.json"):
             if time.time() - f.stat().st_mtime > 3600: f.unlink()
