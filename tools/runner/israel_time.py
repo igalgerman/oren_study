@@ -20,6 +20,8 @@ def now_il(now=None):
     now = time.time() if now is None else now
     return datetime.fromtimestamp(now, timezone.utc).replace(tzinfo=None) + timedelta(hours=offset_hours(now))
 
+def day(now=None): return now_il(now).strftime("%Y-%m-%d")
+
 def fmt(now=None): return now_il(now).strftime("%Y-%m-%d %H:%M")
 
 if __name__ == "__main__":

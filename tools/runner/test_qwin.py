@@ -276,6 +276,11 @@ assert marked == [(key, "כן")] and any(f"owner-answer-final:{key}" in b for b 
 # a console answer wins when it came first: the question is answered, a chat answer for it is refused (no open question)
 key, t0 = scenario(); QW.answer(key, "לא", via="console"); assert marked == [(key, "לא")], marked
 opened.clear(); assert QW.chat_answer(key, "כן", "כן")[0] != 0 and marked == [(key, "לא")] and not any("final" in b for b in BODY(61))
+# note of PR #2099: the open list unreadable and no watchdog entry -> exit 2 "unreadable, retry", never "no open question"
+key, t0 = scenario(); QW.STATE.unlink(missing_ok=True); _ol2 = OQ.open_list; OQ.open_list = lambda gh=None: None    # no watchdog entry either
+try: rc, msg = QW.chat_answer(key, "כן", "הוא אמר כן")
+finally: OQ.open_list = _ol2
+assert rc == 2 and msg.startswith("unreadable, retry"), (rc, msg)
 # #2229: GitHub slow (rate limit / budget guard): chat-answer never waits past 30 s; every write is queued (post_or_queue), the answer is in force
 import ghcache as GC
 class Slow:
@@ -313,6 +318,7 @@ class FakeNet:
     def __init__(self): self.calls, self.fail, self.rows = [], False, []
     def __call__(self, method, url, key, body=None):
         if "/api/console/questions?state=open" in url: return 200, {"questions": []}   # #1619: the every-tick open-rows read of close_gone is not a push
+        if "/api/console/later" in url: return 200, {"later": []}      # #4443: the later list is a read-only GET each tick, not a push
         self.calls.append((method, url.split("test")[1], key, body))
         if self.fail: return 0, {}
         return 200, ({"questions": self.rows} if method == "GET" else {"ok": True})
@@ -557,6 +563,37 @@ assert marked == [(key, MOK.LATER)] and mo_gate(HEAD1) == "closed"
 key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False
 for dt in (60, 1800, 7300, 90000): QW.tick(h7.ts(), now=t0 + dt)
 nothing_opened(key); R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)
+# #4488: the console is UP (conf ok, answers on, the mirror reaches the card): a chat OK from the live inspector terminal still counts, for exactly that head
+key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False and R.CFG["console_answers"] and CM.CONF.exists()
+assert mo_gate(HEAD1) == "closed"
+assert QW.chat_answer(key, MOK.OK, "אני מאשר את המיזוג")[0] == 0 and marked == [(key, MOK.OK)], marked
+assert mo_gate(HEAD1) == "open" and mo_gate(HEAD2) == "closed", "#4488: a chat OK with the console up opens the gate for its head only"
+# ... but a record from any session that is not the inspector is refused, console up or down: nothing is written, the gate stays closed
+for ch in ([99], []):
+    key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False; chain[0] = ch; g3.calls.clear()
+    rc, msg = QW.chat_answer(key, MOK.OK, "כן"); assert rc == 1 and "not the inspector" in msg and not marked and not g3.calls and mo_gate(HEAD1) == "closed", (ch, rc, msg)
+chain[0] = [10]
+# a question back is still no answer, console up too
+key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False
+assert QW.chat_answer(key, "מאשר מיזוג?", "q")[0] != 0 and not marked and mo_gate(HEAD1) == "closed"
+# #4488: a standing approval for NAMED tasks (`chat-standing`): the live inspector only, his exact words, the issue numbers; opens only the cards of those tasks
+OQ.STANDING_STATE = QW.STANDING_STATE = tmp / "standing.json"
+for ch in ([99], []):
+    chain[0] = ch; rc, msg = QW.chat_standing("61,62", "approve 61 and 62", ""); assert rc == 1 and not OQ.STANDING_STATE.exists(), (ch, rc, msg)
+chain[0] = [10]
+assert QW.chat_standing("61,62", "", "")[0] == 2 and QW.chat_standing("abc", "x", "")[0] == 2 and QW.chat_standing("", "x", "")[0] == 2, "needs issue numbers and his quote"
+assert not OQ.STANDING_STATE.exists()
+key, t0 = mo4(); assert mo_gate(HEAD1) == "closed"
+assert QW.chat_standing("#61, 62", "approve 61 and 62 merges", "")[0] == 0
+rec = json.loads(OQ.STANDING_STATE.read_text(encoding="utf-8"))[0]; assert rec["issues"] == [61, 62] and rec["quote"] == "approve 61 and 62 merges" and rec["at"], rec
+assert mo_gate(HEAD1) == "open", "his standing approval opens the card of the named tasks (issues 61 + 62) when it exists"
+assert QW.chat_standing("61", "approve 61 only", "")[0] == 0 and mo_gate(HEAD1) == "open", "an earlier record stays until revoked"
+assert QW.chat_standing("62", "stop approving 62", "revoke")[0] == 0 and QW.chat_standing("61,62", "stop", "revoke")[0] == 0 and mo_gate(HEAD1) == "closed", "revoked: closed again"
+assert QW.chat_standing("61,62", "again 61 and 62", "")[0] == 0 and mo_gate(HEAD1) == "open"
+assert QW.main(["chat-standing", "61,62", "--quote", "the same"]) == 0 and QW.main(["chat-standing", "61,62", "--quote", "undo", "--revoke"]) == 0 and mo_gate(HEAD1) == "closed"
+assert QW.main(["chat-standing", "61,62", "--bogus", "--quote", "q"]) == 2, "unknown flags are refused"
+OQ.STANDING_STATE = QW.STANDING_STATE = OQ.R.RUNS / "qwin_standing.json"
+R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)
 # the refusal of a Tier R PR says where the owner answers: the card, or the chat with the inspector (no page)
 assert "chat with the inspector" in MOK.refusal_hint("PR has label no-automerge") and "page" not in MOK.refusal_hint("PR has label no-automerge")
 print("ok qwin #875 merge-ok while the console is down: the inspector chat only")
@@ -586,3 +623,31 @@ P = QW.recover.RC_PREFIX
 _ins = lambda nm, pid=10: {**INS, "foreground": {"argv": ["claude", "--remote-control", nm], "pid": pid}}
 assert ok_i([10], [_ins(P + "inspector")]) and ok_i([10], [_ins(P + "inspector-1211-1530")])
 assert not ok_i([10], [_ins(P + "inspector-next")]) and not ok_i([10], [_ins(P + "inbox-1211-1530")]) and not ok_i([10], [_ins(P + "inspector-12")])
+
+# #4442: choices written with Hebrew letters still become buttons
+assert QW.split_options("איזה? א) ירוק ב) כחול") == ("איזה?", ["ירוק", "כחול"]), QW.split_options("איזה? א) ירוק ב) כחול")
+assert QW.split_options("איזה? (א) ירוק (ב) כחול (ג) אדום")[1] == ["ירוק", "כחול", "אדום"]
+assert QW.split_options("איזה? ב) ירוק ג) כחול")[1] == [] and QW.split_options("סתם טקסט")[1] == []
+assert QW.headline({"text": "שאלה? א. כן ב. לא"})[1] == ["כן", "לא"]
+print("ok qwin #4442 Hebrew-letter choices give buttons")
+# #4442 explanation boxes do not look like buttons (a side bar, not a rounded pill)
+assert "border-inline-start:4px" in (Path(__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8").split(".bx{",1)[1][:120]
+print("ok qwin #4442 boxes are not button-shaped")
+
+# #4442 (2): choices one per line under the question, 'אפשרות א:' / 'option A:', trailing comma or semicolon
+assert QW.headline({"text": "איזה צבע?\nא) ירוק,\nב) כחול;\nפרטים"})[:2] == ("איזה צבע?", ["ירוק", "כחול"]), QW.headline({"text": "איזה צבע?\nא) ירוק,\nב) כחול;\nפרטים"})
+assert QW.headline({"text": "איזה צבע?\n1) ירוק\n2) כחול"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "איזה צבע?\nאפשרות א: ירוק\nאפשרות ב: כחול"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "Which?\nOption A: green\nOption B: blue"})[1] == ["green", "blue"]
+assert QW.headline({"text": "איזה? 1) ירוק, 2) כחול;"})[1] == ["ירוק", "כחול"]
+assert QW.headline({"text": "שאלה\nסתם פרט אחד\nעוד פרט"})[1] == []
+print("ok qwin #4442 choices on separate lines, option A:, trailing punctuation")
+
+# #4442 (2): a card with no parseable choices logs one warning line (no refusal)
+import owner_q as _OQ4442
+_seen = []; _old = _OQ4442._log; _OQ4442._log = _seen.append
+try:
+    _OQ4442.warn_no_choices("w", "שאלה בלי אפשרויות?", "k1"); _OQ4442.warn_no_choices("w", "איזה? 1) כן 2) לא", "k2")
+finally: _OQ4442._log = _old
+assert len(_seen) == 1 and "k1" in _seen[0] and "no parseable choices" in _seen[0], _seen
+print("ok qwin #4442 no-choices card logs one warning")

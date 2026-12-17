@@ -13,6 +13,7 @@ import eta as E
 import israel_time as IL
 import stats, trust
 import merge_ok as MOK
+import atomic_io as AW
 
 FILE, OUT = "owner_waits.json", "owner_waiting.json"     # in the runner's .runs folder: the explicit waits (CLI) / the computed list (the panel reads it)
 SEEN = "owner_issues.json"                              # issues of other repos already read: {"owner/repo#n": {"at": last try, "issue": {...}}}
@@ -32,7 +33,7 @@ def _read(path):
 
 def _write(path, d):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(path).with_suffix(".tmp"); tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8"); tmp.replace(path)
+    AW.write_text(path, json.dumps(d, ensure_ascii=False))
 
 def saved(runs):
     """The last computed list {key: {repo, on, when}}; {} when there is none."""
@@ -117,7 +118,7 @@ def ended(w, issues, complete, today, lookup=None, now=None):
     if not n: return old(w.get("at"))
     if w.get("repo"):
         i = lookup(w["repo"], n) if lookup else None
-        return (bool(i) and str(i.get("state", "")).lower() == "closed") or (not i and old(w.get("failed")))
+        return (bool(i) and str(i.get("state", "")).lower() == "closed") or old(w.get("failed"))      # the old copy of an unreadable issue must not keep the wait alive
     i = issues.get(n)
     return i["state"] == "closed" if i else complete
 
@@ -197,15 +198,17 @@ def update(todos, cards, repo, runs, now, lookup=None):
             done.add(k)
             try: i = lookup(*want[k])
             except Exception: i = None
-            old = (store.get(k) or {}).get("issue")  # a failed read keeps what was known and goes to the back of the line
-            store[k] = {"at": now, "issue": {f: i.get(f) for f in ("state", "title", "body")} if i else old}
+            was = store.get(k) or {}                 # a failed read keeps the old copy (for the display) and goes to the back of the line; the failing streak is timed apart from it
+            store[k] = {"at": now, "issue": {f: i.get(f) for f in ("state", "title", "body")} if i else was.get("issue")}
+            if not i: store[k]["failed"] = was.get("failed", now)       # a good read drops it
     want.clear()
     for k, w in list(explicit.items()):             # when did the issue of another repo first fail to be read? (cleared as soon as it is read)
         if w.get("repo") and w.get("issue") and not w.get("until"):
             s = store.get(f"{w['repo']}#{w['issue']}")
             if s is None: continue
-            if s.get("issue") is not None and "failed" in w: explicit[k] = {x: y for x, y in w.items() if x != "failed"}
-            elif s.get("issue") is None and "failed" not in w: explicit[k] = {**w, "failed": int(now)}
+            bad = s.get("failed")
+            if bad is None and "failed" in w: explicit[k] = {x: y for x, y in w.items() if x != "failed"}
+            elif bad is not None and w.get("failed") != int(bad): explicit[k] = {**w, "failed": int(bad)}
             else: continue
             try:
                 d = _read(runs / FILE)

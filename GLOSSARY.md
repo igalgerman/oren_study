@@ -49,7 +49,7 @@ One display name per thing. Docs only: no code, config, repo or message verb is 
 | Where | Now | Mismatch |
 |---|---|---|
 | `projects.toml:6` and `projects.toml:16` | game and infra both `igalgerman/oren_study` | `tools/runner/config.toml:3` `repo` is the INFRA repo (comment: "#796 renames it factory"), `config.toml:4` `game_repo = igalgerman/learn-quest`, `config.toml:259` `repos = [learn-quest]`; the game project in `projects.toml` still names oren_study (3-repo move not done, TODO at `projects.toml:16`). |
-| `FLOW.md:52` | "Roy: a plain status ask..." | Roy in FLOW.md, "the dot" / Dot in `docs/agents/dot-protocol.md:1`, "Dot sync" in `tools/runner/test_dot_factory.py:156`, "Dot ops" in `tools/runner/test_dot_ops.py:87`: one assistant, two names. |
+| `FLOW.md:52` | "Roy: a plain status ask..." | Roy in FLOW.md, "the dot" / Dot in `docs/agents/dot-protocol.md:1`, "Dot ops" in `tools/runner/test_dot_ops.py:87`: one assistant, two names. |
 | `tools/runner/tiers.py:86` | "the dot and Roy get T0 and T1 only" | treats Dot and Roy as two roles, though they are one. |
 | `tools/runner/watchdog.py:910`, `:938`, `:2088` | "Slack/Dot" | the Dot is named here, Roy in `watchdog.py:2175` ("pushed to Roy"). |
 | `tools/runner/mission.py:21` | mission "Dot and Slack" | Dot only; its issues talk of Roy. |

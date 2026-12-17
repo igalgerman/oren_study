@@ -8,7 +8,8 @@ Live wiring:
    ALARM_S -> ONE alarm per ask (alarm(rule, subject, text) = watchdog.answer_alarm: alerts.raise_alarm with the silent role as unreachable,
    so the owner push + the inspector, and Slack + Dot by dot_digest.slack_post). Only times and role names are kept, never message text.
 State: .runs/role_answer.json = {"open": {role: sent_ts}, "lat": [(role, secs)], "alarmed": {role: sent_ts}}. Never raises on the live path."""
-import json, os, threading, time
+import atomic_io as AW
+import json, os, re, threading, time
 from pathlib import Path
 
 FIRST_S = 120
@@ -49,14 +50,25 @@ def is_turn_start(o):
     """A user line that starts a turn: a message from another session (<hc from=) or one the owner typed; never a tool result or meta line."""
     return o.get("type") == "user" and not o.get("isMeta") and not o.get("isSidechain") and _text_of(o) is not None
 
+TURN_SLACK_S = 10      # #3441: the ask is recorded AFTER the delivery, so the turn-start line can be stamped a little before `since`
+
+def _precise(o, epoch):
+    """Epoch of a transcript line, kept to the sub-second (`epoch` truncates to the second: a reply 4 s after the message
+    could then look earlier than the message itself and the real turn was skipped, #3441)."""
+    t = epoch(o.get("timestamp"))
+    if t is None: return None
+    m = re.search(r"T\d\d:\d\d:\d\d(\.\d+)", str(o.get("timestamp")))
+    return t + float(m.group(1)) if m else float(t)
+
 def first_answer(objs, since, epoch):
-    """pure: transcript objects (oldest first) -> epoch of the first assistant line after the first turn start at or after `since`, else None.
+    """pure: transcript objects (oldest first) -> epoch of the first assistant line after the first turn start at or after `since`
+    (less TURN_SLACK_S: the ask is recorded after the delivery), else None.
     A busy turn's own lines before the message is taken in never count as its answer."""
     got = False
     for o in objs:
-        t = epoch(o.get("timestamp"))
+        t = _precise(o, epoch)
         if t is None: continue
-        if not got and is_turn_start(o) and t >= int(since): got = True
+        if not got and is_turn_start(o) and t >= since - TURN_SLACK_S: got = True
         elif got and o.get("type") == "assistant" and not o.get("isSidechain"): return t
     return None
 
@@ -71,7 +83,7 @@ def load(runs=None):
 def save(st, runs=None):
     p = _runs(runs) / STATE
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+    AW.write_text(p, json.dumps(st))
 
 def log_line(runs, text, now):
     with open(_runs(runs) / LOG, "a", encoding="utf-8", newline="\n") as f:

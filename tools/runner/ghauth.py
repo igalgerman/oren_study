@@ -4,6 +4,7 @@ Claude sessions keep the owner's login: only commands that start with `gh` get G
 Config (tools/runner/config.toml): github_app_id, github_app_installation_id, github_app_key (path of the private key,
 OUTSIDE the repo). The key is read only to sign the JWT; it is never printed, logged or copied.
 Not set up, key missing or a mint failing -> '' = gh uses the owner login as before (the failure is logged, retried after BACKOFF)."""
+import atomic_io as AW
 import base64, json, os, shutil, subprocess, time, tempfile, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -72,9 +73,12 @@ def _read():
 def _write(d):
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=RUNS, prefix=".gh_app_token.")
-        with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(d, f)
-        os.replace(tmp, TOKEN_FILE)                        # atomic: other bot processes never read half a file
+        AW.sweep(TOKEN_FILE, prefix=".gh_app_token.")      # #3379: start-up sweep of this helper's old temp files
+        fd, tmp = tempfile.mkstemp(dir=RUNS, prefix=".gh_app_token.", suffix=".tmp")   # mkstemp: owner-only file mode
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(d, f)
+        except BaseException: AW.replace_failed(tmp); raise
+        AW.replace(tmp, TOKEN_FILE)                        # atomic: other bot processes never read half a file; a failed rename removes the temp file
     except OSError: pass
 
 def _log(now, msg):

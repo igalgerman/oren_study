@@ -73,6 +73,15 @@ def test_no_p_label():
     with Fake() as f:
         assert ob.execute("fix_labels", 3, "x", snap(issue(3, "core"))) is True and f.labels == [(3, ["P2"], [])]
 
+def test_needs_triage_beside_ready_for_agent():      # #1474 reopened: stale needs-triage next to ready-for-agent is removed
+    assert ob.label_check(["P2", "ready-for-agent", "needs-triage"])[:2] == ([], ["needs-triage"])
+    assert not ob.label_check(["P2", "needs-triage"])[1]
+    assert label_acts(issue(7, "P2", "ready-for-agent", "needs-triage"))[0][:2] == ("fix_labels", 7)
+    with Fake() as f:
+        assert ob.execute("fix_labels", 7, "x", snap(issue(7, "P2", "ready-for-agent", "needs-triage"))) is True and f.labels == [(7, [], ["needs-triage"])]
+    # #4255 case: two P labels + all else fine is fixed in the same pass
+    assert ob.label_check(["P2", "P3", "ready-for-agent"])[:2] == ([], ["P3"])
+
 def test_two_model_or_effort_labels():
     assert ob.label_check(["P2", "model:opus", "model:sonnet"])[3][0][0] == "two-model"
     assert ob.label_check(["P2", "effort:high", "effort:low"])[3][0][0] == "two-effort"
@@ -117,7 +126,8 @@ def test_no_make_ready_with_open_blocker():     # #2225
 
 def test_single_start_refuses_open_blocker():   # #2225
     logs, labels, ran = [], [], []
-    o = (R.issue_by_number, R.blocker_open, R.log_line, R.set_labels, R.process, R.DRY, R.ensure_labels)
+    names = ("issue_by_number", "blocker_open", "log_line", "set_labels", "process", "DRY", "ensure_labels")
+    o = {n: getattr(R, n) for n in names}
     try:
         R.ensure_labels = lambda: None
         R.issue_by_number = lambda n: {"number": n, "labels": ["ready-for-agent"], "title": "t", "body": "Blocked by: #1827"}
@@ -126,7 +136,8 @@ def test_single_start_refuses_open_blocker():   # #2225
         assert R.run_issue(2156) == 0 and ran == [] and labels == [] and any("#2156 waits for #1827" in l for l in logs)
         R.blocker_open = lambda m: False
         R.run_issue(2156); assert len(ran) == 1                                 # blocker closed: starts
-    finally: R.issue_by_number, R.blocker_open, R.log_line, R.set_labels, R.process, R.DRY, R.ensure_labels = o
+    finally:
+        for n, v in o.items(): setattr(R, n, v)
 
 def test_every_start_path_refuses_open_blocker():   # #2839
     """The poller, the watchdog orphan pickup and red_stale hand issues to process() without select(): process() itself must not start a fresh issue whose blocker is open."""
@@ -178,6 +189,15 @@ def test_refused_blocker_still_blocks_dependent():   # #2839 (2nd cause): pass_c
     gv = {"stop": False, "lanes": 3, "week_pct": 10}
     out = R.pass_choice([blocker, dep], 0, 3, gv, 0, lambda n: False, refuse=lambda n: n == 2895)   # blocker refused (PR waits for the merge-OK)
     assert [c["number"] for c, _ in out] == [], out
+
+def test_due_future_no_make_ready():   # #4506: an issue that only waits for its Due time is not re-readied
+    def mk(body):
+        i = issue(4204, "P2", "needs-orchestrator", body=body); i["touched_min_ago"] = 10**6
+        sn = snap(i); sn["orchestrator"] = "idle"; sn["orchestrator_idle_min"] = 10**6
+        return [a for a in ob.rules(sn) if a[0] == "make_ready"]
+    assert not mk("Due: 2099-01-01 08:00\n## Acceptance\n- x")
+    assert mk("Due: 2000-01-01 08:00\n## Acceptance\n- x")      # passed: as today
+    assert mk("## Acceptance\n- x")                              # no Due line: as today
 
 if __name__ == "__main__":
     for k, v in list(globals().items()):

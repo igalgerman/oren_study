@@ -1,5 +1,6 @@
 """#948: the numbers the inspector's status line shows, written to .runs/inspector_mod.json by the watchdog from caches.
 The mod only reads this file (never gh/GraphQL, #911)."""
+import atomic_io as AW
 import json, re
 OWNER_ONLY = ("owner-merge", "no-automerge")
 
@@ -39,6 +40,4 @@ def write(path, now, owner_q, prs_waiting, qs=None, todos=None, console_qs=None)
     `qs` stays the owner_q view for the Slack digest and the old readers).
     todos = the open to-do steps (see todos_of), None = unknown (#3726: the board counts questions + merge cards + steps as ONE list, so a missing part makes the tile unknown)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"at": int(now), "owner_q": owner_q, "prs_waiting": len(prs_waiting), "qs": qs_of(qs), "todos": todos, "console_qs": console_qs}), encoding="utf-8")
-    tmp.replace(path)
+    AW.write_text(path, json.dumps({"at": int(now), "owner_q": owner_q, "prs_waiting": len(prs_waiting), "qs": qs_of(qs), "todos": todos, "console_qs": console_qs}))

@@ -16,6 +16,9 @@ import merge_rules
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
+# #4359: a nameless STARTUP_FAILURE / CANCELLED entry is no red the worker can fix or even name (a run cancelled by the concurrency group): the fix round found
+# nothing to push and BLOCKED the issue ("pushed no new commit", #4291 #4331 #4336)
+NAMELESS_SKIP = {"STARTUP_FAILURE", "CANCELLED"}
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 DEFAULT_MAX_LINES = 6000
 TEST_CHECKS = ("tools", "tests", "check")       # #2061/#3676: the CI jobs that are the tests (.github/workflows/tests.yml: python tool tests, game suites, build check); no review starts while one is pending
@@ -41,7 +44,7 @@ def failed_names(pr):
     label event at once) is not red when the newer run of the same check passed."""
     return sorted({c.get("name") or c.get("context") or c.get("workflowName") or "unnamed check" for c in merge_rules.latest_checks(pr.get("statusCheckRollup") or [])
                    if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}
-                   and not (not (c.get("name") or c.get("context") or c.get("workflowName")) and (c.get("conclusion") or "").upper() == "STARTUP_FAILURE")})
+                   and not (not (c.get("name") or c.get("context") or c.get("workflowName")) and (c.get("conclusion") or "").upper() in NAMELESS_SKIP)})
 
 def without_failed(pr, names):
     """Pure (#3676): the PR as the pre-check sees it once the checks in `names` were quarantined as flaky (they passed on a rerun): those checks read as green."""
@@ -121,6 +124,15 @@ def run(pr, issue, cfg=None, info=None):
     fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)), info)
     return verdict_text(fails) if fails else None
 
+def cfg_max_lines(cfg=None):
+    """#4427: the size cap of the CLI, from config (`precheck_max_lines`, owner override included), the same number the runner uses; unreadable config = the default."""
+    try:
+        if cfg is None:
+            import localcfg
+            cfg = localcfg.load(Path(__file__).resolve().parent)
+        return int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES))
+    except Exception: return DEFAULT_MAX_LINES
+
 def main(argv):
     """CLI. `<pr-json-file> <issue>` (as before) or, #2455, `--pr <n> <issue>`: the worker reads its OWN PR over REST and runs the same rules before it says DONE.
     Exit 0 pass, 1 fail, 2 usage or unreadable (an unreadable PR is never a pass)."""
@@ -132,7 +144,7 @@ def main(argv):
     elif len(argv) == 2 and not argv[0].startswith("-"):
         pr, issue = json.loads(open(argv[0], encoding="utf-8").read()), int(argv[1])
     else: print("usage: precheck.py <pr-json-file> <issue>  |  precheck.py --pr <pr-number> <issue>"); return 2
-    f = check(pr, issue, info=issue_info(issue))
+    f = check(pr, issue, cfg_max_lines(), info=issue_info(issue))
     print("pre-check: pass" if not f else "pre-check: FAIL\n- " + "\n- ".join(f)); return 1 if f else 0
 
 def issue_info(issue, gh=None):
@@ -144,9 +156,8 @@ def issue_info(issue, gh=None):
     except Exception: return None
 
 def _gh(cmd):
-    import subprocess
-    import runner
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=runner.no_window())
+    import os, subprocess   # #4427: the whole runner is not loaded just for the no-window flag
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000 if os.name == "nt" else 0)
     return r.returncode, (r.stdout if r.returncode == 0 else r.stderr)
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

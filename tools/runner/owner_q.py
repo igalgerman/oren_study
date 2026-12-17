@@ -19,12 +19,14 @@ Usage:
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
 #2838: only an approving answer opens a gate: the owner's latest answer being a no / not now (or a thumbs-down) keeps it CLOSED, so a question needs no "do not answer" warning.
 """
+import atomic_io as AW
 import contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
+import creator   # #4315: creator:<name> tag on every issue
 import ghcache, ghauth, trust, remote
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -44,6 +46,7 @@ CHAT_RE = re.compile(r"<!-- owner-answer:([0-9a-f]{12}) via=inspector-chat -->")
 FINAL_RE = re.compile(r"<!-- owner-answer-final:([0-9a-f]{12}) -->")              # #803: written by the watchdog when the chat answer is in force
 UNDO_RE = re.compile(r"<!-- owner-answer-undo:([0-9a-f]{12}) -->")                # #803: an undo from before #1360; read only, so an undone answer stays undone
 CHAT_STATE = R.RUNS / "qwin_chat.json"                                             # #803: chat-answer state (qwin.py)
+STANDING_STATE = R.RUNS / "qwin_standing.json"                                     # #4488: the owner's standing merge approvals for named tasks (qwin.py chat-standing)
 GATES_RE = re.compile(r"<!-- gates: ([#\d ,]+) -->")   # #630: the issues this question gates (any window)
 ARCH_REACT_RE = re.compile(r"<!-- archived-reaction:([^\s]+?)(?: at=(\S+))? -->")   # #912: written by archive() when the owner had reacted to the moved question
 ARCH_TITLE = "Questions for the owner (archive "
@@ -250,6 +253,13 @@ def local_chat():
     except Exception: return {}
     return d if isinstance(d, dict) else {}
 
+def local_standing():
+    """#4488: the owner's standing merge approvals he gave in the inspector chat ([{issues, quote, at, revoked?}], written only by `qwin.py chat-standing`);
+    [] when unreadable (an unreadable record approves nothing)."""
+    try: d = json.loads(STANDING_STATE.read_text(encoding="utf-8"))
+    except Exception: return []
+    return d if isinstance(d, list) else []
+
 ANSWER_REACTIONS = ("THUMBS_UP", "THUMBS_DOWN")     # #2980: any other reaction (EYES, CONFUSED, ...) is not an answer: it neither opens the gate nor changes an earlier yes or no
 
 NOTGATE_RE = re.compile(r"(?m)^\s*NOTGATE owner-q:([0-9a-f]{12})\b")
@@ -350,7 +360,8 @@ class GateUnreadable(Exception):
 
 def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
-    or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts; a plain worker question (access, how-to) does not. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
+    or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts for the none/gated decision; a plain worker question (access, how-to) does not.
+    Once gated, an answer to ANY question of the gate opens it, matched like gate() does (#2114): so any answered **#n** question opens a marker gate, as the spec asks. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
     'hold' parks the issue anyway, 'merge-safe' merges by design."""
     if issue_comments is None or question_comments is None: return "error"
     ng = notgate_keys(question_comments)               # #3607
@@ -430,11 +441,22 @@ def state_alarm(msg):
     try: alerts.raise_alarm("owner-q-state-unreadable", "owner_q", msg)
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
 
+LOCK_TRIES = 5                          # #3613: a transient Windows lock (two writers, antivirus, sync) on the state file: 5 tries, 0.2-1 s apart
+def _retry_sleep(secs): time.sleep(secs)    # tests swap this
+
+def _retry_perm(fn):
+    """#3613: fn() with up to LOCK_TRIES tries on PermissionError; the last error is raised. Other errors are not retried."""
+    for i in range(LOCK_TRIES):
+        try: return fn()
+        except PermissionError:
+            if i == LOCK_TRIES - 1: raise
+            _retry_sleep(min(1.0, 0.2 * (i + 1)))      # 0.2, 0.4, 0.6, 0.8 s
+
 def _read_state():
     """-> (state, ok). A missing file is a normal first start (empty state, ok). An unreadable one (bad JSON, partial file, OSError) is not ok:
     its bytes are copied aside once and one alarm goes out (#3278)."""
     path = _state_path(); empty = {"issue": 0, "posted": []}
-    try: return json.loads(path.read_text(encoding="utf-8")), True
+    try: return json.loads(_retry_perm(lambda: path.read_text(encoding="utf-8"))), True   # #3613: retried, one alarm only after the last try
     except FileNotFoundError: return empty, True
     except Exception as e:
         try: raw = path.read_bytes()
@@ -459,11 +481,15 @@ def _save(s):
     R.RUNS.mkdir(parents=True, exist_ok=True)
     path = _state_path()
     if not _read_state()[1]: return
+    AW.sweep(path)                                           # #3379: old temp files of this helper (> 1 h)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(json.dumps(s)); f.flush(); os.fsync(f.fileno())
-        os.replace(tmp, path)
+        try: _retry_perm(lambda: os.replace(tmp, path))                      # #3613: same retry; the old file stays whole while it fails
+        except PermissionError as e:
+            state_alarm(f"owner_q state file {path.name} could not be saved after {LOCK_TRIES} tries ({type(e).__name__}); the old file is untouched. Saves are failing until the lock goes.")
+            raise
     finally:
         with contextlib.suppress(OSError): tmp.unlink()
 
@@ -476,7 +502,8 @@ def find_issue(gh=None):
     if rc: return 0
     n = next((i["number"] for i in json.loads(out or "[]") if i["title"] == TITLE), 0)
     if not n:
-        rc, out = gh("issue", "create", "--title", TITLE, "--assignee", OWNER, "--label", "manual", "--body",
+        gh("label", "create", creator.label("owner"), "--color", "ededed", "--force")
+        rc, out = gh("issue", "create", "--title", TITLE, "--assignee", OWNER, "--label", "manual," + creator.label("owner"), "--body",
                      "כל שאלה שמחכה לך מופיעה כאן כתגובה (מכל חלון). ענה בתגובה; האורקסטרטור מעביר את התשובה.\n\n"
                      "(#193: the runner ignores this issue: label `manual`.)")
         m = re.search(r"/issues/(\d+)", out or "")
@@ -538,6 +565,7 @@ def _read_retry(call, args, tries=None):
         try: print(f"owner_q: gh read failed (try {i + 1}/{tries}) rc={rc}: {first}", file=sys.stderr)
         except Exception: pass
         if i < tries - 1:
+            if not ghcache.waiting_allowed(): break      # #911 (note of PR #2099): a runner pass holds pass.lock, no retry sleeps (as gate_read); the next pass reads again
             left = ghcache.quick_left()                  # inside a quick() budget (post, ask): no sleeping past it, the queue retries later
             if left is not None and left <= 1 + i: break
             READ_SLEEP(1 + i)
@@ -640,6 +668,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
+    if key not in s.get("posted", []) and not old: warn_no_choices(window, question, key)
     try: _note_why(key, question, gates, why, keep, card, why_you)
     except Exception as e: _log(f"why fields not kept: {type(e).__name__}: {e}")      # #3399: the fields never stop a question from being asked
     if not old and key not in s.get("posted", []):      # #2895: a NEW question in the factory journal (window + key only, never the text); never raises
@@ -679,6 +708,13 @@ def _issue_closed(n, gh=None):
         rc, out = _g(gh)("issue", "view", str(n), "--json", "state")
         return not rc and (json.loads(out) or {}).get("state") == "CLOSED"
     except Exception: return False
+
+def warn_no_choices(window, question, key):
+    """#4442: a card posted with no parseable choices (no answer buttons on the phone) logs ONE warning line; never refuses. Never raises."""
+    try:
+        import qwin
+        if not qwin.headline({"text": question or ""})[1]: _log(f"WARN: card {key} ({window}) has no parseable choices: no answer buttons")
+    except Exception: pass
 
 def _log(text):
     R.RUNS.mkdir(parents=True, exist_ok=True); R.log_to(LOG, f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}")
@@ -987,7 +1023,8 @@ def archive(apply=False, gh=None, now=None):
     for p in plan:
         month = p["month"]; n = arch.get(month)
         if not n:
-            rc, out = gh("issue", "create", "--title", f"{ARCH_TITLE}{month})", "--label", "manual", "--body",
+            gh("label", "create", creator.label("owner"), "--color", "ededed", "--force")
+            rc, out = gh("issue", "create", "--title", f"{ARCH_TITLE}{month})", "--label", "manual," + creator.label("owner"), "--body",
                          "Archive of answered owner questions moved out of the pinned issue (#912). Not pinned; the gate still reads it.")
             m = re.search(r"/issues/(\d+)", out or "")
             if rc or not m: continue

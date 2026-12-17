@@ -36,14 +36,14 @@ calls = run({"o/g": [commit("d" * 40, "SUCCESS"), commit("c" * 40, "FAILURE")]},
 assert len(calls) == 1 and calls[0][:3] == ["issue", "close", "77"] and "fixed" in calls[0][-1] and "ddddddd" in calls[0][-1], calls
 assert run({"o/g": [commit("d" * 40, "SUCCESS"), commit("c" * 40, "FAILURE")]}, DF) == []
 assert run({"o/g": [commit("e" * 40, "SUCCESS")]}) == []                            # green with no open issue: nothing
-# a failure then the green in the same tick (INFRA): opened, then fixed using the new number
+# a failure then the green in the same tick (INFRA): the still-true check (#4343) says it is not failing now: nothing is filed, nothing to close
 calls = run({"o/i": [commit("g" * 40, "SUCCESS"), commit("f" * 40, "FAILURE")]})
-assert [c[:2] for c in calls] == [["issue", "create"], ["issue", "close"]] and calls[1][2] == "77", calls
+assert calls == [], calls
 # the tour: a fail after a passing tour -> P0 bug + express undo (same texts as before); the same run again -> none
 calls = run({"o/g": [commit("h" * 40, "SUCCESS", ("FAILURE", "prev=pass; story: open a story -> no question"))]})
 assert len(calls) == 1 and "Live tour failed after deploy hhhhhhh" in calls[0], calls
 lab = [calls[0][i + 1] for i, x in enumerate(calls[0]) if x == "--label"]
-assert lab == ["P0", "bug", "express", "ready-for-agent", "pack"] and any("Repro: story: open a story -> no question" in x for x in calls[0]), calls
+assert lab == ["creator:deploy", "P0", "bug", "express", "ready-for-agent", "pack"] and any("Repro: story: open a story -> no question" in x for x in calls[0]), calls
 assert any("git revert --no-edit " + "h" * 40 in x for x in calls[0])
 assert run({"o/g": [commit("h" * 40, "SUCCESS", ("FAILURE", "prev=pass; story: open a story -> no question"))]}) == []
 calls = run({"o/g": [commit("i" * 40, "SUCCESS", ("FAILURE", "prev=fail; x"))]})
@@ -69,7 +69,7 @@ assert W.is_game_file("oren2/arcade.js") and not W.is_game_file("oren2/tests/a.j
 # a rerun that fails again with the issue open -> a comment, not a second issue
 calls = run({"o/g": [commit("i" * 40, "SUCCESS", ("SUCCESS", "PASS"))]}); assert calls == []
 calls = run({"o/g": [commit("i" * 40, "SUCCESS", ("FAILURE", "prev=fail; y"))]}, [{"number": 80, "title": "Live tour failed after deploy iiiiiii"}])
-assert calls == [["issue", "comment", "80", "--body", "The tour failed again on a rerun: y"]], calls
+assert calls == [["issue", "comment", "80", "--body", "The tour failed again after deploy iiiiiii: y"]], calls
 # the cache brings the statuses of both repos from the one batched query (no extra call)
 node = {"deploys": {"target": {"history": {"nodes": [{"oid": "z" * 40, "messageHeadline": "t", "status": {"contexts": [
     {"context": "deploy", "state": "FAILURE", "description": "deploy or live smoke check failed", "targetUrl": "u"}]}}, {"oid": "y" * 40, "status": None}]}}}}
@@ -94,6 +94,6 @@ D = {"o/g": [commit("2" * 40, "FAILURE"), commit("0" * 40, "SUCCESS")]}
 calls, rr = runj(J_FLAKE, D); assert calls == [] and rr == ["https://run/" + "2" * 40], (calls, rr)   # flake: one re-run, no issue yet
 calls, rr = runj(J_FLAKE, D, "running"); assert calls == [] and rr == [], (calls, rr)     # the re-run is still running: wait (third tick)
 calls, rr = runj(J_FLAKE, D, "running"); assert calls == [] and rr == [], (calls, rr)     # and again
-calls, rr = runj(J_FLAKE, D); assert [c[:2] for c in calls] == [["label", "create"], ["issue", "create"]] and rr == [], (calls, rr)   # re-run concluded failed: now real; the alarm label is made first
-calls, rr = runj(J_REAL, {"o/g": [commit("3" * 40, "FAILURE"), commit("2" * 40, "FAILURE")]}); assert calls[0][:3] == ["label", "create", "alarm"] and "alarm" in calls[1], calls   # alarm kind label, created first
+calls, rr = runj(J_FLAKE, D); assert [c[:2] for c in calls] == [["label", "create"], ["label", "create"], ["issue", "create"]] and rr == [], (calls, rr)   # re-run concluded failed: now real; the alarm label is made first
+calls, rr = runj(J_REAL, {"o/g": [commit("3" * 40, "FAILURE"), commit("2" * 40, "FAILURE")]}); assert calls[1][:3] == ["label", "create", "alarm"] and "alarm" in calls[2], calls   # alarm kind label, created first
 print("PASS test_deploy_watch")

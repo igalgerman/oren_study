@@ -78,7 +78,7 @@ above (summary endpoint or tools/playlog.py with `LOG_READ_KEY` from the environ
 body with `PLAYLOG: HTTP <status>, <n> sessions` (status code and session count only, never the key or raw events).
 #4313: there is ONE standing issue `Daily retro` (labels `retro`, `P2`, never closed); each day's report is a COMMENT on it, never a new issue. Write the report below to a file
 (first line `<!-- retro-day <date> -->`, then `Daily retro <date>`) and post it with `python3 tools/runner/nightly.py post-retro <date> <file>` (REST only; it creates the standing issue when missing,
-does nothing when the day's comment exists, and drops every RETRO line that an open or closed issue already covers, the 60%-word-overlap adoption check). Do not use `gh issue create`.
+does nothing when the day's comment exists, and drops every RETRO line that an open or closed issue already covers, the 60%-word-overlap check). Do not use `gh issue create`.
 The report is exactly this body:
 ```
 Nightly retro (cloud scheduled task, #289). Nothing was applied: the orchestrator turns the accepted ones into tickets.
@@ -86,7 +86,7 @@ Nightly retro (cloud scheduled task, #289). Nothing was applied: the orchestrato
 SYMPTOM: <symptom of last night's retro> | NOW: gone|still there | COUNT: <last night> -> <now>
 (#1826: first, one SYMPTOM line per RETRO line of the previous day's report on `Daily retro`, counts only (issues, PRs, alarms), never play data; gone = count 0; `python3 tools/runner/retro_answers.py` helpers build the line)
 RETRO: <proposal, one line> | EVIDENCE: <#n / HH:MM>
-(at most 7 RETRO lines, most valuable first)
+(at most 3 RETRO lines, most valuable first; fewer or none is fine, #3761. The PC step that posts the report keeps only the first 3)
 HANDOFF-INSPECTOR:
 <short handoff for the next inspector session: state, open threads, what to watch>
 HANDOFF-ORCHESTRATOR:

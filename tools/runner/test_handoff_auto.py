@@ -269,15 +269,15 @@ with tempfile.TemporaryDirectory() as t:
     assert tomllib.loads((Path(H.__file__).parent / "config.toml").read_text(encoding="utf-8"))["handoff_context_tokens"] == 150000
     # ---- #1758: the orchestrator, inspector and executor refresh at ~100k (config.toml, one place); inbox keeps 150k
     _cfg = tomllib.loads((Path(H.__file__).parent / "config.toml").read_text(encoding="utf-8"))
-    assert _cfg["handoff_context_tokens_role"] == {"orchestrator": 60000, "inspector": 70000, "executor": 70000, "inbox": 90000}
-    assert H.role_limit(_cfg, "orchestrator") == 60000 and H.role_limit(_cfg, "inbox") == 90000 and H.role_limit({}, "orchestrator") == 150000
+    assert _cfg["handoff_context_tokens_role"] == {r: 120000 for r in ("orchestrator", "inspector", "executor", "inbox")}  # #4353
+    assert H.role_limit(_cfg, "orchestrator") == 120000 and H.role_limit(_cfg, "inbox") == 120000 and H.role_limit({}, "orchestrator") == 150000
     def env13(tokens, roles=("inbox",), **k):
         e = Env(setup(tokens=tokens, roles=roles), roles=roles, **k); e.alarms = []; e.sf = runs / f"h13-{next(SEQ)}.json"; return e
     def run13(e, now, cfg=None):
         dd = e.d(now); dd["cfg"] = cfg or {}; dd["alarm"] = lambda role, text: e.alarms.append((role, text)); return H.tick(dd)
     for tk, want in ((149_999, []), (150_000, ["inbox"]), (160_000, ["inbox"])):
         e = env13(tk); run13(e, NOW - 400); run13(e, NOW); assert e.refreshed == want, (tk, e.refreshed)
-    for role, tk, want in (("orchestrator", 59_999, []), ("orchestrator", 60_000, ["orchestrator"]), ("inspector", 70_000, ["inspector"]), ("inbox", 89_999, []), ("inbox", 90_000, ["inbox"])):
+    for role, tk, want in (("orchestrator", 119_999, []), ("orchestrator", 120_000, ["orchestrator"]), ("inspector", 120_000, ["inspector"]), ("inbox", 119_999, []), ("inbox", 120_000, ["inbox"])):  # #4353
         e = env13(tk, roles=(role,)); run13(e, NOW - 400, _cfg); run13(e, NOW, _cfg); assert e.refreshed == want, (role, tk, e.refreshed)
     e = env13(160_000); run13(e, NOW, {"handoff_auto": False}); assert not e.refreshed and not e.sf.exists(), "the switch turns it all off"
     # numbers for the status line / dashboard
@@ -443,5 +443,42 @@ with tempfile.TemporaryDirectory() as t:
     e.run(NOW + 180); e.run(NOW + 600); assert len(e.refreshed) == 3 and len(e.alarms) == 1, "backed off: no further refresh ask, no second alarm"
     e.rc = 0; e.run(NOW + 3 * 3600); assert len(e.refreshed) == 4, "after the backoff it tries again"
     assert "defers" not in json.loads(e.sf.read_text()).get("_auto", {}).get("inspector", {}), "success clears the deferral count"
+
+    # ---- #3430: the executor has its own refresh gap (config.toml), and no CONTEXT-OVER line while only that gap holds the refresh
+    import tomllib
+    REAL = tomllib.loads((Path(__file__).parent / "config.toml").read_text(encoding="utf-8"))
+    def gap_env(role, ago_h):
+        e = due_env(roles=(role,)); e.cfg = {"handoff_hard_tokens": 0, "handoff_every_h": REAL["handoff_every_h"], "handoff_every_h_role": REAL["handoff_every_h_role"]}
+        e.sf = runs / f"h3430-{next(SEQ)}.json"; e.sf.write_text(json.dumps({role: NOW - ago_h * 3600}), encoding="utf-8"); return e
+    assert REAL["handoff_every_h_role"]["executor"] == 1.5 and REAL["handoff_every_h_role"]["orchestrator"] == 1.0 and REAL["handoff_every_h"] == 4
+    e = gap_env("executor", 2); e.run(NOW); assert e.refreshed == ["executor"], "#3430: executor over the limit, refreshed 2 h ago -> refreshed"
+    e = gap_env("executor", 1); e.run(NOW); assert not e.refreshed, "#3430: executor refreshed 1 h ago -> not yet"
+    e = gap_env("inspector", 2); e.run(NOW); assert not e.refreshed, "#3430: a role with no override keeps the 4 h gap"
+    e = gap_env("executor", 0.2); e.run(NOW); e.run(NOW + 31 * 60)
+    assert not e.refreshed and not any("CONTEXT-OVER" in a[1] or "not refreshed" in a[1] for a in e.alarms), ("only the gap holds it: no over line", e.alarms)
+    e = gap_env("executor", 3); e.state = "working"; e.run(NOW); e.run(NOW + 31 * 60)
+    assert not e.refreshed and len(e.alarms) == 1 and e.alarms[0][0] == "executor", ("gap over, held by another reason (working): the line as today", e.alarms)
+    e.run(NOW + 40 * 60); assert len(e.alarms) == 1, "at most hourly, log only"
+    # ---- #3431: a recorded session with no transcript file -> find the real one (never an earlier session of the role)
+    froot, fcwd, FN = t / "proj3431", "/w/f3431", NOW
+    def mk(sid, text, age):
+        p = H.transcript_path(froot, fcwd, sid); write(p, [user(text, FN - age), asst(150000, t=FN - age)]); os.utime(p, (FN - age, FN - age)); return p
+    cls = lambda prompt, known: "inspector" if "I AM INSPECTOR" in prompt else "other"
+    ft = lambda sess: H.find_transcript("inspector", sess, froot, fcwd, FN, {}, cls)
+    old_p, real_p = mk("old-s", "I AM INSPECTOR", 120), mk("real-s", "I AM INSPECTOR", 30)
+    assert ft({"inspector": {"session": "rec-s", "cwd": fcwd, "history": []}}) == real_p, "#3431 1: recorded id has no file -> the real transcript of the role"
+    assert ft({"inspector": {"session": "rec-s", "cwd": fcwd, "history": ["old-s", "real-s"]}}) is None, "#3431 2: an earlier session of the role (history) is never returned"
+    rec_p = mk("rec-s", "I AM INSPECTOR", 300)
+    assert ft({"inspector": {"session": "rec-s", "cwd": fcwd, "history": []}}) == rec_p, "#3431 5: the recorded file exists -> returned although a newer one of the role exists"
+    rec_p.unlink()
+    # 3 + 4: through a tick: adopt gets the real id, context read from that file; nothing matches -> plain log, no adopt, time fallback
+    e = Env({"inspector": {"session": "rec-s", "cwd": fcwd, "history": []}}); e.sf = runs / "h3431.json"; adopted = []
+    def tick3431(root_, sess, now):
+        dd = e.d(now); dd.update(root=root_, cwd=lambda r: fcwd, known={}, classify=cls, sessions=sess, adopt=lambda r, sid, c: adopted.append((r, sid, c))); return H.tick(dd), dd
+    _, dd = tick3431(froot, e.sess, FN)
+    assert adopted == [("inspector", "real-s", fcwd)] and dd["_ctx"]["inspector"] == 150000, ("#3431 3", adopted, dd["_ctx"])
+    adopted.clear(); e.logs.clear(); e.mem.clear()
+    _, dd = tick3431(t / "empty-proj", {"inspector": {"session": "zzz", "cwd": fcwd, "history": []}}, FN)
+    assert not adopted and any("no transcript found for inspector" in l for l in e.logs), ("#3431 4", adopted, e.logs)
 
 print("test_handoff_auto: ok")

@@ -85,7 +85,7 @@ assert not M.gate_open(7, H2, [5], {5: [rec(k1, M.LATER)]}, [q1], OQ.gate, {f"7:
 assert M.carry(7, H1, H2) and M.carry_map()[f"7:{H2}"] == H1 and not M.carry(7, "x", H3) and not M.carry(7, H1, H1)
 assert M.gate_open(7, H2, [5], {5: [rec(k1, M.OK)]}, [q1], OQ.gate, M.carry_map())
 # no new card for the carried head; a head with NO carry still gets one
-posted = []; fp = lambda w, qn, tail="", gh=None, gates=(): posted.append(qn) or "u"
+posted = []; fp = lambda w, qn, tail="", gh=None, gates=(), **kw: posted.append(qn) or "u"
 r = M.ensure_item(7, [5], H2, "t", "VERDICT: PASS", REPO, post=fp, live=lambda: ("OPEN", H2), existing=[q1])
 assert r == "" and not posted, "PR files unchanged: the card stays, none is re-posted"
 r = M.ensure_item(7, [5], H3, "t", "VERDICT: PASS", REPO, post=fp, live=lambda: ("OPEN", H3), existing=[q1])

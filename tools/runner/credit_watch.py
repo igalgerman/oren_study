@@ -7,6 +7,7 @@ Two alarms to the owner (owner_push), each ONCE:
   nospend6  #1952: lane ON, work is due (a PR was reviewed in the last 6 h, or the credit pace is behind so jobs are due) and no credit run with a cost
             was recorded for 6 h: ONE note per stretch (the cause may be a failure that leaves no row).
 Lane off (config) = nothing. State: .runs/credit_watch.json {streak, silent_since, silent_told}. Every alarm text also carries the day's cost vs the per-run cap."""
+import atomic_io as AW
 import json, os, time
 from pathlib import Path
 
@@ -53,7 +54,7 @@ def _state(runs):
 def _save(runs, st):
     try:
         p = Path(runs) / "credit_watch.json"; p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+        AW.write_text(p, json.dumps(st))
     except OSError: pass
 
 def _tell(send, text):

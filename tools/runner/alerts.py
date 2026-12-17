@@ -4,6 +4,7 @@ not reachable (hc send fails) or state error/approval/frozen in .runs/control_he
 (owner_push.py: console notice, else the phone push; silent for info, #896) + the inspector (hc send, when it is up) and the alarm stays in the NEEDS-ATTENTION list.
 The push text names only the rule and a sanitised subject, never issue titles or screen text. State: .runs/alerts.json."""
 import json, re, sys, time
+from pathlib import Path
 import runner as R
 
 BAD_STATES = ("error", "approval", "frozen")
@@ -50,11 +51,34 @@ def digest_hours():
     """#1334: `alarm_digest_h` (3): non-urgent alarms to the orchestrator go in ONE message per this many hours; 0 = off (each at once)."""
     return float(R.CFG.get("alarm_digest_h", 3))
 
-INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ")      # a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
+INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "MIRROR-PAUSED")      # #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
-NO_INSPECTOR = ("RESTARTED",)       # #2885: restart news is never copied to the inspector (the watchdog log has it)
+NO_INSPECTOR = ("RESTARTED", "WAITING-REVIEW", "WAITING-FIX")       # #2885: restart news is never copied to the inspector (the watchdog log has it); #3695: the inspector does not review or merge, so WAITING-REVIEW/-FIX never go to it
+COPY_NOTE = "[copy of an orchestrator alarm, not your task] "      # #3695: an inspector fallback copy says so
+REFRESH_MARK = "refreshing.json"
+REFRESH_MAX_S = 15 * 60      # #3695: a marker older than this is a dead refresh, not a running one
+
+def mark_refreshing(role, runs, now):
+    """#3695: handoff.py marks a role while its planned refresh runs (alarms to it wait for the fresh session)."""
+    try:
+        p = Path(runs) / REFRESH_MARK
+        try: d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError): d = {}
+        d[role] = now; p.write_text(json.dumps(d), encoding="utf-8")
+    except OSError: pass
+
+def clear_refreshing(role, runs):
+    try:
+        p = Path(runs) / REFRESH_MARK; d = json.loads(p.read_text(encoding="utf-8")); d.pop(role, None); p.write_text(json.dumps(d), encoding="utf-8")
+    except (OSError, ValueError): pass
+
+def refreshing(role, now, runs=None):
+    """#3695: True while a fresh refresh marker of the role exists."""
+    try: t = json.loads((Path(runs or R.RUNS) / REFRESH_MARK).read_text(encoding="utf-8")).get(role)
+    except (OSError, ValueError, AttributeError): return False
+    return isinstance(t, (int, float)) and 0 <= now - t < REFRESH_MAX_S
 
 def usage_first_today(rule, st, now):
     """#2885: the first USAGE-* alarm of the local day stays instant; the later ones wait for the digest. Marks the day in st['usage_day']."""
@@ -96,7 +120,7 @@ def own_usage(rule, subject):
     """The orchestrator's own usage alarm is dropped (#1334): the handoff/restart of #1087 does the work, the message only woke it."""
     return rule == "USAGE-ENTITY" and str(subject or "").startswith("orchestrator")
 
-INSPECTOR_ONLY = ("USAGE-OVERUSE", "owner-q-state-unreadable")    # #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
+INSPECTOR_ONLY = ("USAGE-OVERUSE", "owner-q-state-unreadable", "CREATOR-SCORE", "HYGIENE")    # #4343: a world map older than 26 h (world_map.stale_alarm), inspector only. #4315: the daily creator score alarm (never the orchestrator, never an owner push). #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
 
 def flush_digest(tell, now=None, path=None, digest_h=None):
     """-> number of alarms sent. ONE message with every held alarm once `digest_h` hours passed since the first; a failed send keeps them."""
@@ -146,7 +170,8 @@ def disarm_failed_text(pr, err):
 # ---------- side effects ----------
 def raise_alarm(rule, subject, text, info=False, now=None, path=None, journal_runs=None, **kw):
     """#2759: every alarm is also an incident of the factory journal (journal_events.incident_*): the same rule + subject while its incident is open is a repeat of it,
-    never a new incident; each REAL send is one action. Only the real alert state (path None) or an explicit `journal_runs` (tests) is journalled. Never raises. See _raise_alarm."""
+    never a new incident; each REAL send is one action. Only the real alert state (path None) or an explicit `journal_runs` (tests) is journalled. Never raises.
+    -> 'told' | 'suppressed' | 'fallback' | 'inspector' (INSPECTOR_ONLY rule) | 'notice' | 'digested' | 'dropped'; see _raise_alarm."""
     now = time.time() if now is None else now
     out = _raise_alarm(rule, subject, text, info, now=now, path=path, **kw)
     if out in ACTED: _count_acted(rule, path)
@@ -167,11 +192,12 @@ def _count_acted(rule, path=None):
     except Exception: pass
 
 def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state=None, health=None,
-                tell=None, inspector=None, push=None, inspector_state=None, every=None, console=None, phone=None, digest_h=None):
+                tell=None, inspector=None, push=None, inspector_state=None, every=None, console=None, phone=None, digest_h=None, refresh_runs=None):
     """-> 'told' | 'suppressed' | 'fallback' | 'inspector' (INSPECTOR_ONLY rule, #1587) | 'notice' | 'digested' (held for the 3 h digest, #1334) | 'dropped'. tell(text)->rc, inspector(text)->rc, push(text, silent) are injectable (tests)."""
     now = time.time() if now is None else now
     key = f"{rule}|{subject}"
     if own_usage(rule, subject) or rule in REMOVED_RULES: return "dropped"     # #3374: a removed rule sends nothing, keeps no state, counts nothing
+    if rule not in INSPECTOR_ONLY and refreshing("orchestrator", now, refresh_runs): return "deferred"      # #3695: planned refresh: no state change, no copy, no push; the next raise reaches the fresh session
     st = load(path)
     counts = st.setdefault("counts", {}); counts[rule] = counts.get(rule, 0) + 1
     items = st.setdefault("items", {})
@@ -229,11 +255,15 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     if orch_reachable(orch_state, health):
         if tell(text + suffix) not in (0, None): out = "fallback"          # hc send failed: not reachable after all
     else: out = "fallback"
+    if out == "fallback" and refreshing("orchestrator", now, refresh_runs):      # #3695: the send failed because the refresh began meanwhile: keep it for the fresh session
+        if prev is None: items.pop(key, None)
+        else: items[key] = prev
+        _save(st, path); return "deferred"
     if out == "fallback":
         items[key]["attention"] = rule
         ins_ok = rule not in NO_INSPECTOR and (inspector_state if inspector_state is not None else state_of("inspector")) == "live"
         if ins_ok:
-            try: inspector(text + suffix)
+            try: inspector(COPY_NOTE + text + suffix)
             except Exception: pass
         try: push(push_text(rule, subject, count, since), info)
         except Exception: pass
@@ -264,11 +294,47 @@ def lines(now=None, path=None):
     a = attention(now, path)
     return ["NEEDS-ATTENTION (alarms, orchestrator not reachable): " + " · ".join(a)] if a else []
 
-def night_line(path=None, reset=True):
-    """#3374: one line for the night report: per rule `opened/acted on` since the last report (opened = raised, acted on = really sent to someone)."""
+def alarm_incidents(hours=24, now=None, runs=None):
+    """#3584 pure read of the factory journal: one dict per alarm incident that opened, was acted on or was resolved in the last `hours` h:
+    {rule, opened, sends, state 'open'|'resolved', how, closed}. A repeat is not a second incident (one correlation id); no alarm text, no subject. Never raises."""
+    now = time.time() if now is None else now
+    try:
+        import factory_journal as J
+        evs = J.read(since=now - hours * 3600, source="alerts", runs=runs)
+    except Exception: return []
+    inc = {}
+    for e in evs:
+        cid, d = e.get("correlation_id"), e.get("detail") or {}
+        if not cid or e.get("event") not in ("incident_open", "incident_action", "incident_resolved"): continue
+        i = inc.setdefault(cid, {"rule": "?", "opened": None, "sends": 0, "state": "open", "how": None, "closed": None})
+        if e["event"] == "incident_open": i["rule"], i["opened"] = d.get("rule") or "?", e["ts"]
+        elif e["event"] == "incident_action": i["sends"] += 1
+        else: i["state"], i["how"], i["closed"] = "resolved", d.get("resolution") or "unknown", e["ts"]
+    return sorted(inc.values(), key=lambda i: i["opened"] or i["closed"] or 0)
+
+def events_text(hours=24, now=None, runs=None):
+    """#3584: one neutral line per alarm incident: rule, opened time, sends, state (rule name and times only)."""
+    out = []
+    for i in alarm_incidents(hours, now, runs):
+        st = "open" if i["state"] == "open" else f"resolved: {i['how']} {hm(i['closed'])}"
+        out.append(f"{i['rule']} opened {hm(i['opened']) if i['opened'] else '?'} sends {i['sends']} {st}")
+    return "\n".join(out) or f"no alarm events in the last {hours} h"
+
+def sent_resolved_line(hours=24, now=None, runs=None):
+    """#3584: per rule `sent/resolved` counts (journal incidents) for the period; '' when there is none."""
+    c = {}
+    for i in alarm_incidents(hours, now, runs):
+        r = c.setdefault(i["rule"], [0, 0]); r[0] += i["sends"]; r[1] += i["state"] == "resolved"
+    return " · ".join(f"{r} {s}/{x}" for r, (s, x) in sorted(c.items()))
+
+def night_line(path=None, reset=True, now=None, runs=None, hours=24):
+    """#3374: one line for the night report: per rule `opened/acted on` since the last report (opened = raised, acted on = really sent to someone).
+    #3584: then, from the journal incidents of the last 24 h, per rule `sent/resolved`, separately (a rule with sends and no close shows resolved 0)."""
     st = load(path); c = st.get("counts") or {}; a = st.get("acted") or {}
     if reset and c: st["counts"] = {}; st["acted"] = {}; _save(st, path)
-    return "ALARMS (since last report, opened/acted on): " + (" · ".join(f"{r} {n}/{a.get(r, 0)}" for r, n in sorted(c.items())) if c else "none")
+    line = "ALARMS (since last report, opened/acted on): " + (" · ".join(f"{r} {n}/{a.get(r, 0)}" for r, n in sorted(c.items())) if c else "none")
+    sr = sent_resolved_line(hours, now, runs)
+    return line + (f" | last {hours} h sent/resolved: " + sr if sr else "")
 
 # ---------- #2885: how many alarms of which rule, from the watchdog log ----------
 def wakeups(lines, now, hours=12):
@@ -295,6 +361,8 @@ def report_text(rep, hours=48):
     return "\n".join([head] + [f"- {r} {tot[r]} (" + ", ".join(f"{k} {n}" for k, n in sorted(rep[r].items())) + ")" for r in sorted(tot, key=lambda r: -tot[r])])
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["events"]:      # #3584
+        print(events_text(int(sys.argv[2]) if len(sys.argv) > 2 else 24)); sys.exit(0)
     if sys.argv[1:2] == ["report"]:
         h = int(sys.argv[2]) if len(sys.argv) > 2 else 48
         try: ls = (R.RUNS / "watchdog.log").read_text(encoding="utf-8", errors="replace").splitlines()

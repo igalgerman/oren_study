@@ -246,6 +246,8 @@ def t2(c):
 def t3(c):
     ca = c.get("cache") or {}
     if "open" not in ca: return None
+    cl = ca.get("closed") or []      # #4407: the kept closed list (ghcache CLOSED_KEEP) must reach back over the whole 7-day window, else unknown (grey), never a false red
+    if len(cl) < ca.get("closed_total", 0) and min((iso(i.get("closedAt")) or 1 << 60 for i in cl), default=0) > c["now"] - 7 * DAY: return None
     items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + (ca.get("closed") or []) if labels(i) & {"P0", "P1", "P2"}]
     pts = [(k, sum(1 for a, b in items if a <= c["now"] - (7 - k) * DAY < b)) for k in range(8)]
     # #1730: MEDIAN daily change, so a few burst days of filings (a batch, an audit; 10 and 12 Dec both burst) are not a trend; a steady rise still is
@@ -295,13 +297,20 @@ def q6(c):
     if c.get("flaky") is None: return None
     return float(sum(1 for t in c["flaky"].values() if c["now"] - 7 * DAY < t <= c["now"]))
 
+def _canary_limit_h():
+    """#3665: how long without an OK canary run is still on schedule = the canary's own interval + its give-up time (canary.py), not a fixed 3 h."""
+    try:
+        import canary as CA
+        return (24 if CA.HF.on("canary") else CA.EVERY_H) + CA.GIVE_UP_H
+    except Exception: return 6 + 3      # canary.py cannot load: the old 6 h interval + 3 h give-up
+
 @metric("Q7", "QUALITY", "canary: failures among the last 3 runs", unit="")
 def q7(c):
     h = sorted(c.get("canary_hist") or [])
     if not h: return None
     last3 = h[-3:]; fails = sum(1 for _, ok in last3 if not ok)
     last_ok = max((t for t, ok in h if ok), default=0)
-    if not last3[-1][1] or c["now"] - last_ok > 3 * HOUR: return fails, "r"
+    if not last3[-1][1] or c["now"] - last_ok > _canary_limit_h() * HOUR: return fails, "r"
     return fails, "y" if fails else "g"
 
 @metric("Q8", "QUALITY", "deploy: 0 ok, 1 ok after a failed one, 2 failed", unit="")
@@ -465,11 +474,21 @@ def s1(c):
         if t: worst = max(worst, PD.up_age(t, c["now"], PD.load()) / 60)   # #3564
     return worst
 
+def _owner_waiting(ca, p):
+    """#4407: the PR waits for the owner: its own Tier R label, the label on its linked issue (lane/<n> head or Fixes line; one read of the cache lists), or a Tier R path (the merge-gap rule)."""
+    if labels(p) & OWNER_ONLY: return True
+    try:
+        import mergegap
+        n = mergegap.conflicts.issue_of(p)
+        il = next((labels(i) for i in (ca.get("open") or []) + (ca.get("closed") or []) if n and i.get("number") == n), set())
+        return bool(il & OWNER_ONLY) or bool(mergegap._path_owner(p))
+    except Exception: return False
+
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
     ca = c.get("cache")
     if not ca or "prs" not in ca: return None          # no list = no data (grey)
-    ages = [PD.up_age(iso(p.get("createdAt")), c["now"], PD.load()) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not labels(p) & OWNER_ONLY and iso(p.get("createdAt"))]
+    ages = [PD.up_age(iso(p.get("createdAt")), c["now"], PD.load()) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not _owner_waiting(ca, p) and iso(p.get("createdAt"))]
     return max(ages) if ages else 0.0
 
 @metric("S3", "STUCK", "conflicting PR: minutes since first seen (worst)", th=(0.001, 30))
@@ -478,7 +497,7 @@ def s3(c):
     if not ca or "prs" not in ca: return None          # no list = no data (grey)
     seen, ages = c.get("dirty_seen") or {}, []
     for p in ca.get("prs") or []:
-        if _open_pr(p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY"):
+        if _open_pr(p) and not _owner_waiting(ca, p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY"):
             ages.append((c["now"] - seen.get(p["number"], c["now"])) / 60)
     if not ages: return 0.0
     v = max(ages)
@@ -528,12 +547,23 @@ def collect(ctx):
     now, cfg, rows, errs = ctx["now"], ctx.get("cfg") or {}, [], {}
     ctx.setdefault("cfg", cfg)
     for id, spec in SPECS.items():
+        if ctx.get("cache_stale") and id in CACHE_IDS:      # #3658: stale copy = no value (grey), the collector is not even asked
+            rows.append({"ts": int(now), "id": id, "v": None, "c": "n"}); continue
         try: v, c = norm(spec, spec["fn"](ctx), cfg)
         except Exception as e: errs[id] = repr(e); continue
         row = {"ts": int(now), "id": id, "v": v, "c": c}
-        if id == "F5": row["x"] = state_counts(ctx.get("cache"), ctx.get("ready") or [])
+        if id == "F5" and not ctx.get("cache_stale"): row["x"] = state_counts(ctx.get("cache"), ctx.get("ready") or [])
         rows.append(row)
     return rows, errs
+
+# #3658: metrics read from the GitHub cache copy (or from trackers fed by it). While the copy is older than CACHE_STALE_S they are grey, never a number from the old copy or a 0 for "unknown".
+CACHE_IDS = ("F1", "F4", "F5", "T1", "T2", "T3", "C1", "C2", "Q5", "Q8", "O1", "O2", "G2", "G3", "S1", "S2", "S3", "S4")
+CACHE_STALE_S = 15 * 60      # the stale-cache alarm's limit (watchdog.gh_stale_tick)
+
+def cache_stale(cache, now):
+    """True when the cache copy carries a `ts` older than 15 min (a copy without `ts`, as in tests, counts as fresh)."""
+    ts = (cache or {}).get("ts")
+    return isinstance(ts, (int, float)) and now - ts > CACHE_STALE_S
 
 BACKFILL = ("F2", "F3", "F4", "F6", "F8", "T1", "Q1", "C6")     # the metrics that read only stats.jsonl / usage_hist
 
@@ -698,7 +728,7 @@ def track(st, ctx, now):
         return {int(k): v for k, v in st[key].items()}
     ctx["ready_seen"] = seen("ready_seen", set(ctx.get("ready") or []), 3 * DAY)
     ctx["blocked_seen"] = seen("blocked_seen", {i["number"] for i in ca.get("open") or [] if {"blocked"} <= labels(i) and "ready-for-human" not in labels(i)}, DAY)
-    ctx["dirty_seen"] = seen("dirty_seen", {p["number"] for p in ca.get("prs") or [] if _open_pr(p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY")}, DAY)
+    ctx["dirty_seen"] = seen("dirty_seen", {p["number"] for p in ca.get("prs") or [] if _open_pr(p) and not _owner_waiting(ca, p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY")}, DAY)
     if "open" in ca:      # an issue seen closed and open again later = reopened
         closed = {int(k): v for k, v in (st.get("seen_closed") or {}).items()}
         reop = [t for t in st.get("reopened") or [] if now - t <= 7 * DAY]
@@ -725,9 +755,11 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
     def p_events(): ctx["events"] = stats.read_events(runs / "stats.jsonl")
     def p_cache():
         ctx["cache"] = cache if cache is not None else _json(runs / "gh_cache.json")
+        if cache_stale(ctx["cache"], now): ctx["cache_stale"], ctx["cache"] = True, None      # #3658: nothing below reads, tracks or resets from the old copy
         ctx["ready"] = ready_numbers(ctx["cache"], R) if ctx["cache"] else []
         if ctx["cache"]: track(st, ctx, now)
     def p_lanes():
+        if ctx.get("cache_stale"): return      # #3658: trackers neither updated nor reset
         Rr = R or __import__("runner")
         cache = ctx.get("cache") or {}
         iss = [{**i, "labels": labels(i)} for i in cache.get("open") or []]
@@ -821,6 +853,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         ctx["flaky"] = flaky_update(st, ctx["runs"], now, gh=gh_, repo=R_.REPO, allow=al)
     def p_deploy():
         """Q8, G2, G3 from gh_cache `deploys` (no extra call) + the deploy-workflow runs; G2 = game commits after the deployed sha (git)."""
+        if ctx.get("cache_stale"): return      # #3658
         deps = (ctx.get("cache") or {}).get("deploys") or {}
         game = _game_repo()
         ctx["deploy_states"] = deploy_states(deps, game if game in deps else None)

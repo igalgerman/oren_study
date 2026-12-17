@@ -7,6 +7,7 @@ script next time; every applied action is reported to the orchestrator and shown
 The owner can talk to it: `gov_agent.py talk --quote "<owner words>"` opens a Herdr tab `governor` with the same page.
 Commands: brief | run [--trigger <text>] | talk --quote Q | decisions. Config: [governor_agent] in config.toml (enabled = false = off).
 Pure functions take their inputs; file IO and the model call only in snapshot()/run()/tick()/talk()."""
+import atomic_io as AW
 import json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -44,7 +45,7 @@ def _jsonl(path, since=0):
 
 def _write(path, text):
     p = Path(path); p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp"); tmp.write_text(text, encoding="utf-8"); os.replace(tmp, p)
+    AW.write_text(p, text)
 
 def _il(t):
     import israel_time; return israel_time.fmt(t)

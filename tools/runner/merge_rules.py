@@ -41,7 +41,7 @@ def red_checks(checks):
     for c in latest_checks([x for x in checks or [] if x.get("workflowName") != OWN_WORKFLOW]):      # the merge workflow's own run never counts (as in green())
         name = c.get("name") or c.get("context") or c.get("workflowName")
         st = (c.get("conclusion") or c.get("state") or "").upper()
-        if st in FAILED_STATES and not (not name and st == "STARTUP_FAILURE"): out.add(name or "unnamed check")
+        if st in FAILED_STATES and not (not name and st in ("STARTUP_FAILURE", "CANCELLED")): out.add(name or "unnamed check")
     return sorted(out)
 
 def rollup_green(checks):

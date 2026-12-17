@@ -2,6 +2,7 @@
 Static: short jobs folded (no `ci`/`setup` job; their steps live in `tools`), every job waits for `reuse`, `tests` still fails on any failed part, the
 tree status is written only after a green run that ran the game shards. Dynamic: the `reuse` step script runs against a fake `gh`:
 identical green tree -> reused=true; other tree / no PR / no status / API failure -> reused=false (full run); older queued main runs are cancelled."""
+import shutil
 import os, re, subprocess, sys, tempfile, pathlib, stat
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -62,7 +63,7 @@ def run(pr="12", status="1", parent="1", queued="90 95 120 130", started=""):
     out = work / "out"; out.write_text(""); log = work / "log"; log.write_text("")
     env = dict(os.environ, PATH=f"{work/'bin'}:{os.environ['PATH']}", GITHUB_OUTPUT=str(out), GITHUB_SHA=SHA, GITHUB_RUN_ID="100", REPO="o/r",
                GH_TOKEN="x", FAKE_PR=pr, FAKE_STATUS=status, FAKE_PARENT=parent, FAKE_QUEUED=queued, FAKE_STARTED=started, FAKE_LOG=str(log))
-    p = subprocess.run(["bash", "-e", "-c", step], cwd=work / "repo", env=env, capture_output=True, text=True)
+    p = subprocess.run([shutil.which("bash") or "bash", "-e", "-c", step], cwd=work / "repo", env=env, capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     o = out.read_text(); return ("reused=true" in o), log.read_text()
 

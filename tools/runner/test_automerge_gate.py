@@ -87,7 +87,7 @@ R.MERGE_OK = lambda *a: "closed"
 R.BEHIND_BY = lambda pr, sha: 0                                      # #3830: a held head is not behind main here (the release on a main move: test_approver_main_sync.py)
 # the card's reason reaches the card text (ensure_item no longer shadows `why`)
 got = []
-M.ensure_item(44, [44], H1, "t", "VERDICT: PASS", "r/x", post=lambda key, q, gates=(): got.append(q) or "u", live=lambda: ("OPEN", H1), existing=[], why="הבודק העצמאי (Opus) דחה את השינוי")
+M.ensure_item(44, [44], H1, "t", "VERDICT: PASS", "r/x", post=lambda key, q, gates=(), **kw: got.append(q) or "u", live=lambda: ("OPEN", H1), existing=[], why="הבודק העצמאי (Opus) דחה את השינוי")
 assert got and "אצלך כי: הבודק העצמאי (Opus) דחה" in got[0], got
 # the merge guard has the same rule: tested in test_merge_ok.py (#2644)
 

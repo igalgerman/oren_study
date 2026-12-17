@@ -14,12 +14,12 @@ class Out:
     def send(s, role, text): s.sent.append((role, text)); return 0
     def post(s, ch, text): s.posted.append((ch, text)); return "ts1"
     def flag(s, w): s.flags.append(w)
-def mk(sync=False):
+def mk():
     out = Out(); rep = Path(tempfile.mkdtemp(prefix="dotrep-"))
     br = B.Bridge(OWNER, send=out.send, flag=out.flag, names=[KID], clock=lambda: now[0], api_topics=object(), post=out.post)
     br.noise.hold_alarm = lambda t: False   # #2885: this test covers the alarm logic; the 3 h digest hold is tested in test_wake_rule_2885.py
     br.dot_channel = DCH; br.tiers = TI.Tiers(tempfile.mkdtemp(prefix="tiers-"), {"owner": OWNER, "dot": DOT}, alarm=out.alarms.append, clock=lambda: now[0])
-    br.factory = DF.FactoryTasks(br.state.setdefault("factory", {}), br, reports=rep, clock=lambda: now[0], names=[KID], sync=sync)
+    br.factory = DF.FactoryTasks(br.state.setdefault("factory", {}), br, reports=rep, clock=lambda: now[0], names=[KID])
     return br, out, rep
 def msg(text, user=DOT, ch=DCH, ts="9.1", **kw):
     return {"envelope_id": "E", "type": "events_api", "payload": {"event": {"type": "message", "user": user, "channel": ch, "text": text, "ts": ts, **kw}}}
@@ -135,7 +135,7 @@ for _ in range(60): now[0] += 600; br.factory.idle()
 assert len(noack(out)) == 1 and all(i in noack(out)[0][1] for i in ids), "at most one alarm line per hour for several items"
 # the waits are config values with the tolerant defaults
 import dot_waits as W
-assert (W.ACK_S, W.SYNC_STALE_S, W.NO_ANSWER_S, W.BACKOFF_S, W.MAX_REPOSTS) == (15 * 60, 2 * 3600, 4 * 3600, (15 * 60, 3600, 4 * 3600), 3), "tolerant defaults"
+assert (W.ACK_S, W.NO_ANSWER_S, W.BACKOFF_S, W.MAX_REPOSTS) == (15 * 60, 4 * 3600, (15 * 60, 3600, 4 * 3600), 3), "tolerant defaults"
 import slack_bridge as SB; assert SB.ROY_ANSWER_S == W.NO_ANSWER_S and SB.DOWN_ALARM_S <= 300, "request no-answer 4 h; bridge-down stays short"
 assert W.load({"dot_waits": {"ack_wait_min": 5}})["ack_s"] == 300, "config overrides"
 # FACTORY CONFIRM and an instant post that expects action are tracked the same way
@@ -149,7 +149,7 @@ assert len(noack(out)) == 1 and "act-0001" in noack(out)[0][1] and "key-abcd" no
 now[0] += 11; assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "plain info, no action"}) == "posted"; assert len(acks_of(br)) == 2, "a plain post is not tracked"
 # the dot's side of the rule is in the doc and the prompt
 doc = (HERE.parent.parent / "docs/agents/slack-bridge.md").read_text(encoding="utf-8")
-assert "ROY ACK" in doc and "ROY NACK" in doc and "60 s" in doc, "protocol doc carries the ack rule"
+assert "ROY ACK" in doc and "ROY NACK" in doc and "15 min" in doc, "protocol doc carries the ack rule"
 assert "ROY ACK" in DF.DOT_PROMPT and "ROY NACK" in DF.DOT_PROMPT and "ROY RESULT" in DF.DOT_PROMPT, "the dot prompt carries the ack rule"
 
 # ---- #1990 a top-level ROY ACK for a dq request is not swallowed by the factory ack path: the DotLink gets it ----
@@ -160,54 +160,27 @@ out.sent.clear(); br.handle(msg(f"ROY ACK {dq}"))
 assert dq not in br.dot.pending and len(out.sent) == 1 and dq in out.sent[0][1], "dq ACK reaches the DotLink and clears the request"
 br.handle(msg(f"ROY ACK {dq}")); assert len(out.sent) == 1, "idempotent"
 
-# ---- #1982 dot sync: FACTORY SYNC <id> out (scheduled by the bridge), ROY ACK + ROY RESULT back, state line, one stale alarm per hour ----
+# ---- #3370 no FACTORY SYNC post and no DOT SYNC STALE alarm any more (the dot asks for status at any time) ----
 def syncs(out): return [p for p in out.posted if p[1].startswith("FACTORY SYNC ")]
-def stale(out): return [s for s in out.sent if "DOT SYNC STALE" in s[1]]
-br, out, rep = mk(True); now[0] += 11
-assert br.factory.sync_line().startswith("Dot sync: none yet"), "before any sync the line says none yet"
-br.factory.idle(); assert not syncs(out), "the schedule starts at the first bridge pass (no sync storm at each fresh start)"
-now[0] += 30 * 60; br.factory.idle(); assert len(syncs(out)) == 1, "the bridge schedules the sync itself (no timer in the inspector)"
-sid = syncs(out)[0][1].split()[2]
-assert sid.startswith("sy-") and syncs(out)[0][0] == DCH and " questions=0 tasks=0" in syncs(out)[0][1], "top-level in the dot channel, neutral counts only"
-assert acks_of(br)[sid]["state"] == "sent", "a sync uses the existing ack rule"
-assert "sent" in br.factory.sync_line() and "last sync just now" in br.factory.sync_line(), "state line: sent + age"
-now[0] += 5; br.handle(msg(f"ROY ACK {sid}", ts="s.1"))
-assert acks_of(br)[sid]["state"] == "acked" and "acked" in br.factory.sync_line(), "ROY ACK marks the sync acked"
-now[0] += 5; br.handle(msg(f"ROY RESULT {sid} open items: 1 request waiting for the inspector", ts="s.2"))
-assert "answered" in br.factory.sync_line() and "1 request waiting" in br.factory.sync_view()[0], "ROY RESULT marks it answered and carries the dot's open items"
-assert br.factory.sync_view()[0].startswith(sid) and "acked" in br.factory.sync_view()[0] and "answered" in br.factory.sync_view()[0], "per-item view"
-assert len(syncs(out)) == 1 and not stale(out), "a full round trip raises no alarm"
-now[0] += 29 * 60; br.factory.idle(); assert len(syncs(out)) == 1, "not before the interval"
-now[0] += 2 * 60; br.factory.idle(); assert len(syncs(out)) == 2, "the next sync after 30 min"
-# only the verified dot answers a sync; a result carrying a name or secret is not kept
-sid2 = syncs(out)[1][1].split()[2]
-br.handle(msg(f"ROY RESULT {sid2} fake", user=OTHER, ts="s.3")); assert "answered" not in br.factory.sync_view()[0].split(" ", 1)[1], "another sender never answers a sync"
-br.handle(msg(f"ROY RESULT {sid2} about {KID}", ts="s.4")); assert KID not in str(br.state) and out.flags, "a name is never kept, and is flagged"
-# summary carries counts of open tasks and owner questions, never text of them
-br, out, rep = mk(True); now[0] += 11; br.factory.create("research", "secret-ish topic words", "inspector"); br.factory.idle(); now[0] += 30 * 60
-class Th: q = {"q-1": {"open": True}, "q-2": {"open": False}, "q-3": {"open": True}}
-br.threads = Th(); br.factory.idle()
-line = syncs(out)[0][1]; assert " questions=2 tasks=1" in line and "topic words" not in line, "counts only, no task or question text"
-# #2065 a sy- sync is info: no ACK expected, never stale for lack of one, however old
-br, out, rep = mk(True); now[0] += 11; br.factory.idle(); now[0] += 30 * 60; br.factory.idle()
-for _ in range(6): now[0] += 30 * 60; br.factory.idle()      # 3 h of unanswered syncs, the bridge keeps posting them
-assert not stale(out) and not noack(out), "a 3 h old sy- sync raises no SYNC STALE / DOT NO ACK"
-assert "STALE" not in br.factory.sync_line(), "the console line is not stale"
-last = list(br.state["dot_sync"]["items"])[-1]; n0 = len(br.state.get("flags", [])) if isinstance(br.state.get("flags"), list) else 0; fl = len(out.flags)
-br.handle(msg(f"ROY ACK {last}", ts="s.9")); assert len(out.flags) == fl and "acked" in br.factory.sync_line(), "a late ACK for a sy- sync is accepted without a flag"
+br, out, rep = mk(); now[0] += 11
+for _ in range(30): now[0] += 30 * 60; br.factory.idle()      # 15 h of bridge passes
+assert not syncs(out) and not [s for s in out.sent if "SYNC STALE" in s[1]] and not [p for p in out.posted if "SYNC" in p[1]], "no sync post, no stale alarm, however long the bridge runs"
+assert not hasattr(br.factory, "sync_line") and not hasattr(DF, "sync_line_of") and not hasattr(DF, "stale_reason"), "the sync code is gone"
+assert "SYNC" not in DF.DOT_PROMPT, "the dot prompt no longer mentions a sync"
+# an old sync ack saved by the earlier code is dropped at start: never reposted, never alarmed
+br0, out0, rep0 = mk(); br0.state["factory_acks"]["sy-abc123"] = {"kind": "SYNC", "text": "FACTORY SYNC sy-abc123", "at": now[0] - 99999, "first_at": now[0] - 99999, "state": "sent", "reposted": 0}; br0.state["dot_sync"] = {"items": {}, "last_at": 1, "alarm_at": 0}
+br0.factory = DF.FactoryTasks(br0.state.setdefault("factory", {}), br0, reports=rep0, clock=lambda: now[0], names=[KID])
+assert "sy-abc123" not in br0.state["factory_acks"] and "dot_sync" not in br0.state, "old sync state is cleared"
+for _ in range(20): now[0] += 3600; br0.factory.idle()
+assert not noack(out0) and not out0.posted, "an old sync ack raises nothing"
 # a 3 h old dq- request still needs its ACK and still alarms
 br, out, rep = mk(); now[0] += 11
 tid = br.factory.create("research", "topic", "inspector"); assert tid and acks_of(br)[tid]["state"] == "sent"
 for _ in range(140): now[0] += 5 * 60; br.factory.idle()      # ~11 h without an ACK
 assert noack(out), "a stale request without ACK still raises DOT NO ACK"
-assert DF.is_info("sy-abc123") and DF.is_info("dq-new1") and not DF.is_info("dq-abc123") and not DF.is_info("ping-1") and not DF.is_info("eng-1"), "only sy-* and dq-new* are info"
-# idle alarm: the scheduler itself stuck (no sync could be sent for 1 h) is the same one alarm
-br, out, rep = mk(True); now[0] += 11; br.factory.idle(); now[0] += 30 * 60; br.factory.idle(); now[0] += 1; br.handle(msg(f"ROY ACK {syncs(out)[0][1].split()[2]}", ts="i.1"))
-br.outbox = lambda e: "refused"      # the bridge cannot post any more
-now[0] += 2 * 3600 + 1; br.factory.idle(); br.factory.idle()
-assert len(stale(out)) == 1 and "no sync sent" in stale(out)[0][1], "the idle alarm: scheduling stopped, one alarm"
+assert DF.is_info("dq-new1") and not DF.is_info("dq-abc123") and not DF.is_info("ping-1") and not DF.is_info("eng-1"), "only dq-new* is info"
 # the dot prompt covers the full protocol, neutral, no names or secrets
-for kw in ("ROY ACK", "ROY NACK", "ROY RESULT", "ROY NEED", "ROY REQUEST", "ROY STATUS", "FACTORY OK", "FACTORY NO", "FACTORY TASK", "FACTORY CONFIRM", "FACTORY ACTION", "FACTORY SYNC", "late answers are fine", "owner answered", "ROY NACK <id> reason"):
+for kw in ("ROY ACK", "ROY NACK", "ROY RESULT", "ROY NEED", "ROY REQUEST", "ROY STATUS", "FACTORY OK", "FACTORY NO", "FACTORY TASK", "FACTORY CONFIRM", "FACTORY ACTION", "late answers are fine", "owner answered", "ROY NACK <id> reason"):
     assert kw in DF.DOT_PROMPT, "the dot prompt covers " + kw
 assert not B.scan(DF.DOT_PROMPT, [KID]) and "xoxb" not in DF.DOT_PROMPT, "no names or secrets in the prompt"
 # #3351 the dot has no shell: the prompt names only Slack verbs the bridge or dot_exec parses, and the protocol doc has the verb table
@@ -267,19 +240,25 @@ br.handle(msg(f"ROY NACK {tid} not now", ts="n.1"))
 now[0] += 31 * 60; br.factory.idle(); br.factory.idle()
 assert not any("DOT TASK IDLE" in s[1] for s in out.sent), "a nacked task is not idle"
 assert br.factory.open_tasks() == [], "a nacked task is not open"
-# #3728: clock skew (the sync is newer than now) never shows a negative age
-_st = {"dot_sync": {"items": {"sy-1": {"at": 1000 + 360}}, "last_at": 1000 + 360}}
-assert "-" not in DF.sync_line_of(_st, 1000).split(",")[0] and "just now" in DF.sync_line_of(_st, 1000), DF.sync_line_of(_st, 1000)
-assert "-" not in DF.sync_state_lines(_st, 1000)[0].split(" | ")[0].replace("sy-1", ""), DF.sync_state_lines(_st, 1000)
-assert DF.stale_reason(_st, 1000) is None
 # ---- #4111 a colon after the id is the same line ----
 for kw in ("RESULT", "NEED"):
     for tx in (f"ROY {kw} dt-abc123: text", f"ROY {kw} dt-abc123 text"):
         m = DF.RESULT_RE.fullmatch(tx); assert m and m.groups() == (kw, "dt-abc123", "text"), (tx, m)
-for tx in ("ROY RESULT sy-abc123: ok", "ROY RESULT sy-abc123 ok"):
-    m = DF.SYNC_RE.fullmatch(tx); assert m and m.groups() == ("sy-abc123", "ok"), (tx, m)
 _t4 = br.factory.create("research", "colon form question", "orchestrator"); assert _t4
 br.handle(msg(f"ROY RESULT {_t4}: colon answer", ts="c.1"))
 assert br.factory.t[_t4]["state"] == "done" and "colon answer" in (rep / f"{_t4}.md").read_text(encoding="utf-8"), "colon form closes the task"
 assert not str(acks_of(br).get(_t4, {}).get("state")) in ("sent", "no-ack"), "its ack no longer stays sent"
 print("test_dot_factory #2872 OK")
+
+# ---- #3948 a long FACTORY post sent as (1/n) parts gets exactly one ack record; a later part that only mentions an id adds none; a short post is unchanged ----
+for _kind in ("TASK", "CONFIRM", "ACTION"):
+    br, out, rep = mk(); now[0] += 11
+    _long = f"FACTORY {_kind} lg-{_kind.lower()}01 " + " ".join(f"word{i}" for i in range(900)) + f" see FACTORY TASK other-id99 FACTORY CONFIRM other-id98 end"
+    assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": _long}) in ("posted", "queued")
+    assert len([p for p in out.posted if re.match(r"\(\d+/\d+\) ", p[1])]) >= 2, "the post really went out as numbered parts"
+    assert list(acks_of(br)) == [f"lg-{_kind.lower()}01"], f"{_kind}: exactly one ack record for the split post, got {list(acks_of(br))}"
+    assert acks_of(br)[f"lg-{_kind.lower()}01"]["kind"] == _kind and acks_of(br)[f"lg-{_kind.lower()}01"]["state"] == "sent"
+br, out, rep = mk(); now[0] += 11; br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "FACTORY TASK sh-abcd01 short text"})
+assert list(acks_of(br)) == ["sh-abcd01"], "a short post keeps today's single record"
+br, out, rep = mk(); br.factory.watch("(2/6) blah FACTORY TASK mid-abc01 blah"); br.factory.watch("(1/2) not a factory post"); assert not acks_of(br), "only part 1 counts, a later part never adds a record"
+print("test_dot_factory #3948 OK")

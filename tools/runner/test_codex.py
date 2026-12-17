@@ -121,6 +121,35 @@ said = []
 check(L.main(["login"], Sys(), p, said.append) == 0 and said == ["open https://example.invalid/device", "code ABCD"], f"login shows the code: {said}")
 said = []
 check(L.main(["login"], Sys(busy_lock=True), p, said.append) == 1 and "one at a time" in said[0], "a second run is refused")
+# #3742: a run that timed out is a failure, with one line
+class Late(Sys):
+    def run_as(self, user, password, line, app, cwd, stdin, timeout, echo=None):
+        self.calls.append((line, app, cwd, stdin, timeout)); return 1, b"", b"", True
+for mode in ("login", "logout"):
+    said = []
+    check(L.main([mode], Late(), p, said.append) == 1, f"{mode} that timed out fails")
+said = []
+check(L.main(["check"], Late(), p, said.append) == 1 and said == ["FAIL"], f"check that timed out prints FAIL only: {said}")
+# #3742: the real CreateProcessWithLogonW call, with a fake advapi32: NULL environment block, full program path, password in its own argument only
+import ctypes as _ct
+box = []
+class _Fn:
+    def __call__(self, *a): box.append(a); return 1
+class _Dll:
+    def __init__(self): self.CreateProcessWithLogonW = _Fn()
+_win = getattr(_ct, "WinDLL", None)
+_ct.WinDLL = lambda name, **kw: _Dll()
+try:
+    class _SI(_ct.Structure): _fields_ = [("cb", _ct.c_int)]
+    L.System().create(None, "dummyworker", PASSWORD, 'x.exe "a b"', "C:\\codex\\codex.exe", str(WORK), _SI(), _SI())
+finally:
+    if _win is None: del _ct.WinDLL
+    else: _ct.WinDLL = _win
+user_, domain_, pw_, flags_, app_, cmd_, cflags_, env_, cwd_ = box[0][:9]
+check(env_ is None, "the environment block is NULL: nothing of the factory is inherited")
+check(flags_ == 1, "LOGON_WITH_PROFILE")
+check(pw_ == PASSWORD and PASSWORD not in str(cmd_) + str(app_) + str(cwd_), "the password is in its own argument only")
+check(app_ == "C:\\codex\\codex.exe" and cmd_.value == 'x.exe "a b"', "the full program path and the command line as given")
 real = L.System(); h = real.lock(TMP / "l.lock")
 check(h is not None, "the lock is taken")
 real.unlock(h)
@@ -185,6 +214,11 @@ class Linked(Sys):
     def is_link(self, p): return p.endswith("a.txt")
 task, dest, m, made = fresh()
 refused(lambda: T.hand_back(Linked(), task, dest, m, made), "a link", "a link refuses the whole copy back")
+# #3742: a path that leaves the task folder is refused, going in and coming back
+for bad_rel in ("../x.txt", "sub/../../x.txt", "/abs.txt", "C:/abs.txt"):
+    task_, dest_ = Path(tempfile.mkdtemp(dir=TMP)), Path(tempfile.mkdtemp(dir=TMP))
+    refused(lambda: T.hand_in(SRC, task_, [bad_rel]), "outside", f"copy in refuses {bad_rel}")
+    refused(lambda: T.hand_back(Sys(), task_, dest_, {bad_rel: "0" * 64}, set()), "outside", f"copy back refuses a manifest path {bad_rel}")
 os.link(task / "sub" / "CLAUDE.md", task / "second-name")
 refused(lambda: T.hand_back(Sys(), task, dest, m, made), "not a plain file", "a hard link")
 
@@ -433,13 +467,28 @@ tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, tex
 check(not [f for f in tracked if f.rsplit("/", 1)[-1] == "AGENTS.md" or f.startswith(".agents/")], "no committed AGENTS.md or second copy of the skills")
 
 # ---------------------------------------------------------------- #4149 the owner script that installs the Python
-import importlib.util, io, zipfile
+import importlib.util, io, zipfile, contextlib
 spec = importlib.util.spec_from_file_location("codexpy", ROOT / "tools" / "owner_scripts" / "4149_codex_python.py")
 CP = importlib.util.module_from_spec(spec); spec.loader.exec_module(CP)
 w2 = TMP / "w2"; w2.mkdir(); cj = TMP / "cp.json"; cj.write_text(json.dumps({**CFG, "work": str(w2)}), encoding="utf-8")
 zb = io.BytesIO(); _z = zipfile.ZipFile(zb, "w"); _z.writestr("python.exe", "x"); _z.writestr("python312._pth", "python312.zip\n"); _z.close()
 check(CP.main(check=True, cfg_path=cj, fetch=lambda u: 1 / 0) == 0 and not (w2 / "python").exists() and "python" in json.loads(cj.read_text()), "--check changes nothing")
 check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: False) == 1 and not (w2 / "python").exists(), "an unsigned download is not used")
+def _fake(d): return False
+_fake.bad = ["foo.dll: status NotSigned, signer none"]
+_old = CP.verify_all; CP.verify_all = _fake
+_buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(_buf): _rc = CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=_fake)
+finally: CP.verify_all = _old
+check(_rc == 1 and "FAILED foo.dll: status NotSigned, signer none" in _buf.getvalue() and not (w2 / "python").exists(), "the refusal names each failing file")
+_P = "CN=Python Software Foundation, O=Python Software Foundation"
+_M = "CN=Microsoft Corporation, O=Microsoft Corporation"
+check(CP.judge([("python.exe", "Valid", _P), ("python312.dll", "Valid", _P), ("_ssl.pyd", "Valid", _P), ("vcruntime140.dll", "Valid", _M), ("libcrypto-3.dll", "Valid", "CN=Other Co")]) == [],
+      "a legit mix (PSF python*/pyd, other valid signer for others) is accepted")
+_b = CP.judge([("python.exe", "NotSigned", ""), ("sub\\x.pyd", "Valid", _M), ("vcruntime140.dll", "HashMismatch", _M), ("a.dll", "Valid", _M)])
+check(len(_b) == 3 and "python.exe: status NotSigned, signer none" in _b[0] and "sub\\x.pyd" in _b[1] and "vcruntime140.dll: status HashMismatch" in _b[2],
+      f"unsigned, wrongly signed python* and bad other files are refused and named: {_b}")
 check(CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=lambda d: True) == 0
       and json.loads(cj.read_text())["python"] == str(w2 / "python" / "python.exe") and (w2 / "python" / "python.exe").is_file(), "a signed download is installed and set")
 check((w2 / "python" / "python3.exe").is_file() and not list((w2 / "python").glob("*._pth")), "python3.exe added, the isolating ._pth removed")
@@ -473,6 +522,32 @@ check("python" in json.loads(cj.read_text()) and not list(TMP.glob("cp.json.bak-
 # the settings backup cannot be made: the undo does not copy a file that does not exist
 rcw, out = denied_run(CP.shutil, "copy2", lambda src, dst: ".bak-" in str(dst))
 check(rcw == 1 and (w2 / "python" / "keep.txt").read_text() == "old" and "Everything put back" in out, f"a failing settings backup is put back cleanly: {out}")
+# verify_all itself, with a fake powershell (#4440): PSModulePath removed from the child env; a failing signature command is an error, not "bad files"
+class _R:
+    def __init__(s, rc, out, err): s.returncode, s.stdout, s.stderr = rc, out, err
+def _run_verify(rc, out, err):
+    seen = {}
+    def fake(cmd, **k): seen.update(k); return _R(rc, out, err)
+    _sr = CP.subprocess.run; _pm = os.environ.get("PSModulePath"); os.environ["PSModulePath"] = "C:\\pwsh7"; CP.subprocess.run = fake
+    try: ok = CP.verify_all(Path("C:/x"))
+    finally:
+        CP.subprocess.run = _sr
+        if _pm is None: os.environ.pop("PSModulePath", None)
+        else: os.environ["PSModulePath"] = _pm
+    return ok, seen
+_ok, _seen = _run_verify(0, "FILE|python.exe|Valid|" + _P + "\n", "")
+check(_ok and "env" in _seen and not any(k.upper() == "PSMODULEPATH" for k in _seen["env"]), "the powershell child runs without PSModulePath")
+_ok, _ = _run_verify(0, "FILE|a.dll||\n", "Get-AuthenticodeSignature : not recognized")
+check(not _ok and "could not run" in CP.verify_all.error and "not recognized" in CP.verify_all.error and CP.verify_all.bad == [], "empty status = the command failed, not bad files")
+_ok, _ = _run_verify(1, "", "boom")
+check(not _ok and "boom" in CP.verify_all.error and CP.verify_all.bad == [], "a failing powershell is an error")
+def _failv(d): return False
+_failv.bad = []; _failv.error = "the signature check could not run (exit 1): boom"
+_old = CP.verify_all; CP.verify_all = _failv; _buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(_buf): _rc = CP.main(cfg_path=cj, fetch=lambda u: zb.getvalue(), verify=_failv)
+finally: CP.verify_all = _old
+check(_rc == 1 and "boom" in _buf.getvalue() and "FAILED" not in _buf.getvalue(), "main refuses with the error, names no file as bad")
 check(subprocess.run([sys.executable, str(ROOT / "tools" / "owner_scripts" / "4149_codex_python.py"), "--bogus"], capture_output=True).returncode == 2, "an unknown flag exits 2")
 
 shutil.rmtree(TMP, ignore_errors=True)

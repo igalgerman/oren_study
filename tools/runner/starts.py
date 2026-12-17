@@ -83,6 +83,10 @@ def take(n, what, head="", runs=None, lim=None, now=None):
             d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": "rereview-free", "head": (head or "")[:12]})
             d["log"] = d["log"][-50:]
             _write(k, d, runs); return
+    if what.startswith("plan-") and d.get("stage") == "replanned" and d.get("planner_pending"):   # #4343: the ONE planner run of a capped task that is its own diagnosis (a comment, no diagnosis issue): not counted, the park does not refuse it, and it cannot be used twice
+        d.pop("planner_pending", None)
+        d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": "", "free": True, "planner": True}); d["log"] = d["log"][-50:]
+        _write(k, d, runs); return
     free = what.startswith(GATE)                                 # #4032: a gate start takes no start; the token ceiling and a park still hold
     if c < lim or free:                                          # #3674: the token ceiling holds like the cap (3x the median task of the last 7 days)
         try: import run_cap; over = run_cap.token_block(k, d, runs)

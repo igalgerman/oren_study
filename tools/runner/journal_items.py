@@ -8,6 +8,7 @@ WHAT IS CACHED: title (scrubbed, cut), state, label names, the last-updated time
 (#786); a title or label that looks like a credential or holds a private name is not cached (the journal writer's own filter).
 STALE / MISSING (`lookup`): an entry refreshed more than STALE_S ago is 'stale' (the old data is shown with the time it was refreshed); a mentioned number the cache never had is
 'missing' (no title is invented). An old snapshot (the watchdog is down) is never copied: the entries just age. Numbers no longer mentioned are dropped on the next refresh."""
+import atomic_io as AW
 import json, os, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -89,7 +90,7 @@ def refresh(runs, now, cache=None):
     p = path(runs)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(f"items.{os.getpid()}.tmp"); tmp.write_text(json.dumps({"v": 1, "at": int(now), "items": new}, ensure_ascii=False), encoding="utf-8"); os.replace(tmp, p)
+        AW.write_text(p, json.dumps({"v": 1, "at": int(now), "items": new}, ensure_ascii=False))
     except OSError: return 0
     return n
 

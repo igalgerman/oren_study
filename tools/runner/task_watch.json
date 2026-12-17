@@ -1,0 +1,11 @@
+{
+  "_note": "#4352 watched groups of issues. When the last issue of a group closes the watchdog sends ONE TASK (partial report) to the executor; when all groups are closed, ONE TASK for the final report.",
+  "final_report": "reports/owner-done-1216.md",
+  "groups": {
+    "10x": [4336, 4337, 4290, 4338, 4339, 4340],
+    "hygiene": [4343, 4344, 4345, 4347],
+    "follow": [4311, 4324],
+    "token cuts": [4352, 4353, 4354, 4355, 4356, 4357],
+    "re-measure": [4358]
+  }
+}

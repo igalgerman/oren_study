@@ -196,14 +196,15 @@ W.alarms_once = lambda now: [("pr5", "PR #5 has not moved for 90 min")]; W.alarm
 assert told == [] , told                                                                 # a quiet PR is digested, not instant
 W._alarm["last"] = 0.0; W.alarms_once = lambda now: [("free", "2 lane(s) free for 20 min while work is ready")]; W.alarm_tick()
 assert len(told) == 1 and "lane(s) free" in told[0], told                                # the earlier PR alarm does not suppress the free-lanes alarm
-# replay: 30 passes of mixed idle alarms + 2 real stalls (starve, under-use)
+assert A.flush_digest(W._send_orch, now=time.time() + 4 * 3600) == 1 and "PR #5 has not moved" in told[-1] and len(told) == 2, told   # #4479: the held quiet-PR alarm really goes out with the digest
+# replay: 30 passes of mixed idle alarms + 2 real stalls (idle lanes, over the cap)
 told.clear(); A.R.RUNS = Path(tempfile.mkdtemp(prefix="runs-r-")); W._alarm.update(last=0.0, sent={})
 for i in range(30):
     W._alarm["last"] = 0.0; W.alarms_once = lambda now, i=i: [(f"pr{i % 4}", f"PR #{i % 4} has not moved for {60 + i} min"), (f"bl{i % 3}", f"#{i % 3} blocked for 3 h")]
     W.alarm_tick()
     if i == 10: W.alarm("STARVE", "lanes", "STARVE: 2 lanes idle, ready work waits")
-    if i == 20: W.alarm("LANES-COUNT", "lanes", "ALARM (lanes): WARN under-use: working 1, allowed 3")
-assert sum("STARVE" in t for t in told) == 1 and sum("under-use" in t for t in told) == 1 and len(told) < 30, told
+    if i == 20: W.alarm("LANES-COUNT", "lanes", "ALARM (lanes): WARN over the cap: working 4, allowed 3")
+assert sum("STARVE" in t for t in told) == 1 and sum("over the cap" in t for t in told) == 1 and len(told) < 30, told
 print("test_alerts: ok (#2748 keyed idle alarms)")
 
 # ---------- #3255: unchanged, already answered alarms give no new turn ----------
@@ -272,5 +273,62 @@ for k in range(1, 4): assert g3("STUCK", "a", T0 + k * M, f"STUCK #1: waits {k +
 assert g3("SYNC", "", T0, "SYNC: main behind") == "digested"
 line = A.night_line(P3, reset=False)
 assert "STUCK 4/1" in line and "SYNC 1/0" in line and line.startswith("ALARMS (since last report, opened/acted on):"), line
-A.night_line(P3); assert A.night_line(P3) == "ALARMS (since last report, opened/acted on): none"
+A.night_line(P3); assert A.night_line(P3).startswith("ALARMS (since last report, opened/acted on): none")
+for o in A.ACTED + ("suppressed", "digested", "dropped"): assert repr(o) in A.raise_alarm.__doc__, o   # #4455: the docstring lists every return value ('inspector' was missing)
 print("test_alerts: ok (#3374 night line)")
+
+# ---- #3584: `events` lists alarm incidents from the journal; the night line shows sent and resolved apart
+import tempfile as _tf
+JR = Path(_tf.mkdtemp(prefix="ev3584-")); P9 = Path(_tf.mkdtemp()) / "alerts.json"
+def go9(rule, subj, now, text="SECRET alarm text"):
+    return A.raise_alarm(rule, subj, text, False, now=now, path=P9, orch_state="live", health={}, tell=lambda t: 0, inspector=lambda t: 0, push=lambda *a: 1, inspector_state="live", journal_runs=JR)
+go9("STUCK", "run-secret-9", T0); go9("STUCK", "run-secret-9", T0 + 5 * M)       # repeat: same incident
+go9("IDLE", "lane-x", T0 + 10 * M)
+go9("STUCK", "other-subj", T0 + 30 * 3600)      # sweep: STUCK and IDLE close as quiet_24h
+txt = A.events_text(48, now=T0 + 31 * 3600, runs=JR)
+rows = txt.splitlines()
+assert len(rows) == 3, txt      # STUCK run (repeat folded in) + late STUCK + IDLE
+assert sum(r.startswith("STUCK") for r in rows) == 2, txt          # a repeat is not a second line
+assert "secret" not in txt.lower() and "alarm text" not in txt and "run-" not in txt and "lane-x" not in txt, txt
+assert any(r.startswith("STUCK") and "resolved: quiet_24h" in r for r in rows) and any(r.startswith("STUCK") and r.endswith("open") for r in rows), txt
+nl = A.night_line(P9, reset=False, now=T0 + 31 * 3600, runs=JR, hours=48)
+assert "sent/resolved: IDLE 0/1 · STUCK 2/1" in nl, nl      # STUCK: 2 sends, 1 closed (the late one is still open)
+assert A.sent_resolved_line(1, now=T0 + 31 * 3600, runs=JR) == "STUCK 1/0", A.sent_resolved_line(1, now=T0 + 31 * 3600, runs=JR)      # sent, never closed -> resolved 0
+assert "no alarm events" in A.events_text(1, now=T0 + 99 * 3600, runs=JR)
+import factory_journal as _J; assert _J.KEEP_DAYS >= 7      # #3584: the journal keeps events 90 days, so alarm incidents stay readable for 7+ days
+print("OK #3584 alarm events")
+
+# ---- #3695: a planned orchestrator refresh is not "unreachable"; WAITING-* never copied to the inspector; other copies are labelled
+P5 = Path(_tf.mkdtemp()) / "alerts.json"; RUNS5 = Path(_tf.mkdtemp())
+def go5(f, rule, subj, now, orch="live", text="x review them now", runs=RUNS5):
+    return A.raise_alarm(rule, subj, text, False, now=now, path=P5, orch_state=orch, health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", refresh_runs=runs, digest_h=0)
+A.mark_refreshing("orchestrator", RUNS5, T0)
+f = Fake(tell_rc=1)      # send fails during the refresh
+assert go5(f, "WAITING-REVIEW", "prs-1", T0 + 3) == "deferred" and f.ins == [] and f.tg == [], (f.ins, f.tg)
+f = Fake(); assert go5(f, "STUCK", "run-1", T0 + 5, orch="gone") == "deferred" and f.ins == [] and f.tg == []      # unreachable while refreshing: no copy, no push
+A.clear_refreshing("orchestrator", RUNS5)
+f = Fake(); r5 = go5(f, "WAITING-REVIEW", "prs-1", T0 + 60); assert r5 == "told" and len(f.told) == 1, r5      # retried for the fresh session
+assert A.refreshing("orchestrator", T0 + 20 * M, RUNS5) is False
+A.mark_refreshing("orchestrator", RUNS5, T0); assert A.refreshing("orchestrator", T0 + 20 * M, RUNS5) is False      # a stale marker (dead refresh) does not hold alarms
+# WAITING-REVIEW / WAITING-FIX: orchestrator really gone -> owner push, never the inspector
+for r in ("WAITING-REVIEW", "WAITING-FIX"):
+    f = Fake(); go5(f, r, "prs-2", T0 + 99 * M, orch="gone"); assert f.ins == [] and len(f.tg) == 1, (r, f.ins, f.tg)
+# any other fallback copy says it is a copy
+f = Fake(); go5(f, "STUCK", "run-7", T0 + 99 * M, orch="gone")
+assert len(f.ins) == 1 and f.ins[0].startswith("[copy of an orchestrator alarm"), f.ins
+print("OK #3695 refresh-aware fallback")
+
+# ---- #3780: a paused mirror reaches the orchestrator as an action line at once (not the digest); the same pause is told once; a new pause after a resume is told again
+P6 = Path(tempfile.mkdtemp()) / "alerts.json"
+PAUSE1 = "MIRROR ACTION: paused at INFRA abc123def456: INFRA abc123def456 does not apply on GAME main (2 files). Do: fix it in GAME, then run mirror.py --resume. (pause #1)"
+PAUSE2 = PAUSE1.replace("(pause #1)", "(pause #2)")
+LAG = "MIRROR ACTION: lag over 30 min with the mirror paused (paused at INFRA abc123def456). Do: fix it in GAME, then run mirror.py --resume. (pause #1)"
+def go6(f, rule, text, now, digest_h=3):
+    return A.raise_alarm(rule, "", text, False, now=now, path=P6, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", digest_h=digest_h)
+f = Fake(); assert go6(f, "MIRROR-PAUSED", PAUSE1, T0) == "told" and f.told == [PAUSE1], f.told                  # told at once, digest on
+assert go6(f, "MIRROR-PAUSED", PAUSE1, T0 + 10 * M) == "suppressed" and len(f.told) == 1, f.told                 # nothing changed: not again
+assert go6(f, "MIRROR-PAUSED", PAUSE2, T0 + 20 * M) == "told" and f.told[-1].startswith(PAUSE2), f.told                   # a new pause after a resume: told again
+assert go6(f, "MIRROR-PAUSED", LAG, T0 + 40 * M) == "told" and f.told[-1].startswith(LAG), f.told                         # the lag alarm of a paused mirror: an action line too
+f = Fake(); r = go6(f, "MIRROR", "MIRROR lag over 30 min: mirror PR #5 is open and stuck", T0 + 2 * 24 * 60 * M)
+assert r == "digested" and f.told == [], (r, f.told)                                                              # the plain lag of an open PR stays a digest entry
+print("OK #3780 paused mirror is an action line")

@@ -80,9 +80,22 @@ def nothing(rp, n): return None
 def down(rp, n): raise RuntimeError("offline")
 W.update(gone, [], R, runs3, NOW, lambda rp, n: {"state": "open", "title": "t", "body": ""} if n == 77 else None)
 assert "failed" not in W._read(runs3 / W.FILE)["g"], "a good read"
-W.update(gone, [], R, runs3, NOW + 100, nothing); assert W._read(runs3 / W.FILE)["g"].get("failed") is None, "nothing read yet: no failure to count"
+W.update(gone, [], R, runs3, NOW + 100, lambda rp, n: {"state": "open", "title": "t", "body": ""}); assert W._read(runs3 / W.FILE)["g"].get("failed") is None, "a good read: no failure"
 W.update(gone, [], R, runs3, NOW + 200, down)
-assert W._read(runs3 / W.FILE)["g"].get("failed") is None, "a failed read of an issue read before keeps what was known"
+assert W._read(runs3 / W.FILE)["g"]["failed"] == NOW + 200, "an issue read once and then not readable: the failing streak starts at the first failed read (the old copy only serves the display)"
+assert W.compute(gone, [], CACHE, EVENTS, W._read(runs3 / W.FILE), NOW + 250, R, lambda rp, n: {"state": "open", "title": "t", "body": ""})["g"], "still waiting inside MAX_LIFE"
+W.update(gone, [], R, runs3, NOW + 5000, down); assert W._read(runs3 / W.FILE)["g"]["failed"] == NOW + 200, "a later failed read does not move the start"
+W.update(gone, [], R, runs3, NOW + 200 + LIFE, down); assert "g" in W._read(runs3 / W.FILE), "exactly MAX_LIFE: still waiting"
+rows = W.update(gone, [], R, runs3, NOW + 201 + LIFE, down)
+assert W._read(runs3 / W.FILE) == {} and "g" not in rows, "read once, then unreadable for more than MAX_LIFE: over, the item counts again (the old open copy no longer keeps it alive)"
+# a good read in between clears the streak
+W._write(runs3 / W.FILE, {"g": {"issue": 77, "repo": "o/game"}}); (runs3 / W.SEEN).unlink(missing_ok=True)
+ok = lambda rp, n: {"state": "open", "title": "t", "body": ""}
+W.update(gone, [], R, runs3, NOW, ok); W.update(gone, [], R, runs3, NOW + 10, down)
+assert W._read(runs3 / W.FILE)["g"]["failed"] == NOW + 10
+W.update(gone, [], R, runs3, NOW + 20, ok); assert "failed" not in W._read(runs3 / W.FILE)["g"], "a good read ends the streak"
+W.update(gone, [], R, runs3, NOW + 30, down); assert W._read(runs3 / W.FILE)["g"]["failed"] == NOW + 30, "a new streak starts at its own first failure"
+# an issue never read: the same rule (first failed read starts the life)
 W._write(runs3 / W.FILE, {"g": {"issue": 78, "repo": "o/game"}}); (runs3 / W.SEEN).unlink(missing_ok=True)
 W.update(gone, [], R, runs3, NOW + 300, down)
 assert W._read(runs3 / W.FILE)["g"]["failed"] == NOW + 300, "first failed read is noted"
@@ -144,7 +157,7 @@ CM.listed_snapshot = lambda now, st=None: []
 ctx = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={})
 sent = []
 def add(slug, n):
-    it = T.build("infra", R, n, slug, "x", "", "step", slug, no_check_why="test item"); T.push(conf, it); return it["key"]
+    it = T.build("infra", R, n, slug, "x", "", "step", slug, no_check_why="test"); T.push(conf, it); return it["key"]
 T._save({"seen": [], "daily": NOW, "seed_at": NOW})
 held, free = add("held", 1), add("free", None)
 T.tick(now=NOW, send=sent.append, ctx=ctx, c=conf)
@@ -178,7 +191,7 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
     assert T.main(["wait", "free", "--on", "Roy"]) == 1, "never a bare wait"
     assert T.main(["wait", "nothing-here", "--issue", "2"]) == 1
     assert T.main(["wait", "free", "--issue", "999"]) == 1, "an unknown number is refused"
-    T.push(conf, T.build("data", R, 9, "twin", "x", "", "step", "free", no_check_why="test item")); assert T.main(["wait", "free", "--unknown", "x", "--on", "y"]) == 1, "an ambiguous short key is refused"
+    T.push(conf, T.build("data", R, 9, "twin", "x", "", "step", "free", no_check_why="test")); assert T.main(["wait", "free", "--unknown", "x", "--on", "y"]) == 1, "an ambiguous short key is refused"
     fk.rows.pop(T.make_key("data", R, "free"))
     assert T.main(["wait", "free", "--clear"]) == 0 and W._read(runs / W.FILE) == {}
 CM.conf = _conf

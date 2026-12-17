@@ -9,6 +9,7 @@ Progress = children closed of the `Children:` line, `Goal #n: N of M children do
 Stalled: no child moved (closed, or updated) for 60 min -> ONE alarm to the orchestrator per last move (a new move re-arms it); a goal with no children yet is told once ('split it') and alarms the same way.
 Closes only when ALL children are closed AND its done test passes. A done test that is ONE test file, `python3 tools/**/test_*.py` or `node oren2/tests/*.test.js` (no arguments, never tools/owner_scripts/: issue text is untrusted), is run; anything else is a sentence: all children done is then the test.  game-tree-ok: prose in the docstring, reads nothing
 Then the issue is closed and the owner gets ONE plain message (the step is retried when a callback fails). Never writes play data or the kid's name."""
+import atomic_io as AW
 import calendar, json, os, re, shlex, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -166,7 +167,7 @@ def load_state(path=None):
 
 def save_state(st, path=None):
     p = Path(path or _runs() / "goals.json")
-    try: p.parent.mkdir(parents=True, exist_ok=True); tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8"); os.replace(tmp, p)
+    try: p.parent.mkdir(parents=True, exist_ok=True); AW.write_text(p, json.dumps(st, ensure_ascii=False))
     except OSError: pass
 
 def lines(st=None):
