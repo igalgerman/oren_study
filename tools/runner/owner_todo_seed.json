@@ -596,7 +596,7 @@
   "issue": 3684,
   "title_he": "להוסיף ל-CLAUDE.md את החריג למחיקת שני סודות הפריסה של המאגר הישן",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3684",
+   "בתיקיית הריפו ב-PowerShell: C:/Users/97254/miniforge3/python.exe tools/owner_run.py --only 3684",
    "ללחוץ Merge על ה-PR שנפתח"
   ],
   "check": "main-has:CLAUDE.md=#3684",
