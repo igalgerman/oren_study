@@ -996,11 +996,12 @@ def other_files(root):
 def prune_state(st, now, age=PRUNE_AGE_S):
     """#3369: drop closed or answered entries older than `age` from roy_req, factory_acks, approvals, dot_inbox (in place). Open entries are never dropped. -> number dropped."""
     shut = {"roy_req": lambda r: r.get("answered") is True, "factory_acks": lambda r: r.get("state") not in ("sent", "no-ack"),
-            "approvals": lambda r: r.get("state") in ("closed", "expired"), "dot_inbox": lambda r: r.get("closed") is True}
+            "approvals": lambda r: r.get("state") not in ("waiting", "confirming"), "dot_inbox": lambda r: r.get("closed") is True}
     n = 0
     for name, closed in shut.items():
         d = st.get(name)
         if not isinstance(d, dict): continue
+        # a missing or 0 `at` is never pruned, on purpose: no age known, nothing dropped
         for k in [k for k, r in d.items() if isinstance(r, dict) and closed(r) and now - float(r.get("at") or now) > age]: del d[k]; n += 1
     return n
 

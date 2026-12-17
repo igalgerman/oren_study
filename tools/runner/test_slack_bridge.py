@@ -576,15 +576,16 @@ import slack_io as _SIO
 D7 = 7 * 86400; T0 = 10 * D7
 stt = {"roy_req": {"a": {"answered": True, "at": T0 - D7 - 5}, "b": {"answered": True, "at": T0 - 10}, "c": {"answered": False, "at": T0 - 9 * D7}},
        "factory_acks": {"a": {"state": "acked", "at": T0 - D7 - 5}, "b": {"state": "sent", "at": T0 - 9 * D7}},
-       "approvals": {"a": {"state": "expired", "at": T0 - D7 - 5}, "b": {"state": "waiting", "at": T0 - 9 * D7}},
+       "approvals": {"a": {"state": "expired", "at": T0 - D7 - 5}, "d": {"state": "done", "at": T0 - 30 * D7}, "f": {"state": "failed", "at": T0 - 30 * D7}, "c": {"state": "confirming", "at": T0 - 30 * D7}, "b": {"state": "waiting", "at": T0 - 9 * D7}},
        "dot_inbox": {"a": {"closed": True, "at": T0 - D7 - 5}, "b": {"closed": False, "at": T0 - 9 * D7}}}
 B.prune_state(stt, T0)
-assert set(stt["roy_req"]) == {"b", "c"} and set(stt["factory_acks"]) == {"b"} and set(stt["approvals"]) == {"b"} and set(stt["dot_inbox"]) == {"b"}, "closed old gone, open and recent kept"
+assert set(stt["roy_req"]) == {"b", "c"} and set(stt["factory_acks"]) == {"b"} and set(stt["approvals"]) == {"b", "c"} and set(stt["dot_inbox"]) == {"b"}, "closed old gone, open and recent kept"
 sf = Path(tempfile.mkdtemp()) / "st.json"; save = _SIO._saver(stt, sf, clock=lambda: T0)
 save(); m1 = sf.stat().st_mtime_ns; assert not list(sf.parent.glob("*.tmp")) and json.loads(sf.read_text()) == stt
 sf.write_text("MARK"); save(); assert sf.read_text() == "MARK", "unchanged state: no write"
 stt["roy_req"]["z"] = {"answered": False, "at": T0}; save(); assert "z" in json.loads(sf.read_text())["roy_req"]
-assert len(json.dumps({"roy_req": {}})) < 200_000
+big = {"roy_req": {str(i): {"answered": True, "at": T0 - 30 * D7, "text": "x" * 100} for i in range(5000)}, "approvals": {str(i): {"state": "done", "at": T0 - 30 * D7} for i in range(5000)}}
+big["roy_req"]["keep"] = {"answered": False, "at": T0}; bf = sf.parent / "big.json"; _SIO._saver(big, bf, clock=lambda: T0)(); assert bf.stat().st_size < 200_000 and list(big["roy_req"]) == ["keep"] and not big["approvals"], "big old state pruned small"
 lk = Path(tempfile.mkdtemp()) / "l.lock"
 assert _SIO.take_lock(lk, pid=111, alive=lambda p: True) and not _SIO.take_lock(lk, pid=222, alive=lambda p: True), "a second live copy is refused"
 assert _SIO.take_lock(lk, pid=222, alive=lambda p: False) and _SIO.lock_pid(lk) == 222, "a dead holder is replaced"
