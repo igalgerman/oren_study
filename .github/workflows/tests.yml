@@ -182,6 +182,7 @@ jobs:
         run: |
           node tools/herdr/factory-board/test_board.mjs
           python3 tools/herdr/factory-board/test_board.py
+          python3 tools/herdr/factory-board/test_credit_figures.py
       - name: Did this PR touch the setup files?
         id: touched
         if: hashFiles('tools/setup/test_setup.ps1') != ''

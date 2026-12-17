@@ -1,0 +1,90 @@
+"""#3647: the verdict of a cloud review that is NOT in the lane flow (a hand `runner.py --cloud-review`, the watchdog's review_gap_tick, or a lane review
+whose wait ended before its comment came) is written to review_log too, so merge_ok / merge.py see the head as reviewed and no second review is paid for.
+How: every such start writes a row to RUNS/hand_reviews.jsonl (PR, head, model, effort, when). `settle` reads the PR's comments and, for each start,
+logs the first TRUSTED `VERDICT:` comment made after that start (any time later: a late comment counts) with the start's model + effort.
+Only a start this runner noted counts; a comment with no such start, from an untrusted author, older than the start or naming another head never does.
+Plain functions; never raise on I/O."""
+import hashlib, json, os, re, time
+from datetime import datetime, timezone
+from pathlib import Path
+import review_log, trust
+
+_SHA_AT = re.compile(r"\b(?:head|sha|commit)\b\W{0,3}((?=[0-9a-f]*[0-9])[0-9a-f]{7,40})\b", re.I)      # same shape as runner._SHA_AT: a comment that names a head
+_KINDS = {"PASS-NOTES": "notes", "PASS": "pass", "PURPLE": "purple", "FIX": "fix"}
+
+def _file(runs=None): return Path(runs or os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs") / "hand_reviews.jsonl"
+
+def iso(now=None, plus=0):
+    """ISO UTC second of `now` (default: the clock) + `plus` seconds, the same text GitHub's createdAt compares as."""
+    return datetime.fromtimestamp((time.time() if now is None else now) + plus, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def _epoch(s):
+    try: return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except (TypeError, ValueError): return 0
+
+def _rows(runs=None):
+    try: lines = _file(runs).read_text(encoding="utf-8").splitlines()
+    except OSError: return []
+    out = []
+    for l in lines:
+        try: r = json.loads(l)
+        except ValueError: continue
+        if isinstance(r, dict): out.append(r)
+    return out
+
+def _append(row, runs=None):
+    try:
+        f = _file(runs); f.parent.mkdir(parents=True, exist_ok=True)
+        with open(f, "a", encoding="utf-8") as h: h.write(json.dumps(row) + "\n")
+        return True
+    except (OSError, ValueError, TypeError): return False
+
+def note(pr, head, n, model, effort, how, since=None, runs=None):
+    """A cloud review was started by this runner (how = hand | gap | lane) for `head` of PR `pr` with model + effort. since = ISO UTC start (default now).
+    No head or model = nothing to log later (False). Never raises."""
+    if not head or not model or not effort: return False
+    since = since or iso()
+    return _append({"id": f"{pr}:{head}:{since}:{how}", "pr": int(pr), "head": head, "n": n, "model": model, "effort": effort, "how": how, "since": since}, runs)
+
+def pending(runs=None):
+    """The noted starts whose verdict is not logged yet."""
+    rs = _rows(runs)
+    done = {r.get("done") for r in rs if r.get("done")}
+    return [r for r in rs if r.get("id") and r["id"] not in done]
+
+def _verdict_kind(line):
+    m = re.match(r"VERDICT:\s*(PASS-NOTES|PASS|PURPLE|FIX)\b", (line or "").strip())
+    return _KINDS[m.group(1)] if m else ""
+
+def _already_logged(st, runs):
+    """The lane flow logged a real verdict for this head after the start: no second row. A `none` row (the wait ended without a verdict) does not count."""
+    t = _epoch(st["since"])
+    return any(r.get("pr") == st["pr"] and r.get("head") == st["head"] and r.get("kind") in ("review", "rereview") and r.get("ts", 0) >= t
+               and r.get("verdict") in review_log.COVERED + ("fix",) for r in review_log.rows(runs))
+
+def settle(pr, comments, head_now="", runs=None):
+    """PR `pr`'s comments (gh JSON: author, createdAt, body) + its current head -> the number of review_log rows written for the starts noted for it."""
+    import remote
+    mine = [s for s in pending(runs) if s["pr"] == int(pr)]
+    if not mine: return 0
+    used = {r.get("comment") for r in _rows(runs) if r.get("done") and r.get("pr") == int(pr) and r.get("comment")}
+    trusted = [c for c in trust.only(comments) if c.get("createdAt")]
+    wrote = 0
+    for st in mine:
+        if _already_logged(st, runs):
+            _append({"done": st["id"], "pr": st["pr"], "logged": False}, runs); continue
+        for c in sorted(trusted, key=lambda c: c["createdAt"]):
+            key = c["createdAt"] + ":" + hashlib.sha1((c.get("body") or "").encode("utf-8")).hexdigest()[:12]
+            if c["createdAt"] < st["since"] or key in used: continue
+            line = remote.verdict_from([c.get("body") or ""])[0]
+            kind = _verdict_kind(line)
+            if not kind: continue
+            m = _SHA_AT.search(c.get("body") or "")
+            if m:
+                if not st["head"].lower().startswith(m.group(1).lower()): continue      # it names another head
+            elif head_now and head_now != st["head"]: continue                           # the head moved since the start: not this head's review
+            if not review_log.record(st["pr"], st["head"], st["model"], st["effort"], "review", kind, runs, task=st.get("n")): continue
+            used.add(key); wrote += 1
+            _append({"done": st["id"], "pr": st["pr"], "logged": True, "comment": key}, runs)
+            break
+    return wrote
