@@ -85,7 +85,7 @@ r._sleep = _s0
 print("ok #2438 refused read retried on REST")
 
 # starvation alarm: lanes running < allowed and ready work waiting for 10 min (#3206)
-import starve as S
+import idle_kind as S
 st = {}
 assert S.check(st, running=3, allowed=8, ready=10, now=0) is None
 assert S.check(st, running=3, allowed=8, ready=10, now=9 * 60) is None

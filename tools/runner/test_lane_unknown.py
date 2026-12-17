@@ -3,7 +3,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import sys, json, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import lane_count as L, starve as S
+import lane_count as L, idle_kind as S
 
 T = 1_800_000_000.0
 runs = Path(tempfile.mkdtemp(prefix="runs-unk-"))

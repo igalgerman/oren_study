@@ -2,9 +2,10 @@
 Per day: merged PRs game / factory, new issues game / factory (label `core` or `game` = game), minutes with ready work and zero workers split by kind,
 longest wait of a green reviewed PR, alarms by cause (top 3), open Polish lists. A value the factory cannot read is `unknown`, never 0.
 Reuses: the lane-count log line (lane_count.py, watchdog.log), alerts.alarm_report (#2885), mergegap.stalled, parked.is_polish. No state file.
-Zero-worker kinds (minutes, one lane-count line = one minute):
+Zero-worker kinds (minutes, one lane-count line = one minute; the kind of a line is idle_kind.classify, #3373):
   A lanes allowed and startable work, nothing running   B governor allowed 0   C nothing startable   D PC silent (no lane line)   E cloud starts paused after a refusal"""
 import calendar, re, time
+import idle_kind
 
 DAY = 86400
 GAME_LABELS = {"core", "game"}
@@ -33,10 +34,7 @@ def zero_worker(lines, now, hours=24):
         allowed, factor, ready = int(m[3]), m[4], m[5]
         k = re.match(r"(\d+) startable", ready) or re.match(r"(\d+)$", ready.strip())
         startable = int(k[1]) if k else 0
-        if not startable: out["C"] += 1
-        elif "cloud starts paused" in factor: out["E"] += 1
-        elif allowed == 0: out["B"] += 1
-        else: out["A"] += 1
+        out[idle_kind.classify(0, allowed, startable, paused="cloud starts paused" if "cloud starts paused" in factor else "")["kind"]] += 1      # #3373: the ONE function decides the kind
     return out
 
 def split_text(z):

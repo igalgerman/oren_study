@@ -149,7 +149,7 @@ issues.pop()
 assert starts({**gv0, "budget_zero": True}, tester=lambda n: n == 1) == sorted(set(held) | {1}), "a run that only waits for its tester is a run already going"
 
 # 10. the alarms stay quiet during a budget 0 and work again after it
-import usage_alarms as U, starve, week_fill as WF, sos, lane_count as LC
+import usage_alarms as U, idle_kind as starve, week_fill as WF, sos, lane_count as LC
 ug = {"week_pct": 70.0, "week_reset": NOW + 100 * H, "need": 0.0, "n_hi": 1, "lanes": 0, "b": 0.3, "b0": 0.1, "mode": "week-only"}
 hist = [{"at": NOW - i * 1200, "week": 70.0 - 0.1 * i / 3, "busy": 0} for i in range(30, -1, -1)]
 def names(f): return sorted(x[0] for x in f)

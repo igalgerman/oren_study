@@ -69,7 +69,7 @@ print("ok3")
 
 # round 2: live_idle_data keeps the 3-tuple every caller unpacks; only usage_alarms gets the held counts (live_idle_full)
 import sys; sys.argv.append("--dry-run")
-import watchdog as W, ghcache, ramp_check, use_it, findwork, starve
+import watchdog as W, ghcache, ramp_check, use_it, findwork, idle_kind as starve
 fake = {"ts": __import__("time").time(), "open": [{"number": 7, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"},
                  {"number": 8, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"}], "prs": [pr(8, "owner-merge")]}
 _load, _gate, _lim, _held, _tot = ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes

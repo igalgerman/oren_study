@@ -1,12 +1,11 @@
 """#2597 one true working-lane count. N = issues in progress (local and cloud lanes alike, `manual` hand work excluded), M = the governor's allowed number
 (the same one governor.log uses; `stop` = 0). `python tools/runner/startup.py state` prints `lanes: working N (#a, #b), allowed M`.
-The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, ready count); N < M with ready work for 10 min = WARN under-use, N > M = WARN over
-the cap (at once); each raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line; #3374: told once per change of state (kind or limiting factor), no repeat;
+The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, ready count); N > M = WARN over
+the cap (at once; #3373: the under-use warning is folded into the one idle alarm, idle_kind.check); it raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line; #3374: told once per change of state (kind or limiting factor), no repeat;
 N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
 import json, os
 from pathlib import Path
 
-UNDER_S = 600                     # N < M with ready work this long = warn
 
 STALE_WAIT_S = 600                # #2977: a run waiting for a fix lane waits this long for an unread lane count, then goes (a broken read never holds a fix for ever)
 FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
@@ -167,11 +166,14 @@ def state_line(nums, allowed, extra=0, ready=None):
     """#3643: `ready` = the startable count (ready_nums with a ready_hold split), the same number the lane line and the lanes alarm use; None = not shown."""
     return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
 
-def factor(gv, n_ready, poller_ok, paused="", blocker=""):
-    """Pure: the plain limiting factor. Order: poller down, no ready work, cloud starts paused (#3334: the E kind of the scoreboard), CI gate, day limit, governor."""
+def factor(gv, n_ready, poller_ok, paused="", blocker="", working=None):
+    """Pure: the plain limiting factor. Order: poller down, no ready work, cloud starts paused (#3334: the E kind of the scoreboard), lanes free (#3373), CI gate, day limit, governor.
+    #3373: when the governor allowed more lanes than work runs (`working` < its lanes) the governor is NOT the limit: the factor is kind A of idle_kind (startable work, free
+    lane, nothing started) with the runner pass's own blocker; it never names the governor, the CI gate or the day limit then. Governor words only for a full or zero allowance."""
     if not poller_ok: return "poller down"
     if not n_ready: return "no ready work"
     if paused: return "cloud starts paused"
+    if working is not None and working < allowed_of(gv or {}): return "lanes free, nothing started" + (f": {blocker}" if blocker else "")
     cg = (gv or {}).get("ci_gate") or {}
     if cg.get("reason") and "CI gate" in str((gv or {}).get("why")): return "CI gate: " + str(cg["reason"])      # only when the gate really lowered the lanes (ci_gate.apply writes it on every pass)
     a = (gv or {}).get("auto") or {}
@@ -179,26 +181,21 @@ def factor(gv, n_ready, poller_ok, paused="", blocker=""):
     return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120] + (f"; runner pass: {blocker}" if blocker else "")      # #4098: the under-use alarm names the pass's own blocker
 
 def check(st, n, m, n_ready, why, now, extra=0):
-    """Pure: -> (event or None, state). event = {"kind": under|over|clear, "text"}. under: N<M with ready work for UNDER_S; over: N>M at once."""
+    """Pure: -> (event or None, state). event = {"kind": over|clear, "text"}. over: N>M at once. #3373: the under-use warning (N<M with ready work) is gone: the ONE idle
+    alarm is idle_kind.check (watchdog starve_tick)."""
     st = dict(st or {}); kind = st.get("kind")
     base = f"working {n}, allowed {m}"
     if n > m + extra: want = "over"
-    elif n < m and n_ready: want = "under"
     else: want = None
     if want is None:
         st.pop("since", None)
         if kind:
             st.pop("kind", None); return {"kind": "clear", "text": f"CLEARED lanes count: {base}" + ("" if n == m else f" ({why})")}, st
         return None, st
-    if want == "under":
-        st.setdefault("since", now)
-        if now - st["since"] < UNDER_S: return None, st
-    else: st.setdefault("since", now)
+    st.setdefault("since", now)
     if kind == want: return None, st
     st["kind"] = want
-    txt = (f"WARN over the cap: {base}: more lanes work than the governor allows. " if want == "over" else
-           f"WARN under-use: {base}, {n_ready} ready for {(now - st['since']) / 60:.0f} min; limiting factor: {why}. ") + \
-          "Owner: orchestrator, until working equals allowed or the blocker is named."
+    txt = f"WARN over the cap: {base}: more lanes work than the governor allows. Owner: orchestrator, until working equals allowed or the blocker is named."
     return {"kind": want, "text": txt}, st
 
 def _journal(runs, now, nums, cloud):
@@ -271,7 +268,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         except Exception: pz = ""
         try: import reason as _rs; bl = _rs.alarm_why(runs, "") if len(nums) < m and rd else ""      # #4098: the saved reason of the last pass that started nothing
         except Exception: bl = ""
-        why = factor(gv, rd, True, pz, bl)
+        why = factor(gv, rd, True, pz, bl, len(nums))
         loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"})
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)

@@ -71,7 +71,7 @@ d = json.loads((runs / "pass.json").read_text(encoding="utf-8"))
 assert d["code"] == "" and d["issues"] == [], "a pass that started work has no reason"
 
 # the stall alarm uses the saved code
-import starve
+import idle_kind
 assert X.saved(runs, now=d["at"]) == ("", [])
 S.write_pass(runs, 4, 0, "why", code="CLOUD-PAUSE", issues=[7])
 c, iss = X.saved(runs)
@@ -85,7 +85,7 @@ assert X.alarm_why(runs, fallback="fb").startswith("PR-WAIT")
 print("ok #2747 reason codes")
 
 # the watchdog's starve_tick passes the saved code into the alarm text
-import watchdog as W, starve as ST, runner as R
+import watchdog as W, idle_kind as ST, runner as R
 runs = Path(tempfile.mkdtemp()); sv = (R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now)
 try:
     R.RUNS = runs; S.write_pass(runs, 4, 0, "t", code="PR-WAIT", issues=[11])

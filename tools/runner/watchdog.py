@@ -1169,19 +1169,6 @@ def pick_alarms(al, sent, fin, finish, now):
     return new, sent, fin
 
 _starve = {}
-_nowork = {}
-def nowork_tick(now=None):
-    """#3200: lanes idle and fewer independent startable issues than free lanes for 15 min -> ONE alarm (orchestrator + Slack/Dot) with cause and counts. Never raises."""
-    try:
-        import nowork; now = time.time() if now is None else now
-        d = live_idle_full()
-        if not d: return
-        ready, busy, lanes, held = d
-        msg = nowork.check(_nowork, busy, R.governor_now(now)["lanes"], ready, int(held.get("owner", 0)) + int(held.get("owner_prs", 0)), now, cards=int(held.get("owner_prs", 0)), tasks=int(held.get("owner", 0)))
-        if msg:
-            alarm("STARVE", "nowork", msg); push_idle_slack([msg])
-    except Exception as e: log(f"nowork tick failed: {e!r}")
-
 _ghstale = {}
 def gh_stale_tick(now=None):
     """#3643: gh cache older than 15 min while the watchdog is alive -> ONE alarm per episode naming the last refresh error; it also says the STARVE check is blind meanwhile. True when stale. Never raises."""
@@ -1195,9 +1182,9 @@ def gh_stale_tick(now=None):
     except Exception as e: log(f"gh stale tick failed: {e!r}"); return False
 
 def starve_tick(now=None):
-    """#2438: running lanes < allowed while ready work waits STARVE_MIN (10) min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
+    """#2438, #3373: THE one idle alarm (idle_kind.check, kind A): running lanes < allowed while startable work waits 10 min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
     try:
-        import starve; now = time.time() if now is None else now
+        import idle_kind; now = time.time() if now is None else now
         if gh_stale_tick(): return      # #3643: stale cache = the check cannot count; the stale alarm names the cause
         d = live_idle_data()
         if not d: return
@@ -1205,11 +1192,10 @@ def starve_tick(now=None):
         try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
         except Exception: why = ""
         rs = R.refusal_state()      # #2543: the issue of the last refused cloud start is the one blocking
-        msg = starve.check(_starve, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None)
+        msg = idle_kind.check(_starve, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None)
         if msg:
             alarm("STARVE", "lanes", msg); push_idle_slack([msg])
     except Exception as e: log(f"starve tick failed: {e!r}")
-    nowork_tick(now)
 
 _nightly = {}
 def nightly_ci_tick(now=None):
