@@ -1072,7 +1072,8 @@ def _tiles(runs, now, c):
         reason = _rule_he((c["plan"] or {}).get("rule")) if c["plan"] else "אין שורת מווסת"
         zu = (c["plan"] or {}).get("zero_until")
         if zu: reason += f", חזרה צפויה {_il().now_il(zu):%d.%m %H:%M}"      # #3501: the budget 0 says until when
-        out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים{c.get('est_note', '')}, {cn['allowed']} מותרים ({reason}). {c['why_no']}", min(c["at_working"], c["at_gov"])))
+        out.append(_known("workers", f"{'≈' if c.get('est_note') else ''}{cn['working']} מתוך {cn['allowed']}",   # #3648: an estimated count carries ≈ on the tile itself, a verified one has none
+                           f"{cn['working']} עובדים{c.get('est_note', '')}, {cn['allowed']} מותרים ({reason}). {c['why_no']}", min(c["at_working"], c["at_gov"])))
     # 3 can start
     if cn["can_start"] is None: out.append(_unknown("can_start", "שורת הנתיבים או קובץ התור", c["at_ready_last"]))
     else:
@@ -1269,7 +1270,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "usage": u,
             "projects": proj_rows,
             "today": today, "done_by_project": _merged_today_by_project(gh, reg, ((today or {}).get("merged") or [None])[0], now),   # #3734 the merges of today per project (they add up to the tile)
-            "counts": counts, "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now
+            "counts": counts, "working_estimate": bool(working_est), "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now
             "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False, "sha": dep["sha"]},   # #3397
             "credit": credit,
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
