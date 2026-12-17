@@ -172,4 +172,13 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   const bk=await P.evaluate(()=>{const o=JSON.parse(JSON.stringify(window.OREN.save));o.gems=99;o.rst=0;return JSON.stringify(o);});
   await P.evaluate(t=>{document.querySelector('#sPar .pta').value=t;[...document.querySelectorAll('#sPar button')].find(b=>b.textContent.includes('שחזור מגיבוי')).click();},bk);await sleep(300);
   ok('a backup import after a restore (rst higher here) is applied, not ignored',await P.evaluate(()=>window.OREN.save.gems)===99);await P.context().close();}
+ // 13 #4492 after a family restore (rst set here): a full reset stays after the next sync, and a backup with LOWER values really replaces the save
+ {const P=await mk();await P.goto(BASE()+'/');await P.waitForFunction(()=>window.OREN&&window.OREN.family&&window.TAL&&window.TAL.parentPanel,null,{timeout:20000});await sleep(300);
+  await P.evaluate(()=>{const O=window.OREN;O.famPull=()=>{};O.save.rst=5e12;O.save.gems=50;O.save.s['add-0-0']=3;O.persist();});
+  await P.evaluate(()=>window.TAL.parentPanel('set'));await P.waitForSelector('#sPar .pta');
+  const bk=await P.evaluate(()=>{const o=JSON.parse(JSON.stringify(window.OREN.save));o.gems=4;o.s={};return JSON.stringify(o);});
+  await P.evaluate(t=>{document.querySelector('#sPar .pta').value=t;[...document.querySelectorAll('#sPar button')].find(b=>b.textContent.includes('שחזור מגיבוי')).click();},bk);await sleep(400);
+  ok('a backup with lower values after a restore replaces the save (no silent no-op)',await P.evaluate(()=>window.OREN.save.gems===4&&!window.OREN.save.s['add-0-0']),await P.evaluate(()=>window.OREN.save.gems));
+  const R=await P.evaluate(()=>{const O=window.OREN;const rst=O.save.rst;O.resetAll({});const kept=O.save.rst>=rst;const fam=JSON.stringify({v:4,rst,gems:60,s:{'add-0-0':3},t:Date.now()});O.mergeIn(JSON.parse(fam));return {kept,gems:O.save.gems,rst};});
+  ok('a full reset keeps (raises) the restore stamp and is not undone by the next sync of the same family copy',R.kept&&R.gems===0,JSON.stringify(R));await P.context().close();}
  await b.close();srv.close();L.finish('savesafe',res);})();

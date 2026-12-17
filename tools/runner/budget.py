@@ -10,6 +10,7 @@ a reading older than STALE_S counts as unknown = normal.
 Rate log: one line per 5 min in .runs/gh_rate.log: `ts level pct who=remaining/limit readers: name=n ...`, kept 14 days."""
 import atomic_io as AW
 import json, os, re, time
+import testguard
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -117,11 +118,14 @@ def allow(reader, who=None, now=None, merge_path=False):
     d["_last"] = {**last, reader: now}; _save(d)
     return True, ""
 
-def log_line(calls, now=None, who=None, saved=None):
-    """Append one rate-log line at most every 5 min and drop lines older than 14 days.
+def log_line(calls, now=None, who=None, saved=None, prune_now=None):
+    """Append one rate-log line at most every 5 min and drop lines older than 14 days of REAL time (#3420: `now` is only the line's own time;
+    a fake or future `now` never trims the log, a line that cannot be read is kept; prune_now is for tests only).
+    Under a test the LIVE .runs log is never touched (a test sets RUNNER_RUNS to a temp folder).
     calls = [(ts, who, caller, endpoint)] (ghcache._calls()). saved (#1102) = the same for the 304 answers: they are a separate group
     `304: reader=n`, never part of the counted `readers:` group. Returns the line written or None."""
     now = time.time() if now is None else now
+    if testguard.active() and LOG.parent == HERE / ".runs": return None
     try: last = float(LOG.read_text(encoding="utf-8").splitlines()[-1].split()[0])
     except (OSError, IndexError, ValueError): last = 0
     if now - last < LOG_EVERY: return None
@@ -138,11 +142,12 @@ def log_line(calls, now=None, who=None, saved=None):
             + (" 304: " + " ".join(f"{k}={n}" for k, n in sorted(sv.items())) if sv else ""))
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
-        keep = [l for l in LOG.read_text(encoding="utf-8").splitlines() if _fresh(l, now)] if LOG.exists() else []
+        cut = time.time() if prune_now is None else prune_now
+        keep = [l for l in LOG.read_text(encoding="utf-8").splitlines() if _fresh(l, cut)] if LOG.exists() else []
         LOG.write_text("\n".join(keep + [line]) + "\n", encoding="utf-8")
     except OSError: return None
     return line
 
 def _fresh(l, now):
     try: return now - float(l.split()[0]) <= KEEP_S
-    except (IndexError, ValueError): return False
+    except (IndexError, ValueError): return bool(l.strip())   # #3420: an odd line is kept, never silently dropped
