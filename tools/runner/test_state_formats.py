@@ -89,8 +89,6 @@ def _pool_wait():
     m("pool_wait").tick(NOW, lambda: [job], lambda t: None, lambda t: None, RUNS / "pool_wait.json", log=lambda *a: None)
 def _spp(): m("starts_per_pr").comment_once("2020-01-01", lambda *a, **k: (1, ""))
 
-def _pool_wait(): m("pool_wait").tick(NOW, lambda: [], lambda *a: None, lambda *a: None, RUNS / "pool_wait.json")
-
 def _d1_tick():
     """#2623: the hourly D1 rows_read gate reads its old state (last tick, levels sent today) and still alarms a new level."""
     M = m("d1_meter"); (RUNS / M.TOKEN_FILE).write_text("t", encoding="utf-8"); sent = []
