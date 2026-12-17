@@ -396,7 +396,7 @@ _nf = T.seed(C, x); assert _nf["failed"] == 1 and _nf["added"] == 0 and not _pus
 T.fetch = _fe; T.push = _pp
 assert T.by_key([{"key": "a"}, {"key": "b"}]) == {"a": {"key": "a"}, "b": {"key": "b"}} and T.by_key(None) == {}
 _js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")
-assert "ON questions(answered_at)" in _js and "ON todos(status,done_at)" in _js, "indexes missing"
+assert "ON questions(answered_at)" in _js and "ON todos(status,created_at)" in _js, "indexes missing"
 # ---- #3972: an OPEN card whose seed text changed gets the new text; a done one is left alone ----
 _open = next(r for r in fk.rows.values() if r["status"] == "open"); _done = next(r for r in fk.rows.values() if r["status"] == "done")
 _want = list(_open["steps_he"]); _open["steps_he"] = ["old step"]; _done["steps_he"] = ["old done step"]
