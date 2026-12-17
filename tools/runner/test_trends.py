@@ -31,11 +31,11 @@ assert "lane.sh failed" not in f6["repeats"], f6["repeats"]
 calls, told = [], []
 gh = lambda *a: calls.append(a[:2]) or (0, ""); tell = told.append
 st = T.act(f, now, {}, gh, tell, existing={})
-assert calls == [("issue", "create")] and told[0].startswith("TREND: new issue"), (calls, told)
+assert calls == [("label", "create"), ("issue", "create")] and told[0].startswith("TREND: new issue"), (calls, told)
 st = T.act(f, now + 600, st, gh, tell, existing={T.TITLE + "runner error FileNotFoundError": (300, "OPEN")})
-assert calls == [("issue", "create")], calls                        # same failure within 6 h: nothing more
+assert calls == [("label", "create"), ("issue", "create")], calls                        # same failure within 6 h: nothing more
 st = T.act(f, now + 7 * 3600, st, gh, tell, existing={T.TITLE + "runner error FileNotFoundError": (300, "OPEN")})
-assert calls[1:] == [("issue", "comment")], calls                   # still repeating 7 h later: a comment on the open issue, not a new one
+assert calls[-1:] == [("issue", "comment")] and calls.count(("issue", "create")) == 1, calls                   # still repeating 7 h later: a comment on the open issue, not a new one
 calls.clear()
 st = T.act(f, now, {}, gh, tell, existing={T.TITLE + "runner error FileNotFoundError": (158, "CLOSED")})
 assert calls == [("issue", "reopen"), ("issue", "comment")], calls  # it was closed as fixed but came back

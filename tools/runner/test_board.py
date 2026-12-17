@@ -24,7 +24,9 @@ sent.clear(); n0 = len(b.read_text(encoding="utf-8").splitlines())
 note("QUESTION: #9 which option?"); note("TASK: review #8"); note("STUCK #5 no progress"); note("WATCHDOG: gh is slow")
 assert len(b.read_text(encoding="utf-8").splitlines()) == n0, "action messages never reach the board"
 assert sent == ["STUCK #5 no progress"] and q.exists(), "urgent: sent at once; the rest: the old batch queue (unchanged)"
-assert N.flush(send, now=10**12, path=q, every_min=30, on=True) == 3 and "QUESTION: #9" in sent[-1] and "TASK: review #8" in sent[-1], "flush sends them with hc send"
+ns = len(sent); assert N.flush(send, now=10**12, path=q, every_min=30, on=True, board_file=b) == 3 and len(sent) == ns, "#3346: flush sends nothing (no wake)"
+assert "QUESTION: #9" in b.read_text(encoding="utf-8") and "TASK: review #8" in b.read_text(encoding="utf-8"), "the non-urgent notes land on the board"
+lines = b.read_text(encoding="utf-8").splitlines()
 
 # the orchestrator reads the board once per wake-up: all lines, then it is empty
 assert N.read_board(b) == lines and N.read_board(b) == []

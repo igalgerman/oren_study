@@ -6,9 +6,9 @@ from pathlib import Path
 
 CFG = tomllib.loads((Path(__file__).parent / "config.toml").read_text(encoding="utf-8"))
 ROLES = ("orchestrator", "inspector", "executor", "inbox")
-MAX_SOFT = {"orchestrator": 60000, "inspector": 70000, "executor": 70000, "inbox": 90000}   # ceilings (#2880, #3330); raising one needs a new measurement
+MAX_SOFT = {r: 120000 for r in ROLES}   # ceilings (#4353: owner order 16 Dec, one number = handoff_restart_tokens)
 MAX_HARD = 130000
-MAX_GAP_H = {"orchestrator": 1.0}     # the orchestrator's refresh gap ceiling (hours)
+MAX_GAP_H = {"orchestrator": 1.0, "executor": 1.5}   # #3430: the executor gap     # the orchestrator's refresh gap ceiling (hours)
 
 role = CFG.get("handoff_context_tokens_role") or {}
 missing = [r for r in ROLES if r not in role]
@@ -19,4 +19,5 @@ assert 0 < int(CFG["handoff_hard_tokens"]) <= MAX_HARD, f"handoff_hard_tokens mi
 gap = CFG.get("handoff_every_h_role") or {}
 for r, mx in MAX_GAP_H.items():
     assert r in gap and float(gap[r]) <= mx, f"{r}: handoff_every_h_role must be set and <= {mx} h, got {gap.get(r)}"
+assert all(int(role[r]) == int(CFG["handoff_restart_tokens"]) for r in ROLES), "#4353: every role limit equals handoff_restart_tokens"
 print("OK handoff limits")

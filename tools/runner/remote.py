@@ -373,6 +373,25 @@ def fixes(body, n, repo=None):
     if not pre: return False
     return bool(re.search(rf"\b(?:{doublework.CLOSE_WORDS}|refs?)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
 
+def belongs(n, head, body, repo=None):
+    """#4033: does a PR belong to issue n? Its head is lane/<n> or lane/<n>-<anything>, or its body closes or refs the issue."""
+    return bool(re.fullmatch(rf"lane/{n}(-.+)?", head or "")) or fixes(body, n, repo)
+
+def open_prs(n, run=sh):
+    """#4033: every open PR of issue n (dicts number, headRefName, body) in the repos it may live in; ReadRefused when a read fails."""
+    out = []
+    for rp in repos.both(REPO):
+        rc, txt = rest1(run, "pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,headRefName,body")
+        if rc != 0: raise ReadRefused("GitHub read refused: %s" % (txt or "no answer").strip()[:200])
+        out += [p for p in _json(rc, txt, []) if belongs(n, p.get("headRefName"), p.get("body"), rp)]
+    return out
+
+def pr_view(pr, run=sh):
+    """#4033: {number, headRefName, body} of PR `pr` (None when unreadable)."""
+    rc, txt = rest1(run, "pr", "view", pr, "--repo", repos.pr_repo(), "--json", "number,headRefName,body")
+    d = _json(rc, txt, None)
+    return d if isinstance(d, dict) and d.get("number") else None
+
 def _json(rc, out, default):
     try: return json.loads(out) if rc == 0 and out.strip() else default
     except ValueError: return default
@@ -452,7 +471,10 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
             if restread.merged_pr_known(num, lambda a: run(["git", *a])): return {"number": int(num)}, rp     # #2271: merged on main by git (INFRA main only: a GAME #n is another PR), no GraphQL view
         except ImportError: pass
     if num:
-        p = listed(lambda: rest1(run, "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state")), {})   # #381: a refused view is a failed read, not an absent PR
+        def view_read():                          # #4400: a PR number that truly does not exist (HTTP 404 / "no pull requests found") is an ABSENT PR, not a refused read: no retry loop
+            rc, out = rest1(run, "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state"))
+            return (0, "{}") if rc != 0 and re.search(r"HTTP 404|Not Found|no pull requests found", out or "") else (rc, out)
+        p = listed(view_read, {})   # #381: a refused view is a failed read, not an absent PR
         if p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line is an earlier run's PR
             if "state" not in fields.split(","): p.pop("state", None)
             return p, rp

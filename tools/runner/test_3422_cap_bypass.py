@@ -26,4 +26,13 @@ off1 = lambda n: n == 1
 def pick_off(issues, tester): return [c["number"] for c, _ in R.pass_choice(issues, 0, 1, GV, 0, lambda n: False, tester=tester, off=off1)]
 assert pick_off([busy, it(2)], lambda n: n == 2) == [2], "tester merge held by an off-lane run"
 assert sorted(pick_off([busy, it(2), it(3)], lambda n: n == 2)) == [2, 3], "the tester merge and the normal worker (the free lane) both start"
+# 6. #3478: an express fix round counts inside the lane cap (only P0 goes past a full cap); an issue that already holds a lane still goes; the floor of 1 lane stays
+import time, lane_count as L
+rd = R.RUNS; T = time.time()
+L.write_working(rd, T, [1, 2], 0, 2)                       # 2 working, allowed 1: the cap is full
+assert not L.fix_room(rd, 9, T, ["express"], {"lanes": 1})[0], "express fix round bypassed the cap"
+assert L.fix_room(rd, 9, T, ["P0"], {"lanes": 1})[0], "P0 must still go past the cap"
+assert L.fix_room(rd, 1, T, ["express", "in-progress"], {"lanes": 1})[0], "a fix round that holds its lane goes"
+L.write_working(rd, T, [], 0, 0)
+assert L.fix_room(rd, 9, T, ["express"], {"lanes": 0})[0], "floor of 1 lane (rule 1516): nothing working, one fix round goes"
 print("ok: test_3422_cap_bypass")

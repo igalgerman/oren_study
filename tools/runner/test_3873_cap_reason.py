@@ -12,15 +12,17 @@ hist = {"game": 6, "infra": 4}                             # 4 of 10 new starts 
 R.stats.read_events = lambda *a, **k: []
 R.side_counts = lambda *a, **k: dict(hist)
 picks = R.pass_choice(issues, 0, 1, GV, 0, lambda n: False, off=lambda n: False)
-assert picks == [] and R.PICK_WHY and R.PICK_WHY[0].startswith("factory cap holds 2"), R.PICK_WHY
-assert "#1" in R.PICK_WHY[0] and "#2" in R.PICK_WHY[0], R.PICK_WHY
-r = reason.classify(GV, 2, {}, [], "", "", "", False, False, busy=0, picked=[], dropped={}, results=[], step=R.PICK_WHY[0], startable=0)
+assert [c["number"] for c, _ in picks] == [1], "#4458: a free lane and no game issue startable: the cap holds nothing"
+STEP = "factory cap holds 2 ready issue(s) (#1, #2), limit 40% factory starts (7 d): a game start frees them"
+r = reason.classify(GV, 2, {}, [], "", "", "", False, False, busy=0, picked=[], dropped={}, results=[], step=STEP, startable=0)
 assert r["code"] == "NO-START" and "factory cap holds 2" in r["text"] and "picked nothing" not in r["text"], r
 assert "2 labelled ready, 0 startable" in r["text"], r["text"]
 # the startable split counts the cap
 sp = RH.split(issues, [], 1, 0, runner=R)
-assert sp["startable"] == [] and sp["factory"] == [1, 2], sp
-assert RH.text(sp).startswith("0 startable, 2 held") and "#1 factory" in RH.text(sp), RH.text(sp)
+assert sp["startable"] == [1, 2] and "factory" not in sp, sp      # #4458: no game issue startable: nothing is held
+sp = RH.split(issues + [it(9, "game", "pack", "P2")], [], 1, 0, runner=R)
+assert sp["startable"] == [9] and sp["factory"] == [1, 2], sp
+assert RH.text(sp).startswith("1 startable, 2 held") and "#1 factory" in RH.text(sp), RH.text(sp)
 # a game issue is not held by the cap
 sp = RH.split([it(1, "infra", "pack", "P2"), it(3, "game", "pack", "P2")], [], 1, 0, runner=R)
 assert 3 in sp["startable"] and sp["factory"] == [1], sp

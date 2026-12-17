@@ -27,7 +27,7 @@ dot_snapshot.write_pass(runs, 2, 0, r["text"], code=r["code"], issues=[], picked
 a = reason.alarm_why(runs)
 assert "NO-START" in a and "stop_filter:" in a, a
 import lane_count as L
-assert "stop_filter:" in L.factor({"why": "auto lanes"}, 2, True, "", a), "the under-use alarm carries the step"
+assert "stop_filter:" in L.factor({"why": "auto lanes"}, 2, True, "", a), "the lane line carries the step"
 # lane_busy: finished runs and live fix rounds follow the lane state's rule when the caller passes them
 assert reason.lane_busy([4, 5], lambda n: n == 4) == [5]
 print("ok #4098 named step")

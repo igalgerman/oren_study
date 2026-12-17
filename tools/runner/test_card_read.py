@@ -45,7 +45,7 @@ print("ok #4242 file-list read: ok, failed, cut")
 
 # ---- the default card path of ensure_item (no post= / why= given, as mergegap._default_card calls it) ----
 posted, alarms = [], []
-OQ.post = lambda w, text, gates=(): posted.append(text) or "url"
+OQ.post = lambda w, text, gates=(), **kw: posted.append(text) or "url"
 M._alarm = lambda pr, head, text: alarms.append((pr, head, text)) or "told"
 reads = []
 def reader(seq):

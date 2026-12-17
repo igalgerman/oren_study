@@ -269,7 +269,20 @@ assert len(fk.rows) == 2 and sent == ["➕ מחכה לך (2)"], (fk.rows, sent) 
 fk.rows[T.make_key("game", "o/g", "new-one")]["status"] = "done"
 sent.clear(); T.tick(now=NOW + 7200, send=sent.append, ctx=ctx(), c=C)
 assert len(fk.rows) == 2 and fk.rows[T.make_key("game", "o/g", "new-one")]["status"] == "done" and sent == [], (fk.rows, sent)   # a done key is never re-added
-T.projects = _proj; T.SEED.write_text("[]", encoding="utf-8")
+T.projects = _proj
+# note of PR #2129: a seed failure (a seed entry whose project has no repo) sets the tick's failed flag, so the to-do alarm sees it
+T.SEED.write_text(json.dumps([{"project": "nosuchproject", "slug": "bad-one", "title_he": "x", "steps_he": ["a"], "check": "none:test"}]), encoding="utf-8")
+T._save({}); assert T.tick(now=NOW + 20000, send=sent.append, ctx=ctx(), c=C) is True, "a failed seed entry makes the tick report a failure"
+T.SEED.write_text("[]", encoding="utf-8"); T._save({}); assert T.tick(now=NOW + 30000, send=sent.append, ctx=ctx(), c=C) is not True, "no seed failure: no failure"
+
+# #3949: a failed tick says WHY (the HTTP status of the failed console call), so the watchdog alarm is never a bare 'started failing'
+T.SEED.write_text("[]", encoding="utf-8"); T._save({}); _h0 = CM.http
+CM.http = lambda m, u, k, b=None: (503, {})
+assert T.tick(now=NOW + 40000, send=sent.append, ctx=ctx(), c=C) is True
+assert "503" in T.fail_reason() and "todos" in T.fail_reason(), T.fail_reason()
+CM.http = lambda m, u, k, b=None: (0, {})
+T._save({}); assert T.tick(now=NOW + 50000, send=sent.append, ctx=ctx(), c=C) is True and "no network" in T.fail_reason(), T.fail_reason()
+CM.http = _h0; fk.rows.clear(); T._save({}); assert T.tick(now=NOW + 60000, send=sent.append, ctx=ctx(), c=C) is not True and T.fail_reason() == "", "a good tick has no reason"
 
 # ---- daily reminder: once per 24 h, count per project, no titles ----
 fk.rows.clear(); T._save({}); sent.clear()
@@ -377,6 +390,14 @@ assert len(fk.rows) == total
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+# ---- #4544: the full read fails -> the seed pushes nothing (no empty 'have') and says failed ----
+_fe = T.fetch; _pushed = []; _pp = T.push
+T.fetch = lambda c, state="open": None; T.push = lambda c, it: _pushed.append(it) or True
+_nf = T.seed(C, x); assert _nf["failed"] == 1 and _nf["added"] == 0 and not _pushed, (_nf, _pushed)
+T.fetch = _fe; T.push = _pp
+assert T.by_key([{"key": "a"}, {"key": "b"}]) == {"a": {"key": "a"}, "b": {"key": "b"}} and T.by_key(None) == {}
+_js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")
+assert "ON questions(answered_at)" in _js and "ON todos(status,created_at)" in _js, "indexes missing"
 # ---- #3972: an OPEN card whose seed text changed gets the new text; a done one is left alone ----
 _open = next(r for r in fk.rows.values() if r["status"] == "open"); _done = next(r for r in fk.rows.values() if r["status"] == "done")
 _want = list(_open["steps_he"]); _open["steps_he"] = ["old step"]; _done["steps_he"] = ["old done step"]
@@ -390,6 +411,12 @@ cf_set = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_va
 cf_none = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_vars": {}}}}})
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "done" and not fk.rows    # already set: no ask
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_none, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "added" and len(fk.rows) == 1
+# note of PR #2129: the seed saves a skip_if 'already set' as done, so the next tick finds the key and runs no Cloudflare check
+fk.rows.clear(); _cfn = []
+def cf_count(p): _cfn.append(p); return cf_set(p)
+assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_count, now=NOW, cfg={}), record_done=True, skip_if=pk["skip_if"]) == "done" and [r["status"] for r in fk.rows.values()] == ["done"]
+_n = len(_cfn); assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_count, now=NOW, cfg={}), record_done=True, skip_if=pk["skip_if"]) == "exists" and len(_cfn) == _n
+fk.rows.clear(); assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_none, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "added"   # back to the open item the tick test below needs
 T.SEED = Path(tempfile.mkdtemp()) / "e.json"; T.SEED.write_text("[]")   # tick test: no seed items
 sent = []; T.tick(now=NOW, send=sent.append, ctx=T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), c=C)
 assert [r["status"] for r in fk.rows.values()] == ["open"] and not [m for m in sent if m.startswith("✓")], sent   # secret set later: the item stays open
@@ -470,3 +497,19 @@ _ak.write_text("junk"); assert T.run_check("app-key-present", "o/a", ctx()) is F
 _ak.write_text("-----BEGIN RSA PRIVATE KEY-----\nFAKE\n"); assert T.run_check("app-key-present", "o/a", ctx()) is True
 _GA._cfg = lambda: {}; assert T.run_check("app-key-present", "o/a", ctx()) is False, "App not configured"
 _GA._cfg = _cf0
+# #3453: an open script card whose [label] no longer matches the registry is corrected, same key, one card
+_sd = Path(tempfile.mkdtemp(prefix="sd-"))
+(_sd / "registry.json").write_text(json.dumps({"scripts": [{"id": "x", "file": "x.py", "kind": "owner-only", "reason": "settings"}]}), encoding="utf-8")
+(_sd / "x.py").write_text("print(1)\n", encoding="utf-8")
+_card = {"key": "p:o/a:x", "status": "open", "check": "script:x.py", "title_he": "Run x [auto-run if approved]"}
+_new = T.relabel_title(_card, _sd)
+assert _new.startswith("Run x [needs you") and "owner-only in the registry (settings)" in _new and "auto-run" not in _new, _new
+assert T.relabel_title(dict(_card, check="script-done:x.py"), _sd) == _new
+assert T.relabel_title(dict(_card, check="script:none.py"), _sd) == _card["title_he"], "unknown script: unchanged"
+assert T.relabel_title(dict(_card, title_he=_new), _sd) == _new, "idempotent"
+_pushed = []; _p0 = T.push; T.push = lambda c, it: _pushed.append(it) or True
+_items = [dict(_card)]
+assert T.relabel(None, _items, _sd) == 1 and _pushed[0]["key"] == _card["key"] and _pushed[0]["title_he"] == _new and len(_pushed) == 1
+assert T.relabel(None, _items, _sd) == 0 and len(_pushed) == 1, "second pass pushes nothing"
+T.push = _p0
+print("ok relabel")

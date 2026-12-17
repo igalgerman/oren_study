@@ -87,7 +87,7 @@ def run(api, st, topic, new, old, apply=False, clock=time.time, sleep=time.sleep
     log(f"cutover {topic} done; old channel read for 24 h"); return "switched"
 
 def default_channel(conf, topic):
-    """The channel `topic` posts to before any switch (the same default the bridge's _drain uses)."""
+    """The channel `topic` posts to before any switch (the same default the bridge's _drain uses). News goes to the owner channel only for a post that mentions the owner (the bridge's _realtime routing); other news posts use the topic channel."""
     return {"owner-ask": conf.owner_channel or conf.dot_from_channel, "news": conf.owner_channel, "factory-to-dot": conf.dot_channel}.get(topic) or ""
 
 def main(argv=None):

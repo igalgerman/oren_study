@@ -37,6 +37,10 @@ async function famWrite(env,t,enf,fid=MCP_FAM){if(!env.DB)return kvPut(env,fid,t
 /* #1681 an old page (no per-field stamps ft) never replaces a copy that has them: its change stays on its device and is merged after it reloads */
 function famStale(o,cur){if(o.ft&&typeof o.ft==='object')return false;let c=null;try{c=JSON.parse(cur);}catch(e){}return !!(c&&c.ft&&typeof c.ft==='object');}
 const famOld=()=>J({error:'old build',why:'upload without field stamps over a copy with them'},409);
+/* #4474 a restored save carries a restore stamp (rst, ms). An upload with an older stamp (a device that still holds the newer save) never replaces it:
+   409, the device pulls (the game adopts the restored save) and uploads again */
+function famRestored(o,cur){let c=null;try{c=JSON.parse(cur);}catch(e){}return !!c&&(+c.rst||0)>(+o.rst||0);}
+const famGone=()=>J({error:'restored',why:'upload older than a restore of the family save'},409);
 function famBody(t){if(t.length>300000)return J({error:'too big'},413);try{const o=JSON.parse(t);if(!o||typeof o!=='object'||o.v!==4)throw 0;return o;}catch(e){return J({error:'bad json'},400);}}
 /* /api/save/<id>: the family save (MCP_FAM) by the rules above; any other id is a test save of the live checks and the tour (marked smoke),
    or an old per-device save that a device reads once to merge it */
@@ -47,7 +51,7 @@ async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'
   if(req.method==='GET'){const v=await famRead(env,enf);const sf=await sfGet(env,MCP_FAM);if(sf)hd['x-sync-fail']=String(sf);return new Response(v||'{}',{status:v?200:404,headers:hd});}
   if(req.method==='PUT'){if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
    const t=await req.text(),o=famBody(t);if(o instanceof Response)return o;
-   try{if(famStale(o,await famRead(env,enf)))return famOld();await famWrite(env,t,enf);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
+   try{const cur=await famRead(env,enf);if(famRestored(o,cur))return famGone();if(famStale(o,cur))return famOld();await famWrite(env,t,enf);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
    if(!dev&&env.DB)try{await dbPut(env,'fam_anon',Date.now());}catch(e){}
    return new Response('{"ok":true}',{headers:hd});}
   if(req.method==='DELETE')return J({error:'only smoke saves'},403);
@@ -88,3 +92,21 @@ const PAIR=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta
 try{r=await fetch('/api/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:document.getElementById('c').value,label:document.getElementById('n').value})});}catch(x){}
 if(r&&r.ok){m.textContent='המכשיר מחובר. המשחק נפתח...';setTimeout(()=>{location.href='/';},1200);}
 else m.textContent=!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===403?'הקוד לא נכון.':r.status===429?'יותר מדי ניסיונות. נסו שוב בעוד שעה.':'החיבור עוד לא זמין.';};</script></html>`;
+
+/* #4474 Earlier versions of the family save (save_hist, src famsave: 0010): GET /api/savehist lists them by date (a number and a time only, never content);
+   POST /api/savehist/restore {hid} keeps the current save first (a new history entry, so the restore can be undone from the same list), then makes the chosen
+   version the family save with a restore stamp rst (the largest so far + at least now). Same device rule as the family save itself. The parents' panel is the only caller. */
+async function famHist(req,env,u){if(!env.DB)return J({error:'no database'},503);if(!(await famOk(req,env)))return J({error:'device'},401);await famInit(env);
+ if(u.pathname==='/api/savehist'){if(req.method!=='GET')return J({error:'method'},405);
+  const r=await env.DB.prepare("SELECT hid,at FROM save_hist WHERE src='famsave' AND id=? ORDER BY at DESC,hid DESC LIMIT 60").bind(MCP_FAM).all();
+  return J({list:(r.results||[]).map(x=>({h:x.hid,at:x.at}))});}
+ if(u.pathname!=='/api/savehist/restore')return J({error:'not found'},404);if(req.method!=='POST')return J({error:'method'},405);
+ if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
+ let b=null;try{b=await req.json();}catch(e){}const hid=b&&Number.isInteger(b.hid)?b.hid:0;if(!hid)return J({error:'hid'},400);
+ const h=await env.DB.prepare("SELECT data FROM save_hist WHERE hid=? AND src='famsave' AND id=?").bind(hid,MCP_FAM).first();if(!h)return J({error:'not found'},404);
+ let o=null;try{o=JSON.parse(h.data);}catch(e){}if(!o||typeof o!=='object'||o.v!==4)return J({error:'unreadable'},422);
+ const enf=await famEnforced(env),cur=await famRead(env,enf);let cr=0;try{cr=+JSON.parse(cur).rst||0;}catch(e){}
+ const now=Date.now(),rst=Math.max(now,cr+1);o.rst=rst;
+ try{if(cur!=null)await env.DB.prepare("INSERT INTO save_hist(src,id,data,at) VALUES('famsave',?,?,?)").bind(MCP_FAM,cur,now).run();/* the current save first */
+  await famWrite(env,JSON.stringify(o),enf);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}
+ return J({ok:true,rst});}

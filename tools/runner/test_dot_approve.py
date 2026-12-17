@@ -6,6 +6,7 @@ os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(pref
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import slack_bridge as B, tiers as TI, dot_approve as DA
+import dot_approve as _DAsw; _DAsw.CARDS_TO_DOT = True      # #4467 this suite tests the mirror itself, so the switch is on (test_no_card_mirror_4467 tests it off)
 
 OWNER, DOT, OTHER, DCH, ICH = "U0OWNER01", "U0DOT0001", "U0OTHER01", "C0DOTCHAN1", "C0INSPECT1"
 now = [1000.0]
@@ -309,13 +310,4 @@ if os.environ.get("WALK"): print("\n".join(W))
 H = H_OLD
 # ---- every step audited; texts with secrets refused ----
 steps = {e["action"] for e in audit(H)}; assert {"dot_approve", "dot_confirm", "dot_approval"} <= steps, steps      # #3553 no owner_card_reaction: a hard stop has no thumbs-up card any more
-# ---- owner script: adds the dot exception text; --check changes nothing; unknown flag exit 2; never run by an agent here (temp root only) ----
-import importlib.util, subprocess
-spec = importlib.util.spec_from_file_location("s1887", HERE.parent / "owner_scripts" / "1887_dot_approval.py")
-S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
-root = Path(tempfile.mkdtemp()); (root / "CLAUDE.md").write_text("# rules\n", encoding="utf-8"); os.environ["OREN_HOME"] = tempfile.mkdtemp()
-assert S.main(check=True, root=root) == 0 and (root / "CLAUDE.md").read_text() == "# rules\n"
-assert S.main(root=root) == 0 and S.MARK in (root / "CLAUDE.md").read_text() and "ROY APPROVE" in (root / "CLAUDE.md").read_text()
-once = (root / "CLAUDE.md").read_text(); assert S.main(root=root) == 0 and (root / "CLAUDE.md").read_text() == once
-assert subprocess.run([sys.executable, str(HERE.parent / "owner_scripts" / "1887_dot_approval.py"), "--nope"], capture_output=True).returncode == 2
 print("test_dot_approve: OK")

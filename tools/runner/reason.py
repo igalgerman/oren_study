@@ -1,9 +1,9 @@
 """#2747: the real reason a runner pass starts nothing, as a CODE saved with the pass (.runs/pass.json, via dot_snapshot.write_pass).
-classify() is pure (first matching branch wins); saved()/alarm_why() read the saved code back for the stall alarms (starve_tick)."""
+classify() is pure (first matching branch wins); saved()/alarm_why() read the saved code back for the stall alarms (idle_tick)."""
 import json, time
 from pathlib import Path
 
-MAX_AGE_S = 15 * 60      # #3136: a saved reason older than 15 min is not a reason (#3206: a little longer than the 10 min starve window, starve.STARVE_MIN, so that alarm still reads it)
+MAX_AGE_S = 15 * 60      # #3136: a saved reason older than 15 min is not a reason (#3206: a little longer than the 10 min idle window, idle_kind.STARVE_MIN, so that alarm still reads it)
 
 def start_path(picked, dropped, results, step=""):
     """#3206: what emptied the pass's picks between pass_now and the start, as text ('' when nothing to say).
@@ -39,6 +39,7 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
         if busy >= lanes: return out("GOV-LANES", (gv.get("why") or "no free lane") + f": {busy} of {lanes} lane(s) busy" + (" (" + ", ".join(f"#{n} ({k})" for n, k in busy_list) + ")" if busy_list else ""))
         if ready > len(refused): kinds = set()               # free lane + other ready issues: the refused ones are not the reason
     if kinds == {"pr-wait"}: return out("PR-WAIT", "ready issues wait on their PR: " + " ".join(f"#{n}" for n in iss))
+    if kinds == {"start-gate"}: return out("START-GATE", "the start gate holds ready issues (clock hold or script close, #4344): " + " ".join(f"#{n}" for n in iss))
     if "start-guard" in kinds: return out("START-GUARD", "the start guard refused: " + " ".join(f"#{n}" for n in iss))
     if "stale-session" in kinds: return out("STALE-SESSION", "ready issues have a fresh branch or live session: " + " ".join(f"#{n}" for n in iss))
     if core_full: return out("CORE-FULL", "core limit full: only core issues are ready")

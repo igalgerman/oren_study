@@ -269,19 +269,54 @@ def _iso(s):
 
 # ---------- console API ----------
 def _u(c, p): return c["url"].rstrip("/") + p
+
+_FAILS = []   # #3949: why the last tick failed (what + HTTP status), for the watchdog alarm
+def _note(what, code):
+    r = f"{what}: {'HTTP ' + str(code) if code else 'no network'}"
+    if r not in _FAILS and len(_FAILS) < 5: _FAILS.append(r)
+    log("call failed, " + r)
+def fail_reason(): return "; ".join(_FAILS)
+
 def fetch(c, state="open"):
     code, d = CM.http("GET", _u(c, f"/api/console/todos?state={state}"), c.get("read_key") or "")
+    if code != 200: _note("read todos", code)
     return d.get("todos", []) if code == 200 else None
 
 def push(c, it):
     if it.get("why"):
         import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
-    return CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0] == 200
+    code = CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0]
+    if code != 200: _note("save todo", code)
+    return code == 200
 
 DONE_BY = ("check", "owner", "agent")   # the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
 def close(c, it, by, status="done"):
     by = by if by in DONE_BY else "agent"
-    return CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0] == 200
+    code = CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0]
+    if code != 200: _note("close todo", code)
+    return code == 200
+
+# ---------- relabel (#3453) ----------
+SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "owner_scripts"
+def script_of(check):
+    """The owner script file a card's check names (`script-done:<file>` or `script:<file>`), else ''."""
+    m = re.match(r"script(?:-done)?:(.+)$", (check or "").strip()); return m.group(1).strip() if m else ""
+
+def relabel_title(it, scripts_dir=None):
+    """#3453 pure: the title an open script card should have under the CURRENT registry/rules (its old [label] tail replaced), or the same title."""
+    f = script_of(it.get("check")); p = (scripts_dir or SCRIPTS_DIR) / f if f else None
+    if not p or not p.is_file(): return it.get("title_he", "")
+    import script_gate as SG
+    return SG.todo_title(p, re.sub(r"\s*\[[^\]]*\]\s*$", "", it.get("title_he") or ""))
+
+def relabel(c, items, scripts_dir=None):
+    """Push the corrected title of every open script card whose label no longer matches the registry (same key: no second card). -> number changed."""
+    n = 0
+    for it in items:
+        if it.get("status", "open") != "open": continue
+        t = relabel_title(it, scripts_dir)
+        if t != it.get("title_he") and push(c, dict(it, title_he=t)): it["title_he"] = t; n += 1
+    return n
 
 # ---------- add / seed ----------
 def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why=""):
@@ -324,10 +359,14 @@ def extra_duplicates(items):
         (extra if any(same_step(k, i) for k in keep) else keep).append(i)
     return [i["key"] for i in extra]
 
+def by_key(rows):
+    """key -> row, for the 'have' read of add() and seed()."""
+    return {x["key"]: x for x in (rows or [])}
+
 def add(c, it, ctx, record_done=False, skip_if="", have=None):
     """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'.
     skip_if (#1586): a state check that only decides 'already set = no ask' (nothing recorded); the item's own check stays '' when the owner must confirm."""
-    if have is None: have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: "full" = every row (the bounded "all" would forget old done items)
+    if have is None: have = by_key(fetch(c, "full"))   # #2628: "full" = every row (the bounded "all" would forget old done items)
     if it["key"] in have:                      # #4083: the same step asked again (the same key): an OPEN item takes the new words and check, no second item
         old = have[it["key"]]
         if old.get("status", "open") == "open" and (old.get("title_he"), old.get("steps_he"), old.get("check")) != (it["title_he"], it.get("steps_he"), it["check"]): push(c, it)
@@ -338,7 +377,9 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
     if dup:
         if (dup.get("title_he"), dup.get("steps_he"), dup.get("check")) != (it["title_he"], it.get("steps_he"), it["check"]): push(c, dict(it, key=dup["key"]))
         return "exists"
-    if skip_if and run_check(skip_if, it["repo"], ctx) is True: return "done"
+    if skip_if and run_check(skip_if, it["repo"], ctx) is True:
+        if record_done and not push(c, dict(it, status="done", done_by="skip_if")): return "failed"   # note of PR #2129: the seed saves 'already set', else its Cloudflare check re-runs every tick
+        return "done"
     r = run_item(dict(it, created_at=0), ctx) if it["check"] else None
     if r is True:
         if not record_done: return "done"
@@ -348,7 +389,9 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
 def seed(c, ctx, cfg=None):
     """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
     n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
-    have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
+    rows = fetch(c, "full")   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
+    if rows is None: log("seed skipped: the full read failed"); n["failed"] += 1; return n     # #4544: never seed against an empty 'have' (it would push every entry as new)
+    have = by_key(rows)
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
@@ -381,6 +424,7 @@ def open_snapshot(now):
     return ok
 
 def _open_of(items, now):
+    items = [i for i in items if not (isinstance(i.get("later_until"), (int, float)) and i["later_until"] > now * 1000)]      # #4443 moved to later on the console: not in the needs-you count (a due time that passed counts it again)
     return [{"key": i["key"], "kind": i.get("kind") or "step", "auto": bool(i.get("check")) and not no_check(i.get("check")), "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None,
              **{k: v for k, v in (("issue", i.get("issue")), ("repo", i.get("repo")), ("steps", i.get("steps_he"))) if v}} for i in items]   # #3954: the panel's "do now" card
 
@@ -558,6 +602,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
     new items to the dot (#2968; only with the real sender or an explicit `dot`). -> True when something failed. Never raises."""
     now = time.time() if now is None else now
     c = c or CM.conf()
+    _FAILS.clear()
     if not c: return False
     try:
         if send is None:
@@ -567,12 +612,15 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         st0 = _st()
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
         st0["poll_at"] = now; _save(st0)
+        seed_failed = False
         if now - st0.get("seed_at", 0) >= SEED_EVERY_S:               # #2628: the seed (one full read) at most once an hour
-            try: seed(c, ctx); st0["seed_at"] = now; _save(st0)       # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below)
-            except Exception as e: log(f"seed failed: {type(e).__name__}: {e}")
+            try: seed_failed = bool(seed(c, ctx).get("failed")); st0["seed_at"] = now; _save(st0)       # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
+            except Exception as e: log(f"seed failed: {type(e).__name__}: {e}"); seed_failed = True; _FAILS.append(f"seed: {type(e).__name__}")
         items = fetch(c, "open")
         if items is None: return True
-        st, failed = _st(), False
+        st, failed = _st(), seed_failed
+        try: relabel(c, items)                                         # #3453: an open script card takes its label from the current registry
+        except Exception as e: log(f"relabel failed: {type(e).__name__}: {e}")
         for it in items:                                               # #4083: an old item with no check at all gets the written reason (the owner's tap closes it)
             if not (it.get("check") or "").strip(): it["check"] = OLD_NO_CHECK; push(c, it)
         todo = [it for it in items if it.get("check") and (not no_check(it["check"]) or it.get("tap_at"))]   # #4083: a `none:` item is looked at only after the owner's 'done' tap
@@ -635,7 +683,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         _save(st)
         return failed
     except Exception as e:
-        log(f"tick failed: {type(e).__name__}: {e}"); return True
+        log(f"tick failed: {type(e).__name__}: {e}"); _FAILS.append(f"tick: {type(e).__name__}"); return True
 
 # ---------- CLI ----------
 def main(argv=None):

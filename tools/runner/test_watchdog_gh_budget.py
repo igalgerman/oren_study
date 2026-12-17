@@ -91,7 +91,7 @@ try:
         assert name != "check_lanes" or len(raw) == CHECK_LANES_CAP, f"check_lanes did not reach its per-pick reads (an early return tests nothing): {raw}"
         print(f"ok {name}: {len(raw)} gh call(s) <= {cap}")
 finally: R.run = real_run; os.environ["OREN_TEST"] = real_test
-# #3632 second round: the cases above have PRs with no review, so the per-PR work (owner gate read, merge card, merge attempt, issue labels, stuck claim)
+# #3632 second round: the cases above have PRs with no review, so the per-PR work (owner gate read, merge card, merge attempt, issue labels)
 # never ran. These 40 PRs are reviewed + green (half Tier R), and 40 issues are stuck: what scales with the item count is capped per pass.
 def pass_pr(i):
     return {**pr(i), "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "labels": [{"name": "owner-merge"}] if i % 2 == 0 else [], "headRefOid": "%040x" % i,
@@ -109,7 +109,7 @@ def fake_run2(cmd, *a, **k):
 def pr_issue_reads(): return [r for r in raw if r.startswith("issue view")]
 import owner_q, merge_ok
 def real_pass_cases():
-    import mergegap, stuck, cloudwatch
+    import mergegap, stuck
     gate_reads = []
     owner_q.gate_read = lambda n, *a, **k: (gate_reads.append(n), ([], []))[1]       # the owner-gate read of a Tier R PR (2 GraphQL/REST reads each)
     cases = {}
@@ -118,9 +118,9 @@ def real_pass_cases():
     def sweep(): W._sweep_last[0] = 0; W.merge_ok_sweep_tick()
     cases["merge_ok_sweep_tick (40 reviewed Tier R PRs)"] = (sweep, 12)
     def stk():
-        stuck._st.clear(); stuck.STATE.unlink(missing_ok=True); cloudwatch.enabled = lambda: True; W.cloud_ran = lambda *a, **k: False
+        stuck._st.clear(); stuck.STATE.unlink(missing_ok=True)
         owner_q.open_list = lambda: []; W.issues_stuck_tick(); print('   after', stuck._st.get('at'), len(stuck._st.get('alarmed', [])))
-    cases["issues_stuck_tick (40 stuck issues, claims on)"] = (stk, 14)
+    cases["issues_stuck_tick (40 stuck issues)"] = (stk, 14)
     return cases, gate_reads
 try:
     R.run = fake_run2; R.gh = lambda *a, **k: fake_run2(["gh", *a]); W._gh_read = lambda *a: fake_run2(["gh", *a]); os.environ.pop("OREN_TEST", None)

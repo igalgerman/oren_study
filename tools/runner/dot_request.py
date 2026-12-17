@@ -3,7 +3,7 @@
   1. the console owner-question card (owner_q.post: one card per ref+text, so one per PR head; the key is the request key), plain words + a recommendation;
   2. the same text to Slack (queued as the `approval_expect` op: dot channel post; the bridge dedupes per key and ref).
 Answering on the console card is the owner answer (owner_q path). A Slack answer or `ROY ACK` never counts (dot_approve.py, unchanged).
-This is the only place that joins owner_q and the Slack queue: the bridge itself imports no owner_q (slack_e2e checks).
+This is the only place that joins owner_q and the Slack queue: the bridge itself imports no owner_q (a test checks).
 #2087 with --action "<exact action>" (class A only) the bridge also posts a one-time code for it to the private owner channel; the owner approves in his dot chat with that code (dot_approve.py).
 #3553 merge-OK cards use this route again (replaces #3114/#3125): `--kind merge_ok --ref <pr-head> --action "merge PR <n> head <head>"`, class A only; the console card is made first. The owner's plain yes through the Dot counts for that exact head only (dot_approve.py).
 #2197 --kind keep_question|design_override (plain decisions: a code per exact action; keep_question takes up to 4 --option "<answer>", one code each) or a hard-stop kind
@@ -72,7 +72,7 @@ def _request(key, cls, text, ref="", post=None, queue=None, seen=None, names=Non
     if window not in seen:      # #1968 one card per ref (a new text for the same head makes no second card; a moved head is a new ref)
         (post or owner_q.post)(window, text, why=DOT_WHY, keep=KEEP_OF.get(kind, "judgment")); seen[window] = 1
         if own: _save_seen(seen)
-    (queue or (lambda i: slack_io.queue_as(i, "inspector")))({"op": "approval_expect", "key": key, "cls": cls, "text": text, "ref": ref, "qkey": owner_q.key_of(window, text),      # #3553 the console card's key: its tap reaches the approval
+    if dot_approve.CARDS_TO_DOT: (queue or (lambda i: slack_io.queue_as(i, "inspector")))({"op": "approval_expect", "key": key, "cls": cls, "text": text, "ref": ref, "qkey": owner_q.key_of(window, text),      # #3553 the console card's key: its tap reaches the approval
          **({"action": action} if action else {}), **({"kind": kind} if kind else {}), **({"options": list(options)} if options else {})})
     seen[tk] = NOW()      # after the post and the queue: a failed post is retried, not called a duplicate
     if own: _save_seen(seen)

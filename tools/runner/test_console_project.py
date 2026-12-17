@@ -37,7 +37,7 @@ def mkruns():
         (d / str(i)).mkdir(); (d / str(i) / "worker1.out").write_text("running\n", encoding="utf-8")
     LC.tick(NOW, [{"number": i["number"], "labels": [l["name"] for l in i["labels"]]} for i in op], d, [].append, lambda *a: None)      # the lane line (working.json), like the watchdog's tick
     # #3726: the owner's list is 3 console cards (one of the game's issue (#6), one of an infra issue (#7), one with no issue) + 2 open steps = 5
-    qs = [{"text": "שאלה?", "window": "issue-6", "at": "2030-01-01T00:00:00Z"}, {"text": "שאלה?", "window": "#7", "at": "2030-01-01T00:00:00Z"}, {"text": "שאלה?", "window": "", "at": "2030-01-01T00:00:00Z"}]
+    qs = [{"text": "שאלה?", "window": "issue-9", "at": "2030-01-01T00:00:00Z"}, {"text": "שאלה?", "window": "#8", "at": "2030-01-01T00:00:00Z"}, {"text": "שאלה?", "window": "", "at": "2030-01-01T00:00:00Z"}]
     (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "console_qs": qs, "todos": [{"title": "step 1", "at": NOW}, {"title": "step 2", "at": NOW}]}), encoding="utf-8")
     (d / "usage.json").write_text(json.dumps({"at": NOW, "buckets": [{"kind": "seven_day", "pct": 30}]}), encoding="utf-8")
     (d / "main_ci.json").write_text(json.dumps({"state": "SUCCESS", "oid": "a", "committedDate": "2026-12-10T10:00:00Z", "at": NOW}), encoding="utf-8")

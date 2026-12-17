@@ -75,7 +75,8 @@ def problems(reg, scripts_dir=None):
         i, f = e.get("id"), e.get("file")
         if i in seen: bad.append(f"duplicate id {i}")
         seen.add(i); files.add(f)
-        if not (sd / str(f)).is_file(): bad.append(f"{i}: file {f} does not exist")
+        gone = e.get("status") in ("done", "retired") and re.fullmatch(r"[0-9a-f]{7,40}", str(e.get("sha") or ""))     # #3378: a finished script may have left the tree: the entry keeps id, file name, status and its last commit sha
+        if not gone and not (sd / str(f)).is_file(): bad.append(f"{i}: file {f} does not exist")
         if e.get("status") not in STATUS: bad.append(f"{i}: status must be one of {STATUS}")
         if e.get("kind", "agent") not in AGENT_KINDS + ("owner-only",): bad.append(f"{i}: kind must be agent, pc-setting or owner-only")
         if e.get("kind") == "pc-setting": bad += [f"{i}: {w}" for w in pc_problems(e)]
@@ -91,7 +92,7 @@ def problems(reg, scripts_dir=None):
         if n == i and need[i] != i: bad.append(f"{i}: needs chain is a cycle")
     for p in sorted(sd.glob("*.py")):
         if p.name.startswith("_") or p.name in SKIP_FILES: continue
-        if p.name not in files: bad.append(f"{p.name}: not in the registry (add one entry to registry.json)")
+        if p.name not in files: bad.append(f"{p.name}: not in the registry (the script has its entry in tools/owner_scripts/registry.json: add one entry)")
     return bad
 
 def home_dir(home=None, backup_root=None):

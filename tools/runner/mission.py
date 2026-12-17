@@ -7,6 +7,7 @@ watchdog starts the next ready issue of the topic itself (label express) and sen
 -> ONE owner to-do item with a script (the callback `todo`), never a free-text question. A new step re-arms the alarm.
 Daily owner line (once per Israel day): done today, next, ETA from eta.py (with its basis; no data -> 'no ETA').
 Topic 1 target: spend of the last 24 h within 15 percent of the needed daily pace, 3 days in a row (credit_target, one record a day in the state)."""
+import atomic_io as AW
 import calendar, json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -120,7 +121,7 @@ def load_state(path=None):
 
 def save_state(st, path=None):
     p = Path(path or _runs() / "mission.json")
-    try: p.parent.mkdir(parents=True, exist_ok=True); tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8"); os.replace(tmp, p)
+    try: p.parent.mkdir(parents=True, exist_ok=True); AW.write_text(p, json.dumps(st, ensure_ascii=False))
     except OSError: pass
 
 def lines(st=None):

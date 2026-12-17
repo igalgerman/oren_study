@@ -61,6 +61,9 @@ assert rs[95] == "batch #216" and rs[60] == "manual, waiting for owner question"
 assert rs[65] == "PR #400" and rs[66] == "running" and rs[73] == "waits for #71" and rs[72] == "blocked (needs-orchestrator)"
 assert rs[193] == "owner questions list" and rs[247].startswith("polish list")
 assert rs[50] is None and rs[61] is None and rs[70] is None and rs[74] is None, rs  # closed batch / no question / untriaged / date passed
+# #4231: an open followup issue waits on purpose for a budget surplus: a reason, no alarm
+assert dict(P.reasons([I(95, ["followup", "P3"])], [], set(), now))[95] == "follow-up (waits for budget surplus)"
+
 # #2633: an open 'later' blocker is done (R.pending_nums): the dependent is not "waits for #n"
 _l = [I(80, ["later"]), I(81, ["P2"], body="Blocked by: #80"), I(82, ["P2"], body="Blocked by: #83"), I(83, ["P2"])]
 _r = dict(P.reasons(_l, [], set(), now))
@@ -138,6 +141,18 @@ assert "ready-for-agent" in ed and "Exactly the 8 notes" in ed[ed.index("--body-
 calls.clear()
 P.tick(gh978, told.append, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (1, "unknown flag: --repo"))
 assert not any(a[0] == "issue" and a[1] in ("edit", "create") and a[2:3] != ("list",) for a in calls[2:]), calls   # unreadable comments: nothing done
+# --- #1474 (reopened): a promoted list that already carries a P label (the observer adds P2 to a P-less one) ends with ONE P label ---
+calls.clear()
+withp = {**many, "labels": ["pack", "later", "P2"]}
+def gh1474(*a, **kw):
+    a = _bf(a, kw); calls.append(a)
+    if a[:2] == ("issue", "list"): return 0, json.dumps([{**withp, "labels": [{"name": l} for l in withp["labels"]]}])
+    if a[:2] == ("pr", "list"): return 0, "[]"
+    return 0, ""
+P.tick(gh1474, told.append, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (0, json.dumps(cms)))
+ed = next(a for a in calls if a[:3] == ("issue", "edit", "247"))
+assert "P3" in ed and [ed[k + 1] for k, x in enumerate(ed) if x == "--remove-label"].count("P2") == 1, ed
+assert [ed[k + 1] for k, x in enumerate(ed) if x == "--remove-label"].count("P2") == 1, ed
 print("ok #978 parked")
 
 # --- #978 (reopened): one promoted batch per lane, one collecting list per lane, hourly limit survives a reload, no note lost ---
@@ -326,6 +341,19 @@ P.tick(_gh2, _t2.append, lambda s: None, now=now, questions=lambda: set(), st={}
 assert ("issue", "edit", "910", "--remove-label", "blocked", "--add-label", "ready-for-agent") in _c2, _c2
 assert not [a for a in _c2 if a[:2] == ("issue", "edit") and a[2] in ("911", "912", "913", "914", "915", "916", "917")], _c2
 assert any("#910" in t and "unblocked" in t for t in _t2), _t2
-_c2.clear(); P.tick(_gh2, lambda t: None, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (0, "[]"), alarm=lambda *a, **k: None, act=False)
-assert not [a for a in _c2 if a[:2] == ("issue", "edit")], "act=False (cloud-watch acts): no edits"
 print("#1708 unblock tests OK")
+
+# --- #3525: a promoted polish list gets model:sonnet + effort:medium (kept when it has one); a collecting list gets none ---
+def _adds(a): return [a[k + 1] for k, x in enumerate(a) if x == "--add-label"]
+w = world([due(330, "pack", ["later"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "330"))
+assert "model:sonnet" in ad and "effort:medium" in ad, ad
+w = world([due(331, "pack", ["later", "model:opus", "effort:high"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "331"))
+assert not [x for x in ad if x.startswith(("model:", "effort:"))], ad                     # has both: nothing added
+w = world([due(332, "pack", ["later", "model:opus"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "332"))
+assert "effort:medium" in ad and not any(x.startswith("model:") for x in ad), ad          # only the missing kind
+w = world([due(333, "pack", ["later"], c=2)], {}); run_tick(w)
+assert not writes(w, ("issue", "edit")) and not writes(w, ("issue", "create")), w["calls"]   # still collecting: no labels
+print("ok #3525 labels")

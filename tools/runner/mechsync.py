@@ -144,3 +144,8 @@ def sync(run, wt, remote, main, br, python=sys.executable, log=None):
     rc, pout = run(["git", "push", "-q", remote, f"HEAD:{br}"], cwd=wt, log=log)
     if rc: return 5, pout, ""
     return 0, "", _rev(run, wt, "HEAD")
+
+def only_main_moved(git, old_head, new_head, main_ref):
+    """#4324: THE "only main moved" test: the PR's files are untouched since `old_head` (pr_files_unchanged) or its own diff against its main base is the same
+    (pr_diff_unchanged). review_cut and loop_gate call this one, never a copy."""
+    return bool(pr_files_unchanged(git, old_head, new_head, main_ref) or pr_diff_unchanged(git, old_head, new_head, main_ref))

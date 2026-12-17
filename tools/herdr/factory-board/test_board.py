@@ -514,6 +514,28 @@ class Install(unittest.TestCase):
         for bad in (None, "", "not a time", True, [1]):   # junk = no claim, never a crash
             self.assertIsNone(read({**real, "read_at": bad})["read_age_min"], bad)
         self.assertIsNone(B.build(mk({"usage.json": {"at": NOW, "week_pct": 29}}), NOW)["usage"]["read_age_min"])   # no read_at = no claim
+    def test_3464_usage_age_counts_from_the_last_good_read_not_the_last_change(self):
+        """#3464: read_at moves only when a number changes; checked_at moves on every successful read. Unchanged numbers over 30 min with a fresh checked_at = age fresh, health row ok, tile not stale."""
+        ms = lambda s: iso(s)[:-1] + ".000Z"
+        u = {"buckets": [{"kind": "five_hour", "pct": 3, "reset": None}, {"kind": "seven_day", "pct": 24, "reset": None}],
+             "read_at": ms(5400), "checked_at": ms(60), "at": ms(60)}      # numbers unchanged for 90 min, read again 1 min ago
+        def build(v):
+            d = mk({"usage.json": v, "lanes.json": {"at": NOW - 10, "issues": []}}); os.utime(d / "usage.json", (NOW, NOW)); return B.build(d, NOW)
+        b = build(u)
+        self.assertEqual(b["usage"]["read_age_min"], 1)                                   # the second read counts, not the old change
+        self.assertEqual(b["input_at"]["usage"], NOW - 60)                                  # the panel's usage age
+        self.assertEqual({x["key"]: x for x in b["tiles"]}["week"]["at"], NOW - 60)
+        self.assertFalse({x["key"]: x for x in b["tiles"]}["week"].get("stale"))
+        row = lambda bb: next(r for r in bb["health"] if r["key"] == "usage")
+        self.assertEqual(row(b)["state"], "ok")                                            # was a false 'failing'
+        # no checked_at (an older file): read_at is the fallback, so an old reading is still old
+        old = build({k: v for k, v in u.items() if k != "checked_at"})
+        self.assertEqual(old["usage"]["read_age_min"], 90); self.assertEqual(row(old)["state"], "failing")
+        # a junk checked_at falls back to read_at, never crashes
+        self.assertEqual(build({**u, "checked_at": "junk"})["usage"]["read_age_min"], 90)
+        # a checked_at that is old too (the reader is really stuck) is old
+        self.assertEqual(build({**u, "checked_at": ms(7200)})["usage"]["read_age_min"], 120)
+
     def test_1413_plan_is_lanes_allowed_busy_and_the_governor_line(self):
         d = mk({"governor.json": {"at": NOW - 30, "lanes": 2, "stop": False, "line": "2 lanes | rule: behind pace | week 29%", "week_projected": 66.4}, "lanes.json": {"at": NOW, "issues": [5]}})
         p = B.build(d, NOW)["plan"]
@@ -1275,6 +1297,63 @@ class Snapshot3397(unittest.TestCase):
         self.assertIn("סומנו לאחר כך", {r["why"] for r in p["parked"]["groups"]})
         self.assertNotIn("groups", p["can_start"])
 
+    def cards(self, d, qs):
+        """#3727: rewrite the console's open cards of the fixture."""
+        f = d / "inspector_mod.json"; m = json.loads(f.read_text(encoding="utf-8")); m["console_qs"] = qs; m["owner_q"] = len(qs)
+        f.write_text(json.dumps(m), encoding="utf-8")
+
+    def held_owner(self, d, nums):
+        """#3727: the lane line's own record with the PRs that wait for a merge OK (held.owner)."""
+        (d / "working.json").write_text(json.dumps({"at": NOW, "labels": [], "ready": 0, "ready_nums": [], "held": {"owner": nums, "core": []}}), encoding="utf-8")
+
+    def test_3727_waits_for_you_only_with_an_open_card(self):
+        """The 12 Dec case: ready-for-human, or a PR held for a merge OK, but no card is open anywhere -> not 'waits for you'; the real reason shows."""
+        d = self.fixture(); self.cards(d, [{"text": "שאלה", "en": "q", "window": "#5", "url": "", "at": iso(60)[:19] + "Z"}])    # #6 has NO card now (the fixture's card is for #6)
+        w = B.build(d, NOW)["work"]
+        self.assertEqual(w["parts"]["waits_for_you"]["n"], 0)
+        six = next(x for x in w["parts"]["parked"]["items"] if x["n"] == 6)
+        self.assertIn("אין שאלה פתוחה", six["why"])
+        self.assertEqual(w["total"], sum(x["n"] for x in w["parts"].values()))
+        self.assertEqual(w["no_card"], [6])
+        self.cards(d, [{"text": "שאלה", "en": "q", "window": "#6", "url": "", "at": iso(60)[:19] + "Z"}])
+        w = B.build(d, NOW)["work"]
+        self.assertEqual((w["parts"]["waits_for_you"]["n"], w["no_card"]), (1, []))
+
+    def test_3727_a_held_pr_waits_for_you_only_with_a_merge_card(self):
+        d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
+        w = B.build(d, NOW)["work"]
+        self.assertEqual(w["parts"]["waits_for_you"]["n"], 0)
+        three = next(x for x in w["parts"]["parked"]["items"] if x["n"] == 3)
+        self.assertIn("ביקורת", three["why"]); self.assertIn(3, w["no_card"])
+        self.cards(d, [{"text": "אישור מיזוג PR #30", "en": "", "window": "#3", "url": "", "at": iso(60)[:19] + "Z"}])
+        w = B.build(d, NOW)["work"]
+        self.assertEqual([x["n"] for x in w["parts"]["waits_for_you"]["items"]], [3]); self.assertNotIn(3, w["no_card"])
+
+    def test_3727_unknown_cards_never_demote(self):
+        """No readable card list = unknown: the old rule stands, nothing is hidden and no alarm record is made."""
+        d = self.fixture(); (d / "inspector_mod.json").unlink()
+        w = B.build(d, NOW)["work"]
+        self.assertEqual(w["parts"]["waits_for_you"]["n"], 1); self.assertEqual(w["no_card"], [])
+
+    def test_3727_alarm_after_30_min_with_no_card(self):
+        d = self.fixture(); self.cards(d, []); out = d / "board.json"
+        b = B._nocard_gap(out, B.build(d, NOW))
+        self.assertEqual(b["no_card"], {"issues": [6], "since": NOW}); self.assertEqual(B.nocard_alarm(b), "")
+        out.write_text(json.dumps(b), encoding="utf-8")
+        later = B._nocard_gap(out, {**B.build(d, NOW), "at": NOW + 1900})      # the sources stay fresh; 31 min later
+        self.assertEqual(later["no_card"]["since"], NOW)
+        self.assertIn("#6", B.nocard_alarm(later)); self.assertEqual(B.nocard_alarm(later, NOW + 600), "")
+        later["work"]["no_card"] = []; self.assertEqual(B._nocard_gap(out, later)["no_card"], {"issues": [], "since": None})
+
+    def test_3727_write_sends_the_alarm_and_the_watchdog_routes_it_to_the_orchestrator(self):
+        d = self.fixture(); self.cards(d, []); out = d / "board.json"; got = []
+        out.write_text(json.dumps({"at": NOW - 4000, "no_card": {"issues": [6], "since": NOW - 4000}}), encoding="utf-8")
+        B.write(d, out, NOW, None, None, None, got.append)
+        self.assertEqual(len(got), 1); self.assertIn("WAITS-NO-CARD", got[0])
+        src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
+        fn = src.split("def names_alarm_send")[1].split("def board_tick")[0]
+        self.assertIn('alarm("WAITS-NO-CARD", "board", text); return', fn); self.assertLess(fn.index("WAITS-NO-CARD"), fn.index("slack_post"))   # the orchestrator path only, before the Slack/Dot copy
+
     def test_a_batch_member_is_parked_as_part_of_a_batch(self):
         d = self.fixture()
         gh = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
@@ -1293,9 +1372,17 @@ class Snapshot3397(unittest.TestCase):
         self.lane_line(d)
         (d / "issue-10.lock").write_text("111\n", encoding="utf-8"); (d / "issue-11.lock").write_text("222\n", encoding="utf-8")   # 222 = dead pid
         b = B.build(d, NOW, lambda pid: int(pid) == 111)
-        self.assertEqual(b["lanes"]["issues"], [10]); self.assertEqual(b["counts"]["working"], 1)
-        self.assertEqual([r["n"] for r in b["running"]], [10])
-        self.assertEqual({x["key"]: x for x in b["tiles"]}["workers"]["value"], "1 מתוך 1")
+        self.assertEqual(b["lanes"]["issues"], [10]); self.assertEqual([r["n"] for r in b["running"]], [10])   # #3960: still listed as running
+        self.assertEqual(b["counts"]["working"], 0)   # #3960: but the tile's count is the lane line's (it does not count hand-started / express runs)
+
+    def test_3960_a_run_the_lane_line_does_not_count_does_not_raise_the_working_count(self):
+        """#3960: a live lock or window (review, hand-started, express) is listed but the Workers tile count is the lane line's count."""
+        d = self.fixture(extra=[self.issue(10, ["in-progress", "manual", "express"]), self.issue(11, ["in-progress"])])
+        self.lane_line(d)
+        (d / "issue-10.lock").write_text("111\n", encoding="utf-8"); (d / "issue-12.lock").write_text("112\n", encoding="utf-8")   # 12 = a review run, not in the lane line
+        b = B.build(d, NOW, lambda pid: int(pid) in (111, 112))
+        self.assertEqual(b["counts"]["working"], json.loads((d / "working.json").read_text(encoding="utf-8"))["n"])
+        self.assertIn(10, b["lanes"]["issues"]); self.assertIn(12, b["lanes"]["issues"])
 
     def test_3546_old_number_keeps_its_value_and_says_its_age(self):
         """#3546 -> #3602 (owner 12 Dec): a source older than 15 min keeps the LAST value on its tile, marked stale with its source time (the view shows the age); usage counts by when the panel READ it."""
@@ -1409,6 +1496,7 @@ class Snapshot3397(unittest.TestCase):
         w = json.loads((d / "working.json").read_text(encoding="utf-8")); w["at"] = NOW - 5000; (d / "working.json").write_text(json.dumps(w), encoding="utf-8")
         b = B.build(d, NOW); t = {x["key"]: x for x in b["tiles"]}["workers"]
         self.assertIsNotNone(b["counts"]["working"]); self.assertIsNotNone(t["value"]); self.assertFalse(t["unknown"]); self.assertIn("ספירה לפי הנתיבים והמנעולים", t["why"])
+        self.assertTrue(str(t["value"]).startswith("≈") and b["working_estimate"])      # #3648: the tile value itself carries the estimate mark
 
     def test_governor_rule_is_a_short_hebrew_phrase(self):
         """#3397 review: the workers tile names the governor rule in Hebrew, never the English decision line."""

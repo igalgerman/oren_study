@@ -61,10 +61,10 @@ RULE_FILES = {"orchestrator": "ORCHESTRATOR.md", "executor": "docs/roles/EXECUTO
               "docs": "docs/agents/free-to-talk.md"}
 
 def rule_prompts():
-    """-> {role: prompt text} of the start-up prompts the code really sends (inbox, orchestrator, inspector, governor talk + decide + hourly)."""
-    import recover, gov_agent, ai_governor
+    """-> {role: prompt text} of the start-up prompts the code really sends (inbox, orchestrator, inspector, governor talk + decide)."""
+    import recover, gov_agent
     return {"inbox prompt": recover.INBOX_PROMPT, "orchestrator prompt": recover.ORCH_PROMPT, "inspector prompt": recover.INSPECTOR_PROMPT,
-            "governor TALK": gov_agent.TALK, "governor PROMPT": gov_agent.PROMPT, "governor hourly": ai_governor.prompt({}, {}, [])}
+            "governor TALK": gov_agent.TALK, "governor PROMPT": gov_agent.PROMPT}
 
 def free_missing(root=None, prompts=None):
     """-> list of 'role: where lacks the rule' for every role file and every real start-up prompt without the words FREE TO TALK."""
