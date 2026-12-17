@@ -24,7 +24,7 @@ def classify(workers, allowed, startable, paused="", blocker="", gov_why=""):
     if allowed <= 0: return out("B", "governor", "the governor allows 0 lanes" + (f": {gov_why}" if gov_why else ""))
     return out("A", "no start", f"{allowed} lane(s) allowed, {startable} startable, nothing running: " + (blocker or "no refusal recorded, yet nothing started (check the start path)"))
 
-def check(st, running, allowed, ready, now, why="", minutes=STARVE_MIN, blocking=None, last_start=None):
+def check(st, running, allowed, ready, now, why="", minutes=STARVE_MIN, blocking=None, last_start=None, full_at=None):
     """The ONE idle alarm. st = a dict the caller keeps; -> the message (once per episode) or None. Quiet while nothing is startable (kind C, owner-waiting items
     never raise it), while the governor allows no free lane (B) and right after a start (#3273).
     Deliberately wider than kind A: it also speaks for PARTIAL idle (1 of 3 running, a free lane, startable work for 10 min, #2438): the lane line says 'working' then,
@@ -32,6 +32,7 @@ def check(st, running, allowed, ready, now, why="", minutes=STARVE_MIN, blocking
     if not (running < allowed and ready > 0):
         st.clear(); return None                       # recovered, or nothing to start: a new episode starts from zero
     st.setdefault("since", now)
+    if full_at and full_at > st["since"]: st["since"] = full_at      # #3626: every lane was busy after the episode began (a sample between two ticks): the clock restarts, a 76 s gap is not "19 min"
     if last_start is not None and now - last_start < START_QUIET_S: return None
     if st.get("alarmed") or now - st["since"] < minutes * 60: return None
     st["alarmed"] = True
