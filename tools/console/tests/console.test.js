@@ -1050,6 +1050,19 @@ ok('#3734 a project that has something open does not show the empty line', (awai
       ok('#3734 back from a screen keeps the project', (await np.evaluate(() => location.search)) === '?p=beta' && (await np.locator('#pj button[data-p=beta][aria-pressed=true]').count()) === 1);
       await np.locator('#pj button[data-p=""]').click(); await np.waitForSelector('#pj button[data-p=""][aria-pressed=true]');
       ok('#3734 "הכול" takes the project out of the address; there is no project dropdown any more', (await np.evaluate(() => location.search)) === '' && (await np.locator('select#pf').count()) === 0);
+      // #3885 an ESTIMATED worker count (the lane line is stale, #3591) stays an estimate under a project: the tile and the work screen keep the mark and say it
+      { const NOTE = 'ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה';
+        await pushNow({ ...PNOW, tiles: PNOW.tiles.map(t => t.key === 'workers' ? { ...t, value: '≈2 מתוך 3', why: '2 עובדים (' + NOTE + '), 3 מותרים (בלם הקצב היומי). אין עוד.' } : t) });
+        await goP('home', 'beta');
+        const tl = await np.locator('.tile[data-k=workers]').innerText(), wy = await np.locator('.tile[data-k=workers] button.why').getAttribute('data-why');
+        ok('#3885 a project\'s workers tile of an estimated count keeps the ≈ mark and its note in the "?"', /≈1/.test(tl) && wy.includes(NOTE) && !/≈1/.test(await np.locator('.tile[data-k=can_start]').innerText()), tl + ' | ' + wy);
+        await goP('work', 'beta'); await np.waitForSelector('#wreason');
+        ok('#3885 a project\'s work screen says the worker count is an estimate', (await np.locator('#west').count()) === 1 && (await np.locator('#west').innerText()).includes('ספירה לפי') && /≈1/.test(await np.locator('#h').innerText()), await np.locator('#h').innerText());
+        await goP('work', ''); await np.waitForSelector('#wreason');
+        ok('#3885 the estimate note is on the work screen of "all" too', (await np.locator('#west').count()) === 1);
+        await pushNow({ ...PNOW });
+        await goP('work', 'beta'); await np.waitForSelector('#wreason');
+        ok('#3885 an exact count (no ≈) shows no estimate note', (await np.locator('#west').count()) === 0 && !/≈/.test(await vis())); }
       // the diary and the timeline: the merged band follows the project (its own events only); the worker bands are not split by project, so they say unknown, never the other project's numbers
       { const bandMerges = async pj => { await goP('journal', pj); return np.locator('#tl circle.mg').count(); };
         const bk = t => Math.floor((nowS - t) / 900), want = pj => new Set([['alpha', 300], ['alpha', 1300], ['beta', 2500]].filter(([p]) => !pj || p === pj).map(([, d]) => bk(d))).size;
