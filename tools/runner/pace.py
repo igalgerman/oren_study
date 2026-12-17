@@ -45,6 +45,8 @@ def day_bounds(week_reset, now):
 def projected(hist, week_pct, week_reset, now, span=DAY):
     """pure: the week % at the reset if the last `span` s of burn continues. None when the history is too short (< 2 samples, < 2 h) = unknown."""
     rows = sorted((h for h in hist if isinstance(h.get("week"), (int, float)) and now - span <= h.get("at", 0) <= now), key=lambda h: h["at"])
+    for i in range(len(rows) - 1, 0, -1):      # #3778 only the samples since the last weekly reset (the old week's burn is not this week's pace)
+        if rows[i]["week"] < rows[i - 1]["week"]: rows = rows[i:]; break
     if len(rows) < 2 or week_pct is None or week_reset is None: return None
     hours = (rows[-1]["at"] - rows[0]["at"]) / 3600
     if hours < 2: return None
