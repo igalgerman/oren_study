@@ -354,3 +354,18 @@ assert P.reason(_other, [_other], [], set(), P.batch_map([_other]), now) is None
 assert "ALARM no reason" not in P.night_report([_ph], [], set(), now), P.night_report([_ph], [], set(), now)
 assert "ALARM no reason: #318" in P.night_report([_ph, _other], [], set(), now)
 print("#3499 phone-links reason tests OK")
+
+# --- #3525: a promoted polish list gets model:sonnet + effort:medium (kept when it has one); a collecting list gets none ---
+def _adds(a): return [a[k + 1] for k, x in enumerate(a) if x == "--add-label"]
+w = world([due(330, "pack", ["later"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "330"))
+assert "model:sonnet" in ad and "effort:medium" in ad, ad
+w = world([due(331, "pack", ["later", "model:opus", "effort:high"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "331"))
+assert not [x for x in ad if x.startswith(("model:", "effort:"))], ad                     # has both: nothing added
+w = world([due(332, "pack", ["later", "model:opus"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "332"))
+assert "effort:medium" in ad and not any(x.startswith("model:") for x in ad), ad          # only the missing kind
+w = world([due(333, "pack", ["later"], c=2)], {}); run_tick(w)
+assert not writes(w, ("issue", "edit")) and not writes(w, ("issue", "create")), w["calls"]   # still collecting: no labels
+print("ok #3525 labels")
