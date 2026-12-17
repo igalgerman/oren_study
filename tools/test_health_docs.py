@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TITLE = "## System health (#1068)"
 MUST_NAME = ["tools/runner/health.py", "tools/runner/health_act.py", "tools/runner/health_regress.py", "tools/runner/bench.py",
-             ".github/workflows/bench.yml", "tools/runner/health_revert.py", "tools/runner/health_score.py", "config.toml",
+             ".github/workflows/bench.yml", "tools/runner/health_score.py", "config.toml",
              "docs/design/1068-system-health.md"]
 # Repo files that this doc check needs to exist (created by the H9-H13 parts of the same change); paths in backticks that start like these must exist.
 PATH_RE = re.compile(r"^(?:tools|docs|\.github)/[\w./-]+$")
@@ -76,7 +76,7 @@ def main():
     bad = []
     flow = (ROOT / "FLOW.md").read_text(encoding="utf-8")
     sec = section(flow)
-    bad += check_section(sec, must=["config.toml", "docs/agents/flow-health.md", "health_act.py", "health_regress.py", "bench.py", "health_revert.py", "health_score.py"])
+    bad += check_section(sec, must=["config.toml", "docs/agents/flow-health.md", "health_act.py", "health_regress.py", "bench.py", "health_score.py"])
     bad += check_words("FLOW.md section", sec or "")
     detail = ROOT / "docs" / "agents" / "flow-health.md"
     if not detail.exists(): bad.append("docs/agents/flow-health.md is missing")

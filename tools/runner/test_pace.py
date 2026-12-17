@@ -121,7 +121,6 @@ assert r.stop_filter(ch, {**f1, "stop": True, "pct": 50, "week_pct": 98.5}) == [
 
 # --- behind pace: nothing changes, the governor speeds up again by itself (no manual step)
 assert P.apply(G, {"level": "behind", "diff": -3, "at": NOW}, NOW) == G
-r.CFG["ai_governor"] = False
 base = {"level": "behind", "diff": -4, "target": 20, "far": 7, "at": time.time()}
 def put(st): (Path(RUNS) / "pace.json").write_text(json.dumps({**st, "at": time.time()}))
 now_t = time.time()

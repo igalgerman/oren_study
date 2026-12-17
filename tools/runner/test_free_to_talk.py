@@ -18,7 +18,7 @@ for name, text in S.rule_prompts().items():
     assert S.RULE_MARK in text, name
     bad = S.free_missing(prompts={**S.rule_prompts(), name: text.replace(S.RULE_MARK, "")})
     assert bad == [f"{name}: prompt lacks '{S.RULE_MARK}'"], (name, bad)
-assert set(S.rule_prompts()) == {"inbox prompt", "orchestrator prompt", "inspector prompt", "governor TALK", "governor PROMPT", "governor hourly"}
+assert set(S.rule_prompts()) == {"inbox prompt", "orchestrator prompt", "inspector prompt", "governor TALK", "governor PROMPT"}
 assert S.main(["free"]) == 0
 
 # 2. first answer within 2 min, alarm at 5 min without any answer

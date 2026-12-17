@@ -1,7 +1,7 @@
 # Governor review (#1138): why it chose 0 lanes on 28 Nov, and the fix
 
 Written 2026-11-28 23:37 (Israel). Code: `tools/runner/runner.py` (`burn_fit`, `lane_plan`, `governor`, `floor_clamp`, `decision_line`),
-`tools/runner/ai_governor.py` (`apply_ai`, `overlay`). Replay data: `tools/runner/testdata/governor_replay_1128.jsonl`.
+`tools/runner/ai_governor.py` (`apply_ai`, `overlay`; the AI overlay was removed in #3380, this review is history). Replay data: `tools/runner/testdata/governor_replay_1128.jsonl`.
 
 ## 1. Inputs
 - `.runs/usage.json`: the 5h % and the week % (integers), with their reset times.

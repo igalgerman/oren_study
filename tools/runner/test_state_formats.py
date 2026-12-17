@@ -139,7 +139,6 @@ STATE_FILES = {
     "start_gate_log.jsonl": lambda: m("hygiene_hooks").note(NOW, RUNS),       # #4344 2C
     "needs_update.json": lambda: _gate_pass("needs_update.json"),             # #4344 2C
     "working.json": lambda: m("lane_count").read_working(RUNS, NOW),
-    "cloudwatch.json": call("cloudwatch", "_load"),
     "console_state.json": call("console_state", "_load"),
     "console_msgs.json": call("console", "_load"),
     "console_mirror.json": call("console_mirror", "_load"),
@@ -230,10 +229,6 @@ STATE_FILES = {
     "disk.json": lambda: m("diskwatch").stop_lanes_now(RUNS / "disk.json"),
     "act.json": lambda: m("health_act").load_act(RUNS),
     "actions_health.json": lambda: m("actions_health").wait_reason("none", NOW, RUNS),
-    "ai_governor.json": lambda: m("ai_governor")._load("ai_governor.json", None),
-    "ai_governor_hist.json": lambda: m("ai_governor")._load("ai_governor_hist.json", []),
-    "ai_governor_state.json": lambda: m("ai_governor")._load("ai_governor_state.json", {}),
-    "ai_governor_usage.json": lambda: m("ai_governor")._load("ai_governor_usage.json", []),
     "answer.json": _answer,
     "approved.json": _approved,
     "ci_gate.json": _read_json("ci_gate.json"),
