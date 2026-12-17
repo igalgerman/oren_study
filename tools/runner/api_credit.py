@@ -1,9 +1,7 @@
 """#1352 monthly API credit for small background model jobs. OFF by default (config.toml [api_credit] enabled = false).
 When on, the named tool-less jobs (config `jobs`, e.g. ai_governor) call the Messages API directly with the key (the subscriber credit does NOT
-cover Claude Code / `claude -p`, so no CLI is used); the key goes only in that request's header (never os.environ, never logged). Spend (estimated from token usage) is logged in .runs/api_credit.json. No stop at a
-share of `monthly_usd`: jobs use the key until the API refuses or the call fails (any error, timeout, bad reply), then `ask()` returns None and the caller runs
-its normal subscription path. `monthly_usd` is only for the unused alert. `unused_alert()` -> text once when the credit looks
-unused with < 7 days left in the cycle (`cycle_day` = day of month the credit renews). Claiming the credit / creating the key stay owner steps."""
+cover Claude Code / `claude -p`, so no CLI is used); the key goes only in that request's header (never os.environ, never logged). Spend (estimated from token usage) is logged in .runs/api_credit.json. No stop at a No stop at a share of the amount: jobs use the key until the API refuses or the call fails (any error, timeout, bad reply), then `ask()` returns None and the caller runs
+its normal subscription path. `cycle_day` = day of month the credit renews. Claiming the credit / creating the key stay owner steps."""
 import json, os, time
 from pathlib import Path
 import runner as R
@@ -72,14 +70,3 @@ def ask(job, prompt, model="sonnet", timeout=180, max_tokens=2000, now=None):
         import credit_review; credit_review.ledger({"ts": int(now), "issue": 0, "job": job, "source": "api_credit", "status": "ok", "cost_usd": round(usd, 4)}, R.RUNS)
     except Exception: pass
     return "".join(b.get("text", "") for b in d["content"] if isinstance(b, dict))
-
-def unused_alert(now=None):
-    """-> text (once per cycle) when enabled, under 7 days left in the cycle and under 10% spent; else None."""
-    c = conf(); now = now or time.time()
-    if not c.get("enabled", False) or float(c.get("monthly_usd") or 0) <= 0: return None
-    s = cycle_start(now, c.get("cycle_day", 1)); nxt = cycle_start(s + 33 * 86400, c.get("cycle_day", 1))
-    if (nxt - now) / 86400.0 >= 7 or spent(now) >= float(c["monthly_usd"]) * 0.1: return None
-    st = _load()
-    if st.get("alerted_cycle") == s: return None
-    st["alerted_cycle"] = s; _save(st)
-    return f"API credit looks unused: {spent(now):.2f} of {float(c['monthly_usd']):.0f} USD spent, {int((nxt - now) / 86400)} days left in the cycle"

@@ -4,7 +4,7 @@
 - An open issue with a 'Due:' line and a line 'Due-task: executor' -> ONE TASK to the executor when the time has passed (next pass if the PC was off).
 - Once per event: state .runs/task_trigger.json survives restarts. A failed send is retried each pass; not sent 2 h after the event -> ONE alarm TASK-TRIGGER-MISSED.
   A TASK with no RESULT is covered by the msg.py 30-minute alarm.
-Runs from watchdog.due_tick (the PC watchdog, also while cloud-watch is fresh). Texts name issues only, never play data. Test: test_task_trigger.py"""
+Runs from watchdog.due_tick (the PC watchdog). Texts name issues only, never play data. Test: test_task_trigger.py"""
 import json, os, re, sys, time
 from pathlib import Path
 

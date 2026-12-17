@@ -688,37 +688,6 @@ def handoff_tick(ts):
     def logboth(m): log(m); handoff._log(R.RUNS, m)
     def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew owner push (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
         handoff.over_alarm(role, text, lambda t: _send_to("orchestrator" if role == "inspector" else "inspector", t), logboth)      # #3350: agents only, never the owner
-    import overlap
-    if overlap.enabled(R.CFG):      # #1382: overlap hand-over instead of the quiet-moment refresh (config handoff_overlap, false = today's refresh below)
-        mc2 = R.CFG.get("main_checkout", str(R.ROOT))
-        def find_name(name):
-            for t in ts:
-                if t.get("state") == "live" and t.get("name") == name and t.get("address"): return t["address"]
-            return live.get(name)
-        def status_of(addr): return ((R.hc_json("get", addr, "--json") or {}).get("status") or {}).get("state") if addr else None
-        def tp_of(role): return handoff.find_transcript(role, sessions, UE.projects_root(), recover.control_argv(role, mc2, "", model_dir=None)[0], time.time(), UE.known_prompts(), UE.classify)
-        def tokens_of(role):
-            tp = tp_of(role); return handoff.context_tokens(tp) if tp else None
-        def owner_age(role):
-            tp = tp_of(role); oa = handoff.owner_last(tp) if tp else None
-            return None if oa is None else (time.time() - oa) / 60
-        def mtime_of(role):
-            p = handoff.live_path(role, R.RUNS); return p.stat().st_mtime if p.exists() else None
-        def spawn(role):
-            with R.FileLock("recover"):      # the sid is read inside the lock, right after the start, and kept in the role's overlap state
-                recover.start_control(R, role, as_name=role + "-next"); sid = recover.start_control.last_sid
-                recover.note_pending(R.RUNS, role, sid); return sid      # #2082: the waiting copy's tokens count for the role from the start
-        def record(role, sid):      # promotion: the watchdog now follows the new copy's transcript (the sid saved at spawn)
-            if sid: recover.record_session(R.RUNS, role, sid, recover.control_argv(role, mc2, "", model_dir=None)[0])
-        def rename(addr, name): R.hc("rename", addr, name, timeout=30)
-        def close(addr): R.hc("keep", addr, "--off", timeout=30); R.hc("kill", addr, timeout=30); R.hc("rm", addr, timeout=30)      # by address
-        io = dict(find=find_name, status=status_of, busy=lambda role, addr: bool(busy(role, "", addr, screen_of(addr))), mtime=mtime_of, owner_age=owner_age, tokens=tokens_of,
-                  limit=lambda role: handoff.role_limit(R.CFG, role), locked=R.FileLock("recover").held_by_other(), send=send_enter, spawn=spawn, rename=rename, close=close,
-                  alarm=lambda role, text: alarm("OVERLAP", role, "NEEDS-ATTENTION: " + text), record=record, act=lambda role: recover.act_prompt(role, mc2), hpy=str(R.HERE / "handoff.py"), sd=str(R.RUNS / "roles"),
-                  outgoing=lambda role, addr: recover._outgoing(R, role, next((t for t in ts if t.get("address") == addr), {"address": addr})),      # #3572: the old copy is archived once closed
-                  archive_old=lambda role, old: recover._archive_old(R, role, old))
-        overlap.tick(dict(roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), state_file=R.RUNS / "handoff.json", io=io, log=logboth))
-        return
     handoff.tick(dict(alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
@@ -888,19 +857,10 @@ def nightly_tick():
     import starts_per_pr; starts_per_pr.tick(log)   # #1825: once a day, usage line + starts per merged PR on the daily retro issue
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
 
-_cw = {"at": 0, "v": False}
-def cloud_ran(now=None):
-    """#860: True when cloud-watch (GitHub Actions) really ran the checks in the last 15 min: the PC skips what it did. Asked at most
-    every 2 min; each new run's notes for the orchestrator are relayed here once (cloudwatch.sync). Config cloud_watch = false: never."""
-    import cloudwatch
-    now = now or time.time()
-    if now - _cw["at"] >= 120: _cw.update(at=now, v=cloudwatch.sync(R.gh, tell, now))
-    return _cw["v"]
-
 def parked_tick():
     """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator."""
     import parked
-    parked.tick(tell=tell, log=log, alarm=alarm, act=not cloud_ran())     # #860: cloud-watch does the actions, the PC keeps the alarms
+    parked.tick(tell=tell, log=log, alarm=alarm)
 
 _rcwatch = {"last": 0.0}
 def run_cap_tick():
@@ -918,9 +878,8 @@ def run_cap_tick():
 
 def issues_stuck_tick():
     """#280: no issue sits without a live state; owner questions re-pushed at 4 h, the 24 h rule."""
-    import stuck, cloudwatch
-    claim = (lambda n, h, m: cloudwatch.claim_stuck(R.gh, n, h, m)) if cloudwatch.enabled() else None   # #860: one alarm per episode, PC or cloud
-    stuck.tick(tell=_stuck_tell, log=log, alarm=not cloud_ran(), claim=claim)
+    import stuck
+    stuck.tick(tell=_stuck_tell, log=log)
 
 def _stuck_tell(text):
     """#2885: the STUCK ISSUES list goes into the 3 h alarm digest (no wake); the other lines of stuck.tick (owner question auto-answer) stay at once."""
@@ -946,9 +905,9 @@ def privacy_tick(now=None, cache=None, gh=None):
 def due_tick():
     """#241, every 10 min: a passed 'Due:' line in an open issue -> one 'Due reached' comment + the orchestrator (+ owner popup)."""
     import due
-    due.tick(tell=tell, log=log, scope="owner" if cloud_ran() else None)     # #860: cloud-watch does the plain ones, the PC the `owner` popups
+    due.tick(tell=tell, log=log)
     import task_trigger, time as _t
-    if _t.time() - _task_trigger_at[0] >= task_trigger.EVERY_S:      # #4352: watched groups / 'Due-task: executor' -> one TASK to the executor (PC, also while cloud-watch is fresh)
+    if _t.time() - _task_trigger_at[0] >= task_trigger.EVERY_S:      # #4352: watched groups / 'Due-task: executor' -> one TASK to the executor (PC)
         _task_trigger_at[0] = _t.time()
         try: task_trigger.tick()
         except Exception as e: log(f"task_trigger: {e!r}")
@@ -1591,12 +1550,6 @@ def _step_failed(name, e, now):
     except Exception: pass
     return None
 
-def api_credit_tick():
-    """#1352: one alert per cycle when the monthly API credit looks unused with < 7 days left (off unless [api_credit] enabled)."""
-    import api_credit
-    t = api_credit.unused_alert()
-    if t: alarm("api-credit", "unused", t, info=True, every=1440)
-
 def tick():
     """One watchdog pass (main() calls it on the newest loaded copy of this file). #365: every call inside is bounded (R.tick_mode).
     #445: every step runs through step(), so one failing step never skips the later ones.
@@ -1641,7 +1594,6 @@ def tick():
         step("orphan_tick", orphan_tick, rts)  # #1209
         step("sweep_tick", sweep_tick, all_ts)  # #492
         step("privacy_tick", privacy_tick)      # #783
-        step("api_credit_tick", api_credit_tick)  # #1352
         step("reap_tick", reap_tick, ts)       # #248 (a virtual run ends itself when its issue closes)
         step("stuck_tick", stuck_tick, rts)
         step("net_due_tick", net_due_tick, rts) # #364

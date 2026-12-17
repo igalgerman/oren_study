@@ -1,4 +1,4 @@
-"""#1352 monthly API credit (direct API calls, never claude -p): off switch, owner gate, key only in the request header, refusal fallback, alert. Run: python3 tools/runner/test_api_credit.py"""
+"""#1352 monthly API credit (direct API calls, never claude -p): off switch, owner gate, key only in the request header, refusal fallback. Run: python3 tools/runner/test_api_credit.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
 kf = os.path.join(tempfile.mkdtemp(), "key"); open(kf, "w").write("sk-test-123\n"); os.environ["OREN_API_KEY_FILE"] = kf
@@ -37,10 +37,6 @@ reply = RuntimeError("x"); G.RUN = lambda *a, **k: __import__("subprocess").Comp
 cfg(enabled=False); assert G.ask("x") == (True, "CLI")
 # missing key -> None
 cfg(); reply = {"type": "message", "content": [{"type": "text", "text": "A"}]}; A.KEYFILE = A.Path(kf + "-none"); assert A.ask("ai_governor", "p", now=NOW) is None
-# unused alert: once, only late in the cycle
-cfg(); reset(); late = time.mktime((2026, 11, 26, 12, 0, 0, 0, 0, -1))
-assert A.unused_alert(NOW) is None and "unused" in A.unused_alert(late) and A.unused_alert(late) is None
-reset(); A._save({"calls": [{"at": late, "usd": 5}]}); assert A.unused_alert(late) is None
 # #2053 the direct API spend (ai_governor) is also a ledger row, so the credit pace balance counts it (the console counts it; the ledger did not)
 import credit_pace as CP, datetime as _dt
 A.KEYFILE = A.Path(kf)

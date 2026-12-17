@@ -341,6 +341,4 @@ P.tick(_gh2, _t2.append, lambda s: None, now=now, questions=lambda: set(), st={}
 assert ("issue", "edit", "910", "--remove-label", "blocked", "--add-label", "ready-for-agent") in _c2, _c2
 assert not [a for a in _c2 if a[:2] == ("issue", "edit") and a[2] in ("911", "912", "913", "914", "915", "916", "917")], _c2
 assert any("#910" in t and "unblocked" in t for t in _t2), _t2
-_c2.clear(); P.tick(_gh2, lambda t: None, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (0, "[]"), alarm=lambda *a, **k: None, act=False)
-assert not [a for a in _c2 if a[:2] == ("issue", "edit")], "act=False (cloud-watch acts): no edits"
 print("#1708 unblock tests OK")

@@ -86,7 +86,6 @@ control_space = "sw-factory"           # #140/#25: the ONE main space: tabs orch
 herdr_space_old = ["oren-workers", "Oren workers"]   # #1211: names tried when the space above is not found (renamed spaces)
 control_space_old = ["oren", "Oren control"]
 recover_issue = 138              # #140: recover reports what it did in one comment on this issue (freeze/recover epic)
-cloud_watch = false             # #2482: retired. The 10-min GitHub cron ran ~3 times a day (GitHub throttles schedules), so it was no PC-down backup; workflow and cloud idle job removed, the PC runs every check (cloudwatch.py stays dormant)
 
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
 observer_minutes = 10   # 0 = off
@@ -129,10 +128,6 @@ handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30
 handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
 handoff_hard_alarm_min = 45     # #1383: over the hard size and still not refreshed after this long = ONE alarm naming the role and the reason (a busy role got one HANDOFF NOW first)
 archive_cmd = []                # #3572: argv that archives the outgoing control session after a handover ("{session}" = its local session id, "{title}" = its Remote Control title); [] = no scripted way known (none found on the PC): a warn line in the factory journal, never a guess. Set it with tools/owner_scripts/3572_archive_cmd.py
-handoff_overlap = false         # #1382: true = a control session over its context limit is replaced by overlap (fresh copy starts, names swap when the owner is quiet, the old copy finishes and closes; no quiet moment needed); false = today's refresh (handoff_auto rules)
-handoff_overlap_save_min = 10   # #1382: the old copy gets this long to save its handoff (else an alarm, nothing started)
-handoff_overlap_spawn_min = 10  # #1382: the fresh copy gets this long to come up (else it is closed and an alarm is raised)
-handoff_overlap_close_min = 30  # #1382: the old copy gets this long to finish and close after the swap (else an alarm, hourly, never a silent twin)
 handoff_never_idle = true       # #1654: a control session that never goes idle (status working) and is over handoff_context_tokens handoff_never_idle_after_min gets ONE HANDOFF NOW and is refreshed handoff_never_idle_wait_s later, at a quiet moment (owner silent handoff_request_quiet_min); false = off
 handoff_never_idle_roles = ["orchestrator"]   # #1654: the roles this applies to (the owner-facing roles are never refreshed mid-turn)
 handoff_never_idle_after_min = 5   # #1654: over the limit this long and still working = never idle (the 160k bound of the orchestrator: handoff_alarm_min 30 is too late)
@@ -332,7 +327,6 @@ credit_lanes_min = 1      # #2897: the raised lane floor (credit_review.credit_l
 [api_credit]
 enabled = false
 jobs = ["ai_governor"]       # tool-less jobs only; direct API calls (the credit does not cover Claude Code / claude -p)
-monthly_usd = 0          # the credit included in the plan, in USD (only for the unused alert)
 owner_confirmed_no_autoreload = false   # the owner sets this true only after he confirms auto-reload is off; until then no job uses the key
 cycle_day = 1            # day of the month the credit renews
 

@@ -141,7 +141,6 @@ STATE_FILES = {
     "start_gate_log.jsonl": lambda: m("hygiene_hooks").note(NOW, RUNS),       # #4344 2C
     "needs_update.json": lambda: _gate_pass("needs_update.json"),             # #4344 2C
     "working.json": lambda: m("lane_count").read_working(RUNS, NOW),
-    "cloudwatch.json": call("cloudwatch", "_load"),
     "console_state.json": call("console_state", "_load"),
     "console_msgs.json": call("console", "_load"),
     "console_mirror.json": call("console_mirror", "_load"),
