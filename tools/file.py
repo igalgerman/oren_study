@@ -1,6 +1,6 @@
 """#956: the one filing helper. `python3 tools/file.py issue|pr|question [--project NAME] [--path PATH ...] [--area TAG] [--sub SLUG] --title T --body B [--head BRANCH] [--dry-run]` (question: --why "..." --keep <KEEP kind> is required, #3399)
 Repo comes from projects.toml; files under a project's tree map to it (--path), else the default (INFRA). Issues get a duplicate check first."""
-import argparse, json, os, subprocess, sys
+import argparse, json, os, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import projects as P
@@ -29,6 +29,19 @@ def resolve(project, paths, reg=None):
     warns = [w for _, w in found if w]
     return (names[0] if len(names) == 1 else reg["default"]), "; ".join(warns + ([f"paths span {names}: filed to default"] if len(names) > 1 else []))
 
+CORE_FILES = {"core.html", "talents.js", "talents.css", "arcade.js", "arcade.css"}   # #3845: the core of the game (CLAUDE.md, Project layout)
+LANES = ("core", "pack", "review")
+ACCEPT_RE = re.compile(r"^#{2,3}\s*Acceptance\b", re.I | re.M)
+ACCEPT_EXEMPT = {"needs-triage", "manual", "later", "P0"}
+
+def with_defaults(lab, paths):
+    """#3845: the runner's defaults on a new issue, only for a kind of label the caller did not give: model:sonnet, effort:medium, a lane (core when a path is a core file, else pack)."""
+    lab = list(lab)
+    if not any(l.startswith("model:") for l in lab): lab.append("model:sonnet")
+    if not any(l.startswith("effort:") for l in lab): lab.append("effort:medium")
+    if not set(LANES) & set(lab): lab.append("core" if any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths) else "pack")
+    return lab
+
 def _fields(**kv): return [x for k, v in kv.items() for x in ("-f", f"{k}={v}")]
 
 def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), creator_name="agent", drop=()):
@@ -36,6 +49,7 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
     pr = P.get(project, reg); repo = pr["repo"]
     lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
+    if kind == "issue": lab = with_defaults(lab, paths)
     if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
@@ -183,6 +197,8 @@ def main(argv=None):
         try: o.body = (o.body + "\n\n" + owner_round.marker(o.round, o.min)).strip()
         except ValueError as e: print(e, file=sys.stderr); return 2
     if o.kind == "issue": o.label = drop_ready(o.title, o.label)
+    if o.kind == "issue" and not ACCEPT_RE.search(o.body) and not ACCEPT_EXEMPT & set(o.label):   # #3845: nothing is filed without the list triage needs
+        print("refused, nothing filed: the body has no '## Acceptance' heading. Add `## Acceptance` with one checkable line per point (or label needs-triage / manual / later / P0).", file=sys.stderr); return 2
     proj, warn = resolve(o.project, o.path)
     if warn: print(warn, file=sys.stderr)
     if o.area: o.label = [*o.label, mission.AREA + o.area]
