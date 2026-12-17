@@ -488,3 +488,19 @@ _ak.write_text("junk"); assert T.run_check("app-key-present", "o/a", ctx()) is F
 _ak.write_text("-----BEGIN RSA PRIVATE KEY-----\nFAKE\n"); assert T.run_check("app-key-present", "o/a", ctx()) is True
 _GA._cfg = lambda: {}; assert T.run_check("app-key-present", "o/a", ctx()) is False, "App not configured"
 _GA._cfg = _cf0
+# #3453: an open script card whose [label] no longer matches the registry is corrected, same key, one card
+_sd = Path(tempfile.mkdtemp(prefix="sd-"))
+(_sd / "registry.json").write_text(json.dumps({"scripts": [{"id": "x", "file": "x.py", "kind": "owner-only", "reason": "settings"}]}), encoding="utf-8")
+(_sd / "x.py").write_text("print(1)\n", encoding="utf-8")
+_card = {"key": "p:o/a:x", "status": "open", "check": "script:x.py", "title_he": "Run x [auto-run if approved]"}
+_new = T.relabel_title(_card, _sd)
+assert _new.startswith("Run x [needs you") and "owner-only in the registry (settings)" in _new and "auto-run" not in _new, _new
+assert T.relabel_title(dict(_card, check="script-done:x.py"), _sd) == _new
+assert T.relabel_title(dict(_card, check="script:none.py"), _sd) == _card["title_he"], "unknown script: unchanged"
+assert T.relabel_title(dict(_card, title_he=_new), _sd) == _new, "idempotent"
+_pushed = []; _p0 = T.push; T.push = lambda c, it: _pushed.append(it) or True
+_items = [dict(_card)]
+assert T.relabel(None, _items, _sd) == 1 and _pushed[0]["key"] == _card["key"] and _pushed[0]["title_he"] == _new and len(_pushed) == 1
+assert T.relabel(None, _items, _sd) == 0 and len(_pushed) == 1, "second pass pushes nothing"
+T.push = _p0
+print("ok relabel")

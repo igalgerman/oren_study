@@ -193,6 +193,11 @@ def main(argv=None):
                 if not res[1] and "ready-for-agent" in pl["labels"]:
                     pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator, drop=("ready-for-agent",)); print("not ready yet: the still-true check has not passed twice", file=sys.stderr)
         except Exception: pass
+        try:                                              # #4345 3C: a spamming creator is paused (stop the line, 6 h at most by the clock): filed, not ready
+            import groom_events
+            if "ready-for-agent" in pl["labels"] and groom_events.creator_paused(o.creator, labels=pl["labels"]):
+                pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator, drop=("ready-for-agent",)); print(f"creator {o.creator} is paused for spamming: filed, not ready", file=sys.stderr)
+        except Exception: pass
         o.body, bl = add_blocked_by(pl["repo"], o.title, o.body)
         if bl: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"overlaps open {', '.join(f'#{n}' for n in bl)}: Blocked by added", file=sys.stderr)
     if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0

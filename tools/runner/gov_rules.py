@@ -7,6 +7,7 @@ the ready-work / 5h limit or the owner's own cap. Parameters: PARAMS below, each
 Authors: `owner` (an exact owner quote) beats `governor` (the agent). A governor rule or parameter ends at the weekly reset at the latest.
 When the owner removes a governor rule or parameter, the agent cannot set that kind again until its old end (veto).
 Pure functions; file IO only in load()/save()."""
+import atomic_io as AW
 import json, os, time
 from pathlib import Path
 
@@ -39,7 +40,7 @@ def load(runs=None):
 
 def save(st, runs=None):
     p = Path(runs or RUNS); p.mkdir(parents=True, exist_ok=True)
-    tmp = p / (NAME + ".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p / NAME)
+    AW.write_text(p / NAME, json.dumps(st))
 
 def prune(st, now):
     """pure: drop what has ended."""

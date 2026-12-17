@@ -299,3 +299,47 @@ finally:
 assert len(_logged) == 1 and "PR 71" in _logged[0] and "LIMIT: #71" in _logged[0], _logged
 assert len(_told) == 1, _told
 print("ok #3808 watchdog: one refusal line")
+
+# #3808 (reopen 2): a claude/* PR with no Fixes line maps to its issue (the real PR 4453 head), lane/<n>-<k> too, as find_pr does
+assert C.issue_of(pr(4453, "claude/github-issue-4343-pljl96", body="Refs #4343")) == 4343
+assert C.issue_of(pr(1, "lane/61-2")) == 61 and C.issue_of(pr(3983, "lane/3954-console", body="Part of #3954")) is None
+assert [(a["do"], a["n"]) for a in C.decide([pr(4453, "claude/github-issue-4343-pljl96", comments=["VERDICT: PASS"])], set(), set(), {})] == [("start", 4343)]
+print("ok #3808 claude/github-issue-<n> head maps with no Fixes line")
+
+# a PR that cannot be mapped raises ONE alarm; an older skip-file line without the alarm does not swallow it
+_d = Path(tempfile.mkdtemp()); notes, said, acts = [], [], []
+(_d / "conflict_skips.json").write_text(json.dumps({"3983": "no issue number (head is not lane/<n>, no Fixes #n in the body)"}))
+def run(prs, find=None): C.tick(set(), lambda ns: set(), lambda *a: (0, ""), lambda a: acts.append(a) or True, said.append, _d / "conflicts.json", now=1000, read_prs=lambda: prs, note=notes.append, find=find)
+_lost = [pr(3983, "lane/3954-console", body="Part of #3954")]
+run(_lost); run(_lost); run([pr(3983, "lane/3954-console", "UNKNOWN")]); run(_lost)
+assert len(said) == 1 and "PR #3983" in said[0] and "lane/3954-console" in said[0] and "rchestrator" in said[0] and not acts, said
+print("ok #3808 unmappable PR: one alarm")
+
+# a claude/* head that names no issue: find (the runner's PR lookup) confirms an issue the body mentions
+_d = Path(tempfile.mkdtemp()); said.clear(); acts.clear(); asked = []
+_other = [pr(80, "claude/abc", auto=True, body="Part of #5, Refs #81")]
+def find(n): asked.append(n); return (80, "claude/abc") if n == 81 else (None, None)
+run(_other, find)
+assert [(a["pr"], a["n"]) for a in acts] == [(80, 81)] and asked == [81] and not said, (acts, asked, said)
+import remote as _rm
+def refused(n): raise _rm.ReadRefused("GitHub read refused: budget")
+_d = Path(tempfile.mkdtemp()); acts.clear(); run(_other, refused)
+assert not acts and not said and "refused" in json.loads((_d / "conflict_skips.json").read_text())["80"], said   # unknown is not absent: no alarm
+print("ok #3808 claude/* head mapped by the PR lookup")
+
+# the watchdog passes the runner's lookup (remote.pr_where, the find_pr rule) to the tick
+_old = (W.log, W.tell, W._pl_read, _remote.launch, _remote.pr_where, W.R.RUNS)
+_launched = []
+W.log = W.tell = lambda *a, **k: None; W.R.RUNS = Path(tempfile.mkdtemp())
+_remote.launch = lambda n, *a, **k: _launched.append(n) or {"ok": False, "error": "x"}
+_remote.pr_where = lambda n, run=None, **k: (80, "claude/abc", W.R.REPO) if n == 81 else (None, None, None)
+W._pl_read = lambda f: (0, json.dumps([{**_other[0], "files": []}]))
+_g0 = _repos.GAME; _repos.GAME = ""
+try:
+    W.conflicts_tick([])
+finally:
+    W.log, W.tell, W._pl_read, _remote.launch, _remote.pr_where, W.R.RUNS = _old; _repos.GAME = _g0
+assert _launched == [81], _launched
+print("ok #3808 watchdog maps with the runner's lookup")
+_doc = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "flow-runner.md").read_text(encoding="utf-8")
+assert "claude/github-issue-<n>-*" in _doc and "remote.pr_where" in _doc and "maps to none is told to the orchestrator once" in _doc

@@ -6,6 +6,7 @@ No approval (DENY, unsure, approver failed, not eligible) = one owner to-do card
   request(script, args, who) = review + run. Approved scripts run through here only, never ad hoc.
 #4119: registry kind `pc-setting` (pc_setting.py) is the ONE class that may be looser: three reviewed scripts pinned by file hash (a local runner config key or our own Windows task), and only while main's CLAUDE.md carries the #4119 wording; the approver gets a stricter, class prompt.
 Audit: <home>/script_gate.jsonl, one JSON line per decision/run: who, script, head (sha256), verdict, time. No script output is logged (it may hold values)."""
+import atomic_io as AW
 import hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -154,8 +155,8 @@ def _pending(home=None):
     try: d = json.loads(_pending_file(home).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except Exception: return {}
 def _save_pending(d, home=None):
-    f = _pending_file(home); tmp = f.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8"); os.replace(tmp, f)
+    f = _pending_file(home)
+    AW.write_text(f, json.dumps(d, ensure_ascii=False, indent=1))
 
 def _owner_run():
     sys.path.insert(0, str(ROOT / "tools")); import owner_run as OR

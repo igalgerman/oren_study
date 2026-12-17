@@ -1,5 +1,5 @@
 """#1051: every role prompt keeps the skill it must name. Run: python3 tools/runner/test_role_skills.py"""
-import os, sys, tempfile
+import os, re, sys, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runner as R, recover as C
@@ -25,7 +25,6 @@ for name, text in (("review_prompt", R.review_prompt(1, 2)), ("remote_review_pro
     assert "mattpocock-skills:code-review" not in text, name + " still names the plugin skill mattpocock-skills:code-review"
 assert "Skip the code-review skill" in R.LIGHT_REVIEW
 # #3329: cloud sessions cannot load the plugin: the cloud prompts name the project copy first and never the plugin name before it
-import re
 for name, text in (("remote_worker_prompt", R.remote_worker_prompt(1, "pack")), ("remote_worker_prompt bug", R.remote_worker_prompt(1, "pack", bug=True)),
                    ("remote_review_prompt", R.remote_review_prompt(1, 2)), ("api_review_prompt", R.api_review_prompt(1, 2))):
     assert "mattpocock-skills:" not in text, name + " still tells the cloud session to load a plugin name"

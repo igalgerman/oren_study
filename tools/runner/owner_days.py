@@ -9,6 +9,7 @@ margin_scale (0.5 to 2, time limited).
 before the reset (plan()).
 The lane plan keeps those points free until their hours pass (auto_lanes.py), so the factory does not eat them earlier in the week, and what the
 owner did not use goes back to the factory hour by hour. Pure functions; file IO only in load()/record()."""
+import atomic_io as AW
 import json, os, statistics
 from pathlib import Path
 
@@ -46,7 +47,7 @@ def record(split, now, runs=None):
         days[t.date().isoformat()] = {"pts": round(pts, 2), "hour": t.hour}
         days = dict(sorted(days.items())[-KEEP:])
         p = Path(runs or RUNS); p.mkdir(parents=True, exist_ok=True)
-        tmp = p / (NAME + ".tmp"); tmp.write_text(json.dumps(days), encoding="utf-8"); os.replace(tmp, p / NAME)
+        AW.write_text(p / NAME, json.dumps(days))
         return True
     except Exception: return False
 
