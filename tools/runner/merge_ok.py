@@ -288,6 +288,17 @@ def gate_state(pr, head, issues, read=None):
     if gate_open(pr, head, issues, ics, qcs, ans, carry_map()): return "open"
     return "open" if _standing(pr, head, issues, ics, qcs, ans, local) else "closed"      # #4488: his standing chat approval for these named tasks
 
+def declined(pr, head, issues, read=None):
+    """#3451: True when the owner's LATEST answer on a merge card of exactly this head (or the head it was carried from) is a 'no' / 'not now', on any issue of the PR
+    (owner_q.refusal, each card read on its own: a later yes on another card never hides it). A new head has no such card, so it is a new question. Unreadable -> False (decide nothing)."""
+    try:
+        r = _reads(pr, head, issues, read)
+        if r is None: return False
+        ics, qcs, ans, _local = r
+        mine = cards_of(pr, head, qcs, carry_map())
+        return bool(mine) and any(refused(n, ics[n], mine, ans) for n in issues)
+    except Exception: return False
+
 def standing_state(pr, head, issues, read=None):
     """#4523: 'open' only through the owner's standing chat approval (standing_open: every issue named, the head's card exists, no 'not now') and no other gated question of the issues unanswered or refused; else 'closed'; 'error' when unreadable.
     The merge guard (runner.merge_block) asks this where owner_q.merge_state says CLOSED: ONE decision with gate_state."""

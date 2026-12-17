@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
 import creator   # #4315: creator:<name> tag on every issue
+import desks     # #3499: desks.MARK marks the pinned phone-links issue (a standing issue)
 import hygiene_flags as HF   # #4343 part 1B: flags `batch` (row 10) and `polish` (row 11); "off" = today's behaviour
 import hygiene_log
 
@@ -201,6 +202,7 @@ def reason(i, issues, prs, qs, bm, now):
     if p: return f"PR #{p}"
     if batch_safe(bm.get(n)): return f"batch #{bm[n]['number']}"
     if i.get("title") == OWNER_Q_TITLE: return "owner questions list"
+    if desks.MARK in (i.get("body") or ""): return "standing phone links"   # #3499: desks.py rewrites the body every few minutes, so a reason line there cannot stay
     if is_polish(i): return f"polish list (ready at {POLISH_MAX} notes or {POLISH_H} h)"
     if n in qs: return ("manual, " if "manual" in L else "later, " if "later" in L else "") + "waiting for owner question"
     d = date_of(i)
