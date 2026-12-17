@@ -1,0 +1,82 @@
+"""#3647: a verdict posted by a hand-started (`runner.py --cloud-review`) or gap-started (watchdog review_gap_tick) cloud review is recorded in review_log
+(model, effort, verdict) without a second review; also a LATE verdict comment; only a comment after a start THIS runner made counts.
+Run: python3 tools/runner/test_review_log_hand_3647.py"""
+import os, sys, json, tempfile, pathlib
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+sys.argv.append("--dry-run")
+import hand_review as H, review_log as RL, runner as R, watchdog as W, trust
+
+RUNS = pathlib.Path(os.environ["RUNNER_RUNS"])
+BOT = trust.BOTS[0]
+HEAD = "58750ae" + "0" * 33
+def cm(body, at, who=BOT): return {"author": {"login": who}, "createdAt": at, "body": body}
+def fresh(): d = pathlib.Path(tempfile.mkdtemp(prefix="hr-")); return d
+def verdicts(d): return [(r["pr"], r["head"], r["model"], r["effort"], r["verdict"], r["kind"]) for r in RL.rows(d)]
+
+# 1. a hand-started review: the verdict comment is logged with the model + effort of the start, once
+d = fresh()
+H.note(3593, HEAD, 3411, "opus", "high", "hand", since="2026-12-12T10:00:00Z", runs=d)
+cs = [cm("VERDICT: PASS-NOTES polish a; b", "2026-12-12T10:20:00Z")]
+assert H.settle(3593, cs, head_now=HEAD, runs=d) == 1
+assert verdicts(d) == [(3593, HEAD, "opus", "high", "notes", "review")], verdicts(d)
+assert RL.opus_pass(3593, HEAD, d), "merge_ok sees an Opus medium+ PASS on exactly this head"
+assert H.settle(3593, cs, head_now=HEAD, runs=d) == 0 and len(RL.rows(d)) == 1, "logged once, never twice"
+
+# 2. only a comment from a session this runner started counts
+d = fresh()
+assert H.settle(77, [cm("VERDICT: PASS", "2026-12-12T10:20:00Z")], head_now=HEAD, runs=d) == 0 and not RL.rows(d), "no start noted: nothing logged"
+H.note(77, HEAD, 5, "opus", "medium", "hand", since="2026-12-12T10:00:00Z", runs=d)
+assert H.settle(77, [cm("VERDICT: PASS", "2026-12-12T10:20:00Z", who="someone-else")], head_now=HEAD, runs=d) == 0, "untrusted author never counts"
+assert H.settle(77, [cm("VERDICT: PASS", "2026-12-12T09:00:00Z")], head_now=HEAD, runs=d) == 0, "a comment older than the start is not this review"
+assert H.settle(77, [cm("looks fine VERDICT PASS", "2026-12-12T10:20:00Z")], head_now=HEAD, runs=d) == 0, "no VERDICT line"
+assert H.settle(77, [cm("VERDICT: PASS for head 1234567", "2026-12-12T10:20:00Z")], head_now=HEAD, runs=d) == 0, "a comment naming another head"
+assert H.settle(77, [cm("VERDICT: PASS", "2026-12-12T10:20:00Z")], head_now="f" * 40, runs=d) == 0, "the head moved after the start: not logged for the new head"
+assert not RL.rows(d)
+assert H.settle(78, [cm("VERDICT: PASS", "2026-12-12T10:20:00Z")], head_now=HEAD, runs=d) == 0, "another PR's start does not count"
+assert H.settle(77, [cm("VERDICT: FIX do x", "2026-12-12T10:20:00Z")], head_now=HEAD, runs=d) == 1 and verdicts(d)[-1][4] == "fix"
+
+# 3. LATE verdict: the runner's own wait ended with verdict none; the comment arrives later and is still logged (verdict none row does not block)
+d = fresh()
+RL.record(3624, HEAD, "opus", "medium", "review", "none", d)
+H.note(3624, HEAD, 3348, "opus", "medium", "lane", since="2026-12-13T08:00:00Z", runs=d)
+assert H.settle(3624, [cm("VERDICT: PASS-NOTES x", "2026-12-13T09:05:00Z")], head_now=HEAD, runs=d) == 1
+assert RL.pass_on_head(3624, HEAD, d) == "notes" and RL.opus_pass(3624, HEAD, d)
+
+# 3b. the lane flow already logged a real verdict after the start: no duplicate row
+d = fresh()
+H.note(9, HEAD, 1, "opus", "medium", "hand", since="2026-12-13T08:00:00Z", runs=d)
+RL.record(9, HEAD, "opus", "medium", "review", "pass", d)
+assert H.settle(9, [cm("VERDICT: PASS", "2026-12-13T09:00:00Z")], head_now=HEAD, runs=d) == 0 and len(RL.rows(d)) == 1
+
+# 4. the hand start (runner.cloud_job) passes model + effort and notes the start
+d = fresh(); R_runs = R.RUNS; R.RUNS = d
+calls = []
+def st(n, t, cwd, **k): calls.append(k); return {"ok": True, "url": "https://claude.ai/code/session_1"}
+pv = lambda pr: {"number": pr, "headRefName": "lane/7", "body": "Fixes #7", "headRefOid": HEAD, "labels": [{"name": "model:opus"}]}
+try:
+    out = R.cloud_job(7, "review", pr=70, start=st, pr_view=pv)
+    assert out.startswith("started") and calls == [{"model": "opus", "effort": "high"}], (out, calls)
+    assert H.pending(d) and H.pending(d)[0]["head"] == HEAD and H.pending(d)[0]["how"] == "hand"
+    assert H.settle(70, [cm("VERDICT: PASS", H.iso(None, plus=60))], head_now=HEAD, runs=d) == 1 and RL.opus_pass(70, HEAD, d)
+finally: R.RUNS = R_runs
+
+# 5. the gap start (watchdog.review_gap_tick) passes model + effort, notes the start, and the same tick settles a verdict that arrived
+d = fresh(); w_runs = W.R.RUNS; W.R.RUNS = d
+ok = [dict(name="build", conclusion="SUCCESS", status="COMPLETED")]
+pr = dict(number=11, isDraft=False, labels=[], autoMergeRequest=None, statusCheckRollup=ok, updatedAt="2026-12-01T00:00:00Z", createdAt="2026-12-01T00:00:00Z",
+          headRefName="lane/8", headRefOid=HEAD, body="", comments=[], commits=[{"committedDate": "2026-12-01T00:00:00Z"}])
+starts = []
+def launch(n, task, cwd, name=None, **k): starts.append((n, name, k)); return {"ok": True, "error": ""}
+sv = W.R.gh, W.alarm, W.windows, W.locked_issues, W._pl_read
+W.R.gh = lambda *a, **k: (0, "[]")
+W.alarm = lambda *a, **k: None; W.windows = lambda: []; W.locked_issues = lambda: set()
+W._pl_read = lambda fields: (0, json.dumps([pr]))
+try:
+    W.review_gap_tick(now=1e10, ts=[], launch=launch, seen_path=d / "seen.json")
+    assert starts == [(8, "review-8", {"model": "opus", "effort": "medium"})], starts
+    p = H.pending(d); assert p and p[0]["pr"] == 11 and p[0]["head"] == HEAD and p[0]["how"] == "gap", p
+    pr["comments"] = [cm("VERDICT: PASS", H.iso(None, plus=120))]
+    W.review_gap_tick(now=1e10, ts=[], launch=launch, seen_path=d / "seen.json")
+    assert verdicts(d) == [(11, HEAD, "opus", "medium", "pass", "review")], verdicts(d)
+finally: W.R.gh, W.alarm, W.windows, W.locked_issues, W._pl_read = sv; W.R.RUNS = w_runs
+print("ok #3647 hand / gap / late cloud review verdicts are logged")
