@@ -398,6 +398,33 @@
    "note": "done: found finished by the executor check of 14 Dec (#4108); its own check re-runs on the owner's PC (--ready marks it done there)"
   },
   {
+   "id": "1635a",
+   "file": "../split/owner_create_repo.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-12T06:00:00Z",
+   "note": "needs --repo; owner-only: agents never run it (PR 3660 review); #3366"
+  },
+  {
+   "id": "1635b",
+   "file": "../split/owner_switch_remote.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-12T06:00:00Z",
+   "note": "needs --old/--new; owner-only: agents never run it (PR 3660 review); #3366"
+  },
+  {
+   "id": "1637",
+   "file": "../split/owner_archive_old_repo.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "privacy",
+   "added": "2026-12-12T06:00:00Z",
+   "note": "point of no return (freeze + private), deletes no secret; never auto-run; #3366"
+  },
+  {
    "id": "3572",
    "file": "3572_archive_cmd.py",
    "status": "standing",

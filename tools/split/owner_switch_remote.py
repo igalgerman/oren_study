@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """#1635 (move end T3, plan 4b): OWNER script, agents never run it (#1486). Points `origin` of this PC's checkouts to the fresh INFRA repo
 and keeps the old one as the read-only remote `old` (push URL disabled).
-  python tools/split/owner_switch_remote.py --old OWNER/OLD --new OWNER/NEW [--path DIR ...] [--dry-run]
+  python tools/split/owner_switch_remote.py --old OWNER/OLD --new OWNER/NEW [--path DIR ...] [--check]
 Worktrees share the .git/config of their main checkout, so one path per checkout (default: the current directory).
-Refuses, changing NOTHING for any path, when a path is not a git repo, has no `origin`, its origin is not the old repo, or an `old` remote
+Any unknown flag stops with exit 2 before any change. --check = dry run (changes nothing, #3366). Refuses, changing NOTHING for any path, when a path is not a git repo, has no `origin`, its origin is not the old repo, or an `old` remote
 exists with another URL. A path already switched is reported and skipped. Every .git/config is copied to `config.bak-<time>` first; the
 undo line is printed. No fetch happens here: run `git fetch origin` yourself after."""
 import argparse, shutil, subprocess, sys, time
@@ -42,26 +42,26 @@ def plan(paths, old, new):
     return steps, bad
 
 def main(argv=None, out=print):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], allow_abbrev=False)
     ap.add_argument("--old", required=True); ap.add_argument("--new", required=True)
-    ap.add_argument("--path", action="append"); ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--path", action="append"); ap.add_argument("--check", action="store_true", help="dry run: change nothing, print the plan")
     a = ap.parse_args(argv)
     steps, bad = plan(a.path or ["."], a.old, a.new)
     if bad:
         for b in bad: out("REFUSED: " + b)
-        out("nothing was changed"); return 2
+        out("Nothing changed."); return 2
     stamp = time.strftime("%Y%m%d-%H%M%S")
     for p, act, url, nu, cfg, has_old in steps:
         if act == "skip": out(f"{p}: origin already points to {a.new}, skipped"); continue
-        out(f"{'DRY RUN: ' if a.dry_run else ''}{p}: origin {url} -> {nu}; old = {url} (push disabled)")
-        if a.dry_run: continue
+        out(f"{'DRY RUN: ' if a.check else ''}{p}: origin {url} -> {nu}; old = {url} (push disabled)")
+        if a.check: continue
         bak = cfg.with_name(f"config.bak-{stamp}"); shutil.copy2(cfg, bak)
         git(p, "remote", "set-url", "origin", nu)
         if not has_old: git(p, "remote", "add", "old", url)
         git(p, "remote", "set-url", "--push", "old", "DISABLED")
         out(f"  backup {bak}")
         out(f"  UNDO: copy {bak} over {cfg}")
-    out("dry run: nothing was changed" if a.dry_run else "done. Next: git fetch origin   (then `git branch -u origin/main main` if a branch lost its upstream)")
+    out("dry run: nothing was changed" if a.check else "done. Next: git fetch origin   (then `git branch -u origin/main main` if a branch lost its upstream)")
     return 0
 
 if __name__ == "__main__": sys.exit(main())
