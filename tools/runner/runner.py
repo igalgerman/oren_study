@@ -5164,9 +5164,20 @@ def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), post
     else:
         st["rounds"].append([])
     rp = S.round_plan(rest if bl else [f for f in rest if f["level"] > 2], st["attempted"])
+    later = None
+    try:                                                              # #4347 part 4D: severity S1-S5 (off = today; shadow = logged only; on = round 1 all S1-S4, round 2 S1-S2, one S3-S4 batch, S5 dropped)
+        SL = __import__("severity_levels"); sm = SL.mode()
+        if sm != "off":
+            ps = SL.round_points(rnd, rest)
+            if sm == "shadow": SL.shadow_record(state_runs or RUNS, n, pr, rnd, ps)
+            else:
+                rp = {"fix": ps["fix"], "followup": ps["batch"], "attempted": sorted(set(rp["attempted"]) | {f["fp"] for f in ps["fix"] if f["level"] in (3, 4)})}
+                later = ps["batch"]
+                for f in ps["dropped"]: log_line(f"severity S5 dropped on PR #{pr}: {f['text'][:120]}")
+    except Exception as e: log_line(f"severity levels failed for PR #{pr}: {e!r}: as today"); rp = S.round_plan(rest if bl else [f for f in rest if f["level"] > 2], st["attempted"]); later = None
     st["attempted"] = rp["attempted"]
     S.save_state(n, st, state_runs)
-    later = [f for f in (rp["followup"] if bl else rp["followup"] + rp["fix"]) if f["level"] > 2]
+    if later is None: later = [f for f in (rp["followup"] if bl else rp["followup"] + rp["fix"]) if f["level"] > 2]
     if later and poster:
         try: poster(n, pr, later, S.is_followup_pr(title, labels))
         except Exception as e: log_line(f"severity: follow-up for PR #{pr} not filed: {e!r}")
@@ -6276,9 +6287,11 @@ def process_locked(issue, where="local"):
             _after, free_bounces = precheck.count_fix(rnd - 1, free_bounces, verdict); bounced = _after == rnd - 1      # #3230: a pre-check bounce is no review: no round, no BLOCKED
             if not bounced: reviews.append(rv or verdict)
             if rnd == FIX_ROUNDS + 1 and not bounced:               # #303: still RED after the Opus round -> the orchestrator, with every review
+                _rep = __import__("loops").after_two_rounds(n, [text or (rv or "")[-300:]], causes.point_tags(verdict), RUNS, pr=pr)      # #4347 4A: no round 3: the task TEXT is repaired once (off = as today); a second failure parks it
+                if _rep["action"] == "park": severity_park(n, pr, _rep["why"]); raise Blocked(f"REPAIR did not help on PR #{pr}: {_rep['why']}")
                 stat(n, lane, "blocked", why="red after the Opus round"); stat(n, lane, "red_escalated")
                 gh("issue", "comment", str(n), "--body", redact(red_escalation(n, reviews)))
-                why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator"
+                why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator" + (" (its text is repaired first, #4347)" if _rep["action"] == "repair" else "")
                 block(n, why, log); return f"BLOCKED: {why}"
             red = text or rv[-1500:]
             if not (rnd == 1 and step == "fix"): model_sha, model_red = __import__("rereview").track(model_sha, model_red, ran, reviewed["sha"], red)   # #2879/#2901: only a model run sets the head + points; a pre-check bounce never replaces them

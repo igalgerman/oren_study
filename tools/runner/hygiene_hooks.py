@@ -303,5 +303,8 @@ def note(now=None, runs=None):
         try:
             import loop_gate; out += loop_gate.note(now, runs)      # #4324: the re-spend gate's stops and Acceptance holds
         except Exception: pass
+        try:
+            import loops, severity_levels; out += loops.note(now, runs) + severity_levels.note(runs, now)      # #4347: the split test, repair and learning, severity S1-S5
+        except Exception: pass
         return out
     except Exception: return ""

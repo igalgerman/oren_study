@@ -20,11 +20,12 @@ import hygiene_flags as HF
 import hygiene_log as HL
 import task_class as TC
 
-ACTIONS = ("CLOSE", "MERGE-INTO", "FOLD-LEFTOVER", "REWRITE", "SPLIT", "PRIORITY", "IMPORTANCE", "SHELF", "HOLD", "DOUBT", "TELL", "ROOTCAUSE", "RUN", "RELEASE-SLOT")
+# #4347 Build 4: REPAIR (a task's text made checkable after a fix loop) is one more action of the same menu (loops.py: its checks, caps and the split test); CAUSE lines are taken by loops.take_causes.
+ACTIONS = ("CLOSE", "MERGE-INTO", "FOLD-LEFTOVER", "REWRITE", "REPAIR", "SPLIT", "PRIORITY", "IMPORTANCE", "SHELF", "HOLD", "DOUBT", "TELL", "ROOTCAUSE", "RUN", "RELEASE-SLOT")
 SCRIPT_ONLY = ("RUN", "RELEASE-SLOT")          # never taken from the model's lines
 CLOSING = {"CLOSE", "MERGE-INTO", "FOLD-LEFTOVER", "SPLIT"}            # the issue itself is closed (a split closes the parent into its parts)
-LOG_KIND = {"CLOSE": "close", "MERGE-INTO": "fold", "FOLD-LEFTOVER": "fold", "REWRITE": "rewrite", "SPLIT": "split", "PRIORITY": "label", "IMPORTANCE": "label", "SHELF": "label", "HOLD": "hold", "RELEASE-SLOT": "label"}
-EVIDENCE_TYPES = ("pr", "commit", "file", "gone", "issue", "alarm", "quote")
+LOG_KIND = {"CLOSE": "close", "MERGE-INTO": "fold", "FOLD-LEFTOVER": "fold", "REWRITE": "rewrite", "REPAIR": "rewrite", "SPLIT": "split", "PRIORITY": "label", "IMPORTANCE": "label", "SHELF": "label", "HOLD": "hold", "RELEASE-SLOT": "label"}
+EVIDENCE_TYPES = ("pr", "commit", "file", "gone", "issue", "alarm", "quote", "review")
 RULES = {1: "already done in the code", 2: "a duplicate", 3: "what it is about was removed or replaced", 4: "cosmetic only, no behaviour change",
          5: "the problem it guards against did not happen in 30 days", 6: "low priority and nobody started it in 2 weeks",
          7: "it recovers by itself (a quoted retry or self-heal from the code)", 8: "a newer owner decision made it pointless", 13: "nice but not now: the someday shelf",
@@ -247,7 +248,7 @@ def stuck_lists(ctx):
 def proposal(n, action, rule=None, evidence=(), reason="", confidence="high", source="model", **kw):
     return {"issue": int(n), "action": action, "rule": rule, "evidence": list(evidence), "reason": reason, "confidence": confidence, "source": source,
             "harm": kw.get("harm", "H2"), "need": kw.get("need", "N1"), "target": kw.get("target"), "new_text": kw.get("new_text"), "children": kw.get("children"),
-            "priority": kw.get("priority"), "importance": kw.get("importance"), "text": kw.get("text")}
+            "priority": kw.get("priority"), "importance": kw.get("importance"), "text": kw.get("text"), "place": kw.get("place")}
 
 # ---------- the decisions file (schema of design 4.3) ----------
 def parse_decisions(text, scope):
@@ -273,7 +274,8 @@ def parse_decisions(text, scope):
                      harm=str(d.get("harm") or "H2").upper(), need=str(d.get("need") or "N1").upper(), target=d.get("target"),
                      new_text=d.get("new_text") if isinstance(d.get("new_text"), str) else None,
                      children=[c for c in d.get("children") or [] if isinstance(c, dict) and c.get("title")] or None,
-                     priority=d.get("priority"), importance=str(d.get("importance") or "").lower() or None, text=_one(d.get("text"), 400) or None)
+                     priority=d.get("priority"), importance=str(d.get("importance") or "").lower() or None, text=_one(d.get("text"), 400) or None,
+                     place=d.get("place") if isinstance(d.get("place"), str) else None)
         out.append(p)
     return out
 
@@ -318,6 +320,7 @@ def verify(p, ctx):
         elif t == "issue": good = _int(r) in ctx["issues"] and _int(r) != p["issue"]
         elif t == "alarm": good = alarm_active(str(r)) is False
         elif t == "quote": good = _quote_ok(e, iss, root)
+        elif t == "review": good = __import__("loops").quote_ok(e.get("text") or r, p["issue"], ctx.get("runs_dir") or _runs())      # #4347: the reviewer's missed point
         else: good = False
         if not good: return False, f"evidence {t} {str(r)[:60]} does not check out"
         ok_types.add(t)
@@ -347,6 +350,8 @@ def verify(p, ctx):
         if not isinstance(p.get("new_text"), str) or not p["new_text"].strip(): return False, "no new text"
         lost = lost_points(points(iss.get("body")), p["new_text"])
         if lost: return False, f"{len(lost)} Acceptance point(s) would be lost or weakened: {lost[0][:60]}"
+    elif a == "REPAIR":
+        return __import__("loops").verify(p, iss, group_in(ctx, p["issue"]), ctx.get("runs_dir") or _runs(), ctx.get("now"))
     elif a == "SPLIT":
         ch = p.get("children") or []
         if not 2 <= len(ch) <= CAPS["children"]: return False, "a split has 2 to 4 parts"
@@ -428,7 +433,7 @@ def _permit_source(p, group, ctx):
         if group == "owner-game": return "drop", "the owner's game task: only a question about a close"
         if a == "HOLD": return "drop", "an owner order is never held"
         if a == "PRIORITY" and _prio_rank(p.get("priority")) > _prio_rank(_prio_of(ctx["issues"][p["issue"]])): return "drop", "an owner order is never lowered"
-        return "apply", "class (b)" if a in ("REWRITE", "SPLIT") else ""
+        return "apply", "class (b)" if a in ("REWRITE", "REPAIR", "SPLIT") else ""
     if a == "DOUBT": return "drop", "a doubt is only for the owner's own task"
     if group == "game":
         if rule in GAME_NOT: return "drop", f"rule 18: rule {rule} does not apply to a game task"
@@ -470,7 +475,7 @@ def capped(p, group, used, total=None):
     if a not in ("IMPORTANCE", "TELL", "ROOTCAUSE") and used.get("total", 0) >= total: return f"the daily cap of {total} actions"
     if k in CAPS and used.get(k, 0) >= CAPS[k]: return f"the daily cap of {CAPS[k]} {k}"
     if group == "careful" and a in CLOSING and used.get("careful_destructive", 0) >= CAPS["careful_destructive"]: return "5 destructive actions on careful tasks a day"
-    if group == "owner" and a in ("REWRITE", "SPLIT") and used.get("owner_b", 0) >= CAPS["owner_b"]: return "5 class (b) rewrites or splits a day"
+    if group == "owner" and a in ("REWRITE", "REPAIR", "SPLIT") and used.get("owner_b", 0) >= CAPS["owner_b"]: return "5 class (b) rewrites or splits a day"
     return ""
 
 def count_use(used, p, group):
@@ -478,7 +483,7 @@ def count_use(used, p, group):
     used[k] = used.get(k, 0) + 1
     if a not in ("IMPORTANCE", "TELL", "ROOTCAUSE"): used["total"] = used.get("total", 0) + 1
     if group == "careful" and a in CLOSING: used["careful_destructive"] = used.get("careful_destructive", 0) + 1
-    if group == "owner" and a in ("REWRITE", "SPLIT"): used["owner_b"] = used.get("owner_b", 0) + 1
+    if group == "owner" and a in ("REWRITE", "REPAIR", "SPLIT"): used["owner_b"] = used.get("owner_b", 0) + 1
 
 # ---------- the scope of each stage (D3, rules 25, 26, 36) ----------
 def scope_for(stage, ctx, st):
@@ -553,7 +558,9 @@ def prompt(pk):
             "Other actions: MERGE-INTO (2-4 issues that are the same thing; target = the survivor; new_text = its full new body with EVERY point of both), REWRITE (new_text keeps every\n"
             "Acceptance point, clearer; for an owner's task keep his words in full under '## Owner's words'), SPLIT (children: 2-4 {title, body}; every point in some part), PRIORITY (P1-P3),\n"
             "HOLD (target = the open issue it waits for), DOUBT (only an owner's task that looks not needed or fights another of his orders, no proof), TELL (text: one line for the\n"
-            "orchestrator), ROOTCAUSE (text: one root-cause issue with its evidence).\n"
+            "orchestrator), ROOTCAUSE (text: one root-cause issue with its evidence), REPAIR (ONLY for a task under REPAIR REQUESTS below: new_text = the whole body with EVERY old point\n"
+            "word for word plus the reviewer's missed point made checkable; place = the ONE line of new_text that gives the missed point its place: `Live proof: ...`, `New task: <title>` or a clarified\n"
+            "`- [ ]` bullet; evidence = [{\"type\": \"review\", \"ref\": <issue>, \"text\": <the missed point, quoted>}]; for an owner's task his words stay in full).\n"
             "harm: H0 = no harm shown if it is never done, H1 = small, H2 = real, H3 = serious. need: N1 needed, N2 doubtful, N3 cosmetic only.\n"
             "Evidence types (a script checks each): pr (merged PR number), commit (sha), file (path:line on main), gone (a path the issue names that no longer exists on main),\n"
             "issue (number), alarm (rule name now clear), quote (exact words from the issue, or {ref: path:line, text} from the code). Only confidence high is applied.\n"
@@ -663,6 +670,11 @@ def run(stage, now=None, runs=None, cache=None, check=False):
         rest = [n for n in scope if n not in proven]
         if rest:
             pk = packet(ctx, rest, stage, st)
+            try:
+                import loops as LP
+                pk += LP.repair_packet(rest, runs, now)
+                if stage == "nightly": pk += LP.cause_request(runs, now)
+            except Exception: pass
             if stage == "nightly" and lad.get("cause_lines"):
                 pk += "\n\nWASTE NOT FALLING (write ONE TELL line with the likely cause for each, issue = the most related open issue in scope): " + ", ".join(lad["cause_lines"])
             ok, text, tok = (_io("propose") or (lambda t: ask(t)))(prompt(pk))
@@ -672,6 +684,8 @@ def run(stage, now=None, runs=None, cache=None, check=False):
             else:
                 _write_decisions(runs, rec["run"], text)
                 props += parse_decisions(text, set(rest))
+                try: rec["causes"] = __import__("loops").take_causes(text, runs, now)       # #4347 4C: the 5-whys lines, written inside this read (no extra run)
+                except Exception: pass
         rec["proposed"] = len(props)
         log_entries = HL.read(0, runs / HL.NAME)
         used = _used_today(log_entries, now)
@@ -706,7 +720,14 @@ def run(stage, now=None, runs=None, cache=None, check=False):
         acts = [p for p in confirmed if p not in questions]
         closes_off = GL.closes_off(lad, now) or st.get("closes_stopped")
         for p in acts:
-            if p["action"] in ("REWRITE", "SPLIT", "MERGE-INTO", "FOLD-LEFTOVER") and GL.texts_off(lad, now): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "text updates are off (thrash)"}); continue
+            if p["action"] in ("REWRITE", "REPAIR", "SPLIT", "MERGE-INTO", "FOLD-LEFTOVER") and GL.texts_off(lad, now): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "text updates are off (thrash)"}); continue
+            try:
+                import loops as LP
+                if p["action"] == "SPLIT" and LP.splits_off(runs): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "creator:groomer is under 60 percent productive: its splits are off (#4347)"}); continue
+                if p["action"] == "REPAIR" and LP.repair_mode() == "shadow": rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], **_brief(p)}); continue
+                okk, how = LP.text_repair_allowed(p["issue"], p["group"], p["action"], p["issue"] in LP._flagged(runs), runs)
+                if not okk: rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], "split_test": how, **_brief(p)}); continue
+            except Exception: pass
             if p["action"] in CLOSING and closes_off: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "closes are stopped (ladder or rule 14)"}); continue
             if p["action"] in ("REWRITE", "SPLIT") and p["group"] == "owner" and OC.ab_shadow(now, runs): rec["shadow"] += 1; continue
             if m != "on" or check or GL.level(lad, "two-key") == "shadow":
@@ -825,6 +846,8 @@ def tick(now=None, runs=None, alarm=None, log=None, cache=None):
         import groom_ladder as GL, owner_classes as OC
         GL.tick(now, runs, _io("alarm"))
         OC.unanswered_keep(now, runs)
+        try: __import__("loops").tick(now, runs, _io("alarm"))           # #4347 4A-4C: loop cases, the split-test gate, the cause-line alarm
+        except Exception: pass
         try: OC.protected_hit(HL.read(now - DAY, runs / HL.NAME), {}, now, runs, _io("alarm"))
         except Exception: pass
         stage = due(now, st, new, nxt, GL.events_per_day(GL.load(runs)))
