@@ -2050,7 +2050,7 @@ def pass_now(issues, gv=None, refuse=None):
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
     fx, fin = lane_fix_state()
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other() or issue_held(n), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
 
 def lane_fix_state():
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
@@ -3037,6 +3037,31 @@ def record_refusal(n, error, now=None):
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ", time.localtime(now)) + msg + chr(10))
         tell_orchestrator(msg)
     return due
+
+def issue_specific(error):
+    """#3372: a refusal about ONE issue (its prompt: too long, no description), not the cloud: it holds only that issue."""
+    e = (error or "").lower()
+    return e.startswith("toolong:") or "command line is too long" in e or "missing description" in e or "description is required" in e
+
+def holds_state():
+    try: return json.loads((RUNS / "issue_held.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
+def issue_held(n, now=None, state=None):
+    """#3372: is #n held after its own refused cloud start (REFUSE_PAUSE_S)? Other issues still start."""
+    now = time.time() if now is None else now
+    h = (state if state is not None else holds_state()).get(str(n))
+    return bool(h) and now - h.get("at", -REFUSE_PAUSE_S) < REFUSE_PAUSE_S
+
+def record_issue_hold(n, error, now=None):
+    """#3372: hold only #n for 1 h and tell the orchestrator once, with the error and the issue number."""
+    now = time.time() if now is None else now
+    st = holds_state(); first = not issue_held(n, now, st)
+    if first: st[str(n)] = {"at": now, "error": error[:300]}      # a hold already on keeps its start: 1 h from the first refusal
+    RUNS.mkdir(parents=True, exist_ok=True)
+    (RUNS / "issue_held.json").write_text(json.dumps(st), encoding="utf-8")
+    if first: tell_orchestrator(f"cloud start refused for #{n} only: {error[:200]} - #{n} held 1 h; other cloud starts go on")
+    return first
 
 def local_lanes_now(is_busy, local=None):
     """#293: while the PC load watch says busy the runner starts no new LOCAL work."""
@@ -6100,7 +6125,8 @@ def process_locked(issue, where="local"):
                 set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
                 return f"WAITING: cloud session silent {e.minutes} min, back in the queue (auto-resume {k + 1}/{AUTO_RESUMES})"
             except Refused as e:                         # #137: local lane free -> run here; else give the issue back, it waits
-                if refusal_pauses(str(e)): record_refusal(n, str(e))   # #293: not when the PC was the cause
+                if issue_specific(str(e)): record_issue_hold(n, str(e))   # #3372: this issue only, no global pause
+                elif refusal_pauses(str(e)): record_refusal(n, str(e))   # #293: not when the PC was the cause
                 if pcload.busy(RUNS) or not local_lane_free(n):      # #293: no new local work while the PC is overloaded
                     stat(n, lane, "waiting", why="cloud start refused")
                     set_labels(n, remove=["in-progress"])
