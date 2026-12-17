@@ -39,7 +39,7 @@ def with_defaults(lab, paths):
     lab = list(lab)
     if not any(l.startswith("model:") for l in lab): lab.append("model:sonnet")
     if not any(l.startswith("effort:") for l in lab): lab.append("effort:medium")
-    if not set(LANES) & set(lab): lab.append("core" if any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths) else "pack")
+    if not set(LANES) & set(lab): lab.append("core" if any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths) else "pack")   # game-tree-ok: only the path text is compared, nothing is read
     return lab
 
 def _fields(**kv): return [x for k, v in kv.items() for x in ("-f", f"{k}={v}")]
