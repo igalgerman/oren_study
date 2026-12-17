@@ -212,7 +212,7 @@ def _build_pr(st, src, game, last, head, paths, run, say, game_repo, now, br):
     body = f"Mirror of INFRA commits {rng} ({n} commits, {len(changed)} files changed).\n\n{E.TRAILER}{head}"
     C.commit(game, f"{title}\n\n{E.TRAILER}{head}")
     E.RUN = run                                                   # export.open_pr / push use the same gh
-    E.push(game, br)
+    E.push(game, br, force=True)   # same head rebuilt on a retry: the old mirror branch is stale
     url = E.open_pr(game_repo, title, br, "main", body)
     leave()
     m = re.search(r"/pull/(\d+)", url or "") or re.search(r"(\d+)\s*$", url or "")
