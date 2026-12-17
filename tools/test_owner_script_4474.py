@@ -63,6 +63,15 @@ d3 = Db(); run(d3, h); assert not any("data" in q.split("FROM")[0] for q in d3.s
 env = {**os.environ, "OREN_HOME": tempfile.mkdtemp(), "CLOUDFLARE_API_TOKEN": "", "OREN_ENV": os.devnull}
 r = subprocess.run([sys.executable, str(SCRIPT), "--nope"], capture_output=True, text=True, env=env); assert r.returncode == 2, r
 r = subprocess.run([sys.executable, str(SCRIPT), "--check", "--restore", "1"], capture_output=True, text=True, env=env, cwd=env["OREN_HOME"]); assert r.returncode == 1 and "Nothing changed" in r.stdout and not list(Path(env["OREN_HOME"]).rglob("*")), r
+# #4492 --list together with --restore stops with 2 before any change
+r = subprocess.run([sys.executable, str(SCRIPT), "--list", "--restore", "1"], capture_output=True, text=True, env=env, cwd=env["OREN_HOME"]); assert r.returncode == 2, r
+# #4492 the kept copy cannot be read back: no "no undo" line, the output says the kept copy was not found
+class NoKept(Db):
+    def __call__(self, sql, params=()):
+        if "SELECT hid FROM save_hist" in sql and "AND at=?" in sql: return []
+        return super().__call__(sql, params)
+nk = NoKept(); rc, o = run(nk, h, restore=nk("SELECT hid FROM save_hist WHERE src='famsave' ORDER BY at LIMIT 1")[0]["hid"])
+assert "none (there was no current save)" not in o and "could not be read back" in o and "--list" in o, o
 # registry
 reg = [x for x in json.loads((HERE / "owner_scripts" / "registry.json").read_text())["scripts"] if x["id"] == "4474"]
 assert len(reg) == 1 and reg[0]["file"] == SCRIPT.name and reg[0]["kind"] == "owner-only" and reg[0]["reason"] and reg[0]["status"] == "standing"
