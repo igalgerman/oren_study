@@ -26,7 +26,8 @@ def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, token
         if narrow: row["narrow"] = True      # #2901: a delta / points-only review
         if isinstance(tokens, dict): row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
-        try: import journal_events; journal_events.on_review(d, row["pr"], head, model, effort, kind, verdict, row["ts"], task=task)      # #2895: every review in the factory journal; never raises
+        try:
+            if kind != "gate": import journal_events; journal_events.on_review(d, row["pr"], head, model, effort, kind, verdict, row["ts"], task=task)      # #2895: every review in the factory journal; never raises; #4324: a loop-gate row is no finished review
         except Exception: pass
         return True
     except (OSError, ValueError, TypeError): return False
@@ -59,7 +60,7 @@ def head_covered(pr, head, runs=None):
     """#4127: True when the merge card / approver may be asked for this head: the LAST review row of EXACTLY this head is a PASS / PASS-NOTES (a carried
     main-only head has its copied row; carry copies only an Opus PASS, so a Sonnet-reviewed head that took a main merge costs one re-review). A PR with no review row at all is unknown (True, the old path). FIX as the last verdict on the head, or
     no row for the head while the PR has reviews (a fix round that only changed a test, a new head after FIX): False -> review it first."""
-    rs = [r for r in rows(runs) if r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview")]
+    rs = [r for r in rows(runs) if r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview", "gate")]      # #4324: a `gate` row = the loop gate covered the head (no model PASS)
     if not rs: return True
     mine = [r for r in rs if r.get("head") == head]
     return bool(mine) and mine[-1].get("verdict") in COVERED

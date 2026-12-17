@@ -190,6 +190,15 @@ def test_refused_blocker_still_blocks_dependent():   # #2839 (2nd cause): pass_c
     out = R.pass_choice([blocker, dep], 0, 3, gv, 0, lambda n: False, refuse=lambda n: n == 2895)   # blocker refused (PR waits for the merge-OK)
     assert [c["number"] for c, _ in out] == [], out
 
+def test_due_future_no_make_ready():   # #4506: an issue that only waits for its Due time is not re-readied
+    def mk(body):
+        i = issue(4204, "P2", "needs-orchestrator", body=body); i["touched_min_ago"] = 10**6
+        sn = snap(i); sn["orchestrator"] = "idle"; sn["orchestrator_idle_min"] = 10**6
+        return [a for a in ob.rules(sn) if a[0] == "make_ready"]
+    assert not mk("Due: 2099-01-01 08:00\n## Acceptance\n- x")
+    assert mk("Due: 2000-01-01 08:00\n## Acceptance\n- x")      # passed: as today
+    assert mk("## Acceptance\n- x")                              # no Due line: as today
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"): v(); print("ok", k)

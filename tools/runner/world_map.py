@@ -275,7 +275,8 @@ def build(data, now):
         if is_open: e["fingerprint"] = fingerprint(i, state_of, by_issue.get(n, []), merged); e["open_blockers"] = [b for b in e["blocked_by"] if state_of(b) == "open"]
         items.append(e)
     rowsrv = {}
-    for r in sorted(reviews, key=lambda r: r.get("ts", 0)): rowsrv[r.get("pr")] = r
+    for r in sorted(reviews, key=lambda r: r.get("ts", 0)):
+        if r.get("kind") != "gate": rowsrv[r.get("pr")] = r      # #4324: a loop-gate row is no review verdict
     prs_out = {}
     for n, ps in by_issue.items():
         if n in state:

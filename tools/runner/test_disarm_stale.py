@@ -132,10 +132,10 @@ for l in _lines[_r + 1:]:
 _script = "\n".join(_body) + "\n"
 assert re.search(r'elif \[ "\$rc" = 3 \]; then echo "::warning::disarm failed', _script), "#3093: the rc 3 branch starts with the ::warning:: echo, not a comment"
 if shutil.which("bash"):
-    _p = subprocess.run(["bash", "-n"], input=_script, text=True, capture_output=True)
+    _p = subprocess.run([shutil.which("bash") or "bash", "-n"], input=_script, text=True, capture_output=True)
     assert _p.returncode == 0, f"#3093: the 'Merge what is ready' shell does not parse: {_p.stderr}"
     _st = tempfile.mkdtemp(prefix="merge-step-"); _fake = os.path.join(_st, "tools", "runner"); os.makedirs(_fake)
     with open(os.path.join(_fake, "merge.py"), "w") as f: f.write("import sys; sys.exit(3)\n")
-    _p = subprocess.run(["bash", "-c", _script], cwd=_st, text=True, capture_output=True, env={**os.environ, "EVENT": "schedule"})
+    _p = subprocess.run([shutil.which("bash") or "bash", "-c", _script], cwd=_st, text=True, capture_output=True, env={**os.environ, "EVENT": "schedule"})
     assert _p.returncode == 0 and "::warning::disarm failed (--all)" in _p.stdout, ("#3093: exit 3 prints the warning and the run stays green", _p.returncode, _p.stdout, _p.stderr)
 print("OK test_disarm_stale workflows")
