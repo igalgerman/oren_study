@@ -16,8 +16,10 @@ def run(argv, st=None):
     D.READ = lambda p: (0, json.dumps(st[p])) if p in st and st[p] != "FAIL" else (1, "HTTP 500")
     D.EXEC = lambda c, b=None: (ran.append(" ".join(c)) or (0, ""))
     D.NOW = lambda: 2_000_000_000
+    D.DEPLOY = lambda: DEPLOYING
     return D.main(argv, out=buf.append), ran, "\n".join(buf)
-ARGS = ["--old", OLD, "--deploy-repo", NEW, "--deploy-repo", NEW2]
+ARGS = ["--old", OLD]
+DEPLOYING = [NEW, NEW2]   # stands for projects.toml
 deletes = lambda ran: [c for c in ran if "DELETE" in c]
 
 # both present in every deploying repo: unarchive, delete exactly the two names, archive again; backup of the names only (never values)
@@ -42,10 +44,16 @@ for bad in ("FAIL", {"oops": 1}, None, {"secrets": [{"name": "CLOUDFLARE_API_TOK
 rc, ran, txt = run(ARGS, state(**{sec(OLD): "FAIL"})); assert rc == 2 and not ran, txt
 rc, ran, txt = run(ARGS, state(user={"login": "other"})); assert rc == 2 and not ran and "another account" in txt, txt
 # a deploy repo equal to the old repo does not count as a new holder
-rc, ran, txt = run(["--old", OLD, "--deploy-repo", OLD]); assert rc == 2 and not ran, txt
-# at least one deploy repo is required; unknown flag = exit 2 before anything
-try: D.main(["--old", OLD], out=print); assert False
+DEPLOYING[:] = [OLD]; rc, ran, txt = run(ARGS); assert rc == 2 and not ran and "still deploys" in txt, txt
+DEPLOYING[:] = []; rc, ran, txt = run(ARGS); assert rc == 2 and not ran, txt
+DEPLOYING[:] = [NEW, NEW2]
+# a missing total_count is a failure, not 0
+rc, ran, txt = run(ARGS, state(**{sec(NEW): {"secrets": []}})); assert rc == 2 and not ran and "total_count" in txt, txt
+# the real projects.toml names deploying repos itself; the flag --deploy-repo no longer exists
+assert D.deploying(), "projects.toml has a deploying project"
+try: D.main(ARGS + ["--deploy-repo", NEW], out=print); assert False
 except SystemExit as e: assert e.code == 2
+# unknown flag = exit 2 before anything
 try: D.main(ARGS + ["--force"], out=print); assert False
 except SystemExit as e: assert e.code == 2
 # already gone from the old repo: nothing to do, no call

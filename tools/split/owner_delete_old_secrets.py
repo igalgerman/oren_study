@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """#3684 (after #3366): deletes the two old deploy secrets (CLOUDFLARE_API_TOKEN, KID_NAME) from the OLD repo, and ONLY that. Making the old repo private stays in owner_archive_old_repo.py (owner-only).
-  python3 tools/split/owner_delete_old_secrets.py --old OWNER/OLD --deploy-repo OWNER/NEW [--deploy-repo OWNER/OTHER ...] [--check]
-First an automatic check reads, BY NAME ONLY (never a value), that EVERY repo that deploys now holds both secrets. A repo missing one, an unreadable or partial list, an API error:
+  python3 tools/split/owner_delete_old_secrets.py --old OWNER/OLD [--check]
+First an automatic check reads, BY NAME ONLY (never a value), that EVERY repo that deploys now holds both secrets. The deploying repos come from projects.toml (every project with a `deploy`), never from the caller; the old repo among them = refused. A repo missing one, an unreadable or partial list, an API error:
 it says which, exits 2 and makes NO delete call. --check prints the same verdict and the plan, and changes nothing. Unknown flag = exit 2.
-Registry (id 3684): owner-only until the owner applies the CLAUDE.md text of tools/owner_scripts/3684_claude_md_secret_delete.py; after that agents may run it only through tools/runner/script_gate.py with the independent approver.
+Registry (id 3684-delete): owner-only. Its CLAUDE.md text (tools/owner_scripts/3684_claude_md_secret_delete.py) is only the first part: script_gate has no class for it yet (follow-up issue), so agents still cannot run it.
 An archived repo cannot change secrets: it is un-archived, the two secrets are deleted, it is archived again (Actions stay off all the time). Deleting is irreversible: the undo is to set the secrets again in the old repo (values come from the owner; the backup holds the NAMES only).
 Not done here: deleting the old repo, making it private."""
 import argparse, json, sys, time
 from pathlib import Path
 import os as _o; sys.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
+import projects
 
 NAMES = ("CLOUDFLARE_API_TOKEN", "KID_NAME")
 BACKUP_DIR = Path("~/.oren/backups").expanduser()    # the private folder outside the repo
@@ -30,12 +31,20 @@ def secret_names(repo):
     if not isinstance(d, dict) or not isinstance(d.get("secrets"), list): return None, f"unreadable answer for the secrets of {repo}"
     try: names = {s["name"] for s in d["secrets"]}
     except (TypeError, KeyError): return None, f"unreadable answer for the secrets of {repo}"
-    if int(d.get("total_count") or 0) > len(d["secrets"]): return None, f"partial answer for the secrets of {repo}: {len(d['secrets'])} of {d['total_count']}"
+    tc = d.get("total_count")
+    if not isinstance(tc, int) or isinstance(tc, bool): return None, f"unreadable answer for the secrets of {repo} (no total_count)"
+    if tc > len(d["secrets"]): return None, f"partial answer for the secrets of {repo}: {len(d['secrets'])} of {tc}"
     return names, ""
+
+def deploying():
+    """The repos that deploy now, from projects.toml (every project with a non-empty `deploy`); tests swap this."""
+    return sorted({p["repo"] for p in projects.projects().values() if p.get("deploy")})
+DEPLOY = deploying
 
 def refusal(old, deploy):
     """'' when every deploying repo holds both secrets; else why (the first problem)."""
-    if not deploy or old in deploy: return "--deploy-repo must name at least one repo other than the old one"
+    if not deploy: return "projects.toml names no deploying repo"
+    if old in deploy: return f"{old} still deploys (projects.toml): move the deploy to the new repo first"
     for r in deploy:
         names, why = secret_names(r)
         if names is None: return why
@@ -49,13 +58,13 @@ def refusal(old, deploy):
 
 def main(argv=None, out=print):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], allow_abbrev=False)
-    ap.add_argument("--old", required=True, help="OWNER/NAME of the old repo"); ap.add_argument("--deploy-repo", action="append", default=[], help="a repo that deploys now (repeat)")
+    ap.add_argument("--old", required=True, help="OWNER/NAME of the old repo")
     ap.add_argument("--check", dest="dry", action="store_true", help="dry run: print the verdict and plan, change nothing")
     a = ap.parse_args(argv)
-    if not a.deploy_repo: ap.error("--deploy-repo is required at least once")
-    why = refusal(a.old, a.deploy_repo)
+    deploy = DEPLOY()
+    why = refusal(a.old, deploy)
     if why: out(f"REFUSED: {why}. Nothing deleted."); return 2
-    out(f"check OK: {', '.join(a.deploy_repo)} hold {' and '.join(NAMES)}")
+    out(f"check OK: {', '.join(deploy)} hold {' and '.join(NAMES)}")
     names, why = secret_names(a.old)
     if names is None: out(f"REFUSED: {why}. Nothing deleted."); return 2
     todo = [n for n in NAMES if n in names]
@@ -83,4 +92,7 @@ def main(argv=None, out=print):
             return 2
     out("done. Verify: the old repo's secret list no longer names them."); return 0
 
-if __name__ == "__main__": sys.exit(main())
+if __name__ == "__main__":
+    try: sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "owner_scripts")); import _start; _start.begin(__file__)   # #4100/#4113: repo root from this file; a held script refuses
+    except ModuleNotFoundError: pass
+    sys.exit(main())

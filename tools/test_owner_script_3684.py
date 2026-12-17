@@ -27,20 +27,20 @@ assert S.main(w, open_pr=lambda root: prs.append(root) or 0, tmp=t / "tmp1") == 
 assert (w / "CLAUDE.md").read_text(encoding="utf-8").endswith("local edit\n")            # working copy unchanged
 assert (t / "tmp1" / "CLAUDE.md.bak-3684").read_text(encoding="utf-8") == "# rules\n" + LINE   # backup outside the repo
 assert not list(w.glob("CLAUDE.md.bak*"))
-on_branch = g(t / "origin.git", "show", f"{S.BRANCH}:CLAUDE.md")
+on_branch = g(t / "origin.git", "show", f"{S.BASE}:CLAUDE.md")
 assert "#3684" in on_branch and S.OLD not in on_branch and on_branch.startswith("# rules\n")
 assert "#3684" not in g(t / "origin.git", "show", "main:CLAUDE.md")                  # main changes only by the PR merge
 assert not (t / "tmp1" / "wt").exists()                                                      # temporary worktree removed
 # a second run: the branch exists -> the next free name, the first branch stays
 assert S.main(w, open_pr=lambda root: prs.append(root) or 0, tmp=t / "tmp2") == 0 and len(prs) == 2
-assert S.BRANCH in g(t / "origin.git", "branch") and S.BRANCH + "-2" in g(t / "origin.git", "branch")
+assert S.BASE in g(t / "origin.git", "branch") and S.BASE + "-2" in g(t / "origin.git", "branch")
 # merged on main -> 'already on main'
-g(t / "origin.git", "update-ref", "refs/heads/main", f"refs/heads/{S.BRANCH}")
+g(t / "origin.git", "update-ref", "refs/heads/main", f"refs/heads/{S.BASE}")
 assert S.main(w, open_pr=lambda root: prs.append(root) or 0, tmp=t / "tmp3") == 0 and len(prs) == 2
 # the expected line is not there -> nothing changed, no branch
 t2, w2 = setup("# rules\nsomething else\n")
 assert S.main(w2, open_pr=lambda root: prs.append(root) or 0, tmp=t2 / "tmp") == 1 and len(prs) == 2
-assert S.BRANCH not in g(t2 / "origin.git", "branch")
+assert S.BASE not in g(t2 / "origin.git", "branch")
 # opening the PR failed -> says what to undo (2)
 t3, w3 = setup("# rules\n" + LINE)
 assert S.main(w3, open_pr=lambda root: 1, tmp=t3 / "tmp") == 2
@@ -55,12 +55,12 @@ if S.OLD in main_text:
     assert new_text.replace(S.NEW, S.OLD) == main_text   # ONLY the one asked phrase changed: every other Owner-load sentence and the KEEP list stay as on main
 # an old branch exists (older try, PR 3506) -> the script uses the next free name itself (no manual steps), deletes nothing; --check changes nothing
 t4, w4 = setup("# rules\n" + LINE)
-g(w4, "checkout", "-q", "-b", S.BRANCH); g(w4, "push", "-q", "-u", "origin", S.BRANCH); g(w4, "checkout", "-q", "main")
+g(w4, "checkout", "-q", "-b", S.BASE); g(w4, "push", "-q", "-u", "origin", S.BASE); g(w4, "checkout", "-q", "main")
 import io, contextlib
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): assert S.main(w4, open_pr=lambda r: 1, tmp=t4 / "tmp", check=True) == 0
 assert "-2" in buf.getvalue() and "Nothing is deleted" in buf.getvalue()
-assert S.BRANCH in g(t4 / "origin.git", "branch")
+assert S.BASE in g(t4 / "origin.git", "branch")
 assert S.main(w4, open_pr=lambda r: 0, tmp=t4 / "tmp2") == 0
-assert S.BRANCH + "-2" in g(t4 / "origin.git", "branch") and S.BRANCH in g(t4 / "origin.git", "branch")
+assert S.BASE + "-2" in g(t4 / "origin.git", "branch") and S.BASE in g(t4 / "origin.git", "branch")
 print("ok #3684 owner script")

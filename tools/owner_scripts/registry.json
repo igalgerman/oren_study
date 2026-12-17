@@ -422,7 +422,7 @@
    "kind": "owner-only",
    "reason": "delete",
    "added": "2026-12-17T04:00:00Z",
-   "note": "deletes only the old repo's two deploy secrets after the by-name check that every deploying repo holds both; owner-only until the 3684 CLAUDE.md exception text is on main, then agents via script_gate.py + approver; #3684"
+   "note": "deletes only the old repo's two deploy secrets after the by-name check that every deploying repo holds both; owner-only: script_gate has no class for it yet, so agents cannot run it even after the CLAUDE.md text (3684 script) lands; the gated class is a follow-up issue; #3684"
   },
   {
    "id": "1637",

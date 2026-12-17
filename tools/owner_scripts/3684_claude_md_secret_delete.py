@@ -10,7 +10,7 @@ Owner to-do item: claude-md-secret-delete-3684 (done when `#3684` is in CLAUDE.m
 import argparse, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
-BASE = BRANCH = "owner/3684-claude-md"
+BASE = "owner/3684-claude-md"
 OLD = "or touch money, privacy, deletes or force pushes are never auto-run;"
 NEW = ("or touch money, privacy, deletes or force pushes are never auto-run (ONE owner exception, #3684: `tools/split/owner_delete_old_secrets.py`, the old repo's two deploy secrets only; "
        "it refuses unless an automatic check finds both secrets by name in every deploying repo; agents run it via `script_gate.py`; making the old repo private stays owner-only);")
@@ -29,8 +29,8 @@ def branch_name(root):
         if git(root, "rev-parse", "--verify", "-q", "refs/heads/" + b)[0] != 0 and git(root, "ls-remote", "--exit-code", "--heads", "origin", b)[0] != 0: return b
     return BASE
 
-def default_pr(root, branch=None):
-    return subprocess.run([sys.executable, "tools/file.py", "pr", "--path", "CLAUDE.md", "--head", branch or BRANCH, "--title", TITLE, "--body", BODY], cwd=root).returncode
+def default_pr(root, branch):
+    return subprocess.run([sys.executable, "tools/file.py", "pr", "--path", "CLAUDE.md", "--head", branch, "--title", TITLE, "--body", BODY], cwd=root).returncode
 
 def main(root=None, open_pr=None, tmp=None, check=False):
     """check=True: change nothing (no fetch, no backup, no branch, no PR), print what would happen.
@@ -44,29 +44,29 @@ def main(root=None, open_pr=None, tmp=None, check=False):
     if rc: print("Cannot read CLAUDE.md on main. Nothing changed."); return 1
     if "#3684" in text: print("Already on main. Nothing changed."); return 0
     if text.count(OLD) != 1: print(f"The expected line is on main {text.count(OLD)} times (need exactly 1). Nothing changed."); return 1
-    BRANCH = branch_name(root)
-    if BRANCH != BASE: print(f"The branch {BASE} is taken (an older try); using {BRANCH}. Nothing is deleted. An older open PR with the old text is superseded: close it on GitHub if you like.")
+    branch = branch_name(root)
+    if branch != BASE: print(f"The branch {BASE} is taken (an older try); using {branch}. Nothing is deleted. An older open PR with the old text is superseded: close it on GitHub if you like.")
     if check:
-        print(f"CHECK: would back up main's CLAUDE.md outside the repo, make branch {BRANCH} in a temporary worktree, commit, push, open the PR. Nothing changed."); return 0
+        print(f"CHECK: would back up main's CLAUDE.md outside the repo, make branch {branch} in a temporary worktree, commit, push, open the PR. Nothing changed."); return 0
     tmp = Path(tmp or tempfile.mkdtemp(prefix="owner-3684-"))
     tmp.mkdir(parents=True, exist_ok=True)
     backup = tmp / "CLAUDE.md.bak-3684"
     backup.write_text(text, encoding="utf-8")
     print(f"Backup of main's CLAUDE.md: {backup}")
     wt = tmp / "wt"
-    rc, out = git(root, "worktree", "add", "-q", "-b", BRANCH, str(wt), "origin/main")
+    rc, out = git(root, "worktree", "add", "-q", "-b", branch, str(wt), "origin/main")
     if rc: print(f"Cannot make the temporary worktree: {out.strip()[:200]}. Nothing changed."); return 1
     try:
         (wt / "CLAUDE.md").write_text(text.replace(OLD, NEW), encoding="utf-8")
-        for step in (("commit", "-q", "-am", TITLE), ("push", "-q", "-u", "origin", BRANCH)):
+        for step in (("commit", "-q", "-am", TITLE), ("push", "-q", "-u", "origin", branch)):
             rc, out = git(wt, *step)
             if rc:
-                print(f"git {step[0]} failed: {out.strip()[:200]}\nUndo: git branch -D {BRANCH}" + (f" and git push origin --delete {BRANCH}" if step[0] == "push" else "")); return 2
+                print(f"git {step[0]} failed: {out.strip()[:200]}\nUndo: git branch -D {branch}" + (f" and git push origin --delete {branch}" if step[0] == "push" else "")); return 2
     finally:
         git(root, "worktree", "remove", "--force", str(wt))
-    if (open_pr(root) if open_pr else default_pr(root, BRANCH)):
-        print(f"The branch {BRANCH} is pushed, but opening the PR failed. Open it on GitHub, or undo: git push origin --delete {BRANCH}"); return 2
-    print(f"Done: PR opened from {BRANCH}. Press Merge on it in GitHub. Undo: close the PR and run git push origin --delete {BRANCH} (after the merge: revert it).")
+    if (open_pr(root) if open_pr else default_pr(root, branch)):
+        print(f"The branch {branch} is pushed, but opening the PR failed. Open it on GitHub, or undo: git push origin --delete {branch}"); return 2
+    print(f"Done: PR opened from {branch}. Press Merge on it in GitHub. Undo: close the PR and run git push origin --delete {branch} (after the merge: revert it).")
     return 0
 
 def parse(argv):

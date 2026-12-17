@@ -15,6 +15,7 @@ ALLOW = {
     "tools/split/owner_archive_old_repo.py": "owner-run: freezes (Actions off, archive) and privatises the old repo (no issue/PR text)",
     "tools/owner_scripts/862_merge_secrets.py": "owner-run: `gh secret set` of two repo secrets (an App id and key); no issue/PR text",
     "tools/owner_scripts/796_cf_token.py": "owner-run: `gh secret set` of the game deploy token via stdin; no issue/PR text",
+    "tools/split/owner_delete_old_secrets.py": "owner-only delete of the old repo's two deploy secrets (DELETE secrets, PATCH archived); no issue/PR text; #3684",
     "tools/runner/ghauth.py": "mints the App installation token (POST access_tokens): no issue/PR text",
 }
 
