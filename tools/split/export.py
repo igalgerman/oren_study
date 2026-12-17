@@ -67,9 +67,10 @@ def open_pr(repo, title, head, base, body):
     try: return json.loads(out).get("html_url") or out.strip()
     except ValueError: return out.strip()
 
-def push(repo, branch, first_import=False):
+def push(repo, branch, first_import=False, replace=False):
     C.guard_branch(branch, first_import)
-    C.git(repo, "push", "-q", "-u", "origin", branch)
+    # replace: a bot-owned mirror/<head> branch rebuilt from scratch (a replaced PR at the same head makes a new commit): overwrite it
+    C.git(repo, "push", "-q", "-u", *(["--force"] if replace and branch.startswith("mirror/") else []), "origin", branch)
 
 def fill(game, tree):
     """Make the working tree of `game` equal to `tree` (everything but .git replaced)."""
