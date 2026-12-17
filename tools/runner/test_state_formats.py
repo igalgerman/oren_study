@@ -310,6 +310,8 @@ OTHER["groom_pending.json"] = "#4345: {issue:action: ts} of reviews that could n
 OTHER["groom_questions.json"] = "#4345: {waiting, asked, today, owner_undos}, read with a {} default; a missing or bad file may ask one question again (no answer = keep)"
 OTHER["groom_week_allow.json"] = "#4589: {ts, by} one-shot owner allowance for one groom run past the week-budget skip, only its existence is read; a missing or bad file means no allowance (old behaviour)"
 OTHER["groom_events.json"] = "#4345: {last, true, pauses, counts seen}, read with a {} default; a missing or bad file means each trigger may fire once more"
+OTHER["prestart_rules.json"] = "#4485: {issue: {fp, ts, action, why}} of task_hygiene.py, read with a {} default; a missing or bad file means each pick is checked once more (the groomer queue is deduplicated)"
+OTHER["prestart_rules_log.jsonl"] = "#4485: append-only log of what the pick check would do or did, never read by code"
 OTHER["hygiene_history.json"] = "#4343: {day: waste numbers} for the 7-days-before value, read with a default; a missing or bad file prints no data"
 OTHER["hygiene_summary.json"] = "#4343: {day sent, numbering per day}, read with a default; a missing or bad file means the summary may be sent again once"
 OTHER["intake_cap.json"] = "#4343: {cap step, alarm days}, read with a default; a missing or bad file means the built-in cap and file as today"
