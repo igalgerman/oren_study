@@ -283,3 +283,16 @@ br.handle(msg(f"ROY RESULT {_t4}: colon answer", ts="c.1"))
 assert br.factory.t[_t4]["state"] == "done" and "colon answer" in (rep / f"{_t4}.md").read_text(encoding="utf-8"), "colon form closes the task"
 assert not str(acks_of(br).get(_t4, {}).get("state")) in ("sent", "no-ack"), "its ack no longer stays sent"
 print("test_dot_factory #2872 OK")
+
+# ---- #3948 a long FACTORY post sent as (1/n) parts gets exactly one ack record; a later part that only mentions an id adds none; a short post is unchanged ----
+for _kind in ("TASK", "CONFIRM", "ACTION", "SYNC"):
+    br, out, rep = mk(); now[0] += 11
+    _long = f"FACTORY {_kind} lg-{_kind.lower()}01 " + " ".join(f"word{i}" for i in range(900)) + f" see FACTORY TASK other-id99 FACTORY CONFIRM other-id98 end"
+    assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": _long}) in ("posted", "queued")
+    assert len([p for p in out.posted if re.match(r"\(\d+/\d+\) ", p[1])]) >= 2, "the post really went out as numbered parts"
+    assert list(acks_of(br)) == [f"lg-{_kind.lower()}01"], f"{_kind}: exactly one ack record for the split post, got {list(acks_of(br))}"
+    assert acks_of(br)[f"lg-{_kind.lower()}01"]["kind"] == _kind and acks_of(br)[f"lg-{_kind.lower()}01"]["state"] == "sent"
+br, out, rep = mk(); now[0] += 11; br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "FACTORY TASK sh-abcd01 short text"})
+assert list(acks_of(br)) == ["sh-abcd01"], "a short post keeps today's single record"
+br, out, rep = mk(); br.factory.watch("(2/6) blah FACTORY TASK mid-abc01 blah"); br.factory.watch("(1/2) not a factory post"); assert not acks_of(br), "only part 1 counts, a later part never adds a record"
+print("test_dot_factory #3948 OK")
