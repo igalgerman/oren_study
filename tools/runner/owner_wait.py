@@ -13,6 +13,7 @@ import eta as E
 import israel_time as IL
 import stats, trust
 import merge_ok as MOK
+import atomic_io as AW
 
 FILE, OUT = "owner_waits.json", "owner_waiting.json"     # in the runner's .runs folder: the explicit waits (CLI) / the computed list (the panel reads it)
 SEEN = "owner_issues.json"                              # issues of other repos already read: {"owner/repo#n": {"at": last try, "issue": {...}}}
@@ -32,7 +33,7 @@ def _read(path):
 
 def _write(path, d):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(path).with_suffix(".tmp"); tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8"); tmp.replace(path)
+    AW.write_text(path, json.dumps(d, ensure_ascii=False))
 
 def saved(runs):
     """The last computed list {key: {repo, on, when}}; {} when there is none."""
