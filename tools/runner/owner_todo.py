@@ -9,13 +9,11 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   slack-owner-channel (#2084: the id file owner_channel of the private factory-owner channel exists)
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
-  fam-switch-on (#2785: the marker file fam_switch_on in the private folder exists)
   factory-key-shown (#3969: the marker file 3445_factory_read_key.py writes after it showed Roy's key, removed by --revoke)
   dot-do-on (#3321: the private switch dot/relay_owner_order of the Dot DO route is on; read through dot_do.switch)
   console-login (#3732: the console's own site answers its sign-in start with a redirect to Google = the Google login is set up; asked with no key, no login)
   console-own-site (#3730: console.json points to the console's own site AND >= 1 phone has notifications on there; a count, never a key)
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
-  canary-cookie (#3151: the private folder's canary_cookie holds the test device's cookie; present / missing only)
   app-key-present (#2634: the file named by github_app_key in the config exists and is a PEM private key; present / missing only)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
@@ -219,8 +217,6 @@ def run_check(check, repo, ctx):
             if not (c.get("old_url") and c.get("url") and c["old_url"].rstrip("/") != c["url"].rstrip("/")): return False
             code, d = CM.http("GET", c["url"].rstrip("/") + "/api/console/push-count", c.get("read_key") or "")
             return int(d.get("n") or 0) >= 1 if code == 200 and isinstance(d, dict) else None
-        if name == "fam-switch-on":  # #2785: the marker file that 2785_fam_switch.py writes (and removes on --off) exists
-            return (Path(__import__("playlog").HOME) / "fam_switch_on").is_file()
         if name == "factory-key-shown":  # #3969: 3445_factory_read_key.py writes this marker only after it showed the key (the secret itself is there since #3730)
             return (Path(__import__("playlog").HOME) / "factory_key_shown").is_file()
         if name == "dot-do-on":  # #3321: the Dot DO switch in the private folder is on (read by dot_do.switch; unreadable or anything unexpected = off; no value is shown)
@@ -231,9 +227,6 @@ def run_check(check, repo, ctx):
             try: v = (Path(__import__("playlog").HOME) / "cf_read.token").read_text(encoding="utf-8").strip()
             except OSError: return False
             return bool(_re.match(r"^[A-Za-z0-9_\-]{20,}$", v))
-        if name == "canary-cookie":  # #3151: the private folder's canary_cookie holds the test device's cookie (present / missing only)
-            import game_canary as _gc
-            return bool(_gc.read_cookie(Path(__import__("playlog").HOME)))
         if name == "app-key-present":  # #2634: the App private key the bots sign with is on the PC (the content is never printed)
             import ghauth
             a = ghauth.app_cfg(ghauth._cfg())
