@@ -238,7 +238,23 @@ def standing_open(pr, head, issues, ics_by_issue, qcs, answers, records, carried
     if not issues or not re.fullmatch(r"[0-9a-f]{40}", head or "") or not set(issues) <= standing_issues(records): return False
     mine = cards_of(pr, head, qcs, carried)
     if not mine: return False
-    return not any((a := answers(n, ics_by_issue.get(n), mine)) and OQ.refusal(a[-1]) for n in issues)
+    return not any(refused(n, ics_by_issue.get(n), mine, answers) for n in issues)
+
+def refused(n, ics, qs, answers):
+    """Pure (#4523): True when the owner's LATEST answer on ANY ONE of the questions qs is a 'no' / 'not now' (owner_q.refusal), each question read on its own:
+    a later yes on another question never hides it. answers(n, ics, qcs) -> owner_q.gate."""
+    import owner_q as OQ
+    return any((a := answers(n, ics, [c])) and OQ.refusal(a[-1]) for c in qs)
+
+def pr_card(pr, c):
+    """Pure: True for a merge-ok card of PR pr (any head)."""
+    return bool((m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr))
+
+def gated_on(n, pr, qcs):
+    """Pure (#4523): the questions gated on issue n (`--gates n`) and every merge card of PR pr (any head, carried or not); a card marked not-a-gate is left out (owner_q.notgate_keys)."""
+    import owner_q as OQ
+    ng = OQ.notgate_keys(qcs)
+    return [c for c in qcs or [] if (m := OQ.KEY_RE.search(c.get("body") or "")) and m[1] not in ng and (n in OQ.gates_of(c.get("body")) or pr_card(pr, c))]
 
 def _reads(pr, head, issues, read):
     """(issues' comments, question comments, answers fn, local chat record) or None when unreadable; the one read behind gate_state and standing_state (#4523)."""
@@ -254,13 +270,15 @@ def _reads(pr, head, issues, read):
     return ics, qcs, (lambda n, i, q: OQ.gate(n, i, q, local)), local
 
 def _standing(pr, head, issues, ics, qcs, ans, local):
-    """#4523: standing_open AND every other gated question of each issue (this PR's merge cards left out) is still none/open: the standing approval opens the head's merge card only, never an owner 'no' or an unanswered question elsewhere."""
+    """#4523: the ONE standing decision of gate_state and standing_state (runner.merge_block): standing_open (every issue named, the head's card exists), no owner
+    'no' / 'not now' as the latest answer of ANY question gated on an issue (the head's card, an older head's card of this PR, carried or not, another `--gates n`
+    question; each read on its own), and owner_q.merge_state over the questions other than this PR's merge cards is none/open (an unanswered other question still waits)."""
     import owner_q as OQ
     if not standing_open(pr, head, issues, ics, qcs, ans, OQ.local_standing(), carry_map()): return False
-    mine = cards_of(pr, head, qcs, carry_map())
-    def rest(n):      # this PR's merge cards leave it (the head's and carried ones: standing_open read them); an older head's card stays only when the owner answered it, so his 'not now' there still holds (like owner_q.merge_state's approver path)
-        return [c for c in qcs if not ((m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr)) or (c not in mine and ans(n, ics[n], [c]))]
-    return all(OQ.merge_state(n, ics[n], rest(n), local) in ("none", "open") for n in issues)
+    for n in issues:
+        if refused(n, ics[n], gated_on(n, pr, qcs), ans): return False
+        if OQ.merge_state(n, ics[n], [c for c in qcs if not pr_card(pr, c)], local) not in ("none", "open"): return False
+    return True
 
 def gate_state(pr, head, issues, read=None):
     """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""

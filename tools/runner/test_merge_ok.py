@@ -174,37 +174,54 @@ stand(S([5])); loc({k1: {"answer": M.LATER, "final": True}}); assert M.gate_stat
 loc({k1: {"answer": M.OK, "final": True}}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open"
 stand(S([5, "x"])); loc({}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open", "junk entries in the list are ignored"
 assert M.standing_issues([S([5, 6]), S([7], revoked=True), {"issues": [8]}, "x", S([" 9 ", True, 0, -1, "a"])]) == {5, 6, 9}
-# #4523: the merge guard (runner.merge_block -> gate_refusal) shares the standing decision of the card: owner_q.merge_state says CLOSED (no answer on the card), the standing approval opens it
+# #4523: the merge guard (runner.merge_block -> gate_status / gate_message) and gate_state share ONE standing decision (merge_ok._standing). Every scenario uses the
+# real owner_q (merge_state, gate, the local chat and standing records); only the reads of GitHub are fixed lists (rd). gate_state and merge_block must agree.
 stand(); loc({}); assert M.standing_state(7, H1, [5], read=rd([q1])) == "closed" and M.standing_state(7, H1, [5], read=lambda n: (None, None)) == "error"
 _g, _mo, _stn = R.GATE, R.MERGE_OK, R.STANDING
-R.GATE = lambda n: "closed"                                  # owner_q.merge_state: the card of #5 is unanswered
-R.MERGE_OK = lambda pr, head, issues: M.gate_state(pr, head, issues, read=rd([q1]))
-R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd([q1]))
-PR["labels"] = [{"name": "no-automerge"}]; PR["headRefOid"] = H1
-stand(S([5])); loc({}); assert R.merge_block(7) == "", "standing record names #5, the head's card exists, no answer: the merge guard allows"
-loc({k1: {"answer": M.LATER, "final": True}}); assert "no-automerge" in R.merge_block(7), "a 'not now' on the card still refuses"
-loc({}); stand(S([6])); assert "no-automerge" in R.merge_block(7), "issue not named: refused"
-stand(S([5], revoked=True)); assert "no-automerge" in R.merge_block(7), "revoked: refused"
-# an issue the standing record does not cover stays CLOSED even when the card says open (the guard refuses with the owner-gate text)
-PR["body"] = "Fixes #5\nFixes #6"; stand(S([5, 6])); R.MERGE_OK = lambda pr, head, issues: "open"; R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd([q1])); assert R.merge_block(7) == "", "both named"
-stand(S([5])); assert "CLOSED" in R.merge_block(7), "#6 not named: the owner gate of #6 stays closed"
-PR["body"] = "Fixes #5"
-R.STANDING = lambda pr, head, issues: "error"; stand(S([5])); assert "CLOSED" in R.merge_block(7), "unreadable standing decision: refused"
-# #4523 review: the standing approval opens the head's merge card ONLY: another `--gates 5` question answered 'no' or left unanswered keeps the gate CLOSED (real owner_q gate, not a fake)
+def real(qs, read=None, ics=()):
+    """The runner's gates over the question list qs (and the answer records ics on the issue), all through the real owner_q / merge_ok."""
+    read = read or (lambda n: (list(ics), qs))
+    R.GATE = lambda n: OQ.merge_state(n, list(ics), qs, OQ.local_chat())
+    R.MERGE_OK = lambda pr, head, issues: M.gate_state(pr, head, issues, read=read)
+    R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=read)
+def both(qs, want, why, issues=(5,), ics=()):
+    """merge_block AND gate_state give the same answer: want 'open' (merge allowed) or 'closed' (refused)."""
+    real(qs, ics=ics); got = R.merge_block(7)
+    assert (got == "") == (want == "open"), (why, got)
+    assert M.gate_state(7, H1, list(issues), read=lambda n: (list(ics), qs)) == want, (why, "gate_state")
+T1, T2 = "2030-01-01T00:00:00Z", "2030-01-02T00:00:00Z"
+ans = lambda k, a, t=T1: {k: {"answer": a, "final": True, "at": t}}
+PR["labels"] = [{"name": "no-automerge"}]; PR["headRefOid"] = H1; PR["body"] = "Fixes #5"
 ko = OQ.key_of("#5", "Other gated question about #5?"); qo = {"body": OQ.body(ko, "#5", "Other gated question about #5?", gates=(5,)), "author": {"login": "igalgerman"}}
-R.GATE = lambda n: OQ.merge_state(n, [], [q1, qo], OQ.local_chat())
-R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd([q1, qo]))
-stand(S([5])); loc({}); assert "CLOSED" in R.merge_block(7), "another gated question of #5 unanswered: the standing approval does not cover it"
-loc({ko: {"answer": "no", "final": True}}); assert "CLOSED" in R.merge_block(7), "another gated question answered 'no': refused"
-loc({ko: {"answer": M.OK, "final": True}}); assert R.merge_block(7) == "", "the other question answered yes: only the head's card is left, the standing approval covers it"
-# #4523 review round 2: an OLDER head's card (diff changed, not carried) answered 'not now' keeps the gate CLOSED; unanswered it is superseded and fine
-R.GATE = lambda n: OQ.merge_state(n, [], [q1, q2], OQ.local_chat()); R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd([q1, q2]))
-stand(S([5])); loc({}); assert R.merge_block(7) == "", "older head's card unanswered: superseded, allowed"
-loc({k2: {"answer": M.LATER, "final": True}}); assert "CLOSED" in R.merge_block(7), "'not now' on an older head's card: refused"
-loc({k2: {"answer": M.OK, "final": True}}); assert R.merge_block(7) == "", "older head's card answered yes: allowed"
-loc({}); assert M.standing_state(7, H1, [5], read=rd([q1, q2])) == "open"; loc({k2: {"answer": M.LATER, "final": True}}); assert M.standing_state(7, H1, [5], read=rd([q1, q2])) == "closed"
-R.GATE = lambda n: OQ.merge_state(n, [], [q1], OQ.local_chat()); R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd([q1]))
-loc({}); assert R.merge_block(7) == "", "only the head's card: allowed"
+ko2 = OQ.key_of("#5", "Second gated question about #5?"); qo2 = {"body": OQ.body(ko2, "#5", "Second gated question about #5?", gates=(5,)), "author": {"login": "igalgerman"}}
+# the six Acceptance scenarios
+stand(S([5])); loc({}); both([q1], "open", "1: named, the head's card exists, no answer: allowed")
+loc(ans(k1, M.LATER)); both([q1], "closed", "2: 'not now' on the head's card: refused")
+loc(ans(k2, M.LATER)); both([q1, q2], "closed", "3: 'not now' on an OLDER head's card (not carried): refused")
+loc(ans(ko, "no")); both([q1, qo], "closed", "4: another --gates 5 question answered 'no': refused")
+loc({}); both([q1, qo], "closed", "5: another --gates 5 question unanswered: refused")
+stand(S([6])); both([q1], "closed", "6: issue not named: refused")
+stand(S([5], revoked=True)); both([q1], "closed", "revoked: refused")
+# case A: an older head's card 'not now', a yes on another gated question (both orders): the later yes never hides the older refusal
+stand(S([5])); loc({**ans(k2, M.LATER, T1), **ans(ko, M.OK, T2)}); both([q1, q2, qo], "closed", "A1: 'not now' on the older card, then a yes elsewhere: refused")
+loc({**ans(ko, M.OK, T1), **ans(k2, M.LATER, T2)}); both([q1, q2, qo], "closed", "A2: a yes elsewhere, then 'not now' on the older card: refused")
+# case B: a 'not now' on one --gates 5 question, a yes on another (both orders)
+loc({**ans(ko, M.LATER, T1), **ans(ko2, M.OK, T2)}); both([q1, qo, qo2], "closed", "B1: 'not now' on one gated question, then a yes on another: refused")
+loc({**ans(ko2, M.OK, T1), **ans(ko, M.LATER, T2)}); both([q1, qo, qo2], "closed", "B2: a yes, then 'not now' on another gated question: refused")
+# the owner changed his mind on the SAME question: his latest answer there counts
+loc(ans(ko, M.OK, T2)); both([q1, qo], "open", "the other question: 'not now' (GitHub record, T1), then yes in the chat (T2): his latest answer there counts", ics=[rec(ko, M.LATER)])
+loc({}); both([q1, qo], "closed", "the 'not now' alone (GitHub record): refused", ics=[rec(ko, M.LATER)])
+loc({}); both([q1, q2], "open", "an older head's card unanswered: superseded, allowed")
+loc(ans(k2, M.OK)); both([q1, q2], "open", "an older head's card answered yes: allowed")
+# a carried card (the head moved by main only) answered 'not now', then a yes on the head's own card: refused (each card read on its own)
+ld = {k2: {"answer": M.LATER, "final": True, "at": T1}, k1: {"answer": M.OK, "final": True, "at": T2}}
+gate_ld = lambda n, i, q: OQ.gate(n, i, q, ld)
+assert not M.standing_open(7, H1, [5], {5: []}, [q1, q2], gate_ld, [S([5])], {f"7:{H1}": H2}), "a carried card's 'not now' holds"
+assert M.standing_open(7, H1, [5], {5: []}, [q1, q2], gate_ld, [S([5])], {}), "not carried: standing_open reads the head's card only (_standing checks the older card)"
+# both issues of a batch must be named; an unreadable record refuses
+PR["body"] = "Fixes #5\nFixes #6"; loc({}); stand(S([5, 6])); both([q1], "open", "both named", issues=(5, 6))
+stand(S([5])); both([q1], "closed", "#6 not named: refused", issues=(5, 6))
+PR["body"] = "Fixes #5"; real([q1], read=lambda n: (None, None)); assert R.merge_block(7) != "", "unreadable standing decision: refused"
 assert R.gate_status("Fixes #5", lambda n: "closed") == (5, "closed") and R.gate_status("Fixes #5", lambda n: "error") == (5, "error") and R.gate_status("Fixes #5", lambda n: "none") is None
 R.GATE, R.MERGE_OK, R.STANDING = _g, _mo, _stn
 OQ.CHAT_STATE, OQ.STANDING_STATE = _cs, _st

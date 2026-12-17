@@ -1035,8 +1035,10 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     if why: return why
     head = sha or d.get("headRefOid") or ""
     bad = gate_status(body, GATE_APPROVED, pr, head) if by_approver else gate_status(body, GATE)   # #3520: an approver-approved head ignores an unanswered merge-OK card of an older head
-    if bad and bad[1] == "closed" and STANDING(pr, head, pr_issues(body)) == "open": return ""   # #4523: the owner's standing chat approval opens the head's merge card only (merge_ok.standing_state); a 'not now', an unnamed issue, another unanswered gated question or an unreadable record keeps it CLOSED
-    return gate_message(*bad) if bad else ""
+    if not bad: return ""
+    n, st = bad
+    if st == "closed" and STANDING(pr, head, pr_issues(body)) == "open": return ""   # #4523: the owner's standing chat approval (merge_ok.standing_state, the same _standing as gate_state); a 'no' / 'not now' on any gated question, an unnamed issue, another unanswered gated question or an unreadable record keeps it CLOSED
+    return gate_message(n, st)
 
 def checks_green(checks):
     """Pure (#904): `gh pr checks --json name,bucket` -> True when there are checks and every one passed (or was skipped)."""
