@@ -69,7 +69,7 @@ assert W.is_game_file("oren2/arcade.js") and not W.is_game_file("oren2/tests/a.j
 # a rerun that fails again with the issue open -> a comment, not a second issue
 calls = run({"o/g": [commit("i" * 40, "SUCCESS", ("SUCCESS", "PASS"))]}); assert calls == []
 calls = run({"o/g": [commit("i" * 40, "SUCCESS", ("FAILURE", "prev=fail; y"))]}, [{"number": 80, "title": "Live tour failed after deploy iiiiiii"}])
-assert calls == [["issue", "comment", "80", "--body", "The tour failed again on a rerun: y"]], calls
+assert calls == [["issue", "comment", "80", "--body", "The tour failed again after deploy iiiiiii: y"]], calls
 # the cache brings the statuses of both repos from the one batched query (no extra call)
 node = {"deploys": {"target": {"history": {"nodes": [{"oid": "z" * 40, "messageHeadline": "t", "status": {"contexts": [
     {"context": "deploy", "state": "FAILURE", "description": "deploy or live smoke check failed", "targetUrl": "u"}]}}, {"oid": "y" * 40, "status": None}]}}}}
