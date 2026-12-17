@@ -6,7 +6,7 @@ Every minute it checks, deterministically:
   2. a worker/reviewer that stopped without its RESULT:/VERDICT: line for 10 min -> tells the orchestrator
   3. free lanes + ready issues but no runner pass running                       -> starts a runner pass
   3b. a window waiting for the owner longer than park_minutes (the runner parks it itself; this is the fallback): issue gets blocked + ready-for-human, lane freed
-  3c. owner lane: no intake window open + a needs-triage/needs-info issue -> opens ONE `intake-<n>` (oldest issue), `NEEDS YOU: intake-<n> is open`
+  3c. owner lane: no intake window open + a needs-triage/needs-info issue -> opens ONE `intake-<n>` (oldest issue); NEEDS YOU only when it waits for an answer (#3521)
   5. every observer_minutes: observer.py applies deterministic rules (make_ready, rerun, fix Blocked-by lines) within limits
   5b. every ai_observer_minutes (#203): ai_observer.py, ONE read-only headless Sonnet check in a thread, or the cloud task relay (#289); new findings -> the orchestrator
   5c. every tick (#262): an open PR that conflicts with main and has auto-merge or a review PASS -> a cloud resolve session (#289, conflicts.py)
@@ -454,7 +454,7 @@ def check_intake(ts):
            "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", R.argv_prompt(name, prompt)]
     rc, out = R.run(cmd, timeout=60)
     log(f"owner lane: opened {name} (rc {rc})")
-    if rc == 0: tell(f"NEEDS YOU: {name} is open")
+    # #3521: no NEEDS YOU just because the window opened; check_windows tells once per question when it really waits
 
 FINISHED_RE = re.compile(r"^(run|issue|review|intake|resolve)-|^watchdog|^flowtest")
 IDLE_MIN = 15      # a live issue/review/intake window done/idle this long, with no live run-<n>, only holds RAM
