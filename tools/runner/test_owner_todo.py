@@ -518,4 +518,11 @@ os.environ.pop("CLOUDFLARE_API_TOKEN", None)
 T.blind_note(_os, _it, 1000); assert len(T._FAILS) == _n0, "not yet"
 T.blind_note(_os, _it, 1000 + T.BLIND_S); assert len(T._FAILS) == _n0 + 1 and "k-blind" in T._FAILS[-1] and "Cloudflare" in T._FAILS[-1], T._FAILS[-1]
 T.blind_note(_os, _it, 1000 + 2 * T.BLIND_S); assert len(T._FAILS) == _n0 + 1, "one alarm only"
+assert T.blind_note({}, _it, 5) is False
+# the tick itself: a pages-secret card unreadable past 24 h -> tick() True and fail_reason() names the card (the watchdog alarms on True)
+fk.rows.clear(); T._save({}); T.push(C, _B("infra", "o/i", 3538, "blind", "s", "pages-secret:X")); _bk = list(fk.rows)[0]
+_cfx = lambda p: (1, None)
+assert T.tick(now=NOW, send=lambda m: None, ctx=T.Ctx(gh=lambda p: (1, None), cf=_cfx, now=NOW, cfg={}), c=C) is not True
+assert T.tick(now=NOW + T.BLIND_S + 60, send=lambda m: None, ctx=T.Ctx(gh=lambda p: (1, None), cf=_cfx, now=NOW + T.BLIND_S + 60, cfg={}), c=C) is True and _bk in T.fail_reason(), T.fail_reason()
+fk.rows.clear(); T._save({})
 print("ok 3538 blind")

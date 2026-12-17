@@ -300,6 +300,8 @@ def blind_note(st, it, now):
     b = st.setdefault("blind", {}); k = it["key"]; e = b.setdefault(k, {"since": now})
     if now - e["since"] >= BLIND_S and not e.get("alarmed"):
         e["alarmed"] = True; _FAILS.append(f"check unreadable >24h: {k} ({it.get('check')}): {blind_reason(it.get('check'))}")
+        return True        # the tick must report a failure, else the watchdog never alarms and alarmed=True stops a second try
+    return False
 def close(c, it, by, status="done"):
     by = by if by in DONE_BY else "agent"
     code = CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0]
@@ -613,7 +615,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
                     if it.get("check") not in RETIRED: send("✓ " + it["title_he"])
                     it["status"] = "done"
                 else: failed = True
-            elif r is None: blind_note(st, it, now)                    # #3538: a check nobody can read is told, never silently open
+            elif r is None: failed = blind_note(st, it, now) or failed                   # #3538: a check nobody can read is told, never silently open
             elif it.get("tap_at") and r is not None and not it.get("missing"):
                 why = "לא מוכר לבדיקה אוטומטית" if r == "unknown" else "עדיין חסר"
                 push(c, dict(it, missing=why))
