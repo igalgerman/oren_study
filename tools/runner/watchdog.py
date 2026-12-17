@@ -1710,7 +1710,10 @@ def conflicts_tick(ts):
         rc, out = _pl_read(conflicts.FIELDS + ",files")      # #3632: the loop's one PR snapshot, not an own list + one view per PR
         return json.loads(out) if rc == 0 else None
     import remote
-    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, in_repo=R.in_repo, read_prs=snap, note=log, find=lambda n: remote.pr_where(n, run=R.run))   # #1376; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
+    def main_sha():
+        rc, out = R.run(["git", "rev-parse", "main"], cwd=R.CFG.get("main_checkout", str(R.ROOT)))   # the local main, fast-forwarded by the main sync (no network call)
+        return out.strip() if rc == 0 else ""
+    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, in_repo=R.in_repo, read_prs=snap, note=log, find=lambda n: remote.pr_where(n, run=R.run), main=main_sha)   # #1376; #3807: main_sha = a refused resolve run is asked again when the PR head or main moves; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
 
 def name_redo_tick():
     """#2660: a PR with a red name-check gets a comment and a cloud redo on a fresh branch (name_redo.py); one pass per tick, within the hour."""

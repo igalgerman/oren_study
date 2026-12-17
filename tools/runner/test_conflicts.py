@@ -220,6 +220,7 @@ C.tick(set(), lambda nums: set(), gh=gh2, start=lambda a: a["repo"] == "", say=l
 assert set(json.loads(path.read_text())) == {"6"}, path.read_text()
 # the escalation of a GAME PR names its repo; the issue stays the INFRA issue
 told, calls = [], []
+(path.parent / "conflict_refused.json").unlink(missing_ok=True)      # #3807: the refusal above is a record of its own; this case starts clean
 now = 10_000_000
 path.write_text(json.dumps({"game:5": {"n": 60, "rounds": 2, "head": "a1", "told": False, "at": 0}}))
 C.tick(set(), lambda nums: set(), gh=lambda *a: calls.append(a) or gh2(*a), start=lambda a: True, say=told.append, path=path, now=now, game=GAME_REPO, in_repo=fake_in_repo)
@@ -278,11 +279,39 @@ def run(prs): C.tick(set(), lambda ns: set(), lambda *a: (0, ""), refuse, said.a
 _dirty = [pr(70, "lane/70", auto=True)]
 run(_dirty); run(_dirty)
 run([pr(70, "lane/70", "UNKNOWN", auto=True)]); run(_dirty)          # GitHub recomputes after every main merge: still the same refusal
-assert tried == [70, 70, 70], tried                                  # still tried: it starts by itself once the cap is released
+assert tried == [70], tried                                          # #3807: asked ONCE; the same refusal is not asked again while PR head and main stay the same
 assert len(notes) == 1 and "PR 70" in notes[0] and "6 model starts (limit 6)" in notes[0], notes
 assert len(said) == 1 and "#70" in said[0] and "6 model starts (limit 6)" in said[0], said
 assert json.loads((_d / "conflicts.json").read_text()) == {}         # a refused start is no round
 print("ok #3808 refused resolve run named once")
+
+# #3807: a refused resolve run is not retried until the PR head, main or the refusal reason changes
+_d = Path(tempfile.mkdtemp()); notes, said, tried, why_now, MAIN = [], [], [], ["LIMIT: 6 model starts (limit 6)"], ["m1"]
+def refuse2(a): tried.append((a["pr"], a["round"])); a["why"] = why_now[0]; return False
+def run2(prs): C.tick(set(), lambda ns: set(), lambda *a: (0, ""), refuse2, said.append, _d / "conflicts.json", now=1000, read_prs=lambda: prs, note=notes.append, main=lambda: MAIN[0])
+run2([pr(72, "lane/72", auto=True, head="h1")]); assert tried == [(72, 1)]
+for _ in range(3): run2([pr(72, "lane/72", auto=True, head="h1")])                      # watchdog ticks, nothing changed
+assert tried == [(72, 1)], tried                                                      # not asked again
+assert len(said) == 1 and "model starts (limit 6)" in said[0] and len(notes) == 1, (said, notes)   # the refusal text is told once, and logged once
+assert "model starts (limit 6)" in json.loads((_d / "conflict_skips.json").read_text())["72"]      # and stays visible while it is held back
+MAIN[0] = "m2"; run2([pr(72, "lane/72", auto=True, head="h1")]); assert len(tried) == 2, tried     # main moved: asked again
+assert len(said) == 1 and len(notes) == 1, (said, notes)                                             # same reason: no new message
+run2([pr(72, "lane/72", auto=True, head="h1")]); assert len(tried) == 2                              # held again for the new main
+run2([pr(72, "lane/72", auto=True, head="h2")]); assert len(tried) == 3, tried                       # the PR head moved: asked again
+why_now[0] = "no GAME checkout"; MAIN[0] = "m3"; run2([pr(72, "lane/72", auto=True, head="h2")])    # asked again, a DIFFERENT reason: told again
+assert len(tried) == 4 and len(said) == 2 and "no GAME checkout" in said[1] and "no GAME checkout" in notes[-1], (tried, said, notes)
+# the PR that merged or was fixed drops its record: a new conflict later is asked at once
+ok_now = [True]; tried.clear()
+def maybe(a): tried.append(a["pr"]); return ok_now[0]
+def run3(prs): return C.tick(set(), lambda ns: set(), lambda *a: (0, ""), maybe, said.append, _d / "conflicts.json", now=1000, read_prs=lambda: prs, note=notes.append, main=lambda: MAIN[0])
+run3([pr(72, "lane/72", "MERGEABLE", auto=True, head="h2")]); assert not json.loads((_d / "conflict_refused.json").read_text()), "a clean PR leaves no refusal record"
+run3([pr(72, "lane/72", auto=True, head="h2")]); assert tried == [72], tried
+# no main sha known (unreadable): the PR head alone decides
+_d = Path(tempfile.mkdtemp()); tried.clear(); ok_now[0] = False
+def run4(prs): C.tick(set(), lambda ns: set(), lambda *a: (0, ""), maybe, said.append, _d / "conflicts.json", now=1000, read_prs=lambda: prs, note=notes.append)
+run4([pr(73, "lane/73", auto=True, head="h1")]); run4([pr(73, "lane/73", auto=True, head="h1")]); assert tried == [73], tried
+run4([pr(73, "lane/73", auto=True, head="h2")]); assert tried == [73, 73], tried
+print("ok #3807 refused resolve run is not retried until head, main or reason changes")
 
 # the watchdog hands the launch error to that line and writes no line of its own per tick
 _logged, _told = [], []
