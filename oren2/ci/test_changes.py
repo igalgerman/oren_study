@@ -1,5 +1,6 @@
 # #845: the `changes` job classifier (oren2/ci/changes.py) and the `if:` rules of tests.yml.
 # Run: python3 oren2/ci/test_changes.py   (stdlib only, no network, no git history needed)
+import shutil
 import os, pathlib, re, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import changes as c
@@ -63,7 +64,7 @@ def gate(**res):
     for k, v in res.items(): s = s.replace("${{ needs.%s.result }}" % k.replace("__", "."), v).replace("${{ needs.%s }}" % k, v)
     s = s.replace("${{ needs.changes.outputs.game }}", res.get("game", "true")).replace("${{ needs.reuse.outputs.reused }}", res.get("reused", "false"))
     assert "${{" not in s, s
-    return subprocess.run(["bash", "-e", "-c", s], capture_output=True, text=True).returncode
+    return subprocess.run([shutil.which("bash") or "bash", "-e", "-c", s], capture_output=True, text=True).returncode
 ok = dict(reuse="success", changes="success", shard="success", tools="success", console="success", game="true")
 assert gate(**ok) == 0, "all green passes"
 assert gate(**{**ok, "game": "false", "shard": "skipped"}) == 0, "skipped shard + no game files = success"
