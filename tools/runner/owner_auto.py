@@ -11,6 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import israel_time
+import owner_why
 
 ISSUE = 4594
 CLASSES = ("design", "tuning", "groom")
@@ -25,11 +26,12 @@ EXCLUDED = (        # (name, regex over the card text/title) ; the order is the 
     ("delete", r"\bdelet(e|ing|ion)\b|irreversible|\bpurge\b|\bwipe\b"),
     ("force-push", r"force[- ]?push|--force|push -f\b|force-with-lease"),
     ("release", r"stable release|\brelease OK\b|\bgo live\b|\bpublish the stable\b"),
-    ("hardware", r"\bhardware\b|\bdevice\b|\busb\b|\bsensor\b|\bphone\b"),
+    ("hardware", r"\bhardware\b|\busb\b|\bsensor\b|\b(buy|plug|connect|install|new|order)\w* (a |the |new )?(device|phone)\b|\b(device|phone) (hardware|driver)\b"),
     ("external-send", r"\be-?mail\b|\bslack\b|\bsms\b|\bsend (a|an|the) (message|mail|letter)\b|\btweet\b|\bpost (to|on) (twitter|facebook|a public)"),
     ("privacy", r"\bprivacy\b|\bplay log\b|\bkid'?s (answers|words|play)\b|\brecordings?\b"),
 )
-EXCLUDED_KEEP = {"money", "secrets", "privacy", "deletes", "merge-system", "settings", "release", "hardware", "external-send"}   # the `--keep` kinds of owner_q that are always asked
+# every KEEP kind of owner_why (secret, delete, account-click, money, merge-system, ...) is always asked; only `judgment` may be auto
+EXCLUDED_KEEP = frozenset(k for k in owner_why.KEEP if k != "judgment")
 EXCLUDED_PATHS = re.compile(r"(^|/)(CLAUDE\.md|FLOW\.md|HOWTO\.md)$|(^|/)\.claude/|merge_rules\.py|owner_apply_allow\.json|(^|/)config\.toml$")
 
 def excluded(text):
@@ -72,7 +74,12 @@ def _dir(home=None):
 
 def _rows(home, name):
     f = _dir(home) / name
-    return [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()] if f.exists() else []
+    out = []
+    for l in (f.read_text(encoding="utf-8").splitlines() if f.exists() else []):
+        try: r = json.loads(l)
+        except ValueError: continue          # a bad line is skipped
+        if isinstance(r, dict): out.append(r)
+    return out
 
 def _add(home, name, row):
     with open(_dir(home) / name, "a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -127,6 +134,27 @@ def release(home, cards, now):
     out = [c for c in cards if c["key"] not in fw]
     for c in out: fw[c["key"]] = d; log_asked(home, c["key"], now)
     st["round_day"] = d; (_dir(home) / "round.json").write_text(json.dumps(st)); return out
+
+def forward_ok(key, now=None, home=None):
+    """The forward path of the orchestrator and the watchdog (owner_q.post) asks this first. -> True = put the card to the owner now.
+    Off (class list not approved by the owner) = always True, as before. On: a card already forwarded is never forwarded again; nothing leaves before the fixed hour
+    (ONE round a day); a card that leaves is recorded as forwarded and counted as asked."""
+    import time
+    now = time.time() if now is None else now
+    if not approved(home): return True
+    if already_forwarded(home, key) or israel_time.now_il(now).hour < ROUND_HOUR: return False
+    st = _state(home); st.setdefault("forwarded", {})[key] = israel_time.day(now); (_dir(home) / "round.json").write_text(json.dumps(st)); log_asked(home, key, now)
+    return True
+
+def digest_tick(send, now=None, home=None):
+    """Watchdog tick: ONCE a day, from the round hour on, send the digest (only while the class list is approved). -> True when sent."""
+    import time
+    now = time.time() if now is None else now
+    if not approved(home) or israel_time.now_il(now).hour < ROUND_HOUR: return False
+    st = _state(home); d = israel_time.day(now)
+    if st.get("digest_day") == d: return False
+    if not send(digest(home, now)): return False
+    st["digest_day"] = d; (_dir(home) / "round.json").write_text(json.dumps(st)); return True
 
 def main(argv):
     import time

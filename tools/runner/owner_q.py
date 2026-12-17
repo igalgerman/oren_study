@@ -668,6 +668,11 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
+    if not is_test_window(window) and key not in s.get("posted", []):      # #4594: one round a day, a card already forwarded is never forwarded again (off until the owner approves the class list)
+        try:
+            import owner_auto
+            if not owner_auto.forward_ok(key): return ""
+        except Exception as e: _log(f"owner_auto guard skipped: {type(e).__name__}: {e}")
     if key not in s.get("posted", []) and not old: warn_no_choices(window, question, key)
     try: _note_why(key, question, gates, why, keep, card, why_you)
     except Exception as e: _log(f"why fields not kept: {type(e).__name__}: {e}")      # #3399: the fields never stop a question from being asked

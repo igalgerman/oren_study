@@ -3,7 +3,6 @@ Run: python3 tools/runner/test_owner_auto.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import sys, time, calendar
 from pathlib import Path
-sys.argv.append("--dry-run")
 import owner_auto as A
 
 def card(text, keep="judgment", **kw): return dict({"key": "k1", "text": text, "keep": keep, "reco": "yes", "title": "t"}, **kw)
@@ -33,8 +32,13 @@ for name, txt in EX.items():
     d = A.decide(card(txt, cls="design"), GOOD, enabled=True)
     assert not d["apply"] and d["ask"] and name in d["why"], (name, d)
 # an excluded KEEP kind in the card meta counts too
-for k in ("money", "secrets", "privacy", "deletes", "merge-system"):
+import owner_why
+assert set(owner_why.KEEP) - {"judgment"} <= A.EXCLUDED_KEEP
+for k in sorted(owner_why.KEEP):
+    if k == "judgment": continue
     assert not A.decide(card("harmless words", keep=k, cls="design"), GOOD, enabled=True)["apply"], k
+assert A.decide(card("harmless words", keep="judgment", cls="design"), GOOD, enabled=True)["apply"]
+assert A.excluded("make the phone screen button bigger for the kid") is None
 # a path list that touches an instruction or settings file
 assert not A.decide(card("harmless", cls="tuning", paths=["CLAUDE.md"]), GOOD, enabled=True)["apply"]
 assert not A.decide(card("harmless", cls="tuning", paths=[".claude/settings.json"]), GOOD, enabled=True)["apply"]
@@ -52,7 +56,6 @@ A.log_applied(H, key="k1", cls="design", what="star button colour: blue", why="r
 A.log_applied(H, key="k2", cls="tuning", what="max_core 3", why="recommended, review PASS", undo="set max_core back to 2", now=T0 + 60)
 A.log_asked(H, "k9", T0 + 120)
 txt = A.digest(H, T0 + 3600)
-assert "k1" not in txt or True
 assert "star button colour" in txt and "max_core 3" in txt and "undo" in txt.lower(), txt
 assert "questions asked today: 1" in txt and "target: under 3" in txt, txt
 assert A.asked_count(H, T0 + 3600) == 1 and A.asked_count(H, T0 + 86400 * 2) == 0
@@ -78,4 +81,15 @@ got = A.release(H2, cards + [{"key": "c"}], nxt); assert [c["key"] for c in got]
 assert A.asked_count(H2, after) == 2, "released cards count as asked"
 # the forward guard used by the orchestrator and the watchdog
 assert A.already_forwarded(H2, "a") and not A.already_forwarded(H2, "zzz")
+# 7. the forward path (owner_q.post) and the digest tick
+H3 = Path(tempfile.mkdtemp()); assert A.forward_ok("z", after, H3), "off until approved: always forwards"
+A.approve(home=H3, gate_open=True)
+assert not A.forward_ok("z", before, H3), "before the round hour nothing leaves"
+assert A.forward_ok("z", after, H3) and not A.forward_ok("z", after + 600, H3), "a forwarded key is skipped"
+assert A.asked_count(H3, after) == 1
+sent = []; assert not A.digest_tick(lambda t: sent.append(t) or True, before, H3) and not sent
+assert A.digest_tick(lambda t: sent.append(t) or True, after, H3) and not A.digest_tick(lambda t: sent.append(t) or True, after + 900, H3) and len(sent) == 1, "one digest a day"
+assert A.digest_tick(lambda t: True, after + 86400, H3)
+# a bad line in the state files is skipped
+(A._dir(H3) / "applied.jsonl").write_text("garbage\n"); assert "decided" in A.digest(H3, after) and A.asked_count(H3, after) == 1
 print("test_owner_auto: ok")
