@@ -257,8 +257,10 @@ def _standing(pr, head, issues, ics, qcs, ans, local):
     """#4523: standing_open AND every other gated question of each issue (this PR's merge cards left out) is still none/open: the standing approval opens the head's merge card only, never an owner 'no' or an unanswered question elsewhere."""
     import owner_q as OQ
     if not standing_open(pr, head, issues, ics, qcs, ans, OQ.local_standing(), carry_map()): return False
-    rest = [c for c in qcs if not ((m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr))]      # this PR's merge cards (any head: an older head's card is superseded, not another question)
-    return all(OQ.merge_state(n, ics[n], rest, local) in ("none", "open") for n in issues)
+    mine = cards_of(pr, head, qcs, carry_map())
+    def rest(n):      # this PR's merge cards leave it (the head's and carried ones: standing_open read them); an older head's card stays only when the owner answered it, so his 'not now' there still holds (like owner_q.merge_state's approver path)
+        return [c for c in qcs if not ((m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr)) or (c not in mine and ans(n, ics[n], [c]))]
+    return all(OQ.merge_state(n, ics[n], rest(n), local) in ("none", "open") for n in issues)
 
 def gate_state(pr, head, issues, read=None):
     """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""

@@ -197,6 +197,12 @@ R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd
 stand(S([5])); loc({}); assert "CLOSED" in R.merge_block(7), "another gated question of #5 unanswered: the standing approval does not cover it"
 loc({ko: {"answer": "no", "final": True}}); assert "CLOSED" in R.merge_block(7), "another gated question answered 'no': refused"
 loc({ko: {"answer": M.OK, "final": True}}); assert R.merge_block(7) == "", "the other question answered yes: only the head's card is left, the standing approval covers it"
+# #4523 review round 2: an OLDER head's card (diff changed, not carried) answered 'not now' keeps the gate CLOSED; unanswered it is superseded and fine
+R.GATE = lambda n: OQ.merge_state(n, [], [q1, q2], OQ.local_chat()); R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd([q1, q2]))
+stand(S([5])); loc({}); assert R.merge_block(7) == "", "older head's card unanswered: superseded, allowed"
+loc({k2: {"answer": M.LATER, "final": True}}); assert "CLOSED" in R.merge_block(7), "'not now' on an older head's card: refused"
+loc({k2: {"answer": M.OK, "final": True}}); assert R.merge_block(7) == "", "older head's card answered yes: allowed"
+loc({}); assert M.standing_state(7, H1, [5], read=rd([q1, q2])) == "open"; loc({k2: {"answer": M.LATER, "final": True}}); assert M.standing_state(7, H1, [5], read=rd([q1, q2])) == "closed"
 R.GATE = lambda n: OQ.merge_state(n, [], [q1], OQ.local_chat()); R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd([q1]))
 loc({}); assert R.merge_block(7) == "", "only the head's card: allowed"
 assert R.gate_status("Fixes #5", lambda n: "closed") == (5, "closed") and R.gate_status("Fixes #5", lambda n: "error") == (5, "error") and R.gate_status("Fixes #5", lambda n: "none") is None
