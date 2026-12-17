@@ -29,7 +29,7 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 WAIT_S = float(os.environ.get("SLACK_WAIT_S") or 25)       # #2074 how long a write command waits for the bridge's read-back proof
 RESULTS = RUNS / "slack_results"
 BEAT, OUTBOX, FLAGS, LOG = RUNS / "slack_bridge.beat", RUNS / "slack_outbox", RUNS / "slack_flags.log", RUNS / "slack_bridge.log"
-STATE, BOARD = RUNS / "slack_state.json", RUNS / "inspector_mod.json"      # digest gate + pinned view ids; the board file the watchdog writes (open questions)
+STATE = RUNS / "slack_state.json"      # the bridge state file
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 # ---------- minimal RFC 6455 client (text frames, ping/pong, close) ----------
@@ -134,7 +134,7 @@ class SlackTopicsApi:
     def list_all(self): return api("conversations.list", self.bot, types="public_channel,private_channel", exclude_archived=True, limit=1000)["channels"]      # #1900 rename step only: the private dot channel too
 
 class SlackMsgApi:
-    """The pinned view's calls (chat.postMessage / chat.update / pins.*)."""
+    """The posting calls (chat.postMessage, the read-back reads)."""
     def __init__(self, bot): self.bot = bot
     def post(self, ch, text, thread_ts=None):
         return api("chat.postMessage", self.bot, channel=ch, text=text, unfurl_links=False, **({"thread_ts": thread_ts} if thread_ts else {}))["ts"]
@@ -149,16 +149,6 @@ class SlackMsgApi:
             out += d.get("messages", []); cur = (d.get("response_metadata") or {}).get("next_cursor")
             if not cur: break
         return out
-    def update(self, ch, ts, text):
-        try: api("chat.update", self.bot, channel=ch, ts=ts, text=text)
-        except RuntimeError as e:
-            if "message_not_found" in str(e): raise B.Gone(str(e)) from None
-            raise
-    def pins(self, ch): return [(i.get("message") or {}).get("ts") for i in api("pins.list", self.bot, channel=ch).get("items", [])]
-    def pin(self, ch, ts):
-        try: api("pins.add", self.bot, channel=ch, timestamp=ts)
-        except RuntimeError as e:
-            if "already_pinned" not in str(e): raise
 
 # ---------- glue ----------
 def _status_now():
@@ -223,14 +213,6 @@ def queue_as(item, role):
     OUTBOX.mkdir(parents=True, exist_ok=True)
     (OUTBOX / f"{int(time.time() * 1000)}-{os.getpid()}.json").write_text(json.dumps({**item, "by": "inspector"}), encoding="utf-8")
 
-def questions():
-    """The owner's open questions, one plain line each, from the board file the watchdog writes (it opens no gate and calls no question code).
-    None = unknown (the view is left as it is)."""
-    try: qs = json.loads(BOARD.read_text(encoding="utf-8")).get("qs")
-    except (OSError, ValueError, AttributeError): return None
-    if not isinstance(qs, list): return None
-    return [str(q.get("text") or q.get("en") or "") for q in qs if isinstance(q, dict) and (q.get("text") or q.get("en"))]
-
 def _load_state():
     try: d = json.loads(STATE.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
@@ -243,7 +225,7 @@ def _saver(st, path=None, clock=time.time):
         try:
             B.prune_state(st, clock()); data = json.dumps(st)
             if data == last[0]: return
-            f.parent.mkdir(parents=True, exist_ok=True); AW.write_text(f, data); last[0] = data
+            f.parent.mkdir(parents=True, exist_ok=True); AW.write_text(f, data); last[0] = data      # #3379: atomic, cleans its temp
         except OSError: pass
     return save
 
@@ -276,8 +258,6 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
         c = api("conversations.info", conf.bot, channel=ch)["channel"]
         return bool(c.get("is_private") or c.get("is_im") or c.get("is_mpim"))
     br.is_private = _is_private
-    br.view = B.PinnedView(msgs, st, names=names) if names else None
-    if names: br.threads = T.QuestionThreads(lambda ch, t: msgs.post(ch, t), conf.owner_id, st, flag=_flag, names=names)      # #1857
     if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857/#2010 dot link: only with both ids and the private factory-to-dot id
         br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, conf.bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel, clock=clock, p0_open=bridge_p0_open)
         br.dot.log = lambda l: br.outlog(l)      # #1959
@@ -291,14 +271,13 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     br.dot_channel = conf.dot_channel or ""; br.dot_from_channel = conf.dot_from_channel or ""; br.owner_channel = getattr(conf, "owner_channel", "") or ""; br.cutover_channel = lambda t: CUT.post_channel(CUT.load(), t); br.cutover_reads = lambda: CUT.all_read_channels(CUT.load(), clock(), CUT.DOT_TOPICS); br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.home = home; br.bot_id = conf.bot_id
     if names: br.approvals = DA.Approvals(st.setdefault("approvals", {}), br, card_channel=(lambda: topics.ensure("inspector")), clock=clock, names=names)      # #1887
     if names: import dot_exec; br.dot_run = dot_exec.execute      # #2034
-    if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names, sync=True)      # #1887
+    if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names)      # #1887
     def task_post(ch, text):      # #2010 a for-dot task is a thread in factory-to-dot (its id from the private folder); nothing else is a dot task channel
         if ch != T.dot_channels()[0] or not conf.dot_channel: raise RuntimeError("dot task channel unknown")
         return msgs.post(conf.dot_channel, text)
     if names: br.tasks = TI.DotTasks(br.tiers, task_post, br.send, alarm)
-    import slack_private_notice as PN; br.private_notice = lambda: PN.run(getattr(topics, "api", None), lambda ch, t: msgs.post(ch, t), br.owner_channel, alarm, clock=clock, marker=RUNS / "slack_private_notice.done")      # #2445
     br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
-    def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel, questions or tasks)
+    def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel or tasks)
         return set(br._dot_channels())
     br.roy_channels = subscribed
     if names: import dot_inbox; br.inbox = dot_inbox.DotInbox(br)      # #2588
@@ -327,7 +306,7 @@ def main_run():
     if not take_lock(): print("slack bridge: another copy is running"); return 4
     conf = B.load_conf()
     if not conf: print("slack bridge: not configured (no tokens in the private folder)"); return 3
-    B.run(SlackIO(conf), make_bridge(conf), B.Heartbeat(BEAT), outbox=_outbox, questions=questions)
+    B.run(SlackIO(conf), make_bridge(conf), B.Heartbeat(BEAT), outbox=_outbox)
     return 0
 
 def detach_flags(os_name=None):
@@ -410,9 +389,7 @@ def main(argv):
         for k, v in (st.get("factory") or {}).items():
             if v.get("state") == "open": print(f"{k} {v['kind']} for {v['requester']} [{(acks.get(k) or {}).get('state', 'sent')}]")
         for k, a in acks.items():      # #1903 confirm/action posts (tasks are listed above)
-            if k not in (st.get("factory") or {}) and not k.startswith("sy-"): print(f"{k} {a['kind'].lower()} [{a['state']}]")
-        import dot_factory as DF; ds = DF.sync_state_lines(st, time.time())      # #1982 per sync: sent > acked > answered, age
-        for l in ds: print(l)
+            if k not in (st.get("factory") or {}): print(f"{k} {a['kind'].lower()} [{a['state']}]")
         return 0
     if a.role != "inspector":
         if getattr(a, "instant", False): _flag("out:instant-role")      # #1884 flagged (reason word only)
@@ -442,7 +419,7 @@ def main(argv):
     if a.cmd == "dot":
         return queue_wait({"op": "dot", "text": a.text}, a.role, fail="FAILED")      # #2626 posted now, read back: FOUND or FAILED, never only queued (#2439 the bridge registers the ask under its dq- id)
     if a.cmd == "topic" and a.op == "dot-public": return dot_public(a.check)
-    if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
+    if a.topic not in B.ALLOWED_TOPICS and not (a.cmd == "post" and a.topic == "news"): print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
     if a.cmd == "post": return queue_wait({"op": "post", "topic": a.topic, "text": a.text}, a.role)
     queue_as({"op": a.op, "topic": a.topic}, a.role)
     print("queued"); return 0

@@ -1,5 +1,5 @@
 """#3334 (epic #3309 topic 3): ONE `SCOREBOARD:` line for the nightly report. Counts only: no play data, no kid name, no issue text.
-Per day: merged PRs game / factory, new issues game / factory (label `core` or `game` = game), minutes with ready work and zero workers split by kind,
+Per day: merged PRs game / factory (by files, nightly.is_game_pr, as the GAME line, #3497), new issues game / factory (label `core` or `game` = game), minutes with ready work and zero workers split by kind,
 longest wait of a green reviewed PR, alarms by cause (top 3), open Polish lists. A value the factory cannot read is `unknown`, never 0.
 Reuses: the lane-count log line (lane_count.py, watchdog.log), alerts.alarm_report (#2885), mergegap.stalled, parked.is_polish. No state file.
 Zero-worker kinds (minutes, one lane-count line = one minute; the kind of a line is idle_kind.classify, #3373):
@@ -51,6 +51,15 @@ def count_game(rows, key, now, hours=24):
     g = sum(is_game(r.get("labels")) for r in win)
     return g, len(win) - g
 
+def count_merged(prs, now, hours=24):
+    """#3497: merged PRs [{ts, files, game_repo}] -> (game, factory) in the window, or None when prs is None. A game PR is decided by nightly.is_game_pr,
+    the same function the GAME line uses (it used to be the label `core`/`game`, so the two numbers of one report disagreed)."""
+    if prs is None: return None
+    import nightly
+    win = [p for p in prs if now - hours * 3600 < (p.get("ts") or 0) <= now]
+    g = sum(nightly.is_game_pr(p.get("files"), p.get("game_repo")) for p in win)
+    return g, len(win) - g
+
 def pair(p): return "unknown" if p is None else f"game {p[0]} / factory {p[1]}"
 
 def iso(s):
@@ -100,7 +109,9 @@ def line_now(now=None, R=None, merged=None, issues=None, prs=None, log=None, ope
     def safe(f):
         try: return f()
         except Exception: return None
-    m = safe(lambda: count_game((merged or (lambda: _gh_rows(("pr", "merged"), "number,labels,mergedAt", "mergedAt", R)))(), "ts", now))
+    def read_merged():
+        import nightly; return nightly.merged_prs(now)      # #3497: the same rows the GAME line counts
+    m = safe(lambda: count_merged((merged or read_merged)(), now))
     n = safe(lambda: count_game((issues or (lambda: _gh_rows(("issue", "all"), "number,labels,createdAt", "createdAt", R)))(), "ts", now))
     def rd_log():
         try: return (R.RUNS / "watchdog.log").read_text(encoding="utf-8", errors="replace").splitlines()

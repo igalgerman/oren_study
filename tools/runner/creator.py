@@ -114,6 +114,8 @@ def run_daily(now=None, dry=False, issues=None, events=None, send=None):
              + (f", alarms closed by themselves {r['alarm_closed_share']}%" if "alarm_closed_share" in r else "") + (f", filed ready-for-agent {r['ready']}" if c == "groom" else "") + (" (alarm/report: own measure, no-change share)" if r.get("own_measure") else "")
              for c, r in sorted(sc.items())]
     text = "Creator score (7 days):\n" + "\n".join(lines)
+    try: text += __import__("loops").creator_note(sc)          # #4347 4C: loop cases and not-needed closes per creator; scores creator:groomer (under 60 percent: its splits off)
+    except Exception: pass
     if msgs:
         text += "\nALARM:\n" + "\n".join(msgs)
         if not dry and send: send("\n".join(msgs))

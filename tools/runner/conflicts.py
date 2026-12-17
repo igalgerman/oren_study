@@ -112,19 +112,23 @@ def _load(path):
 def list_prs(gh):
     return pr_list.read(gh, FIELDS)                                    # #3274: a refused (too large) read retries on the small form; None = unreadable
 
-def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None, read_prs=None, note=None, find=None, main=None):
+def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None, read_prs=None, note=None, find=None, read_game=None, main=None):
     """One pass. passed_of(issue numbers) -> set with a review PASS; start(action) -> True when the resolve run started (else it may
     set action["why"]); say(text) tells the orchestrator. A gh error does nothing.
     #1376: game = the GAME repo name and in_repo(repo) = the context that sends `gh pr ...` to it: its open PRs are listed too
     (marked with `repo`), a GAME list that fails leaves the INFRA PRs alone.
     #3807: main() -> the sha of main (a refused resolve run is asked again only when the PR head or main moved; none = the PR head alone).
-    #3808: find = the runner's PR lookup for a dirty claude/* PR that names no issue; one that still maps to none is told to the orchestrator once."""
+    #3808: find = the runner's PR lookup for a dirty claude/* PR that names no issue; one that still maps to none is told to the orchestrator once.
+    #4587: read_game = the loop's own snapshot of the GAME repo's open PRs (the watchdog shares it with the stall alarm): no second list, and no `gh pr view` per PR after a refused list."""
     prs = read_prs() if read_prs else list_prs(gh)     # #3632: read_prs = the watchdog's one PR snapshot of this loop (no own list + per-PR reads)
     if prs is None: return []
     prs = [dict(p) for p in prs]
     all_prs = prs if read_prs and all("files" in p for p in prs) else None      # INFRA PRs with files: the churn read needs no second list
-    if game and in_repo:
-        with in_repo(game): gp = list_prs(gh)
+    if game and not read_game and in_repo:             # a caller without a loop snapshot: list the GAME repo in its own context
+        def read_game():
+            with in_repo(game): return list_prs(gh)
+    if game and read_game:                             # #4587: ONE way to the list (the watchdog passes its loop snapshot only)
+        gp = read_game()
         prs += [{**p, "repo": game} for p in gp or []]
     path = Path(path)
     try: (path.parent / "pr_conflicts.json").write_text(json.dumps(sorted(p["number"] for p in prs if is_dirty(p))), encoding="utf-8")

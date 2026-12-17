@@ -302,10 +302,25 @@ bad = A.run(T0 + 3, runs=Path(tempfile.mkdtemp(prefix="hnone-")), gh=g, alarm=la
 # #1224 (H9, H10, H12, H13) wired into run(): the daily line has the better/worse part; regress + weekly parts exist and one failing part stops nothing
 assert "הידרדרו" in A.daily_line(ms, astate, T0, (lambda r: (H.append_rows(r, [{"hour": T0 - (i + 1) * HR, "id": "F2", "p50": 150.0 if i < 24 else 100.0, "p95": 1, "min": 1, "max": 1, "n": 12} for i in range(48)], "rollup.jsonl"), r)[1])(Path(tempfile.mkdtemp(prefix="hdm-")))), "the daily line carries the worse/better part"
 src_run = Path(__file__).with_name("health_act.py").read_text(encoding="utf-8")
-for name in ("p_regress", "p_weekly", "p_revert"): assert name in src_run, name
+for name in ("p_regress", "p_weekly"): assert name in src_run, name
+assert "p_revert" not in src_run and "revert_state" not in src_run   # #3377: revert = /undo
 r = A.run(T0 + 4000, runs=runs_d, gh=g, alarm=lambda *a, **k: None, http=fake_http, conf={}, cache={}, start_pass=lambda: "", filer=filer, daily=lambda t: None)
 assert set(r) >= {"ladder", "alarm", "card", "daily", "regress", "weekly"} and not any(str(v).startswith("error") for k, v in r.items() if k in ("regress", "weekly")), r
 wd = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")
 assert "health_act" in wd[wd.index("def health_tick("):wd.index("_imod = ")], "health_tick calls the ladder after the health pass"
 assert "HEALTH" in re.search(r"NOTICE_RULES = \(([^)]*)\)", Path(__file__).with_name("alerts.py").read_text(encoding="utf-8"))[1], "a health red is ONE console notice (#872 path)"
+
+# --- #3657: a failed title search while a metric waits on a closed issue keeps it waiting, no 'could not be filed' notice; the old act.json shape (no stage/error keys) still reads
+def _boom(id, t, b): raise RuntimeError("search failed: HTTP 502")
+stq = {"ladder": {"Q5": {"stage": "waiting", "issue": 2028}}}
+A.ladder(stq, ms_(Q5=("r", 3)), T0, {}, _boom, env={"now": T0}, log=lambda *a: None, sleep=lambda s: None)
+assert stq["ladder"]["Q5"]["stage"] == "waiting" and stq["ladder"]["Q5"]["issue"] == 2028 and "error" not in stq["ladder"]["Q5"], stq
+al = []; A.alarm_reds(stq, ms_(Q5=("r", 3)), T0, lambda *a, **k: al.append(a)); assert al == [], "still waiting: no notice"
+stn = {"ladder": {"Q6": {"stage": "none"}}}                       # a metric that was never waiting still goes to 'unfiled' on a failed search
+A.ladder(stn, ms_(Q6=("r", 3)), T0, {}, _boom, env={"now": T0}, log=lambda *a: None, sleep=lambda s: None)
+assert stn["ladder"]["Q6"]["stage"] == "unfiled" and "502" in stn["ladder"]["Q6"]["error"], stn
+sto = {"ladder": {"C6": {"stage": "filed", "issue": 7}}}          # old shape: only stage + issue
+A.ladder(sto, ms_(C6=("r", 3)), T0, {}, lambda *a: ("wait", 7), env={"now": T0, "issue_closed": lambda n: True}, log=lambda *a: None, sleep=lambda s: None)
+assert sto["ladder"]["C6"]["stage"] == "waiting", sto
+print("ok #3657 failed search keeps waiting")
 print("test_health_act ok")

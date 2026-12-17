@@ -110,7 +110,6 @@ for i in range(B.RT_BURST): assert b.outbox(inst(f"m{i}")) == "posted", "#1889 a
 assert len(out.posted) == B.RT_BURST and b.outbox(inst("eleventh")) == "queued" and len(out.posted) == B.RT_BURST, "the 11th waits for a token (queued, never lost)"
 b.flush(); assert len(out.posted) == B.RT_BURST, "no token yet: still waiting"
 clk.t += 1.1; b.flush(); assert len(out.posted) == B.RT_BURST + 1 and out.posted[-1][1] == "eleventh", "1 per second after the burst"
-assert not b.digest.pending, "a rate-limited instant post is never queued into the digest"
 assert r_ok(out) and KID not in " ".join(t for _, t in out.sent), "nothing but the inspector is ever told"
 clk.t += 3600; assert b.outbox(inst("later")) == "posted", "the hour window moves on"
 b, out, clk = mki()
@@ -119,7 +118,7 @@ assert b.outbox(inst("token xoxb-1111111111-aaaaaaaaaa")) == "dropped" and out.p
 b, out, clk = mki(names=[]); assert b.outbox(inst("hi")) == "refused" and out.posted == [], "empty names list: fail closed"
 b, out, clk = mki(dot_channel=""); assert b.outbox(inst("hi")) == "refused" and out.posted == [], "no dot channel id: refused"
 b, out, clk = mki(); assert b.outbox(inst("hey <@U0BOT> @here <!channel> @channel x")) == "posted" and out.posted[0][1] == "hey x", "mentions are stripped: plain text, no wake"
-b, out, clk = mki(); assert b.outbox({"op": "post", "topic": "alarms", "text": "line", "by": "inspector"}) == "posted" and out.posted == [("Calarms", "line")] and not b.digest.pending, "#1889 a topic post goes out at once, no digest"
+b, out, clk = mki(); assert b.outbox({"op": "post", "topic": "alarms", "text": "line", "by": "inspector"}) == "posted" and out.posted == [("Calarms", "line")] , "#1889 a topic post goes out at once, no digest"
 
 # ---------- #2072 owner-ask: top-level QUESTION FOR OWNER in factory-from-dot with an owner mention ----------
 def oask(text, by="inspector"): return {"op": "post", "topic": "owner-ask", "text": text, "by": by}
@@ -184,7 +183,7 @@ assert len(done) == len(B.RENAME_TOPICS) and rapi.chans["C0"] == "old-inspector"
 rapi.chans["CZ"] = "factory-inspector"; calls0 = len(rapi.calls)
 plan, done = B.run_rename(rapi, "old-", "factory-", dot_id="CDOT", apply=True)
 assert done == [] and any(p[3] == "conflict" for p in plan) and not any(c[0] == "rename" for c in rapi.calls[calls0:] if isinstance(c, tuple)), "a name clash stops before any change"
-rapi.chans.pop("CZ"); rapi.chans.pop("C3"); assert [p[3] for p in B.rename_plan([{"id": i, "name": n} for i, n in rapi.chans.items()], "old-", "factory-", "CDOT") if p[3] == "missing"] != []
+rapi.chans.pop("CZ"); rapi.chans.pop("C0"); assert [p[3] for p in B.rename_plan([{"id": i, "name": n} for i, n in rapi.chans.items()], "old-", "factory-", "CDOT") if p[3] == "missing"] != []
 # id first: a channel renamed to something else while the bridge runs is still found by its known id, nothing is created
 iapi = RAPI(); ids = {}; Ti = B.Topics(iapi, allowed=("alarms",), ids=ids); cid = Ti.ensure("alarms"); assert ids == {"alarms": cid}
 iapi.chans[cid] = "old-alarms"; Ti.cache.clear(); assert Ti.ensure("alarms") == cid and [c for c in iapi.calls if isinstance(c, tuple) and c[0] == "create"] == [("create", "factory-alarms")], "by id, not by name"
@@ -312,73 +311,26 @@ for i, (t, u, th) in enumerate((("ROY STATUS q1w2e3r4", ROY, None), ("FACTORY OK
 assert out.sent == [], "protocol lines are parsed, not forwarded as text"
 assert "no answer yet" in B.no_answer(1000.0, 1000.0 + 2 * 3600) and "2 h" in B.no_answer(1000.0, 1000.0 + 2 * 3600), "a missing reply is 'no answer yet' + age"
 
-# ---------- digest: at most one per topic per hour, only on change, daily cap (fake clock, 100 events) ----------
-class DClock:
-    def __init__(s): s.t = 86400.0 * 100
-dc = DClock(); sent = []
-d = B.Digest(lambda: dc.t, {})
-for i in range(100):
-    d.add("reports", f"event {i}"); dc.t += 30
-    sent += d.due()
-assert len(sent) <= 1, f"100 events in 50 min -> one digest ({len(sent)})"
-assert "event 0" in sent[0][1] and sent[0][0] == "reports"
-dc2 = DClock(); sent2 = []; d2 = B.Digest(lambda: dc2.t, {})
-for i in range(100):
-    d2.add("reports", f"event {i}"); dc2.t += 800                          # 100 events over ~22 h
-    sent2 += d2.due()
-assert 1 < len(sent2) <= B.DAILY_CAP, f"the daily cap holds ({len(sent2)})"
-times = []; dc3 = DClock(); d3 = B.Digest(lambda: dc3.t, {})
-for i in range(300):
-    d3.add("reports", f"e{i}"); dc3.t += 60
-    for x in d3.due(): times.append(dc3.t)
-assert all(b - a >= 3600 for a, b in zip(times, times[1:])), "never twice within an hour"
-d4 = B.Digest(lambda: dc3.t, {}); d4.add("reports", "same"); assert len(d4.due()) == 1
-dc3.t += 7200; d4.add("reports", "same"); assert d4.due() == [], "nothing changed -> no new digest"
-d4.add("reports", "new thing"); assert len(d4.due()) == 1, "something changed -> digest"
-d5 = B.Digest(lambda: dc3.t, {}); d5.add("a", "x"); d5.add("b", "y"); assert {t for t, _ in d5.due()} == {"a", "b"}, "one per topic"
-st_persist = {}; d6 = B.Digest(lambda: dc3.t, st_persist); d6.add("a", "one"); d6.due(); dc3.t += 10
-d7 = B.Digest(lambda: dc3.t, st_persist); d7.add("a", "two"); assert d7.due() == [], "the hourly gate survives a restart (state dict)"
-
-# ---------- pinned open-questions view: one message, edited in place, pinned once, re-pinned if lost ----------
-class MsgApi:
-    def __init__(s): s.msgs = {}; s.pinned = []; s.calls = []
-    def post(s, ch, text): ts = f"{len(s.msgs)+1}.0"; s.msgs[ts] = text; s.calls.append("post"); return ts
-    def update(s, ch, ts, text):
-        s.calls.append("update")
-        if ts not in s.msgs: raise B.Gone("message_not_found")
-        s.msgs[ts] = text
-    def pins(s, ch): return list(s.pinned)
-    def pin(s, ch, ts): s.calls.append("pin"); s.pinned.append(ts)
-ma = MsgApi(); vst = {}; V = B.PinnedView(ma, vst, names=NAMES)
-for i in range(5): V.update("C9", [f"question {j}" for j in range(i + 1)])
-assert ma.calls.count("post") == 1 and len(ma.msgs) == 1 and ma.calls.count("update") == 4, "5 changes = 1 message, edited"
-assert ma.calls.count("pin") == 1 and "question 4" in list(ma.msgs.values())[0], "pinned once; the last state is shown"
-V.update("C9", [f"question {j}" for j in range(5)]); assert ma.calls.count("update") == 4, "no change -> no Slack call"
-ma.pinned.clear(); V.repair("C9"); assert ma.calls.count("pin") == 2 and len(ma.pinned) == 1, "a lost pin is re-pinned"
-V.repair("C9"); assert ma.calls.count("pin") == 2, "pin present -> nothing"
-ma.msgs.clear(); V.update("C9", ["new question"]); assert len(ma.msgs) == 1 and ma.calls.count("post") == 2, "message gone -> posted again once"
-assert B.PinnedView(MsgApi(), {}, names=NAMES).render([]).strip(), "no open questions is a message too"
-r = B.PinnedView(MsgApi(), {}, names=NAMES).render(["fine one", f"has {KID} in it", "token xoxb-1234567890-aaaaaaaaaa", "y" * 500])
-assert "fine one" in r and KID not in r and "xoxb" not in r and max(len(l) for l in r.splitlines()) < 200, "lines are filtered and cut"
-assert len(B.PinnedView(MsgApi(), {}, names=NAMES).render([f"q{i}" for i in range(40)]).splitlines()) <= 12, "bounded"
-
 # ---------- self-setup at start: channels created, view pinned, missing channel / pin repaired ----------
-api2 = API(); ma2 = MsgApi(); br, out = mk(); br.post = lambda ch, t: ma2.post(ch, t)
-br.api_topics = B.Topics(api2); br.view = B.PinnedView(ma2, br.state, names=NAMES)
-br.update_view(["open one"]); assert {n for n in api2.chans.values()} >= {"factory-questions"} and len(ma2.msgs) == 1 and len(ma2.pinned) == 1
-br.ensure_all(); assert set(api2.chans.values()) == {B.channel_name(t) for t in B.ALLOWED_TOPICS}, "every allow-listed channel exists after the start"
-gone = [c for c, n in api2.chans.items() if n == "factory-alarms"][0]; api2.chans.pop(gone); ma2.pinned.clear()
-br.ensure_all(); assert "factory-alarms" in api2.chans.values() and len(ma2.pinned) == 1, "a missing channel and a lost pin are repaired at the next start"
-n_calls = len(api2.calls); br.update_view(["open one"]); assert len(api2.calls) == n_calls, "the channel id is cached: no channel lookup per loop"
+api2 = API(); br, out = mk()
+br.api_topics = B.Topics(api2)
+assert B.ALLOWED_TOPICS == ("inspector",), "#3370 only the topic that has a caller"
+br.ensure_all(); assert set(api2.chans.values()) == {B.channel_name(t) for t in B.ALLOWED_TOPICS} == {"factory-inspector"}, "every allow-listed channel exists after the start"
+gone = [c for c, n in api2.chans.items() if n == "factory-inspector"][0]; api2.chans.pop(gone)
+br.ensure_all(); assert "factory-inspector" in api2.chans.values(), "a missing channel is repaired at the next start"
+for removed in ("questions", "news", "alarms", "merges", "reports", "todo", "orchestrator", "3repos", "slack-io", "game", "usage-governor", "infra"):
+    try: B.Topics(API()).ensure(removed); raise SystemExit(f"{removed} must no longer be a topic")
+    except ValueError: pass
+assert not hasattr(B, "Digest") and not hasattr(B, "PinnedView") and not hasattr(B.Bridge, "update_view") and not hasattr(B, "DIGEST_TOPICS"), "#3370 digest and pinned view are gone"
 class BadApi(API):
     def create(s, name): raise RuntimeError("slack: boom")
 br, out = mk(); br.api_topics = B.Topics(BadApi()); br.ensure_all(); assert out.flags, "a failing channel is flagged, the start goes on"
 
 # ---------- #1889 realtime for all topics: at once, 1/s burst 10, identical text once, digest only when asked ----------
-assert (B.RT_BURST, B.RT_RATE_S, B.DIGEST_TOPICS) == (10, 1.0, ()), "limits: burst 10, 1 per second; no topic is digested by default"
-for topic in ("inspector", "questions", "alarms", "merges", "todo", "orchestrator", "reports", "tasks", "news"):
+assert (B.RT_BURST, B.RT_RATE_S) == (10, 1.0), "limits: burst 10, 1 per second"
+for topic in ("inspector", "alarms", "merges"):      # (fake topics accept any name: the real allow-list is tested above)
     b, out, clk = mki(); assert b.outbox({"op": "post", "topic": topic, "text": f"hello {topic}", "by": "inspector"}) == "posted", topic
-    assert out.posted == [("C" + topic, f"hello {topic}")] and not b.digest.pending, f"{topic}: posted at once, nothing waits for an hourly digest"
+    assert out.posted == [("C" + topic, f"hello {topic}")], f"{topic}: posted at once, nothing waits for an hourly digest"
 b, out, clk = mki(); assert b.outbox({"op": "post", "topic": "dot", "text": "status please", "by": "inspector"}) == "posted" and out.posted == [("CDOT1", "status please")], "post --topic dot = top-level post in the dot channel"
 b, out, clk = mki()
 for i in range(25): b.outbox({"op": "post", "topic": "alarms", "text": f"burst {i}", "by": "inspector"})
@@ -405,11 +357,11 @@ clk.t += 2; b2.flush(); assert out.posted[-1][1] == "waiting", "a restart does n
 b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": f"{KID} done", "by": "inspector"}); b.outbox({"op": "post", "topic": "alarms", "text": "token xoxb-1111111111-aaaaaaaaaa", "by": "inspector"})
 assert out.posted == [] and KID not in " ".join(out.flags), "the scrub-check stays"
 b, out, clk = mki(names=[]); assert b.outbox({"op": "post", "topic": "alarms", "text": "hi", "by": "inspector"}) == "refused" and out.posted == [], "no names list: fail closed"
-b, out, clk = mki(); B.DIGEST_TOPICS = ("news",)
-try:
-    assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "queued" and out.posted == [] and b.digest.pending == {"news": ["noise"]}, "an optional digest for a pure-noise topic"
-    assert b.outbox({"op": "post", "topic": "alarms", "text": "real", "by": "inspector"}) == "posted", "other topics stay realtime"
-finally: B.DIGEST_TOPICS = ()
+# #3370 news is the owner channel only: with it, a post with his mention; without it, refused (no factory-news fallback)
+b, out, clk = mki(); b.owner_channel = "COWN"
+assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "posted" and out.posted == [("COWN", f"<@{OWNER}> noise")], out.posted
+b, out, clk = mki(); b.owner_channel = ""
+assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "refused" and out.posted == [] and "out:owner-channel-missing" in out.flags, "no owner channel: not posted anywhere else"
 # the CLI: `post --topic dot` (no --instant) is the dot post; text of any allowed topic is queued
 cli_env = {**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-cli-"), "SLACK_WAIT_S": "0.1"}
 r = subprocess.run([sys.executable, str(HERE / "slack_io.py"), "post", "--topic", "dot", "--text", "hi", "--as", "inspector"], capture_output=True, text=True, env=cli_env)
@@ -476,15 +428,13 @@ beat = json.loads(bp.read_text(encoding="utf-8"))
 assert set(beat) >= {"beat", "connected", "last_frame", "last_event", "last_out", "pid"} and beat["beat"] >= 5000
 assert "xox" not in bp.read_text(encoding="utf-8"), "no token in the heartbeat file"
 
-# the run loop sets up at start, flushes the digest and keeps the view current
-api3 = API(); ma3 = MsgApi(); clk = Clock(); out = Out()
-br = B.Bridge(OWNER, send=out.send, flag=out.flag, names=NAMES, clock=clk.now, api_topics=B.Topics(api3), post=lambda ch, t: ma3.post(ch, t))
-br.view = B.PinnedView(ma3, br.state, names=NAMES); br.outbox(ins(op="post", topic="reports", text="deploy done"))
-qs = [["q one"]]; io = IO([Conn([hello, None]), Conn([hello, None])])
-B.run(io, br, B.Heartbeat(Path(tempfile.mkdtemp()) / "b"), sleep=clk.sleep, stop=lambda: io.stop, outbox=lambda: [], questions=lambda: qs[0])
-assert "factory-reports" in api3.chans.values() and "factory-questions" in api3.chans.values(), "setup ran at the start"
-assert any("deploy done" in t for t in ma3.msgs.values()) and any("q one" in t for t in ma3.msgs.values()), "digest flushed, view posted"
-assert len(ma3.pinned) == 1
+# the run loop sets up at start and posts a queued item (#3370: no digest, no pinned view)
+api3 = API(); clk = Clock(); out = Out(); posted3 = []
+br = B.Bridge(OWNER, send=out.send, flag=out.flag, names=NAMES, clock=clk.now, api_topics=B.Topics(api3), post=lambda ch, t: posted3.append((ch, t)) or "1.1")
+br.outbox(ins(op="post", topic="inspector", text="deploy done")); io = IO([Conn([hello, None]), Conn([hello, None])])
+B.run(io, br, B.Heartbeat(Path(tempfile.mkdtemp()) / "b"), sleep=clk.sleep, stop=lambda: io.stop, outbox=lambda: [])
+assert "factory-inspector" in api3.chans.values() and len(api3.chans) == 1, "setup ran at the start"
+assert any("deploy done" in t for _, t in posted3), "the queued post went out"
 
 # ---------- watch: restart on a stale heartbeat, alarms to the orchestrator only (fake clock) ----------
 class W:
@@ -651,7 +601,8 @@ assert IO.main(["topic", "create", "general", "--as", "inspector"]) == 2, "the C
 OB = IO.OUTBOX; assert not OB.exists() or not list(OB.glob("*.json"))
 assert IO.main(["post", "--topic", "alarms", "--text", "hi"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "no inspector marker: refused, nothing queued"
 assert IO.main(["post", "--topic", "alarms", "--text", "hi", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json")))
-assert IO.main(["post", "--topic", "alarms", "--text", "hi", "--as", "inspector"]) in (0, 3)
+assert IO.main(["post", "--topic", "alarms", "--text", "hi", "--as", "inspector"]) == 2, "#3370 alarms is not a topic any more"
+assert IO.main(["post", "--topic", "inspector", "--text", "hi", "--as", "inspector"]) in (0, 3)
 q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["by"] == "inspector" and q[0]["op"] == "post"
 q0 = list(OB.glob("*.json")); [f.unlink() for f in q0]
 assert IO.main(["post", "--instant", "--topic", "dot", "hi", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "instant: another role is refused"
@@ -671,9 +622,7 @@ q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["o
 for f in OB.glob("*.json"): f.unlink()
 try: IO.queue_as({"op": "post", "topic": "alarms", "text": "x"}, "executor"); raise SystemExit("must refuse")
 except PermissionError: pass
-st_q = Path(os.environ["RUNNER_RUNS"]); (st_q / "inspector_mod.json").write_text(json.dumps({"qs": [{"text": "שאלה אחת", "en": "one"}, {"text": "", "en": "two"}]}))
-assert IO.questions() == ["שאלה אחת", "two"], "the view reads the board file, not owner_q"
-(st_q / "inspector_mod.json").write_text(json.dumps({"qs": None})); assert IO.questions() is None, "unknown stays unknown: the view is left as it is"
+assert not hasattr(IO, "questions") and not hasattr(IO, "BOARD"), "#3370 no pinned questions view: the board file is not read by the bridge"
 # ---------- #1905 direct message to the owner + FACTORY ACK|INFO ----------
 def dmi(text, by="inspector"): return {"op": "dm", "text": text, "by": by}
 b, out, clk = mki()
@@ -681,7 +630,7 @@ assert b.outbox(dmi("build is red")) == "posted" and out.posted == [(OWNER, "bui
 assert b.outbox(dmi("x", by="")) == "refused" and len(out.posted) == 1, "no inspector marker: refused"
 assert b.outbox(dmi(f"hi {KID}")) == "dropped" and b.outbox(dmi("token xoxb-1111111111-aaaaaaaaaa")) == "dropped" and len(out.posted) == 1, "scrubbed text is dropped"
 assert OWNER not in " ".join(out.flags), "the owner id is never in a flag"
-b.flush(); assert len(out.posted) == 1 and not b.digest.pending, "dm is not queued into the digest"
+b.flush(); assert len(out.posted) == 1, "dm is posted at once, never queued"
 for i in range(B.DM_PER_HOUR - 1): assert b.outbox(dmi(f"m{i}")) == "posted"
 n = len(out.flags)
 assert b.outbox(dmi("over")) == "dropped" and b.outbox(dmi("over2")) == "dropped" and b.outbox(dmi("over3")) == "dropped", "over the hourly limit: dropped"

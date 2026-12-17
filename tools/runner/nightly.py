@@ -324,10 +324,17 @@ def day_report(date, items=None):
     return next((i for i in items if i.get("title") == f"{RETRO_TITLE} {date}"), None)
 
 def drop_covered(props, issues):
-    """#4313 pure: (kept, covered) - a proposal that an open or closed issue already covers (adoption: >= 60% of its words in a title) is not posted again."""
-    issues = [i for i in issues or [] if not str(i.get("title", "")).startswith(RETRO_TITLE)]
-    ad = adoption(props, issues)
-    return [p for p, (_, s) in zip(props, ad) if s == "none"], [(p, s) for p, (_, s) in zip(props, ad) if s != "none"]
+    """#4313 pure: (kept, covered) - a proposal that an open or closed issue already covers (>= 60% of its words in a title) is not posted again. covered = [(proposal, 'filed #n' | 'merged #n')]."""
+    kept, covered = [], []
+    for prop, ev in props:
+        w = _words(prop); best = None
+        for i in issues or []:
+            if str(i.get("title", "")).startswith(RETRO_TITLE): continue
+            t = _words(i.get("title"))
+            if w and len(w & t) / len(w) >= 0.6: best = i; break
+        if best: covered.append(((prop, ev), ("merged" if str(best.get("state", "")).upper() == "CLOSED" else "filed") + f" #{best['number']}"))
+        else: kept.append((prop, ev))
+    return kept, covered
 
 def close_old_retros(keep_title, log):
     """#2483: at most ONE open dated 'Daily retro <date>' issue (history): close every older one (with a short comment), keep `keep_title`. The standing issue (#4313) is never closed."""
@@ -343,37 +350,6 @@ def close_old_retros(keep_title, log):
 _STOP = {"the", "a", "an", "to", "of", "and", "in", "on", "for", "at", "is", "it", "with", "by", "be"}
 def _words(t): return {w for w in re.findall(r"[a-z0-9]+", (t or "").lower()) if w not in _STOP}
 
-def adoption(props, issues):
-    """#2483 pure: [(proposal, 'filed #n' | 'merged #n' | 'none')]. A proposal is filed when an issue title shares >= 60% of its words; merged when that issue is closed."""
-    res = []
-    for prop, _ev in props:
-        w = _words(prop); best = None
-        for i in issues:
-            t = _words(i.get("title"))
-            if w and len(w & t) / len(w) >= 0.6: best = i; break
-        res.append((prop, "none" if not best else ("merged" if str(best.get("state", "")).upper() == "CLOSED" else "filed") + f" #{best['number']}"))
-    return res
-
-def adoption_line(ad):
-    if not ad: return "RETRO-ADOPTION: no recommendations yesterday"
-    filed = sum(1 for _, s in ad if s != "none"); merged = sum(1 for _, s in ad if s.startswith("merged"))
-    return f"RETRO-ADOPTION: {filed} of {len(ad)} filed, {merged} merged"
-
-def adoption_now(now):
-    """#2483: yesterday's retro issue -> its recommendations vs the issues filed since -> (rows, line). Never raises."""
-    try:
-        d = time.strftime("%Y-%m-%d", time.localtime(now - 86400))
-        prev = day_report(d)      # #4313: yesterday's comment on the standing issue (or an old dated issue)
-        res = parse(prev.get("body")) if prev else None
-        props = res[0] if res else [(m.group(1), "") for m in re.finditer(r"^\d+\.\s+(.+)$", (prev or {}).get("body") or "", re.M)]
-        rc, out = gh("issue", "list", "--state", "all", "--limit", "200", "--json", "number,title,state")
-        ad = adoption(props, json.loads(out or "[]") if rc == 0 else [])
-        return ad, adoption_line(ad)
-    except Exception as e: return [], f"RETRO-ADOPTION: unavailable ({e!r})"
-
-def adoption_comment(ad):
-    return "Yesterday's recommendations (#2483):\n" + ("\n".join(f"- {p}: {s}" for p, s in ad) if ad else "- none")
-
 def ensure_standing(items, log):
     """#4313: the standing 'Daily retro' issue (created once, labels retro,P2, never closed). -> {number,url} or None."""
     st = standing_in(items)
@@ -387,7 +363,7 @@ def ensure_standing(items, log):
     return st
 
 def post_day_comment(text, date, log, rest=False, items=None):
-    """#4313: post `text` (the day's RETRO lines + handoffs) as the comment of `date` on the standing issue, after the adoption check:
+    """#4313: post `text` (the day's RETRO lines + handoffs) as the comment of `date` on the standing issue, after the already-covered check:
     a RETRO line an open or closed issue already covers is dropped first. Never two comments for one day. -> the comment/issue url or None."""
     items = list_retro_items(rest) if items is None else items
     if items is None: log("retro: GitHub unreadable, not posted"); return None
@@ -407,6 +383,8 @@ def post_day_comment(text, date, log, rest=False, items=None):
         keep.append(l)
     note = [f"RETRO-DEDUP: {len(covered)} proposal(s) not posted again, already covered: " + ", ".join(s.split()[-1] for _, s in covered)] if covered else []
     body = "\n".join([day_mark(date), f"{RETRO_TITLE} {date}", *note, *keep])
+    try: body += __import__("loops").retro_section()      # #4347 4C: the fix-loop causes and the lessons are ONE section of this comment, never a new issue
+    except Exception: pass
     rc, out = gh("api", "-X", "POST", f"repos/{R.REPO}/issues/{st['number']}/comments", "-f", f"body={body}")
     log(f"retro: comment for {date} on #{st['number']} rc {rc}, {len(covered)} covered proposal(s) dropped")
     if rc: return None
@@ -553,9 +531,6 @@ def cloud_retro(tell, log, hour, now):
     if FALLBACK_MARK not in (found.get("body") or ""): st["proven"] = True
     save_state(st)
     close_old_retros(RETRO_TITLE, log)      # #2483 / #4313
-    if found.get("number"):
-        try: gh("issue", "comment", str(found["number"]), "--body", adoption_comment(adoption_now(start)[0]))
-        except Exception as e: log(f"retro: adoption comment failed: {e!r}")
     if insp: write_inspector_handoff(insp, log)
     pr = orchestrator_handoff_pr(orch, date, log, found.get("url")) if orch else None
     tell(f"NIGHTLY RETRO {date} (cloud task): {len(props)} proposal(s) in {found.get('url') or '#' + str(found.get('number'))}"
@@ -715,7 +690,6 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     try:
         import world_map; text += "\n" + world_map.hygiene_line_now(now)      # #4343: the HYGIENE line: board numbers + the nine waste numbers W1..W9
     except Exception as e: text += f"\nHYGIENE: unavailable ({e!r})"
-    text += "\n" + adoption_now(now)[1]      # #2483
     try:
         import stage_times, stats, ghcache; text += "\n" + stage_times.line(stats.read_events(R.RUNS / "stats.jsonl"), stage_times.created_times(ghcache.load() or {}), now)      # #2474
     except Exception as e: text += f"\nSTAGE-TIMES: unavailable ({e!r})"
@@ -882,6 +856,6 @@ def worktrees_if_due(log, now=None):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     if sys.argv[1:2] == ["retro"]: print(run_once(tell=print))
-    elif sys.argv[1:2] == ["post-retro"] and len(sys.argv) == 4:      # #4313: the cloud retro posts its report through this (REST only, adoption check first)
+    elif sys.argv[1:2] == ["post-retro"] and len(sys.argv) == 4:      # #4313: the cloud retro posts its report through this (REST only, already-covered check first)
         print(post_day_comment(Path(sys.argv[3]).read_text(encoding="utf-8"), sys.argv[2], print, rest=True) or "not posted")
     else: print(__doc__)

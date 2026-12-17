@@ -73,9 +73,7 @@ assert bigp["state"]["frozen"] is True and len(bigp["state"]["governor"]) <= 300
 assert [x["key"] for x in bigp["state"]["tiles"]] == list(BD.TILE_KEYS), "the six tiles are never cut away"
 assert len(bigp["state"]["health"]) == 5, "the health rows are never cut away"
 # #1982 the factory-dot sync is ONE neutral line in the pushed state (cut to 160, '' when there is none)
-dl = CN.payload("o/x", m, "g", frozen=False, mode="", dot_sync="Dot sync: last sync 3 min ago, acked")["state"]["dot_sync"]
-assert dl == "Dot sync: last sync 3 min ago, acked", "dot sync line pushed"
-assert len(CN.payload("o/x", m, "g", False, "", dot_sync="x" * 500)["state"]["dot_sync"]) <= 160 and CN.payload("o/x", m, "g", False, "")["state"]["dot_sync"] == "", "cut, and empty by default"
+assert "dot_sync" not in CN.payload("o/x", m, "g", False, "")["state"], "#3370 the Dot sync line is gone from the console state"
 empty = CN.payload("o/x", BD.build(Path(_tf.mkdtemp()), NOW), "", False, "")
 assert empty["state"]["running"] == [] and empty["state"]["deploy"] is None and all(x["unknown"] for x in empty["state"]["tiles"] if x["key"] != "workers"), empty["state"]["tiles"]
 

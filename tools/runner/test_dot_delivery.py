@@ -55,7 +55,7 @@ assert S.main(["dot", "--text", "x", "--as", "inspector"]) == 0 and seen == [("d
 print("test_dot_delivery OK")
 
 # 6 the REAL bridge wiring (make_bridge, fake Slack that cannot read back): after the retry fails the alarm is really posted into the dot channel (#2626 review)
-import slack_e2e as E
+import slack_fakes as E
 class NoRead(E.FakeSlack):
     def read(s, ch, ts, th=None): return None
 now = [90_000.0]; slack = NoRead(); hc = []

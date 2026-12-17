@@ -6,7 +6,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-dotch-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import slack_bridge as B, slack_io as IO, slack_threads as T, slack_e2e as E
+import slack_bridge as B, slack_io as IO, slack_threads as T, slack_fakes as E
 
 TO, FROM = "CTODOT01", "CFROMDOT1"
 # ---- the names: one config value, the right two channels, the old ones gone from the dot allow-list ----

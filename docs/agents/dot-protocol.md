@@ -1,6 +1,6 @@
 # Dot protocol, Factory side (#2076)
 
-One page for how the factory and the dot (Roy) talk in Slack. Code: `tools/runner/dot_protocol.py` (rules), wired in `slack_bridge.py` and `slack_io.py`. Test: `tools/runner/test_dot_protocol.py`. Channels and line formats: `slack-map.md`; bridge rules: `slack-bridge.md`; the repo move: `.claude/skills/three-repos/SKILL.md`. Neutral text only.
+One page for how the factory and the dot (Roy) talk in Slack. Code: `tools/runner/dot_protocol.py` (rules), wired in `slack_bridge.py` and `slack_io.py`. Test: `tools/runner/test_dot_protocol.py`. Channels, line formats and bridge rules: `slack-bridge.md` (the one Slack doc, #3370); the repo move: `.claude/skills/three-repos/SKILL.md`. Neutral text only.
 
 ## 1. Roy asks, the factory answers (`ROY REQUEST <id> <text>`, top level in a dot channel)
 Every request gets, in this order, in the request's thread:
@@ -124,7 +124,7 @@ The Dot has no shell and no HTTP client (section 5c): it only posts and reads Sl
 
 | Verb | What it does | Tier | Answered by |
 |---|---|---|---|
-| `ROY ACK <id>` / `ROY NACK <id> <reason>` | seen and will do / refused or cannot, for a FACTORY TASK, CONFIRM, ACTION or SYNC | none | script (bridge records it) |
+| `ROY ACK <id>` / `ROY NACK <id> <reason>` | seen and will do / refused or cannot, for a FACTORY TASK, CONFIRM or ACTION | none | script (bridge records it) |
 | `ROY RESULT <id> <text>` / `ROY NEED <id> <question>` | the finished work / one question back | none | script (bridge records it) |
 | `ROY STATUS <id> <summary>` | tells the owner the factory status | none | inspector |
 | `ROY REQUEST <id> STATUS` | live factory status snapshot | T0 | script (`dot_exec`, `snapshot` op) |

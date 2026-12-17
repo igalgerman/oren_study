@@ -1,6 +1,6 @@
 """#2091: the owner script that makes the dot's own DOT_READ_KEY. Fake Cloudflare + fake live site, no network, no real key.
 --check changes nothing (reads only); a run backs up first, sets the secret, redeploys, verifies, prints the key ONCE (never in the backup, never when something fails);
-an existing key / unreadable project / no token / failed set = nothing changed; --revoke deletes the secret and redeploys; unknown flag = exit 2.
+an existing key / unreadable project / no token / failed set = nothing changed (the token is read in owner_scripts/_deploy_dispatch.py, so the no-token check stubs gh_token there and records every http call: none may go out, #3467); --revoke deletes the secret and redeploys; unknown flag = exit 2.
 Run: python3 tools/test_owner_script_2091.py"""
 import importlib.util, json, os, subprocess, sys, tempfile
 from pathlib import Path
@@ -97,9 +97,14 @@ f2 = Fake(f.names); f2.disp = Dispatch(); lines = []
 rc = m.main(call=f2, dispatch=f2.disp, probe=site(), gen=lambda: "dotk_SECOND_" + "y" * 30, home=home, tok="t", wait=0, tries=3, out=lines.append); o = "\n".join(lines)
 assert rc == 0 and o.count("dotk_SECOND_") == 1 and "Verified" in o and not list((home / "pending").glob("*.pending")), o
 assert f2.sent[0]["deployment_configs"]["production"]["env_vars"]["DOT_READ_KEY"]["value"].startswith("dotk_SECOND_")
-# the real dispatch with no token: status 0, never a network call
-os.environ.pop("GH_TOKEN", None); os.environ.pop("GITHUB_TOKEN", None); m.gh_token = lambda: ""
-assert m.dispatch_deploy() == (0, None)
+# the real dispatch with no token: status 0, never a network call (#3467: gh_token is read in _deploy_dispatch, so it is stubbed THERE;
+# a token in the environment (GH_TOKEN, as in a cloud session) must not make the check send a real request: m.http records, and fails the test if called)
+sys.path.insert(0, str(HERE / "owner_scripts")); import _deploy_dispatch
+_tok, _http, _sent = _deploy_dispatch.gh_token, m.http, []
+os.environ["GH_TOKEN"] = "fake-env-token"; os.environ.pop("GITHUB_TOKEN", None)
+_deploy_dispatch.gh_token = lambda: ""; m.http = lambda *a, **k: _sent.append(a) or (204, None)
+try: assert m.dispatch_deploy() == (0, None) and not _sent, _sent
+finally: _deploy_dispatch.gh_token, m.http = _tok, _http; os.environ.pop("GH_TOKEN", None)
 # without the marker an existing key is still left alone
 f = Fake(["DOT_READ_KEY"]); rc, o, _ = run(f); assert rc == 1 and not f.writes()
 

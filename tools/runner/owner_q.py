@@ -526,10 +526,10 @@ def _cache_load():
     try: return json.loads(CACHE.read_text(encoding="utf-8"))
     except Exception: return {}
 
-def _cached(n, now=None):
-    """#912: the cached comments of issue n when younger than CACHE_TTL and no write of ours touched n since; else None."""
-    e = _cache_load().get(_ck(n)); now = time.time() if now is None else now
-    if not e or CACHE_TTL <= 0 or not (0 <= now - e["ts"] < CACHE_TTL): return None
+def _cached(n, now=None, ttl=None):
+    """#912: the cached comments of issue n when younger than CACHE_TTL (#4587: or `ttl`, a reader that can live with older) and no write of ours touched n since; else None."""
+    e = _cache_load().get(_ck(n)); now = time.time() if now is None else now; ttl = CACHE_TTL if ttl is None else ttl
+    if not e or CACHE_TTL <= 0 or not (0 <= now - e["ts"] < ttl): return None
     if {_ck(n), "*"} & ghcache._dirty_since(e["ts"]): return None
     return e["comments"]
 
@@ -577,17 +577,18 @@ def _is_question_issue(n):
     s = _state()
     return n == s.get("issue") or n in (s.get("archives") or [])
 
-def comments(n, gh=None):
+def comments(n, gh=None, max_age=None):
     """All comments of issue n, oldest first, with author login, url and the reacting users (`gh issue view --json comments` has no
     reaction logins, so every owner thumbs-up was invisible). GraphQL, first:100 + after-cursor loop. None when unreadable.
     A test fake gh is called as gh('api', 'graphql', ...); the real one runs plain `gh api`.
     #911: reaction users are fetched only for the pinned questions issue (gate() and the archive read reactions of question comments only;
     an archived question carries its reaction as a marker): a read of any other issue costs ~1 point instead of ~9 per page.
     #2095: the reason of a failed read (e.g. the budget guard's 'retry in N s') is left in LAST_WHY (#4267: the one way, no `why` list); the pinned questions issue and its
-    archives are exempt from slow mode (the merge-path rule: only the critical rule stops them)."""
+    archives are exempt from slow mode (the merge-path rule: only the critical rule stops them).
+    #4587: `max_age` (s) = this reader accepts the cached list up to that old (default CACHE_TTL); our own writes still make it fresh. The one cache for every reader."""
     global LAST_WHY
     LAST_WHY = ""
-    hit = _cached(n)
+    hit = _cached(n) if max_age is None else _cached(n, ttl=max_age)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
         LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
@@ -1067,7 +1068,7 @@ def retire_merge_ok(gh=None):
     out = []
     for repo in all_repos():
         try:
-            with in_repo(repo):
+            with in_repo(repo), MO.pass_reads():             # #4587: one PR read per card (pr_live keeps the body and labels approver_working needs)
                 out += MO.retire_stale(open_list(gh) or [], MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working,
                                      escalate=lambda q, pr, head: MO.escalate_rejected(q, pr, head, gh=gh))      # #3015: a rejected head's PASS card is replaced by the card that says the approver rejected
         except Exception as e: _log(f"retire_merge_ok {repo}: {type(e).__name__}: {e}")

@@ -201,6 +201,8 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None, rerun=
 def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now, fresh=()):
     """#3457: the branch is built in a temporary worktree of the game checkout, so that checkout is never dirty or detached."""
     br = f"mirror/{head[:12]}"
+    # a replaced PR for the same head finds its branch already on the remote: new commit, same name = rejected push (flaky in CI)
+    if C.git(game, "ls-remote", "--heads", "origin", br, check=False)[1].strip(): br += f"-{int(now)}"
     C.guard_branch(br)
     wt = Path(tempfile.mkdtemp(prefix="mirror-wt-")) / "game"
     C.git(game, "worktree", "prune", check=False)
@@ -245,7 +247,7 @@ def _build_pr(st, src, game, last, head, paths, run, say, game_repo, now, br, fr
     body = f"Mirror of INFRA commits {rng} ({n} commits, {len(changed)} files changed).\n\n{E.TRAILER}{head}"
     C.commit(game, f"{title}\n\n{E.TRAILER}{head}")
     E.RUN = run                                                   # export.open_pr / push use the same gh
-    E.push(game, br)
+    E.push(game, br, force=True)   # same head rebuilt on a retry: the old mirror branch is stale
     url = E.open_pr(game_repo, title, br, "main", body)
     leave()
     m = re.search(r"/pull/(\d+)", url or "") or re.search(r"(\d+)\s*$", url or "")

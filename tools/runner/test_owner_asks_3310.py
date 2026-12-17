@@ -6,7 +6,7 @@ os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-asks3310-")   # before t
 os.environ["OREN_TEST"] = "1"; RUNS = os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-asks3310-")
 HERE = Path(__file__).resolve().parent; ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
-import ask_ledger as L, slack_bridge as B, slack_io as IO, slack_e2e as E
+import ask_ledger as L, slack_bridge as B, slack_io as IO, slack_fakes as E
 
 now = [10_000.0]; home = tempfile.mkdtemp(prefix="asks-home-"); hc, posts = [], []
 conf = B.Conf("xoxb-fake", "xapp-fake", E.OWNER, "CMAIN", E.ROY, E.ROY, E.BOT, "CTODOT01", "CFROMDOT1")
