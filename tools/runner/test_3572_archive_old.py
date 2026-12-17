@@ -128,7 +128,7 @@ _oq = (owner_q._read_state, owner_q.question_comments, owner_q.open_questions)
 owner_q._read_state = lambda: ({"pending": []}, True); owner_q.question_comments = lambda gh=None: [{"body": "x"}]; owner_q.open_questions = lambda cs: []
 sent = []; _ra = alerts.raise_alarm; alerts.raise_alarm = lambda rule, subject, text, **k: sent.append((rule, subject, text))
 FakeR.TERMS = [NEW]; ok = []
-FakeR.CFG = {"archive_cmd": ["tool", "{title}"]}
+FakeR.CFG = {"cloud_archive": True, "archive_cmd": ["tool", "{title}"]}
 import archive_old; _fn = archive_old.archive_fn; archive_old.archive_fn = lambda cmd, run=None: _fn(cmd, run=lambda a: (ok.append(a), (0, ""))[1])
 assert rc._archive_old(FakeR, "inbox", OLD) == "archived" and ok == [["tool", "px-inbox-1112-0900"]], ok
 ev = FJ.read(event="control_session_archived")
@@ -136,9 +136,9 @@ assert len(ev) == 1 and ev[0]["detail"] == {"role": "inbox", "title": "inbox-111
 archive_old.archive_fn = lambda cmd, run=None: _fn(cmd, run=lambda a: (1, "denied"))
 assert rc._archive_old(FakeR, "inbox", OLD) == "failed" and sent and sent[-1][:2] == ("ARCHIVE-FAILED", "inbox"), sent
 assert FJ.read(event="control_session_archive_failed")[-1]["severity"] == "warn"
-FakeR.CFG = {}; n = len(sent); assert rc._archive_old(FakeR, "inbox", OLD) == "failed" and len(sent) == n, "no way configured: journal only"
+FakeR.CFG = {"cloud_archive": True}; n = len(sent); assert rc._archive_old(FakeR, "inbox", OLD) == "failed" and len(sent) == n, "no way configured: journal only"
 # an open owner question of the role (queued, or posted and unanswered by window or asking source), or an unreadable store: nothing archived
-FakeR.CFG = {"archive_cmd": ["tool", "{title}"]}; ok.clear(); archive_old.archive_fn = lambda cmd, run=None: _fn(cmd, run=lambda a: (ok.append(a), (0, ""))[1])
+FakeR.CFG = {"cloud_archive": True, "archive_cmd": ["tool", "{title}"]}; ok.clear(); archive_old.archive_fn = lambda cmd, run=None: _fn(cmd, run=lambda a: (ok.append(a), (0, ""))[1])
 for st, cs, oq in ((({"pending": [{"window": "inbox"}]}, True), [], []), (({"pending": []}, True), [{"body": "x"}], [{"window": "inbox", "source": "inbox"}]),
                    (({"pending": []}, True), [{"body": "x"}], [{"window": "#12", "source": "inbox"}]), (({"pending": []}, True), None, []), (({}, False), [], [])):
     owner_q._read_state = lambda st=st: st; owner_q.question_comments = lambda gh=None, cs=cs: cs; owner_q.open_questions = lambda c, oq=oq: oq
@@ -148,6 +148,19 @@ assert rc._open_question(FakeR, "inbox") is False, "another role's question does
 assert ok == [], "nothing ran while a question was open"
 owner_q._read_state, owner_q.question_comments, owner_q.open_questions = _oq; alerts.raise_alarm = _ra; archive_old.archive_fn = _fn
 print("ok glue")
+
+# #3617: the real archive path is OFF by default (config cloud_archive = false) and switched on by ONE config line; off = nothing runs, no journal line, no alarm
+import tomllib
+assert tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))["cloud_archive"] is False, "off by default in config.toml"
+r, calls, journal, alarms = run(OLD, [NEW]); d_off = dict(archive=lambda o: calls.append(o["session"]) or (0, ""), has_question=lambda role: False, journal=lambda *a: journal.append(a), alarm=lambda *a: alarms.append(a), log=lambda m: None, enabled=False)
+calls.clear(); journal.clear(); assert A.archive_outgoing("inbox", OLD, [NEW], d_off) == "skipped" and calls == [] and not journal and not alarms, "off: nothing runs"
+d_off["enabled"] = True; assert A.archive_outgoing("inbox", OLD, [NEW], d_off) == "archived" and calls == ["s-old"] and len(journal) == 1, "on: archives with ONE journal line"
+n = len(ok); FakeR.CFG = {"archive_cmd": ["tool", "{title}"]}; FakeR.TERMS = [NEW]; ok.clear()
+archive_old.archive_fn = lambda cmd, run=None: _fn(cmd, run=lambda a: (ok.append(a), (0, ""))[1])
+assert rc._archive_old(FakeR, "inbox", OLD) == "skipped" and ok == [], "config without cloud_archive: the command never runs"
+FakeR.CFG = {"cloud_archive": False, "archive_cmd": ["tool", "{title}"]}; assert rc._archive_old(FakeR, "inbox", OLD) == "skipped" and ok == []
+archive_old.archive_fn = _fn
+print("ok off by default")
 
 # owner script (no scripted archive way on the PC): --check changes nothing, unknown flag exit 2, sets archive_cmd in config.local.toml with a backup, undo
 import importlib.util, subprocess, tomllib
