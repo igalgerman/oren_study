@@ -109,7 +109,7 @@ def last_pass_head(pr, runs=None):
 def _would_carry(pr, old, new, runs, cfg, git, main_ref):
     """review_cut.skip_main_merge's test without its carry write (shadow reads only)."""
     import mechsync, review_cut, review_log
-    return bool(review_cut.enabled(cfg) and review_log.opus_pass(pr, old, runs) and (mechsync.pr_files_unchanged(git, old, new, main_ref) or mechsync.pr_diff_unchanged(git, old, new, main_ref)))
+    return bool(review_cut.enabled(cfg) and review_log.opus_pass(pr, old, runs) and mechsync.only_main_moved(git, old, new, main_ref))
 
 def skip_review(pr, head, runs, cfg, git, main_ref, write=True):
     """-> why a review of `head` is not needed ('same-head' | 'main-merge'), '' = review it. A head with a verdict is not reviewed again; a head that is only clean
@@ -129,7 +129,7 @@ def own_pass(pr, head, runs, git, main_ref):
         import mechsync, review_log
         if review_log.pass_on_head(pr, head, runs): return True
         old = last_pass_head(pr, runs)
-        return bool(old and old != head and (mechsync.pr_files_unchanged(git, old, head, main_ref) or mechsync.pr_diff_unchanged(git, old, head, main_ref)))
+        return bool(old and old != head and mechsync.only_main_moved(git, old, head, main_ref))
     except Exception: return False
 
 # ---------- 3 and 4. the decision ----------
@@ -290,7 +290,7 @@ def acceptance_gate(issue, group, now=None, runs=None, ask=None, stat=None):
         m = mode()
         if m == "off" or group != "ordinary": return False
         names = {(l.get("name") if isinstance(l, dict) else l) for l in issue.get("labels") or []}
-        if names & {"P0", "express", "bug", "acceptance-ok"}: return False
+        if names & {"P0", "express", "bug"}: return False
         ok, why = acceptance_quality(issue.get("body"))
         if ok: return False
         now = time.time() if now is None else now; runs = Path(runs) if runs else _runs(); n = issue["number"]; fp = _fp(issue.get("body"))
@@ -308,13 +308,22 @@ def acceptance_gate(issue, group, now=None, runs=None, ask=None, stat=None):
         return bool(held and rec["asked"])
     except Exception: return False
 
-def acceptance_tick(now, closed_issues, runs=None):
-    """Marks a would-hold WRONG when its issue closed (merged) with the same Acceptance text it was judged on; RIGHT when the text changed. A closed one is judged once."""
+def acceptance_tick(now, closed_issues, fetch, runs=None):
+    """Judges each open would-hold whose issue is in `closed_issues` (the cache's closed list: only the numbers are used, its closed rows carry no body).
+    fetch(n) -> {"body", "state_reason"} read LIVE (None = could not read: tried again next tick). Only a COMPLETED close is judged: WRONG when the body has
+    the same Acceptance text it was judged on, RIGHT when the text changed. Any other close (not planned, duplicate) is no evidence: marked `skip`, never
+    asked again. A closed one is judged once; never raises."""
     try:
         runs = Path(runs) if runs else _runs(); st = _read(runs / STATE, {}); w = st.get("would") or {}
         for i in closed_issues or []:
             rec = w.get(str(i.get("number")))
-            if rec and rec.get("wrong") is None: rec["wrong"] = _fp(i.get("body")) == rec["fp"]
+            if not rec or rec.get("wrong") is not None or rec.get("skip"): continue
+            try: got = fetch(int(i["number"]))
+            except Exception: got = None
+            if not isinstance(got, dict) or "body" not in got: continue
+            reason = str(got.get("state_reason") or "").lower()
+            if reason != "completed": rec["skip"] = reason or "unknown"; continue
+            rec["wrong"] = _fp(got.get("body")) == rec["fp"]
         st["would"] = w; _write(runs / STATE, st)
     except Exception: pass
 

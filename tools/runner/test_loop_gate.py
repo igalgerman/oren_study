@@ -133,6 +133,8 @@ check("the gate row covers the head for the merge gate", RL.head_covered(30, H2,
 check("the gate row is no Opus PASS, no head PASS, no last PASS head (the approver looks first, a later review is not skipped)",
       not RL.opus_pass(30, H2, r9) and RL.pass_on_head(30, H2, r9) == "" and LG.last_pass_head(30, r9) == "" and not RL.had_pass(30, r9))
 check("record_gate never raises", LG.record_gate(None, None, None, "/proc/nope/x") in (True, False))
+_jn = lambda d: "".join(f.read_text(encoding="utf-8", errors="replace") for f in Path(d).rglob("*") if f.is_file() and f.name != "review_log.jsonl")
+check("the review row is a review_done journal event, the gate row is none (no finished review shown)", _jn(r9).count("review_done") == 1, _jn(r9).count("review_done"))
 
 # ---- the escalation text is the ladder's own ----
 et = LG.escalation_text(5, ["a.py:1 x"], 4, ["VERDICT: FIX a.py:1 x"])
@@ -188,6 +190,12 @@ check("points stop at Out of scope", len(LG.acceptance_points(good)) == 2)
 check("a wrapped line joins its point", LG.acceptance_points("## Acceptance\n- [ ] a\n  b `c.py`\n") == ["a b `c.py`"])
 
 def mk(n, body, labels=("ready-for-agent", "pack")): return {"number": n, "title": "t", "body": body, "labels": list(labels)}
+LIVE = {}                                                                                  # the live read: number -> {body, state_reason}
+def closed(*pairs, reason="completed"):
+    """The cache's closed rows (number only, NO body key, as ghcache's closed query) + their live state."""
+    for n, body in pairs: LIVE[n] = {"body": body, "state_reason": reason}
+    return [{"number": n, "title": "t", "state": "CLOSED"} for n, _ in pairs]
+fetch = lambda n: LIVE.get(n)
 asked, stats = [], []
 ask = lambda t: asked.append(t); st = lambda n, ev, **kw: stats.append((n, ev, kw))
 r2 = tempfile.mkdtemp(prefix="runs-acc-")
@@ -198,7 +206,7 @@ check("shadow: logs the would-hold once, asks nobody", len(stats) == 1 and stats
 check("shadow again: no second stat for the same text", LG.acceptance_gate(mk(1, vague), "ordinary", T0 + 60, r2, ask, st) is False and len(stats) == 1)
 env("on")
 check("on, but nothing judged yet: no evidence, no hold", LG.acceptance_gate(mk(1, vague), "ordinary", T0 + 8 * 86400, r2, ask, st) is False and not asked)
-LG.acceptance_tick(T0 + 8 * 86400, [mk(1, good)], r2)                                     # #1 was rewritten: its would-hold was right (the first evidence)
+LG.acceptance_tick(T0 + 8 * 86400, closed((1, good)), fetch, r2)                                     # #1 was rewritten: its would-hold was right (the first evidence)
 check("on but the shadow log is under 7 days: still no hold", LG.acceptance_gate(mk(1, vague), "ordinary", T0 + 3 * 86400, r2, ask, st) is False and not asked)
 T1 = T0 + 8 * 86400
 check("on after 7 days: the vague task is held", LG.acceptance_gate(mk(2, vague), "ordinary", T1, r2, ask, st) is True)
@@ -215,14 +223,28 @@ env("on")
 # the 1 in 10 rule: would-holds that were built and merged with no rewrite count as wrongly held
 r3 = tempfile.mkdtemp(prefix="runs-acc3-")
 for k in range(10): LG.acceptance_gate(mk(100 + k, vague), "ordinary", T0, r3, ask, st)       # shadow window opens at T0 (mode on, but too early to act)
-LG.acceptance_tick(T1, [mk(100 + k, vague) for k in range(3)], r3)                        # 3 of 10 merged unchanged = 30 % wrong
+LG.acceptance_tick(T1, closed(*[(100 + k, vague) for k in range(3)]), fetch, r3)                        # 3 of 10 merged unchanged = 30 % wrong
 check("over 1 in 10 wrongly held: the gate stays shadow", LG.acceptance_gate(mk(200, vague), "ordinary", T1, r3, ask, st) is False)
 r4 = tempfile.mkdtemp(prefix="runs-acc4-")
 for k in range(12): LG.acceptance_gate(mk(300 + k, vague), "ordinary", T0, r4, ask, st)
-LG.acceptance_tick(T1, [mk(300, vague)] + [mk(301, good)], r4)                              # 1 of 2 judged is wrong...
-LG.acceptance_tick(T1, [mk(300 + k, good) for k in range(2, 12)], r4)                    # ...and 10 rewritten = 1 of 12 wrong (8 %)
+LG.acceptance_tick(T1, closed((300, vague), (301, good)), fetch, r4)                              # 1 of 2 judged is wrong...
+LG.acceptance_tick(T1, closed(*[(300 + k, good) for k in range(2, 12)]), fetch, r4)                    # ...and 10 rewritten = 1 of 12 wrong (8 %)
 check("under 1 in 10 wrongly held: the gate acts", LG.acceptance_gate(mk(400, vague), "ordinary", T1, r4, ask, st) is True)
-LG.acceptance_tick(T1, None, r4)                                                         # a bad input never raises
+LG.acceptance_tick(T1, None, fetch, r4)                                                  # a bad input never raises
+# the closed rows of the cache have no body: the judgement reads the body + state reason live, and only a COMPLETED close is evidence
+r6 = tempfile.mkdtemp(prefix="runs-acc6-")
+for k in range(3): LG.acceptance_gate(mk(500 + k, vague), "ordinary", T0, r6, ask, st)
+LG.acceptance_tick(T1, [{"number": 500}], lambda n: None, r6)                             # the live read failed: not judged (tried again next tick)
+w6 = lambda: LG._read(Path(r6) / LG.STATE, {})["would"]
+check("a closed row without a body is never judged from the cache", w6()["500"]["wrong"] is None and not w6()["500"].get("skip"), w6()["500"])
+LG.acceptance_tick(T1, closed((500, vague)), fetch, r6)
+check("a completed close with the same text (read live) is wrongly held", w6()["500"]["wrong"] is True, w6()["500"])
+LG.acceptance_tick(T1, closed((501, vague), reason="not_planned"), fetch, r6)
+check("a not-planned close is no evidence: skipped, never judged", w6()["501"]["wrong"] is None and w6()["501"]["skip"] == "not_planned", w6()["501"])
+calls6 = []
+LG.acceptance_tick(T1, [{"number": 500}, {"number": 501}], lambda n: calls6.append(n), r6)
+check("a judged or skipped close is not read again", calls6 == [], calls6)
+check("acceptance-ok is no exemption (not in the spec)", LG.acceptance_gate(mk(502, vague, ("ready-for-agent", "acceptance-ok")), "ordinary", T0 + 60, r6, ask, st) is False and "502" in w6())
 check("a broken state file never raises", (Path(r4) / LG.STATE).write_text("{bad", encoding="utf-8") is not None and LG.acceptance_gate(mk(401, vague), "ordinary", T1, r4, ask, st) is False)
 
 # ---- stats and the HYGIENE line ----

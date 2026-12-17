@@ -5211,6 +5211,44 @@ def loop_gate_close(n, pr, issue, text, log):
     hygiene_log.log_action("close", n, "loop_gate", text[:200], undo={"reopen": n}, title=issue.get("title") or "", path=RUNS / hygiene_log.NAME)
     set_labels(n, remove=["in-progress"]); close_windows(n)
 
+def lg_group(issue):
+    """#4324: the task_class group of a task for the loop gate (its own `in-progress` label does not make it protected)."""
+    return __import__("task_class").classify({**issue, "labels": [l for l in issue.get("labels") or [] if l != "in-progress"]})
+
+def loop_gate_after(n, pr, verdict, rv, issue, head, wt, lane, log):
+    """#4324: the loop gate's after-review hook, fail-open: the adapters are built inside the try, any error = None (the runner acts as today)."""
+    try: return __import__("loop_gate").after_review(n, pr, verdict, rv, lg_group(issue), loop_gate_ad(n, pr, head, loop_gate_git(n, pr, wt, log), lane, log), RUNS)
+    except Exception as e_: log_to(log, f"[runner] #4324: loop gate skipped (fail-open): {type(e_).__name__}: {e_}"); return None
+
+def loop_gate_finish_rows(pr, head, n, ran, narrow=False):
+    """#4324: a loop-gate FINISH: the review that really ran is logged as what it said (FIX, its model, effort and tokens; #2644), then the `gate` row covers the head
+    for the merge gate (no model PASS: the Opus approver still looks first). ran = None when no model review ran this round."""
+    if ran: record_review(pr, head, ran, "review", "fix", n, narrow=narrow)
+    return __import__("loop_gate").record_gate(pr, head, n, RUNS)
+
+def loop_gate_last_fix(n, pr, reviewed, log):
+    """#4324: the ladder's one last fix run is done: the NEW head is read live (the cached head can be 180 s old after the push, #4032) and gets the `gate` row,
+    so the merge path does not re-review (rc 9). An empty read writes no row (the merge path then reviews it, as today). -> the head covered, '' when none."""
+    head = head_oid_live(pr)
+    if head:
+        reviewed["sha"] = head; __import__("loop_gate").record_gate(pr, head, n, RUNS)
+        log_to(log, f"[runner] #4324 #{pr}: the last fix run is done: no new review, CI decides")
+    else: log_to(log, f"[runner] #4324 #{pr}: the last fix run is done, but its head could not be read: no gate row (the merge path reviews it)")
+    return head
+
+def lg_ask():
+    """#4324: how the Acceptance gate asks the inbox (herdr), None when there is no inbox (no inbox = no hold: nobody would see the line)."""
+    return (lambda t: hc("send", "inbox", t, timeout=30)) if USE_HERDR else None
+
+def issue_close_live(n):
+    """#4324: body + state reason of issue n read UNCACHED (one REST read; the cache's closed rows have no body). None on any error (judged next tick)."""
+    try:
+        rc, out = gh("api", f"repos/{cur_repo()}/issues/{n}")
+        if rc: return None
+        d = json.loads(out or "{}")
+        return {"body": d.get("body") or "", "state_reason": d.get("state_reason") or ""} if isinstance(d, dict) else None
+    except (ValueError, TypeError, AttributeError): return None
+
 def ask_owner(n, pr, question, flag):
     """PURPLE: the question goes to the owner via the orchestrator (never to the worker); on hold the issue is parked."""
     gh("issue", "comment", str(n), "--body", redact(f"Reviewer PURPLE question for the owner ({flag}, PR #{pr}): {question}"))
@@ -6185,9 +6223,7 @@ def process_locked(issue, where="local"):
                 if sv["park"]:                     # the binding tie-breaker: park (the run-cap park), no more fix rounds
                     severity_park(n, pr, sv["park"]); raise Blocked(f"tie-breaker parked PR #{pr}: {sv['park'][:200]}")
             if not tfail and parse_verdict(verdict)[0] == "fix" and __import__("loop_gate").mode() != "off":      # #4324: proof for red, stop after a pass, the 4-run ladder (shadow = logged only)
-                try: _lg = __import__("loop_gate").after_review(n, pr, verdict, rv, __import__("task_class").classify({**issue, "labels": [l for l in issue["labels"] if l != "in-progress"]}),
-                                                               loop_gate_ad(n, pr, reviewed["sha"], loop_gate_git(n, pr, wt, log), lane, log), RUNS)
-                except Exception as e_: _lg = None; log_to(log, f"[runner] #4324: loop gate skipped (fail-open): {type(e_).__name__}: {e_}")      # the adapters are built here too: any error = as today
+                _lg = loop_gate_after(n, pr, verdict, rv, issue, reviewed["sha"], wt, lane, log)      # fail-open: any error = as today
                 if _lg and _lg["action"] in ("close", "escalate"):
                     _why = f"loop gate: {_lg['why']}; blocking: " + "; ".join(_lg["points"])[:300]
                     if _lg["action"] == "close": loop_gate_close(n, pr, issue, __import__("loop_gate").close_text(_lg["points"]), log); return f"DONE closed by the loop gate ({_why[:120]})"
@@ -6197,7 +6233,7 @@ def process_locked(issue, where="local"):
                     if _lg["action"] == "last-fix": lg_last_fix[0] = True; __import__("loop_gate").mark_last_fix(n, RUNS)
                     if _lg["action"] == "finish": lg_finish[0] = True
             kind, text, extra = parse_verdict(verdict)
-            if lg_finish[0]: __import__("loop_gate").record_gate(pr, reviewed["sha"], n, RUNS)      # #4324: a loop-gate FINISH covers the head for the merge gate; it is no model PASS (the Opus approver still looks first)
+            if lg_finish[0]: loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=bool(rred))      # #4324: the real review (FIX) is logged, then the gate row (no model PASS)
             elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
@@ -6264,7 +6300,7 @@ def process_locked(issue, where="local"):
             _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
             if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(fix_no_push_msg(pr, _pbr, reviewed["sha"]))
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)      # #3349: fix_session = fresh | resumed (+ the run's tokens)
-            if lg_last_fix[0]: reviewed["sha"] = head_oid(pr) or reviewed["sha"]; __import__("loop_gate").record_gate(pr, reviewed["sha"], n, RUNS); log_to(log, f"[runner] #4324 #{pr}: the last fix run is done: no new review, CI decides"); break      # #4324: the ladder's one last fix, then CI
+            if lg_last_fix[0]: loop_gate_last_fix(n, pr, reviewed, log); break      # #4324: the ladder's one last fix, then CI (the new head read live)
             if bounced: rnd -= 1; step = "review"; tfail0 = False      # #3230: the next pass is the same round and a real review (a fix-first start is over)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
 
@@ -6757,12 +6793,11 @@ def run_pass():
     import hygiene_hooks as HH; HH.begin_pass(issues, gv)      # #4344: the start gate (clock holds, pick check); never raises, an error = starts as today
     REFUSED.clear()
     import loop_gate as LGT; _byn = {i["number"]: i for i in issues}
-    if LGT.mode() != "off": LGT.acceptance_tick(time.time(), (ghcache.load() or {}).get("closed"), RUNS)      # #4324: a would-hold whose task merged with the same Acceptance text was wrongly held
+    if LGT.mode() != "off": LGT.acceptance_tick(time.time(), (ghcache.load() or {}).get("closed"), issue_close_live, RUNS)      # #4324: a would-hold whose task was completed with the same Acceptance text was wrongly held (body + reason read live)
     def _lg_hold(n):      # #4324: the Acceptance quality gate (shadow first); any error = starts as today
         try:
             i = _byn.get(n)
-            return bool(i) and LGT.mode() != "off" and LGT.acceptance_gate(i, __import__("task_class").classify({**i, "labels": [l for l in i["labels"] if l != "in-progress"]}), runs=RUNS,
-                        ask=(lambda t: hc("send", "inbox", t, timeout=30)) if USE_HERDR else None, stat=lambda k, ev, **kw: stat(k, "pack", ev, **kw))
+            return bool(i) and LGT.mode() != "off" and LGT.acceptance_gate(i, lg_group(i), runs=RUNS, ask=lg_ask(), stat=lambda k, ev, **kw: stat(k, "pack", ev, **kw))
         except Exception: return False
     def _refuse(n):      # #2747: remember WHY an issue was refused (the pass saves a reason code)
         if guard_refused(n): REFUSED[n] = "start-guard"      # #3109: the guard refused it a moment ago: the pass picks other work

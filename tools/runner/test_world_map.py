@@ -60,6 +60,7 @@ ev += [{"ts": day(2) + k, "issue": 40 + k, "event": "review_fix", "tags": ["spec
 ev += [{"ts": NOW - 100, "issue": 15, "event": "blocked"}, {"ts": NOW - 4 * 3600, "issue": 11, "event": "blocked"}]
 rv = [{"ts": day(1), "pr": 100, "head": "abc", "kind": "review", "verdict": "fix"}, {"ts": day(1) + 50, "pr": 100, "head": "abc", "kind": "rereview", "verdict": "pass"},
       {"ts": day(1), "pr": 101, "head": "zz", "kind": "review", "verdict": "pass"}]
+rv.append({"ts": day(1) + 90, "pr": 100, "head": "zzz", "kind": "gate", "verdict": "pass"})      # #4324: a loop-gate row is no review verdict: the PR still shows its reviewed head abc
 data = {"cache": cache, "events": ev, "reviews": rv, "alerts": {"items": {"STUCK|#77": {"last": NOW - 60, "n": 2, "text": "OWNERCHAT-ALERT"}, "OLD|x": {"last": day(5), "n": 1}}, "counts": {"STUCK": 3}},
         "main_ci": {"state": "FAILURE"}, "observer": {"observer.last": "all fine\nsecond line"}, "logs": {"runner.log": ["2026-12-16 10:00:01 ERROR push failed for 'x1' rc 128", "2026-12-16 10:05:09 ERROR push failed for 'x2' rc 129", "info ok"]},
         "actions": [{"id": "1-10-close", "ts": NOW - 3600, "kind": "close", "issue": 10, "source": "groomer", "why": "done", "fp": f0}], "state_ages": {"observer.last": 5}, "queue": [10, 11], "lanes": 3}
