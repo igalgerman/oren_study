@@ -136,7 +136,7 @@ def mark_forwarded(key, now=None, home=None):
 
 def release(home, cards, now):
     """Opens the ONE round of the day: nothing before the fixed hour or after today's round was opened; else every card not forwarded before. -> list of cards
-    (also kept as today's round keys: only these may leave today, see forward_ok). A card counts as forwarded only when mark_forwarded is called after its post worked."""
+   . A card counts as forwarded only when mark_forwarded is called after its post worked."""
     il = israel_time.now_il(now); d = israel_time.day(now); st = _state(home)
     if il.hour < ROUND_HOUR or st.get("round_day") == d: return []
     fw = st.get("forwarded") or {}
@@ -149,16 +149,6 @@ def open_round(cards, now=None, home=None):
     import time
     now = time.time() if now is None else now
     return release(home, cards, now) if approved(home) else []
-
-def forward_ok(key, now=None, home=None):
-    """The forward path (owner_q.post) asks this first; it changes nothing. -> True = put the card to the owner now.
-    Off (class list not approved by the owner) = always True. On: a card already forwarded never goes again; only the keys released in today's round go
-    (a new card after the round, or before the hour, is held by the caller and waits for the next round)."""
-    import time
-    now = time.time() if now is None else now
-    if not approved(home): return True
-    if already_forwarded(home, key) or israel_time.now_il(now).hour < ROUND_HOUR: return False
-    st = _state(home); return st.get("round_day") == israel_time.day(now) and key in (st.get("round_keys") or [])
 
 def digest_tick(send, now=None, home=None):
     """Watchdog tick: ONCE a day, from the round hour on, send the digest (only while the class list is approved). -> True when sent."""

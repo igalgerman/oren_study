@@ -1384,28 +1384,14 @@ assert [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3613: no temp file 
 OQ.state_alarm = _real_alarm3613; OQ._retry_sleep = _real_sleep3613
 print("ok owner_q #3613 PermissionError retried on load and save, one alarm when it still fails")
 
-# ---- #4594: a card held by the daily round is queued (never dropped); it leaves at the round, forwarded only after the post worked ----
+# ---- #4594 (Acceptance 3): post() is never held or dropped by owner_auto, even with an approved list at 07:59 Israel ----
 import owner_auto as _OA, calendar as _cal, tempfile as _tf
-_H = Path(_tf.mkdtemp()); _clock = [_cal.timegm((2026, 12, 17, 5, 0, 0))]       # 07:00 Israel
-_real = (_OA.forward_ok, _OA.open_round, _OA.mark_forwarded)
-_OA.forward_ok = lambda key, now=None, home=None: _real[0](key, _clock[0], _H)
-_OA.open_round = lambda cards, now=None, home=None: _real[1](cards, _clock[0], _H)
-_OA.mark_forwarded = lambda key, now=None, home=None: _real[2](key, _clock[0], _H)
-_OA.approve(home=_H, gate_open=True)
-_g4594 = FakeGH(); OQ.GH = _g4594
-_s = OQ._state(); _s["pending"] = []; _s.pop("issue", None); OQ._save(_s)       # older tests' queued cards are not part of this one
-_q4594 = "QUESTION: NEEDS YOU: pick the colour for the star (blue / green)? 4594 round test"
-assert OQ.post("orchestrator", _q4594, gh=_g4594) == "" and not posts(_g4594), "07:00: held, nothing on GitHub"
+_H = Path(_tf.mkdtemp()); _OA.approve(home=_H, gate_open=True)
+_g4594 = FakeGH(); OQ.GH = _g4594; _g4594.fail = True          # GitHub is down: the card is recorded as pending, never dropped
+_s = OQ._state(); _s["pending"] = []; _s.pop("issue", None); OQ._save(_s)
+_q4594 = "QUESTION: NEEDS YOU: pick the colour for the star (blue / green)? 4594 post test"
+OQ.post("orchestrator", _q4594, gh=_g4594)
 _k4594 = OQ.key_of("orchestrator", _q4594)
-assert any(OQ.key_of(p["window"], p["question"]) == _k4594 for p in OQ._state().get("pending", [])), "held card is in pending, not dropped"
-OQ.flush_pending(_g4594); assert not posts(_g4594), "still before the round hour"
-_clock[0] = _cal.timegm((2026, 12, 17, 7, 5, 0))                                  # 09:05 Israel
-_g4594.fail = True; OQ.flush_pending(_g4594)                                       # the round opens, the post fails
-assert not posts(_g4594) and not _OA.already_forwarded(_H, _k4594), "a failed post does not mark the card forwarded"
-assert any(OQ.key_of(p["window"], p["question"]) == _k4594 for p in OQ._state().get("pending", [])), "the failed card stays queued"
-_g4594.fail = False; OQ.flush_pending(_g4594)
-assert len([c for c in posts(_g4594) if _k4594 in c["body"]]) == 1 and _OA.already_forwarded(_H, _k4594), "sent in the round, marked after the post"
-_q2 = "QUESTION: NEEDS YOU: another card after the round (yes / no)? 4594 round test"
-assert OQ.post("orchestrator", _q2, gh=_g4594) == "" and len(posts(_g4594)) == 1, "a new card after the round waits for the next one"
-_OA.forward_ok, _OA.open_round, _OA.mark_forwarded = _real
-print("ok owner_q #4594 held card queued, sent at the round, marked only after the post")
+assert any(OQ.key_of(p["window"], p["question"]) == _k4594 for p in OQ._state().get("pending", [])), "post_never_dropped_by_owner_auto: the card is pending"
+assert not hasattr(_OA, "forward_ok"), "no forward guard in owner_auto"
+print("ok owner_q #4594 post_never_dropped_by_owner_auto")

@@ -82,16 +82,12 @@ got = A.release(H2, cards + [{"key": "c"}], nxt); assert [c["key"] for c in got]
 assert A.asked_count(H2, after) == 2, "released cards count as asked"
 assert A.already_forwarded(H2, "a") and not A.already_forwarded(H2, "zzz")
 # 7. the forward guard (owner_q.post) changes nothing; the round decides; the digest tick
-H3 = Path(tempfile.mkdtemp()); assert A.forward_ok("z", after, H3), "off until approved: always forwards"
-A.approve(home=H3, gate_open=True)
-assert not A.open_round([{"key": "z"}], before, H3) and not A.forward_ok("z", before, H3), "a card at 07:00 is held"
-assert not A.forward_ok("z", after, H3), "no round opened yet: held"
+H3 = Path(tempfile.mkdtemp()); A.approve(home=H3, gate_open=True)
+assert not A.open_round([{"key": "z"}], before, H3), "a card at 07:00 is held"
 assert [c["key"] for c in A.open_round([{"key": "z"}], after, H3)] == ["z"]
-assert A.forward_ok("z", after, H3) and A.forward_ok("z", after + 600, H3), "a failed post (nothing marked) may retry in the round"
-assert not A.forward_ok("late", after + 900, H3), "a new card after the round is held"
-A.mark_forwarded("z", after, H3); assert not A.forward_ok("z", after + 700, H3), "forwarded only after the post: then never again"
+A.mark_forwarded("z", after, H3); assert A.already_forwarded(H3, "z"), "forwarded only after the post"
 assert A.asked_count(H3, after) == 1
-assert [c["key"] for c in A.open_round([{"key": "late"}], after + 86400, H3)] == ["late"] and A.forward_ok("late", after + 86400, H3), "the held card leaves in the next round"
+assert [c["key"] for c in A.open_round([{"key": "late"}], after + 86400, H3)] == ["late"], "the held card leaves in the next round"
 sent = []; H4 = Path(tempfile.mkdtemp()); A.approve(home=H4, gate_open=True)
 assert not A.digest_tick(lambda t: sent.append(t) or True, before, H4) and not sent
 assert A.digest_tick(lambda t: sent.append(t) or True, after, H4) and not A.digest_tick(lambda t: sent.append(t) or True, after + 900, H4) and len(sent) == 1, "one digest a day"

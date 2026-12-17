@@ -13,7 +13,7 @@ settings and permissions, CLAUDE.md / FLOW.md / HOWTO.md, secrets / keys / login
 ## Digest and metric
 Every applied item is one line in the ONE daily digest: what, why, how to undo (`owner_auto.py digest`). The same digest shows `questions asked today` (target: under 3; `OVER TARGET` when 3 or more).
 
-## One round a day
-Questions that remain go out in ONE round at 09:00 Israel time. `owner_q.flush_pending` opens the round (`owner_auto.open_round` -> `release`) with every held card of all projects; only those keys may leave that day. `owner_q.post` HOLDS a card the guard refuses (before 09:00, or new after the round): it stays in `pending`, never dropped. A card is marked forwarded (`mark_forwarded`) only after its post worked, so a failed post retries in the same round; a forwarded card is never forwarded again.
+## One round a day (not wired, #4597)
+`release`, `open_round`, `mark_forwarded`, `already_forwarded` and the round CLI exist in `owner_auto.py` but are NOT wired into `owner_q.post` or `flush_pending`: `post()` is unchanged and never holds or drops a card. The one-round-a-day behaviour is issue #4597.
 Not wired yet: `decide()` and `log_applied()` (the auto-apply itself, so the digest is empty for now): follow-up issue #4601.
 State is private (`<data folder>/owner_auto/`), never GitHub.

@@ -668,15 +668,6 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
-    if not is_test_window(window) and key not in s.get("posted", []):      # #4594: ONE round a day, a card already forwarded is never forwarded again (off until the owner approves the class list)
-        try:
-            import owner_auto
-            if not owner_auto.forward_ok(key):      # held, never dropped: it stays in pending and flush_pending sends it in the round (owner_auto.open_round)
-                if not old:
-                    pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "tries": 0, "alarmed": False}]
-                    s["pending"] = pend[-50:]; _save(s)
-                return ""
-        except Exception as e: _log(f"owner_auto guard skipped: {type(e).__name__}: {e}")
     if key not in s.get("posted", []) and not old: warn_no_choices(window, question, key)
     try: _note_why(key, question, gates, why, keep, card, why_you)
     except Exception as e: _log(f"why fields not kept: {type(e).__name__}: {e}")      # #3399: the fields never stop a question from being asked
@@ -689,9 +680,6 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     else: he = hebrew_of(question)
     with ghcache.quick(QUICK_S):
         r = _post(window, question, tail, gh, gates, he)
-    if r and not is_test_window(window):      # #4594: forwarded only after the post worked
-        try: import owner_auto; owner_auto.mark_forwarded(key)
-        except Exception as e: _log(f"owner_auto mark skipped: {type(e).__name__}: {e}")
     s = _state(); pend = [p for p in s.get("pending", []) if (p["window"], p["question"]) != (window, question)]
     if r is None: pend.append({"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "he": he,
                                "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False)})
@@ -743,12 +731,7 @@ def drop_pending(key, reason):
 def flush_pending(gh=None):
     """#469: post the questions that could not be posted earlier (GitHub limited); each stays queued until it is posted.
     #1117: a question whose issue is closed is dropped (logged), never posted."""
-    repos = list(all_repos()); cards = []
-    for repo in repos:
-        with in_repo(repo): cards += [{"key": key_of(p["window"], p["question"])} for p in _state().get("pending", [])]
-    try: import owner_auto; owner_auto.open_round(cards)      # #4594: the ONE round of the day (09:00 Israel) opens here; the held cards of every project leave together
-    except Exception as e: _log(f"owner_auto round skipped: {type(e).__name__}: {e}")
-    for repo in repos:                                        # #977: each console project has its own queue
+    for repo in all_repos():                                  # #977: each console project has its own queue
         with in_repo(repo): _flush_one(gh)
 
 def _flush_one(gh=None):
