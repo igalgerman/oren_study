@@ -119,10 +119,11 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     if prs is None: return []
     prs = [dict(p) for p in prs]
     all_prs = prs if read_prs and all("files" in p for p in prs) else None      # INFRA PRs with files: the churn read needs no second list
-    if game and (read_game or in_repo):
-        if read_game: gp = read_game()
-        else:
-            with in_repo(game): gp = list_prs(gh)
+    if game and not read_game and in_repo:             # a caller without a loop snapshot: list the GAME repo in its own context
+        def read_game():
+            with in_repo(game): return list_prs(gh)
+    if game and read_game:                             # #4587: ONE way to the list (the watchdog passes its loop snapshot only)
+        gp = read_game()
         prs += [{**p, "repo": game} for p in gp or []]
     path = Path(path)
     try: (path.parent / "pr_conflicts.json").write_text(json.dumps(sorted(p["number"] for p in prs if is_dirty(p))), encoding="utf-8")
