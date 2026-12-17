@@ -399,6 +399,7 @@ def _promote(gh, polish, i, lane, head, rest, api, body=None):
                 undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None), api)
                 if undo is None: return False
             rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later",
+                       *[x for k, v in (("model:", "model:sonnet"), ("effort:", "effort:medium")) if not any(l.startswith(k) for l in i.get("labels") or []) for x in ("--add-label", v)],   # #3525: a ready list always has model + effort, an existing one is kept
                        *[x for p in ("P0", "P1", "P2") if p in (i.get("labels") or []) for x in ("--remove-label", p)],   # #1474: one P label only
                        "--body-file", "-", input=with_acceptance(head or body or i.get("body"), POLISH_PR if head else None))
             if rc:                                         # not promoted: take the carried copy back, the notes stay here
