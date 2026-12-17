@@ -228,6 +228,7 @@ max_budget_usd = 3.0               # per review run (the SDK stops the run at th
 max_turns = 60
 retry_minutes = 60                 # after "credit used up" one new try per this many minutes (a later grant starts the lane again)
 timeout_s = 3600
+key_expires = ""                   # #3968 recorded 17 Dec: no expiry date is known for this API key (the console shows none); if one appears, set it here as YYYY-MM-DD (the lane stops using the key the day after)
 # #1868 credit pace (credit_pace.py): the governor raises parallel credit reviews while spend is behind what is needed to use the credit before it is replaced.
 # The credit renews every month: it ends on credit_day, the next cycle starts the day after with credit_monthly_usd. No date or amount to edit each month.
 credit_day = 29
@@ -324,7 +325,7 @@ fri_sat_bonus = 0.15
 from = "2026-12-29"
 daily_mult = 1.5
 pace_to_expiry = true
-plan_first = true
+plan_first = false        # #3968 owner "yes" (13 Dec, inspector chat): from 29 Dec reviews use the credit even when the plan has room; daily_mult and pace_to_expiry unchanged
 credit_lanes_min = 1      # #2897: the raised lane floor (credit_review.credit_lanes_min = 3) ends with this period too; raising it again is an owner answer (money)
 
 # #1352 monthly API credit for small background model jobs. OFF by default. The key lives in ~/.oren/anthropic_key (outside the repo; owner step) and is
