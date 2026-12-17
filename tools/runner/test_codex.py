@@ -253,7 +253,13 @@ class Codex:
         self.write, self.final, self.rc, self.done, self.extra, self.prompt, self.folder = write, final, rc, done, extra, "", None
         self.lines, self.folders, self.no_session = [], [], False
         self.hang, self.killed = hang, threading.Event()
+        self.pings, self.ping_fail, self.ping_pct = [], False, 10.0
     def run(self, folder, prompt, line):
+        if "PING-ONLY" in prompt:      # #4613: the refresh call: tiny, no repo files, then a fresh reading
+            self.pings.append((folder, line, not list(folder.iterdir())))
+            if self.ping_fail: return 1, b"", b"error: boom", False
+            self.pct, self.at = self.ping_pct, NOW_ISO
+            return 0, events("ok", True, ()).encode(), b"", False
         self.prompt, self.folder = prompt, folder
         self.lines.append(line); self.folders.append(folder)
         if " resume " in line and self.no_session: return 1, b"", b"error: no session found", False
@@ -417,10 +423,26 @@ for pct, n, want in ((74.0, 20, 0), (75.0, 21, 1), (80.0, 22, 1)):
     env = Env(c)
     check(go(env, n) == want and (want == 0 or ("plan week is at" in env.said[-1] and not c.prompt)), f"a new task at {pct}%: exit {want}: {env.said[-1]}")
     check((remote(f"lane/{n}")[0] == 0) == (want == 0), f"{pct}%: pushed only when it started")
-c = Codex({}); c.pct = "none"; env = Env(c)
+c = Codex({}); c.pct, c.ping_pct = "none", "none"; env = Env(c)      # #4613: the ping does not help either
 check(go(env, 23) == 1 and "unknown" in env.said[-1] and not c.prompt, f"no reading, no start: {env.said[-1]}")
-c = Codex({}); c.pct, c.at = 10.0, "2020-01-01T00:00:00Z"; env = Env(c)
-check(go(env, 24) == 1 and "min old" in env.said[-1] and not c.prompt, f"a stale reading, no start: {env.said[-1]}")
+c = Codex({}); c.pct, c.at, c.ping_fail = 10.0, "2020-01-01T00:00:00Z", True; env = Env(c)
+check(go(env, 24) == 1 and "old" in env.said[-1] and not c.prompt, f"a stale reading, no start: {env.said[-1]}")
+
+# #4613: a stale reading is refreshed by one tiny ping before the run is refused for age
+c = Codex({"a.txt": "pinged\n"}); c.pct, c.at = 10.0, "2020-01-01T00:00:00Z"; env = Env(c)
+check(go(env, 30) == 0 and len(c.pings) == 1, f"a stale reading: one ping, then the run starts: {env.said[-1]}")
+pf, pline, empty = c.pings[0]
+check(empty and "model_reasoning_effort=low" in pline, "the ping runs in an empty folder at low effort")
+check(any("ping" in x and "before" in x and "after" in x and "10%" in x for x in env.said), f"the ping is logged with the percent before and after: {env.said}")
+check(any(e == "ping" and f.get("after") == 10.0 for _, e, f in env.stats), "the ping is counted as a stat")
+c = Codex({"a.txt": "fresh\n"}); env = Env(c)
+check(go(env, 31) == 0 and not c.pings, "a fresh reading: no ping")
+c = Codex({}); c.pct, c.at, c.ping_fail = 10.0, "2020-01-01T00:00:00Z", True; env = Env(c)
+check(go(env, 32) == 1 and "ping failed" in env.said[-1] and not c.prompt, f"a failed ping refuses with a plain reason: {env.said[-1]}")
+c = Codex({}); c.pct, c.at, c.ping_pct = 10.0, "2020-01-01T00:00:00Z", 76.0; env = Env(c)
+check(go(env, 33) == 1 and "76%" in env.said[-1] and len(c.pings) == 1 and not c.prompt, f"after the ping the 75 limit still applies: {env.said[-1]}")
+c = Codex({}); c.pct, c.ping_pct = "none", "none"; env = Env(c)
+check(go(env, 34) == 1 and len(c.pings) == 1 and not c.prompt, "an unknown reading is pinged once, and still refused when it stays unknown")
 
 # the first approval is recorded and reused: the fix needs no new words; an unapproved task still does
 env = Env(Codex({"a.txt": "first\n"}))
