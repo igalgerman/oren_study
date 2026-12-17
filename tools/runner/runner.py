@@ -91,10 +91,11 @@ def effort_of(labels):
     found = [e for e in _EFFORTS if f"effort:{e}" in labels]
     return raise_effort(found[-1] if found else None)
 
-def with_effort(start, effort, model=None):
+def with_effort(start, effort, model=None, **fixed):
     """#713: a cloud `start` that adds --effort (and, #714, a fixed --model unless the call gives one) to every session of this run."""
-    if model: return lambda *a, **k: start(*a, effort=effort, **{"model": model, **k})
-    return lambda *a, **k: start(*a, effort=effort, **k)
+    fixed = {k: v for k, v in fixed.items() if v is not None}
+    if model: return lambda *a, **k: start(*a, effort=effort, **{"model": model, **fixed, **k})
+    return lambda *a, **k: start(*a, effort=effort, **{**fixed, **k})
 
 STATUS_ROLES = {"dashboard_ai", "summary"}   # #714: the only roles that may run on Haiku (pure status/summary steps)
 
@@ -1960,6 +1961,7 @@ def _refuse_why(c, locked, refuse, gv):
     if locked(n): return "lock (another run holds the issue)"
     if refuse and refuse(n): return "start check" + (f" ({REFUSED[n]})" if REFUSED.get(n) else " (PR waits, fresh work or stale session)")
     if run_cap.refused(n, c.get("labels", [])): return "run cap"
+    if __import__("loops").retry_stopped(n): return "rule 11 (3 failed worker attempts: stopped, waits for the groomer's decision)"
     return "follow-up rule (budget surplus only)"
 
 def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None, due=None):
@@ -1992,7 +1994,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         pool = [i for i in issues if i["number"] not in dropped]
         picks = select(pool, max(0, slots - len(hand)), core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                        open_nums=pending_nums(issues), due=due)   # #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
-        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
+        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
         if not bad: out = picks; break
         for c in picks:      # #3873: every refused pick is logged once with its number and the reason
             if c["number"] in bad and c["number"] not in dropped: log_line(f"{now()} pick #{c['number']} refused: " + _refuse_why(c, locked, refuse, gv))
@@ -4353,12 +4355,12 @@ def code_mode(n):
     k = int(CFG.get("code_mode_every", 0) or 0)
     return k > 0 and int(n) % k == 0
 
-def agent(name, prompt, cwd, tools, log, marker, n, role, model=MODEL, over=None, effort=None):
+def agent(name, prompt, cwd, tools, log, marker, n, role, model=MODEL, over=None, effort=None, take_as=None):
     """Run an INTERACTIVE claude in a herdr terminal the owner can open; return (screen text, marker line).
     Terminals are closed after success and left open when BLOCKED/PARKED. A window of that name that is still live (parked earlier) is re-attached, not restarted.
     Waiting for a person longer than park_minutes -> Parked. Falls back to the hidden `claude -p` when herdr is unavailable."""
     if not USE_HERDR:
-        starts.take(n, name)                                    # #1259: counted, LimitHit at the limit
+        starts.take(n, take_as or name)                         # #1259: counted, LimitHit at the limit (#4311: take_as = the free name of a merge-main resolve)
         out = claude_hidden(prompt, cwd, tools, log, model, effort)
         return out, last_line(out, marker)
     if live(name):
@@ -4366,7 +4368,7 @@ def agent(name, prompt, cwd, tools, log, marker, n, role, model=MODEL, over=None
         if is_stale_window(info0.get("status"), screen0):      # finished before this run: its old verdict/result must not be reused
             hc("kill", name, timeout=30); hc("rm", name, timeout=30)
     if not live(name):
-        starts.take(n, name)                                    # #1259: a re-attached live window is no new start
+        starts.take(n, take_as or name)                         # #1259: a re-attached live window is no new start
         # bash wrapper only puts the python3 shim on PATH; the prompt goes after `--` ("--allowedTools" is variadic)
         cmd = [*worker_run_cmd(name, cwd, n, role),
                BASH, "-c", 'export PATH="$1:$PATH"; shift; "$@"', "_", CFG["extra_path"],
@@ -4683,11 +4685,13 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
             v = (pr_view or remote.pr_view)(pr)
             if not v or not remote.belongs(n, v.get("headRefName"), v.get("body")): return f"refused: PR #{pr} does not belong to #{n} (its head is not lane/{n}[-x] and its body does not close or ref #{n})"
             pr, br = int(pr), v["headRefName"]
+            hv = v
         else:
             if pr_for is None:                        # #4033: more than one open PR and none named: nothing starts
                 prs = (prs_of or remote.open_prs)(n)
                 if len(prs) > 1: return f"refused: #{n} has {len(prs)} open PRs, name one with --pr=<number>: " + "; ".join(f"#{p['number']} ({p['headRefName']})" for p in prs)
             pr, br = (pr_for or (lambda k: remote.pr_for(k, run=run)))(n)
+            hv = None
     except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
     if kind != "review":                              # #1997: no points given -> the failing checks; none -> refused
@@ -4702,7 +4706,8 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
         lk = fix_lock(n, pr, "cloud-fix by hand")
         ok, why = lk[0]()
         if not ok: return f"refused: {why}"
-    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."))
+    rv_ = hand_review_plan(pr, hv, pr_view) if kind == "review" else {}      # #3647: a hand review starts with the model + effort it will be logged with
+    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."), **{k: rv_[k] for k in ("model", "effort") if rv_.get(k)})
     except BaseException:
         if lk: lk[1]()                                # #3137: a start that raised leaves no lock
         raise
@@ -4710,7 +4715,24 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
         if lk: lk[1]()                                # #3137: a refused / failed start leaves no phantom lock
         return f"cloud start failed: {s.get('error', '?')}"
     if lk: lk[2]()
+    if rv_.get("head"): hand_review_note(pr, rv_["head"], n, rv_, "hand")
     return f"started {s.get('url') or '(no url)'}"
+
+def hand_review_plan(pr, view=None, pr_view=None):
+    """#3647: {model, effort, head} of a review started by hand for PR `pr`: the reviewer floors (floors) for the PR's labels, and its current head. {} when the head cannot be read (the start then runs as before, nothing is logged). Never raises."""
+    try:
+        v = view if view and view.get("headRefOid") else (pr_view or remote.pr_view)(pr)
+        head = (v or {}).get("headRefOid") or ""
+        if not head: return {}
+        labels = [l.get("name") if isinstance(l, dict) else l for l in (v.get("labels") or [])]
+        model, effort = floors("reviewer", None, None, labels)
+        return {"model": model, "effort": effort, "head": head}
+    except Exception: return {}
+
+def hand_review_note(pr, head, n, plan, how, since=None):
+    """#3647: remember a cloud review start (hand | lane) so its verdict comment, whenever it comes, is written to review_log (hand_review.py). Never raises."""
+    try: import hand_review; return hand_review.note(pr, head, n, (plan or {}).get("model"), (plan or {}).get("effort"), how, since=since, runs=RUNS)
+    except Exception: return False
 
 @staged("review")
 def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=3600, poll_s=60, ended=None, task=None, backoff=None):
@@ -5126,14 +5148,28 @@ def post_followup(n, pr, findings, from_followup=False):
     except Exception as e:
         log_line(f"post_followup: PR #{pr}: {e!r}"); return None
 
-def severity_park(n, pr, why):
-    """#3675: the tie-breaker said PARK: the existing run-cap park of #3674 (blocked + manual + park flag, diagnosis issue, one planner run; its ONE comment holds the
-    reason); the PR never auto-merges meanwhile. -> the stage."""
+def severity_park(n, pr, why, who="the tie-breaker"):
+    """#3675: `who` (the tie-breaker, or REPAIR after its text repair did not help) said PARK: the existing run-cap park of #3674 (blocked + manual + park flag, diagnosis
+    issue, one planner run; its ONE comment holds the reason); the PR never auto-merges meanwhile. -> the stage."""
     try: disable_auto(pr, None)
     except Exception as e: log_line(f"severity: auto-merge of PR #{pr} not disabled: {e!r}")
-    stage = run_cap.on_cap(n, f"the tie-breaker parked PR #{pr}: {why[:300]}", **cap_adapters())
-    run_log_reason(n, f"tie-breaker park -> {stage}")
+    stage = run_cap.on_cap(n, f"{who} parked PR #{pr}: {why[:300]}", **cap_adapters())
+    run_log_reason(n, f"{who} park -> {stage}")
     return stage
+
+def red_after_rounds(n, lane, pr, reviews, rv, verdict, text, log):
+    """#303 / #4347 4A: the reviewer is still RED after the last fix round: no further round. The task TEXT is repaired once (repair off = today: to the orchestrator); a
+    second failure after the repair parks the task. -> the run's final line (BLOCKED: or PARKED:)."""
+    rep = __import__("loops").after_two_rounds(n, [text or (rv or "")[-300:]], causes.point_tags(verdict), RUNS, pr=pr)
+    if rep["action"] == "park":
+        severity_park(n, pr, rep["why"], who="REPAIR")      # the real on_cap sets the park flag, so the Blocked handler would write `parked`: this branch writes the ONE `blocked` event rules 11/31 count
+        why = f"REPAIR did not help on PR #{pr}: {rep['why']}"
+        stat(n, lane, "blocked", why=why[:200])
+        return f"PARKED: {why}"
+    stat(n, lane, "blocked", why="red after the Opus round"); stat(n, lane, "red_escalated")
+    gh("issue", "comment", str(n), "--body", redact(red_escalation(n, reviews)))
+    why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator" + (" (its text is repaired first, #4347)" if rep["action"] == "repair" else "")
+    block(n, why, log); return f"BLOCKED: {why}"
 
 def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), poster=None, last_head="", head="", delta_patch=None, state_runs=None, post="", repro=None):
     """#3675: the one severity step of a review round (side = run one more reviewer: side(tag, prompt) -> its comment; poster = post_followup). -> dict
@@ -5178,9 +5214,20 @@ def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), post
     else:
         st["rounds"].append([])
     rp = S.round_plan(rest if bl else [f for f in rest if f["level"] > 2], st["attempted"])
+    later = None
+    try:                                                              # #4347 part 4D: severity S1-S5 (off = today; shadow = logged only; on = round 1 all S1-S4, round 2 S1-S2, one S3-S4 batch, S5 dropped)
+        SL = __import__("severity_levels"); sev_mode = SL.mode()
+        if sev_mode != "off":
+            points = SL.round_points(rnd, bl + [f for f in rest if f["level"] > 2])      # the standing blockers + the S3-S5 notes: an accepted or overruled blocker is no fix round, so its S3/S4 go to the batch, not to `fix`
+            if sev_mode == "shadow": SL.shadow_record(state_runs or RUNS, n, pr, rnd, points)
+            else:
+                rp = {"fix": points["fix"], "followup": points["batch"], "attempted": sorted(set(rp["attempted"]) | {f["fp"] for f in points["fix"] if f["level"] in (3, 4)})}
+                later = points["batch"]
+                for f in points["dropped"]: log_line(f"severity S5 dropped on PR #{pr}: {f['text'][:120]}")
+    except Exception as e: log_line(f"severity levels failed for PR #{pr}: {e!r}: as today"); rp = S.round_plan(rest if bl else [f for f in rest if f["level"] > 2], st["attempted"]); later = None
     st["attempted"] = rp["attempted"]
     S.save_state(n, st, state_runs)
-    later = [f for f in (rp["followup"] if bl else rp["followup"] + rp["fix"]) if f["level"] > 2]
+    if later is None: later = [f for f in (rp["followup"] if bl else rp["followup"] + rp["fix"]) if f["level"] > 2]
     if later and poster:
         try: poster(n, pr, later, S.is_followup_pr(title, labels))
         except Exception as e: log_line(f"severity: follow-up for PR #{pr} not filed: {e!r}")
@@ -5277,7 +5324,9 @@ def set_labels(n, add=(), remove=()):
     args = ["issue", "edit", str(n)]
     for a in add: args += ["--add-label", a]
     for r in remove: args += ["--remove-label", r]
-    return gh(*args)[0] == 0                                # #4236: True = GitHub took the write (the cap adapter needs it when its read-back fails); the other callers ignore it
+    ok = gh(*args)[0] == 0
+    if ok and "blocked" in remove and "blocked" not in add: __import__("loops").mark_decided(n, event="unblocked")      # rules 11/31: any unblock (observer, planner release, red_stale, the owner's answer) starts the failed-attempt count again
+    return ok                                               # #4236: True = GitHub took the write (the cap adapter needs it when its read-back fails); the other callers ignore it
 
 def stuck_labels():
     """Labels for a runner/worker failure (STUCK, runner error, reviewer asked twice): the ORCHESTRATOR handles it, not the owner.
@@ -5303,7 +5352,20 @@ def cap_adapters():
             try: return "blocked" in [x.get("name") for x in json.loads(out).get("labels") or []]   # True only when blocked is really on the issue now
             except (ValueError, AttributeError, TypeError): pass
         return wrote is True                                                        # #4236: the read failed: GitHub's answer to the write itself (rc 0 = it landed) decides, not a guess that it did not
-    return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t))
+    def task_state(k):                                                               # #4311: the live state of the task (open | closed)
+        rc, out = gh("issue", "view", str(k), "--json", "state")
+        try: return (json.loads(out).get("state") or "open").lower() if rc == 0 else "open"
+        except (ValueError, AttributeError): return "open"
+    def pr_status(k):                                                                # #4311: {green, reviewed} of the task's open PR, None = no PR / unreadable
+        import merge_rules, conflicts
+        num, _ = remote.pr_for(k, run=run)
+        if not num: return None
+        rc, out = gh("pr", "view", str(num), "--json", "statusCheckRollup,comments,isDraft")
+        if rc != 0: return None
+        try: p = json.loads(out)
+        except (ValueError, TypeError): return None
+        return {"green": not p.get("isDraft") and merge_rules.rollup_green(p.get("statusCheckRollup")), "reviewed": conflicts.last_verdict(p).startswith("PASS")}
+    return dict(set_labels=labels, file_issue=file_issue, start_planner=planner, comment=lambda k, t: gh("issue", "comment", str(k), "--body", t), task_state=task_state, pr_status=pr_status)
 
 def limit_park(n, count, what):
     """#1259 (starts.ON_LIMIT): issue n reached its run cap or token ceiling: the at-cap flow of #3674 (run_cap.on_cap): blocked + manual, ONE
@@ -6007,6 +6069,8 @@ def process_locked(issue, where="local"):
         m2, e2 = floors("worker", m2, e2, issue["labels"])
         if (m2, e2) != (wm, eff): wm, eff, upgrade = m2, e2, "budget shift +1"
         else: shift = 0
+    rule31_rung = __import__("loops").rung_after_failures(n, (wm, eff))                    # #4347 owner rule 31: after 2 Sonnet failures the task moves up to Opus
+    if rule31_rung != (wm, eff): wm, eff, upgrade = rule31_rung[0], rule31_rung[1], "rule 31: 2 Sonnet failures"
     write_rung(n, wm, eff)
     rstart = with_effort(remote.start, eff, wm if upgrade or kept else None)           # #713
     rm, reff = floors("reviewer", None, reff0, issue["labels"])                   # #714: reviewer opus, medium (high for model:opus / effort:high)
@@ -6164,7 +6228,8 @@ def process_locked(issue, where="local"):
         plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
         if step == "merge" and polish0 and not plan["polish"]: post_polish(n, lane, pr, polish0)   # #1467: BLUE notes of the newer PASS-NOTES, once
         rnd = free_bounces = 0               # #3230: rnd counts real fix rounds; a pre-check bounce ("no review was started") is no round (precheck.count_fix)
-        while rnd < FIX_ROUNDS + 1:
+        _rounds = __import__("loops").fix_rounds(n, FIX_ROUNDS, RUNS)      # #4347 4A: after a REPAIR exactly ONE more fix round, then after_two_rounds parks
+        while rnd < _rounds + 1:
             rnd += 1
             tfail = tfail0 and rnd == 1
             if step == "merge": break
@@ -6222,6 +6287,7 @@ def process_locked(issue, where="local"):
                 since = utc()
                 rv, verdict = remote_review(n, pr, rred, with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60, ended=over,
                                             task=remote_review_prompt(n, pr, rred, plan), backoff=time.sleep)
+                if ran and parse_verdict(verdict)[0] == "none": hand_review_note(pr, reviewed["sha"], n, ran, "lane", since=since)      # #3647: the wait ended without a verdict: a late comment is still logged (watchdog review_gap_tick settles it)
             else:
                 ran = {"model": rm, "effort": reff}
                 rv, verdict = agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, rred, plan), wt, READ_TOOLS,
@@ -6293,11 +6359,8 @@ def process_locked(issue, where="local"):
                 gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(fm, fe)} ({'TEST: FAIL' if tfail else 'review FIX'}, fix round {rnd}).")
             _after, free_bounces = precheck.count_fix(rnd - 1, free_bounces, verdict); bounced = _after == rnd - 1      # #3230: a pre-check bounce is no review: no round, no BLOCKED
             if not bounced: reviews.append(rv or verdict)
-            if rnd == FIX_ROUNDS + 1 and not bounced:               # #303: still RED after the Opus round -> the orchestrator, with every review
-                stat(n, lane, "blocked", why="red after the Opus round"); stat(n, lane, "red_escalated")
-                gh("issue", "comment", str(n), "--body", redact(red_escalation(n, reviews)))
-                why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator"
-                block(n, why, log); return f"BLOCKED: {why}"
+            if rnd == _rounds + 1 and not bounced:               # #303: still RED after the Opus round -> the orchestrator, with every review
+                return red_after_rounds(n, lane, pr, reviews, rv, verdict, text, log)
             red = text or rv[-1500:]
             if not (rnd == 1 and step == "fix"): model_sha, model_red = __import__("rereview").track(model_sha, model_red, ran, reviewed["sha"], red)   # #2879/#2901: only a model run sets the head + points; a pre-check bounce never replaces them
             fixed[0] = True                        # #1662: a real fix round: its starts always count
@@ -6349,11 +6412,11 @@ def process_locked(issue, where="local"):
                 _, _, prrepo = remote.pr_where(n, run=run)          # #1376: a GAME PR is resolved in its own repo and checkout
                 rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
                 if rerr: return False
-                r_ = remote_task(n, remote_resolve_prompt(n, files, run_branch(n, pr), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0]),
+                r_ = remote_task(n, remote_resolve_prompt(n, files, run_branch(n, pr), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}"),   # #4311: a merge-main resolve is free, a red-CI fix counts
                                  lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd,
                                   life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a resolve session silent 60 min is stopped
                 return r_.startswith("RESULT: DONE")
-            o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, run_branch(n, pr)) if kind["ci"] else resolve_prompt(n, files, run_branch(n, pr)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1])
+            o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, run_branch(n, pr)) if kind["ci"] else resolve_prompt(n, files, run_branch(n, pr)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}")   # #4311: a merge-main resolve is free
             return r_.startswith("RESULT: DONE")
         outcome = integrate_with_resolve(integrate, resolve, 2)
         if outcome[0] == "failed" and outcome[1] in (8, 9):       # #344: new code after the PASS; #2142: rc 9 = no recorded sha -> the same one re-review (once per head: it records the new sha) -> one quick cloud re-review of the new head, never STUCK for it

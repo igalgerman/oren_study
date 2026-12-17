@@ -183,7 +183,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
             continue
         try:
             if gate(r) == "open":
-                state[k].pop("declined", None)
+                state.get(k, {}).pop("declined", None)
                 code, line = merge(k)
                 if code and state.get(k, {}).get("mhead") != r["sha"]:
                     state[k] = {**state.get(k, {}), "mhead": r["sha"]}
@@ -192,7 +192,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
             if declined(r):                                           # #3451: his 'not now' for THIS head is his answer: no card, no 'reissue it' alarm; listed as held by the owner (not as waiting). A new head asks again as today
                 state[k] = {**{x: v for x, v in state.get(k, {}).items() if x != "owner"}, "declined": r["sha"]}
                 continue
-            state[k].pop("declined", None)
+            state.get(k, {}).pop("declined", None)
             if rejected(r):                                           # #3015
                 if card_open(r) is not True: escalate(r)
                 continue

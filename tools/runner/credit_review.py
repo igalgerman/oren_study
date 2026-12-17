@@ -136,8 +136,8 @@ def note_limit(text, now=None, runs=None, alert=None, log=lambda m: None, phone=
     return until
 
 STOP = {"limit": ("", "סבב הקרדיט נעצר: הגעת למגבלת השימוש של ה-API. הוא יחזור לבד כשהמגבלה תיפתח, או כשמעלים אותה.", "להעלות את מגבלת השימוש או לחכות"),
-        "credit": ("CREDIT LANE stopped: the API credit is used up. Reviews run on the plan. Owner item: add credit.",
-                   "סבב הקרדיט נעצר: הקרדיט ב-API נגמר. הביקורות ממשיכות על התוכנית.", "להוסיף קרדיט בחשבון ה-API"),
+        "credit": ("CREDIT LANE stopped: the API credit is used up. Reviews run on the plan until the monthly credit renews (the renewal day, credit_day in config.toml); nothing to do. The lane retries by itself.",
+                   "סבב הקרדיט נעצר: הקרדיט ב-API נגמר. הביקורות ממשיכות על התוכנית עד שהקרדיט החודשי מתחדש. אין מה לעשות.", ""),
         "key": ("", "סבב הקרדיט נעצר: מפתח ה-API פג, בוטל או לא תקין. הביקורות ממשיכות על התוכנית.", "לחדש את המפתח ולשמור אותו בקובץ המפתח")}
 ALARM = CARD = CLOSE = None      # hooks (tests set them); None = the real one, and under OREN_TEST nothing
 
@@ -178,6 +178,7 @@ def raise_stop(cause, text, now, runs=None, push=None):    # push = the PHONE pu
     parts = st.setdefault("stop_parts", {}); en, he, _ = STOP[cause]; text = text or en
     for name, fn, args in (("alarm", ALARM or _real(_alarm), (cause, text, now, runs)), ("card", CARD or _real(_card), (cause, he))):
         if parts.get(name) == cause or not fn: continue
+        if name == "card" and not STOP[cause][2]: continue     # #3968: a stop with no owner step (credit used up: it renews by itself) leaves no to-do card
         try:
             if fn(*args) is not False: parts[name] = cause       # a card that was not made (_card -> False) is tried again
         except Exception: pass

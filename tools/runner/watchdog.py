@@ -91,6 +91,12 @@ def _pr_snap(key, gh, repo=""):
         e["ev"].set()
     return e["prs"]
 
+def _pr_snap_done(key):
+    """#4587: this loop's finished snapshot of `key` (a successful read, whichever thread made it), else None. The tail groups (sos_tick) run on their own threads after the main
+    loop's `_in_tick` is off, so _pr_snap alone would read again there: they ask this first."""
+    with _pr_snap_lock: e = _pr_snap_box.get(key)
+    return e["prs"] if e and e["ev"].is_set() else None
+
 def _pl_read(fields):
     """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list.
     #3153: inside a tick the list is the loop's one snapshot, cut to the asked fields."""
@@ -1152,10 +1158,11 @@ def idle_tick(now=None):
         d = live_idle_data()
         if not d: return
         ready, busy, _ = d
+        busy = max(busy, len(__import__("lane_count").started_recent(R.RUNS, now)))      # #3626: a run that just started counts as working (its start event), before the lock / label show it
         try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
         except Exception: why = ""
         rs = R.refusal_state()      # #2543: the issue of the last refused cloud start is the one blocking
-        msg = idle_kind.check(_idle, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None)
+        msg = idle_kind.check(_idle, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=__import__("lane_count").full_at(R.RUNS))
         if msg:
             alarm("STARVE", "lanes", msg); push_idle_slack([msg])
     except Exception as e: log(f"idle tick failed: {e!r}")
@@ -1223,6 +1230,11 @@ def alarm_tick():
     except Exception as e: log(f"intake cap tick failed: {e!r}")
     try: import hygiene_summary, world_map; hygiene_summary.tick(now, R.RUNS, waste=lambda: world_map.summary_waste(now, R.RUNS), alarm=lambda t: alarm("HYGIENE", "daily", t), question=lambda: groom_question(now), weekly=lambda: groom_weekly(now))   # #4343 1E: the one daily owner summary at 07:45; none by 09:00 = one HYGIENE alarm; #4345 3D: the groomer's one question and weekly line
     except Exception as e: log(f"hygiene summary tick failed: {e!r}")
+    try:      # #4607: a 0-lane pause that outlasts its end is an alarm
+        import gov_rules; gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")); t = gov_rules.overrun(gv, gov_rules.load(R.RUNS), now)
+        if t: alarm("IDLE", "pause-overrun", "IDLE ALARM (watchdog): " + t)
+    except (OSError, ValueError): pass
+    except Exception as e: log(f"pause overrun check failed: {e!r}")
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now
     al = alarms_once(now) or []
@@ -1662,7 +1674,7 @@ def conflicts_tick(ts):
         rc, out = _pl_read(conflicts.FIELDS + ",files")      # #3632: the loop's one PR snapshot, not an own list + one view per PR
         return json.loads(out) if rc == 0 else None
     import remote
-    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, in_repo=R.in_repo, read_prs=snap, note=log, find=lambda n: remote.pr_where(n, run=R.run))   # #1376; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
+    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, read_prs=snap, note=log, find=lambda n: remote.pr_where(n, run=R.run), read_game=lambda: _snap_repo(R.repos.GAME))   # #1376; #3808: note = one line why a dirty PR gets no resolve run: GAME PRs too
 
 def name_redo_tick():
     """#2660: a PR with a red name-check gets a comment and a cloud redo on a fresh branch (name_redo.py); one pass per tick, within the hour."""
@@ -2121,12 +2133,20 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
     except (ValueError, KeyError, TypeError): parked = set()
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
+    try:                                                                      # #3647: a verdict of a hand / gap / late-lane review start is logged (model + effort of the start), whenever its comment came
+        import hand_review
+        for p in prs:
+            if hand_review.settle(p["number"], p.get("comments") or [], head_now=p.get("headRefOid") or "", runs=R.RUNS): log(f"#3647 review log: PR #{p['number']} verdict of a cloud review start logged")
+    except Exception as e: log(f"#3647 review log settle failed: {e!r}")
     seen = read_state(path)
     todo = [g for g in unreviewed_green(prs, now, owned) if seen.get(str(g[0])) != g[2]]
+    by_pr = {p["number"]: p for p in prs}
     for pr, n, sha in todo:
         seen[str(pr)] = sha
         if n:
-            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}")
+            plan = dict(zip(("model", "effort"), R.floors("reviewer", None, None, _labels(by_pr.get(pr, {})))))      # #3647: the start passes model + effort (the log row says what ran)
+            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", **plan)
+            if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
         else: res = "no issue number for the PR"
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no review after {REVIEW_GAP_MIN} min; cloud review: {res}")
@@ -2719,16 +2739,23 @@ def main_idle_tick():
 
 _sos = {"last": 0}
 _sos_dates = {}; _sos_git = {"at": 0.0, "heads": None}; _SOS_GIT_TTL = 300   # #3632: the branch heads of the stall alarm, refreshed every 5 min
+def _snap_repo(rp):
+    """#3153, #4587: the loop's ONE open-PR snapshot of repo rp (one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), then one plain gh call).
+    The conflict check (conflicts_tick, main loop, GAME PRs) reads it first; the stall alarm (sos_tick, a tail thread after `_in_tick` is off) takes that one."""
+    def one(*a):                                  # exactly one --repo (pr_list adds it); REST first, then one plain gh call
+        rc, out = R.remote.rest1(R.run, *a)
+        return (rc, out) if rc == 0 else R.run(["gh", *a])
+    key = "" if rp == R.remote.REPO else rp
+    done = _pr_snap_done(key)
+    if done is not None: return done                # #4587: conflicts_tick (main loop) already read it this loop: the tail's stall alarm takes that one
+    return _pr_snap(key, one, repo=rp)      # #3274: a refused (too large) read retries on the small form; None = unreadable; #3153: one read per repo per loop, shared with the other PR steps
+
 def _bulk_refuse(issues):
     """#3153: stall_refuse from bulk reads (open PRs of each repo, one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), one ls-remote, one fetch when a head is unknown locally): the calls do not grow with the ready count."""
     import repos
     prs = {}
     for rp in repos.both(R.remote.REPO):
-        def one(*a):                                  # exactly one --repo (pr_list adds it); REST first, then one plain gh call
-            rc, out = R.remote.rest1(R.run, *a)
-            return (rc, out) if rc == 0 else R.run(["gh", *a])
-        import pr_list
-        prs[rp] = _pr_snap("" if rp == R.remote.REPO else rp, one, repo=rp)      # #3274: a refused (too large) read retries on the small form; None = unreadable; #3153: one read per repo per loop, shared with the other PR steps
+        prs[rp] = _snap_repo(rp)
         out = ""
         if prs[rp] is None:                           # a failed read is no 'no PRs': every issue stays out of this tick (refuse_unreadable), like the per-issue ReadRefused
             err = R.remote.ReadRefused(f"GitHub read refused: pr list {rp}: {(out or 'no answer').strip()[:100]}")
@@ -2944,6 +2971,11 @@ def _console_listed():
         return console_mirror.listed_snapshot(time.time())
     except Exception: return None
 
+def owner_auto_digest_tick():
+    """#4594: the ONE daily owner digest (what was decided by the written rule, why, undo, questions asked today); only while the owner approved the class list."""
+    import owner_auto, dot_digest
+    owner_auto.digest_tick(lambda t: bool(dot_digest.slack_post(R.run, t)))
+
 def inspector_mod_tick():
     """#948: every 2 min write .runs/inspector_mod.json (open owner questions, PRs waiting for the owner's OK) from the gh cache for the
     inspector's status line; the mod itself never calls gh (#911)."""
@@ -3084,7 +3116,7 @@ def _tail_steps():
     return list((("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("owner_auto_digest_tick", owner_auto_digest_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 

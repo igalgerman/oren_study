@@ -339,6 +339,11 @@ st2 = {"7": {"declined": HA}}                                                   
 cards, al, st2 = declined_run(lambda r: False, HA, st2); assert "declined" not in st2["7"] and len(cards) == 1
 def dboom(r): raise RuntimeError("gh down")
 cards, al, st = declined_run(dboom, HA); assert len(cards) == 0 and "card could not be made" in al[0][2], (cards, al)   # unreadable: the old error path, never silent
+# #3514: the entry for the PR is gone when the pop runs: no error, no alarm (fails with state[k].pop)
+for _g, _d in ((lambda r: (_s.clear(), "open")[1], lambda r: False), (lambda r: "closed", lambda r: (_s.clear(), False)[1])):
+    _s, _al = {}, []
+    MG.tier_r_step([{"pr": 7, "n": 5, "sha": HA, "held": "tier-r", "untested": False, "since": NOW, "body": "Fixes #5", "title": "t", "verdict": "VERDICT: PASS", "p0": False, "auto": False}], _s, lambda k: (0, ""), lambda *a: _al.append(a), NOW, card=lambda r: "", gate=_g, first=lambda r: "", rejected=lambda r: False, card_open=lambda r: False, escalate=lambda r: "", declined=_d)
+    assert not any("could not be made" in a[2] for a in _al), _al
 
 # snapshot: the row says 'held by owner: not now' for the declined head only
 p_dec = pr(7, ago=45, labels=("owner-merge",), head=HA)

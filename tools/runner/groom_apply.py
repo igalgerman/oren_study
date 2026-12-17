@@ -96,6 +96,13 @@ def apply(p, ctx, run, now, runs, gh=None):
             body = owner_words(cur.get("body"), p["new_text"]) if p.get("group") == "owner" else p["new_text"]
             if not _edit_body(gh, n, body): return {"ok": False, "why": "edit failed"}
             _comment(gh, n, f"{head}: the text was rewritten so each point can be checked; no point was dropped. The old text is saved. {undo_hint}")
+        elif a == "REPAIR":                                    # #4347 4A: the text is made checkable (two keys already agreed); the owner's words stay in full
+            body = owner_words(cur.get("body"), p["new_text"]) if p.get("group") == "owner" else p["new_text"]
+            if not _edit_body(gh, n, body): return {"ok": False, "why": "edit failed"}
+            back = [l for l in ("blocked", "needs-orchestrator") if l in cur["labels"]]
+            if back: _labels(gh, n, ["ready-for-agent"], back)      # it goes on ONCE on the rewritten text, on the same PR
+            _comment(gh, n, f"{head}: the text was repaired so the reviewer's missed point can be checked: {p.get('place')}. No point was dropped; the old text is saved. The task goes on once on this text. {undo_hint}")
+            __import__("loops").mark_repaired(n, runs, now)
         elif a == "SPLIT":
             keep = [l for l in cur["labels"] if l in G.PRIOS or l in G.TC.OWNER_LABELS or l.startswith(("area:", "sub:", "creator:"))] if p.get("group") == "owner" else \
                    [l for l in cur["labels"] if l in G.PRIOS or l.startswith(("area:", "sub:")) or l in ("pack", "core", "review")]
@@ -125,6 +132,7 @@ def apply(p, ctx, run, now, runs, gh=None):
         if a in ("PRIORITY", "IMPORTANCE"): _comment(gh, n, f"{head}: {why_line}. {undo_hint}")
         HL.log_action(G.LOG_KIND[a], n, "groomer", f"{a.lower()}: {why_line}"[:300], undo={"run": run, "action": a, "group": p.get("group"), "rule": p.get("rule"), "snap": {str(k): v for k, v in snap.items()},
                       "children": children, "target": p.get("target")}, now=now, path=Path(runs) / HL.NAME, owner_task=p.get("group") == "owner", title=cur.get("title") or "")
+        if a in ("REWRITE", "REPAIR", "SPLIT"): __import__("loops").mark_decided(n, runs, now)      # rule 11/31: the failed-attempt count starts again on the new text
         return {"ok": True, "why": ""}
     except Exception as e: return {"ok": False, "why": f"apply failed: {e!r}"[:200]}
 

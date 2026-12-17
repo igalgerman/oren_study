@@ -9,13 +9,11 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   slack-owner-channel (#2084: the id file owner_channel of the private factory-owner channel exists)
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
-  fam-switch-on (#2785: the marker file fam_switch_on in the private folder exists)
   factory-key-shown (#3969: the marker file 3445_factory_read_key.py writes after it showed Roy's key, removed by --revoke)
   dot-do-on (#3321: the private switch dot/relay_owner_order of the Dot DO route is on; read through dot_do.switch)
   console-login (#3732: the console's own site answers its sign-in start with a redirect to Google = the Google login is set up; asked with no key, no login)
   console-own-site (#3730: console.json points to the console's own site AND >= 1 phone has notifications on there; a count, never a key)
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
-  canary-cookie (#3151: the private folder's canary_cookie holds the test device's cookie; present / missing only)
   app-key-present (#2634: the file named by github_app_key in the config exists and is a PEM private key; present / missing only)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
@@ -219,8 +217,6 @@ def run_check(check, repo, ctx):
             if not (c.get("old_url") and c.get("url") and c["old_url"].rstrip("/") != c["url"].rstrip("/")): return False
             code, d = CM.http("GET", c["url"].rstrip("/") + "/api/console/push-count", c.get("read_key") or "")
             return int(d.get("n") or 0) >= 1 if code == 200 and isinstance(d, dict) else None
-        if name == "fam-switch-on":  # #2785: the marker file that 2785_fam_switch.py writes (and removes on --off) exists
-            return (Path(__import__("playlog").HOME) / "fam_switch_on").is_file()
         if name == "factory-key-shown":  # #3969: 3445_factory_read_key.py writes this marker only after it showed the key (the secret itself is there since #3730)
             return (Path(__import__("playlog").HOME) / "factory_key_shown").is_file()
         if name == "dot-do-on":  # #3321: the Dot DO switch in the private folder is on (read by dot_do.switch; unreadable or anything unexpected = off; no value is shown)
@@ -231,9 +227,6 @@ def run_check(check, repo, ctx):
             try: v = (Path(__import__("playlog").HOME) / "cf_read.token").read_text(encoding="utf-8").strip()
             except OSError: return False
             return bool(_re.match(r"^[A-Za-z0-9_\-]{20,}$", v))
-        if name == "canary-cookie":  # #3151: the private folder's canary_cookie holds the test device's cookie (present / missing only)
-            import game_canary as _gc
-            return bool(_gc.read_cookie(Path(__import__("playlog").HOME)))
         if name == "app-key-present":  # #2634: the App private key the bots sign with is on the PC (the content is never printed)
             import ghauth
             a = ghauth.app_cfg(ghauth._cfg())
@@ -289,7 +282,19 @@ def push(c, it):
     if code != 200: _note("save todo", code)
     return code == 200
 
-DONE_BY = ("check", "owner", "agent")   # the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
+DONE_BY = ("check", "owner", "agent", "retired", "credit_review")   # #3538: retired and credit_review are accepted by the console too; the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
+BLIND_S = 24 * 3600
+def blind_reason(check):
+    """#3538: why a check answers 'could not tell' in this process (confirmed: the Pages secret read needs the Cloudflare token + account id from the environment/config)."""
+    if (check or "").startswith("pages-secret:") and not (os.environ.get("CLOUDFLARE_API_TOKEN") and (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or CM.R.CFG.get("cloudflare_account_id"))): return "no Cloudflare token/account id in this process"
+    return "the check could not be read (no answer)"
+def blind_note(st, it, now):
+    """A check that answered 'could not tell' for 24 h raises ONE alarm line naming the card and the reason (the tick's _FAILS -> watchdog alarm)."""
+    b = st.setdefault("blind", {}); k = it["key"]; e = b.setdefault(k, {"since": now})
+    if now - e["since"] >= BLIND_S and not e.get("alarmed"):
+        e["alarmed"] = True; _FAILS.append(f"check unreadable >24h: {k} ({it.get('check')}): {blind_reason(it.get('check'))}")
+        return True        # the tick must report a failure, else the watchdog never alarms and alarmed=True stops a second try
+    return False
 def close(c, it, by, status="done"):
     by = by if by in DONE_BY else "agent"
     code = CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0]
@@ -646,9 +651,11 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
                     if it.get("check") not in RETIRED: send("✓ " + it["title_he"])
                     it["status"] = "done"
                 else: failed = True
+            elif r is None: failed = blind_note(st, it, now) or failed                   # #3538: a check nobody can read is told, never silently open
             elif it.get("tap_at") and r is not None and not it.get("missing"):
                 why = "לא מוכר לבדיקה אוטומטית" if r == "unknown" else "עדיין חסר"
                 push(c, dict(it, missing=why))
+        _ro = {it["key"] for it, r in zip(todo, results) if r is None}; st["blind"] = {k: v for k, v in (st.get("blind") or {}).items() if k in _ro}   # #3538: readable again -> forgotten
         items = [i for i in items if i.get("status") == "open"]
         for k in extra_duplicates(items):                              # #4083: the same step open twice (an older record): only the oldest stays, the others close at once
             dup = next(i for i in items if i["key"] == k)
