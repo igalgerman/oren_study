@@ -79,7 +79,7 @@ function fakeD1() {
   ok('#3405 a folded card: kind icon, plain title, ONE button (the recommended one, ⭐) and "עוד"; no boxes, no other options', (await o.locator('.kd svg use').count()) === 1 && (await o.locator('.tx').innerText()) === 'שאלה old' && (await o.locator('.bt button.o').allInnerTexts()).join('|') === '⭐ לא' && (await o.locator('[data-fold]').innerText()) === 'עוד' && (await o.locator('.box').count()) === 0 && (await o.locator('[data-a="כן"]').count()) === 0);
   ok('#3405 a folded card with no recommended answer has no answer button, only "עוד"; a free question likewise', (await p.locator('.q[data-k=free] .bt button.o').count()) === 0 && (await p.locator('.q[data-k=free] [data-fold]').count()) === 1);
   // #4081 "שאל את ה-AI" shows only while the watchdog's snapshot says the ask path is on (ask_ai true); switched off (the default) or unknown = no entry, so a question never waits for a reply that cannot come
-  const pushAsk = on => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'now', repo: 'o/r', state: { lanes: 'x', governor: 'x', mode: 'x', dot_sync: '', frozen: false, counts: {}, ...(on === undefined ? {} : { ask_ai: on }) } }) });
+  const pushAsk = on => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'now', repo: 'o/r', state: { lanes: 'x', governor: 'x', mode: 'x', frozen: false, counts: {}, ...(on === undefined ? {} : { ask_ai: on }) } }) });
   await expand('old');
   ok('#4081 no snapshot yet (unknown): an open card has no "שאל את ה-AI" entry', (await p.locator('.q[data-k=old] [data-ask]').count()) === 0);
   await pushAsk(false); await p.evaluate(() => load()); await expand('old');
@@ -770,7 +770,7 @@ function fakeD1() {
     const HL = [{ key: 'main_tests', label: 'בדיקות הענף הראשי', state: 'failing', text: 'הבדיקה של הליבה נכשלה בענף הראשי; אין משימת תיקון פתוחה', since_local: '13:20' }, { key: 'deploy', label: 'הפריסה האחרונה', state: 'ok', text: 'הפריסה האחרונה ב-14:05 הצליחה', since_local: '14:05' },
       { key: 'this_pc', label: 'המחשב הזה', state: 'ok', text: 'המחשב הזה פעיל, השומר דופק', since_local: '09:00' }, { key: 'game_site', label: 'אתר המשחק', state: 'ok', text: 'האתר באוויר תואם לפריסה האחרונה', since_local: '09:00' },
       { key: 'usage', label: 'קריאת השימוש', state: 'unknown', text: 'אין קריאת שימוש עדכנית', since_local: '11:30' }];
-    const nowRow = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', dot_sync: 'Dot sync: last sync 4 min ago, answered', frozen: false, counts: { running: 2, allowed: 3, needs_you: 3, blocked: 5, waiting: 4, ready: 7 },
+    const nowRow = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 2, allowed: 3, needs_you: 3, blocked: 5, waiting: 4, ready: 7 },
       running: [{ n: 7, t: 'משימה שרצה', step: 'בבנייה', min: 12 }, { n: 12, t: 'משימה שנייה', step: 'בבדיקה', min: 4 }],
       blocked: Array.from({ length: 5 }, (_, k) => ({ n: 50 + k, t: 'משימה תקועה ' + (k + 1), w: 'מחכה ל-#9 משימה אחרת' })),
       tasks: [...mkT('needs_you', 30, 3, 'שאלה שמחכה לך', '-', PW.waits_for_you[1]), ...mkT('ready', 20, 7, 'משימה מוכנה', 'P2', PW.can_start[1]), ...mkT('waiting', 40, 4, 'משימה ממתינה', 'P3', PW.parked[1])],

@@ -89,8 +89,6 @@ def _pool_wait():
     m("pool_wait").tick(NOW, lambda: [job], lambda t: None, lambda t: None, RUNS / "pool_wait.json", log=lambda *a: None)
 def _spp(): m("starts_per_pr").comment_once("2020-01-01", lambda *a, **k: (1, ""))
 
-def _pool_wait(): m("pool_wait").tick(NOW, lambda: [], lambda *a: None, lambda *a: None, RUNS / "pool_wait.json")
-
 def _d1_tick():
     """#2623: the hourly D1 rows_read gate reads its old state (last tick, levels sent today) and still alarms a new level."""
     M = m("d1_meter"); (RUNS / M.TOKEN_FILE).write_text("t", encoding="utf-8"); sent = []
@@ -141,7 +139,6 @@ STATE_FILES = {
     "start_gate_log.jsonl": lambda: m("hygiene_hooks").note(NOW, RUNS),       # #4344 2C
     "needs_update.json": lambda: _gate_pass("needs_update.json"),             # #4344 2C
     "working.json": lambda: m("lane_count").read_working(RUNS, NOW),
-    "cloudwatch.json": call("cloudwatch", "_load"),
     "console_state.json": call("console_state", "_load"),
     "console_msgs.json": call("console", "_load"),
     "console_mirror.json": call("console_mirror", "_load"),
@@ -232,10 +229,6 @@ STATE_FILES = {
     "disk.json": lambda: m("diskwatch").stop_lanes_now(RUNS / "disk.json"),
     "act.json": lambda: m("health_act").load_act(RUNS),
     "actions_health.json": lambda: m("actions_health").wait_reason("none", NOW, RUNS),
-    "ai_governor.json": lambda: m("ai_governor")._load("ai_governor.json", None),
-    "ai_governor_hist.json": lambda: m("ai_governor")._load("ai_governor_hist.json", []),
-    "ai_governor_state.json": lambda: m("ai_governor")._load("ai_governor_state.json", {}),
-    "ai_governor_usage.json": lambda: m("ai_governor")._load("ai_governor_usage.json", []),
     "answer.json": _answer,
     "approved.json": _approved,
     "ci_gate.json": _read_json("ci_gate.json"),
@@ -245,6 +238,9 @@ STATE_FILES = {
     "freeze.json": _usage_mon("freeze.json"),
     "plan.json": _usage_mon("plan.json"),
     "owner_todo.json": _usage_mon("owner_todo.json"),
+    "owner_waits.json": lambda: m("owner_wait").update([{"key": "k", "repo": "o/i"}], [], "o/i", RUNS, NOW),        # #3954: the explicit waits (CLI)
+    "owner_waiting.json": lambda: m("owner_todo").waiting_now(),                                                       # #3954: the computed list
+    "owner_issues.json": lambda: m("owner_wait").issues_seen(RUNS),                                                    # #3954: other repos' issues already read
     "usage.json": _usage_mon("usage.json"),
     "main_ci.json": lambda: m("dot_reads").ci_state({}, now=NOW),
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
@@ -283,7 +279,7 @@ STATE_FILES = {
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "skill_usage_state.json": lambda: m("skill_usage").load_state(RUNS / "skill_usage_state.json"),
     "slack_bridge_watch.json": _wd("slack_bridge_watch.json"),
-    "slack_state.json": lambda: m("console_now").dot_sync_text(NOW),
+    "slack_state.json": lambda: m("slack_io")._load_state(),      # #3370 an old file with the removed digest / dot_sync keys is still read
     "usage_alarm.json": lambda: m("usage_entities").load_sent(RUNS),
     "gh_gql_alarm.json": lambda: m("ghcache")._gql_last(RUNS / "gh_gql_alarm.json"),
     "sos.json": lambda: m("sos").tick(NOW, __import__("types").SimpleNamespace(lanes=0, ready=1, starts=[], poller=None, code=None, kill=lambda p: None, restart=lambda p: None, send=lambda t: 0, log=lambda t: None), RUNS / "sos.json"),
@@ -331,6 +327,7 @@ OTHER["loop_gate_state.json"] = "#4324: {shadow_since, would:{issue: row}, last_
 OTHER["loop_gate_log.jsonl"] = "#4324: one line per loop-gate decision, read line by line by the nightly note; a missing file or bad line means none"
 OTHER["orch_seen.json"] = "#4353: {fact key: epoch it was told}, read with a default; a missing or bad file means one repeated note"
 OTHER["inspector_notes.json"] = "#3357: {alarm_day}, read with a default; a missing or bad file means the one daily alarm may be sent again once"
+OTHER["refreshing.json"] = "#3695: {role: epoch} marker of a planned refresh, read with a default and ignored after 15 min; a missing or bad file means no refresh is running (alarms go out as before)"
 OTHER["orch_full_scan.json"] = "#4353: {last: epoch of the last full scan}, read with a default; a missing or bad file means one extra full scan"
 OTHER["state_packet.json"] = "#4357: {at, data}, read with a default; a missing, bad or older-than-10-min file means the role looks up itself"
 OTHER["codex.json"] = "#4087: the Codex user's settings, written by the owner's setup command and read with .get; missing or incomplete = refused, nothing starts"

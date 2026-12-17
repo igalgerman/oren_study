@@ -8,7 +8,7 @@ H10 step change: change point = the best two-level fit of the last 12 h; a step 
 consecutive hourly checks. The infra PRs merged in [t - 1 h, t + 30 min] are ranked by relevance (PATH_MAP), then closeness; ONE relevant PR = the
 suspect, several = no single suspect (all listed, none blamed). Output = ONE neutral issue `Health regression: <id>` (open and closed searched first,
 at most 3 new a day, one per metric per day); `express` only when the metric is red and no A action exists (a red metric with an A goes through the
-ladder of health_act.py); never for C5 (usage alarms have their own path, #710/#3027). A drift or a step is never an owner alarm. The automatic revert PR of a single suspect is health_revert.py (H12)."""
+ladder of health_act.py); never for C5 (usage alarms have their own path, #710/#3027). A drift or a step is never an owner alarm. Revert: use /undo."""
 import statistics, sys, time
 from pathlib import Path
 
@@ -262,10 +262,9 @@ def _body(id, kind, m, cause=None, step=None, match=None):
     return "\n".join(lines)
 
 # ---------- the hourly run ----------
-def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts=None, step_only=False, revert=None):
+def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts=None, step_only=False):
     """One hourly pass (the gate is inside: once per clock hour). `ms` = the metrics state {id: {c, v, since}}; `st` = a dict kept by the caller;
-    `acts` = the ids that have an A action (a red one goes through the ladder: no second issue); `revert(suspect, id, step, m)` is called for a single
-    suspect (health_revert.consider). Never raises for one metric: each is isolated. -> {drift: {id: cause}, steps: {id: suspect numbers}, filed: [ids]}."""
+    `acts` = the ids that have an A action (a red one goes through the ladder: no second issue); never raises for one metric: each is isolated. -> {drift: {id: cause}, steps: {id: suspect numbers}, filed: [ids]}."""
     rg = st.setdefault("regress", {})
     h0 = int(now - now % HOUR)
     if rg.get("hour") == h0: return {"skipped": "same hour"}
@@ -297,7 +296,6 @@ def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts
                 mt = match_prs(id, step["t"], ctx["prs"])
                 out["steps"][id] = [p["number"] for p in mt["suspects"]]
                 file(id, "step", m, step=step, match=mt, cause=drift_cause(id, ctx) if not mt["suspects"] else None)
-                if mt["single"] and revert: revert(mt["single"], id, step, m)
             elif not step_only:
                 dr = drift(rows, id, direction, now)
                 if dr:
