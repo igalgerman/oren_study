@@ -4,7 +4,7 @@ Run: python3 tools/runner/test_console_project.py"""
 import os, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
-import json, time
+import json, time, shutil
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr" / "factory-board"))
@@ -84,6 +84,28 @@ su = CN.payload("o/x", BD.build(d, NOW), "", False, "")["state"]
 # (the worker count may still be an ESTIMATE from locks and in-progress labels (#3591) on a machine where those show running work: then it is a number for every project, and None for every project when it is not)
 assert all(su["by_project"][p]["can_start"] is None for p in NAMES), su["by_project"]
 assert all((su["by_project"][p]["working"] is None) == (su["counts"]["running"] is None) for p in NAMES), (su["by_project"], su["counts"])
+# #3885: the per-project worker numbers are the real ones (not just "None together with the total") and add up to the total, estimate or not
+assert {p: bp[p]["working"] for p in NAMES} == {"alpha": 1, "beta": 1} and sum(bp[p]["working"] for p in NAMES) == cn["running"] == 2, (bp, cn)
+assert su["counts"]["running"] == 2 and {p: su["by_project"][p]["working"] for p in NAMES} == {"alpha": 1, "beta": 1}, (su["by_project"], su["counts"])
+# #3885: NO running work signal at all (stale lane line, no lock, no in-progress issue): the total AND every project is unknown (None), never 0
+dn = Path(tempfile.mkdtemp(prefix="cp-none-")); gn = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
+for i in gn["open"]: i["labels"] = [l for l in i["labels"] if l["name"] != "in-progress"]
+(dn / "gh_cache.json").write_text(json.dumps(gn), encoding="utf-8"); (dn / "governor.json").write_text((d / "governor.json").read_text(encoding="utf-8"), encoding="utf-8")
+(dn / "working.json").write_text(json.dumps({**w, "at": NOW - 9000}), encoding="utf-8")
+sn = CN.payload("o/x", BD.build(dn, NOW), "", False, "")["state"]
+assert sn["counts"]["running"] is None and all(sn["by_project"][p]["working"] is None for p in NAMES), (sn["counts"], sn["by_project"])
+assert {t["key"]: t for t in sn["tiles"]}["workers"]["unknown"] is True
+# #3885: a running issue that is NOT in the cached open list (a fresh lane line names it; the cache is older) is counted in "All" of the work screen like in its project
+dm = Path(tempfile.mkdtemp(prefix="cp-miss-"))
+for f in ("gh_cache.json", "governor.json", "usage.json", "main_ci.json", "inspector_mod.json"): shutil.copy(d / f, dm / f)
+wm = json.loads((d / "working.json").read_text(encoding="utf-8")); wm["at"] = NOW; wm["labels"] = sorted(set(wm.get("labels") or []) | {888}); (dm / "working.json").write_text(json.dumps(wm), encoding="utf-8")
+sm = CN.payload("o/x", BD.build(dm, NOW), "", False, "")["state"]
+assert 888 in [r["n"] for r in sm["running"]], sm["running"]
+pw, bm = sm["work"]["parts"], sm["by_project"]
+assert sm["work"]["total"] == sum(v["n"] for v in pw.values()) == 13, (sm["work"]["total"], {k: v["n"] for k, v in pw.items()})
+assert pw["working"]["n"] == sum(bm[p]["working"] for p in NAMES) == sm["counts"]["running"] == 3, (pw["working"], bm, sm["counts"])
+for k, v in (("working", "working"), ("can_start", "can_start"), ("waits_for_you", "waits_for_you"), ("blocked", "blocked"), ("parked", "parked")):
+    assert pw[k]["n"] == sum(bm[p][v] for p in NAMES), (k, pw[k], bm)
 # no snapshot at all: no projects, no per-project numbers
 e = CN.payload("o/x", {}, "", False, "")["state"]
 assert e["projects"] == [] and e["by_project"] is None and "prs" not in e, (e["projects"], e["by_project"])
