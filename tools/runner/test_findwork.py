@@ -77,7 +77,7 @@ assert not F.is_health_regression_with_finding(H, "RESULT: DONE"), "no finding"
 assert not F.is_health_regression_with_finding(H, "RESULT: STUCK x")
 assert not F.is_health_regression_with_finding("Fix the map", "RESULT: DONE no PR needed")
 assert not F.is_health_regression_with_finding(None, None)
-_h = _rs.index("is_health_regression_with_finding"); _blk = _rs[_h:_rs.index("worker said DONE but no open PR")]
+_h = _rs.index("is_health_regression_with_finding"); _blk = _rs[_h:_rs.index("is_health_expected_no_pr")]
 assert "tell_orchestrator" in _blk and "needs-orchestrator" in _blk and '"issue", "close"' not in _blk, "runner: tells the orchestrator, never closes"
 print("ok #2738 health regression without a PR")
 
