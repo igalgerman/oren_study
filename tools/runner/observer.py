@@ -154,6 +154,12 @@ def label_unclear(snap, st, now):
             if now - told.get(key, 0) >= TELL_MIN * 60: out.append((key, i["number"], f"OBSERVER: #{i['number']} {why} -> orchestrator: pick the right one"))
     return out
 
+def _due_waits(body):
+    """#4506: True when the body has a 'Due:' time still in the future (the issue only waits for it: no worker run)."""
+    import due
+    d = due.due_of(body)
+    return bool(d and d[1] > time.time())
+
 def rules(snap):
     """Pure: [(action, issue, reason)] from the deterministic rules. Nothing that restarts work while integrating."""
     acts, idle = [], snap["orchestrator_idle_min"]
@@ -164,7 +170,7 @@ def rules(snap):
         if not snap.get("integrating"):
             # #2225: an issue with an open 'Blocked by' issue never gets make_ready (it would restart in a loop)
             if ("needs-orchestrator" in L or ("blocked" in L and "P0" in L)) and orch_idle and idle >= ORCH_MIN and m >= ORCH_MIN \
-                    and not R.open_blockers(i.get("body"), snap["issues"]):
+                    and not R.open_blockers(i.get("body"), snap["issues"]) and not _due_waits(i.get("body")):
                 acts.append(("make_ready", n, f"{'P0 ' if 'P0' in L else ''}needs-orchestrator untouched {m} min, orchestrator idle {idle} min"))
             elif "in-progress" in L and "cloud" not in L and i["no_run_min"] >= NORUN_MIN:   # #203: a cloud lane has no local window by design
                 acts.append(("rerun", n, f"in-progress with no live run-{n} terminal for {i['no_run_min']} min"))
