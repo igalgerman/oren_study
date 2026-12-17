@@ -87,7 +87,7 @@ def approve(home=None, gate_open=False):
     (_dir(home) / "approved.json").write_text(json.dumps({"digest": list_digest(), "at": __import__("time").time()})); return True
 
 def gate_open():
-    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, timeout=60).returncode == 0
+    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, timeout=60, creationflags=(0x08000000 if __import__("os").name == "nt" else 0)).returncode == 0
     except (OSError, subprocess.SubprocessError): return False
 
 def log_applied(home, key, cls, what, why, undo, now):
