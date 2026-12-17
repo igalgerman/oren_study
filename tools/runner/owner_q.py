@@ -744,6 +744,10 @@ def _flush_one(gh=None):
         why = MO.pending_stale(p["question"])
         if why is None: continue
         if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
+        if (mk := MO.mark_of(p["question"]) if MO.is_merge_ok(p["question"]) else None):      # #3935: a queued card is posted AFTER the owner may have answered its head (chat, console, GitHub record): then it is dropped, never posted
+            a = MO.answered_head(mk[0], mk[1], p.get("gates") or None)
+            if a is None: continue
+            if a: drop_pending(key_of(p["window"], p["question"]), "the owner already answered this head (#3935)"); continue
         post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()))
     for p in list(_state().get("pending_answers", [])):      # #800: answer records waiting for the App token
         if post_app(p["n"], p["text"], gh):

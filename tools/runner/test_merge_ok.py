@@ -322,14 +322,15 @@ assert M.stale_reason(None, H1) is None and M.mark_of(f"x\nmerge-ok PR #7 head {
 # a queued question: the check runs again when the queue is flushed; stale -> dropped and logged; unreadable -> stays queued
 qtext = M.question(7, H1, "t", "VERDICT: PASS", REPO)
 def queue(): s2 = OQ._state(); s2["pending"] = [{"window": "#9", "question": qtext, "tail": "", "gates": [5]}]; OQ._save(s2)
-asked_now = []; orig_post, orig_live = OQ.post, M.pr_live
+asked_now = []; orig_post, orig_live, orig_ah = OQ.post, M.pr_live, M.answered_head
+M.answered_head = lambda *a, **k: False                  # #3935: the flush also asks whether the owner answered the head (tested in test_merge_card_answered.py)
 OQ.post = lambda w, qn, tail="", gh=None, gates=(), **kw: asked_now.append(qn)
 OQ._issue_closed = lambda n, gh=None: False
 for live_, expect in ((("MERGED", H1), "dropped"), (("OPEN", H2), "dropped"), (None, "kept"), (("OPEN", H1), "posted")):
     queue(); asked_now.clear(); M.pr_live = lambda pr, repo=None, l=live_: l; OQ._flush_one()
     assert bool(OQ._state().get("pending")) == (expect != "dropped") and bool(asked_now) == (expect in ("posted",)), (live_, expect, OQ._state().get("pending"), asked_now)
     if expect == "dropped": assert "dropped pending" in OQ.LOG.read_text(encoding="utf-8") and "merge-OK" in OQ.LOG.read_text(encoding="utf-8")
-OQ.post, M.pr_live = orig_post, orig_live
+OQ.post, M.pr_live, M.answered_head = orig_post, orig_live, orig_ah
 s2 = OQ._state(); s2["pending"] = []; OQ._save(s2)
 # an open question whose PR is merged / closed, or whose head is no longer the PR head, is marked done (only the ANSWERED line, never an answer record)
 mk = lambda pr, head: {"key": OQ.key_of("#5", M.question(pr, head, "t", "PASS", REPO)), "text": M.question(pr, head, "t", "PASS", REPO), "gates": [5], "window": "#5"}

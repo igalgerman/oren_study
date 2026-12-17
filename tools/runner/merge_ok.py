@@ -222,7 +222,8 @@ def note_answer(pr, head, answer, key=""):
     """#3935: remember in the local owner_q state that the owner answered (yes, no or 'not now') the merge card of exactly this head, whatever happens to the card
     afterwards (retired by the runner before his console answer reached GitHub, relayed late): the head is never asked again until it changes. `key` = the card he answered."""
     import owner_q as OQ
-    s = OQ._state(); m = s.setdefault("merge_answers", {}); m[f"{pr}:{head}"] = {"answer": answer, "key": key, "at": time.time()}
+    s = OQ._state(); m = s.setdefault("merge_answers", {}); k = f"{pr}:{head}"
+    m.pop(k, None); m[k] = {"answer": answer, "key": key, "at": time.time()}      # pop first: a re-answered head moves to the end, the cap below drops the oldest answer
     s["merge_answers"] = dict(list(m.items())[-200:]); OQ._save(s)
 
 def noted(pr, head, skip=""):
@@ -236,8 +237,10 @@ def noted(pr, head, skip=""):
 
 def noted_refusals():
     """#3935: {'pr:head'} of the heads the owner answered 'no' / 'not now' (note_answer): the console and the 'card still open' reminder leave them alone."""
-    import owner_q as OQ
-    return {k for k, r in (OQ._state().get("merge_answers") or {}).items() if isinstance(r, dict) and OQ.refusal(r.get("answer"))}
+    try:
+        import owner_q as OQ
+        return {k for k, r in (OQ._state().get("merge_answers") or {}).items() if isinstance(r, dict) and OQ.refusal(r.get("answer"))}
+    except Exception: return set()      # never raises: an unreadable record suppresses nothing
 
 def answered_head(pr, head, issues, read=None, skip=""):
     """#3935: True when the owner already answered (yes, no or 'not now') a merge card of exactly this head (or the head it was carried from), in ANY channel: the local note
@@ -692,7 +695,7 @@ def reissue(key, pr, head, title, verdict, repo, live=None, why="", gh=None, iss
     why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)))
     if why_not is None: return None, "the PR could not be read"
     if why_not: return None, why_not
-    a = (answered or (lambda: answered_head(pr, head, issues, skip=key)))()      # #3935: a head the owner answered gets no replacement card
+    a = (answered or (lambda: answered_head(pr, head, issues)))()      # #3935: a head the owner answered gets no replacement card (no skip: an answer still being relayed to the card being replaced counts)
     if a is None: return None, "the owner's answers could not be read"
     if a: return None, "the owner already answered this head"
     r, err = OQ.replace(key, question(pr, head, title, verdict, repo, why or "", plain=card_plain(pr) if gh is None else ""), gh=gh)

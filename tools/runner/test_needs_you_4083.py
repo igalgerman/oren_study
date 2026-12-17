@@ -139,6 +139,7 @@ assert [q["key"] for q in CM.listed_of([qa, qb, qplain], st, dec)] == ["card2", 
 assert T.merge_ok_cards([qa, qb], dec) == [{"pr": 7, "title": "Tier R rule"}], "the batched reminder skips the declined head too"
 assert T.merge_ok_cards([qa], ()) != [], "and still lists it when nobody declined it"
 # a 'not now' for a head the PR already left is refused as before: nothing declined (the card is asked again for the new head)
+_s = OQ._state(); _s.pop("merge_answers", None); OQ._save(_s)      # #3935: the answers noted above belong to the first scenario
 st2 = {}; CM.remember_cards(st2, [qb], REPO); CM.pr_now = lambda repo, n: ("OPEN", H1)
 net_rows[:] = [{"repo": REPO, "key": "card2", "answer": M.LATER, "via": "console", "answered_at": 1}]
 CM.pull({REPO: {"card2"}}, {"url": "https://c.test", "push_key": "p", "read_key": "r"}, st2)
