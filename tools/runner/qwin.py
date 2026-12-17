@@ -395,11 +395,14 @@ def _issues_of(e): return [n for n in dict.fromkeys([e.get("issue", 0), *e.get("
 def _post_all(e, text):
     for n in _issues_of(e): _app_post(n, text)
 
+CHAT_READ_TTL_S = 300   # #4587: an open question's issues are read for a chat answer record at most this often (the watchdog loop is 2+ min: it read every issue every loop)
+
 def _find_chat(e):
-    """The chat answer on the question's issues (bot-written, #800) -> {key: {'answer','quote','final','undo'}}."""
+    """The chat answer on the question's issues (bot-written, #800) -> {key: {'answer','quote','final','undo'}}.
+    #4587: the comments come from owner_q's one on-disk cache, accepted up to CHAT_READ_TTL_S old (it survives the per-pass reload of this module; our own write to an issue makes it fresh)."""
     out = {}
     for n in _issues_of(e):
-        for k, v in OQ.chat_states(OQ.comments(n) or []).items():
+        for k, v in OQ.chat_states(OQ.comments(n, max_age=CHAT_READ_TTL_S) or []).items():
             o = out.setdefault(k, {"answer": v["answer"], "quote": v.get("quote", ""), "final": False, "undo": False})
             o["final"] |= v["final"]; o["undo"] |= v["undo"]
     return out
