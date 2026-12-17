@@ -317,3 +317,18 @@ for r in ("WAITING-REVIEW", "WAITING-FIX"):
 f = Fake(); go5(f, "STUCK", "run-7", T0 + 99 * M, orch="gone")
 assert len(f.ins) == 1 and f.ins[0].startswith("[copy of an orchestrator alarm"), f.ins
 print("OK #3695 refresh-aware fallback")
+
+# ---- #3780: a paused mirror reaches the orchestrator as an action line at once (not the digest); the same pause is told once; a new pause after a resume is told again
+P6 = Path(tempfile.mkdtemp()) / "alerts.json"
+PAUSE1 = "MIRROR ACTION: paused at INFRA abc123def456: INFRA abc123def456 does not apply on GAME main (2 files). Do: fix it in GAME, then run mirror.py --resume. (pause #1)"
+PAUSE2 = PAUSE1.replace("(pause #1)", "(pause #2)")
+LAG = "MIRROR ACTION: lag over 30 min with the mirror paused (paused at INFRA abc123def456). Do: fix it in GAME, then run mirror.py --resume. (pause #1)"
+def go6(f, rule, text, now, digest_h=3):
+    return A.raise_alarm(rule, "", text, False, now=now, path=P6, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", digest_h=digest_h)
+f = Fake(); assert go6(f, "MIRROR-PAUSED", PAUSE1, T0) == "told" and f.told == [PAUSE1], f.told                  # told at once, digest on
+assert go6(f, "MIRROR-PAUSED", PAUSE1, T0 + 10 * M) == "suppressed" and len(f.told) == 1, f.told                 # nothing changed: not again
+assert go6(f, "MIRROR-PAUSED", PAUSE2, T0 + 20 * M) == "told" and f.told[-1].startswith(PAUSE2), f.told                   # a new pause after a resume: told again
+assert go6(f, "MIRROR-PAUSED", LAG, T0 + 40 * M) == "told" and f.told[-1].startswith(LAG), f.told                         # the lag alarm of a paused mirror: an action line too
+f = Fake(); r = go6(f, "MIRROR", "MIRROR lag over 30 min: mirror PR #5 is open and stuck", T0 + 2 * 24 * 60 * M)
+assert r == "digested" and f.told == [], (r, f.told)                                                              # the plain lag of an open PR stays a digest entry
+print("OK #3780 paused mirror is an action line")

@@ -11,7 +11,8 @@ The last mirrored INFRA commit lives in GAME itself: the file `.mirror-state` (c
 before the first mirror PR the `Synced-From:` trailer of the first import (export.py) counts.
 State of the mirror process (pause, open PR, lag clock): RUNS/mirror.json. An idle tick makes no GitHub API call (it fetches GAME and compares file modes, #2064)
 (INFRA main is the local checkout, fast-forwarded by the main sync); one call while a mirror PR is open.
-A conflict or a verify hit pauses the mirror with ONE alarm line (commit, path and count only, never text)."""
+A conflict or a verify hit pauses the mirror with ONE action line (commit, reason, path and count only, never text; #3780): it starts with ACTION and the
+watchdog raises it as the instant rule MIRROR-PAUSED (rule_of); the lag alarm of a paused mirror is the same kind of line."""
 import argparse, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -23,6 +24,8 @@ STATE_FILE = ".mirror-state"          # in GAME: the last mirrored INFRA sha
 LABEL = "mirror"
 LAG_ALARM_MIN = 30
 DAY_S = 86400
+ACTION = "MIRROR ACTION:"             # #3780: the first words of a line the orchestrator must act on (a pause, the lag of a paused mirror)
+FIX = "Do: fix it in GAME (or in INFRA), then run `python3 tools/split/mirror.py --resume`."
 IDLE_FETCH_S = 300                    # #2450: nothing changed in INFRA -> re-check GAME at most this often
 
 def runs_dir(): return G.runs_dir()
@@ -32,7 +35,7 @@ def load():
     try: d = json.loads(state_path().read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     return {"seen": d.get("seen", ""), "pr": d.get("pr"), "paused": d.get("paused", ""), "stopped": bool(d.get("stopped")),
-            "behind_since": d.get("behind_since"), "lag_alarmed": bool(d.get("lag_alarmed")), "lag_alarm_at": d.get("lag_alarm_at", 0), "rerun": d.get("rerun"), "red": d.get("red", ""), "fetched": d.get("fetched", 0)}
+            "behind_since": d.get("behind_since"), "lag_alarmed": bool(d.get("lag_alarmed")), "lag_alarm_at": d.get("lag_alarm_at", 0), "rerun": d.get("rerun"), "red": d.get("red", ""), "fetched": d.get("fetched", 0), "pauses": int(d.get("pauses") or 0)}
 
 def save(st):
     runs_dir().mkdir(parents=True, exist_ok=True)
@@ -111,9 +114,20 @@ def status_lines(src, game):
             "mirror: game tree equals INFRA main: " + ("yes (lag 0)" if eq else "no") + flags]
 
 # ---------- one pass ----------
+def rule_of(text):
+    """#3780: the alarm rule of a mirror line: an action line (pause, lag of a paused mirror) is the instant MIRROR-PAUSED, anything else stays MIRROR."""
+    return "MIRROR-PAUSED" if str(text or "").startswith(ACTION) else "MIRROR"
+
+def first_error(stderr):
+    """#3780: the first line of git's stderr, only when it is `error: ...` or `fatal: ...` (path and reason; git prints file text only on later lines), cut short. -> '' when none."""
+    line = (stderr or b"").decode("utf-8", "replace").strip().splitlines()[:1]
+    line = line[0].strip() if line else ""
+    return line[:160] if re.match(r"(error|fatal): ", line) and "while searching" not in line else ""
+
 def pause(st, why, say, key):
+    st["pauses"] = st.get("pauses", 0) + 1                        # the number makes a new pause after a resume a new line for the alarm dedupe
     st["paused"] = why; save(st)
-    say(f"MIRROR paused at INFRA {key}: {why}")
+    say(f"{ACTION} paused at INFRA {key}: {why}. {FIX} (pause #{st['pauses']})")
 
 def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None, rerun=None):
     """-> short text of what happened. Never raises for a GitHub or git problem it can name; never pushes main."""
@@ -184,10 +198,12 @@ def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now):
 def _build_pr(st, src, game, last, head, paths, run, say, game_repo, now, br):
     patch = delta_patch(src, last, head, paths) if paths else b""
     def leave(): pass                                             # the caller removes the worktree and the branch
-    if patch and subprocess.run(["git", "-C", str(game), "apply", "--index", "-"], input=patch, capture_output=True, creationflags=C.NOWIN).returncode:
+    ap = subprocess.run(["git", "-C", str(game), "apply", "--index", "-"], input=patch, capture_output=True, creationflags=C.NOWIN) if patch else None
+    if ap is not None and ap.returncode:
+        err = first_error(ap.stderr)                              # #3780: read before the reset; path and reason only
         subprocess.run(["git", "-C", str(game), "reset", "-q", "--hard"], capture_output=True, creationflags=C.NOWIN)
         leave()
-        pause(st, f"INFRA {head[:12]} does not apply on GAME main ({len(paths)} files)", say, head[:12]); return "paused: conflict"
+        pause(st, f"INFRA {head[:12]} does not apply on GAME main ({len(paths)} files)" + (f"; git: {err}" if err else ""), say, head[:12]); return "paused: conflict"
     C.apply_exec(game, C.exec_paths(src, head))                   # #2050: modes come from the INFRA tree, not from the disk
     ex = C.exec_paths(src, head)
     for p in drift_paths(src, game, head):                        # #2064: a bit GAME has and INFRA lacks is cleared too
@@ -244,7 +260,8 @@ def lag_check(st, say, now):
     if late and (not st["lag_alarmed"] or daily):
         st["lag_alarmed"] = True; st["lag_alarm_at"] = now; save(st)
         why = (f": mirror PR #{st['pr']} is open and stuck" + (f", red check: {st['red']}" if st.get("red") else "")) if st["pr"] and not st["paused"] else " with no mirror PR open or the mirror paused"
-        say(f"MIRROR lag over {LAG_ALARM_MIN} min" + why + (" (daily repeat)" if daily else ""))
+        if st["paused"]: say(f"{ACTION} lag over {LAG_ALARM_MIN} min with the mirror paused ({st['paused'][:120]}). {FIX} (pause #{st.get('pauses', 0)})" + (" (daily repeat)" if daily else ""))   # #3780: an action line
+        else: say(f"MIRROR lag over {LAG_ALARM_MIN} min" + why + (" (daily repeat)" if daily else ""))
     return ""
 
 def resume():
