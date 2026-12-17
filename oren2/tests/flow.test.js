@@ -41,6 +41,7 @@ const NIK = /[ְ-ׇ]/;
   const nx = await p.evaluate(() => { const d = window.TAL.dailyEnsure(); return d.done.findIndex(x => !x); });
   await p.evaluate(() => { window.__steps = []; });
   await p.locator('#sTal [data-act="o:return"]').click(); await sleep(700);
+  for (let i = 0; i < 20 && await p.evaluate(() => !!document.querySelector('#sTal .dall') || !document.querySelector('#sHome').hidden); i++) await sleep(300); // slow CI: wait for the step to start
   const left = await p.evaluate(() => ({ dall: !!document.querySelector('#sTal .dall'), home: !document.querySelector('#sHome').hidden }));
   ok('3 one tap leaves the free choice and starts the next daily step (' + nx + ')', !left.dall && !left.home, JSON.stringify(left));
 
