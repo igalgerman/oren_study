@@ -95,6 +95,12 @@ for m in ("owner_q", "owner_card", "owner_push", "owner_cards", "owner_todo"):
 T.classify(iss(labels=["owner-order"])); T.flag_line("owner", "Q2", "x"); T.never_held(iss(labels=["owner-order"]))
 check("the owner channel is never called", not poisoned, poisoned)
 
+# ---- D5: kid-safety tasks are hands-off too (review of PR 4516) ----
+for t in ("Kid safety: block outside links on the game screens", "Unsafe content filter for TTS sentences", "Child safety check for new missions", "Remove harmful content from the word lists"):
+    check("hands-off kid-safety: " + t, T.classify(iss(labels=["creator:agent"], title=t)) == "hands-off", t)
+check("label kid-safety", T.classify(iss(labels=["creator:agent", "kid-safety"], title="Review the new screen")) == "hands-off")
+check("an ordinary title stays ordinary", T.classify(iss(labels=["creator:agent"], title="Speed up the build step")) == "ordinary")
+
 if fails:
     print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok")

@@ -243,5 +243,15 @@ check(ok, "an unwritable journal never raises into the runner")
 blob = (RUNS / "journal" / "events.jsonl").read_text(encoding="utf-8") + (RUNS / "journal_state.json").read_text(encoding="utf-8")
 check("abcdefgh" not in blob, "no secret in the store")
 
+# #3357 an agent's status line goes to the journal with the note command, through the same privacy filter
+import io, contextlib
+_old = os.environ.get("RUNNER_RUNS"); os.environ["RUNNER_RUNS"] = str(RUNS)
+with contextlib.redirect_stdout(io.StringIO()) as o: rc = E.main(["note", "executor", "lane 5 freed, nothing needed"])
+check(rc == 0 and any((e.get("detail") or {}).get("note") == "lane 5 freed, nothing needed" for e in J.read(event="note", runs=RUNS)), "note command stores the line")
+with contextlib.redirect_stdout(io.StringIO()): rc = E.main(["note", "executor", "password=abcdefgh1234"])
+check(rc != 0 or not any("abcdefgh" in str(e) for e in J.read(event="note", runs=RUNS)), "note command: a secret is not stored")
+os.environ["RUNNER_RUNS"] = _old or ""
+
+
 if fails: print(len(fails), "FAILED"); sys.exit(1)
 print("test_journal_events OK")
