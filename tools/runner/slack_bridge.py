@@ -5,7 +5,7 @@ chat-answer path (owner_q) with his own words. Only the owner's Slack user id co
 Secrets are dropped and flagged everywhere; the kid's name and play-data paths too, except on a verified private channel on the `private_channels` allow-list (#2425). The flag has the reason, never the text.
 Tokens: the owner's private folder only (~/.oren/slack: bot_token, app_token, owner_id, optional roy_id and channel), see load_conf; never in the repo, a log, a repr or the heartbeat file.
 Runbook: docs/agents/slack-bridge.md. Test: tools/runner/test_slack_bridge.py"""
-import ast, hashlib, json, os, re, time
+import ast, contextlib, hashlib, json, os, re, threading, time
 from pathlib import Path
 
 LONG_MAX = 5000          # #2076 longest answer text taken (it is split into numbered parts of dot_protocol.POST_CAP)
@@ -299,6 +299,8 @@ class Bridge:
         self.roy_channels = None     # #1867 callable -> channel ids where Roy's requests count (None = none: fail closed)
         self.noise = _noise.Noise(self.state, clock, lambda line: self.outlog(line)); self._rid = ""
         self.roy = self.state.setdefault("roy_req", {})      # request id -> {channel, ts, at, sent, msg, answer, answered, alarmed}
+        self.lock = threading.RLock()      # #3354 the answerer thread's fallback and the bridge loop (run) change self.roy / save() one at a time
+        self._orphans = [k for k, v in self.roy.items() if v.get("answerer") and not v.get("answered") and not self._final(v, k)]      # #3354 runs cut by a restart: sent to the inspector at the first flush
 
     def _filtered_send(self, role, text):
         self.noise.suffix = ""
@@ -523,7 +525,7 @@ class Bridge:
 
     def _note_roy(self, rid, body, text):
         """#3354 one visible line in the request text the inspector gets (before the quoted request)."""
-        r = self.roy[rid]; q = quote(body); i = r["msg"].rfind(q)
+        r = self.roy[rid]; q = quote(body) if body else None; i = r["msg"].rfind(q) if q else -1      # body None (a restart): the line goes at the end
         r["msg"] = r["msg"][:i] + f"> ({text})\n" + r["msg"][i:] if i >= 0 else r["msg"] + f"\n> ({text})"
 
     def _try_answerer(self, rid, body):
@@ -542,14 +544,15 @@ class Bridge:
     def _final(r, rid):
         """#3354 True only for an ok-with-text or no answer of THIS request id (an eta / blocked line is not an answer)."""
         a = str(r.get("answer") or "")
-        return a.startswith(f"FACTORY NO {rid}") or a.startswith(f"FACTORY OK {rid} ") and bool(a[len(f"FACTORY OK {rid} "):].strip())
+        return a.startswith(f"FACTORY NO {rid}") or (a.startswith(f"FACTORY OK {rid} ") and bool(a[len(f"FACTORY OK {rid} "):].strip()))
 
     def _answerer_failed(self, rid, body, why):
         """#3354 the run failed, timed out or ended with no answer: the inspector gets the request now, with the reason. Once."""
-        r = self.roy.get(rid)
-        if not r or self._final(r, rid) or r.get("sent_to_inspector"): return
-        r.pop("answerer", None); r["sent_to_inspector"] = True;      # the inspector's answer after this is not the answerer's
-        self._note_roy(rid, body, "dot answerer failed: " + " ".join(str(why).split())[:160]); self._send_roy(rid); self.save()
+        with self.lock:      # it runs on the answerer thread: never at the same time as the bridge loop
+            r = self.roy.get(rid)
+            if not r or self._final(r, rid) or r.get("sent_to_inspector"): return
+            r.pop("answerer", None); r["sent_to_inspector"] = True      # the inspector's answer after this is not the answerer's
+            self._note_roy(rid, body, "dot answerer failed: " + " ".join(str(why).split())[:160]); self._send_roy(rid); self.save()
 
     def _intake_receipt(self, rid, ch, ts):
         """#2354 dot_run returned None but filed an issue (the OWNER_WORDS path): post the receipt line in the request's thread, once. Ids only."""
@@ -867,6 +870,7 @@ class Bridge:
 
     def flush(self):
         """Post the digests that are due (one per topic per hour, daily cap). Also the dot queue (rate limit) and its no-answer alarm (#1857)."""
+        while self._orphans: self._answerer_failed(self._orphans.pop(0), None, "the bridge restarted during the answerer run")      # #3354 that run is gone: the inspector answers
         if self.approvals is not None:
             try: self.approvals.tick()
             except Exception: self.flag("approvals:failed")
@@ -967,6 +971,7 @@ class Heartbeat:
 def run(io, br, hb, sleep=time.sleep, stop=lambda: False, outbox=lambda: [], recv_s=OUTBOX_POLL_S, questions=lambda: None):
     """Connect, read frames, ack, forward; on any drop reconnect with backoff (1,2,4..60 s, reset by a hello). The heartbeat moves every loop."""
     bo, down_since = Backoff(), None
+    lock = getattr(br, "lock", None) or contextlib.nullcontext()      # #3354; a test's fake bridge may have none
     def beat(**kw): hb.update(last_event=br.stats["last_event"], last_out=br.stats["last_out"], queue=br.queue_status(), **kw)      # #2641
     try: br.ensure_all()
     except Exception: br.flag("setup:failed")
@@ -980,14 +985,15 @@ def run(io, br, hb, sleep=time.sleep, stop=lambda: False, outbox=lambda: [], rec
                     env = json.loads(f)
                     if env.get("type") == "hello": bo.reset(); down_since = None; beat(connected=True, disconnected_since=None); continue
                     if env.get("type") == "disconnect": break
-                    ack = br.handle(env)
+                    with lock: ack = br.handle(env)      # #3354 the answerer thread's fallback takes the same lock
                     if ack: conn.send(json.dumps(ack))
-                for item in outbox():
-                    try: br.outbox(item)
-                    except Exception: br.flag("out:error")
-                br.flush()
-                q = questions()
-                if q is not None: br.update_view(q)
+                with lock:
+                    for item in outbox():
+                        try: br.outbox(item)
+                        except Exception: br.flag("out:error")
+                    br.flush()
+                    q = questions()
+                    if q is not None: br.update_view(q)
                 beat()
         except Exception:
             pass

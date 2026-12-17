@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: 
 ME = "tools/owner_scripts/3321_dot_powers.py"
 DEFAULT_CAP = 3
 # #3354 the profile of the answerer run: reads and the ONE answer command only. A copy of dot_answerer.TOOLS (a test checks they are equal; the runner refuses any other profile).
-PROFILE = {"tools": ["Read", "Grep", "Glob", "Bash(python3 tools/runner/view.py:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Bash(gh issue view:*)",
+PROFILE = {"tools": ["Read", "Grep", "Glob", "Bash(python3 tools/runner/view.py:*)", "Bash(git status:*)", "Bash(gh issue view:*)",
                      "Bash(gh issue list:*)", "Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(python3 tools/runner/slack_io.py answer:*)"], "model": "sonnet", "timeout_s": 600}
 
 def home(): return Path(os.environ.get("OREN_HOME") or "~/.oren/").expanduser()
