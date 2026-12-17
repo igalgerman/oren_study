@@ -602,5 +602,18 @@
   ],
   "check": "dot-do-on",
   "kind": "step"
+ },
+ {
+  "slug": "dot-powers-on",
+  "project": "infra",
+  "issue": 3354,
+  "title_he": "להפעיל ל-Dot גם את המענה החופשי (ריצת קריאה בלבד אחת לשאלה, במקום המפקח)",
+  "steps_he": [
+   "בתיקיית הריפו ב-PowerShell: C:/Users/97254/miniforge3/python.exe tools/owner_run.py --only 3321",
+   "הפקודה מגבה לפני, מוסיפה קובץ הרשאות של קריאה בלבד ומדפיסה איך מבטלים; אם משהו לא צפוי היא לא משנה כלום",
+   "בדיקה: ה-check מדפיס ON פעמיים (DO ו-answerer); ללחוץ עשיתי"
+  ],
+  "check": "dot-powers-on",
+  "kind": "step"
  }
 ]
