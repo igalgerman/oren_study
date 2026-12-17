@@ -40,6 +40,11 @@ check("an extra key refused", A.profile_problems({**GOOD, "env": {}}) and A.prof
 cmd = A.command(GOOD)
 check("the command grants exactly the profile tools, on sonnet, and denies writes", cmd[cmd.index("--allowedTools") + 1:cmd.index("--disallowedTools")] == GOOD["tools"] and "sonnet" in cmd
       and "Write" in cmd and "Edit" in cmd and not any("dangerously" in c or "bypass" in c for c in cmd))
+den = cmd[cmd.index("--disallowedTools") + 1:]
+priv = str(A.home().resolve())
+check("path limit: Read, Grep and Glob are denied in the private data folder", all(f"{t}(/{priv}/**)" in den for t in ("Read", "Grep", "Glob")), den[:3])
+check("path limit: secrets, token files and login folders are denied", all(any(g in d for d in den) for g in ("**/.env", "**/*token*", "**/*secret*", "**/*.key", "/.ssh/", "/etc/")))
+check("path limit: the allowed tools are unchanged and no deny rule is also granted", not set(den) & set(cmd[cmd.index("--allowedTools") + 1:cmd.index("--disallowedTools")]))
 
 # ---- 2. the switch and the profile: anything unexpected = off, with the reason ----
 for label, h in (("switch file missing", home(None)), ("switch off", home(False)), ("junk switch", home(raw="junk")), ("extra key in the switch", home(raw='{"on": true, "x": 1}')),

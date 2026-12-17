@@ -25,6 +25,22 @@ FILE_TOOLS = ("Read", "Grep", "Glob")
 TOOLS = [*FILE_TOOLS, *(f"Bash({c}:*)" for c in READ_CMDS), f"Bash({ANSWER_CMD}:*)"]
 DENY = ["Write", "Edit", "NotebookEdit", "WebFetch", "WebSearch", "Bash(gh api:*)", "Bash(gh issue edit:*)", "Bash(gh issue comment:*)", "Bash(gh issue close:*)",
         "Bash(gh issue create:*)", "Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh pr close:*)", "Bash(git push:*)", "Bash(hc:*)"]
+# #3354 path limit: Read/Grep/Glob must never reach the private data folder (HOME of tools/playlog.py = the folder tiers.home gives), secrets or token files.
+# A deny rule beats an allow rule; Read(...) deny rules cover Grep and Glob too. '//' = an absolute path; '**/' = any folder depth inside the repo.
+SECRET_GLOBS = ("**/.env", "**/.env.*", "**/*token*", "**/*secret*", "**/*.key", "**/*.pem", "**/*credentials*", "**/id_rsa*", "**/id_ed25519*", "**/.netrc", "**/.git-credentials")
+SYSTEM_DIRS = ("~/.ssh", "~/.aws", "~/.gnupg", "~/.config", "~/.claude", "/etc", "/proc", "/root")
+def private_dirs(h=None):
+    """-> absolute folders a run must never read: the private data folder (tiers.home) and the system / login ones."""
+    import os
+    out = [str(Path(home(h)).resolve())]
+    for d in SYSTEM_DIRS: out.append(str(Path(os.path.expanduser(d))))
+    return list(dict.fromkeys(out))
+def read_denials(h=None):
+    out = []
+    for t in FILE_TOOLS:
+        out += [f"{t}(/{d}/**)" if d.startswith("/") else f"{t}(//{d}/**)" for d in private_dirs(h)]
+        out += [f"{t}({g})" for g in SECRET_GLOBS]
+    return out
 # words that must never appear in a granted tool (writes, labels, sends, merges, secrets)
 BAD = ("edit", "create", "comment", "close", "label", "merge", "push", "send", "msg.py", "owner_q", "file.py", "rm ", "curl", "token", "secret", "key", "api", "write", "hc ")
 PROFILE_KEYS = {"tools", "model", "timeout_s"}
@@ -92,7 +108,7 @@ def build_prompt(rid, question):
 def command(p):
     import shutil
     return [shutil.which("claude") or "claude", "-p", "--model", p["model"], "--effort", "medium", "--no-session-persistence", "--output-format", "json",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *p["tools"], "--disallowedTools", *DENY]
+            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *p["tools"], "--disallowedTools", *DENY, *read_denials()]
 
 def ask_claude(p, prompt, cwd=None):
     """-> (ok, text or why). ONE headless read-only run; its usage is recorded under the entity dot_answerer."""
