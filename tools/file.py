@@ -122,6 +122,34 @@ def cached_duplicates(repo, title):
     return [{"number": i["number"], "title": i["title"], "state": str(i.get("state") or ("OPEN" if i in sec["open"] else "CLOSED")).upper()}
             for i in [*sec["open"], *sec["closed"]] if i["title"].strip().lower() == t]
 
+def pool_for(repo, run=None):
+    """#4485 rule 21: recent issues, open AND closed (number, title, state), from the watchdog cache when fresh, else REST. Unreadable -> [] (the check is then skipped, never blocks filing)."""
+    try:
+        c = cached_duplicates(repo, "")                  # fresh cache? (None = stale or missing)
+        if c is not None:
+            import ghcache
+            sec = ghcache._section(ghcache._usable(__import__("time").time()), repo)
+            return [{"number": i["number"], "title": i["title"], "state": str(i.get("state") or ("OPEN" if i in sec["open"] else "CLOSED")).upper()} for i in [*sec["open"], *sec["closed"]]]
+        r = (run or gh)(["api", f"repos/{repo}/issues?state=all&per_page=100"], capture_output=True, text=True)
+        got = json.loads(r.stdout or "") if not r.returncode else []
+        return [{"number": i["number"], "title": i["title"], "state": str(i.get("state", "")).upper()} for i in got if isinstance(i, dict) and "pull_request" not in i]
+    except Exception: return []
+
+def stage1(o, pl):
+    """#4485 stage 1 of the task hygiene, for a new issue. Mutates o.title / o.body / o.label (tidy text, the card, a priority). -> 2 = refused (reason printed), a new plan, or None (off, or any failure: file as today)."""
+    try:
+        import task_hygiene as TH
+        mode = TH.mode_intake()
+        if mode == "off": return None
+        res = TH.intake(o.title, o.body, pl["labels"], o.creator, pool_for(pl["repo"]), mode=mode)
+        for h in res["hints"]: print(f"hint: {h}", file=sys.stderr)
+        if res["would_refuse"] and mode == "log": print(f"would refuse (log mode): {res['reason']}", file=sys.stderr)
+        if not res["ok"]: print(res["reason"], file=sys.stderr); return 2
+        if mode != "on": return None
+        o.title, o.body, o.label = res["title"], res["body"], [*o.label, *res["add_labels"]]
+        return plan(o.kind, resolve(o.project, o.path)[0], o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator)
+    except Exception: return None
+
 _DRY_N = 0
 def dry_report(kind, pl, title, body, head, dups, src="none"):
     """#2196: the one JSON object a dry run prints: a synthetic id (dry-0001 ... per run, never an issue number), what would be filed, and the duplicate check. Only GET calls ran."""
@@ -171,6 +199,10 @@ def main(argv=None):
         except DuplicateCheckError as e:
             if o.dry_run: print(json.dumps({**dry_report(o.kind, pl, o.title, o.body, o.head, [], src), "duplicates_check": {"error": str(e)[:200]}}, ensure_ascii=False)); return 0
             print(f"duplicate check failed, nothing filed: {e}", file=sys.stderr); return 3
+        if o.kind == "issue" and not d:
+            st1 = stage1(o, pl)                          # #4485 stage 1: rules 10 and 21, no tiny tasks, the card, a priority (off | log | on)
+            if st1 == 2: return 2
+            if st1: pl = st1
         if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d], src), ensure_ascii=False)); return 0
         if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
     if o.kind == "issue" and not o.dry_run:

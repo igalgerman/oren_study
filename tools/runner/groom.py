@@ -532,6 +532,7 @@ def packet(ctx, scope, stage, st):
         t = f"--- #{n} [{group_in(ctx, n)}] {_scrub(i.get('title'), 200)} ---\n{_scrub(i.get('body'), 6000)}"
         if size + len(t) > PACKET_CHARS: break
         full.append(t); size += len(t)
+    why_q = [f"#{n}: {_one(v.get('why'), 200)}" for n, v in sorted((st.get("queue") or {}).items(), key=lambda x: int(x[0])) if str(n).isdigit() and int(n) in set(scope) and isinstance(v, dict) and v.get("why")]     # #4485: why the hygiene check queued it (rule 12 light check, rule 30)
     parts = {k: wm.get(k) for k in ("problems", "creators", "projects") if wm.get(k)}
     rej = [r for r in ctx.get("rejections") or [] if r.get("issue") in set(scope)][-30:]
     lessons = ""
@@ -539,6 +540,7 @@ def packet(ctx, scope, stage, st):
     except OSError: pass
     return (f"STAGE: {stage}. SCOPE (you may propose only for these): {', '.join(map(str, scope)) or 'none'}\n\nBOARD (one line per open issue):\n" + "\n".join(lines)
             + "\n\nPROBLEMS, CREATORS, PROJECTS: " + _scrub(json.dumps(parts, ensure_ascii=False), 8000)
+            + ("\n\nQUEUED BY THE HYGIENE CHECK (look at these first; rule 30 = shrink it (SPLIT or REWRITE) or SHELF it; never close it on this line alone): " + "; ".join(why_q) if why_q else "")
             + ("\n\nPAST REJECTIONS (do not propose them again on the same facts): " + json.dumps(rej) if rej else "")
             + ("\n\nLESSONS:\n" + _scrub(lessons, 3000) if lessons else "") + "\n\nFULL TEXT OF THE ISSUES IN SCOPE:\n" + "\n".join(full))
 
