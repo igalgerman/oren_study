@@ -22,7 +22,7 @@ HANDS_OFF_TEXT = re.compile(
     r"play[- ]?(?:data|log)|playlog|session recordings?|\bprivacy\b|\bthe kid'?s? (?:name|answers?|words|privacy)|\bkid'?s? privacy"       # the kid's privacy or play data
     r"|\bmoney\b|paid limits?|\bbilling\b|\bpayments?\b|credit card|\bpaid (?:plan|tier|api)\b"                                              # money or a paid limit
     r"|\bsecurity\b|vulnerabilit|\bsecrets?\b|\bpasswords?\b|\bcredentials?\b|\b(?:api|access|auth|bearer)[- ]?(?:key|token)s?\b|private key", re.I)   # security or a secret
-MACHINE_CREATORS = ("diagnosis", "followup", "retro", "deploy", "groom", "health", "main-red", "canary", "alarm")
+MACHINE_CREATORS = ("diagnosis", "followup", "retro", "deploy", "groom", "health", "main-red", "canary", "alarm", "groomer")
 
 def _names(labels): return {(l.get("name") if isinstance(l, dict) else l) for l in labels or [] if l}
 def _creator(labels): return {n[8:] for n in _names(labels) if isinstance(n, str) and n.startswith("creator:")}

@@ -231,12 +231,20 @@ def tick(now, runs=None, *, ask_fn=None, cache=None, mode=None, comment=None, se
         mode = HF.state("skeptic") if mode is None else mode
         if mode == "off" or (cache is None and os.environ.get("OREN_TEST")): return None
         runs = _runs(runs); ask_fn = ask_fn or ask
+        lad_narrow = False
+        try:                                                                                 # #4345 design 9.4: over the daily ceiling every model part is off; the ladder may cut the skeptic
+            import groom, groom_ladder
+            if groom.model_parts_off(now): return None
+            lv = groom_ladder.level(groom_ladder.load(runs), "skeptic")
+            if lv == "off": return None
+            lad_narrow = lv == "narrow"
+        except Exception: pass
         if cache is None:
             import ghcache; cache = ghcache.load()
         if not cache: return None
         world = world_from_cache(cache, now); st = _read(runs / STATE, {})
         world["still_true"] = _still_true(cache, now, runs)
-        narrow = now < st.get("narrow_until", 0)
+        narrow = now < st.get("narrow_until", 0) or lad_narrow
         owner_lines = [d for d in read_log(runs, now - 14 * DAY) if d.get("group") == "owner"]
         narrowed = TC.owner_flags_narrowed(owner_lines)
         recheck = set(_read(runs / "skeptic_recheck.json", []))                              # the start gate: the facts changed since the last line (layer B)

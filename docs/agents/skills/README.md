@@ -20,6 +20,7 @@ The four plugin skills used in prompts also exist as project skills `.claude/ski
 | `to-questionnaire` | `to-questionnaire.md` | orchestrator owner questions: `ORCHESTRATOR.md` and `docs/agents/orchestrator-reference.md` ("Owner questions") tell it to write them this way | - |
 | `handoff` | `handoff.md` | nightly run (`nightly.py`) | - |
 | `retro` | `retro.md` | owner `/retro` | - |
+| `groom` | project skill `.claude/skills/groom` | the inbox role's groom runs, started by the watchdog (`groom.py` proposer and `groom_review.py` reviewer prompts name it; schedule D3, #4345) | - |
 
 ## Load failure is visible
 Order for every worker/reviewer (the `SKILL_NOTE` in the runner prompts): plugin skill, then the project copy `mp-<name>`, then by hand with the line `SKILL-LOAD-FAILED: <name>` in the comment. Every comment also carries `SKILLS-USED: <names>`; a cloud comment without it counts as "used nothing", so a required skill shows up as `missing` in `.runs/skill_usage.jsonl` and the alarm.

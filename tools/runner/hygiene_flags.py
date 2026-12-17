@@ -17,6 +17,10 @@ FLAGS = {   # name -> default state
     "flag-holds": "off",          # 2C: the 30 minute hold of a flagged ordinary task; goes on with the groomer (Build 3), never before
     "done-lines": "off",          # 2D: the two definition-of-done prompt lines (Build 4): off | on | split (odd issue numbers only)
     "severity-levels": "off",     # 2D: the review severity hook lines S1-S5 (Build 4): off | shadow | on
+    "groom": "off",               # 3A/3B (#4345): the AI cleaner: off | shadow | on (lands off: nothing runs, no GitHub write; shadow = proposals and reviews, nothing applied)
+    "owner-classes": "on",        # 3D: the owner's four classes: on | shadow (listed as "would have", nothing applied on his tasks)
+    "trigger-flags": "on", "trigger-burst": "on", "trigger-spam": "on", "trigger-alarm": "on", "trigger-red": "on",      # 3C: one off switch per event trigger (design section 7)
+    "trigger-blocked": "on", "trigger-fix2": "on", "trigger-needs-update": "on", "trigger-cap": "on",
 }
 
 def _runs():
