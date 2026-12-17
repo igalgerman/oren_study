@@ -345,6 +345,15 @@
    "note": "it would push a rules file over its size cap (#3690)"
   },
   {
+   "id": "3684",
+   "file": "3684_claude_md_secret_delete.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-17T04:00:00Z",
+   "note": "delivers the CLAUDE.md exception text for the old-repo secret deletion as a PR; #3684"
+  },
+  {
    "id": "3295",
    "file": "3295_owner_load.py",
    "status": "pending",
@@ -405,6 +414,15 @@
    "reason": "settings",
    "added": "2026-12-12T06:00:00Z",
    "note": "needs --old/--new; owner-only: agents never run it (PR 3660 review); #3366"
+  },
+  {
+   "id": "3684-delete",
+   "file": "../split/owner_delete_old_secrets.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "delete",
+   "added": "2026-12-17T04:00:00Z",
+   "note": "deletes only the old repo's two deploy secrets after the by-name check that every deploying repo holds both; owner-only until the 3684 CLAUDE.md exception text is on main, then agents via script_gate.py + approver; #3684"
   },
   {
    "id": "1637",
