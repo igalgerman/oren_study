@@ -194,7 +194,7 @@ r = runs(); t3 = "x\nREADME says hi\nVERDICT: PASS"; assert go(stream(AssistantM
 
 # 8. the usage governor and pacing never see this lane
 here = Path(__file__).parent
-for f in ["ai_governor.py", "usage_monitor.py", "usage_alarms.py", "usage_entities.py", "lanes.py"]:
+for f in ["usage_monitor.py", "usage_alarms.py", "usage_entities.py", "lanes.py"]:
     assert "credit_review" not in (here / f).read_text(encoding="utf-8"), f
 assert (here / "config.toml").read_text(encoding="utf-8").count("[credit_review]") == 1
 import tomllib; allcfg = tomllib.loads((here / "config.toml").read_text(encoding="utf-8")); c = allcfg["credit_review"]

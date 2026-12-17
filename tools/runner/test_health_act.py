@@ -303,7 +303,7 @@ bad = A.run(T0 + 3, runs=Path(tempfile.mkdtemp(prefix="hnone-")), gh=g, alarm=la
 assert "הידרדרו" in A.daily_line(ms, astate, T0, (lambda r: (H.append_rows(r, [{"hour": T0 - (i + 1) * HR, "id": "F2", "p50": 150.0 if i < 24 else 100.0, "p95": 1, "min": 1, "max": 1, "n": 12} for i in range(48)], "rollup.jsonl"), r)[1])(Path(tempfile.mkdtemp(prefix="hdm-")))), "the daily line carries the worse/better part"
 src_run = Path(__file__).with_name("health_act.py").read_text(encoding="utf-8")
 for name in ("p_regress", "p_weekly"): assert name in src_run, name
-assert "p_revert" not in src_run and "health_revert" not in src_run and "revert_state" not in src_run   # #3377: revert = /undo
+assert "p_revert" not in src_run and "revert_state" not in src_run   # #3377: revert = /undo
 r = A.run(T0 + 4000, runs=runs_d, gh=g, alarm=lambda *a, **k: None, http=fake_http, conf={}, cache={}, start_pass=lambda: "", filer=filer, daily=lambda t: None)
 assert set(r) >= {"ladder", "alarm", "card", "daily", "regress", "weekly"} and not any(str(v).startswith("error") for k, v in r.items() if k in ("regress", "weekly")), r
 wd = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")

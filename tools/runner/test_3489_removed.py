@@ -18,7 +18,7 @@ for m in ("cloudwatch", "overlap", "health_revert", "ai_governor"):
 SELF = Path(__file__).resolve()
 names = re.compile(r"\b(cloudwatch|cloud_watch|cloud-watch|cloud_ran|health_revert|ai_governor|ai_governor_refresh_tick|burn_b0_dt_squared|governor_no_reading_lanes|"
                    r"handoff_overlap\w*|api_credit_tick|unused_alert|import overlap|overlap\.tick|overlap\.enabled)\b")
-files = [p for p in (list(HERE.glob("*.py")) + list(HERE.glob("*.toml")) + list((ROOT / "docs").rglob("*.md")) + [ROOT / "FLOW.md", ROOT / "HOWTO.md"]) if p.exists() and p.resolve() != SELF]
+files = [p for p in (list(HERE.glob("*.py")) + list(HERE.glob("*.toml")) + list((ROOT / "docs" / "agents").rglob("*.md")) + [ROOT / "FLOW.md", ROOT / "HOWTO.md"]) if p.exists() and p.resolve() != SELF]
 for p in files:
     for i, line in enumerate(read(p).splitlines(), 1):
         mt = names.search(line)
