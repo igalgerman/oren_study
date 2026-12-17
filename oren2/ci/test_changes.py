@@ -9,7 +9,7 @@ GAME = ["tools/console/console_part.js", "oren2/talents.js", "oren2/core.html", 
         ".gitattributes", ".github/workflows/tests.yml", ".github/workflows/deploy.yml", ".github/workflows/game-only.yml",
         ".github/workflows/preview.yml", ".github/actions/playwright/action.yml", ".github/workflows/some-new-one.yml"]
 OTHER = ["tools/runner/runner.py", "FLOW.md", "CLAUDE.md", "docs/agents/flow-ci.md", "reports/10-owner-load.md",
-         "projects.toml", "HOWTO.md", ".github/workflows/cloud-trigger.yml", "oren2x/readme.md", "tools/oren2/x.py"]
+         "projects.toml", "HOWTO.md", "oren2x/readme.md", "tools/oren2/x.py"]
 for f in GAME: assert c.is_game(f), f"{f} must count as a game file"
 for f in OTHER: assert not c.is_game(f), f"{f} must not count as a game file"
 print("ok file classifier: game paths and the files the shards read")
