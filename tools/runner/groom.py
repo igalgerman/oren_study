@@ -623,6 +623,21 @@ def week_tight(now):
         return wp >= WEEK_TIGHT_PCT or (isinstance(pj, (int, float)) and pj > WEEK_TIGHT_PROJ)
     except Exception: return True
 
+WEEK_ALLOW = "groom_week_allow.json"
+
+def allow_week_skip(now=None, runs=None):
+    """#4589: the owner allows ONE run past the week-budget skip. Written only by the inspector chat path (CLI `allow-week`); the next run uses it and clears it."""
+    now = time.time() if now is None else now
+    _write(_runs(runs) / WEEK_ALLOW, {"ts": now, "by": "owner"})
+
+def _take_week_allowance(runs):
+    """True once if the allowance file exists (and removes it); the daily ceiling is checked before this, so it keeps the allowance."""
+    p = _runs(runs) / WEEK_ALLOW
+    if not p.exists(): return False
+    try: p.unlink()
+    except OSError: return False
+    return True
+
 def model_parts_off(now):
     """Over the daily ceiling: every model part (skeptic, groomer, reviewer) is off until the next Israel day."""
     t = tokens_today(now)
@@ -641,7 +656,9 @@ def run(stage, now=None, runs=None, cache=None, check=False):
         import groom_ladder as GL
         lad = GL.load(runs)
         if model_parts_off(now): rec["line"] = "skipped: the daily token ceiling (4 M) is reached"; return _end(rec, runs, st, False, base)
-        if week_tight(now): rec["line"] = "skipped: the week budget is tight (rule 24)"; return _end(rec, runs, st, False, base)
+        if week_tight(now):
+            if _take_week_allowance(runs): rec["week_override"] = "owner"      # #4589: the owner allowed this one run; the run record says so
+            else: rec["line"] = "skipped: the week budget is tight (rule 24)"; return _end(rec, runs, st, False, base)
         if not GL.allows_stage(lad, stage): rec["line"] = f"skipped: the ladder holds {stage} runs ({GL.level(lad, 'groom')})"; return _end(rec, runs, st, False, base)
         lk = st.get("lock", 0)
         if lk and now - lk < TIMEOUT_S + 120: rec["line"] = "skipped: another groom run holds the lock"; return rec
@@ -889,6 +906,7 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["run"] and len(a) >= 2 and a[1] in ("intake", "prestart", "nightly", "weekly") and set(a[2:]) <= {"--check"}:
         r = run(a[1], check="--check" in a); print(json.dumps({k: r[k] for k in ("stage", "scope", "proposed", "applied", "questions", "rejected", "shadow", "line")}))
+    elif a == ["allow-week"]: allow_week_skip(); print("one groom run may skip the week-budget check (the daily ceiling still applies)")
     elif a == ["status"]: print(status())
     elif a == ["resume-closes"]: print(f"closes resumed (were stopped: {resume_closes() or 'no'})")
     elif a[:1] == ["undo"]:
