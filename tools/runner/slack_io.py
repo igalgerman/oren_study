@@ -235,9 +235,15 @@ def _load_state():
     try: d = json.loads(STATE.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
 
-def _saver(st):
+def _saver(st, path=None, clock=time.time):
+    """#3369: prune old closed entries, write only when the state changed, to a temp file that is then renamed (a crash never leaves half a file)."""
+    last = [None]
     def save():
-        try: STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(st), encoding="utf-8")
+        f = Path(path or STATE)
+        try:
+            B.prune_state(st, clock()); data = json.dumps(st)
+            if data == last[0]: return
+            f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_name(f.name + ".tmp"); tmp.write_text(data, encoding="utf-8"); os.replace(tmp, f); last[0] = data
         except OSError: pass
     return save
 
@@ -259,7 +265,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     names = _names() if names is None else names
     st = _load_state() if st is None else st; msgs = msgs or SlackMsgApi(conf.bot); topics = topics or B.Topics(SlackTopicsApi(conf.bot), ids=st.setdefault("channel_ids", {}), legacy=_old_prefix(conf, lambda: SlackTopicsApi(conf.bot).list()))      # #1900 ids first
     post = (lambda ch, t: msgs.post(ch, t)) if names else None      # no names list: no outbound post (fail closed)
-    br = B.Bridge(conf.owner_id, send=send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st), post=post, clock=clock, bot_id=conf.bot_id)
+    br = B.Bridge(conf.owner_id, send=send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st, clock=clock), post=post, clock=clock, bot_id=conf.bot_id)
     br.outlog = _outlog      # #1950
     br.history = msgs.history if hasattr(msgs, "history") else None; br.readback = msgs.read if hasattr(msgs, "read") else None; br.result = _write_result      # #2074
     try: me = auth() if auth else api("auth.test", conf.bot); br.own_ids = {i for i in (me.get("user_id"), me.get("bot_id")) if i}      # #1896: Slack says which ids are our own app
@@ -299,7 +305,26 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     if names: br.proto = DP.RoyProtocol(br, status_fn=_status_now)      # #2076 receipt, ETA, nudge, status answers, own-request ack alarm
     return br
 
+LOCK = RUNS / "slack_bridge.lock"
+
+def take_lock(path=None, pid=None, alive=None):
+    """#3369 single instance: write our pid in the lock file; False when another live process holds it."""
+    f = Path(path or LOCK); pid = pid or os.getpid()
+    if alive is None:
+        import runner as R; alive = R.pid_alive
+    try: other = int(f.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError): other = 0
+    if other and other != pid and alive(other): return False
+    try: f.parent.mkdir(parents=True, exist_ok=True); f.write_text(str(pid), encoding="utf-8")
+    except OSError: pass
+    return True
+
+def lock_pid(path=None):
+    try: return int(Path(path or LOCK).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError): return None
+
 def main_run():
+    if not take_lock(): print("slack bridge: another copy is running"); return 4
     conf = B.load_conf()
     if not conf: print("slack bridge: not configured (no tokens in the private folder)"); return 3
     B.run(SlackIO(conf), make_bridge(conf), B.Heartbeat(BEAT), outbox=_outbox, questions=questions)
@@ -334,14 +359,13 @@ def start():
 
 def stop(beat):
     """Stop the process named in the heartbeat (if it is alive and not us). Windows: taskkill (os.kill would terminate with any signal)."""
-    pid = (beat or {}).get("pid")
-    if not pid or int(pid) == os.getpid(): return
     import runner as R
-    if not R.pid_alive(int(pid)): return
-    if os.name == "nt": R.run(["taskkill", "/F", "/T", "/PID", str(int(pid))], timeout=30)
-    else:
-        try: os.kill(int(pid), 15)
-        except OSError: pass
+    for pid in {(beat or {}).get("pid"), lock_pid()}:      # #3369 also the pid in the lock file: a second copy is stopped too
+        if not pid or int(pid) == os.getpid() or not R.pid_alive(int(pid)): continue
+        if os.name == "nt": R.run(["taskkill", "/F", "/T", "/PID", str(int(pid))], timeout=30)
+        else:
+            try: os.kill(int(pid), 15)
+            except OSError: pass
 
 def read_beat():
     try: return json.loads(BEAT.read_text(encoding="utf-8"))

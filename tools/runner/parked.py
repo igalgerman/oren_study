@@ -136,7 +136,7 @@ def code_note(line):
 
 def polish_due(i, comments, now, last=None):
     """last = when the lane's last list was promoted (#4343 row 11: with the flag on, not again within a week)."""
-    if i["state"] != "OPEN" or not is_polish(i) or "ready-for-agent" in i["labels"]: return False
+    if i["state"] != "OPEN" or not is_polish(i) or "ready-for-agent" in i["labels"] or "blocked" in i["labels"]: return False   # #4345: a list the groomer set aside as blocked waits (#3649)
     if last and HF.on("polish") and now - last < WEEK_S: return False
     ts = polish_notes(i, comments)
     return len(ts) >= POLISH_MAX or bool(ts) and now - min(ts) >= POLISH_H * 3600

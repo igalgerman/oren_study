@@ -980,6 +980,32 @@ def bridge_files(root):
             elif isinstance(x, ast.ImportFrom) and x.module and not x.level: todo.append(x.module.split(".")[0])
     return sorted(f"tools/runner/{n}.py" for n in seen)
 
+OWN_GLOBS = ("slack_*.py", "dot_*.py", "tiers.py", "relay.py", "roy_push.py", "tiers.json", "slack_allow.json")      # #3369 the bridge's own set: only these restart it at once
+OTHER_RESTART_GAP_S = 86400        # #3369 any other runner change the bridge imports: at most one restart a day, in the quiet window
+QUIET_HOURS = (3, 4, 5)            # local hour of that quiet window
+PRUNE_AGE_S = 7 * 86400            # #3369 closed state entries older than this are dropped
+
+def own_files(root):
+    """#3369: the bridge's own files (OWN_GLOBS) in tools/runner, as names relative to root; the tests (test_*) are not part of it."""
+    d = Path(root) / "tools" / "runner"
+    return sorted({f"tools/runner/{p.name}" for g in OWN_GLOBS for p in d.glob(g) if p.is_file()}) if d.is_dir() else []
+
+def other_files(root):
+    """#3369: files the bridge imports that are not its own: a change there restarts it at most once a day (watch other_ts)."""
+    own = set(own_files(root)); return [f for f in bridge_files(root) if f not in own]
+
+def prune_state(st, now, age=PRUNE_AGE_S):
+    """#3369: drop closed or answered entries older than `age` from roy_req, factory_acks, approvals, dot_inbox (in place). Open entries are never dropped. -> number dropped."""
+    shut = {"roy_req": lambda r: r.get("answered") is True, "factory_acks": lambda r: r.get("state") not in ("sent", "no-ack"),
+            "approvals": lambda r: r.get("state") not in ("waiting", "confirming"), "dot_inbox": lambda r: r.get("closed") is True}
+    n = 0
+    for name, closed in shut.items():
+        d = st.get(name)
+        if not isinstance(d, dict): continue
+        # a missing or 0 `at` is never pruned, on purpose: no age known, nothing dropped
+        for k in [k for k, r in d.items() if isinstance(r, dict) and closed(r) and now - float(r.get("at") or now) > age]: del d[k]; n += 1
+    return n
+
 def self_restart_kill(beat, self_restart):
     """Pure (#2047): True when the bridge's last heartbeat was healthy (within STALE_S) right before a watchdog self-restart at epoch
     `self_restart` and none came after: the restart took it down, it did not crash."""
@@ -987,7 +1013,7 @@ def self_restart_kill(beat, self_restart):
     last = float(beat.get("beat", 0))
     return last <= float(self_restart) and float(self_restart) - last <= STALE_S
 
-def watch(now, beat, st, alarm, restart, configured=True, code_ts=None, self_restart=None):
+def watch(now, beat, st, alarm, restart, configured=True, code_ts=None, self_restart=None, other_ts=None, hour=None):
     """Pure decisions on the heartbeat doc (or None). st = state dict kept by the caller. alarm(text) goes to the orchestrator ONLY."""
     if not configured: st.clear(); return
     stale = beat is None or now - float(beat.get("beat", 0)) > STALE_S
@@ -1011,6 +1037,8 @@ def watch(now, beat, st, alarm, restart, configured=True, code_ts=None, self_res
         if st.get("code_restart") == code_ts and now - st["code_restart_at"] > OLD_CODE_ALARM_S and not st.get("oldcode"):
             st["oldcode"] = True; alarm("SLACK BRIDGE OLD CODE (#2008): the bridge process started before the newest main commit touching its files (over 10 min ago) and the restart did not take. Runbook: docs/agents/slack-bridge.md.")
     else: st.pop("oldcode", None)
+    if other_ts and hour in QUIET_HOURS and float(beat.get("started") or 0) < other_ts and now - st.get("other_restart_at", -1e18) >= OTHER_RESTART_GAP_S:   # #3369 not a bridge file: one restart a day, quiet window only
+        st["other_restart_at"] = now; restart(); return
     since = beat.get("disconnected_since")
     if not beat.get("connected") and since and now - float(since) > DISCONNECT_ALARM_S:
         if not st.get("disc"): st["disc"] = True; alarm("SLACK BRIDGE DOWN (#1831): the process is alive but cannot connect to Slack (disconnected for over 10 min).")

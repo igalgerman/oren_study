@@ -130,7 +130,8 @@
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "note": "old script (issue closed), registered as done"
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "796b",
@@ -148,16 +149,18 @@
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "note": "old script (issue closed), registered as done"
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1607",
    "file": "1607_owner_load.py",
    "status": "done",
    "kind": "owner-only",
-   "note": "old script (issue closed), registered as done",
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
    "reason": "gate",
-   "gate_reason": "never: a force push"
+   "gate_reason": "never: a force push",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1831",
@@ -171,9 +174,10 @@
    "file": "1855_relay_rules.py",
    "status": "done",
    "kind": "owner-only",
-   "note": "old script (issue closed), registered as done",
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
    "reason": "gate",
-   "gate_reason": "never: permissions, settings or instruction files"
+   "gate_reason": "never: permissions, settings or instruction files",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1873",
@@ -187,34 +191,38 @@
    "file": "1887_dot_approval.py",
    "status": "done",
    "kind": "owner-only",
-   "note": "old script (issue closed), registered as done",
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
    "reason": "gate",
-   "gate_reason": "never: a secret shown or sent"
+   "gate_reason": "never: a secret shown or sent",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1899",
    "file": "1899_slack_dot_link.py",
    "status": "done",
    "kind": "agent",
-   "note": "old script (issue closed), registered as done"
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1900",
    "file": "1900_slack_rename.py",
    "status": "done",
    "kind": "owner-only",
-   "note": "old script (issue closed), registered as done",
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
    "reason": "gate",
-   "gate_reason": "never: a secret shown or sent"
+   "gate_reason": "never: a secret shown or sent",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1910",
    "file": "1910_merge_rule_wording.py",
    "status": "done",
    "kind": "owner-only",
-   "note": "old script (issue closed), registered as done",
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
    "reason": "gate",
-   "gate_reason": "never: a secret shown or sent"
+   "gate_reason": "never: a secret shown or sent",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1951",
@@ -347,10 +355,11 @@
   {
    "id": "3295",
    "file": "3295_owner_load.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-10T08:00:00Z"
+   "added": "2026-12-10T08:00:00Z",
+   "note": "retired (#3378): main's CLAUDE.md already has the rule text (#3295); nothing to apply"
   },
   {
    "id": "3290",
@@ -387,6 +396,33 @@
    "secret": true,
    "added": "2026-12-10T17:20:00Z",
    "note": "done: found finished by the executor check of 14 Dec (#4108); its own check re-runs on the owner's PC (--ready marks it done there)"
+  },
+  {
+   "id": "1635a",
+   "file": "../split/owner_create_repo.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-12T06:00:00Z",
+   "note": "needs --repo; owner-only: agents never run it (PR 3660 review); #3366"
+  },
+  {
+   "id": "1635b",
+   "file": "../split/owner_switch_remote.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-12T06:00:00Z",
+   "note": "needs --old/--new; owner-only: agents never run it (PR 3660 review); #3366"
+  },
+  {
+   "id": "1637",
+   "file": "../split/owner_archive_old_repo.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "privacy",
+   "added": "2026-12-12T06:00:00Z",
+   "note": "point of no return (freeze + private), deletes no secret; never auto-run; #3366"
   },
   {
    "id": "3572",
@@ -521,6 +557,15 @@
    "reason": "settings",
    "added": "2026-12-14T23:01:10Z",
    "note": "wording of the CLAUDE.md 'Owner scripts' line: names the PC-setting class (the PR it makes needs his Merge)"
+  },
+  {
+   "id": "3990",
+   "file": "3990_tts_budget_stop.py",
+   "status": "blocked",
+   "kind": "owner-only",
+   "reason": "money",
+   "added": "2026-12-15T15:45:00Z",
+   "note": "planning only (owner 15 Dec): a 1 USD Google budget that switches off the TTS API; held until the owner says go, then set pending; design docs/design/3990-google-tts-budget-stop.md"
   },
   {
    "id": "4474",

@@ -1,11 +1,11 @@
 """#2049: an owner script that sets a runner setting writes the UNTRACKED tools/runner/config.local.toml, never the tracked config.toml
 (a dirty config.toml stops the main sync). Static check over every script in tools/owner_scripts/; fails with the script name.
-Allowed exceptions: 862_merge_secrets.py, 1837_config_local.py (moves edits out), 2067_game_checkout_key.py (restores config.toml).
+Allowed exceptions: 1837_config_local.py (moves edits out), 2067_game_checkout_key.py (restores config.toml).
 Run: python3 tools/test_owner_scripts_config.py"""
 import re, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
-ALLOWED = {"862_merge_secrets.py", "1837_config_local.py", "2067_game_checkout_key.py", "TEMPLATE.py"}
+ALLOWED = {"1837_config_local.py", "2067_game_checkout_key.py", "TEMPLATE.py"}
 WRITE = re.compile(r"write_text|write_bytes|\.write\(|open\([^)]*[\"'][wa]\+?b?[\"']|shutil\.(copy|move)|os\.(replace|rename)|git[\"', ]+(checkout|restore)")
 
 def edits_tracked_config(src):

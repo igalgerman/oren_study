@@ -1330,3 +1330,56 @@ assert OQ.merge_state(64, [], [_cur, _rret(_rk(1)), {"body": gb, "reactionGroups
 assert OQ.merge_state(64, [{"body": OQ.answer_body(_rk(4), "מאשר מיזוג")}], [_cur, _rret(_rk(1)), _rcard(_rk(4), 9, _RH)], **AP) == "open", "#3768: an owner answer to another card still opens it"
 _MO.carry_map = _carry
 print("ok owner_q #3768 retired merge card is no gate of an approved head")
+
+# ---------- #3613: a transient PermissionError (Windows lock) on load or save is retried, never skipped silently ----------
+_a3613 = []; _real_alarm3613 = OQ.state_alarm; OQ.state_alarm = _a3613.append
+_slept3613 = []; _real_sleep3613 = OQ._retry_sleep; OQ._retry_sleep = _slept3613.append
+for _p in _sd.iterdir(): _p.unlink() if _p.is_file() else _p.rmdir()
+OQ._save({"issue": 7, "posted": ["a"]}); _good3613 = OQ.STATE.read_bytes()
+_real_read = Path.read_text; _real_rb = Path.read_bytes
+def _lock_reads(n):
+    left = [n]
+    def rt(self, *a, **k):
+        if self.name == OQ.STATE.name and left[0] > 0: left[0] -= 1; raise PermissionError(13, "locked")
+        return _real_read(self, *a, **k)
+    def rb(self, *a, **k):                         # a real lock blocks the byte read too: nothing to copy aside
+        if self.name == OQ.STATE.name and left[0] > 0: raise PermissionError(13, "locked")
+        return _real_rb(self, *a, **k)
+    Path.read_bytes = rb
+    return rt, left
+try:
+    # load: lock released within the retries -> the load succeeds, no alarm, no copy aside
+    rt, left = _lock_reads(4); Path.read_text = rt; _slept3613.clear()
+    assert OQ._state()["issue"] == 7 and not _a3613 and left[0] == 0, "#3613: load succeeds when the lock goes within the retries"
+    assert len(_slept3613) == 4 and all(0.2 <= x <= 1 for x in _slept3613), f"#3613: short backoff 0.2-1 s between tries: {_slept3613}"
+    # load: lock never released -> exactly one alarm, file untouched, no copy aside, 5 tries
+    _a3613.clear(); OQ._SEEN_BAD.clear(); rt, left = _lock_reads(99); Path.read_text = rt; _slept3613.clear()
+    st, ok = OQ._read_state()
+    assert not ok and len(_a3613) == 1 and 99 - left[0] == 5, f"#3613: 5 tries then one alarm, not one per try: {_a3613} {99 - left[0]}"
+    OQ._save({"issue": 99, "posted": []})
+    Path.read_text = _real_read; Path.read_bytes = _real_rb
+    assert OQ.STATE.read_bytes() == _good3613 and [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3613: a file that stays unreadable is never overwritten, nothing copied aside"
+finally: Path.read_text = _real_read; Path.read_bytes = _real_rb
+# save: os.replace locked, released within the retries -> saved atomically, temp file gone
+_real_replace = OQ.os.replace; _calls = [0]
+def _flaky_replace(a, b):
+    _calls[0] += 1
+    if _calls[0] <= 4: raise PermissionError(13, "locked")
+    return _real_replace(a, b)
+OQ.os.replace = _flaky_replace; _slept3613.clear(); _a3613.clear()
+try: OQ._save({"issue": 8, "posted": []})
+finally: OQ.os.replace = _real_replace
+assert OQ._state()["issue"] == 8 and _calls[0] == 5 and not _a3613, "#3613: save retries os.replace and succeeds"
+assert [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3613: no temp file left"
+# save: never released -> 5 tries, one alarm, the old file is intact, temp file gone, the error still reaches the caller
+_before3613 = OQ.STATE.read_bytes(); _calls[0] = 0
+def _stuck_replace(a, b): _calls[0] += 1; raise PermissionError(13, "locked")
+OQ.os.replace = _stuck_replace; _a3613.clear()
+try:
+    try: OQ._save({"issue": 9, "posted": []}); raise AssertionError("a save that never succeeds must not be silent")
+    except PermissionError: pass
+finally: OQ.os.replace = _real_replace
+assert _calls[0] == 5 and len(_a3613) == 1 and OQ.STATE.read_bytes() == _before3613, f"#3613: one alarm after 5 tries, old file intact: {_calls[0]} {_a3613}"
+assert [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3613: no temp file left after a failed save"
+OQ.state_alarm = _real_alarm3613; OQ._retry_sleep = _real_sleep3613
+print("ok owner_q #3613 PermissionError retried on load and save, one alarm when it still fails")
