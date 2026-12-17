@@ -38,11 +38,13 @@ def rotate(path, now, max_bytes=MAX_BYTES, keep=KEEP):
         if p.stat().st_size <= max_bytes: return False
         tmp = p.with_name(p.name + ".rot"); os.replace(p, tmp)      # the bridge's next append starts a fresh live file
     except OSError: return False
-    old, new = [], []
-    for ln in tmp.read_text(encoding="utf-8", errors="replace").splitlines(True):
-        r = _parse(ln)
-        (old if r and now - r[0] > keep else new).append(ln if ln.endswith("\n") else ln + "\n")
-    with p.open("a", encoding="utf-8") as f: f.writelines(new)
-    p.with_name(p.name + ".1").write_text("".join(old), encoding="utf-8")
-    tmp.unlink(missing_ok=True)
+    try:
+        old, new = [], []
+        for ln in tmp.read_text(encoding="utf-8", errors="replace").splitlines(True):
+            r = _parse(ln)
+            (old if r and now - r[0] > keep else new).append(ln if ln.endswith("\n") else ln + "\n")
+        with p.open("a", encoding="utf-8") as f: f.writelines(new)
+        p.with_name(p.name + ".1").write_text("".join(old), encoding="utf-8")
+    finally:
+        tmp.unlink(missing_ok=True)   # #3379: the rotate file never stays behind
     return True

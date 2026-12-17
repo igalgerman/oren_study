@@ -12,6 +12,7 @@ on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wai
 #1102: a repeated plain REST read (`gh api repos/...`, also --jq and --paginate) is a CONDITIONAL request: the ETag and the answer of each page are kept per
 identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
 that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader."""
+import atomic_io as AW
 import pr_rest, pr_read, issue_rest, datetime, hashlib, json, os, re, sys, threading, time
 from contextlib import contextmanager
 from pathlib import Path
@@ -190,8 +191,7 @@ def mark_limited(who, text, now=None, res=None, caller=None):
     _append(RUNS / "gh_limited_hits.log", f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))} {who} {kind} {rs} caller={_who_called()} :: {(text or '')[:80]!r}")   # #2249
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
-        tmp = LIMITED.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(d), encoding="utf-8"); os.replace(tmp, LIMITED)
+        AW.write_text(LIMITED, json.dumps(d))
     except OSError: pass
 
 def _who_called():
@@ -495,13 +495,7 @@ def load():
 
 def _save(c):
     RUNS.mkdir(parents=True, exist_ok=True)
-    tmp = CACHE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8")
-    for i in range(5):                                                  # #726: Windows WinError 5 while a reader holds the file
-        try: os.replace(tmp, CACHE); return
-        except PermissionError:
-            if i == 4: raise
-            time.sleep(0.2)
+    AW.write_text(CACHE, json.dumps(c, ensure_ascii=False), retries=4)   # #726: Windows WinError 5 while a reader holds the file
 
 def _usable(now, max_age=None):
     c = load()
@@ -1126,8 +1120,7 @@ def _etag_store(f, etag, out, now=None, nxt=False):
     if rl_error(out): return                                            # #1240: an error answer is never a normal cached result
     try:
         ETAGS.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps({"etag": etag, "out": out, "next": bool(nxt), "ts": time.time() if now is None else now}), encoding="utf-8"); os.replace(tmp, f)
+        AW.write_text(f, json.dumps({"etag": etag, "out": out, "next": bool(nxt), "ts": time.time() if now is None else now}))
         files = sorted(ETAGS.glob("*.json"), key=lambda x: x.stat().st_mtime)
         for old in files[:-ETAG_KEEP]: old.unlink(missing_ok=True)
     except OSError: pass

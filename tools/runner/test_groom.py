@@ -1,0 +1,337 @@
+"""#4345 part 3A (design 16, as changed by D1-D3) + undo (rule 15) + the read-only guard + mode off. Run: python3 tools/runner/test_groom.py
+A fake GitHub (groom_fake.FakeGH), a fake proposer and a fake reviewer; never the real gh, model or owner channel (OREN_TEST)."""
+import json, os, sys, tempfile
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import groom as G, groom_apply as GA, groom_review as GR, hygiene_log as HL, groom_fake as K
+from groom_fake import NOW, issue, FakeGH, line, merged_pr
+
+fails = []
+def check(name, ok, extra=""):
+    if not ok: fails.append(name + (": " + str(extra)[:300] if extra else ""))
+
+ROOT = Path(tempfile.mkdtemp(prefix="groom-root-"))
+(ROOT / "tools/runner").mkdir(parents=True)
+(ROOT / "tools/runner/net.py").write_text("def fetch():\n    for attempt in range(3):\n        # retry with backoff, then self-heal by reconnecting\n        pass\n", encoding="utf-8")
+(ROOT / "tools/runner/x.py").write_text("a = 1\nb = 2\n", encoding="utf-8")
+
+def run_with(issues, decisions="", prs=(), stage="nightly", mode="on", review=None, events=(), world=None, week=None, tokens=0, runs=None):
+    gh = FakeGH(issues); K.flags(groom=mode)
+    seen = []
+    def propose(t): seen.append(t); return True, decisions, 1000
+    r = K.setup(G, gh, prs=prs, propose=propose, review=review, root=ROOT, events=events, world=world, week=week, tokens=tokens, runs=runs)
+    rec = G.run(stage, NOW, r)
+    return gh, rec, r, seen
+
+# ---- mode off: nothing runs, no GitHub write ----
+gh, rec, r, seen = run_with([issue(1)], line(issue=1, action="CLOSE", rule=1, evidence=[{"type": "pr", "ref": 5}]), prs=[merged_pr(5, 1)], mode="off")
+check("off: nothing runs", rec["line"] == "off" and not seen and not gh.calls, (rec, gh.calls))
+check("off: the watchdog step does nothing", G.tick(NOW, r) is None and not gh.calls)
+check("off: no action log", not HL.read(0, Path(r) / HL.NAME))
+
+# ---- the read-only guard: the session can only read; its only output is the decisions file ----
+cmd = G.command()
+check("only read tools", cmd[cmd.index("--tools") + 1] == "Read,Grep,Glob", cmd)
+dis = cmd[cmd.index("--disallowedTools") + 1:]
+import playlog
+home = G._read_deny(Path(playlog.HOME) / "**")
+check("the private data folder is never readable (#786)", home in dis and home.startswith("Read(//") and home.endswith("/**)"), (home, dis))
+check("every write tool is disallowed", all(t in dis for t in ("Edit", "Write", "NotebookEdit", "Bash", "Agent")), dis)
+for tool, inp in (("Edit", {}), ("Write", {}), ("NotebookEdit", {}), ("Agent", {}), ("Bash", {"command": "gh issue close 5"}), ("Bash", {"command": "git commit -m x"}),
+                  ("Bash", {"command": "gh issue comment 5 --body x"}), ("WebFetch", {}), ("PowerShell", {"command": "rm x"})):
+    check(f"the guard refuses {tool} {inp.get('command', '')}", G.refuses(tool, inp))
+check("the guard lets Read, Grep, Glob through", not any(G.refuses(t, {}) for t in ("Read", "Grep", "Glob")))
+import owner_order
+check("the proposer prompt carries the read-only mark first", G.prompt("x").startswith(owner_order.LANE_A_MARK))
+check("the reviewer prompt carries the read-only mark first", GR.prompt([("r0", "x")]).startswith(owner_order.LANE_A_MARK))
+gh, rec, r, seen = run_with([issue(1), issue(2)], "note\n" + line(issue=2, action="IMPORTANCE", importance="low", reason="only untidy") + "\nnot json")
+dec = list((Path(r) / "groom").glob("*.decisions.jsonl"))
+check("the decisions file is the session's output", len(dec) == 1 and json.loads(dec[0].read_text(encoding="utf-8").splitlines()[0])["issue"] == 2, dec)
+check("no GitHub write but through apply of a confirmed action", all(c[0][1] in ("view", "edit", "comment") for c in gh.calls) and rec["applied"] == 1, (gh.calls, rec))
+
+# ---- the packet: one line per open issue, full text only in scope; the weekly pass reads all open bodies ----
+iss = [issue(n, title=f"Follow-up: thing {n}", body=f"## Acceptance\n- [ ] body-of-{n} (test.py)\n") for n in range(10, 16)]
+gh = FakeGH(iss); K.setup(G, gh, root=ROOT)
+ctx = G.world(NOW); ctx["fp_of"] = lambda n: ctx["fp"](ctx["issues"][n])
+pk = G.packet(ctx, [11], "nightly", {})
+check("one line per open issue", all(f"#{n} [" in pk for n in range(10, 16)), pk[:400])
+check("full text only for the scope", "body-of-11" in pk and "body-of-12" not in pk)
+pkw = G.packet(ctx, G.scope_for("weekly", ctx, {}), "weekly", {})
+check("weekly: all open bodies", all(f"body-of-{n}" in pkw for n in range(10, 16)))
+
+# ---- the decisions schema: bad lines, other issues, unknown actions and medium confidence are never applied ----
+ps = G.parse_decisions("\n".join([line(issue=1, action="CLOSE", rule=1), line(issue=99, action="CLOSE"), line(issue=1, action="EXPLODE"), "{bad json", line(issue=2, action="RUN")]), {1, 2})
+check("only valid lines in scope", [(p["issue"], p["action"]) for p in ps] == [(1, "CLOSE")], ps)
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="CLOSE", rule=1, confidence="medium", evidence=[{"type": "pr", "ref": 5}]), prs=[merged_pr(5, 9)])
+check("medium confidence is a watch list only", rec["applied"] == 0 and gh.issues[1]["state"] == "OPEN", rec)
+gh, rec, r, _ = run_with([issue(1)], decisions="", review=lambda t, e: (False, "timeout", 0))
+check("bad or late output means no action", rec["applied"] == 0 and not gh.writes())
+
+# ---- fix (e): the proof rules run first, by script; the AI sees only what is left ----
+gh, rec, r, seen = run_with([issue(1), issue(2)], "", prs=[merged_pr(5, 1)])
+check("rule 1 by script: a merged PR that fixes it closes it (after the reviewer)", gh.issues[1]["state"] == "CLOSED" and rec["applied"] == 1, rec)
+check("the AI checks only what is left", seen and "SCOPE (you may propose only for these): 2" in seen[0], seen[0][:300] if seen else "")
+gh, rec, r, _ = run_with([issue(1, title="Follow-up: same words"), issue(3, title="Follow-up: same words")], "")
+check("rule 2 by script: an exact twin, the older survives", gh.issues[3]["state"] == "CLOSED" and gh.issues[1]["state"] == "OPEN")
+gh, rec, r, _ = run_with([issue(20, title="Batch: three things", body="Members: #21 #22\n## Acceptance\n- [ ] all"), issue(21, state="CLOSED"), issue(22, state="CLOSED")], "")
+check("a batch with no open member closes", gh.issues[20]["state"] == "CLOSED", rec)
+
+# ---- the evidence check: never trusts a claim ----
+for name, ev, rule in (("a PR that is not merged", [{"type": "pr", "ref": 777}], 1), ("a quote not in the issue", [{"type": "quote", "ref": "words that are nowhere in this issue text"}], 4),
+                       ("a file that does not exist", [{"type": "file", "ref": "tools/runner/nothere.py:3"}], 16), ("a line past the end", [{"type": "file", "ref": "tools/runner/x.py:99"}], 16)):
+    gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="CLOSE", rule=rule, evidence=ev, need="N3"))
+    check(f"evidence check drops {name}", gh.issues[1]["state"] == "OPEN" and rec["dropped"], rec)
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="CLOSE", rule=7, evidence=[{"type": "quote", "ref": "## Acceptance - [ ] the thing is tidy"}]))
+check("fix (c): rule 7 with no quote from the code keeps the task", gh.issues[1]["state"] == "OPEN" and "fix (c)" in json.dumps(rec["dropped"]), rec["dropped"])
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="CLOSE", rule=7, evidence=[{"type": "quote", "ref": "tools/runner/net.py:3", "text": "retry with backoff, then self-heal by reconnecting"}]))
+check("rule 7 with a quoted retry from the code closes", gh.issues[1]["state"] == "CLOSED", rec["dropped"])
+
+# ---- fix (b): no harm shown (H0) never closes by itself; N3 = cosmetic only ----
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="CLOSE", rule=5, harm="H0", evidence=[{"type": "alarm", "ref": "CLEARED-RULE"}]))
+check("H0 goes to the shelf, not closed", gh.issues[1]["state"] == "OPEN" and G.SHELF in gh.issues[1]["labels"], (gh.issues[1], rec["dropped"]))
+gh, rec, r, _ = run_with([issue(1, body="## Acceptance\n- [ ] the button text reads better in the log line\n")], line(issue=1, action="CLOSE", rule=4, harm="H0", need="N3", evidence=[{"type": "quote", "ref": "the button text reads better in the log line"}]))
+check("H0 + N3 (cosmetic only, rule 4) closes", gh.issues[1]["state"] == "CLOSED", rec["dropped"])
+gh, rec, r, _ = run_with([issue(1, labels=("owner-order", "pack", "P1"))], line(issue=1, action="CLOSE", rule=5, harm="H0", evidence=[{"type": "alarm", "ref": "CLEARED-RULE"}]))
+check("an owner's H0 task is listed as unsure, nothing changes", gh.issues[1]["state"] == "OPEN" and not gh.writes() and "UNSURE" in json.dumps(rec["dropped"]), rec["dropped"])
+
+# ---- the live re-read: running, a new PR, a role touch in 2 h, changed facts = skip ----
+ok_close = line(issue=1, action="CLOSE", rule=1, evidence=[{"type": "pr", "ref": 5}])
+gh, rec, r, _ = run_with([issue(1, labels=("creator:followup", "pack", "in-progress"))], ok_close, prs=[merged_pr(5, 9)])
+check("D6: a running task is never touched", gh.issues[1]["state"] == "OPEN" and not gh.writes())
+gh, rec, r, _ = run_with([issue(1, comments=[{"body": "worker note", "createdAt": K.iso(NOW - 600)}])], ok_close, prs=[merged_pr(5, 9)])
+check("a role touch in the last 2 hours skips", gh.issues[1]["state"] == "OPEN" and "2 hours" in json.dumps(rec["dropped"]), rec["dropped"])
+class Moving(FakeGH):
+    def __call__(self, argv, input=None):
+        if argv[1] == "view": self.issues[1]["body"] = "changed meanwhile"
+        return super().__call__(argv, input)
+gh = Moving([issue(1)]); K.flags(groom="on"); r = K.setup(G, gh, prs=[merged_pr(5, 9)], propose=lambda t: (True, ok_close, 10), root=ROOT)
+rec = G.run("nightly", NOW, r)
+check("a changed fingerprint skips", gh.issues[1]["state"] == "OPEN" and "changed" in json.dumps(rec["dropped"]), rec["dropped"])
+
+# ---- one comment with the marker, the evidence and the undo; one action log line; no owner card on an ordinary task ----
+K.TOLD.clear(); K.ALARMS.clear()
+gh, rec, r, _ = run_with([issue(1)], ok_close, prs=[merged_pr(5, 9)])
+cm = gh.issues[1]["comments"]
+check("one comment with marker, evidence and undo", len(cm) == 1 and "(groomer)" in cm[0]["body"] and "pr 5" in cm[0]["body"] and "Undo" in cm[0]["body"], cm)
+ent = [e for e in HL.read(0, Path(r) / HL.NAME) if e.get("kind")]
+check("one action log line with a snapshot", len(ent) == 1 and ent[0]["source"] == "groomer" and ent[0]["undo"]["snap"]["1"]["state"] == "OPEN", ent)
+check("D1/ordinary: applied alone, no owner card or message", not K.ALARMS and not K.TOLD and gh.issues[1]["state"] == "CLOSED")
+check("rule 15: a ready restore script for the run", (Path(r) / "groom_restore" / f"{rec['run']}.sh").exists())
+
+# ---- D1: merges, edits text and changes priority ----
+body2 = "## Acceptance\n- [ ] the lane count shows (test_panel.py)\n"
+t_body = "## Acceptance\n- [ ] the panel loads (test_panel.py)\n"
+mi = line(issue=31, action="MERGE-INTO", target=30, new_text=t_body + "- [ ] the lane count shows (test_panel.py)\n", evidence=[{"type": "issue", "ref": 30}])
+gh, rec, r, _ = run_with([issue(30, body=t_body + "tools/runner/panel.py", labels=("creator:agent", "pack", "sub:panel")), issue(31, body=body2 + "tools/runner/panel.py", labels=("creator:agent", "pack", "sub:panel"))], mi)
+check("D1: merge into a survivor with every point", gh.issues[31]["state"] == "CLOSED" and "lane count" in gh.issues[30]["body"], rec["dropped"])
+lost = line(issue=31, action="MERGE-INTO", target=30, new_text=t_body, evidence=[{"type": "issue", "ref": 30}])
+gh, rec, r, _ = run_with([issue(30, body=t_body + "tools/runner/panel.py", labels=("creator:agent", "pack", "sub:panel")), issue(31, body=body2 + "tools/runner/panel.py", labels=("creator:agent", "pack", "sub:panel"))], lost)
+check("a merge that loses a point is refused", gh.issues[31]["state"] == "OPEN" and "lost" in json.dumps(rec["dropped"]), rec["dropped"])
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="REWRITE", new_text="## Acceptance\n- [ ] the thing is tidy (test_x.py): the log has no blank lines\n"))
+check("D1: a text rewrite that keeps every point", "no blank lines" in gh.issues[1]["body"], rec["dropped"])
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="REWRITE", new_text="## Acceptance\n- [ ] something else\n"))
+check("a rewrite that drops a point is refused", "something else" not in gh.issues[1]["body"])
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="PRIORITY", priority="P1", reason="the alarm fires daily", evidence=[{"type": "quote", "ref": "the thing is tidy (test_x.py)"}]))
+check("D1: changes priority", "P1" in gh.issues[1]["labels"] and "P2" not in gh.issues[1]["labels"], gh.issues[1]["labels"])
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="PRIORITY", priority="P0"))
+check("never raises to P0", "P0" not in gh.issues[1]["labels"])
+
+# ---- the script decides the group; the groomer's own issues carry creator:groomer ----
+check("group by script: owner label", G.group_of(issue(1, labels=("owner-order",))) == "owner")
+check("group by script: careful", G.group_of(issue(1, labels=("creator:agent", "express"))) == "careful")
+check("group by script: game task of the factory", G.group_of(issue(1, labels=("creator:agent", "area:game"))) == "game")
+check("group by script: D5 protected", G.group_of(issue(1, body="rotate the API key in the secret store")) == "protected")
+check("group by script: D6 running", G.group_of(issue(1, labels=("creator:agent", "in-progress"))) == "running")
+check("fix (d): a part of an owner's epic is his", G.group_of(issue(41, body="Part of #40\n", labels=("creator:agent",)), {40: issue(40, labels=("owner-order",))}) == "owner")
+check("fix (d): the whole chain is walked", G.group_of(issue(42, body="Split from #41\n", labels=("creator:agent",)),
+      {41: issue(41, body="Part of #40", labels=("creator:agent",)), 40: issue(40, labels=("owner-order",))}) == "owner")
+check("fix (d): an unknown parent counts as his", G.group_of(issue(43, body="Part of #12345\n", labels=("creator:agent",)), {}) == "owner")
+args = GA.file_args("t", "b", ["P2", "creator:followup"], False)
+check("the groomer's parts and root causes carry creator:groomer", args[args.index("--creator") + 1] == "groomer" and "creator:followup" not in args, args)
+
+# ---- caps (design 4.6): above a cap the rest is listed; one action per issue per 7 days; one automatic close per life ----
+many = [issue(100 + k, title=f"Follow-up: item {k}") for k in range(25)]
+gh, rec, r, _ = run_with(many, "", prs=[merged_pr(500 + k, 100 + k) for k in range(25)])
+check("at most 20 closes a day, the rest listed", rec["applied"] == 20 and sum("cap" in d.get("why", "") for d in rec["dropped"]) == 5, (rec["applied"], rec["dropped"][:2]))
+runs1 = tempfile.mkdtemp(prefix="groom-runs-")
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="IMPORTANCE", importance="low", reason="untidy"), runs=runs1)
+gh2 = FakeGH([issue(1)]); K.setup(G, gh2, propose=lambda t: (True, line(issue=1, action="PRIORITY", priority="P3", reason="x"), 1), root=ROOT, runs=runs1)
+st = G._read(Path(runs1) / G.STATE, {}); st["judged"] = {}; G._write(Path(runs1) / G.STATE, st)
+rec2 = G.run("nightly", NOW + 3600, runs1)
+check("one action per issue per 7 days", "7 days" in json.dumps(rec2["dropped"]) and "P3" not in gh2.issues[1]["labels"], rec2["dropped"])
+runs2 = tempfile.mkdtemp(prefix="groom-runs-")
+gh, rec, r, _ = run_with([issue(1)], ok_close, prs=[merged_pr(5, 9)], runs=runs2)
+gh.issues[1]["state"] = "OPEN"
+K.setup(G, gh, prs=[merged_pr(5, 9)], propose=lambda t: (True, ok_close, 1), root=ROOT, runs=runs2)
+st = G._read(Path(runs2) / G.STATE, {}); st["judged"] = {}; G._write(Path(runs2) / G.STATE, st)
+rec2 = G.run("nightly", NOW + 8 * 86400, runs2)
+check("one automatic close per issue for its life", gh.issues[1]["state"] == "OPEN" and "whole life" in json.dumps(rec2["dropped"]), rec2["dropped"])
+
+# ---- rules ----
+gh, rec, r, _ = run_with([issue(1, labels=("creator:agent", "pack", "P3"), age=20 * 86400)], line(issue=1, action="CLOSE", rule=6, harm="H1"))
+check("rule 6: low priority, not started in 2 weeks", gh.issues[1]["state"] == "CLOSED", rec["dropped"])
+gh, rec, r, _ = run_with([issue(1, labels=("creator:agent", "pack", "P3"), age=20 * 86400)], line(issue=1, action="CLOSE", rule=6, harm="H1"), events=[{"issue": 1, "event": "start", "ts": NOW - 86400}])
+check("rule 6: a task started in 2 weeks stays", gh.issues[1]["state"] == "OPEN")
+gh, rec, r, _ = run_with([issue(1, age=5 * 86400), issue(2, labels=("owner-decision",), age=86400)], line(issue=1, action="CLOSE", rule=8, evidence=[{"type": "issue", "ref": 2}]))
+check("rule 8: a newer owner decision", gh.issues[1]["state"] == "CLOSED", rec["dropped"])
+gh, rec, r, _ = run_with([issue(1, age=86400), issue(2, labels=("owner-decision",), age=5 * 86400)], line(issue=1, action="CLOSE", rule=8, evidence=[{"type": "issue", "ref": 2}]))
+check("rule 8: an older decision does not count", gh.issues[1]["state"] == "OPEN")
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="CLOSE", rule=16, evidence=[{"type": "alarm", "ref": "CLEARED-RULE"}]))
+check("rule 16: an old investigation whose problem is gone today", gh.issues[1]["state"] == "CLOSED", rec["dropped"])
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="CLOSE", rule=16, evidence=[{"type": "alarm", "ref": "STILL-RAISED"}]))
+check("rule 16: still a problem today = keep", gh.issues[1]["state"] == "OPEN")
+gh, rec, r, _ = run_with([issue(1, labels=("creator:agent", "area:game"), body="## Acceptance\n- [ ] the word reads clearly\n")], line(issue=1, action="CLOSE", rule=4, need="N3", harm="H1", evidence=[{"type": "quote", "ref": "the word reads clearly"}]))
+check("rule 18: rule 4 does not apply to a game task", gh.issues[1]["state"] == "OPEN" and "rule 18" in json.dumps(rec["dropped"]), rec["dropped"])
+gh, rec, r, _ = run_with([issue(1, labels=("creator:agent", "area:game"))], ok_close, prs=[merged_pr(5, 9)])
+check("rule 18 / D4: a game task proven done is a question, not a close", gh.issues[1]["state"] == "OPEN" and rec["questions"] == 1, rec)
+gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="SHELF", rule=13, reason="nice but not now"))
+check("rule 13: shelved, not closed; agents skip it", gh.issues[1]["state"] == "OPEN" and G.SHELF in gh.issues[1]["labels"] and G.group_of(gh.issues[1]) == "shelf")
+gh, rec, r, _ = run_with([issue(1, labels=("owner-order", "pack"))], line(issue=1, action="SHELF", rule=13, reason="nice but not now"))
+check("rule 13: nothing he requested is shelved without asking", G.SHELF not in gh.issues[1]["labels"] and rec["questions"] == 1, rec)
+blockers = {k: [1] for k in range(50, 61)}; blockers[1] = []
+check("rule 17: helps counts the tasks waiting on it", G.helps(1, blockers) == 11)
+check("rule 17: helping 10 others moves up one level", G.importance("low", 11) == "medium" and G.importance("high", 11) == "high" and G.importance("low", 2) == "low")
+tb = "## Acceptance\n- [ ] the report has a date (test_r.py)\ntools/runner/report.py\n"
+fl = line(issue=71, action="FOLD-LEFTOVER", rule=19, target=70, priority="P1", new_text="## Acceptance\n- [ ] the report has a date (test_r.py)\n- [ ] the report names its source (test_r.py)\n", evidence=[{"type": "issue", "ref": 70}])
+gh, rec, r, _ = run_with([issue(70, body=tb, labels=("creator:agent", "pack", "P3")), issue(71, body="## Acceptance\n- [ ] the report names its source (test_r.py)\ntools/runner/report.py\n")], fl)
+check("rule 19: a leftover folded into a task on the same subject, which may move up", gh.issues[71]["state"] == "CLOSED" and "names its source" in gh.issues[70]["body"] and "P1" in gh.issues[70]["labels"], rec["dropped"])
+st22 = tempfile.mkdtemp(prefix="groom-runs-"); gh = FakeGH([issue(1)])
+K.setup(G, gh, prs=[merged_pr(5, 9)], propose=lambda t: (True, ok_close, 1), root=ROOT, runs=st22)
+ctx = G.world(NOW); fp = ctx["fp"](ctx["issues"][1]); G._write(Path(st22) / G.STATE, {"kept": {"1": fp}})
+rec = G.run("nightly", NOW, st22)
+check("rule 22: a task the owner kept is not suggested again unless it changes", gh.issues[1]["state"] == "OPEN" and "rule 22" in json.dumps(rec["dropped"]), rec["dropped"])
+gh, rec, r, _ = run_with([issue(1), issue(2, body="Blocked by: #1\n## Acceptance\n- [ ] x"), issue(3, body="Blocked by: #1, #4\n## Acceptance\n- [ ] y"), issue(4)], ok_close, prs=[merged_pr(5, 9)])
+check("rule 23: closing releases the tasks that waited on it", "Blocked by" not in gh.issues[2]["body"] and "#1" not in gh.issues[3]["body"] and "#4" in gh.issues[3]["body"], (gh.issues[2]["body"], gh.issues[3]["body"]))
+gh, rec, r, seen = run_with([issue(1)], ok_close, week={"week_pct": 95.0, "week_projected": 99.0})
+check("rule 24: skipped when the week budget is tight", "tight" in rec["line"] and not seen and not gh.calls, rec)
+gh, rec, r, seen = run_with([issue(1)], ok_close, week={})
+check("rule 24: an unreadable week counts as tight", "tight" in rec["line"] and not seen)
+gh = FakeGH([issue(1)]); K.flags(groom="on"); r = K.setup(G, gh, prs=[merged_pr(5, 9)], propose=lambda t: (True, ok_close, G.RUN_TOKENS + 1), root=ROOT)
+rec = G.run("nightly", NOW, r)
+check("rule 24: a run over its token limit is cut, its decisions dropped", gh.issues[1]["state"] == "OPEN" and "cut" in rec["line"], rec)
+gh, rec, r, seen = run_with([issue(1)], ok_close, tokens=G.CEILING)
+check("the daily ceiling stops every model part", "ceiling" in rec["line"] and not seen and G.model_parts_off(NOW))
+
+# rule 25: only changed tasks at night; rule 26: every week a full pass; rule 36: deep chains wait
+gh = FakeGH([issue(1), issue(2)]); r = K.setup(G, gh, root=ROOT); ctx = G.world(NOW); ctx["fp_of"] = lambda n: ctx["fp"](ctx["issues"][n])
+st = {"judged": {"1": ctx["fp_of"](1), "2": "old"}}
+check("rule 25: a task that did not change is not judged again", G.scope_for("nightly", ctx, st) == [2])
+check("rule 25: a queued task is judged that night", G.scope_for("nightly", ctx, {**st, "queue": {"1": {"ts": NOW}}}) == [1, 2])
+check("rule 26: the weekly pass judges every task", G.scope_for("weekly", ctx, st) == [1, 2])
+chain = [issue(1), issue(2, body="Blocked by: #1"), issue(3, body="Blocked by: #2"), issue(4, body="Blocked by: #3"), issue(5, body="Blocked by: #4", labels=("creator:agent", "P1")),
+         issue(6, body="Blocked by: #4", labels=("owner-order",))]
+gh = FakeGH(chain); K.setup(G, gh, root=ROOT); ctx = G.world(NOW); ctx["fp_of"] = lambda n: ctx["fp"](ctx["issues"][n])
+sc = G.scope_for("weekly", ctx, {})
+check("rule 36: 3 or more deep waits; P1 and owner tasks are judged", sc == [1, 2, 3, 5, 6], sc)
+check("rule 36: a first task that blocks many others is flagged", G.flag_first_blockers(ctx) == [(1, 5)], G.flag_first_blockers(ctx))
+K.TOLD.clear()
+gh, rec, r, _ = run_with(chain, "", stage="weekly")
+check("the first full run reports how many tasks are not needed", any("first full pass" in t for t in K.TOLD) and any("rule 36" in t for t in K.TOLD), K.TOLD)
+
+# ---- #3649 folded in: a released polish list that waits for an open issue gives its lane's slot back ----
+pl = lambda n, body, labels: issue(n, title="Polish backlog (pack)", body=body, labels=labels)
+stuck = [pl(41, "Blocked by: #43\n- note a", ("pack", "P3", "ready-for-agent")), pl(42, "- note b\n- note c", ("pack", "later")), issue(43, labels=("creator:agent", "pack", "P2"))]
+gh, rec, r, seen = run_with(stuck, "", stage="nightly")
+check("#3649: the blocked released list gives up the slot (blocked label, no ready-for-agent)", "ready-for-agent" not in gh.issues[41]["labels"] and "blocked" in gh.issues[41]["labels"] and rec["applied"] >= 1, (gh.issues[41]["labels"], rec["dropped"]))
+check("#3649: a comment says why and how it comes back", any("#1708" in c["body"] and "(groomer)" in c["body"] for c in gh.issues[41]["comments"]))
+check("#3649: the model may not propose it", not G.parse_decisions(line(issue=41, action="RELEASE-SLOT"), {41}))
+for name, its in (("not blocked", [pl(41, "- note a", ("pack", "P3", "ready-for-agent"))]), ("running", [pl(41, "Blocked by: #43", ("pack", "ready-for-agent", "in-progress")), issue(43)]),
+                  ("blocked by a later issue (done for selection)", [pl(41, "Blocked by: #43", ("pack", "ready-for-agent")), issue(43, labels=("later",))])):
+    gh, rec, r, _ = run_with(its, "")
+    check(f"#3649: a list that is {name} keeps its slot", "ready-for-agent" in gh.issues[41]["labels"] and not gh.writes(), gh.writes())
+import parked
+check("#3649: parked does not promote a list set aside as blocked", not parked.polish_due({"state": "OPEN", "title": "Polish backlog (pack)", "labels": ["blocked"]}, [], NOW))
+gh, rec, r, _ = run_with(stuck, "")
+GA.undo(issue=41, gh=gh, runs=r)
+check("#3649: undo gives the slot back exactly", sorted(gh.issues[41]["labels"]) == sorted(stuck[0]["labels"]), gh.issues[41]["labels"])
+
+# ---- rule 14: more than 1 in 10 reopened = closing stops until the rule is fixed ----
+runs14 = tempfile.mkdtemp(prefix="groom-runs-")
+for k in range(12): HL.log_action("close", 200 + k, "groomer", "x", undo={"action": "CLOSE"}, now=NOW - 3600, path=Path(runs14) / HL.NAME)
+K.ALARMS.clear()
+iss14 = [issue(200 + k, state="OPEN" if k < 2 else "CLOSED") for k in range(12)] + [issue(1)]
+gh, rec, r, _ = run_with(iss14, "", runs=runs14)
+check("rule 14: one short line closed, reopened, merged", "closed 12, reopened 2, merged 0" in rec["line"], rec["line"])
+check("rule 14: over 1 in 10 reopened stops closing, with one alarm", G._read(Path(runs14) / G.STATE, {}).get("closes_stopped") and any(s == "groom-reopened" for s, _ in K.ALARMS), K.ALARMS)
+gh, rec, r, _ = run_with([issue(2)], line(issue=2, action="CLOSE", rule=1, evidence=[{"type": "pr", "ref": 5}]), prs=[merged_pr(5, 9)], runs=runs14)
+check("rule 14: while stopped nothing is closed", gh.issues[2]["state"] == "OPEN" and "stopped" in json.dumps(rec["dropped"]), (rec, gh.issues[2]))
+G.resume_closes(runs14)
+check("rule 14: resume-closes after the fix", not G._read(Path(runs14) / G.STATE, {}).get("closes_stopped"))
+
+# ---- the schedule (D3) and the alarm when the job stops (D7) ----
+night = NOW - 8 * 3600 + 3600 * 0                                  # 02:00 Israel on Friday 15 Jan 2027
+check("nightly at 02:00 Israel", G.due(night, {}) == "nightly")
+check("once a night", G.due(night + 600, {"last_run": {"nightly": night}}) is None)
+sat = night + 86400
+check("Saturday night is the weekly full pass", G.due(sat, {"last_run": {"nightly": night}}) == "weekly")
+check("intake when a task is opened", G.due(NOW, {"last_run": {"nightly": NOW - 3600}}, has_new=True) == "intake")
+check("before a worker starts", G.due(NOW, {"last_run": {"nightly": NOW - 3600}}, has_next=True) == "prestart")
+check("day stages 30 min apart", G.due(NOW, {"last_run": {"nightly": NOW - 3600, "intake": NOW - 600}}, has_new=True) is None)
+check("at most 12 day runs", G.due(NOW, {"last_run": {"nightly": NOW - 3600}, "day_runs": {G.day(NOW): 12}}, has_new=True) is None)
+K.ALARMS.clear(); K.flags(groom="on")
+gh = FakeGH([issue(1)]); r = K.setup(G, gh, root=ROOT, propose=lambda t: (True, "", 0))
+G._write(Path(r) / G.STATE, {"since": NOW - 30 * 3600, "last_finished": NOW - 27 * 3600})
+G.tick(NOW, r)
+check("D7: no finished run in 26 h raises one alarm", sum(s == "groom-idle" for s, _ in K.ALARMS) == 1, K.ALARMS)
+G.tick(NOW + 60, r)
+check("D7: once a day", sum(s == "groom-idle" for s, _ in K.ALARMS) == 1)
+check("the step never raises", G.tick("not a time", r) is None)
+
+# ---- undo: one issue, one run, one day restore state, body, labels, hold lines and parts exactly ----
+runsu = tempfile.mkdtemp(prefix="groom-runs-")
+base = [issue(1, labels=("creator:agent", "pack", "P2")), issue(2, body="Blocked by: #1\n## Acceptance\n- [ ] x"), issue(3, body="## Acceptance\n- [ ] one (a.py)\n- [ ] two (b.py)\n"),
+        issue(4), issue(5), issue(6, labels=("creator:agent", "pack", "ready-for-agent")), issue(7, labels=("creator:agent", "pack", "ready-for-agent"))]
+before = {i["number"]: (i["state"], i["body"], sorted(i["labels"])) for i in base}
+gh = FakeGH(base); K.flags(groom="on"); K.FILED.clear()
+dec = "\n".join([ok_close, line(issue=3, action="SPLIT", children=[{"title": "part one", "body": "- [ ] one (a.py)"}, {"title": "part two", "body": "- [ ] two (b.py)"}]),
+                 line(issue=4, action="HOLD", target=5, reason="waits for #5"), line(issue=5, action="PRIORITY", priority="P1", reason="r")])
+r = K.setup(G, gh, prs=[merged_pr(9, 1)], propose=lambda t: (True, dec, 1), root=ROOT, runs=runsu, world={"flow": {}, "runs": {}})
+G._write(Path(runsu) / "governor.json", {"lanes": 1})
+rec = G.run("nightly", NOW, runsu)
+check("undo setup: close, release, split, hold, priority applied", gh.issues[1]["state"] == "CLOSED" and gh.issues[3]["state"] == "CLOSED" and "groomer hold" in gh.issues[4]["body"] and "P1" in gh.issues[5]["labels"] and len(K.FILED) == 2,
+      (rec, [gh.issues[k]["state"] for k in range(1, 6)]))
+kids = [9000 + k for k in (1, 2)]
+for k in kids: gh.issues[k] = issue(k, title=f"part {k}")
+res = GA.undo(issue=1, gh=gh, runs=runsu)
+check("undo one issue: state, labels and the released line come back", res and all(ok for _, ok, _ in res) and (gh.issues[1]["state"], gh.issues[1]["body"], sorted(gh.issues[1]["labels"])) == before[1] and gh.issues[2]["body"] == before[2][1], (res, gh.issues[2]["body"]))
+check("undo marks the issue immune", 1 in HL.immune(Path(runsu) / HL.NAME))
+res = GA.undo(run=rec["run"], gh=gh, runs=runsu)
+check("undo one run: the split parts close and the parent comes back exactly", all(ok for _, ok, _ in res) and gh.issues[3]["state"] == "OPEN" and gh.issues[3]["body"] == before[3][1] and all(gh.issues[k]["state"] == "CLOSED" for k in kids), res)
+check("undo one run: the hold line goes", gh.issues[4]["body"] == before[4][1] and sorted(gh.issues[5]["labels"]) == before[5][2], gh.issues[4]["body"])
+gh2 = FakeGH([issue(6), issue(7)]); K.setup(G, gh2, propose=lambda t: (True, line(issue=6, action="PRIORITY", priority="P1", reason="r") + "\n" + line(issue=7, action="IMPORTANCE", importance="high", reason="r"), 1), root=ROOT, runs=runsu)
+G.run("nightly", NOW + 86400, runsu)
+n_writes = len(gh2.writes()); dry = GA.undo(day=G.day(NOW + 86400), check=True, gh=gh2, runs=runsu)
+check("undo --check lists and changes nothing", len(dry) == 2 and len(gh2.writes()) == n_writes and "P1" in gh2.issues[6]["labels"], dry)
+res = GA.undo(day=G.day(NOW + 86400), gh=gh2, runs=runsu)
+check("undo one day", len(res) == 2 and sorted(gh2.issues[6]["labels"]) == sorted(issue(6)["labels"]) and not any(l.startswith(G.IMP) for l in gh2.issues[7]["labels"]), (res, gh2.issues[7]["labels"]))
+import hygiene_summary as HS
+check("the daily summary's undo reaches the groomer's snapshot undo", "groom_apply" in Path(HS.__file__).read_text(encoding="utf-8"))
+
+# ---- review of PR 4516: run() must not write its old copy of groom_state.json over what groom_apply saved (holds, told, rootcause) ----
+runss = tempfile.mkdtemp(prefix="groom-runs-"); K.flags(groom="on"); K.TOLD.clear(); K.FILED.clear()
+ghs = FakeGH([issue(8), issue(9), issue(10, labels=("creator:agent", "pack", "ready-for-agent")), issue(11, labels=("creator:agent", "pack", "ready-for-agent"))]); step = [0]
+def propose_state(t):
+    k = step[0]
+    if k == 0: return True, line(issue=8, action="HOLD", target=9, reason="waits for #9"), 1
+    return True, "\n".join([line(issue=100 + k, action="TELL", text=f"line {k}"), line(issue=100 + k, action="ROOTCAUSE", text=f"cause {k}")]), 1
+K.setup(G, ghs, propose=propose_state, root=ROOT, runs=runss, world={"flow": {}, "runs": {}})
+G._write(Path(runss) / "governor.json", {"lanes": 1})
+G.run("nightly", NOW, runss)
+st = G._read(Path(runss) / G.STATE, {})
+check("state: a HOLD applied in run() is still in groom_state.json after the run", "8" in (st.get("holds") or {}) and "groomer hold" in ghs.issues[8]["body"], (st, ghs.issues[8]["body"]))
+check("state: the run's own keys are written too", st.get("last_run", {}).get("nightly") == NOW and "lock" not in st and (st.get("judged") or {}).get("8"), st)
+G._expire_holds(NOW + 71 * 3600, Path(runss), G._read(Path(runss) / G.STATE, {}), {})
+check("state: a hold is not removed before 72 h", "groomer hold" in ghs.issues[8]["body"] and "8" in (G._read(Path(runss) / G.STATE, {}).get("holds") or {}))
+G._expire_holds(NOW + 73 * 3600, Path(runss), G._read(Path(runss) / G.STATE, {}), {})
+check("state: the hold ends by the clock after 72 h (line gone, record gone)", "groomer hold" not in ghs.issues[8]["body"] and not (G._read(Path(runss) / G.STATE, {}).get("holds") or {}), (ghs.issues[8]["body"], G._read(Path(runss) / G.STATE, {})))
+for k in range(1, 8):
+    step[0] = k; ghs.issues[100 + k] = issue(100 + k, title=f"fresh {k}")
+    G.run("nightly", NOW + k * 60, runss)
+st = G._read(Path(runss) / G.STATE, {}); dday = G.day(NOW)
+check("state: the TELL cap (5 a day) holds across 7 runs", len(K.TOLD) == 5 and (st.get("told") or {}).get(dday) == 5, (len(K.TOLD), st.get("told")))
+check("state: the ROOTCAUSE cap (2 a day) holds across 7 runs", len(K.FILED) == 2 and (st.get("rootcause") or {}).get(dday) == 2, (len(K.FILED), st.get("rootcause")))
+
+if fails: print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
+print("ok test_groom")
