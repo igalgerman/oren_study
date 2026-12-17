@@ -95,6 +95,34 @@ for name, iss in (("protected", issue(1, body="## Acceptance\n- [ ] rotate the A
     gh, rec, r = go([iss], close1, prs=[merged_pr(5, 9)])
     check(f"{name}: never applied, never sent to review, never asked", gh.issues[1]["state"] == "OPEN" and not K.PROMPTS and rec["questions"] == 0, rec)
 
+# a merge or fold rewrites the TARGET's body: a running or protected target is never touched; an owner or game target is only a question (D4-D6, rule 18)
+SUB = "## Acceptance\n- [ ] the lane panel is tidy in tools/runner/x.py\n"
+TGT = {"running": dict(labels=("creator:agent", "in-progress", "P2")), "protected": dict(body=SUB + "- [ ] rotate the API key and the secret token\n"),
+       "owner": dict(labels=("owner-order", "P2")), "game": dict(labels=("creator:followup", "game", "P2"))}
+for tname, kw in TGT.items():
+    for act in ("MERGE-INTO", "FOLD-LEFTOVER"):
+        tgt = issue(2, **{"body": SUB, **kw}); src = issue(1, body=SUB)
+        new = tgt["body"] + "- [ ] FOLDED TEXT\n"
+        gh, rec, r = go([src, tgt], line(issue=1, action=act, target=2, new_text=new, rule=2, evidence=[{"type": "issue", "ref": 2}]))
+        tag = f"{act} into a {tname} target"
+        check(f"{tag}: the target's body is never rewritten", gh.issues[2]["body"] == tgt["body"] and not any(c[0][1:3] == ["edit", "2"] for c in gh.calls), gh.calls)
+        check(f"{tag}: the source stays open", gh.issues[1]["state"] == "OPEN" and rec["applied"] == 0, rec)
+        if tname in ("owner", "game"):
+            q = G._read(Path(r) / __import__("owner_classes").STATE, {}).get("waiting") or {}
+            check(f"{tag}: a question for the owner, class (a)", rec["questions"] == 1 and q.get("1", {}).get("class") == "a", (rec, q))
+        else:
+            check(f"{tag}: dropped, never reviewed or asked", rec["questions"] == 0 and "the target #2 is " + tname in json.dumps(rec["dropped"]), rec["dropped"])
+# the control: the same fold into an ordinary target is applied
+gh, rec, r = go([issue(1, body=SUB), issue(2, body=SUB)], line(issue=1, action="FOLD-LEFTOVER", target=2, new_text=SUB + "- [ ] FOLDED TEXT\n", rule=2, evidence=[{"type": "issue", "ref": 2}]))
+check("a fold into an ordinary target is applied", "FOLDED TEXT" in gh.issues[2]["body"] and gh.issues[1]["state"] == "CLOSED", rec)
+# apply re-checks the target live: a target that started running (or became the owner's) after the review is not rewritten
+import groom_apply as GA
+for tname, kw in TGT.items():
+    t0 = issue(2, **{"body": SUB, **kw}); gh = FakeGH([issue(1, body=SUB), t0])
+    ctx = {"issues": {1: issue(1, body=SUB), 2: issue(2, body=SUB)}, "running": set(), "open": [1, 2], "blockers": {}, "fp": lambda i: "x"}
+    res = GA.apply({"issue": 1, "action": "MERGE-INTO", "target": 2, "new_text": SUB + "- [ ] X\n", "group": "ordinary"}, ctx, "run1", NOW, tempfile.mkdtemp(), gh=gh)
+    check(f"apply: a {tname} target live is refused", not res["ok"] and tname in res["why"] and gh.issues[2]["body"] == t0["body"] and gh.issues[1]["state"] == "OPEN", res)
+
 # shadow: both keys run, nothing is applied, the would-be actions are logged
 runs = tempfile.mkdtemp(prefix="groom-runs-")
 gh, rec, r = go([issue(1)], close1, prs=[merged_pr(5, 9)], runs=runs, mode="shadow")

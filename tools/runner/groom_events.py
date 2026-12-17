@@ -97,7 +97,7 @@ def scan(sig, st, now, ceiling_frac=0.0):
 def creator_paused(creator, now=None, runs=None, labels=()):
     """file.py asks this: True = file the issue but not ready (stop the line, 6 h at most by the clock). Owner orders and top priority are never paused."""
     try:
-        if creator in NEVER_PAUSED or "P0" in (labels or ()) or "owner-order" in (labels or ()) or G.mode() == "off": return False
+        if creator in NEVER_PAUSED or "P0" in (labels or ()) or "owner-order" in (labels or ()) or G.mode() != "on": return False
         now = time.time() if now is None else now
         return (load(runs or G._runs()).get("pauses") or {}).get(creator, 0) > now
     except Exception: return False

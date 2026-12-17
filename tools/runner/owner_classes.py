@@ -43,7 +43,7 @@ def queue_questions(props, now, runs):
     for p in props:
         key = str(p["issue"])
         if key in asked or key in q: continue
-        q[key] = {"ts": now, "issue": p["issue"], "action": p["action"], "rule": p.get("rule"), "class": klass(p.get("group"), p["action"]), "fp": p.get("fp", ""),
+        q[key] = {"ts": now, "issue": p["issue"], "action": p["action"], "rule": p.get("rule"), "class": klass(p.get("group"), p["action"]) or klass(p.get("target_group"), p["action"]), "fp": p.get("fp", ""),
                   "title": G._one(G._scrub((p.get("title") or "")), 90), "why": G._one(p.get("reason"), 160), "evidence": G._one(" ".join(f"{e['type']} {e['ref']}" for e in p.get("evidence") or []), 120),
                   "cost": COST.get(p["action"], 1) + (2 if p.get("group") == "owner" else 0)}
         k += 1

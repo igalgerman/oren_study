@@ -63,6 +63,8 @@ check("pause: never an owner order", not GE.creator_paused("followup", T + 60, r
 check("pause: never the owner", not GE.creator_paused("owner", T + 60, runs))
 K.flags(groom="off")
 check("pause: mode off pauses nothing", not GE.creator_paused("followup", T + 60, runs))
+K.flags(groom="shadow")
+check("pause: shadow pauses nothing (nothing applied)", not GE.creator_paused("followup", T + 60, runs))
 K.flags(groom="on")
 fp = (HERE.parent / "file.py").read_text(encoding="utf-8")
 check("file.py asks for the pause before marking ready", "creator_paused" in fp and "ready-for-agent" in fp[fp.index("creator_paused") - 400:fp.index("creator_paused") + 400])

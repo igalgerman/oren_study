@@ -396,8 +396,25 @@ def lost_points(old_points, new_text):
     return [p for p in old_points if _pt_text(p) and _pt_text(p) not in nt]
 
 # ---------- the permission of each group (D4-D6, rule 18, limits) ----------
+def target_group(p, ctx):
+    """The group of a MERGE-INTO / FOLD-LEFTOVER target (the issue whose body is rewritten); None for other actions. An unknown target counts as protected."""
+    if p.get("action") not in ("MERGE-INTO", "FOLD-LEFTOVER"): return None
+    t = _int(p.get("target"))
+    return group_in(ctx, t) if t is not None else "protected"
+
 def permit(p, group, ctx):
-    """-> ("apply" | "question" | "drop", why). The script decides; the model never sees a choice here.
+    """-> ("apply" | "question" | "drop", why). The source's verdict, then the target's (a merge or fold rewrites the TARGET's body):
+    a protected, running, shelf or left-alone target is never rewritten (D5, D6); an owner or game target is a question (D4, rule 18), never applied by itself."""
+    verdict, why = _permit_source(p, group, ctx)
+    tg = target_group(p, ctx)
+    if verdict == "drop" or tg is None: return verdict, why
+    if tg in LOOKED_AT_ONLY: return "drop", f"the target #{_int(p.get('target'))} is {tg}: looked at only, its text is never rewritten (D5, D6)"
+    if tg in ("owner", "owner-game"): return "question", "D4: the target is the owner's task: ask him first, no answer = keep"
+    if tg == "game": return "question", "rule 18: the target is a game task: only the owner decides"
+    return verdict, why
+
+def _permit_source(p, group, ctx):
+    """-> ("apply" | "question" | "drop", why) by the group of the issue itself. The script decides; the model never sees a choice here.
     protected (D5), running (D6), shelf, alone: looked at only. owner: a close, a merge, a fold, a shelf or a doubt is a QUESTION (D4); a rewrite or split keeps his words (class b).
     owner-game: only a question on a close. game (rule 18): rules 4, 5, 6 do not apply; a drop is the owner's (question). careful and ordinary: applied after both keys."""
     a, rule = p["action"], p.get("rule")
@@ -672,6 +689,7 @@ def run(stage, now=None, runs=None, cache=None, check=False):
             b = memory_block(p, ctx, st, log_entries)
             if b: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": b}); continue
             p["group"] = g; p["fp"] = ctx["fp_of"](p["issue"])
+            if target_group(p, ctx): p["target_group"] = target_group(p, ctx)
             if p["action"] == "IMPORTANCE": p["importance"] = importance(p["importance"], helps(p["issue"], ctx["blockers"]))
             if verdict == "question": questions.append(p); continue
             p["title"] = ctx["issues"][p["issue"]].get("title") or ""

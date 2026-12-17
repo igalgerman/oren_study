@@ -83,6 +83,8 @@ def apply(p, ctx, run, now, runs, gh=None):
         elif a in ("MERGE-INTO", "FOLD-LEFTOVER"):
             t = G._int(p["target"]); tc = live(t, gh)
             if not tc or tc.get("state") != "OPEN": return {"ok": False, "why": "the target is not open"}
+            tg = G.group_of({**(ctx["issues"].get(t) or {}), **tc}, ctx["issues"], running=t in ctx.get("running", set()))
+            if tg not in ("ordinary", "careful"): return {"ok": False, "why": f"the target #{t} is {tg} live: its text is never rewritten by itself (D4-D6, rule 18)"}
             snap[t] = _snap(tc)
             if not _edit_body(gh, t, p["new_text"]): return {"ok": False, "why": "editing the target failed"}
             if a == "FOLD-LEFTOVER" and p.get("priority") in G.PRIOS and G._prio_rank(p["priority"]) < G._prio_rank(G._prio_of(tc)):
