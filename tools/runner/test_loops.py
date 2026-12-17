@@ -186,7 +186,7 @@ check("the nightly line shows the causes", "loop causes" in L.note(NOW + 100, r)
 
 
 # ---------- owner decisions of 16 Dec: rule 31 (Sonnet fails twice -> Opus) and rule 11 (3 failed attempts -> stop and decide)
-flags(owner_rules="on")
+flags(owner_rules="on", groom="on")
 def fails_ev(n, k, model="sonnet"): return [{"issue": n, "event": "start", "ts": NOW + 10 * i, "model": model} for i in range(k + 1)] + [{"issue": n, "event": "blocked", "ts": NOW + 10 * i + 5} for i in range(k)]
 check("failed worker attempts are counted from the factory log", L.failed_attempts(fails_ev(40, 2), 40) == 2 and L.failed_attempts(fails_ev(40, 2), 41) == 0)
 check("rule 31: after 2 Sonnet failures the task moves up to Opus", L.rung_after_failures(40, ("sonnet", "medium"), fails_ev(40, 2)) == ("opus", "medium"))
@@ -194,6 +194,15 @@ check("rule 31: one Sonnet failure keeps Sonnet", L.rung_after_failures(40, ("so
 check("rule 31: an Opus or Fable worker is never lowered or changed", L.rung_after_failures(40, ("opus", "high"), fails_ev(40, 4)) == ("opus", "high") and L.rung_after_failures(40, ("claude-fable-5-2", "high"), fails_ev(40, 4))[0] == "claude-fable-5-2")
 check("rule 11: a third failed attempt stops the retries; the task is handed to a decision", not L.retry_stopped(40, fails_ev(40, 2)) and L.retry_stopped(40, fails_ev(40, 3)))
 check("rule 11: the decision line names drop, simplify or split", all(w in L.decide_line(40, fails_ev(40, 3)) for w in ("drop", "simplify", "split")))
+flags(groom="off")
+check("rule 11: with groom off the pick is never refused (its decide step cannot run)", not L.retry_stopped(40, fails_ev(40, 3)))
+flags(groom="shadow")
+check("rule 11: groom shadow stops the retries too", L.retry_stopped(40, fails_ev(40, 3)))
+check("rule 31: keeps the higher effort", L.rung_after_failures(40, ("sonnet", "high"), fails_ev(40, 2)) == ("opus", "high"))
+import runner as _R
+_ev0 = L._events_cached; L._events_cached = lambda: fails_ev(40, 3)
+check("rule 11 has its own refusal reason", "rule 11" in _R._refuse_why({"number": 40, "labels": []}, lambda n: False, None, {}))
+L._events_cached = _ev0
 flags(owner_rules="off")
 check("owner-rules off: nothing changes", L.rung_after_failures(40, ("sonnet", "medium"), fails_ev(40, 5)) == ("sonnet", "medium") and not L.retry_stopped(40, fails_ev(40, 5)))
 flags(owner_rules="on")

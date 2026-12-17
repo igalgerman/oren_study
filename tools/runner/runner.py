@@ -1968,6 +1968,7 @@ def _refuse_why(c, locked, refuse, gv):
     if locked(n): return "lock (another run holds the issue)"
     if refuse and refuse(n): return "start check" + (f" ({REFUSED[n]})" if REFUSED.get(n) else " (PR waits, fresh work or stale session)")
     if run_cap.refused(n, c.get("labels", [])): return "run cap"
+    if __import__("loops").retry_stopped(n): return "rule 11 (3 failed worker attempts: stopped, waits for the groomer's decision)"
     return "follow-up rule (budget surplus only)"
 
 def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None, due=None):

@@ -427,13 +427,17 @@ def rung_after_failures(n, rung, events=None):
     """Rule 31: Opus does the work only if the owner named it or the risk needs it; after 2 Sonnet failures the task moves up to Opus. -> (model, effort). Never lowers."""
     try:
         m, e = rung
-        if owner_rules_on() and m == "sonnet" and failed_attempts(events, n) >= 2: return ("opus", "medium")
+        if owner_rules_on() and m == "sonnet" and failed_attempts(events, n) >= 2: return ("opus", e if e in ("high", "xhigh", "max") else "medium")
     except Exception: pass
     return rung
 
+def _groom_on():
+    try: return HF.state("groom") != "off"
+    except Exception: return False
+
 def retry_stopped(n, events=None):
-    """Rule 11: after 3 failed worker attempts stop retrying (the task is handed to a decision)."""
-    try: return owner_rules_on() and failed_attempts(events, n) >= 3
+    """Rule 11: after 3 failed worker attempts stop retrying (the task is handed to a decision). Only while the groomer is on: its 'decide' step is the one that runs the decision; with groom off the pick must not be refused for good."""
+    try: return owner_rules_on() and _groom_on() and failed_attempts(events, n) >= 3
     except Exception: return False
 
 def decide_line(n, events=None):
