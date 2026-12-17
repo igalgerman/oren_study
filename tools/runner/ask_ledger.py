@@ -27,10 +27,17 @@ def save(d, home=None):
 
 # ---------- items ----------
 _BULLET = re.compile(r"^\s*(?:[-*•]+|\d+[.)])\s*")
+_FOOTER = re.compile(r"^\W*sent (?:using|from|via)\b.*$", re.I)      # #3450 Slack's "Sent using <app>" signature line: never an ask
+_RELAYED = re.compile(r"^\W*(?:ROY\s+(?:REQUEST|ACK|NACK)\b|FACTORY\s+(?:OK|NO)\b|DOT\s+(?:TASK|ANSWER|REQUEST|STATUS)\b|(?:roy|dot)\s*:|\[(?:from|hc|for)\b|\[(?:dot|roy)\b)", re.I)
+def relayed(message):
+    """#3450 True for text another team member or the Dot assistant wrote (Roy's ACK/NACK/REQUEST, FACTORY OK/NO, Dot status or request lines, an hc-tagged head): relayed through Slack, never an owner ask."""
+    return bool(_RELAYED.match(str(message or "")))
+
 def split_items(message):
-    """One owner message -> its items: one per line / bullet / sentence. Empty bits are dropped."""
+    """One owner message -> its items: one per line / bullet / sentence. Empty bits are dropped; a Slack footer line is dropped (#3450)."""
     out = []
     for line in str(message or "").splitlines():
+        if _FOOTER.match(line.strip()): continue
         for s in re.split(r"(?<=[.!?])\s+", _BULLET.sub("", line).strip()):
             s = s.strip()
             if len(re.sub(r"[\W_]+", "", s)) >= 2: out.append(s)
@@ -43,6 +50,7 @@ def add(message, home=None, now=None, src=None):
     """Split a message, append one open line per item (REPEAT-marked when the same words came before) -> the new ids.
     src (#3310, e.g. "<channel>:<ts>"): a message already recorded under the same src adds nothing (a redelivered Slack event)."""
     now = int(now or time.time()); d = load(home); items = d["items"]; ids = []
+    if relayed(message): return []      # #3450 relayed Roy / Dot text is no owner ask
     if src and any(i.get("src") == src for i in items): return []
     n = max([int(re.sub(r"\D", "", i["id"]) or 0) for i in items] + [0])
     for words in split_items(message):
