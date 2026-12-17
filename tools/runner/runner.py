@@ -1985,7 +1985,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     slots = min(local_lanes + remote_lanes, max(int(gv.get("lanes") or 0), 1)) if gv.get("lanes") is not None else local_lanes + remote_lanes      # #3422: the cap is the governor's allowed number (the one the lane line and both alarms compare with), not allowed + the local lane on top; floor 1 (rule 1516)
     out, dropped = [], set()
     hold = None
-    PICK_WHY.clear()                          # #4098: the step that emptied the picks (the 'starts nothing' reason and the under-use alarm name it)
+    PICK_WHY.clear()                          # #4098: the step that emptied the picks (the 'starts nothing' reason and the idle alarm name it)
     if refuse:                                # #3739: every issue is checked at most once per pass (the checks read GitHub; a pick that stays in the next round was asked again before)
         refuse0, asked = refuse, {}
         def refuse(n):
@@ -2028,7 +2028,7 @@ def cap_hold(chosen, busy_n, cap, tester=None):
     """Pure (#3422): the bypass starts (tester wait, fast path) hold no lane, so the governor cap never slowed them (21 cloud starts in 3 h at cap 1).
     With the lanes full (busy_n >= cap) they wait like normal work; only P0 / main-red and an owner-now task (the owner asked for it) go past.
     The canary keeps its own slot (#910: one cheap Sonnet probe, never more than one).
-    Which path the real 21 starts took (canary, express, past-PASS rounds, review) is #3478 (needs stats.jsonl on the PC)."""
+    #3478: the table of the real starts showed an express fix round (fix_room) went past the cap; it now counts inside it (only P0 goes at once)."""
     if busy_n < max(cap, 1): return chosen      # the owner floor (rule 1516): at least 1 lane
     byp = lambda c: (tester and tester(c["number"])) or fast_ok(c.get("labels", []))
     free_ok = lambda c: {"P0", "main-red", fast_path.NOW} & set(c.get("labels", [])) or (CANARY_SLOT > 0 and "canary" in c.get("labels", []))
@@ -2050,7 +2050,7 @@ def pass_now(issues, gv=None, refuse=None):
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
     fx, fin = lane_fix_state()
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other() or issue_held(n), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
 
 def lane_fix_state():
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
@@ -2063,7 +2063,7 @@ def lane_fix_state():
     except Exception: return (), None
 
 def wait_fix_lane(n, labels, log=None, ended=None):
-    """#2977: the fix round after a review FIX waits for a free lane before the run takes its lane back (clear_pass); P0 / express go at once, a stale count never blocks."""
+    """#2977: the fix round after a review FIX waits for a free lane before the run takes its lane back (clear_pass); P0 goes at once, express counts inside the cap (#3478), a stale count never blocks."""
     try:
         import lane_count
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
@@ -2654,6 +2654,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mp-tdd skill (the project skill, .claude/skills/mp-tdd; test first). {SKILL_NOTE_CLOUD + TOKEN_NOTE}{'' if tools else REPO_MOVE_NOTE} Before you write the PR body, load the mp-pr skill (.claude/skills/mp-pr) and write the body in its shape (Summary, Evidence, Merge danger).\n"
             f"{ACCEPT}\n" + HOT_NOTE + owner_gate(n) + ("" if tools else SPEC) + REPORT)
     base += stack_note(n)                        # #3047: blocked only behind a PR that waits for the owner: build on its head
+    base += __import__("hygiene_hooks").prompt_lines(n, labels)      # #4344: step 0 (three questions), the skeptic's hint line, the done line (off)
     if bug:
         base += "This is a BUG: load the mp-diagnosing-bugs skill (.claude/skills/mp-diagnosing-bugs) (also docs/agents/skills/diagnosing-bugs.md), then tdd: reproduce it with a failing test, then fix it; say the root cause in the PR body.\n"
     if retry:                                    # #137: an earlier cloud session died without a RESULT comment
@@ -3036,6 +3037,31 @@ def record_refusal(n, error, now=None):
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ", time.localtime(now)) + msg + chr(10))
         tell_orchestrator(msg)
     return due
+
+def issue_specific(error):
+    """#3372: a refusal about ONE issue (its prompt: too long, no description), not the cloud: it holds only that issue."""
+    e = (error or "").lower()
+    return e.startswith("toolong:") or "command line is too long" in e or "missing description" in e or "description is required" in e
+
+def holds_state():
+    try: return json.loads((RUNS / "issue_held.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
+def issue_held(n, now=None, state=None):
+    """#3372: is #n held after its own refused cloud start (REFUSE_PAUSE_S)? Other issues still start."""
+    now = time.time() if now is None else now
+    h = (state if state is not None else holds_state()).get(str(n))
+    return bool(h) and now - h.get("at", -REFUSE_PAUSE_S) < REFUSE_PAUSE_S
+
+def record_issue_hold(n, error, now=None):
+    """#3372: hold only #n for 1 h and tell the orchestrator once, with the error and the issue number."""
+    now = time.time() if now is None else now
+    st = holds_state(); first = not issue_held(n, now, st)
+    if first: st[str(n)] = {"at": now, "error": error[:300]}      # a hold already on keeps its start: 1 h from the first refusal
+    RUNS.mkdir(parents=True, exist_ok=True)
+    (RUNS / "issue_held.json").write_text(json.dumps(st), encoding="utf-8")
+    if first: tell_orchestrator(f"cloud start refused for #{n} only: {error[:200]} - #{n} held 1 h; other cloud starts go on")
+    return first
 
 def local_lanes_now(is_busy, local=None):
     """#293: while the PC load watch says busy the runner starts no new LOCAL work."""
@@ -4444,6 +4470,7 @@ def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
         return base + (f"This is a read-only review issue: change NO files, make no commits, open no PR. Post your report as ONE issue comment "
                        f"(`gh issue comment {n} --repo {REPO} --body-file <file>`; write the file under oren2/tests/.tmp/). "
                        "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
+    base += __import__("hygiene_hooks").prompt_lines(n, labels)      # #4344: step 0 (three questions), the skeptic's hint line, the done line (off)
     if bug:
         base += ("This is a BUG: load the mattpocock-skills:diagnosing-bugs skill (also docs/agents/skills/diagnosing-bugs.md), then tdd: reproduce it with a failing test (add it to the relevant suite in oren2/tests/), then fix it so the test passes; "
                  "say the root cause in the PR body.\n")
@@ -4465,7 +4492,7 @@ TEST_LEVELS = ("Test level (#618): just before the VERDICT line, one line `TEST:
                "T3 live two-device (sync/save, parent <-> kid commands, time limits, the parent panel; NOT a mission or screen that only sets its own sentence or calls say/hush, #1482). The highest that applies; "
                "a missing TEST line counts as T2.")
 
-def review_colours(round1=""):
+def review_colours(round1="", n=None):
     colours = ("Verdict colours (the last line, exactly one; it starts with VERDICT: PASS, PASS-NOTES, PURPLE or FIX and never with a colour name, and nothing but the verdict word and its text follows): `VERDICT: PASS` (GREEN, nothing to say; write the word PASS, never the colour name GREEN); "
                "`VERDICT: PASS-NOTES <note>; <note>` (BLUE: nothing wrong for the kid or the parent, only polish such as naming, small cleanup, extra test idea, comment wording; one line, notes split by `;`); "
                "`VERDICT: PURPLE <question in one line> merge-safe` or `... hold` (PURPLE only for the owner-only kinds of CLAUDE.md 'Owner load' (#901): money or paid limits, "
@@ -4476,13 +4503,14 @@ def review_colours(round1=""):
                "a failing or missing test for the change, security, data loss, a broken build. "
                "A flaky check seen in the PR (a note like 'flaky 2 of 3') is `VERDICT: FIX` (#1475), unless it is fixed in the PR, or an issue for it exists AND the check then passed 3 of 3 runs. "
                "Justify each RED point in one line. Everything else is a BLUE note, never FIX.\n" + severity.RUBRIC_TEXT + "\n" + TEST_LEVELS)
+    colours += __import__("hygiene_hooks").review_lines(n)      # #4344: the SCOPE rule, the done line and the severity lines (the last two off)
     if round1:
         colours += ("\nThis is a re-review: check ONLY whether these round-1 RED points are fixed, raise NO new nits and no new points "
                     "(a new RED only if the fix itself broke something):\n---\n" + round1[-3000:] + "\n---")
     return colours
 
 def review_prompt(n, pr, round1="", plan=None):
-    colours = review_colours(round1)
+    colours = review_colours(round1, n)
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}. You may not edit files. Read CLAUDE.md, the issue "
             f"(`gh issue view {n} --repo {REPO}`), the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files) and the screenshots in "
             f"C:/work/Oren_study/shots/{n}/ (look at them; none expected when no oren2/ file changed). Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct "
@@ -4499,7 +4527,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            + SKILL_NOTE_CLOUD + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
+            + SKILL_NOTE_CLOUD + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n)
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", ""))
 
 def owner_phone_push(text):
@@ -4524,7 +4552,7 @@ def api_review_prompt(n, pr, round1="", plan=None):
             "#1577: before the verdict print one line `READ: diff=ok issue=ok gate=ok` ONLY if you really read the full diff, the issue with its comments and the owner gate; "
             "write `no` or `unknown` for any of them you could not read (a command was denied or failed). Never guess a verdict without reading them. "
             "#1744: run the helpers exactly as written (`" + py + " tools/runner/view.py ...`, `" + py + " tools/runner/owner_q.py gate ...`): no cd, no loop, no `&&` chain, one command per call. "
-            + SKILL_NOTE_CLOUD + owner_gate(n, py) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
+            + SKILL_NOTE_CLOUD + owner_gate(n, py) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n)
             + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else "") + (plan or {}).get("delta", ""))   # #2879
 
 def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, plan=None):
@@ -4638,17 +4666,46 @@ def cloud_fix_cap(n):
         return lane_count.fix_room(RUNS, n, time.time(), labels, gv)
     except Exception: return True, ""
 
-def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None):
+def pr_branch(pr, fallback=None):
+    """#4033: the head branch of PR `pr`, read by the PR number (never by the issue number: a second PR of the issue must not change it). Unreadable -> fallback."""
+    try:
+        rc, out = gh("api", f"repos/{cur_repo()}/pulls/{pr}", "--jq", ".head.ref")
+        if not rc and (out or "").strip(): return out.strip()
+    except (ValueError, TypeError, AttributeError): pass
+    return fallback
+
+def run_branch(n, pr):
+    """#4033: the head branch of THIS run's PR for every fix / resolve round (review FIX, red CI, conflict): read by PR number; unreadable = blocked, never the issue-number lookup."""
+    if not pr: return branch_of(n)
+    br = pr_branch(pr)
+    if not br: raise Blocked(f"#4033: the head branch of PR #{pr} is unreadable: no fix or resolve round starts on a guessed branch")
+    return br
+
+def fix_no_push_msg(pr, br, sha):
+    """#4033: the BLOCKED text when a fix round said DONE but the PR's head did not move: names the PR and its head branch."""
+    return (f"the fix round said DONE, but PR #{pr} (head branch {br}, head {(sha or '')[:7]}): the fix round pushed no new commit and changed neither the PR description nor a label: "
+            "the fix may have gone to another branch; not repeated, no new review (#4032, #4180, #4033)")
+
+def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, prs_of=None, pr_view=None):
     """#289 (ORCHESTRATOR.md): the orchestrator's review / fix of issue n's PR as a cloud session, never a local sub-agent.
     kind review -> the cloud reviewer prompt (#134); fix -> the cloud fix prompt with the points in text. -> one line."""
-    try: pr, br = (pr_for or (lambda k: remote.pr_for(k, run=run)))(n)
+    try:
+        if pr is not None:                            # #4033: the PR is named: branch, lock and review points come from it; one that is not this issue's is refused
+            v = (pr_view or remote.pr_view)(pr)
+            if not v or not remote.belongs(n, v.get("headRefName"), v.get("body")): return f"refused: PR #{pr} does not belong to #{n} (its head is not lane/{n}[-x] and its body does not close or ref #{n})"
+            pr, br = int(pr), v["headRefName"]
+        else:
+            if pr_for is None:                        # #4033: more than one open PR and none named: nothing starts
+                prs = (prs_of or remote.open_prs)(n)
+                if len(prs) > 1: return f"refused: #{n} has {len(prs)} open PRs, name one with --pr=<number>: " + "; ".join(f"#{p['number']} ({p['headRefName']})" for p in prs)
+            pr, br = (pr_for or (lambda k: remote.pr_for(k, run=run)))(n)
     except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
     if kind != "review":                              # #1997: no points given -> the failing checks; none -> refused
         if not has_points(text): text = head_fix_points(pr)     # #2682: no points given -> only the review of the current head; failing checks alone never start a round
         if not text: return f"refused: no fix round for #{n}: no review points for the current head of PR #{pr}; run --cloud-review first"
-    task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
-    if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 / express and a lane already counted go)
+    task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br, pr)
+    if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 and a lane already counted go)
         ok, why = fix_cap(n)
         if not ok: return f"refused: {why}"
     lk = None
@@ -4850,30 +4907,32 @@ def pr_files(pr):
         return json.loads(out).get("files") or [] if rc == 0 else []
     except Exception: return []
 
-def fresh_fix_prompt(n, review_text, br, issue_body, files):
+def fresh_fix_prompt(n, review_text, br, issue_body, files, pr=None):
     """#3349: the short brief of a fresh fix session: the review points FIRST (the normal fix prompt), then the issue Acceptance, the PR branch and a diff summary.
     The worker's whole history is not carried over."""
     acc, ds = issue_acceptance(issue_body), diff_summary(files)
-    base = remote_fix_prompt(n, review_text, br)
+    base = remote_fix_prompt(n, review_text, br, pr)
     brief = (f"\nBRIEF (#3349; this is a fresh session, you start without the earlier worker history): the issue Acceptance is:\n---\n{acc or '(none found: read the issue)'}\n---\n"
              f"The PR on branch {br} changes: {ds or '(unknown: run git diff --stat against main)'}.\n")
     head, sep, tail = base.partition("\n---\n")
     pts, sep2, rest = tail.partition("\n---\n")
     return head + sep + pts + sep2 + brief + rest if sep2 else base + brief
 
-def remote_fix_prompt(n, review_text, br=None):
+def remote_fix_prompt(n, review_text, br=None, pr=None):
     if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
+    where = f"PR #{pr}, head branch {br}" if pr else f"head branch {br}"
     return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
             + fix_text_first(review_text) + "\n---\n"
             f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD
             + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE
             + "A reviewer point about a missed Acceptance point is fixed only when its proof is named."
+            f" The commit must land on {where} (#4033): after the push check that `{REMOTE}/{br}` has it; if it did not land there, post `RESULT: STUCK <why>`, never DONE."
             f" Budget (#4355): at most {FIX_MAX_TURNS} turns; run /compact early (when about half the context is used) and never re-read what you already read; at the cap post `RESULT: STUCK <what is left>`." + TOKEN_NOTE)
 
 @staged("fix")
-def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False, fresh=None, info=None):
+def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False, fresh=None, info=None, pr=None):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
     model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it.
     lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
@@ -4890,7 +4949,7 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
         if not mine: log_line(f"{now()} #{n}: {why}; not starting a second fix session, waiting for it")
     try:
         if not lock or mine:
-            text = remote_fix_prompt(n, review_text, br)
+            text = remote_fix_prompt(n, review_text, br, pr)
             if fresh:
                 try: text = fresh() or text           # #3349: the short brief; a failure falls back to the full prompt
                 except Exception as e: log_line(f"{now()} #{n}: fresh fix brief failed ({e!r}); the full fix prompt is used")
@@ -5148,6 +5207,72 @@ def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), post
         line = "VERDICT: PASS-NOTES " + "; ".join(decided) if decided else "VERDICT: PASS"
         out.update(verdict=line, kind="notes" if decided else "pass", text="; ".join(decided))
     return out
+
+def loop_gate_git(n, pr, wt, log):
+    """#4324: a git(args) -> (rc, out) for the loop gate's own-lines checks, after a best-effort fetch of main and the PR branch."""
+    _gc = __import__("rereview").git_cwd(wt, ROOT)
+    try:
+        _p, _br, _repo = remote.pr_where(n, run=run)
+        run(["git", "fetch", "-q", REMOTE, BRANCH, _br or branch_of(n)], cwd=_gc, log=log)
+    except Exception: pass
+    return lambda a: run(["git", *a], cwd=_gc)[:2]
+
+def loop_gate_ad(n, pr, head, git, lane, log):
+    """#4324: the adapters loop_gate.after_review reads and writes through (task facts, PR facts, the PR note, the stats event)."""
+    import loop_gate as LG
+    def red():
+        try: return merge_rules.red_checks(json.loads(gh("pr", "view", str(pr), "--json", "statusCheckRollup", log=log)[1] or "{}").get("statusCheckRollup"))
+        except (ValueError, TypeError, AttributeError): return []
+    return {"runs_done": lambda: starts.count(n), "own_pass": lambda: LG.own_pass(pr, head, RUNS, git, f"{REMOTE}/{BRANCH}"), "red_checks": red,
+            "exists": LG.exists_in_head(git, head), "comment": lambda t: gh("pr", "comment", str(pr), "--body", redact(t), log=log),
+            "stat": lambda ev, **kw: stat(n, lane, ev, **kw), "last_fix_used": LG.last_fix_used(n, RUNS)}
+
+def loop_gate_close(n, pr, issue, text, log):
+    """#4324 ladder, the last rung of an ORDINARY factory task: one line on the issue, the issue and its PR closed (not planned), one action-log line (listed weekly), never a protected task."""
+    gh("issue", "close", str(n), "--reason", "not planned", "--comment", redact(text), log=log)
+    disable_auto(pr, log)
+    gh("pr", "close", str(pr), "--comment", redact(text), log=log)
+    import hygiene_log
+    hygiene_log.log_action("close", n, "loop_gate", text[:200], undo={"reopen": n}, title=issue.get("title") or "", path=RUNS / hygiene_log.NAME)
+    set_labels(n, remove=["in-progress"]); close_windows(n)
+
+def lg_group(issue):
+    """#4324: the task_class group of a task for the loop gate (its own `in-progress` label does not make it protected)."""
+    return __import__("task_class").classify({**issue, "labels": [l for l in issue.get("labels") or [] if l != "in-progress"]})
+
+def loop_gate_after(n, pr, verdict, rv, issue, head, wt, lane, log):
+    """#4324: the loop gate's after-review hook, fail-open: the adapters are built inside the try, any error = None (the runner acts as today)."""
+    try: return __import__("loop_gate").after_review(n, pr, verdict, rv, lg_group(issue), loop_gate_ad(n, pr, head, loop_gate_git(n, pr, wt, log), lane, log), RUNS)
+    except Exception as e_: log_to(log, f"[runner] #4324: loop gate skipped (fail-open): {type(e_).__name__}: {e_}"); return None
+
+def loop_gate_finish_rows(pr, head, n, ran, narrow=False):
+    """#4324: a loop-gate FINISH: the review that really ran is logged as what it said (FIX, its model, effort and tokens; #2644), then the `gate` row covers the head
+    for the merge gate (no model PASS: the Opus approver still looks first). ran = None when no model review ran this round."""
+    if ran: record_review(pr, head, ran, "review", "fix", n, narrow=narrow)
+    return __import__("loop_gate").record_gate(pr, head, n, RUNS)
+
+def loop_gate_last_fix(n, pr, reviewed, log):
+    """#4324: the ladder's one last fix run is done: the NEW head is read live (the cached head can be 180 s old after the push, #4032) and gets the `gate` row,
+    so the merge path does not re-review (rc 9). An empty read writes no row (the merge path then reviews it, as today). -> the head covered, '' when none."""
+    head = head_oid_live(pr)
+    if head:
+        reviewed["sha"] = head; __import__("loop_gate").record_gate(pr, head, n, RUNS)
+        log_to(log, f"[runner] #4324 #{pr}: the last fix run is done: no new review, CI decides")
+    else: log_to(log, f"[runner] #4324 #{pr}: the last fix run is done, but its head could not be read: no gate row (the merge path reviews it)")
+    return head
+
+def lg_ask():
+    """#4324: how the Acceptance gate asks the inbox (herdr), None when there is no inbox (no inbox = no hold: nobody would see the line)."""
+    return (lambda t: hc("send", "inbox", t, timeout=30)) if USE_HERDR else None
+
+def issue_close_live(n):
+    """#4324: body + state reason of issue n read UNCACHED (one REST read; the cache's closed rows have no body). None on any error (judged next tick)."""
+    try:
+        rc, out = gh("api", f"repos/{cur_repo()}/issues/{n}")
+        if rc: return None
+        d = json.loads(out or "{}")
+        return {"body": d.get("body") or "", "state_reason": d.get("state_reason") or ""} if isinstance(d, dict) else None
+    except (ValueError, TypeError, AttributeError): return None
 
 def ask_owner(n, pr, question, flag):
     """PURPLE: the question goes to the owner via the orchestrator (never to the worker); on hold the issue is parked."""
@@ -6000,7 +6125,8 @@ def process_locked(issue, where="local"):
                 set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
                 return f"WAITING: cloud session silent {e.minutes} min, back in the queue (auto-resume {k + 1}/{AUTO_RESUMES})"
             except Refused as e:                         # #137: local lane free -> run here; else give the issue back, it waits
-                if refusal_pauses(str(e)): record_refusal(n, str(e))   # #293: not when the PC was the cause
+                if issue_specific(str(e)): record_issue_hold(n, str(e))   # #3372: this issue only, no global pause
+                elif refusal_pauses(str(e)): record_refusal(n, str(e))   # #293: not when the PC was the cause
                 if pcload.busy(RUNS) or not local_lane_free(n):      # #293: no new local work while the PC is overloaded
                     stat(n, lane, "waiting", why="cloud start refused")
                     set_labels(n, remove=["in-progress"])
@@ -6015,6 +6141,7 @@ def process_locked(issue, where="local"):
         (d / "worker1.out").write_text(redact(out), encoding="utf-8")
         w_msg = requeue_on_limit(n, lane, res, requeue_limit_hit())
         if w_msg: return w_msg
+        if (hr := __import__("hygiene_hooks").worker_result(issue, res, lane)): return hr      # #4344: RESULT: NOT-NEEDED (evidence checked by script) / NEEDS-UPDATE
         if not res.startswith("RESULT: DONE"):
             raise Blocked(res or "worker gave no RESULT line")
         relay_report(n, res)                             # #784: a cloud worker without hc: the runner sends its Hebrew report to the inspector
@@ -6023,7 +6150,7 @@ def process_locked(issue, where="local"):
             gh("issue", "close", str(n), "--comment", "Review report posted above (runner).")
             set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE report posted"
 
-        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False; sev_stronger = [False]
+        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False; sev_stronger = [False]; lg_last_fix = [False]; lg_finish = [False]
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
             mark_pass(n)
             pr = find_pr(n)
@@ -6091,6 +6218,9 @@ def process_locked(issue, where="local"):
             elif step != "fix" and (same := review_cut.skip_same_head(pr, reviewed["sha"], RUNS, CFG)):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row)
                 log_to(log, f"[runner] #4356 #{pr}: head {reviewed['sha'][:7]} was already reviewed ({same}): no new review")
                 rv = verdict = "VERDICT: PASS (#4356: this head was already reviewed, no second review)"; ran = {}
+            elif step != "fix" and (lgs := __import__("loop_gate").skip_hook(n, pr, reviewed["sha"], RUNS, CFG, lambda: loop_gate_git(n, pr, wt, log), f"{REMOTE}/{BRANCH}", stat=lambda ev, **kw: stat(n, lane, ev, **kw))):   # #4324: only main was merged on a PASSed head: no second review
+                log_to(log, f"[runner] #4324 #{pr}: head {reviewed['sha'][:7]}: {lgs}: no new review, CI decides")
+                rv = verdict = f"VERDICT: PASS (#4324: no second review, {lgs})"; ran = {}
             elif (pc := tests_gate(n, pr, log)) is not None:   # #2061/#3676: no reviewer starts while a test check is pending; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc; ran = {}
                 stat(n, lane, "precheck_fix", cause="precheck")     # #2054: reviews the pre-check bounced
@@ -6118,8 +6248,19 @@ def process_locked(issue, where="local"):
                 rv, verdict = sv["rv"], sv["verdict"]; sev_stronger[0] = sv["stronger"]
                 if sv["park"]:                     # the binding tie-breaker: park (the run-cap park), no more fix rounds
                     severity_park(n, pr, sv["park"]); raise Blocked(f"tie-breaker parked PR #{pr}: {sv['park'][:200]}")
+            if not tfail and parse_verdict(verdict)[0] == "fix" and __import__("loop_gate").mode() != "off":      # #4324: proof for red, stop after a pass, the 4-run ladder (shadow = logged only)
+                _lg = loop_gate_after(n, pr, verdict, rv, issue, reviewed["sha"], wt, lane, log)      # fail-open: any error = as today
+                if _lg and _lg["action"] in ("close", "escalate"):
+                    _why = f"loop gate: {_lg['why']}; blocking: " + "; ".join(_lg["points"])[:300]
+                    if _lg["action"] == "close": loop_gate_close(n, pr, issue, __import__("loop_gate").close_text(_lg["points"]), log); return f"DONE closed by the loop gate ({_why[:120]})"
+                    gh("issue", "comment", str(n), "--body", redact(__import__("loop_gate").escalation_text(n, _lg["points"], starts.count(n), reviews + [rv or verdict]))); block(n, _why, log); return f"BLOCKED: {_why}"
+                if _lg:
+                    verdict, rv = _lg["verdict"], _lg["rv"]
+                    if _lg["action"] == "last-fix": lg_last_fix[0] = True; __import__("loop_gate").mark_last_fix(n, RUNS)
+                    if _lg["action"] == "finish": lg_finish[0] = True
             kind, text, extra = parse_verdict(verdict)
-            if not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
+            if lg_finish[0]: loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=bool(rred))      # #4324: the real review (FIX) is logged, then the gate row (no model PASS)
+            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
@@ -6150,7 +6291,8 @@ def process_locked(issue, where="local"):
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
-            _pm = fix_premerge(n, pr, branch_of(n), log=log); log_to(log, f"[runner] #4355 #{n}: main merged by script before the fix run: {_pm}")      # #4355: no model for a clean merge; the head moves here, so state_before is read after it
+            _pbr = run_branch(n, pr)   # #4033: the head branch of THIS run's PR, read by PR number
+            _pm = fix_premerge(n, pr, _pbr, log=log); log_to(log, f"[runner] #4355 #{n}: main merged by script before the fix run: {_pm}")      # #4355: no model for a clean merge; the head moves here, so state_before is read after it
             state_before = pr_state_live(pr)          # #4180: head + PR description + labels before the fix round (a body-only or label-only fix is progress)
             stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), tags=causes.point_tags(verdict), **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
             fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
@@ -6171,9 +6313,9 @@ def process_locked(issue, where="local"):
             if where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
                 res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
-                                 3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
+                                 3 * 3600, 60, on_start=save_session, ended=over, br=_pbr, pr=pr, model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
                                  life=lambda: remote.life(n), dead_s=stuck_dead_s(), warm=fix_warm(_fix_end.get(n), time.time()),
-                                 fresh=(lambda: fresh_fix_prompt(n, rv, branch_of(n), issue.get("body"), pr_files(pr))) if fix_fresh_on() else None, info=fix_info)      # #3349: a fresh short session unless fix_fresh_session = false      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
+                                 fresh=(lambda: fresh_fix_prompt(n, rv, _pbr, issue.get("body"), pr_files(pr), pr)) if fix_fresh_on() else None, info=fix_info)      # #3349: a fresh short session unless fix_fresh_session = false      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
                 _fix_end[n] = time.time()                  # #4355: the next round within 5 min resumes this session
                 remote_question(res)
             else:
@@ -6182,8 +6324,9 @@ def process_locked(issue, where="local"):
                 raise Blocked(res or "fix worker gave no RESULT line")
             relay_report(n, res)                         # #784
             _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
-            if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(f"the fix round pushed no new commit and changed neither the PR description nor a label (head {reviewed['sha'][:7]} unchanged): not repeated, no new review (#4032, #4180)")
+            if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(fix_no_push_msg(pr, _pbr, reviewed["sha"]))
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)      # #3349: fix_session = fresh | resumed (+ the run's tokens)
+            if lg_last_fix[0]: loop_gate_last_fix(n, pr, reviewed, log); break      # #4324: the ladder's one last fix, then CI (the new head read live)
             if bounced: rnd -= 1; step = "review"; tfail0 = False      # #3230: the next pass is the same round and a real review (a fix-first start is over)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
 
@@ -6196,7 +6339,7 @@ def process_locked(issue, where="local"):
                 except Exception: pass
                 return rc, out
             with FileLock("integrate", wait=True, note=f"#{n} local merge"):          # fallback: local merge + full suite
-                rc, out = run([BASH, "tools/integrate.sh", branch_of(n), BRANCH], cwd=ROOT,
+                rc, out = run([BASH, "tools/integrate.sh", run_branch(n, pr), BRANCH], cwd=ROOT,
                               env={"REMOTE": REMOTE, "JOBS": "4", "RUNNER": "1"}, log=log, timeout=3600)
                 if rc:
                     run(["git", "merge", "--abort"], cwd=INTEG, log=log)
@@ -6211,14 +6354,14 @@ def process_locked(issue, where="local"):
             stat(n, lane, "resolve", **me, where=where, cause="conflict" if kind.get("rc") == 2 else "ci" if kind.get("rc") == 6 else "push")   # #903: only a merge conflict counts for the core limit rule
             if where == "remote":                        # #289: a cloud lane resolves in the cloud too (never a local worker)
                 since = utc()
-                _, br_, prrepo = remote.pr_where(n, run=run)          # #1376: a GAME PR is resolved in its own repo and checkout
+                _, _, prrepo = remote.pr_where(n, run=run)          # #1376: a GAME PR is resolved in its own repo and checkout
                 rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
                 if rerr: return False
-                r_ = remote_task(n, remote_resolve_prompt(n, files, br_ or branch_of(n), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0]),
+                r_ = remote_task(n, remote_resolve_prompt(n, files, run_branch(n, pr), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0]),
                                  lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd,
                                   life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a resolve session silent 60 min is stopped
                 return r_.startswith("RESULT: DONE")
-            o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, branch_of(n)) if kind["ci"] else resolve_prompt(n, files, branch_of(n)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1])
+            o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, run_branch(n, pr)) if kind["ci"] else resolve_prompt(n, files, run_branch(n, pr)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1])
             return r_.startswith("RESULT: DONE")
         outcome = integrate_with_resolve(integrate, resolve, 2)
         if outcome[0] == "failed" and outcome[1] in (8, 9):       # #344: new code after the PASS; #2142: rc 9 = no recorded sha -> the same one re-review (once per head: it records the new sha) -> one quick cloud re-review of the new head, never STUCK for it
@@ -6426,7 +6569,8 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if args and ("--cloud-review" in sys.argv or any(a.startswith("--cloud-fix=") for a in sys.argv)):   # #289: orchestrator review/fix in the cloud
         fix = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--cloud-fix=")), None)
-        print(cloud_job(int(args[0].lstrip("#")), "fix" if fix is not None else "review", fix or "", fix_cap=cloud_fix_cap)); return 0
+        _pr = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--pr=")), None)      # #4033: the PR the round is for
+        print(cloud_job(int(args[0].lstrip("#")), "fix" if fix is not None else "review", fix or "", fix_cap=cloud_fix_cap, pr=int(_pr.lstrip("#")) if _pr else None)); return 0
     if USE_HERDR and not TERM:        # started from run.cmd / a shell: re-launch inside a herdr terminal and return at once
         return launch_self()
     if "--lanes" in sys.argv:         # #289: the ONE poller for every cloud lane (window `lanes`)
@@ -6672,10 +6816,20 @@ def run_pass():
     if pw: gv["why"] = pw; log_line(f"{now()} {pw}")
     if diskwatch.stop_lanes_now(RUNS): log_line(f"{now()} " + diskwatch.stop_text(diskwatch.free_gb_now(), CFG))   # #1863
     held = held_refuse()
+    import hygiene_hooks as HH; HH.begin_pass(issues, gv)      # #4344: the start gate (clock holds, pick check); never raises, an error = starts as today
     REFUSED.clear()
+    import loop_gate as LGT; _byn = {i["number"]: i for i in issues}
+    if LGT.mode() != "off": LGT.acceptance_tick(time.time(), (ghcache.load() or {}).get("closed"), issue_close_live, RUNS)      # #4324: a would-hold whose task was completed with the same Acceptance text was wrongly held (body + reason read live)
+    def _lg_hold(n):      # #4324: the Acceptance quality gate (shadow first); any error = starts as today
+        try:
+            i = _byn.get(n)
+            return bool(i) and LGT.mode() != "off" and LGT.acceptance_gate(i, lg_group(i), runs=RUNS, ask=lg_ask(), stat=lambda k, ev, **kw: stat(k, "pack", ev, **kw))
+        except Exception: return False
     def _refuse(n):      # #2747: remember WHY an issue was refused (the pass saves a reason code)
         if guard_refused(n): REFUSED[n] = "start-guard"      # #3109: the guard refused it a moment ago: the pass picks other work
         elif held(n) or pr_waits(n): REFUSED[n] = "pr-wait"
+        elif HH.refuse(n): REFUSED[n] = "start-gate"          # #4344: a clock hold or a script close; any error or slow check = False
+        elif _lg_hold(n): REFUSED[n] = "acceptance-quality"   # #4324: an ordinary task with no checkable Acceptance line (or over 8 points) goes to the inbox for a rewrite
         elif refuse_logged(n): REFUSED[n] = "stale-session"
         return n in REFUSED
     pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', _refuse)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)

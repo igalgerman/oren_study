@@ -37,3 +37,5 @@ idle4063
 sudokufriend desktop
 cmp-first
 sudokutap desktop
+famrestore
+restoreui

@@ -1,12 +1,12 @@
 """#2597 one true working-lane count. N = issues in progress (local and cloud lanes alike, `manual` hand work excluded), M = the governor's allowed number
 (the same one governor.log uses; `stop` = 0). `python tools/runner/startup.py state` prints `lanes: working N (#a, #b), allowed M`.
-The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, ready count); N < M with ready work for 10 min = WARN under-use, N > M = WARN over
-the cap (at once); each raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line; #3374: told once per change of state (kind or limiting factor), no repeat;
+The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, ready count); N > M = WARN over
+the cap (at once; #3373: the under-use warning is folded into the one idle alarm, idle_kind.check); it raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line; #3374: told once per change of state (kind or limiting factor), no repeat;
 N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
 import json, os
 from pathlib import Path
+import idle_kind
 
-UNDER_S = 600                     # N < M with ready work this long = warn
 
 STALE_WAIT_S = 600                # #2977: a run waiting for a fix lane waits this long for an unread lane count, then goes (a broken read never holds a fix for ever)
 FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
@@ -167,38 +167,42 @@ def state_line(nums, allowed, extra=0, ready=None):
     """#3643: `ready` = the startable count (ready_nums with a ready_hold split), the same number the lane line and the lanes alarm use; None = not shown."""
     return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
 
-def factor(gv, n_ready, poller_ok, paused="", blocker=""):
-    """Pure: the plain limiting factor. Order: poller down, no ready work, cloud starts paused (#3334: the E kind of the scoreboard), CI gate, day limit, governor."""
+def factor(gv, n_ready, poller_ok, paused="", blocker="", working=None):
+    """Pure: the plain limiting factor. #3373: the kind comes from idle_kind.classify (the ONE function the console and the scoreboard read too); this only turns the kind
+    into the lane-line words. poller down first (no kind), then: C 'no ready work', E 'cloud starts paused', A (0 workers, a lane allowed) 'lanes free, nothing started: <blocker>',
+    1..M-1 workers 'lanes free: N of M working' (+ blocker), and for a full allowance (working >= M) or 0 lanes (B) the governor words: CI gate, day limit, governor.
+    `working` None (count unknown) = the governor words, as before. Neither A nor the partial case ever names the governor, the CI gate or the day limit."""
     if not poller_ok: return "poller down"
-    if not n_ready: return "no ready work"
-    if paused: return "cloud starts paused"
+    m = allowed_of(gv or {})
+    k = idle_kind.classify(0 if working is None else working, m, n_ready, paused=paused, blocker=blocker, gov_why=str((gv or {}).get("why") or ""))["kind"]
+    if working is None and k in ("A", "B"): k = "unknown"      # C and E do not depend on the worker count; with it unknown only the governor words are left
+    if k == "C": return "no ready work"
+    if k == "E": return "cloud starts paused"
+    bl = f": {blocker}" if blocker else ""
+    if k == "A": return "lanes free, nothing started" + bl
+    if k == "working" and working < m: return f"lanes free: {working} of {m} working" + bl
     cg = (gv or {}).get("ci_gate") or {}
     if cg.get("reason") and "CI gate" in str((gv or {}).get("why")): return "CI gate: " + str(cg["reason"])      # only when the gate really lowered the lanes (ci_gate.apply writes it on every pass)
     a = (gv or {}).get("auto") or {}
     if isinstance(a, dict) and a.get("room", 1) is not None and a.get("room", 1) <= 0: return "day limit used"
-    return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120] + (f"; runner pass: {blocker}" if blocker else "")      # #4098: the under-use alarm names the pass's own blocker
+    return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120] + (f"; runner pass: {blocker}" if blocker else "")      # #4098: the idle alarm names the pass's own blocker
 
 def check(st, n, m, n_ready, why, now, extra=0):
-    """Pure: -> (event or None, state). event = {"kind": under|over|clear, "text"}. under: N<M with ready work for UNDER_S; over: N>M at once."""
+    """Pure: -> (event or None, state). event = {"kind": over|clear, "text"}. over: N>M at once. #3373: the under-use warning (N<M with ready work) is gone: the ONE idle
+    alarm is idle_kind.check (watchdog idle_tick)."""
     st = dict(st or {}); kind = st.get("kind")
     base = f"working {n}, allowed {m}"
     if n > m + extra: want = "over"
-    elif n < m and n_ready: want = "under"
     else: want = None
     if want is None:
         st.pop("since", None)
         if kind:
             st.pop("kind", None); return {"kind": "clear", "text": f"CLEARED lanes count: {base}" + ("" if n == m else f" ({why})")}, st
         return None, st
-    if want == "under":
-        st.setdefault("since", now)
-        if now - st["since"] < UNDER_S: return None, st
-    else: st.setdefault("since", now)
+    st.setdefault("since", now)
     if kind == want: return None, st
     st["kind"] = want
-    txt = (f"WARN over the cap: {base}: more lanes work than the governor allows. " if want == "over" else
-           f"WARN under-use: {base}, {n_ready} ready for {(now - st['since']) / 60:.0f} min; limiting factor: {why}. ") + \
-          "Owner: orchestrator, until working equals allowed or the blocker is named."
+    txt = f"WARN over the cap: {base}: more lanes work than the governor allows. Owner: orchestrator, until working equals allowed or the blocker is named."
     return {"kind": want, "text": txt}, st
 
 def _journal(runs, now, nums, cloud):
@@ -271,7 +275,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         except Exception: pz = ""
         try: import reason as _rs; bl = _rs.alarm_why(runs, "") if len(nums) < m and rd else ""      # #4098: the saved reason of the last pass that started nothing
         except Exception: bl = ""
-        why = factor(gv, rd, True, pz, bl)
+        why = factor(gv, rd, True, pz, bl, len(nums))
         loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"})
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)
@@ -287,25 +291,25 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
     try: sp.write_text(json.dumps(S), encoding="utf-8")
     except OSError: pass
 
-def fix_room(runs, n, now, labels, gv, express_label=("express", "P0"), own=True, stale_ok=True):
-    """#2668: may `runner.py --cloud-fix` start a fix round for issue n? -> (ok, why). Reads the one working count (working.json). A P0 / express issue and an
+def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok=True):
+    """#2668: may `runner.py --cloud-fix` start a fix round for issue n? -> (ok, why). Reads the one working count (working.json). A P0 issue (#3478: express counts inside the cap, #1261) and an
     issue that already holds a lane always go (`own`); a stale or unknown count never blocks (`stale_ok`); otherwise working must be below allowed (stop = 0), else it says plainly it waits.
     #2977: a run past review PASS asks with own=False (its old entry in a lagging count is no lane held: it is not counted against itself, and does not let it through)
     and, for the first STALE_WAIT_S, stale_ok=False (an unread count is not a free lane: two runs took the one lane on a stale file, 12-13 Dec)."""
     if set(labels or []) & set(express_label): return True, ""
     r = read_working(runs, now)
-    if not r: return (True, "") if stale_ok else (False, f"the lane count was not read; the fix round for #{n} waits for it (P0 / express go at once)")
+    if not r: return (True, "") if stale_ok else (False, f"the lane count was not read; the fix round for #{n} waits for it (P0 goes at once)")
     if own and n in r.get("labels", []): return True, ""
     held = r["n"] - (not own and n in r.get("labels", []))
     gv = gv or {}; m = allowed_of(gv)
     if held == 0 and m == 0:        # #3037 floor (#1516): nothing works, nothing allowed: one hand fix round goes, unless a safety stop or the pace brake holds
-        if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 / express go at once)"
+        if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 goes at once)"
         bu = float((gv.get("pace") or {}).get("brake_until") or 0) if gv.get("pace_brake") else 0
         if bu > now:
             import datetime
-            return False, f"pace brake: the fix round for #{n} waits until {datetime.datetime.fromtimestamp(bu).strftime('%H:%M')} (P0 / express go at once)"
+            return False, f"pace brake: the fix round for #{n} waits until {datetime.datetime.fromtimestamp(bu).strftime('%H:%M')} (P0 goes at once)"
         return True, ""
-    if held >= m: return False, f"over the cap: working {held}, allowed {m}; the fix round for #{n} waits until a lane is free (P0 / express go at once)"
+    if held >= m: return False, f"over the cap: working {held}, allowed {m}; the fix round for #{n} waits until a lane is free (P0 goes at once)"
     return True, ""
 
 def claim(runs, n, now):
@@ -317,7 +321,7 @@ def claim(runs, n, now):
 
 def wait_for_fix_lane(runs, n, labels, gv, clock, sleep, poll_s=60, max_wait_s=7200, log=None, ended=None):
     """#2977: the fix round after a review FIX waits for a free lane (the run sits past review PASS = holds none, #2329; taking it back with no room check made
-    working 2, allowed 1). Polls fix_room (P0 / express and a stale or unknown count go at once). -> True = go (lane claimed), False = the run ended while waiting.
+    working 2, allowed 1). Polls fix_room (P0 and a stale or unknown count go at once). -> True = go (lane claimed), False = the run ended while waiting.
     After max_wait_s it goes anyway (a lane never blocks the fix for ever); the wait is said once in the log."""
     log = log or (lambda m: None); t0 = clock(); said = False
     while True:

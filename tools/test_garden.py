@@ -9,6 +9,7 @@ oren2/tests/quarantine.txt (+ git log for when a line was added) and the test fi
   - a suite whose median time got > 30% slower than the week before;
   - a suite quarantined for more than 2 days.
 A worker trims only after the owner/orchestrator approves the issue (adds ready-for-agent), reviewed like any change."""
+import shutil
 import calendar, difflib, io, json, os, re, statistics, subprocess, sys, time, zipfile
 from pathlib import Path
 
@@ -191,7 +192,7 @@ def _repo_rows(repo, now, cache, max_runs):
 def suite_list():
     g = game_root()
     if not g: return []
-    p = subprocess.run(["bash", "tests/run.sh"], cwd=str(g / "oren2"), capture_output=True, text=True, env={**os.environ, "LIST_ONLY": "1", "FULL": "1"})
+    p = subprocess.run([shutil.which("bash") or "bash", "tests/run.sh"], cwd=str(g / "oren2"), capture_output=True, text=True, env={**os.environ, "LIST_ONLY": "1", "FULL": "1"})
     return [s for s in p.stdout.splitlines() if s.strip()]
 
 def quarantine_entries():

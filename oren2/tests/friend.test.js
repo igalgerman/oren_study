@@ -612,7 +612,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
      out.non = await run(['read-first', 'math'], false); out.back = await run(['read-first', 'math'], true);
     O.say = say0; window.__mixIntro = false; return out; });
   ok('#1571 math first step: the opening line is spoken, nothing else while the card is up, the mission speaks after "יוֹצְאִים!"', o1571.math.up && o1571.math.mixLine && o1571.math.curOpen && !o1571.math.other.length && o1571.math.gone && o1571.math.after > 0, JSON.stringify(o1571.math));
-  ok('#1571 non-math first step: same', o1571.non.up && o1571.non.mixLine && !o1571.non.other.length && o1571.non.gone && o1571.non.after > 0, JSON.stringify(o1571.non));
+  ok('#1571 non-math first step: same', o1571.non.up && o1571.non.mixLine && o1571.non.curOpen && !o1571.non.other.length && o1571.non.gone && o1571.non.after > 0, JSON.stringify(o1571.non));
   ok('#1571 back while the card is up: no stuck card and the mission never starts', o1571.back.up && !o1571.back.stuck && o1571.back.later === 0, JSON.stringify(o1571.back));
   ok('#3938 back while the card is up: the opening is not marked seen (shows again next time)', o1571.back.unseen === true, JSON.stringify(o1571.back));
   // --- #1565 the opening once per family; each finished step moves the story one scene; the log and the parent line show it ---

@@ -13,6 +13,7 @@ import utf8run   # #1111: one UTF-8 helper
 def gh(args, **kw):
     """Every gh call goes through the privacy scrub (#783)."""
     cmd, inp = scrub.scrub_cmd(["gh", *args])[0], kw.pop("input", None)
+    import testguard; testguard.gh_write(cmd)   # #4343: a test never reaches the real issue filer (same guard as runner.run, #3678)
     kw.pop("text", None); kw.pop("universal_newlines", None)
     kw.setdefault("encoding", "utf-8"); kw.setdefault("errors", "replace")   # #981: never the console code page (cp1255)
     kw.setdefault("creationflags", 0x08000000 if os.name == "nt" else 0)   # #1890: no console flash in a tick
@@ -30,17 +31,28 @@ def resolve(project, paths, reg=None):
 
 def _fields(**kv): return [x for k, v in kv.items() for x in ("-f", f"{k}={v}")]
 
-def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), creator_name="agent"):
+def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), creator_name="agent", drop=()):
     """#1448: REST only (`gh api`): a cloud session has no GraphQL, so no `gh issue create` / `gh pr create` porcelain.
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
     pr = P.get(project, reg); repo = pr["repo"]
-    lab = list(dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]))
+    lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
     if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
     else:
         cmd = ["api", "-X", "POST", f"repos/{repo}/issues", *_fields(title=title, body=body), *[x for l in lab for x in ("-f", f"labels[]={l}")]]
     return {"repo": repo, "project": project, "labels": lab, "cmd": cmd}
+
+def _alarm_state(new=None):
+    """#4343: the alarm-text counts and passes, .runs/alarm_text.json (read with a default; a bad file = empty)."""
+    import runner as R
+    p = R.RUNS / "alarm_text.json"
+    if new is not None:
+        try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(new), encoding="utf-8")
+        except OSError: pass
+        return new
+    try: d = json.loads(p.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
 
 def current_branch():
     r = utf8run.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True)
@@ -162,6 +174,25 @@ def main(argv=None):
         if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d], src), ensure_ascii=False)); return 0
         if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
     if o.kind == "issue" and not o.dry_run:
+        try:                                              # #4343 1D: the cap on machine-made issues (log mode: counts only); any failure = file as today
+            import intake_cap
+            cap = intake_cap.for_filing(pl["repo"], o.creator, o.title, o.body, pl["labels"], gh)
+        except Exception: cap = None
+        if cap and cap["action"] == "list": print(cap["ref"]); print(f"over the intake cap ({cap['reason']}): the finding is a line on its rolling list, no issue filed", file=sys.stderr); return 0
+        if cap and cap["action"] == "later":
+            o.label = [*o.label, *cap["labels"]]; pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"label later: {cap['reason']}", file=sys.stderr)
+        try:                                              # #4343 1B row 8: an alarm text is one open issue per cause (a repeat = a comment); made ready only after the still-true check passed twice
+            import alarm_text
+            if o.creator == "alarm" and alarm_text.HF.on("alarm-text"):   # by WHO files (watchdog, inspector, observer pass --creator alarm), not by the title
+                st = _alarm_state()
+                res = alarm_text.for_filing(o.title, open_issues(pl["repo"]), lambda n, t: gh(["api", "-X", "POST", f"repos/{pl['repo']}/issues/{n}/comments", "-f", f"body={t}"], capture_output=True, text=True).returncode == 0, st)
+                if res[0] == "comment":
+                    if res[2] and gh(label_args(pl["repo"], res[1], ["ready-for-agent"]), capture_output=True, text=True).returncode == 0: st.setdefault("readied", {})[str(res[1])] = True; print(f"#{res[1]}: the alarm is still true on the second look: made ready", file=sys.stderr)
+                    _alarm_state(st); print(f"same alarm cause as open #{res[1]}: a comment, no new issue", file=sys.stderr); return 0
+                _alarm_state(st)
+                if not res[1] and "ready-for-agent" in pl["labels"]:
+                    pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator, drop=("ready-for-agent",)); print("not ready yet: the still-true check has not passed twice", file=sys.stderr)
+        except Exception: pass
         o.body, bl = add_blocked_by(pl["repo"], o.title, o.body)
         if bl: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"overlaps open {', '.join(f'#{n}' for n in bl)}: Blocked by added", file=sys.stderr)
     if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0

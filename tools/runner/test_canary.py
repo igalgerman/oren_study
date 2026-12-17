@@ -1,9 +1,11 @@
 # Unit test for canary.py (#330) with a fake gh and a fake clock: python tools/runner/test_canary.py
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # tests never write to the live .runs
-os.environ["OREN_TEST"] = "1"
+os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_CANARY"] = "off"   # #4343 row 12: this suite pins today's 6 h cadence = the flag `canary` off; the daily rule is in test_creator_fixes.py
 import json, time
 import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import canary as C
+assert C.GAP_MIN == 1440, "#4344 row 12: config canary_minutes = once a day"
+C.GAP_MIN = 360   # this suite pins today's 6 h cadence (flag `canary` off); the daily rule is in test_creator_fixes.py
 
 M = 60
 T0 = time.mktime(time.strptime("2026-11-26 14:00", "%Y-%m-%d %H:%M"))
@@ -16,7 +18,6 @@ assert C.due({"started": T0 - 3600}, T0, T0 - 600, gap_min=60) == "tools/runner 
 assert C.due({"started": T0 - 3600}, T0, T0 - 7200) is None, "the change was before the last canary"
 assert C.due({"started": 0, "run": {"n": 5}}, T0, T0) is None, "never two canaries at once"
 # #538: at most one canary per canary_minutes (default 60), whatever the reason
-assert C.GAP_MIN == 360
 assert C.due({"started": T0 - 300 * M}, T0, T0 - 10 * M) is None, "a tooling change 30 min after the last canary waits"
 assert C.due({"started": T0 - 361 * M}, T0, T0 - 10 * M) == "tools/runner or tools/mods changed"
 assert C.due({"started": T0 - 30 * M}, T0, T0 - 10 * M, gap_min=20) == "tools/runner or tools/mods changed", "canary_minutes from config"

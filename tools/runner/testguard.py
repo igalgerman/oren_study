@@ -37,3 +37,7 @@ def gh_write(cmd, env=None):
         if found and Path(tempfile.gettempdir()).resolve() in Path(found).resolve().parents: return
     except OSError: pass
     raise RuntimeError(f"BLOCKED (#3678): a test started a real gh write ({' '.join(map(str, cmd[1:4]))}); pass a fake gh (a function, a patched subprocess.run or a fake gh in a temp dir on PATH)")
+
+def owner_reach(what):
+    """#4343: a test never reaches the REAL owner channel (console card, phone push): raises unless the test passed its own fake."""
+    if active() and getattr(subprocess.run, "__module__", "") == "subprocess" and urllib.request.urlopen.__module__ == "urllib.request": _block(what)   # a patched subprocess.run / urlopen is a fake, as in run() and http()

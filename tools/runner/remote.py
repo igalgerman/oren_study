@@ -373,6 +373,25 @@ def fixes(body, n, repo=None):
     if not pre: return False
     return bool(re.search(rf"\b(?:{doublework.CLOSE_WORDS}|refs?)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
 
+def belongs(n, head, body, repo=None):
+    """#4033: does a PR belong to issue n? Its head is lane/<n> or lane/<n>-<anything>, or its body closes or refs the issue."""
+    return bool(re.fullmatch(rf"lane/{n}(-.+)?", head or "")) or fixes(body, n, repo)
+
+def open_prs(n, run=sh):
+    """#4033: every open PR of issue n (dicts number, headRefName, body) in the repos it may live in; ReadRefused when a read fails."""
+    out = []
+    for rp in repos.both(REPO):
+        rc, txt = rest1(run, "pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,headRefName,body")
+        if rc != 0: raise ReadRefused("GitHub read refused: %s" % (txt or "no answer").strip()[:200])
+        out += [p for p in _json(rc, txt, []) if belongs(n, p.get("headRefName"), p.get("body"), rp)]
+    return out
+
+def pr_view(pr, run=sh):
+    """#4033: {number, headRefName, body} of PR `pr` (None when unreadable)."""
+    rc, txt = rest1(run, "pr", "view", pr, "--repo", repos.pr_repo(), "--json", "number,headRefName,body")
+    d = _json(rc, txt, None)
+    return d if isinstance(d, dict) and d.get("number") else None
+
 def _json(rc, out, default):
     try: return json.loads(out) if rc == 0 and out.strip() else default
     except ValueError: return default

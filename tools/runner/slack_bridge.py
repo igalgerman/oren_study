@@ -91,7 +91,9 @@ def drop_reason(ev, owner_id, roy_id=""):
         return "bot-not-trusted"
     if ev.get("subtype"): return "subtype"
     if ev.get("edited"): return "edited"
-    if role_of(user, owner_id, roy_id) is None: return "unknown-user"
+    role = role_of(user, owner_id, roy_id)
+    if role is None: return "unknown-user"
+    if role == "owner" and (ev.get("app_id") or ev.get("bot_profile")): return "app-post"      # #3971 an app or connector posting under the owner id is not the owner typing: not relayed, not an approval/order/ask
     return None
 
 def accept(ev, owner_id, seen, roy_id=""):

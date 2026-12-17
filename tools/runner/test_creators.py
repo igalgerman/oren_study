@@ -1,4 +1,4 @@
-"""#4315 creator tag on every issue + daily creator score. Run: python3 tools/runner/test_creator.py"""
+"""#4315 / #4343 part 1A: creator tag on every issue + daily creator score + the one alarm. Run: python3 tools/runner/test_creators.py"""
 import os, re, sys, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 from pathlib import Path
@@ -67,7 +67,7 @@ sc2 = C.score(many, merged={200}, starts={}, now=NOW)
 m = C.alarms(sc2, many, {200}, NOW)
 check("low share alarm names the creator", any("followup" in x and "Next step" in x for x in m), m)
 check("quiet when productive", C.alarms(sc, issues, {1, 2, 3}, NOW) == [], C.alarms(sc, issues, {1, 2, 3}, NOW))
-few = [iss(300 + k, ["creator:canary"], 3) for k in range(7)]
+few = [iss(300 + k, ["creator:followup"], 3) for k in range(7)]
 check("low share needs 8 filed", not [x for x in C.alarms(C.score(few, set(), {}, NOW), few, set(), NOW) if "Only" in x])
 burst = [iss(400 + k, ["creator:trendx"], 0.2, "open") for k in range(5)]
 mb = C.alarms(C.score(burst, set(), {}, NOW), burst, set(), NOW)
@@ -85,6 +85,16 @@ t1 = C.tick(NOW, rd, issues=many, events=[], send=sent2.append)
 t2 = C.tick(NOW + 3600, rd, issues=many, events=[], send=sent2.append)
 check("tick runs once a day", t1 and t2 is None and len(sent2) == 1, (t1, t2, sent2))
 check("tick is silent under tests without issues", C.tick(NOW + 5 * 86400, rd) is None)
+
+# ---- #4343 1A: alarm and report creators are scored by their own measure, not by merges ----
+rep = [iss(500 + k, ["creator:retro"], 3, np=(k < 2)) for k in range(9)] + [iss(600 + k, ["creator:main-red"], 3) for k in range(9)]
+scr = C.score(rep, merged=set(), starts={}, now=NOW)
+check("retro/main-red/canary are alarm-report kinds", all(scr[c]["kind"] == c for c in ("retro", "main-red")) and {"retro", "canary", "main-red"} <= set(C.SEPARATE), scr)
+check("no merges does not trip the low-share alarm for them", not [x for x in C.alarms(scr, rep, set(), NOW) if "Only" in x], C.alarms(scr, rep, set(), NOW))
+check("their own measure is the no-change share", scr["retro"]["no_change_share"] == 22 and scr["retro"]["own_measure"], scr["retro"])
+# every name a filer can use has a filer that sets it (the list the test prints on failure)
+used = {m for p in TOOLS.rglob("*.py") if not p.name.startswith("test_") for m in re.findall(r'"--creator",\s*"([a-z-]+)"|creator\.label\("([a-z-]+)"\)', p.read_text(encoding="utf-8")) for m in m if m}
+check("every filer names a known creator", used <= set(C.NAMES), used - set(C.NAMES))
 
 # ---- 4. the one-off backfill: exact titles, last 15 days, dry run first ----
 bf = [{"number": 1, "title": "Daily retro", "created": NOW - 3 * 86400, "labels": []},
