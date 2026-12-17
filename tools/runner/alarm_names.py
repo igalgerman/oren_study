@@ -6,7 +6,7 @@ import re
 RULE_HE = {
     "ACTIONS-DOWN": "מערכת הבדיקות של GitHub לא עונה", "ARCHIVE-FAILED": "ארכוב נכשל", "AUTO-MERGE-DISARM": "מיזוג אוטומטי לא בוטל",
     "BACKLOG-UPKEEP-IDLE": "ניקוי הרשימה לא רץ", "CANARY": "בדיקת המסלול נכשלה", "CONSOLE-TASK": "משימה מהקונסולה בלי מספר", "CONTROL": "חלון בקרה בבעיה",
-    "CONTROL-MISMATCH": "חלון בקרה לא תואם", "CONTROL-START-FAILED": "חלון בקרה לא עולה", "CREDIT-CAP": "תקרת הקרדיט", "CREDIT-STOP": "עצירה בגלל קרדיט",
+    "CONTROL-MISMATCH": "חלון בקרה לא תואם", "CONTROL-START-FAILED": "חלון בקרה לא עולה", "CREDIT-CAP": "תקרת הקרדיט", "CREDIT-LOW": "הקרדיט כמעט לא בשימוש", "CREDIT-STOP": "עצירה בגלל קרדיט",
     "D1-METER-UNKNOWN": "מונה מסד הנתונים לא ידוע", "D1-ROWS-READ": "קריאות רבות ממסד הנתונים", "EXPRESS": "משימות דחופות", "GAP-CHECK": "פער במגבלת העובדים",
     "GH-CACHE-RECOVERED": "מטמון GitHub חזר", "GOAL": "יעד שלא התקדם", "GOV-WORKERS-OFF": "המגבלה עצרה את העובדים", "GOVERNOR-AGENT-SILENT": "סוכן המגבלה שותק",
     "GOVERNOR-OVER-ALLOWED": "יותר עובדים ממה שמותר", "HANDOFF": "העברת תפקיד", "HEALTH": "בדיקת בריאות", "HEALTH-DAILY": "בדיקת בריאות יומית",
