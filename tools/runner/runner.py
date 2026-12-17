@@ -1973,6 +1973,8 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         issues = [{**i, "labels": i["labels"] + ["in-progress"]} if i["number"] in fx and "in-progress" not in i["labels"] else i for i in issues]
         off = lambda n: (off0(n) or fin0(n)) and n not in fx
     import lane_count; busy = lane_count.working(issues, None, CANARY_SLOT > 0)      # #910: a running canary in its own slot is no busy lane; #3062: the one lane definition
+    hand = [n for n in lane_count.hand_started(issues) if n not in busy and not off(n)]      # #3655: a hand-started run (owner-task: manual + in-progress, not parked) holds a lane too: the gate counts it, so a pass never starts new work above the allowed number
+    busy = sorted(set(busy) | set(hand))
     rbusy = remote_count(busy, where, off)
     slots = min(local_lanes + remote_lanes, max(int(gv.get("lanes") or 0), 1)) if gv.get("lanes") is not None else local_lanes + remote_lanes      # #3422: the cap is the governor's allowed number (the one the lane line and both alarms compare with), not allowed + the local lane on top; floor 1 (rule 1516)
     out, dropped = [], set()
@@ -1988,7 +1990,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, slots, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
+        picks = select(pool, max(0, slots - len(hand)), core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                        open_nums=pending_nums(issues), due=due)   # #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
         if not bad: out = picks; break
@@ -3470,6 +3472,14 @@ def stall_refuse_bulk(issues, prs_by_repo, heads, branch_date=None, now=None):
     remote branch (one ls-remote), branch_date(sha) = ISO commit date (the caller fetched unknown heads once). Same rules as pr_waits / fresh_probe."""
     now = time.time() if now is None else now
     by = {i["number"]: i for i in issues}
+    _dates = {}
+    def dated_sha(sha):                                   # #4172: a commit date never changes: one `git show` per sha, not per issue and per call
+        if sha not in _dates: _dates[sha] = branch_date(sha) if branch_date else ""
+        return _dates[sha]
+    _busy = []
+    def busy_list():                                      # #4172: built once (was a scan of every open issue per probed issue)
+        if not _busy: _busy.append([(m["number"], m.get("body", "")) for m in issues if "in-progress" in [l["name"] if isinstance(l, dict) else l for l in m.get("labels", [])]])
+        return _busy[0]
     def lookup(n):
         hit = bulk_find_pr(n, prs_by_repo, (by.get(n) or {}).get("comments"))
         if not hit: return None
@@ -3478,12 +3488,11 @@ def stall_refuse_bulk(issues, prs_by_repo, heads, branch_date=None, now=None):
         return pr_resume_info(pj)
     def probe(n):
         if _resume_file(n, "resume").exists() or pending_answer(n) or lookup(n): return ""
-        dated = [(h, branch_date(sha) if branch_date else "") for h, sha in heads if doublework.is_issue_branch(h, n)]
+        dated = [(h, dated_sha(sha)) for h, sha in heads if doublework.is_issue_branch(h, n)]
         if doublework.fresh_branch(dated, n, now, remote._epoch): return "fresh branch"
         i = by.get(n) or {}
         if FileLock(f"issue-{n}").held_by_other() or doublework.live_session(i.get("comments") or [], now, remote.current_run, remote.state_from, remote._epoch): return "a cloud session works on it"
-        busy = [(m["number"], m.get("body", "")) for m in issues if "in-progress" in [l["name"] if isinstance(l, dict) else l for l in m.get("labels", [])]]
-        return doublework.overlap_why(n, i.get("body", ""), busy)
+        return doublework.overlap_why(n, i.get("body", ""), busy_list())
     return stall_refuse(waits=lambda n: pr_waits(n, lookup=lookup), probe=probe)
 
 def stall_ready(issues, refuse=None):

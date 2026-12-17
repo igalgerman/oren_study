@@ -121,6 +121,35 @@ said = []
 check(L.main(["login"], Sys(), p, said.append) == 0 and said == ["open https://example.invalid/device", "code ABCD"], f"login shows the code: {said}")
 said = []
 check(L.main(["login"], Sys(busy_lock=True), p, said.append) == 1 and "one at a time" in said[0], "a second run is refused")
+# #3742: a run that timed out is a failure, with one line
+class Late(Sys):
+    def run_as(self, user, password, line, app, cwd, stdin, timeout, echo=None):
+        self.calls.append((line, app, cwd, stdin, timeout)); return 1, b"", b"", True
+for mode in ("login", "logout"):
+    said = []
+    check(L.main([mode], Late(), p, said.append) == 1, f"{mode} that timed out fails")
+said = []
+check(L.main(["check"], Late(), p, said.append) == 1 and said == ["FAIL"], f"check that timed out prints FAIL only: {said}")
+# #3742: the real CreateProcessWithLogonW call, with a fake advapi32: NULL environment block, full program path, password in its own argument only
+import ctypes as _ct
+box = []
+class _Fn:
+    def __call__(self, *a): box.append(a); return 1
+class _Dll:
+    def __init__(self): self.CreateProcessWithLogonW = _Fn()
+_win = getattr(_ct, "WinDLL", None)
+_ct.WinDLL = lambda name, **kw: _Dll()
+try:
+    class _SI(_ct.Structure): _fields_ = [("cb", _ct.c_int)]
+    L.System().create(None, "dummyworker", PASSWORD, 'x.exe "a b"', "C:\\codex\\codex.exe", str(WORK), _SI(), _SI())
+finally:
+    if _win is None: del _ct.WinDLL
+    else: _ct.WinDLL = _win
+user_, domain_, pw_, flags_, app_, cmd_, cflags_, env_, cwd_ = box[0][:9]
+check(env_ is None, "the environment block is NULL: nothing of the factory is inherited")
+check(flags_ == 1, "LOGON_WITH_PROFILE")
+check(pw_ == PASSWORD and PASSWORD not in str(cmd_) + str(app_) + str(cwd_), "the password is in its own argument only")
+check(app_ == "C:\\codex\\codex.exe" and cmd_.value == 'x.exe "a b"', "the full program path and the command line as given")
 real = L.System(); h = real.lock(TMP / "l.lock")
 check(h is not None, "the lock is taken")
 real.unlock(h)
@@ -185,6 +214,11 @@ class Linked(Sys):
     def is_link(self, p): return p.endswith("a.txt")
 task, dest, m, made = fresh()
 refused(lambda: T.hand_back(Linked(), task, dest, m, made), "a link", "a link refuses the whole copy back")
+# #3742: a path that leaves the task folder is refused, going in and coming back
+for bad_rel in ("../x.txt", "sub/../../x.txt", "/abs.txt", "C:/abs.txt"):
+    task_, dest_ = Path(tempfile.mkdtemp(dir=TMP)), Path(tempfile.mkdtemp(dir=TMP))
+    refused(lambda: T.hand_in(SRC, task_, [bad_rel]), "outside", f"copy in refuses {bad_rel}")
+    refused(lambda: T.hand_back(Sys(), task_, dest_, {bad_rel: "0" * 64}, set()), "outside", f"copy back refuses a manifest path {bad_rel}")
 os.link(task / "sub" / "CLAUDE.md", task / "second-name")
 refused(lambda: T.hand_back(Sys(), task, dest, m, made), "not a plain file", "a hard link")
 

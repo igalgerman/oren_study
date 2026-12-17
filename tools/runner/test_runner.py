@@ -946,6 +946,35 @@ assert W.waiting_reviews([_f1], _n, queued_fix=set()) == [], "FIX, no queued fix
 assert W.waiting_fixes([_f1], _n, queued_fix=set()) == [801], "FIX, no queued fix: waits for a fix"
 assert W.waiting_fixes([_f1], _n, queued_fix={801}) == [] and W.waiting_fixes([_f2], _n, queued_fix=set()) == []
 print("ok #3065 FIX verdict on the head is not a review wait")
+import tempfile as _tf
+# #3662: PASS + approver REJECT on the CURRENT head is not a review wait; no verdict / old head / unreadable stays reported
+_ah = "c" * 40
+_ap = lambda n, **k: dict(_fx(n, "VERDICT: PASS-NOTES x", "2026-11-26T08:30:00Z"), headRefOid=_ah, headRefName=f"lane/{n}", **k)
+_a1, _a2 = _ap(901), _ap(902)
+_a3 = dict(_fx(903, "VERDICT: PASS", "2026-11-26T07:00:00Z"), headRefOid=_ah, headRefName="lane/903")   # PASS on an older head: no PASS now
+_code0 = W.R._approver_code; _reads = []
+W.R._approver_code = lambda pr, sha, issues: "" if pr == 902 else "0123456789abcdef"                     # 902: no approver run for the head
+def _rd(pr, sha, issues): _reads.append(pr); return "rejected"
+try:
+    assert W.approver_rejected_prs([_a1, _a2], [901, 902], _rd) == {901}, "REJECT on this head: hidden"
+    assert _reads == [901], _reads                                                                         # read only where an approver run exists
+    assert W.approver_rejected_prs([_a1], [901], lambda *a: "approved") == set() and W.approver_rejected_prs([_a1], [901], lambda *a: "") == set()   # an older-head REJECT reads as '' for this head
+    assert W.approver_rejected_prs([_a3], [903], _rd) == set(), "no PASS on the current head: still reported"
+    def _boom(*a): raise OSError("gh down")
+    assert W.approver_rejected_prs([_a1], [901], _boom) == set(), "unreadable verdict: as today, no crash"
+    assert W.approver_rejected_prs([_a1], [], _rd) == set()
+    _calls = []; _sv = W.R.hc_json, W.R.gh, W.alarm, W.R._approver_stuck; _pw0, _nh0 = W.pass_waits_for_owner, W.NUDGED_HEADS
+    W.pass_waits_for_owner = lambda p, f: False; W.NUDGED_HEADS = Path(_tf.mkdtemp()) / "nh.json"
+    W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
+    W.R.gh = lambda *a, **k: (0, _json.dumps([_a1, _a2])) if a[:2] == ("pr", "list") else (0, "[]")
+    W.R._approver_stuck = lambda pr, sha, issues: "rejected"
+    W.alarm = lambda rule, subj, text, info=False: _calls.append(text)
+    W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
+    try: W.orch_idle_tick(now=_n, ts=[])
+    finally: W.R.hc_json, W.R.gh, W.alarm, W.R._approver_stuck = _sv; W.pass_waits_for_owner, W.NUDGED_HEADS = _pw0, _nh0; W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
+    assert len(_calls) == 1 and "#902" in _calls[0] and "#901" not in _calls[0], _calls
+finally: W.R._approver_code = _code0
+print("ok #3662 approver REJECT on the head is not a review wait")
 assert not hasattr(W, "owner_merge_due")                                          # #904: the 12 h note is gone
 _calls, _notes = [], []
 _saved = W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post

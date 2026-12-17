@@ -165,6 +165,9 @@ for _tz in ("UTC", "Asia/Jerusalem", "Etc/GMT+12", "Etc/GMT-14"):
     _os.environ["TZ"] = _tz; _tm.tzset(); _r2 = _t.mkdtemp()
     _n2 = time.mktime(time.strptime("2026-12-08 09:00", "%Y-%m-%d %H:%M"))
     assert G.tick(_n2, _r2, lambda *a: (0, "[]"), lambda *a: (0, ""), lambda *_: None, hour=1, events=[], log=lambda *_: None), _tz
+# --- #3525: a freshly promoted polish list (ready-for-agent, P3, lane, model, effort, Acceptance) produces no "incomplete" fix
+res = G.analyze([issue(8, "Polish backlog (pack)", labels=("pack", "ready-for-agent", "P3", "model:sonnet", "effort:medium"))], [], NOW)
+assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
 print("test_ticket_groom: ok")
 
 # --- wiring: the watchdog runs it every pass (a daily check with no manual start) and the hour is a config key

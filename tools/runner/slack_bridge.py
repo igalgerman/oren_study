@@ -717,12 +717,15 @@ class Bridge:
                 self.save(); return r["status"]
             if op == "reply":                                                   # #1873 FACTORY OK|NO in the thread of a forwarded roy_id post: at once, no digest
                 ch, th, text = _id(item.get("channel")), _ts(item.get("thread")), _P.tidy(item.get("text"))
-                if self.reply is None or (f"{ch}:{th}" not in self.state.get("dot_threads", []) and f"{ch}:{th}" not in self._do_threads()): self.flag("out:reply-not-allowed"); self._refuse(f"out:reply-not-allowed (thread {th} in {ch} was never seen as a dot post)" if self.reply else "out:reply-not-allowed (no reply post configured)"); return "refused"      # #3286 the exact reason goes to the sender
+                rec = self.inbox.items.get(f"{ch}:{th}") if self.inbox is not None else None      # #3670 any note the dot inbox recorded can be acknowledged by its own ts
+                own = th
+                if rec and rec.get("thread"): th = rec["thread"]      # a follow-up: answer in its root thread
+                if self.reply is None or (not rec and f"{ch}:{th}" not in self.state.get("dot_threads", []) and f"{ch}:{th}" not in self._do_threads()): self.flag("out:reply-not-allowed"); self._refuse(f"out:reply-not-allowed (thread {th} in {ch} was never seen as a dot post)" if self.reply else "out:reply-not-allowed (no reply post configured)"); return "refused"      # #3286 the exact reason goes to the sender
                 if not REPLY_RE.match(text): self.flag("out:reply-form"); self._refuse("out:reply-form (the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED)"); return "refused"
                 why = scan(text, self.names, private=self.data_ok(ch))
                 if why: self._drop(why); return "dropped"
                 v = _P.post_lines(self, ch, th, _P.split_parts(text, head=_P.head_of(text)))      # #2076 numbered parts, each read back
-                if self.inbox is not None and self.inbox.close(ch, th, text): self.outlog(f"dot inbox closed {ch}:{th} by a reply (#2588)")
+                if self.inbox is not None and (self.inbox.close(ch, th, text) | (own != th and self.inbox.close(ch, own, text))): self.outlog(f"dot inbox closed {ch}:{th} by a reply (#2588)")      # #3670 also the follow-up's own record
                 return "not-verified" if v.startswith("NOT VERIFIED") else "posted"
             if op == "dm":                                                      # #1905 inspector only (marker checked above): instant direct message to the owner; the id stays in the private folder
                 text = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip()
