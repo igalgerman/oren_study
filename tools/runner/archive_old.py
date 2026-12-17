@@ -3,7 +3,8 @@ Safe by rule (archive_outgoing): a live successor of the role is up (another ter
 session no longer runs, and the role has no unanswered owner question. Every archive = ONE factory journal line (role, old title, time); a failed
 one = a warn line + one alarm. The way to archive is config `archive_cmd`: an argv list, `{session}` = the old local session id, `{title}` = its
 Remote Control title (unique since #3554). Empty = no way known: a warn line, never a guess (no scripted way was found on the PC, see #3572;
-the owner script tools/owner_scripts/3572_archive_cmd.py sets one when it exists)."""
+the owner script tools/owner_scripts/3572_archive_cmd.py sets one when it exists).
+#3617: all of it is OFF unless config `cloud_archive = true` (one line, owner OK first: it costs money); off = nothing runs, nothing is logged."""
 import os, shlex, subprocess, sys
 import recover
 
@@ -46,8 +47,9 @@ def why_not(role, old, terminals, has_question):
     return ""
 
 def archive_outgoing(role, old, terminals, d):
-    """d: archive(old)->(rc, out) (missing = no way configured), has_question(role)->bool, journal(event, severity, detail), alarm(subject, text), log(msg).
+    """d: enabled (config cloud_archive, #3617; missing = on; off = nothing runs, no journal line), archive(old)->(rc, out) (missing = no way configured), has_question(role)->bool, journal(event, severity, detail), alarm(subject, text), log(msg).
     -> 'archived' | 'skipped' | 'failed'."""
+    if not d.get("enabled", True): d["log"](f"archive: {role} off (config cloud_archive = false, #3617)"); return "skipped"
     old = dict(old or {})
     why = why_not(role, old, terminals, d["has_question"])
     if why: d["log"](f"archive: {role} old session '{short(old.get('title'), role)}' not archived: {why}"); return "skipped"
