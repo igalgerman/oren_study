@@ -1,6 +1,6 @@
 """#1352 monthly API credit for small background model jobs. OFF by default (config.toml [api_credit] enabled = false).
 When on, the named tool-less jobs (config `jobs`) call the Messages API directly with the key (the subscriber credit does NOT
-cover Claude Code / `claude -p`, so no CLI is used); the key goes only in that request's header (never os.environ, never logged). Spend (estimated from token usage) is logged in .runs/api_credit.json. No stop at a No stop at a share of the amount: jobs use the key until the API refuses or the call fails (any error, timeout, bad reply), then `ask()` returns None and the caller runs
+cover Claude Code / `claude -p`, so no CLI is used); the key goes only in that request's header (never os.environ, never logged). Spend (estimated from token usage) is logged in .runs/api_credit.json. No stop at a share of the amount: jobs use the key until the API refuses or the call fails (any error, timeout, bad reply), then `ask()` returns None and the caller runs
 its normal subscription path. `cycle_day` = day of month the credit renews. Claiming the credit / creating the key stay owner steps."""
 import json, os, time
 from pathlib import Path
