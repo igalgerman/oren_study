@@ -5027,7 +5027,6 @@ def resume_remote(n, answer):
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
     answer_file(n).write_text(json.dumps({"answer": answer}, ensure_ascii=False), encoding="utf-8")
     wait_done(n, {"type": "owner_answer"}, rebuild=rebuild_wait)      # #2471
-    stat(n, "-", "unblocked")      # rules 11/31: the failed-attempt count starts again
     set_labels(n, remove=["blocked", "ready-for-human"])
     gh("issue", "comment", str(n), "--body", redact("Runner: the owner answered; the cloud session gets the answer and the issue resumes."))
     tell_orchestrator(f"#{n} unparked: the owner answered ({answer[:200]}); the runner resumes its cloud session.")
@@ -5128,14 +5127,28 @@ def post_followup(n, pr, findings, from_followup=False):
     except Exception as e:
         log_line(f"post_followup: PR #{pr}: {e!r}"); return None
 
-def severity_park(n, pr, why):
-    """#3675: the tie-breaker said PARK: the existing run-cap park of #3674 (blocked + manual + park flag, diagnosis issue, one planner run; its ONE comment holds the
-    reason); the PR never auto-merges meanwhile. -> the stage."""
+def severity_park(n, pr, why, who="the tie-breaker"):
+    """#3675: `who` (the tie-breaker, or REPAIR after its text repair did not help) said PARK: the existing run-cap park of #3674 (blocked + manual + park flag, diagnosis
+    issue, one planner run; its ONE comment holds the reason); the PR never auto-merges meanwhile. -> the stage."""
     try: disable_auto(pr, None)
     except Exception as e: log_line(f"severity: auto-merge of PR #{pr} not disabled: {e!r}")
-    stage = run_cap.on_cap(n, f"the tie-breaker parked PR #{pr}: {why[:300]}", **cap_adapters())
-    run_log_reason(n, f"tie-breaker park -> {stage}")
+    stage = run_cap.on_cap(n, f"{who} parked PR #{pr}: {why[:300]}", **cap_adapters())
+    run_log_reason(n, f"{who} park -> {stage}")
     return stage
+
+def red_after_rounds(n, lane, pr, reviews, rv, verdict, text, log):
+    """#303 / #4347 4A: the reviewer is still RED after the last fix round: no further round. The task TEXT is repaired once (repair off = today: to the orchestrator); a
+    second failure after the repair parks the task. -> the run's final line (BLOCKED: or PARKED:)."""
+    rep = __import__("loops").after_two_rounds(n, [text or (rv or "")[-300:]], causes.point_tags(verdict), RUNS, pr=pr)
+    if rep["action"] == "park":
+        severity_park(n, pr, rep["why"], who="REPAIR")      # the real on_cap sets the park flag, so the Blocked handler would write `parked`: this branch writes the ONE `blocked` event rules 11/31 count
+        why = f"REPAIR did not help on PR #{pr}: {rep['why']}"
+        stat(n, lane, "blocked", why=why[:200])
+        return f"PARKED: {why}"
+    stat(n, lane, "blocked", why="red after the Opus round"); stat(n, lane, "red_escalated")
+    gh("issue", "comment", str(n), "--body", redact(red_escalation(n, reviews)))
+    why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator" + (" (its text is repaired first, #4347)" if rep["action"] == "repair" else "")
+    block(n, why, log); return f"BLOCKED: {why}"
 
 def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), poster=None, last_head="", head="", delta_patch=None, state_runs=None, post="", repro=None):
     """#3675: the one severity step of a review round (side = run one more reviewer: side(tag, prompt) -> its comment; poster = post_followup). -> dict
@@ -5182,14 +5195,14 @@ def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), post
     rp = S.round_plan(rest if bl else [f for f in rest if f["level"] > 2], st["attempted"])
     later = None
     try:                                                              # #4347 part 4D: severity S1-S5 (off = today; shadow = logged only; on = round 1 all S1-S4, round 2 S1-S2, one S3-S4 batch, S5 dropped)
-        SL = __import__("severity_levels"); sm = SL.mode()
-        if sm != "off":
-            ps = SL.round_points(rnd, rest)
-            if sm == "shadow": SL.shadow_record(state_runs or RUNS, n, pr, rnd, ps)
+        SL = __import__("severity_levels"); sev_mode = SL.mode()
+        if sev_mode != "off":
+            points = SL.round_points(rnd, bl + [f for f in rest if f["level"] > 2])      # the standing blockers + the S3-S5 notes: an accepted or overruled blocker is no fix round, so its S3/S4 go to the batch, not to `fix`
+            if sev_mode == "shadow": SL.shadow_record(state_runs or RUNS, n, pr, rnd, points)
             else:
-                rp = {"fix": ps["fix"], "followup": ps["batch"], "attempted": sorted(set(rp["attempted"]) | {f["fp"] for f in ps["fix"] if f["level"] in (3, 4)})}
-                later = ps["batch"]
-                for f in ps["dropped"]: log_line(f"severity S5 dropped on PR #{pr}: {f['text'][:120]}")
+                rp = {"fix": points["fix"], "followup": points["batch"], "attempted": sorted(set(rp["attempted"]) | {f["fp"] for f in points["fix"] if f["level"] in (3, 4)})}
+                later = points["batch"]
+                for f in points["dropped"]: log_line(f"severity S5 dropped on PR #{pr}: {f['text'][:120]}")
     except Exception as e: log_line(f"severity levels failed for PR #{pr}: {e!r}: as today"); rp = S.round_plan(rest if bl else [f for f in rest if f["level"] > 2], st["attempted"]); later = None
     st["attempted"] = rp["attempted"]
     S.save_state(n, st, state_runs)
@@ -5290,7 +5303,9 @@ def set_labels(n, add=(), remove=()):
     args = ["issue", "edit", str(n)]
     for a in add: args += ["--add-label", a]
     for r in remove: args += ["--remove-label", r]
-    return gh(*args)[0] == 0                                # #4236: True = GitHub took the write (the cap adapter needs it when its read-back fails); the other callers ignore it
+    ok = gh(*args)[0] == 0
+    if ok and "blocked" in remove and "blocked" not in add: __import__("loops").mark_decided(n, event="unblocked")      # rules 11/31: any unblock (observer, planner release, red_stale, the owner's answer) starts the failed-attempt count again
+    return ok                                               # #4236: True = GitHub took the write (the cap adapter needs it when its read-back fails); the other callers ignore it
 
 def stuck_labels():
     """Labels for a runner/worker failure (STUCK, runner error, reviewer asked twice): the ORCHESTRATOR handles it, not the owner.
@@ -6020,8 +6035,8 @@ def process_locked(issue, where="local"):
         m2, e2 = floors("worker", m2, e2, issue["labels"])
         if (m2, e2) != (wm, eff): wm, eff, upgrade = m2, e2, "budget shift +1"
         else: shift = 0
-    _r31 = __import__("loops").rung_after_failures(n, (wm, eff))                    # #4347 owner rule 31: after 2 Sonnet failures the task moves up to Opus
-    if _r31 != (wm, eff): wm, eff, upgrade = _r31[0], _r31[1], "rule 31: 2 Sonnet failures"
+    rule31_rung = __import__("loops").rung_after_failures(n, (wm, eff))                    # #4347 owner rule 31: after 2 Sonnet failures the task moves up to Opus
+    if rule31_rung != (wm, eff): wm, eff, upgrade = rule31_rung[0], rule31_rung[1], "rule 31: 2 Sonnet failures"
     write_rung(n, wm, eff)
     rstart = with_effort(remote.start, eff, wm if upgrade or kept else None)           # #713
     rm, reff = floors("reviewer", None, reff0, issue["labels"])                   # #714: reviewer opus, medium (high for model:opus / effort:high)
@@ -6310,12 +6325,7 @@ def process_locked(issue, where="local"):
             _after, free_bounces = precheck.count_fix(rnd - 1, free_bounces, verdict); bounced = _after == rnd - 1      # #3230: a pre-check bounce is no review: no round, no BLOCKED
             if not bounced: reviews.append(rv or verdict)
             if rnd == _rounds + 1 and not bounced:               # #303: still RED after the Opus round -> the orchestrator, with every review
-                _rep = __import__("loops").after_two_rounds(n, [text or (rv or "")[-300:]], causes.point_tags(verdict), RUNS, pr=pr)      # #4347 4A: no round 3: the task TEXT is repaired once (off = as today); a second failure parks it
-                if _rep["action"] == "park": severity_park(n, pr, _rep["why"]); raise Blocked(f"REPAIR did not help on PR #{pr}: {_rep['why']}")
-                stat(n, lane, "blocked", why="red after the Opus round"); stat(n, lane, "red_escalated")
-                gh("issue", "comment", str(n), "--body", redact(red_escalation(n, reviews)))
-                why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator" + (" (its text is repaired first, #4347)" if _rep["action"] == "repair" else "")
-                block(n, why, log); return f"BLOCKED: {why}"
+                return red_after_rounds(n, lane, pr, reviews, rv, verdict, text, log)
             red = text or rv[-1500:]
             if not (rnd == 1 and step == "fix"): model_sha, model_red = __import__("rereview").track(model_sha, model_red, ran, reviewed["sha"], red)   # #2879/#2901: only a model run sets the head + points; a pre-check bounce never replaces them
             fixed[0] = True                        # #1662: a real fix round: its starts always count

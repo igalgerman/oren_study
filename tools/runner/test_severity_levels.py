@@ -18,14 +18,13 @@ F = S.parse_findings
 
 # ---------- the rubric text names the five levels; the machine line is the old one
 for needle in ("S1 blocker", "S2 wrong behaviour", "S3 should-fix", "S4 minor", "S5 nit", "broken build, data loss, security, kid-facing break"):
-    check(needle in SL.RUBRIC_S, f"the S1-S5 rubric text names {needle!r}")
+    check(needle in S.RUBRIC_S, f"the S1-S5 rubric text names {needle!r}")
 flags(severity_levels="off")
-check(SL.RUBRIC_S not in S.RUBRIC_TEXT and SL.RUBRIC_S not in R.review_colours() and SL.RUBRIC_S not in S.APPROVER_RULES, "severity-levels off: no S1-S5 text in the reviewer or approver prompt (as after Build 3)")
+check(S.RUBRIC_S not in S.RUBRIC_TEXT and S.RUBRIC_S not in R.review_colours() and S.RUBRIC_S not in S.APPROVER_RULES, "severity-levels off: no S1-S5 text in the reviewer or approver prompt (as after Build 3)")
 for _m in ("shadow", "on"):
     flags(severity_levels=_m)
-    check(SL.RUBRIC_S in R.review_colours(), f"severity-levels {_m}: the reviewer prompt carries the S1-S5 names")
+    check(S.RUBRIC_S in R.review_colours(), f"severity-levels {_m}: the reviewer prompt carries the S1-S5 names")
 flags(severity_levels="off")
-check(SL.NAMES == {1: "S1 blocker", 2: "S2 wrong behaviour", 3: "S3 should-fix", 4: "S4 minor", 5: "S5 nit"}, "the owner's names")
 old = F("FINDING: 2 [code] @a.py:3 old style line\nFINDING: 4 low thing\n")
 check([f["level"] for f in old] == [2, 4] and old[0]["where"] == "a.py:3", "an old FINDING line still parses")
 check(S.normalize_verdict("VERDICT: FIX x", "FINDING: 3 @a.py:1 medium\nFINDING: 4 minor\nFINDING: 5 nit\nVERDICT: FIX x").startswith("VERDICT: PASS-NOTES"), "only S1 and S2 cause a FIX: S3-S5 only = PASS-NOTES, as today")
@@ -45,26 +44,11 @@ check([f["level"] for f in r2["batch"]] == [3, 4] and [f["level"] for f in r2["d
 check(SL.round_points(1, [f for f in fs if f["level"] > 2])["fix"] == [], "a PR with nothing above S3 starts no fix round")
 
 # no third ordinary fix round, ever
-paths = {k: SL.next_step(k, True) for k in range(0, 8)}
+paths = {k: SL.next_step(k, True, R.FIX_ROUNDS) for k in range(0, 8)}
 check(paths[0] == "fix" and paths[1] == "fix" and paths[2] == "repair" and all(paths[k] == "park" for k in range(3, 8)), f"no path starts a third fix round: {paths}")
-check(all(SL.next_step(k, False) == "pass" for k in range(0, 8)), "no blocker = pass at any round")
-check(SL.next_step(2, True, repaired=True) == "park", "a second failure after the REPAIR parks the task")
-check(SL.next_step(1, True, tiebreak="fix") == "fix" and SL.next_step(2, True, tiebreak="fix") == "repair", "the tie-breaker still decides a blocker that came back twice; it never adds a round")
-
-# ---------- the batch: one block per PR, deduped, never S5, limit 20
-fsb = [S.effective(f) for f in F("FINDING: 3 @a.py:3 should do A\nFINDING: 4 @a.py:4 minor B\nFINDING: 5 @a.py:5 nit C\n")]
-b = SL.batch(77, fsb, open_count=3, lists=["- old line fp:deadbeef"], read=lambda p: "x\n" * 50, day="2027-01-15")
-check(b["action"] == "create" and len(b["issue_lines"]) == 2 and all("fp:" in l for l in b["issue_lines"]), f"S3 and S4 go out as ONE batch with fp, got {b}")
-check(not any("nit C" in l for l in b["issue_lines"] + b["pr_log"]) and any("nit C" in l for l in b["s5_log"]), "an S5 point is written to the PR log only: none is filed")
-dup = SL.batch(77, fsb, 3, lists=["- x fp:" + fsb[0]["fp"], "- y fp:" + fsb[1]["fp"]], read=lambda p: "x\n" * 50, day="d")
-check(dup["action"] == "none" and not dup["issue_lines"], "a point already on a follow-up or polish list is dropped")
-gone = SL.batch(77, fsb, 3, lists=[], read=lambda p: None, day="d")
-check(not gone["issue_lines"] and len(gone["dropped"]) == 2, "a point whose cited code is gone from main is dropped")
-full = SL.batch(77, fsb, 20, lists=[], read=lambda p: "x\n" * 50, day="d")
-check(full["action"] == "none" and not full["issue_lines"] and len(full["pr_log"]) == 2, "at 20 open follow-ups nothing is filed, as today")
-roll = SL.batch(77, fsb, 3, lists=[], read=lambda p: "x\n" * 50, day="d", existing_body="- some fp:11111111")
-check(roll["action"] == "append", "the batch is lines on the rolling list of the area that exists")
-
+check(all(SL.next_step(k, False, R.FIX_ROUNDS) == "pass" for k in range(0, 8)), "no blocker = pass at any round")
+check(SL.next_step(2, True, R.FIX_ROUNDS, repaired=True) == "park", "a second failure after the REPAIR parks the task")
+check(SL.next_step(1, True, R.FIX_ROUNDS, tiebreak="fix") == "fix" and SL.next_step(2, True, R.FIX_ROUNDS, tiebreak="fix") == "repair", "the tie-breaker still decides a blocker that came back twice; it never adds a round")
 
 # ---------- owner decision of 16 Dec: a wording note from a review is fixed at once or dropped (never batched, never filed)
 wf = [S.effective(f) for f in F("FINDING: 2 @a.py:1 wrong total\nFINDING: 4 @b.py:2 wording: rephrase the comment above the loop\nFINDING: 3 @b.py:3 typo in the docstring\nFINDING: 4 @c.py:4 minor B\n")]
@@ -73,8 +57,6 @@ w1 = SL.round_points(1, wf)
 check([f["level"] for f in w1["fix"]] == [2, 4, 3, 4] and not w1["batch"], "round 1: a wording note is fixed at once, with the rest")
 w2 = SL.round_points(2, wf)
 check([f["level"] for f in w2["fix"]] == [2] and [f["where"] for f in w2["batch"]] == ["c.py:4"] and sorted(f["where"] for f in w2["dropped"]) == ["b.py:2", "b.py:3"], "round 2 and later: a wording note left over is dropped, never batched")
-wb = SL.batch(9, wf, 3, lists=[], read=lambda p: "x\n" * 50, day="d")
-check(len(wb["issue_lines"]) == 1 and "minor B" in wb["issue_lines"][0] and len(wb["wording_log"]) == 2, "the batch never carries a wording note; it is written to the PR log only")
 nw = SL.round_points(1, [f for f in wf if f["level"] > 2])
 check(nw["fix"] == [] and not any(SL.is_wording(f) for f in nw["batch"]) and len(nw["dropped"]) == 2, "no round: a wording note is dropped, not filed")
 
@@ -100,6 +82,13 @@ check("crash on empty list" in r["text"] and "medium A" not in r["text"] and pos
 posted.clear()
 r = R.severity_round(204, 5, 1, "FINDING: 3 @a.py:2 medium A\nFINDING: 5 @a.py:4 nit C\nVERDICT: PASS-NOTES x", "VERDICT: PASS-NOTES x", poster=poster, state_runs=RD)
 check(r["kind"] == "pass" and posted == [[3]], f"on: a PR with nothing above S3 passes as today, its S3 to the batch, S5 dropped, got {posted}")
+
+posted.clear()
+rv5 = "FINDING: 1 @a.py:1 crash on empty list\nFINDING: 3 @a.py:2 medium A\nFINDING: 4 @a.py:3 minor B\nVERDICT: FIX crash"
+for _rnd in (1, 2): R.severity_round(205, 5, _rnd, rv5, "VERDICT: FIX crash on empty list ok", poster=poster, state_runs=RD, side=lambda tag, prompt: "")
+posted.clear()
+r = R.severity_round(205, 5, 3, rv5, "VERDICT: FIX crash on empty list ok", poster=poster, state_runs=RD, side=lambda tag, prompt: "TIEBREAK: ACCEPT the blocker is fine")
+check(r["kind"] != "fix" and "medium A" not in r["text"] and posted == [[3, 4]], f"on: a tie-breaker ACCEPT starts no fix round, so its S3 and S4 go to the batch, not to `fix`: {r['text']!r} {posted}")
 
 # ---------- go-live after 3 shadow days in which no S1 or S2 point would have been batched or dropped
 d0 = 1_800_000_000

@@ -18,6 +18,7 @@ import json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import atomic_io as AW
 import hygiene_flags as HF
 
 STATE, CASES, CAUSELOG, LESSONS_MD, LESSONS_JSON, GATE = "loops_state.json", "loop_cases.json", "loop_causes.jsonl", "lessons.md", "lessons.json", "repair_gate.json"
@@ -46,7 +47,7 @@ def _read(p, default):
         d = json.loads(Path(p).read_text(encoding="utf-8")); return d if isinstance(d, type(default)) else default
     except (OSError, ValueError): return default
 def _write(p, d):
-    try: Path(p).parent.mkdir(parents=True, exist_ok=True); Path(p).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    try: Path(p).parent.mkdir(parents=True, exist_ok=True); AW.write_text(p, json.dumps(d, ensure_ascii=False))      # atomic: several processes (runner, watchdog, groomer) write these files
     except OSError: pass
 def _jsonl(p, since=0):
     out = []
@@ -150,10 +151,6 @@ def verify(p, issue, group, runs=None, now=None):
     if not place_ok(new, p.get("place"), missed): return False, "the missed point has no place: a `Live proof:` line, a `New task:` line or a clarified bullet in the new text"
     return True, ""
 
-def decide(rnd, runs=None):
-    """What the runner does at review round rnd: a pending REPAIR never delays or replaces a fix round. -> 'fix' for rounds 1 and 2; later rounds are severity_levels.next_step."""
-    return "fix" if rnd <= 2 else "later"
-
 def fix_rounds(n, rounds, runs=None):
     """#4347: the fix rounds a run of task n gets: `rounds` (today), or exactly ONE after an applied REPAIR (then `after_two_rounds` parks it). Off = today. Never raises."""
     try: return 1 if repair_mode() != "off" and was_repaired(n, runs) else rounds
@@ -163,10 +160,10 @@ def after_two_rounds(n, points, tags=(), runs=None, now=None, pr=None):
     """The runner's step when a blocker is still open after fix round 2 (no round 3). -> {action: none|repair|park, why}. Repair off = none (today: to the orchestrator);
     first time = request a repair; after a repair = park (the second failure). Never raises."""
     try:
-        import severity_levels as SL
+        import severity_levels as SL, runner as R
         if repair_mode() == "off": return {"action": "none", "why": ""}
         rep = was_repaired(n, runs)
-        step = SL.next_step(SL.FIX_ROUNDS, True, repaired=rep)
+        step = SL.next_step(R.FIX_ROUNDS, True, R.FIX_ROUNDS, repaired=rep)
         if step == "park": return {"action": "park", "why": "the task failed again after its text was repaired"}
         if repair_mode() == "shadow": request(n, points, tags, "red-after-2", runs, now, pr); return {"action": "none", "why": "REPAIR shadow: requested, nothing applied"}
         return {"action": "repair" if request(n, points, tags, "red-after-2", runs, now, pr) else "none", "why": "its text is repaired first"}
@@ -424,8 +421,10 @@ def _events_cached():
 
 def owner_rules_on(): return HF.state("owner-rules") != "off"
 
-NOT_WORKER = ("runner error", "resolve gave up", "tester")      # blocked events the worker did not cause: the runner crashed, the conflict resolver gave up, a tester level blocked
-RESETS = ("groomed", "unblocked")                                  # a groomer REWRITE / REPAIR / SPLIT of the task, or its unblock: the count starts again
+NOT_WORKER = ("runner error", "resolve gave up", "tester",                       # blocked events the worker did not cause: the runner crashed, the conflict resolver gave up, a tester level blocked,
+              "merge step failed", "ci ", "head moved", "re-review of the moved head",   # the merge step failed, a check was red (flaky CI), the head moved after the review,
+              "the tests of pr", "busy", "cannot start terminal", "deploy failed")       # the checks were still pending, the lane was busy, a terminal or the deploy failed
+RESETS = ("groomed", "unblocked")                                  # a groomer REWRITE / REPAIR / SPLIT of the task, or its unblock (runner.set_labels writes it on every `blocked` removal): the count starts again
 
 def worker_block(e):
     """True for a `blocked` event the worker caused (its run ended stuck or RED after the review rounds); never a runner error, a resolve give-up or a tester block."""
@@ -444,7 +443,7 @@ def mark_decided(n, runs=None, now=None, event="groomed"):
     try:
         runs = _runs(runs); now = time.time() if now is None else now
         _append(runs / "stats.jsonl", {"ts": int(now), "issue": n, "lane": "groom", "event": event})
-        st = _read(runs / STATE, {}); q = st.get("stopped_queued") or []
+        st = _read(runs / STATE, {}); q = st.get("stopped_queued") or []      # a task decided or unblocked may be queued for a decision again (a rejected proposal must not refuse it for good)
         if n in q: st["stopped_queued"] = [x for x in q if x != n]; _write(runs / STATE, st)
         _EV["sig"] = None
     except Exception: pass

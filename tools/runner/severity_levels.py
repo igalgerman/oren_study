@@ -16,10 +16,7 @@ sys.path.insert(0, str(HERE))
 import severity as S
 import hygiene_flags as HF
 
-NAMES = {1: "S1 blocker", 2: "S2 wrong behaviour", 3: "S3 should-fix", 4: "S4 minor", 5: "S5 nit"}
-RUBRIC_S = S.RUBRIC_S
 SHADOW_LOG = "severity_shadow.jsonl"
-FIX_ROUNDS = 2                       # the two fix rounds that exist (runner.FIX_ROUNDS); this module never adds one
 
 def mode(): return HF.state("severity-levels")
 
@@ -45,26 +42,13 @@ def round_points(rnd, findings, disagreed=None):
     b, w = keep(s34)
     return {"fix": s12, "batch": b, "dropped": dropped + w}
 
-def next_step(fix_rounds_done, blockers, repaired=False, tiebreak=""):
-    """-> 'pass' | 'fix' | 'repair' | 'park'. There is no third fix round: with a blocker still open after FIX_ROUNDS rounds the task text is repaired (once);
+def next_step(fix_rounds_done, blockers, fix_rounds, repaired=False, tiebreak=""):
+    """-> 'pass' | 'fix' | 'repair' | 'park'. `fix_rounds` = runner.FIX_ROUNDS (the one definition). There is no third fix round: with a blocker still open after `fix_rounds` rounds the task text is repaired (once);
     after that, or past it, the task parks. The tie-breaker (`tiebreak` = fix|accept|park) decides a blocker that came back twice but never adds a round."""
     if not blockers or tiebreak == "accept": return "pass"
-    if fix_rounds_done < FIX_ROUNDS: return "fix"
+    if fix_rounds_done < fix_rounds: return "fix"
     if tiebreak == "park": return "park"
-    return "park" if (repaired or fix_rounds_done > FIX_ROUNDS) else "repair"
-
-def batch(pr, findings, open_count, lists=(), read=None, day="", existing_body=None, limit=S.FOLLOWUP_LIMIT):
-    """Pure: the S3 and S4 points not fixed in round 1 as ONE batch for the rolling follow-up list of the PR's area. -> {action, issue_lines, pr_log, dropped, s5_log}.
-    A point already on any list (`lists` = bodies of the follow-up lists and the Polish backlog, by `fp:`), or whose cited code is gone from main (`read`), is dropped.
-    At `limit` open follow-ups nothing is filed (the lines stay in the PR log), as today. S5 lines are for the PR log only."""
-    eff = [S.effective(f) for f in findings or []]
-    seen = set()
-    for b in list(lists or ()) + ([existing_body] if existing_body else []): seen |= S.existing_fps(b)
-    todo = [f for f in eff if f["level"] in (3, 4) and f["fp"] not in seen and not is_wording(f)]
-    plan = S.plan_followup(pr, todo, open_count, existing_body, False, limit, read=read, day=day)
-    plan["wording_log"] = [f"- [wording] {f['text']} (PR #{pr}) dropped: a wording note is fixed at once or dropped" for f in eff if is_wording(f)]
-    plan["s5_log"] = [f"- [S5 nit] {('@' + f['where'] + ' ') if f['where'] else ''}{f['text']} (PR #{pr}) dropped: a nit is never filed" for f in eff if f["level"] == 5]
-    return plan
+    return "park" if (repaired or fix_rounds_done > fix_rounds) else "repair"
 
 # ---------- shadow: what would have been fixed, batched and dropped
 def shadow_record(runs, issue, pr, rnd, plan, now=None):

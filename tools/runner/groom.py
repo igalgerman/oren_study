@@ -724,11 +724,12 @@ def run(stage, now=None, runs=None, cache=None, check=False):
                 import loops as LP
                 if p["action"] == "SPLIT" and LP.splits_off(runs): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "creator:groomer is under 60 percent productive: its splits are off (#4347)"}); continue
                 if p["action"] == "REPAIR" and LP.repair_mode() == "shadow": rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], **_brief(p)}); continue
-                okk, how = LP.text_repair_allowed(p["issue"], p["group"], p["action"], p["issue"] in LP._flagged(runs), runs)
-                if not okk: rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], "split_test": how, **_brief(p)}); continue
-            except Exception: pass
+                allowed, how = LP.text_repair_allowed(p["issue"], p["group"], p["action"], p["issue"] in LP._flagged(runs), runs)
+                if not allowed: rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], "split_test": how, **_brief(p)}); continue
+            except Exception as e:
+                if p["action"] in ("REWRITE", "REPAIR", "SPLIT"): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": f"loops gate failed, so the text change waits: {e!r}"[:160]}); continue      # fail closed: no text change when a check cannot run
             if p["action"] in CLOSING and closes_off: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "closes are stopped (ladder or rule 14)"}); continue
-            if p["action"] in ("REWRITE", "SPLIT") and p["group"] == "owner" and OC.ab_shadow(now, runs): rec["shadow"] += 1; continue
+            if p["action"] in ("REWRITE", "REPAIR", "SPLIT") and p["group"] == "owner" and OC.ab_shadow(now, runs): rec["shadow"] += 1; continue
             if m != "on" or check or GL.level(lad, "two-key") == "shadow":
                 rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], **_brief(p)}); continue
             res = GA.apply(p, ctx, rec["run"], now, runs)

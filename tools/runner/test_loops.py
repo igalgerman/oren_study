@@ -54,7 +54,6 @@ ok, why = L.verify(prop(), iss, "ordinary", r, NOW); check("at most 8 a day", no
 ok, why = L.verify(prop(), iss, "ordinary", r, NOW + 86400 * 2); check("the cap is per day", ok, why)
 L.mark_repaired(10, r, NOW + 86400 * 2)
 ok, why = L.verify(prop(), iss, "ordinary", r, NOW + 86400 * 2); check("once per task", not ok and "once" in why, why)
-check("a repair never delays a fix round: rounds 1 and 2 are fix rounds whatever is pending", L.decide(1, r) == "fix" and L.decide(2, r) == "fix")
 # the runner's step after fix round 2
 r = fresh(); flags(repair="on")
 a = L.after_two_rounds(20, [MISSED], ["spec_miss"], r, NOW)
@@ -202,6 +201,8 @@ flags(groom="on")
 def blk(n, why, ts): return {"issue": n, "event": "blocked", "ts": ts, "why": why}
 nonw = [blk(7, "runner error OSError", 1), blk(7, "resolve gave up", 2), blk(7, "tester (L2): x", 3)]
 check("rule 11: runner error, resolve and tester blocks do not count", L.failed_attempts(nonw, 7) == 0 and not L.retry_stopped(7, nonw + nonw))
+mergeish = [blk(8, w, i) for i, w in enumerate(["merge step failed: gh pr merge", "CI red: lint", "head moved again after the re-review (exit 8): x", "re-review of the moved head abc1234: VERDICT: FIX", "the tests of PR #3 are still pending after the wait"])]
+check("rule 11/31: merge-step failures, flaky CI and a moved head are not worker failures", L.failed_attempts(mergeish * 2, 8) == 0 and not L.retry_stopped(8, mergeish * 2) and L.rung_after_failures(8, ("sonnet", "medium"), mergeish * 2) == ("sonnet", "medium"))
 check("rule 31: runner errors do not move a Sonnet task to Opus", L.rung_after_failures(7, ("sonnet", "medium"), nonw + nonw) == ("sonnet", "medium"))
 wk = [blk(7, "stuck", 1), blk(7, "red after the Opus round", 2), blk(7, "worker stalled", 3)]
 check("rule 11: three worker blocks still stop the task", L.retry_stopped(7, wk))
@@ -223,29 +224,25 @@ rp = fresh(); flags(repair="on", groom="on", owner_rules="on")
 check("before a REPAIR a run gets today's fix rounds", L.fix_rounds(50, _R.FIX_ROUNDS, rp) == _R.FIX_ROUNDS)
 L.request(50, [MISSED], runs=rp, now=NOW); L.mark_repaired(50, rp, NOW)
 check("after a REPAIR the run gets exactly one more fix round", L.fix_rounds(50, _R.FIX_ROUNDS, rp) == 1)
-def sim_run(n, runs):
-    """The runner's review loop (process_locked) with a reviewer that stays RED: -> (fix rounds given, final step)."""
-    rounds, rnd, given = L.fix_rounds(n, _R.FIX_ROUNDS, runs), 0, 0
-    while rnd < rounds + 1:
-        rnd += 1
-        if rnd == rounds + 1: return given, L.after_two_rounds(n, ["still red"], runs=runs, now=NOW)["action"]
-        given += 1
-    return given, "none"
-check("a repaired task still RED after its one fix round parks (no second round)", sim_run(50, rp) == (1, "park"), sim_run(50, rp))
-check("a task never repaired gets both fix rounds, then a REPAIR request", sim_run(52, rp) == (_R.FIX_ROUNDS, "repair"), sim_run(52, rp))
 _src = (HERE / "runner.py").read_text(encoding="utf-8")
-check("the runner's review loop uses loops.fix_rounds for its bound and its last round", '__import__("loops").fix_rounds(n, FIX_ROUNDS, RUNS)' in _src and "while rnd < _rounds + 1:" in _src and "if rnd == _rounds + 1 and not bounced:" in _src)
+check("the runner's review loop bounds its rounds with loops.fix_rounds and hands the last RED round to red_after_rounds", '__import__("loops").fix_rounds(n, FIX_ROUNDS, RUNS)' in _src and "return red_after_rounds(n, lane, pr, reviews, rv, verdict, text, log)" in _src)
 flags(repair="off")
 check("repair off: a repaired task gets today's rounds", L.fix_rounds(50, _R.FIX_ROUNDS, rp) == _R.FIX_ROUNDS)
 flags(repair="on")
-_got = []; _stat0, _cap0, _da0 = _R.stat, _R.run_cap.on_cap, _R.disable_auto
-_R.stat = lambda n, lane, ev, **kw: _got.append(ev); _R.run_cap.on_cap = lambda n, why, **kw: "parked"; _R.disable_auto = lambda *a, **k: None
-try:
-    _R.severity_park(50, 9, "the task failed again after its text was repaired")
-    _why = _R.block_reason("REPAIR did not help on PR #9: the task failed again after its text was repaired", "")     # the Blocked handler's one stat
-    _R.stat(50, "core", "blocked", why=_why)
-finally: _R.stat, _R.run_cap.on_cap, _R.disable_auto = _stat0, _cap0, _da0
-check("a REPAIR park writes exactly ONE blocked stat (severity_park writes none, the Blocked handler one)", _got.count("blocked") == 1, _got)
+import starts as _ST
+def _real_park(n, repaired):
+    """The REAL red_after_rounds + the REAL run_cap.on_cap (only gh, labels and the planner are fakes): -> (final line, the stats events of the issue, parked flag)."""
+    if repaired: L.request(n, [MISSED], runs=_R.RUNS, now=NOW); L.mark_repaired(n, _R.RUNS, NOW)
+    gone = (_R.gh, _R.set_labels, _R.disable_auto, _R.block)
+    _R.gh = lambda *a, **k: (0, "[]"); _R.set_labels = lambda *a, **k: True; _R.disable_auto = lambda *a, **k: None; _R.block = lambda *a, **k: None
+    try: line = _R.red_after_rounds(n, "core", 9, ["r1", "r2"], "FINDING: 1 @a.py:1 x", "VERDICT: FIX x", "still red", None)
+    finally: _R.gh, _R.set_labels, _R.disable_auto, _R.block = gone
+    return line, [e["event"] for e in L._jsonl(_R.RUNS / "stats.jsonl") if e.get("issue") == n], _ST.hit(n)
+_line, _evs, _hit = _real_park(50, True)
+check("a REPAIR park (real on_cap sets the park flag) writes exactly ONE blocked event and no parked event", _line.startswith("PARKED: REPAIR did not help on PR #9") and _hit and _evs.count("blocked") == 1 and "parked" not in _evs, (_line, _evs, _hit))
+_why = _line[len("PARKED: "):]
+_line2, _evs2, _ = _real_park(53, False)
+check("a task never repaired: the first red-after-two-rounds is a repair request and a BLOCKED to the orchestrator, no park", _line2.startswith("BLOCKED: reviewer still RED") and not _ST.hit(53), (_line2, _evs2))
 _pk = [{"issue": 50, "event": "groomed", "ts": 1}, blk(50, _why, 2)]
 check("one REPAIR park raises the failed-attempt count of rules 11/31 by exactly 1", L.failed_attempts(_pk, 50) == 1, L.failed_attempts(_pk, 50))
 flags(owner_rules="off")
@@ -253,6 +250,36 @@ check("owner-rules off: nothing changes", L.rung_after_failures(40, ("sonnet", "
 flags(owner_rules="on")
 r6 = fresh(); L.queue_stopped(r6, fails_ev(41, 3) + fails_ev(42, 1), NOW)
 check("rule 11: the stopped task is queued for the groomer once; it sees the decision line", list(G._read(r6 / G.STATE, {}).get("queue", {})) == ["41"] and all(w in L.stopped_packet([41], r6, fails_ev(41, 3)) for w in ("drop", "simplify", "split")))
+
+# ---------- any unblock restarts the count (runner.set_labels writes the reset event), loops files are written atomically
+_gh0 = _R.gh; _R.gh = lambda *a, **k: (0, "")
+try: _R.set_labels(60, remove=["blocked", "needs-orchestrator"])
+finally: _R.gh = _gh0
+check("set_labels removing `blocked` (observer, planner release, red_stale) writes the `unblocked` reset event", any(e.get("issue") == 60 and e.get("event") == "unblocked" for e in L._jsonl(L._runs() / "stats.jsonl")))
+r8 = fresh(); L.queue_stopped(r8, wk, NOW); L.mark_decided(7, r8, NOW + 5, "unblocked")
+check("an unblock takes the task out of stopped_queued, so a rejected proposal does not refuse it for good", 7 not in (L._read(r8 / L.STATE, {}).get("stopped_queued") or []))
+import atomic_io as _AW; _w0 = _AW.write_text; _wr = []; _AW.write_text = lambda p, t, **k: (_wr.append(str(p)), _w0(p, t, **k))[1]
+try: L._write(r8 / "x.json", {"a": 1})
+finally: _AW.write_text = _w0
+check("loops state files go through atomic_io", _wr == [str(r8 / "x.json")] and L._read(r8 / "x.json", {}) == {"a": 1})
+
+# ---------- the groomer's gates: a REPAIR on an owner task is only logged in shadow; a failing loops gate drops the text change (fails closed)
+def _groom_repair(labels, owner_classes, gate_raises=False):
+    """A real groom run with ONE REPAIR proposal for task 70: -> (the body after the run, the run record)."""
+    flags(groom="on", repair="on", learning="off", owner_classes=owner_classes)
+    gh = FakeGH([issue(70, body=BODY, labels=labels)])
+    rg = K.setup(G, gh, propose=lambda t: (True, json.dumps(prop(70)), 10)); L.IO["runs"] = str(rg); L.request(70, [MISSED], runs=rg, now=NOW)
+    keep = L.text_repair_allowed
+    if gate_raises: L.text_repair_allowed = lambda *a, **k: 1 / 0
+    try: rec = G.run("nightly", NOW, rg)
+    finally: L.text_repair_allowed = keep
+    return gh.issues[70]["body"], rec
+_body, _rec = _groom_repair(("owner-order", "pack", "P1"), "shadow")
+check("an owner's task gets no REPAIR while the owner classes are in shadow (it is only logged)", _body == BODY and _rec.get("shadow", 0) >= 1, (_rec.get("shadow"), _rec.get("dropped")))
+_body, _rec = _groom_repair(("pack", "P1"), "on")
+check("control: the same REPAIR on an ordinary task is applied", _body != BODY, (_rec.get("applied"), _rec.get("dropped")))
+_body, _rec = _groom_repair(("pack", "P1"), "on", gate_raises=True)
+check("a loops gate that raises drops the text change (fails closed)", _body == BODY and any("loops gate failed" in str(d.get("why")) for d in _rec.get("dropped") or []), _rec.get("dropped"))
 
 # ---------- the cause lines come out of the groom run's own output (no extra run)
 gh = FakeGH([issue(1)]); flags(groom="on", learning="on", repair="on")
