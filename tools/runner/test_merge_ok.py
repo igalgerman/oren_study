@@ -190,6 +190,16 @@ PR["body"] = "Fixes #5\nFixes #6"; stand(S([5, 6])); R.MERGE_OK = lambda pr, hea
 stand(S([5])); assert "CLOSED" in R.merge_block(7), "#6 not named: the owner gate of #6 stays closed"
 PR["body"] = "Fixes #5"
 R.STANDING = lambda pr, head, issues: "error"; stand(S([5])); assert "CLOSED" in R.merge_block(7), "unreadable standing decision: refused"
+# #4523 review: the standing approval opens the head's merge card ONLY: another `--gates 5` question answered 'no' or left unanswered keeps the gate CLOSED (real owner_q gate, not a fake)
+ko = OQ.key_of("#5", "Other gated question about #5?"); qo = {"body": OQ.body(ko, "#5", "Other gated question about #5?", gates=(5,)), "author": {"login": "igalgerman"}}
+R.GATE = lambda n: OQ.merge_state(n, [], [q1, qo], OQ.local_chat())
+R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd([q1, qo]))
+stand(S([5])); loc({}); assert "CLOSED" in R.merge_block(7), "another gated question of #5 unanswered: the standing approval does not cover it"
+loc({ko: {"answer": "no", "final": True}}); assert "CLOSED" in R.merge_block(7), "another gated question answered 'no': refused"
+loc({ko: {"answer": M.OK, "final": True}}); assert R.merge_block(7) == "", "the other question answered yes: only the head's card is left, the standing approval covers it"
+R.GATE = lambda n: OQ.merge_state(n, [], [q1], OQ.local_chat()); R.STANDING = lambda pr, head, issues: M.standing_state(pr, head, issues, read=rd([q1]))
+loc({}); assert R.merge_block(7) == "", "only the head's card: allowed"
+assert R.gate_status("Fixes #5", lambda n: "closed") == (5, "closed") and R.gate_status("Fixes #5", lambda n: "error") == (5, "error") and R.gate_status("Fixes #5", lambda n: "none") is None
 R.GATE, R.MERGE_OK, R.STANDING = _g, _mo, _stn
 OQ.CHAT_STATE, OQ.STANDING_STATE = _cs, _st
 

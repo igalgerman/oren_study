@@ -792,14 +792,22 @@ def pr_issues(body):
     """Pure (#636): the issues a PR body names with Fixes/Closes/Resolves/Refs/Part of #n (#3060) (a batch PR names several), in order."""
     return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|part\s+of)\s*:?\s+(?:#|" + re.escape(REPO) + r"#)(\d+)", body or "")]   # #843: also `Fixes: #n` and the full ref
 
-def gate_refusal(body, check, pr=None, head=None):
-    """Pure (#636): check(n) -> none|open|closed|error (owner_q.merge_state). An owner-gated issue whose gate is CLOSED, or an
-    unreadable gate, refuses the merge ('' = fine). #557 was merged while the owner's #64 question was unanswered."""
+def gate_status(body, check, pr=None, head=None):
+    """Pure (#636): check(n) -> none|open|closed|error (owner_q.merge_state). (n, status) of the first owner-gated issue of the PR whose gate is not none/open, else None."""
     for n in pr_issues(body):
         st = check(n) if pr is None else check(n, pr, head)     # #3520: the approver gate needs the PR and head
-        if st == "closed": return f"the owner gate of #{n} is CLOSED (`owner_q.py gate #{n}`: no owner_q answer yet)"
-        if st not in ("none", "open"): return f"cannot read the owner gate of #{n}"
-    return ""
+        if st not in ("none", "open"): return n, st
+    return None
+
+def gate_message(n, st):
+    """The refusal text for gate_status: a CLOSED gate, or an unreadable one (#636: #557 was merged while the owner's #64 question was unanswered)."""
+    if st == "closed": return f"the owner gate of #{n} is CLOSED (`owner_q.py gate #{n}`: no owner_q answer yet)"
+    return f"cannot read the owner gate of #{n}"
+
+def gate_refusal(body, check, pr=None, head=None):
+    """Pure (#636): '' = fine; else the refusal of gate_status."""
+    s = gate_status(body, check, pr, head)
+    return gate_message(*s) if s else ""
 
 def _gate(n):
     import owner_q; return owner_q.merge_gate(n)
@@ -1026,9 +1034,9 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     why = stack_refusal(pr_issues(body))                         # #3047: a PR stacked on a blocker's unmerged PR waits for it
     if why: return why
     head = sha or d.get("headRefOid") or ""
-    why = gate_refusal(body, GATE_APPROVED, pr, head) if by_approver else gate_refusal(body, GATE)   # #3520: an approver-approved head ignores an unanswered merge-OK card of an older head
-    if why and "is CLOSED" in why and STANDING(pr, head, pr_issues(body)) == "open": return ""   # #4523: the owner's standing chat approval (merge_ok.standing_open) opens the issue gate as it opens the card; a 'not now', an unnamed issue or an unreadable record keeps it CLOSED
-    return why
+    bad = gate_status(body, GATE_APPROVED, pr, head) if by_approver else gate_status(body, GATE)   # #3520: an approver-approved head ignores an unanswered merge-OK card of an older head
+    if bad and bad[1] == "closed" and STANDING(pr, head, pr_issues(body)) == "open": return ""   # #4523: the owner's standing chat approval opens the head's merge card only (merge_ok.standing_state); a 'not now', an unnamed issue, another unanswered gated question or an unreadable record keeps it CLOSED
+    return gate_message(*bad) if bad else ""
 
 def checks_green(checks):
     """Pure (#904): `gh pr checks --json name,bucket` -> True when there are checks and every one passed (or was skipped)."""
