@@ -296,6 +296,28 @@ def close(c, it, by, status="done"):
     if code != 200: _note("close todo", code)
     return code == 200
 
+# ---------- relabel (#3453) ----------
+SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "owner_scripts"
+def script_of(check):
+    """The owner script file a card's check names (`script-done:<file>` or `script:<file>`), else ''."""
+    m = re.match(r"script(?:-done)?:(.+)$", (check or "").strip()); return m.group(1).strip() if m else ""
+
+def relabel_title(it, scripts_dir=None):
+    """#3453 pure: the title an open script card should have under the CURRENT registry/rules (its old [label] tail replaced), or the same title."""
+    f = script_of(it.get("check")); p = (scripts_dir or SCRIPTS_DIR) / f if f else None
+    if not p or not p.is_file(): return it.get("title_he", "")
+    import script_gate as SG
+    return SG.todo_title(p, re.sub(r"\s*\[[^\]]*\]\s*$", "", it.get("title_he") or ""))
+
+def relabel(c, items, scripts_dir=None):
+    """Push the corrected title of every open script card whose label no longer matches the registry (same key: no second card). -> number changed."""
+    n = 0
+    for it in items:
+        if it.get("status", "open") != "open": continue
+        t = relabel_title(it, scripts_dir)
+        if t != it.get("title_he") and push(c, dict(it, title_he=t)): it["title_he"] = t; n += 1
+    return n
+
 # ---------- add / seed ----------
 def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why=""):
     """#4083: an item has a done check, or `no_check_why` (stored as the check `none:<why>`): the reason no automatic check is possible. Neither = ValueError."""
@@ -553,6 +575,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         items = fetch(c, "open")
         if items is None: return True
         st, failed = _st(), seed_failed
+        try: relabel(c, items)                                         # #3453: an open script card takes its label from the current registry
+        except Exception as e: log(f"relabel failed: {type(e).__name__}: {e}")
         for it in items:                                               # #4083: an old item with no check at all gets the written reason (the owner's tap closes it)
             if not (it.get("check") or "").strip(): it["check"] = OLD_NO_CHECK; push(c, it)
         todo = [it for it in items if it.get("check") and (not no_check(it["check"]) or it.get("tap_at"))]   # #4083: a `none:` item is looked at only after the owner's 'done' tap
