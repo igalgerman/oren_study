@@ -300,5 +300,8 @@ def note(now=None, runs=None):
         ev = [e for e in ev if e.get("ts", 0) >= now - 86400]
         st = _read(runs / STATE, {}); seen = ((st.get("days") or {}).get(_day(now)) or {}).get("seen") or {}
         if ev or seen: out += f" | start gate {mode()}: {len(seen)} picks, {sum(seen.values())} stopped, {sum(e['kind'].startswith('would-') for e in ev)} would-stop"
+        try:
+            import loop_gate; out += loop_gate.note(now, runs)      # #4324: the re-spend gate's stops and Acceptance holds
+        except Exception: pass
         return out
     except Exception: return ""

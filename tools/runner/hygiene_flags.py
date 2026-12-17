@@ -16,6 +16,7 @@ FLAGS = {   # name -> default state
     "start-gate": "log",          # 2C: the clock holds + the pick check: off | log | on (log: nothing is held or closed, the would-be is logged)
     "flag-holds": "off",          # 2C: the 30 minute hold of a flagged ordinary task; goes on with the groomer (Build 3), never before
     "done-lines": "off",          # 2D: the two definition-of-done prompt lines (Build 4): off | on | split (odd issue numbers only)
+    "loop-gate": "shadow",         # #4324: the re-spend gate (proof for red, no second review, stop after a pass, the 4-run ladder, the Acceptance quality gate): off | shadow | on
     "severity-levels": "off",     # 2D: the review severity hook lines S1-S5 (Build 4): off | shadow | on
 }
 
