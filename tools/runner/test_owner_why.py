@@ -165,3 +165,9 @@ assert r.returncode == 2 and OW.REFUSAL in r.stderr, ("file.py question without 
 r = subprocess.run([sys.executable, str(ROOT / "tools/file.py"), "question", "--title", "t", "--body", "b", "--why", "כי כן", "--keep", "money", "--dry-run"], capture_output=True, text=True)
 assert r.returncode == 0 and "כי כן" in json.loads(r.stdout)["payload"]["body"] if r.returncode == 0 else False, ("file.py question with the fields", r.returncode, r.stderr, r.stdout)
 print("ok owner_why #3399")
+
+# #3857 #3933: the slim card keeps its own project and the issues it gates (the board counts it under its project, a merge card covers all its issues)
+import modcache as _MC
+_r = _MC.qs_of([{"text": "t", "key": "k", "repo": "o/g", "project": "game", "gates": [3, 6]}, {"text": "u"}])
+assert _r[0]["gates"] == [3, 6] and _r[0]["project"] == "game" and _r[0]["repo"] == "o/g" and "gates" not in _r[1] and "project" not in _r[1], _r
+print("ok #3857 qs_of keeps project and gates")

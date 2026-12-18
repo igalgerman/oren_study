@@ -183,7 +183,7 @@ One row per component, each with history, a 7-day baseline and its own G/Y/R (wo
 ## 9. Build issues (small, each with Blocked by; to be filed by the orchestrator with the duplicate check)
 
 Lane `pack`, all under `tools/runner/` + tests (no core file). Each names its test in an existing suite (`tools/runner/test_*.py`) or one new `test_health*.py`; every new suite gets a budget line (#187) only if it is in `oren2/tests` (these are Python, so no budget line needed).
-Model proposal (the orchestrator proceeds unless the owner objects): `sonnet` for all except H8 to H12 (`opus`, effort high: statistics, auto-revert, card).
+Model proposal (the orchestrator proceeds unless the owner objects): `sonnet` for all except H8 to H12 (`opus`, effort high: statistics, card).
 
 | # | Issue | Content | Blocked by | Tests |
 |---|---|---|---|---|

@@ -305,7 +305,8 @@ def pct_text(value): return "unknown" if value is None else f"{value:g}%"
 
 # ---------------------------------------------------------------- the factory side (git, gh): every command through the guard
 def _sh(sh, cmd, cwd=None):
-    why = guard.check(" ".join(shlex.quote(str(c)) for c in cmd))
+    chk = ["git", *cmd[len(NO_HOOKS):]] if list(cmd[:len(NO_HOOKS)]) == NO_HOOKS else list(cmd)   # #4493: the runner's own hooks-off (Codex wrote the hooks) is not checked; the rest still is
+    why = guard.check(" ".join(shlex.quote(str(c)) for c in chk))
     if why: raise Refused(f"the guard refuses a factory command: {why}")
     rc, out = sh([str(c) for c in cmd], cwd=cwd)
     if rc != 0: raise Refused(f"`{' '.join(map(str, cmd[:6]))}` failed: {out.strip()[-200:]}")
@@ -369,7 +370,7 @@ def ping(env, cfg, n, model, before, read_at, now):
     folder.mkdir(parents=True)
     try:
         rc, _, err, late = L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(exec_argv(cfg, folder, model, "low"))),
-                                    cfg["codex"], cwd=folder, stdin=PING_PROMPT, timeout=PING_S)
+                                    L.system32("cmd.exe"), cwd=folder, stdin=PING_PROMPT, timeout=PING_S)
     finally: shutil.rmtree(folder, ignore_errors=True)
     if rc != 0 or late:
         why = "it ran too long" if late else f"Codex exited with {rc}"

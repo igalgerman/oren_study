@@ -15,5 +15,8 @@ Every applied item is one line in the ONE daily digest: what, why, how to undo (
 
 ## One round a day (not wired, #4597)
 `release`, `open_round`, `mark_forwarded`, `already_forwarded` and the round CLI exist in `owner_auto.py` but are NOT wired into `owner_q.post` or `flush_pending`: `post()` is unchanged and never holds or drops a card. The one-round-a-day behaviour is issue #4597.
-Not wired yet: `decide()` and `log_applied()` (the auto-apply itself, so the digest is empty for now): follow-up issue #4601.
+Wired (#4598): `owner_q.post(..., auto={cls, evidence, paths, apply, undo})` calls `decide()`; on apply it runs the recommended answer, calls `log_applied()` (the card is not posted) and the item shows in the daily digest. No `auto` or list not approved = asked as today.
+
+## The caller (#4601)
+`owner_auto.process(cards, apply)` is the caller: per card `{key, title, text, keep, cls, reco, paths, pr, head, undo}` it gathers the evidence (`gather_evidence`: review PASS by an Opus run in the review log, strict, PASS-NOTES is not PASS; CI green; the live head still the reviewed head on an OPEN PR; a reader that fails = incomplete), calls `decide()`, and only on `apply=True` AND an `undo` text on the card calls `apply(card)` and then `log_applied(what, why, undo)`, so the item shows in the digest. Anything else (incomplete evidence, a KEEP class or excluded card, no undo, a failed apply, list not approved) is returned as `asked` and stays a question for the round. A card already applied is skipped. The `apply` step (answering the card with its recommendation) is a callback of the caller.
 State is private (`<data folder>/owner_auto/`), never GitHub.

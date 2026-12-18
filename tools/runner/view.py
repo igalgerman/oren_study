@@ -34,6 +34,12 @@ def _plain_sh(cmd):
     r = utf8run.run(cmd, capture_output=True)
     return r.returncode, (r.stdout if r.returncode == 0 else r.stderr or r.stdout)
 
+def _emit(text):
+    """#4389: write UTF-8 bytes even when stdout is cp1255 (Windows); the agent needs no PYTHONIOENCODING."""
+    b = getattr(sys.stdout, "buffer", None)
+    if b is None: print(text); return
+    sys.stdout.flush(); b.write((text + "\n").encode("utf-8")); b.flush()
+
 def main(argv, run=None):
     if len(argv) != 2 or argv[0] not in ("issue", "pr", "acceptance") or not argv[1].isdigit():
         print("usage: view.py issue|pr|acceptance <n>"); return 2     # acceptance (#4356): the issue's Acceptance list only, for the reviewer
@@ -44,7 +50,7 @@ def main(argv, run=None):
         import repos
         sh, repo = run or _plain_sh, repos.INFRA
     p = sh(["gh", "issue" if argv[0] == "acceptance" else argv[0], "view", argv[1], "--repo", repo, "--json", "number,title,body,author,comments"])
-    if p[0]: print(p[1]); return 1
-    print(acceptance(json.loads(p[1])) if argv[0] == "acceptance" else render(json.loads(p[1]), argv[0])); return 0
+    if p[0]: _emit(p[1]); return 1
+    _emit(acceptance(json.loads(p[1])) if argv[0] == "acceptance" else render(json.loads(p[1]), argv[0])); return 0
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

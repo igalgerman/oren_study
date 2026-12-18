@@ -31,7 +31,8 @@ def header_for(text):
 # #3323 an owner message that is a follow-up is not an idea (no alarm, reason logged in the record): it names an existing issue or card, sits in a thread, is a short yes/no/status
 # answer, starts with NO ISSUE (the dot's own follow-up), or is a ROY NEED the inspector already answered with a FACTORY reply.
 CARD_RE = re.compile(r"\b(c[0-9a-f]{11}|cf-[a-z0-9]{3,})\b", re.I)
-SHORT_RE = re.compile(r"(yes|no|ok|okay|done|thanks|thank you|sure|yep|nope|received|status)\b", re.I)
+_STATUS_WORDS = "yes|no|ok|okay|done|thanks|thank you|sure|received|status"      # shared by SHORT_RE and STATUSY
+SHORT_RE = re.compile(rf"({_STATUS_WORDS}|yep|nope)\b", re.I)
 def _issue_exists(n):
     try:
         import ghcache
@@ -39,7 +40,7 @@ def _issue_exists(n):
         return any(i.get("number") == n for i in (c.get("open") or []) + (c.get("closed") or []))
     except Exception: return False
 ASKY = re.compile(r"^(is|are|do|does|did|will|would|can|could|should|may|any|anything)\b|\b(how|what|why|when|where|which|who|whether|also|add|make|build|fix|show|let|want|wish|idea|maybe|instead|too|more)\b", re.I)
-STATUSY = re.compile(r"(status|yes|no|ok|okay|done|thanks|thank you|sure|received|green|red|merged|closed|live|deployed|fixed|answered|noted|ack)\b", re.I)
+STATUSY = re.compile(rf"({_STATUS_WORDS}|green|red|merged|closed|live|deployed|fixed|answered|noted|ack)\b", re.I)
 def not_idea_reason(text, in_thread=False):
     """-> a short reason when the message is surely a follow-up and not a new idea, else ''. FAIL OPEN (#3323, owner safety rule): anything that might ask for something
     (ASKS words, a question, a question without `?`, Hebrew, a request) stays an idea. Only the idea alarm is ever skipped; the message itself is always forwarded to the inspector."""
@@ -50,7 +51,7 @@ def not_idea_reason(text, in_thread=False):
     if in_thread: return "in a thread"
     if any(_issue_exists(int(n)) for n in ISSUE_RE.findall(t)): return "names an existing issue"
     if CARD_RE.search(t): return "names a card key"
-    if SHORT_RE.match(t) and len(t.split()) <= 12: return "short status or yes/no answer"
+    if SHORT_RE.match(t): return "short status or yes/no answer"
     return ""
 
 def owned(text): return bool(OWNED.match((text or "").strip()))
@@ -93,13 +94,17 @@ class DotInbox:
             elif w: r["filed"] = "no issue: " + w.group(1).strip().splitlines()[0][:200]
         if r.get("idea") and not r.get("filed") and re.search(r"^> ROY NEED\b", r["msg"], re.M) and re.match(r"\s*FACTORY\b", text or ""):
             r["idea"] = False; r["not_idea"] = "ROY NEED answered by a FACTORY reply"      # #3323
-        if r["closed"]: return False
+        if r.get("filed") and text:      # #4224 a reply to the thread root that files it also files the open follow-ups of that thread (their own ts is not replyable)
+            for f in self.items.values():
+                if f is not r and f.get("thread") == r["ts"] and f["channel"] == r["channel"] and not f.get("filed"):
+                    f["filed"] = r["filed"]; f["closed"] = True
+        if r["closed"]: self.br.save(); return False
         r["closed"] = True; self.br.save(); return True
     def dropped(self):
         """#3323 every message kept out of the idea alarm, with its reason (channel and ts only, never the text): the local drop log."""
         return [f"{r['channel']} {r['ts']}: {r['not_idea']}" for r in self.items.values() if r.get("not_idea")]
     def resend(self, channel=None, ts=None):
-        """#4159 no arguments: send the whole idea list (report()) to the inspector now, -> rc. #3323 with channel and ts: put a dropped message back as an open idea (it will alarm after 60 min if unfiled) and forward it to the inspector again. -> True when found."""
+        """No arguments: send the idea list to the inspector now (#4159), -> rc. With channel and ts: reopen a dropped message as an idea and forward it again (#3323), -> True when found."""
         if channel is None:
             lines = self.report()
             return self.br.send("inspector", "INBOX IDEAS (#4159, on demand):\n" + "\n".join(lines)) if lines else 0

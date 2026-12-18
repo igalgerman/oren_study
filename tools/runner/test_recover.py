@@ -5,7 +5,7 @@ import json, os, re, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import recover as rc
-_rn = rc.rc_name; rc.rc_name = lambda role, passive=False, now=None: _rn(role, passive, 1796990400 if now is None else now)   # #3554: pinned clock
+_rn = rc.rc_name; rc.rc_name = lambda role, now=None: _rn(role, 1796990400 if now is None else now)   # #3554: pinned clock
 
 def I(n, labels=()): return {"number": n, "labels": list(labels)}
 def T(name, state, addr): return {"name": name, "state": state, "address": addr}
@@ -753,14 +753,12 @@ print("recover #2429 ok")
 # #3554: new control sessions are titled <prefix><role>-<DDMM-HHMM> (Israel time); every matcher still finds the old and the new form
 assert rc.rc_name("inbox", now=1796990400 - 1796990400 % 60) == rc.rc_name("inbox", now=1796990400 - 1796990400 % 60)
 assert rc.rc_name("inbox", now=1796990400) != rc.rc_name("inbox", now=1796990400 + 120)      # two starts never share a title
-assert re.fullmatch(rc.RC_PREFIX + r"inbox-\d{4}-\d{4}", rc.rc_name("inbox")) and rc.rc_name("inbox", passive=True) == rc.RC_PREFIX + "inbox-next"
+assert re.fullmatch(rc.RC_PREFIX + r"inbox-\d{4}-\d{4}", rc.rc_name("inbox"))
 for r in rc.CONTROL:
     for nm in (rc.RC_PREFIX + r, rc.RC_PREFIX + r + "-1211-1530"):
         assert rc.control_role({"name": None, "state": "live", "argv": ["claude", "--remote-control", nm]}) == r, nm
         assert rc.control_role({"name": nm, "state": "live"}) == r, nm
         assert rc.claimed_role({"argv": ["claude", "--remote-control", nm]}) == r, nm
-assert rc.control_role({"name": rc.RC_PREFIX + "inspector-next", "state": "live"}) is None
-assert rc.control_role({"name": None, "state": "live", "argv": ["claude", "--remote-control", rc.RC_PREFIX + "inspector-next"]}) is None
 # #4199: 3 deferrals in a row (owner wrote after the save) -> ONE alarm, then no HANDOFF NOW until the backoff ends
 with tempfile.TemporaryDirectory() as tmp:
     d, ev = fake("inbox", tmp=tmp); d["owner_last"] = lambda: 100.0; _m = [5]; _h = d["hc"]

@@ -377,6 +377,7 @@ def main(argv):
     co = sub.add_parser("correct"); co.add_argument("id"); co.add_argument("--text", required=True); co.add_argument("--as", dest="role", default="")      # #2775 a visible note after an automatic refusal
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no", "eta", "blocked")); an.add_argument("--reason", default=""); an.add_argument("--text", default=""); an.add_argument("--as", dest="role", default="")      # #1867; #2076 ok needs --text (the visible answer), eta|blocked take --reason
     tk = sub.add_parser("task"); tk.add_argument("--number", required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
+    fc = sub.add_parser("factory-close"); fc.add_argument("id"); fc.add_argument("--as", dest="role", default="")      # #4221 close a stuck dot task record (nothing is sent to the dot)
     ft = sub.add_parser("factory"); ft.add_argument("kind", choices=("research", "check")); ft.add_argument("--text", required=True); ft.add_argument("--for", dest="requester", choices=("inspector", "orchestrator"), default="inspector"); ft.add_argument("--as", dest="role", default="")      # #1887 a dot task
     ae = sub.add_parser("approval"); ae.add_argument("key"); ae.add_argument("cls", choices=("A", "B")); ae.add_argument("--as", dest="role", default="")      # #1887 register an open owner question for approval through the dot
     sub.add_parser("dot-tasks")      # #1887 the open dot tasks
@@ -413,6 +414,7 @@ def main(argv):
         ok, v = valid_task_number(a.number)
         if not ok: print("refused: " + v); return 2
         queue_as({"op": "dot_task", "number": v, "title": a.title, "labels": [x for x in a.labels.split(",") if x]}, a.role); print("queued"); return 0
+    if a.cmd == "factory-close": queue_as({"op": "factory_close", "id": a.id}, a.role); print("queued (the task record and its ack are closed; nothing is sent to the dot)"); return 0
     if a.cmd == "factory": queue_as({"op": "factory_task", "kind": a.kind, "text": a.text, "requester": a.requester}, a.role); print("queued (posted top-level in the dot channel; see: slack_io.py dot-tasks)"); return 0
     if a.cmd == "approval": queue_as({"op": "approval_expect", "key": a.key, "cls": a.cls}, a.role); print("queued"); return 0
     if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0

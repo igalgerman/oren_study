@@ -49,6 +49,7 @@ def mk(url, old_remote=None):
 def url(d, r): return subprocess.run(["git", "-C", d, "config", "--get", f"remote.{r.split(':')[-1]}.{'pushurl' if r.startswith('push:') else 'url'}"], capture_output=True, text=True).stdout.strip()
 OLD, NEW = "me/oldrepo", "me/newrepo"
 a, b = mk("https://github.com/me/oldrepo.git"), mk("git@github.com:me/oldrepo.git")
+W.NEW_EXISTS = lambda slug: True
 def sw(*argv):
     buf = []; rc = W.main(list(argv), out=buf.append); return rc, "\n".join(buf)
 cfg = Path(a) / ".git" / "config"; before = cfg.read_text()
@@ -69,7 +70,7 @@ wb = list((Path(w) / ".git").glob("config.bak-*")); assert rc == 0 and len(wb) =
 # unexpected state: one bad path -> nothing changes anywhere
 c, d, e = mk("https://github.com/someone/else.git"), mk("https://github.com/me/oldrepo.git"), mk("https://github.com/me/oldrepo.git", "https://x/y.git")
 f = tempfile.mkdtemp(prefix="nogit-")
-for bad in (c, e, f):
+for bad in (c, f):
     rc, txt = sw("--old", OLD, "--new", NEW, "--path", d, "--path", bad)
     assert rc == 2 and "REFUSED" in txt and url(d, "origin") == "https://github.com/me/oldrepo.git", (bad, txt)
 # owner to-do items (#895): one per script, <= 3 Hebrew steps, each step names the script
@@ -77,6 +78,23 @@ seed = {x["slug"]: x for x in json.loads((Path(__file__).resolve().parents[1] / 
 for slug, script in (("infra-repo-create-3977", "owner_create_repo.py"), ("infra-repo-settings-3977", "owner_create_repo.py"), ("infra-remote-switch", "owner_switch_remote.py")):
     it = seed[slug]; assert it["issue"] == 1635 and len(it["steps_he"]) <= 3 and any(script in st for st in it["steps_he"]), slug
     assert any("\u05d0" <= ch <= "\u05ea" for ch in it["title_he"] + "".join(it["steps_he"]))
+# #3978: an existing `old` remote with another URL is kept under another name, no URL is lost
+def urls(d): return subprocess.run(["git", "-C", d, "remote", "-v"], capture_output=True, text=True).stdout
+g, g2 = mk("https://github.com/me/oldrepo.git", "https://x/history.git"), mk("https://github.com/me/oldrepo.git", "https://x/history.git")
+subprocess.run(["git", "-C", g2, "remote", "add", "old-prev", "https://x/other.git"], check=True)
+rc, txt = sw("--old", OLD, "--new", NEW, "--path", g, "--check"); assert rc == 0 and "kept as `old-prev`" in txt and url(g, "old") == "https://x/history.git", txt
+rc, txt = sw("--old", OLD, "--new", NEW, "--path", g)
+assert rc == 0 and url(g, "origin") == "https://github.com/me/newrepo.git" and url(g, "old") == "https://github.com/me/oldrepo.git", txt
+assert url(g, "old-prev") == "https://x/history.git", urls(g)      # the history remote is still there
+rc, txt = sw("--old", OLD, "--new", NEW, "--path", g2)
+assert rc == 0 and url(g2, "old-prev") == "https://x/other.git" and url(g2, "old-prev2") == "https://x/history.git" and url(g2, "old") == "https://github.com/me/oldrepo.git", urls(g2)
+# #3978: the new repo must exist, else nothing changes
+h = mk("https://github.com/me/oldrepo.git"); W.NEW_EXISTS = lambda slug: False
+hb = (Path(h) / ".git" / "config").read_text()
+for extra in ([], ["--check"]):
+    rc, txt = sw("--old", OLD, "--new", NEW, "--path", h, *extra)
+    assert rc == 2 and "REFUSED" in txt and "does not exist" in txt and (Path(h) / ".git" / "config").read_text() == hb, txt
+W.NEW_EXISTS = lambda slug: True
 print("ok")
 
 # #3366: --check replaces --dry-run (no alias); any unknown flag = exit 2 before any change
@@ -93,7 +111,7 @@ reg = OR.load_registry(); by = {e["file"]: e for e in reg}
 for f in ("owner_create_repo", "owner_switch_remote", "owner_archive_old_repo"): assert f"../split/{f}.py" in by, f
 assert OR.problems(reg) == [], OR.problems(reg)
 assert by["../split/owner_archive_old_repo.py"]["kind"] == "owner-only" and by["../split/owner_archive_old_repo.py"]["reason"] in OR.KEEP
-for f in ("owner_create_repo", "owner_switch_remote", "owner_archive_old_repo"):   # PR 3660: agents can never run any of the three
+for f in ("owner_create_repo", "owner_switch_remote", "owner_archive_old_repo"):   # PR 3660: agents can never run any of the three; making one agent-run is the owner's call
     assert by[f"../split/{f}.py"]["kind"] == "owner-only" and by[f"../split/{f}.py"]["reason"] in OR.KEEP, f
-    assert G.eligible(str(Path(C.__file__).with_name(f + ".py"))).startswith("never: owner-only"), f
+    assert G.eligible(str(Path(C.__file__).with_name(f + ".py"))).startswith("never: owner-only"), f   # #3978: the gate names the hard stop
 print("ok #3366 registry")

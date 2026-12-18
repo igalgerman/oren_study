@@ -433,6 +433,13 @@ c = Codex({"a.txt": "pinged\n"}); c.pct, c.at = 10.0, "2020-01-01T00:00:00Z"; en
 check(go(env, 30) == 0 and len(c.pings) == 1, f"a stale reading: one ping, then the run starts: {env.said[-1]}")
 pf, pline, empty = c.pings[0]
 check(empty and "model_reasoning_effort=low" in pline, "the ping runs in an empty folder at low effort")
+pcalls = [x for x in env.system.calls if "model_reasoning_effort=low" in x[0]]
+check(pcalls and all(str(x[1]).lower().endswith("cmd.exe") for x in pcalls), f"#4645: the ping starts cmd.exe as the app, not codex: {[x[1] for x in pcalls]}")
+# #4645: every L.launch with a cmd line (with_python / cmd_line) uses cmd.exe as the app
+_src = Path(T.__file__).read_text().splitlines()
+_bad = [i + 1 for i, ln in enumerate(_src) if "L.launch(" in ln and ("L.with_python" in ln or "L.cmd_line" in ln)
+        and 'L.system32("cmd.exe")' not in " ".join(_src[i:i + 2])]
+check(not _bad, f"#4645: L.launch with a cmd line must use cmd.exe as the app; wrong calls at lines {_bad}")
 check(any("ping" in x and "before" in x and "after" in x and "10%" in x for x in env.said), f"the ping is logged with the percent before and after: {env.said}")
 check(any(e == "ping" and f.get("after") == 10.0 for _, e, f in env.stats), "the ping is counted as a stat")
 c = Codex({"a.txt": "fresh\n"}); env = Env(c)

@@ -118,6 +118,14 @@ def allow(reader, who=None, now=None, merge_path=False):
     d["_last"] = {**last, reader: now}; _save(d)
     return True, ""
 
+def readers_of(line):
+    """One rate-log line -> {reader: calls} of the counted `readers:` group only (never the free `304:` group, #1102); {} when there is none."""
+    out = {}
+    for x in line.partition("readers:")[2].partition("304:")[0].split():
+        k, _, v = x.partition("=")
+        if v.isdigit(): out[k] = int(v)
+    return out
+
 def log_line(calls, now=None, who=None, saved=None, prune_now=None):
     """Append one rate-log line at most every 5 min and drop lines older than 14 days of REAL time (#3420: `now` is only the line's own time;
     a fake or future `now` never trims the log, a line that cannot be read is kept; prune_now is for tests only).

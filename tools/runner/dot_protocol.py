@@ -201,6 +201,12 @@ class RoyProtocol:
         line = f"FACTORY ETA {rid} no answer text yet (asked {israel_time.fmt(now)[-5:]} Israel time), the inspector has it and will answer with text"
         r["state"], r["state_at"] = "eta-given", now; r["verified"] = self._post(rid, [line]); self.st["ids"].append(rid)
 
+    def drop(self, ids):
+        """#3986 ids closed in the ask registry: out of the own set and of the ids queued for the next DOT NO ROY ACK alarm."""
+        ids = set(ids)
+        for k in [k for k in self.st["own"] if k in ids]: del self.st["own"][k]
+        self.st["own_ids"] = [i for i in self.st["own_ids"] if i not in ids]
+
     # ---- our own requests to the dot: ROY ACK within 15 min, else ONE alarm ----
     def own_tick(self, now):
         import dot_factory      # here, not at the top: dot_factory imports slack_bridge, which imports this module
@@ -212,6 +218,7 @@ class RoyProtocol:
             del src[k]; own.pop(k, None); self.st["own_ids"] = [i for i in self.st["own_ids"] if i != k]
             if br.dot is not None: br.dot.pending.pop(k, None)
             br.outlog(f"proto dropped {k}: no ROY ACK after {OWN_STALE_S // 3600} h, not counted again (#2117)")
+        self.st["own_ids"] = [i for i in self.st["own_ids"] if i in src]      # #3986 a queued id whose request was closed meanwhile (ack, nack, answer, closed card) is not counted
         for k, at in src.items():
             o = own.setdefault(k, {"at": at, "alarmed": False})
             if not o["alarmed"] and now - o["at"] >= OWN_ACK_S: o["alarmed"] = True; self.st["own_ids"].append(k)

@@ -563,3 +563,31 @@ assert M.declined(7, H1, [5], read=lambda n: (None, None)) is False, "unreadable
 assert M.declined(7, H1, [], read=rd([q1])) is False, "no issue named: nothing to read"
 OQ.CHAT_STATE = _cs
 print("ok #3451 merge_ok.declined")
+
+# ---- #4165: a head the owner answered 'not now' gets no new card, even when the runner retired that card afterwards ----
+H165 = "5" * 40
+k165, q165 = qcomment(21, H165)
+posted165 = []
+def fp165(window, text, gates=(), **kw): posted165.append(text); return "card-165"
+ANS165 = lambda key, a: {"body": f"ANSWERED owner-q:{key} {a}\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}      # the production layout: the questions issue holds ANSWERED lines, no OWNER ANSWER record
+RET165 = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
+OK165 = lambda: ("OPEN", H165)
+assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, ANS165(k165, M.LATER)]) == "" and not posted165
+assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, ANS165(k165, M.LATER), RET165(k165)]) == "" and not posted165, "answered 'not now', then retired: no new card"
+assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, RET165(k165)]) == "card-165", "retired and never answered: the #4004 re-post stays"
+print("ok #4165 a 'not now' head is never asked again")
+
+# ---- #4165: an open duplicate of a card answered 'not now' for the same head is retired by itself ----
+_cs = OQ.CHAT_STATE; OQ.CHAT_STATE = Path(tempfile.mkdtemp(prefix="lc-")) / "qwin_chat.json"
+loc({})
+kd, qd = qcomment(22, "6" * 40)
+done165 = []
+openq = {"key": "dupkey", "text": M.question(22, "6" * 40, "t", "PASS", REPO), "gates": [5]}
+loc({kd: {"answer": M.LATER, "final": True}})
+r165 = M.retire_stale([openq], lambda pr, repo=None: ("OPEN", "6" * 40), lambda k, t="": done165.append((k, t)) or True, carried={},
+                      declined_head=lambda pr, head, issues: M.declined(pr, head, issues, read=lambda n: ([], [qd])))
+assert r165 == ["dupkey"] and "duplicate" in done165[0][1] and M.OK not in done165[0][1], (r165, done165)
+done165.clear()
+assert M.retire_stale([openq], lambda pr, repo=None: ("OPEN", "6" * 40), lambda k, t="": done165.append(k) or True, carried={}, declined_head=lambda *a: False) == [] and not done165
+OQ.CHAT_STATE = _cs
+print("ok #4165 open duplicate of a 'not now' card is retired, no answer invented")
