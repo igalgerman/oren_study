@@ -96,9 +96,13 @@ with tempfile.TemporaryDirectory() as t:
 
 # #4199: lines the factory sends itself never count as the owner; a real owner line does
 def _u(text, ts="2026-12-15T01:00:00"): return {"type": "user", "timestamp": ts, "message": {"content": text}}
-for fl in ("[factory>inbox] NEEDS YOU: intake-3 is open", "[orchestrator>inbox ASK ab12] hi", "[from the dot] do x", "HANDOFF NOW (inbox)", "<pasted_content id=x>[watchdog>inbox] LANES STARVED</pasted_content>"):
+for fl in ("[factory>inbox] NEEDS YOU: intake-3 is open", "[orchestrator>inbox ASK ab12] hi", "[from the dot] do x", "HANDOFF NOW (inbox)", "<pasted_content id=x>[watchdog>inbox] LANES STARVED</pasted_content>",
+           "Read your handoff (python C:/m/tools/runner/handoff.py show inspector), say in one line that you restarted from it, and continue as the inspector.",      # #4309: the start prompt recover.py types
+           "Read your handoff (python h.py show inbox), reply READY in one line, and then do NOTHING until you are told you are the inbox now: x",
+           "[owner>inspector] RELAYED IDEA UNFILED (#3203): 2 ideas", "[owner>inspector] DOT NO ANSWER (#1857): request k has no OK", "[owner>inspector] DOT ALARM DIGEST (3, #2885):\n- a"):
     assert not H._owner_line(_u(fl)), fl
-for ol in ("fix the login", "#12 is wrong, look", "[1] first idea", "<pasted_content id=x>my own pasted notes</pasted_content>"):
+for ol in ("fix the login", "#12 is wrong, look", "[1] first idea", "<pasted_content id=x>my own pasted notes</pasted_content>",
+           "[owner>inspector] please look at the dot", "[owner>inspector] SLACK-DOT-MESSAGE: add a red button", "SLACK-DOT-MESSAGE (owner): hello"):
     assert H._owner_line(_u(ol)), ol
 assert H.factory_text("inbox", "LANES STARVED") == "[factory>inbox] LANES STARVED" and H.factory_text("inbox", "[a>b ASK 1] x") == "[a>b ASK 1] x"
 assert H.factory_text("orchestrator", "/reload-plugins") == "/reload-plugins" and H.factory_text("x", "/clear") == "/clear"      # slash commands stay unmarked

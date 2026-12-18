@@ -20,7 +20,8 @@ sent, alarms, fail = [], [], [False]
 def send(to, text):
     if fail[0]: return 1
     sent.append((to, text)); return 0
-alarm = lambda rule, subject, text: alarms.append((rule, subject))
+alarm_text = []
+alarm = lambda rule, subject, text: (alarms.append((rule, subject)), alarm_text.append(text))
 def run(t, st):
     return T.tick(gh=mk_gh(), send=send, alarm=alarm, now=t, cfg=CFG, st=st)
 
@@ -65,9 +66,28 @@ run(t0 + 3 * 3600, st); assert len(alarms) == 1, "one alarm per event"
 fail[0] = False
 assert run(t0 + 4 * 3600, st) == ["due:9:2026-12-20 09:00"] and len(sent) == 1   # retried and delivered
 
+# --- #4370: the pass itself cannot run for 2 h -> ONE named alarm with the reason; a good pass clears it ---
+alarms.clear(); sent.clear(); st = {}
+def bad_gh(*a): return 1, "gh: connection refused"
+def boom_gh(*a): raise RuntimeError("kaboom")
+q0 = local("2026-12-22 09:00")
+T.tick(gh=bad_gh, send=send, alarm=alarm, now=q0, cfg=CFG, st=st); assert alarms == []
+T.tick(gh=bad_gh, send=send, alarm=alarm, now=q0 + 3600, cfg=CFG, st=st); assert alarms == []
+assert T.tick(gh=bad_gh, send=send, alarm=alarm, now=q0 + 2 * 3600 + 1, cfg=CFG, st=st) is None
+assert [a[0] for a in alarms] == ["TASK-TRIGGER-PASS-FAILED"] and "connection refused" in alarm_text[-1], (alarms, alarm_text)
+T.tick(gh=bad_gh, send=send, alarm=alarm, now=q0 + 3 * 3600, cfg=CFG, st=st); assert len(alarms) == 1, "one alarm"
+assert T.tick(gh=mk_gh(), send=send, alarm=alarm, now=q0 + 4 * 3600, cfg=CFG, st=st) is not None
+assert "fail_since" not in st and "fail_alarmed" not in st, st      # a good pass clears the state
+T.tick(gh=bad_gh, send=send, alarm=alarm, now=q0 + 5 * 3600, cfg=CFG, st=st); assert len(alarms) == 1   # a new failure starts a new 2 h clock
+# an exception in the pass counts the same, with its text as the reason
+alarms.clear(); st = {}
+T.tick(gh=boom_gh, send=send, alarm=alarm, now=q0, cfg=CFG, st=st)
+T.tick(gh=boom_gh, send=send, alarm=alarm, now=q0 + 2 * 3600 + 1, cfg=CFG, st=st)
+assert [a[0] for a in alarms] == ["TASK-TRIGGER-PASS-FAILED"] and "kaboom" in alarm_text[-1], (alarms, alarm_text)
+
 # --- the alarm has a Hebrew name ---
 import alarm_names as AN
-assert AN.name_he("TASK-TRIGGER-MISSED") != AN.GENERIC
+assert AN.name_he("TASK-TRIGGER-MISSED") != AN.GENERIC and AN.name_he("TASK-TRIGGER-PASS-FAILED") != AN.GENERIC
 # --- the shipped list file parses and names the owner's groups ---
 cfg = T.load_cfg(); assert cfg["groups"]["re-measure"] == [4358] and len(cfg["groups"]) == 5
 print("task_trigger tests OK")
