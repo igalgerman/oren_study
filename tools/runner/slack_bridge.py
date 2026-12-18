@@ -502,8 +502,10 @@ class Bridge:
         why = " ".join(_P.tidy(reason).split())[:LONG_MAX]      # #2076 no 140-character cut: a long text goes out in numbered parts
         det = " ".join(_P.tidy(detail or (reason if verdict == "ok" else "")).split())[:LONG_MAX]      # #2074 an OK carries the --reason text in the visible line too
         line = " ".join(x for x in (f"FACTORY {verdict.upper()} {rid}", det if verdict == "ok" else why or ("refused" if verdict == "no" else det or "no reason given")) if x)
-        bad = scan(line, self.names, private=self.data_ok(r.get("channel")))      # #2425
-        if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
+        body = line.replace(f"FACTORY {verdict.upper()} {rid}", "FACTORY " + verdict.upper(), 1)      # #4468 the known request id is ours, not a secret: scan the rest
+        bad = scan(body, self.names, private=self.data_ok(r.get("channel")))      # #2425
+        if bad:      # #4468 a withheld answer is a drop naming the rule (never the text); it is not recorded, so a corrected text can follow
+            self.flag("out:" + bad); return self._why(bad)
         if r.get("answer") == line: return self._why("duplicate")                                     # the same answer again: nothing new to post
         r["answer"], r["answered"], r["posted_n"], r["posted_ts"] = line, False, 0, []
         if verdict == "no" or verdict == "ok" and det: _L.stamp(r, "answered", self.clock())      # #2739 stamped here too: no proto can never mean a false SLOW alarm
