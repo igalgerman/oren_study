@@ -25,12 +25,12 @@ MAX_ROUNDS, MAX_DAY = 3, 6
 FLOOR = 1                  # #3289: governor_floor; HELD / EXPLAINED requests are never below it
 NIGHT = (23, 7)            # Israel hours with no phone push
 
-GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET")
-BAD = ("GH-READ-FAILED", "POLLER-DEAD", "START-CRASH", "USAGE-READ-FAILED", "UNKNOWN")
-REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage"}
+GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FACTORY-CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET")
+BAD = ("GH-READ-FAILED", "POLLER-DEAD", "START-CRASH", "USAGE-READ-FAILED", "PASS-KILLED", "UNKNOWN")
+REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
 TASK_GOOD = (("same_file", "SAME-FILE"), ("blocked_by", "BLOCKED-BY"), ("wait_review", "WAIT-REVIEW"), ("wait_merge", "WAIT-MERGE"), ("core_full", "CAP"))
-GLOBAL_GOOD = (("frozen", "FREEZE"), ("pace_brake", "PACE-BRAKE"), ("usage_reset", "USAGE-RESET"), ("cap", "CAP"))
-GLOBAL_BAD = (("gh_read_failed", "GH-READ-FAILED"), ("poller_dead", "POLLER-DEAD"), ("start_crash", "START-CRASH"), ("usage_read_failed", "USAGE-READ-FAILED"))
+GLOBAL_GOOD = (("frozen", "FREEZE"), ("pace_brake", "PACE-BRAKE"), ("usage_reset", "USAGE-RESET"), ("factory_cap", "FACTORY-CAP"), ("cap", "CAP"))
+GLOBAL_BAD = (("gh_read_failed", "GH-READ-FAILED"), ("poller_dead", "POLLER-DEAD"), ("start_crash", "START-CRASH"), ("usage_read_failed", "USAGE-READ-FAILED"), ("pass_killed", "PASS-KILLED"))
 
 # ---------- pure ----------
 def gap(s):
@@ -71,6 +71,21 @@ def apply_cap(gv, runs=None, now=None):
         st = load(runs)
         return {**gv, "lanes": cap, "lane_rule": f"gap check {st.get('mode', '')}: request {cap} of {lanes} ({', '.join(st.get('codes') or [])})"[:140]}
     except Exception: return gv
+
+def just_started(events, now, window=600):
+    """#3893: issues whose worker 'start' event is younger than `window` s and not merged: they run, though the cached labels may not show in-progress yet."""
+    done = {e.get("issue") for e in events if e.get("event") == "merged"}
+    return {e["issue"] for e in events if e.get("event") == "start" and now - float(e.get("ts", 0)) <= window and e.get("issue") not in done}
+
+def count_running(open_, started):
+    """#3893: cached in-progress issues (not manual) plus just-started ones, each issue once."""
+    run = {i["number"] for i in open_ if "in-progress" in i["labels"] and "manual" not in i["labels"]}
+    return len(run | set(started))
+
+def blocked_fact(body, open_):
+    """#3893: True when a 'Blocked by:' issue of `body` is still open in `open_` (the named reason BLOCKED-BY)."""
+    import runner
+    return any(b in {i["number"] for i in open_} for b in runner.blockers(body))
 
 # ---------- state ----------
 def _path(runs=None): return Path(runs or RUNS) / STATE
@@ -192,15 +207,20 @@ def collect(R, now=None, runs=None):
     for p in prs:
         m = re.fullmatch(r"lane/(\d+)", p.get("headRefName") or "")
         if m: by_issue[int(m[1])] = p
-    running = sum(1 for i in open_ if "in-progress" in i["labels"] and "manual" not in i["labels"])
+    import stats
+    started = just_started(stats.read_events(runs / "stats.jsonl"), now)      # #3893: a worker started a few minutes ago counts as running
+    running = count_running(open_, started)
     progress = [(i["number"], i.get("body", "")) for i in open_ if "in-progress" in i["labels"]]
     import doublework
     tasks = {}
-    for n in sp.get("startable", []):
+    for n in sorted(set(sp.get("startable", []) + sp.get("same_file", [])) - started):      # #3626: same-file issues left "startable" but this check still names them SAME-FILE
         body = next((i.get("body", "") for i in open_ if i["number"] == n), "")
         f = {}
         try:
             if doublework.overlap_why(n, body, progress): f["same_file"] = True
+        except Exception: pass
+        try:
+            if blocked_fact(body, open_): f["blocked_by"] = True              # #3893: a named reason, not UNKNOWN
         except Exception: pass
         p = by_issue.get(n)
         if p: f["wait_merge" if p.get("autoMergeRequest") else "wait_review"] = True
@@ -215,8 +235,16 @@ def collect(R, now=None, runs=None):
     except Exception: pass
     g = {"gh_read_failed": ghcache.freshness(now, max_age=600)[0] != "ok", "usage_read_failed": usage_age is None or usage_age > 7200,
          "poller_dead": bool(wanted and tasks) and bool(lanes.queued(runs)) and not lanes.primary_alive(runs, R.pid_alive), "start_crash": crash,
-         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop"))}
+         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop")), **pass_flags(runs, now)}
     return {"wanted": wanted, "startable": len(tasks), "running": running, "tasks": tasks, "global": g}
+
+PASS_STALE_S = 1800      # #4249: the runner pass writes pass.json each time; older than this = the pass was killed
+
+def pass_flags(runs, now):
+    """pure-ish (#4249): from .runs/pass.json -> {pass_killed, factory_cap}. No file = nothing claimed."""
+    p = _rj(runs, "pass.json")
+    if not p: return {"pass_killed": False, "factory_cap": False}
+    return {"pass_killed": now - float(p.get("at") or 0) > PASS_STALE_S, "factory_cap": "factory cap holds" in str(p.get("step") or "") or "factory share cap" in str(p.get("step") or "")}
 
 def default_remedies(R, runs=None):
     """The fixed remedies. Each is one small, reversible action; the re-read after it says whether it worked."""

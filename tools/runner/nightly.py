@@ -383,6 +383,8 @@ def post_day_comment(text, date, log, rest=False, items=None):
         keep.append(l)
     note = [f"RETRO-DEDUP: {len(covered)} proposal(s) not posted again, already covered: " + ", ".join(s.split()[-1] for _, s in covered)] if covered else []
     body = "\n".join([day_mark(date), f"{RETRO_TITLE} {date}", *note, *keep])
+    try: body += __import__("loops").retro_section()      # #4347 4C: the fix-loop causes and the lessons are ONE section of this comment, never a new issue
+    except Exception: pass
     rc, out = gh("api", "-X", "POST", f"repos/{R.REPO}/issues/{st['number']}/comments", "-f", f"body={body}")
     log(f"retro: comment for {date} on #{st['number']} rc {rc}, {len(covered)} covered proposal(s) dropped")
     if rc: return None
@@ -529,6 +531,8 @@ def cloud_retro(tell, log, hour, now):
     if FALLBACK_MARK not in (found.get("body") or ""): st["proven"] = True
     save_state(st)
     close_old_retros(RETRO_TITLE, log)      # #2483 / #4313
+    try: import close_by_symptom; log(f"close by symptom: reopened {close_by_symptom.step(close_by_symptom.real_io())}")      # #3338: the PC step (this runs on the PC watchdog, the cloud retro stays read-only)
+    except Exception as e: log(f"close by symptom: skipped ({e!r})")
     if insp: write_inspector_handoff(insp, log)
     pr = orchestrator_handoff_pr(orch, date, log, found.get("url")) if orch else None
     tell(f"NIGHTLY RETRO {date} (cloud task): {len(props)} proposal(s) in {found.get('url') or '#' + str(found.get('number'))}"

@@ -21,6 +21,53 @@ def pr_heads(prs):
             for n in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:\S*#)(\d+)", p.get("body") or ""): h[int(n)] = p["headRefOid"]
     return h
 
+HAND_SEND_S = 7200                # #4124: a cloud session that got a message by hand counts as working at most this long (no RESULT ever = a dead session)
+
+def issue_of_session(runs, session):
+    """#4124: the issue whose worker session is `session` (.runs/<n>/remote.json, written by the run that started it), or None. Never raises."""
+    try:
+        for f in Path(runs).glob("*/remote.json"):
+            try:
+                if json.loads(f.read_text(encoding="utf-8")).get("session") == session and f.parent.name.isdigit(): return int(f.parent.name)
+            except (OSError, ValueError): continue
+    except OSError: pass
+    return None
+
+def note_send(runs, n, now):
+    """#4124: a message went to the cloud session of issue n (remote.send, from the runner or by hand): it works again until its RESULT (sweep_hand_sends) or HAND_SEND_S.
+    .runs/handsend/<n>.json = {"at"}. Never raises."""
+    try:
+        from atomic_io import write_text
+        p = Path(runs) / "handsend" / f"{int(n)}.json"; p.parent.mkdir(parents=True, exist_ok=True); write_text(p, json.dumps({"at": now}))
+    except Exception: pass
+
+def hand_sends(runs, now, limit_s=HAND_SEND_S):
+    """#4124: {issue: sent_at} of the cloud sessions that got a message within limit_s and have not ended (marks older than that are deleted). Never raises."""
+    out = {}
+    try:
+        for f in (Path(runs) / "handsend").glob("*.json"):
+            try: at = float(json.loads(f.read_text(encoding="utf-8")).get("at") or 0); n = int(f.stem)
+            except (OSError, ValueError): continue
+            if 0 <= now - at <= limit_s: out[n] = at
+            elif now - at > limit_s: f.unlink(missing_ok=True)
+    except OSError: pass
+    return out
+
+def sweep_hand_sends(runs, now, comments_of):
+    """#4124: a hand-sent session stops counting when its RESULT line is out. comments_of(n) -> [{"body", "createdAt" (ISO UTC)}] or None (unreadable: keeps counting).
+    A RESULT written after the message ends it; an older one is another run's. -> the issues dropped. Never raises."""
+    import datetime
+    gone = []
+    for n, at in sorted(hand_sends(runs, now).items()):
+        try:
+            cs = comments_of(n)
+            if cs is None: continue
+            since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
+                (Path(runs) / "handsend" / f"{n}.json").unlink(missing_ok=True); gone.append(n)
+        except Exception: continue
+    return gone
+
 def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
     """#2668: issue numbers with a live cloud fix round (one .runs/fixlock/<n>-<head>.json younger than the lock limit; `runner.py --cloud-fix` has no in-progress label).
     #2711: a round is over, not a lane, when the PR head moved past the locked head (`heads` = {issue: current PR head sha}; an issue not in it = unknown = still counts)
@@ -41,7 +88,7 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
             if h and key != "nohead" and not h.startswith(key): continue          # head moved on: the round is over
             out.add(n)
     except OSError: pass
-    return out
+    return out | set(hand_sends(runs, now))             # #4124: a message sent by hand to a cloud worker is a fix round in effect: it works until its RESULT
 
 def _nt(): return os.name == "nt"
 
@@ -107,14 +154,24 @@ def split(runs, nums, fix=()):
 
 WORKING_MAX_AGE_S = 300
 
-def write_working(runs, now, nums=None, local=0, cloud=0, ready=None, held=None):
+def write_working(runs, now, nums=None, local=0, cloud=0, ready=None, held=None, full=False):
     """#2614: the one count, in .runs/working.json (nums None = unknown: poller down). Governor log, over-cap alarm and panel read it.
     #3397: also the can-start list the lane line counted (`ready` = the startable numbers, `held` = {owner: [n], core: [n]}): board.build() reads the working AND the can-start
     number from here, so the lane line, board.json and the console cannot count them three ways."""
     rec = {"at": now, "unknown": True} if nums is None else {"at": now, "n": len(nums), "local": local, "cloud": cloud, "labels": list(nums)}
     if nums is not None and ready is not None: rec["ready"] = len(ready); rec["ready_nums"] = sorted(ready); rec["held"] = {k: sorted(v) for k, v in (held or {}).items()}
-    try: (Path(runs) / "working.json").write_text(json.dumps(rec), encoding="utf-8")
+    try:
+        f = Path(runs) / "working.json"
+        try: old = json.loads(f.read_text(encoding="utf-8")).get("full_at", 0)
+        except (OSError, ValueError, AttributeError): old = 0
+        rec["full_at"] = now if full else old      # #3626: the last minute every allowed lane was busy (an idle episode that began before it is over)
+        f.write_text(json.dumps(rec), encoding="utf-8")
     except OSError: pass
+
+def full_at(runs):
+    """#3626: epoch of the last lane-line minute with every allowed lane busy (0 = never / unreadable)."""
+    try: return float(json.loads((Path(runs) / "working.json").read_text(encoding="utf-8")).get("full_at") or 0)
+    except (OSError, ValueError, TypeError, AttributeError): return 0.0
 
 def read_working(runs, now):
     """-> the last written count, or None when unknown / stale (older than WORKING_MAX_AGE_S)."""
@@ -136,10 +193,26 @@ def running_for_governor(runs, now, fallback_n, issues=None):
 
 RECENT_START_S = 360              # #3273: a start in the last 6 min = the lane count may lag: no STARVED alarm
 
+def started_recent(runs, now, limit_s=RECENT_START_S):
+    """#3626: the issues with a `start` event in .runs/stats.jsonl within limit_s: the start event is written the moment a run starts, before the lock file or the
+    in-progress label are readable by the watchdog, so a start seconds before an alarm counts. Reads only the tail of the file. Never raises."""
+    try:
+        with open(Path(runs) / "stats.jsonl", "rb") as f:
+            f.seek(0, 2); f.seek(max(0, f.tell() - 65536)); tail = f.read().decode("utf-8", "replace")
+        out = set()
+        for line in tail.splitlines():
+            try: e = json.loads(line)
+            except ValueError: continue
+            if isinstance(e, dict) and e.get("event") == "start" and 0 <= now - float(e.get("ts") or 0) < limit_s: out.add(int(e["issue"]))
+        return out
+    except (OSError, ValueError, TypeError, KeyError): return set()
+
 def recent_start(runs, now, limit_s=RECENT_START_S):
-    """#3273: True when a run started within limit_s (newest .runs/issue-<n>.lock mtime). Never raises."""
-    try: return any(now - f.stat().st_mtime < limit_s for f in Path(runs).glob("issue-*.lock"))
-    except OSError: return False
+    """#3273: True when a run started within limit_s (newest .runs/issue-<n>.lock mtime, or, #3626, a `start` event in stats.jsonl). Never raises."""
+    try:
+        if any(now - f.stat().st_mtime < limit_s for f in Path(runs).glob("issue-*.lock")): return True
+    except OSError: pass
+    return bool(started_recent(runs, now, limit_s))
 
 def express_extra(issues, nums, express_limit):
     """Express / P0 runs may go above allowed by at most `express_limit` lanes (same rule as governor.extra_in_use, #2461)."""
@@ -276,7 +349,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         try: import reason as _rs; bl = _rs.alarm_why(runs, "") if len(nums) < m and rd else ""      # #4098: the saved reason of the last pass that started nothing
         except Exception: bl = ""
         why = factor(gv, rd, True, pz, bl, len(nums))
-        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"})
+        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"}, full=bool(m) and len(nums) >= m)
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)
         log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")

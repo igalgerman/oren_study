@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
 import creator   # #4315: creator:<name> tag on every issue
+import desks     # #3499: desks.MARK marks the pinned phone-links issue (a standing issue)
 import hygiene_flags as HF   # #4343 part 1B: flags `batch` (row 10) and `polish` (row 11); "off" = today's behaviour
 import hygiene_log
 
@@ -135,9 +136,9 @@ def code_note(line):
     return not HF.on("polish") or not NON_CODE.search(line or "")
 
 def polish_due(i, comments, now, last=None):
-    """last = when the lane's last list was promoted (#4343 row 11: with the flag on, not again within a week)."""
+    """last = when the lane's last list was promoted (#4343 row 11: with the flag on, not again within a week; #4495: never within 24 h)."""
     if i["state"] != "OPEN" or not is_polish(i) or "ready-for-agent" in i["labels"] or "blocked" in i["labels"]: return False   # #4345: a list the groomer set aside as blocked waits (#3649)
-    if last and HF.on("polish") and now - last < WEEK_S: return False
+    if last and now - last < (WEEK_S if HF.on("polish") else POLISH_H * 3600): return False   # #4495: at most one list per lane per 24 h even with the flag off (the flag keeps the longer week rule, #4344)
     ts = polish_notes(i, comments)
     return len(ts) >= POLISH_MAX or bool(ts) and now - min(ts) >= POLISH_H * 3600
 
@@ -201,6 +202,7 @@ def reason(i, issues, prs, qs, bm, now):
     if p: return f"PR #{p}"
     if batch_safe(bm.get(n)): return f"batch #{bm[n]['number']}"
     if i.get("title") == OWNER_Q_TITLE: return "owner questions list"
+    if desks.MARK in (i.get("body") or ""): return "standing phone links"   # #3499: desks.py rewrites the body every few minutes, so a reason line there cannot stay
     if is_polish(i): return f"polish list (ready at {POLISH_MAX} notes or {POLISH_H} h)"
     if n in qs: return ("manual, " if "manual" in L else "later, " if "later" in L else "") + "waiting for owner question"
     d = date_of(i)
@@ -324,6 +326,7 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         notes.append(f"#{n} back to ready-for-agent (batch #{b} closed)")
     for n, bl in unblockable(issues):      # #1708: the blocker is done: the issue is startable again
         gh("issue", "edit", str(n), "--remove-label", "blocked", "--add-label", "ready-for-agent")
+        __import__("loops").mark_decided(n, event="unblocked")      # rules 11/31: the failed-attempt count starts again
         gh("issue", "comment", str(n), "--body", f"Blocked by {', '.join(f'#{b}' for b in bl)}: all closed, so blocked is removed and ready-for-agent set (#1708).")
         notes.append(f"#{n} unblocked ({', '.join(f'#{b}' for b in bl)} closed)")
     polish = sorted((i for i in _open(issues) if is_polish(i)), key=lambda i: i["number"])
@@ -334,7 +337,9 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
             if any(polish_due(x, list_comments(x["number"], api) or [], now, pat.get(_lane(x))) for x in (keep, drop)): continue   # a due list is promoted first and carries its rest into the other (#978)
             if _merge_twin(gh, keep, drop, api): gone.add(drop["number"]); notes.append(f"polish #{drop['number']} merged into #{keep['number']} (twin list)")
         polish = [i for i in polish if i["number"] not in gone]
-    busy = {_lane(i) for i in polish if _BUSY & set(i["labels"])}          # #978: one promoted batch per lane at a time
+    open_nums = R.pending_nums(_open(issues))             # #3649: same rule as issue selection
+    stuck = lambda i: "in-progress" not in i["labels"] and any(b in open_nums and b != i["number"] for b in R.blockers(i.get("body")))   # a released list that cannot start holds no slot
+    busy = {_lane(i) for i in polish if _BUSY & set(i["labels"]) and not stuck(i)}          # #978: one promoted batch per lane at a time
     for i in polish:
         lane = _lane(i)
         if _BUSY & set(i["labels"]) or lane in busy: continue

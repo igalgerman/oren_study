@@ -75,6 +75,15 @@ def opus_pass(pr, head, runs=None):
                 and qualifies(r.get("model"), r.get("effort")) and (not r.get("narrow") or _full_before(pr, rs[:i]))): return True
     return False
 
+def last_opus_pass_head(pr, runs=None):
+    """#4611: the newest head of this PR that has a qualifying Opus medium+ review PASS (a carried row counts), '' when none."""
+    seen = []
+    for r in rows(runs):
+        if r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES and r.get("head"): seen.append(r["head"])
+    for h in reversed(seen):
+        if opus_pass(pr, h, runs): return h
+    return ""
+
 def carry(pr, old, new, runs=None):
     """A head that is ONLY a merge of main on top of a reviewed head counts as reviewed (#344): copy the old head's qualifying PASS row to the new head
     (kind review, same model + effort, `carried_from`). Only when the old head has one; the caller proves the move is main-only. -> True when a row was written."""

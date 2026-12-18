@@ -60,6 +60,16 @@ assert HR.drift_cause("F2", {"now": NOW}) == "unknown"
 assert HR.drift_cause("F2", {"now": NOW, "prs": [{"number": 1, "ts": H - 5 * DAY, "paths": ["tools/runner/runner.py"]}]}) == "unknown", "a PR outside the window"
 assert HR.drift_cause("F2", {"now": NOW, "prs": [{"number": 2, "ts": H - HR_, "paths": ["oren2/talents.js"]}]}) == "unknown", "game PRs are not infra suspects"
 
+# #3522: a PR merged after the metric was already worse is not the cause
+def rise(start): return series(lambda i: 150 if H - i * HR_ >= start else noisy(i))
+late = [{"number": 88, "ts": H - 3 * HR_ + 600, "paths": ["tools/runner/runner.py"]}]
+assert HR.drift_cause("F2", {"now": NOW, "prs": late, "rows": rise(H - 10 * HR_), "dir": "low"}) == "unknown", "rise started 10 h ago, before the merge"
+assert HR.drift_cause("F2", {"now": NOW, "prs": late, "rows": rise(H - 3 * HR_ + 600 - 600 % HR_ + HR_), "dir": "low"}) == "PR #88", "merge just before the rise"
+assert HR.drift_cause("F2", {"now": NOW, "prs": late, "rows": rise(H - 10 * HR_), "dir": "low", "config_changes": [{"ts": H - HR_, "key": "max_core"}]}) == "config: max_core changed", "next cause in order"
+st_prs = [{"number": 99, "ts": H - 2 * HR_, "paths": ["tools/runner/runner.py"]}]
+assert HR.drift_cause("F2", {"now": NOW, "prs": st_prs, "before": H - 5 * HR_}) == "unknown", "step: PR merged after the change point"
+assert HR.drift_cause("F2", {"now": NOW, "prs": st_prs, "before": H - 2 * HR_}) == "PR #99"
+
 # config changes are tracked from a snapshot of the governor inputs
 st = {}
 assert HR.track_config(st, {"max_core": 5, "express_lanes": 1, "unrelated": 1}, NOW) == []
@@ -133,7 +143,8 @@ filed = []
 def filer(key, title, body, express): filed.append((key, title, express)); return ("created", 900 + len(filed))
 ms = {"F2": {"c": "y", "v": 150.0, "since": 0}}      # #4037: yellow (a drift on a green metric files nothing)
 st = {}
-out = HR.run(d, ms, st, NOW, rows=step, prs=prs, ctx={}, filer=filer, dirs={"F2": "low"})
+prs_before = [dict(prs[0], ts=H - 7 * HR_)]                # merged before the rise (#3522)
+out = HR.run(d, ms, st, NOW, rows=step, prs=prs_before, ctx={}, filer=filer, dirs={"F2": "low"})
 assert [f[0] for f in filed] == ["F2"] and filed[0][1].startswith("Health regression: F2") and filed[0][2] is False, filed
 assert "PR #77" in json.dumps(out) or any("PR #77" in str(v) for v in out.values()), out
 HR.run(d, ms, st, NOW + 300, rows=step, prs=prs, ctx={}, filer=filer, dirs={"F2": "low"})

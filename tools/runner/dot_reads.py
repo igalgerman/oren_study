@@ -46,7 +46,7 @@ def ci_state(c, number=None, now=None):
     ctx = next(iter((d.get("ctx") or {}).values()), None)
     out.append("last deploy: " + (f"{ctx.get('state')} ({d.get('title', '')[:60]})" if ctx else "unknown"))
     if number:
-        out.append(E.format_eta(E.eta(int(number), _issues(c), E.stats.read_events(), now), now).split(" [")[0])
+        out.append(E.format_eta(E.eta(int(number), _issues(c), E.stats.read_events(), now, lanes=E.allowed_lanes()), now).split(" [")[0])
     return out
 
 def open_bugs(c, now=None):
@@ -88,7 +88,7 @@ def task_card(c, number, now=None):
         k = next((m[1] for cm in reversed(i.get("comments") or []) for m in [re.search(r"(?:RESULT|VERDICT):\s*(\w+)", cm.get("body") or "")] if m), None)
         res = f"closed, {k}" if k else "closed"
     out = [f"{nameref(n, i)}: {st}", f"blocker: {blocker}", f"result: {res}"]
-    out.append("ETA: " + (E.format_eta(E.eta(n, iss, E.stats.read_events(), now), now).split(" [")[0].split(": ", 1)[-1] if st != "done" else "none (done)"))
+    out.append("ETA: " + (E.format_eta(E.eta(n, iss, E.stats.read_events(), now, lanes=E.allowed_lanes()), now).split(" [")[0].split(": ", 1)[-1] if st != "done" else "none (done)"))
     return out
 
 def usage_line(now=None):

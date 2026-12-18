@@ -16,6 +16,7 @@ RUNS = ghcache.RUNS
 STATE = RUNS / "privacy_scrub.json"      # {"warned": "YYYY-MM-DD", "fixes": n, "sweep_at": ts}
 WARNING = "privacy scrub: no names file"
 HEB, LAT = "הילד", "the kid"
+PROJECT_WORD = "the private project"
 _HEB_RE = re.compile(r"[֐-׿]")
 _NIKUD = "֑-ׇ"
 _CACHE = {}
@@ -29,6 +30,21 @@ def names():
     try: out += names_file().read_text(encoding="utf-8").splitlines()
     except OSError: pass
     out += (os.environ.get("PRIVATE_NAMES") or "").split(",")
+    seen, res = set(), []
+    for n in (x.strip() for x in out):
+        if n and not n.startswith("#") and n.lower() not in seen: seen.add(n.lower()); res.append(n)
+    return res
+
+def project_names_file():
+    return Path(os.environ.get("PRIVATE_PROJECT_NAMES_FILE") or HOME / "private_projects.txt")
+
+def project_names():
+    """#3710: the private PROJECT names (file `private_projects.txt` in the private home + env PRIVATE_PROJECT_NAMES, comma list).
+    A separate list from the kid names: they are replaced by PROJECT_WORD, anywhere in the text, and refused by the pre-push guard."""
+    out = []
+    try: out += project_names_file().read_text(encoding="utf-8").splitlines()
+    except OSError: pass
+    out += (os.environ.get("PRIVATE_PROJECT_NAMES") or "").split(",")
     seen, res = set(), []
     for n in (x.strip() for x in out):
         if n and not n.startswith("#") and n.lower() not in seen: seen.add(n.lower()); res.append(n)
@@ -81,23 +97,35 @@ def scrub(text, ns=None):
         text = pat.sub(_heb if kind == "h" else _lat, text)
     return text
 
+def scrub_projects(text, pns=None):
+    """#3710 pure: every private project name -> PROJECT_WORD, case-insensitive, also inside a word, path or URL (a project name must
+    not appear in the public repo at all, so no boundary rules)."""
+    if not text: return text
+    pns = project_names() if pns is None else pns
+    if not pns: return text
+    alt = "|".join(re.escape(n) for n in sorted(pns, key=len, reverse=True))
+    return re.sub(alt, PROJECT_WORD, text, flags=re.I)
+
+def scrub_all(text, ns=None, pns=None):
+    return scrub_projects(scrub(text, ns), pns)
+
 # ---------- the gh command ----------
 _TEXT_FLAGS = {"--title", "-t", "--body", "-b", "--comment", "--description", "-d", "--message", "-m"}
 _KEYS = {"title", "body", "description", "message"}
 _FIELD = ("-f", "-F", "--field", "--raw-field")
 
-def _file(path, ns, tmpdir):
+def _file(path, ns, tmpdir, pns=None):
     """--body-file / -F body=@file: scrub the file's text into a temp copy; -> its path (the original when unreadable or clean)."""
     try: t = Path(path).read_text(encoding="utf-8")
     except OSError: return path
-    s = scrub(t, ns)
+    s = scrub_all(t, ns, pns)
     if s == t: return path
     tmpdir.mkdir(parents=True, exist_ok=True)
     p = tmpdir / f"scrub-{os.getpid()}-{time.time_ns()}.txt"
     p.write_text(s, encoding="utf-8")
     return str(p)
 
-def scrub_cmd(cmd, input=None, ns=None, tmpdir=None):
+def scrub_cmd(cmd, input=None, ns=None, tmpdir=None, pns=None):
     """Every text argument of a gh WRITE command (and stdin for `--body-file -` / `--input -`) scrubbed. Reads pass unchanged.
     -> (cmd, input)."""
     cmd = [str(c) for c in cmd]
@@ -107,26 +135,27 @@ def scrub_cmd(cmd, input=None, ns=None, tmpdir=None):
         cmd, input = mission.tag_cmd(cmd, input)
     except Exception: pass
     ns = names() if ns is None else ns
-    if not ns: return cmd, input
+    pns = project_names() if pns is None else pns       # #3710: the private project names, a separate list
+    if not ns and not pns: return cmd, input
     tmpdir = tmpdir or RUNS / "scrub_tmp"
     out, i = [], 0
     while i < len(cmd):
         a = cmd[i]
         nxt = cmd[i + 1] if i + 1 < len(cmd) else None
         if a in _TEXT_FLAGS and nxt is not None:
-            out += [a, scrub(nxt, ns)]; i += 2; continue
+            out += [a, scrub_all(nxt, ns, pns)]; i += 2; continue
         m = re.match(r"(--(?:title|body|comment|description|message))=(.*)$", a, re.S)
-        if m: out.append(m[1] + "=" + scrub(m[2], ns)); i += 1; continue
+        if m: out.append(m[1] + "=" + scrub_all(m[2], ns, pns)); i += 1; continue
         if a in ("--body-file", "--input") and nxt is not None:
             if nxt == "-":
-                if isinstance(input, str): input = scrub(input, ns)
+                if isinstance(input, str): input = scrub_all(input, ns, pns)
                 out += [a, nxt]
-            else: out += [a, _file(nxt, ns, tmpdir)]
+            else: out += [a, _file(nxt, ns, tmpdir, pns)]
             i += 2; continue
         if a in _FIELD and nxt is not None:
             k, sep, v = nxt.partition("=")
             if sep and k in _KEYS:
-                v = ("@" + _file(v[1:], ns, tmpdir)) if a in ("-F", "--field") and v.startswith("@") and v != "@-" else scrub(v, ns)
+                v = ("@" + _file(v[1:], ns, tmpdir, pns)) if a in ("-F", "--field") and v.startswith("@") and v != "@-" else scrub_all(v, ns, pns)
                 out += [a, f"{k}={v}"]
             else: out += [a, nxt]
             i += 2; continue
@@ -156,12 +185,14 @@ def warn_once(now=None, say=None):
     if say: say(WARNING)
     return True
 
-def status_line(ns=None):
-    """Dashboard line: the count, never the names."""
+def status_line(ns=None, pns=None):
+    """Dashboard line: the counts, never the names."""
     ns = names() if ns is None else ns
+    pns = project_names() if pns is None else pns
     st = _load()
     fixed = f" · sweep fixed {st['fixes']}" if st.get("fixes") else ""
-    return f"privacy scrub: on ({len(ns)} names){fixed}" if ns else "privacy scrub: no names file · ALARM"
+    proj = f" · {len(pns)} private project name{'s' if len(pns) != 1 else ''}" if pns else ""
+    return (f"privacy scrub: on ({len(ns)} names){fixed}" if ns else "privacy scrub: no names file · ALARM") + proj
 
 # ---------- the sweep (cloud sessions write with their own gh) ----------
 SWEEP_WINDOW_S = 30 * 60
@@ -175,28 +206,29 @@ def _comment_id(url):
     m = re.search(r"issuecomment-(\d+)", url or "")
     return m[1] if m else None
 
-def sweep(cache, edit_title, edit_comment, now=None, ns=None, edit_body=None):
+def sweep(cache, edit_title, edit_comment, now=None, ns=None, edit_body=None, pns=None):
     """Issues/PRs touched in the last 30 min (from the ghcache read, no extra calls): a title or a new comment with a name is
     rewritten through the scrub (#1568: also the issue/PR body, and a comment edited later; an edit bumps updatedAt, so it is in the window). edit_title(kind, number, text) / edit_comment(id, text) -> True when the edit worked; a failed edit is
     tried again at the next sweep (the text still holds the name). -> number of fixes."""
     now = time.time() if now is None else now
     ns = names() if ns is None else ns
-    if not ns or not cache: return 0
+    pns = project_names() if pns is None else pns
+    if not (ns or pns) or not cache: return 0
     fixes = 0
     recent = lambda it: now - _epoch(it.get("updatedAt") or it.get("createdAt")) <= SWEEP_WINDOW_S
     for kind, items in (("issue", (cache.get("open") or []) + (cache.get("closed") or [])), ("pr", cache.get("prs") or [])):
         for it in items:
             if not recent(it): continue
             t = it.get("title") or ""
-            s = scrub(t, ns)
+            s = scrub_all(t, ns, pns)
             if s != t and edit_title(kind, it["number"], s): fixes += 1
             b = it.get("body") or ""
-            sb = scrub(b, ns)
+            sb = scrub_all(b, ns, pns)
             if edit_body and sb != b and edit_body(kind, it["number"], sb): fixes += 1      # #1568: bodies, new or edited
             for c in it.get("comments") or []:
                 if now - max(_epoch(c.get("createdAt")), _epoch(c.get("updatedAt"))) > SWEEP_WINDOW_S: continue
                 b, cid = c.get("body") or "", _comment_id(c.get("url"))
-                sb = scrub(b, ns)
+                sb = scrub_all(b, ns, pns)
                 if sb != b and cid and edit_comment(cid, sb): fixes += 1
     return fixes
 

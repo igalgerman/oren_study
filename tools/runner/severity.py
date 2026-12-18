@@ -22,6 +22,9 @@ FOLLOWUP_ROLL = "Follow-up ("             # #4312: ONE rolling issue per area: "
 FOLLOWUP_DAYS = 7                         # a finding this old that was never started is dropped by the daily cleanup
 FP_TOKEN = re.compile(r"\bfp:([0-9a-f]{8})\b")
 
+RUBRIC_S = ("Names of the five levels (#4347): S1 blocker (broken build, data loss, security, kid-facing break), S2 wrong behaviour (wrong behaviour, a spec miss, a failing or missing test), "
+            "S3 should-fix (real, nothing breaks), S4 minor, S5 nit (cosmetic). S1 = level 1 ... S5 = level 5; the machine-read line stays `FINDING: <1-5> ...`.")
+
 RUBRIC_TEXT = (
     "ONE severity rubric (#3675), machine-read: every finding is ONE line `FINDING: <1-5> [<kind>] @<file:line> <text>` with 1 = must-fix, 2 = high, 3 = medium, 4 = low, "
     "5 = cosmetic; kind = code (default), security, data-loss, secrets, migration or acceptance. Only levels 1 and 2 block (`VERDICT: FIX`); 3-5 never block, never cause a REJECT "
@@ -31,7 +34,7 @@ RUBRIC_TEXT = (
     "(any level 1-2 finding = FIX with those points; none = PASS or PASS-NOTES with the 3-5 notes). "
     "Machine-checked evidence (#3676): a level 1-2 finding blocks only when it ends with `repro: <path>`, the path of ONE test file of the repo (a python tool test tools/<dir>/test_<name>.py "
     "or a game node test oren2/tests/<name>.test.js, nothing else) that fails on the PR head; the runner runs it there: it fails = confirmed, it passes or cannot run = the finding drops to level 3. An unmet Acceptance point is `[acceptance] @file:line` "   # game-tree-ok: message text only
-    "(the line where it is unmet); without a file and line it is not accepted and counts as level 3.")
+    "(the line where it is unmet); without a file and line it is not accepted and counts as level 3.")      # #4347: RUBRIC_S (the S1-S5 names) is added by hygiene_hooks.review_lines only while `severity-levels` is on
 
 _FIND = re.compile(r"^\s*(?:[-*•]\s*)?FINDING:\s*([1-5])\b\s*(?:\[([a-z-]+)\])?\s*(?:@(\S+?:\d+(?:-\d+)?))?\s*(.*)$", re.I)
 _PATH = re.compile(r"\S+:\d+")

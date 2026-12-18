@@ -483,31 +483,6 @@
   "kind": "step"
  },
  {
-  "slug": "fam-switch-on",
-  "project": "game",
-  "issue": 2785,
-  "title_he": "להפעיל את מתג מכשירי המשפחה (אחרי שמכשיר הורה מחובר)",
-  "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2785",
-   "לענות y רק אם הבדיקה אומרת שיש מכשיר הורה מחובר (ביטול: סקריפט 2785 עם --off)"
-  ],
-  "check": "fam-switch-on",
-  "kind": "step"
- },
- {
-  "slug": "canary-cookie",
-  "project": "infra",
-  "issue": 3151,
-  "title_he": "לשמור את עוגיית מכשיר הבדיקה של הבדיקה היומית (בריאות המשחק)",
-  "steps_he": [
-   "לחבר דפדפן בדיקה כמכשיר הורה ולהעתיק את ערך העוגייה __Host-fam (לא מוצג בשום מקום)",
-   "לשמור אותו כשורה אחת בקובץ canary_cookie בתיקיית הנתונים הפרטית (ליד cf_read.token)",
-   "בדיקה: הכרטיס נסגר לבד כשהקובץ קיים; ללחוץ עשיתי"
-  ],
-  "check": "canary-cookie",
-  "kind": "step"
- },
- {
   "slug": "claude-md-owner-merge-3295",
   "project": "infra",
   "issue": 3295,

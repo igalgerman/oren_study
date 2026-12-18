@@ -5,7 +5,7 @@
 
 presence(ev, now) -> {c: g|r, days_since, last_real_day (a date or None), probes_arriving, verdict}.
 Real = a session that playlog.automated() does not flag (auto:1, bot:1, spoofed agent: the rule of #1455/#1604/#2173; unflagged probes are #3130).
-Red from 2 days without a real session. `probes_arriving` = an automated session in the last 2 days: red + probes arriving = no play (verdict no_play);
+Red after RED_DAYS (2) WHOLE days without a real session (#3835: the days strictly between the last real day and today, the rule of back_after_gap; `days_since` stays the plain date difference). `probes_arriving` = an automated session in the last 2 days: red + probes arriving = no play (verdict no_play);
 red + no probe = logging may be broken (verdict logging_broken). The result holds a date and flags only, never a count or play data.
 #3390: update() also sends the orchestrator ONE note per episode when a real day is back after 2+ WHOLE days without one (BACK_NOTE: run the play review with docs/agents/seen-in-play.md)."""
 import json, re, sys, time
@@ -50,8 +50,8 @@ def presence(ev, now, prior=None):
     since = (_ord(today) - _ord(last)) if last else None
     recent = {day_of(now - i * 86400_000) for i in range(RED_DAYS)}
     probes = bool(probe & recent)
-    red = since is None or since >= RED_DAYS
-    young = prior is not None and last is None and _ord(today) - _ord(prior.get("first_seen") or today) < RED_DAYS
+    red = since is None or since - 1 >= RED_DAYS   # #3835: WHOLE empty days between the last real day and today, the same count as back_after_gap
+    young = prior is not None and last is None and _ord(today) - _ord(prior.get("first_seen") or today) - 1 < RED_DAYS
     c = "n" if young else "r" if red else "g"
     return {"c": c, "days_since": since, "last_real_day": last, "probes_arriving": probes,
             "verdict": "ok" if c != "r" else "no_play" if probes else "logging_broken"}

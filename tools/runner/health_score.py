@@ -18,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+import budget as B
 import health as H
 import israel_time as IT
 
@@ -152,7 +153,7 @@ def gh_calls_per_hour(lines, lo, hi):
         except (IndexError, ValueError): continue
         if not lo <= t < hi: continue
         ts.append(t)
-        calls += sum(int(x.split("=")[1]) for x in l.partition("readers:")[2].partition("304:")[0].split() if "=" in x and x.split("=")[1].isdigit())
+        calls += sum(B.readers_of(l).values())
     if not ts: return None
     return round(calls / max(1.0, (max(ts) - min(ts)) / HOUR), 2)
 

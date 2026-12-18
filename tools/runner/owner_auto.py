@@ -1,0 +1,171 @@
+"""#4594 owner questions to almost zero: his recommendation applies by itself when it is safe.
+Written class list (docs/agents/owner-auto.md; the owner approves THIS list once, `owner_q.py gate #4594` OPEN, then `approve`):
+  CLASSES: design (reversible kid-facing choice), tuning (lanes, max_core, governor numbers inside the config bounds), groom (close/merge/re-prioritise proposals of the groomer; closing an issue is reversible).
+  A card in a class is applied WITHOUT a question only when: it has a recommendation, the review is PASS by an Opus approver, CI is green, the head is unchanged since the review, and nothing in EXCLUDED matches.
+  EXCLUDED (always asked): settings/permissions, CLAUDE.md/FLOW.md/HOWTO.md, secrets/keys/logins, money, irreversible deletes, force pushes, stable release, hardware, external sends (+ the kid's privacy).
+Every applied item goes into ONE daily digest (what, why, undo) with the metric 'questions asked today' (target under 3). The questions that remain leave in ONE round a day (09:00 Israel);
+a card already forwarded is never forwarded again (orchestrator and watchdog ask `already_forwarded`). Private state: <data folder>/owner_auto/ (never GitHub).
+CLI: owner_auto.py digest | round (prints the keys released now, reads cards as JSON on stdin) | approve (needs the gate OPEN)."""
+import hashlib, json, re, subprocess, sys
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import israel_time
+import owner_why
+
+ISSUE = 4594
+CLASSES = ("design", "tuning", "groom")
+TARGET = 3          # questions a day: under this
+ROUND_HOUR = 9      # Israel time, the fixed hour of the one daily round
+EXCLUDED = (        # (name, regex over the card text/title) ; the order is the order of the reason
+    ("settings", r"settings(\.local)?\.json|\.claude/|\bsettings\b"),
+    ("permissions", r"\bpermissions?\b|\ballow[- ]?list\b"),
+    ("claude-md", r"CLAUDE\.md|FLOW\.md|HOWTO\.md"),
+    ("secrets", r"\bsecrets?\b|\bapi[- ]?keys?\b|\btokens?\b|\bpasswords?\b|\blogins?\b|\bcredentials?\b"),
+    ("money", r"\bmoney\b|\bpaid\b|\bspend(ing)?\b|\bbilling\b|\bbudget\b|\bpay(ment)?\b|\bcost[s]? (him|you)\b|\bsubscription\b"),
+    ("delete", r"\bdelet(e|ing|ion)\b|irreversible|\bpurge\b|\bwipe\b"),
+    ("force-push", r"force[- ]?push|--force|push -f\b|force-with-lease"),
+    ("release", r"stable release|\brelease OK\b|\bgo live\b|\bpublish the stable\b"),
+    ("hardware", r"\bhardware\b|\busb\b|\bsensor\b|\b(buy|plug|connect|install|new|order)\w* (a |the |new )?(device|phone)\b|\b(device|phone) (hardware|driver)\b"),
+    ("external-send", r"\be-?mail\b|\bslack\b|\bsms\b|\bsend (a|an|the) (message|mail|letter)\b|\btweet\b|\bpost (to|on) (twitter|facebook|a public)"),
+    ("privacy", r"\bprivacy\b|\bplay log\b|\bkid'?s (answers|words|play)\b|\brecordings?\b"),
+)
+# every KEEP kind of owner_why (secret, delete, account-click, money, merge-system, ...) is always asked; only `judgment` may be auto
+EXCLUDED_KEEP = frozenset(k for k in owner_why.KEEP if k != "judgment")
+EXCLUDED_PATHS = re.compile(r"(^|/)(CLAUDE\.md|FLOW\.md|HOWTO\.md)$|(^|/)\.claude/|merge_rules\.py|owner_apply_allow\.json|(^|/)config\.toml$")
+
+def excluded(text):
+    """-> the name of the first excluded thing the text is about, else None."""
+    for name, rx in EXCLUDED:
+        if re.search(rx, text or "", re.I): return name
+    return None
+
+def list_digest():
+    return hashlib.sha256(json.dumps({"classes": CLASSES, "excluded": [e[0] for e in EXCLUDED], "target": TARGET, "hour": ROUND_HOUR}, sort_keys=True).encode()).hexdigest()
+
+# ---------- the class check ----------
+def evidence_problem(ev):
+    """-> why the evidence is not complete (review PASS by an Opus approver, CI green, head unchanged), else ''."""
+    ev = ev or {}
+    if ev.get("review") != "PASS": return f"review is {ev.get('review') or 'missing'}, not PASS"
+    if "opus" not in str(ev.get("approver") or "").lower(): return "the approver is not Opus"
+    if ev.get("ci") != "green": return f"CI is {ev.get('ci') or 'missing'}, not green"
+    if not ev.get("head") or ev.get("head") != ev.get("head_now"): return "the head changed since the review"
+    return ""
+
+def decide(card, evidence, enabled):
+    """card {key, text, title, keep, reco, cls, paths}; -> {apply, ask, class, why}. apply = the recommendation goes ahead with no question; ask = it stays a question."""
+    cls = card.get("cls")
+    def ask(why): return {"apply": False, "ask": True, "class": cls, "why": why}
+    if not enabled: return ask("the owner has not approved the class list yet")
+    ex = excluded(f"{card.get('title') or ''} {card.get('text') or ''}")
+    if ex: return ask(f"excluded: {ex}")
+    if card.get("keep") in EXCLUDED_KEEP: return ask(f"excluded: keep kind {card['keep']}")
+    if any(EXCLUDED_PATHS.search(p) for p in card.get("paths") or []): return ask("excluded: touches an instruction, settings or approval file")
+    if cls not in CLASSES: return ask("not in the class list")
+    if not (card.get("reco") or "").strip(): return ask("no recommendation")
+    p = evidence_problem(evidence)
+    if p: return ask("evidence incomplete: " + p)
+    return {"apply": True, "ask": False, "class": cls, "why": "recommended, review PASS by an Opus approver, CI green, head unchanged"}
+
+# ---------- private state ----------
+def _dir(home=None):
+    d = Path(home or __import__("playlog").HOME) / "owner_auto"; d.mkdir(parents=True, exist_ok=True); return d
+
+def _rows(home, name):
+    f = _dir(home) / name
+    out = []
+    for l in (f.read_text(encoding="utf-8").splitlines() if f.exists() else []):
+        try: r = json.loads(l)
+        except ValueError: continue          # a bad line is skipped
+        if isinstance(r, dict): out.append(r)
+    return out
+
+def _add(home, name, row):
+    with open(_dir(home) / name, "a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+def approved(home=None):
+    try: return json.loads((_dir(home) / "approved.json").read_text())["digest"] == list_digest()
+    except (OSError, ValueError, KeyError): return False
+
+def approve(home=None, gate_open=False):
+    """The owner's one word for THIS class list; only while his gate on #4594 is open."""
+    if not gate_open: return False
+    (_dir(home) / "approved.json").write_text(json.dumps({"digest": list_digest(), "at": __import__("time").time()})); return True
+
+def gate_open():
+    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, timeout=60, creationflags=(0x08000000 if __import__("os").name == "nt" else 0)).returncode == 0
+    except (OSError, subprocess.SubprocessError): return False
+
+def log_applied(home, key, cls, what, why, undo, now):
+    _add(home, "applied.jsonl", {"at": int(now), "day": israel_time.day(now), "key": key, "class": cls, "what": what, "why": why, "undo": undo})
+
+def log_asked(home, key, now):
+    _add(home, "asked.jsonl", {"at": int(now), "day": israel_time.day(now), "key": key})
+
+def asked_count(home, now):
+    """Distinct cards asked on this Israel day."""
+    d = israel_time.day(now); return len({r["key"] for r in _rows(home, "asked.jsonl") if r["day"] == d})
+
+def digest(home, now):
+    """The ONE daily digest text: what was decided by itself (why, how to undo) and the questions-per-day metric."""
+    d = israel_time.day(now); rows = [r for r in _rows(home, "applied.jsonl") if r["day"] == d]; n = asked_count(home, now)
+    lines = [f"Owner digest {d}: {len(rows)} decided by the written rule, no question asked"]
+    lines += [f"- [{r['class']}] {r['what']} | why: {r['why']} | undo: {r['undo']}" for r in rows]
+    lines.append(f"questions asked today: {n} (target: under {TARGET})" + (" OVER TARGET" if n >= TARGET else ""))
+    return "\n".join(lines)
+
+# ---------- ONE round a day ----------
+def round_time(): return ROUND_HOUR
+
+def _state(home):
+    try: return json.loads((_dir(home) / "round.json").read_text())
+    except (OSError, ValueError): return {}
+
+def _save_state(home, st): (_dir(home) / "round.json").write_text(json.dumps(st))
+
+def already_forwarded(home, key):
+    """The orchestrator and the watchdog ask this before they forward a card: a card is forwarded once."""
+    return key in (_state(home).get("forwarded") or {})
+
+def mark_forwarded(key, now=None, home=None):
+    """Called by owner_q.post only AFTER the card was really posted: from then on it is never forwarded again."""
+    import time
+    now = time.time() if now is None else now
+    st = _state(home); st.setdefault("forwarded", {})[key] = israel_time.day(now); _save_state(home, st)
+
+def release(home, cards, now):
+    """Opens the ONE round of the day: nothing before the fixed hour or after today's round was opened; else every card not forwarded before. -> list of cards
+   . A card counts as forwarded only when mark_forwarded is called after its post worked."""
+    il = israel_time.now_il(now); d = israel_time.day(now); st = _state(home)
+    if il.hour < ROUND_HOUR or st.get("round_day") == d: return []
+    fw = st.get("forwarded") or {}
+    out = [c for c in cards if c["key"] not in fw]
+    for c in out: log_asked(home, c["key"], now)
+    st["round_day"] = d; st["round_keys"] = [c["key"] for c in out]; _save_state(home, st); return out
+
+def open_round(cards, now=None, home=None):
+    """The caller of release (owner_q.flush_pending): only while the class list is approved. -> the cards released now."""
+    import time
+    now = time.time() if now is None else now
+    return release(home, cards, now) if approved(home) else []
+
+def digest_tick(send, now=None, home=None):
+    """Watchdog tick: ONCE a day, from the round hour on, send the digest (only while the class list is approved). -> True when sent."""
+    import time
+    now = time.time() if now is None else now
+    if not approved(home) or israel_time.now_il(now).hour < ROUND_HOUR: return False
+    st = _state(home); d = israel_time.day(now)
+    if st.get("digest_day") == d: return False
+    if not send(digest(home, now)): return False
+    st["digest_day"] = d; _save_state(home, st); return True
+
+def main(argv):
+    import time
+    cmd = argv[0] if argv else ""; now = time.time()
+    if cmd == "digest": print(digest(None, now)); return 0
+    if cmd == "round": print("\n".join(c["key"] for c in release(None, json.load(sys.stdin), now))); return 0
+    if cmd == "approve": ok = approve(None, gate_open()); print("approved" if ok else "gate closed: nothing recorded"); return 0 if ok else 1
+    print("usage: owner_auto.py digest | round | approve", file=sys.stderr); return 2
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

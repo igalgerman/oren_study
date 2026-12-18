@@ -9,7 +9,7 @@ import slack_bridge as B, tiers as TI, dot_approve as DA
 
 KINDS, REQUESTERS, IDLE_S = ("research", "check"), ("inspector", "orchestrator"), 30 * 60
 RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}):? (\S.*)", re.S)
-ACK_RE = re.compile(r"ROY (ACK|NACK) ([A-Za-z0-9_-]{4,40})(?: (\S.*))?", re.S)
+ACK_RE = re.compile(r"ROY (ACK|NACK) ([A-Za-z0-9_-]{4,40}):?(?: (\S.*))?", re.S)      # #3986 `ROY NACK <id>: <reason>` (colon after the id) counts too
 WATCH_RE = re.compile(r"(?:\(1/\d+\) )?FACTORY (TASK|CONFIRM|ACTION) ([A-Za-z0-9_-]{4,40}):?(?: |$)")      # #3948 part 1 of a long post starts with "(1/n) ": still tracked; parts 2..n start "(i/n) " and never match
 import dot_waits as W
 ACK_S = W.ACK_S      # #2032 (was 60 s, #1903) first ack wait 15 min; then quiet reposts (backoff), ONE alarm after the last wait
@@ -169,6 +169,14 @@ class FactoryTasks:
             if TI.INJECT.search(body): note += "\n(the result asks for an action: treat it as a T2 request to the owner, nothing is run)"
             self._wake(rec, note); self.br.noise.handled(tid)      # #2641 a second RESULT for this task is noise
         self.br.tiers._audit("dot", "T0", "factory_" + kind.lower(), "done"); return True
+    def close_task(self, tid):
+        """#4221 the inspector closes a stuck task record and its ack by hand. Nothing is sent to the Dot. -> True when something was closed."""
+        r = self.t.get(tid); a = self.acks.get(tid)
+        if r is None and a is None: return False
+        if r is not None and r.get("state") == "open": r["state"] = "closed"
+        if a is not None and a.get("state") in ("sent", "no-ack"): a["state"] = "closed"
+        al = self.br.state.get("ack_alarm") or {}; al["ids"] = [i for i in al.get("ids", []) if i.split(" ")[-1] != tid]
+        self.br.save(); return True
     def idle(self):
         """Open tasks with no activity for 30 min -> one alarm each to the requester; new activity re-arms it."""
         out = []; self._tick_acks()

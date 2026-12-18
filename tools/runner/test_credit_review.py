@@ -198,8 +198,7 @@ for f in ["usage_monitor.py", "usage_alarms.py", "usage_entities.py", "lanes.py"
     assert "credit_review" not in (here / f).read_text(encoding="utf-8"), f
 assert (here / "config.toml").read_text(encoding="utf-8").count("[credit_review]") == 1
 import tomllib; allcfg = tomllib.loads((here / "config.toml").read_text(encoding="utf-8")); c = allcfg["credit_review"]
-# #1352's [api_credit] (direct API for background jobs) is a separate switch with its own state file; only the key file is shared
-assert "jobs" in allcfg["api_credit"] and "jobs" not in c and A._state_path(tmp).name != "api_credit.json" and A.settings({"api_credit": {"enabled": True}})["enabled"] is False
+assert "jobs" not in c and A._state_path(tmp).name != "api_credit.json"
 assert c["enabled"] is False and c["autoreload_off_confirmed"] is False         # shipped OFF: the owner's confirmation switches it on
 
 # 9. runner glue: a complete API review is posted by the runner as the PR comment; credit used up / off -> None and nothing posted, the
@@ -261,6 +260,13 @@ assert src.index('plan = review_plan(issue["labels"], issue.get("title"), pr_dif
 # the expiry alert tells the owner to change the config date too
 assert "key_expires" in A.ALERT and "by itself" not in A.ALERT
 
+# #3968 the "used up" stop text: reviews run on the plan until the renewal, asks nothing, leaves no owner to-do card
+assert "renew" in A.STOP["credit"][0].lower() and "add credit" not in A.STOP["credit"][0].lower() and "owner item" not in A.STOP["credit"][0].lower(), A.STOP["credit"][0]
+assert not A.STOP["credit"][2] and "להוסיף" not in A.STOP["credit"][1], A.STOP["credit"]
+_cards = []; A.CARD = lambda c, he: _cards.append(c); A.ALARM = lambda *a: None; _r = runs(); _p = []
+A.raise_stop("credit", "", T0, _r, _p.append); assert not _cards and _p and "renew" in _p[0].lower(), (_cards, _p)
+A.raise_stop("key", "", T0 + 1, _r, _p.append); assert _cards == ["key"], _cards              # a key stop still asks for its fix
+A.CARD = A.ALARM = None
 # 10. compare: runs read-only for (issue, pr) pairs, prints api vs current verdict colours, posts nothing, ledger line marked compare; off lane says so
 out = []; posted.clear(); runner.CFG = {**runner.CFG, "credit_review": ON["credit_review"]}; runner.credit_review.RUNS = Path(runs())
 res = A.compare([(1460, 5), (1461, 6)], runner.CFG, env=ENV, runs=runs(), query_fn=stream(AssistantMessage("x"), ResultMessage(GOOD)), out=out.append,
@@ -320,10 +326,10 @@ for cause, mk in (("limit", lambda r, al: A.note_limit(LIM, NOW, r, al)),
                   ("credit", lambda r, al: A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=NOW, runs=r, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("credit balance is too low", True)), alert=al)),
                   ("key", lambda r, al: A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=NOW, runs=r, query_fn=stream(AssistantMessage("x", error="authentication_failed"), ResultMessage("invalid x-api-key", True)), alert=al))):
     h = Hooks(); hook(h); r = runs(); mk(r, h.p)
-    assert [c for c, _ in h.alarm] == [cause] and [c for c, _ in h.card] == [cause] and len(h.push) == 1, (cause, h.alarm, h.card, h.push)
-    assert re.search("[\u05d0-\u05ea]", h.card[0][1]) and not re.search(r"\$|USD|sk-ant|\d+\.\d\d", h.card[0][1] + h.push[0] + h.alarm[0][1]), (h.card, h.push)   # plain Hebrew, no money, no key
+    assert [c for c, _ in h.alarm] == [cause] and [c for c, _ in h.card] == ([] if cause == "credit" else [cause]) and len(h.push) == 1, (cause, h.alarm, h.card, h.push)
+    assert re.search("[\u05d0-\u05ea]", (h.card[0][1] if h.card else h.push[0])) and not re.search(r"\$|USD|sk-ant|\d+\.\d\d", "".join(c[1] for c in h.card) + h.push[0] + h.alarm[0][1]), (h.card, h.push)   # plain Hebrew, no money, no key
     A.stop_tick(NOW + 60, r, h.p); A.stop_tick(NOW + 120, r, h.p)           # exactly one alert per stop: ticks repeat nothing
-    assert len(h.alarm) == len(h.card) == len(h.push) == 1 and A.stop_open(r), cause
+    assert len(h.alarm) == len(h.push) == 1 and len(h.card) == (0 if cause == "credit" else 1) and A.stop_open(r), cause
     q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))                  # the first good run closes the incident and the card
     assert A.review(9, 9, "P", ".", "opus", "high", ON, env=ENV, now=UNTIL + 10, runs=r, query_fn=q, alert=h.p, today=None) is not None or cause == "key"
     if cause != "key": assert h.closed == [cause] and not A.stop_open(r), (cause, h.closed)
@@ -360,7 +366,7 @@ assert A.review(2, 6, "P", ".", "opus", "high", ON, env=env_k, now=NOW + 5, runs
 # #3447 fix round 2: a stop of a DIFFERENT cause while one is sent is a new stop: second alarm, card and push; the old card closes; ticks repeat nothing
 h = Hooks(); hook(h); r = runs(); A.note_limit(LIM, NOW, r, h.p); assert A.load_state(r).get("stop_sent") == "limit"
 A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=UNTIL + 10, runs=r, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("credit balance is too low", True)), alert=h.p)
-assert [c for c, _ in h.alarm] == ["limit", "credit"] and [c for c, _ in h.card] == ["limit", "credit"] and len(h.push) == 2 and h.closed == ["limit"], (h.alarm, h.card, h.push, h.closed)
+assert [c for c, _ in h.alarm] == ["limit", "credit"] and [c for c, _ in h.card] == ["limit"] and len(h.push) == 2 and h.closed == ["limit"], (h.alarm, h.card, h.push, h.closed)
 assert A.load_state(r).get("stop_sent") == "credit" and A.stop_open(r)
 A.stop_tick(UNTIL + 60, r, h.p); A.stop_tick(UNTIL + 120, r, h.p); assert len(h.push) == 2 and len(h.alarm) == 2
 # key -> credit (a new key file, then credit used up): the key card closes, the credit stop is told once, ticks do not flip back to the old key mark
@@ -368,7 +374,7 @@ h = Hooks(); hook(h); r = runs(); kf3 = tmp / "key3"; kf3.write_text(KEY + "\n",
 A.review(1, 5, "P", ".", "opus", "high", ON, env=env_k, now=NOW, runs=r, query_fn=stream(AssistantMessage("x", error="authentication_failed"), ResultMessage("invalid x-api-key", True)), alert=h.p)
 kf3.write_text(KEY + "-renewed-key\n", encoding="utf-8")
 A.review(2, 6, "P", ".", "opus", "high", ON, env=env_k, now=NOW + 5, runs=r, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("credit balance is too low", True)), alert=h.p)
-assert [c for c, _ in h.card] == ["key", "credit"] and len(h.push) == 2 and h.closed == ["key"], (h.card, h.push, h.closed)
+assert [c for c, _ in h.card] == ["key"] and len(h.push) == 2 and h.closed == ["key"], (h.card, h.push, h.closed)
 A.stop_tick(NOW + 60, r, h.p); A.stop_tick(NOW + 120, r, h.p); assert len(h.push) == 2 and h.closed == ["key"] and A.load_state(r).get("stop_sent") == "credit"
 A.ALARM = A.CARD = A.CLOSE = None
 

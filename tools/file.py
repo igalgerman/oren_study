@@ -1,6 +1,6 @@
 """#956: the one filing helper. `python3 tools/file.py issue|pr|question [--project NAME] [--path PATH ...] [--area TAG] [--sub SLUG] --title T --body B [--head BRANCH] [--dry-run]` (question: --why "..." --keep <KEEP kind> is required, #3399)
 Repo comes from projects.toml; files under a project's tree map to it (--path), else the default (INFRA). Issues get a duplicate check first."""
-import argparse, json, os, subprocess, sys
+import argparse, json, os, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import projects as P
@@ -29,6 +29,21 @@ def resolve(project, paths, reg=None):
     warns = [w for _, w in found if w]
     return (names[0] if len(names) == 1 else reg["default"]), "; ".join(warns + ([f"paths span {names}: filed to default"] if len(names) > 1 else []))
 
+CORE_FILES = {"core.html", "talents.js", "talents.css", "arcade.js", "arcade.css"}   # #3845: the core of the game (CLAUDE.md, Project layout)
+LANES = ("core", "pack", "review")
+ACCEPT_RE = re.compile(r"^#{2,3}\s*Acceptance\b", re.I | re.M)
+ACCEPT_EXEMPT = {"needs-triage", "manual", "later", "P0"}
+
+def with_defaults(lab, paths, given=None):
+    """#3845: the runner's defaults on a new issue, only for a kind of label the caller did not give: model:sonnet, effort:medium, a lane (core when a path is a core file, else pack)."""
+    lab = list(lab)
+    if not any(l.startswith("model:") for l in lab): lab.append("model:sonnet")
+    if not any(l.startswith("effort:") for l in lab): lab.append("effort:medium")
+    is_core = any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths)   # game-tree-ok: only the path text is compared, nothing is read
+    if is_core and given is not None and not set(LANES) & set(given): lab = [l for l in lab if l not in LANES]   # the project's standard lane label (pack) gives way to core when the caller named no lane
+    if not set(LANES) & set(lab): lab.append("core" if any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths) else "pack")   # game-tree-ok: only the path text is compared, nothing is read
+    return lab
+
 def _fields(**kv): return [x for k, v in kv.items() for x in ("-f", f"{k}={v}")]
 
 def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), creator_name="agent", drop=()):
@@ -36,6 +51,7 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
     pr = P.get(project, reg); repo = pr["repo"]
     lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
+    if kind == "issue": lab = with_defaults(lab, paths, labels)
     if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
@@ -122,6 +138,34 @@ def cached_duplicates(repo, title):
     return [{"number": i["number"], "title": i["title"], "state": str(i.get("state") or ("OPEN" if i in sec["open"] else "CLOSED")).upper()}
             for i in [*sec["open"], *sec["closed"]] if i["title"].strip().lower() == t]
 
+def pool_for(repo, run=None):
+    """#4485 rule 21: recent issues, open AND closed (number, title, state), from the watchdog cache when fresh, else REST. Unreadable -> [] (the check is then skipped, never blocks filing)."""
+    try:
+        c = cached_duplicates(repo, "")                  # fresh cache? (None = stale or missing)
+        if c is not None:
+            import ghcache
+            sec = ghcache._section(ghcache._usable(__import__("time").time()), repo)
+            return [{"number": i["number"], "title": i["title"], "state": str(i.get("state") or ("OPEN" if i in sec["open"] else "CLOSED")).upper()} for i in [*sec["open"], *sec["closed"]]]
+        r = (run or gh)(["api", f"repos/{repo}/issues?state=all&per_page=100"], capture_output=True, text=True)
+        got = json.loads(r.stdout or "") if not r.returncode else []
+        return [{"number": i["number"], "title": i["title"], "state": str(i.get("state", "")).upper()} for i in got if isinstance(i, dict) and "pull_request" not in i]
+    except Exception: return []
+
+def stage1(o, pl):
+    """#4485 stage 1 of the task hygiene, for a new issue. Mutates o.title / o.body / o.label (tidy text, the card, a priority). -> 2 = refused (reason printed), a new plan, or None (off, or any failure: file as today)."""
+    try:
+        import task_hygiene as TH
+        mode = TH.mode_intake()
+        if mode == "off": return None
+        res = TH.intake(o.title, o.body, pl["labels"], o.creator, pool_for(pl["repo"]), mode=mode)
+        for h in res["hints"]: print(f"hint: {h}", file=sys.stderr)
+        if res["would_refuse"] and mode == "log": print(f"would refuse (log mode): {res['reason']}", file=sys.stderr)
+        if not res["ok"]: print(res["reason"], file=sys.stderr); return 2
+        if mode != "on": return None
+        o.title, o.body, o.label = res["title"], res["body"], [*o.label, *res["add_labels"]]
+        return plan(o.kind, resolve(o.project, o.path)[0], o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator)
+    except Exception: return None
+
 _DRY_N = 0
 def dry_report(kind, pl, title, body, head, dups, src="none"):
     """#2196: the one JSON object a dry run prints: a synthetic id (dry-0001 ... per run, never an issue number), what would be filed, and the duplicate check. Only GET calls ran."""
@@ -155,6 +199,8 @@ def main(argv=None):
         try: o.body = (o.body + "\n\n" + owner_round.marker(o.round, o.min)).strip()
         except ValueError as e: print(e, file=sys.stderr); return 2
     if o.kind == "issue": o.label = drop_ready(o.title, o.label)
+    if o.kind == "issue" and not ACCEPT_RE.search(o.body) and not ACCEPT_EXEMPT & set(o.label):   # #3845: nothing is filed without the list triage needs
+        print("refused, nothing filed: the body has no '## Acceptance' heading. Add `## Acceptance` with one checkable line per point (or label needs-triage / manual / later / P0).", file=sys.stderr); return 2
     proj, warn = resolve(o.project, o.path)
     if warn: print(warn, file=sys.stderr)
     if o.area: o.label = [*o.label, mission.AREA + o.area]
@@ -171,6 +217,10 @@ def main(argv=None):
         except DuplicateCheckError as e:
             if o.dry_run: print(json.dumps({**dry_report(o.kind, pl, o.title, o.body, o.head, [], src), "duplicates_check": {"error": str(e)[:200]}}, ensure_ascii=False)); return 0
             print(f"duplicate check failed, nothing filed: {e}", file=sys.stderr); return 3
+        if o.kind == "issue" and not d:
+            st1 = stage1(o, pl)                          # #4485 stage 1: rules 10 and 21, no tiny tasks, the card, a priority (off | log | on)
+            if st1 == 2: return 2
+            if st1: pl = st1
         if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d], src), ensure_ascii=False)); return 0
         if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
     if o.kind == "issue" and not o.dry_run:

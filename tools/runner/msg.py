@@ -10,6 +10,7 @@ State: .runs/msg_open.json = {"open": {id: {"from", "to", "kind", "at", "alarmed
 import atomic_io as AW
 import json, os, sys, time, secrets
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import utf8run      # #1111: the one UTF-8 subprocess helper
 
 KINDS = ("ASK", "ANSWER", "TASK", "RESULT", "ALARM")
 OPENS, CLOSES = ("ASK", "TASK"), ("ANSWER", "RESULT")
@@ -18,7 +19,16 @@ DROP_S = 24 * 3600
 STATE = "msg_open.json"
 HERE = Path(__file__).resolve().parent
 
-def _runs(runs=None): return Path(runs or os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+def shared_runs(here):
+    """#4026: the run folder of the MAIN checkout. A worker in a git worktree runs its own copy of this file; its .runs would be a second, empty one,
+    so a reply never closed the ask. The git common dir sits in the main checkout; no git or any error -> next to the script."""
+    try:
+        def g(*a): return utf8run.run(["git", *a], cwd=here, capture_output=True, timeout=10, check=True).stdout.strip()
+        top = Path(g("rev-parse", "--show-toplevel")).resolve(); common = Path(g("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+        return common.parent / Path(here).resolve().relative_to(top) / ".runs"
+    except Exception: return Path(here) / ".runs"
+
+def _runs(runs=None): return Path(runs or os.environ.get("RUNNER_RUNS") or shared_runs(HERE))
 def new_id(): return "m" + secrets.token_hex(3)
 def header(frm, to, kind, mid, re=None): return f"[{frm}>{to} {kind} {mid}" + (f" re={re}" if re else "") + "]"
 

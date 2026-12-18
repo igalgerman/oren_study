@@ -18,10 +18,13 @@ FLAGS = {   # name -> default state
     "done-lines": "off",          # 2D: the two definition-of-done prompt lines (Build 4): off | on | split (odd issue numbers only)
     "loop-gate": "shadow",         # #4324: the re-spend gate (proof for red, no second review, stop after a pass, the 4-run ladder, the Acceptance quality gate): off | shadow | on
     "severity-levels": "off",     # 2D: the review severity hook lines S1-S5 (Build 4): off | shadow | on
-    "groom": "off",               # 3A/3B (#4345): the AI cleaner: off | shadow | on (lands off: nothing runs, no GitHub write; shadow = proposals and reviews, nothing applied)
-    "owner-classes": "on",        # 3D: the owner's four classes: on | shadow (listed as "would have", nothing applied on his tasks)
-    "trigger-flags": "on", "trigger-burst": "on", "trigger-spam": "on", "trigger-alarm": "on", "trigger-red": "on",      # 3C: one off switch per event trigger (design section 7)
-    "trigger-blocked": "on", "trigger-fix2": "on", "trigger-needs-update": "on", "trigger-cap": "on",
+    "owner-rules": "on",          # #4347: the owner decisions of 16 Dec (rule 31: 2 Sonnet failures -> Opus; rule 11: 3 failed attempts -> stop and decide): on | off
+    "repair": "off",              # 4A/4B (#4347): REPAIR of a task text + the text repair split test: off | shadow | split (odd issue numbers only, until the gate decides) | on
+    "learning": "off",            # 4C (#4347): loop cases, cause lines, lessons file, retro section, creator columns: off | on
+    "groom": "off",               # 3A-3D (#4345, #4520): the ONE switch of the AI cleaner, its reviewer, the event triggers and the owner's classes: off | shadow | on (lands off: nothing runs, no GitHub write; shadow = proposals and reviews, nothing applied on his tasks either)
+    "intake-rules": "log",        # #4485 stage 1: rules 10 and 21, no tiny tasks, the card and a priority at filing (tools/file.py): off | log | on (log: nothing refused or written, the would-be is printed)
+    "prestart-rules": "log",      # #4485 stage 2: the light check, rule 30 and the card refresh at a pick: off | log | on (log: only the would-be goes to .runs/prestart_rules_log.jsonl)
+    "board-rules": "off",         # #4486 Build 3b: the board upkeep rules 9, 20, 27, 28, 32, 33, 34 (board_rules.py; their proposals take the groomer's two keys): off | log | on (lands off; the groomer's own mode still decides shadow or apply)
 }
 
 def _runs():
