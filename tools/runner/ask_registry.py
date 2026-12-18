@@ -47,6 +47,9 @@ def ack(aid, home=None):
 def answer(aid, home=None, now=None):
     """The content arrived: the ask is closed, reminders stop."""
     return _set(aid, home, lambda a: a.update(state="closed", closed_at=now or time.time()))
+def closed_ids(home=None):
+    """#3986 the ids whose ask is closed (answer): the bridge drops them from every alarm set. A receipt only (ack) or an escalated ask is not closed."""
+    return {k for k, a in load(home)["asks"].items() if a.get("state") == "closed"}
 def move(aid, owes, home=None, now=None):
     """The move passed to the other side (e.g. the dot asked us for more): the clock restarts for the new owner."""
     def f(a): a.update(owes="us" if owes == "us" else "dot", since=now or time.time(), sent=0, last_sent=0)
