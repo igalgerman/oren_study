@@ -83,7 +83,7 @@ try:
     ramp_check.tick(now, {"week_reset": now - 1800}, live, {}, lambda *a: None)
     called = []; use_it.retry_tick(now, {}, live, {}, lambda: called.append(1)); use_it.idle_tick(now, {}, live, now, {}, lambda *a: None)
     seen, _starve_check = [], idle_kind.check
-    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None: seen.append((busy, ready)) or None
+    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append((busy, ready)) or None
     try: W.idle_tick(now)
     finally: idle_kind.check = _starve_check
     assert seen == [(0, 1)], seen                                                          # idle_tick reached the check (no swallowed ValueError)
@@ -104,7 +104,7 @@ ghcache.load = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []); W.R.total_la
 _rs = W.R._resume_file; W.R._resume_file = lambda n, name: (_RN.RUNS / "22" / "merge_ok_hold") if (n == 30 and name == "merge_ok_hold") else _rs(n, name)
 try:
     assert W.live_idle_data() == (1, 0, 4), W.live_idle_data()        # 30 owner-held (no label), 31 core-held, only 32 is ready
-    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None: seen.append(ready) or None
+    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append(ready) or None
     W.idle_tick(now); assert seen == [1], seen
 finally:
     W.R._resume_file = _rs; idle_kind.check = _starve_check

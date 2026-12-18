@@ -78,6 +78,9 @@ def review_lines(n=None):
 def begin_pass(issues, gv, now=None, runs=None, cache=None):
     """Called once per pass before the refusal list is built. Never raises (CTX stays empty: no gate)."""
     CTX.clear()
+    try:                                                    # #4485: stage 2 of the task hygiene (rules 12, 30) has its own switch and its own state
+        import task_hygiene; task_hygiene.begin_pass(issues, now, runs, cache)
+    except Exception: pass
     try:
         now = time.time() if now is None else now
         m = mode()
@@ -153,6 +156,10 @@ def refuse(n):
     """True = the start gate refuses this pick for this pass (a hold, a needs-update wait, or a script close). False = starts as today (also on any error, a slow check,
     mode off or log). Asked at most once per issue per pass."""
     c = CTX
+    try:
+        import task_hygiene
+        if task_hygiene.refuse(n): return True              # #4485: queued for the groomer's two-AI check; waits 30 minutes at most
+    except Exception: pass
     if not c or c.get("mode") in (None, "off"): return False
     if n in c["asked"]: return c["asked"][n]
     c["asked"][n] = False

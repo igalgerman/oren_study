@@ -806,6 +806,7 @@ def _credit(runs, now, cfg=None):
     out["days_left_at_pace"] = round(out["balance"] / out["spent_24h"], 1) if isinstance(out["balance"], (int, float)) and out["spent_24h"] > 0 else None
     out["lane"], out["why"] = _lane_state(runs, cfg, out["grants"], now)
     out["pace"] = _pace(runs, cfg, now)
+    if out["pace"] and isinstance(out["balance"], (int, float)): out["pace"]["account"] = out["balance"]   # #3612: the account balance next to the pace figure, so the panel labels both
     return out
 
 
@@ -819,9 +820,12 @@ def _pace(runs, cfg, now):
         if i["status"] not in ("behind", "on pace", "ahead"): return None
         bal, rate, days = i["balance"], i["spent_24h"], i["days_left"]
         out = rate > 0 and rate * days > bal
-        note = str(credit_pace.settings(cfg)["console_note_date"]) if i["from_console"] else None
+        cs = credit_pace.settings(cfg)
+        note = str(cs["console_note_date"]) if i["from_console"] else None
+        # #3612: the figure is the month-limit headroom (not the account balance) when the console note's month spend leaves less than its credit
+        by_limit = bool(i["from_console"] and float(cs["console_month_spend_usd"]) > 0 and (float(cs["credit_monthly_usd"]) - float(cs["console_month_spend_usd"]) < float(cs["console_balance_usd"]) or float(cs["console_balance_usd"]) <= 0))
         return {"status": i["status"], "left": round(bal, 2), "per_day": round(rate, 2), "need_per_day": round(i["need_per_day"], 2), "days": days, "ends": str(i["expires"]),
-                "unused": None if out else round(bal - rate * days, 2), "runs_out_days": round(bal / rate, 1) if out else None, "console_note": note}
+                "unused": None if out else round(bal - rate * days, 2), "runs_out_days": round(bal / rate, 1) if out else None, "console_note": note, "by_limit": by_limit, "account": None}
     except Exception: return None
 
 def credit_set(usd, now=None):
@@ -1308,7 +1312,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     at_working = ll["at"] if ll_mode == "ok" else (_last_at(runs, "lanes.json") or now) if working_est else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
-    cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny if i["kind"] != "todo"}    # #3727: the issues that have an open question or merge card (the console's list)
+    cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny + not_yet if i["kind"] != "todo"}    # #3727: the issues that have an open question or merge card (the console's list)
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards)
     yours = part_of if wk is None else yours_now(wk, part_of, asked_issues(ny, base))
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""

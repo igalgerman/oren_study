@@ -274,6 +274,13 @@ t('3954: the healthy rows use the mockup words: when it went up (checked), runni
   const quiet = budget({ ...full, credit: { ...CREDIT, today_ok: 0, today_unread: 0, today_usd: 0 } }).paid[0].t
   assert.ok(quiet.endsWith('היום: 0 בדיקות, 0 דולר.'), quiet)
 })
+t('3612: a pace figure that is the month-limit headroom is labelled as such and shows the account balance beside it; a plain one is unchanged', () => {
+  const lines = p => budget({ ...full, credit: { ...CREDIT, pace: p } }).lines.map(x => x.t).join('\n')
+  const a = lines({ ...PACE, left: 5, by_limit: true, account: 31 })
+  assert.ok(a.includes('נשארו 5 דולר עד תקרת החודש (בחשבון בערך 31 דולר)'), a)
+  const b = lines({ ...PACE, left: 31, by_limit: false, account: 31 })
+  assert.ok(b.includes('נשארו 31 דולר.') && !b.includes('תקרת החודש'), b)
+})
 t('1464 / 1772 / 2226 / 1951: the paid checks: lane state, today, last review, total, grants, next grant, warning, and without a monthly pace also spent of cap, days left and an old balance', () => {
   const p = paid(budget({ ...full, credit: CREDIT }))
   for (const x of ['מצב: פועלות. היום: 3 בדיקות, 2.25 דולר. 2 נקראו ואחת עוד לא.', 'הבדיקה האחרונה: לא נקראה, ב-13:51 ביום קודם', 'מאז תחילת הרישום: 3 בדיקות, בערך 11 דולר', 'נשארו בערך 9 דולר מתוך 20 דולר, מסתיים ב-2026-12-31 23:59 שעון ישראל, 12 ימים נשארו', 'המענק הבא: 2027-01-01 (בעוד 13 ימים)', 'בערך 16 דולר (הערכה)',
@@ -559,6 +566,7 @@ await (async () => {
     let el; assert.doesNotThrow(() => { el = v.render() })
     const said = shown({ render: () => el })
     assert.ok(said.includes('boom-in-layout'), said)
+    assert.ok(said.includes('אי אפשר לצייר את הלוח'), said)   // the Hebrew headline (a wrong form such as 'להיצייר' fails here)
   })
   await run('4055 main.js: a stale PREVIEW board says the writer stopped and how to start it again or go back', async () => {
     globalThis.__boardText = null

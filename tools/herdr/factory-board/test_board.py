@@ -412,10 +412,11 @@ class T(unittest.TestCase):
     def test_waiting_for_you_is_the_same_rule_as_the_top_number(self):   # #3954: two different numbers were a complaint
         iss = lambda n, *l: {"number": n, "title": f"t{n}", "labels": list(l), "body": ""}
         gh = {"ts": NOW, "open_prs": 0, "open_complete": True, "prs": [], "open": [iss(1, "ready-for-human"), iss(2, "ready-for-human"), iss(3)]}
-        insp = {"ts": NOW, "at": NOW, "data": {"owner_q": 2, "console_qs": [], "todos": [{"key": "free", "kind": "step", "title": "do", "issue": 3, "at": NOW}, {"key": "held", "kind": "step", "title": "later", "issue": 2, "at": NOW}]}}
-        b = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": insp, "owner_waiting.json": {"rows": {"held": {"on": "x", "when": "y"}}}}), NOW)
+        cq = lambda n: {"text": f"q{n}?", "key": f"c{n}", "window": f"#{n}", "at": iso(60)}   # #3727: an issue labelled as his counts as waiting for him only with an open card; both cards wait for something else
+        insp = {"ts": NOW, "at": NOW, "data": {"owner_q": 2, "console_qs": [cq(1), cq(2)], "todos": [{"key": "free", "kind": "step", "title": "do", "issue": 3, "at": NOW}, {"key": "held", "kind": "step", "title": "later", "issue": 2, "at": NOW}]}}
+        b = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": insp, "owner_waiting.json": {"rows": {"held": {"on": "x", "when": "y"}, "c1": {"on": "x", "when": "y"}, "c2": {"on": "x", "when": "y"}}}}), NOW)
         mine = b["work"]["parts"]["waits_for_you"]
-        self.assertEqual((mine["n"], mine["asked"]), (0, 0), "labelled as his, but no open card asks him now (#3727): not in his part")
+        self.assertEqual((mine["n"], mine["asked"]), (2, 0), "labelled as his, but nothing asks him now")
         wk = {"parts": {"waits_for_you": {}}}
         self.assertEqual(B.yours_now(wk, {1: "waits_for_you", 2: "waits_for_you", 3: "parked"}, {2}), {1: "parked", 2: "waits_for_you", 3: "parked"})
         self.assertEqual(wk["parts"]["waits_for_you"]["asked"], 1)
