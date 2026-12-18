@@ -102,8 +102,11 @@ function fakeD1() {
   ok('touch targets are at least 44px high', (await p.$$eval('.q .bt button.o, .q button.link', e => e.length > 4 && e.every(x => x.getBoundingClientRect().height >= 43))));
   // a lost race: the question is answered elsewhere while the page still shows it
   await apiAnswer('new', 'כן', 'phone');
-  await p.locator('.q[data-k=new] .bt button.o').first().click(); await p.waitForSelector('.q[data-k=new] .err');
-  ok('a lost race shows "כבר נענה (via, time)"', /^כבר נענה \(phone, .+\)$/.test(await p.locator('.q[data-k=new] .err').innerText()), await p.locator('.q[data-k=new] .err').innerText());
+  // #4470: the message is cleared by the page's own reload 2.5 s later; on a loaded runner a wait and then a read straddled it (even a polling wait can miss it): the page records the text the moment it appears
+  await p.evaluate(() => { window.__lost = null; new MutationObserver(() => { const e = document.querySelector('.q[data-k=new] .err'); if (e && e.innerText && !window.__lost) window.__lost = e.innerText; }).observe(document.body, { childList: true, subtree: true, characterData: true }); });
+  await p.locator('.q[data-k=new] .bt button.o').first().click();
+  const lostRace = await (await p.waitForFunction(() => window.__lost)).jsonValue();
+  ok('a lost race shows "כבר נענה (via, time)"', /^כבר נענה \(phone, .+\)$/.test(lostRace), lostRace);
   // #3589 a card that was replaced/removed on the server: the tap never leaves a dead card with 'לא נשמר'; the list reloads and the card is gone
   await push('ghost', {}); await p.reload(); await p.waitForSelector('.q[data-k=ghost]');
   D1.db.prepare("DELETE FROM questions WHERE key='ghost'").run();
@@ -133,6 +136,7 @@ function fakeD1() {
     const before = await p.title(); await p.locator('.q[data-k=wyc] [data-snooze]').click();
     await p.waitForSelector('#laterlist [data-k=wyc]'); await listMode();
     // #4443 "לא עכשיו" is kept on the server: the card leaves the waiting list and the count, is in the "אחר כך" list, survives a reload, "החזר" brings it back, nothing is answered
+    await p.waitForFunction(b => document.title !== b && /אחר כך \(1\)/.test((document.querySelector('#laterhead') || {}).innerText || ''), before);   // #4470: wait for the page to finish the move (server-kept) before the several reads below
     ok('#4443 "לא עכשיו": the card leaves the waiting list and the count, shows in the "אחר כך" list, nothing is answered', await keys() === 'gated,sz1' && (await p.title()) !== before && /אחר כך \(1\)/.test(await p.locator('#laterhead').innerText()) && (await p.locator('#laterlist [data-k=wyc]').count()) === 1 && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('wyc','sz1') AND answered_at IS NOT NULL").get().n === 0, await keys());
     await p.reload(); await p.waitForSelector('#laterlist [data-k=wyc]');
     ok('#4443 the later list survives a reload (kept on the server, not in this browser)', await keys() === 'gated,sz1' && D1.db.prepare("SELECT COUNT(*) n FROM con_later WHERE key='wyc'").get().n === 1);
@@ -168,7 +172,8 @@ function fakeD1() {
     ok('#3411 an open card has the link "שאל את ה-AI"; the text box appears only when it is tapped', (await c.locator('[data-ask]').innerText()) === 'שאל את ה-AI' && (await c.locator('.askbox').count()) === 0);
     await c.locator('[data-ask]').click(); const ta = c.locator('.askbox textarea');
     ok('#3411 the box asks "מה לא ברור בשאלה הזאת?" (Hebrew, right to left)', await ta.isVisible() && (await ta.getAttribute('placeholder')) === 'מה לא ברור בשאלה הזאת?' && await p.evaluate(() => getComputedStyle(document.querySelector('.q[data-k=aic] .askbox textarea')).direction === 'rtl'));
-    ok('#3411 the opened box is Hebrew only: placeholder, label, send button; right to left', (await ta.getAttribute('aria-label')) === 'מה לא ברור בשאלה הזאת?' && !/[A-Za-z]/.test((await c.locator('.askbox').innerText()) + (await ta.getAttribute('placeholder'))) && (await c.locator('[data-asksend]').innerText()) === 'שליחה');
+    const askBox = await p.evaluate(() => { const b = document.querySelector('.q[data-k=aic] .askbox'), t = b && b.querySelector('textarea'), s = b && b.querySelector('[data-asksend]'); return b && { label: t.getAttribute('aria-label'), text: b.innerText, ph: t.getAttribute('placeholder'), send: s.innerText }; });   // #4470: one atomic read: a redraw between separate reads lost the box
+    ok('#3411 the opened box is Hebrew only: placeholder, label, send button; right to left', !!askBox && askBox.label === 'מה לא ברור בשאלה הזאת?' && !/[A-Za-z]/.test(askBox.text + askBox.ph) && askBox.send === 'שליחה', JSON.stringify(askBox));
     await ta.fill('למה צריך את זה?'); await Promise.all([p.waitForResponse(r => /api\/console\/ask$/.test(r.url())), c.locator('[data-asksend]').click()]); await p.waitForSelector('.q[data-k=aic] [data-b=ask-st]');
     const m1 = D1.db.prepare("SELECT * FROM console_msgs WHERE kind='inspector' AND text_he LIKE '%|aic]%'").all();
     ok('#3411 the question is queued as ONE inspector console message with the card key; the card shows waiting', m1.length === 1 && m1[0].status === 'queued' && /\|aic\] למה צריך את זה\?$/.test(m1[0].text_he) && /ממתין/.test(await c.locator('[data-b=ask-st]').innerText()));
@@ -272,8 +277,9 @@ function fakeD1() {
     await search('zzzz'); ok('#3408 search with no match: the empty line', await evN() === 0 && (await p.locator('#jempty').innerText()) === 'אין אירועים שמתאימים למסנן');
     await chip('prob'); await search('77'); ok('#3408 chip + search together: both must match (no problem event is of task 77)', await evN() === 0);
     await search(''); await chip('all');
-    ok('#3408 filters: the chip and the search survive the redraw of the page', await (async () => { await chip('work'); await search('77'); await p.evaluate(() => load()); await p.waitForTimeout(250); return (await p.locator('#jfilters .jchips button[aria-pressed=true]').innerText()) === 'עובדים' && (await p.inputValue('#jq')) === '77' && await evN() === 3; })());
-    await search(''); await chip('all'); ok('#3408 filters: cleared, all seven show again', await evN() === 7);
+    ok('#3408 filters: the chip and the search survive the redraw of the page', await (async () => { await chip('work'); await search('77'); await p.evaluate(() => load()); await p.waitForFunction(() => !document.querySelector('#jload') && document.querySelector('#jlist .ev')); return (await p.locator('#jfilters .jchips button[aria-pressed=true]').innerText()) === 'עובדים' && (await p.inputValue('#jq')) === '77' && await evN() === 3; })());
+    await search(''); await chip('all'); await p.waitForFunction(() => document.querySelectorAll('.ev').length === 7);   // #4470: wait for the state, not a fixed 80 ms: a slow redraw left the list filtered when the next check ran
+    ok('#3408 filters: cleared, all seven show again', await evN() === 7);
     // #3408 the row: time, icon, ONE plain Hebrew sentence; the raw event name, source and ids are in the details only
     { const r = p.locator('.ev', { hasText: 'incident_open' }).first();
       const cells = await r.evaluate(x => ({ tm: x.querySelector('.tm').innerText, ic: !!x.querySelector('summary svg.ico use'), sv: x.querySelector('.sv') ? x.querySelector('.sv').innerText : '', tx: x.querySelector('.tx').innerText, sum: x.querySelector('summary').innerText, open: x.open, moreShown: x.querySelector('.more').checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }), txH: x.querySelector('.tx').getBoundingClientRect().height, txLH: parseFloat(getComputedStyle(x.querySelector('.tx')).lineHeight) || 20 }));
@@ -918,7 +924,7 @@ function fakeD1() {
       await np.click('#tmore');
       ok('#3410 today: "עוד 2" shows all 9 and goes away; the details of a row hold its number', (await np.locator('.mrow').count()) === 9 && (await np.locator('#tmore').count()) === 0 && (await np.locator('.mrow summary').last().click(), /#98\b/.test(await np.locator('.mrow').last().innerText())));
       await snapN('today');
-      D1.db.prepare("DELETE FROM console_state WHERE project='journal'").run(); await reopen(); await screen(np, 'today');
+      D1.db.prepare("DELETE FROM console_state WHERE project='journal'").run(); await reopen(); await screen(np, 'today'); await np.waitForFunction(() => /הסתיימו היום/.test(document.querySelector('#h').innerText) && !document.querySelector('.mrow'));   // #4470: wait for the redrawn state, then read
       ok('#3410 today: without the journal the headline stays (the tile) and the list says "אין נתונים", never an empty "nothing merged"', (await np.locator('#h').innerText()) === '9 משימות הסתיימו היום' && /אין נתונים/.test(await vis()) && (await np.locator('.mrow').count()) === 0); }
     await pushNow({ ...nowRow, tiles: FULL.map(t => t.key === 'done_today' ? { ...t, value: 0, why: 'אתמול 11; מיזוג אחרון לא רשום; לא ידוע אם זה באוויר' } : t) }); freshAt(); await reopen(); await screen(np, 'today');
     ok('#3410 today: nothing merged yet = "עוד לא הסתיימה אף משימה היום", yesterday\'s count still there', (await np.locator('#h').innerText()) === 'עוד לא הסתיימה אף משימה היום' && /אתמול: 11/.test(await vis()));
