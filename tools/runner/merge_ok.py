@@ -567,10 +567,10 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         s = OQ._state(); s.setdefault("merge_ok", {})[rec] = r or "posted"; s["merge_ok"] = dict(list(s["merge_ok"].items())[-200:]); OQ._save(s)
     return r
 
-def owner_answer_record(key, cs):
-    """Pure (#4165): True when a trusted owner answer record (`OWNER ANSWER (... owner-q:<key>...): <text>`, owner_q.answer_body) exists for this card.
-    The runner's own closing line is `ANSWERED ...`, never this one."""
-    pat = re.compile(rf"(?m)^OWNER ANSWER \([^)\n]*owner-q:{re.escape(key)}\b[^)\n]*\):\s*\S")
+def owner_answered_line(key, cs):
+    """Pure (#4165): True when the questions issue holds the owner's own answer for card `key`: an `ANSWERED owner-q:<key> <answer>` line (the layout the runner writes, owner_q.mark_answered)
+    whose text is one of the card's two answers (OK / LATER). The runner's closing lines (`retired:`, CLOSED_BY_RUNNER, a bare marker) are never an owner answer."""
+    pat = re.compile(rf"(?m)^\s*ANSWERED owner-q:{re.escape(key)}\s+(?:{re.escape(OK)}|{re.escape(LATER)})")
     return any(pat.search(c.get("body") or "") for c in trust.only(cs or []))
 
 def cards_gone(pr, head, cs):
@@ -582,7 +582,7 @@ def cards_gone(pr, head, cs):
     if not mine: return False, 0
     for c in mine:
         m = OQ.KEY_RE.search(c.get("body") or "")
-        if not m or not closed_stale(c, cs) or OQ.owner_reacted(c) or OQ.answered_elsewhere(m[1]) or m[1] in OQ.local_chat() or owner_answer_record(m[1], cs): return False, 0     # #4165: an answer record of his on GitHub (a 'not now') stays his answer after the runner retired the card
+        if not m or not closed_stale(c, cs) or OQ.owner_reacted(c) or OQ.answered_elsewhere(m[1]) or m[1] in OQ.local_chat() or owner_answered_line(m[1], cs): return False, 0     # #4165: his answer (an ANSWERED line with his text) stays his answer after the runner retired the card
     return True, len(mine)
 
 def recorded(pr, head, cs=None):
