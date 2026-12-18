@@ -137,6 +137,9 @@ m = X.alarm_why(runs, "fb", now=1000 + 6 * 60); assert "PC-LOAD" in m and "6 min
 assert X.saved(runs, now=1000 + 16 * 60) == ("", []), "older than the starved window: not used"
 m = X.alarm_why(runs, "fb", now=1000 + 27 * 60); assert m == "no runner pass for 27 min" and "PC-LOAD" not in m, m      # no pass: say that
 assert X.alarm_why(Path(tempfile.mkdtemp()), "fb") == "fb", "no pass file: fallback"
+# #4384: nothing startable (held by written rules) = no pass is expected: never say 'no runner pass'
+m = X.alarm_why(runs, "fb", now=1000 + 27 * 60, pass_expected=False); assert "no runner pass" not in m and "no pass is expected" in m, m
+assert X.refine(runs, "other", now=1000 + 27 * 60) != "no runner pass for 27 min", "refine: nothing startable"
 assert X.pc_blocks(True, 1, 0) is True, "local start wanted, no cloud lane"
 assert X.pc_blocks(True, 1, 3) is False and X.pc_blocks(True, 0, 0) is False and X.pc_blocks(False, 1, 0) is False, "cloud lanes allowed / no local lanes: not the PC"
 assert code(pc_busy=X.pc_blocks(True, 1, 3)) == "GOV-LANES"
