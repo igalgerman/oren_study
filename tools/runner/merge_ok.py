@@ -40,6 +40,7 @@ def is_merge_ok(text):
     """#3015: a leading `QUESTION:` (owner_q.replace used to add it) does not hide a merge card."""
     return re.sub(r"^\s*QUESTION:\s*", "", text or "").lstrip().startswith(PREFIX)
 
+STACKED_NOTE = "מתמזג לענף פתוח אחר, לא לאתר החי."      # #4386: the card of a PR whose base is not main says so
 READ_FAIL_ALARM = 3      # #4242: this many tries in a row (a try = one ask of the card, whoever asks) with the file list unreadable for one head -> ONE alarm to the orchestrator
 
 def card_info(pr):
@@ -50,11 +51,19 @@ def card_info(pr):
         import json, runner as R, owner_areas, merge_rules
         files, pt, state = R._approver_files_read(pr)
         if state == "failed": return "failed", "", ""
-        rc, out = R.gh("pr", "view", str(pr), "--json", "labels")
+        rc, out = R.gh("pr", "view", str(pr), "--json", "labels,baseRefName,headRefOid")
         if rc: return "failed", "", ""
-        labels = (json.loads(out or "{}").get("labels")) or []
+        d = json.loads(out or "{}")
+        labels = d.get("labels") or []
+        stacked = d.get("baseRefName") not in (None, "", R.BRANCH)
+        if stacked and files is not None:                      # #4386: a stacked PR (base = another open branch): drop the files main brought in, keep only what differs from main
+            rc, o = R.run(["gh", "api", f"repos/{R.REPO}/compare/{R.BRANCH}...{d.get('headRefOid')}", "--paginate", "--jq", ".files[].filename"])
+            if rc: return "failed", "", ""
+            on_main = set(o.split())
+            files = [f for f in files if (f.get("path") if isinstance(f, dict) else f) in on_main]
         why = owner_areas.plain_he(merge_rules.owner_reason(files, labels, pt), labels) or "קובץ של מנגנון המיזוג או תהליכי העבודה"
-        return state, why, plain_change(files)
+        plain = plain_change(files)
+        return state, why, (STACKED_NOTE + " " + plain).strip() if stacked else plain
     except Exception: return "failed", "", ""
 
 def has_record(pr, head):
