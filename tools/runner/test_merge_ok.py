@@ -347,6 +347,22 @@ assert _rv == [_cq[0]["key"]] and "conflicts" in _cm[0][1], (_rv, _cm)
 assert "conflicts" in M.post_refusal(21, H1, "VERDICT: PASS", "", lambda: ("OPEN", H1), lambda: False, lambda: True)
 assert M.post_refusal(21, H1, "VERDICT: PASS", "", lambda: ("OPEN", H1), lambda: False, lambda: None) == ""
 assert M.post_refusal(21, H1, "VERDICT: PASS", "", lambda: ("OPEN", H1), lambda: False, lambda: False) == ""
+# #4417: ensure_item with live= given and conflicting=lambda: True posts nothing; reissue / escalate_head pass it too
+_pc = []
+assert M.ensure_item(31, [5], H1, "t", "VERDICT: PASS", REPO, post=lambda *a, **k: _pc.append(a) or "c", live=lambda: ("OPEN", H1), existing=[], conflicting=lambda: True) == "" and _pc == []
+assert M.reissue("k" * 12, 31, H1, "t", "VERDICT: PASS", REPO, live=lambda: ("OPEN", H1), issues=[5], rejected=lambda: False, conflicting=lambda: True) == (None, "PR conflicts with main (#4417)")
+assert M.escalate_head(31, [5], H1, "t", "VERDICT: PASS", REPO, post=lambda *a, **k: _pc.append(a) or "c", live=lambda: ("OPEN", H1), conflicting=lambda: True) == "" and _pc == []
+# #4417: REST mergeable_state mapping (dirty -> conflicting, unknown -> None, other -> mergeable) and the in-pass reuse (no second read)
+import runner as _R, json as _j
+_old_run = _R.run
+for _st, _want in (("dirty", True), ("unknown", None), ("clean", False), ("behind", False), ("blocked", False)):
+    _R.run = lambda cmd, _st=_st: (0, _j.dumps({"mergeable_state": _st}))
+    assert M.pr_conflicting(41, "o/r") is _want, (_st, _want)
+_n = []
+_R.run = lambda cmd: _n.append(cmd) or (0, _j.dumps({"mergeable_state": "clean"}))
+M._PASS.on = {("o/r", 42): {"_mergeable": "dirty"}}
+try: assert M.pr_conflicting(42, "o/r") is True and _n == [], _n          # from the pass's own read, no gh call
+finally: M._PASS.on = None; _R.run = _old_run
 # after the ANSWERED line the question leaves the open list and the gate stays closed (no answer for the owner is recorded)
 cm = {"body": OQ.body(qs_[0]["key"], "#5", qs_[0]["text"], gates=(5,)), "author": {"login": "igalgerman"}}
 done_c = {"body": f"ANSWERED owner-q:{qs_[0]['key']} retired\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
