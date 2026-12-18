@@ -27,7 +27,7 @@ for p in files:
 # the pieces that must keep working
 sys.path.insert(0, str(HERE))
 import os, tempfile
-os.environ.setdefault("RUNNER_RUNS", tempfile.mkdtemp(prefix="runs-test-")); os.environ["OREN_TEST"] = "1"
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 sys.argv.append("--dry-run")
 import credit_pace      # the credit pace stays
 
