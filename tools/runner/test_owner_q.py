@@ -1395,3 +1395,30 @@ _k4594 = OQ.key_of("orchestrator", _q4594)
 assert any(OQ.key_of(p["window"], p["question"]) == _k4594 for p in OQ._state().get("pending", [])), "post_never_dropped_by_owner_auto: the card is pending"
 assert not hasattr(_OA, "forward_ok"), "no forward guard in owner_auto"
 print("ok owner_q #4594 post_never_dropped_by_owner_auto")
+
+# ---- #4598: the card path calls owner_auto.decide(); apply -> run the reco + log_applied; else ask as today ----
+import owner_auto as _OA2, owner_why as _OW2
+_GOOD = {"review": "PASS", "approver": "opus", "ci": "green", "head": "a" * 40, "head_now": "a" * 40}
+def _auto_post(q, keep, cls="design", enabled=True, ev=_GOOD, paths=()):
+    H = Path(_tf.mkdtemp())
+    if enabled: _OA2.approve(home=H, gate_open=True)
+    ran = []; g = FakeGH(); OQ.GH = g; g.fail = True
+    s = OQ._state(); s["pending"] = []; OQ._save(s)
+    auto = {"cls": cls, "evidence": ev, "paths": list(paths), "apply": lambda reco: ran.append(reco), "undo": "revert it", "home": H}
+    r = OQ.post("orchestrator", q, gh=g, keep=keep, card={"title": "t", "reco": "blue"}, auto=auto)
+    pend = any(OQ.key_of(p["window"], p["question"]) == OQ.key_of("orchestrator", q) for p in OQ._state().get("pending", []))
+    return ran, pend, _OA2.digest(H, __import__("time").time()), r
+_q = "QUESTION: NEEDS YOU: pick the colour for the star (blue / green)? 4598 %s"
+_ran, _pend, _dg, _r = _auto_post(_q % "ok", "judgment")
+assert _ran == ["blue"] and not _pend and "1 decided" in _dg and "undo: revert it" in _dg, (_ran, _pend, _dg)
+for _k in sorted(_OW2.KEEP):                      # every KEEP kind except judgment goes through the real card path and is still asked
+    if _k == "judgment": continue
+    _ran, _pend, _dg, _r = _auto_post(_q % _k, _k)
+    assert _ran == [] and _pend and "0 decided" in _dg, ("kind", _k, _ran, _pend)
+for _n, _txt in (("settings", "change .claude/settings.json"), ("secrets", "rotate the api key"), ("money", "raise the paid limit"), ("delete", "delete the branch, irreversible"),
+                 ("force", "force push main"), ("release", "stable release"), ("hardware", "plug the new device"), ("send", "send an email to the school"), ("md", "edit CLAUDE.md")):
+    _ran, _pend, _dg, _r = _auto_post(_q % _n + " " + _txt, "judgment")
+    assert _ran == [] and _pend, ("excluded", _n)
+_ran, _pend, _dg, _r = _auto_post(_q % "off", "judgment", enabled=False); assert _ran == [] and _pend, "off until the owner approves"
+_ran, _pend, _dg, _r = _auto_post(_q % "ci", "judgment", ev=dict(_GOOD, ci="red")); assert _ran == [] and _pend
+print("ok owner_q #4598 auto-apply through the card path")

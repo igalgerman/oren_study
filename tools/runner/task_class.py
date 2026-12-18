@@ -23,7 +23,7 @@ HANDS_OFF_TEXT = re.compile(
     r"|\bmoney\b|paid limits?|\bbilling\b|\bpayments?\b|credit card|\bpaid (?:plan|tier|api)\b"                                              # money or a paid limit
     r"|\bsecurity\b|vulnerabilit|\bsecrets?\b|\bpasswords?\b|\bcredentials?\b|\b(?:api|access|auth|bearer)[- ]?(?:key|token)s?\b|private key"
     r"|\bkid[- ]?safe(?:ty)?\b|\bchild[- ]?safe(?:ty)?\b|\bunsafe\b|harmful (?:content|words?)|inappropriate content|\boutside links?\b", re.I)   # security or a secret; kid-safety (D5)
-MACHINE_CREATORS = ("diagnosis", "followup", "retro", "deploy", "groom", "health", "main-red", "canary", "alarm", "groomer")
+from creator import MACHINE as MACHINE_CREATORS      # #4520: the one list of machine creators
 
 def _names(labels): return {(l.get("name") if isinstance(l, dict) else l) for l in labels or [] if l}
 def _creator(labels): return {n[8:] for n in _names(labels) if isinstance(n, str) and n.startswith("creator:")}

@@ -214,3 +214,12 @@ rep = br.inbox.report()
 assert rep == [] or all("NOT FILED" not in l for l in rep), f"#3670 acknowledged notes are not listed as not filed: {rep}"
 assert br.inbox.items[f"{FROM}:1900.7"]["closed"] and br.inbox.items[f"{FROM}:1900.7"].get("filed"), "#3670 the ack closed and filed the follow-up"
 print("ok #3670 reply to a recorded note")
+
+# 12 #4224 a follow-up inside a thread: a reply to the thread ROOT that files it (NO ISSUE: reason) also files the follow-up; no unfiled-idea alarm for it
+br, hc, slack, flags = wired()
+br.handle(dot("idea: let the quests remember the last screen", "1200.1")); br.handle(dot("idea: also let the lanes remember their last tab", "1200.2", thread_ts="1200.1"))
+assert br.inbox.items[f"{FROM}:1200.2"]["idea"] and not br.inbox.items[f"{FROM}:1200.2"]["filed"]
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "1200.1", "text": "FACTORY NO NO ISSUE: duplicate of an open one"}) in ("posted", "not-verified")
+fu = br.inbox.items[f"{FROM}:1200.2"]; assert fu["filed"].startswith("no issue: duplicate") and fu["closed"], fu
+now[0] += 2 * 3600; br.flush(); assert not to_inspector(hc, "RELAYED IDEA UNFILED"), "#4224 no alarm for an answered follow-up"
+print("ok #4224 thread follow-up filed by the root reply")

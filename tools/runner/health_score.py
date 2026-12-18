@@ -18,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+import budget as B
 import health as H
 import israel_time as IT
 
@@ -84,9 +85,10 @@ COMPONENTS = [
     {"id": "reviewers", "name": "Reviewers / testers", "measures": [
         _m("verdicts", "review verdicts (pass + fix), 7 days", "stats.jsonl", collect="stat_events", names=["review_pass", "review_fix"]),
         _m("fix_rate", "review fix rate, 24 h", "health", metric="F6"),
+        _m("skips", "reviews skipped (same head / clean main merge), 7 days (#4444)", "stats.jsonl", collect="stat_events", names=["review_skip"], dir="low"),
         _m("main_red", "main red minutes", "health", metric="Q3"),
         _m("reverts", "reverts on main, 7 days", "health", metric="Q4")],
-     "gaps": ["bugs that escaped to main, matched to the PR that merged just before: matching is not built"]},
+     "gaps": ["bugs that escaped to main after a review PASS (#4444): not measured, there is no link from a bug on main to the PR that merged just before it"]},
     {"id": "merge", "name": "Merge path / CI / canary / deploy", "measures": [
         _m("queue", "PR to merge, median 24 h (min)", "health", metric="F3"),
         _m("ci_time", "CI duration (min)", "health", metric="F7"),
@@ -152,7 +154,7 @@ def gh_calls_per_hour(lines, lo, hi):
         except (IndexError, ValueError): continue
         if not lo <= t < hi: continue
         ts.append(t)
-        calls += sum(int(x.split("=")[1]) for x in l.partition("readers:")[2].partition("304:")[0].split() if "=" in x and x.split("=")[1].isdigit())
+        calls += sum(B.readers_of(l).values())
     if not ts: return None
     return round(calls / max(1.0, (max(ts) - min(ts)) / HOUR), 2)
 
