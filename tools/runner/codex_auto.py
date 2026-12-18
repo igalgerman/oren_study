@@ -22,8 +22,16 @@ def next_step(reason, done, limit):
 
 def stopped_file(env, n): return Path(env.runs) / f"fixstop-{n}.json"
 
-def tick(env, run_fix, limit, info_of, step_of, comment):
+def tested_file(env, n, sha): return Path(env.runs) / f"tested-{n}-{str(sha)[:12]}.json"
+
+def tester_due(info, step, level, marked):
+    """pure (#4181): a Codex PR needs the tester when its head is reviewed PASS (resume step merge), no check is red, the head has no TEST line yet, the level is T2+ and no tester was started for it."""
+    import tester
+    return step == "merge" and not info.get("ci_red") and tester.parse_result(info.get("test"))[0] == "none" and tester.needs_test(level) and bool(info.get("sha")) and not marked
+
+def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of=None):
     """One pass. info_of(n) -> the open PR's resume info or None; step_of(info) -> its resume step; comment(n, text) posts the fixed words.
+    #4181: run_test(n, pr, level) -> exit code starts the tester session of a game PR (as a runner lane does for a Claude PR); level_of(info) -> T0..T3 (the one level rule, tester.effective_level).
     -> [(n, what)] of what happened, for the log."""
     import codex_task as T
     out = []
@@ -32,6 +40,12 @@ def tick(env, run_fix, limit, info_of, step_of, comment):
         except ValueError: continue
         a = T.approval(env, n)
         info = info_of(n)
+        if run_test and level_of and info:
+            level = level_of(info)
+            if tester_due(info, step_of(info), level, tested_file(env, n, info.get("sha")).exists()):
+                rc = run_test(n, info.get("pr"), level)
+                if rc == 0: tested_file(env, n, info["sha"]).write_text(json.dumps({"issue": n, "pr": info.get("pr"), "level": level, "at": time.time()}), encoding="utf-8")      # once per head; a failed start is tried again next pass
+                out.append((n, f"tester {level} for PR #{info.get('pr')}: " + ("started" if rc == 0 else f"start failed ({rc})")))
         if not info or not a.get("model") or not a.get("effort"): continue      # no open ready PR, or approved before the model was recorded: by hand
         act = next_step(why_fix(step_of(info), info.get("ci_red")), T.rounds(env, n), limit)
         if act == "fix":
@@ -61,7 +75,17 @@ def one_pass():
     try:
         def run_fix(n, model, effort): return T.main(["fix", str(n), "--model", model, "--effort", effort], env=env)
         def comment(n, text): R.gh("issue", "comment", str(n), "--body", text)
-        for n, what in tick(env, run_fix, R.FIX_ROUNDS, R.resume_lookup, lambda i: R.resume_of(i)[0], comment): env.say(f"Codex #{n}: {what}")
+        import tester
+        def level_of(info):      # #4181: the one level rule (reviewer's TEST line, sync/speech code, no game file = T0), from the PR's changed files
+            rc, out = R.gh("pr", "view", str(info.get("pr")), "--json", "files")
+            try: files = json.loads(out).get("files") or [] if rc == 0 else None
+            except ValueError: files = None
+            return tester.effective_level(info.get("review"), "" if files is None else "".join(f"diff --git a/{f.get('path')} b/{f.get('path')}\n" for f in files))
+        def run_test(n, pr, level):      # #4181: the same cloud tester session a runner lane starts (name test-<n>); it posts TEST: PASS|FAIL on the PR, the merge gate and the fix pass read that
+            s = R.remote.start(n, tester.prompt(n, pr, level, tester.preview_url(pr)) + R.TOKEN_NOTE, R.CFG.get("main_checkout", "."), name=tester.session_name(n), model=R.tester_model(level), effort=R.floors("tester", "sonnet")[1])
+            if s.get("ok"): R.gh("issue", "comment", str(n), "--body", f"Runner: tester started ({level}, PR #{pr}): {s.get('url', '?')}")
+            return 0 if s.get("ok") else 1
+        for n, what in tick(env, run_fix, R.FIX_ROUNDS, R.resume_lookup, lambda i: R.resume_of(i)[0], comment, run_test, level_of): env.say(f"Codex #{n}: {what}")
     finally: (Path(env.runs) / "auto.lock").unlink(missing_ok=True)
 
 if __name__ == "__main__" and sys.argv[1:] == ["pass"]: one_pass()
