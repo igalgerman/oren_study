@@ -2146,10 +2146,13 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         if (why := R.skip_model_run(pr, sha)):                                # #4611: only clean merges of main on an Opus-PASSed head (or this head already has its PASS): no cloud review, no alarm
             log(f"#4611 review gap: PR #{pr} head {sha[:7]}: {why}: no review (the PASS carries)")
             continue
+        if not __import__("review_claim").claim(R.RUNS, pr, sha, "gap"):          # #3494: another start (the issue's own review run) holds this head: one review per head
+            log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this head is already claimed: no second review"); continue
         if n:
             plan = dict(zip(("model", "effort"), R.floors("reviewer", None, None, _labels(by_pr.get(pr, {})))))      # #3647: the start passes model + effort (the log row says what ran)
             s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", **plan)
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
+            else: __import__("review_claim").release(R.RUNS, pr, sha, "gap")      # #3494: nothing started: the claim is free
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
         else: res = "no issue number for the PR"
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no review after {REVIEW_GAP_MIN} min; cloud review: {res}")
@@ -2371,6 +2374,23 @@ def live_idle_full():
     except Exception as e:
         log(f"live idle data unreadable: {e!r}"); return None
 
+_hs = globals().get("_hs") or {"at": 0.0}
+def _hand_sweep(lane_count, now=None, comments_of=None):
+    """#4124: a cloud session that got a message by hand counts as working until its RESULT; every 5 min (and only while such a mark exists) read the marked issues' comments
+    (REST, one read each) and drop the mark whose RESULT line is out. Never raises (unreadable = keeps counting until HAND_SEND_S)."""
+    now = now or time.time()
+    try:
+        if now - _hs["at"] < 300 or not lane_count.hand_sends(R.RUNS, now): return []
+        _hs["at"] = now
+        import remote
+        def cm(n):
+            rc, out = remote.rest1(remote.sh, "issue", "view", n, "--repo", remote.REPO, "--json", "comments")
+            return json.loads(out).get("comments", []) if rc == 0 else None
+        gone = lane_count.sweep_hand_sends(R.RUNS, now, comments_of or cm)
+        if gone: log("#4124 hand-sent cloud sessions ended (RESULT out): " + ", ".join(f"#{n}" for n in gone))
+        return gone
+    except Exception as e: log(f"#4124 hand-send sweep failed: {e!r}"); return []
+
 def lane_count_tick():
     """#2597: every minute: ONE log line (working N, allowed M, limiting factor, ready) and the under-use / over-cap warning + clear (lane_count.py). Own step (#445)."""
     import lane_count; importlib.reload(lane_count)
@@ -2378,6 +2398,7 @@ def lane_count_tick():
         import ghcache; c = ghcache.load() if ghcache.freshness(max_age=600)[0] == "ok" else None
         issues = [{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []] if c else None
     except Exception: issues = None
+    _hand_sweep(lane_count)
     heads = lane_count.pr_heads((c or {}).get("prs")) if issues is not None else None      # #2977: None = the PR list is unknown (the lock age decides). #2711: a fix lock for an older PR head is a finished round
     lane_count.tick(time.time(), issues, R.RUNS, log, lambda rule, subject, text: alarm(rule, subject, "ALARM (lanes): " + text, every=0),
                     off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), heads=heads, ready_split=lambda iss: __import__('health').ready_split({'open': iss, 'prs': (c or {}).get('prs')}, R),
