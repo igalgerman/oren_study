@@ -6364,11 +6364,16 @@ def process_locked(issue, where="local"):
                 rv, verdict = api
             elif where == "remote":                  # #134: the reviewer is a cloud session too; its VERDICT is a PR comment
                 sinces = []                      # #3848: a fresh since per attempt, else the retry re-reads the first unknown comment
+                joined = not __import__("review_claim").claim(RUNS, pr, reviewed["sha"], f"run-{n}")      # #3494: one review start per head: another start (the gap review) holds it: no second session, only wait for its verdict
+                if joined: log_to(log, f"[runner] #3494 #{pr}: head {reviewed['sha'][:7]}: a review of this head is already running: waiting for its verdict, no second review")
                 def _remote_once():
                     sinces.append(utc()); _s = sinces[-1]
-                    return remote_review(n, pr, rred, with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=_s), poll_sleep, time.time, 3600, 60, ended=over,
+                    _start = with_effort(remote.start, plan["effort"], plan["model"])
+                    if joined and len(sinces) == 1: _start = lambda *a, **k: {"ok": True}     # first attempt only; an unknown verdict asks again with a real start
+                    return remote_review(n, pr, rred, _start, lambda: fresh_remote().review_status(pr, since=_s), poll_sleep, time.time, 3600, 60, ended=over,
                                          task=remote_review_prompt(n, pr, rred, plan), backoff=time.sleep)
                 rv, verdict = review_ask_again(_remote_once)      # #3848: an unknown verdict word: asked again once
+                if not joined and parse_verdict(verdict)[0] == "none": __import__("review_claim").release(RUNS, pr, reviewed["sha"], f"run-{n}")      # #3494: no verdict came: the head may be reviewed again
                 if ran and parse_verdict(verdict)[0] == "none": hand_review_note(pr, reviewed["sha"], n, ran, "lane", since=sinces[-1])      # #3647: the wait ended without a verdict: a late comment is still logged (watchdog review_gap_tick settles it)
             else:
                 ran = {"model": rm, "effort": reff}
