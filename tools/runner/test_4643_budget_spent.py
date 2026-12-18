@@ -13,8 +13,24 @@ picks = R.pass_choice([mk(1), mk(2)], 0, 3, GV, 0, lambda n: False, refuse=R.ref
 assert [c["number"] for c, _ in picks] == [2], picks          # the issue whose reads work still starts
 assert R.REFUSED[1] == "budget-spent", R.REFUSED               # and the refused one is named, not 'PR waits'
 assert "budget spent" in R._refuse_why(mk(1), lambda n: False, R.refuse_safe("start-checks", f), GV) and "PR waits" not in R._refuse_why(mk(1), lambda n: False, R.refuse_safe("start-checks", f), GV)
-# held resumes: two held PRs + one ready issue -> the ready issue starts, held ones are no start
+# held resumes: two held PRs + one ready issue, a read budget of ONE lookup -> the fresh pick is checked first and starts; the held reads come after
 for n in (10, 11): R._resume_file(n, "merge_ok_hold").parent.mkdir(parents=True, exist_ok=True); R._resume_file(n, "merge_ok_hold").write_text("x")
+assert R._held_file(10) and R._held_file(11) and not R._held_file(2)
+order = []
+def counting(n): order.append(n); return False
+R.REFUSED.clear()
+picks = R.pass_choice([mk(10), mk(11), mk(2)], 0, 3, GV, 0, lambda n: False, refuse=counting, off=lambda n: False)
+assert order[0] == 2, order                                    # the fresh pick's read comes before any held PR's read
+assert 2 in [c["number"] for c, _ in picks], picks
+# a budget that allows ONE read: the held ones are refused after the fresh pick was checked
+budget = [1]
+def one_read(n):
+    if budget[0] < 1: spent(n)
+    budget[0] -= 1; return False
+R.REFUSED.clear()
+picks = R.pass_choice([mk(10), mk(11), mk(2)], 0, 3, GV, 0, lambda n: False, refuse=R.refuse_safe("start-checks", one_read), off=lambda n: False)
+assert 2 in [c["number"] for c, _ in picks] and R.REFUSED.get(10) == "budget-spent", (picks, R.REFUSED)
+# started count (the run_pass expression is now the _held_file helper): held resumes are no start
 res = [(10, "started"), (11, "started"), (2, "started")]
-assert sum(r == "started" and not R._resume_file(n, "merge_ok_hold").exists() for n, r in res) == 1
+assert sum(r == "started" and not R._held_file(n) for n, r in res) == 1
 print("ok")
