@@ -164,6 +164,13 @@ assert [k for k, _ in _al] == ["free", "pr70", "bl5"], _al
 assert _al[0][1] == "2 lane(s) free for 20 min while work is ready" and _al[1][1].startswith("PR #70 has not moved for 90 min"), _al
 assert _al[2][1] == "#5 blocked for 3.0 h (waits for the owner)", _al
 assert [k for k, _ in W.idle_alarms(_iss, [], _now, _now - 5 * 60, 3)] == ["bl5"]   # free only 5 min: no alarm yet
+# #3952: a PR whose CURRENT head got the owner's 'not now' raises no idle alarm; no answer, or a new head: it alarms again
+import stats as _S
+_pd = [{**_prs[0], "headRefOid": "h1"}, {**_prs[1], "number": 72, "updatedAt": "2026-11-26T04:30:00Z", "headRefOid": "h2"}]
+_dec = _S.declined_prs(_pd, {"70": {"declined": "h1"}})
+assert [k for k, _ in W.idle_alarms([], _pd, _now, None, 3, owner_wait=_dec)] == ["pr72"], "declined PR 70 is silent, undeclined 72 still alarms"
+assert [k for k, _ in W.idle_alarms([], _pd, _now, None, 3, owner_wait=_S.declined_prs(_pd, {"70": {"declined": "old"}}))] == ["pr70", "pr72"], "'not now' for an older head: alarms again"
+print("ok #3952 idle alarm skips 'not now' PRs")
 # #1410: an issue parked with 'later' raises no "blocked for" alarm; blocked without it still does; removing 'later' brings it back
 _lt = [{"number": 8, "labels": ["blocked", "later"], "updatedAt": "2026-11-26T01:00:00Z"}, {"number": 9, "labels": ["blocked"], "updatedAt": "2026-11-26T01:00:00Z"}]
 assert [k for k, _ in W.idle_alarms(_lt, [], _now, None, 3)] == ["bl9"], "later: no alarm; plain blocked: alarm"
@@ -1531,10 +1538,13 @@ def _cm2(seq, **kw):
 assert _cm2([_ck("pending")] * 3, ended=iter([False, True]).__next__) == (("ended",), ["sleep"])
 assert _cm2([_ck("pass")], ended=lambda: True) == (("ended",), [])
 # process_locked: a remote run whose issue got closed -> DONE, in-progress dropped, worktree + windows cleaned, no block
+import restfake
+_run_answers = restfake.wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else ""))   # #4301: the RESULT-line issue read is answered
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "issue_over", "set_where")}
 _saved_remote = (r.remote.start, r.remote.status)
 _lab, _did = [], []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.run = _run_answers   # #4301: the RESULT-line issue read must be answered (a refused read is unknown, not 'no PR')
 r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remove_worktree = lambda *a, **k: _did.append("wt"); r.close_windows = lambda n: _did.append("win")
 r.block = lambda *a, **k: _did.append("block"); r.issue_over = lambda n, since: bool(since)
@@ -1687,7 +1697,7 @@ _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_
                                        "set_where", "record_refusal", "local_lane_free", "agent")}
 _saved_remote = r.remote.start
 _lab, _did, _wh = [], [], []
-r.gh = lambda *a, **k: (_did.append(("gh",) + a), (0, ""))[1]; r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None
+r.gh = lambda *a, **k: (_did.append(("gh",) + a), (0, ""))[1]; r.run = _run_answers; r.stat = lambda *a, **k: None
 r.set_where = lambda n, w: _wh.append(w); r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
 r.block = lambda *a, **k: _did.append("block"); r.issue_over = lambda n, since: False
@@ -1880,7 +1890,7 @@ print("ok #135 cloud question parks, answer resumes")
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "set_where", "issue_over", "tell_orchestrator")}
 _saved_remote = (r.remote.start, r.remote.send, r.remote.status)
 _sent, _starts, _lab = [], [], []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.run = _run_answers; r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
 r.issue_over = lambda n, since: False; r.tell_orchestrator = lambda t: None
 r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remote.start = lambda *a, **k: _starts.append(a) or {"ok": True, "session": "x", "url": "u"}
@@ -2102,6 +2112,11 @@ try:                                                                            
         r.gh = _lab_c(["pack"], [("CAUSES: 1 (old)", "2026-12-09T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False and not any(a[:2] == ("issue", "close") for a in _calls), _calls
         assert any("every path" in " ".join(map(str, a)) for a in _calls if a[:2] == ("issue", "comment")), _calls
         r.gh = _lab_c(["pack"], [("CAUSES: 2 (a; b)", "2026-12-11T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True, _calls
+        # #4254: the canary's own by-design reopen is no CAUSES case; a non-canary issue in the same state keeps the gate
+        _own = [("LIVE: health card shows the new line, read 2026-12-14", "2026-12-09T10:00:00Z")]
+        r.gh = _lab_c(["pack", "canary"], _own); assert r.finish_issue(7, "Merged.") is True and closes(), _calls
+        assert not any(a[:2] == ("issue", "comment") for a in _calls), _calls
+        r.gh = _lab_c(["pack"], _own); assert r.finish_issue(7, "Merged.") is False and not closes(), _calls
         r.reopened_at = lambda n: ""; r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True       # never reopened: no CAUSES needed
         # reopened_at: a reopen counts only when the issue stayed closed for an hour (the runner's own reopen right after the merge is not one)
         def _ev(evs): return lambda *a, **k: (0, json.dumps([{"event": e, "created_at": t} for e, t in evs]))
@@ -3250,7 +3265,7 @@ print("ok #2329 idle alarm pushed to Slack/Dot")
 # #2591: a TypeError-like mismatch at start: one full reload + retry next pass, the second time blocked
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "set_where", "fresh_remote")}
 _did = []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.run = _run_answers; r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
 r.set_labels = lambda *a, **k: None; r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
 r.block = lambda *a, **k: _did.append("block")
 r.fresh_remote = lambda force=False: _did.append(("reload", force))

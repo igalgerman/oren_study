@@ -89,7 +89,7 @@ def run_file(argv, flag="on", pool="[]"):
     err = io.StringIO()
     with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()): rc = F.main(argv)
     return rc, calls, err.getvalue()
-rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", "no line here\n" + "word " * 30])
+rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", "no line here\n" + "word " * 30 + "\n## Acceptance\n- [ ] it works"])
 check("file.py: no never-done line, nothing is filed, exit 2", rc == 2 and "If never done:" in err and not any("POST" in c for c in calls), (rc, err))
 rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", GOOD, "--label", "P2"])
 post = [c for c in calls if "POST" in c]
@@ -97,9 +97,9 @@ check("file.py: with the line it files, the body carries the card", rc == 0 and 
 rc, calls, err = run_file(["issue", "--title", "Deploy job hides upload errors again", "--body", GOOD, "--label", "P2"],
                           pool=json.dumps([{"number": 4100, "title": "Deploy job hides upload errors", "state": "closed"}]))
 check("file.py: a near-same closed task is refused, nothing filed", rc == 2 and "#4100" in err and not any("POST" in c for c in calls), (rc, err))
-rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", "no line", "--label", "P2"], flag="log")
+rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", "no line\n## Acceptance\n- [ ] it works", "--label", "P2"], flag="log")
 check("file.py: in log mode it files as today", rc == 0 and any("POST" in c for c in calls), (rc, err))
-rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", "no line", "--label", "P2"], flag="off")
+rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", "no line\n## Acceptance\n- [ ] it works", "--label", "P2"], flag="off")
 check("file.py: switch off = exactly as before (no card, no refusal)", rc == 0 and not any("<!-- card -->" in x for c in calls for x in c), (rc, err))
 os.environ.pop("HYGIENE_INTAKE_RULES", None)
 rc, calls, err = run_file(["question", "--title", "Q", "--body", "b", "--why", "בדיקה", "--keep", "judgment"], flag="on")

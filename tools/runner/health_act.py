@@ -116,6 +116,8 @@ def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "
         if closed: gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
         gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": body})
         return ("reopened" if closed else "commented"), n
+    labels = [*labels, *(l for l in ("ready-for-agent", "model:sonnet", "effort:medium") if l not in labels)]   # #3845: filed complete: lane (in `labels`), model, effort, ready
+    if not re.search(r"^#{2,3}\s*Acceptance\b", body, re.M): body += "\n\n## Acceptance\n- The cause of the red metric is found and fixed, with a test or a check that shows it.\n- The metric turns green on its next reading."
     r = gh(f"repos/{repo}/issues", "POST", {"title": title, "body": body, "labels[]": [*labels, "creator:health"]}) or {}   # #4315
     return "created", r.get("number", 0)
 

@@ -172,6 +172,9 @@ FACTORY_RE = re.compile(r"<hc[ >]|HANDOFF (NOW|ALARM)\b|Context notice\b|WATCHDO
 MARK_RE = re.compile(r"\[(?!owner>)[^\]\s>]+>[^\]\s]+[ \]]|\[from the dot\]")      # the target may be a herdr address (t:9)
 OWNER_RE = re.compile(r"\[owner>[^\]\s]+\]")      # owner words relayed by the console / Slack: they DO count as the owner
 
+START_RE = re.compile(r"Read your handoff \(python ")      # #4309: the start prompt recover.py types at each session start
+ALARM_OWNER_RE = re.compile(r"\[owner>[^\]\s]+\]\s*(RELAYED IDEA|DOT NO ANSWER|DOT ALARM DIGEST)\b")      # #4309: automatic alarms that carry the [owner>...] marker
+
 def factory_text(to, text, frm="factory"):
     """The text with the factory marker at the start (unchanged when it already has one)."""
     t = str(text)
@@ -191,6 +194,7 @@ def _owner_line(o):
     c = c.lstrip()
     m = PASTE_RE.match(c)      # #4199: a factory line wrapped in <pasted_content ...>: look inside the wrapper
     if m: c = c[m.end():].lstrip()
+    if START_RE.match(c) or ALARM_OWNER_RE.match(c): return False
     if OWNER_RE.match(c): return True
     return not (MARK_RE.match(c) or FACTORY_RE.match(c[:60]))      # #4199: our own HANDOFF NOW / notices are not the owner
 
