@@ -584,7 +584,7 @@ RET165 = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted\n" + OQ
 OK165 = lambda: ("OPEN", H165)
 assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, ANS165(k165, M.LATER)]) == "" and not posted165
 assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, ANS165(k165, M.LATER), RET165(k165)]) == "" and not posted165, "answered 'not now', then retired: no new card"
-assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, RET165(k165)]) == "card-165", "retired and never answered: the #4004 re-post stays"
+assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, RET165(k165)], answered=lambda: False) == "card-165", "retired and never answered: the #4004 re-post stays"
 print("ok #4165 a 'not now' head is never asked again")
 
 # ---- #4165: an open duplicate of a card answered 'not now' for the same head is retired by itself ----
