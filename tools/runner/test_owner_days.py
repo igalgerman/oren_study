@@ -37,13 +37,34 @@ def history(fri, sat, normal=2.0, weeks=3):
     return out
 
 e = O.extras(history([8, 14, 10], [2, 2, 2]), {})
-assert e[4] == 12.0, e                     # the highest of the last Fridays above a normal day
+assert abs(e[4] - 8.4) < 1e-9, e           # #3616: newest weeks weigh more: the Friday 1 week older (14 - 2 = 12) counts x0.7 = 8.4, above the newest (10 - 2 = 8)
 assert e[5] == 3.0, e                      # a quiet Saturday history never takes away more than half of the margin
 assert set(e) == {4, 5}, e
 assert O.extras(history([90, 90, 90], [2, 2, 2]), {})[4] == O.MAX_EXTRA
 mon = {k: ({**v, "pts": 9.0} if date.fromisoformat(k).weekday() == 0 else v) for k, v in history([2, 2, 2], [2, 2, 2]).items()}
 assert O.extras(mon, {})[0] == 7.0         # history also finds a busy day that was not configured
-assert "fri 12.0" in O.line(history([8, 14, 10], [2, 2, 2]), {}) and "21 recorded days" in O.line(history([8, 14, 10], [2, 2, 2]), {})
+ln = O.line(history([8, 14, 10], [2, 2, 2]), {})
+assert "fri 8.4 (3 days, newest 04 Dec)" in ln and "sat 3.0 (3 days, newest 05 Dec)" in ln and "21 recorded days" in ln, ln      # #3616: per weekday, the days it came from
+
+# #3616: four old heavy days plus three recent light weeks: the margin follows the recent weeks, an old heavy day stops dominating after it ages out
+def week_hist(heavy, light, heavy_weeks):
+    """Fridays 0..11 weeks back (0 = newest, 4 Dec); the Fridays in heavy_weeks hold `heavy` points, the others `light`; every other day is a normal 2.0."""
+    out, d0 = {}, date(2026, 12, 4)
+    for k in range(12):
+        fri = d0 - timedelta(days=7 * k)
+        for j in range(-4, 3):
+            day = fri + timedelta(days=j)
+            if day <= date(2026, 12, 5): out[day.isoformat()] = {"pts": 2.0, "hour": 23}
+        out[fri.isoformat()] = {"pts": heavy if k in heavy_weeks else light, "hour": 23}
+    return out
+off = {"owner_margin": {"fri": 0, "sat": 0}}               # no configured floor: the history alone decides
+old = week_hist(30.0, 3.0, heavy_weeks=(7, 8, 9, 10))     # four heavy Fridays 7-10 weeks old, the newest weeks light (3 = 1 above a normal day)
+assert abs(O.extras(old, off)[4] - 1.0) < 1e-9, O.extras(old, off)                    # = the recent maximum above a normal day, not the old 28
+aging = week_hist(30.0, 3.0, heavy_weeks=(3,))            # inside the window it still counts, damped by age: 28 x 0.7^3
+assert abs(O.extras(aging, off)[4] - 28 * 0.7 ** 3) < 1e-9, O.extras(aging, off)
+assert O.extras(week_hist(30.0, 3.0, heavy_weeks=(0,)), off)[4] == O.MAX_EXTRA, "a heavy NEW Friday still counts in full (28, capped)"
+assert O.extras(week_hist(30.0, 3.0, heavy_weeks=(7, 8, 9, 10)), {})[4] == 3.0, "the configured floor (half of 6) still holds"
+assert O.WINDOW_WEEKS == 6 and abs(O.WEIGHT - 0.7) < 1e-9
 
 # ONLINE: from noon today's own use raises today's margin above what the history expected; before noon it does not
 days = history([8, 8, 8], [2, 2, 2]); days["2026-12-11"] = {"pts": 14.0, "hour": 13}
@@ -87,7 +108,7 @@ assert R.owner_margin(FRI)(FRI, FRI + 24 * H) > 0
 import gov_agent as G
 (RUNS / "governor.json").write_text(json.dumps({"week_pct": 60, "week_reset": RESET, "lanes": 2}), encoding="utf-8")
 s = G.snapshot(RUNS, {}, wed)
-assert "fri 6.0, sat 6.0" in s["busy_days"] and "OWNER'S BUSY DAYS" in G.brief(s, "test", [])
+assert "fri 6.0 (config), sat 6.0 (config)" in s["busy_days"] and "OWNER'S BUSY DAYS" in G.brief(s, "test", [])
 
 # 100 % COMES FIRST. Not using it (afternoon, the meter explains by the factory alone) -> most of today's margin is released
 rates = {"base_h": 0.3, "cost": 0.1, "busy": 2.0, "by_cause": {"other": 0.1}, "source": "measured"}

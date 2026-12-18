@@ -1,7 +1,8 @@
 """#2875 the owner's busy days (owner 8 Dec: on Friday and Saturday they use the plan more: keep a better margin for them, and use the history).
 Per Israel day it records how much of the week meter was NOT the factory (usage_split: the owner's other sessions on this PC + use outside it),
 .runs/owner_days.json, about 8 weeks. `extras` = the points of the week each weekday needs above a normal day:
-  - history decides once a weekday has 2 recorded days: the HIGHEST of its last 4 minus a normal day (the median of the other days);
+  - history decides once a weekday has 2 recorded days: the HIGHEST of its days in the last WINDOW_WEEKS weeks minus a normal day (the median of the other
+    days), each day weighed WEIGHT ** (weeks since the newest recorded day) so the newest weeks count most and an old heavy day fades, then drops out (#3616);
   - until then the config value ([owner_margin] fri / sat) is used, and later a configured day never gets less than half of it.
 ONLINE: from noon, today's own use raises today's margin when it is above what the history expected, and the governor agent may set the factor
 margin_scale (0.5 to 2, time limited).
@@ -20,12 +21,14 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 NAME = "owner_days.json"
 KEEP = 60                # days kept
 FULL_HOUR = 18           # a day's number counts only when it was written at or after this hour (it is the last 24 h at that moment)
-LAST = 4                 # same weekdays looked at
+WINDOW_WEEKS = 6         # #3616: only the same weekdays of the last 6 weeks count (an older heavy day has aged out)
+WEIGHT = 0.7             # #3616: a day one week older counts 0.7 times, two weeks 0.49 ...
 LIVE_HOUR = 12           # from this hour today's own number adjusts today's margin
 IDLE_WINDOW_S = 4 * 3600
 IDLE_KEEP = 0.25         # of today's margin when they are not using the plan now
 SAFETY_H = 3.0           # nothing is held in the last hours before the reset
 MAX_EXTRA = 20.0         # one odd day never holds back more than this
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DEFAULTS = {"enabled": True, "fri": 6.0, "sat": 6.0}
 
@@ -61,21 +64,34 @@ def _full(days):
         except (KeyError, TypeError, ValueError): pass
     return out
 
-def extras(days, cfg):
-    """pure: -> {weekday 0=Monday: extra points of the week that day needs}."""
+def detail(days, cfg):
+    """pure: -> {weekday 0=Monday: (extra points, days used, newest day used 'YYYY-MM-DD' or None)}. #3616: a window of WINDOW_WEEKS weeks, newest weigh more."""
+    from datetime import date
     s = settings(cfg)
     if not s["enabled"]: return {}
-    full = _full(days)
+    full = []
+    for k, v in sorted(days.items()):
+        try:
+            if int(v["hour"]) >= FULL_HOUR: full.append((date.fromisoformat(k), float(v["pts"])))
+        except (KeyError, TypeError, ValueError): pass
+    newest = full[-1][0] if full else None
+    inwin = [(d, p) for d, p in full if (newest - d).days // 7 < WINDOW_WEEKS]
     set_ = {i: max(0.0, float(s.get(n, 0) or 0)) for i, n in enumerate(NAMES)}
-    normal = [p for w, p in full if not set_[w]]
+    normal = [p for d, p in inwin if not set_[d.weekday()]]
+    if len(normal) < 3: normal = [p for d, p in full if not set_[d.weekday()]]
     typical = statistics.median(normal) if len(normal) >= 3 else None
     out = {}
     for w in range(7):
-        same = [p for d, p in full if d == w][-LAST:]
+        same = [(d, p) for d, p in inwin if d.weekday() == w]
         x = set_[w]
-        if typical is not None and len(same) >= 2: x = max(max(same) - typical, set_[w] / 2)
-        if x > 0: out[w] = min(MAX_EXTRA, x)
+        if typical is not None and len(same) >= 2:
+            x = max(max((p - typical) * WEIGHT ** ((newest - d).days // 7) for d, p in same), set_[w] / 2)
+        if x > 0: out[w] = (min(MAX_EXTRA, x), len(same), same[-1][0].isoformat() if same else None)
     return out
+
+def extras(days, cfg):
+    """pure: -> {weekday 0=Monday: extra points of the week that day needs}."""
+    return {w: v[0] for w, v in detail(days, cfg).items()}
 
 def live(days, cfg, now):
     """pure: ONLINE: what today already shows -> (date, extra points) or None. From noon (then the last 24 h are mostly today), when a normal day is known."""
@@ -150,6 +166,8 @@ def history_line(days, n=14):
     return ", ".join(out) or "none recorded yet"
 
 def line(days, cfg):
-    """pure: 'fri 6.0, sat 8.2 (from 12 recorded days)' for the governor's page."""
-    e = extras(days, cfg)
-    return (", ".join(f"{NAMES[w]} {x:.1f}" for w, x in sorted(e.items())) or "none") + f" (from {len(_full(days))} recorded days)"
+    """pure: 'fri 6.0 (3 days, newest 04 Dec), sat 8.2 (...) (from 12 recorded days)' for the governor's page: per weekday the margin and the days it came from (#3616)."""
+    from datetime import date
+    def newest(iso): return f", newest {date.fromisoformat(iso).day:02d} {MONTHS[date.fromisoformat(iso).month - 1]}" if iso else ""
+    parts = [f"{NAMES[w]} {x:.1f} ({n} day{'s' if n != 1 else ''}{newest(last)})" if n else f"{NAMES[w]} {x:.1f} (config)" for w, (x, n, last) in sorted(detail(days, cfg).items())]
+    return (", ".join(parts) or "none") + f" (from {len(_full(days))} recorded days)"

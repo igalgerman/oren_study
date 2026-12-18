@@ -104,4 +104,16 @@ for role in ("orchestrator", "inbox", "inspector", "executor"):
     argv = C.control_argv(role, "/x/repo", "/x/plug", role_env=True)[1]
     assert json.loads(argv[argv.index("--settings") + 1])["env"]["OREN_ROLE"] == role, role
 assert "role_env=True" in (HERE / "recover.py").read_text(encoding="utf-8").split("def start_control")[1], "start_control (the real launch) turns it on"
+
+# 10 #4549: an ASK that waits on an owner answer (NEEDS OWNER / NEEDS YOU) is never alarmed; an ask with a done_at is never alarmed; a plain old ask still is
+RUNS2 = Path(tempfile.mkdtemp(prefix="runs-msg4549-")); alarms2 = []; al2 = lambda sender, mid, text: alarms2.append(mid)
+w1 = M.send("orchestrator", "inspector", "ASK", "NEEDS OWNER: which voice?", runs=RUNS2, hc=hc, now=1000.0)
+w2 = M.send("orchestrator", "inspector", "ASK", "needs you: merge ok?", runs=RUNS2, hc=hc, now=1000.0)
+w3 = M.send("orchestrator", "inspector", "TASK", "NEEDS OWNER: x", runs=RUNS2, hc=hc, now=1000.0)
+pl = M.send("orchestrator", "inspector", "ASK", "what is the lane count?", runs=RUNS2, hc=hc, now=1000.0)
+dn = M.send("orchestrator", "inspector", "ASK", "plain ask with done_at", runs=RUNS2, hc=hc, now=1000.0)
+st2 = M.load(RUNS2); st2["open"][dn["id"]]["done_at"] = 1500.0; M.save(st2, RUNS2)
+assert "NEEDS OWNER" not in json.dumps(M.load(RUNS2)), "the state still holds no text, only a flag"
+assert M.tick(RUNS2, al2, now=1000.0 + 32 * 60) == [pl["id"]] and alarms2 == [pl["id"]], (alarms2, "only the plain ask without done_at is alarmed")
+assert M.tick(RUNS2, al2, now=1000.0 + 12 * 3600) == [], "the owner-waiting ask stays quiet for hours"
 print("ok test_msg")
