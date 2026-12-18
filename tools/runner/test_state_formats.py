@@ -217,6 +217,7 @@ STATE_FILES = {
     "gh_budget.json": call("budget", "_load"),
     "gh_budget_watch.json": lambda: m("budget_watch")._load(RUNS),
     "owner_order_alarm.json": lambda: m("owner_order").load_state(RUNS / "owner_order_alarm.json"),
+    "startable_alarm.json": lambda: m("startable").load_state(RUNS / "startable_alarm.json"),   # #4687
     "usage_roles.json": call("usage_roles", "load", RUNS),
     "observer.state.json": call("observer", "load_state"),
     "gh_app_token.json": call("ghauth", "_read"),

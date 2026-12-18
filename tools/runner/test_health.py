@@ -409,7 +409,10 @@ assert val("I3", {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens
 assert val("I3", {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"inbox": 160000}, "ctx_limit": 150000})[1] == "r"
 pc = lambda ram, cpu: {**base, "pc": {"ram_free": 100 - ram, "cpu": cpu}, "sust": {}}
 assert val("I4", pc(50, 20))[1] == "g" and val("I4", pc(80, 20))[1] == "y" and val("I4", pc(50, 90))[1] == "y"
-p4 = pc(92, 20); assert val("I4", p4)[1] == "y"; p4["now"] = T0 + 11 * M; assert val("I4", p4)[1] == "r", "red only after 10 min"
+p4 = pc(92, 20); assert val("I4", p4)[1] == "y"; p4["now"] = T0 + 11 * M; assert val("I4", p4)[1] == "y", "#4678: 11 min of high load is still yellow"
+p4["now"] = T0 + 59 * M; assert val("I4", p4)[1] == "y", "#4678: 59 min hold is yellow"
+p4["now"] = T0 + 60 * M; assert val("I4", p4)[1] == "r", "#4678: red only after 60 min"
+p4["now"] = T0 + 61 * M; p4["pc"] = {"ram_free": 50, "cpu": 20}; assert val("I4", p4)[1] == "g" and "I4" not in p4["sust"], "#4678: a drop below the limit resets the clock"
 assert val("I4", base)[1] == "n"
 assert val("I5", {**base, "beat_age": {"health": 120.0}})[1] == "g" and val("I5", {**base, "beat_age": {"health": 1000.0}})[1] == "r"
 
@@ -467,8 +470,8 @@ table("I2", lambda x: {**base, "pass_age_min": x, "ready": [1], "rate_limited": 
 i3 = lambda x: {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"inbox": x * 1000}, "ctx_limit": 1000}
 table("I3", i3, [(0.79, "g"), (0.8, "y"), (0.99, "y"), (1.0, "r")], [base, {**base, "control_expected": 4}, {**base, "control_alive": 4, "control_expected": 0}])
 i4 = lambda x: {**base, "pc": {"ram_free": 100 - x[0], "cpu": x[1]}, "sust": {"I4": T0 - x[2] * M} if x[2] is not None else {}}
-table("I4", i4, [((74, 0, None), "g"), ((75, 0, None), "y"), ((89, 0, None), "y"), ((90, 0, None), "y"), ((90, 0, 9.9), "y"), ((90, 0, 10), "r"),
-                 ((0, 79, None), "g"), ((0, 80, None), "y"), ((0, 94, None), "y"), ((0, 95, 10), "r")], [base, {**base, "pc": {}}])
+table("I4", i4, [((74, 0, None), "g"), ((75, 0, None), "y"), ((89, 0, None), "y"), ((90, 0, None), "y"), ((90, 0, 10), "y"), ((90, 0, 59.9), "y"), ((90, 0, 60), "r"),
+                 ((0, 79, None), "g"), ((0, 80, None), "y"), ((0, 94, None), "y"), ((0, 95, 60), "r")], [base, {**base, "pc": {}}])
 # no control_health file / no roles = grey (not "0 alive" red)
 assert "control_alive" not in H.snapshot(T0, tempfile.mkdtemp(prefix="hci-"), {}, cache={}, gh=lambda p: "{}", allow=lambda r: (True, ""), git=lambda a: "", conf={})
 
