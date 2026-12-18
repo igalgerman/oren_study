@@ -34,9 +34,21 @@ def sent_split(events):
         if e.get("event") == "review_fix": out[e.get("sent") if e.get("sent") in out else "reviewer"] += 1
     return out
 
-def sent_text(fixes, total, split):
-    """Pure (#2526): 'sent back 115 of 286 (main red N, own CI N, reviewer points N, conflict N)'."""
-    return f"sent back {fixes} of {total} (" + ", ".join(f"{label} {split.get(k, 0)}" for k, label in SENT) + ")"
+def skip_split(events):
+    """Pure (#4444): review_skip events -> {'same-head': n, 'main-merge': n} (the cause the runner logged)."""
+    out = {"same-head": 0, "main-merge": 0}
+    for e in events:
+        if e.get("event") == "review_skip": out[e.get("cause") if e.get("cause") in out else "same-head"] += 1
+    return out
+
+def sent_text(fixes, total, split, skips=None):
+    """Pure (#2526): 'sent back 115 of 286 (main red N, own CI N, reviewer points N, conflict N)'.
+    #4444: with `skips` (skip_split) the skipped reviews follow, and the report says plainly that escapes (a bug on main after a review PASS) are not measured."""
+    s = f"sent back {fixes} of {total} (" + ", ".join(f"{label} {split.get(k, 0)}" for k, label in SENT) + ")"
+    if skips is not None:
+        s += (f"; reviews skipped {sum(skips.values())} (same head {skips.get('same-head', 0)}, main merge {skips.get('main-merge', 0)})"
+              "; escapes after a PASS: not measured (no link from a bug on main to the PR that merged before it)")
+    return s
 
 TAGS = (("spec_miss", ("acceptance", "not implemented", "spec miss", "not done")), ("test_missing", ("no test", "test missing", "untested", "without a test", "missing test")),
         ("loose_regex", ("regex", "too loose", "too broad")), ("style_rule", ("claude.md", "nikud", "flow.md", "simplicity", "style rule")))
