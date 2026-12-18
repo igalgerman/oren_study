@@ -29,6 +29,11 @@ def collect(runs=None):
     out = {"lanes_allowed": eta.allowed_lanes(runs)}
     try: out["merges_per_hour"] = round(eta.merges_per_hour(stats.read_events(), time.time()), 2)
     except Exception: pass
+    try:
+        import ghcache
+        c = ghcache.load() or {}
+        out["ready"] = sum(1 for i in c.get("open") or [] if "ready-for-agent" in [x["name"] if isinstance(x, dict) else x for x in i.get("labels", [])])
+    except Exception: pass
     return out
 
 if __name__ == "__main__":

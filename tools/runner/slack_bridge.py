@@ -640,6 +640,8 @@ class Bridge:
             if op == "factory_task":                                            # #1887 one command creates a dot task (research|check)
                 if self.factory is None: return "refused"
                 return "queued" if self.factory.create(str(item.get("kind") or ""), str(item.get("text") or ""), str(item.get("requester") or "")) else "dropped"
+            if op == "factory_close":                                           # #4221 close a stuck dot task record + its ack; nothing is posted
+                return "queued" if self.factory is not None and self.factory.close_task(str(item.get("id") or "")) else "dropped"
             if op == "approval_expect":                                         # #1887 the inspector registers an open owner question (A or B)
                 if not DA_CARDS_TO_DOT(): return "dropped"                      # #4467 cards are not mirrored to the Dot: a queued registration is dropped, never sent later
                 return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or ""), str(item.get("action") or ""), str(item.get("kind") or ""), item.get("options") if isinstance(item.get("options"), list) else (), str(item.get("qkey") or "")) else "dropped"
