@@ -526,6 +526,8 @@ def i3(c):
     col = "r" if alive < want or share >= 1.0 else "y" if share >= 0.8 else "g"
     return float(alive), col
 
+I4_RED_MIN = 60     # #4678: high PC load (RAM >= 90% or CPU >= 95%) is red only after it held this many minutes (a short spike stays yellow)
+
 @metric("I4", "INFRA", "PC load: max of RAM used % and CPU %", unit="%")
 def i4(c):
     pc = c.get("pc")
@@ -533,7 +535,7 @@ def i4(c):
     ram, cpu = 100 - float(pc.get("ram_free") if pc.get("ram_free") is not None else 100), float(pc.get("cpu") or 0)
     red = ram >= 90 or cpu >= 95
     held = _sustained(c, "I4", red)
-    col = "r" if red and held >= 10 else "y" if red or ram >= 75 or cpu >= 80 else "g"
+    col = "r" if red and held >= I4_RED_MIN else "y" if red or ram >= 75 or cpu >= 80 else "g"
     return max(ram, cpu), col
 
 @metric("I5", "INFRA", "health job beat age (min)", th=(10, 15))

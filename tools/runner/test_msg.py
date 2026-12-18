@@ -126,4 +126,38 @@ assert all(x in OC.with_waits("אין כרגע שינויים שמחכים לא�
 assert len(M.waiting_owner(RUNS2, now=1000.0 + 3 * 86400)) == 3, "still listed after the 24 h that drop a plain ask"
 M.tick(RUNS2, al2, now=1000.0 + 8 * 86400); assert M.waiting_owner(RUNS2, now=1000.0 + 8 * 86400) == [], "dropped after 7 days"
 M.send("orchestrator", "inspector", "ANSWER", "ok", re=w1["id"], runs=RUNS2, hc=hc, now=1000.0)
+# 11 #4679: a reply without --re closes the ONE open ask/task of that pair; with two open it closes none and says which ids
+RUNS3 = Path(tempfile.mkdtemp(prefix="runs-msg4679-")); al3 = []
+alarm3 = lambda sender, mid, text: al3.append((sender, mid, text))
+one = M.send("executor", "orchestrator", "ASK", "q", runs=RUNS3, hc=hc, now=1000.0)
+other = M.send("inspector", "orchestrator", "ASK", "q", runs=RUNS3, hc=hc, now=1001.0)      # another pair: never touched by the reply below
+r1 = M.send("orchestrator", "executor", "ANSWER", "plain reply, no --re", runs=RUNS3, hc=hc, now=1100.0)
+assert r1.get("closed") == [one["id"]] and "open" not in r1, r1
+assert M.tick(RUNS3, alarm3, now=1000.0 + 31 * 60) == [other["id"]], "the one ask is closed, the other pair's ask still alarms"
+t1 = M.send("executor", "orchestrator", "TASK", "t1", runs=RUNS3, hc=hc, now=20000.0); t2 = M.send("executor", "orchestrator", "ASK", "q2", runs=RUNS3, hc=hc, now=20010.0)
+r2 = M.send("orchestrator", "executor", "RESULT", "plain", runs=RUNS3, hc=hc, now=20100.0)
+assert not r2.get("closed") and sorted(r2["open"]) == sorted([t1["id"], t2["id"]]), r2
+assert set(M.load(RUNS3)["open"]) >= {t1["id"], t2["id"]}, "two open: nothing is closed"
+cli_out = M.reply_hint(r2); assert t1["id"] in cli_out and "--re" in cli_out, cli_out
+r3 = M.send("orchestrator", "executor", "ANSWER", "named", re=t1["id"], runs=RUNS3, hc=hc, now=20200.0)
+assert set(M.load(RUNS3)["open"]) >= {t2["id"]} and t1["id"] not in M.load(RUNS3)["open"], "--re still closes exactly the named one"
+r4 = M.send("orchestrator", "executor", "ANSWER", "now one left", runs=RUNS3, hc=hc, now=20300.0); assert r4.get("closed") == [t2["id"]]
+nothing = M.send("orchestrator", "executor", "ANSWER", "nothing open", runs=RUNS3, hc=hc, now=20400.0); assert not nothing.get("closed") and not nothing.get("open")
+# a failed send closes nothing; an ALARM or a message to a third role closes nothing
+f1 = M.send("executor", "orchestrator", "ASK", "q3", runs=RUNS3, hc=hc, now=30000.0)
+M.send("orchestrator", "executor", "ANSWER", "x", runs=RUNS3, hc=lambda *a, **k: (1, ""), now=30100.0); assert f1["id"] in M.load(RUNS3)["open"]
+M.send("orchestrator", "executor", "ALARM", "x", runs=RUNS3, hc=hc, now=30100.0); assert f1["id"] in M.load(RUNS3)["open"]
+M.send("inspector", "executor", "ANSWER", "x", runs=RUNS3, hc=hc, now=30100.0); assert f1["id"] in M.load(RUNS3)["open"]
+# 12 #4679: the alarm names the id and what to run; no alarm for an ask the receiver already answered after it (fake journal, the open record is stale)
+al3.clear(); RUNS4 = Path(tempfile.mkdtemp(prefix="runs-msg4679b-"))
+q = M.send("executor", "orchestrator", "ASK", "q", runs=RUNS4, hc=hc, now=1000.0)
+st4 = M.load(RUNS4); M.send("orchestrator", "executor", "ANSWER", "a", re=q["id"], runs=RUNS4, hc=hc, now=1500.0)      # the answer is journaled ...
+M.save(st4, RUNS4)      # ... but the open record is stale again (an ask re-added): the journal still tells it was answered
+assert q["id"] in M.load(RUNS4)["open"]
+assert M.tick(RUNS4, alarm3, now=1000.0 + 31 * 60) == [] and al3 == [], "answered per the journal: no false alarm"
+M.send("orchestrator", "executor", "ANSWER", "old", runs=RUNS4, hc=hc, now=8000.0)      # an answer from BEFORE the ask does not count
+q2 = M.send("executor", "orchestrator", "ASK", "q2", runs=RUNS4, hc=hc, now=9000.0)      # nor does a message of someone else
+M.send("inspector", "executor", "ANSWER", "x", runs=RUNS4, hc=hc, now=9100.0)
+assert M.tick(RUNS4, alarm3, now=9000.0 + 31 * 60) == [q2["id"]]
+assert f"--re {q2['id']}" in al3[0][2] and q2["id"] in al3[0][2] and "msg.py send executor ANSWER" in al3[0][2], al3[0][2]
 print("ok test_msg")
