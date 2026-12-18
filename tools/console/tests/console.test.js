@@ -419,23 +419,23 @@ function fakeD1() {
         const o = JSON.parse(JSON.stringify(FXT)); delete o.nd; await put(o); fresh(); await open(); await p.waitForSelector('#tl svg');
         ok('#3738 an older push without the reasons: the recorded PC-off gap still says "המחשב כבוי", the rest "לא ידוע" (never an unlabelled grey)', (await nodC()).every(c2 => /^c[012]$/.test(c2)) && (await nodC()).includes('c1') && (await nodC()).includes('c0'), (await nodC()).join());
         await put(FXT); fresh(); await open(); await p.waitForSelector('#tl svg'); }
-      // the project switch
-      const pj = tl.locator('#tlpj button');
-      ok('#3738 the timeline has the project row: הכול / המשחק / המערכת, "הכול" pressed, tap size', (await pj.allInnerTexts()).join('|') === 'הכול|המשחק|המערכת' && await tl.locator('#tlpj button[aria-pressed=true]').innerText() === 'הכול' && await p.evaluate(() => [...document.querySelectorAll('#tlpj button')].every(b => b.getBoundingClientRect().height >= 44)));
+      // the project switch (#3923): the timeline has NO project row of its own; it follows the page-wide switcher (#pj, ?p=<name>)
+      const pj = p.locator('#pj button'), pick = async n => { await pj.filter({ hasText: n }).click(); await p.waitForSelector('#tl svg'); };
+      ok('#3923 the timeline has no project row of its own: the local #tlpj is gone, the page-wide switcher shows הכול / game / infra, "הכול" pressed, tap size', await tl.locator('#tlpj').count() === 0 && await tl.locator('.pchips').count() === 0 && (await pj.allInnerTexts()).join('|') === 'הכול|game|infra' && await p.locator('#pj button[aria-pressed=true]').innerText() === 'הכול' && await p.evaluate(() => [...document.querySelectorAll('#pj button')].every(b => b.getBoundingClientRect().height >= 44)), (await pj.allInnerTexts()).join('|'));
       const allBands = await tl.locator('svg text.bl').allTextContents();
-      await pj.filter({ hasText: 'המשחק' }).click(); await p.waitForSelector('#tlproj');
+      await pick('game'); await p.waitForSelector('#tlproj');
       const gBands = await tl.locator('svg text.bl').allTextContents();
-      ok('#3738 the timeline follows the project: one project shows its own three bands (workers, merged, problems), not the five of the whole factory', allBands.length === 5 && gBands.join('|') === 'עובדים|מוזגו|בעיות' && /הפרויקט: המשחק/.test(await card.innerText()) && await tl.locator('#tlpj button[aria-pressed=true]').innerText() === 'המשחק');
+      ok('#3923 the timeline follows the page-wide switcher: one project shows its own three bands (workers, merged, problems), not the five of the whole factory', allBands.length === 5 && gBands.join('|') === 'עובדים|מוזגו|בעיות' && /הפרויקט: המשחק/.test(await card.innerText()) && await p.locator('#pj button[aria-pressed=true]').innerText() === 'game' && await p.evaluate(() => location.search) === '?p=game');
       ok('#3738 project mode: the no-data stretches stay hatched with their reasons, the slots are the same', await tl.locator('rect.hit').count() === 96 && (await nodC()).length >= 2);
       await slot(1).hover(); c = await card.innerText();
       ok('#3738 project card: workers, merges and problems of that project only, and a task of no known project is not counted (said on the card)', /עובדים בפרויקט/.test(c) && /מוזגו ברבע שעה/.test(c) && /משימה שהפרויקט שלה לא ידוע לא נספרת/.test(c), c);
-      await pj.filter({ hasText: 'המערכת' }).click(); await p.waitForSelector('#tlproj');
-      ok('#3738 the other project switches the same chart', /הפרויקט: המערכת/.test(await card.innerText()) && await tl.locator('rect.hit').count() === 96);
+      await pick('infra'); await p.waitForSelector('#tlproj');
+      ok('#3923 the other project of the page-wide switcher switches the same chart', /הפרויקט: המערכת/.test(await card.innerText()) && await tl.locator('rect.hit').count() === 96);
       await tl.locator('.chips button', { hasText: '7 ימים' }).click(); ok('#3738 the project and the range combine: 7 days of one project = 168 slots', await tl.locator('rect.hit').count() === 168 && /הפרויקט: המערכת/.test(await card.innerText())); await tl.locator('.chips button', { hasText: '24 שעות' }).click();
       { const X = JSON.parse(JSON.stringify(FXT)); delete X.pj; await put(X); fresh(); await open(); await p.waitForSelector('#tl svg');
-        ok('#3738 an older push with no project data: no project row (nothing to switch), the chart is the whole factory', await p.locator('#tlpj').count() === 0 && await tl.locator('svg text.bl').count() === 5); await put(FXT); fresh(); await open(); await p.waitForSelector('#tl svg'); }
+        ok('#3923 an older push with no project data: no row on the timeline (nothing of its own to switch)', await p.locator('#tlpj').count() === 0 && await tl.locator('.pchips').count() === 0); await put(FXT); fresh(); await open(); await p.waitForSelector('#tl svg'); }
       // a tap opens the diary at that time
-      await pj.filter({ hasText: 'המשחק' }).click(); await p.waitForSelector('#tlproj');
+      await pick('game'); await p.waitForSelector('#tlproj');
       await slot(2).click(); await p.waitForSelector('#app[data-screen="diary"]'); await p.waitForSelector('#dtime');
       const bar = await p.locator('#dtime').innerText();
       ok('#3738 a tap on a moment opens the diary at that time: the diary screen, a time line with the quarter hour and the one sentence of the moment, "הצג את כל הזמן" button', new RegExp(hm(B0 - 1800) + '.*' + hm(B0 - 900)).test(bar.replace(/‏|‎/g, '')) && /הצג את כל הזמן/.test(bar) && (await p.locator('#dsum').innerText()).length > 3, bar);
@@ -451,6 +451,8 @@ function fakeD1() {
       await slot(3).hover(); await card.locator('button[data-diary]').click(); await p.waitForSelector('#dtime');
       ok('#3738 the button on the card opens the diary at the same time (a phone has no hover)', new RegExp(hm(B0 - 2700)).test((await p.locator('#dtime').innerText()).replace(/‏|‎/g, '')));
       await p.evaluate(() => back()); await p.waitForSelector('#tl svg');
+      await pick('הכול');      // #3923 the project is in the address now (?p=): back to the whole factory for the next block
+      ok('#3923 "הכול" takes the project out of the address again', await p.evaluate(() => location.search) === '');
       p.off('request', onReq); await put(FX); fresh(); }
     // ----- #3408 events as plain Hebrew sentences from one template per kind, grouped by hour, filtered by chips, the search and "follow this task" (the time on the timeline opens the diary, #3738). Real events of every chip, written by the real code (journal_fixture.py tl kinds) -----
     { const FXK = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'tl', 'kinds'], { encoding: 'utf8' }));
@@ -1041,6 +1043,18 @@ function fakeD1() {
         ok('#3734 ' + id + ': a project with nothing open says "אין כלום פתוח" in grey (not an empty screen)', !!g && g.t === 'אין כלום פתוח' && g.c === (await np.evaluate(() => { const x = document.createElement('p'); x.className = 'sm'; document.body.appendChild(x); const c = getComputedStyle(x).color; x.remove(); return c; })), JSON.stringify(g)); }
       await goP('home', 'alpha'); await snapN('project-home');
 ok('#3734 a project that has something open does not show the empty line', (await np.locator('#pempty').count()) === 0);
+      // #3857 projEmpty: a project whose only open items are to-do steps (needs_you>0, every other count 0) is NOT empty; needs_you=0 with the rest 0 is
+      { const only = { working: 0, can_start: 0, waits_for_you: 0, blocked: 0, parked: 0, prs: 0, done_today: 0 };
+        await pushNow({ ...PNOW, by_project: { ...BP, gamma: { ...only, needs_you: 2 } } }); await goP('home', 'gamma');
+        ok('#3857 projEmpty: a project with only to-do steps open (needs_you 2, the rest 0) does not show "אין כלום פתוח"', (await np.locator('#pempty').count()) === 0);
+        await pushNow({ ...PNOW, by_project: { ...BP, gamma: { ...only, needs_you: 0 } } }); await goP('home', 'gamma');
+        ok('#3857 projEmpty: needs_you 0 and the rest 0 shows "אין כלום פתוח"', (await np.locator('#pempty').count()) === 1);
+        await pushNow(PNOW); }
+      // #3857 tlProj: buckets before store.routine_from read unknown (null merges), not 0; buckets from it on count (0 here); with no routine_from all count
+      { const r = await np.evaluate(() => { const st = TLC['24'][2], built = st * 1000 + 1, first = 1000 - 4 + 1, mk = rf => tlProj({ day: [0, 0, 0, 0], week: [], events: [], pc_off: [], store: rf ? { routine_from: rf } : {} }, built).day.map(x => x[4]);
+          return { cut: mk((first + 2) * st), none: mk(0) }; });
+        ok('#3857 tlProj: buckets before routine_from are unknown (null), not 0 merges; the ones after it are 0', JSON.stringify(r.cut) === '[null,null,0,0]', JSON.stringify(r.cut));
+        ok('#3857 tlProj: with no routine_from every bucket is counted (0)', JSON.stringify(r.none) === '[0,0,0,0]', JSON.stringify(r.none)); }
       // the choice lives in the address: a tap changes it, a reload keeps it, a tile opens its screen with the same choice, "הכול" removes it, and the old dropdown is gone
       await goP('home', ''); await np.locator('#pj button[data-p=beta]').click(); await np.waitForSelector('#pj button[data-p=beta][aria-pressed=true]');
       ok('#3734 a tap on a project puts it in the address (?p=beta) and reloading keeps it', (await np.evaluate(() => location.search)) === '?p=beta' && (await (async () => { await np.reload(); await np.waitForSelector('#pj button[data-p=beta][aria-pressed=true]'); return true; })()));

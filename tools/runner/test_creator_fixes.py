@@ -330,14 +330,14 @@ FILE.gh = fake_gh8; FILE.duplicates = lambda repo, title, run=None: []; FILE.add
 openrows = []; FILE.open_issues = lambda repo, run=None: openrows
 try:
     with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-        rc8 = FILE.main(["issue", "--title", "Board false alarm WAITS-NO-CARD: new", "--body", "b", "--label", "ready-for-agent", "--creator", "alarm"])
+        rc8 = FILE.main(["issue", "--title", "Board false alarm WAITS-NO-CARD: new", "--body", "b\n\n## Acceptance\n- x", "--label", "ready-for-agent", "--creator", "alarm"])
         create = [c for c in calls8 if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
         calls8.clear(); openrows[:] = [{"number": 5, "title": "Board false alarm WAITS-NO-CARD: new", "labels": [{"name": "creator:health"}]}]
-        rc9 = FILE.main(["issue", "--title", "WAITS-NO-CARD again", "--body", "b", "--creator", "alarm"])
+        rc9 = FILE.main(["issue", "--title", "WAITS-NO-CARD again", "--body", "b\n\n## Acceptance\n- x", "--creator", "alarm"])
     check(rc8 == 0 and create and "labels[]=ready-for-agent" not in create[0], f"row 8 via file.py: filed without ready-for-agent on the first pass: {create}")
     check(rc9 == 0 and not [c for c in calls8 if c[3:4] and c[3].endswith("/issues")] and any(c[3].endswith("/issues/5/labels") for c in calls8 if len(c) > 3), f"row 8 via file.py: the second look makes #5 ready, nothing new filed: {calls8}")
     with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-        calls8.clear(); rc10 = FILE.main(["issue", "--title", "Fix WAITS-NO-CARD false alarms", "--body", "b", "--label", "ready-for-agent"])   # an agent issue that only NAMES the rule
+        calls8.clear(); rc10 = FILE.main(["issue", "--title", "Fix WAITS-NO-CARD false alarms", "--body", "b\n\n## Acceptance\n- x", "--label", "ready-for-agent"])   # an agent issue that only NAMES the rule
         create10 = [c for c in calls8 if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
     check(rc10 == 0 and create10 and "labels[]=ready-for-agent" in create10[0] and not any(c[3].endswith("/comments") for c in calls8 if len(c) > 3), f"row 8 via file.py: an agent issue naming a rule is filed normally, not folded: {calls8}")
 finally:

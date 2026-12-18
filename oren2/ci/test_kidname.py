@@ -127,4 +127,12 @@ for f in ("index.html", "cf/public/index.html"):
     assert "{{KID_NAME" not in t and K.dummy()["he_nikud"] in t, f + " is not the dummy build"
     assert "const B0='@@BUILD@@'" in t, f + " holds a build id: the committed copies keep the placeholder (#1456, #1447)"
 assert "{{KID_NAME" in (G / "core.html").read_text(encoding="utf-8"), "core.html holds the tokens"
+# 6. #4623: the workflow retries a hung full checkout once (first capped at 2 min, second only if it failed), job timeout 10
+wf = (G.parent / ".github" / "workflows" / "kidname.yml").read_text(encoding="utf-8")
+steps = ["- " + x for x in re.split(r"(?m)^      - ", wf)[1:]]                 # the job's steps, one text block each
+co = [x for x in steps if "uses: actions/checkout@" in x]
+assert len(co) == 2, "two checkout steps expected (first try + retry)"
+assert "id: checkout" in co[0] and "timeout-minutes: 2" in co[0] and "continue-on-error: true" in co[0], co[0]
+assert "if: steps.checkout.outcome != 'success'" in co[1] and "fetch-depth: 0" in co[1] and "fetch-depth: 0" in co[0], co[1]
+assert re.search(r"(?m)^    timeout-minutes: 10\b", wf), "job timeout 5 -> 10"
 print("ok: kid-name tokens, the secret rules, the build (real-like twice, live without secret stops, dummy, hand-edit guard)")

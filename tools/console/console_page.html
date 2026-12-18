@@ -70,7 +70,7 @@ select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10p
 .ev{padding:0;margin:6px 0}.ev>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto auto 1fr auto;gap:2px 10px;align-items:center;padding:8px 12px}.ev>summary::-webkit-details-marker{display:none}.ev .tm{font-variant-numeric:tabular-nums;color:var(--mut);font-size:14px}.ev .tx{font-weight:600;overflow-wrap:anywhere}.ev .sv{justify-self:start;font-weight:700;font-size:13px;border:1px solid currentColor;border-radius:99px;padding:0 8px;white-space:nowrap}.ev.error .sv,.ev.critical .sv{color:var(--bad)}.ev.warn .sv{color:var(--need)}.ev .more{padding:0 12px 10px;border-top:1px solid var(--ln)}.ev .more button{font:inherit;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--ln);background:var(--card);color:var(--tx);cursor:pointer;margin-top:6px}
 /* #3407 the timeline (screen 6 of docs/console/mock.html): five bands on one time axis, left to right, and the card of the tapped moment */
 .tlsec{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:10px 0}.tlsec h2{font-size:18px;margin:0 0 4px}
-.tlsec .chips,.tlsec .pchips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tlsec .chips button,.tlsec .pchips button{font:inherit;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--ln);background:var(--card);color:var(--tx);cursor:pointer}.tlsec .chips button[aria-pressed=true],.tlsec .pchips button[aria-pressed=true]{border-color:var(--ac);color:var(--ac);font-weight:700}
+.tlsec .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tlsec .chips button{font:inherit;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--ln);background:var(--card);color:var(--tx);cursor:pointer}.tlsec .chips button[aria-pressed=true]{border-color:var(--ac);color:var(--ac);font-weight:700}
 .tlbox{direction:ltr;border-radius:10px;padding:4px 2px}.tlbox svg{display:block;width:100%;height:auto;touch-action:manipulation}.tlbox svg:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 .tlbox text{fill:var(--mut);font-size:10px;font-family:inherit}.tlbox .nod{fill:url(#tlh);stroke:var(--mut);stroke-dasharray:3 3;stroke-width:1}.tlbox .nod,.tlbox text{pointer-events:none}.tlbox .nod.c2{fill:url(#tlh2)}.tlbox .nod.c0{fill:url(#tlh3)}.tlbox .hat{stroke:var(--mut);stroke-width:1;opacity:.55}.tlbox text.nt{fill:var(--tx);font-weight:700}
 .tlbox .w{fill:var(--ac)}.tlbox .al{stroke:var(--mut);stroke-width:1.5;stroke-dasharray:3 2}.tlbox .cs{fill:var(--ok)}.tlbox .bk{fill:var(--bad);opacity:.75}.tlbox .mg{fill:var(--ok)}.tlbox .pb{fill:var(--bad);opacity:.85}.tlbox .zw{fill:var(--bad)}
@@ -159,7 +159,7 @@ function tf(k){
 function estNote(){const t=tileOf('workers');return t&&!t.unknown&&/^≈/.test(String(t.value))?(String(t.why||'').match(/\((ספירה[^)]*)\)/)||[])[1]||'ספירה משוערת':'';}
 /* a project with nothing open says so (grey), never an empty screen */
 function projEmpty(){if(!projFilter)return false;const bp=nowD&&nowD.by_project&&nowD.by_project[projFilter];
- return openN()===0&&!!bp&&['working','can_start','waits_for_you','blocked','parked','prs'].every(k=>bp[k]===0);}
+ return !!bp&&bp.needs_you===0&&['working','can_start','waits_for_you','blocked','parked','prs'].every(k=>bp[k]===0);}      /* #3857 the project's own needs-you count (the tile), not the page-wide openN() */
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
 const dt=t=>new Date(t).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -503,10 +503,10 @@ function jKeep(){document.querySelectorAll('#jlist details.ev[data-c]').forEach(
 function jUpdate(){const l=document.querySelector('#jlist');if(!l||!journal)return;jKeep();l.innerHTML=jListHtml();jListWire();}      /* only the list is drawn again: the page keeps its place and the search keeps its focus */
 /* #3407 the journal timeline: five bands (workers with the allowed line, can start, blocked, merged, problems) on ONE time axis, left to right; the buckets are the ones of #3402 (day = 96 x 15 min, week = 168 x 1 h),
    a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag, (#3407) most waiting for you, why word]; a bucket with no sample is hatched 'אין נתונים', nothing is filled in. Inline SVG, no library, no request of its own. */
-let tlR='24',tlSel=null,tlCtx=null,tlP='',dAt=null;
+let tlR='24',tlSel=null,tlCtx=null,dAt=null;
 const TLC={'6':['day',24,900],'24':['day',96,900],'7':['week',168,3600]};
 const TLW={poller:'לא הצלחתי לקרוא את רשימת המשימות','none ready':'אין משימות מוכנות להתחלה',paused:'ההפעלה בענן מושהית','ci gate':'הבדיקות הראשיות נכשלו, אז העבודה מוגבלת','day limit':'המכסה היומית נגמרה','no start':'יש מקום לעובד ויש משימה מוכנה, אבל שום עבודה לא התחילה'};      /* 'governor' is the catch-all of lane_count.factor (any other cause lands there): no word for it, the card says the reason is not known */
-const TLN={1:'המחשב כבוי',2:'אין נתונים מהשומר',0:'לא ידוע'},PROJ=[['game','המשחק'],['infra','המערכת']],PNAME=Object.fromEntries(PROJ);      /* the ONE list of project names: the timeline row and the diary row */      /* #3738 the three reasons of a no-data stretch: the PC was off / the PC worked but the watchdog's sampler was silent / nothing recorded says */
+const TLN={1:'המחשב כבוי',2:'אין נתונים מהשומר',0:'לא ידוע'},PROJ=[['game','המשחק'],['infra','המערכת']],PNAME=Object.fromEntries(PROJ);      /* the ONE list of project names: the timeline card and the diary row */      /* #3738 the three reasons of a no-data stretch: the PC was off / the PC worked but the watchdog's sampler was silent / nothing recorded says */
 const tlNoData=b=>b.slice(0,6).every(x=>x==null)&&b[7]==null&&b[8]==null;
 const tlV=x=>x==null?'לא ידוע':String(x);
 const tlDec=v=>v==null?null:[v%100,Math.floor(v/100)%100,v>=10000?1:0];      /* #3738 a project bucket is ONE number: workers + 100 x merged + 10000 x problem flag */
@@ -565,17 +565,16 @@ function tlCard(sl,i,r,nd,proj){
 }
 /* #3734 the timeline of one project: only what its own events say (merges, problems) in the same buckets; the worker bands are not split by project, so they say 'unknown', and a stretch the events do not reach (they cover 48 hours) is 'no data' */
 function tlProj(d,built){
- const out={pc_off:d.pc_off||[]},from=built-172800;
+ const out={pc_off:d.pc_off||[]},from=built-172800,rf=d.store&&d.store.routine_from,cut=Math.max(from,rf||0);      /* #3857 routine (merge) events are kept only from routine_from: an earlier bucket is unknown, never 0 merges */
  for(const [r,c] of [['day',TLC['24']],['week',TLC['7']]]){const n=(d[r]||[]).length;if(!n)continue;const step=c[2],first=Math.floor(built/step)-n+1;
-  const a=Array.from({length:n},(_,i)=>(first+i+1)*step<=from?[null,null,null,null,null,null,1]:[null,null,null,null,0,0,1,null,null]);
+  const a=Array.from({length:n},(_,i)=>(first+i+1)*step<=cut?[null,null,null,null,null,null,1]:[null,null,null,null,0,0,1,null,null]);
   d.events.forEach(e=>{if(!inE(e)||e.t<from)return;const i=Math.floor(e.t/step)-first;if(i<0||i>=n||a[i].length<9)return;
    if(e.e==='work_merged'||e.e==='pr_merged')a[i][4]++;if(isBad(e.v)||e.e.indexOf('incident_')===0)a[i][5]=1;});
   out[r]=a;}
  return out;}
 function tlHtml(d,built){
- const pk=Object.keys(d.pj||{}).sort((a,b)=>{const i=k=>{const x=PROJ.findIndex(y=>y[0]===k);return x<0?PROJ.length:x;};return i(a)-i(b)||(a<b?-1:1);});if(tlP&&!pk.includes(tlP))tlP='';      /* a project the row no longer has is dropped */
- const sl=tlSlots(d,built,tlR,tlP),chips='<div class="chips" role="group" aria-label="טווח זמן">'+[['6','6 שעות'],['24','24 שעות'],['7','7 ימים']].map(([k,t])=>'<button type="button" data-r="'+k+'" aria-pressed="'+(tlR===k)+'">'+t+'</button>').join('')+'</div>'
-  +(pk.length?'<div class="pchips" id="tlpj" role="group" aria-label="פרויקט">'+[['','הכול']].concat(pk.map(k=>[k,PNAME[k]||k])).map(([k,t])=>'<button type="button" data-p="'+esc(k)+'" aria-pressed="'+(tlP===k)+'">'+(PNAME[k]||k===''?esc(t):'<bdi>'+esc(t)+'</bdi>')+'</button>').join('')+'</div>':'');
+ const tlP=projFilter&&d.pj&&d.pj[projFilter]?projFilter:'';      /* #3923 the page-wide switcher decides; a project the push has no buckets for is drawn by tlProj (its own events) before it gets here */
+ const sl=tlSlots(d,built,tlR,tlP),chips='<div class="chips" role="group" aria-label="טווח זמן">'+[['6','6 שעות'],['24','24 שעות'],['7','7 ימים']].map(([k,t])=>'<button type="button" data-r="'+k+'" aria-pressed="'+(tlR===k)+'">'+t+'</button>').join('')+'</div>';
  if(!sl){tlCtx=null;return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<p class="sm" id="tlnone"><span class="old">לא ידוע</span>: '+(tlP?'אין עוד נתוני ציר זמן לפרויקט הזה':'אין עוד נתוני ציר זמן בשורת היומן')+'</p></section>';}
  const P=!!tlP,N=sl.length,L=66,R=354,sw=(R-L)/N,X=i=>L+i*sw,nd=tlND(d),H=P?86:140,VH=P?108:158;
  const si=sl.findIndex(x=>x.t0===tlSel),sel=si<0?N-1:si;      /* the tapped time stays; not in this range (or none yet): the newest */
@@ -604,7 +603,7 @@ function tlHtml(d,built){
  tk.forEach((i,k)=>{g+='<text x="'+(X(i)+(k===0?0:k===4?sw:sw/2))+'" y="'+(VH-6)+'" text-anchor="'+(k===0?'start':k===4?'end':'middle')+'">'+lab(sl[i])+'</text>';});
  g+='<rect class="sel" x="'+X(sel)+'" y="4" width="'+sw+'" height="'+H+'" rx="2"/>';
  sl.forEach((x,i)=>{g+='<rect class="hit" data-s="'+x.t0+'" x="'+X(i)+'" y="4" width="'+sw+'" height="'+H+'"/>';});
- tlCtx={sl,nd};
+ tlCtx={sl,nd,p:tlP};
  const lg=P?'<span><i style="background:var(--ac)"></i>עובדים</span><span><i style="background:var(--ok)"></i>מוזגו</span><span><i style="background:var(--bad)"></i>בעיות</span>':'<span><i style="background:var(--ac)"></i>עובדים (קו מקווקו: כמה מותר)</span><span><i style="background:var(--ok)"></i>אפשר להתחיל · מוזגו</span><span><i style="background:var(--bad)"></i>חסומות · בעיות · אין עובדים</span>';
  return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<div class="tlbox"><svg viewBox="0 0 360 '+VH+'" role="img" tabindex="0" aria-label="ציר זמן: '+(P?'עובדים, מוזגו ובעיות של הפרויקט':'עובדים, אפשר להתחיל, חסומות, מוזגו ובעיות')+'. נגיעה ברגע פותחת את היומן בזמן הזה">'+g+'</svg></div><p class="sm lg">'+lg+'<span><i class="hx"></i>אין נתונים: המחשב כבוי</span><span><i class="hx h2"></i>אין נתונים: אין נתונים מהשומר</span><span><i class="hx h0"></i>אין נתונים: לא ידוע</span></p><div id="tlcard" aria-live="polite">'+tlCard(sl,sel,tlR,nd,tlP)+'</div></section>';
 }
@@ -612,17 +611,16 @@ function tlHtml(d,built){
 function tlPick(t0){
  if(!tlCtx)return;const i=tlCtx.sl.findIndex(x=>x.t0===t0);if(i<0)return;tlSel=t0;
  const r=document.querySelector('#tl rect.sel'),h=document.querySelector('#tl rect.hit[data-s="'+t0+'"]'),c=document.querySelector('#tlcard');
- if(r&&h)r.setAttribute('x',h.getAttribute('x'));if(c){c.innerHTML=tlCard(tlCtx.sl,i,tlR,tlCtx.nd,tlP);tlDiaryWire(c);}
+ if(r&&h)r.setAttribute('x',h.getAttribute('x'));if(c){c.innerHTML=tlCard(tlCtx.sl,i,tlR,tlCtx.nd,tlCtx.p);tlDiaryWire(c);}
 }
 function tlOpenDiary(t0){      /* #3738 the diary opens on the events of that slot (the project too) */
  if(!tlCtx)return;const x=tlCtx.sl.find(y=>y.t0===t0);if(!x)return;
- dAt={from:x.t0,to:x.t0+TLC[tlR][2],p:tlP,sum:x.nd?'אין נתונים: '+TLN[x.nc]:tlP?tlPSentence(x.pv):tlSentence(x.b)};go('diary');      /* the one sentence of the card goes with it: on a phone a tap is the only way to a moment */
+ dAt={from:x.t0,to:x.t0+TLC[tlR][2],p:tlCtx.p,sum:x.nd?'אין נתונים: '+TLN[x.nc]:tlCtx.p?tlPSentence(x.pv):tlSentence(x.b)};go('diary');      /* the one sentence of the card goes with it: on a phone a tap is the only way to a moment */
 }
 function tlDiaryWire(root){root.querySelectorAll('button[data-diary]').forEach(b=>{b.onclick=()=>tlOpenDiary(Number(b.dataset.diary));});}
 function tlWire(app){
  app.querySelectorAll('#tl .chips button').forEach(b=>{b.onclick=()=>{tlR=b.dataset.r;draw();};});
- app.querySelectorAll('#tl .pchips button').forEach(b=>{b.onclick=()=>{tlP=b.dataset.p;draw();};});
- const c=app.querySelector('#tlcard');if(c)tlDiaryWire(c);
+  const c=app.querySelector('#tlcard');if(c)tlDiaryWire(c);
  const svg=app.querySelector('#tl svg');if(!svg)return;
  const at=e=>{const h=e.target.closest&&e.target.closest('rect.hit');return h?Number(h.dataset.s):null;};
  svg.addEventListener('click',e=>{const t=at(e);if(t!=null)tlOpenDiary(t);});
@@ -640,7 +638,7 @@ function drawJournal(app){
  const now=Date.now(),old=now-journal.at>18e5;
  let h='';
  if(old)h+='<p class="old">ישן: אולי המחשב כבוי</p>';
- h+=tlHtml(projFilter?tlProj(d,journal.built!=null?journal.built:Math.floor(journal.at/1000)):d,journal.built!=null?journal.built:Math.floor(journal.at/1000));
+ h+=tlHtml(projFilter&&!(d.pj&&d.pj[projFilter])?tlProj(d,journal.built!=null?journal.built:Math.floor(journal.at/1000)):d,journal.built!=null?journal.built:Math.floor(journal.at/1000));
  h+=dbtn;      /* #3407 the journal opens on the timeline; the event list and the forecast follow */
  const st=d.store;
  h+='<p class="sm" id="jstore">'+(st.state==='unknown'?'<span class="old">לא ידוע: עוד לא נרשם אף אירוע (זה לא "הכול שקט")</span>':st.state==='stale'?'<span class="old">ישן: האירוע האחרון לפני '+agoS(st.newest_age_s)+'</span>':'האירוע האחרון לפני '+agoS(st.newest_age_s))+'</p>';
