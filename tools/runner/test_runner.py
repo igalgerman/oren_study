@@ -2109,6 +2109,11 @@ try:                                                                            
         r.gh = _lab_c(["pack"], [("CAUSES: 1 (old)", "2026-12-09T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False and not any(a[:2] == ("issue", "close") for a in _calls), _calls
         assert any("every path" in " ".join(map(str, a)) for a in _calls if a[:2] == ("issue", "comment")), _calls
         r.gh = _lab_c(["pack"], [("CAUSES: 2 (a; b)", "2026-12-11T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True, _calls
+        # #4254: the canary's own by-design reopen is no CAUSES case; a non-canary issue in the same state keeps the gate
+        _own = [("LIVE: health card shows the new line, read 2026-12-14", "2026-12-09T10:00:00Z")]
+        r.gh = _lab_c(["pack", "canary"], _own); assert r.finish_issue(7, "Merged.") is True and closes(), _calls
+        assert not any(a[:2] == ("issue", "comment") for a in _calls), _calls
+        r.gh = _lab_c(["pack"], _own); assert r.finish_issue(7, "Merged.") is False and not closes(), _calls
         r.reopened_at = lambda n: ""; r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True       # never reopened: no CAUSES needed
         # reopened_at: a reopen counts only when the issue stayed closed for an hour (the runner's own reopen right after the merge is not one)
         def _ev(evs): return lambda *a, **k: (0, json.dumps([{"event": e, "created_at": t} for e, t in evs]))
