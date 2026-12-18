@@ -46,6 +46,8 @@ _SECRET = [re.compile(p) for p in (
     r"-----BEGIN [A-Z ]*PRIVATE KEY", r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}",
     r"(?i)\b(pass(word)?|passwd|secret|token|api[_-]?key)\b\s*[:=]\s*\S{6,}",
     r"(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*[A-Z]|(?![A-Za-z0-9+_-]*/[A-Za-z0-9+_-]*/))[A-Za-z0-9+/_-]{32,}")]       # a long mixed random-looking string (#1891: 2+ slashes and no uppercase = a repo path, skipped)
+_SECRET_KIND = ("slack-token", "slack-app-token", "github-token", "github-pat", "api-key-prefix", "aws-key", "private-key", "bearer", "assignment", "long-random")      # #4468 one label per _SECRET entry, same order; the kind of pattern, never the text
+assert len(_SECRET_KIND) == len(_SECRET)
 _MERGE_MARK = re.compile(r"(merge-ok PR #\d+ head )[0-9a-f]{40}(?![A-Za-z0-9+/_-])")       # #3277: the exact merge-card marker; only its head sha is exempt from the secret scan
 _PLAY = re.compile(r"(?i)playlog|\.oren[/\\]")
 
@@ -61,6 +63,13 @@ def scan(text, names=(), private=False):
     n = _norm(t)
     if any(x.strip() and _norm(x) in n for x in names): return "name"
     if _PLAY.search(t): return "playdata"
+    return None
+
+def secret_kind(text):
+    """#4468 -> 'secret:<kind>' naming which _SECRET pattern matched (never the text), else None. scan() itself still returns the bare 'secret'."""
+    ts = _MERGE_MARK.sub(r"\1<sha>", text or "")
+    for p, k in zip(_SECRET, _SECRET_KIND):
+        if p.search(ts): return "secret:" + k
     return None
 
 def redact(text):
@@ -502,8 +511,10 @@ class Bridge:
         why = " ".join(_P.tidy(reason).split())[:LONG_MAX]      # #2076 no 140-character cut: a long text goes out in numbered parts
         det = " ".join(_P.tidy(detail or (reason if verdict == "ok" else "")).split())[:LONG_MAX]      # #2074 an OK carries the --reason text in the visible line too
         line = " ".join(x for x in (f"FACTORY {verdict.upper()} {rid}", det if verdict == "ok" else why or ("refused" if verdict == "no" else det or "no reason given")) if x)
-        bad = scan(line, self.names, private=self.data_ok(r.get("channel")))      # #2425
-        if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
+        body = line.replace(f"FACTORY {verdict.upper()} {rid}", "FACTORY " + verdict.upper(), 1)      # #4468 the known request id is ours, not a secret: scan the rest
+        bad = scan(body, self.names, private=self.data_ok(r.get("channel")))      # #2425
+        if bad:      # #4468 a withheld answer is a drop naming the rule (never the text); it is not recorded, so a corrected text can follow
+            self.flag("out:" + bad); return self._why((secret_kind(body) or bad) if bad == "secret" else bad)
         if r.get("answer") == line: return self._why("duplicate")                                     # the same answer again: nothing new to post
         r["answer"], r["answered"], r["posted_n"], r["posted_ts"] = line, False, 0, []
         if verdict == "no" or verdict == "ok" and det: _L.stamp(r, "answered", self.clock())      # #2739 stamped here too: no proto can never mean a false SLOW alarm
