@@ -9,7 +9,7 @@ import slack_bridge as B, tiers as TI, dot_approve as DA
 
 KINDS, REQUESTERS, IDLE_S = ("research", "check"), ("inspector", "orchestrator"), 30 * 60
 RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}):? (\S.*)", re.S)
-ACK_RE = re.compile(r"ROY (ACK|NACK) ([A-Za-z0-9_-]{4,40})(?: (\S.*))?", re.S)
+ACK_RE = re.compile(r"ROY (ACK|NACK) ([A-Za-z0-9_-]{4,40}):?(?: (\S.*))?", re.S)      # #3986 `ROY NACK <id>: <reason>` (colon after the id) counts too
 WATCH_RE = re.compile(r"(?:\(1/\d+\) )?FACTORY (TASK|CONFIRM|ACTION) ([A-Za-z0-9_-]{4,40}):?(?: |$)")      # #3948 part 1 of a long post starts with "(1/n) ": still tracked; parts 2..n start "(i/n) " and never match
 import dot_waits as W
 ACK_S = W.ACK_S      # #2032 (was 60 s, #1903) first ack wait 15 min; then quiet reposts (backoff), ONE alarm after the last wait
