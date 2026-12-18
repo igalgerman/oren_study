@@ -61,10 +61,13 @@ def _read_failed(pr, head, state):
     """#4242: the file list could not be read for this head: count the try; at READ_FAIL_ALARM tries in a row ONE alarm (a read that works clears the count, `_read_ok`) (never a card that blames the list). Logs the gh budget left."""
     import owner_q as OQ
     rec = f"{pr}:{head}"
-    s = OQ._state(); m = s.setdefault("merge_ok_read_fail", {}); n = int((m.get(rec) or {}).get("n", 0)) + 1
-    told = bool((m.get(rec) or {}).get("told"))
     try: import runner as R; left = R.ghcache.quick_left()
     except Exception: left = None
+    if left is not None and left < 1:                              # #4609: the pass's gh quick budget is spent: gh was never asked, so this is no failed try (no count, no alarm); the next pass reads again with a fresh budget
+        OQ._log(f"merge-OK card for PR #{pr} head {head[:7]}: file list not read, gh quick budget spent (not counted, next pass)")
+        return
+    s = OQ._state(); m = s.setdefault("merge_ok_read_fail", {}); n = int((m.get(rec) or {}).get("n", 0)) + 1
+    told = bool((m.get(rec) or {}).get("told"))
     OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not made: the file list could not be read ({state}, pass {n}, gh quick budget left {None if left is None else round(left, 1)} s)")
     if n >= READ_FAIL_ALARM and not told:
         try:                                                          # told only when the alarm really reached someone (a busy lock or a dropped rule is tried again next time)
