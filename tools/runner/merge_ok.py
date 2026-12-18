@@ -368,11 +368,12 @@ def pending_stale(question, live=None):
     u = URL_RE.search(question or "")
     return stale_reason((live or pr_live)(mk[0], u[1] if u else None), mk[1])
 
-def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None, rerouted=None):
+def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None, rerouted=None, declined_head=None):
     """(#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
     (the ANSWERED line only: no answer is recorded for the owner, the gate is untouched) and leaves the owner's list. An unreadable PR leaves it.
     #3015: `rejected(pr, head, issues) -> bool`: an approver REJECT for the card's head replaces the card that says PASS: `escalate(q, pr, head)` posts the deliberate card that says the
     approver rejected (#2644: never parked silently; the old one gets its ANSWERED line, never an owner answer). Without `escalate` it is only retired. A card that says the approver rejected stays.
+    #4165: `declined_head(pr, head, issues)` -> bool: the owner already answered 'not now' on a card of this head, so an open duplicate is retired by itself (ANSWERED line only, no answer invented).
     #3295: `rerouted(pr, head, issues, repo=)` -> bool. live(pr, repo) -> (state, head)|None. -> the retired keys."""
     out = []
     for q in open_qs or []:
@@ -385,6 +386,9 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
             why = stale_reason(lv, mk[1])
             if why is None: continue
             if not why:
+                if declined_head and declined_head(mk[0], mk[1], q.get("gates")):      # #4165
+                    if mark(q["key"], "retired: duplicate of a card he answered 'not now' for this head (#4165)"): out.append(q["key"])
+                    continue
                 if rerouted and rerouted(mk[0], mk[1], q.get("gates"), repo=u[1] if u else None):      # #3295; #4587: the card's repo (the in-pass read is keyed by it): a card of a kind that moved to the Opus approver while it waited: the approver decides, the card leaves the owner's list
                     if mark(q["key"], f"retired: rerouted to the Opus approver (#3295)"): out.append(q["key"])
                     continue
@@ -566,6 +570,12 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         s = OQ._state(); s.setdefault("merge_ok", {})[rec] = r or "posted"; s["merge_ok"] = dict(list(s["merge_ok"].items())[-200:]); OQ._save(s)
     return r
 
+def owner_answered_line(key, cs):
+    """Pure (#4165): True when the questions issue holds the owner's own answer for card `key`: an `ANSWERED owner-q:<key> <answer>` line (the layout the runner writes, owner_q.mark_answered)
+    whose text is one of the card's two answers (OK / LATER). The runner's closing lines (`retired:`, CLOSED_BY_RUNNER, a bare marker) are never an owner answer."""
+    pat = re.compile(rf"(?m)^\s*ANSWERED owner-q:{re.escape(key)}\s+(?:{re.escape(OK)}|{re.escape(LATER)})")
+    return any(pat.search(c.get("body") or "") for c in trust.only(cs or []))
+
 def cards_gone(pr, head, cs):
     """Pure-ish (#4004): (True, n) when this head has n >= 1 cards and EVERY one was retired by the runner (closed_stale: an ANSWERED line with CLOSED_BY_RUNNER / `retired:`)
     and none was answered by the owner (a thumbs-up/down reaction, or an answer in the console / chat not yet written to GitHub): such a head has no card on the owner's list.
@@ -575,7 +585,7 @@ def cards_gone(pr, head, cs):
     if not mine: return False, 0
     for c in mine:
         m = OQ.KEY_RE.search(c.get("body") or "")
-        if not m or not closed_stale(c, cs) or OQ.owner_reacted(c) or OQ.answered_elsewhere(m[1]) or m[1] in OQ.local_chat(): return False, 0
+        if not m or not closed_stale(c, cs) or OQ.owner_reacted(c) or OQ.answered_elsewhere(m[1]) or m[1] in OQ.local_chat() or owner_answered_line(m[1], cs): return False, 0     # #4165: his answer (an ANSWERED line with his text) stays his answer after the runner retired the card
     return True, len(mine)
 
 def recorded(pr, head, cs=None):
