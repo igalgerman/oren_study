@@ -76,6 +76,17 @@ def is_health_expected_no_pr(title, res):
     t = str(res or "").strip()
     return str(title or "").startswith("Health: ") and t.startswith("RESULT: DONE") and bool(re.match(r"[\s:-]*expected\b", t[len("RESULT: DONE"):], re.I))
 
+NO_CHANGE = re.compile(r"[\s:,-]*(?:no\s+changes?\s+(?:is\s+|are\s+)?(?:needed|required|necessary)|nothing\s+(?:left\s+)?to\s+(?:change|do))\b[\s:.,;-]*", re.I)
+
+def no_change_reason(res):
+    """#4016: a worker that ended `RESULT: DONE no change needed: <reason per point>` opened no PR because there is nothing to change. -> the reason text, or "" when the
+    result is not that statement or states no real reason (a bare 'no change needed' stays blocked: 20+ characters with a space in them)."""
+    t = str(res or "").strip()
+    if not t.startswith("RESULT: DONE"): return ""
+    m = NO_CHANGE.match(t[len("RESULT: DONE"):])
+    why = t[len("RESULT: DONE") + m.end():].strip() if m else ""
+    return why if len(why) >= 20 and " " in why else ""
+
 BODY = ("Find work (filed by the watchdog, #2005): the usage alarms say budget is going unused while fewer issues are ready than lanes are free.\n\n"
         "Do: groom the backlog so more issues are ready-for-agent. Read the open issues that are not ready (needs-triage, needs-info, no Acceptance, no lane) and for each "
         "give a P-level, an Acceptance list and a lane yourself, and write each Acceptance list in the issue BODY under '## Acceptance' (a comment is not read: the runner refuses the issue); batch small ones (/batch); mark what is ready `ready-for-agent`. Also look for polish notes, review-lane "
