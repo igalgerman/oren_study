@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 (async () => {
   const out = []; const ok = (c, m, info) => out.push((c ? 'PASS ' : 'FAIL ') + m + (c || info == null ? '' : ' — ' + info));
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
-  await ctx.addInitScript(() => { try { if (!sessionStorage.getItem('np-kept')) { localStorage.clear(); sessionStorage.setItem('np-kept', '1'); } } catch (e) {} /* #4438 cleared once per tab: a reload keeps the save */ window.__fast = true; window.__noFamily = true; });
+  await ctx.addInitScript(() => { window.__fast = true; window.__noFamily = true; /* #4438 no clear here: a new context starts empty, and a clear that ran again on a reload (sessionStorage flag lost under load) wiped the merged save */ });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
   await page.goto(L.URL); await L.noCoach(page);
   const fresh = () => page.evaluate(() => { const s = window.LEARN.state(); s.sn = {}; s.wr = {}; s.bu = {}; });
@@ -53,7 +53,7 @@ const { chromium } = require('playwright');
   /* #4438 explicit reload step: after the two-device merge the merged path is in storage and comes back the same after a real reload */
   const rl = await page.evaluate(() => { const O = window.OREN, T = window.TAL, d0 = T.dailyEnsure().d;
     O.save.daily = { d: d0, t: ['math', 'aa', 'bb'], done: [0, 0, 0], q: [] }; O.save.t = 100; O.mergeIn({ t: 200, daily: { d: d0, t: ['math', 'aa', 'cc'], done: [1, 1, 0], q: ['zz'] } }); O.persist(); const r = O.save.daily; return { done: r.t.filter((x, i) => r.done[i]), q: r.q.slice().sort() }; });
-  let stored = false; for (let k = 0; k < 50 && !stored; k++) { stored = await page.evaluate(() => { window.OREN.persist(); try { return !!(JSON.parse(localStorage.getItem('oren4-v1') || '{}').daily || {}).d; } catch (e) { return false; } }); if (!stored) await new Promise(r => setTimeout(r, 100)); }
+  let stored = false; for (let k = 0; k < 50 && !stored; k++) { stored = await page.evaluate(() => { window.OREN.persist(); try { const dd = JSON.parse(localStorage.getItem('oren4-v1') || '{}').daily || {}; return !!dd.d && (dd.q || []).includes('zz') && (dd.t || []).some((x, i) => x === 'aa' && dd.done && dd.done[i]); } catch (e) { return false; } }); if (!stored) await new Promise(r => setTimeout(r, 100)); }
   await page.reload(); await L.noCoach(page);
   const rl2 = await page.evaluate(() => { const r = (window.TAL.S() || {}).daily || {}; return { done: (r.t || []).filter((x, i) => r.done[i]), q: (r.q || []).slice().sort() }; });
   ok(stored && JSON.stringify(rl2) === JSON.stringify(rl) && rl.done.includes('aa') && rl.q.includes('zz'), 'synced device: after a reload the merged finished missions and the not-again list are the same', JSON.stringify([rl, rl2]));
