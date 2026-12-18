@@ -677,7 +677,7 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     except Exception as e: text += f"\nFIX-SHARE: unavailable ({e!r})"
     try:
         import causes, stats; ev = [e for e in stats.read_events(R.RUNS / "stats.jsonl") if e.get("ts", 0) > now - 86400]      # #2526: the split of sent-back reviews
-        text += "\nREVIEWS: " + causes.sent_text(sum(e.get("event") == "review_fix" for e in ev), sum(e.get("event") in ("review_fix", "review_pass") for e in ev), causes.sent_split(ev))
+        text += "\nREVIEWS: " + causes.sent_text(sum(e.get("event") == "review_fix" for e in ev), sum(e.get("event") in ("review_fix", "review_pass") for e in ev), causes.sent_split(ev), skips=causes.skip_split(ev))
     except Exception as e: text += f"\nREVIEWS: unavailable ({e!r})"
     try:
         import efficiency, stats, json; hist = [json.loads(l) for l in (R.RUNS / "usage_hist.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()] if (R.RUNS / "usage_hist.jsonl").exists() else []
