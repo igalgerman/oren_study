@@ -3,7 +3,7 @@
 Fakes only (no claude, no Slack, no GitHub). Run: python3 tools/runner/test_dot_answerer.py"""
 import json, os, sys, tempfile
 from pathlib import Path
-os.environ["OREN_TEST"] = "1"
+os.environ["OREN_TEST"] = "1"; os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 RUNS = tempfile.mkdtemp(prefix="ans-runs-"); os.environ["RUNNER_RUNS"] = RUNS
