@@ -2811,6 +2811,19 @@ def _bulk_refuse(issues):
         _sos_dates[sha] = d.strip(); return _sos_dates[sha]
     return R.stall_refuse_bulk(issues, prs, heads, date)
 
+def ghcache_load():
+    import ghcache; return ghcache.load()
+
+def _sos_issues():
+    """#4638: the open issues (with their last comments) for the stall alarm, from the gh cache the ghcache_tick keeps fresh. The old live `gh issue list --limit 5000 ... comments`
+    ran every 2 min and was the slow call (240 s): the cache refused it whenever one issue had more than 20 comments (comments_cut), so it went live. The alarm needs only the
+    last comments (a live cloud session), so a cut list is fine here. A missing or incomplete cache = ONE live read as before. -> list, or None when unreadable."""
+    c = ghcache_load()
+    if c and c.get("open_complete") and c.get("open") is not None:
+        return [{k: i.get(k) for k in ("number", "labels", "createdAt", "updatedAt", "title", "body", "author", "comments")} for i in c["open"]]
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body,author,comments")
+    return None if rc else json.loads(out)
+
 def sos_tick(rts, now=None):
     """#2595: stalled factory = SOS (sos.py): a standing task to the orchestrator every 10 min until a lane runs and an issue started; a poller older than the code is restarted here (killed only when idle). Every 2 min. Own step (#445)."""
     now = now or time.time()
@@ -2822,12 +2835,12 @@ def sos_tick(rts, now=None):
     lanes, _ids = sos.lane_view(tabs, wk, lambda n: lane_count.finished(R.RUNS, n))
     mt = sos.mismatch(_sos.setdefault("mm", {}), len([t for t in tabs if not re.match(r"run-(\d+)", t) or not lane_count.finished(R.RUNS, int(re.match(r"run-(\d+)", t).group(1)))]), wk["n"] if wk else None, now)
     if mt: log(mt)
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body,author,comments")      # #3153: comments too (live cloud session), so no per-issue read
-    if rc:                                           # unreadable: nothing changes, but the row says so
+    issues = _sos_issues()      # #4638: from the gh cache (no live 5000-issue read); live only when the cache is missing or incomplete
+    if issues is None:                               # unreadable: nothing changes, but the row says so
         sos.log_tick(R.RUNS, sos.tick_row(now, tabs, lanes, None, None, "github-unreadable", {}, "")); return
     if lanes is None:                                  # #2750: lane count unknown (stale cache, no tab): no verdict, the idle timer neither starts nor resets
         sos.log_tick(R.RUNS, sos.tick_row(now, tabs, None, None, None, "lanes-unknown", {}, "")); return
-    issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
+    issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in issues]
     c = R.stall_counts(issues, refuse_unreadable(_bulk_refuse(issues)))     # #3153: PRs, branches and sessions read ONCE (not per ready issue); #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
     c["refusal"] = __import__("reason").refine(R.RUNS, c["refusal"])      # #2747: no live code -> the reason the last pass saved
     sf = R.RUNS / "sos.json"
