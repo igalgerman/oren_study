@@ -340,6 +340,13 @@ rv = M.retire_stale(qs_, lambda pr, repo=None: reads.append(pr) or lives[pr], la
 assert rv == [qs_[0]["key"], qs_[1]["key"]] and [k for k, _ in marked2] == rv, (rv, marked2)   # merged, head moved: retired; unreadable / current / not merge-ok: left
 assert sorted(reads) == [7, 8, 9, 10], reads                                    # the other question is never looked up
 assert all(t and "answer" not in t.lower().split("retired")[0] for _, t in marked2)
+# #4417: an open card whose PR conflicts with main is retired; mergeable / unknown changes nothing; no new card for a conflicting PR
+_cq = [mk(21, H1), mk(22, H1), mk(23, H1)]; _cs = {21: True, 22: False, 23: None}; _cm = []
+_rv = M.retire_stale(_cq, lambda pr, repo=None: ("OPEN", H1), lambda k, t="": _cm.append((k, t)) or True, {}, conflicting=lambda pr, repo=None: _cs[pr])
+assert _rv == [_cq[0]["key"]] and "conflicts" in _cm[0][1], (_rv, _cm)
+assert "conflicts" in M.post_refusal(21, H1, "VERDICT: PASS", "", lambda: ("OPEN", H1), lambda: False, lambda: True)
+assert M.post_refusal(21, H1, "VERDICT: PASS", "", lambda: ("OPEN", H1), lambda: False, lambda: None) == ""
+assert M.post_refusal(21, H1, "VERDICT: PASS", "", lambda: ("OPEN", H1), lambda: False, lambda: False) == ""
 # after the ANSWERED line the question leaves the open list and the gate stays closed (no answer for the owner is recorded)
 cm = {"body": OQ.body(qs_[0]["key"], "#5", qs_[0]["text"], gates=(5,)), "author": {"login": "igalgerman"}}
 done_c = {"body": f"ANSWERED owner-q:{qs_[0]['key']} retired\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}

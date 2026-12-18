@@ -365,6 +365,19 @@ def stale_reason(live, head):
     if state != "OPEN": return f"PR is {state.lower()}"
     return "" if now == head else f"PR head moved to {now[:7]}"
 
+def pr_conflicting(pr, repo=None):
+    """(#4417) True when GitHub reports PR `pr` as conflicting with main, False when it reports it mergeable, None when unknown or unreadable (UNKNOWN changes nothing)."""
+    import json, runner as R
+    try:
+        if repo: rc, out = R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"]); key = "mergeable_state"
+        else: rc, out = R.gh("pr", "view", str(pr), "--json", "mergeable"); key = "mergeable"
+        d = json.loads(out) if rc == 0 and (out or "").strip() else None
+    except (ValueError, OSError, TypeError): return None
+    if not isinstance(d, dict): return None
+    v = str(d.get(key) or "").upper()
+    if repo and v: v = "CONFLICTING" if v == "DIRTY" else ("MERGEABLE" if v != "UNKNOWN" else "UNKNOWN")
+    return True if v == "CONFLICTING" else (False if v == "MERGEABLE" else None)
+
 def pending_stale(question, live=None):
     """(#1389) a queued merge-ok question: -> '' (post it), a reason (drop it) or None (unreadable: keep it queued). Not a merge-ok question -> ''."""
     mk = mark_of(question) if is_merge_ok(question) else None
@@ -372,8 +385,8 @@ def pending_stale(question, live=None):
     u = URL_RE.search(question or "")
     return stale_reason((live or pr_live)(mk[0], u[1] if u else None), mk[1])
 
-def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None, rerouted=None):
-    """(#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
+def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None, rerouted=None, conflicting=None):
+    """(#4417: `conflicting(pr, repo) -> True|False|None`: an open card whose PR conflicts with main is retired too; None/False changes nothing.) (#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
     (the ANSWERED line only: no answer is recorded for the owner, the gate is untouched) and leaves the owner's list. An unreadable PR leaves it.
     #3015: `rejected(pr, head, issues) -> bool`: an approver REJECT for the card's head replaces the card that says PASS: `escalate(q, pr, head)` posts the deliberate card that says the
     approver rejected (#2644: never parked silently; the old one gets its ANSWERED line, never an owner answer). Without `escalate` it is only retired. A card that says the approver rejected stays.
@@ -389,6 +402,9 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
             why = stale_reason(lv, mk[1])
             if why is None: continue
             if not why:
+                if conflicting and conflicting(mk[0], u[1] if u else None) is True:      # #4417: the owner cannot act on an OK for a PR that cannot merge
+                    if mark(q["key"], "retired: PR conflicts with main (#4417)"): out.append(q["key"])
+                    continue
                 if rerouted and rerouted(mk[0], mk[1], q.get("gates"), repo=u[1] if u else None):      # #3295; #4587: the card's repo (the in-pass read is keyed by it): a card of a kind that moved to the Opus approver while it waited: the approver decides, the card leaves the owner's list
                     if mark(q["key"], f"retired: rerouted to the Opus approver (#3295)"): out.append(q["key"])
                     continue
@@ -511,12 +527,14 @@ def log_verdict(pr, head, runs=None):
         return {"pass": "VERDICT: PASS", "notes": "VERDICT: PASS-NOTES"}.get(last[-1].get("verdict"), "") if last else ""
     except Exception: return ""
 
-def post_refusal(pr, head, verdict, why, live, rejected):
+def post_refusal(pr, head, verdict, why, live, rejected, conflicting=None):
     """(#3015) the ONE pre-check of every new card (ensure_item and reissue): '' = the card may be posted, a reason = it must not, None = the PR could not be read.
     The verdict must be PASS / PASS-NOTES; an approver REJECT stops it unless `why` is the deliberate rejection escalation; the PR must be open at `head` (read now)."""
     if not verdict_passes(verdict): return f"the verdict is not PASS ({(verdict or '')[:60]!r})"
     if not (why and is_rejection(why)) and rejected(): return "the approver rejected this head"
-    return stale_reason(live(), head)
+    r = stale_reason(live(), head)
+    if r == "" and conflicting is not None and conflicting() is True: return "PR conflicts with main (#4417)"      # no card for a PR GitHub reports as conflicting
+    return r
 
 def open_card(pr, head, open_qs=None):
     """(#3015) True when an OPEN merge-OK card asks about exactly this PR head now (owner_q.open_list; None = it could not be read)."""
@@ -534,7 +552,7 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     -> the comment url when posted, '' when nothing is to be posted, None when something could not be read (retried by the caller's next pass)."""
     import owner_q as OQ
     if not issues: return None
-    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)))     # #2644: `why` is its own name, so the card's `why` reaches the card
+    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)), (lambda: pr_conflicting(pr, repo)) if live is None else None)     # #2644: `why` is its own name, so the card's `why` reaches the card
     if why_not is None: return None
     if why_not: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why_not}"); return ""
     with post_lock():                                               # #1957: check + post + record as ONE step: two asks at once post ONE card
@@ -633,7 +651,7 @@ def reissue(key, pr, head, title, verdict, repo, live=None, why="", gh=None, iss
     then owner_q.replace (the old card is retired with an ANSWERED line, never an owner answer; the new text is a merge card and keeps its gates).
     -> (the new card url, '') or (None, why nothing was done)."""
     import owner_q as OQ
-    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)))
+    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)), (lambda: pr_conflicting(pr, repo)) if live is None else None)
     if why_not is None: return None, "the PR could not be read"
     if why_not: return None, why_not
     r, err = OQ.replace(key, question(pr, head, title, verdict, repo, why or "", plain=card_plain(pr) if gh is None else ""), gh=gh)
@@ -661,7 +679,7 @@ def escalate_head(pr, issues, head, title, verdict, repo, post=None, live=None):
     import owner_q as OQ
     if not issues: return None
     why = rejection_why(rejection_reason(pr, head, issues))      # #3500: the approver's reason on the card
-    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), lambda: False)
+    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), lambda: False, (lambda: pr_conflicting(pr, repo)) if live is None else None)
     if why_not is None: return None
     if why_not: return ""
     with post_lock():
