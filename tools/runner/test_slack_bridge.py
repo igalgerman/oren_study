@@ -3,7 +3,7 @@ Seams: slack_bridge.py public functions (accept/forward, scan, Topics, run loop 
 Run: python3 tools/runner/test_slack_bridge.py"""
 import ast, importlib.util, json, os, subprocess, sys, tempfile
 from pathlib import Path
-os.environ["OREN_TEST"] = "1"; os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="oren-home-test-"); os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"; os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-"); os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import slack_bridge as B
