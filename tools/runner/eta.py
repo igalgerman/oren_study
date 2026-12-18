@@ -88,8 +88,10 @@ def eta(n, issues, events, now=None, pre=None, lanes=None):
     ahead = [j["number"] for j in issues.values() if j["number"] != n and j["number"] not in ch and _open(j)
              and {"ready-for-agent", "in-progress"} & set(_labels(j)) and kind(j) == k and _rank(j) <= _rank(i) and not [b for b in blockers(j) if _open(issues.get(b))]]
     l = _labels(i)
+    running = "owner-worker" in l and "in-progress" in l and not {"blocked", "ready-for-human"} & set(l)      # #4089: its own owner worker already runs: it does not wait in the lane queue
+    if running: ahead = []
     waits = (["owner OK (merge)"] if "owner-merge" in l or "ready-for-human" in l else []) + (["preview day"] if "preview" in l else [])
-    r = {"issue": n, "lanes": lanes, "kind": k, "ahead": len(ahead), "chain": len(ch), "per_hour": per_hour, "cycle": cyc, "waits": waits, "ts": None}
+    r = {"issue": n, "lanes": lanes, "kind": k, "ahead": len(ahead), "chain": len(ch), "per_hour": per_hour, "cycle": cyc, "waits": waits, "ts": None, **({"running": True} if running else {})}
     if lanes == 0 and ahead: r["why"] = "the governor allows 0 lanes"
     elif not per_hour and ahead: r["why"] = "no merges in the last 6 h"
     elif cyc is None: r["why"] = "no merged issue of this kind yet"
@@ -105,7 +107,7 @@ def format_eta(r, now=None):
     if r.get("why") == "unknown issue": return f"{n}: unknown issue"
     ln = f"{r['lanes']} lane(s) allowed, " if r.get("lanes") is not None else ""
     ln = ln.replace("(s)", "" if r.get("lanes") == 1 else "s")
-    basis = ln + f"{r['ahead']} ahead, {r['per_hour']:.1f} merges/h, {r['chain']} blocker(s) open + itself x cycle " + (_hm(r["cycle"]) if r["cycle"] else "-")
+    basis = ln + ("owner worker already running, queue skipped, " if r.get("running") else f"{r['ahead']} ahead, ") + f"{r['per_hour']:.1f} merges/h, {r['chain']} blocker(s) open + itself x cycle " + (_hm(r["cycle"]) if r["cycle"] else "-")
     w = ("; separately (not counted): " + ", ".join(r["waits"])) if r["waits"] else ""
     if r["ts"] is None: return f"{n}: no data ({r.get('why')}) -> no time given [{basis}]{w}"
     d = "today" if time.strftime("%Y%m%d", time.localtime(r["ts"])) == time.strftime("%Y%m%d", time.localtime(now)) else time.strftime("%a %d %b", time.localtime(r["ts"]))
