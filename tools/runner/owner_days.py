@@ -2,8 +2,9 @@
 Per Israel day it records how much of the week meter was NOT the factory (usage_split: the owner's other sessions on this PC + use outside it),
 .runs/owner_days.json, about 8 weeks. `extras` = the points of the week each weekday needs above a normal day:
   - history decides once a weekday has 2 recorded days: the HIGHEST of its days in the last WINDOW_WEEKS weeks minus a normal day (the median of the other
-    days), each day weighed WEIGHT ** (weeks since the newest recorded day) so the newest weeks count most and an old heavy day fades, then drops out (#3616);
-  - until then the config value ([owner_margin] fri / sat) is used, and later a configured day never gets less than half of it.
+    days), each day weighed WEIGHT ** (weeks since the newest recorded day) so the newest weeks count most and an old heavy day fades, then drops out (#3616),
+    times SAFETY (#4635; no fixed floor any more: a quiet history holds little);
+  - until then the config value ([owner_margin] fri / sat) is used, but from CONFIG_DAYS recorded days it is capped at SAFETY x the highest recorded day (#4635).
 ONLINE: from noon, today's own use raises today's margin when it is above what the history expected, and the governor agent may set the factor
 margin_scale (0.5 to 2, time limited).
 100 % COMES FIRST: while they are not using the plan most of today's margin is released, and nothing is held that the factory could no longer burn
@@ -22,6 +23,8 @@ NAME = "owner_days.json"
 KEEP = 60                # days kept
 FULL_HOUR = 18           # a day's number counts only when it was written at or after this hour (it is the last 24 h at that moment)
 WINDOW_WEEKS = 6         # #3616: only the same weekdays of the last 6 weeks count (an older heavy day has aged out)
+SAFETY = 1.5             # #4635: the keep is the history's highest day times this (a stated safety factor), never a single old peak or a fixed floor
+CONFIG_DAYS = 7          # #4635: from this many recorded full days the config value is only an upper bound: it never exceeds SAFETY x the highest recorded day
 WEIGHT = 0.7             # #3616: a day one week older counts 0.7 times, two weeks 0.49 ...
 LIVE_HOUR = 12           # from this hour today's own number adjusts today's margin
 IDLE_WINDOW_S = 4 * 3600
@@ -77,20 +80,21 @@ def _set(s): return {i: max(0.0, float(s.get(n, 0) or 0)) for i, n in enumerate(
 
 def detail(days, cfg):
     """pure: -> {weekday 0=Monday: (extra points, days used, newest day used 'YYYY-MM-DD' or None, source)}. source = 'history' (the days decided), 'floor'
-    (history is known but the configured half of the value is higher: days = 0) or 'config' (no history for that weekday: days = 0). #3616: a window of
+    'config' (no history for that weekday: days = 0). #3616: a window of
     WINDOW_WEEKS weeks, newest weigh more."""
     s = settings(cfg)
     if not s["enabled"]: return {}
     set_ = _set(s)
-    typical, inwin, newest = _typical(_full(days), set_)
+    full = _full(days)
+    typical, inwin, newest = _typical(full, set_)
     out = {}
     for w in range(7):
         same = [(d, p) for d, p in inwin if d.weekday() == w]
         x, n, last, src = set_[w], 0, None, "config"
         if typical is not None and len(same) >= 2:
             h = max((p - typical) * WEIGHT ** ((newest - d).days // 7) for d, p in same)
-            if h >= set_[w] / 2: x, n, last, src = h, len(same), same[-1][0].isoformat(), "history"
-            else: x, src = set_[w] / 2, "floor"
+            x, n, last, src = max(0.0, h) * SAFETY, len(same), same[-1][0].isoformat(), "history"
+        elif len(full) >= CONFIG_DAYS and x > 0: x = min(x, SAFETY * max(p for _, p in full))   # no 2 days of this weekday yet: the config value, capped by what was really used
         if x > 0: out[w] = (min(MAX_EXTRA, x), n, last, src)
     return out
 
