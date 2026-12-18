@@ -46,6 +46,8 @@ _SECRET = [re.compile(p) for p in (
     r"-----BEGIN [A-Z ]*PRIVATE KEY", r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}",
     r"(?i)\b(pass(word)?|passwd|secret|token|api[_-]?key)\b\s*[:=]\s*\S{6,}",
     r"(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*[A-Z]|(?![A-Za-z0-9+_-]*/[A-Za-z0-9+_-]*/))[A-Za-z0-9+/_-]{32,}")]       # a long mixed random-looking string (#1891: 2+ slashes and no uppercase = a repo path, skipped)
+_SECRET_KIND = ("slack-token", "slack-app-token", "github-token", "github-pat", "api-key-prefix", "aws-key", "private-key", "bearer", "assignment", "long-random")      # #4468 one label per _SECRET entry, same order; the kind of pattern, never the text
+assert len(_SECRET_KIND) == len(_SECRET)
 _MERGE_MARK = re.compile(r"(merge-ok PR #\d+ head )[0-9a-f]{40}(?![A-Za-z0-9+/_-])")       # #3277: the exact merge-card marker; only its head sha is exempt from the secret scan
 _PLAY = re.compile(r"(?i)playlog|\.oren[/\\]")
 
@@ -61,6 +63,13 @@ def scan(text, names=(), private=False):
     n = _norm(t)
     if any(x.strip() and _norm(x) in n for x in names): return "name"
     if _PLAY.search(t): return "playdata"
+    return None
+
+def secret_kind(text):
+    """#4468 -> 'secret:<kind>' naming which _SECRET pattern matched (never the text), else None. scan() itself still returns the bare 'secret'."""
+    ts = _MERGE_MARK.sub(r"\1<sha>", text or "")
+    for p, k in zip(_SECRET, _SECRET_KIND):
+        if p.search(ts): return "secret:" + k
     return None
 
 def redact(text):
@@ -502,8 +511,10 @@ class Bridge:
         why = " ".join(_P.tidy(reason).split())[:LONG_MAX]      # #2076 no 140-character cut: a long text goes out in numbered parts
         det = " ".join(_P.tidy(detail or (reason if verdict == "ok" else "")).split())[:LONG_MAX]      # #2074 an OK carries the --reason text in the visible line too
         line = " ".join(x for x in (f"FACTORY {verdict.upper()} {rid}", det if verdict == "ok" else why or ("refused" if verdict == "no" else det or "no reason given")) if x)
-        bad = scan(line, self.names, private=self.data_ok(r.get("channel")))      # #2425
-        if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
+        body = line.replace(f"FACTORY {verdict.upper()} {rid}", "FACTORY " + verdict.upper(), 1)      # #4468 the known request id is ours, not a secret: scan the rest
+        bad = scan(body, self.names, private=self.data_ok(r.get("channel")))      # #2425
+        if bad:      # #4468 a withheld answer is a drop naming the rule (never the text); it is not recorded, so a corrected text can follow
+            self.flag("out:" + bad); return self._why((secret_kind(body) or bad) if bad == "secret" else bad)
         if r.get("answer") == line: return self._why("duplicate")                                     # the same answer again: nothing new to post
         r["answer"], r["answered"], r["posted_n"], r["posted_ts"] = line, False, 0, []
         if verdict == "no" or verdict == "ok" and det: _L.stamp(r, "answered", self.clock())      # #2739 stamped here too: no proto can never mean a false SLOW alarm
@@ -629,6 +640,8 @@ class Bridge:
             if op == "factory_task":                                            # #1887 one command creates a dot task (research|check)
                 if self.factory is None: return "refused"
                 return "queued" if self.factory.create(str(item.get("kind") or ""), str(item.get("text") or ""), str(item.get("requester") or "")) else "dropped"
+            if op == "factory_close":                                           # #4221 close a stuck dot task record + its ack; nothing is posted
+                return "queued" if self.factory is not None and self.factory.close_task(str(item.get("id") or "")) else "dropped"
             if op == "approval_expect":                                         # #1887 the inspector registers an open owner question (A or B)
                 if not DA_CARDS_TO_DOT(): return "dropped"                      # #4467 cards are not mirrored to the Dot: a queued registration is dropped, never sent later
                 return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or ""), str(item.get("action") or ""), str(item.get("kind") or ""), item.get("options") if isinstance(item.get("options"), list) else (), str(item.get("qkey") or "")) else "dropped"
@@ -792,6 +805,22 @@ class Bridge:
             except Exception as e: self.flag("out:post-failed"); self.outlog(f"out post {topic} failed {type(e).__name__}"); self._topic_failed(topic, e)
         self.save()
 
+    def _drop_closed_asks(self):
+        """#3986 an ask closed in the registry (ask_registry.answer) leaves every alarm set of the bridge (pending, own, queued ids): the bridge holds slack_state.json, so it does the drop itself."""
+        try:
+            import ask_registry as AR
+            ids = AR.closed_ids(self.home)
+            if not ids: return
+            gone = self.dot.drop(ids) if self.dot is not None else []
+            if self.proto is not None: self.proto.drop(ids)
+            if gone: self.outlog(f"ask {', '.join(gone)} closed in the registry: dropped from the alarm sets (#3986)")
+        except Exception: self.flag("ask_registry:failed")
+
+    def alarm_stale(self, text):
+        """#4362 True when a held ROY REQUEST UNANSWERED alarm names only requests that are answered now (re-read at delivery). Late answers stay in the latency stats (not touched here)."""
+        if "ROY REQUEST UNANSWERED" not in text: return False
+        ids = _noise.ID_RE.findall(text)
+        return bool(ids) and all((self.roy.get(i) or {}).get("state") == "answered" for i in ids)
     def flush(self):
         """The timers of the bridge: the dot queue (rate limit), its no-answer alarm (#1857), the waiting posts."""
         if self.approvals is not None:
@@ -803,6 +832,7 @@ class Bridge:
         if self.inbox is not None:
             try: self.inbox.tick()                                               # #2588 the dot's plain messages: retry the forward, ONE alarm after 10 min without a reply
             except Exception: self.flag("inbox:failed")
+        self._drop_closed_asks()
         if self.proto is not None:
             try: self.proto.tick()                                               # #2076 ETA after 10 min, nudges, own requests without ROY ACK
             except Exception: self.flag("proto:failed")
@@ -831,7 +861,7 @@ class Bridge:
         if self.dot is not None:
             try: self.dot.flush(); self.dot.check(); self.save()
             except Exception: self.flag("dot:failed")
-        ad = self.noise.alarm_digest_due()      # #2885 ONE digest of the held dot alarms (a plain send to the inspector, no Slack post needed)
+        ad = self.noise.alarm_digest_due(stale=self.alarm_stale)      # #2885 (#4362 stale ones dropped) ONE digest of the held dot alarms (a plain send to the inspector, no Slack post needed)
         if ad: self._raw_send("inspector", ad)
         if not self.post or self.api_topics is None: return
         self._drain()      # #1889 posts that waited for a token

@@ -64,7 +64,8 @@ _log = []
 C._check(_half, {"run": _r}, T0 + 25 * M, lambda t: _log.append(t), lambda m: _log.append(m), stopped=lambda: False)
 assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _r["alarmed"], "PR list refused: the start clock waits, no alarm"
 _r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
-_ok = lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]")
+import restfake   # #4301: the RESULT-line issue read is REST now and must be answered (a refused one is a failed read, not 'no PR')
+_ok = restfake.wrap(lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}],"comments":[]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]"))
 C._check(_ok, {"run": _r}, T0 + 25 * M, lambda t: None, lambda m: None, stopped=lambda: False)
 assert "held" not in _r and C.late(_r, T0 + 25 * M) == ("start", 10), "reads answered and still no start: a real failure still alarms"
 
@@ -386,4 +387,9 @@ assert _opened == ["every 6 h"] and not _st.get("blocked"), (_opened, _st.get("b
 _st2 = {"run": None, "started": T0 - 7 * 3600, "loaded": True}
 C.tick(run=_gh_p0, say=lambda t: None, log=lambda m: None, now=T0, st=_st2, changed=lambda: 0, side=lambda st, now: [], stopped=lambda: True, frozen=lambda: False, frozen_s=lambda a, b: 0)
 assert _st2["blocked"]["why"] == "governor STOP" and _st2["blocked"]["at"] == T0, _st2.get("blocked")
+# #4576: cadence_h() is the one definition due() and health Q7 use
+_on, _gap = C.HF.on, C.GAP_MIN
+C.HF.on = lambda *a, **k: True; C.GAP_MIN = 360; assert C.cadence_h() == 24, "flag on: daily, whatever the 6 h gap"
+C.HF.on = lambda *a, **k: False; assert C.cadence_h() == C.EVERY_H == 6 and C.cadence_h(1440) == 24
+C.HF.on, C.GAP_MIN = _on, _gap
 print("canary ok")

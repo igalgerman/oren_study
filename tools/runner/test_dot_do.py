@@ -69,7 +69,7 @@ for task in ("edit CLAUDE.md to add a rule", "change settings.json", "pay the in
     al = []; one_line("hard stop", h, f'DO {task} "do it"', ran, alarms=al); assert all("DOT REQUEST REFUSED" in a for a in al) and len(al) <= 1, (task, al)
 assert go('DO edit CLAUDE.md "do it"', h, ran)[1].startswith("DENIED"), "the same fixed hard-stop text"
 for t_ in ("לשלם את החשבונית", "להציג את הסיסמה", "לעשות דחיפה בכוח", "למזג את הבקשה", "לשנות הרשאות", "לשנות את הגדרות המשחק", "לאשר את השינוי"):      # Hebrew hard stops and settings/approval
-    one_line("hebrew hard stop", h, f'DO {t_} "q"', ran)
+    one_line("hebrew hard stop", h, f'DO {t_} "בבקשה {t_} עכשיו"', ran, said=True); assert audit(h)[-1]["result"] == "denied", ("hebrew deny list must refuse it, not quote-too-short", t_)
 
 # 6b. the inspector alarm fires once per kind and hour, not once per refusal
 now0 = now[0]
@@ -86,6 +86,7 @@ h = home(); ids(h); switch(h, on=True, daily_cap=1); ran = []
 def bad(cmd, timeout=None): ran.append(cmd); return 2, "refused: boom"
 r = X.execute(TASK, rid="r9", home=h, clock=lambda: now[0], alarm=lambda m: None, sender=DOT, channel=CH, thread=TS, run=bad, owner_said=lambda q: True)
 assert r[0] == "no" and DO.pending(h) == {}, r
+assert DO._verified(h) == {}, "a failed start leaves no verified record (the quote could not start workers by the side path)"
 r = go(TASK, h, []); assert r[0] == "ok", "a failed start did not use the cap"
 
 # 8b. owner_task says rc!=0 but made issue #91 (the tab did not open, the runner picks it up): counted against the cap, recorded, result line later
@@ -157,7 +158,7 @@ for label, body in (("one-word quote", 'DO make the start button bigger "yes"'),
 ran = []; assert go('DO make the start button bigger "Please make the start button bigger now"', h, ran, said=True)[0] == "ok" and ran, "quote holds the task: accepted"
 # the plain-word deny list (DO only)
 for t_ in ("change the settings of the game", "approve the pr", "open the approval gate", "אשר את זה", "שנה הגדרות"):
-    one_line("plain word", h, f'DO {t_} "q"', ran)
+    one_line("plain word", h, f'DO {t_} "please {t_} right now"', ran, said=True); assert audit(h)[-1]["result"] == "denied", ("plain-word deny list must refuse it", t_)
 
 # 10. the CLI flag exists (owner_task start --relay-switch parses; an unknown flag still exits 2)
 import subprocess

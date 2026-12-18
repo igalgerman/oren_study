@@ -7,7 +7,7 @@ All three numbers come from the usage samples the governor keeps (usage_hist: `w
                           behind the target it is bigger (it can RAISE lanes), ahead it is smaller
 Floor = the core's N_lo (1 while work is ready), maximum = the core's N_hi (ready work, 5h cap, ceiling); at most `step` lanes change per pass.
 A missing or too thin measure, a missing week reading, the pace target off (usage_pace_daily = 0) or no bounds: the core's own count, unchanged.
-Who may change the count: this step alone (after the AI overlay). The AI governor only orders issues; whatever lane count it answers is ignored here.
+Who may change the count: this step alone.
 The owner's override (runner.override_step, after this step) always wins, a stop is never lifted, and the pace brake / week hard stops stay separate.
 Off switch: the existing lane override (`runner.py --lanes-mode <N>`). Pure functions, no IO, never raises."""
 import pace
@@ -69,12 +69,12 @@ def plan(budget, control, cost, lo, hi):
     return max(int(lo), min(n, int(hi)))
 
 def apply(gv, core_lanes, hist, now, g, prev=None):
-    """pure: the governor decision `gv` (after the AI overlay) + `core_lanes` (the core plan's count BEFORE the AI overlay) -> a new decision.
+    """pure: the governor decision `gv` + `core_lanes` (the core plan's count before this step) -> a new decision.
     With a usable measure the count is the measured-cost one; otherwise the core's own count (never the AI's). A stop, or any error: gv unchanged
     except the count back to the core's. g = {daily, step}."""
     try:
         gv = dict(gv)
-        gv["lanes"] = core_lanes                                  # the AI governor has no say in the count (its `order` etc. stay)
+        gv["lanes"] = core_lanes                                  # the governor has no say in the count (its `order` etc. stay)
         if gv.get("stop") or gv.get("n_hi") is None: return gv
         lo, hi = int(gv.get("n_lo") or 0), int(gv["n_hi"])
         bud = budget_h(gv.get("week_pct"), gv.get("week_reset"), now, g.get("daily"), gv.get("c"))
