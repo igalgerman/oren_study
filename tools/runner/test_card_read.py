@@ -124,3 +124,30 @@ for _ in range(M.READ_FAIL_ALARM):
                    rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: "", first=lambda r: None, stuck=lambda r: "", approved=lambda r: False)
 assert cards == [], cards                                                                  # the kind could not be read: no owner card from a second read, next pass again
 print("ok #4242 fix round: alarm told only when sent, count cleared, unreadable kind waits")
+
+# ---- #4382: a head that already has a recorded card never counts a failed file-list read, and a pass with no gh budget left is no failed read ----
+HK = "7" * 40
+s0 = OQ._state(); s0.setdefault("merge_ok", {})[f"21:{HK}"] = "posted"; s0.pop("merge_ok_read_fail", None); OQ._save(s0)
+sent2 = []; M._alarm = lambda pr, head, text: sent2.append(head) or "told"
+R._approver_files_read = reader(["failed"]); reads.clear()
+for _ in range(M.READ_FAIL_ALARM + 2):
+    r = M.ensure_item(21, [5], HK, "t", "VERDICT: PASS", REPO, live=lambda: ("OPEN", HK), existing=[], rejected=lambda: False)
+    assert r == "posted", r                                                        # the recorded card comes back
+assert reads == [] and sent2 == [], (reads, sent2)                                 # no file-list read, no alarm
+row21 = {**row, "pr": 21, "sha": HK}
+st, al = {}, []
+for _ in range(M.READ_FAIL_ALARM + 1):
+    MG.tier_r_step([dict(row21)], st, lambda k: (0, ""), lambda *a: al.append(a), now, card=lambda r: None, gate=lambda r: "closed",
+                   rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: "", first=lambda r: None, stuck=lambda r: "", approved=lambda r: False)
+assert sent2 == [] and not (OQ._state().get("merge_ok_read_fail") or {}).get(f"21:{HK}"), "a recorded card: the unreadable kind counts no failed try"
+# no card, no gh budget left: not counted; with budget left: counted (alarm after 3)
+HN = "8" * 40; _ql = R.ghcache.quick_left
+R.ghcache.quick_left = lambda: 0.0
+for _ in range(M.READ_FAIL_ALARM + 1): MG.merge_ok_read_failed({"pr": 22, "sha": HN})
+assert sent2 == [], sent2
+R.ghcache.quick_left = lambda: 30.0
+try:
+    for _ in range(M.READ_FAIL_ALARM): MG.merge_ok_read_failed({"pr": 22, "sha": HN})
+finally: R.ghcache.quick_left = _ql
+assert sent2 == [HN], sent2                                                        # a real failed read with budget left still alarms once after 3 tries
+print("ok #4382 recorded card: no read, no alarm; no budget: not a failed read")

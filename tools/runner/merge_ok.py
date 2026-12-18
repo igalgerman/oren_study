@@ -57,6 +57,11 @@ def card_info(pr):
         return state, why, plain_change(files)
     except Exception: return "failed", "", ""
 
+def has_record(pr, head):
+    """#4382: True when a card for this head is recorded locally (owner_q state file): no gh read."""
+    import owner_q as OQ
+    return bool((OQ._state().get("merge_ok") or {}).get(f"{pr}:{head}"))
+
 def _read_failed(pr, head, state):
     """#4242: the file list could not be read for this head: count the try; at READ_FAIL_ALARM tries in a row ONE alarm (a read that works clears the count, `_read_ok`) (never a card that blames the list). Logs the gh budget left."""
     import owner_q as OQ
@@ -65,6 +70,8 @@ def _read_failed(pr, head, state):
     told = bool((m.get(rec) or {}).get("told"))
     try: import runner as R; left = R.ghcache.quick_left()
     except Exception: left = None
+    if left is not None and left <= 0:                  # #4382: no gh quick budget left in this pass: the read was never tried, so it is no failed try
+        OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not made: no gh quick budget left in this pass (not counted as a failed read)"); return
     OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not made: the file list could not be read ({state}, pass {n}, gh quick budget left {None if left is None else round(left, 1)} s)")
     if n >= READ_FAIL_ALARM and not told:
         try:                                                          # told only when the alarm really reached someone (a busy lock or a dropped rule is tried again next time)
