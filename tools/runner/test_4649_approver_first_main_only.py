@@ -14,6 +14,6 @@ approver.needs_owner = lambda files, labels, pt: ""
 assert R._approver_ask(41, H, [9], D, None) is True and len(calls) == 1, "approver-first main-only head must start the approver"
 assert R._approver_mark(41, H, [9]).read_text(), "marker written"
 kinds["first"] = ""
-assert R._approver_ask(42, H, [9], D, None) is False and len(calls) == 1, "not approver-first: still skipped"
-assert "main-merge" in R.approver_not_started_why(42, H, [9]) or True
+assert R._approver_ask(42, H, [10], D, None) is False and len(calls) == 1, "not approver-first: still skipped"
+assert "main-merge" in R.approver_not_started_why(42, H, [10])
 print("ok")
