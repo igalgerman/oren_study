@@ -44,7 +44,7 @@ assert O.extras(history([90, 90, 90], [2, 2, 2]), {})[4] == O.MAX_EXTRA
 mon = {k: ({**v, "pts": 9.0} if date.fromisoformat(k).weekday() == 0 else v) for k, v in history([2, 2, 2], [2, 2, 2]).items()}
 assert O.extras(mon, {})[0] == 7.0         # history also finds a busy day that was not configured
 ln = O.line(history([8, 14, 10], [2, 2, 2]), {})
-assert "fri 8.4 (3 days, newest 04 Dec)" in ln and "sat 3.0 (3 days, newest 05 Dec)" in ln and "21 recorded days" in ln, ln      # #3616: per weekday, the days it came from
+assert "fri 8.4 (3 days, newest 04 Dec)" in ln and "sat 3.0 (floor)" in ln and "21 recorded days" in ln, ln      # #3616: per weekday, the days it came from
 
 # #3616: four old heavy days plus three recent light weeks: the margin follows the recent weeks, an old heavy day stops dominating after it ages out
 def week_hist(heavy, light, heavy_weeks):
@@ -64,6 +64,9 @@ aging = week_hist(30.0, 3.0, heavy_weeks=(3,))            # inside the window it
 assert abs(O.extras(aging, off)[4] - 28 * 0.7 ** 3) < 1e-9, O.extras(aging, off)
 assert O.extras(week_hist(30.0, 3.0, heavy_weeks=(0,)), off)[4] == O.MAX_EXTRA, "a heavy NEW Friday still counts in full (28, capped)"
 assert O.extras(week_hist(30.0, 3.0, heavy_weeks=(7, 8, 9, 10)), {})[4] == 3.0, "the configured floor (half of 6) still holds"
+assert "fri 6.0 (config)" in O.line({}, {}), "no history: the config value, never a day count"
+one = {k: v for k, v in history([8, 14, 10], [2, 2, 2]).items() if date.fromisoformat(k).weekday() not in (4,) or k == "2026-12-04"}
+assert "fri 6.0 (config)" in O.line(one, {}) and "1 day" not in O.line(one, {}), O.line(one, {})      # one recorded Friday does not decide: labelled config
 assert O.WINDOW_WEEKS == 6 and abs(O.WEIGHT - 0.7) < 1e-9
 
 # ONLINE: from noon today's own use raises today's margin above what the history expected; before noon it does not

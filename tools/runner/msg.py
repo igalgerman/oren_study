@@ -6,7 +6,7 @@ so the receiver tells an agent's text from the owner's typing (the owner-ask rec
 - An ASK or TASK that was delivered stays open in .runs/msg_open.json until an ANSWER or RESULT carrying `--re <id>` is sent. Still open after
   ALARM_S (30 min) -> tick() raises ONE alarm to the sender (one per id; the watchdog step `msg_tick`; a failed alarm send is retried at the next tick; an id is dropped a day after its alarm, or after a day of failed alarms). This replaces the first-line check of role_answer.py (#3205).
 - Under OREN_TEST nothing is sent (#2802) unless a fake `hc` is passed. Unknown kind or flag, or no sender (`--from` or OREN_ROLE, set at role start by recover.control_argv): exit 2. Never edit an id by hand.
-- #4549: an ASK/TASK whose text starts with NEEDS OWNER or NEEDS YOU waits on the owner: no alarm (one `msg_waits_owner` journal line instead); an ask with a done_at is never alarmed.
+- #4549: an ASK/TASK whose text starts with NEEDS OWNER or NEEDS YOU waits on the owner: no alarm (one `msg_waits_owner` journal line instead; the open ones are listed in the owner round via owner_cards.py list, kept 7 days); an ask with a done_at is never alarmed.
 State: .runs/msg_open.json = {"open": {id: {"from", "to", "kind", "at", "alarmed", "waits_owner"?, "done_at"?}}}. Only ids, role names, times and that flag, never text."""
 import atomic_io as AW
 import json, os, sys, time, secrets
@@ -18,6 +18,7 @@ OPENS, CLOSES = ("ASK", "TASK"), ("ANSWER", "RESULT")
 ALARM_S = 30 * 60
 OWNER_WAIT = ("NEEDS OWNER", "NEEDS YOU")      # #4549: an ASK that starts so waits on the owner, not on the receiver
 DROP_S = 24 * 3600
+DROP_OWNER_S = 7 * 24 * 3600      # #4549: an ask that waits on the owner stays on the owner round list this long (a day was too short for a weekend)
 STATE = "msg_open.json"
 HERE = Path(__file__).resolve().parent
 
@@ -75,15 +76,22 @@ def _note_waits(runs, a, mid, now):
         journal_events.note(_runs(runs), "messages", "msg_waits_owner", "info", detail={"from": a.get("from"), "to": a.get("to"), "id": mid, "min": int((now - a.get("at", now)) // 60)}, ts=now)
     except Exception: pass
 
+def waiting_owner(runs=None, now=None):
+    """#4549: one line per open ask that waits on the owner (the owner round list reads this through owner_cards.py list): roles, id and minutes only, never text."""
+    now = time.time() if now is None else now; out = []
+    for mid, a in sorted(load(runs)["open"].items(), key=lambda kv: kv[1].get("at", 0)):
+        if a.get("waits_owner"): out.append(f"{a.get('from')}>{a.get('to')} {a.get('kind')} {mid} - waits on the owner for {int((now - a.get('at', now)) // 60)} min")
+    return out
+
 def tick(runs, alarm, now=None):
     """One pass: an ask open for ALARM_S or more -> alarm(sender, id, text) ONCE (marked), -> the ids alarmed. Never raises. Text holds ids and roles only."""
     got = []
     try:
         now = time.time() if now is None else now; st = load(runs); ch = False
-        for mid in [m for m, a in st["open"].items() if now - a.get("done_at", a.get("at", now)) > DROP_S]: st["open"].pop(mid); ch = True     # forget an alarmed id after a day, and an alarm that could not be delivered for a day
+        for mid in [m for m, a in st["open"].items() if now - a.get("done_at", a.get("at", now)) > (DROP_OWNER_S if a.get("waits_owner") else DROP_S)]: st["open"].pop(mid); ch = True     # forget an alarmed id after a day, and an alarm that could not be delivered for a day
         for mid, a in sorted(st["open"].items(), key=lambda kv: kv[1].get("at", 0)):
             if a.get("alarmed") or a.get("done_at") or now - a.get("at", now) < ALARM_S: continue      # #4549: done_at = already handled
-            if a.get("waits_owner"):      # #4549: waits on the owner's answer, the receiver is alive: no alarm, one journal line (the owner round list) instead
+            if a.get("waits_owner"):      # #4549: waits on the owner's answer, the receiver is alive: no alarm, one journal line instead; the open ones are listed by waiting_owner() in the owner round list
                 a["alarmed"] = True; ch = True; _note_waits(runs, a, mid, now); continue
             mins = int((now - a["at"]) // 60)
             try: r = alarm(a.get("from", ""), mid, f"{a.get('kind')} {mid} to the {a.get('to')} has no {'ANSWER' if a.get('kind') == 'ASK' else 'RESULT'} with --re {mid} after {mins} min. "

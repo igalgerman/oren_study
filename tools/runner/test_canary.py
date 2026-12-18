@@ -387,4 +387,9 @@ assert _opened == ["every 6 h"] and not _st.get("blocked"), (_opened, _st.get("b
 _st2 = {"run": None, "started": T0 - 7 * 3600, "loaded": True}
 C.tick(run=_gh_p0, say=lambda t: None, log=lambda m: None, now=T0, st=_st2, changed=lambda: 0, side=lambda st, now: [], stopped=lambda: True, frozen=lambda: False, frozen_s=lambda a, b: 0)
 assert _st2["blocked"]["why"] == "governor STOP" and _st2["blocked"]["at"] == T0, _st2.get("blocked")
+# #4576: cadence_h() is the one definition due() and health Q7 use
+_on, _gap = C.HF.on, C.GAP_MIN
+C.HF.on = lambda *a, **k: True; C.GAP_MIN = 360; assert C.cadence_h() == 24, "flag on: daily, whatever the 6 h gap"
+C.HF.on = lambda *a, **k: False; assert C.cadence_h() == C.EVERY_H == 6 and C.cadence_h(1440) == 24
+C.HF.on, C.GAP_MIN = _on, _gap
 print("canary ok")

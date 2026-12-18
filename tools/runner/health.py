@@ -301,7 +301,7 @@ def _canary_limit_h():
     """#3665/#4576: how long without an OK canary run is still on schedule = the canary's own cadence (config canary_minutes) + its give-up time (canary.py)."""
     try:
         import canary as CA
-        return max(CA.GAP_MIN / 60, CA.EVERY_H) + CA.GIVE_UP_H      # #4576: the real cadence = config canary_minutes (canary.GAP_MIN), never less than EVERY_H; not the hygiene flag's name
+        return CA.cadence_h() + CA.GIVE_UP_H      # #4576: canary.py's own cadence (hygiene flag, EVERY_H, config canary_minutes): one definition
     except Exception: return 6 + 3      # canary.py cannot load: the old 6 h interval + 3 h give-up
 
 @metric("Q7", "QUALITY", "canary: failures among the last 3 runs", unit="")

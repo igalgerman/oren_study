@@ -55,38 +55,43 @@ def record(split, now, runs=None):
     except Exception: return False
 
 def _full(days):
-    """pure: [(weekday, points)] of the complete days, oldest first."""
+    """pure: [(date, points)] of the complete days, oldest first."""
     from datetime import date
     out = []
     for k, v in sorted(days.items()):
         try:
-            if int(v["hour"]) >= FULL_HOUR: out.append((date.fromisoformat(k).weekday(), float(v["pts"])))
+            if int(v["hour"]) >= FULL_HOUR: out.append((date.fromisoformat(k), float(v["pts"])))
         except (KeyError, TypeError, ValueError): pass
     return out
 
-def detail(days, cfg):
-    """pure: -> {weekday 0=Monday: (extra points, days used, newest day used 'YYYY-MM-DD' or None)}. #3616: a window of WINDOW_WEEKS weeks, newest weigh more."""
-    from datetime import date
-    s = settings(cfg)
-    if not s["enabled"]: return {}
-    full = []
-    for k, v in sorted(days.items()):
-        try:
-            if int(v["hour"]) >= FULL_HOUR: full.append((date.fromisoformat(k), float(v["pts"])))
-        except (KeyError, TypeError, ValueError): pass
+def _typical(full, set_):
+    """pure: (a normal day's points or None, the days inside the window, the newest day). One definition for detail() and live() (#3616): the median of the normal
+    (not configured) days of the last WINDOW_WEEKS weeks; with fewer than 3 of them, of all the normal days."""
     newest = full[-1][0] if full else None
     inwin = [(d, p) for d, p in full if (newest - d).days // 7 < WINDOW_WEEKS]
-    set_ = {i: max(0.0, float(s.get(n, 0) or 0)) for i, n in enumerate(NAMES)}
     normal = [p for d, p in inwin if not set_[d.weekday()]]
     if len(normal) < 3: normal = [p for d, p in full if not set_[d.weekday()]]
-    typical = statistics.median(normal) if len(normal) >= 3 else None
+    return (statistics.median(normal) if len(normal) >= 3 else None), inwin, newest
+
+def _set(s): return {i: max(0.0, float(s.get(n, 0) or 0)) for i, n in enumerate(NAMES)}
+
+def detail(days, cfg):
+    """pure: -> {weekday 0=Monday: (extra points, days used, newest day used 'YYYY-MM-DD' or None, source)}. source = 'history' (the days decided), 'floor'
+    (history is known but the configured half of the value is higher: days = 0) or 'config' (no history for that weekday: days = 0). #3616: a window of
+    WINDOW_WEEKS weeks, newest weigh more."""
+    s = settings(cfg)
+    if not s["enabled"]: return {}
+    set_ = _set(s)
+    typical, inwin, newest = _typical(_full(days), set_)
     out = {}
     for w in range(7):
         same = [(d, p) for d, p in inwin if d.weekday() == w]
-        x = set_[w]
+        x, n, last, src = set_[w], 0, None, "config"
         if typical is not None and len(same) >= 2:
-            x = max(max((p - typical) * WEIGHT ** ((newest - d).days // 7) for d, p in same), set_[w] / 2)
-        if x > 0: out[w] = (min(MAX_EXTRA, x), len(same), same[-1][0].isoformat() if same else None)
+            h = max((p - typical) * WEIGHT ** ((newest - d).days // 7) for d, p in same)
+            if h >= set_[w] / 2: x, n, last, src = h, len(same), same[-1][0].isoformat(), "history"
+            else: x, src = set_[w] / 2, "floor"
+        if x > 0: out[w] = (min(MAX_EXTRA, x), n, last, src)
     return out
 
 def extras(days, cfg):
@@ -98,10 +103,9 @@ def live(days, cfg, now):
     t = israel_time.now_il(now)
     v = days.get(t.date().isoformat())
     if not settings(cfg)["enabled"] or t.hour < LIVE_HOUR or not v: return None
-    set_ = settings(cfg)
-    normal = [p for w, p in _full(days) if not float(set_.get(NAMES[w], 0) or 0)]
-    if len(normal) < 3: return None
-    try: x = float(v["pts"]) - statistics.median(normal)
+    typical = _typical(_full(days), _set(settings(cfg)))[0]      # the same windowed typical day as detail()
+    if typical is None: return None
+    try: x = float(v["pts"]) - typical
     except (KeyError, TypeError, ValueError): return None
     return (t.date().isoformat(), min(MAX_EXTRA, x)) if x > 0 else None
 
@@ -166,8 +170,12 @@ def history_line(days, n=14):
     return ", ".join(out) or "none recorded yet"
 
 def line(days, cfg):
-    """pure: 'fri 6.0 (3 days, newest 04 Dec), sat 8.2 (...) (from 12 recorded days)' for the governor's page: per weekday the margin and the days it came from (#3616)."""
+    """pure: 'fri 8.4 (3 days, newest 04 Dec), sat 3.0 (floor), mon 6.0 (config) (from 12 recorded days)' for the governor's page: per weekday the margin and where it
+    came from (#3616): the days of the history, the configured floor, or the config value (no history for that weekday)."""
     from datetime import date
-    def newest(iso): return f", newest {date.fromisoformat(iso).day:02d} {MONTHS[date.fromisoformat(iso).month - 1]}" if iso else ""
-    parts = [f"{NAMES[w]} {x:.1f} ({n} day{'s' if n != 1 else ''}{newest(last)})" if n else f"{NAMES[w]} {x:.1f} (config)" for w, (x, n, last) in sorted(detail(days, cfg).items())]
+    def src(n, last, how):
+        if how != "history": return how
+        d = date.fromisoformat(last)
+        return f"{n} day{'s' if n != 1 else ''}, newest {d.day:02d} {MONTHS[d.month - 1]}"
+    parts = [f"{NAMES[w]} {x:.1f} ({src(n, last, how)})" for w, (x, n, last, how) in sorted(detail(days, cfg).items())]
     return (", ".join(parts) or "none") + f" (from {len(_full(days))} recorded days)"
