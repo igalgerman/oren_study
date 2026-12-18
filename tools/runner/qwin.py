@@ -336,9 +336,58 @@ def chat_answer(key, text, quote):
     with R.ghcache.quick(CHAT_BUDGET_S): return _chat_answer(key, text, quote)
 
 def _chat_answer(key, text, quote):
+    if not (quote or "").strip(): return 2, "--quote is required (1-500 characters: the owner's exact words)"
+    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+    return _record(key, text, quote, "inspector-chat")
+
+PERMISSION_WORDS = re.compile(r"(?i)(permission|allow[- ]?rule|settings\.json|הרשאה|הרשאות|כלל הרשאה)")
+CHANNELS = ("inspector", "dot", "app", "console")
+
+def _open_cards():
+    ql = OQ.open_list()
+    return None if ql is None else ql
+
+def resolve_ref(ref, ql):
+    """#4713: the owner's ref -> the open card keys: a card key, a PR number ('4595' or '#4595' or a PR url) or 'all' (every open merge-OK card, recommended yes). -> list of keys."""
+    r = (ref or "").strip().lstrip("#")
+    if r.lower() == "all": return [q["key"] for q in ql if is_merge_ok(q) and not PERMISSION_WORDS.search(q.get("text", ""))]
+    m = re.search(r"/pull/(\d+)", r) or re.fullmatch(r"(\d+)", r)
+    if m:
+        import merge_ok as MOK
+        n = int(m[1]); return [q["key"] for q in ql if is_merge_ok(q) and (MOK.mark_of(q.get("text", "")) or (None,))[0] == n]
+    return [q["key"] for q in ql if q["key"] == r]
+
+def owner_answer(channel, ref, text, quote, verified=False):
+    """#4713 THE one owner-answer function: the inspector chat, the Dot, the Claude app (connector) and the console all end here, with the same safety
+    (exact option only, the owner's quote stored, PR head check, one record). `verified` = the CALLER proved the words are the owner's own (the Dot bridge: owner_said;
+    the connector / console: their answer key); the inspector is proved by its process chain. Permission-rule cards: never from the Dot; from the others only when the quote names it.
+    `text` = 'approve' (-> the merge-OK option) or the exact option. -> (exit code, message)."""
+    if channel not in CHANNELS: return 2, f"unknown channel {channel}"
+    quote = R.redact((quote or "").strip())
+    if not quote or len(quote) > 500: return 2, "the owner's exact words are required (1-500 characters)"
+    if channel == "inspector":
+        if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+    elif not verified: return 1, f"refused: the {channel} caller did not verify the words are the owner's"
+    with R.ghcache.quick(CHAT_BUDGET_S):
+        ql = _open_cards()
+        if ql is None: return 2, "unreadable, retry: GitHub could not be read"
+        keys = resolve_ref(ref, ql)
+        if not keys: return 1, f"no open card for {ref}"
+        import merge_ok as MOK
+        is_all = (ref or "").strip().lower() == "all"
+        if (text or "").strip().lower() in ("approve", "yes", "אשר", "מאשר"): text = MOK.OK
+        out, rc = [], 0
+        for k in keys:
+            q = next(x for x in ql if x["key"] == k)
+            if PERMISSION_WORDS.search(q.get("text", "")) and (channel == "dot" or not PERMISSION_WORDS.search(quote)):
+                r = (1, "refused: a permission-rule change needs the owner's explicit word" + (" (never through the Dot)" if channel == "dot" else ""))
+            else: r = _record(k, text, quote, channel)
+            out.append(f"{k}: {r[1]}"); rc = rc or (0 if is_all and r[0] else r[0])
+        return rc, "; ".join(out)
+
+def _record(key, text, quote, via):
     quote = R.redact((quote or "").strip())
     if not quote or len(quote) > 500: return 2, "--quote is required (1-500 characters: the owner's exact words)"
-    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
     ql = OQ.open_list()
     if ql is None:                                       # #2229: GitHub slow/refused: the watchdog's own entry for this question (kept locally) still says which issues get the record
         e = load().get(key)
@@ -364,7 +413,7 @@ def _chat_answer(key, text, quote):
                                      "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}   # #2965: when the owner answered (the gate picks the latest answer by time); #1360: in force at once; a new answer replaces an old (undone) entry
     e = load().get(key) or {"name": c["name"], "issue": info["issue"], "gates": info["gates"], "text": info["text"]}
     finalize(key, e, c, 0); save_chat(cs)
-    try: import journal_events; journal_events.on_owner_answer(R.RUNS, key, "inspector-chat")      # #3399: every recorded answer is ONE owner_answer event (key + channel)
+    try: import journal_events; journal_events.on_owner_answer(R.RUNS, key, via)      # #3399: every recorded answer is ONE owner_answer event (key + channel)
     except Exception: pass
     log(f"chat answer recorded for {key} (in force at once)")
     if OQ.queued_keys() & {key}: return 0, "recorded: in force at once (GitHub record queued, flush_pending posts it)"   # #2229
@@ -444,6 +493,9 @@ def main(argv):
         if any(a not in ("--quote", "--revoke") and not (i and rest[i - 1] == "--quote") for i, a in enumerate(rest)): print("unknown flag; use --quote <words> [--revoke]"); return 2
         quote = rest[rest.index("--quote") + 1] if "--quote" in rest[:-1] else ""
         rc, msg = chat_standing(argv[1], quote, "revoke" if "--revoke" in rest else ""); print(msg); return rc
+    if len(argv) >= 2 and argv[0] == "approve":      # #4713 approve <ref|all> --quote "<his words>" (the inspector's channel; Dot / app / console call owner_answer directly)
+        quote = argv[argv.index("--quote") + 1] if "--quote" in argv[:-1] else ""
+        rc, msg = owner_answer("inspector", argv[1], "approve", quote); print(msg); return rc
     if argv[:1] == ["whoami"]:
         rc, msg = whoami(); print(msg); return rc
     print(__doc__); return 2

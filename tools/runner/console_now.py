@@ -33,7 +33,7 @@ BD_HEALTH_SHOWN = ("main_tests", "deploy", "this_pc", "game_site", "usage")     
 STEP_HE = {"running": "רץ", "draft": "טיוטה", "blocked": "חסום", "conflict": "התנגשות", "ci-red": "CI אדום", "owner": "מחכה לך", "ci": "CI רץ", "review": "בבדיקה", "merging": "מתמזג"}   # the running row's word (board pr_why), kid-free parent text in Hebrew
 STATE = R.RUNS / "console_now.json"
 MODES = ("fast", "normal", "save")
-CMDS = ("mode", "freeze", "unfreeze", "undo")
+CMDS = ("mode", "freeze", "unfreeze", "undo", "approve")
 KEEP_DONE = 200
 MAX_AGE_S = 600               # a command older than this (the PC was off) does nothing: an old 'undo' could revert another merge
 
@@ -183,6 +183,12 @@ def run_cmd(c, ctl, now):
         (R.RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
         if R.auto_on(): console_rule(c["arg"], now)
         return True, "mode " + c["arg"]
+    if k == "approve":      # #4713 arg = JSON {"ref","quote","channel": "app"|"console"}: the answer-key door already proved the owner; ONE function records it
+        try: a = json.loads(c.get("arg") or "{}"); ch = a.get("channel") if a.get("channel") in ("app", "console") else "console"
+        except Exception: return False, "bad approve, nothing done"
+        import qwin
+        rc, msg = qwin.owner_answer(ch, str(a.get("ref") or ""), str(a.get("text") or "approve"), str(a.get("quote") or ""), verified=True)
+        return (rc == 0), msg[:300]
     if k == "undo":
         if c.get("confirm") is not True: return False, "undo needs the double confirm, nothing done"
         rc, _ = ctl.hc("send", "orchestrator", f"UNDO from the console (cmd {c.get('id')}): the owner confirmed twice on the page. Run /undo now for the last merge on main "
