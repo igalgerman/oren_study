@@ -1043,6 +1043,18 @@ function fakeD1() {
         ok('#3734 ' + id + ': a project with nothing open says "אין כלום פתוח" in grey (not an empty screen)', !!g && g.t === 'אין כלום פתוח' && g.c === (await np.evaluate(() => { const x = document.createElement('p'); x.className = 'sm'; document.body.appendChild(x); const c = getComputedStyle(x).color; x.remove(); return c; })), JSON.stringify(g)); }
       await goP('home', 'alpha'); await snapN('project-home');
 ok('#3734 a project that has something open does not show the empty line', (await np.locator('#pempty').count()) === 0);
+      // #3857 projEmpty: a project whose only open items are to-do steps (needs_you>0, every other count 0) is NOT empty; needs_you=0 with the rest 0 is
+      { const only = { working: 0, can_start: 0, waits_for_you: 0, blocked: 0, parked: 0, prs: 0, done_today: 0 };
+        await pushNow({ ...PNOW, by_project: { ...BP, gamma: { ...only, needs_you: 2 } } }); await goP('home', 'gamma');
+        ok('#3857 projEmpty: a project with only to-do steps open (needs_you 2, the rest 0) does not show "אין כלום פתוח"', (await np.locator('#pempty').count()) === 0);
+        await pushNow({ ...PNOW, by_project: { ...BP, gamma: { ...only, needs_you: 0 } } }); await goP('home', 'gamma');
+        ok('#3857 projEmpty: needs_you 0 and the rest 0 shows "אין כלום פתוח"', (await np.locator('#pempty').count()) === 1);
+        await pushNow(PNOW); }
+      // #3857 tlProj: buckets before store.routine_from read unknown (null merges), not 0; buckets from it on count (0 here); with no routine_from all count
+      { const r = await np.evaluate(() => { const st = TLC['24'][2], built = st * 1000 + 1, first = 1000 - 4 + 1, mk = rf => tlProj({ day: [0, 0, 0, 0], week: [], events: [], pc_off: [], store: rf ? { routine_from: rf } : {} }, built).day.map(x => x[4]);
+          return { cut: mk((first + 2) * st), none: mk(0) }; });
+        ok('#3857 tlProj: buckets before routine_from are unknown (null), not 0 merges; the ones after it are 0', JSON.stringify(r.cut) === '[null,null,0,0]', JSON.stringify(r.cut));
+        ok('#3857 tlProj: with no routine_from every bucket is counted (0)', JSON.stringify(r.none) === '[0,0,0,0]', JSON.stringify(r.none)); }
       // the choice lives in the address: a tap changes it, a reload keeps it, a tile opens its screen with the same choice, "הכול" removes it, and the old dropdown is gone
       await goP('home', ''); await np.locator('#pj button[data-p=beta]').click(); await np.waitForSelector('#pj button[data-p=beta][aria-pressed=true]');
       ok('#3734 a tap on a project puts it in the address (?p=beta) and reloading keeps it', (await np.evaluate(() => location.search)) === '?p=beta' && (await (async () => { await np.reload(); await np.waitForSelector('#pj button[data-p=beta][aria-pressed=true]'); return true; })()));
