@@ -8,8 +8,9 @@ so the receiver tells an agent's text from the owner's typing (the owner-ask rec
 - Under OREN_TEST nothing is sent (#2802) unless a fake `hc` is passed. Unknown kind or flag, or no sender (`--from` or OREN_ROLE, set at role start by recover.control_argv): exit 2. Never edit an id by hand.
 State: .runs/msg_open.json = {"open": {id: {"from", "to", "kind", "at", "alarmed"}}}. Only ids, role names and times, never text."""
 import atomic_io as AW
-import json, os, sys, time, secrets, subprocess
+import json, os, sys, time, secrets
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import utf8run      # #1111: the one UTF-8 subprocess helper
 
 KINDS = ("ASK", "ANSWER", "TASK", "RESULT", "ALARM")
 OPENS, CLOSES = ("ASK", "TASK"), ("ANSWER", "RESULT")
@@ -22,7 +23,7 @@ def shared_runs(here):
     """#4026: the run folder of the MAIN checkout. A worker in a git worktree runs its own copy of this file; its .runs would be a second, empty one,
     so a reply never closed the ask. The git common dir sits in the main checkout; no git or any error -> next to the script."""
     try:
-        def g(*a): return subprocess.run(["git", *a], cwd=here, capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+        def g(*a): return utf8run.run(["git", *a], cwd=here, capture_output=True, timeout=10, check=True).stdout.strip()
         top = Path(g("rev-parse", "--show-toplevel")).resolve(); common = Path(g("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
         return common.parent / Path(here).resolve().relative_to(top) / ".runs"
     except Exception: return Path(here) / ".runs"
