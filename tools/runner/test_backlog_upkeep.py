@@ -29,6 +29,12 @@ assert got == [(4, 90), (15, 92)], got           # own-repo ref ok; other/repo#1
 iss = [I(10, title="Fix  the Login", age_h=9), I(11, title="fix the login", age_h=2), I(12, ["owner-order"], title="fix the login", age_h=1), I(13, title="other")]
 assert U.duplicates(iss) == [(11, 10)], U.duplicates(iss)
 
+# #4394: rolling 'Polish backlog (<lane>)' lists share a title by design (a frozen list + the next rolling one): never closed, any lane label
+assert U.duplicates([I(50, ["pack"], title="Polish backlog (pack)", age_h=9), I(51, ["pack"], title="Polish backlog (pack)", age_h=2)]) == []
+assert U.duplicates([I(52, title="Polish backlog (pack)", age_h=9), I(53, title="polish  backlog (pack)", age_h=2)]) == []
+# other rolling issues (Follow-up (<area>), Canary, Credit lane proposals, Health) are ONE per title by design: a second one IS a real duplicate, so still closed (Health is label-protected)
+assert U.duplicates([I(54, title="Follow-up (tools): rolling list of leftover findings", age_h=9), I(55, title="Follow-up (tools): rolling list of leftover findings", age_h=2)]) == [(55, 54)]
+
 # recurring trackers (retro / health) share titles and are never closed as duplicates
 assert U.duplicates([I(40, ["retro"], title="Daily retro", age_h=9), I(41, ["retro"], title="Daily retro", age_h=2)]) == []
 
