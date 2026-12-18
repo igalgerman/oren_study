@@ -860,6 +860,16 @@ def _batch_of(op):
                 if int(m) != i.get("number"): out[int(m)] = i["number"]
     return out
 
+def _approver_retrying(runs):
+    """#4672: the issues whose silent Opus approver was started again and is not yet alarmed twice (files .runs/<n>/approver_retry_<sha12>, set by the runner)."""
+    out = set()
+    try:
+        for f in Path(runs).glob("*/approver_retry_*"):
+            if f.name.startswith("approver_retry_alarmed_") or not f.parent.name.isdigit(): continue
+            if not (f.parent / ("approver_retry_alarmed_" + f.name[len("approver_retry_"):])).exists(): out.add(int(f.parent.name))
+    except OSError: pass
+    return out
+
 def _work(gh, working, ready, held, proj=None, cards=None, running=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
@@ -1245,6 +1255,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
     cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny if i["kind"] != "todo"} | {g for i in ny if i["kind"] != "todo" for g in i["q"].get("gates") or [] if isinstance(g, int)}   # #3933: a card also covers every issue it gates    # #3727: the issues that have an open question or merge card (the console's list)
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running)
+    if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     areas, area_done = _areas(runs, gh, part_of, now, prev_done)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
