@@ -1,17 +1,17 @@
 """#4345 part 3C (design section 7, as changed by D3): the event triggers. A free script (zero tokens) in the groomer's watchdog step. D3: a trigger only QUEUES its
 tasks for that night's run (groom_state.json "queue"); the model never decides when to wake and never polls. Edge-triggered: a trigger fires on a change, once, then waits
 out its cooldown. The ONE free first action left is the creator pause (stop the line: its new issues are filed but not ready, at most 6 h by the clock).
-| trigger (switch)            | fires when                                                           | cooldown            |
-| flags (trigger-flags)       | one skeptic-flagged issue waiting 10 min, or 4 flagged                | 30 min              |
-| burst (trigger-burst)       | 15 or more new issues in 30 min                                      | 60 min              |
-| spam (trigger-spam)         | one creator files 5+ in 60 min, or 3 near-same titles in 10 min      | once per creator per 6 h (+ the pause) |
-| alarm (trigger-alarm)       | the same alarm rule opens 3 times in 6 h, or an issue reopens a 2nd time | once per rule per 24 h |
-| red (trigger-red)           | a second red-main streak in 24 h                                     | once per check per 24 h |
-| blocked (trigger-blocked)   | a task blocked over 2 h, not waiting for the owner                   | once per task       |
-| fix2 (trigger-fix2)         | a task gets its 2nd fix verdict                                      | once per task       |
-| needs-update (trigger-needs-update) | the worker said NEEDS-UPDATE                                 | once per task       |
-| cap (trigger-cap)           | machine-made issues reach 30 in 24 h, or all new pass 130            | once per 24 h; scope = the top 3 creators' issues |
-Ignored on purpose: a timer repeat with no change of state, anything inside its cooldown, usage and pace alarms, a first red main, a failed deploy, top priority filings,
+| trigger                     | fires when                                                           | cooldown            |
+| flags                       | one skeptic-flagged issue waiting 10 min, or 4 flagged                | 30 min              |
+| burst                       | 15 or more new issues in 30 min                                      | 60 min              |
+| spam                        | one creator files 5+ in 60 min, or 3 near-same titles in 10 min      | once per creator per 6 h (+ the pause) |
+| alarm                       | the same alarm rule opens 3 times in 6 h, or an issue reopens a 2nd time | once per rule per 24 h |
+| red                         | a second red-main streak in 24 h                                     | once per check per 24 h |
+| blocked                     | a task blocked over 2 h, not waiting for the owner                   | once per task       |
+| fix2                        | a task gets its 2nd fix verdict                                      | once per task       |
+| needs-update                | the worker said NEEDS-UPDATE                                         | once per task       |
+| cap                         | machine-made issues reach 30 in 24 h, or all new pass 130            | once per 24 h; scope = the top 3 creators' issues |
+One switch for all of them: the `groom` flag (off = no trigger fires). Ignored on purpose: a timer repeat with no change of state, anything inside its cooldown, usage and pace alarms, a first red main, a failed deploy, top priority filings,
 "PR is idle" alarms, alarms about the groomer itself, a task at the run cap. At 80 percent of the daily token ceiling only the stuck (blocked, fix2) and spam triggers queue.
 A queued task not judged within 26 h raises ONE alarm. State `.runs/groom_events.json`."""
 import difflib, json, re, sys, time
@@ -19,7 +19,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import groom as G
-import hygiene_flags as HF
 
 STATE = "groom_events.json"
 TRIGGERS = ("flags", "burst", "spam", "alarm", "red", "blocked", "fix2", "needs-update", "cap")
@@ -34,7 +33,7 @@ NEVER_PAUSED = ("owner",)
 def _p(runs): return Path(runs) / STATE
 def load(runs): return G._read(_p(runs), {})
 def save(runs, st): G._write(_p(runs), st)
-def on(trigger): return HF.state("trigger-" + trigger) != "off"
+def on(trigger): return G.mode() != "off"      # #4520: one switch (`groom`) for every trigger
 
 def _sim(a, b): return difflib.SequenceMatcher(None, G._norm(a), G._norm(b)).ratio()
 
