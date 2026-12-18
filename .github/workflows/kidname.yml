@@ -17,22 +17,11 @@ jobs:
   name-check:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 10   # #3893: room for one checkout retry (a run passes in ~25 s)
+    timeout-minutes: 5
     steps:
-      # #3893: the full fetch sometimes hangs at GitHub until the job timeout (cancelled, not a name problem).
-      # Cap the first try and fetch once more if it hangs or fails.
-      - id: checkout
-        uses: actions/checkout@v4
-        timeout-minutes: 2
-        continue-on-error: true
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # #2131: the branch guard reads every commit of the branch
-      - name: Checkout again (first fetch hung or failed, #3893)
-        if: steps.checkout.outcome != 'success'
-        uses: actions/checkout@v4
-        timeout-minutes: 3
-        with:
-          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
