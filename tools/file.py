@@ -34,11 +34,13 @@ LANES = ("core", "pack", "review")
 ACCEPT_RE = re.compile(r"^#{2,3}\s*Acceptance\b", re.I | re.M)
 ACCEPT_EXEMPT = {"needs-triage", "manual", "later", "P0"}
 
-def with_defaults(lab, paths):
+def with_defaults(lab, paths, given=None):
     """#3845: the runner's defaults on a new issue, only for a kind of label the caller did not give: model:sonnet, effort:medium, a lane (core when a path is a core file, else pack)."""
     lab = list(lab)
     if not any(l.startswith("model:") for l in lab): lab.append("model:sonnet")
     if not any(l.startswith("effort:") for l in lab): lab.append("effort:medium")
+    is_core = any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths)   # game-tree-ok: only the path text is compared, nothing is read
+    if is_core and given is not None and not set(LANES) & set(given): lab = [l for l in lab if l not in LANES]   # the project's standard lane label (pack) gives way to core when the caller named no lane
     if not set(LANES) & set(lab): lab.append("core" if any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths) else "pack")   # game-tree-ok: only the path text is compared, nothing is read
     return lab
 
@@ -49,7 +51,7 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
     pr = P.get(project, reg); repo = pr["repo"]
     lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
-    if kind == "issue": lab = with_defaults(lab, paths)
+    if kind == "issue": lab = with_defaults(lab, paths, labels)
     if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]

@@ -202,6 +202,10 @@ _l = _pl(["model:opus", "effort:high", "core"])
 assert "model:opus" in _l and "model:sonnet" not in _l and "effort:high" in _l and "effort:medium" not in _l and "core" in _l and "pack" not in _l, _l
 assert "core" in _pl(paths=["oren2/core.html"]) and "pack" not in _pl(paths=["oren2/core.html"])
 assert "pack" in _pl(paths=["oren2/missions_new.js"]) and "core" not in _pl(paths=["oren2/missions_new.js"])
+_g = lambda labels=(), paths=(): F.plan("issue", "game", "T", "b", labels, paths=paths)["labels"]   # the game project carries a standard pack label
+_l = _g(paths=["oren2/core.html"]); assert "core" in _l and "pack" not in _l, _l
+_l = _g(paths=["oren2/missions_new.js"]); assert "pack" in _l and "core" not in _l, _l
+_l = _g(["review"], paths=["oren2/core.html"]); assert "review" in _l and "core" not in _l, _l
 _r = _pl(["review"]); assert "review" in _r and "pack" not in _r and "core" not in _r, _r
 _q = _pl(kind="question"); assert not any(x.startswith(("model:", "effort:")) for x in _q) and "pack" not in _q, _q
 _pr = _pl(kind="pr"); assert "model:sonnet" not in _pr
