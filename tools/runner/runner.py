@@ -373,7 +373,7 @@ def fix_due_lookup(lookup, now=time.time, has_pr=None, max_calls=DUE_MAX_CALLS, 
     seconds on them, past the cap the answer is False."""
     st = {"calls": 0, "t0": None}
     def due(n):
-        t = now(); hit = _DUE_CACHE.get((n, id(lookup)))
+        t = now(); hit = _DUE_CACHE.get((n, lookup))
         if hit and t - hit[0] < DUE_TTL_S: return hit[1]
         if has_pr is not None:
             try:
@@ -384,7 +384,7 @@ def fix_due_lookup(lookup, now=time.time, has_pr=None, max_calls=DUE_MAX_CALLS, 
         st["calls"] += 1
         try: v = fix_due(lookup(n))
         except (Exception, SystemExit): v = False
-        _DUE_CACHE[(n, id(lookup))] = (t, v)
+        _DUE_CACHE[(n, lookup)] = (t, v)      # #4030: keyed by the function itself (holds it), never id(): a freed lambda's id is reused and read a stale answer
         return v
     return due
 
