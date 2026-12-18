@@ -945,6 +945,10 @@ def _approver_refused(pr, head, issues):
     """#4004: .runs/<n>/approver_refused_<sha12> exists when the run cap refused the approver start for this head."""
     return _resume_file(issues[0] if issues else pr, f"approver_refused_{(head or '')[:12]}")
 
+def _approver_lost(pr, head, issues):
+    """#4391: .runs/<n>/approver_lost_<sha12>: the code of an approver whose start call REPORTED a failure (it may still have started): an approval carrying it still counts."""
+    return _resume_file(issues[0] if issues else pr, f"approver_lost_{(head or '')[:12]}")
+
 def _approver_why_file(pr, head, issues):
     """#4631: .runs/<n>/approver_why_<sha12>: the plain reason the approver was NOT started for this head (kept even when no log file is given)."""
     return _resume_file(issues[0] if issues else pr, f"approver_why_{(head or '')[:12]}")
@@ -972,7 +976,11 @@ def _approver_ok(pr, head, d):
     head by the approver run this runner started: its one-time code). Any unreadable input or no started run -> False (the owner decides)."""
     import approver
     try:
-        code = _approver_code(pr, head, pr_issues(d.get("body")))
+        issues = pr_issues(d.get("body"))
+        code = _approver_code(pr, head, issues)
+        if not code:
+            try: code = _approver_lost(pr, head, issues).read_text(encoding="utf-8").strip()      # #4391: the start reported a failure but the session may have run
+            except OSError: code = ""
         if not code: return False
         files, pt = _approver_files(pr)
         if files is None: return False
@@ -1151,6 +1159,10 @@ def _approver_ask(pr, sha, issues, d, log=None):
         if not res.get("ok"):
             log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
             _approver_note(pr, sha, issues, log, f"the start was refused: {res.get('error', '')[:160] or 'no reason given'}")
+            if not res.get("limit"):                            # #4391: the start may have run although it reported a failure: keep its code, say so with PR and head
+                try: _approver_lost(pr, sha, issues).write_text(code, encoding="utf-8")
+                except OSError: pass
+                log_to(log, f"[runner] #4391: PR #{pr} head {sha[:7]}: approver start reported a failure; its code stays on record, an approval of this head still counts")
             mark.unlink(missing_ok=True)                        # #4004: a start that never ran leaves no marker that counts as a working approver
             if res.get("limit"): refused.write_text(res.get("error", "")[:200], encoding="utf-8")   # the run cap refused it: the owner card below says so (a retry would be refused again)
         if res.get("ok"): _approver_why_file(pr, sha, issues).unlink(missing_ok=True)
@@ -3593,10 +3605,10 @@ OWNER_HOLD_LABELS = {"no-automerge", "owner-merge"}
 
 def stall_counts(issues, refuse=None):
     """#2740: for the stall alarm -> {raw, ready, refusal}. raw = ready issues run_pass's pre-filters and `refuse` (PR waits, fresh work) let through,
-    minus owner merge-OK holds (Tier R label); ready = what pass_now would start now; refusal = refusal_code() when raw work waits and nothing is startable."""
+    minus owner merge-OK holds (Tier R label) and factory-cap holds (#4384, named in `held`); ready = what pass_now would start now; refusal = refusal_code() when raw work waits and nothing is startable."""
     issues, _ = gate(untrusted_not_ready(issues))
     sp = __import__("ready_hold").split(issues, None, 99, runner=sys.modules[__name__], waits=lambda n: bool(refuse and refuse(n)))
-    raw, ready = len(sp["startable"]) + len(sp["core"]) + len(sp.get("factory", ())), len(pass_now(issues, refuse=refuse))
+    raw, ready = len(sp["startable"]) + len(sp["core"]), len(pass_now(issues, refuse=refuse))      # #4384: factory-capped issues are held by a written rule, not ready work
     code = (refusal_code() or ("core-slots" if sp["core"] and not sp["startable"] else "other")) if raw and not ready else ""
     held = {n: ("owner merge-OK (Tier R)" if OWNER_HOLD_LABELS & set(i["labels"]) else "PR wait or live cloud session" if refuse and refuse(n) else "PR waits for the owner merge-OK")
             for n in sp["owner"] for i in issues if i["number"] == n}
