@@ -1252,6 +1252,21 @@ class Snapshot3397(unittest.TestCase):
         w = B.build(d, NOW)["work"]
         self.assertEqual([x["n"] for x in w["parts"]["waits_for_you"]["items"]], [3]); self.assertNotIn(3, w["no_card"])
 
+    def test_3933_a_merge_card_covers_every_issue_it_gates(self):
+        """#3933: a card that gates two issues puts both in 'waits for you' (no WAITS-NO-CARD for the second); the no-card reason does not claim a PR exists."""
+        d = self.fixture(); self.held_owner(d, [3, 6]); self.cards(d, [{"text": "אישור מיזוג PR #30", "en": "", "window": "#3", "gates": [3, 6], "url": "", "at": iso(60)[:19] + "Z"}])
+        w = B.build(d, NOW)["work"]
+        self.assertEqual(sorted(x["n"] for x in w["parts"]["waits_for_you"]["items"]), [3, 6]); self.assertEqual(w["no_card"], [])
+        self.cards(d, [{"text": "אישור מיזוג PR #30", "en": "", "window": "#3", "url": "", "at": iso(60)[:19] + "Z"}])
+        w = B.build(d, NOW)["work"]; self.assertIn(6, w["no_card"])
+        three = next((x for x in w["parts"]["parked"]["items"] if x["n"] == 6), None); self.assertIsNotNone(three)
+        self.assertNotIn("ה-PR שלה", three["why"])
+
+    def test_3857_a_card_of_another_console_project_counts_under_its_own_project(self):
+        r = ({"default": "infra"}, {"infra": {"kind": "infra"}, "game": {"kind": "game"}})
+        ny = [{"kind": "question", "q": {"window": "#1", "project": "game"}}, {"kind": "question", "q": {"window": "", "project": "other-repo"}}]
+        self.assertEqual(B._owner_q_by_project(ny, {"open": []}, r, 2), {"infra": 1, "game": 1})
+
     def test_3727_unknown_cards_never_demote(self):
         """No readable card list = unknown: the old rule stands, nothing is hidden and no alarm record is made."""
         d = self.fixture(); (d / "inspector_mod.json").unlink()

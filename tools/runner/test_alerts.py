@@ -51,6 +51,9 @@ for h in ({"orchestrator": "frozen"}, {"orchestrator": {"state": "error"}}, {"or
     f = Fake(); go(f, "STUCK", "x" + str(len(str(h))), T0, health=h); assert f.told == [] and len(f.tg) == 1, (h, f.told, f.tg)
 f = Fake(); go(f, "STUCK", "ok", T0, health={"orchestrator": {"state": "ok"}}); assert len(f.told) == 1 and f.tg == []
 
+# #3933: WAITS-NO-CARD is a board gap for the agents: with the orchestrator out of reach it is copied to the inspector, never pushed to the owner's phone
+f = Fake(); go(f, "WAITS-NO-CARD", "board", T0, orch="gone", ins="live", text="WAITS-NO-CARD (board): 1 issue(s)"); assert f.tg == [] and len(f.ins) == 1, (f.tg, f.ins)
+
 # orchestrator and inspector both down -> 1 owner push, no tell, no inspector send
 f = Fake(); go(f, "STUCK", "both", T0, orch="gone", ins="gone"); assert f.told == [] and f.ins == [] and len(f.tg) == 1
 # live but `hc send` fails (rc != 0) -> not reachable: owner push
