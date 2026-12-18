@@ -116,6 +116,28 @@ REMOVED_RULES = {
     "graphql-calls": "the GitHub budget governor (ghcache) already limits the calls; the alarm had no owner step",
 }
 
+# #4486 rule 27: a noisy alarm nobody acted on in 30 days is removed at run time (state `removed` in alerts.json), never one of these kinds (idle, money, privacy, secrets, kid-safety, SOS, main-red)
+NEVER_REMOVED_TOKENS = {"idle", "starve", "usage", "budget", "credit", "cost", "money", "paid", "spend", "billing", "privacy", "playdata", "secret", "secrets", "token", "key", "login",
+                        "credential", "credentials", "kid", "child", "safety", "sos", "stuck", "canary"}
+
+def never_removed(rule):
+    r = re.sub(r"[^a-z0-9]+", "-", str(rule or "").lower()).strip("-")
+    return not r or bool(set(r.split("-")) & NEVER_REMOVED_TOKENS) or "main-red" in r or "lanes-count" in r or "play-data" in r or "name-leak" in r
+
+def remove_rule(rule, reason, now=None, path=None):
+    """Rule 27: remove an alarm rule at run time. -> False for a kind that is never removed. A removed rule sends nothing, keeps no state, counts nothing (like REMOVED_RULES)."""
+    if never_removed(rule): return False
+    st = load(path); st.setdefault("removed", {})[str(rule)] = {"reason": str(reason)[:200], "ts": time.time() if now is None else now}
+    _save(st, path); return True
+
+def mark_acted(rule, subject="", now=None, path=None):
+    """Rule 27: someone did something about this alarm (the action named in its text). Every item of the rule (or the one subject) gets `acted_at`; the 30 days restart."""
+    now = time.time() if now is None else now; st = load(path); hit = False
+    for k, it in (st.get("items") or {}).items():
+        if isinstance(it, dict) and k.split("|")[0] == rule and (not subject or k == f"{rule}|{subject}"): it["acted_at"] = now; hit = True
+    if hit: _save(st, path)
+    return hit
+
 def own_usage(rule, subject):
     """The orchestrator's own usage alarm is dropped (#1334): the handoff/restart of #1087 does the work, the message only woke it."""
     return rule == "USAGE-ENTITY" and str(subject or "").startswith("orchestrator")
@@ -196,7 +218,7 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     """-> 'told' | 'suppressed' | 'fallback' | 'inspector' (INSPECTOR_ONLY rule, #1587) | 'notice' | 'digested' (held for the 3 h digest, #1334) | 'dropped'. tell(text)->rc, inspector(text)->rc, push(text, silent) are injectable (tests)."""
     now = time.time() if now is None else now
     key = f"{rule}|{subject}"
-    if own_usage(rule, subject) or rule in REMOVED_RULES: return "dropped"     # #3374: a removed rule sends nothing, keeps no state, counts nothing
+    if own_usage(rule, subject) or rule in REMOVED_RULES or rule in (load(path).get("removed") or {}): return "dropped"     # #3374: a removed rule sends nothing, keeps no state, counts nothing; #4486: also a rule removed at run time (rule 27)
     if rule not in INSPECTOR_ONLY and refreshing("orchestrator", now, refresh_runs): return "deferred"      # #3695: planned refresh: no state change, no copy, no push; the next raise reaches the fresh session
     st = load(path)
     counts = st.setdefault("counts", {}); counts[rule] = counts.get(rule, 0) + 1
@@ -214,6 +236,8 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
             u = st.setdefault("unchanged", {}); u[key] = u.get(key, 0) + 1
     elif prev and hold > 0 and not send and prev.get("fp") != fp and rule not in INSPECTOR_ONLY: send, count, since, e = True, prev.get("n", 0) + 1, prev.get("first", now), {"last": now, "n": 0}     # a new cause passes inside the repeat window too
     e["fp"] = fp
+    e["born"] = (prev or {}).get("born", now)      # #4486 rule 27: the real age of the alarm (first raise), kept across repeats
+    if prev and prev.get("acted_at"): e["acted_at"] = prev["acted_at"]
     items[key] = e
     if not send: _save(st, path); return "suppressed"
     if prev and hold > 0 and reach and owner_wait(text) and prev.get("fp") == fp:     # #3255: waits on the owner: after the first line only the inspector (the owner list has it)
@@ -361,6 +385,8 @@ def report_text(rep, hours=48):
     return "\n".join([head] + [f"- {r} {tot[r]} (" + ", ".join(f"{k} {n}" for k, n in sorted(rep[r].items())) + ")" for r in sorted(tot, key=lambda r: -tot[r])])
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["acted"] and len(sys.argv) >= 3:      # #4486 rule 27: the orchestrator says it acted on an alarm: `python3 tools/runner/alerts.py acted <rule> [subject]`
+        ok = mark_acted(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""); print("marked" if ok else "no such alarm"); sys.exit(0 if ok else 1)
     if sys.argv[1:2] == ["events"]:      # #3584
         print(events_text(int(sys.argv[2]) if len(sys.argv) > 2 else 24)); sys.exit(0)
     if sys.argv[1:2] == ["report"]:
