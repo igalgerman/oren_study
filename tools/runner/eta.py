@@ -92,7 +92,7 @@ def eta(n, issues, events, now=None, pre=None, lanes=None):
     if running: ahead = []
     waits = (["owner OK (merge)"] if "owner-merge" in l or "ready-for-human" in l else []) + (["preview day"] if "preview" in l else [])
     r = {"issue": n, "lanes": lanes, "kind": k, "ahead": len(ahead), "chain": len(ch), "per_hour": per_hour, "cycle": cyc, "waits": waits, "ts": None, **({"running": True} if running else {})}
-    if lanes == 0 and ahead: r["why"] = "the governor allows 0 lanes"
+    if lanes == 0: r["why"] = "the governor allows 0 lanes"
     elif not per_hour and ahead: r["why"] = "no merges in the last 6 h"
     elif cyc is None: r["why"] = "no merged issue of this kind yet"
     else: r["ts"] = now + int((len(ahead) / per_hour if per_hour else 0) * H) + int((len(ch) + 1) * cyc)

@@ -2711,7 +2711,7 @@ def mission_tick():
     def eta_text(n):
         issues = {i["number"]: {**i, "state": "OPEN"} for i in c.get("open") or []}
         issues.update({i["number"]: {**i, "state": "CLOSED"} for i in c.get("closed") or [] if i["number"] not in issues})
-        r = ETA.eta(n, issues, stats.read_events(), now); return ETA.format_eta(r, now).split(": ", 1)[-1]
+        r = ETA.eta(n, issues, stats.read_events(), now, lanes=ETA.allowed_lanes()); return ETA.format_eta(r, now).split(": ", 1)[-1]
     try: credit = credit_pace.compute(R.CFG, R.RUNS, now)
     except Exception: credit = None
     f = str(R.RUNS / "mission.json"); st = MI.load_state(f)
