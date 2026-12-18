@@ -50,7 +50,18 @@ assert P.POLISH_MAX == 8 and P.POLISH_H == 24                                   
 assert not P.polish_due(pol, [cm(2, "- c\n- d\n- e\n- f\n- g\n")], now)             # 7 notes
 assert P.polish_due(pol, [cm(2, "- c\n- d\n- e\n- f\n- g\n- h")], now)              # 8 notes
 assert P.polish_due({**pol, "createdAt": iso(25)}, [], now)                           # oldest note 25 h
-assert not P.polish_due({**pol, "createdAt": iso(25), "body": "Rolling list..."}, [], now)   # no notes at all
+assert not P.polish_due({**pol, "createdAt": iso(25), "body": "Rolling list..."}, [], now)
+# #4495: a lane's list is handed over at most once in 24 h, flag on or off; after 24 h a full or old list is due as today
+_many = "- c\n- d\n- e\n- f\n- g\n- h\n- i\n- j"
+_on = P.HF.on
+for _flag in (True, False):
+    P.HF.on = lambda name, _f=_flag: _f if name == "polish" else _on(name)
+    assert not P.polish_due(pol, [cm(2, _many)], now, now - 3600)                          # 8 notes, last list 1 h ago: wait
+    assert not P.polish_due({**pol, "createdAt": iso(25)}, [], now, now - 23 * 3600)       # oldest note 25 h, last list 23 h ago: wait
+    assert P.polish_due({**pol, "createdAt": iso(25)}, [], now, now - 25 * 3600) == (not _flag)   # flag on keeps the week rule (#4344)
+    assert P.polish_due({**pol, "createdAt": iso(25)}, [], now, None)                      # no list before: due
+P.HF.on = _on
+   # no notes at all
 assert not P.polish_due({**pol, "labels": ["core", "ready-for-agent"], "createdAt": iso(25)}, [], now)   # already ready
 assert "## Acceptance" in P.with_acceptance(pol["body"]) and P.with_acceptance("x\n## Acceptance\n- y") == "x\n## Acceptance\n- y"
 
