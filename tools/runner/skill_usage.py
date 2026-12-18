@@ -144,8 +144,11 @@ def alarm_text(lines, now=None, since=DAY):
     now = now or time.time(); n, miss = 0, {}
     for r in lines:
         if now - r.get("ts", 0) > since or not r.get("missing"): continue
+        # #4630: a legacy comment row (no new_pr mark, written before #3836) had `pr` required whatever the run did: do not count it
+        miss_r = [s for s in r["missing"] if not (s == "pr" and r.get("src") == "comment" and "new_pr" not in r)]
+        if not miss_r: continue
         n += 1
-        for s in r["missing"]: miss[(r.get("role"), s)] = miss.get((r.get("role"), s), 0) + 1
+        for s in miss_r: miss[(r.get("role"), s)] = miss.get((r.get("role"), s), 0) + 1
     if not miss: return ""
     return f"ALARM (skills): {n} session(s) ended without a required skill: " + ", ".join(f"{role} without {s} x{c}" for (role, s), c in sorted(miss.items()))
 
