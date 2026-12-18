@@ -67,7 +67,7 @@ def parse(text, ids):
 
 def _state(runs): return G._read(Path(runs) / STATE, {})
 
-def review(props, ctx, now, runs, decoys=()):
+def review(props, ctx, now, runs, decoys=(), budget=None):
     """-> (confirmed, rejected, tokens, pending). An item with no verdict counts as rejected for this run (the task stays as it is); pending = the proposals of a
     review that could not run (they are judged again at the next run)."""
     runs = Path(runs); st = _state(runs); d = G.day(now)
@@ -78,6 +78,7 @@ def review(props, ctx, now, runs, decoys=()):
     for eff, grp in (("medium", [p for p in props if p.get("group") not in HIGH_GROUPS]), ("high", [p for p in props if p.get("group") in HIGH_GROUPS])):
         mine_dec = [x for x in dec if (x.get("group") in HIGH_GROUPS) == (eff == "high")]
         if not grp and not mine_dec: continue
+        if budget is not None and tok >= budget: _pending(runs, grp, now); pend += grp; continue      # #4520: the run's token limit is spent: this part waits for the next run
         items = [(f"r{k}", p) for k, p in enumerate(grp)] + [(f"r{len(grp) + k}", x) for k, x in enumerate(mine_dec)]
         order = sorted(items, key=lambda kv: (kv[1]["issue"], kv[0]))          # decoys mixed in, unmarked
         ok, text, t = (G._io("review") or (lambda txt, e: G.ask(txt, "groom-review", "opus", e)))(prompt([(k, _facts(p, ctx)) for k, p in order]), eff)
