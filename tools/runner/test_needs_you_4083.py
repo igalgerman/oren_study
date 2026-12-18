@@ -53,6 +53,14 @@ with contextlib.redirect_stderr(__import__("io").StringIO()):
 assert T.main(["add", "--project", "infra", "--repo", "o/i", "--title", "has a reason", "--steps", "a", "--no-check-why", "a paste only the owner sees"]) == 0
 assert [r["check"] for r in opens()] == ["none"] and opens()[0]["no_check_why"] == "a paste only the owner sees"
 
+# #4095: the item's reason reaches the console as one Hebrew line that also says the 'done' tap closes it; an item with a check is unchanged
+fk.rows.clear(); T._save({})
+T.push(C, T.build("infra", "o/i", 8, "t8", "a", no_check_why="a paste only the owner sees", slug="k8")); T.push(C, T.build("infra", "o/i", 9, "t9", "a", "secret:X", slug="k9"))
+_w = {r["issue"]: r.get("why") for r in fk.rows.values()}
+assert "a paste only the owner sees" in _w[8]["why_you"] and "סוגרת את המשימה" in _w[8]["why_you"] and re.search(r"[\u0590-\u05ff]", _w[8]["why_you"]), _w
+assert _w[9] is None, "an item with an automatic check is unchanged"
+T.push(C, T.build("infra", "o/i", 10, "t10", "a", why_you="סיבה שלו", no_check_why="r", slug="k10")); assert list(fk.rows.values())[-1]["why"]["why_you"].startswith("סיבה שלו "), "the item's own why_you stays"
+
 # a `none:` item: the tick does not look at it; the owner's 'done' tap closes it (by 'owner'), with the usual one line
 fk.rows.clear(); T._save({}); sent = []
 T.SEED = Path(TMP) / "empty.json"; T.SEED.write_text("[]")

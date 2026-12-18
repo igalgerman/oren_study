@@ -55,6 +55,7 @@ INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONT
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
+NO_PUSH = ("WAITS-NO-CARD",)        # #3933: a board gap is for the agents (the orchestrator, else the inspector copy); it never becomes a phone push to the owner
 NO_INSPECTOR = ("RESTARTED", "WAITING-REVIEW", "WAITING-FIX")       # #2885: restart news is never copied to the inspector (the watchdog log has it); #3695: the inspector does not review or merge, so WAITING-REVIEW/-FIX never go to it
 COPY_NOTE = "[copy of an orchestrator alarm, not your task] "      # #3695: an inspector fallback copy says so
 REFRESH_MARK = "refreshing.json"
@@ -98,7 +99,7 @@ def held(rule, text, st, now, dh):
 
 def instant(rule, text):
     """#2748: the no-start (STARVE) and under-use (LANES-COUNT, IDLE-FREE) stall rules are named instant, not found by a word match; a 'CLEARED' line of them is not a stall."""
-    if rule in INSTANT_RULES: return not (rule == "LANES-COUNT" and "CLEARED" in (text or ""))
+    if rule in INSTANT_RULES: return not (rule == "LANES-COUNT" and re.search(r"CLEARED|CHANGED", text or ""))      # #4290: a CLEARED or CHANGED lane line only says the state moved (no action): it goes in the digest, only an over-cap WARN wakes
     return bool(INSTANT_RE.search(text or ""))
 
 # #3374 (alarm diet, 7 days of the factory journal): these rules had no recorded action and every incident closed only as quiet_24h, so they only cost messages.
@@ -289,8 +290,9 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
         if ins_ok:
             try: inspector(COPY_NOTE + text + suffix)
             except Exception: pass
-        try: push(push_text(rule, subject, count, since), info)
-        except Exception: pass
+        if rule not in NO_PUSH:
+            try: push(push_text(rule, subject, count, since), info)
+            except Exception: pass
     _save(st, path)
     return out
 

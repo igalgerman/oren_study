@@ -174,7 +174,7 @@ R.pass_now = lambda issues, gv=None, refuse=None: (_seen.append(issues), [(i, "r
 _mk = lambda n, body: {"number": n, "labels": ["ready-for-agent"], "title": "t", "body": body, "author": {"login": "oren-study-bot", "is_bot": True}, "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"}
 assert R.stall_ready([_mk(1, "do x\n\n## Acceptance\n- done\n"), _mk(2, "no acceptance here")]) == 1      # #2: demoted by gate()
 assert R.stall_ready([_mk(2, "no acceptance here")]) == 0
-assert "author" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0] and "R.stall_counts(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]
+assert "author" in src.split("def _sos_issues")[1].split("def pool_wait_tick")[0] and "R.stall_counts(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]
 
 # --- #2740: a stall caused by the runner's own refusal is an SOS that names the refusal
 st = {}; S.blocker(T0, st, 0, 0, [], None, 0, raw=3, refusal="cloud-pause")        # raw ready work, nothing startable (7 Dec: revoked login pause)
@@ -212,10 +212,17 @@ try:
     assert R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"] == "other"   # nothing known refuses, still nothing starts
     c = R.stall_counts([_ok(1, labels=("ready-for-agent", "owner-merge")), _ok(2)], refuse=lambda n: n == 2)   # owner merge-OK / PR waits: not ready work
     assert c["raw"] == 0 and c["refusal"] == "", c
+    # #4384: issues held only by the factory start cap are not ready work for SOS; the hold is named once in `held`
+    import ready_hold as _rh; _svs = _rh.split
+    _rh.split = lambda *a, **k: {"startable": [], "core": [], "owner": [], "factory": [1, 2]}
+    try:
+        c = R.stall_counts([_ok(1), _ok(2)], refuse=lambda n: False)
+        assert c["raw"] == 0 and c["refusal"] == "" and c["held"][1] == "factory start cap (#3766)", c
+    finally: _rh.split = _svs
 finally:
     R.refusal_state, R.dead_state, R.diskwatch.stop_lanes_now, R.pcload.busy = _sv2
 wsrc = src.split("def sos_tick")[1].split("def pool_wait_tick")[0]
-assert "log_tick" in wsrc and "stall_counts" in wsrc and wsrc.index("if rc:") > wsrc.index("log_tick") or wsrc.count("log_tick") >= 2   # also the failed GitHub read logs a row
+assert "log_tick" in wsrc and "stall_counts" in wsrc and wsrc.index("if issues is None:") > wsrc.index("log_tick") or wsrc.count("log_tick") >= 2   # also the failed GitHub read logs a row
 
 # --- #2746 held-only backlog: ONE notice with the holders after 30 min, never an SOS; one startable issue still raises SOS
 hf, sent = sf(), []
@@ -363,3 +370,11 @@ assert [c[c.index("--repo") + 1] for c in pr_reads] == list(repos_), pr_reads   
 assert all(c.count("--repo") <= 1 for c in a1)                                                                       # never two --repo in one call
 assert len(a9) == len(a1) and len(g9) == len(g1), (len(a1), len(a9), len(g1), len(g9))                                                    # calls do not grow with the ready count
 print("ok #3153 bulk reads one --repo per repo")
+
+# #4384: ready work held only by the factory start cap = ONE held notice naming the rule, no SOS stall
+import tempfile as _tf4384, pathlib as _pl4384
+_sent = []; _f = _pl4384.Path(_tf4384.mkdtemp()) / "h.json"
+_h = {7: "factory start cap (#3766)"}
+for _t in (1000, 1000 + 20 * 60, 1000 + 40 * 60): S.held_tick(_t, _h, 0, 0, 0, _f, lambda m, *a, **k: _sent.append(m))
+assert len(_sent) == 1 and "factory start cap" in _sent[0], _sent
+print("ok #4384 factory-cap hold named once")

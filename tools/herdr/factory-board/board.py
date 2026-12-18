@@ -232,6 +232,10 @@ def _express_limit():
     try: return int(_config_table().get("express_lanes") or 0)
     except Exception: return 0
 
+def _fast_limit():
+    try: return int(_config_table().get("fast_lanes", 1))
+    except Exception: return 1
+
 def _kind_nums(runs, nums, running):
     """#2866: the lane numbers by kind. The governor cap covers NEW work only (`new`); the rest holds a lane lock but is not new work:
     `testing` (stage-<n> = review: the cloud review / tester), `other` (stage = fix), `waiting` (its PR waits: merge OK, CI, conflict...)."""
@@ -262,7 +266,7 @@ def _plan(runs, now, lanes, gh=None, running=None):
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import lane_count
         li = _open_lane_issues(gh)
-        if li is not None and kn is not None: ex = min(lane_count.express_extra(li, kn["new"], _express_limit()), max(0, len(kn["new"]) - lane_count.allowed_of(g)))   # only the express lanes really above allowed
+        if li is not None and kn is not None: ex = min(sum(lane_count.exempt_split(li, kn["new"], _express_limit(), _fast_limit()).values()), max(0, len(kn["new"]) - lane_count.allowed_of(g)))   # only the express lanes really above allowed
         pl = lane_count.plan(g, list(range(len(kn["new"]) if kn else 0)), ex)   # #2866: the cap covers new work only
     except Exception: pl = {"allowed": 0 if g.get("stop") else int(g["lanes"]), "warn": None}
     return {"kinds": None if kn is None else {k: len(v) for k, v in kn.items()}, "allowed": pl["allowed"], "busy": busy, "express": ex, "floor": _governor_floor(),
@@ -558,7 +562,8 @@ def _owner_q_by_project(ny, gh, r, oq):
     for i in ny:
         q = i.get("q") if isinstance(i.get("q"), dict) else {}
         n = _window_n(q.get("window") if isinstance(q.get("window"), str) else "")
-        out[_side(r, _names(by[n])) if n in by else names[0]] += 1
+        own = q.get("project") if q.get("project") in out else None      # #3857 a card of another console project keeps its own project (modcache.qs_of): it is not looked up in the main repo's cache
+        out[own or (_side(r, _names(by[n])) if n in by else names[0])] += 1
     return out
 
 LANES = ("core", "pack", "review")   # #3445 the lane labels (FLOW.md "Lanes"); the one place the running rows read them (console_now passes the value on)
@@ -859,6 +864,16 @@ def _batch_of(op):
                 if int(m) != i.get("number"): out[int(m)] = i["number"]
     return out
 
+def _approver_retrying(runs):
+    """#4672: the issues whose silent Opus approver was started again and is not yet alarmed twice (files .runs/<n>/approver_retry_<sha12>, set by the runner)."""
+    out = set()
+    try:
+        for f in Path(runs).glob("*/approver_retry_*"):
+            if f.name.startswith("approver_retry_alarmed_") or not f.parent.name.isdigit(): continue
+            if not (f.parent / ("approver_retry_alarmed_" + f.name[len("approver_retry_"):])).exists(): out.add(int(f.parent.name))
+    except OSError: pass
+    return out
+
 def _work(gh, working, ready, held, proj=None, cards=None, running=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
@@ -881,7 +896,7 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None):
         elif "ready-for-human" in L and (cards is None or n in cards): k, why = "waits_for_you", "מחכה להחלטה שלך"
         elif "ready-for-human" in L: k, why = "parked", "מסומנת כמחכה לך, אבל אין שאלה פתוחה"; no_card.append(n)   # #3727
         elif n in set(held.get("owner") or []) and (cards is None or n in cards): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
-        elif n in set(held.get("owner") or []): k, why = "parked", "ה-PR שלה מחכה לביקורת (אין עדיין כרטיס מיזוג)"; no_card.append(n)   # #3727
+        elif n in set(held.get("owner") or []): k, why = "parked", "מחכה לאישור שלך, אבל אין עדיין כרטיס (ה-PR בביקורת או שעוד אין PR)"; no_card.append(n)   # #3727
         elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & {"in-progress", "blocked", "manual"}): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
         elif n in batch and not L & {"in-progress"}: k, why = "parked", f"חלק מאצווה #{batch[n]}"
         elif open_blk or "blocked" in L:
@@ -1242,8 +1257,9 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     at_working = ll["at"] if ll_mode == "ok" else (_last_at(runs, "lanes.json") or now) if working_est else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
-    cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny if i["kind"] != "todo"}    # #3727: the issues that have an open question or merge card (the console's list)
+    cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny if i["kind"] != "todo"} | {g for i in ny if i["kind"] != "todo" for g in i["q"].get("gates") or [] if isinstance(g, int)}   # #3933: a card also covers every issue it gates    # #3727: the issues that have an open question or merge card (the console's list)
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running)
+    if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     areas, area_done = _areas(runs, gh, part_of, now, prev_done)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))

@@ -1,5 +1,5 @@
 """#1825 (usage review #1807): model starts per merged PR; since #3332 a rolling window (last 3 days vs the 3 days before), no fixed batch. No model, counts only.
-Starts of an issue = its count in .runs/<n>/model_starts.json (starts.py, all restart paths); a merged PR = a `merged` event in
+Starts of an issue = `starts` saved in its merged event (#4640), else its count in .runs/<n>/model_starts.json (starts.py, all restart paths; the folder is cleaned a few days after the merge); a merged PR = a `merged` event in
 .runs/stats.jsonl. per_pr = starts of the issues merged in the window / merged PRs (None = unknown, never 0). Once a day (watchdog nightly_tick) ONE comment on 'Daily retro <date>' with this line + the
 daily USAGE line (usage_report.txt: week points, wasted-run minutes), deduplicated by the marker `<!-- usage-line <date> -->`.
 No play data, no kid name. `python3 tools/runner/starts_per_pr.py` prints the line now."""
@@ -12,19 +12,27 @@ WINDOW_D = 3
 DAY = 86400
 
 def _starts(n):
+    """The start count of issue n from its run folder; None when there is no readable file (missing, never 0)."""
     try: return int(json.loads((RUNS / str(n) / "model_starts.json").read_text(encoding="utf-8")).get("count", 0) or 0)
-    except (OSError, ValueError, AttributeError, TypeError): return 0
+    except (OSError, ValueError, AttributeError, TypeError): return None
 
 def compute(events, lo, hi):
-    """pure-ish: -> {prs, starts, per_pr} for merges with lo < ts <= hi (per_pr None when no merge)."""
-    seen = {e["issue"] for e in events if isinstance(e, dict) and e.get("event") == "merged" and isinstance(e.get("ts"), (int, float))
-            and lo < e["ts"] <= hi and e.get("issue") is not None}
-    s = sum(_starts(n) for n in seen)
-    return {"prs": len(seen), "starts": s, "per_pr": s / len(seen) if seen else None}
+    """pure-ish: -> {prs, counted, starts, per_pr} for merges with lo < ts <= hi.
+    #4640: the count is the `starts` saved in the merged event (survives the run-folder cleanup), else the run folder; neither = missing.
+    per_pr = starts / counted PRs; None (unknown, never 0) when no merge, or fewer than half of the PRs have a count."""
+    seen = {}
+    for e in events:
+        if isinstance(e, dict) and e.get("event") == "merged" and isinstance(e.get("ts"), (int, float)) and lo < e["ts"] <= hi and e.get("issue") is not None:
+            c = e.get("starts") if isinstance(e.get("starts"), int) and not isinstance(e.get("starts"), bool) else None
+            if seen.get(e["issue"]) is None: seen[e["issue"]] = c
+    counts = [c for c in ((c if c is not None else _starts(n)) for n, c in seen.items()) if c is not None]
+    s = sum(counts)
+    return {"prs": len(seen), "counted": len(counts), "starts": s,
+            "per_pr": s / len(counts) if counts and len(counts) * 2 >= len(seen) else None}
 
 def line(events, now):
     """#3332: a rolling window, the last WINDOW_D days before `now`, against the WINDOW_D days before that (it was frozen on batch 1797)."""
-    f = lambda w: ("unknown" if w["per_pr"] is None else f"{w['per_pr']:.1f}") + f" ({w['prs']} PRs)"
+    f = lambda w: ("unknown" if w["per_pr"] is None else f"{w['per_pr']:.1f}") + f" (counted {w['counted']} of {w['prs']} PRs)"
     lo = now - WINDOW_D * DAY
     return (f"STARTS: model starts per merged PR, last {WINDOW_D} days: " + f(compute(events, lo, now))
             + f" | baseline {WINDOW_D} days before that: " + f(compute(events, lo - WINDOW_D * DAY, lo)))
