@@ -63,7 +63,7 @@ _pr_snap_box = {}      # repo key ("" = the current repo) -> {"ev": Event, "prs"
 _pr_snap_lock = threading.Lock()   # guards the dict only; NEVER held during a network read (an abandoned read must not block the next loop)
 SNAP_WAIT_S = 30
 PR_HEAVY_REUSE_S = 90   # #3949: unchanged PRs keep their comments/commits/files/checks between loops (the list call still sees every change)
-NOMEMO_STEPS = frozenset(("ghcache_tick", "merge_ok_sweep_tick", "mergegap_tick", "ci_gate_tick"))   # #3949: the cache refresh and the merge path always read live
+NOMEMO_STEPS = frozenset(("ghcache_tick", "merge_ok_sweep_tick", "ci_gate_tick"))   # #3949: the cache refresh and the merge path always read live (#4422: mergegap_tick reuses its reads; only its merge call reads live)
 
 def _pr_snap_reset():
     """#3153: a new loop starts: the next PR read is live again. Never waits for a read still running (it fills the old dict, nobody reads that)."""
@@ -2178,7 +2178,12 @@ def mergegap_tick(now=None):
     def snap():
         rc, out = _pl_read(mergegap.FIELDS)      # #3632: the loop's one PR snapshot
         return json.loads(out) if rc == 0 else None
-    rows = mergegap.tick(R.gh, merge.merge_pr, alarm, R.RUNS / "mergegap.json", now=now, where=merge_rules.where(R.CFG), read_prs=snap, log=log)   # #862
+    def live_merge(*a, **k):      # #4422: the step reuses one read per PR (tick memo); the merge itself reads live, then the flag is restored
+        prev = getattr(R.ghcache._TICK, "nomemo", False); R.ghcache._TICK.nomemo = True
+        try: return merge.merge_pr(*a, **k)
+        finally: R.ghcache._TICK.nomemo = prev
+    R.ghcache.memo_clear()      # #4422: this run's reads start fresh (no answer from an earlier step's memo)
+    rows = mergegap.tick(R.gh, live_merge, alarm, R.RUNS / "mergegap.json", now=now, where=merge_rules.where(R.CFG), read_prs=snap, log=log)   # #862
     if rows: log(f"#1472 merge gap: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
 
 def lock_tick(now=None):
