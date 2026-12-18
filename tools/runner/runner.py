@@ -2030,19 +2030,26 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
         import pace
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
-    for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
-        pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, max(0, slots - len(hand)), core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
-                       open_nums=pending_nums(issues), due=due)   # #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
-        for c in picks:      # #4643: the fresh picks are checked first; a held PR's GitHub read (merge-OK hold) comes after them, so it never spends the read budget before a fresh pick
-            if refuse and not _held_file(c["number"]): refuse(c["number"])
-        for c in picks:
-            if refuse and _held_file(c["number"]): refuse(c["number"])
-        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
-        if not bad: out = picks; break
-        for c in picks:      # #3873: every refused pick is logged once with its number and the reason
-            if c["number"] in bad and c["number"] not in dropped: log_line(f"{now()} pick #{c['number']} refused: " + _refuse_why(c, locked, refuse, gv))
-        dropped |= bad
+    k = max(0, slots - len(hand))
+    def rounds(skip):
+        nonlocal dropped
+        for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
+            pool = [i for i in issues if i["number"] not in dropped and i["number"] not in skip]
+            picks = select(pool, k, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
+                           open_nums=pending_nums(issues), due=due)   # #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
+            bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
+            if not bad: return picks
+            for c in picks:      # #3873: every refused pick is logged once with its number and the reason
+                if c["number"] in bad and c["number"] not in dropped: log_line(f"{now()} pick #{c['number']} refused: " + _refuse_why(c, locked, refuse, gv))
+            dropped |= bad
+        return []
+    held_n = {i["number"] for i in issues if _held_file(i["number"])} if refuse else set()      # #4643: a held PR's check reads GitHub (merge-OK hold): the fresh issues of the whole pool are checked first, across all rounds
+    out = rounds(held_n)
+    if held_n and len(out) < k:               # #4643: held PRs come back only for the slots no fresh pick took; the accepted fresh picks are kept (their checks are cached, no new read)
+        keep = {c["number"] for c in out}
+        both = rounds({i["number"] for i in issues if i["number"] not in held_n and i["number"] not in keep})
+        if keep <= {c["number"] for c in both}: out = both
+    pool = [i for i in issues if i["number"] not in dropped]
     def _step(before, after, name, why):
         if before and not after and not PICK_WHY: PICK_WHY.append(f"{name}: {why}")
     if not out:
@@ -3215,6 +3222,10 @@ def _resume_file(n, name):
 def _held_file(n):
     """#4643: True when issue n has a merge-OK hold file (a resume of its held PR is no worker start; its GitHub read waits for the fresh picks)."""
     return _resume_file(n, "merge_ok_hold").exists()
+
+def started_count(results, chosen):
+    """#4643: the pass's start count: a resume of a held PR (waits for the merge-OK, no worker) is no start."""
+    return sum(r == 'started' and not _held_file(n) for n, r in results) if results else len([c for c in chosen if not _held_file(c["number"])])
 
 def set_resume(n, step, verdict="", sha=""):
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
@@ -7000,7 +7011,7 @@ def run_pass():
     elif chosen:
         with ThreadPoolExecutor(max_workers=len(chosen)) as ex:
             results = list(ex.map(lambda c: (c["number"], process(c, wmap[c["number"]])), chosen))
-    started = sum(r == 'started' and not _held_file(n) for n, r in results) if results else len([c for c in chosen if not _held_file(c["number"])])      # #4643: a resume of a held PR (waits for the merge-OK, no worker) is no start
+    started = started_count(results, chosen)
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
     rs = {}
     import reason, ready_hold

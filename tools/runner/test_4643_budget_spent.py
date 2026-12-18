@@ -30,7 +30,21 @@ def one_read(n):
 R.REFUSED.clear()
 picks = R.pass_choice([mk(10), mk(11), mk(2)], 0, 3, GV, 0, lambda n: False, refuse=R.refuse_safe("start-checks", one_read), off=lambda n: False)
 assert 2 in [c["number"] for c, _ in picks] and R.REFUSED.get(10) == "budget-spent", (picks, R.REFUSED)
-# started count (the run_pass expression is now the _held_file helper): held resumes are no start
-res = [(10, "started"), (11, "started"), (2, "started")]
-assert sum(r == "started" and not R._held_file(n) for n, r in res) == 1
+# ONE free slot, held PRs #10 and #11 sort before ready #2, a budget of one read: across rounds the fresh issue is read first and starts
+GV1 = {**GV, "lanes": 1}
+order, budget = [], [1]
+def one_read_logged(n): order.append(n); return one_read(n)
+R.REFUSED.clear()
+picks = R.pass_choice([mk(10), mk(11), mk(2)], 0, 3, GV1, 0, lambda n: False, refuse=R.refuse_safe("start-checks", one_read_logged), off=lambda n: False)
+assert order == [2], order                                     # no held read before (or after) the fresh pick that took the only slot
+assert [c["number"] for c, _ in picks] == [2], (picks, R.REFUSED)
+assert 2 not in R.REFUSED, R.REFUSED
+# no fresh pick at all: the held PRs come back and still take the slot
+order, budget = [], [5]
+R.REFUSED.clear()
+picks = R.pass_choice([mk(10), mk(11)], 0, 3, GV1, 0, lambda n: False, refuse=R.refuse_safe("start-checks", one_read_logged), off=lambda n: False)
+assert [c["number"] for c, _ in picks] == [10], picks
+# started count through run_pass's helper: held resumes are no start
+assert R.started_count([(10, "started"), (11, "started"), (2, "started")], []) == 1
+assert R.started_count([], [mk(10), mk(2)]) == 1
 print("ok")
