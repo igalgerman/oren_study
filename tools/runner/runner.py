@@ -1133,10 +1133,11 @@ def _approver_ask(pr, sha, issues, d, log=None):
         mark = _approver_mark(pr, sha, issues)
         refused = _approver_refused(pr, sha, issues)
         if mark.exists() or refused.exists(): return False      # once per head (no reads on later passes); #4004: a cap-refused head is not asked again
-        if (why_ := skip_model_run(pr, sha, log, opus_only=True)):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run
-            log_to(log, f"[runner] #4611 #{pr}: head {sha[:7]}: {why_}: no approver run, the Opus review carries"); return False
         files, pt = _approver_files(pr, log)
         why = approver.needs_owner(files, d.get("labels"), pt)
+        if (why_ := skip_model_run(pr, sha, log, opus_only=True)) and not (files is not None and not why and approver.approver_first(files, d.get("labels"), pt)):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run; #4649: NOT for an approver-first PR (a carried Opus PASS is no approver APPROVE for this head)
+            log_to(log, f"[runner] #4611 #{pr}: head {sha[:7]}: {why_}: no approver run, the Opus review carries")
+            _approver_note(pr, sha, issues, log, f"{why_}: only main moved on an Opus-PASSed head, the Opus review carries"); return False
         if files is None: _approver_note(pr, sha, issues, log, "the file list could not be read (retried next pass)")
         mark.parent.mkdir(parents=True, exist_ok=True)
         if why:                                                 # an empty marker = this head stays with the owner (logged once)
