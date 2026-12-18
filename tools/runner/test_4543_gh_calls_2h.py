@@ -30,6 +30,12 @@ assert C.peak([line(NOW - 6 * H, a=400), line(NOW - 2 * H, a=400)], NOW)[0] == 4
 many = [line(NOW - 600, a=5, b=4, c=3, d=2, e=1)]
 assert [r for r, _ in C.top_readers(many, NOW)] == ["a", "b", "c"], C.top_readers(many, NOW)
 
+# two log lines in the same second must not crash the sort (it used to compare the dicts)
+assert C.peak([line(NOW - 60, a=3), line(NOW - 60, b=4)], NOW)[0] == 7
+# one script with several callers (governor:api, governor:pr) is one reader in the top 3, grouped by the part before ':'
+grp = [line(NOW - 600, **{"governor:api": 5, "governor:pr": 4, "world_map": 6, "watchdog": 3, "runner": 2})]
+assert C.top_readers(grp, NOW) == [("governor", 9), ("world_map", 6), ("watchdog", 3)], C.top_readers(grp, NOW)
+
 # the command line: exit 0 under the goal, 1 over it, 2 for an unknown flag
 def run(rows, *args):
     p = Path(tmp) / "gh_rate.log"; p.write_text("\n".join(rows) + "\n")
@@ -46,6 +52,8 @@ assert [l.split()[0] for l in r.stdout.splitlines()[1:]] == ["a", "b", "c"], r.s
 
 # ---------- 2. low budget: background readers wait longer, the merge gate does not ----------
 B.STATE.unlink(missing_ok=True); B.LOG.unlink(missing_ok=True)
+# NOTE: the issue's "polish" is not a reader name: polish runs inside runner.py, so the background readers tested here are the script names
+# governor, world_map and watchdog (the names budget.allow gets).
 BACKGROUND = ["governor", "world_map", "watchdog"]
 read = ["gh", "api", "repos/x/y/branches/main"]
 def asked(reader, now, merge=False):
