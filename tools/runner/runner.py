@@ -2586,7 +2586,7 @@ def finish_issue(n, text, live=None):
     except (ValueError, KeyError, TypeError): return False
     closed = str(d.get("state", "")).upper() == "CLOSED"   # #3134 with deploy_in_ci the issue closes at merge (`Fixes`), before the Actions deploy result: intended; reopen if a problem shows up
     if "main-red" in labels: return False                  # #4037: only main_red.py closes it, when main is green
-    again = reopened_at(n)                                 # #4037: reopened once = closes again only with a fresh CAUSES line
+    again = "" if "canary" in labels else reopened_at(n)   # #4254: the canary reopens itself by design, no CAUSES gate; #4037: reopened once = closes again only with a fresh CAUSES line
     if (OWNER_REPORTED in labels or again) and not has_causes_line([c.get("body", "") for c in cs if not again or (c.get("createdAt") or "") > again]):      # #1626: one cause fixed is not the bug fixed (#1594 -> #1601)
         if closed: gh("issue", "reopen", str(n))
         gh("issue", "comment", str(n), "--body", ("The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. " if again else
