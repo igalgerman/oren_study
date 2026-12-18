@@ -1095,6 +1095,18 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
         if post(p["number"], info["sha"], issues, p.get("title") or "", info["verdict"]) not in (None, ""): out.append(p["number"])
     return out
 
+def skip_model_run(pr, sha, log=None, git_factory=None, opus_only=False):
+    """#4611: the one question every path asks before it starts a model run for PR head `sha` (process() review, watchdog gap review, Opus approver): is this head only clean
+    merges of main on an Opus-PASSed head? -> 'same-head' | 'main-merge' (the PASS row is carried, so the merge gate is satisfied) | '' (run it). git_factory = () -> git(args) -> (rc, out) (the process() review reuses its own checkout);
+    else one best-effort fetch of main and the PR branch in the main checkout, made only when an older Opus PASS exists. Never raises."""
+    def factory():
+        if git_factory: return git_factory()
+        br = pr_field(gh("pr", "view", str(pr), "--json", "headRefName", log=log)[1], "headRefName")
+        run(["git", "fetch", "-q", REMOTE, BRANCH, br], cwd=str(MAIN_CHECKOUT), log=log)
+        return lambda a: run(["git", *a], cwd=str(MAIN_CHECKOUT))[:2]
+    try: return review_cut.skip_head(pr, sha, RUNS, CFG, factory, f"{REMOTE}/{BRANCH}", opus_only=opus_only)
+    except Exception: return ""
+
 def _approver_ask(pr, sha, issues, d, log=None):
     """#1607: for a PR with no owner-only reason, start ONE separate Opus approver session per head with a one-time code only it sees
     (marker file; never raises, a failure is logged). The owner's merge-OK item is still posted after it: an approval that arrives opens the
@@ -1105,6 +1117,8 @@ def _approver_ask(pr, sha, issues, d, log=None):
         mark = _approver_mark(pr, sha, issues)
         refused = _approver_refused(pr, sha, issues)
         if mark.exists() or refused.exists(): return False      # once per head (no reads on later passes); #4004: a cap-refused head is not asked again
+        if (why_ := skip_model_run(pr, sha, log, opus_only=True)):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run
+            log_to(log, f"[runner] #4611 #{pr}: head {sha[:7]}: {why_}: no approver run, the Opus review carries"); return False
         files, pt = _approver_files(pr, log)
         why = approver.needs_owner(files, d.get("labels"), pt)
         mark.parent.mkdir(parents=True, exist_ok=True)
@@ -2635,7 +2649,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. " + (TOOLS_READ if tools else "Read CLAUDE.md and FLOW.md, then the issue ") + "Then the issue " * bool(tools) +
-            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mp-tdd skill (the project skill, .claude/skills/mp-tdd; test first). {SKILL_NOTE_CLOUD + TOKEN_NOTE}{'' if tools else REPO_MOVE_NOTE} Before you write the PR body, load the mp-pr skill (.claude/skills/mp-pr) and write the body in its shape (Summary, Evidence, Merge danger).\n"
+            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mp-tdd skill (the project skill, .claude/skills/mp-tdd; test first): load it before the first edit of any file (#3836). {SKILL_NOTE_CLOUD + TOKEN_NOTE}{'' if tools else REPO_MOVE_NOTE} Before you write the PR body, load the mp-pr skill (.claude/skills/mp-pr) and write the body in its shape (Summary, Evidence, Merge danger).\n"
             f"{ACCEPT}\n" + HOT_NOTE + owner_gate(n) + ("" if tools else SPEC) + REPORT)
     base += stack_note(n)                        # #3047: blocked only behind a PR that waits for the owner: build on its head
     base += __import__("hygiene_hooks").prompt_lines(n, labels)      # #4344: step 0 (three questions), the skeptic's hint line, the done line (off)
@@ -2646,7 +2660,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
                  f"continue from it (`git fetch {REMOTE} lane/{n}` and check it out; its draft PR may already exist, do not open a second one) instead of starting over.\n")
     return base + REBUILD + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker rules in FLOW.md: run the tests you touched, commit "
                    f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `{GIT_PUSH} -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
-                   f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `Fixes {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by `Fixes #{n}`). Never deploy, never force-push, never push to {BRANCH}.\n"
+                   f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `Fixes {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by `Fixes #{n}`). Never deploy, never force-push, never push to {BRANCH}.\n"
                    f"You have no terminal the owner can see, so report ONLY through an issue comment (that line on its own line): "
                    f"if blocked post `RESULT: STUCK <why>`; if you need the owner post `QUESTION: <short question, with options>` and stop. Never wait silently (#1057): anything you need from the owner is a QUESTION: comment, and a runner nudge is answered with a `STATUS:` comment.\n"
                    f"LAST STEP (mandatory), after the PR is open: post `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"`. "
@@ -2856,10 +2870,16 @@ class Dead(Exception):
     """#841: the cloud session showed no sign of life for `minutes`: the caller puts the issue back in the queue."""
     def __init__(self, url, minutes): super().__init__(f"{url} silent {minutes} min"); self.url, self.minutes = url, minutes
 
-def note_skills(task, bodies, session):
+def new_pr_of(pr_before, st):
+    """pure (#3836): did this cloud worker session open a NEW PR? No when lane/<n> already had a PR before it started (a resume / verify-only round),
+    and no when its result names no PR (a task that needs no PR); else yes. Only then is the mp-pr skill required."""
+    if pr_before: return False
+    return bool((st or {}).get("pr")) or "/pull/" in str((st or {}).get("line") or "")
+
+def note_skills(task, bodies, session, new_pr=None):
     """#1597: cloud sessions never leave a transcript here; their comment is the evidence. Records the row, never raises, no play data."""
     try:
-        import skill_usage; skill_usage.note_comments(task, bodies, session)
+        import skill_usage; skill_usage.note_comments(task, bodies, session, new_pr=new_pr)
     except Exception as e: log_line(f"skill usage note: {e!r}")
 
 def _tools_issue(n):
@@ -2876,7 +2896,8 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
     #137: a refused start raises Refused; a session silent for timeout_s (died without RESULT) -> comment() + ONE new session, then STUCK."""
     urls = []
     for attempt in (1, 2):
-        task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft()), labels=labels, tools=_tools_issue(n))
+        pr_before = bool(has_draft and has_draft())              # #3836: a PR that is already open before this session starts
+        task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or pr_before, labels=labels, tools=_tools_issue(n))
         s = start(n, prefix + task, cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
             if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))   # #1425: the issue's own start limit, never a cloud refusal (no pause for other issues)
@@ -2889,7 +2910,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
             if comment: comment(f"Runner: the cloud session {urls[-1]} showed no sign of life for {st['minutes']} min (no comment, commit, branch or status change); back in the queue.")
             raise Dead(urls[-1], st["minutes"])
         if st["state"] != "timeout":
-            note_skills(task, st.get("comments") or [], urls[-1])      # #1597: the cloud worker's own SKILLS-USED line -> a usage row here
+            note_skills(task, st.get("comments") or [], urls[-1], new_pr=new_pr_of(pr_before, st))      # #1597 (#3836: mp-pr only when a new PR was opened): the cloud worker's own SKILLS-USED line -> a usage row here
             note_tokens(n, "worker", st.get("comments") or [])         # #2051
             return st["line"]
         if attempt == 1 and comment:
@@ -3356,7 +3377,7 @@ def held_merge_ok(n, info, gate=None):
     except (OSError, ValueError): return False
     if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
     if info.get("ci_red"): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
-    if h.get("model") and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830
+    if h.get("model") and not _approver_code(h.get("pr"), h.get("sha"), h.get("issues") or [n]) and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830; #4611: only while NO approver works on this head: an approver run on it is not thrown away (a release made a main merge, a new head, a new approver + review every time main moved: 7 heads, 14 Opus runs in 5 h)
     if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
         if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
         return True
@@ -4460,7 +4481,7 @@ def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
-            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Work only inside this worktree (your cwd). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first). {SKILL_NOTE}{REPO_MOVE_NOTE}\n"
+            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Work only inside this worktree (your cwd). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first): load it before the first edit of any file (#3836). {SKILL_NOTE}{REPO_MOVE_NOTE}\n"
             f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
     if lane == "review" and OWNER_ORDER in labels:       # #1860: owner order, lane A
         return owner_order.LANE_A_MARK + "\n" + base + owner_order.lane_a_prompt(n, REPO)
@@ -6279,9 +6300,9 @@ def process_locked(issue, where="local"):
                 else: step = "review"; log_to(log, f"[runner] #2682 #{pr}: no review points for the current head: no fix round, the review starts")
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0
-            elif step != "fix" and (same := review_cut.skip_same_head(pr, reviewed["sha"], RUNS, CFG)):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row)
-                log_to(log, f"[runner] #4356 #{pr}: head {reviewed['sha'][:7]} was already reviewed ({same}): no new review")
-                rv = verdict = "VERDICT: PASS (#4356: this head was already reviewed, no second review)"; ran = {}
+            elif step != "fix" and (same := skip_model_run(pr, reviewed["sha"], log, git_factory=lambda: loop_gate_git(n, pr, wt, log))):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row); #4611: or it is only clean merges of main on an Opus-PASSed head (carried)
+                log_to(log, f"[runner] #4356 #{pr}: head {reviewed['sha'][:7]}: {same}: no new review" + (" (#4611: only main moved on the reviewed head)" if same == "main-merge" else ""))
+                rv = verdict = f"VERDICT: PASS (#4356/#4611: {same}, no second review)"; ran = {}
             elif step != "fix" and (lgs := __import__("loop_gate").skip_hook(n, pr, reviewed["sha"], RUNS, CFG, lambda: loop_gate_git(n, pr, wt, log), f"{REMOTE}/{BRANCH}", stat=lambda ev, **kw: stat(n, lane, ev, **kw))):   # #4324: only main was merged on a PASSed head: no second review
                 log_to(log, f"[runner] #4324 #{pr}: head {reviewed['sha'][:7]}: {lgs}: no new review, CI decides")
                 rv = verdict = f"VERDICT: PASS (#4324: no second review, {lgs})"; ran = {}

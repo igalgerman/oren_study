@@ -314,6 +314,10 @@ def replay(ev, now):
 # ---------- the run: store, checks, private files, the page, conclusions ----------
 def week_of(ms): return time.strftime("%G-W%V", time.localtime(ms / 1000))
 
+def quiet_red(r):
+    """#3835: P1 red with verdict no_play (probes arrive, nobody played) has no action for anyone: it shows on the health page but raises no alarm. logging_broken does."""
+    return r.get("id") == "P1" and r.get("note") == "no_play"
+
 def alarm_text(r):
     """The text a red alarm would carry (G11 sends it): the check id and the area id, never a number or a word from play."""
     return f"game health {r['id']} red" + (f" on {r['area']}" if r.get("area") else "")
@@ -383,10 +387,10 @@ def analyze(ev, uni, home=None, now=None, cfg=None, deploy_ms=None, s5_failed=No
     page = build_page(results, cov, state, now)
     state["ranks"] = {id: max(RANK[r["c"]] for r in results if r["id"] == id and r["c"] in RANK) for id in {r["id"] for r in results if r["c"] in RANK}}
     state["dead_screens"] = sorted({r["area"] for r in results if r["id"] == "C4" and r["c"] == "r" and r.get("area")})
-    state["reds"] = [{k: r[k] for k in ("id", "area", "kind") if r.get(k)} for r in results if r["c"] == "r"]   # ids only, no value: the input of the red ladder (G11)
+    state["reds"] = [{k: r[k] for k in ("id", "area", "kind") if r.get(k)} for r in results if r["c"] == "r" and not quiet_red(r)]   # #3835: a quiet red (P1 no_play) is on the page, not an alarm input; ids only, no value: the input of the red ladder (G11)
     state["checks"] = {id: worst([r["c"] for r in results if r["id"] == id]) for id in {r["id"] for r in results}}
     jsave(d / "state.json", state); jsave(d / "coverage.json", cov); jsave(d / "conclusions.json", conclusions); jsave(d / "page.json", page)
-    return {"results": results, "conclusions": conclusions, "page": page, "alarms": [alarm_text(r) for r in results if r["c"] == "r"], "new_sessions": new}
+    return {"results": results, "conclusions": conclusions, "page": page, "alarms": [alarm_text(r) for r in results if r["c"] == "r" and not quiet_red(r)], "new_sessions": new}
 
 def put_page(page, week=None, key=None, site=None, home=None):
     """PUT the page json to the Worker with the PARENT key (the read token cannot write). -> http status or 0. Never raises, never prints the key."""
