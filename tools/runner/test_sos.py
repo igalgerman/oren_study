@@ -222,7 +222,7 @@ try:
 finally:
     R.refusal_state, R.dead_state, R.diskwatch.stop_lanes_now, R.pcload.busy = _sv2
 wsrc = src.split("def sos_tick")[1].split("def pool_wait_tick")[0]
-assert "log_tick" in wsrc and "stall_counts" in wsrc and wsrc.index("if rc:") > wsrc.index("log_tick") or wsrc.count("log_tick") >= 2   # also the failed GitHub read logs a row
+assert "log_tick" in wsrc and "stall_counts" in wsrc and wsrc.index("if issues is None:") > wsrc.index("log_tick") or wsrc.count("log_tick") >= 2   # also the failed GitHub read logs a row
 
 # --- #2746 held-only backlog: ONE notice with the holders after 30 min, never an SOS; one startable issue still raises SOS
 hf, sent = sf(), []
