@@ -41,6 +41,7 @@ def duplicates(issues):
     seen, out = {}, []
     for i in sorted(issues, key=lambda i: _ts(i.get("createdAt"))):
         k = " ".join(str(i.get("title", "")).lower().split())
+        if k.startswith("polish backlog (") : continue  # #4394: rolling lists share one title by design
         if k in seen and not _labels(i) & PROTECTED: out.append((i["number"], seen[k]))
         else: seen.setdefault(k, i["number"])
     return sorted(out)

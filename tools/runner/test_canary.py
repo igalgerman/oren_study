@@ -64,7 +64,8 @@ _log = []
 C._check(_half, {"run": _r}, T0 + 25 * M, lambda t: _log.append(t), lambda m: _log.append(m), stopped=lambda: False)
 assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _r["alarmed"], "PR list refused: the start clock waits, no alarm"
 _r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
-_ok = lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]")
+import restfake   # #4301: the RESULT-line issue read is REST now and must be answered (a refused one is a failed read, not 'no PR')
+_ok = restfake.wrap(lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}],"comments":[]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]"))
 C._check(_ok, {"run": _r}, T0 + 25 * M, lambda t: None, lambda m: None, stopped=lambda: False)
 assert "held" not in _r and C.late(_r, T0 + 25 * M) == ("start", 10), "reads answered and still no start: a real failure still alarms"
 

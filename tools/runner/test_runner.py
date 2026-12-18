@@ -1538,10 +1538,13 @@ def _cm2(seq, **kw):
 assert _cm2([_ck("pending")] * 3, ended=iter([False, True]).__next__) == (("ended",), ["sleep"])
 assert _cm2([_ck("pass")], ended=lambda: True) == (("ended",), [])
 # process_locked: a remote run whose issue got closed -> DONE, in-progress dropped, worktree + windows cleaned, no block
+import restfake
+_run_answers = restfake.wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else ""))   # #4301: the RESULT-line issue read is answered
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "issue_over", "set_where")}
 _saved_remote = (r.remote.start, r.remote.status)
 _lab, _did = [], []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.run = _run_answers   # #4301: the RESULT-line issue read must be answered (a refused read is unknown, not 'no PR')
 r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remove_worktree = lambda *a, **k: _did.append("wt"); r.close_windows = lambda n: _did.append("win")
 r.block = lambda *a, **k: _did.append("block"); r.issue_over = lambda n, since: bool(since)
@@ -1694,7 +1697,7 @@ _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_
                                        "set_where", "record_refusal", "local_lane_free", "agent")}
 _saved_remote = r.remote.start
 _lab, _did, _wh = [], [], []
-r.gh = lambda *a, **k: (_did.append(("gh",) + a), (0, ""))[1]; r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None
+r.gh = lambda *a, **k: (_did.append(("gh",) + a), (0, ""))[1]; r.run = _run_answers; r.stat = lambda *a, **k: None
 r.set_where = lambda n, w: _wh.append(w); r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
 r.block = lambda *a, **k: _did.append("block"); r.issue_over = lambda n, since: False
@@ -1887,7 +1890,7 @@ print("ok #135 cloud question parks, answer resumes")
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "set_where", "issue_over", "tell_orchestrator")}
 _saved_remote = (r.remote.start, r.remote.send, r.remote.status)
 _sent, _starts, _lab = [], [], []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.run = _run_answers; r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
 r.issue_over = lambda n, since: False; r.tell_orchestrator = lambda t: None
 r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remote.start = lambda *a, **k: _starts.append(a) or {"ok": True, "session": "x", "url": "u"}
@@ -3262,7 +3265,7 @@ print("ok #2329 idle alarm pushed to Slack/Dot")
 # #2591: a TypeError-like mismatch at start: one full reload + retry next pass, the second time blocked
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "set_where", "fresh_remote")}
 _did = []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.run = _run_answers; r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
 r.set_labels = lambda *a, **k: None; r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
 r.block = lambda *a, **k: _did.append("block")
 r.fresh_remote = lambda force=False: _did.append(("reload", force))
