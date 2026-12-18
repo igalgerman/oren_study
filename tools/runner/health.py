@@ -452,7 +452,7 @@ def idle_split(c):
     """#2724: the last 24 h of the C2 minutes by cause, counts only: {startable, owner, core} minutes (startable = counted by C2), and the main cause by name."""
     cnt = lambda ts: float(sum(1 for t in ts if c["now"] - DAY < t <= c["now"]) * STEP_S / 60)
     held = c.get("idle_held") or []
-    out = {"startable": cnt(c.get("idle_ticks") or []), "owner": cnt([t for t, k in held if k == "owner"]), "core": cnt([t for t, k in held if k == "core"])}
+    out = {"startable": cnt(c.get("idle_ticks") or []), "owner": cnt([t for t, k in held if k == "owner"]), "core": cnt([t for t, k in held if k == "core"]), "day": cnt([t for t, k in held if k == "day"])}      # #4429: day = minutes the daily budget stopped a start (not startable idle time)
     import ready_hold
     return {**out, "main": ready_hold.main_cause(out)}
 
@@ -792,7 +792,9 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         held = [x for x in st.get("idle_held") or [] if now - x[0] <= DAY]
         if free and ctx.get("ready"):
             sp = sp or ready_split(ctx.get("cache"), R)      # #2724: only work that can really start is an idle minute; the rest is named by its holder
-            if sp is None or sp["startable"]: idle.append(now)
+            import ready_hold
+            if (sp is None or sp["startable"]) and ready_hold.day_limit_held(_json(runs / "governor.json"), busy): held += [[now, "day"]]      # #4429: the day limit stops the start (a free floor lane still counts as idle)
+            elif sp is None or sp["startable"]: idle.append(now)
             else: held += [[now, "owner" if sp["owner"] else "core"]]
         st["idle_ticks"] = ctx["idle_ticks"] = idle
         st["idle_held"] = ctx["idle_held"] = held
