@@ -1133,10 +1133,11 @@ def _approver_ask(pr, sha, issues, d, log=None):
         mark = _approver_mark(pr, sha, issues)
         refused = _approver_refused(pr, sha, issues)
         if mark.exists() or refused.exists(): return False      # once per head (no reads on later passes); #4004: a cap-refused head is not asked again
-        if (why_ := skip_model_run(pr, sha, log, opus_only=True)):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run
-            log_to(log, f"[runner] #4611 #{pr}: head {sha[:7]}: {why_}: no approver run, the Opus review carries"); return False
         files, pt = _approver_files(pr, log)
         why = approver.needs_owner(files, d.get("labels"), pt)
+        if (why_ := skip_model_run(pr, sha, log, opus_only=True)) and not (files is not None and not why and approver.approver_first(files, d.get("labels"), pt)):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run; #4649: NOT for an approver-first PR (a carried Opus PASS is no approver APPROVE for this head)
+            log_to(log, f"[runner] #4611 #{pr}: head {sha[:7]}: {why_}: no approver run, the Opus review carries")
+            _approver_note(pr, sha, issues, log, f"{why_}: only main moved on an Opus-PASSed head, the Opus review carries"); return False
         if files is None: _approver_note(pr, sha, issues, log, "the file list could not be read (retried next pass)")
         mark.parent.mkdir(parents=True, exist_ok=True)
         if why:                                                 # an empty marker = this head stays with the owner (logged once)
@@ -4173,9 +4174,9 @@ def stat(n, lane, event, **extra):
         facts = run_facts.stat_fields(event, extra, WHO.get(n)); plan = run_facts.plan_now(RUNS, time.time()) if facts else None
         run_plan = run_facts.plan_fields((WHO.get(n) or {}).get("plan"), plan) if plan and event != "start" else {}
         extra = {**usage_monitor.run_fields(event, TOKENS.pop((n, usage_monitor.RUN_ROLE.get(event)), None)), **run_plan, **extra, **facts}
-        if event == "start": WHO[n] = {"model": extra.get("model"), "effort": extra.get("effort"), "plan": plan}
-        elif plan: WHO.setdefault(n, {})["plan"] = plan
+        if event != "start" and plan: WHO.setdefault(n, {})["plan"] = plan
     except Exception: pass
+    if event == "start": WHO[n] = {"model": extra.get("model"), "effort": extra.get("effort"), "plan": locals().get("plan")}      # #4092: kept even when the facts above failed
     try:
         RUNS.mkdir(exist_ok=True)
         with open(RUNS / "stats.jsonl", "a", encoding="utf-8") as f:
