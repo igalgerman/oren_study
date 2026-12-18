@@ -102,7 +102,7 @@ def _review_log():
 def _skill_usage():
     """#3836: a row written before the fix (session id cut to 40 chars) is still read by the alarm, and the same session written again with its full id replaces it."""
     S = m("skill_usage"); rows = [json.loads(l) for l in (RUNS / "skill_usage.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert "worker without pr x1" in S.alarm_text(rows, now=rows[0]["ts"] + 5)
+    assert S.alarm_text(rows, now=rows[0]["ts"] + 5) == "", rows   # #4630: a legacy comment row (no new_pr mark) no longer alarms for pr
     full = rows[0]["session"] + "WXYZ"
     S.record({"ts": rows[0]["ts"] + 9, "session": full, "role": "worker", "used": ["pr", "tdd"], "failed": [], "missing": []}, RUNS)
     after = [json.loads(l) for l in (RUNS / "skill_usage.jsonl").read_text(encoding="utf-8").splitlines()]
