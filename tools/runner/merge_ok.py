@@ -349,13 +349,13 @@ def pr_live(pr, repo=None):
     seen = getattr(_PASS, "on", None)
     try:
         if repo: rc, out = R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"])
-        else: rc, out = R.gh("pr", "view", str(pr), "--json", "state,headRefOid" + (",body,labels" if seen is not None else ""))
+        else: rc, out = R.gh("pr", "view", str(pr), "--json", "state,headRefOid" + (",body,labels,mergeable" if seen is not None else ""))
         d = json.loads(out) if rc == 0 and (out or "").strip() else None
     except (ValueError, OSError): return None
     if not isinstance(d, dict): return None
     if repo: state = "MERGED" if d.get("merged") else (d.get("state") or "").upper(); head = (d.get("head") or {}).get("sha") or ""
     else: state, head = (d.get("state") or "").upper(), d.get("headRefOid") or ""
-    if seen is not None and state and head: seen[(repo or "", pr)] = {"body": d.get("body") or "", "labels": d.get("labels") or []}
+    if seen is not None and state and head: seen[(repo or "", pr)] = {"body": d.get("body") or "", "labels": d.get("labels") or [], "_mergeable": d.get("mergeable_state" if repo else "mergeable")}
     return (state, head) if state and head else None
 
 def stale_reason(live, head):
@@ -368,11 +368,15 @@ def stale_reason(live, head):
 def pr_conflicting(pr, repo=None):
     """(#4417) True when GitHub reports PR `pr` as conflicting with main, False when it reports it mergeable, None when unknown or unreadable (UNKNOWN changes nothing)."""
     import json, runner as R
-    try:
-        if repo: rc, out = R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"]); key = "mergeable_state"
-        else: rc, out = R.gh("pr", "view", str(pr), "--json", "mergeable"); key = "mergeable"
-        d = json.loads(out) if rc == 0 and (out or "").strip() else None
-    except (ValueError, OSError, TypeError): return None
+    key = "mergeable_state" if repo else "mergeable"
+    hit = (getattr(_PASS, "on", None) or {}).get((repo or "", pr))
+    if hit is not None and "_mergeable" in hit: d = {key: hit["_mergeable"]}      # #4587: the retire pass's one read of this PR, no second read
+    else:
+        try:
+            if repo: rc, out = R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"])
+            else: rc, out = R.gh("pr", "view", str(pr), "--json", "mergeable")
+            d = json.loads(out) if rc == 0 and (out or "").strip() else None
+        except (ValueError, OSError, TypeError): return None
     if not isinstance(d, dict): return None
     v = str(d.get(key) or "").upper()
     if repo and v: v = "CONFLICTING" if v == "DIRTY" else ("MERGEABLE" if v != "UNKNOWN" else "UNKNOWN")
@@ -508,7 +512,7 @@ def approver_working(pr, head, issues=None, repo=None):
     try:
         import json, runner as R
         hit = (getattr(_PASS, "on", None) or {}).get((repo or "", pr))
-        if hit is not None: d = dict(hit)
+        if hit is not None: d = {k: v for k, v in hit.items() if k != "_mergeable"}
         else:
             rc, out = R.gh("pr", "view", str(pr), "--json", "body,labels")
             if rc != 0: return False
