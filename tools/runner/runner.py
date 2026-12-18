@@ -4213,6 +4213,8 @@ def note_tokens(n, role, bodies):
 def stat(n, lane, event, **extra):
     """Append one timing event to .runs/stats.jsonl (extra fields, e.g. deploy ok/url/d1); never raises.
     #2051: a run line (worker_done, fix_done, review_*, test_*) always carries role + input/output/cache_read."""
+    if event == "merged" and "starts" not in extra and (starts.issue_of(n) is not None) and (starts._file(n)).exists():
+        extra = {"starts": starts.count(n), **extra}      # #4640: the issue's model-start count saved at merge (the run folder is cleaned a few days later)
     if event == "start":
         for k in [k for k in TOKENS if k[0] == n]: TOKENS.pop(k, None)     # a new run: no stale numbers of an earlier one
         VIA.pop(n, None)

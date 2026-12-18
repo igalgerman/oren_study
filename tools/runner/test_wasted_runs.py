@@ -66,3 +66,22 @@ assert "ending" in W.text(wu) and "last 24 h" not in W.text(wu), W.text(wu)
 import tempfile as _t; _r = _t.mkdtemp(); Path(_r, "stats.jsonl").write_text("\n".join(json.dumps(e) for e in events), encoding="utf-8")
 assert W.read(NOW, _r, 24, until=U15)["blocked"] == 0 and W.read(NOW, _r, 24)["blocked"] == 1
 print("test_wasted_runs: ok")
+
+# #4639: every wasted run gets exactly one cause (from the events between its start and its end); minutes per cause add up to wasted_min
+cev = [ev(0, "start", 10), ev(10 * M, "review_fix", 10), ev(40 * M, "blocked", 10),                 # send-back after review: 40
+       ev(0, "start", 11), ev(15 * M, "resolve", 11), ev(45 * M, "parked", 11),                     # merge conflict resolve: 45
+       ev(0, "start", 12), ev(5 * M, "wait_save", 12), ev(35 * M, "start", 12),                     # waiting: 35 (restart ends it)
+       ev(0, "start", 13), ev(25 * M, "start", 13),                                                 # restart, nothing in between: 25
+       ev(0, "start", 14), ev(20 * M, "blocked", 14)]                                               # nothing recognised: unexplained 20
+wc = W.compute(cev, NOW)
+want = {"send-back after review": 40, "merge conflict resolve": 45, "waiting": 35, "restart, nothing in between": 25, "unexplained": 20}
+assert wc["causes"] == want, wc["causes"]
+assert sum(wc["causes"].values()) == wc["wasted_min"] == 165, wc
+assert wc["top_cause"] == "merge conflict resolve", wc
+t = W.text(wc); assert "top cause: merge conflict resolve 27%" in t and "blocked 2, parked 1, restarts 2" in t, t
+assert W.compute(cev[:0] + [ev(0, "start", 1), ev(5 * M, "merged", 1)], NOW)["causes"] == {}        # nothing wasted: no cause, no top
+assert "top cause" not in W.text(W.compute([ev(0, "start", 1), ev(5 * M, "merged", 1)], NOW))
+# the sum check holds when the seconds do not divide into whole minutes
+odd = [{"ts": NOW - 3600 + s, "issue": n, "event": e} for n, (a, b, e) in enumerate(((0, 100, "blocked"), (0, 100, "parked"), (0, 100, "blocked")), 1) for s, e in ((a, "start"), (b, e))]
+wo = W.compute(odd, NOW); assert sum(wo["causes"].values()) == wo["wasted_min"] == 5, wo
+print("OK 4639")
