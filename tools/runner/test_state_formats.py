@@ -102,7 +102,7 @@ def _review_log():
 def _skill_usage():
     """#3836: a row written before the fix (session id cut to 40 chars) is still read by the alarm, and the same session written again with its full id replaces it."""
     S = m("skill_usage"); rows = [json.loads(l) for l in (RUNS / "skill_usage.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert "worker without pr x1" in S.alarm_text(rows, now=rows[0]["ts"] + 5)
+    assert S.alarm_text(rows, now=rows[0]["ts"] + 5) == "", rows   # #4630: a legacy comment row (no new_pr mark) no longer alarms for pr
     full = rows[0]["session"] + "WXYZ"
     S.record({"ts": rows[0]["ts"] + 9, "session": full, "role": "worker", "used": ["pr", "tdd"], "failed": [], "missing": []}, RUNS)
     after = [json.loads(l) for l in (RUNS / "skill_usage.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -217,6 +217,7 @@ STATE_FILES = {
     "gh_budget.json": call("budget", "_load"),
     "gh_budget_watch.json": lambda: m("budget_watch")._load(RUNS),
     "owner_order_alarm.json": lambda: m("owner_order").load_state(RUNS / "owner_order_alarm.json"),
+    "startable_alarm.json": lambda: m("startable").load_state(RUNS / "startable_alarm.json"),   # #4687
     "usage_roles.json": call("usage_roles", "load", RUNS),
     "observer.state.json": call("observer", "load_state"),
     "gh_app_token.json": call("ghauth", "_read"),
@@ -282,6 +283,7 @@ STATE_FILES = {
     "orphans_seen.json": _wd("orphans_seen.json"),
     "report_registry.json": _wd("report_registry.json"),
     "review_gap.json": _wd("review_gap.json"),
+    "main_only_carry.json": _wd("main_only_carry.json"),
     "orch_nudged_heads.json": _wd("orch_nudged_heads.json"),   # #2885
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "skill_usage_state.json": lambda: m("skill_usage").load_state(RUNS / "skill_usage_state.json"),
@@ -337,6 +339,7 @@ OTHER["tool_update_installs.json"] = "#4144: owner-written list of installs, rea
 OTHER["pc_down.json"] = "#3564: {gaps:[{start,end}]}, read with a default; a missing or bad file means no gaps"
 OTHER["pc_heartbeat"] = "#3564: one epoch number; a missing or bad file means no heartbeat yet"
 OTHER["conflict_skips.json"] = "#3808: {pr key: why it got no resolve run}, rewritten whole every tick and read with a default; a missing or bad file only repeats one log line"
+OTHER["conflict_refused.json"] = "#3807: {pr key: {head, main, reason}} of a refused resolve run, rewritten whole every tick and read with a default; a missing or bad file only asks the refused run once more"
 OTHER["gh_cache_error.json"] = "#3643: {at, text} of the last gh cache refresh error, read with a default; a missing or bad file means no error text in the stale alarm"
 OTHER["refresh_defer.json"] = "#4199: {role: {n, until}}, read with a default; a missing or bad file means no deferrals counted and no backoff"
 OTHER["refresh_pending.json"] = "#4204: {role: {addr, before, sent_at, saved_before, deadline, retried}}, read with a default; a missing or bad file means no refresh is waiting (the next refresh asks afresh)"

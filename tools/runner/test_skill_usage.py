@@ -155,7 +155,7 @@ runs5 = Path(tempfile.mkdtemp()); S.record(r1, runs5); S.record(r2, runs5)
 rows5 = [json.loads(l) for l in (runs5 / "skill_usage.jsonl").read_text().splitlines()]
 assert [r["session"] for r in rows5] == [SID1, SID2] and rows5[0]["missing"] == [] and rows5[1]["missing"] == ["tdd", "pr"], rows5   # two sessions, two rows, none overwritten
 # rows stored by the old code (id cut to 40 chars) are still read and counted; the same session written again with its full id replaces the cut row (no double count)
-cut = {"ts": 10**7, "session": SID1[:40], "role": "worker", "used": ["tdd"], "failed": [], "missing": ["pr"], "src": "comment"}
+cut = {"ts": 10**7, "session": SID1[:40], "role": "worker", "used": ["tdd"], "failed": [], "missing": ["pr"], "src": "comment", "new_pr": True}
 runs6 = Path(tempfile.mkdtemp()); (runs6 / "skill_usage.jsonl").write_text(json.dumps(cut) + "\n", encoding="utf-8")
 assert "worker without pr x1" in S.alarm_text([json.loads(l) for l in (runs6 / "skill_usage.jsonl").read_text().splitlines()], now=10**7 + 5)
 S.record(r1, runs6)
@@ -186,4 +186,12 @@ for p_ in (R.remote_worker_prompt(1, "pack"), R.worker_prompt(1, "pack")):
 for p_ in (R.remote_worker_prompt(1, "pack", bug=True), R.worker_prompt(1, "pack", bug=True)):
     assert "before the first edit" in p_.lower() and ("mp-tdd" in p_ or "skills:tdd" in p_), "the tdd load is asked before the first edit"
 print("OK skill usage #3836")
+# #4630: legacy comment rows (no new_pr mark, written before #3836) never alarm for `pr`; a missing tdd still does; a row with new_pr True still does
+_n = 10**7
+_old = {"ts": _n, "role": "worker", "src": "comment", "used": ["tdd"], "missing": ["pr"]}
+assert S.alarm_text([_old], now=_n + 1) == "", "legacy comment row: pr not counted"
+assert "worker without tdd x1" in S.alarm_text([{**_old, "used": [], "missing": ["tdd", "pr"]}], now=_n + 1)
+assert "worker without pr x1" in S.alarm_text([{**_old, "new_pr": True}], now=_n + 1)
+assert "worker without pr x1" in S.alarm_text([{"ts": _n, "role": "worker", "used": ["tdd"], "missing": ["pr"]}], now=_n + 1), "local row unchanged"
+print("OK skill usage #4630")
 print("OK skill usage")

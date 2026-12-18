@@ -151,3 +151,19 @@ try:
 finally: R.ghcache.quick_left = _ql
 assert sent2 == [HN], sent2                                                        # a real failed read with budget left still alarms once after 3 tries
 print("ok #4382 recorded card: no read, no alarm; no budget: not a failed read")
+# ---- #4609: a spent gh quick budget is no failed try (no count, no alarm); an answered head reads nothing ----
+sent2 = []; M._alarm = lambda pr, head, text: sent2.append(head) or "told"
+H9 = "9" * 40
+q = R.ghcache.quick(0); q.__enter__()                                                        # the budget is gone
+try:
+    for _ in range(M.READ_FAIL_ALARM + 2): MG.merge_ok_read_failed({"pr": 90, "sha": H9})
+finally: q.__exit__(None, None, None)
+assert sent2 == [] and not (OQ._state().get("merge_ok_read_fail") or {}).get(f"90:{H9}"), (sent2, OQ._state().get("merge_ok_read_fail"))
+for _ in range(M.READ_FAIL_ALARM): MG.merge_ok_read_failed({"pr": 90, "sha": H9})            # a real failure with budget left still counts and alarms once
+assert sent2 == [H9], sent2
+reads9 = []
+for g, d in (("open", False), ("closed", True)):                                             # answered yes / not now for this head: no file-list read
+    MG.tier_r_step([dict(row)], {}, lambda k: (0, ""), lambda *a: None, now, card=lambda r: "", gate=lambda r, g=g: g, declined=lambda r, d=d: d,
+                   rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: "", first=lambda r: reads9.append(1), stuck=lambda r: "", approved=lambda r: False)
+assert reads9 == [], reads9
+print("ok #4609 spent budget is no failed try; answered head reads no list")
