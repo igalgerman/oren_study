@@ -48,8 +48,8 @@ Only the start rules (the owner's word per task, for now) and the plan limits (#
 | tests | worker runs the touched tests, CI runs all | worker runs them when a runtime is there, CI runs all | same (CI is the proof) |
 | PR | worker opens a draft PR, `Fixes #n` | the factory commits, pushes and opens the PR (`Fixes`/`Refs #n`) | same result |
 | review | cloud review, GREEN/BLUE/PURPLE/RED | same cloud review (`--cloud-review`) | same |
-| fix rounds | review FIX, failed check, tester FAIL start a fix by themselves, `FIX_ROUNDS` rounds | the same, by `codex_auto.py` (#4156); same round limit | same; model step-up per round: #4181 |
-| tester | runner starts it for T2+ | same gate on the PR; started by a runner lane only | #4181 |
+| fix rounds | review FIX, failed check, tester FAIL start a fix by themselves, `FIX_ROUNDS` rounds | the same, by `codex_auto.py` (#4156); same round limit | same; a fix round reuses the approved model and effort |
+| tester | runner starts it for T2+ | same gate on the PR; started by the Codex pass (`codex_auto.py`, once per head) for T2+ (#4181) | same |
 | conflict resolve | resolve run | a fix round: main is merged into the worktree, Codex resolves the markers; leftover markers refuse the push | same |
 | auto-resume after a block | `auto_resume`, creator session | resume the creator session (`fix` resumes the Codex thread, #4151) | same |
 | merge | `merge.yml` after the checks | same | same |
@@ -75,7 +75,7 @@ Read only from Codex's `--json` events and stderr, never from the agent's text.
 - The Codex program shares the owner's Windows session. Its job blocks the clipboard and other windows' handles, and its sandbox runs commands on a private desktop (from the program's own text, not tested); simulated typing into the focused window is not proven impossible.
 - The Codex user has no Python or Node of the owner's (#4149): it uses its own Python inside its work folder (`python` in codex.json, put first on PATH by the launcher; installed by owner script 4149: every .exe/.dll/.pyd signature-checked, the isolating `python*._pth` removed so the repo's tests can import, `python3.exe` added, nothing of it run as the owner; `codex_launch.py check` fails when it is missing or cannot run a tiny test that also fails in isolated mode). No Node. CI runs the tests on the PR either way.
 - Its sandbox is `unelevated` (the elevated one runs as machine-wide accounts that reach the owner's folders); network for its commands is not proven blocked. It holds no key but its own Codex login.
-- A game change still needs the tester (T2+), which only a runner lane starts: give Codex tooling tasks first.
+- A game change still needs the tester (T2+): the Codex pass starts it once per reviewed head (#4181).
 
 ## Setup
 Once, by the owner: a private script (never in this repo) makes the separate Windows user and the settings file in the private home folder, then the Codex login. It has `--check` and `--undo`.

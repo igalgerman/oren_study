@@ -1131,6 +1131,12 @@ def skip_model_run(pr, sha, log=None, git_factory=None, opus_only=False):
     try: return review_cut.skip_head(pr, sha, RUNS, CFG, factory, f"{REMOTE}/{BRANCH}", opus_only=opus_only)
     except Exception: return ""
 
+def skip_stat(n, lane, why, **extra):
+    """#4444: ONE `review_skip` stat event (cause = same-head | main-merge) for every review the cut skipped, so the report can count them next to the send-back rate; a skip is no verdict
+    (no review_pass / review_fix). Never raises."""
+    try: stat(n, lane, "review_skip", cause=why, **extra)
+    except Exception: pass
+
 def _approver_ask(pr, sha, issues, d, log=None):
     """#1607: for a PR with no owner-only reason, start ONE separate Opus approver session per head with a one-time code only it sees
     (marker file; never raises, a failure is logged). The owner's merge-OK item is still posted after it: an approval that arrives opens the
@@ -6394,6 +6400,7 @@ def process_locked(issue, where="local"):
                 rv = verdict = red0
             elif step != "fix" and (same := skip_model_run(pr, reviewed["sha"], log, git_factory=lambda: loop_gate_git(n, pr, wt, log))):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row); #4611: or it is only clean merges of main on an Opus-PASSed head (carried)
                 log_to(log, f"[runner] #4356 #{pr}: head {reviewed['sha'][:7]}: {same}: no new review" + (" (#4611: only main moved on the reviewed head)" if same == "main-merge" else ""))
+                skip_stat(n, lane, same)      # #4444
                 rv = verdict = f"VERDICT: PASS (#4356/#4611: {same}, no second review)"; ran = {}
             elif step != "fix" and (lgs := __import__("loop_gate").skip_hook(n, pr, reviewed["sha"], RUNS, CFG, lambda: loop_gate_git(n, pr, wt, log), f"{REMOTE}/{BRANCH}", stat=lambda ev, **kw: stat(n, lane, ev, **kw))):   # #4324: only main was merged on a PASSed head: no second review
                 log_to(log, f"[runner] #4324 #{pr}: head {reviewed['sha'][:7]}: {lgs}: no new review, CI decides")
@@ -6557,7 +6564,7 @@ def process_locked(issue, where="local"):
             except Exception: pass
             if (_same := review_cut.skip_same_head(pr, new, RUNS, CFG)) or review_cut.skip_main_merge(pr, reviewed["sha"], new, RUNS, CFG, _git, f"{REMOTE}/{BRANCH}"):
                 log_to(log, f"[runner] #4356 #{pr}: head {new[:7]} " + ("was already reviewed" if _same else "is a clean merge of main on the reviewed head") + ": no re-review, CI decides")      # the log row is there (own or carried): the merge gate is unchanged
-                stat(n, lane, "review_pass", **me, colour="skipped")
+                skip_stat(n, lane, "same-head" if _same else "main-merge", **me, where="rereview")      # #4444: a skip is counted as a skip, not as a second PASS
                 reviewed["sha"] = new
                 outcome = integrate_with_resolve(integrate, resolve, 2)
             else:
