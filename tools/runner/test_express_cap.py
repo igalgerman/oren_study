@@ -44,8 +44,8 @@ lines, p = [], st()
 E.tick(running, now=NOW, daily=lines.append, state=p); E.tick(running, now=NOW + 60, daily=lines.append, state=p)
 assert lines == ["express 6, show stoppers 1, share 60% (6/10 running)"], lines
 E.tick(running, now=NOW + 86400 + 60, daily=lines.append, state=p); assert len(lines) == 2
-# review fixes: system-set express (auto-revert, canary, Health-filed) is kept over the cap
-sysq = [iss(1, "express", "auto-revert"), iss(2, "express", "canary"), dict(iss(3, "express"), title="Health: G3 red"), dict(iss(4, "express"), title="Health regression: Q6 x"),
+# review fixes: system-set express (canary, Health-filed) is kept over the cap
+sysq = [iss(1, "express", "canary"), iss(2, "express", "canary"), dict(iss(3, "express"), title="Health: G3 red"), dict(iss(4, "express"), title="Health regression: Q6 x"),
         iss(5, "express"), iss(6), iss(7), iss(8)]
 assert E.plan(sysq) == [5] or E.plan(sysq) == [], E.plan(sysq)
 assert not set(E.plan(sysq)) & {1, 2, 3, 4}

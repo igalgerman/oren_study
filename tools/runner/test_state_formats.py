@@ -186,7 +186,6 @@ STATE_FILES = {
     "name_redo.json": lambda: m("name_redo")._load(RUNS / "name_redo.json"),   # #2660
     "deploy_watch.json": lambda: m("deploy_watch")._load(RUNS / "deploy_watch.json"),
     "disk_check.json": lambda: m("diskwatch")._load(RUNS / "disk_check.json"),
-    "api_credit.json": call("api_credit", "_load"),
     "ai_observer.state.json": call("ai_observer", "load_state"),
     "dot_request_seen.json": call("dot_request", "_load_seen"),
     "credit_cap.json": call("credit_cap", "_state", RUNS),
@@ -380,7 +379,7 @@ _other("lock or heartbeat file: its content is not read",
 _other("static config or data shipped in the repo, not runner state",
        "owner_apply_allow.json owner_todo_seed.json slack_allow.json tiers.json registry.json settings.json manifest.json coverage.json universe.json bench_issues.json parent_actions.json")
 _other("display output, written only (nobody reads it back as state)",
-       "board.json inspector_mod.json desks.json stuck_lanes.json pr_conflicts.json ai_ready.json queue.json card.json page.json")
+       "board.json inspector_mod.json desks.json stuck_lanes.json pr_conflicts.json queue.json card.json page.json")
 _other("written only, nobody reads it back as state (the dashboard/board copy it)", "pass.json")
 _other("read back with a safe default: an unreadable file counts as empty (the warning restarts, nothing breaks)", "lane_count.json")
 _other("not a file: a result key in a test, not a state file", "toolong.json")
