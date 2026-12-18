@@ -6,6 +6,7 @@ Run: python3 tools/runner/test_slack_accept.py"""
 import json, os, re, subprocess, sys, tempfile
 from pathlib import Path
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ.setdefault("OREN_HOME", tempfile.mkdtemp(prefix="home-test-"))
 os.environ["OREN_TEST"] = "1"   # #325/#229: tests never touch the live .runs or start real side jobs
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
