@@ -761,6 +761,10 @@ def _flush_one(gh=None):
         why = MO.pending_stale(p["question"])
         if why is None: continue
         if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
+        if (mk := MO.mark_of(p["question"]) if MO.is_merge_ok(p["question"]) else None):      # #3935: a queued card is posted AFTER the owner may have answered its head (chat, console, GitHub record): then it is dropped, never posted
+            a = MO.answered_head(mk[0], mk[1], p.get("gates") or None)
+            if a is None: continue
+            if a: drop_pending(key_of(p["window"], p["question"]), "the owner already answered this head (#3935)"); continue
         post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()))
     for p in list(_state().get("pending_answers", [])):      # #800: answer records waiting for the App token
         if post_app(p["n"], p["text"], gh):
@@ -1086,8 +1090,10 @@ def retire_merge_ok(gh=None):
     for repo in all_repos():
         try:
             with in_repo(repo), MO.pass_reads():             # #4587: one PR read per card (pr_live keeps the body and labels approver_working needs)
-                out += MO.retire_stale(open_list(gh) or [], MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working, declined_head=MO.declined,
+                qs = open_list(gh) or []
+                gone = MO.retire_stale(qs, MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working, declined_head=MO.declined,
                                      escalate=lambda q, pr, head: MO.escalate_rejected(q, pr, head, gh=gh))      # #3015: a rejected head's PASS card is replaced by the card that says the approver rejected
+                out += gone + MO.retire_duplicates([q for q in qs if q["key"] not in gone], lambda key, text="": mark_answered(key, text, gh))      # #3935: a second card for a head the owner answered leaves his list (no answer recorded)
         except Exception as e: _log(f"retire_merge_ok {repo}: {type(e).__name__}: {e}")
     return out
 

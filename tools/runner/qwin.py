@@ -346,6 +346,7 @@ def _chat_answer(key, text, quote):
         ql = [{"key": key, "gates": e.get("gates", []), "text": e.get("text", ""), "window": f"#{e['issue']}" if e.get("issue") else ""}]
     info = next(({"issue": issue_no(q), "gates": q.get("gates", []), "text": q.get("text", ""), "window": q.get("window", "")} for q in ql if q["key"] == key), None)
     if not info: return 1, f"no open question {key}"
+    noted = None
     if is_merge_ok(info):                                # #1299: the answer is one of the two options; his own words stay in the quote
         import merge_ok as MOK
         text = MOK.plain_option(text)                    # #3500: the '(מומלץ)' mark of a rejected change's card is not part of the answer
@@ -355,6 +356,7 @@ def _chat_answer(key, text, quote):
         why = MOK.stale_why(info["text"], *live) if live else ""
         if why:
             return 1, f"refused: this merge-OK card is moot ({why}" + (f": {live[1][:7]}" if "new head" in why else "") + "); nothing recorded, the PR gets its own new card"
+        noted = (MOK, mk)
     elif question_back(text, info["text"]): relay_question_back(key, info["text"], text); return 1, "that is a question back, not an answer: relayed, the question stays open"
     body = OQ.chat_answer_body(key, text, quote)
     for n in dict.fromkeys([info["issue"], *info["gates"]]):
@@ -364,6 +366,9 @@ def _chat_answer(key, text, quote):
                                      "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}   # #2965: when the owner answered (the gate picks the latest answer by time); #1360: in force at once; a new answer replaces an old (undone) entry
     e = load().get(key) or {"name": c["name"], "issue": info["issue"], "gates": info["gates"], "text": info["text"]}
     finalize(key, e, c, 0); save_chat(cs)
+    if noted and noted[1]:
+        try: noted[0].note_answer(noted[1][0], noted[1][1], text, key)      # #3935: his chat answer to this head is noted like a console answer: never asked again, no reminder
+        except Exception: pass
     try: import journal_events; journal_events.on_owner_answer(R.RUNS, key, "inspector-chat")      # #3399: every recorded answer is ONE owner_answer event (key + channel)
     except Exception: pass
     log(f"chat answer recorded for {key} (in force at once)")
