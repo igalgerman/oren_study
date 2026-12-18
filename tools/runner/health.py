@@ -298,10 +298,10 @@ def q6(c):
     return float(sum(1 for t in c["flaky"].values() if c["now"] - 7 * DAY < t <= c["now"]))
 
 def _canary_limit_h():
-    """#3665: how long without an OK canary run is still on schedule = the canary's own interval + its give-up time (canary.py), not a fixed 3 h."""
+    """#3665/#4576: how long without an OK canary run is still on schedule = the canary's own cadence (config canary_minutes) + its give-up time (canary.py)."""
     try:
         import canary as CA
-        return (24 if CA.HF.on("canary") else CA.EVERY_H) + CA.GIVE_UP_H
+        return CA.cadence_h() + CA.GIVE_UP_H      # #4576: canary.py's own cadence (hygiene flag, EVERY_H, config canary_minutes): one definition
     except Exception: return 6 + 3      # canary.py cannot load: the old 6 h interval + 3 h give-up
 
 @metric("Q7", "QUALITY", "canary: failures among the last 3 runs", unit="")
@@ -526,6 +526,8 @@ def i3(c):
     col = "r" if alive < want or share >= 1.0 else "y" if share >= 0.8 else "g"
     return float(alive), col
 
+I4_RED_MIN = 60     # #4678: high PC load (RAM >= 90% or CPU >= 95%) is red only after it held this many minutes (a short spike stays yellow)
+
 @metric("I4", "INFRA", "PC load: max of RAM used % and CPU %", unit="%")
 def i4(c):
     pc = c.get("pc")
@@ -533,7 +535,7 @@ def i4(c):
     ram, cpu = 100 - float(pc.get("ram_free") if pc.get("ram_free") is not None else 100), float(pc.get("cpu") or 0)
     red = ram >= 90 or cpu >= 95
     held = _sustained(c, "I4", red)
-    col = "r" if red and held >= 10 else "y" if red or ram >= 75 or cpu >= 80 else "g"
+    col = "r" if red and held >= I4_RED_MIN else "y" if red or ram >= 75 or cpu >= 80 else "g"
     return max(ram, cpu), col
 
 @metric("I5", "INFRA", "health job beat age (min)", th=(10, 15))

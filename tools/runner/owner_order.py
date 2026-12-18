@@ -32,9 +32,15 @@ LANE_A_TOOLS = ["Read", "Glob", "Grep",
 LANE_A_CLI = ["Edit", "Write", "NotebookEdit", "Agent", "--tools", "Read,Grep,Glob,Bash"]   # goes right after `--disallowedTools *DENY_TOOLS`
 
 _WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Agent", "Task")
-_WRITE_CMD = re.compile(r"\b(git\s+(push|commit|add|merge|rebase|reset|checkout|apply|rm|mv|tag|branch|stash|cherry-pick)|"
-                        r"gh\s+(pr\s+(create|merge|edit|close|ready|review|comment)|issue\s+(create|edit|close|reopen|delete|lock|transfer)|api|release|repo|workflow|run|label)|"
-                        r"python3?|node|npx|npm|bash|sh|rm|mv|cp|mkdir|touch|tee|sed\s+-i|chmod|curl|wget)\b|>")
+# #4493: lane A refuses by default. git and gh pass only on a short read list; everything else that runs code, changes a file or a ref is refused,
+# also behind quotes (r''m), a wrapper, a substitution or another interpreter.
+_GIT_READ = r"(?:log|diff|show|status|blame|grep|ls-files|ls-tree|rev-parse|rev-list|describe|cat-file|shortlog|merge-base|name-rev|show-ref)"
+_GH_READ = r"(?:issue\s+(?:view|list|status|comment)|pr\s+(?:view|list|diff|checks|status))"
+_WRITE_CMD = re.compile(r"(?:\bgit\s+(?!(?:(?:-C\s+\S+|--no-pager)\s+)*" + _GIT_READ + r"\b)|"
+                        r"\bgh\s+(?!(?:(?:-R|--repo)\s+\S+\s+)?" + _GH_READ + r"\b)|"
+                        r"--output\b|\$\(|`|<\(|\bfind\b.*\s-(?:delete|exec|execdir|ok)\b|\bsed\b(?:\s+\S+)*?\s(?:-[a-zA-Z]*i|--in-place)|"
+                        r"\b(?:python[\d.]*|node|npx|npm|perl|ruby|php|awk|gawk|bash|sh|zsh|dash|ksh|pwsh|powershell|eval|exec|source|xargs|env|command|nohup|timeout|nice|time|sudo|"
+                        r"rm|mv|cp|mkdir|touch|tee|chmod|chown|ln|dd|install|truncate|patch|ed|vi|vim|nano|unzip|tar|rsync|curl|wget|make|pytest|pip|pip3|cargo|go|kill|pkill)\b|>)")
 
 def refuses_write(call):
     """True when lane A must refuse this tool call: a write tool, a git/gh command that changes something, a script, a redirect.
@@ -46,7 +52,7 @@ def refuses_write(call):
     cmd = m.group(1).strip()
     if re.match(r"gh\s+issue\s+comment\b", cmd) and not re.search(r"[;&|<>`$]", cmd): return False    # the report: the one write the lane has
     if re.match(r"python3?\s+tools/runner/view\.py\b", cmd) and not re.search(r"[;&|<>`$]", cmd): return False
-    return bool(_WRITE_CMD.search(cmd))
+    return bool(_WRITE_CMD.search(re.sub(r"[\\'\"]", "", cmd)))      # r''m and \rm are rm
 
 MARK_HEAD = 800    # the runner's own prefixes (gitid e-mail line, sibling line) stay well under this; a review quoting the mark comes much later
 

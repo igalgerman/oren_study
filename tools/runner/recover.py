@@ -30,11 +30,9 @@ ORCH_PROMPT = ("Read ORCHESTRATOR.md and continue as the orchestrator. Open the 
 ORCH_PROMPT += FREE_RULE
 EXECUTOR_PROMPT = "Read docs/roles/EXECUTOR.md and follow it."   # cwd = the main checkout
 INSPECTOR_PROMPT = ("You are the INSPECTOR of the Oren game multi-agent system. Run `python tools/runner/handoff.py show inspector` first, "
-                    "then read INSPECTOR_HANDOFF.md (the path is `inspector_handoff` in tools/runner/config.toml) and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; code, PRs and runner work go to the orchestrator; non-code tasks (checks, reports, investigations) go straight to the executor as TASK <id> [mode]: ... with no copy to the orchestrator (FLOW.md, Task and report rule). OWNER ORDERS (#1860): label `owner-order`; triage each into lane A (read-only investigation: + label review), B (owner script: + label manual, to the executor) or C (repo code) in ONE message with the ETA and its basis from `python3 tools/runner/eta.py <issue>` (docs/agents/flow-runner.md 'Owner orders').")
+                    "then read INSPECTOR_HANDOFF.md (the path is `inspector_handoff` in tools/runner/config.toml) and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; code, PRs and runner work go to the orchestrator; non-code tasks (checks, reports, investigations) go straight to the executor as TASK <id> [mode]: ... with no copy to the orchestrator (FLOW.md, Task and report rule). OWNER ORDERS (#1860): label `owner-order`; triage each into lane A (read-only investigation: + label review), B (owner script: + label manual, to the executor) or C (repo code) with ONE command (#3359): `python3 tools/file.py issue --owner-order A|B|C --quote '<owner words>' --title ... --body ...` adds the owner-order and lane labels, runs eta.py and posts the one triage message with the ETA and its basis; do not do the three steps by hand (docs/agents/flow-runner.md 'Owner orders').")
 INBOX_PROMPT += FREE_RULE
 INSPECTOR_PROMPT += FREE_RULE
-WAIT_PROMPT = ("Read your handoff (python {handoff} show {role}), reply READY in one line, and then do NOTHING until you are told you are the {role} now: "
-               "no dispatching, no merging, no owner questions, no tasks from the queue, no work on issues or PRs.")   # #1382: the fresh copy of an overlap hand-over starts passive
 PACKET_LINE = "First run `python tools/runner/state_packet.py` (the shared state packet: lanes, ready issues, merge rate) and look up only what it lacks (#4451)."
 HANDOFF_LINE = "Read your handoff (python {handoff} show {role}), say in one line that you restarted from it, and continue as the {role}."   # #923: first words of every fresh-start prompt
 
@@ -84,17 +82,15 @@ NO_TAB_ENV = {"CLAUDE_CODE_ARTIFACT_AUTO_OPEN": "1"}
 RC_PREFIX = "o" "ren-"   # the remote-control title prefix; kept split because the public repo never spells it in new lines (#3554, name_guard)
 STAMP_RE = re.compile(r"-\d{4}-\d{4}$")   # #3554: the start stamp DDMM-HHMM at the end of a session title
 
-def rc_name(role, passive=False, now=None):
+def rc_name(role, now=None):
     """#3554: the --remote-control title of a new control session: <prefix><role>-<DDMM-HHMM> in Israel time, so two starts never share a title.
-    The passive hand-over copy keeps <prefix><role>-next. A running session keeps its old title until its next restart."""
-    if passive: return f"{RC_PREFIX}{role}-next"
+    A running session keeps its old title until its next restart."""
     import israel_time
     return f"{RC_PREFIX}{role}-{israel_time.now_il(now).strftime('%d%m-%H%M')}"
 
-def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False, passive=False, role_env=False):
+def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False, role_env=False):
     """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]. #1215: subagent_model (config control_subagent_model, "" = off) sets CLAUDE_CODE_SUBAGENT_MODEL for the
-    orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md).
-    #1382 passive: the fresh copy of an overlap hand-over: a waiting prompt (WAIT_PROMPT) and the temporary remote-control name oren-<role>-next, so it neither acts as the role nor takes the owner's chat name."""
+    orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md)."""
     mc = str(main_checkout)
     hpy = str(Path(mc) / "tools" / "runner" / "handoff.py")     # #1087: absolute: the inspector's cwd is the parent folder, not the repo
     hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + PACKET_LINE + " " + p + " Live state (open PRs, freeze, governor) comes from a script, not notes: `python tools/runner/startup.py state` (#1322)." + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
@@ -110,9 +106,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
             guard = str(Path(mc) / "tools" / "runner" / "executor_guard.py")
             st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": f'"{python}" "{guard}"'}]}]}
         sa = ["--settings", json.dumps(st)] if st else []
-        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", rc_name(role, passive), *rest]
-    if passive:     # every Claude control role incl. the executor (#1382 re-review: an executor-next must not run the queue twice); the watchdog has no prompt
-        hl = lambda r, p: WAIT_PROMPT.format(role=r, handoff=hpy)
+        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", rc_name(role), *rest]
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
             "inspector": (str(Path(mc).parent), cl("inspector", *pd, hl("inspector", INSPECTOR_PROMPT))),
@@ -120,7 +114,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
             "watchdog": (mc, [python, str(watchdog)])}[name]
 
 def act_prompt(name, main_checkout):
-    """#1382: the real start prompt of a control role (what a normal start sends); the overlap hand-over sends it to the passive fresh copy at promotion."""
+    """#1382: the real start prompt of a control role (what a normal start sends)."""
     return control_argv(name, main_checkout, "")[1][-1]
 
 def hc_run_args(name, cwd, argv, space_id=""):
@@ -162,7 +156,7 @@ def _role(x, roles):
 def control_role(t, roles=CONTROL):
     """#331: the control role (orchestrator/inbox/inspector) a terminal is, matched by name, by '--remote-control oren-<role>' in its
     foreground argv, by its tab ('where' ending in '/ <role>') or by label name=<role> (#332). A hand-started session has no name. -> role or None"""
-    if str(t.get("name") or "").endswith(("-next", "-old")): return None      # #1382: the temporary copies of an overlap hand-over are never a second live role
+    if str(t.get("name") or "").endswith("-old"): return None      # #1382: an old copy is never a second live role
     if _role(t.get("name"), roles): return _role(t["name"], roles)
     if _role(_labels(t).get("name"), roles): return _role(_labels(t)["name"], roles)
     for v in _rc_names(_argv(t)):
@@ -405,9 +399,8 @@ def spaces(R):
     try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}
     except Exception: return {}
 
-def start_control(R, name, space_id=None, as_name=None):
-    """Start orchestrator / inbox / inspector (in 'oren') or the watchdog. Used by recover and by the watchdog's restart check.
-    #1382 as_name (e.g. 'inspector-next'): the overlap hand-over starts the fresh copy under a temporary name; it starts passive (control_argv passive=True) and its session is not recorded now: the caller reads start_control.last_sid right after the call (under the recover lock) and keeps it in the per-role overlap state until promotion."""
+def start_control(R, name, space_id=None):
+    """Start orchestrator / inbox / inspector or the watchdog. Used by recover and by the watchdog's restart check."""
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
     mc = R.CFG.get("main_checkout", str(R.ROOT))
     import gitid
@@ -419,19 +412,17 @@ def start_control(R, name, space_id=None, as_name=None):
     models = control_models(R)
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
                              R.pythonw(), R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
-                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, passive=bool(as_name), role_env=True)
-    start_control.last_sid = sid
-    if sid and not as_name:
+                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, role_env=True)
+    if sid:
         changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models), title=next(iter(_rc_names(argv)), ""))
         if changed:                                   # #1128: a role's model never changes silently
             import handoff
             handoff._log(R.RUNS, changed); print(changed)
-    rc, out = R.hc(*hc_run_args(as_name or name, cwd, argv, space_id), timeout=60)
+    rc, out = R.hc(*hc_run_args(name, cwd, argv, space_id), timeout=60)
     print(name, out.strip()[:200])
     start_control.last_out = (out or "").strip()[:200]     # #1206: the watchdog's alarm names the reason
     return rc
 start_control.last_out = ""
-start_control.last_sid = None
 
 def _last_json(out):
     """The last line of hc output that parses as JSON (hc may print other lines around it), else None."""
@@ -480,18 +471,6 @@ def record_session(runs, role, session, cwd, now=None, model=None, title=None):
     try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(d), encoding="utf-8")
     except OSError: pass
     return changed
-
-def note_pending(runs, role, session):
-    """#2082: the waiting copy of an overlap hand-over starts BEFORE it is promoted: put its session id in the role's history now (the current session
-    is not switched), so its tokens are attributed to the role and not 'unknown'. No session / unknown role = nothing."""
-    p = Path(runs) / "control_sessions.json"
-    try: d = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError): return
-    v = d.get(role) if isinstance(d, dict) else None
-    if not session or not isinstance(v, dict): return
-    v["history"] = list(dict.fromkeys([*(v.get("history") or []), session]))[-50:]
-    try: p.write_text(json.dumps(d), encoding="utf-8")
-    except OSError: pass
 
 BUSY_STATES = ("working", "blocked")
 DEFAULT_BUSY_PATTERNS = [r"running in the background", r"\d+ (?:background )?(?:tasks?|agents?) running"]

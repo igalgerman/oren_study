@@ -13,7 +13,7 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 EXPRESS, SHOW = "express", "showstopper"
 CAP_N, CAP_PCT, ALARM_H = 3, 30, 2
 STATE = "express_cap.json"
-SYSTEM_LABELS = ("auto-revert", "canary")                # #2475 review: set by the factory itself (health revert, canary lane #450), never downgraded
+SYSTEM_LABELS = ("canary",)                # #2475 review: set by the factory itself (health revert, canary lane #450), never downgraded
 SYSTEM_TITLES = ("Health: ", "Health regression: ")     # issues filed by health_act / health_regress (express without a human reason line)
 REASON = re.compile(r"^\s*Reason:\s*(\S.*)$", re.M | re.I)
 

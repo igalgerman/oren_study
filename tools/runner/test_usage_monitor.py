@@ -232,4 +232,14 @@ assert "Token coverage: 1 of 3 runs reported" in M.report([], [], now=__import__
 # the reviewer's TOKENS line may sit in its own comment beside the VERDICT (review_status hands over the round's comments, test_remote.py)
 R.RUNS = Path(tempfile.mkdtemp(prefix="runs-2051b-")); R.note_tokens(9, "reviewer", ["TOKENS: input=7 output=8 cache_read=9", "VERDICT: PASS"]); R.stat(9, "pack", "review_pass")
 assert json.loads((R.RUNS / "stats.jsonl").read_text().splitlines()[-1])["input"] == 7
+# #2051: the 90% target for 2 days in a row, per role, cloud runs only; a role below it says why (a local run carries a total only)
+T0 = 1_800_000_000
+def rl(ts, role, ok, where="remote"): return {"event": {"worker": "worker_done", "reviewer": "review_pass"}[role], "role": role, "ts": ts, "issue": 1, "where": where,
+                                                 "input": 5 if ok else 0, "output": 1 if ok else 0, "cache_read": 0}
+good = [rl(T0 - 3600 * h, "worker", True) for h in (2, 30)] + [rl(T0 - 3600 * h, "reviewer", True) for h in (3, 31)]
+t = M.coverage_target(good, T0); assert "worker 100%/100% met" in t and "reviewer 100%/100% met" in t and "2 days in a row" in t, t
+bad = good + [rl(T0 - 3600 * 5, "reviewer", False)] + [rl(T0 - 3600 * 6, "worker", False, "local")]       # today: reviewer 1 of 2; the local worker run is left out of the cloud count
+t = M.coverage_target(bad, T0); assert "reviewer 50%/100% NOT met" in t and "worker 100%/100% met" in t and "local runs carry a total only" in t, t
+assert "no runs" in M.coverage_target([], T0)
+assert "Token coverage target" in M.report([], [], now=T0, events=bad)
 print("ok")
