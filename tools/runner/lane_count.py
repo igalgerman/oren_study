@@ -68,6 +68,25 @@ def sweep_hand_sends(runs, now, comments_of):
         except Exception: continue
     return gone
 
+def sweep_fix_locks(runs, now, comments_of):
+    """#4704: a started fix lock ends when a RESULT line was posted after the lock's `at` (the round is over even when the PR head did not move).
+    comments_of(n) -> [{"body", "createdAt"}] or None (unreadable: keeps counting). The lock file is deleted. -> sorted issues dropped. Never raises."""
+    import datetime
+    gone = set()
+    try:
+        for f in sorted((Path(runs) / "fixlock").glob("*.json")):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8")); at = float(d.get("at", 0) or 0); n = int(f.name.split("-", 1)[0])
+                if d.get("started") is not True: continue
+                cs = comments_of(n)
+                if cs is None: continue
+                since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
+                    f.unlink(missing_ok=True); gone.add(n)
+            except Exception: continue
+    except Exception: pass
+    return sorted(gone)
+
 def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
     """#2668: issue numbers with a live cloud fix round (one .runs/fixlock/<n>-<head>.json younger than the lock limit; `runner.py --cloud-fix` has no in-progress label).
     #2711: a round is over, not a lane, when the PR head moved past the locked head (`heads` = {issue: current PR head sha}; an issue not in it = unknown = still counts)
