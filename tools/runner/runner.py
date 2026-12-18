@@ -4173,9 +4173,9 @@ def stat(n, lane, event, **extra):
         facts = run_facts.stat_fields(event, extra, WHO.get(n)); plan = run_facts.plan_now(RUNS, time.time()) if facts else None
         run_plan = run_facts.plan_fields((WHO.get(n) or {}).get("plan"), plan) if plan and event != "start" else {}
         extra = {**usage_monitor.run_fields(event, TOKENS.pop((n, usage_monitor.RUN_ROLE.get(event)), None)), **run_plan, **extra, **facts}
-        if event == "start": WHO[n] = {"model": extra.get("model"), "effort": extra.get("effort"), "plan": plan}
-        elif plan: WHO.setdefault(n, {})["plan"] = plan
+        if event != "start" and plan: WHO.setdefault(n, {})["plan"] = plan
     except Exception: pass
+    if event == "start": WHO[n] = {"model": extra.get("model"), "effort": extra.get("effort"), "plan": locals().get("plan")}      # #4092: kept even when the facts above failed
     try:
         RUNS.mkdir(exist_ok=True)
         with open(RUNS / "stats.jsonl", "a", encoding="utf-8") as f:
