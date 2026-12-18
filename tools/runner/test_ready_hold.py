@@ -47,7 +47,7 @@ cache["prs"] = []
 assert H.ready_split(cache, FakeR)["startable"] == [2]
 now = 1_800_000_000.0
 c = {"now": now, "idle_ticks": [now - 300 * i for i in range(2)], "idle_held": [[now - 300 * i, "owner"] for i in range(5)] + [[now - 3000, "core"]]}
-assert H.idle_split(c) == {"startable": 10.0, "owner": 25.0, "core": 5.0, "main": "owner merge-OK on an open PR"}, H.idle_split(c)
+assert H.idle_split(c) == {"startable": 10.0, "owner": 25.0, "core": 5.0, "day": 0.0, "main": "owner merge-OK on an open PR"}, H.idle_split(c)
 print("ok2")
 
 # review fixes: the LIVE core limit, the split in state.json, the alarm names the holder
@@ -191,3 +191,12 @@ finally: _MO.refused_gate, _RN.MERGE_OK_POST = _old_rg, _old_post
 assert _j2.loads(_f50.read_text()).get("refused") is True
 assert RH.split([iss(50)], [pr(50)], max_core=1, runner=_RN)["refused"] == [50]
 print("ok4408b")
+
+# #4429: minutes the daily budget stops a start are not startable idle time; a free floor lane still is
+gv = {"auto": {"room": 0}}
+assert RH.day_limit_held(gv, 1) is True and RH.day_limit_held(gv, 0) is False      # floor lane free: the floor wins over the budget
+assert RH.day_limit_held({"auto": {"room": 2.5}}, 3) is False and RH.day_limit_held({}, 3) is False
+assert RH.main_cause({"owner": 1, "core": 0, "day": 5, "startable": 2}) == "day limit (the daily budget stops starts)"
+c = {"now": now, "idle_ticks": [now - 300 * i for i in range(2)], "idle_held": [[now - 300 * i, "day"] for i in range(4)]}
+assert H.idle_split(c)["day"] == 20.0 and H.idle_split(c)["startable"] == 10.0 and H.idle_split(c)["main"].startswith("day limit"), H.idle_split(c)
+print("ok #4429")

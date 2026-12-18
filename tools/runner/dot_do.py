@@ -116,6 +116,11 @@ def _mark_verified(home, thread, quote, now):
     d[str(thread)] = {"q": _qh(quote), "at": now}
     p = _path(home, "dot/relay_owner_order_verified.json"); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(d), encoding="utf-8")
 
+def _unmark_verified(home, thread):
+    d = _verified(home)
+    if d.pop(str(thread), None) is not None:
+        _path(home, "dot/relay_owner_order_verified.json").write_text(json.dumps(d), encoding="utf-8")
+
 def thread_keys(home=None):
     """'<channel>:<thread>' (normalised like the bridge's dot_threads) of every started DO worker still waiting for its result line: the bridge lets these replies through."""
     return {re.sub(r"[^A-Z0-9]", "", str(r.get("channel") or "")[:16]) + ":" + re.sub(r"[^0-9.]", "", str(r.get("thread") or "")[:24]) for r in pending(home).values() if isinstance(r, dict)}
@@ -192,6 +197,7 @@ def do(text, rid="", sender=None, channel=None, thread=None, home=None, clock=ti
         line = " ".join((out or "").split())
         n = _started(rc, out)
         if not n:
+            _unmark_verified(home, thread)      # #3918: no start = the verified record must not stay valid for the side path
             _audit(rid, "failed", f"rc {rc}", home, now); return "no", "refused: " + (line[-200:] or f"the worker did not start (rc {rc})")
         _count(home, now)      # an issue exists (also when owner_task says rc!=0, e.g. the tab did not open and the runner picks it up): it counts and its result is posted
         _spend_quote(home, quote, now)

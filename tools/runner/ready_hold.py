@@ -7,7 +7,7 @@ import re
 
 OWNER_LABELS = {"no-automerge", "owner-merge"}
 FIXES = re.compile(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s+(?:\S*#)(\d+)")
-NAMES = {"factory": "factory start cap (config factory_max_pct)", "owner": "owner merge-OK on an open PR", "core": "core limit full", "startable": "startable work (governor / pass)"}
+NAMES = {"factory": "factory start cap (config factory_max_pct)", "owner": "owner merge-OK on an open PR", "core": "core limit full", "day": "day limit (the daily budget stops starts)", "startable": "startable work (governor / pass)"}
 
 def _names(x): return [l.get("name") if isinstance(l, dict) else l for l in x.get("labels") or []]
 
@@ -98,6 +98,12 @@ def _factory(out, issues, R):
     out["startable"] = keep
     if held: out["factory"] = held      # only present when used
     return out
+
+def day_limit_held(gv, busy):
+    """#4429: True when the daily budget stops a start: the governor's day room is used up (auto.room <= 0) AND the floor of one worker is already running (busy >= 1).
+    A free floor lane (busy 0) can still start work: the floor wins over the budget, so that minute stays idle time."""
+    a = (gv or {}).get("auto") or {}
+    return bool(isinstance(a, dict) and a.get("room", 1) is not None and a.get("room", 1) <= 0 and (busy or 0) >= 1)
 
 def main_cause(counts):
     """The biggest bucket of {owner, core, startable} counts -> its plain name ('none' when all are 0)."""

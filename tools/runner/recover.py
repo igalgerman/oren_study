@@ -35,6 +35,7 @@ INBOX_PROMPT += FREE_RULE
 INSPECTOR_PROMPT += FREE_RULE
 WAIT_PROMPT = ("Read your handoff (python {handoff} show {role}), reply READY in one line, and then do NOTHING until you are told you are the {role} now: "
                "no dispatching, no merging, no owner questions, no tasks from the queue, no work on issues or PRs.")   # #1382: the fresh copy of an overlap hand-over starts passive
+PACKET_LINE = "First run `python tools/runner/state_packet.py` (the shared state packet: lanes, ready issues, merge rate) and look up only what it lacks (#4451)."
 HANDOFF_LINE = "Read your handoff (python {handoff} show {role}), say in one line that you restarted from it, and continue as the {role}."   # #923: first words of every fresh-start prompt
 
 # ---------- pure logic (test_recover.py) ----------
@@ -96,7 +97,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     #1382 passive: the fresh copy of an overlap hand-over: a waiting prompt (WAIT_PROMPT) and the temporary remote-control name oren-<role>-next, so it neither acts as the role nor takes the owner's chat name."""
     mc = str(main_checkout)
     hpy = str(Path(mc) / "tools" / "runner" / "handoff.py")     # #1087: absolute: the inspector's cwd is the parent folder, not the repo
-    hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + p + " Live state (open PRs, freeze, governor) comes from a script, not notes: `python tools/runner/startup.py state` (#1322)." + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
+    hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + PACKET_LINE + " " + p + " Live state (open PRs, freeze, governor) comes from a script, not notes: `python tools/runner/startup.py state` (#1322)." + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
     pd = ["--plugin-dir", str(model_dir)] if model_dir else []   # #850: the model + usage status line (not the orchestrator: it has oren-lanes)
     sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
     def cl(role, *rest):
