@@ -275,7 +275,15 @@ def fetch(c, state="open"):
     if code != 200: _note("read todos", code)
     return d.get("todos", []) if code == 200 else None
 
+def no_check_line(it):
+    """#4095: ONE plain Hebrew line for an item with no automatic check: the reason, and that his 'done' tap closes it; '' for an item that has a check."""
+    if not no_check(it.get("check")) or not it.get("no_check_why"): return ""
+    return f"אין בדיקה אוטומטית ({it['no_check_why']}). לחיצה על ״בוצע״ סוגרת את המשימה."
+
 def push(c, it):
+    line = no_check_line(it)
+    if line:      # #4095: the console has no field for the reason; it travels as the card's 'why it is his' line (the console shows why_you), before the scrub below
+        w = dict(it.get("why") or {}); w["why_you"] = (w.get("why_you", "") + " " + line).strip(); it = dict(it, why=w)
     if it.get("why"):
         import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
     code = CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0]
