@@ -168,6 +168,17 @@ try:
     (_dh / "dot" / "relay_owner_order").write_text("junk"); assert T.run_check("dot-do-on", "o/a", ctx()) is False
 finally:
     os.environ.pop("OREN_HOME", None) if _old_oh is None else os.environ.__setitem__("OREN_HOME", _old_oh)
+# #3354: dot-powers-on = the DO switch on AND the answerer switch on with its allowed profile (a widened profile = still open)
+_dh = Path(tempfile.mkdtemp(prefix="dotpow-")); os.environ["OREN_HOME"] = str(_dh)
+try:
+    import dot_answerer as _DA
+    (_dh / "dot").mkdir(); (_dh / "dot" / "relay_owner_order").write_text('{"on": true, "daily_cap": 3}'); assert T.run_check("dot-powers-on", "o/a", ctx()) is False, "DO on, no answerer: still open"
+    (_dh / "dot" / "answerer").write_text('{"on": true}'); assert T.run_check("dot-powers-on", "o/a", ctx()) is False, "answerer on with no profile: still open"
+    _pr = {"tools": list(_DA.TOOLS), "model": "sonnet", "timeout_s": 600}; (_dh / "dot" / "answerer_profile.json").write_text(json.dumps(_pr)); assert T.run_check("dot-powers-on", "o/a", ctx()) is True
+    (_dh / "dot" / "answerer_profile.json").write_text(json.dumps({**_pr, "tools": _pr["tools"] + ["Write"]})); assert T.run_check("dot-powers-on", "o/a", ctx()) is False, "a widened profile is not on"
+finally:
+    os.environ.pop("OREN_HOME", None) if _old_oh is None else os.environ.__setitem__("OREN_HOME", _old_oh)
+_i = _seed["dot-powers-on"]; assert _i["issue"] == 3354 and _i["check"] == "dot-powers-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
 _i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
