@@ -335,6 +335,17 @@ def pass_reads():
     try: yield
     finally: _PASS.on = prev
 
+def pr_field(pr, field):
+    """#4605: `gh pr view <pr> --json <field>` (field: 'comments' or 'body') -> the parsed dict, or None when unreadable. Inside pass_reads() each (repo, pr, field) is read ONCE
+    (the repo is the runner's current PR repo, so two repos with the same PR number never mix); outside a pass every call reads live, nothing is kept."""
+    import json, runner as R
+    seen = getattr(_PASS, "on", None); key = ("field", R.cur_repo(), str(pr), field)
+    if seen is not None and key in seen: return seen[key]
+    rc, out = R.gh("pr", "view", str(pr), "--json", field)
+    d = json.loads(out or "{}") if rc == 0 else None
+    if seen is not None and d is not None: seen[key] = d
+    return d
+
 def pr_live(pr, repo=None):
     """(state, head) of PR `pr` read from GitHub now: ('OPEN'|'MERGED'|'CLOSED', head sha), or None when it cannot be read (never a guess).
     `repo` names the PR's repo; None = the runner's current PR repo (`gh pr view`)."""
@@ -474,7 +485,7 @@ def approver_rejected(pr, head, issues=None):
     PR-body read; the runner's approver state needs no GitHub read at all when no approver run was started for the head. Any unreadable input -> False (decide nothing)."""
     try:
         import json, runner as R
-        if not issues: issues = R.pr_issues((json.loads(R.gh("pr", "view", str(pr), "--json", "body")[1] or "{}").get("body")) or "")
+        if not issues: issues = R.pr_issues(((pr_field(pr, "body") or {}).get("body")) or "")
         return R.APPROVER_STUCK(pr, head, [int(n) for n in issues]) == "rejected"
     except Exception: return False
 
