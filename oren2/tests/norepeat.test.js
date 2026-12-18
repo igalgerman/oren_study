@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 (async () => {
   const out = []; const ok = (c, m, info) => out.push((c ? 'PASS ' : 'FAIL ') + m + (c || info == null ? '' : ' — ' + info));
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
-  await ctx.addInitScript(() => { try { if (!sessionStorage.getItem('np-kept')) { localStorage.clear(); sessionStorage.setItem('np-kept', '1'); } } catch (e) {} /* #4438 cleared once per tab: a reload keeps the save */ window.__fast = true; window.__noFamily = true; });
+  await ctx.addInitScript(() => { window.__fast = true; window.__noFamily = true; /* #4438 no clear here: a new context starts empty, and a clear that ran again on a reload (sessionStorage flag lost under load) wiped the merged save */ });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
   await page.goto(L.URL); await L.noCoach(page);
   const fresh = () => page.evaluate(() => { const s = window.LEARN.state(); s.sn = {}; s.wr = {}; s.bu = {}; });
