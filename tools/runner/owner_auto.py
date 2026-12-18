@@ -5,6 +5,7 @@ Written class list (docs/agents/owner-auto.md; the owner approves THIS list once
   EXCLUDED (always asked): settings/permissions, CLAUDE.md/FLOW.md/HOWTO.md, secrets/keys/logins, money, irreversible deletes, force pushes, stable release, hardware, external sends (+ the kid's privacy).
 Every applied item goes into ONE daily digest (what, why, undo) with the metric 'questions asked today' (target under 3). The questions that remain leave in ONE round a day (09:00 Israel);
 a card already forwarded is never forwarded again (orchestrator and watchdog ask `already_forwarded`). Private state: <data folder>/owner_auto/ (never GitHub).
+#4601: process() = the caller (evidence -> decide -> apply -> log_applied).
 CLI: owner_auto.py digest | round (prints the keys released now, reads cards as JSON on stdin) | approve (needs the gate OPEN)."""
 import hashlib, json, re, subprocess, sys
 from pathlib import Path
@@ -114,6 +115,63 @@ def digest(home, now):
     lines += [f"- [{r['class']}] {r['what']} | why: {r['why']} | undo: {r['undo']}" for r in rows]
     lines.append(f"questions asked today: {n} (target: under {TARGET})" + (" OVER TARGET" if n >= TARGET else ""))
     return "\n".join(lines)
+
+# ---------- #4601 the caller: evidence -> decide -> apply -> log ----------
+def _read_live(pr):
+    import merge_ok; return merge_ok.pr_live(pr)
+
+def _read_checks(pr):
+    import runner as R
+    rc, out = R.gh("pr", "checks", str(pr), "--json", "name,bucket")
+    return json.loads(out or "[]") if rc == 0 else []
+
+def gather_evidence(card, runs=None, live=None, checks=None):
+    """The evidence decide() needs for a card about a PR (card {pr, head}; head = the head the review judged): review PASS (strict: PASS-NOTES is not PASS) by an Opus
+    run of the review log, CI green (at least one check, all passed), and the head now = the reviewed head on an OPEN PR. `live` / `checks` are readers (tests inject them).
+    A reader that fails gives incomplete evidence (the card stays a question), never a crash. -> the dict of decide()."""
+    pr, head = card.get("pr"), card.get("head") or ""
+    ev = {"review": "", "approver": "", "ci": "", "head": head, "head_now": ""}
+    if not pr or not head: return ev
+    try:
+        import review_log
+        v = review_log.pass_on_head(pr, head, runs)
+        ev["review"] = {"pass": "PASS", "notes": "PASS-NOTES"}.get(v, "")
+        if review_log.opus_pass(pr, head, runs): ev["approver"] = "opus"
+    except Exception: pass
+    try:
+        import runner as R
+        ev["ci"] = "green" if R.checks_green((checks or (lambda: _read_checks(pr)))()) else "not green"
+    except Exception: pass
+    try:
+        got = (live or (lambda: _read_live(pr)))()
+        if got and got[0] == "OPEN": ev["head_now"] = got[1]
+    except Exception: pass
+    return ev
+
+def applied_keys(home):
+    return {r.get("key") for r in _rows(home, "applied.jsonl")}
+
+def process(cards, apply, gather=gather_evidence, home=None, now=None):
+    """The caller of decide() (#4601). For each card {key, title, text, keep, cls, reco, paths, pr, head, undo}: gather the evidence, decide; when apply=True and the card
+    names its `undo` text, call apply(card) -> a short 'what was done' text (falsy = it failed), then log_applied(what, why, undo) for the daily digest.
+    A card that is not applied stays a question (the one round a day); a card already applied is skipped. -> {applied: [keys], asked: [(key, why)]}."""
+    import time
+    now = time.time() if now is None else now
+    out = {"applied": [], "asked": []}; done = applied_keys(home); on = approved(home)
+    for c in cards:
+        k = c.get("key")
+        if k in done: continue
+        try: ev = gather(c)
+        except Exception as e: ev = {}
+        d = decide(c, ev, on)
+        if not d["apply"]: out["asked"].append((k, d["why"])); continue
+        undo = (c.get("undo") or "").strip()
+        if not undo: out["asked"].append((k, "no undo text: an applied item must be undoable")); continue
+        try: what = apply(c)
+        except Exception as e: out["asked"].append((k, f"apply failed: {type(e).__name__}")); continue
+        if not what: out["asked"].append((k, "apply failed")); continue
+        log_applied(home, k, d["class"], str(what), d["why"], undo, now); out["applied"].append(k); done.add(k)
+    return out
 
 # ---------- ONE round a day ----------
 def round_time(): return ROUND_HOUR
