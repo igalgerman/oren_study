@@ -221,7 +221,6 @@ rerun_rc[0] = 0; r = tick(K0 + 460); assert "rerun once" in r and M.load()["reru
 print("ok failed rerun call is reported, not 'still red' (#3456)")
 # ---- the lag clock restarts when the mirror PR merges (back-to-back PRs must not add up)
 M.save({**M.load(), "pr": first, "behind_since": K0, "lag_alarmed": True, "paused": "", "rerun": None}); pr_state[0] = "MERGED"; checks[0] = []; alarms.clear()
-sh(gbare, "branch", "-D", "mirror/" + sh(infra, "rev-parse", "HEAD")[:12], ok=True)   # a merged PR's branch is gone; left behind, the next push clashed whenever its commit time differed by a second (flaky)
 r = tick(K0 + 3000); st = M.load(); assert st["behind_since"] in (None, K0 + 3000) and not st["lag_alarmed"] and not alarms, (st, alarms)   # cleared; a follow-up PR starts a NEW clock at now
 print("ok lag clock reset on merge")
 # lag alarm: after 24 h behind it repeats once a day and names the red check
@@ -253,6 +252,22 @@ commit_infra({"oren2/talents.js": "// changed in infra\n"}); sh(gw, "fetch", "-q
 r = M.tick(infra, gw, run=fake_gh, say=alarms.append, now=K0 + 20000, rerun=fake_rerun); assert r == "paused: conflict", r
 assert wt_count() == 1 and sh(gw, "rev-parse", "HEAD") == head1 and not sh(gw, "status", "--porcelain") and not sh(gw, "branch", "--list", "mirror/*")
 print("ok mirror works in a temporary worktree (#3457)")
+# ---- #4568: the mirror branch name is already on the remote (replaced PR, stale branch): the push is accepted under a suffixed name, the old branch stays
+M.resume(); last0 = M.last_mirrored(gw); t0 = sh(infra, "show", f"{last0}:oren2/talents.js") + "\n"
+sh(g2, "pull", "-q", "origin", "main"); put(g2, {"oren2/talents.js": t0}); sh(g2, "add", "-A"); sh(g2, "commit", "-qm", "game catches up"); sh(g2, "push", "-q", "origin", "main")
+commit_infra({"oren2/talents.js": t0, "oren2/c4568.js": "// n\n"}); head2 = sh(infra, "rev-parse", "HEAD"); br2 = "mirror/" + head2[:12]
+sh(gw, "fetch", "-q", "origin"); stale = sh(gw, "commit-tree", "-m", "stale", "origin/main^{tree}"); sh(gw, "push", "-q", "origin", f"{stale}:refs/heads/{br2}")
+M.save({**M.load(), "pr": None, "seen": "", "paused": "", "rerun": None}); prs.clear(); alarms.clear()
+r = tick(K0 + 30000); assert r.startswith("mirror PR"), (r, alarms)
+assert sh(gbare, "rev-parse", br2) == stale, "the old remote branch is left untouched"
+assert f"head={br2}-{int(K0 + 30000)}" in " ".join(prs[0]), prs[0]
+assert sh(gbare, "show", f"{br2}-{int(K0 + 30000)}:oren2/c4568.js") == "// n"
+# two mirror PRs for the same head with the same clock value do not collide
+M.save({**M.load(), "pr": None, "seen": "", "paused": "", "rerun": None}); prs.clear(); sh(gw, "fetch", "-q", "origin")
+r = tick(K0 + 30000); assert r.startswith("mirror PR"), (r, alarms)
+assert f"head={br2}-{int(K0 + 30000)}-2" in " ".join(prs[0]), prs[0]
+assert sh(gbare, "rev-parse", br2) == stale
+print("ok mirror branch name already on the remote (#4568)")
 print("test_mirror ok")
 
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself
