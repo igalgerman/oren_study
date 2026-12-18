@@ -168,7 +168,7 @@ risky = ["yes please merge #3187 now", "any news on #3187", "how is card c536452
 for i, x in enumerate(risky): br.handle(dot(x, f"900.{i + 10}", thread_ts="899.0" if i % 2 else None))
 ghcache.load = _gl
 assert all(r["idea"] for r in br.inbox.items.values()), [(r["ts"], r["not_idea"]) for r in br.inbox.items.values() if not r["idea"]]
-assert all(any(x[:20] in t for r2, t in hc) or True for x in risky) and len(to_inspector(hc, "from the dot")) == len(risky), "every message is forwarded to the inspector"
+assert len(to_inspector(hc, "from the dot")) == len(risky), "every message is forwarded to the inspector"
 now[0] += 61 * 60; br.flush(); assert len(to_inspector(hc, "RELAYED IDEA UNFILED")) == 1 and "900.10" in to_inspector(hc, "RELAYED IDEA UNFILED")[0], "all risky ones alarm"
 # drop log + re-send
 br, hc, slack, flags = wired(); br.handle(dot("yes, done", "910.1")); n = len(to_inspector(hc, "yes, done"))

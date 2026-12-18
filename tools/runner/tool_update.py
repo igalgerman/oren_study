@@ -87,19 +87,6 @@ class Sys:
             out = utf8run.run(cmd, capture_output=True, text=True, timeout=60).stdout
         except Exception: return True                       # cannot tell: treat as busy, never risk a running session
         return busy_in(out, i["tool"])
-    def installed(self, i):
-        rc, out = self._run(i, [BIN[i["tool"]], "--version"], 60); m = VER.search(out or "")
-        return m.group() if rc == 0 and m else None
-    def latest_of(self, i):
-        try: out = utf8run.run(["npm", "view", PKG[i["tool"]], "version"], capture_output=True, text=True, timeout=120, shell=(os.name == "nt")).stdout
-        except Exception: return None
-        m = VER.search(out or ""); return m.group() if m else None
-    def busy(self, i):
-        names = (BIN[i["tool"]],)
-        try:
-            out = utf8run.run(["tasklist", "/fo", "csv", "/nh"] if os.name == "nt" else ["ps", "-eo", "comm"], capture_output=True, text=True, timeout=30).stdout.lower()
-        except Exception: return True                       # cannot tell: treat as busy, never risk a running session
-        return any(re.search(rf"(^|[\"/\\\s]){n}(\.exe)?([\"\s]|$)", out, re.M) for n in names)
     def install(self, i, version):
         rc, _ = self._run(i, ["npm", "install", "-g", f"{PKG[i['tool']]}@{version}"], 600); return rc == 0
     def health(self, i):

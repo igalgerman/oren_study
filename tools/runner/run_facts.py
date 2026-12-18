@@ -27,7 +27,7 @@ def known(v): return UNKNOWN if v is None or str(v).strip() in ("", "None") else
 def _int(v): return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 MODEL_MAX = 24            # the longest model name kept (journal and console line alike)
-GOV_STALE_S = 900         # a governor reading older than this is unknown (journal_events.GOV_STALE_S)
+GOV_STALE_S = 900         # a governor reading older than this is unknown (journal_events.py uses this one)
 OWN_MODEL = {"reviewer": "review_model", "tester": "tester_model"}      # a review / test run line names its own model here; its `model` key is the worker's (#713)
 
 # ---------------------------------------------------------------- usage of a run and of a task
