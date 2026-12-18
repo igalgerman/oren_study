@@ -42,6 +42,11 @@ WATCH = ("tools/runner", "tools/mods", f":(exclude){FILE}")   # the canary's own
 STATE = R.RUNS / "canary.json"
 
 # ---------- pure ----------
+def cadence_h(gap_min=None):
+    """#4576: THE hours between two scheduled canary runs: once a day under the hygiene flag, else EVERY_H, and never less than the config gap (canary_minutes).
+    due() schedules by it and health.py's Q7 age limit adds the give-up time to it, so the two can not drift apart."""
+    return max(24 if HF.on("canary") else EVERY_H, (GAP_MIN if gap_min is None else gap_min) / 60)
+
 def due(st, now, changed_at, gap_min=None):
     """-> why a new canary starts now, or None. #538: never within gap_min (canary_minutes) of the last start."""
     if st.get("run"): return None
@@ -49,7 +54,7 @@ def due(st, now, changed_at, gap_min=None):
     if HF.on("canary") and now - st["started"] < DAY_S: return None      # #4343 row 12: once a day (a tools change no longer starts one, the daily run covers it)
     if now - st["started"] < (GAP_MIN if gap_min is None else gap_min) * 60: return None
     if changed_at and changed_at > st["started"]: return "tools/runner or tools/mods changed"
-    if now - st["started"] >= (24 if HF.on("canary") else EVERY_H) * 3600: return f"every {24 if HF.on('canary') else EVERY_H} h"
+    if now - st["started"] >= cadence_h(gap_min) * 3600: return f"every {cadence_h(gap_min):g} h"
     return None
 
 DAY_S = 86400

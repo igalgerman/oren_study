@@ -35,6 +35,10 @@ def short_list(rows):
     if not cards: return "אין כרגע שינויים שמחכים לאישורך."
     return "\n".join(f"#{d['number']} {d['title'][:70]} - אצלך כי: {d['he']}" for d in cards)
 
+def with_waits(text, waits):
+    """Pure (#4549): the card list plus one line per open ask that waits on the owner (NEEDS OWNER / NEEDS YOU, from msg.waiting_owner); roles, id and minutes only."""
+    return text + ("\nמחכים לתשובתך (שאלות בין תפקידים):\n" + "\n".join(waits) if waits else "")
+
 def audit_table(rows):
     """Pure: a markdown table, one row per PR that was the owner's under the old rule or is now: the trigger and whether the owner is still needed."""
     lines = ["| PR | title | old trigger rule | owner needed now? |", "|---|---|---|---|"]
@@ -119,7 +123,9 @@ def answer_rows(rows, tid, text, quote, answer):
     return rc
 
 def main(argv):
-    if argv[:1] == ["list"]: print(short_list(_rows())); return 0
+    if argv[:1] == ["list"]:
+        import msg
+        print(with_waits(short_list(_rows()), msg.waiting_owner())); return 0
     if argv[:1] == ["table"]:
         import owner_q as OQ; qs = OQ.open_list()
         if qs is None: print("unreadable, retry: GitHub could not be read (this is not 'no card')"); return 1
