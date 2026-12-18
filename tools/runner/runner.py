@@ -6000,9 +6000,9 @@ def ready_count(issues):
 
 def waiting_count(issues):
     """#3289: work waiting in the queue whatever the core's startable count says: ready-for-agent issues (not running, not blocked) + open PRs. The floor of 1 lane holds on it."""
-    return len(ai_ready_list(lane_issues(issues))) + int(_open_prs() or 0)
+    return len(waiting_ready_list(lane_issues(issues))) + int(_open_prs() or 0)
 
-def ai_ready_list(issues):
+def waiting_ready_list(issues):
     """#1220: the ready-for-agent issues that are not running or blocked: [{number, labels}]."""
     return [{"number": i["number"], "labels": i["labels"]} for i in issues
             if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
