@@ -628,7 +628,6 @@ def question_comments(gh=None):
     return cs
 
 _UNSET = object()
-ROUND_HOUR = 9      # #4597: Israel time; owner_auto.ROUND_HOUR is the source
 ALARM_TRIES = int(R.CFG.get("owner_q_post_tries", 5))   # #1329: a queued question that still fails after this many ticks -> one alarm
 
 _MISSING_TEXT = re.compile(
@@ -663,10 +662,18 @@ class Held(str):
 
 AUTO_HOME = None      # #4597: the private owner_auto folder (tests swap it; None = the real one)
 
+def _round_hour():
+    import owner_auto; return owner_auto.ROUND_HOUR
+
 def _round_on():
     """#4597: the one-round hold is on only while the owner approved the class list (gate #4594)."""
     try: import owner_auto; return owner_auto.approved(AUTO_HOME)
-    except Exception: return False
+    except Exception as e: _log(f"round hold off, owner_auto unreadable: {type(e).__name__}: {e}"); return False
+
+def _cap_pending(pend):
+    """#4597: pending keeps its last 50 entries, but a held card is never dropped (it waits up to 24 h)."""
+    rest = [p for p in pend if not p.get("held_until_round")]; keep = {id(p) for p in rest[-50:]}
+    return [p for p in pend if p.get("held_until_round") or id(p) in keep]
 
 def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you="", release=False, now=None):
     """Post the question once per window+question. #3399: `why` (one or two sentences) and `keep` (a KEEP kind, owner_why.KEEP) are kept in the private state with
@@ -691,11 +698,11 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
             and (old is None or old.get("held_until_round")) and _round_on()):
         # #4597: hold for the ONE daily round; a held card stays in pending (never '' / 'already posted'); flush_pending releases it at the round hour
         if old is None:
-            pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "he": None, "tries": 0, "alarmed": False, "held_until_round": True}]
-            s["pending"] = pend[-50:]; _save(s)
-        return Held(f"held for the {ROUND_HOUR:02d}:00 round")
+            pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "tries": 0, "alarmed": False, "held_until_round": True}]      # no "he": post() translates it on release
+            s["pending"] = _cap_pending(pend); _save(s)
+        return Held(f"held for the {_round_hour():02d}:00 round")
     if old and "he" in old: he = old["he"]
-    elif key in s.get("posted", []) or key in queued_keys(): he = None      # already posted: nothing to translate
+    elif key in s.get("posted", []) or (old is None and key in queued_keys()): he = None      # already posted: nothing to translate
     elif _to_translate(question) and _in_comments(key): he = None                                          # #2927: already in the issue comments: nothing to translate
     else: he = hebrew_of(question)
     with ghcache.quick(QUICK_S):
@@ -706,7 +713,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     elif _round_on() and not is_test_window(window):      # #4597: marked forwarded ONLY after _post worked
         try: import owner_auto; owner_auto.mark_forwarded(key, now, AUTO_HOME)
         except Exception as e: _log(f"mark_forwarded failed: {type(e).__name__}: {e}")
-    if pend != s.get("pending", []): s["pending"] = pend[-50:]; _save(s)
+    if pend != s.get("pending", []): s["pending"] = _cap_pending(pend); _save(s)
     return r
 
 def _note_why(key, question, gates, why, keep, card=None, why_you=""):
@@ -754,22 +761,33 @@ def drop_pending(key, reason):
 def flush_pending(gh=None, now=None):
     """#469: post the questions that could not be posted earlier (GitHub limited); each stays queued until it is posted.
     #1117: a question whose issue is closed is dropped (logged), never posted."""
+    _release_held(now)
     for repo in all_repos():                                  # #977: each console project has its own queue
         with in_repo(repo): _flush_one(gh, now)
 
 def _release_held(now):
-    """#4597: at the round hour the held cards leave ONCE through owner_auto.open_round; they stay pending (mark off) so a failed post is retried with its tries growing."""
-    s = _state(); held = [p for p in s.get("pending", []) if p.get("held_until_round")]
-    if not held or not _round_on(): return
+    """#4597: at the round hour the held cards of ALL console repos leave ONCE through ONE owner_auto.open_round call (it has one round_day); they stay pending
+    (mark off) so a failed post is retried with its tries growing. Approval withdrawn: the marks are cleared, the cards post as before."""
+    held, on = [], _round_on()
+    for repo in all_repos():
+        with in_repo(repo):
+            s = _state(); h = [p for p in s.get("pending", []) if p.get("held_until_round")]
+            if h and not on:
+                for p in h: p.pop("held_until_round", None)
+                _save(s)
+            held += [(repo, p["window"], p["question"]) for p in h]
+    if not held or not on: return
     import owner_auto
-    out = {c["key"] for c in owner_auto.open_round([{"key": key_of(p["window"], p["question"])} for p in held], now, AUTO_HOME)}
+    out = {c["key"] for c in owner_auto.open_round([{"key": key_of(w, q)} for _, w, q in held], now, AUTO_HOME)}
     if not out: return
-    for p in held:
-        if key_of(p["window"], p["question"]) in out: p.pop("held_until_round", None)
-    _save(s)
+    for repo in dict.fromkeys(r for r, _, _ in held):
+        with in_repo(repo):
+            s = _state()
+            for p in s.get("pending", []):
+                if p.get("held_until_round") and key_of(p["window"], p["question"]) in out: p.pop("held_until_round", None)
+            _save(s)
 
 def _flush_one(gh=None, now=None):
-    _release_held(now)
     with ghcache.quick(QUICK_S):                              # #2633: ONE budget for all queued questions (post() nests quick(), the smaller deadline wins)
       for p in list(_state().get("pending", [])):
         if p.get("held_until_round"): continue                # #4597: waits for the round

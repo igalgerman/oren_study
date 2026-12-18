@@ -8,10 +8,10 @@ trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER 
 sys.argv.append("--dry-run")
 import owner_q as OQ, owner_auto as OA
 import alerts; alerts.state_of = lambda n: "live"
-from fake_gh_4597 import FakeGH   # shared fake gh
+from fake_gh import FakeGH   # shared fake gh
 
 tmp = Path(tempfile.mkdtemp()); OQ.CARD_CHECK = False; OQ.STATE = tmp / "owner_q.json"; OQ.READ_SLEEP = lambda s: None
-OQ.CACHE = tmp / "c.json"; OQ.CACHE_TTL = 0; OQ.hebrew_of = lambda q: None
+OQ.CACHE = tmp / "c.json"; OQ.CACHE_TTL = 0; OQ.hebrew_of = lambda q: "HEB:" + q[:12]
 HOME = Path(tempfile.mkdtemp()); OQ.AUTO_HOME = HOME
 g = FakeGH(); OQ.GH = g
 T7 = calendar.timegm((2026, 12, 17, 5, 0, 0)); T905 = calendar.timegm((2026, 12, 17, 7, 5, 0))   # 07:00 / 09:05 Israel
@@ -29,6 +29,7 @@ p = [x for x in OQ._state()["pending"] if x["window"] == W]; assert p and p[0].g
 assert isinstance(OQ.post(W, Q, now=T7 + 60), OQ.Held) and len([x for x in OQ._state()["pending"] if x["window"] == W]) == 1, "no duplicate"
 OQ.flush_pending(now=T7 + 120); assert len(posted()) == 1, "before the round hour nothing leaves"
 OQ.flush_pending(now=T905); assert len(posted()) == 2, "(a) posted at 09:05"
+assert "HEB:" in OQ._state()["texts"][KEY]["text"], "released held card carries the Hebrew (private text store)"
 assert OA.already_forwarded(HOME, KEY), "forwarded only after the post worked"
 assert not any(x["window"] == W for x in OQ._state()["pending"])
 OQ.flush_pending(now=T905 + 900); assert len(posted()) == 2, "(c) not forwarded twice in one round"

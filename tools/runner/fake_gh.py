@@ -1,4 +1,4 @@
-"""#4597 shared fake gh (copy of the one in test_owner_q.py)."""
+"""Shared fake `gh` for the owner_q tests (test_owner_q.py, test_owner_round_hold.py)."""
 import json
 class FakeGH:
     """A fake `gh` with one repo: issues + comments in memory."""
