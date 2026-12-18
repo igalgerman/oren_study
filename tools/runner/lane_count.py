@@ -167,10 +167,32 @@ def recent_start(runs, now, limit_s=RECENT_START_S):
     except OSError: pass
     return bool(started_recent(runs, now, limit_s))
 
+def exempt_kind(labels):
+    """#3998, #3766: THE one exempt rule (runner.exempt_labels calls it): why a run starts at once outside the normal cap, or None. The kinds: 'canary' (own slot), 'fast-path'
+    (fast_ok: label fast-path / owner-now, no game/core label; own slot), 'express' (label express, or P0), 'owner-order' (the owner's own order)."""
+    import fast_path
+    l = set(labels or ())
+    if "canary" in l: return "canary"
+    if fast_path.is_fast(l) and fast_path.in_scope_labels(l): return "fast-path"
+    if "express" in l or "P0" in l: return "express"
+    if "owner-order" in l: return "owner-order"
+    return None
+
+def exempt_split(issues, nums, express_limit, fast_limit):
+    """#3998: {kind: how many of the working runs `nums` are outside the cap}, each kind with the limit the runner applies: express / P0 at most `express_limit` (config express_lanes,
+    same rule as governor.extra_in_use, #2461), fast-path at most `fast_limit` (config fast_lanes: its own slot), the canary none (it is taken out of the count by its own slot already),
+    the owner's order has no lane limit of its own. A kind with 0 is left out."""
+    lab = {i["number"]: i["labels"] for i in issues or []}
+    cnt = {}
+    for n in nums or []:
+        k = exempt_kind(lab.get(n, []))
+        if k: cnt[k] = cnt.get(k, 0) + 1
+    lim = {"express": int(express_limit or 0), "fast-path": int(fast_limit or 0), "canary": 0}
+    return {k: min(v, lim.get(k, v)) for k, v in cnt.items() if min(v, lim.get(k, v)) > 0}
+
 def express_extra(issues, nums, express_limit):
     """Express / P0 runs may go above allowed by at most `express_limit` lanes (same rule as governor.extra_in_use, #2461)."""
-    lab = {i["number"]: i["labels"] for i in issues or []}
-    return max(0, min(sum("express" in lab.get(n, []) for n in nums), int(express_limit or 0)))
+    return exempt_split(issues, nums, express_limit, 0).get("express", 0)
 
 def ready_nums(issues, sp=None):
     """#3397: the numbers `ready` counts. With a ready_hold split `sp` only the startable issues (held ones are not ready work)."""
@@ -189,9 +211,13 @@ def plan(gv, nums, extra=0):
     n, m = len(nums), allowed_of(gv or {})
     return {"working": n, "allowed": m, "warn": n != m and not (n > m and n <= m + extra), "stop": bool((gv or {}).get("stop"))}
 
-def state_line(nums, allowed, extra=0, ready=None):
+def outside_text(parts):
+    """#3998: 'outside the cap: 2 (1 owner-order, 1 fast-path)' for the lane line ('' when none)."""
+    return f"outside the cap: {sum(parts.values())} ({', '.join(f'{v} {k}' for k, v in sorted(parts.items()))})" if parts else ""
+
+def state_line(nums, allowed, extra=0, ready=None, parts=None):
     """#3643: `ready` = the startable count (ready_nums with a ready_hold split), the same number the lane line and the lanes alarm use; None = not shown."""
-    return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
+    return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" ({outside_text(parts)})" if extra and parts else f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
 
 def factor(gv, n_ready, poller_ok, paused="", blocker="", working=None):
     """Pure: the plain limiting factor. #3373: the kind comes from idle_kind.classify (the ONE function the console and the scoreboard read too); this only turns the kind
@@ -274,7 +300,7 @@ def counted(issues, runs, now, prs=None, off_lane=None, canary_slot=None):
         except Exception: off_lane, canary_slot = None, False
     return running(issues, runs, now, off_lane, bool(canary_slot), pr_heads(prs))
 
-def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None, paused=None, open_prs=None):
+def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, fast_limit=0, ready_split=None, paused=None, open_prs=None):
     """The minute step. open_prs = the count of open PRs (#3402, None = not read). ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
     try: S = json.loads(sp.read_text(encoding="utf-8"))
@@ -295,7 +321,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         try: rsp = ready_split(issues) if ready_split else None
         except Exception: rsp = None
         rd = ready(issues, rsp)
-        ex = express_extra(issues, nums, express_limit)
+        parts = exempt_split(issues, nums, express_limit, fast_limit); ex = sum(parts.values())      # #3998: every run the runner treats as exempt, with its limit
         import budget_zero as _bz; ex = max(ex, _bz.extra_running(len(nums), _bz.held(gv, now)))      # #3501: a budget 0 lets the runs already going finish: no over-cap warning
         try: pz = paused() if paused else ""
         except Exception: pz = ""
@@ -305,7 +331,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"}, full=bool(m) and len(nums) >= m)
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)
-        log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
+        log(f"{state_line(nums, m, ex, parts=parts)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
         ev, st = check(S.get("st"), len(nums), m, rd, why, now, ex); S["st"] = st
         if ev:
             log(("WARN " + ev["kind"] if ev["kind"] != "clear" else "CLEAR") + " lanes: " + ev["text"])
@@ -313,7 +339,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
             if ev["kind"] == "clear": S.pop("told_why", None)
             else: S["told_why"] = why
         elif st.get("kind") and S.get("told_why") != why:        # #3374: told once per change of state (the limiting factor), never repeated while nothing changed
-            S["raised"] = now; S["told_why"] = why; alarm("LANES-COUNT", "lanes", "CHANGED " + f"{state_line(nums, m, ex)}; limiting factor {why}")
+            S["raised"] = now; S["told_why"] = why; alarm("LANES-COUNT", "lanes", "CHANGED " + f"{state_line(nums, m, ex, parts=parts)}; limiting factor {why}")
     try: sp.write_text(json.dumps(S), encoding="utf-8")
     except OSError: pass
 

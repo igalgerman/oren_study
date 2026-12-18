@@ -232,6 +232,10 @@ def _express_limit():
     try: return int(_config_table().get("express_lanes") or 0)
     except Exception: return 0
 
+def _fast_limit():
+    try: return int(_config_table().get("fast_lanes", 1))
+    except Exception: return 1
+
 def _kind_nums(runs, nums, running):
     """#2866: the lane numbers by kind. The governor cap covers NEW work only (`new`); the rest holds a lane lock but is not new work:
     `testing` (stage-<n> = review: the cloud review / tester), `other` (stage = fix), `waiting` (its PR waits: merge OK, CI, conflict...)."""
@@ -262,7 +266,7 @@ def _plan(runs, now, lanes, gh=None, running=None):
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import lane_count
         li = _open_lane_issues(gh)
-        if li is not None and kn is not None: ex = min(lane_count.express_extra(li, kn["new"], _express_limit()), max(0, len(kn["new"]) - lane_count.allowed_of(g)))   # only the express lanes really above allowed
+        if li is not None and kn is not None: ex = min(sum(lane_count.exempt_split(li, kn["new"], _express_limit(), _fast_limit()).values()), max(0, len(kn["new"]) - lane_count.allowed_of(g)))   # only the express lanes really above allowed
         pl = lane_count.plan(g, list(range(len(kn["new"]) if kn else 0)), ex)   # #2866: the cap covers new work only
     except Exception: pl = {"allowed": 0 if g.get("stop") else int(g["lanes"]), "warn": None}
     return {"kinds": None if kn is None else {k: len(v) for k, v in kn.items()}, "allowed": pl["allowed"], "busy": busy, "express": ex, "floor": _governor_floor(),
