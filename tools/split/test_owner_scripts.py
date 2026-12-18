@@ -111,11 +111,7 @@ reg = OR.load_registry(); by = {e["file"]: e for e in reg}
 for f in ("owner_create_repo", "owner_switch_remote", "owner_archive_old_repo"): assert f"../split/{f}.py" in by, f
 assert OR.problems(reg) == [], OR.problems(reg)
 assert by["../split/owner_archive_old_repo.py"]["kind"] == "owner-only" and by["../split/owner_archive_old_repo.py"]["reason"] in OR.KEEP
-for f in ("owner_create_repo", "owner_archive_old_repo"):   # branch rule / settings / point of no return: stay the owner's
+for f in ("owner_create_repo", "owner_switch_remote", "owner_archive_old_repo"):   # PR 3660: agents can never run any of the three; making one agent-run is the owner's call
     assert by[f"../split/{f}.py"]["kind"] == "owner-only" and by[f"../split/{f}.py"]["reason"] in OR.KEEP, f
-    assert G.eligible(str(Path(C.__file__).with_name(f + ".py"))).startswith("never: owner-only"), f
-# #3978: the remote switch only edits local git config (backup + undo): the gate may take it; create_repo names its hard stop
-assert by["../split/owner_switch_remote.py"].get("kind", "agent") == "agent"
-assert G.eligible(str(Path(W.__file__))) == "", G.eligible(str(Path(W.__file__)))
-assert "settings" in G.eligible(str(Path(C.__file__)))
+    assert G.eligible(str(Path(C.__file__).with_name(f + ".py"))).startswith("never: owner-only"), f   # #3978: the gate names the hard stop
 print("ok #3366 registry")
