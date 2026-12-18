@@ -176,8 +176,10 @@ def auto_carry(pr, head, qcs, git, main_ref):
     answer must exist for the old head. git(args) -> (rc, out) runs in a checkout of the PR; True only when a carry was recorded now."""
     import mechsync
     if f"{pr}:{head}" in carry_map(): return False
+    import owner_q as OQ
     for old in card_heads(pr, qcs):
         if old == head: return False       # this head has its own card
+        if (n := noted(pr, old)) and OQ.refusal(n["answer"]): continue     # #4546: the owner declined (no / not now) that card: it never carries, the head gets its own new card
         try: same = mechsync.pr_diff_unchanged(git, old, head, main_ref)
         except Exception: same = False
         if same and carry(pr, old, head): return True
