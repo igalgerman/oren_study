@@ -8,6 +8,7 @@ class FakeGH:
         if self.fail: return 1, "network"
         if a[:2] == ("issue", "list"):
             return 0, json.dumps([{"number": n, "title": i["title"]} for n, i in self.issues.items()])
+            # fake only, files nothing real (creator: n/a)
         if a[:2] == ("issue", "create"):
             n = 900 + len(self.issues); self.issues[n] = {"title": a[a.index("--title") + 1], "comments": [], "args": a}
             return 0, f"https://github.com/x/y/issues/{n}\n"
