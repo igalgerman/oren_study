@@ -25,12 +25,12 @@ MAX_ROUNDS, MAX_DAY = 3, 6
 FLOOR = 1                  # #3289: governor_floor; HELD / EXPLAINED requests are never below it
 NIGHT = (23, 7)            # Israel hours with no phone push
 
-GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET")
-BAD = ("GH-READ-FAILED", "POLLER-DEAD", "START-CRASH", "USAGE-READ-FAILED", "UNKNOWN")
-REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage"}
+GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FACTORY-CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET")
+BAD = ("GH-READ-FAILED", "POLLER-DEAD", "START-CRASH", "USAGE-READ-FAILED", "PASS-KILLED", "UNKNOWN")
+REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
 TASK_GOOD = (("same_file", "SAME-FILE"), ("blocked_by", "BLOCKED-BY"), ("wait_review", "WAIT-REVIEW"), ("wait_merge", "WAIT-MERGE"), ("core_full", "CAP"))
-GLOBAL_GOOD = (("frozen", "FREEZE"), ("pace_brake", "PACE-BRAKE"), ("usage_reset", "USAGE-RESET"), ("cap", "CAP"))
-GLOBAL_BAD = (("gh_read_failed", "GH-READ-FAILED"), ("poller_dead", "POLLER-DEAD"), ("start_crash", "START-CRASH"), ("usage_read_failed", "USAGE-READ-FAILED"))
+GLOBAL_GOOD = (("frozen", "FREEZE"), ("pace_brake", "PACE-BRAKE"), ("usage_reset", "USAGE-RESET"), ("factory_cap", "FACTORY-CAP"), ("cap", "CAP"))
+GLOBAL_BAD = (("gh_read_failed", "GH-READ-FAILED"), ("poller_dead", "POLLER-DEAD"), ("start_crash", "START-CRASH"), ("usage_read_failed", "USAGE-READ-FAILED"), ("pass_killed", "PASS-KILLED"))
 
 # ---------- pure ----------
 def gap(s):
@@ -235,8 +235,16 @@ def collect(R, now=None, runs=None):
     except Exception: pass
     g = {"gh_read_failed": ghcache.freshness(now, max_age=600)[0] != "ok", "usage_read_failed": usage_age is None or usage_age > 7200,
          "poller_dead": bool(wanted and tasks) and bool(lanes.queued(runs)) and not lanes.primary_alive(runs, R.pid_alive), "start_crash": crash,
-         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop"))}
+         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop")), **pass_flags(runs, now)}
     return {"wanted": wanted, "startable": len(tasks), "running": running, "tasks": tasks, "global": g}
+
+PASS_STALE_S = 1800      # #4249: the runner pass writes pass.json each time; older than this = the pass was killed
+
+def pass_flags(runs, now):
+    """pure-ish (#4249): from .runs/pass.json -> {pass_killed, factory_cap}. No file = nothing claimed."""
+    p = _rj(runs, "pass.json")
+    if not p: return {"pass_killed": False, "factory_cap": False}
+    return {"pass_killed": now - float(p.get("at") or 0) > PASS_STALE_S, "factory_cap": "factory cap holds" in str(p.get("step") or "") or "factory share cap" in str(p.get("step") or "")}
 
 def default_remedies(R, runs=None):
     """The fixed remedies. Each is one small, reversible action; the re-read after it says whether it worked."""

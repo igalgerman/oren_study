@@ -921,8 +921,14 @@ def due_tick():
         _task_trigger_at[0] = _t.time()
         try: task_trigger.tick()
         except Exception as e: log(f"task_trigger: {e!r}")
+    import p0_watch
+    if _t.time() - _p0_watch_at[0] >= p0_watch.EVERY_S:      # #4371: an open P0 with no worker for 2 h -> one alarm with the reason
+        _p0_watch_at[0] = _t.time()
+        try: p0_watch.tick()
+        except Exception as e: log(f"p0_watch: {e!r}")
 
 _task_trigger_at = [0]
+_p0_watch_at = [0]
 
 def canary_tick():
     import canary; canary.tick(say=lambda t: alarm("CANARY", "", t), log=lambda m: log("canary: " + m))   # #330
