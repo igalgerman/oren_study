@@ -25,7 +25,7 @@ SOFT = "the limit is soft: nothing is stopped or delayed"     # #1353
 HANDOFF_FIX = "it hands off and restarts fresh at the next quiet moment (automatic, no action needed) and keeps serving the owner, express/P0 items and merges until then"
 FIX = {"orchestrator": "shorten its turns / cut polling loops, hand work to the runner; " + HANDOFF_FIX,
        "control": "check what that session loops on; " + HANDOFF_FIX,
-       "governor": "run the AI governor step less often or on a smaller model",
+       "governor": "run the governor step less often",
        "issue": "split the issue or check for a fix loop (review rounds); park it if it keeps failing"}
 
 def weight(model):
@@ -354,7 +354,7 @@ def entity_totals(rows):
     return ents, iss
 
 def alarms(rows, sent, now):
-    """Pure: -> ([alarm text], new sent {key: ts}). orchestrator > 15% of the day, another control session > 10%, the AI governor
+    """Pure: -> ([alarm text], new sent {key: ts}). orchestrator > 15% of the day, another control session > 10%, the governor
     step > 3%, one issue > 5% of the week. Every alarm names the entity, its share and one fix; the same key again only after 3 h."""
     ents, iss = entity_totals(rows)
     hits = []
