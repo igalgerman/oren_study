@@ -119,7 +119,7 @@ def on_stat(runs, n, lane, event, extra=None, now=None):
             att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
             _emit(runs, "runner", "run_usage", "info", task=n, ts=ts, detail={"attempt": att, "role": _short(extra["role"], 12), "harness": _short(extra.get("harness") or "unknown", 12),
                   "model": _short(extra.get("model") or "unknown", RF.MODEL_MAX), "effort": _short(extra.get("effort") or "unknown", 12), **RF.usage_fields(extra),
-                  **{k: (extra[k] if isinstance(extra.get(k), (int, float)) and not isinstance(extra.get(k), bool) else "unknown") for k in PLAN_KEYS}})
+                  **{k: (_num(extra.get(k)) if _num(extra.get(k)) is not None else "unknown") for k in PLAN_KEYS}})
         if event in HOLDS:
             sev, key = HOLDS[event]
             why = _short(extra.get(key)) if extra.get(key) else ""

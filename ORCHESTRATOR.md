@@ -50,10 +50,10 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 At a milestone (a task done, an owner decision, before a long wait; a later check is a `Due:` line, not a cron) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work. A fresh start reads `python tools/runner/handoff.py show orchestrator`.
 
 ## Budget pacing (#3994)
-`GOV-WORKERS-OFF` alarm: fix it at once, no owner ask. `governor.py status`, then `param set off_share` then `on_share ... --for <=48h --reason`; check a worker started. Never changeable by you: week stop, owner share, target, paid spend, model or effort (KEEP). Rules: `docs/governor.md`.
+`GOV-WORKERS-OFF` alarm: fix it at once, no owner ask. `governor.py status`, then `param set off_share` then `on_share ... --for <=48h --reason`; check a worker started. Not changeable by you: see `docs/governor.md`.
 
 ## Usage deep dives (#1336)
-Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
+Rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
 
 ## Handoff (nightly)
 Do first: run `journal_events.py prs` and merge or name each blocker; start workers on open P0 owner-order issues; answer any unanswered RETRO line.
