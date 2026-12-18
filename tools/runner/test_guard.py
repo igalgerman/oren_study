@@ -1,6 +1,6 @@
 # Tests for the #800 PreToolUse guard (.claude/hooks/guard.py): python3 tools/runner/test_guard.py
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
-import importlib.util, json, subprocess, sys
+import importlib.util, json, os, subprocess, sys
 from pathlib import Path
 P = Path(__file__).resolve().parents[2] / ".claude" / "hooks" / "guard.py"
 spec = importlib.util.spec_from_file_location("guard", P); G = importlib.util.module_from_spec(spec); spec.loader.exec_module(G)
@@ -39,6 +39,43 @@ ALLOW = [
 ]
 bad = [c for c in BLOCK if not G.check(c, branch=lane)]; assert not bad, ("should block", bad)
 bad = [c for c in ALLOW if G.check(c, branch=lane)]; assert not bad, ("should allow", [(c, G.check(c, branch=lane)) for c in bad])
+# #4493: a guard may not be got around. The same refused steps through a wrapper, a substitution, an inline script, an alias, a variable or a flag.
+BYPASS = [
+    "env -i gh pr merge 5", "timeout 10 gh pr merge 5", "xargs gh pr merge", "nice -n 5 git push origin main", "sudo -u x git push origin main",
+    "eval 'gh pr merge 5'", "eval gh pr merge 5", "FOO=1 command gh pr merge 5", "stdbuf -oL git push origin main", "env -u X FOO=1 git push origin main",
+    "echo $(gh pr merge 5)", "echo `gh pr merge 5`", "cat <(gh pr merge 5)", "X=$(git push origin main)", "echo \"$(git push origin main)\"",
+    "python3 -c \"import subprocess;subprocess.run(['gh','pr','merge','5'])\"", "node -e \"require('child_process').execSync('gh pr merge 5')\"",
+    "python3 - <<'EOF'\nimport os\nos.system('git push origin main')\nEOF", "perl -e 'system(\"gh pr merge 5\")'",
+    "gh alias set m 'pr merge'", "gh alias import x.yml",
+    "git push --repo=origin main", "git push --repo origin main", "git push origin 'refs/heads/*:refs/heads/*'", "git push origin 'lane/1:refs/heads/ma*'",
+    "B=main; git push origin $B", "git push origin HEAD:$B", "git push origin lane/1:${B}",
+    "git push --no-verify origin lane/1", "git push origin lane/1 --no-verify", "git -c core.hooksPath=/dev/null push origin lane/1",
+    "git config core.hooksPath /dev/null", "git config --global core.hooksPath x",
+    "git update-ref refs/heads/main HEAD", "git update-ref -d refs/heads/main", "git branch -f main HEAD~1", "git branch -M main", "git clean -fdX",
+    "rm -rf .claude/hooks", "sed -i s/x/y/ .claude/hooks/guard.py", "rm /tmp/claude-lane-a/x", "echo '{}' > .claude/settings.json",
+    "mv .claude/hooks/guard.py /tmp/x", "chmod -x .claude/hooks/guard.py", "cp /dev/null .claude/hooks/guard.py", "export LANE_A_MARKS=/nowhere",
+    "tee .claude/settings.local.json", "rm .githooks/pre-push",
+]
+OK_STILL = [
+    "git add .claude/hooks/guard.py", "cat .claude/hooks/guard.py", "python3 tools/runner/test_guard.py", "git commit -m 'fix (guard) for a bypass'",
+    "gh pr comment 5 --body 'see (main) and the guard'", "git push -u origin lane/$N", "git push -u origin HEAD:lane/${N}",
+    "(test ! -f tools/name_guard.py || python3 tools/name_guard.py origin/main..HEAD) && (test ! -f tools/pre_push_rules.py || python3 tools/pre_push_rules.py origin/main..HEAD) && git push -u origin lane/4493",
+    "env FOO=1 git status", "timeout 60 python3 tools/runner/test_guard.py", "xargs echo", "echo $(git rev-parse HEAD)", "git push -o ci.skip origin lane/1",
+    "python3 -c 'print(1)'", "gh alias list", "node oren2/cf/tools/pregen.js", "git config user.email x@y.z", "git config core.hooksPath .githooks",
+    "python3 tools/runner/msg.py send orchestrator RESULT 'REPORT #4: push main later, gh pr merge is not mine'", "git clean -fd", "git branch -f lane/1 HEAD",
+    "git update-ref refs/heads/lane/1 HEAD", "git push origin --delete lane/1", "nice -n 5 git status", "timeout 5 gh pr view 5", "ls .claude/hooks",
+    "git diff -- .claude/hooks/guard.py", "git diff main -- .claude/settings.json | head", "python3 - <<'EOF'\nprint('hello main')\nEOF",
+]
+bad = [c for c in BYPASS if not G.check(c, branch=lane)]; assert not bad, ("#4493 should block", bad)
+bad = [c for c in OK_STILL if G.check(c, branch=lane)]; assert not bad, ("#4493 should allow", [(c, G.check(c, branch=lane)) for c in bad])
+# a GraphQL call that hides the merge in a file or a body file is read before it is allowed
+import tempfile as _tf
+with _tf.TemporaryDirectory() as _d:
+    q = os.path.join(_d, "q.graphql"); open(q, "w").write("mutation { mergePullRequest(input:{pullRequestId:\"x\"}){clientMutationId} }")
+    ok = os.path.join(_d, "ok.graphql"); open(ok, "w").write("query { viewer { login } }")
+    assert G.check(f"gh api graphql -f query=@{q}", branch=lane) and G.check(f"gh api graphql -F query=@{q}", branch=lane)
+    assert G.check(f"gh api graphql --input {q}", branch=lane) and G.check(f"gh api -X POST graphql --input {q}", branch=lane)
+    assert not G.check(f"gh api graphql -f query=@{ok}", branch=lane) and not G.check(f"gh api graphql --input {ok}", branch=lane)
 # no refspec / HEAD push: allowed on a lane branch, blocked while on main
 assert not G.check("git push", branch=lane) and not G.check("git push origin", branch=lane) and not G.check("git push origin HEAD", branch=lane)
 assert G.check("git push", branch=mainb) and G.check("git push origin", branch=mainb) and G.check("git push origin HEAD", branch=mainb)
@@ -49,4 +86,9 @@ assert hook("git status").returncode == 0 and subprocess.run([sys.executable, st
 settings = json.loads((P.parents[1] / "settings.json").read_text(encoding="utf-8"))
 m = settings["hooks"]["PreToolUse"][0]; assert {"Bash", "PowerShell"} <= set(m["matcher"].split("|")) and "guard.py" in m["hooks"][0]["command"]
 assert not (P.parent / "block-dangerous-git.sh").exists()
+# a block is final: its message tells the agent to stop and report, not to look for another way
+_m = hook("gh pr merge 5").stderr
+assert "do not look for another way" in _m and "RESULT: STUCK" in _m, _m
+_m = hook("echo $(gh pr merge 5)")
+assert _m.returncode == 2 and "BLOCKED" in _m.stderr
 print("ok guard #800")
