@@ -79,6 +79,17 @@ def _line(s): return " ".join(str(s).split())[:ANSWER_MAX]
 
 DO_RE = re.compile(r"DO(?:\s+(\S.*))?", re.S)      # #3715 DO <task> "<owner words>": an owner worker, behind the owner's private switch (dot_do.py)
 
+def wants_answerer(body):
+    """#3354 True for a request the answerer run (dot_answerer.py) may take: `ASK <text>` and any text that is no verb at all, with no hard stop in it.
+    Never DO, a typed verb, ADD TASK (it is filed and the inspector sees it), STATUS or an empty ASK. The bridge asks this AFTER the code-answered status check."""
+    b = (body or "").strip()
+    if not b or DO_RE.fullmatch(b) or TYPED_RE.fullmatch(b): return False
+    m = VERB.fullmatch(b)
+    if m:
+        if m[1] != "ASK" or not " ".join((m[2] or "").split()): return False
+        b = " ".join(m[2].split())
+    return not D.hard_stop("status", {"question": b})
+
 def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, sender=None, channel=None, thread=None, run=None, owner_said=None):
     d = DO_RE.fullmatch((body or "").strip())
     if d:
