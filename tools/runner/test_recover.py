@@ -772,3 +772,4 @@ with tempfile.TemporaryDirectory() as tmp:
     n = len(sends()); assert rc.refresh("inbox", d)[0] == 4 and len(sends()) == n and len([e for e in ev if e[0] == "tell"]) == 1
     d["now"] = lambda: 1e9; d["owner_last"] = lambda: None; assert rc.refresh("inbox", d)[0] == 0
 print("#3554 ok")
+assert "file.py issue --owner-order" in rc.INSPECTOR_PROMPT and "(#3359)" in rc.INSPECTOR_PROMPT   # #3359: one command instead of lane + eta.py + message by hand
