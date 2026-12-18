@@ -174,7 +174,7 @@ R.pass_now = lambda issues, gv=None, refuse=None: (_seen.append(issues), [(i, "r
 _mk = lambda n, body: {"number": n, "labels": ["ready-for-agent"], "title": "t", "body": body, "author": {"login": "oren-study-bot", "is_bot": True}, "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"}
 assert R.stall_ready([_mk(1, "do x\n\n## Acceptance\n- done\n"), _mk(2, "no acceptance here")]) == 1      # #2: demoted by gate()
 assert R.stall_ready([_mk(2, "no acceptance here")]) == 0
-assert "author" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0] and "R.stall_counts(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]
+assert "author" in src.split("def _sos_issues")[1].split("def pool_wait_tick")[0] and "R.stall_counts(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]
 
 # --- #2740: a stall caused by the runner's own refusal is an SOS that names the refusal
 st = {}; S.blocker(T0, st, 0, 0, [], None, 0, raw=3, refusal="cloud-pause")        # raw ready work, nothing startable (7 Dec: revoked login pause)
