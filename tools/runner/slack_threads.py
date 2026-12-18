@@ -17,7 +17,7 @@ def can_post(channel, a=None): return channel in (a or allow())["post"]
 
 class DotLink:
     REPLY = re.compile(r"^FACTORY (OK|NO) (dq-[0-9a-f]{6})\b")
-    TOP = re.compile(r"ROY (ACK|NACK|RESULT) (dq-[0-9a-f]{6})(?: (\S.*))?", re.S)      # #1990 the dot's own top-level answer (it never sends FACTORY OK/NO)
+    TOP = re.compile(r"ROY (ACK|NACK|RESULT) (dq-[0-9a-f]{6}):?(?: (\S.*))?", re.S)      # #1990 the dot's own top-level answer (it never sends FACTORY OK/NO)
     def __init__(self, post, dot_id, bot_id, st, clock=time.time, alarm=lambda m: None, cfg=None, channel=None, p0_open=lambda: False):
         self.p0_open = p0_open      # #1971 True while an open P0 issue names the Slack bridge
         self.post, self.dot_id, self.bot_id, self.st, self.clock, self.alarm = post, dot_id, bot_id, st, clock, alarm
@@ -90,6 +90,14 @@ class DotLink:
         m = self.REPLY.match(ev.get("text") or ""); p = self.pending.get(m.group(2)) if m else None
         if not p or ev.get("thread_ts") != p["ts"]: return None
         del self.pending[m.group(2)]; self._answered(m.group(2)); return m.group(1), m.group(2)
+    def drop(self, ids):
+        """#3986 requests closed elsewhere (the ask registry): out of pending and of the collapsed alarm set, so they raise no DOT NO ANSWER. -> the ids that were pending."""
+        ids = set(ids); gone = [k for k in self.pending if k in ids]
+        for k in gone: del self.pending[k]
+        if "dot_collapsed" in self.st:
+            self.st["dot_collapsed"] = [k for k in self.st["dot_collapsed"] if k not in ids]
+            if not self.st["dot_collapsed"]: self.st.pop("dot_collapsed"); self.st.pop("dot_collapse_at", None)
+        return gone
     def check(self):
         """One alarm (to the inspector) per request with no answer after answer_minutes. -> [ids].
         #1971 While an open P0 names the bridge, the alarms collapse: ONE per hour with a count of dot ids."""

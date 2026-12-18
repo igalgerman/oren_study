@@ -27,7 +27,7 @@ def _facts(p, ctx):
     out = [f"Issue #{p['issue']} ({p.get('group', '?')}): {G._scrub(i.get('title'), 200)}", G._scrub(i.get("body"), 3000)]
     a = p["action"]
     change = {"CLOSE": f"close it (rule {p.get('rule')}: {G.RULES.get(p.get('rule'), '?')})", "SHELF": "set it aside on the someday shelf (not closed)",
-              "PRIORITY": f"set priority {p.get('priority')}", "IMPORTANCE": f"mark importance {p.get('importance')}", "DOUBT": "ask the owner whether to drop it",
+              "PRIORITY": f"set priority {p.get('priority')}", "NOTE": "put a short current-state note on top of the text (the rest of the text is unchanged)", "IMPORTANCE": f"mark importance {p.get('importance')}", "DOUBT": "ask the owner whether to drop it",
               "TELL": f"tell the orchestrator: {p.get('text')}", "ROOTCAUSE": f"file one root-cause issue: {p.get('text')}",
               "RELEASE-SLOT": "take ready-for-agent off this released polish list and label it blocked: it waits for an open issue and holds its lane's only slot (#3649); it gets ready-for-agent back by itself when its blockers close (#1708)"}.get(a, a)
     out.append(f"PROPOSED CHANGE: {change}")
@@ -44,7 +44,7 @@ def _facts(p, ctx):
         elif t == "issue":
             x = iss.get(G._int(r)) or {}
             out.append(f"EVIDENCE issue #{r} ({x.get('state', '?')}): {G._scrub(x.get('title'), 160)}")
-        elif t in ("file", "quote", "gone", "commit", "alarm"): out.append(f"EVIDENCE {t}: {G._scrub(e.get('text') or r, 300)}" + (f" at {r}" if e.get("text") else ""))
+        elif t in ("file", "quote", "gone", "commit", "alarm", "check"): out.append(f"EVIDENCE {t}: {G._scrub(e.get('text') or r, 300)}" + (f" at {r}" if e.get("text") else ""))
     return "\n".join(out)
 
 def prompt(items):

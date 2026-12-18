@@ -175,3 +175,9 @@ _w, _u = OW.merge_fields(_c)
 assert "First note is whole." in _w and _M4034.REST_IN_PR in _w and "Second note" not in _w, ("#4034 5: why field", _w)
 assert "First reason is whole." in _u and _u.rstrip(".").endswith(_M4034.REST_IN_PR) and "Second reason" not in _u, ("#4034 5: why-you field", _u)
 print("ok owner_why #4034")
+
+# #3857 #3933: the slim card keeps its own project and the issues it gates (the board counts it under its project, a merge card covers all its issues)
+import modcache as _MC
+_r = _MC.qs_of([{"text": "t", "key": "k", "repo": "o/g", "project": "game", "gates": [3, 6]}, {"text": "u"}])
+assert _r[0]["gates"] == [3, 6] and _r[0]["project"] == "game" and _r[0]["repo"] == "o/g" and "gates" not in _r[1] and "project" not in _r[1], _r
+print("ok #3857 qs_of keeps project and gates")

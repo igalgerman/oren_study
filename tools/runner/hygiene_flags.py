@@ -26,6 +26,7 @@ FLAGS = {   # name -> default state
     "trigger-flags": "on", "trigger-burst": "on", "trigger-spam": "on", "trigger-alarm": "on", "trigger-red": "on",      # 3C: one off switch per event trigger (design section 7)
     "intake-rules": "log",        # #4485 stage 1: rules 10 and 21, no tiny tasks, the card and a priority at filing (tools/file.py): off | log | on (log: nothing refused or written, the would-be is printed)
     "prestart-rules": "log",      # #4485 stage 2: the light check, rule 30 and the card refresh at a pick: off | log | on (log: only the would-be goes to .runs/prestart_rules_log.jsonl)
+    "board-rules": "off",         # #4486 Build 3b: the board upkeep rules 9, 20, 27, 28, 32, 33, 34 (board_rules.py; their proposals take the groomer's two keys): off | log | on (lands off; the groomer's own mode still decides shadow or apply)
     "trigger-blocked": "on", "trigger-fix2": "on", "trigger-needs-update": "on", "trigger-cap": "on",
 }
 
