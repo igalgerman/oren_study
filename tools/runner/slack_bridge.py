@@ -802,6 +802,12 @@ class Bridge:
             if self.proto is not None: self.proto.drop(ids)
             if gone: self.outlog(f"ask {', '.join(gone)} closed in the registry: dropped from the alarm sets (#3986)")
         except Exception: self.flag("ask_registry:failed")
+
+    def alarm_stale(self, text):
+        """#4362 True when a held ROY REQUEST UNANSWERED alarm names only requests that are answered now (re-read at delivery). Late answers stay in the latency stats (not touched here)."""
+        if "ROY REQUEST UNANSWERED" not in text: return False
+        ids = _noise.ID_RE.findall(text)
+        return bool(ids) and all((self.roy.get(i) or {}).get("state") == "answered" for i in ids)
     def flush(self):
         """The timers of the bridge: the dot queue (rate limit), its no-answer alarm (#1857), the waiting posts."""
         if self.approvals is not None:
@@ -842,7 +848,7 @@ class Bridge:
         if self.dot is not None:
             try: self.dot.flush(); self.dot.check(); self.save()
             except Exception: self.flag("dot:failed")
-        ad = self.noise.alarm_digest_due()      # #2885 ONE digest of the held dot alarms (a plain send to the inspector, no Slack post needed)
+        ad = self.noise.alarm_digest_due(stale=self.alarm_stale)      # #2885 (#4362 stale ones dropped) ONE digest of the held dot alarms (a plain send to the inspector, no Slack post needed)
         if ad: self._raw_send("inspector", ad)
         if not self.post or self.api_topics is None: return
         self._drain()      # #1889 posts that waited for a token

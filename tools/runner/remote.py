@@ -204,8 +204,19 @@ def send(session, text, run=sh, n=None):
         except ValueError:
             continue
         if isinstance(d, dict) and d.get("ok"):
+            mark_sent(session, n)
             return {"ok": True, "error": ""}
     return {"ok": False, "error": out.strip()[:300] or f"exit {rc}"}
+
+def mark_sent(session, n=None):
+    """#4124: a delivered message makes the worker session work again: the one lane count (lane_count.fix_rounds) counts it until its RESULT, however the message was sent
+    (n unknown = the issue whose saved session this is; a session that is no worker's counts nothing). A test run with no RUNNER_RUNS writes nowhere. Never raises."""
+    try:
+        if os.environ.get("OREN_TEST") == "1" and not os.environ.get("RUNNER_RUNS"): return
+        import lane_count
+        n = n if n is not None else lane_count.issue_of_session(RUNS, session)
+        if n is not None: lane_count.note_send(RUNS, n, time.time())
+    except Exception: pass
 
 NO_APPROVAL = ("Never use the Artifact tool or anything else that asks the owner for approval (it pops up on his phone, #808); report results only as "
                "RESULT/VERDICT/TEST lines in comments. Screenshots stay in the lane branch, and none that show the child's play go on public GitHub.")

@@ -209,4 +209,18 @@ assert G.apply_cap({"lanes": 3, "stop": True}, e.runs, NOON + 60)["lanes"] == 3 
 # ---------- never raises: a broken read is no verdict ----------
 e = Env(); e.world = None
 assert e.tick(NOON)["mode"] == "OK"
+# ---------- #3893: a just-started worker counts as running; an unstartable issue has a named reason ----------
+NOWT = 1_000_000.0
+ev = [{"event": "start", "issue": 7, "ts": NOWT - 120}, {"event": "start", "issue": 8, "ts": NOWT - 5000},
+      {"event": "start", "issue": 9, "ts": NOWT - 60}, {"event": "merged", "issue": 9, "ts": NOWT - 30}]
+assert G.just_started(ev, NOWT) == {7}, G.just_started(ev, NOWT)             # 8 is old, 9 already merged
+open_ = [{"number": 7, "labels": ["ready-for-agent"]}, {"number": 5, "labels": ["in-progress"]}, {"number": 6, "labels": ["in-progress", "manual"]}]
+assert G.count_running(open_, {7}) == 2                                      # 5 (label) + 7 (just started, label not in the cache yet); manual not counted
+assert G.count_running(open_ + [{"number": 7, "labels": ["in-progress"]}], {7}) == 2   # no double count once the label shows
+b = G.blocked_fact("Blocked by: #1, #2", [{"number": 1, "labels": []}])
+assert b is True and G.blocked_fact("Blocked by: #3", [{"number": 1, "labels": []}]) is False
+# 3 slots wanted, 1 running + 1 just started (counted), 1 blocked task named: gap 0 or only known reasons -> no HELD, no alert
+e = Env(); e.world = snap(wanted=3, running=2, tasks={1: {"blocked_by": True}})
+e.tick(NOON); e.tick(NOON + 300)
+assert e.tick(NOON + 600)["mode"] != "HELD" and not e.alerts, e.alerts
 print("test_gap_check: ok")

@@ -21,6 +21,53 @@ def pr_heads(prs):
             for n in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:\S*#)(\d+)", p.get("body") or ""): h[int(n)] = p["headRefOid"]
     return h
 
+HAND_SEND_S = 7200                # #4124: a cloud session that got a message by hand counts as working at most this long (no RESULT ever = a dead session)
+
+def issue_of_session(runs, session):
+    """#4124: the issue whose worker session is `session` (.runs/<n>/remote.json, written by the run that started it), or None. Never raises."""
+    try:
+        for f in Path(runs).glob("*/remote.json"):
+            try:
+                if json.loads(f.read_text(encoding="utf-8")).get("session") == session and f.parent.name.isdigit(): return int(f.parent.name)
+            except (OSError, ValueError): continue
+    except OSError: pass
+    return None
+
+def note_send(runs, n, now):
+    """#4124: a message went to the cloud session of issue n (remote.send, from the runner or by hand): it works again until its RESULT (sweep_hand_sends) or HAND_SEND_S.
+    .runs/handsend/<n>.json = {"at"}. Never raises."""
+    try:
+        from atomic_io import write_text
+        p = Path(runs) / "handsend" / f"{int(n)}.json"; p.parent.mkdir(parents=True, exist_ok=True); write_text(p, json.dumps({"at": now}))
+    except Exception: pass
+
+def hand_sends(runs, now, limit_s=HAND_SEND_S):
+    """#4124: {issue: sent_at} of the cloud sessions that got a message within limit_s and have not ended (marks older than that are deleted). Never raises."""
+    out = {}
+    try:
+        for f in (Path(runs) / "handsend").glob("*.json"):
+            try: at = float(json.loads(f.read_text(encoding="utf-8")).get("at") or 0); n = int(f.stem)
+            except (OSError, ValueError): continue
+            if 0 <= now - at <= limit_s: out[n] = at
+            elif now - at > limit_s: f.unlink(missing_ok=True)
+    except OSError: pass
+    return out
+
+def sweep_hand_sends(runs, now, comments_of):
+    """#4124: a hand-sent session stops counting when its RESULT line is out. comments_of(n) -> [{"body", "createdAt" (ISO UTC)}] or None (unreadable: keeps counting).
+    A RESULT written after the message ends it; an older one is another run's. -> the issues dropped. Never raises."""
+    import datetime
+    gone = []
+    for n, at in sorted(hand_sends(runs, now).items()):
+        try:
+            cs = comments_of(n)
+            if cs is None: continue
+            since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
+                (Path(runs) / "handsend" / f"{n}.json").unlink(missing_ok=True); gone.append(n)
+        except Exception: continue
+    return gone
+
 def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
     """#2668: issue numbers with a live cloud fix round (one .runs/fixlock/<n>-<head>.json younger than the lock limit; `runner.py --cloud-fix` has no in-progress label).
     #2711: a round is over, not a lane, when the PR head moved past the locked head (`heads` = {issue: current PR head sha}; an issue not in it = unknown = still counts)
@@ -41,7 +88,7 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
             if h and key != "nohead" and not h.startswith(key): continue          # head moved on: the round is over
             out.add(n)
     except OSError: pass
-    return out
+    return out | set(hand_sends(runs, now))             # #4124: a message sent by hand to a cloud worker is a fix round in effect: it works until its RESULT
 
 def _nt(): return os.name == "nt"
 
