@@ -26,6 +26,13 @@ assert T.cycle_time(E, I, "core", NOW) == 3 * H
 assert T.cycle_time([], I, "pack", NOW) is None
 assert T.chain(20, I) == [10, 30]                                                  # open blockers only (31 is closed)
 
+# #4089: an issue whose own owner worker already runs does not wait in the lane queue; a normal queued one is unchanged
+I[70] = iss(70, ["ready-for-agent", "pack", "P1", "owner-worker", "in-progress"])
+r70 = T.eta(70, I, E, NOW)
+assert r70["ahead"] == 0 and r70["ts"] == NOW + 2 * H and "owner worker already running" in T.format_eta(r70, NOW), r70
+assert T.eta(10, I, E, NOW)["ahead"] == 2          # now includes 70 (a P1 in progress), but 10 itself is queued as before
+del I[70]
+
 r = T.eta(10, I, E, NOW)           # P1: one other P1 ahead (11); P3 does not count
 assert r["ahead"] == 1 and r["chain"] == 0 and r["cycle"] == 2 * H and r["per_hour"] == 2.0
 assert r["ts"] == NOW + int(0.5 * H) + 2 * H, r                                    # 1/2 per h + 1 own cycle

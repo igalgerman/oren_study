@@ -175,6 +175,12 @@ def _remote(runs, n):
     try: return (Path(runs) / str(n) / "where").read_text(encoding="utf-8").strip() == "remote"
     except (OSError, TypeError): return False
 
+def _epoch(t):
+    """#2978: ISO 'YYYY-MM-DDTHH:MM:SSZ' -> epoch seconds (UTC); None when missing or unreadable."""
+    import calendar
+    try: return calendar.timegm(time.strptime(str(t)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError: return None
+
 def _owner_step(issue, labels):
     """#4176: the recorded owner step of an open issue: its `OWNER-ACTION:` line (trusted author, body or comments) or the label owner-action / ready-for-human / owner-merge. None = no step."""
     import trust
@@ -202,7 +208,8 @@ def workers_of(gh, runs=None):
             step = _owner_step(i, ls)
             st = "waiting-owner" if step else "finished"
         if st == "running" and pr is None and _reported(i): st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
-        out.append({"issue": n, "where": "cloud" if "cloud" in ls or _remote(runs or os.environ.get("RUNNER_RUNS"), n) else "local", "pr": f"#{pr['number']}" if pr else None, "state": st, **({"step": step} if step else {})})
+        rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
+        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, **({"step": step} if step else {})})
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
@@ -218,6 +225,10 @@ def reconcile(workers, terminals, now, idle_s=IDLE_S):
         if w["state"] in ("merged", "closed", "reported", "waiting-owner", "finished"): continue
         n, name = w["issue"], term_name(w["issue"])
         if w["state"] == "parked": out.append({"issue": n, "kind": "parked", "text": f"owner worker #{n} is parked (blocked or waiting for the owner)"}); continue
+        if w.get("where") == "cloud":      # #2978: no herdr tab for it, so never 'tab gone'; no run record 15 min after start = one 'never started' alarm
+            if w["state"] == "running" and not w.get("record") and w.get("created") and now - w["created"] >= IDLE_S:
+                out.append({"issue": n, "kind": "never-started", "text": f"owner worker #{n} runs in the cloud but has no run record {int((now - w['created']) // 60)} min after its start (never started)"})
+            continue
         if w.get("where") != "local" or terminals is None: continue
         t = (terminals or {}).get(name)
         if t is None: out.append({"issue": n, "kind": "stale", "text": f"owner worker #{n} is still open but its herdr tab {name} is gone (stale: close the issue or restart the worker)"})
@@ -373,6 +384,7 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
     title = "Owner task: " + " ".join(task.split())[:70]
     n = make_issue(title, issue_body(task, quote, where).replace("{term}", "owner-task-<issue>"), list(LABELS))
     if where == "cloud":
+        if label: label(n, ["cloud"])      # #2978: listed as cloud from the first second, before any run record exists
         link = (cloud_link or (lambda i: f"cloud run of #{i} (runner picks it in the fast slot)"))(n)
         write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         return True, f"owner worker #{n} started in the cloud: {link}"
