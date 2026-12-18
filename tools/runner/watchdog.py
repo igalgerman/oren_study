@@ -2374,6 +2374,23 @@ def live_idle_full():
     except Exception as e:
         log(f"live idle data unreadable: {e!r}"); return None
 
+_hs = globals().get("_hs") or {"at": 0.0}
+def _hand_sweep(lane_count, now=None, comments_of=None):
+    """#4124: a cloud session that got a message by hand counts as working until its RESULT; every 5 min (and only while such a mark exists) read the marked issues' comments
+    (REST, one read each) and drop the mark whose RESULT line is out. Never raises (unreadable = keeps counting until HAND_SEND_S)."""
+    now = now or time.time()
+    try:
+        if now - _hs["at"] < 300 or not lane_count.hand_sends(R.RUNS, now): return []
+        _hs["at"] = now
+        import remote
+        def cm(n):
+            rc, out = remote.rest1(remote.sh, "issue", "view", n, "--repo", remote.REPO, "--json", "comments")
+            return json.loads(out).get("comments", []) if rc == 0 else None
+        gone = lane_count.sweep_hand_sends(R.RUNS, now, comments_of or cm)
+        if gone: log("#4124 hand-sent cloud sessions ended (RESULT out): " + ", ".join(f"#{n}" for n in gone))
+        return gone
+    except Exception as e: log(f"#4124 hand-send sweep failed: {e!r}"); return []
+
 def lane_count_tick():
     """#2597: every minute: ONE log line (working N, allowed M, limiting factor, ready) and the under-use / over-cap warning + clear (lane_count.py). Own step (#445)."""
     import lane_count; importlib.reload(lane_count)
@@ -2381,6 +2398,7 @@ def lane_count_tick():
         import ghcache; c = ghcache.load() if ghcache.freshness(max_age=600)[0] == "ok" else None
         issues = [{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []] if c else None
     except Exception: issues = None
+    _hand_sweep(lane_count)
     heads = lane_count.pr_heads((c or {}).get("prs")) if issues is not None else None      # #2977: None = the PR list is unknown (the lock age decides). #2711: a fix lock for an older PR head is a finished round
     lane_count.tick(time.time(), issues, R.RUNS, log, lambda rule, subject, text: alarm(rule, subject, "ALARM (lanes): " + text, every=0),
                     off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), heads=heads, ready_split=lambda iss: __import__('health').ready_split({'open': iss, 'prs': (c or {}).get('prs')}, R),
