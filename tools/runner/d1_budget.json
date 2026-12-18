@@ -104,6 +104,7 @@
   "report_registry_tick": 0,
   "resume_tick": 0,
   "review_gap_tick": 0,
+  "main_only_carry_tick": 0,
   "roy_push_tick": 0,
   "run_rows": 0,
   "slack_bridge_tick": 0,
