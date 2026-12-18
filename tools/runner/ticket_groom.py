@@ -1,7 +1,7 @@
 """#2783 daily ticket cleanup: once a day (watchdog `ticket_groom_tick`, no model, no manual start) every open ticket is checked and the reversible
 problems are fixed. It reuses the grooming rules of the parked tick (#1708 unblock, #282 night report) and the Due reminders (#241); no new service.
 Checks: duplicates, outdated text (a Blocked-by line naming a closed issue, 30+ days untouched), blocked label with no Blocked-by line, blocked label whose
-blockers are all closed, missing Acceptance / lane / model / effort label, an overdue live proof (a Due line a day past on a live-proof issue), and a failed
+blockers are all closed, missing Acceptance / lane label, an overdue live proof (a Due line a day past on a live-proof issue), and a failed
 run (last stats event `blocked` / `red_escalated`) with no open ticket naming it.
 Fixes are only a label change + ONE short comment (marker `(#2783)`); the same issue + kind is not commented again for 7 days. Nothing is merged, closed, deleted
 or granted. What needs a decision (duplicates to close, stale or overdue tickets) is only LISTED in the report line. The one report line goes to the orchestrator,
@@ -65,8 +65,7 @@ def analyze(issues, events, now):
         missing = []   # #4231: a followup waits on purpose for budget, never incomplete
         if not ACCEPT_RE.search(body): missing.append("an '## Acceptance' list in the body")
         if not set(LANES) & L: missing.append("a lane label (core / pack / review)")
-        if not any(l.startswith("model:") for l in L): missing.append("a model label")
-        if not any(l.startswith("effort:") for l in L): missing.append("an effort label")
+        # #3845: no model / effort check: the runner defaults both (model:sonnet, effort:medium)
         if "ready-for-agent" in L and ACCEPT_RE.search(body): missing = []   # #1474: already ready with its Acceptance: lane / model / effort are the runner's to fill, never needs-triage
         if missing and "followup" not in L and not ("later" in L and (i.get("title") or "").startswith("Polish backlog (")):   # #3649: a collecting polish list is not incomplete
             if L & {"needs-triage", "needs-info"}: left.append((n, "incomplete, already waiting for triage: " + ", ".join(missing)))

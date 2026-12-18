@@ -124,7 +124,14 @@ def fake_gh(path, method="GET", fields=None):
     if path.startswith("search/issues"): return {"items": fake_gh.items}
     return {"number": 77, "html_url": "u"}
 fake_gh.items = []
+rest.clear()
 assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r")[0] == "created"
+# #3845: a created health issue has an Acceptance list, a lane, model, effort and ready-for-agent
+_c = [f for m, p, f in rest if m == "POST" and p == "repos/o/r/issues"][0]
+assert "## Acceptance" in _c["body"] and {"pack", "model:sonnet", "effort:medium", "ready-for-agent"} <= set(_c["labels[]"]), _c
+rest.clear(); A.file_express("F2", "Health regression: F2 x", "body", fake_gh, "o/r", key="Health regression: ", labels=("pack", "P2"))
+_c = [f for m, p, f in rest if m == "POST" and p == "repos/o/r/issues"][0]
+assert "## Acceptance" in _c["body"] and {"pack", "model:sonnet", "effort:medium", "ready-for-agent", "P2"} <= set(_c["labels[]"]), _c
 fake_gh.items = [{"number": 5, "title": "Health: F2 start to PR", "state": "closed"}]; rest.clear()
 assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r") == ("reopened", 5)
 assert any(m == "PATCH" and p.endswith("/issues/5") for m, p, f in rest) and any(p.endswith("/issues/5/comments") for m, p, f in rest)
