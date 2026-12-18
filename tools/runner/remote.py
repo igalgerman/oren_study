@@ -469,6 +469,7 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
             return p, rp
     if line is None:
         rc, out = rest1(run, "issue", "view", n, "--repo", REPO, "--json", "comments")
+        if rc != 0: failed.append(out)                  # #4301: a refused issue read is a failed read, not 'no RESULT line'
         line = state_from([c.get("body", "") for c in current_run(_json(rc, out, {}).get("comments", []))], None)["line"]
     rp = num = None
     if (line or "").startswith("RESULT: DONE"):
