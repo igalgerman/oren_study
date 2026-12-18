@@ -369,7 +369,7 @@ def ping(env, cfg, n, model, before, read_at, now):
     folder.mkdir(parents=True)
     try:
         rc, _, err, late = L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(exec_argv(cfg, folder, model, "low"))),
-                                    cfg["codex"], cwd=folder, stdin=PING_PROMPT, timeout=PING_S)
+                                    L.system32("cmd.exe"), cwd=folder, stdin=PING_PROMPT, timeout=PING_S)
     finally: shutil.rmtree(folder, ignore_errors=True)
     if rc != 0 or late:
         why = "it ran too long" if late else f"Codex exited with {rc}"

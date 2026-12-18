@@ -1997,7 +1997,9 @@ def _refuse_why(c, locked, refuse, gv):
     """#3873: why pass_choice refused a pick: lock, the start checks (pr-wait ...: REFUSED), run cap or the follow-up rule."""
     n = c["number"]
     if locked(n): return "lock (another run holds the issue)"
-    if refuse and refuse(n): return "start check" + (f" ({REFUSED[n]})" if REFUSED.get(n) else " (PR waits, fresh work or stale session)")
+    if refuse and refuse(n):
+        if REFUSED.get(n) == "budget-spent": return "start check (budget spent: the GitHub read was skipped, retried next pass, #4643)"
+        return "start check" + (f" ({REFUSED[n]})" if REFUSED.get(n) else " (PR waits, fresh work or stale session)")
     if run_cap.refused(n, c.get("labels", [])): return "run cap"
     if __import__("loops").retry_stopped(n): return "rule 11 (3 failed worker attempts: stopped, waits for the groomer's decision)"
     return "follow-up rule (budget surplus only)"
@@ -2028,15 +2030,26 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
         import pace
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
-    for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
-        pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, max(0, slots - len(hand)), core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
-                       open_nums=pending_nums(issues), due=due)   # #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
-        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
-        if not bad: out = picks; break
-        for c in picks:      # #3873: every refused pick is logged once with its number and the reason
-            if c["number"] in bad and c["number"] not in dropped: log_line(f"{now()} pick #{c['number']} refused: " + _refuse_why(c, locked, refuse, gv))
-        dropped |= bad
+    k = max(0, slots - len(hand))
+    def rounds(skip):
+        nonlocal dropped
+        for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
+            pool = [i for i in issues if i["number"] not in dropped and i["number"] not in skip]
+            picks = select(pool, k, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
+                           open_nums=pending_nums(issues), due=due)   # #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
+            bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
+            if not bad: return picks
+            for c in picks:      # #3873: every refused pick is logged once with its number and the reason
+                if c["number"] in bad and c["number"] not in dropped: log_line(f"{now()} pick #{c['number']} refused: " + _refuse_why(c, locked, refuse, gv))
+            dropped |= bad
+        return []
+    held_n = {i["number"] for i in issues if _held_file(i["number"])} if refuse else set()      # #4643: a held PR's check reads GitHub (merge-OK hold): the fresh issues of the whole pool are checked first, across all rounds
+    out = rounds(held_n)
+    if held_n and len(out) < k:               # #4643: held PRs come back only for the slots no fresh pick took; the accepted fresh picks are kept (their checks are cached, no new read)
+        keep = {c["number"] for c in out}
+        both = rounds({i["number"] for i in issues if i["number"] not in held_n and i["number"] not in keep})
+        if keep <= {c["number"] for c in both}: out = both
+    pool = [i for i in issues if i["number"] not in dropped]
     def _step(before, after, name, why):
         if before and not after and not PICK_WHY: PICK_WHY.append(f"{name}: {why}")
     if not out:
@@ -3205,6 +3218,14 @@ def fix_resume(red0, info):
 
 def _resume_file(n, name):
     return RUNS / str(n) / name
+
+def _held_file(n):
+    """#4643: True when issue n has a merge-OK hold file (a resume of its held PR is no worker start; its GitHub read waits for the fresh picks)."""
+    return _resume_file(n, "merge_ok_hold").exists()
+
+def started_count(results, chosen):
+    """#4643: the pass's start count: a resume of a held PR (waits for the merge-OK, no worker) is no start."""
+    return sum(r == 'started' and not _held_file(n) for n, r in results) if results else len([c for c in chosen if not _held_file(c["number"])])
 
 def set_resume(n, step, verdict="", sha=""):
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
@@ -5500,7 +5521,9 @@ def refuse_safe(step, refuse):
     """#2185: a pass_choice refusal that reads GitHub: a refused read = 'do not start n this pass' (True), the step is logged once."""
     def f(n):
         try: return refuse(n)
-        except remote.ReadRefused as e: skip_step(step, e); return True
+        except remote.ReadRefused as e:
+            skip_step(step, e); REFUSED.setdefault(n, "budget-spent")     # #4643: unknown, not 'PR waits': named as a spent read budget, retried next pass
+            return True
     return f
 
 def resume_lookup_safe(n):
@@ -6917,8 +6940,7 @@ def run_pass():
             if i["number"] in moved:
                 i["labels"] = [l for l in i["labels"] if l != "ready-for-human"] + ["needs-orchestrator"]
                 log_line(f"{now()} #{i['number']}: ready-for-human without a QUESTION -> needs-orchestrator")
-        for m, step in auto_resume(issues, resume_lookup_safe, set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
-            log_line(f"{now()} #{m}: auto-resume at {step}")
+        pass      # #4643: auto_resume runs after the fresh picks are checked (below), so its GitHub reads use what is left of the budget
     import lane_count; busy = lane_count.working(issues, None, CANARY_SLOT > 0)      # #910: the canary slot is outside the governor count; #3062: the one lane definition
     gv = governor_pass(remote_busy(busy), ready=ready_count(issues), waiting=waiting_count(issues), models=busy_models(issues), stages=stage_runs(issues), running=running_info(issues, busy))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
     core_limit_pass(issues, gv, core_held_n=0 if DRY else core_held())   # #903: the core limit rule, one step per pass (once an hour inside)
@@ -6945,6 +6967,9 @@ def run_pass():
         elif refuse_logged(n): REFUSED[n] = "stale-session"
         return n in REFUSED
     pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', _refuse)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    if not DRY:      # #4643: the blocked-issue lookups come after the fresh picks were checked; a resumed issue starts next pass
+        for m, step in auto_resume(issues, resume_lookup_safe, set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
+            log_line(f"{now()} #{m}: auto-resume at {step}")
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
     picked, dropped = [c["number"] for c in chosen], {}      # #3206: what pass_now picked and which step dropped each pick (the 'starts nothing' reason names it)
@@ -6986,7 +7011,7 @@ def run_pass():
     elif chosen:
         with ThreadPoolExecutor(max_workers=len(chosen)) as ex:
             results = list(ex.map(lambda c: (c["number"], process(c, wmap[c["number"]])), chosen))
-    started = sum(r == 'started' for _, r in results) if results else len(chosen)
+    started = started_count(results, chosen)
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
     rs = {}
     import reason, ready_hold
