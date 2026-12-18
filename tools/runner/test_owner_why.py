@@ -165,3 +165,13 @@ assert r.returncode == 2 and OW.REFUSAL in r.stderr, ("file.py question without 
 r = subprocess.run([sys.executable, str(ROOT / "tools/file.py"), "question", "--title", "t", "--body", "b", "--why", "כי כן", "--keep", "money", "--dry-run"], capture_output=True, text=True)
 assert r.returncode == 0 and "כי כן" in json.loads(r.stdout)["payload"]["body"] if r.returncode == 0 else False, ("file.py question with the fields", r.returncode, r.stderr, r.stdout)
 print("ok owner_why #3399")
+
+# ---- #4034: the merge card fields show the whole sentences of a long card (verdict and why both at their longest) ----
+import merge_ok as _M4034
+_v = "VERDICT: PASS-NOTES First note is whole. " + "Second note is a long sentence that will not fit in the limit " * 4
+_y = "First reason is whole. " + "Second reason is a long sentence that will not fit in the limit " * 6
+_c = _M4034.question(12, "c" * 40, "t", _v, "o/r", why=_y)
+_w, _u = OW.merge_fields(_c)
+assert "First note is whole." in _w and _M4034.REST_IN_PR in _w and "Second note" not in _w, ("#4034 5: why field", _w)
+assert "First reason is whole." in _u and _u.rstrip(".").endswith(_M4034.REST_IN_PR) and "Second reason" not in _u, ("#4034 5: why-you field", _u)
+print("ok owner_why #4034")
