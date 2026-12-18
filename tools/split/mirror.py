@@ -186,7 +186,11 @@ def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now):
     """#3457: the branch is built in a temporary worktree of the game checkout, so that checkout is never dirty or detached."""
     br = f"mirror/{head[:12]}"
     # a replaced PR for the same head finds its branch already on the remote: new commit, same name = rejected push (flaky in CI)
-    if C.git(game, "ls-remote", "--heads", "origin", br, check=False)[1].strip(): br += f"-{int(now)}"
+    def taken(name): return bool(C.git(game, "ls-remote", "--heads", "origin", name, check=False)[1].strip())
+    if taken(br):
+        base, n = f"{br}-{int(now)}", 1                           # #4568: same head, same second: count up until the name is free
+        br = base
+        while taken(br): n += 1; br = f"{base}-{n}"
     C.guard_branch(br)
     wt = Path(tempfile.mkdtemp(prefix="mirror-wt-")) / "game"
     C.git(game, "worktree", "prune", check=False)
