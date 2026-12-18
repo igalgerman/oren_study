@@ -84,6 +84,21 @@ clk[0] += N.BATCH_S; d = br.noise.alarm_digest_due()
 assert d.startswith("DOT ALARM DIGEST (5,") and "dq-4" in d and br.noise.alarm_digest_due() == "", d
 print("ok #2885.4 dot alarms digest")
 
+# #4362 a held ROY REQUEST UNANSWERED alarm is re-checked at delivery: answered by then = dropped; still open = delivered
+out2 = []; clk2 = [100000.0]
+b2 = B.Bridge("UOWNER", lambda role, t: (out2.append((role, t)), 0)[1], lambda x: None, clock=lambda: clk2[0])
+b2.outlog = lambda l: None
+b2.roy["dq-seven"] = {"state": "answered", "answered": True}; b2.roy["dq-eight"] = {"state": "eta-given"}
+b2.send("inspector", "ROY REQUEST UNANSWERED (#2076): 1 request with no substantive answer: dq-seven.")
+b2.send("inspector", "ROY REQUEST UNANSWERED (#2076): 1 request with no substantive answer: dq-eight.")
+clk2[0] += N.BATCH_S
+d2 = b2.noise.alarm_digest_due(stale=b2.alarm_stale)
+assert "dq-eight" in d2 and "dq-seven" not in d2 and d2.startswith("DOT ALARM DIGEST (1,"), d2
+b2.send("inspector", "ROY REQUEST UNANSWERED (#2076): 1 request with no substantive answer: dq-seven.")
+clk2[0] += N.BATCH_S
+assert b2.noise.alarm_digest_due(stale=b2.alarm_stale) == "", "all stale: no digest at all"
+print("ok #4362 stale alarm dropped at delivery")
+
 # 5. a message that asks the owner to do something is always pushed as a question, even if worded as news
 import notes
 for t in ("FYI: the owner needs to click the merge button on #12", "DONE #5 - waiting for the owner to run the script", "FYI: please ask the owner to log in again", "RESULT: DONE #9; the owner must approve the cert"):
