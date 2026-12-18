@@ -305,7 +305,8 @@ def pct_text(value): return "unknown" if value is None else f"{value:g}%"
 
 # ---------------------------------------------------------------- the factory side (git, gh): every command through the guard
 def _sh(sh, cmd, cwd=None):
-    why = guard.check(" ".join(shlex.quote(str(c)) for c in cmd))
+    chk = ["git", *cmd[len(NO_HOOKS):]] if list(cmd[:len(NO_HOOKS)]) == NO_HOOKS else list(cmd)   # #4493: the runner's own hooks-off (Codex wrote the hooks) is not checked; the rest still is
+    why = guard.check(" ".join(shlex.quote(str(c)) for c in chk))
     if why: raise Refused(f"the guard refuses a factory command: {why}")
     rc, out = sh([str(c) for c in cmd], cwd=cwd)
     if rc != 0: raise Refused(f"`{' '.join(map(str, cmd[:6]))}` failed: {out.strip()[-200:]}")

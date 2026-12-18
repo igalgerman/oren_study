@@ -298,10 +298,10 @@ def q6(c):
     return float(sum(1 for t in c["flaky"].values() if c["now"] - 7 * DAY < t <= c["now"]))
 
 def _canary_limit_h():
-    """#3665: how long without an OK canary run is still on schedule = the canary's own interval + its give-up time (canary.py), not a fixed 3 h."""
+    """#3665/#4576: how long without an OK canary run is still on schedule = the canary's own cadence (config canary_minutes) + its give-up time (canary.py)."""
     try:
         import canary as CA
-        return (24 if CA.HF.on("canary") else CA.EVERY_H) + CA.GIVE_UP_H
+        return CA.cadence_h() + CA.GIVE_UP_H      # #4576: canary.py's own cadence (hygiene flag, EVERY_H, config canary_minutes): one definition
     except Exception: return 6 + 3      # canary.py cannot load: the old 6 h interval + 3 h give-up
 
 @metric("Q7", "QUALITY", "canary: failures among the last 3 runs", unit="")
@@ -452,7 +452,7 @@ def idle_split(c):
     """#2724: the last 24 h of the C2 minutes by cause, counts only: {startable, owner, core} minutes (startable = counted by C2), and the main cause by name."""
     cnt = lambda ts: float(sum(1 for t in ts if c["now"] - DAY < t <= c["now"]) * STEP_S / 60)
     held = c.get("idle_held") or []
-    out = {"startable": cnt(c.get("idle_ticks") or []), "owner": cnt([t for t, k in held if k == "owner"]), "core": cnt([t for t, k in held if k == "core"])}
+    out = {"startable": cnt(c.get("idle_ticks") or []), "owner": cnt([t for t, k in held if k == "owner"]), "core": cnt([t for t, k in held if k == "core"]), "day": cnt([t for t, k in held if k == "day"])}      # #4429: day = minutes the daily budget stopped a start (not startable idle time)
     import ready_hold
     return {**out, "main": ready_hold.main_cause(out)}
 
@@ -526,6 +526,8 @@ def i3(c):
     col = "r" if alive < want or share >= 1.0 else "y" if share >= 0.8 else "g"
     return float(alive), col
 
+I4_RED_MIN = 60     # #4678: high PC load (RAM >= 90% or CPU >= 95%) is red only after it held this many minutes (a short spike stays yellow)
+
 @metric("I4", "INFRA", "PC load: max of RAM used % and CPU %", unit="%")
 def i4(c):
     pc = c.get("pc")
@@ -533,7 +535,7 @@ def i4(c):
     ram, cpu = 100 - float(pc.get("ram_free") if pc.get("ram_free") is not None else 100), float(pc.get("cpu") or 0)
     red = ram >= 90 or cpu >= 95
     held = _sustained(c, "I4", red)
-    col = "r" if red and held >= 10 else "y" if red or ram >= 75 or cpu >= 80 else "g"
+    col = "r" if red and held >= I4_RED_MIN else "y" if red or ram >= 75 or cpu >= 80 else "g"
     return max(ram, cpu), col
 
 @metric("I5", "INFRA", "health job beat age (min)", th=(10, 15))
@@ -792,7 +794,9 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         held = [x for x in st.get("idle_held") or [] if now - x[0] <= DAY]
         if free and ctx.get("ready"):
             sp = sp or ready_split(ctx.get("cache"), R)      # #2724: only work that can really start is an idle minute; the rest is named by its holder
-            if sp is None or sp["startable"]: idle.append(now)
+            import ready_hold
+            if (sp is None or sp["startable"]) and ready_hold.day_limit_held(_json(runs / "governor.json"), busy): held += [[now, "day"]]      # #4429: the day limit stops the start (a free floor lane still counts as idle)
+            elif sp is None or sp["startable"]: idle.append(now)
             else: held += [[now, "owner" if sp["owner"] else "core"]]
         st["idle_ticks"] = ctx["idle_ticks"] = idle
         st["idle_held"] = ctx["idle_held"] = held

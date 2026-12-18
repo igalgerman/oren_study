@@ -33,6 +33,13 @@ now[0] += 11   # past the 10 s instant gap
 assert br.outbox({"by": "inspector", "op": "factory_task", "kind": "check", "text": "is the page up", "requester": "inspector"}) == "queued"
 assert len(br.factory.open_tasks()) == 2
 
+# ---- #4221 a stuck record (open task, no-ack ack) is closed by one command; nothing is posted to the dot ----
+br2, out2, _r2 = mk(); now[0] += 11; stuck = br2.factory.create("check", "stuck one", "inspector"); br2.state["factory_acks"][stuck]["state"] = "no-ack"
+npost = len(out2.posted); assert br2.outbox({"by": "inspector", "op": "factory_close", "id": stuck}) == "queued"
+assert br2.factory.t[stuck]["state"] == "closed" and br2.state["factory_acks"][stuck]["state"] == "closed" and len(out2.posted) == npost, "closed, nothing sent"
+assert not br2.factory.open_tasks() and br2.outbox({"by": "inspector", "op": "factory_close", "id": "dt-000000"}) == "dropped", "unknown id dropped"
+assert br2.outbox({"by": "dot", "op": "factory_close", "id": stuck}) == "refused", "only the inspector"
+
 # ---- refusals: bad kind, a name in the text, a requester that is not a factory role ----
 assert br.factory.create("shell", "run it", "inspector") is None, "kind must be research or check"
 assert br.factory.create("research", f"ask about {KID}", "inspector") is None, "kid name never goes out"

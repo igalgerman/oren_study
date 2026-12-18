@@ -10,6 +10,7 @@ Two failed rounds (still dirty, head not moved) -> blocked + needs-orchestrator 
 gets none (the merge-OK step updates it with main before it asks, #1252); a PR resolved less than COOLDOWN_MIN ago waits unless auto-merge is set.
 #3808: a dirty PR that gets no resolve run says why in ONE line (.runs/conflict_skips.json, `note` callback, once per change of reason). Reasons: draft,
 no issue (issue_of and the PR lookup find none; the orchestrator is told once), no PASS and no auto-merge (the last verdict is a FIX, e.g. a pre-check: too big, blocked, conflicts), a live run for the issue, waiting for the owner's merge-OK, cooldown, round still running, two rounds done, or the start was refused (run cap; the orchestrator is told once). A pre-check FIX is no review verdict.
+#3807: a refused resolve run (REFUSED) is remembered (.runs/conflict_refused.json {key: {head, main, reason}}) and not asked again while the PR head and main stay the same; it is asked again when either moves, and told again when the reason differs.
 State: .runs/conflicts.json {pr: {n, rounds, head, told}}; dashboard count: .runs/pr_conflicts.json [pr numbers]."""
 import json, re, time
 import pr_list, trust, merge_ok
@@ -68,9 +69,10 @@ def busy(ts):
         if m and t.get("state") == "live": out.add(int(m[1] or m[2]))
     return out
 
-def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=RESOLVE_WAIT_MIN, skips=None):
+def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=RESOLVE_WAIT_MIN, skips=None, refused=None, main=""):
     """Pure: -> [{do: start|escalate, pr, n, branch, round}]. state is changed in place (str(pr) -> {n, rounds, head, told, at}).
-    now (#289): a round started less than wait_min ago on the same head is still running (cloud session): wait."""
+    now (#289): a round started less than wait_min ago on the same head is still running (cloud session): wait.
+    refused (#3807): {key: {head, main, reason}} of resolve runs the start refused: held back while the PR head and `main` (sha) are the same."""
     acts, open_ = [], {key_of(p) for p in prs}
     skips = {} if skips is None else skips                                 # #3808: key -> why a dirty PR got no resolve run
     for k in [k for k in state if k not in open_]: state.pop(k)            # merged / closed
@@ -84,6 +86,8 @@ def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=R
                else "no review PASS and no auto-merge (last verdict: " + (last_verdict(p) or "none") + ")" if not eligible(p, passed)
                else f"a run for #{n} is live" if n in busy else "waits for the owner's merge-OK" if waits_for_owner(p) else "")
         if why: skips[k] = why; continue
+        r = (refused or {}).get(k)
+        if r and r.get("head") == p.get("headRefOid") and r.get("main") == main: skips[k] = r["reason"]; continue   # #3807: the same refusal again would change nothing
         s = state.get(k)
         if s and now is not None and p.get("autoMergeRequest") is None and now - s.get("at", -1e18) < COOLDOWN_MIN * 60:
             skips[k] = f"resolved less than {COOLDOWN_MIN} min ago, no auto-merge set"; continue   # #3496: resolved a moment ago, not about to merge: wait
@@ -108,11 +112,12 @@ def _load(path):
 def list_prs(gh):
     return pr_list.read(gh, FIELDS)                                    # #3274: a refused (too large) read retries on the small form; None = unreadable
 
-def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None, read_prs=None, note=None, find=None, read_game=None):
+def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None, read_prs=None, note=None, find=None, read_game=None, main=None):
     """One pass. passed_of(issue numbers) -> set with a review PASS; start(action) -> True when the resolve run started (else it may
     set action["why"]); say(text) tells the orchestrator. A gh error does nothing.
     #1376: game = the GAME repo name and in_repo(repo) = the context that sends `gh pr ...` to it: its open PRs are listed too
     (marked with `repo`), a GAME list that fails leaves the INFRA PRs alone.
+    #3807: main() -> the sha of main (a refused resolve run is asked again only when the PR head or main moved; none = the PR head alone).
     #3808: find = the runner's PR lookup for a dirty claude/* PR that names no issue; one that still maps to none is told to the orchestrator once.
     #4587: read_game = the loop's own snapshot of the GAME repo's open PRs (the watchdog shares it with the stall alarm): no second list, and no `gh pr view` per PR after a refused list."""
     prs = read_prs() if read_prs else list_prs(gh)     # #3632: read_prs = the watchdog's one PR snapshot of this loop (no own list + per-PR reads)
@@ -136,7 +141,12 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     state = _load(path)
     nums = {n for p in prs for n in [issue_of(p)] if n}
     skips = {}
-    acts = decide(prs, busy_issues, passed_of(nums), state, now=time.time() if now is None else now, skips=skips)
+    rp = path.parent / "conflict_refused.json"                             # #3807
+    live = {key_of(p) for p in prs if is_dirty(p) or (p.get("mergeable") or "").upper() != "MERGEABLE"}   # GitHub still computing (UNKNOWN) keeps the record
+    refused = {k: v for k, v in _load(rp).items() if k in live}            # merged / closed / clean: the record goes
+    try: main_sha = (main() if main else "") or ""
+    except Exception: main_sha = ""
+    acts = decide(prs, busy_issues, passed_of(nums), state, now=time.time() if now is None else now, skips=skips, refused=refused, main=main_sha)
     for a in acts: skips.pop(("game:" if a.get("repo") else "") + str(a["pr"]), None)
     sp = path.parent / "conflict_skips.json"                               # #3808: one visible line per PR and reason, again only when the reason changes
     old = _load(sp)
@@ -153,10 +163,12 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
             st = state.get(k, {})                                              # not started: this round does not count
             st["rounds"] -= 1
             if st["rounds"] <= 0: state.pop(k, None)
-            skips[k] = REFUSED + str(a.get("why") or "it could not start")[:200]   # #3808: e.g. the run cap; tried again next tick
-            if not old.get(k, "").startswith(REFUSED):
+            skips[k] = REFUSED + str(a.get("why") or "it could not start")[:200]   # #3808: e.g. the run cap
+            refused[k] = {"head": next((p.get("headRefOid") for p in prs if key_of(p) == k), None), "main": main_sha, "reason": skips[k]}   # #3807: not asked again until the head or main moves
+            if old.get(k) != skips[k]:                                     # #3807: told once per reason (a different reason is told again)
                 say(f"CONFLICT (watchdog #262): PR #{a['pr']} (issue #{a['n']}) conflicts with main and its {skips[k]}")
         elif a["do"] == "start":
+            refused.pop(k, None)
             try:                                                           # #2052: why it conflicted (the daily CONFLICTS line)
                 import churn
                 lst = [{"number": q["number"], "files": q.get("files") or []} for q in all_prs] if all_prs is not None else pr_list.read(gh, "number,files")   # #3632: files come with the snapshot; else a read (#3274: small form when refused)
@@ -172,7 +184,7 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
             say(f"CONFLICT (watchdog #262): {why} Issue #{a['n']} is blocked + needs-orchestrator.")
     for k, w in skips.items():
         if old.get(k) != w and note: note(f"#262 PR {k} conflicts with main, no resolve run: {w}")
-    try: sp.write_text(json.dumps(skips), encoding="utf-8")
+    try: sp.write_text(json.dumps(skips), encoding="utf-8"); rp.write_text(json.dumps(refused), encoding="utf-8")
     except OSError: pass
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

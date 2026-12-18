@@ -94,4 +94,52 @@ assert A.digest_tick(lambda t: sent.append(t) or True, after, H4) and not A.dige
 assert A.digest_tick(lambda t: True, after + 86400, H4)
 # a bad line in the state files is skipped
 (A._dir(H3) / "applied.jsonl").write_text("garbage\n"); assert "decided" in A.digest(H3, after) and A.asked_count(H3, after) == 1
+# 8. #4601 the caller: gathers the evidence of a card, calls decide(), applies the recommendation, logs it for the digest
+import review_log
+RUNS = Path(tempfile.mkdtemp()); H5 = Path(tempfile.mkdtemp()); A.approve(home=H5, gate_open=True)
+HEAD = "c" * 40
+def ctx(pr=7, head=HEAD, head_now=HEAD, state="OPEN", ci=({"name": "t", "bucket": "pass"},)):
+    return dict(runs=RUNS, live=lambda: (state, head_now), checks=lambda: list(ci))
+review_log.record(7, HEAD, "claude-opus-4", "high", "review", "pass", runs=RUNS)
+def dcard(key="d1", **kw): return dict({"key": key, "title": "star colour", "text": "which colour for the star button", "keep": "judgment", "cls": "design", "reco": "blue", "pr": 7, "head": HEAD, "undo": "pick the other colour in a new issue"}, **kw)
+applied_calls = []
+def apply(c): applied_calls.append(c["key"]); return f"star colour: {c['reco']}"
+# the evidence of a card is read from the review log, CI and the live head
+ev = A.gather_evidence(dcard(), **ctx()); assert A.evidence_problem(ev) == "", ev
+assert A.evidence_problem(A.gather_evidence(dcard(), **ctx(head_now="d" * 40))) != "", "head changed"
+assert A.evidence_problem(A.gather_evidence(dcard(), **ctx(ci=({"name": "t", "bucket": "fail"},)))) != "", "CI red"
+assert A.evidence_problem(A.gather_evidence(dcard(), **ctx(ci=()))) != "", "no checks is not green"
+assert A.evidence_problem(A.gather_evidence(dcard(), **ctx(state="MERGED"))) != "", "a closed PR is no evidence"
+assert A.evidence_problem(A.gather_evidence(dcard(pr=8), **ctx())) != "", "no review of this PR"
+review_log.record(9, HEAD, "claude-sonnet-4", "high", "review", "pass", runs=RUNS)
+assert A.evidence_problem(A.gather_evidence(dcard(pr=9), **ctx())) != "", "a Sonnet PASS is not an Opus PASS"
+review_log.record(10, HEAD, "claude-opus-4", "high", "review", "notes", runs=RUNS)
+assert A.evidence_problem(A.gather_evidence(dcard(pr=10), **ctx())) != "", "PASS-NOTES is not PASS"
+def run(cards, gather_kw=None, **kw):
+    kw.setdefault("now", T0); kw.setdefault("home", H5)
+    return A.process(cards, apply=apply, gather=lambda c: A.gather_evidence(c, **(gather_kw or ctx())), **kw)
+# a design card with full evidence is applied, logged and shows in the digest with its undo text
+r = run([dcard()]); assert r["applied"] == ["d1"] and not r["asked"] and applied_calls == ["d1"], r
+dg = A.digest(H5, T0 + 60); assert "star colour: blue" in dg and "pick the other colour in a new issue" in dg and "[design]" in dg, dg
+rows = A._rows(H5, "applied.jsonl"); assert rows[-1]["undo"] == "pick the other colour in a new issue" and rows[-1]["key"] == "d1"
+# the same card is never applied twice
+r = run([dcard()]); assert not r["applied"] and applied_calls == ["d1"], r
+# incomplete evidence: stays a question, nothing applied
+r = run([dcard("d2")], ctx(head_now="e" * 40)); assert not r["applied"] and r["asked"][0][0] == "d2" and "evidence" in r["asked"][0][1] and "d2" not in applied_calls, r
+# no undo text: not applied (an applied item must be undoable)
+r = run([dcard("d3", undo="")]); assert not r["applied"] and "undo" in r["asked"][0][1] and "d3" not in applied_calls, r
+# the class list is not approved: nothing applied
+H6 = Path(tempfile.mkdtemp()); r = run([dcard("d4")], home=H6); assert not r["applied"] and "d4" not in applied_calls, r
+# KEEP classes are never applied, even with full evidence
+for k, txt in (("money", "raise the paid limit"), ("secret", "rotate the api key"), ("privacy", "show the kid's play log"), ("delete", "delete the old data, irreversible"), ("account-click", "click in the account page")):
+    r = run([dcard("k_" + k, keep=k, text=txt)]); assert not r["applied"] and r["asked"] and "k_" + k not in applied_calls, (k, r)
+# a failed apply is no applied item and is not logged
+n = len(A._rows(H5, "applied.jsonl"))
+r = A.process([dcard("d5")], apply=lambda c: "", gather=lambda c: A.gather_evidence(c, **ctx()), home=H5, now=T0)
+assert not r["applied"] and r["asked"][0][1].startswith("apply failed") and len(A._rows(H5, "applied.jsonl")) == n, r
+def boom(c): raise OSError("x")
+r = A.process([dcard("d6")], apply=boom, gather=lambda c: A.gather_evidence(c, **ctx()), home=H5, now=T0); assert not r["applied"] and "apply failed" in r["asked"][0][1], r
+# unreadable evidence (the reader raises) is incomplete evidence, never a crash
+def bad_live(): raise OSError("net")
+r = run([dcard("d7")], dict(runs=RUNS, live=bad_live, checks=lambda: [{"bucket": "pass"}])); assert not r["applied"] and r["asked"], r
 print("test_owner_auto: ok")

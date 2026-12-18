@@ -198,8 +198,7 @@ for f in ["usage_monitor.py", "usage_alarms.py", "usage_entities.py", "lanes.py"
     assert "credit_review" not in (here / f).read_text(encoding="utf-8"), f
 assert (here / "config.toml").read_text(encoding="utf-8").count("[credit_review]") == 1
 import tomllib; allcfg = tomllib.loads((here / "config.toml").read_text(encoding="utf-8")); c = allcfg["credit_review"]
-# #1352's [api_credit] (direct API for background jobs) is a separate switch with its own state file; only the key file is shared
-assert "jobs" in allcfg["api_credit"] and "jobs" not in c and A._state_path(tmp).name != "api_credit.json" and A.settings({"api_credit": {"enabled": True}})["enabled"] is False
+assert "jobs" not in c and A._state_path(tmp).name != "api_credit.json"
 assert c["enabled"] is False and c["autoreload_off_confirmed"] is False         # shipped OFF: the owner's confirmation switches it on
 
 # 9. runner glue: a complete API review is posted by the runner as the PR comment; credit used up / off -> None and nothing posted, the

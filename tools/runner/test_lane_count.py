@@ -1,6 +1,6 @@
 # #2597: working lanes N vs allowed M: one state line, over-cap warning (#3373: the under-use warning is the ONE idle alarm now, idle_kind), clear, one log line a minute. python3 tools/runner/test_lane_count.py
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
-import sys, json
+import sys, json, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lane_count as L
@@ -21,6 +21,22 @@ exi = [iss(30, "in-progress", "express"), iss(31, "in-progress", "express"), iss
 assert L.express_extra(exi, [30, 31, 32], 4) == 2 and L.express_extra(exi, [30, 31, 32], 1) == 1 and L.express_extra(exi, [32], 4) == 0
 ev, st = L.check({}, 3, 1, 2, "g", T, 2); assert ev is None, ev            # allowed 1 + 2 express in use: 3 is not over
 ev, st = L.check({}, 4, 1, 2, "g", T, 2); assert ev and ev["kind"] == "over"
+# #3998: every run the runner treats as exempt (runner.exempt_labels) is excused from the over-cap check, with the runner's limits (express_lanes, fast_lanes)
+exs = [iss(40, "in-progress", "owner-order"), iss(41, "in-progress", "fast-path"), iss(42, "in-progress", "P0"), iss(43, "in-progress", "fast-path"), iss(44, "in-progress")]
+sp = L.exempt_split(exs, [40, 41, 44], 4, 1); assert sp == {"owner-order": 1, "fast-path": 1}, sp          # owner order + fast path + an ordinary run
+assert L.exempt_split(exs, [41, 43], 4, 1) == {"fast-path": 1}                                             # one fast slot: the second fast run is a real breach
+assert L.exempt_split(exs, [42, 44], 4, 1) == {"express": 1} and L.exempt_split(exs, [42, 44], 0, 1) == {}   # P0 counts as express, up to express_lanes
+assert L.exempt_split(exs, [44], 4, 1) == {} and L.exempt_split(None, [1], 4, 1) == {}
+def _run(issues, allowed, **kw):
+    dd = Path(tempfile.mkdtemp(prefix="runs-3998-")); (dd / "governor.json").write_text(json.dumps({"lanes": allowed}))
+    lg, al = [], []; L.tick(T, issues, dd, lg.append, lambda *a: al.append(a), express_limit=4, fast_limit=1, **kw); return lg, al
+lg, al = _run([iss(40, "in-progress", "owner-order"), iss(41, "in-progress", "fast-path")], 1)
+assert not al and "WARN" not in "".join(lg), (lg, al)                                                         # owner-order + fast-path at allowed 1: no alarm
+assert "outside the cap" in lg[0] and "owner-order" in lg[0] and "fast-path" in lg[0], lg                    # the lane line names how many are outside and why
+lg, al = _run([iss(50, "in-progress"), iss(51, "in-progress")], 1)
+assert len(al) == 1 and al[0][0] == "LANES-COUNT" and "over the cap" in al[0][2], (lg, al)                  # two ordinary runs still alarm
+lg, al = _run([iss(41, "in-progress", "fast-path"), iss(43, "in-progress", "fast-path"), iss(44, "in-progress")], 1)
+assert al, (lg, al)                                                                                         # one fast slot + one lane = 2 allowed: three runs are still an alarm
 # 1) the state line
 assert L.state_line([3, 5], 4) == "lanes: working 2 (#3, #5), allowed 4", L.state_line([3, 5], 4)
 assert L.state_line([], 0) == "lanes: working 0 (none), allowed 0"

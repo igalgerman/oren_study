@@ -90,15 +90,17 @@ def log_blocker(runs, now=None, max_age=MAX_AGE_S, tail_bytes=65536):
     except OSError: pass
     return ""
 
-def alarm_why(runs, fallback="", now=None):
+def alarm_why(runs, fallback="", now=None, pass_expected=True):
     """The reason text of a stall alarm. #3136: no pass for 15+ min -> 'no runner pass for N min' (never an old reason); else the saved code (+ issues) with its age."""
     age = age_s(runs, now)
-    if age is not None and age >= MAX_AGE_S: return f"no runner pass for {int(age // 60)} min"
+    if age is not None and age >= MAX_AGE_S:
+        if not pass_expected: return f"nothing startable, so no pass is expected (last pass {int(age // 60)} min ago; work waits on written rules)"      # #4384: a pass starts only when something is startable
+        return f"no runner pass for {int(age // 60)} min"
     code, iss = saved(runs, now)
     if not code: return fallback or log_blocker(runs, now)      # #3626: no saved code, no given reason: the first blocker runner.log names
     st = saved_step(runs, now)
     return code + (": " + " ".join(f"#{n}" for n in iss[:5]) if iss else "") + (f" [{st}]" if st else "") + f" (saved {int((age or 0) // 60)} min ago)"
 
-def refine(runs, refusal):
+def refine(runs, refusal, now=None):
     """#2747: the SOS stall alarm's refusal: the runner's live code, or, when it only knows 'other', the saved pass reason (PR-WAIT, STALE-SESSION, ...)."""
-    return alarm_why(runs, refusal) if refusal == "other" else refusal
+    return alarm_why(runs, refusal, now, pass_expected=False) if refusal == "other" else refusal

@@ -14,6 +14,7 @@ import groom as G
 import hygiene_log as HL
 
 TOUCH_S = 2 * 3600
+RELEASE_SKIP = ("protected", "running", "shelf", "alone", "owner", "owner-game")      # rule 23 never edits these
 OWNER_WORDS = "## Owner's words"
 
 def _gh():
@@ -86,7 +87,10 @@ def apply(p, ctx, run, now, runs, gh=None):
             tg = G.group_of({**(ctx["issues"].get(t) or {}), **tc}, ctx["issues"], running=t in ctx.get("running", set()))
             if tg not in ("ordinary", "careful"): return {"ok": False, "why": f"the target #{t} is {tg} live: its text is never rewritten by itself (D4-D6, rule 18)"}
             snap[t] = _snap(tc)
-            if not _edit_body(gh, t, p["new_text"]): return {"ok": False, "why": "editing the target failed"}
+            new_body = p["new_text"]
+            if p.get("append"):                                            # #4486 rules 28, 9, 20: several members into one survivor: each adds its own section to the LIVE body
+                new_body = (tc.get("body") or "") if p["append"] in (tc.get("body") or "") else (tc.get("body") or "").rstrip("\n") + "\n\n" + p["append"]
+            if not _edit_body(gh, t, new_body): return {"ok": False, "why": "editing the target failed"}
             if a == "FOLD-LEFTOVER" and p.get("priority") in G.PRIOS and G._prio_rank(p["priority"]) < G._prio_rank(G._prio_of(tc)):
                 _labels(gh, t, [p["priority"]], [l for l in tc["labels"] if l in G.PRIOS])
             _comment(gh, t, f"{head}: #{n} was folded into this task; its points are in the list above. Undo: `python3 tools/runner/groom_apply.py undo {n}`.")
@@ -96,6 +100,8 @@ def apply(p, ctx, run, now, runs, gh=None):
             body = owner_words(cur.get("body"), p["new_text"]) if p.get("group") == "owner" else p["new_text"]
             if not _edit_body(gh, n, body): return {"ok": False, "why": "edit failed"}
             _comment(gh, n, f"{head}: the text was rewritten so each point can be checked; no point was dropped. The old text is saved. {undo_hint}")
+        elif a == "NOTE":                                      # #4486 rule 34: the state note on top; no comment (a comment would count as a new comment and trigger the next update)
+            if not _edit_body(gh, n, p["new_text"]): return {"ok": False, "why": "edit failed"}
         elif a == "REPAIR":                                    # #4347 4A: the text is made checkable (two keys already agreed); the owner's words stay in full
             body = owner_words(cur.get("body"), p["new_text"]) if p.get("group") == "owner" else p["new_text"]
             if not _edit_body(gh, n, body): return {"ok": False, "why": "edit failed"}
@@ -106,13 +112,25 @@ def apply(p, ctx, run, now, runs, gh=None):
         elif a == "SPLIT":
             keep = [l for l in cur["labels"] if l in G.PRIOS or l in G.TC.OWNER_LABELS or l.startswith(("area:", "sub:", "creator:"))] if p.get("group") == "owner" else \
                    [l for l in cur["labels"] if l in G.PRIOS or l.startswith(("area:", "sub:")) or l in ("pack", "core", "review")]
+            asks = p.get("group") in ("owner", "owner-game", "game")      # D4: closing his (or a game) task is his decision: the parts are filed, the parent stays open and he is asked
+            def failed(why):                                                # #4520: the parts already filed are logged, so an undo closes them
+                if children: _log(why)
+                return {"ok": False, "why": why, "children": children}
+            def _log(why): HL.log_action(G.LOG_KIND[a], n, "groomer", f"{a.lower()}: {why}"[:300], undo={"run": run, "action": a, "group": p.get("group"), "rule": p.get("rule"), "snap": {str(k): v for k, v in snap.items()}, "children": children, "target": p.get("target")},
+                                         now=now, path=Path(runs) / HL.NAME, owner_task=p.get("group") == "owner", title=cur.get("title") or "")
             for c in (p.get("children") or [])[:G.CAPS["children"]]:
                 cb = f"Split from #{n}\n\n" + str(c.get("body") or "")
                 if p.get("group") == "owner": cb = owner_words(cur.get("body"), cb)          # class (b): his words stay in full in every part
                 k = _file(c["title"], cb, keep, p.get("group") == "owner")
-                if not k: return {"ok": False, "why": "filing a part failed", "children": children}
+                if not k: return failed("filing a part failed")
                 children.append(k)
-            if not _close(gh, n, f"{head}: split into " + ", ".join(f"#{k}" for k in children) + f"; every point is in one of them. {undo_hint}"): return {"ok": False, "why": "close failed"}
+            if asks:
+                import owner_classes as OC
+                parts = ", ".join(f"#{k}" for k in children)
+                OC.queue_questions([{"issue": n, "action": "CLOSE", "group": p.get("group"), "rule": p.get("rule"), "fp": p.get("fp", ""), "title": cur.get("title") or "", "evidence": [],
+                                     "reason": f"it was split into {parts}; every point is there"}], now, runs)
+                _comment(gh, n, f"{head}: split into {parts}; every point is in one of them. This task is NOT closed: closing it is the owner's decision (asked in the daily summary; no answer = it stays open). {undo_hint}")
+            elif not _close(gh, n, f"{head}: split into " + ", ".join(f"#{k}" for k in children) + f"; every point is in one of them. {undo_hint}"): return failed("close failed")
         elif a == "PRIORITY":
             if not _labels(gh, n, [p["priority"]], [l for l in cur["labels"] if l in G.PRIOS and l != p["priority"]]): return {"ok": False, "why": "label failed"}
         elif a == "IMPORTANCE":
@@ -137,12 +155,14 @@ def apply(p, ctx, run, now, runs, gh=None):
     except Exception as e: return {"ok": False, "why": f"apply failed: {e!r}"[:200]}
 
 def _release(gh, n, ctx):
-    """Rule 23: every open issue that waited on #n is released. -> {issue: snapshot before} of the issues it edited."""
+    """Rule 23: every open issue that waited on #n is released, except the ones the groomer only looks at (#4520: protected, running, shelf, left alone, owner, owner-game:
+    their text is never edited by it). -> {issue: snapshot before} of the issues it edited."""
     out = {}
     for k in ctx["open"]:
         if n in ctx["blockers"].get(k, []):
             cur = live(k, gh)
             if not cur or cur.get("state") != "OPEN": continue
+            if G.group_of({**(ctx["issues"].get(k) or {}), **cur}, ctx["issues"], running=k in ctx.get("running", set())) in RELEASE_SKIP: continue
             nb = release_text(cur.get("body"), n)
             if nb != (cur.get("body") or "") and _edit_body(gh, k, nb): out[k] = _snap(cur)
     return out
@@ -208,7 +228,7 @@ def select(entries, issue=None, run=None, day=None):
     undone = {d.get("undone") for d in entries if d.get("undone")}
     out = [e for e in entries if e.get("source") == "groomer" and e.get("kind") and e.get("id") not in undone
            and (issue is None or e.get("issue") == issue) and (run is None or (e.get("undo") or {}).get("run") == run) and (day is None or G.day(e.get("ts", 0)) == day)]
-    return sorted(out, key=lambda e: -e.get("ts", 0))                       # newest first: a later action is undone before an earlier one on the same issue
+    return [e for _, e in sorted(enumerate(out), key=lambda ie: (-ie[1].get("ts", 0), -ie[0]))]      # newest first: a later action is undone before an earlier one (same second: the later line of the log first, #4486: several members into one survivor)
 
 def undo(issue=None, run=None, day=None, check=False, gh=None, runs=None):
     """-> list of (entry id, ok, text)."""

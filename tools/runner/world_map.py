@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 MAP, HIST, FAIL = "world_map.json", "hygiene_history.json", "world_map_fail.json"
 VERSION = 1
 STALE_S, TICK_S = 26 * 3600, 3600
-MACHINE = ("diagnosis", "followup", "retro", "deploy", "groom", "health", "main-red", "canary", "groomer")     # creators that are scripts, not people or role sessions
+from creator import MACHINE      # #4520: creators that are scripts, not people or role sessions (the one list)
 WINDOW_D, CLOSED_D = 7, 14
 TARGETS = {f"W{n}": 0 for n in range(1, 10)}
 WASTE_NAMES = {"W1": "started then closed, no merge", "W2": "machine issues closed with no change", "W3": "reopened more than once", "W4": "fix runs in round 3 or later",
