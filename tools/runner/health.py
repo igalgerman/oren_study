@@ -298,10 +298,10 @@ def q6(c):
     return float(sum(1 for t in c["flaky"].values() if c["now"] - 7 * DAY < t <= c["now"]))
 
 def _canary_limit_h():
-    """#3665: how long without an OK canary run is still on schedule = the canary's own interval + its give-up time (canary.py), not a fixed 3 h."""
+    """#3665/#4576: how long without an OK canary run is still on schedule = the canary's own cadence (config canary_minutes) + its give-up time (canary.py)."""
     try:
         import canary as CA
-        return (24 if CA.HF.on("canary") else CA.EVERY_H) + CA.GIVE_UP_H
+        return CA.cadence_h() + CA.GIVE_UP_H      # #4576: canary.py's own cadence (hygiene flag, EVERY_H, config canary_minutes): one definition
     except Exception: return 6 + 3      # canary.py cannot load: the old 6 h interval + 3 h give-up
 
 @metric("Q7", "QUALITY", "canary: failures among the last 3 runs", unit="")
