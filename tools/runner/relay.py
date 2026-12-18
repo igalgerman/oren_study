@@ -14,7 +14,12 @@ import slack_bridge as B
 HARD_STOPS = ("money", "secret", "kid_data", "delete", "force_push", "merge", "owner_ok", "claude_md", "permissions", "external_send", "shell")
 ID_RE = re.compile(r"^rl-[0-9a-f]{12}$")
 
-def home(h=None): return Path(h or os.environ.get("OREN_HOME") or Path.home() / ".oren")
+def home(h=None):
+    """The private folder. #4502: under OREN_TEST=1 with no OREN_HOME the real ~/.oren is refused (a test must never touch it)."""
+    if h: return Path(h)
+    if os.environ.get("OREN_HOME"): return Path(os.environ["OREN_HOME"])
+    if os.environ.get("OREN_TEST") == "1": raise RuntimeError("OREN_TEST=1 but OREN_HOME is not set: refusing the real private folder (#4502); set OREN_HOME to a temp folder")
+    return Path.home() / ".oren"
 def path(h=None): return home(h) / "relay" / "records.jsonl"
 def _dig(words): return hashlib.sha256(words.encode("utf-8")).hexdigest()
 
