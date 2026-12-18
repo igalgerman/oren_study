@@ -72,6 +72,21 @@ def apply_cap(gv, runs=None, now=None):
         return {**gv, "lanes": cap, "lane_rule": f"gap check {st.get('mode', '')}: request {cap} of {lanes} ({', '.join(st.get('codes') or [])})"[:140]}
     except Exception: return gv
 
+def just_started(events, now, window=600):
+    """#3893: issues whose worker 'start' event is younger than `window` s and not merged: they run, though the cached labels may not show in-progress yet."""
+    done = {e.get("issue") for e in events if e.get("event") == "merged"}
+    return {e["issue"] for e in events if e.get("event") == "start" and now - float(e.get("ts", 0)) <= window and e.get("issue") not in done}
+
+def count_running(open_, started):
+    """#3893: cached in-progress issues (not manual) plus just-started ones, each issue once."""
+    run = {i["number"] for i in open_ if "in-progress" in i["labels"] and "manual" not in i["labels"]}
+    return len(run | set(started))
+
+def blocked_fact(body, open_):
+    """#3893: True when a 'Blocked by:' issue of `body` is still open in `open_` (the named reason BLOCKED-BY)."""
+    import runner
+    return any(b in {i["number"] for i in open_} for b in runner.blockers(body))
+
 # ---------- state ----------
 def _path(runs=None): return Path(runs or RUNS) / STATE
 
@@ -192,15 +207,20 @@ def collect(R, now=None, runs=None):
     for p in prs:
         m = re.fullmatch(r"lane/(\d+)", p.get("headRefName") or "")
         if m: by_issue[int(m[1])] = p
-    running = sum(1 for i in open_ if "in-progress" in i["labels"] and "manual" not in i["labels"])
+    import stats
+    started = just_started(stats.read_events(runs / "stats.jsonl"), now)      # #3893: a worker started a few minutes ago counts as running
+    running = count_running(open_, started)
     progress = [(i["number"], i.get("body", "")) for i in open_ if "in-progress" in i["labels"]]
     import doublework
     tasks = {}
-    for n in sorted(sp.get("startable", []) + sp.get("same_file", [])):      # #3626: same-file issues left "startable" but this check still names them SAME-FILE
+    for n in sorted(set(sp.get("startable", []) + sp.get("same_file", [])) - started):      # #3626: same-file issues left "startable" but this check still names them SAME-FILE
         body = next((i.get("body", "") for i in open_ if i["number"] == n), "")
         f = {}
         try:
             if doublework.overlap_why(n, body, progress): f["same_file"] = True
+        except Exception: pass
+        try:
+            if blocked_fact(body, open_): f["blocked_by"] = True              # #3893: a named reason, not UNKNOWN
         except Exception: pass
         p = by_issue.get(n)
         if p: f["wait_merge" if p.get("autoMergeRequest") else "wait_review"] = True
