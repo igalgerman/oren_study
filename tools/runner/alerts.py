@@ -99,7 +99,7 @@ def held(rule, text, st, now, dh):
 
 def instant(rule, text):
     """#2748: the no-start (STARVE) and under-use (LANES-COUNT, IDLE-FREE) stall rules are named instant, not found by a word match; a 'CLEARED' line of them is not a stall."""
-    if rule in INSTANT_RULES: return not (rule == "LANES-COUNT" and "CLEARED" in (text or ""))
+    if rule in INSTANT_RULES: return not (rule == "LANES-COUNT" and re.search(r"CLEARED|CHANGED", text or ""))      # #4290: a CLEARED or CHANGED lane line only says the state moved (no action): it goes in the digest, only an over-cap WARN wakes
     return bool(INSTANT_RE.search(text or ""))
 
 # #3374 (alarm diet, 7 days of the factory journal): these rules had no recorded action and every incident closed only as quiet_24h, so they only cost messages.
