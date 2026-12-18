@@ -104,4 +104,26 @@ for role in ("orchestrator", "inbox", "inspector", "executor"):
     argv = C.control_argv(role, "/x/repo", "/x/plug", role_env=True)[1]
     assert json.loads(argv[argv.index("--settings") + 1])["env"]["OREN_ROLE"] == role, role
 assert "role_env=True" in (HERE / "recover.py").read_text(encoding="utf-8").split("def start_control")[1], "start_control (the real launch) turns it on"
+
+# 10 #4549: an ASK that waits on an owner answer (NEEDS OWNER / NEEDS YOU) is never alarmed; an ask with a done_at is never alarmed; a plain old ask still is
+RUNS2 = Path(tempfile.mkdtemp(prefix="runs-msg4549-")); alarms2 = []; al2 = lambda sender, mid, text: alarms2.append(mid)
+w1 = M.send("orchestrator", "inspector", "ASK", "NEEDS OWNER: which voice?", runs=RUNS2, hc=hc, now=1000.0)
+w2 = M.send("orchestrator", "inspector", "ASK", "needs you: merge ok?", runs=RUNS2, hc=hc, now=1000.0)
+w3 = M.send("orchestrator", "inspector", "TASK", "NEEDS OWNER: x", runs=RUNS2, hc=hc, now=1000.0)
+pl = M.send("orchestrator", "inspector", "ASK", "what is the lane count?", runs=RUNS2, hc=hc, now=1000.0)
+dn = M.send("orchestrator", "inspector", "ASK", "plain ask with done_at", runs=RUNS2, hc=hc, now=1000.0)
+st2 = M.load(RUNS2); st2["open"][dn["id"]]["done_at"] = 1500.0; M.save(st2, RUNS2)
+assert "NEEDS OWNER" not in json.dumps(M.load(RUNS2)), "the state still holds no text, only a flag"
+assert M.tick(RUNS2, al2, now=1000.0 + 32 * 60) == [pl["id"]] and alarms2 == [pl["id"]], (alarms2, "only the plain ask without done_at is alarmed")
+assert M.tick(RUNS2, al2, now=1000.0 + 12 * 3600) == [], "the owner-waiting ask stays quiet for hours"
+# 11 #4549 point 1: the owner round list shows one line per open owner-waiting ask (roles, id, minutes), never the text, and never a plain ask
+wl = M.waiting_owner(RUNS2, now=1000.0 + 90 * 60)
+assert len(wl) == 3 and all(("NEEDS" not in x and "voice" not in x and "merge" not in x) for x in wl), wl
+assert {w1["id"], w2["id"], w3["id"]} == {x.split()[2] for x in wl} and pl["id"] not in " ".join(wl) and dn["id"] not in " ".join(wl), wl
+assert wl[0] == f"orchestrator>inspector ASK {w1['id']} - waits on the owner for 90 min", wl
+import owner_cards as OC      # owner_cards.py list = the source the owner-round skill reads
+assert all(x in OC.with_waits("אין כרגע שינויים שמחכים לאישורך.", wl) for x in wl) and OC.with_waits("t", []) == "t"
+assert len(M.waiting_owner(RUNS2, now=1000.0 + 3 * 86400)) == 3, "still listed after the 24 h that drop a plain ask"
+M.tick(RUNS2, al2, now=1000.0 + 8 * 86400); assert M.waiting_owner(RUNS2, now=1000.0 + 8 * 86400) == [], "dropped after 7 days"
+M.send("orchestrator", "inspector", "ANSWER", "ok", re=w1["id"], runs=RUNS2, hc=hc, now=1000.0)
 print("ok test_msg")
