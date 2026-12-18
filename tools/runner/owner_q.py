@@ -628,6 +628,7 @@ def question_comments(gh=None):
     return cs
 
 _UNSET = object()
+ROUND_HOUR = 9      # #4597: Israel time; owner_auto.ROUND_HOUR is the source
 ALARM_TRIES = int(R.CFG.get("owner_q_post_tries", 5))   # #1329: a queued question that still fails after this many ticks -> one alarm
 
 _MISSING_TEXT = re.compile(
@@ -656,7 +657,18 @@ def non_decision(question, window=""):
 class Refused(str):
     """#2379: post() result for a refused question: falsy like '' (callers treat it as nothing posted), but the CLI can tell it apart from 'already posted'."""
 
-def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you=""):
+class Held(str):
+    """#4597: post() result for a card kept for the ONE daily round: falsy (nothing posted), but never '' ('already posted'); the CLI prints it."""
+    def __bool__(self): return False
+
+AUTO_HOME = None      # #4597: the private owner_auto folder (tests swap it; None = the real one)
+
+def _round_on():
+    """#4597: the one-round hold is on only while the owner approved the class list (gate #4594)."""
+    try: import owner_auto; return owner_auto.approved(AUTO_HOME)
+    except Exception: return False
+
+def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you="", release=False, now=None):
     """Post the question once per window+question. #3399: `why` (one or two sentences) and `keep` (a KEEP kind, owner_why.KEEP) are kept in the private state with
     the 'what it blocks' list; a merge card gets them by itself from its own text. The CLI refuses a question with no kind; this function never does (old queued entries). -> comment url when posted now, '' when already there, None when gh failed:
     then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
@@ -675,6 +687,13 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     if not old and key not in s.get("posted", []):      # #2895: a NEW question in the factory journal (window + key only, never the text); never raises
         try: import journal_events; journal_events.on_owner_question(R.RUNS, window, key)
         except Exception: pass
+    if (not release and not is_test_window(window) and key not in s.get("posted", []) and key not in queued_keys()
+            and (old is None or old.get("held_until_round")) and _round_on()):
+        # #4597: hold for the ONE daily round; a held card stays in pending (never '' / 'already posted'); flush_pending releases it at the round hour
+        if old is None:
+            pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "he": None, "tries": 0, "alarmed": False, "held_until_round": True}]
+            s["pending"] = pend[-50:]; _save(s)
+        return Held(f"held for the {ROUND_HOUR:02d}:00 round")
     if old and "he" in old: he = old["he"]
     elif key in s.get("posted", []) or key in queued_keys(): he = None      # already posted: nothing to translate
     elif _to_translate(question) and _in_comments(key): he = None                                          # #2927: already in the issue comments: nothing to translate
@@ -684,6 +703,9 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     s = _state(); pend = [p for p in s.get("pending", []) if (p["window"], p["question"]) != (window, question)]
     if r is None: pend.append({"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "he": he,
                                "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False)})
+    elif _round_on() and not is_test_window(window):      # #4597: marked forwarded ONLY after _post worked
+        try: import owner_auto; owner_auto.mark_forwarded(key, now, AUTO_HOME)
+        except Exception as e: _log(f"mark_forwarded failed: {type(e).__name__}: {e}")
     if pend != s.get("pending", []): s["pending"] = pend[-50:]; _save(s)
     return r
 
@@ -729,22 +751,35 @@ def drop_pending(key, reason):
     _log(f"dropped pending {key} ({hit[0]['window']}): {reason}")
     return True
 
-def flush_pending(gh=None):
+def flush_pending(gh=None, now=None):
     """#469: post the questions that could not be posted earlier (GitHub limited); each stays queued until it is posted.
     #1117: a question whose issue is closed is dropped (logged), never posted."""
     for repo in all_repos():                                  # #977: each console project has its own queue
-        with in_repo(repo): _flush_one(gh)
+        with in_repo(repo): _flush_one(gh, now)
 
-def _flush_one(gh=None):
+def _release_held(now):
+    """#4597: at the round hour the held cards leave ONCE through owner_auto.open_round; they stay pending (mark off) so a failed post is retried with its tries growing."""
+    s = _state(); held = [p for p in s.get("pending", []) if p.get("held_until_round")]
+    if not held or not _round_on(): return
+    import owner_auto
+    out = {c["key"] for c in owner_auto.open_round([{"key": key_of(p["window"], p["question"])} for p in held], now, AUTO_HOME)}
+    if not out: return
+    for p in held:
+        if key_of(p["window"], p["question"]) in out: p.pop("held_until_round", None)
+    _save(s)
+
+def _flush_one(gh=None, now=None):
+    _release_held(now)
     with ghcache.quick(QUICK_S):                              # #2633: ONE budget for all queued questions (post() nests quick(), the smaller deadline wins)
       for p in list(_state().get("pending", [])):
+        if p.get("held_until_round"): continue                # #4597: waits for the round
         ref = issue_ref(p["window"])
         if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
         import merge_ok as MO                                 # #1389: a queued merge-OK question is checked again now: PR open and head unchanged, else dropped (unreadable: stays queued)
         why = MO.pending_stale(p["question"])
         if why is None: continue
         if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
-        post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()))
+        post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()), **({"release": True, "now": now} if _round_on() else {}))
     for p in list(_state().get("pending_answers", [])):      # #800: answer records waiting for the App token
         if post_app(p["n"], p["text"], gh):
             s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s)
@@ -1151,6 +1186,7 @@ def main(argv):
     if len(argv) == 3 and argv[0] == "ask":
         url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep, card=card, why_you=(cf.get("why_you") or "") if card else "")
         if isinstance(url, Refused): print("refused: not an owner decision, sent to the orchestrator"); return 0
+        if isinstance(url, Held): print(url); return 0      # #4597: held for the 09:00 round
         print(url or ("already posted" if url == "" else _busy_text())); return 0
     if argv == ["open"]:
         qs = open_list()
