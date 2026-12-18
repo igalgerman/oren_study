@@ -214,8 +214,11 @@ print("ok #1137 parallel review, merge needs both, start->merge logged")
 
 # #1219: the real flow (process -> process_locked) with fakes: a run past review PASS holds no lane (off_lane), it stays off the lane
 # through a conflict resolve and the tester wait, a review FIX / TEST: FAIL takes the lane back, and the marker is gone when the run ends
-def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False, edit=None):
+def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False, edit=None, redo=None, prs=None):
     seen = []
+    open_prs = {9, 10} if redo else {9}      # #4686: redo = "review" / "fix": PR 9 is closed (name-check redo) during that step and PR 10 is its replacement
+    cur = lambda: 10 if redo and 9 not in open_prs else 9
+    pr_log = prs if prs is not None else []
     mark = lambda tag: seen.append((tag, r.off_lane(n)))
     vs, ts, cs = list(verdicts), list(tests), list(ci_rcs)
     class Tester:
@@ -223,22 +226,26 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
             mark("test"); t = ts.pop(0)
             return ("fix", "T2", "VERDICT: FIX the test failed") if t == "fix" else ("merge", "T0", "")
     def fake_review(*a, **k):
-        mark("review"); v = vs.pop(0); return v, v
+        mark("review"); pr_log.append(("review", a[1])); v = vs.pop(0)
+        if redo == "review": open_prs.discard(9)
+        return v, v
     def fake_ci(*a, **k):
         mark("ci"); rc = cs.pop(0); return rc, "CONFLICT (content): Merge conflict in x.txt" if rc == 2 else "merged"
     head = ["a" * 40]
     meta = ["body0", "pack"]                                  # #4180: the PR body and the PR labels as the fix round finds them
     def fake_fix(*a, **k):
-        mark("fix"); head[0] = chr(ord(head[0][0]) + 1) * 40 if push else head[0]
+        mark("fix"); pr_log.append(("fix", k.get("pr")))
+        if redo == "fix": open_prs.discard(9)
+        head[0] = chr(ord(head[0][0]) + 1) * 40 if push else head[0]
         if edit == "body": meta[0] = "body1 (Refs, not Fixes)"        # a fix round that only edits the PR description
         if edit == "label": meta[1] = "pack,reviewed"                 # a fix round that only changes a PR label
         return "RESULT: DONE"
     def fake_state(pr): return crap.pr_state(head[0], meta[0], meta[1].split(","))      # #4032: a real fix round pushes a new commit (push=False: it pushed nothing)
     def fake_resolve(*a, **k): mark("resolve"); return "RESULT: DONE"
-    fakes = {"gh": lambda *a, **k: (0, "{}"), "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n, line="": 9,
+    fakes = {"gh": lambda *a, **k: (0, "{}"), "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n, line="": cur(), "pr_is_open": lambda pr: int(pr) in open_prs,
              "mech_update": lambda *a, **k: (0, "", ""), "precheck_text": lambda *a, **k: None, "head_oid": (lambda pr: "a" * 40) if stale else (lambda pr: head[0]), "head_oid_live": lambda pr: head[0], "pr_state_live": fake_state, "branch_of": lambda n: f"lane/{n}",   # stale: the cached read never sees the push (#4032)
              "remote_worker": lambda *a, **k: "RESULT: DONE", "remote_review": fake_review, "remote_fix": fake_fix, "remote_task": fake_resolve,
-             "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: 9, "live": lambda name: False, "ci_integrate": fake_ci,
+             "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: cur(), "live": lambda name: False, "ci_integrate": fake_ci,
              "block": lambda *a: seen.append(("blocked", None)), "find_pr_merged": lambda n, s=None: True, "deploy_main": lambda log: "deployed",
              "sync_main": lambda log: "", "finish_issue": lambda *a, **k: True, "live_proof": lambda: (None, ""), "live_proof_retry": lambda: (None, ""), "merged_proof": lambda n: "",
              "start_pregen": lambda log: "", "remove_worktree": lambda *a: None, "close_windows": lambda n: None,
@@ -311,6 +318,13 @@ saved_gh = r.gh; r.gh = gh_live
 try: got = r.head_oid_live(9)
 finally: r.gh = saved_gh
 assert got == "b" * 40 and calls and calls[0][0] == "api" and "pulls/9" in calls[0][1], (got, calls)
+# #4686: a name-check redo closes the PR the run points to and opens a new one: the run follows the NEW PR (no review verdict or fix round goes to the closed one, no STUCK for it)
+for when, nn in (("review", 4686), ("fix", 4687)):
+    pl = []
+    out, seen = flow1219([FIX, PASS], n=nn, redo=when, push=when != "fix", prs=pl)
+    assert out.startswith("DONE") and "BLOCKED" not in out and not [1 for t, _ in seen if t == "blocked"], (when, out, seen)
+    assert [x for x in pl if x[0] == "review"] == [("review", 9), ("review", 10)], (when, pl)      # the second review is of the new PR
+    assert [x for x in pl if x[0] == "fix"] == ([] if when == "review" else [("fix", 9)]), (when, pl)      # a fix round never starts on a closed PR (a fix running when the PR closes may end on it)
 # #4180: a fix round whose only asked point was the PR body / a PR label made progress: the review goes on by itself (no BLOCKED)
 for what, nn in (("body", 4180), ("label", 4181)):
     out, seen = flow1219([FIX, PASS], push=False, edit=what, n=nn)

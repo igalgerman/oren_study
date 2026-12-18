@@ -5635,6 +5635,17 @@ def pr_is_open(pr):
         return rc == 0 and str(json.loads(out or "{}").get("state", "")).upper() == "OPEN"
     except (ValueError, TypeError, AttributeError): return False
 
+def follow_open_pr(n, pr, log=None):
+    """#4686: the PR this run goes on with. `pr` still open (or unreadable) -> pr. A closed one (a name-check redo closed it and opened a new PR for the same issue)
+    -> the open PR of the issue, re-read first (find_pr); none found -> pr, the caller's old rules apply. A review verdict or a fix round for a closed PR is never sent on."""
+    if not pr or pr_is_open(pr): return pr
+    try: new = find_pr(n)
+    except Exception: new = None
+    if new and int(new) != int(pr) and pr_is_open(new):
+        if log: log_to(log, f"[runner] #4686 #{n}: PR #{pr} is closed, the issue goes on with its open PR #{new}")
+        return new
+    return pr
+
 def groom_comments(n):
     """#4314: the comment texts of a groom issue (the still-check reads them); [] when unreadable (then the close is refused)."""
     try: return [c.get("body", "") for c in json.loads(gh("issue", "view", str(n), "--json", "comments")[1] or "{}").get("comments", [])]
@@ -6479,6 +6490,8 @@ def process_locked(issue, where="local"):
                 kind, rv, verdict, text = "fix", ttext, ttext.splitlines()[0], ttext.splitlines()[0][len("VERDICT: FIX "):]
             if kind != "fix":
                 raise Blocked(verdict or "reviewer gave no VERDICT line" + (f": {rv[:300]}" if where == "remote" else ""))
+            if (_np := follow_open_pr(n, pr, log)) != pr:      # #4686: the PR was closed and redone while the review ran: review the new PR, no fix round for the closed one
+                pr = _np; rnd -= 1; step = "review"; tfail0 = False; reviews = []; model_sha = model_red = ""; continue
             if run_cap.fix_repeats(n, reviewed["sha"]): raise Blocked(f"a fix round on head {reviewed['sha'][:7]} pushed no new commit: not repeated (#4032)")
             if not wait_fix_lane(n, issue["labels"], log, over): raise Ended("fix round: the run ended while it waited for a lane")      # #2977: no lane free = the fix waits (the run holds none while past PASS)
             clear_pass(n)                          # #1219: a fix is worker time again
@@ -6513,6 +6526,8 @@ def process_locked(issue, where="local"):
             if not res.startswith("RESULT: DONE"):
                 raise Blocked(res or "fix worker gave no RESULT line")
             relay_report(n, res)                         # #784
+            if (_np := follow_open_pr(n, pr, log)) != pr:      # #4686: the PR was closed and redone during the fix round: that is no "pushed no new commit"; the new PR is reviewed
+                pr = _np; rnd -= 1; step = "review"; tfail0 = False; reviews = []; model_sha = model_red = ""; continue
             _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
             if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(fix_no_push_msg(pr, _pbr, reviewed["sha"]))
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)      # #3349: fix_session = fresh | resumed (+ the run's tokens)
