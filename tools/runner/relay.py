@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#1855 Recorded owner relay. The inbox writes the owner's EXACT words with a message id to a private record; the inspector verifies id + words with a tool call.
-The record lives in the private data folder <OREN_HOME or ~/.oren>/relay/records.jsonl (never GitHub). No secret / kid-name / play-data text is ever recorded.
+The record lives in the private data folder <OREN_HOME or ~/.oren/>/relay/records.jsonl (never GitHub). No secret / kid-name / play-data text is ever recorded.
 Usage:
   python3 tools/runner/relay.py record "<exact words>" [--kind reversible]   # prints the message id (the inbox forwards the request WITH this id)
   python3 tools/runner/relay.py verify <id> "<words>" [--kind reversible]    # exit 0 = verified, 1 = refused (reason printed)
@@ -14,7 +14,12 @@ import slack_bridge as B
 HARD_STOPS = ("money", "secret", "kid_data", "delete", "force_push", "merge", "owner_ok", "claude_md", "permissions", "external_send", "shell")
 ID_RE = re.compile(r"^rl-[0-9a-f]{12}$")
 
-def home(h=None): return Path(h or os.environ.get("OREN_HOME") or Path.home() / ".oren")
+def home(h=None):
+    """The private folder. #4502: under OREN_TEST=1 with no OREN_HOME the real ~/.oren/ is refused (a test must never touch it)."""
+    if h: return Path(h)
+    if os.environ.get("OREN_HOME"): return Path(os.environ["OREN_HOME"])
+    if os.environ.get("OREN_TEST") == "1": raise RuntimeError("OREN_TEST=1 but OREN_HOME is not set: refusing the real private folder (#4502); set OREN_HOME to a temp folder")
+    return Path.home() / Path("~/.oren/").name
 def path(h=None): return home(h) / "relay" / "records.jsonl"
 def _dig(words): return hashlib.sha256(words.encode("utf-8")).hexdigest()
 

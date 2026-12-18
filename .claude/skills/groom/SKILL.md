@@ -15,7 +15,7 @@ Owner decisions of 16 Dec 2026 (they win over design v2, `reports/task-hygiene-d
 ## When it runs (D3)
 - When a task is opened (`intake`) and before a worker starts (`prestart`, the next-up window): at least 30 min apart, at most 12 a day.
 - At night, 02:00 Israel time: the tasks whose facts changed (rule 25: a script with no AI tokens watches for changes) plus what the event triggers queued (a trigger only queues a task for that night).
-- Every Saturday night a full pass over all tasks (rule 26). Tasks 3 or more deep in a blocked chain wait (rule 36), except P1, protected and owner tasks; a first task that blocks many others is flagged.
+- Every Saturday night a full pass over all tasks (rule 26). In every stage (intake, prestart, nightly, weekly) tasks 3 or more deep in a blocked chain wait (rule 36), except P1, protected and owner tasks; the weekly pass flags a first task that blocks many others.
 - Skipped when the week budget is tight or the day's token ceiling (4 M) is reached (rule 24). No finished run in 26 h = one alarm (D7).
 
 ## The rules it closes by

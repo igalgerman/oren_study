@@ -1131,6 +1131,12 @@ def skip_model_run(pr, sha, log=None, git_factory=None, opus_only=False):
     try: return review_cut.skip_head(pr, sha, RUNS, CFG, factory, f"{REMOTE}/{BRANCH}", opus_only=opus_only)
     except Exception: return ""
 
+def skip_stat(n, lane, why, **extra):
+    """#4444: ONE `review_skip` stat event (cause = same-head | main-merge) for every review the cut skipped, so the report can count them next to the send-back rate; a skip is no verdict
+    (no review_pass / review_fix). Never raises."""
+    try: stat(n, lane, "review_skip", cause=why, **extra)
+    except Exception: pass
+
 def _approver_ask(pr, sha, issues, d, log=None):
     """#1607: for a PR with no owner-only reason, start ONE separate Opus approver session per head with a one-time code only it sees
     (marker file; never raises, a failure is logged). The owner's merge-OK item is still posted after it: an approval that arrives opens the
@@ -1282,13 +1288,42 @@ def _approver_stuck(pr, sha, issues, now=None):
     except Exception: return ""
 APPROVER_STUCK = _approver_stuck          # tests swap in a fake (#2644)
 
+def _approver_retry_file(pr, head, issues):
+    """#4672: .runs/<n>/approver_retry_<sha12> exists once the silent approver of this head was started again (one retry per head)."""
+    return _resume_file(issues[0] if issues else pr, f"approver_retry_{(head or '')[:12]}")
+
+def _approver_alarmed_file(pr, head, issues):
+    return _resume_file(issues[0] if issues else pr, f"approver_retry_alarmed_{(head or '')[:12]}")
+
+def approver_retrying(pr, head, issues):
+    """#4672: True while the one retry of a silent approver runs (retried, second answer not yet missing): no owner card is due and the board's WAITS-NO-CARD skips it."""
+    return _approver_retry_file(pr, head, issues).exists() and not _approver_alarmed_file(pr, head, issues).exists()
+
+def approver_silent_step(pr, sha, issues, st, d=None, log=None):
+    """#4672: a started approver that left no verdict ('no answer') is started again ONCE (fresh code; the state is '' = still working). A second silent run raises
+    ONE alarm naming the PR and head, then stays 'no answer' (the owner card). Only a caller with `d` (that can start a run) acts; any other state passes through."""
+    if st != "no answer" or d is None: return st
+    retry = _approver_retry_file(pr, sha, issues)
+    if not retry.exists():
+        retry.parent.mkdir(parents=True, exist_ok=True); retry.write_text(str(int(time.time())), encoding="utf-8")
+        _approver_mark(pr, sha, issues).unlink(missing_ok=True); _approver_lost(pr, sha, issues).unlink(missing_ok=True)
+        log_to(log, f"[runner] #4672: PR #{pr} head {sha[:7]}: the approver left no verdict: started once more")
+        APPROVER_ASK(pr, sha, issues, d, log)
+        return ""
+    al = _approver_alarmed_file(pr, sha, issues)
+    if not al.exists():
+        al.write_text(str(int(time.time())), encoding="utf-8")
+        try: __import__("alerts").raise_alarm("MERGE-GAP", f"approver-{pr}-{sha[:7]}", f"WATCHDOG (#4672): the merge approver of PR #{pr} head {sha[:7]} left no verdict twice (started again once): the owner card is made, look at the approver run.")
+        except Exception: pass
+    return "no answer"
+
 def approver_first_stuck(pr, sha, issues, d=None, log=None):
     """#3049 (fix round 4): the ONE check every moved-kind skip uses (_merge_ok_wait, merge_ok_sweep, mergegap.tier_r_step, held_merge_ok): why the Opus approver
     will NOT clear this head by itself ('not started' is never a card (#3615) but the merge-gap watchdog alarms once per head). With d (labels, title) and no approver run of ours for this head, start it now (APPROVER_ASK, once per head: a head that
     moved after the lane ended, a cloud or manual PR). Then APPROVER_STUCK, or 'not started' when this runner still holds no approver code for the head (the start
     was refused or its file read failed): never a silent wait. '' = the approver really works on this head."""
     if d is not None and not _approver_code(pr, sha, issues): APPROVER_ASK(pr, sha, issues, d, log)
-    st = APPROVER_STUCK(pr, sha, issues) or ("" if _approver_code(pr, sha, issues) else "not started")
+    st = approver_silent_step(pr, sha, issues, APPROVER_STUCK(pr, sha, issues), d, log) or ("" if _approver_code(pr, sha, issues) else "not started")     # #4672: one retry of a silent approver
     if st == "not started" and d is not None: _approver_mark(pr, sha, issues).unlink(missing_ok=True)       # #3615: a start that never ran is retried (APPROVER_ASK once the marker is gone), never an owner card; only a caller that can ask again clears it (a status read has no side effect)
     return st
 def _not_started_tail(pr, sha, issues, stuck):
@@ -1306,7 +1341,7 @@ def model_gate_wait(pr, sha, d, issues, log=None, update=None):
         rc, out, new = update()
         if rc or new: raise MergeOkUpdated(rc, out, new)
     APPROVER_ASK(pr, sha, issues, d, log)
-    stuck = APPROVER_STUCK(pr, sha, issues)
+    stuck = approver_silent_step(pr, sha, issues, APPROVER_STUCK(pr, sha, issues), d, log)     # #4672: one retry of a silent approver, then one alarm
     if stuck:                                                            # the approver rejected / never started / never answered: ONE owner card with that reason, never parked silently
         log_to(log, f"[runner] #2644: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
         MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=approver_why(pr, sha, issues, stuck))
@@ -5971,9 +6006,9 @@ def ready_count(issues):
 
 def waiting_count(issues):
     """#3289: work waiting in the queue whatever the core's startable count says: ready-for-agent issues (not running, not blocked) + open PRs. The floor of 1 lane holds on it."""
-    return len(ai_ready_list(lane_issues(issues))) + int(_open_prs() or 0)
+    return len(waiting_ready_list(lane_issues(issues))) + int(_open_prs() or 0)
 
-def ai_ready_list(issues):
+def waiting_ready_list(issues):
     """#1220: the ready-for-agent issues that are not running or blocked: [{number, labels}]."""
     return [{"number": i["number"], "labels": i["labels"]} for i in issues
             if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
@@ -6365,6 +6400,7 @@ def process_locked(issue, where="local"):
                 rv = verdict = red0
             elif step != "fix" and (same := skip_model_run(pr, reviewed["sha"], log, git_factory=lambda: loop_gate_git(n, pr, wt, log))):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row); #4611: or it is only clean merges of main on an Opus-PASSed head (carried)
                 log_to(log, f"[runner] #4356 #{pr}: head {reviewed['sha'][:7]}: {same}: no new review" + (" (#4611: only main moved on the reviewed head)" if same == "main-merge" else ""))
+                skip_stat(n, lane, same)      # #4444
                 rv = verdict = f"VERDICT: PASS (#4356/#4611: {same}, no second review)"; ran = {}
             elif step != "fix" and (lgs := __import__("loop_gate").skip_hook(n, pr, reviewed["sha"], RUNS, CFG, lambda: loop_gate_git(n, pr, wt, log), f"{REMOTE}/{BRANCH}", stat=lambda ev, **kw: stat(n, lane, ev, **kw))):   # #4324: only main was merged on a PASSed head: no second review
                 log_to(log, f"[runner] #4324 #{pr}: head {reviewed['sha'][:7]}: {lgs}: no new review, CI decides")
@@ -6528,7 +6564,7 @@ def process_locked(issue, where="local"):
             except Exception: pass
             if (_same := review_cut.skip_same_head(pr, new, RUNS, CFG)) or review_cut.skip_main_merge(pr, reviewed["sha"], new, RUNS, CFG, _git, f"{REMOTE}/{BRANCH}"):
                 log_to(log, f"[runner] #4356 #{pr}: head {new[:7]} " + ("was already reviewed" if _same else "is a clean merge of main on the reviewed head") + ": no re-review, CI decides")      # the log row is there (own or carried): the merge gate is unchanged
-                stat(n, lane, "review_pass", **me, colour="skipped")
+                skip_stat(n, lane, "same-head" if _same else "main-merge", **me, where="rereview")      # #4444: a skip is counted as a skip, not as a second PASS
                 reviewed["sha"] = new
                 outcome = integrate_with_resolve(integrate, resolve, 2)
             else:

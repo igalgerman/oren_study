@@ -94,7 +94,11 @@ class DotInbox:
             elif w: r["filed"] = "no issue: " + w.group(1).strip().splitlines()[0][:200]
         if r.get("idea") and not r.get("filed") and re.search(r"^> ROY NEED\b", r["msg"], re.M) and re.match(r"\s*FACTORY\b", text or ""):
             r["idea"] = False; r["not_idea"] = "ROY NEED answered by a FACTORY reply"      # #3323
-        if r["closed"]: return False
+        if r.get("filed") and text:      # #4224 a reply to the thread root that files it also files the open follow-ups of that thread (their own ts is not replyable)
+            for f in self.items.values():
+                if f is not r and f.get("thread") == r["ts"] and f["channel"] == r["channel"] and not f.get("filed"):
+                    f["filed"] = r["filed"]; f["closed"] = True
+        if r["closed"]: self.br.save(); return False
         r["closed"] = True; self.br.save(); return True
     def dropped(self):
         """#3323 every message kept out of the idea alarm, with its reason (channel and ts only, never the text): the local drop log."""

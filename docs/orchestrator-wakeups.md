@@ -19,8 +19,14 @@ It prints the alarms per rule and outcome (`told` = a wake-up, `suppressed` / `d
 | Dot alarms, usage alarms, restarts | various | 3 h digest, first usage alarm of the day only (#2885). |
 | Board notes | batched | `orch_notes_minutes` (already at its 90 min maximum). |
 
+## Counts (read 16 Dec, alarms that reached a session in 24 h: about 39 of 2082)
+By count: LANES-COUNT 17, WAITING-REVIEW 7, STARVE 6, the rest fewer. Refresh with the command above (conclusion line only on GitHub).
+
+## Lane-count wake-ups (#4290)
+LANES-COUNT is the biggest source. Only the over-cap WARN needs action and stays instant. The `CHANGED ... limiting factor` and `CLEARED` lines only report that a state moved: they now go to the 3 h digest (`alerts.instant`). Test: `tools/runner/test_lane_wake_4290.py` (also: a real action message passes the spam gate, a no-action note is dropped).
+
 ## Not built here
-The smaller restart size (about 120k), the delta board and the "anything to do?" script are in #4353. The message gate of #4162 (wake only on a real new message) is its own issue.
+The smaller restart size (about 120k), the delta board and the "anything to do?" script are in #4353. The message gate of #4162 is built and closed (`spam_gate.py`).
 
 ## Measure after one day
 After the first full day with this change, run the report again and write the orchestrator share of the week (governor line) in the issue. That check needs the live factory, so it is a follow-up for the orchestrator.

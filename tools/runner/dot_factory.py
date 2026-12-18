@@ -169,6 +169,14 @@ class FactoryTasks:
             if TI.INJECT.search(body): note += "\n(the result asks for an action: treat it as a T2 request to the owner, nothing is run)"
             self._wake(rec, note); self.br.noise.handled(tid)      # #2641 a second RESULT for this task is noise
         self.br.tiers._audit("dot", "T0", "factory_" + kind.lower(), "done"); return True
+    def close_task(self, tid):
+        """#4221 the inspector closes a stuck task record and its ack by hand. Nothing is sent to the Dot. -> True when something was closed."""
+        r = self.t.get(tid); a = self.acks.get(tid)
+        if r is None and a is None: return False
+        if r is not None and r.get("state") == "open": r["state"] = "closed"
+        if a is not None and a.get("state") in ("sent", "no-ack"): a["state"] = "closed"
+        al = self.br.state.get("ack_alarm") or {}; al["ids"] = [i for i in al.get("ids", []) if i.split(" ")[-1] != tid]
+        self.br.save(); return True
     def idle(self):
         """Open tasks with no activity for 30 min -> one alarm each to the requester; new activity re-arms it."""
         out = []; self._tick_acks()
