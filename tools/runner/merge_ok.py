@@ -341,7 +341,7 @@ def pr_field(pr, field):
     import json, runner as R
     seen = getattr(_PASS, "on", None); key = ("field", R.cur_repo(), str(pr), field)
     if seen is not None and key in seen: return seen[key]
-    rc, out = R.gh("pr", "view", str(pr), "--json", field)
+    r = R.gh("pr", "view", str(pr), "--json", field); rc, out = r[0], r[1]
     d = json.loads(out or "{}") if rc == 0 else None
     if seen is not None and d is not None: seen[key] = d
     return d
