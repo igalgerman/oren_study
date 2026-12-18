@@ -31,18 +31,18 @@ def refuse(task, quote, src, owner_id, where=DEFAULT_WHERE):
     s = dict(src or {}); s["task"] = task; s.setdefault("via", "chat"); s["quote"] = quote or s.get("quote") or ""
     return F.owner_order_ok(s, owner_id)
 
-def issue_body(task, quote, where):
-    return (f"{task.strip()}\n\nOwner order (quote): \"{' '.join(quote.split())}\"\nWhere: {where}. Owner worker (#2649): extra to the lanes, tab {{term}}. {HARD_STOPS}.\n\n"
+def issue_body(task, quote, where, requested=""):
+    return (f"{task.strip()}\n\nOwner order (quote): \"{' '.join(quote.split())}\"\n" + (f"Requested: {requested}\n" if requested else "") + f"Where: {where}. Owner worker (#2649): extra to the lanes, tab {{term}}. {HARD_STOPS}.\n\n"
             "## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n")
 
-def spawn_cmd(hc, issue, task, where, cwd, space=""):
+def spawn_cmd(hc, issue, task, where, cwd, space="", model="", effort=""):
     """The herdr command: a named terminal running an interactive Claude whose first message is the task. Cloud: no terminal (a link instead).
     space = Herdr space id: without the herdr.space label the terminal is only in `hc ls`, not in the owner's window (#2791).
     Only flags of `hc run` (hc_run_help.txt, test_owner_task.py)."""
     if where != "local": return None
     first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge)"
     return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
-            *(["--label", f"herdr.space={space}"] if space else []), "claude", first]
+            *(["--label", f"herdr.space={space}"] if space else []), "claude", *(["--model", model, "--effort", effort] if model and effort else []), first]      # #4513: the exact model + effort of the request
 
 def find_tab(ls_json, issue):
     """The tab ({id, name, ...}) of `herdr-app ls` that holds the worker's terminal, or None. ValueError when the text is not that list."""
@@ -373,7 +373,34 @@ def end(issue, result, pr, where, task, start_time, labels, checkout, close=None
     write_log(log_line(start_time, now, task, where, issue, pr, out), logpath)
     return out
 
-def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None, ls=None, clock=time.time, sleep=time.sleep, space="", show=None, tab=True, label=None):
+MODELS = ("opus", "sonnet", "haiku")       # #4513: what a task start can really run; anything else is a blocker, never a silent other model
+URGENCIES = ("normal", "express")
+DEFAULT_EFFORT = "high"
+
+def request_from_args(model, effort, urgency, task):
+    """#4513: the owner's own flags -> the exact request (task_request.make), or None when he named no model (the plain start). The order is verified (refuse) before this is used, so the source is the owner."""
+    if not (model or effort or urgency): return None
+    import task_request as TR
+    return TR.make("owner", model or "sonnet", effort or DEFAULT_EFFORT, urgency or "normal", " ".join(str(task).split())[:80])
+
+def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None, ls=None, clock=time.time, sleep=time.sleep, space="", show=None, tab=True, label=None,
+          request=None, substitute=None, consent=None):
+    """#4513 (wires task_request.py, #2755): with a `request` (task_request.make) the start keeps the exact request: model / urgency not available -> the blocker is reported and NOTHING starts
+    (no issue, no terminal) unless `consent` ({'by': ...}, who may consent is task_request's rule) allows the `substitute`. Requested vs actual is logged (task_requests.jsonl) and its
+    line (task_request.result_line) ends the answer. Without a request: the plain start. Never starts anything for a refused order. -> (ok, one line)."""
+    if not request: return _start(task, quote, where, src, owner_id, make_issue, spawn, now=now, logpath=logpath, cloud_link=cloud_link, ls=ls, clock=clock, sleep=sleep, space=space, show=show, tab=tab, label=label)
+    import task_request as TR
+    why = refuse(task, quote, src, owner_id, where)
+    if why: return False, f"refused: {why}"
+    res = TR.resolve(request, set(MODELS), set(URGENCIES), substitute, consent)
+    try: TR.log(request, res)
+    except Exception: pass      # the log is a record, not a gate
+    line = TR.result_line(request, res)
+    if res["actual"] is None: return False, f"refused: nothing started, nothing substituted. {line}"
+    ok, said = _start(task, quote, where, src, owner_id, make_issue, spawn, model=res["actual"]["model"], effort=res["actual"]["effort"], requested=line, now=now, logpath=logpath, cloud_link=cloud_link, ls=ls, clock=clock, sleep=sleep, space=space, show=show, tab=tab, label=label)
+    return ok, f"{said} | {line}"
+
+def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None, ls=None, clock=time.time, sleep=time.sleep, space="", show=None, tab=True, label=None, model="", effort="", requested=""):
     """Start an owner worker. make_issue(title, body, labels)->issue number; spawn(cmd)->rc or (rc, output); show(issue)->'' or why no Herdr tab (show_tab).
     label(issue, [names]) adds labels once the terminal runs (#2796: `manual`, so no normal lane takes the same issue; a failed start keeps it startable).
     tab=False (--no-tab): no Herdr tab, the worker runs only as the hc terminal. Returns (ok, one-line answer). The one line names the terminal or the link."""
@@ -382,13 +409,13 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
     if why: return False, f"refused: {why}"
     now = now or time.strftime("%Y-%m-%d %H:%M")
     title = "Owner task: " + " ".join(task.split())[:70]
-    n = make_issue(title, issue_body(task, quote, where).replace("{term}", "owner-task-<issue>"), list(LABELS))
+    n = make_issue(title, issue_body(task, quote, where, requested.replace("REQUESTED ", "", 1) if requested else "").replace("{term}", "owner-task-<issue>"), list(LABELS))
     if where == "cloud":
         if label: label(n, ["cloud"])      # #2978: listed as cloud from the first second, before any run record exists
         link = (cloud_link or (lambda i: f"cloud run of #{i} (runner picks it in the fast slot)"))(n)
         write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         return True, f"owner worker #{n} started in the cloud: {link}"
-    cmd = spawn_cmd(os.environ.get("HC", "hc"), n, task, where, HERE.parent.parent, space)
+    cmd = spawn_cmd(os.environ.get("HC", "hc"), n, task, where, HERE.parent.parent, space, model, effort)
     res = spawn(cmd) if spawn else 1
     rc, said = res if isinstance(res, tuple) else (res, "")
     if rc != 0:
@@ -434,7 +461,7 @@ def main(argv=None):
         print(line); return rc
     if a and a[0] == "start":
         ap = argparse.ArgumentParser(prog="owner_task.py start"); ap.add_argument("task"); ap.add_argument("--where", default=DEFAULT_WHERE)
-        for k in ("via", "quote", "user", "thread", "order-thread"): ap.add_argument("--" + k, default="")
+        for k in ("via", "quote", "user", "thread", "order-thread", "model", "effort", "urgency"): ap.add_argument("--" + k, default="")      # #4513: --model/--effort/--urgency = a request that is kept exactly
         for k in ("from-owner", "unsure", "confirmed", "no-tab", "relay-switch"): ap.add_argument("--" + k, action="store_true")
         try: o = ap.parse_args(a[1:])
         except SystemExit: return 2
@@ -450,7 +477,7 @@ def main(argv=None):
         import recover
         run = lambda c: R.run(c, timeout=30)
         space = recover.pick_space(recover.spaces(R), recover.control_space(R))     # #2791: the main space, where the owner is
-        ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, run,
+        ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, run, request=request_from_args(o.model, o.effort, o.urgency, o.task),
                       ls=lambda: run([os.environ.get("HC", "hc"), "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab,
                       label=lambda n, add: R.gh("issue", "edit", str(n), "--add-label", ",".join(add)))
         print(line); return 0 if ok else 2
