@@ -945,6 +945,22 @@ def _approver_refused(pr, head, issues):
     """#4004: .runs/<n>/approver_refused_<sha12> exists when the run cap refused the approver start for this head."""
     return _resume_file(issues[0] if issues else pr, f"approver_refused_{(head or '')[:12]}")
 
+def _approver_why_file(pr, head, issues):
+    """#4631: .runs/<n>/approver_why_<sha12>: the plain reason the approver was NOT started for this head (kept even when no log file is given)."""
+    return _resume_file(issues[0] if issues else pr, f"approver_why_{(head or '')[:12]}")
+
+def approver_not_started_why(pr, head, issues):
+    try: return _approver_why_file(pr, head, issues).read_text(encoding="utf-8").strip()
+    except Exception: return ""
+
+def _approver_note(pr, head, issues, log, text):
+    """#4631: remember + log (and the runner log when the caller has none) why the approver start did not happen."""
+    try:
+        f = _approver_why_file(pr, head, issues); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(text[:300], encoding="utf-8")
+    except Exception: pass
+    if log: log_to(log, f"[runner] #4631: PR #{pr} head {(head or '')[:7]}: approver not started: {text[:200]}")
+    else: log_line(f"#4631: PR #{pr} head {(head or '')[:7]}: approver not started: {text[:200]}")
+
 def _approver_code(pr, head, issues):
     try: return _approver_mark(pr, head, issues).read_text(encoding="utf-8").strip()
     except OSError: return ""
@@ -1121,6 +1137,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
             log_to(log, f"[runner] #4611 #{pr}: head {sha[:7]}: {why_}: no approver run, the Opus review carries"); return False
         files, pt = _approver_files(pr, log)
         why = approver.needs_owner(files, d.get("labels"), pt)
+        if files is None: _approver_note(pr, sha, issues, log, "the file list could not be read (retried next pass)")
         mark.parent.mkdir(parents=True, exist_ok=True)
         if why:                                                 # an empty marker = this head stays with the owner (logged once)
             if files is not None: mark.write_text("", encoding="utf-8")
@@ -1132,11 +1149,14 @@ def _approver_ask(pr, sha, issues, d, log=None):
         import review_log; review_log.record(pr, sha, "opus", "medium", "approver", "", RUNS) if res.get("ok") else None      # #2644: the approver run logs model + effort
         if not res.get("ok"):
             log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
+            _approver_note(pr, sha, issues, log, f"the start was refused: {res.get('error', '')[:160] or 'no reason given'}")
             mark.unlink(missing_ok=True)                        # #4004: a start that never ran leaves no marker that counts as a working approver
             if res.get("limit"): refused.write_text(res.get("error", "")[:200], encoding="utf-8")   # the run cap refused it: the owner card below says so (a retry would be refused again)
+        if res.get("ok"): _approver_why_file(pr, sha, issues).unlink(missing_ok=True)
         return bool(res.get("ok"))
     except Exception as e:
-        log_to(log, f"[runner] #1607: approver for PR #{pr} not started: {type(e).__name__}: {e}"); return False
+        log_to(log, f"[runner] #1607: approver for PR #{pr} not started: {type(e).__name__}: {e}")
+        _approver_note(pr, sha, issues, log, f"{type(e).__name__}: {e}"); return False
 APPROVER_ASK = _approver_ask          # tests swap in a fake (#1607)
 
 def _approver_first_kind(pr, labels, log=None):
@@ -1258,6 +1278,10 @@ def approver_first_stuck(pr, sha, issues, d=None, log=None):
     st = APPROVER_STUCK(pr, sha, issues) or ("" if _approver_code(pr, sha, issues) else "not started")
     if st == "not started" and d is not None: _approver_mark(pr, sha, issues).unlink(missing_ok=True)       # #3615: a start that never ran is retried (APPROVER_ASK once the marker is gone), never an owner card; only a caller that can ask again clears it (a status read has no side effect)
     return st
+def _not_started_tail(pr, sha, issues, stuck):
+    """#4631: ' - approver NOT started: <reason>' for the WAITING line when the start did not happen (never the bare wait)."""
+    if stuck != "not started": return ""
+    return " - approver NOT started: " + (approver_not_started_why(pr, sha, issues) or "no start recorded (see the runner log)")
 CARD_STUCK = ("rejected", "no answer", "refused")      # #3615: the only approver states that give an approver-first PR an owner card: it decided or went silent on THIS head. 'not started' = start it again
 
 def model_gate_wait(pr, sha, d, issues, log=None, update=None):
@@ -1332,7 +1356,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     if kind:                                                     # #3049: one of the three moved kinds: the Opus approver decides, NO owner card while it works
         stuck = approver_first_stuck(pr, sha, issues)            # asked just above; no code for this head = not started (a failed file read): started again next pass, never a card (#3615)
         if stuck == "not started": _approver_mark(pr, sha, issues).unlink(missing_ok=True)   # #3615: retried by the APPROVER_ASK above on the next pass
-        if stuck not in CARD_STUCK: raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver ({kind}, head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True, kind=kind)
+        if stuck not in CARD_STUCK: raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver ({kind}, head {sha[:7]}){_not_started_tail(pr, sha, issues, stuck)}", pr=pr, sha=sha, issues=issues, model=True, kind=kind)
         log_to(log, f"[runner] #3049: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
     elif _approver_code(pr, sha, issues):                        # #2991: an approver run of ours is live for this head (no owner-only reason): wait for it, no card yet
         stuck = APPROVER_STUCK(pr, sha, issues)                  # rejected / never started / never answered -> the owner's card below, with that reason
