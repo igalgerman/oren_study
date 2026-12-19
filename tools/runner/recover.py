@@ -436,9 +436,9 @@ def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None)
         import startup, ghcache
         with ghcache.cli_mode(): return startup.live_state(runs=R.RUNS)
     try: pk = (packet or _packet)()
-    except Exception: pk = "state packet: unknown (run python tools/runner/state_packet.py if you need it)"
+    except Exception as e: pk = "state packet: unknown (run python tools/runner/state_packet.py if you need it)"; handoff._log(R.RUNS, f"start pack {role}: state packet unknown ({e!r})")
     try: ls = (live or _live)()
-    except Exception: ls = "unknown (run python tools/runner/startup.py state if you need it)"
+    except Exception as e: ls = "unknown (run python tools/runner/startup.py state if you need it)"; handoff._log(R.RUNS, f"start pack {role}: live state unknown ({e!r})")
     try:
         if stamp is None:
             import israel_time; stamp = israel_time.now_il().strftime("%Y-%m-%d %H:%M") + " Israel time"
@@ -677,11 +677,11 @@ def refresh(role, d):
     live = Path(d["live_file"])
     before = live.stat().st_mtime if live.exists() else None
     ol = d.get("owner_last"); ot = ol() if callable(ol) else None      # #1353: read once
-    import handoff as _H      # #4810: the watchdog's restart of a skip-save role whose handoff is fresh: no HANDOFF NOW, no save turn, no wait
+    import handoff as _H      # #4810: the watchdog's restart of an IDLE skip-save role whose handoff is fresh: no HANDOFF NOW, no save turn, no wait (the busy rules below still hold)
     skip = bool(d.get("skip_save")) and not pend and not mid and _H.save_skippable(before, d["now"](), ot, float(d.get("skip_save_min", _H.SKIP_SAVE_MIN)))
     if pend:      # #4204: resumed: the role is writing its handoff (working is expected); only 'blocked' still holds it
         why = f"{role} is blocked" if t.get("status", "") == "blocked" else ""
-    elif mid or skip:      # #4810 skip: like mid_turn, its saved handoff is the hand-over; only 'blocked' (an open dialog) holds it
+    elif mid:
         why = f"{role} is blocked" if t.get("status", "") == "blocked" else ""
     elif d.get("force"):      # #1262: forced (overdue / hard size): only the mid-turn states hold it back, not the screen/queue guess
         why = f"{role} is {t.get('status')}" if t.get("status", "") in BUSY_STATES else ""

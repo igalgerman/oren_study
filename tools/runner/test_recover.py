@@ -824,16 +824,19 @@ with tempfile.TemporaryDirectory() as _t:
     _after = rc.control_argv("orchestrator", "C:/work/Oren_study/a", "", pack=(_R.RUNS / "roles" / "orchestrator-start.md").resolve().as_posix())[1][-1]
     print(f"#4810 orchestrator start prompt: before {len(_before)} chars + 3 commands to run; after {len(_after)} chars + 1 file of {len(_body)} chars to read")
     assert len(_after) < 2000, "the prompt stays far below the 8191-character cmd.exe line"
-# refresh: a skip-save role with a fresh handoff (newer than the owner's last line) restarts without HANDOFF NOW, even mid-turn; stale or owner-newer = the old ask
+# refresh: an IDLE skip-save role with a fresh handoff (newer than the owner's last line) restarts without HANDOFF NOW; a busy one is never restarted mid-turn on it; stale or owner-newer = the old ask
 with tempfile.TemporaryDirectory() as _t:
-    def _skip(status="working", saved=1000.0 - 120, owner=None, **kw):
+    def _skip(status="done", saved=1000.0 - 120, owner=None, **kw):
         d, ev = fake("orchestrator", status=status, tmp=_t); os.utime(d["live_file"], (saved, saved))
         d.update(skip_save=True, owner_last=lambda: owner, nowait=True, **kw); return d, ev
+    d, ev = _skip(status="working"); r, _ = rc.refresh("orchestrator", d)
+    assert r == 4 and not [e for e in ev if e[0] in ("send", "kill", "start")], "fresh handoff + working: no restart mid-turn, it waits for idle"
+    d, ev = _skip(status="working", force=True); assert rc.refresh("orchestrator", d)[0] == 4 and not [e for e in ev if e[0] in ("send", "kill")], "forced (hard size) + working: still no mid-turn kill on the skip path"
     d, ev = _skip(); r, line = rc.refresh("orchestrator", d)
     assert r == 0 and not [e for e in ev if e[0] == "send"] and ("start", "orchestrator") in ev and "no save turn" in line, (r, line, ev)
     d, ev = _skip(status="blocked"); assert rc.refresh("orchestrator", d)[0] == 4 and not [e for e in ev if e[0] in ("send", "kill")], "an open dialog still holds it"
     d, ev = _skip(subagent=lambda: True); assert rc.refresh("orchestrator", d)[0] == 4 and not [e for e in ev if e[0] in ("send", "kill")], "a running sub-agent still holds it"
-    d, ev = _skip(saved=1000.0 - 20 * 60); r, _ = rc.refresh("orchestrator", d)
+    d, ev = _skip(status="working", saved=1000.0 - 20 * 60); r, _ = rc.refresh("orchestrator", d)
     assert r == 4 and not [e for e in ev if e[0] in ("send", "kill")], "a stale handoff + working: no skip, the old busy rule (the watchdog asks HANDOFF NOW first)"
     d, ev = _skip(status="done", saved=1000.0 - 20 * 60); r, _ = rc.refresh("orchestrator", d)
     assert any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev) and "no save turn" not in str(ev), "a stale handoff, idle: the old ask"

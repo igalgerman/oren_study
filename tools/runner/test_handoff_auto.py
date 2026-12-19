@@ -341,9 +341,10 @@ with tempfile.TemporaryDirectory() as t:
     assert H.refresh_due(tokens=400000, threshold=300000, status="working", status_ms=1000, idle_s=180, screen_still_s=1, owner_age_min=30, quiet_min=20, never_idle=True) == ""
     assert H.refresh_due(tokens=400000, threshold=300000, status="working", status_ms=1000, idle_s=180, screen_still_s=1, owner_age_min=1, quiet_min=2, never_idle=True), "owner active still blocks"
     print("ok #1654 never-idle handoff")
-    # ---- #4810: a skip-save role (the orchestrator) with a fresh handoff file: no context notice, no HANDOFF NOW; the refresh gets skip_save
-    def skip_env(fresh_s, hard=False):
-        e = never_idle(60); rr = runs / f"r4810-{next(SEQ)}"; (rr / "roles").mkdir(parents=True); e.sf = rr / "handoff.json"; e.kw4810 = []
+    # ---- #4810: a skip-save role (the orchestrator) with a fresh handoff file: idle = restarted without notice or HANDOFF NOW (skip_save);
+    # busy = never restarted mid-turn on it (waits for idle); over the hard size and busy = the old HANDOFF NOW ask
+    def skip_env(fresh_s, hard=False, state="done"):
+        e = never_idle(60, state=state); e.ms = 400000; rr = runs / f"r4810-{next(SEQ)}"; (rr / "roles").mkdir(parents=True); e.sf = rr / "handoff.json"; e.kw4810 = []
         if hard: e.cfg["handoff_hard_tokens"] = 150_000
         def fresh(role, force=False, **kw): e.refreshed.append(role); e.kw4810.append(kw); e.sess = setup(tokens=1000, owner_min_ago=60, roles=("orchestrator",)); return 0, "ok"
         e.refresh = fresh; e.live = rr / "roles" / "orchestrator-state.md"; e.live.write_text("x"); e.fresh_s = fresh_s; return e
@@ -352,14 +353,18 @@ with tempfile.TemporaryDirectory() as t:
             if e.refreshed: break
             os.utime(e.live, (NOW - 3000 + i - e.fresh_s,) * 2); e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
     for hard in (False, True):
-        e = skip_env(120, hard); skip_run(e)
+        e = skip_env(120, hard); skip_run(e)      # fresh + idle: restarted, no notice, no HANDOFF NOW
         assert e.refreshed == ["orchestrator"] and not e.sent, (hard, e.sent, e.refreshed)
         assert e.kw4810[0].get("skip_save") is True and "mid_turn" not in e.kw4810[0], e.kw4810
-        e = skip_env(20 * 60, hard); skip_run(e)      # saved 20 min ago: the old ask (HANDOFF NOW first), still no context notice
-        assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and not any(x[1].startswith("Context notice") for x in e.sent), (hard, e.sent)
-        assert not e.kw4810 or "skip_save" not in e.kw4810[0], e.kw4810
-    e = skip_env(120); e.cfg["handoff_skip_save_roles"] = []; skip_run(e)      # the switch: the old behaviour
-    assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and (not e.kw4810 or "skip_save" not in e.kw4810[0])
+    e = skip_env(120, state="working"); skip_run(e)      # fresh + working (never idle), under the hard size: no restart, no ask, it waits
+    assert not e.refreshed and not any(x[1].startswith("HANDOFF NOW") for x in e.sent), (e.sent, e.refreshed)
+    e = skip_env(120, hard=True, state="working"); skip_run(e)      # fresh + working over the hard size: the old ask first, never a restart on the old file
+    assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and all("skip_save" not in k for k in e.kw4810), (e.sent, e.kw4810)
+    assert all(k.get("mid_turn") for k in e.kw4810), "a restart of the busy role only after its HANDOFF NOW (mid_turn + sent_at)"
+    e = skip_env(20 * 60, state="working"); skip_run(e)      # stale + working: the old never-idle ask
+    assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and all("skip_save" not in k for k in e.kw4810), e.sent
+    e = skip_env(120, state="working"); e.cfg["handoff_skip_save_roles"] = []; skip_run(e)      # the switch: the old behaviour
+    assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and all("skip_save" not in k for k in e.kw4810)
     print("ok #4810 no notice and no save turn for a fresh skip-save role")
     # ---- #1353: a role share is SOFT: going over it never blocks or delays the owner, express/P0 or a merge
     for who, ago in (("owner message", 1), ("owner answer", 1.5)):
