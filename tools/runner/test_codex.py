@@ -378,12 +378,28 @@ env.runs.mkdir(parents=True, exist_ok=True)
 ws = WORK / "ws" / "t77-0101-000000"
 tracked = [f for f in sh_real(["git", "ls-files", "-z"], MAIN)[1].split("\0") if f]
 T.hand_in(MAIN, ws, tracked); (ws / "a.txt").write_text("finished\n"); T._put(ws / "tmpabcd1234" / "t.txt", b"x")
+def head(): return sh_real(["git", "rev-parse", "HEAD"], MAIN)[1].strip()
+def move_main(name, text):      # the temp origin's main moves on, as the real main does while a workspace is out (#4669)
+    (MAIN / name).write_text(text)
+    for c in (["git", "add", "-A"], ["git", "commit", "-qm", "main moved"], ["git", "push", "-q", "origin", "main"]): sh_real(c, MAIN)
+T._base_file(ws).write_text(head(), encoding="utf-8")
+(MAIN / "gone.txt").write_text("changed on main\n"); move_main("m.txt", "new on main\n")
 def hb(w, n=40):
     try: return T.handback_only(env, CFG, n, "some-model", "high", w)
     except L.Refused as e: env.said.append(f"RESULT: FAILED {e}"); return 1
 check(hb(ws) == 0 and env.said[-1] == "RESULT: DONE https://github.com/o/r/pull/77" and remote("lane/40")[1] == "finished\n", f"hand back only: {env.said}")
 check(not any(" exec " in c[0] for c in env.system.calls if isinstance(c[0], str)) and not env.codex.lines, "no Codex run is started")
+def show(br, f): return sh_real(["git", "--git-dir", str(ORIGIN), "show", f"{br}:{f}"], TMP)[1]
+check(show("lane/40", "m.txt") == "new on main\n" and show("lane/40", "gone.txt") == "changed on main\n" and show("lane/40", "a.txt") == "finished\n",
+      "what main added or changed since the workspace was made is kept, not deleted or reverted; the workspace's own change is there")
 check(not ws.exists(), "the handed-back workspace is removed")
+ws2 = WORK / "ws" / "t78-0101-000000"
+T.hand_in(MAIN, ws2, [f for f in sh_real(["git", "ls-files", "-z"], MAIN)[1].split("\0") if f])
+check(hb(ws2, 42) == 1 and "base commit" in env.said[-1], f"a workspace with no recorded base is refused: {env.said[-1]}")
+T._base_file(ws2).write_text(head(), encoding="utf-8"); (ws2 / "m.txt").write_text("workspace edit\n")
+move_main("m.txt", "conflicting edit on main\n")
+check(hb(ws2, 42) == 1 and "conflicts with it" in env.said[-1] and "lane/42" not in sh_real(["git", "ls-remote", "--heads", str(ORIGIN)], TMP)[1],
+      f"a conflict with the moved main is refused and nothing is pushed: {env.said[-1]}")
 check(hb(WORK / "elsewhere") == 1 and "inside" in env.said[-1], f"a folder outside the work area is refused: {env.said[-1]}")
 check(T.main(["handback", "41", "--model", "m", "--effort", "high", "--workspace", str(WORK / "nope")], env=env, settings=None) == 1, "the handback command exists and refuses a missing folder")
 # ---------------------------------------------------------------- #4151: a fix resumes the session that wrote the code

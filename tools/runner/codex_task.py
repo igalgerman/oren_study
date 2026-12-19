@@ -351,14 +351,21 @@ def closing(changed, n):
     game = any(reg["project"][projects.project_for_path(f, reg, warn=lambda m: None)[0]].get("kind") == "game" for f in changed)
     return f"{'Refs' if game else 'Fixes'} #{n}"
 
-def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir):
-    """Commit, check, push (never forced), open the PR (run) -> the PR url or number."""
+def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir, onto_main=False):
+    """Commit, check, push (never forced), open the PR (run) -> the PR url or number.
+    #4669 onto_main: the work was made on an older base: put it on the current main first (a rebase; a branch already pushed gets main merged
+    instead, so no pushed commit is rewritten); a conflict refuses and leaves nothing half done."""
     br = f"lane/{n}"
     _sh(sh, [*NO_HOOKS, "add", "-A"], wt)
     if sh(["git", "diff", "--cached", "--quiet"], cwd=wt)[0] == 0: raise Refused("Codex reported DONE but changed nothing")
     msg = Path(out_dir) / "commit.txt"
     msg.write_text(f"{title} (#{n})\n\nCodex run: model {model}, effort {effort}.\n", encoding="utf-8")
     _sh(sh, [*NO_HOOKS, "commit", "-q", "-F", msg], wt)
+    if onto_main:
+        step = ["merge", "--no-edit", "origin/main"] if pr else ["rebase", "origin/main"]
+        if sh([*NO_HOOKS, *step], cwd=wt)[0] != 0:
+            sh([*NO_HOOKS, step[0], "--abort"], cwd=wt)
+            raise Refused("main changed since the workspace was made and the work conflicts with it: nothing pushed")
     import name_guard
     if name_guard.known_forms() is None: raise Refused("the name guard has no names to check: nothing pushed")
     if name_guard.main(["--strict", "origin/main..HEAD"], cwd=wt) != 0: raise Refused("the name guard found the kid's name or could not count: nothing pushed")
@@ -419,6 +426,10 @@ class Env:
         try: return str(json.loads(out).get("mergeable") or "").upper() if rc == 0 else ""
         except ValueError: return ""
 
+def _base_file(task):
+    """The commit a workspace was copied from (#4669), kept beside the folder, outside what Codex can touch."""
+    return Path(task).with_name(Path(task).name + ".base")
+
 def handback_only(env, cfg, n, model, effort, workspace):
     """#4669: hand back an already finished workspace (no new Codex run) -> 0 done, 1 anything else. The last line said is the RESULT line."""
     ws = Path(workspace).resolve()
@@ -426,6 +437,10 @@ def handback_only(env, cfg, n, model, effort, workspace):
     if root not in ws.parents or not ws.is_dir(): raise Refused(f"the workspace must be a folder inside {root}")
     title, _ = issue_of(env, n)
     wt, pr = prepare(env.sh, env.main, n, "fix" if _pr_open(env, n) else "run", env.repo)
+    try: base = _base_file(ws).read_text(encoding="utf-8").strip()
+    except OSError: raise Refused("the workspace has no recorded base commit: it cannot be handed back safely")
+    if not re.fullmatch(r"[0-9a-f]{40}", base): raise Refused("the recorded base commit of the workspace is not a commit id")
+    _sh(env.sh, ["git", "checkout", "-q", "-B", f"lane/{n}", base], wt)      # the manifest is the workspace's own base, never today's main
     files = [f for f in _sh(env.sh, ["git", "ls-files", "-z"], wt).split("\0") if f.strip()]
     manifest = {r: hashlib.sha256((Path(wt) / r).read_bytes()).hexdigest() for r in files if ".git" not in r.split("/") and (Path(wt) / r).is_file()}
     made = set(generated(wt, manifest))
@@ -435,7 +450,7 @@ def handback_only(env, cfg, n, model, effort, workspace):
         skipped = []
         changed = hand_back(env.system, ws, wt, manifest, made, skipped)
         if skipped: env.say("skipped unreadable temp folders: " + ", ".join(skipped))
-        url = deliver(env.sh, wt, n, env.repo, title, changed, model, effort, known_secrets(env, cfg), pr, out_dir)
+        url = deliver(env.sh, wt, n, env.repo, title, changed, model, effort, known_secrets(env, cfg), pr, out_dir, onto_main=True)
     except Refused as e:
         env.say(f"RESULT: FAILED {e}"); return 1
     shutil.rmtree(ws, ignore_errors=True)
@@ -493,6 +508,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     files = [f for f in _sh(env.sh, ["git", "ls-files", "-z"], wt).split("\0") if f.strip()]
     if task.exists(): shutil.rmtree(task, ignore_errors=True)
     manifest = hand_in(wt, task, files)      # the updated branch files
+    task.parent.mkdir(parents=True, exist_ok=True)
+    _base_file(task).write_text(_sh(env.sh, ["git", "rev-parse", "HEAD"], wt).strip(), encoding="utf-8")      # #4669
     made = set(generated(wt, manifest))
     ask = prompt(n, text, points)
     (out_dir / "prompt.txt").write_text(ask, encoding="utf-8")
