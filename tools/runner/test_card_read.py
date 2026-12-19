@@ -167,3 +167,20 @@ for g, d in (("open", False), ("closed", True)):                                
                    rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: "", first=lambda r: reads9.append(1), stuck=lambda r: "", approved=lambda r: False)
 assert reads9 == [], reads9
 print("ok #4609 spent budget is no failed try; answered head reads no list")
+
+# ---- #4386: the card of a PR whose base is not main names only the PR's own areas, and says it merges into another branch ----
+_rd, _gh2, _run2 = R._approver_files_read, R.gh, R.run
+try:
+    R._approver_files_read = lambda pr, log=None: ([{"path": p} for p in ("FLOW.md", "oren2/talents.js", "tools/runner/x.py")], {}, "ok")   # vs the base: main's files came in with a merge of main
+    R.gh = lambda *a, **k: (0, json.dumps({"labels": [], "baseRefName": "lane/3954", "headRefOid": "9" * 40}))
+    R.run = lambda cmd, log=None, **k: (0, "oren2/talents.js\n")                      # compare main...head: only the PR's own file differs from main
+    st, why, plain = M.card_info(31)
+    assert st == "ok" and plain.startswith(M.STACKED_NOTE) and "המשחק" in plain and "הכללים" not in plain and "כלי" not in plain, plain
+    R.gh = lambda *a, **k: (0, json.dumps({"labels": [], "baseRefName": "main", "headRefOid": "9" * 40}))
+    st, why, plain = M.card_info(32)
+    assert M.STACKED_NOTE not in plain and "הכללים" in plain, plain                   # a PR on main: unchanged card
+    R.gh = lambda *a, **k: (0, json.dumps({"labels": [], "baseRefName": "lane/3954", "headRefOid": "9" * 40}))
+    R.run = lambda cmd, log=None, **k: (1, "")
+    assert M.card_info(33)[0] == "failed"                                              # compare unreadable: no card from a guess
+finally: R._approver_files_read, R.gh, R.run = _rd, _gh2, _run2
+print("ok #4386 stacked PR card: own areas only, says it merges into another branch")
