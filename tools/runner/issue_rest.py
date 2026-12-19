@@ -2,7 +2,7 @@
 (`gh api repos/<repo>/issues...`): own rate limit, and a repeated read is a conditional request (ETag, a 304 is free, #1102). Here each of them is
 rewritten to REST calls, answered in the shape gh prints. Pure + one injected caller: gh(["gh", "api", ...]) -> (rc, out). None = REST cannot
 do this one (a --search, a field REST lacks, an unknown flag): the caller keeps the old gh call. Must-stay-GraphQL calls are not touched here."""
-import json, re, urllib.parse
+import json, re, sys, urllib.parse
 
 VIEW_FIELDS = {"number", "title", "body", "state", "labels", "author", "comments", "createdAt", "updatedAt", "closedAt", "url"}
 LIST_FIELDS = VIEW_FIELDS - {"comments"}          # a list with comments would cost one REST read per issue: it stays as it is
@@ -77,6 +77,7 @@ def read(cmd, gh, default_repo):
         if not isinstance(d, list): return None
         got += [_shape(i) for i in d if "pull_request" not in i]          # REST lists PRs among the issues
         if len(d) < 100 or len(got) >= limit: break
+        if pg == PAGES: print(f"issue_rest: list cut at {PAGES} pages ({PAGES * 100} issues); more exist", file=sys.stderr)      # #3878: not silent
     return 0, json.dumps([{k: i[k] for k in fields} for i in got[:limit]], ensure_ascii=False)
 
 def write(cmd, gh, default_repo):
