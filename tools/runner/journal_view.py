@@ -261,7 +261,7 @@ def build(runs, now, model, model_at, windows):
             "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows, proj),
             "items": JI.lookup(runs, now),
             "pc_off": [{"from": int(a), "to": int(b), "label": "PC off"} for a, b in [g for g in gaps if g[1] >= now - 7 * 86400][-MAX_PC_OFF:]],      # #3564 a PC-off gap is shown as PC off, not as empty samples
-            "day": day, "week": week, "nd": _nodata(week_ev, gaps, now), "pj": _per_project(week_ev, now, day, week, JI._load(runs)["items"], _project_rules())}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
+            "day": day, "week": week, "nd": _nodata(week_ev, gaps, now), "pj": _per_project(week_ev, now, day, week, JI.load(runs)["items"], _project_rules())}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
 
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
@@ -379,10 +379,10 @@ def _project_of(task, item, rules):
 def _diary_row(e, items, rules):
     """One journal event -> the diary row the console stores ({id, t, s, v, e, c, w?, k?, ti?, p?, d?}), or None when it must not leave (a sample, too old, a private-looking detail)."""
     if e.get("event") == "sample" or not isinstance(e.get("id"), str): return None
-    names = J._names()
+    names = J.private_names()
     try:      # the RAW values, before the scrub rewrites a private name into a neutral word: an event that holds one stays home
         for v in list((e.get("detail") or {}).values()) + [e.get("worker"), e.get("correlation_id")]:
-            if isinstance(v, str): J._check_text("diary", v, names)
+            if isinstance(v, str): J.check_text("diary", v, names)
     except J.Refused: return None
     o = _event(e)
     o["id"], o["t"] = e["id"], int(e["ts"])
@@ -396,7 +396,7 @@ def _diary_row(e, items, rules):
 
 def events_batch(runs, now, es, items=None, rules=None):
     """-> (rows, new state) : the next up-to-EVENTS_BATCH events APPENDED since the cursor in `es` ({"ms", "ids"}), oldest first; es empty = the last 48 h."""
-    items = items if items is not None else JI._load(runs)["items"]
+    items = items if items is not None else JI.load(runs)["items"]
     rules = rules or _project_rules()
     ms = es.get("ms") if isinstance(es.get("ms"), int) else int((now - EVENTS_BACKFILL_S) * 1000)
     done = set(es.get("ids") or []) if es.get("ms") == ms else set()

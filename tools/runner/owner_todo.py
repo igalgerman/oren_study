@@ -27,6 +27,9 @@ Every item has a done check or `none` + a `no_check_why` (build refuses anything
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick
+     python tools/runner/owner_todo.py check   (#4562 dry run: every open card with its check result true / false / could not tell (and why); sends nothing)
+     python tools/runner/owner_todo.py close <key> --status done|dropped --evidence "<what you saw>"   (#4562 an agent closes ONE open card, done_by agent)
+  pages-secret:<NAME> reads the console's own Pages project (config `pages_project`, default sw-factory); pages-secret:<project>/<NAME> another project's secret (the game site).
 #2968: each new open item is also posted once to the dot (one line, no link or path), by the watchdog's todo_tick."""
 import argparse, hashlib, json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor   # #2803: the item checks run side by side
@@ -106,7 +109,7 @@ class Ctx:
 def _gh(path):
     rc, out = CM.R.run(["gh", "api", path], timeout=60)
     try: return rc, json.loads(out)
-    except Exception: return rc, None
+    except Exception: return rc, ({"status": "403"} if rc and "HTTP 403" in (out or "") else None)      # #4562: a 403 is kept as a 403 (gh prints it on stderr when the body is not JSON)
 
 def _cf(path):
     tok, acct = os.environ.get("CLOUDFLARE_API_TOKEN", ""), os.environ.get("CLOUDFLARE_ACCOUNT_ID") or CM.R.CFG.get("cloudflare_account_id", "")
@@ -128,9 +131,20 @@ def _login_probe(url):
     except Exception: return 0, ""
 
 
+FORBIDDEN = "HTTP 403: this token cannot read it; use the owner login or a read-only token"   # #4562
+_WHY = {}      # (repo, check) -> why the last read of that card's check could not tell (only a 403 so far); read by blind_reason
+
 def run_check(check, repo, ctx):
     """-> True (done) | False (missing) | None (could not tell: the item stays open) | 'unknown' (owner confirms)."""
     name, _, arg = (check or "").partition(":")
+    k0, orig = (repo, check), ctx; _WHY.pop(k0, None)
+    def gh(path):      # #4562: a read that answers 403 is 'could not tell' (the callers treat any failed read so), and the reason says 403
+        rc, d = orig.gh(path)
+        if rc and isinstance(d, dict) and str(d.get("status")) == "403": _WHY[k0] = FORBIDDEN
+        return rc, d
+    class _C:      # the same context, with the watching read
+        def __getattr__(self, n): return getattr(orig, n)
+    ctx = _C(); ctx.gh = gh
     try:
         if check in RETIRED: return True    # #875: not needed any more: the card closes
         if name == "none": return None      # #4083: no automatic check (the reason follows the colon): see run_item
@@ -154,7 +168,8 @@ def run_check(check, repo, ctx):
             e = IL.expiry(json.dumps(d)) if d is not None else None
             return None if rc or e is None else e - ctx.now > IL.WARN_DAYS * DAY
         if name == "pages-secret":
-            rc, d = ctx.cf(f"pages/projects/{ctx.cfg.get('pages_project', 'oren-game')}")
+            proj, _, arg = arg.rpartition("/")      # #4562: `pages-secret:<project>/<NAME>` is a secret of another Pages project (the game site); plain `pages-secret:<NAME>` is the console's own
+            rc, d = ctx.cf(f"pages/projects/{proj or ctx.cfg.get('pages_project', 'sw-factory')}")
             if rc or not isinstance(d, dict): return None
             ev = (((d.get("result") or {}).get("deployment_configs") or {}).get("production") or {}).get("env_vars") or {}
             return arg in ev
@@ -307,15 +322,16 @@ def push(c, it):
 
 DONE_BY = ("check", "owner", "agent", "retired", "credit_review")   # #3538: retired and credit_review are accepted by the console too; the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
 BLIND_S = 24 * 3600
-def blind_reason(check):
-    """#3538: why a check answers 'could not tell' in this process (confirmed: the Pages secret read needs the Cloudflare token + account id from the environment/config)."""
+def blind_reason(check, repo=None):
+    """#3538: why a check answers 'could not tell' in this process (confirmed: the Pages secret read needs the Cloudflare token + account id from the environment/config). #4562: a 403 read says so."""
+    if (repo, check) in _WHY: return _WHY[(repo, check)]
     if (check or "").startswith("pages-secret:") and not (os.environ.get("CLOUDFLARE_API_TOKEN") and (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or CM.R.CFG.get("cloudflare_account_id"))): return "no Cloudflare token/account id in this process"
     return "the check could not be read (no answer)"
 def blind_note(st, it, now):
     """A check that answered 'could not tell' for 24 h raises ONE alarm line naming the card and the reason (the tick's _FAILS -> watchdog alarm)."""
     b = st.setdefault("blind", {}); k = it["key"]; e = b.setdefault(k, {"since": now})
     if now - e["since"] >= BLIND_S and not e.get("alarmed"):
-        e["alarmed"] = True; _FAILS.append(f"check unreadable >24h: {k} ({it.get('check')}): {blind_reason(it.get('check'))}")
+        e["alarmed"] = True; _FAILS.append(f"check unreadable >24h: {k} ({it.get('check')}): {blind_reason(it.get('check'), it.get('repo'))}")
         return True        # the tick must report a failure, else the watchdog never alarms and alarmed=True stops a second try
     return False
 def close(c, it, by, status="done"):
@@ -350,6 +366,8 @@ def relabel(c, items, scripts_dir=None):
 def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why=""):
     """#4083: an item has a done check, or `no_check_why` (stored as the check `none:<why>`): the reason no automatic check is possible. Neither = ValueError."""
     reason = " ".join((no_check_why or "").split())[:120]
+    if no_check(check) and not reason: reason = " ".join(check.strip()[len(NONE) + 1:].split())[:120]      # #4431: `none:<reason>` is the written form; the console gets only `none` (its check rule has no spaces), the reason travels apart
+    if (check or "").strip().startswith(NONE + ":") and reason: check = NONE
     if not (check or "").strip() and reason: check = NONE
     if not (check or "").strip() or (no_check(check) and not reason and not check.strip()[len(NONE) + 1:].strip()):
         raise ValueError("a to-do needs a done check, or no_check_why (the reason no automatic check is possible)")
@@ -415,6 +433,28 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
         return "done" if push(c, dict(it, status="done", done_by="check")) else "failed"
     return "added" if push(c, it) else "failed"
 
+CLOSED_MAX = 2000
+def closed_record(rows):
+    """#4562 the keys the console has as done / dropped, remembered on the PC (owner_todo.json `closed`) from every full read: a console list that comes back EMPTY (a new or wiped database) must not
+    get them again as open cards. -> the set of closed keys (the record plus this read)."""
+    st = _st(); old = [k for k in (st.get("closed") or []) if isinstance(k, str)]
+    new = [r["key"] for r in rows if r.get("status") in ("done", "dropped") and r.get("key") and r["key"] not in old]
+    if new: st["closed"] = (old + new)[-CLOSED_MAX:]; _save(st)
+    return set(old) | set(new)
+
+def seed_item(s, repo):
+    """#4431 the item a seed entry becomes (ValueError when it has no done check): the same build the seed pushes, so a test can run every entry through the console's rules."""
+    return build(s["project"], repo, s.get("issue"), s["title_he"], expand_steps(s.get("steps_he", [])), s.get("check", ""), s.get("kind", "step"), s["slug"])
+
+def held_script(s):
+    """#4431 pure-ish: True when the seed entry's owner script (`... owner_run.py --only <id>` in a step) is HELD in the registry (status blocked): no card for a step he cannot take yet."""
+    m = next(iter(re.findall(r"owner_run\.py --only (\d+)", " ".join(s.get("steps_he") or []))), None)
+    if not m: return False
+    try:
+        import owner_run as OR
+        return any(e.get("id") == m and OR.held(e) for e in OR.load_registry())
+    except Exception: return False
+
 def expand_steps(steps):
     """#4019: a seed step `ONE_COMMAND:<script file>` becomes the paste-ready absolute line of owner_run.one_command (no checkout path in the seed file)."""
     out = []
@@ -426,16 +466,19 @@ def expand_steps(steps):
 
 def seed(c, ctx, cfg=None):
     """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
-    n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
+    n = {"added": 0, "done": 0, "exists": 0, "failed": 0, "held": 0}
     rows = fetch(c, "full")   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
     if rows is None: log("seed skipped: the full read failed"); n["failed"] += 1; return n     # #4544: never seed against an empty 'have' (it would push every entry as new)
-    have = by_key(rows)
+    have = by_key(rows); closed = closed_record(rows)
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
-        try: it = build(s["project"], repo, s.get("issue"), s["title_he"], expand_steps(s.get("steps_he", [])), s.get("check", ""), s.get("kind", "step"), s["slug"])
+        try: it = seed_item(s, repo)
+
         except ValueError as e: log(f"seed skipped {s.get('slug')}: {e}"); n["failed"] += 1; continue      # #4083: a seed entry with no done check is refused (the test names it)
         old = have.get(it["key"])
+        if not old and it["key"] in closed: n["exists"] += 1; continue      # #4562: the console had this card closed (it is missing from the list now): never open it again
+        if held_script(s) and not old: n["held"] += 1; continue      # #4431: its owner script is held: no card until the registry releases it
         if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
                                                     or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
             n["exists" if push(c, it) else "failed"] += 1; continue
@@ -445,6 +488,7 @@ def seed(c, ctx, cfg=None):
 # ---------- the watchdog tick ----------
 POLL_MIN_S = 60       # #2628: the console todos list is read at most once a minute (D1 rows_read quota)
 SEED_EVERY_S = 3600   # #2628: the seed's full read at most once an hour
+SEED_RETRY_S = 600    # #4431: after a failed seed the next try is 10 min later (not an hour, not every minute)
 def _st():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
@@ -650,9 +694,13 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
         st0["poll_at"] = now; _save(st0)
         seed_failed = False
-        if now - st0.get("seed_at", 0) >= SEED_EVERY_S:               # #2628: the seed (one full read) at most once an hour
-            try: seed_failed = bool(seed(c, ctx).get("failed")); st0["seed_at"] = now; _save(st0)       # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
+        if now - st0.get("seed_at", 0) >= (SEED_RETRY_S if st0.get("seed_failed") else SEED_EVERY_S):               # #2628: the seed (one full read) at most once an hour; #4431: a failed one is tried again after SEED_RETRY_S
+            try:
+                r = seed(c, ctx); seed_failed = bool(r.get("failed"))      # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
+                if seed_failed: _FAILS.append(f"seed: {r['failed']} entries failed")
             except Exception as e: log(f"seed failed: {type(e).__name__}: {e}"); seed_failed = True; _FAILS.append(f"seed: {type(e).__name__}")
+            st0 = _st(); st0["seed_at"], st0["seed_failed"] = now, seed_failed; _save(st0)      # #4431: the failure is remembered until a seed succeeds, so the next tick is not reported as 'recovered'
+        elif st0.get("seed_failed"): seed_failed = True; _FAILS.append("seed: the last seed failed, not tried again yet")
         items = fetch(c, "open")
         if items is None: return True
         st, failed = _st(), seed_failed
@@ -688,7 +736,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
             elif it.get("tap_at") and r is not None and not it.get("missing"):
                 why = "לא מוכר לבדיקה אוטומטית" if r == "unknown" else "עדיין חסר"
                 push(c, dict(it, missing=why))
-        _ro = {it["key"] for it, r in zip(todo, results) if r is None}; st["blind"] = {k: v for k, v in (st.get("blind") or {}).items() if k in _ro}   # #3538: readable again -> forgotten
+        _ro, _batch, _open = {it["key"] for it, r in zip(todo, results) if r is None}, {it["key"] for it in todo}, {i["key"] for i in items}
+        st["blind"] = {k: v for k, v in (st.get("blind") or {}).items() if k in _ro or (k in _open and k not in _batch)}   # #3538: readable again -> forgotten; #4570: a card still open that was not in this tick's batch keeps its time (the rotation will reach it), else the 24 h alarm never fires with more than CHECKS_PER_TICK cards
         items = [i for i in items if i.get("status") == "open"]
         for k in extra_duplicates(items):                              # #4083: the same step open twice (an older record): only the oldest stays, the others close at once
             dup = next(i for i in items if i["key"] == k)
@@ -735,11 +784,16 @@ def main(argv=None):
     a.add_argument("--why", default=""); a.add_argument("--why-you", default="")   # #3399: why this is on the list, and why it is his
     a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
+    sub.add_parser("check", help="#4562 dry run: every open card with its check result (true / false / could not tell); sends nothing")
+    cl = sub.add_parser("close", help="#4562 an agent closes ONE open card that is done or dropped (done_by agent), with the evidence")
+    cl.add_argument("key"); cl.add_argument("--status", default=""); cl.add_argument("--evidence", default="")
     sub.add_parser("done", help="the owner said (chat) that he did it: close the item").add_argument("key")
     w = sub.add_parser("wait", help="#3954: an item (to-do or card key) he cannot act on now: what it waits for and when")
     w.add_argument("key"); w.add_argument("--on", default=""); w.add_argument("--issue", default="", help="N of the main repo, or owner/repo#N (required for a step of another repo)"); w.add_argument("--until", default="", help="YYYY-MM-DD")
     w.add_argument("--unknown", default="", help="why no date is known"); w.add_argument("--clear", action="store_true")
     args = ap.parse_args(argv)
+    if args.cmd == "close" and (args.status not in ("done", "dropped") or not args.evidence.strip()):
+        print("close needs --status done|dropped and --evidence <what you saw>; nothing closed", file=sys.stderr); return 2
     c = CM.conf()
     if not c: print("no ~/.oren/console.json", file=sys.stderr); return 2
     if args.cmd == "list":
@@ -766,6 +820,22 @@ def main(argv=None):
         try: OW.set_wait(CM.R.RUNS, key, args.on, int(m[2]) if m else None, args.until, args.unknown, "" if other == CM.R.REPO else other, _issue_of(Ctx()))
         except ValueError as e: print(f"{e}; nothing changed", file=sys.stderr); return 1
         print("waiting " + key + (f"; no date and no issue to check: it ends by itself after {OW.MAX_LIFE // 86400} days and the item counts and pings again" if args.unknown.strip() else "")); return 0
+    if args.cmd == "check":      # #4562 read only: no push, no close, no ping
+        items = fetch(c, "open")
+        if items is None: print("the console was not read; " + (fail_reason() or "no list"), file=sys.stderr); return 1
+        ctx = Ctx()
+        for i in items:
+            r = run_item(i, ctx)
+            word = "true" if r is True else "false" if r is False else "could not tell"
+            print(f"{i['key']}  check={i.get('check') or '-'}  {word}" + (f"  ({blind_reason(i.get('check'), i.get('repo'))})" if word == "could not tell" and not no_check(i.get("check")) else ""))
+        return 0
+    if args.cmd == "close":
+        items = fetch(c, "open")
+        if items is None: print("the console was not read; nothing closed", file=sys.stderr); return 1
+        hit = [i for i in items if args.key in (i["key"], i["key"].split(":")[-1])]
+        if len(hit) != 1: print("not exactly one open item with that key (see: list); nothing closed", file=sys.stderr); return 1
+        if not close(c, hit[0], "agent", args.status): print("the console did not close it", file=sys.stderr); return 1
+        log(f"closed {hit[0]['key']} as {args.status} by an agent: {' '.join(args.evidence.split())[:200]}"); print(f"closed {hit[0]['key']} ({args.status})"); return 0
     if args.cmd == "done":
         items = fetch(c, "open")
         if items is None: print("the console was not read; nothing closed", file=sys.stderr); return 1

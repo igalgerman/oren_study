@@ -12,11 +12,12 @@ F = lambda *p: [{"path": x, "status": "modified"} for x in p]
 H1 = "a" * 40
 
 # --- 1. owner scripts and their registry are an owner-only area (the PR 2819 shape)
-for p in ("tools/owner_scripts/2799_dot_pause.py", "tools/owner_scripts/registry.json", "tools/owner_scripts/TEMPLATE.py", "tools/owner_run.py"):
+for p in ("tools/owner_scripts/2799_dot_pause.py", "tools/owner_scripts/registry.json", "tools/owner_scripts/TEMPLATE.py"):
     assert A.path_area(p) and A.path_area(p)[0] == "owner scripts", p
     assert merge_rules.owner_reason(F("tools/x.py", p)) == "", p                       # #3295: the approver decides, not the owner
     assert merge_rules.approver_first_refusal(F("tools/x.py", p)), p
     assert R.tier_r_path(p), p                                         # Tier R too: the old owner-merge path, not the no-card rule
+assert A.path_area("tools/owner_run.py")[0] == "owner scripts" and "approval rules" in merge_rules.owner_reason(F("tools/x.py", "tools/owner_run.py"))   # #4130: its change is the owner's
 assert A.path_area("tools/runner/script_gate.py") is None              # the gate's own code is not an owner script
 assert A.path_area("tools/owner_runner_notes.md") is None              # a look-alike prefix is not the folder
 assert merge_rules.owner_reason(F("tools/runner/watchdog.py")) == ""    # control: an ordinary tools PR still has no owner reason

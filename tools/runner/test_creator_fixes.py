@@ -307,12 +307,13 @@ check("the comment above" in RC._prompt(79, 79, "x") and "Diagnosis issue: #79" 
 tools = Path(__file__).resolve().parent.parent
 AT_STATE = {}
 cmts = []
-r1 = AT.for_filing("Seen on day 3: loop slow", [{"number": 40, "title": "Seen on day 1: loop slow", "labels": ["ready-for-agent"]}], lambda n, t: cmts.append(n) or True, AT_STATE, active=True, now=T0)
+r1 = AT.for_filing("Seen on day 3: loop slow", [{"number": 40, "title": "Seen on day 1: loop slow", "labels": ["ready-for-agent", "creator:alarm"]}], lambda n, t: cmts.append(n) or True, AT_STATE, active=True, now=T0)
 check(r1 == ("comment", 40, False) and cmts == [40], f"row 8: a repeat of an open ready cause is a comment: {r1} {cmts}")
 r2 = AT.for_filing("Seen on day 3: other thing", [], lambda n, t: True, AT_STATE, active=True, now=T0)
 check(r2 == ("file", False), f"row 8: first pass: filed, not ready: {r2}")
-r3 = AT.for_filing("Seen on day 4: other thing", [{"number": 41, "title": "Seen on day 3: other thing", "labels": []}], lambda n, t: True, AT_STATE, active=True, now=T0)
+r3 = AT.for_filing("Seen on day 4: other thing", [{"number": 41, "title": "Seen on day 3: other thing", "labels": [{"name": "creator:alarm"}]}], lambda n, t: True, AT_STATE, active=True, now=T0)
 check(r3 == ("comment", 41, True), f"row 8: the repeat is the second look: the open issue is made ready: {r3}")
+check(AT.for_filing("Seen on day 3: loop slow", [{"number": 50, "title": "Seen on day 1: loop slow", "labels": ["ready-for-agent", "creator:agent"]}], lambda n, t: 1 / 0, {}, active=True, now=T0)[0] == "file", "#4655: an open issue of another creator is never matched (no comment, no relabel)")
 check(AT.for_filing("Seen on day 5: gone", [], lambda n, t: True, {}, active=False, now=T0) == ("file", False), "row 8: an alarm no longer raised is not made ready")
 check(AT.is_alarm_title("Board false alarm WAITS-NO-CARD: counts x") and AT.is_alarm_title("Seen on day 2: x") and not AT.is_alarm_title("Make the map bigger"), "row 8: alarm texts are recognised by a rule name or 'Seen on day'")
 check(AT.cause_of("Board false alarm WAITS-NO-CARD: a") == AT.cause_of("WAITS-NO-CARD fires again at night"), "row 8: one cause per alarm rule")
@@ -332,7 +333,7 @@ try:
     with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
         rc8 = FILE.main(["issue", "--title", "Board false alarm WAITS-NO-CARD: new", "--body", "b\n\n## Acceptance\n- x", "--label", "ready-for-agent", "--creator", "alarm"])
         create = [c for c in calls8 if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
-        calls8.clear(); openrows[:] = [{"number": 5, "title": "Board false alarm WAITS-NO-CARD: new", "labels": [{"name": "creator:health"}]}]
+        calls8.clear(); openrows[:] = [{"number": 5, "title": "Board false alarm WAITS-NO-CARD: new", "labels": [{"name": "creator:alarm"}]}]
         rc9 = FILE.main(["issue", "--title", "WAITS-NO-CARD again", "--body", "b\n\n## Acceptance\n- x", "--creator", "alarm"])
     check(rc8 == 0 and create and "labels[]=ready-for-agent" not in create[0], f"row 8 via file.py: filed without ready-for-agent on the first pass: {create}")
     check(rc9 == 0 and not [c for c in calls8 if c[3:4] and c[3].endswith("/issues")] and any(c[3].endswith("/issues/5/labels") for c in calls8 if len(c) > 3), f"row 8 via file.py: the second look makes #5 ready, nothing new filed: {calls8}")

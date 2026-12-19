@@ -195,6 +195,13 @@ for colour, want in (("g", 0), ("y", 1)):
     HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
     HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW + HR_, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
     assert len([f for f in filed if f[1].endswith("(drift)")]) == want, (colour, filed)
+# #1879: a STEP on a GREEN metric files nothing and calls no filer; yellow still files once
+for colour, want in (("g", 0), ("y", 1)):
+    ds = Path(tempfile.mkdtemp(prefix="hd-")); filed.clear(); sts = {}
+    for k in (0, 1):
+        HR.run(ds, {other: {"c": colour, "v": 1, "since": 0}}, sts, NOW + k * HR_, rows=capsteps(k), prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]}, step_only=True)
+    assert len([f for f in filed if f[1].endswith("(step)")]) == want, (colour, filed)
+    if not want: assert not sts["regress"].get("filed"), sts
 # #4037: a filer that says `wait` (a closed issue still inside its metric window) is not recorded as filed: the next hour tries again
 dw = Path(tempfile.mkdtemp(prefix="hd-")); stw = {}; waits = []
 def filer_wait(key, title, body, express): waits.append(key); return ("wait", 5)

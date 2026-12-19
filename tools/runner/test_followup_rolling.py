@@ -37,6 +37,21 @@ rd = lambda p: "a\nb\nc\n" if p == "x.py" else None
 check(S.still_true({"where": "x.py:3"}, rd) and not S.still_true({"where": "x.py:4"}, rd) and not S.still_true({"where": "gone.py:1"}, rd) and S.still_true({"where": ""}, rd), "still_true: file+line must exist")
 pl = S.plan_followup(5, F("FINDING: 3 @x.py:2 keep\nFINDING: 3 @gone.py:1 drop"), 0, read=rd)
 check(len(pl["issue_lines"]) == 1 and "keep" in pl["issue_lines"][0] and len(pl["dropped"]) == 1, "a finding on a vanished file is dropped")
+# #4317: bare file name (looked up in origin/main's file list), several files with that name, and a file NEW in the PR
+tree = ["tools/runner/severity.py", "a/dup.py", "b/dup.py"]
+txt = {"tools/runner/severity.py": "l\n" * 300, "a/dup.py": "l\n" * 5, "b/dup.py": "l\n" * 50}
+rd2 = lambda p: txt.get(p)
+check(S.still_true({"where": "severity.py:12"}, rd2, tree=tree), "a bare name that exists on main is kept")
+check(S.still_true({"where": "dup.py:40"}, rd2, tree=tree) and S.still_true({"where": "dup.py:3"}, rd2, tree=tree), "several files with the name: kept if in range of any")
+check(not S.still_true({"where": "dup.py:51"}, rd2, tree=tree), "several files: past the end of all is dropped")
+check(not S.still_true({"where": "nothere.py:1"}, rd2, tree=tree), "a bare name no file on main has is dropped")
+check(not S.still_true({"where": "tools/nothere.py:1"}, rd2, tree=tree), "a full path not on main is dropped")
+check(not S.still_true({"where": "severity.py:9999"}, rd2, tree=tree), "a bare name past the end is dropped")
+check(S.still_true({"where": "tools/runner/review_cut.py:40"}, rd2, tree=tree, new=["tools/runner/review_cut.py"]), "a file new in the PR is kept")
+check(S.still_true({"where": "review_cut.py:40"}, rd2, tree=tree, new=["tools/runner/review_cut.py"]), "a bare name of a file new in the PR is kept")
+check(not S.still_true({"where": "tools/runner/other_new.py:1"}, rd2, tree=tree, new=["tools/runner/review_cut.py"]), "a file the PR does not add is still dropped")
+pl = S.plan_followup(5, F("FINDING: 3 @severity.py:2 keep\nFINDING: 3 @nothere.py:1 drop"), 0, read=rd2, tree=tree)
+check(len(pl["issue_lines"]) == 1 and [d["where"] for d in pl["dropped"]] == ["nothere.py:1"], "plan_followup passes tree: dropped listed")
 calls.clear(); openrows[:] = []
 R.post_followup(4, 14, F("FINDING: 3 @tools/runner/no_such_file_xyz.py:1 stale"))
 check(not writes(), "post_followup: nothing filed for a finding whose file is gone on main")
