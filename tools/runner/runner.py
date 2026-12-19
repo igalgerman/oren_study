@@ -169,6 +169,18 @@ def read_block_kind(n):
     try: return causes.restart_rung((RUNS / str(n) / "rung.blocked").read_text())
     except OSError: return None
 
+def restart_pick(n, wm, eff):
+    """#3852 (was inline in process_locked): (model, effort, upgrade, kept, block_kind) of a start. A blocked restart (rung file) starts one rung above
+    its last run after a model failure (#716), keeps the rung after a wait/infra block (#3348); the rung.blocked marker is consumed. No earlier run: unchanged."""
+    upgrade = kept = bk = None
+    if read_rung(n):
+        bk = read_block_kind(n)
+        if bk == "wait": wm, eff = read_rung(n); kept = "blocked restart (kept rung: wait or infra)"
+        else: wm, eff = next_rung(*read_rung(n)); upgrade = "blocked restart (model failure)"
+        try: (RUNS / str(n) / "rung.blocked").unlink()
+        except OSError: pass
+    return wm, eff, upgrade, kept, bk
+
 def read_rung(n):
     """#716: the last (model, effort) a run of issue n used, when that run ended blocked (rung + rung.blocked files); else None."""
     try:
@@ -1346,10 +1358,11 @@ def model_gate_wait(pr, sha, d, issues, log=None, update=None):
         log_to(log, f"[runner] #2644: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
         MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=approver_why(pr, sha, issues, stuck))
         raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
+    why = approver_not_started_why(pr, sha, issues)                       # #4349: a start that failed (not the cap) is named, not only in the log
     if not _approver_code(pr, sha, issues):                              # the approver may not decide this one: the owner does, with the reason on the card
         MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
-        raise MergeOkWaiting(f"PR #{pr}: review was not an Opus medium+ run and an owner-only area is touched: owner card (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
-    raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (review not an Opus medium+ run on head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True)
+        raise MergeOkWaiting(f"PR #{pr}: review was not an Opus medium+ run and an owner-only area is touched: owner card (head {sha[:7]})" + (f"; approver not started: {why[:200]}" if why else ""), pr=pr, sha=sha, issues=issues)
+    raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (review not an Opus medium+ run on head {sha[:7]})" + (f"; approver not started: {why[:200]}" if why else ""), pr=pr, sha=sha, issues=issues, model=True)
 
 MODEL_GATE_REFUSAL = "the review was not an Opus medium+ run on this head"
 
@@ -2139,13 +2152,20 @@ def canary_slot_text(issues):
     used = sum("canary" in i["labels"] and "in-progress" in i["labels"] for i in issues)
     return f"canary slot {min(used, CANARY_SLOT)}/{CANARY_SLOT} " + ("busy" if used >= CANARY_SLOT else "free")
 
+def fix_due_cached(lookup):
+    """#4638: -> due(n) that only reads what an earlier real pass already found (_DUE_CACHE, any age); never a live PR read. For the watchdog's stall alarm:
+    each live due() was find_pr + pr view + issue view per blocked ready issue (up to 8 per loop, ~95 gh calls) and got sos_tick abandoned at 240 s."""
+    return lambda n: bool((_DUE_CACHE.get((n, lookup)) or (0, False))[1])
+
+_DUE_CACHED_ONLY = [False]      # #4638: set by stall_counts for its one pass_now call (the tests replace pass_now with 3-argument lambdas)
+
 def pass_now(issues, gv=None, refuse=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
     fx, fin = lane_fix_state()
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other() or issue_held(n), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other() or issue_held(n), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_cached(resume_lookup) if _DUE_CACHED_ONLY[0] else fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
 
 def lane_fix_state():
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
@@ -3638,12 +3658,17 @@ def refusal_code(now=None):
 
 OWNER_HOLD_LABELS = {"no-automerge", "owner-merge"}
 
+def _pass_now_cached(issues, refuse):
+    _DUE_CACHED_ONLY[0] = True
+    try: return pass_now(issues, refuse=refuse)
+    finally: _DUE_CACHED_ONLY[0] = False
+
 def stall_counts(issues, refuse=None):
     """#2740: for the stall alarm -> {raw, ready, refusal}. raw = ready issues run_pass's pre-filters and `refuse` (PR waits, fresh work) let through,
     minus owner merge-OK holds (Tier R label) and factory-cap holds (#4384, named in `held`); ready = what pass_now would start now; refusal = refusal_code() when raw work waits and nothing is startable."""
     issues, _ = gate(untrusted_not_ready(issues))
     sp = __import__("ready_hold").split(issues, None, 99, runner=sys.modules[__name__], waits=lambda n: bool(refuse and refuse(n)))
-    raw, ready = len(sp["startable"]) + len(sp["core"]), len(pass_now(issues, refuse=refuse))      # #4384: factory-capped issues are held by a written rule, not ready work
+    raw, ready = len(sp["startable"]) + len(sp["core"]), len(_pass_now_cached(issues, refuse))      # #4638: cache-only due (no live PR reads); #4384: factory-capped issues are held by a written rule, not ready work
     code = (refusal_code() or ("core-slots" if sp["core"] and not sp["startable"] else "other")) if raw and not ready else ""
     held = {n: ("owner merge-OK (Tier R)" if OWNER_HOLD_LABELS & set(i["labels"]) else "PR wait or live cloud session" if refuse and refuse(n) else "PR waits for the owner merge-OK")
             for n in sp["owner"] for i in issues if i["number"] == n}
@@ -4402,7 +4427,10 @@ def hc_raw(*args, timeout=300):
     if cap and getattr(ghcache._TICK, "hc_down", False): return 124, "skipped: herdr timed out earlier in this watchdog tick"   # #2033: one hung hc call per tick, like gh
     if args[:1] == ("send",) and len(args) > 2:      # #4199: every factory line to a session carries the marker the handoff check skips
         import handoff; args = (*args[:2], handoff.factory_text(args[1], args[2]), *args[3:])
-    rc, out = run([HC, *args], timeout=timeout)
+    try: rc, out = run([HC, *args], timeout=timeout)
+    except OSError as e:      # #4774: a missing/moved hc binary is a failed send, not a crashed watchdog step
+        long_ = 206 in (getattr(e, "winerror", None), e.errno)      # #4794: WinError 206 = the text is too long for the command line
+        rc, out = 127, f"cannot start hc ({HC}): {e.__class__.__name__}" + (" - command line too long (WinError 206)" if long_ else "")
     if cap and rc == 124 and out.startswith("timed out"): ghcache._TICK.hc_down = True
     if args[:1] == ("send",) and len(args) > 1:
         try: import journal_events; journal_events.on_message(RUNS, str(args[1])[:40], rc)      # #2895: a message to a session (no text), and a wake that did not happen
@@ -5250,13 +5278,17 @@ def post_followup(n, pr, findings, from_followup=False):
         def read(path):
             r = subprocess.run(["git", "show", f"{REMOTE}/{BRANCH}:{path}"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=no_window())
             return r.stdout if r.returncode == 0 else None
+        lt = subprocess.run(["git", "ls-tree", "-r", "--name-only", f"{REMOTE}/{BRANCH}"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=no_window())
+        tree = lt.stdout.splitlines() if lt.returncode == 0 else None     # #4317: origin/main's own file list (not the local checkout)
+        rcf, outf = gh("pr", "view", str(pr), "--json", "files", "--jq", ".files[].path")
+        new = [x for x in (outf or "").splitlines() if x.strip()] if rcf == 0 else []     # #4317: the PR's own files: a new one is not on main yet
         with _POLISH_LOCK:
             rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "5000", "--json", "number,title,body")
             rows = json.loads(out) if rc == 0 else None
             if not isinstance(rows, list):
                 log_line(f"post_followup: follow-up list unreadable (rc {rc}); nothing filed for PR #{pr}"); return None
             mine = next((x for x in rows if x.get("title") == title), None)
-            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, limit, read=read, day=time.strftime("%Y-%m-%d"))
+            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, limit, read=read, day=time.strftime("%Y-%m-%d"), tree=tree, new=new)
             for f in plan["dropped"]: log_line(f"post_followup: PR #{pr}: dropped finding fp:{f['fp']} (@{f['where']} is gone on main)")
             if plan["pr_log"]:
                 gh("pr", "comment", str(pr), "--body", redact("Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{limit}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"])))
@@ -6193,13 +6225,7 @@ def process_locked(issue, where="local"):
     wt = Path(CFG["worktree_prefix"] + str(n))
     wm = floors("worker", model_of(issue["labels"]))[0]
     eff = effort_of(issue["labels"]); reff0 = eff
-    upgrade = None; kept = None; bk = None
-    if read_rung(n):                                                            # #716: a blocked restart starts one rung above its last run
-        bk = read_block_kind(n)                                                 # #3348: only after a model failure; a wait/infra block keeps the rung
-        if bk == "wait": wm, eff = read_rung(n); kept = "blocked restart (kept rung: wait or infra)"
-        else: wm, eff = next_rung(*read_rung(n)); upgrade = "blocked restart (model failure)"
-        try: (RUNS / str(n) / "rung.blocked").unlink()
-        except OSError: pass
+    wm, eff, upgrade, kept, bk = restart_pick(n, wm, eff)
     shift = 0
     if not upgrade and not kept:                                                # #719: an upgraded task keeps its rung; else budget shift +1 (behind pace) raises a core worker
         shift = governor_now().get("shift", 0)

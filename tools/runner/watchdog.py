@@ -879,7 +879,7 @@ def run_cap_tick():
     import run_cap
     if time.time() - _rcwatch["last"] < 300: return
     _rcwatch["last"] = time.time()
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,updatedAt")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,updatedAt")   # #4692: shared REST list
     if rc != 0: return
     try: issues = [{"number": i["number"], "labels": [l.get("name") for l in i.get("labels") or []], "updatedAt": i.get("updatedAt")} for i in json.loads(out or "[]")]
     except (ValueError, KeyError, TypeError): return
@@ -1406,7 +1406,7 @@ FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary
 # over the limit it is abandoned (ONE log line), the loop goes on and the beat keeps moving. watchdog.step ("<name> <epoch>") names the step that is
 # running (beatcheck's stale line reads it); a step over STEP_SLOW_S logs 'step X took N s'. Limits are under beatcheck's 5 min stale line.
 STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
-STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min
+STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick", "health_tick")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min
 STEP_SLOW_S = 5
 SOFT_BUDGET_STEPS = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick")   # #3632: the ticks that went over budget reading GitHub live
 ABANDON_ALARM_N = 3    # #3855: this many abandons of one step in a row raise ONE alarm (mergegap_tick was cut off 33 times a day, unseen)
@@ -1416,7 +1416,7 @@ _abandon_n = {}
 STEP_HUNG_EXIT_S = int(R.CFG.get("watchdog_step_hung_exit_seconds", 900))
 # #2803: one loop took ~500 s (todo_tick 80-120 s, sos_tick 90 s, check_lanes 75-90 s), so every-minute data was minutes old.
 # These steps run in their own thread (bg_step: never twice at once, the loop does not wait); _times = each step's last duration.
-BG_STEPS = frozenset(("check_lanes", "console_views_tick"))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
+BG_STEPS = frozenset(("check_lanes", "console_views_tick", "health_tick"))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
 LOOP_LIMIT_S = 120
 _times, _bg = {}, {}
 _gh_counts = {}   # #3949: step name -> {'gh': real gh calls, 'memo': memo hits} of its last run
@@ -1628,6 +1628,7 @@ def tick():
         step("disk_tick", disk_tick)            # #1863
         step("console_probe_tick", console_probe_tick)   # #2642
         bg_step("check_lanes", check_lanes, ts)   # #2803
+        bg_step("health_tick", health_tick)   # #4783: own thread every loop (5 min gate inside); in a tail group it ran once per 18-23 min pass and health.beat went stale
         step("check_intake", check_intake, ts)
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
         step("check_control", check_control, all_ts, recheck=True)
@@ -1810,9 +1811,16 @@ def stuck_runs(ts, mtimes, now, stuck_hours, st, held=None, gaps=()):
 
 def in_progress_nums():
     """#521: open issues labelled in-progress (from the gh cache); None when GitHub can't be read (then nothing is dropped)."""
-    rc, out = R.gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "5000", "--json", "number")
-    try: return None if rc else {int(i["number"]) for i in json.loads(out or "[]")}
-    except (ValueError, KeyError, TypeError): return None
+    return open_numbers_with_label("in-progress")
+
+def open_numbers_with_label(label):
+    """#4692: the numbers of the open issues with this label, cut from the ONE shared open-issue list (_gh_read: REST, ETag, a 304 is free) instead of
+    a GraphQL `gh issue list --label` of its own per reader. None when GitHub can't be read."""
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
+    try:
+        if rc: return None
+        return {int(i["number"]) for i in json.loads(out or "[]") if label in [l.get("name") for l in i.get("labels") or []]}
+    except (ValueError, KeyError, TypeError, AttributeError): return None
 
 def stuck_tick(ts, now=None):
     now = now or time.time()
@@ -1944,7 +1952,7 @@ def merge_ok_sweep_tick():
     rc, out = _pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName")
     if rc: return
     by = {}                                                        # #3632: the issue labels of ALL PRs from ONE issue list (it was one `issue view` per PR: 40 PRs = 40 reads)
-    rc2, out2 = R.gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
+    rc2, out2 = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")   # #4692: shared REST list
     try: by = {i["number"]: [l.get("name") for l in i.get("labels") or []] for i in json.loads(out2 or "[]")} if rc2 == 0 else {}
     except (ValueError, KeyError, TypeError, AttributeError): by = {}
     fallback = [0]
@@ -2058,9 +2066,7 @@ def orch_idle_tick(now=None, ts=None):
     parked = set()
     live_run = any(t.get("state") == "live" and re.match(r"^run-\d+$", t.get("name") or "") for t in ts)
     if locked or live_run or passed is None or (nums & passed):       # #2633: skip the gh call only when nothing needs `parked` (run_owned AND held_prs, #1165)
-        rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "5000", "--json", "number")
-        try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
-        except (ValueError, KeyError, TypeError): parked = set()
+        parked = open_numbers_with_label("blocked") or set()   # #4692: from the shared list
     owned = run_owned(prs, ts, parked, locked)   # #471: a live run reviews/merges its own PR
     try: held = held_prs(prs, parked, passed)
     except Exception: held = set()
@@ -2147,9 +2153,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         raise
     if rc: return
     prs = json.loads(out)
-    rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "5000", "--json", "number")
-    try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
-    except (ValueError, KeyError, TypeError): parked = set()
+    parked = open_numbers_with_label("blocked") or set()   # #4692: from the shared list
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
     try:                                                                      # #3647: a verdict of a hand / gap / late-lane review start is logged (model + effort of the start), whenever its comment came
         import hand_review
@@ -2542,7 +2546,8 @@ def ci_gate_tick():
         r = AH.read_full(now, get); ns, sf, ok, st, hd = r["no_suite"], r["startup"], r["others_ok"], r["started"], r["heads"]; AH.write_state(ns, sf, now, R.RUNS, ok, st, hd)
         txt = AH.alarm_text(ns, sf, ok, st, hd)
         if txt and ns and not sf and st:                           # #4232: one head with no suite while other runs start: its own line, once per head
-            new = AH.new_heads(ns, hd, _ah_told)
+            if not _ah_told: _ah_told.update(AH.load_told(R.RUNS))     # #4349: after a restart the told heads come back from the file
+            new = AH.new_heads(ns, hd, _ah_told); AH.save_told(_ah_told, R.RUNS)
             if new: alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + AH.alarm_text(new, sf, ok, st, hd))
         elif txt: alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + txt)
     except Exception as e: log(f"actions health check failed: {e!r}")
@@ -2656,7 +2661,7 @@ def budget_watch_tick():
     c = ghcache.load() or {}
     def file_issue(title, body):
         rc, out = R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body + ("" if "## Acceptance" in body else "\n\n## Acceptance\n- The cause is found and fixed, and the alarm is quiet on the next check."),
-                         "--label", "P1", "--label", "ready-for-agent", "--creator", "alarm"], timeout=120)
+                         "--label", "P1", "--label", "ready-for-agent"], timeout=120)      # #4655: no --creator alarm (that path files not-ready and folds repeats; this P1 is ready at once)
         log(f"gh budget issue filed rc={rc}: {out[-200:]}")
     now = time.time()
     BW.tick(now, owner_push.send, file_issue, [i.get("number") for i in c.get("closed") or []], log)
@@ -2857,11 +2862,12 @@ def _bulk_refuse(issues):
     now = time.time()
     if now - _sos_git["at"] < _SOS_GIT_TTL and _sos_git["heads"] is not None: heads = _sos_git["heads"]      # #3632: ls-remote + fetch are network calls (60 s each when GitHub is slow); the stall alarm needs heads minutes fresh, not seconds
     else:
+        ok = True      # #3912: only a successful ls-remote is cached; a failed one is asked again next pass
         try: heads = [(r.removeprefix("refs/heads/"), sha) for r, sha in R.remote.branch_heads("", git=lambda a: R.remote.git_run(a, timeout=20))]
-        except OSError: heads = []
+        except OSError: heads, ok = [], False
         mine = [sha for h, sha in heads if h.startswith(("lane/", "claude/github-issue-"))]
         if any(R.remote.git_run(["cat-file", "-e", sha])[0] != 0 for sha in mine): R.remote.git_run(["fetch", "--no-tags", "--quiet", "origin"], timeout=20)    # one fetch per refresh, never per issue
-        _sos_git.update(at=now, heads=heads)
+        if ok: _sos_git.update(at=now, heads=heads)
     def date(sha):
         if sha in _sos_dates: return _sos_dates[sha]      # #4172: a commit date never changes: kept across ticks
         rc_, d = R.remote.git_run(["show", "-s", "--format=%cI", sha], timeout=20)
@@ -3222,7 +3228,7 @@ def _tail_steps():
     return list((("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("owner_auto_digest_tick", owner_auto_digest_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("owner_auto_digest_tick", owner_auto_digest_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 

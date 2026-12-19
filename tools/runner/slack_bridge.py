@@ -351,7 +351,8 @@ class Bridge:
                 if not isinstance(m, dict) or m.get("user") != self.owner_id or not m.get("client_msg_id"): continue
                 if m.get("app_id") or m.get("bot_id") or m.get("bot_profile") or m.get("subtype") or m.get("edited"): continue
                 if not 0 <= now - float(m.get("ts")) <= self.OWNER_SAID_S: continue
-                if q in _flat(m.get("text")): return True
+                for h in re.finditer(r"(?<!\w)" + re.escape(q) + r"(?!\w)", _flat(m.get("text")), re.I):      # #3909 whole words only, not "art the batch" inside "start the batch"
+                    if not re.search(r"\b(?:not|never|no|don'?t|do ?n'?t|dont|stop|without)\W*$", _flat(m.get("text"))[:h.start()], re.I): return True      # and not right after a negation
         except Exception: return False
         return False
 
@@ -473,7 +474,7 @@ class Bridge:
         if self.proto is not None and not why: self.proto.received(rid, body)      # #2076 the quick receipt first: FACTORY ACK <id>
         if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; _L.stamp(rec, "answered", self.clock()); _L.set_by(rec, "script"); self._post_answer(rid)
         elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
-            try: res = self.dot_run(body, rid=rid, **({"sender": ev.get("user"), "channel": ch, "thread": ts, "owner_said": lambda q, _c=ch: self.owner_said(q, _c)} if re.match(r"DO\b", body) else {}))      # #3715 DO needs the verified sender, the thread and the owner check
+            try: res = self.dot_run(body, rid=rid, **({"sender": ev.get("user"), "channel": ch, "thread": ts, "owner_said": lambda q, _c=ch: self.owner_said(q, _c)} if re.match(r"(DO|APPROVE)\b", body) else {}))      # #3715 DO needs the verified sender, the thread and the owner check
             except Exception: res = None; self.flag("out:dot-exec-failed")
             if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else "", by="script"); return True
             self._intake_receipt(rid, ch, ts)                                   # #2354 an owner-word ADD TASK is filed and goes on to the inspector: the sender still gets its receipt

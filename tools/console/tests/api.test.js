@@ -102,7 +102,14 @@ const path = require('path');
     push('igalgerman/a', 'gate2', { project: 'game', at: now - 2 * H, gates: [1, 2] }); push('igalgerman/a', 'gate1', { project: 'game', at: now - 9 * H, gates: [1] });
     push('igalgerman/c', 'p3', { project: 'learn', at: now - 3 * H, options: [], rec: null });
     const tl = (await (await mcp(T, 'tools/list')).json()).result.tools, vis = n => tl.find(t => t.name === n)._meta.ui.visibility;
-    ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,show_topics,show_status,propose_task,message_inspector');
+    ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,answer_card,show_topics,show_status,propose_task,message_inspector');
+    { const cn = () => sq.prepare("SELECT COUNT(*) n FROM console_cmds WHERE cmd='approve'").get().n, b0 = cn();
+      const bad = [await call('answer_card', {}), await call('answer_card', { ref: '101', quote: '  ' }), await call('answer_card', { ref: '101', quote: 'x'.repeat(501) }), await call('answer_card', { ref: 'x'.repeat(81), quote: 'ok' }), await call('answer_card', { ref: 'ALL', quote: 'approve all' }), await call('answer_card', { ref: '#all', quote: 'approve all' }), await call('answer_card', { ref: '##All', quote: 'approve all' })];
+      ok('answer_card: bad input and "all" are refused, nothing queued', bad.every(r => r.isError) && cn() === b0);
+      await call('answer_card', { ref: '101', quote: 'approve 101' }); await call('answer_card', { ref: '101', quote: 'approve 101' });
+      const rows = sq.prepare("SELECT arg FROM console_cmds WHERE cmd='approve'").all();
+      ok('answer_card: a good call is queued once (duplicate ignored), channel app', cn() === b0 + 1 && JSON.parse(rows[rows.length - 1].arg).channel === 'app');
+      sq.exec("DELETE FROM console_cmds WHERE cmd='approve'"); }
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
@@ -184,6 +191,8 @@ const path = require('path');
         sq.prepare("DELETE FROM questions WHERE key LIKE 'wy%'").run(); sq.prepare("DELETE FROM todos WHERE key LIKE 'wyt%'").run(); sq.prepare("DELETE FROM question_why WHERE key LIKE 'wy%'").run(); }
       ok('todo api: a push without the key / with the read key is forbidden', (await td('todo', row('t1'), '')).status === 403 && (await td('todo', row('t1'), 'rk')).status === 403 && (await td('todos', null, 'pk', 'GET')).status === 403);
       ok('todo api: more than 3 steps, a bad kind or a bad check is refused', (await td('todo', row('t1', { steps_he: ['1', '2', '3', '4'] }))).status === 400 && (await td('todo', row('t1', { kind: 'x' }))).status === 400 && (await td('todo', row('t1', { check: 'a b' }))).status === 400);
+      ok('todo api: #4431 a check may carry = # / (main-has:path=text, variable:NAME=VALUE) but stays a strict allow-list (no space, quote, backtick, $ or ;, at most 80 characters)', (await td('todo', row('t4431', { check: 'main-has:CLAUDE.md=#3295' }))).status === 200 && (await td('todo', row('t4431b', { check: 'main-has:tools/owner_scripts/1831_slack_bridge_setup.py=Already' }))).status === 200 && (await td('todo', row('t4431c', { check: 'variable:V=1' }))).status === 200 && (await Promise.all(["x y", "a;b", "`x`", "$(x)", 'a"b', 'x'.repeat(81)].map(c => td('todo', row('t4431d', { check: c }))))).every(r => r.status === 400));
+      sq.exec("DELETE FROM todos WHERE key LIKE 't4431%'");      // keep the counts of the checks below
       ok('todo api: push creates, a second push updates the text and does not duplicate', (await (await td('todo', row('t1'))).json()).created === true && (await (await td('todo', row('t1', { title_he: 'חדש' }))).json()).created === false && sq.prepare("SELECT COUNT(*) n FROM todos WHERE key='t1'").get().n === 1 && sq.prepare("SELECT title_he t FROM todos WHERE key='t1'").get().t === 'חדש');
       await td('todo', row('t2', { repo: 'igalgerman/c', project: 'learn', check: 'secret:X' })); await td('todo', row('infra:igalgerman.a:s', { slug: 1 })); await td('todo', row('infra:igalgerman.c:s', { repo: 'igalgerman/c' }));
       ok('todo api: the same slug in two repos is two rows (keys unique across repos)', sq.prepare("SELECT COUNT(*) n FROM todos WHERE key LIKE '%:s'").get().n === 2);
@@ -881,6 +890,11 @@ const path = require('path');
       const reads = []; const prep = sq.prepare.bind(sq); sq.prepare = q => { reads.push(q); return prep(q); };
       await c('/questions?state=answered&lite=1&since=0', 'read-k'); sq.prepare = prep;
       ok('#3419 lite list: the server never reads merge_cards or question_why', reads.length > 0 && !reads.some(q => /merge_card|question_why/.test(q)), reads.join(' ; '));
+      // #4671 the why/card side tables are read for the SHOWN cards only (the old read took the newest 800 rows of each table on every poll = ~1600 D1 rows per list)
+      { for (let i = 0; i < 300; i++) { sq.prepare("INSERT OR REPLACE INTO question_why(repo,key,why) VALUES(?,?,?)").run('igalgerman/old', 'oldw' + i, 'x'); sq.prepare("INSERT OR REPLACE INTO question_card(repo,key,card) VALUES(?,?,?)").run('igalgerman/old', 'oldw' + i, '{"title":"t"}'); }
+        let rr = 0; const prep2 = sq.prepare.bind(sq); sq.prepare = q => { const st2 = prep2(q); if (!/question_why|question_card/.test(q)) return st2; return { all: (...a) => { const r = st2.all(...a); rr += r.length; return r; }, get: (...a) => st2.get(...a), run: (...a) => st2.run(...a) }; };
+        const sub = (await (await c('/questions?state=open', 'read-k')).json()).questions; sq.prepare = prep2;
+        ok('#4671 questions list: the why read returns only the shown cards\' rows (' + rr + ' rows for ' + sub.length + ' cards)', sub.some(x => x.key === 'lite1' && x.why && x.why.why === 'סיבה') && rr <= sub.length * 2 + 2, String(rr)); }
       const n0 = (await (await c('/questions?state=answered&lite=1&since=0', 'read-k')).json()).questions.length, n1 = (await (await c('/questions?state=answered&lite=1&since=' + (Date.now() + 1e6), 'read-k')).json()).questions.length;
       ok('#3419 since: answers older than the cut are not returned (' + n0 + ' then ' + n1 + ')', n0 >= 1 && n1 === 0);
       ok('#3419 a bad since is refused', (await c('/questions?state=answered&since=abc', 'read-k')).status === 400);

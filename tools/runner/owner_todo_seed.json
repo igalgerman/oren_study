@@ -85,7 +85,7 @@
    "Cloudflare Pages ← Settings ← Variables, להוסיף LOG_READ_KEY",
    "claude.ai/code ← Environments ← Network secrets: host oren-game.pages.dev, header x-admin-key, הערך LOG_READ_KEY"
   ],
-  "check": "pages-secret:LOG_READ_KEY",
+  "check": "pages-secret:oren-game/LOG_READ_KEY",
   "kind": "step"
  },
  {
@@ -229,7 +229,7 @@
   "title_he": "להקפיא את המאגר הישן ולהפוך אותו לפרטי (אחרי יום ירוק במאגר החדש)",
   "steps_he": [
    "לפתוח PowerShell בתיקיית הפרויקט",
-   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --new igalgerman/sw-factory --check, ואם תקין שוב בלי --check (הקפאה). למחרת אותו דבר עם --private",
+   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --new igalgerman/sw-factory --check, ואם תקין שוב בלי --check. למחרת עם --private",
    "להריץ: C:\\Users\\97254\\miniforge3\\python.exe tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --verify ולראות OK"
   ],
   "check": "repo-frozen:oren_study",
@@ -283,7 +283,7 @@
    "להריץ במחשב: python3 tools/owner_scripts/1831_slack_bridge_setup.py --check",
    "אם חסר ערך: להריץ בלי --check ולהקליד אותו (לא מוצג ולא נשמר במאגר)"
   ],
-  "check": "main-has:tools/owner_scripts/1831_slack_bridge_setup.py=Already done",
+  "check": "main-has:tools/owner_scripts/1831_slack_bridge_setup.py=Already",
   "kind": "step"
  },
  {
@@ -406,7 +406,7 @@
    "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2091",
    "להדביק את המפתח בהגדרות הכלי של ה-dot (לא ב-Slack ולא בקובץ). לבטל בכל רגע: סקריפט 2091 עם --revoke"
   ],
-  "check": "pages-secret:DOT_READ_KEY",
+  "check": "pages-secret:oren-game/DOT_READ_KEY",
   "kind": "step"
  },
  {
@@ -571,9 +571,9 @@
   "issue": 3321,
   "title_he": "להפעיל ל-Dot את הפקודה DO (להתחיל עובד לבקשה שלך, עם תקרה יומית)",
   "steps_he": [
-   "בתיקיית הריפו ב-PowerShell: C:/Users/97254/miniforge3/python.exe tools/owner_run.py --only 3321",
+   "ONE_COMMAND:3321",
    "הפקודה מגבה את המתג לפני ומדפיסה איך מבטלים; אם משהו לא צפוי היא לא משנה כלום",
-   "בדיקה: ה-check מדפיס ON; ללחוץ עשיתי"
+   "הכרטיס נסגר לבד אחרי שההפעלה בוצעה"
   ],
   "check": "dot-do-on",
   "kind": "step"
@@ -584,9 +584,9 @@
   "issue": 3354,
   "title_he": "להפעיל ל-Dot גם את המענה החופשי (ריצת קריאה בלבד אחת לשאלה, במקום המפקח)",
   "steps_he": [
-   "בתיקיית הריפו ב-PowerShell: C:/Users/97254/miniforge3/python.exe tools/owner_run.py --only 3321",
+   "ONE_COMMAND:3321",
    "הפקודה מגבה לפני, מוסיפה קובץ הרשאות של קריאה בלבד ומדפיסה איך מבטלים; אם משהו לא צפוי היא לא משנה כלום",
-   "בדיקה: ה-check מדפיס ON פעמיים (DO ו-answerer); ללחוץ עשיתי"
+   "הכרטיס נסגר לבד אחרי ששתי ההפעלות בוצעו"
   ],
   "check": "dot-powers-on",
   "kind": "step"

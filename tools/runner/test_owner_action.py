@@ -69,4 +69,9 @@ assert sum(c.startswith("search/issues") for c in calls) == len(A.OT.projects())
 n1 = sum(c.startswith("search/issues") for c in calls)
 A.tick(C, send=sent.append, now=NOW + A.EVERY + 1)
 assert sum(c.startswith("search/issues") for c in calls) == 2 * n1, calls
+# #4019: a merged PR whose OWNER-SCRIPT already has a seed card adds no second card; one with no seed card still adds one (above: x.py)
+rows.clear(); sent.clear()
+issues[30] = {"title": "dot", "body": "OWNER-ACTION: להפעיל DO\nOWNER-SCRIPT: tools/owner_scripts/3321_dot_powers.py", "labels": [], "user": OWN, "updated_at": "u1"}
+assert A.scan(C, "o/g", "game", gh_for([pr(300, "Fixes #30")], issues), send=sent.append, now=NOW) == {"added": 0, "exists": 1, "none": 0} and not rows and not sent, "seed card exists: no oa- card"
+assert A.scan(C, "o/g", "game", gh_for([pr(301, "Fixes #10")], issues), send=sent.append, now=NOW)["added"] == 1 and len(rows) == 1, "no seed card: still added"
 print("ok")

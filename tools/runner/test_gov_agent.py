@@ -171,6 +171,17 @@ A.tick(T + 61 * H, RUNS, {}, alarm, spawn=started.append, snap=snap(now=T + 61 *
 assert len(alarms) == n, "the silence clock started again when the reading came back"
 A._spawn("x")                                                     # under a test nothing is started
 
+# #4014: an error in snapshot() inside the tick does not hide the GOVERNOR-AGENT-SILENT alarm
+import tempfile as _tf
+with _tf.TemporaryDirectory() as _d:
+    _r = Path(_d); (_r / "governor.json").write_text(json.dumps({"week_pct": 40.0}), encoding="utf-8")
+    (_r / A.STATE).write_text(json.dumps({"first_seen": T}), encoding="utf-8")
+    _real = A.snapshot; A.snapshot = lambda *a, **k: 1 / 0
+    try:
+        _al = []; A.tick(T + 25 * H, _r, {}, lambda *a: _al.append(a), spawn=started.append)
+    finally: A.snapshot = _real
+    assert _al and _al[0][0] == "GOVERNOR-AGENT-SILENT", _al
+
 # the owner wakes it to talk: their words are needed; an Opus session with the page
 ran = []
 assert A.talk("", RUNS, cfg, run_cmd=ran.append)[0] is False and not ran

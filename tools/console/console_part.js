@@ -95,6 +95,7 @@ const conRepo=x=>conStr(x,100)&&/^[\w.-]+\/[\w.-]+$/.test(x);
 /* #3035 the console link of a merge card: https only, one card id in the fragment, no query (so no key or token); anything else is dropped */
 const conLink=x=>typeof x==='string'&&x.length<=300&&/^https:\/\/[^\s?#]+\/console#[\w.:%-]+$/.test(x)?x:null;
 const conKey=x=>conStr(x,120)&&/^[\w.:#-]+$/.test(x);
+const conCheck=x=>typeof x==='string'&&/^[\w:.=#\/-]{0,80}$/.test(x);/* #4431 a done check: a strict allow-list (letters, digits, _ : . - and = # / for a `main-has:path=text` or `variable:NAME=VALUE` check); no space, quote, backtick, $ or ; ; the checks are read back and run by the watchdog */
 /* gates: repo#n strings; a plain n (number or "n") = the question's own repo */
 function conGates(g){if(g==null)return [];if(!Array.isArray(g)||g.length>20)return null;const o=[];for(const x of g){const s=String(x);if(!/^(\d{1,7}|[\w.-]+\/[\w.-]+#\d{1,7})$/.test(s))return null;o.push(s);}return o;}
 async function consoleApi(req,env,u){
@@ -152,7 +153,7 @@ async function consoleApi(req,env,u){
   const W=st==='open'?' WHERE answered_at IS NULL':st==='answered'?' WHERE answered_at IS NOT NULL'+(sc!=null?' AND answered_at>?':''):'';
   const stm=env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+W+' ORDER BY asked_at DESC LIMIT 200');
   const rows=((await (st==='answered'&&sc!=null?stm.bind(Number(sc)):stm).all()).results)||[];
-  const mc=lite?{}:await conMergeCards(env),wm=lite?{}:await conWhyMap(env),lm=await conLaterMap(env);
+  const mc=lite?{}:await conMergeCards(env),wm=lite?{}:await conWhyMap(env,rows),lm=await conLaterMap(env);
   return J({questions:rows.map(r=>({...r,...(lm[r.repo+'|'+r.key]?{later_until:lm[r.repo+'|'+r.key]}:{}),gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]'),...(mc[r.repo+'|'+r.key]?{merge:mc[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})}))});}
  /* #1619 a question closed on the owner's side (answered another way, merged or closed PR, stale): the push key takes it off the waiting list.
     It is NOT an owner answer: answer stays empty, via='closed-local'; the pull and the page's answered list skip it. Only an open row changes. */
@@ -172,7 +173,7 @@ async function consoleApi(req,env,u){
    const r=await env.DB.prepare("UPDATE todos SET status=?,done_at=?,done_by=? WHERE key=? AND status='open'").bind(o.status||'done',now,o.done_by,o.key).run();
    return J({ok:true,changed:!!(r&&r.meta&&r.meta.changes===1)});}
   const st=Array.isArray(o.steps_he)?o.steps_he:[];
-  if(!conKey(o.key)||!conStr(o.project,60)||!conRepo(o.repo)||!conStr(o.title_he,300)||!/^(question|step|merge-ok|notice)$/.test(o.kind||'')||st.length>3||!st.every(x=>conStr(x,200))||(o.check!=null&&!/^[\w:.-]{0,80}$/.test(o.check)))return J({error:'bad request'},400);
+  if(!conKey(o.key)||!conStr(o.project,60)||!conRepo(o.repo)||!conStr(o.title_he,300)||!/^(question|step|merge-ok|notice)$/.test(o.kind||'')||st.length>3||!st.every(x=>conStr(x,200))||(o.check!=null&&!conCheck(o.check)))return J({error:'bad request'},400);
   await conSaveWhy(env,o.repo,o.key,o.why);/* #3399 a to-do takes the same why / why-you */
   const seeded=o.status==='done'?'done':'open';
   const had=await env.DB.prepare('SELECT status FROM todos WHERE key=?').bind(o.key).first();
@@ -185,8 +186,8 @@ async function consoleApi(req,env,u){
   const st=u.searchParams.get('state')||'open';if(!/^(open|all|full)$/.test(st))return J({error:'bad request'},400);
   /* #2628: open = open rows; all = open OR done in the last 24 h (bounded, what the card shows); full = every row, only for the seed's duplicate check (once an hour) */
   const q=env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos'+(st==='open'?" WHERE status='open'":st==='all'?" WHERE status='open' OR done_at>?":'')+' ORDER BY created_at DESC LIMIT 400');
-  const wm=await conWhyMap(env),lm=await conLaterMap(env);
-  return J({todos:conTodoRows(((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[]).map(t=>({...t,...(wm[t.repo+'|'+t.key]?{why:wm[t.repo+'|'+t.key]}:{}),...(lm[t.repo+'|'+t.key]?{later_until:lm[t.repo+'|'+t.key]}:{})}))});}
+  const trows=((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[];const wm=await conWhyMap(env,trows),lm=await conLaterMap(env);
+  return J({todos:conTodoRows(trows).map(t=>({...t,...(wm[t.repo+'|'+t.key]?{why:wm[t.repo+'|'+t.key]}:{}),...(lm[t.repo+'|'+t.key]?{later_until:lm[t.repo+'|'+t.key]}:{})}))});}
 /* #3730 the one-time copy from the old console site (tools/runner/console_copy.py): push key, rows in the shape of the read lists (questions with their answers, notices, to-dos).
    INSERT OR IGNORE: a second run inserts nothing twice, and a row already on this site (an answer given here) is never changed. Every row is checked first: one bad row = 400, nothing written.
    Merge cards are not copied (the watchdog pushes a still-open one again). Returns how many rows were new. */
@@ -197,7 +198,7 @@ async function consoleApi(req,env,u){
   if(qs.length>500||ns.length>500||ts.length>1000)return J({error:'too many'},400);
   for(const q of qs){const g=conGates(q.gates);if(!q||!conRepo(q.repo)||!conKey(q.key)||g===null||!conStr(q.text_he,2000)||!S(q.project,60)||!N(q.issue)||!I(q.asked_at)||!N(q.answered_at)||!S(q.answer,2000)&&q.answer!==''||!S(q.via,30)||!S(q.recommended,200)||(q.options!=null&&(!Array.isArray(q.options)||q.options.length>10)))return J({error:'bad request'},400);}
   for(const n of ns)if(!n||!conRepo(n.repo)||!conStr(n.text_he,2000)||!S(n.project,60)||!N(n.issue)||!I(n.at))return J({error:'bad request'},400);
-  for(const t of ts){const st=Array.isArray(t.steps_he)?t.steps_he:[];if(!t||!conKey(t.key)||!conStr(t.project,60)||!conRepo(t.repo)||!conStr(t.title_he,300)||!/^(question|step|merge-ok|notice)$/.test(t.kind||'')||!/^(open|done|dropped)$/.test(t.status||'')||st.length>3||!st.every(x=>conStr(x,200))||!N(t.issue)||!I(t.created_at)||!N(t.done_at)||!N(t.tap_at)||(t.check!=null&&!/^[\w:.-]{0,80}$/.test(t.check))||(t.done_by!=null&&!/^(check|owner|agent|retired|credit_review)$/.test(t.done_by)))return J({error:'bad request'},400);}
+  for(const t of ts){const st=Array.isArray(t.steps_he)?t.steps_he:[];if(!t||!conKey(t.key)||!conStr(t.project,60)||!conRepo(t.repo)||!conStr(t.title_he,300)||!/^(question|step|merge-ok|notice)$/.test(t.kind||'')||!/^(open|done|dropped)$/.test(t.status||'')||st.length>3||!st.every(x=>conStr(x,200))||!N(t.issue)||!I(t.created_at)||!N(t.done_at)||!N(t.tap_at)||(t.check!=null&&!conCheck(t.check))||(t.done_by!=null&&!/^(check|owner|agent|retired|credit_review)$/.test(t.done_by)))return J({error:'bad request'},400);}
   const add=async(sql,a)=>{const r=await env.DB.prepare(sql).bind(...a).run();return r&&r.meta&&r.meta.changes?1:0;};
   const c={questions:0,notices:0,todos:0};
   for(const q of qs){const n=await add('INSERT OR IGNORE INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[q.repo,q.key,q.project||null,q.issue==null?null:q.issue,JSON.stringify(conGates(q.gates)),q.text_he,JSON.stringify(q.options||[]),q.recommended||null,q.asked_at,q.answered_at==null?null:q.answer==null?'':q.answer,q.answered_at==null?null:q.answered_at,q.answered_at==null?null:q.via||null]);c.questions+=n;if(n)await conSaveWhy(env,q.repo,q.key,q.why);}
@@ -528,7 +529,7 @@ async function conMergeCards(env){const m={};for(const x of(((await env.DB.prepa
 /* #3399 why / why-you / keep / what it blocks of a card or to-do: ONE side table row per (repo,key); the page shows 'אין סיבה רשומה' when a card has none */
 const conWhyIn=w=>{if(!w||typeof w!=='object')return null;const t=(x,n)=>typeof x==='string'?x.replace(/\s+/g,' ').trim().slice(0,n):'';const b=w.blocks&&Number.isInteger(w.blocks.n)&&w.blocks.n>0?{n:w.blocks.n,titles:(Array.isArray(w.blocks.titles)?w.blocks.titles:[]).slice(0,8).map(x=>t(x,100)).filter(Boolean)}:null;const r={why:t(w.why,400),keep:/^(money|secret|privacy|delete|account-click|merge-system|judgment)$/.test(w.keep||'')?w.keep:'',why_you:t(w.why_you,400),blocks:b};const cd=w.card&&typeof w.card==='object'?{}:null;if(cd){for(const k of['title','asked','reco','yes','no']){const v=t(w.card[k],200);if(v)cd[k]=v;}}r.card=cd&&Object.keys(cd).length?cd:null;/* #3737 the Hebrew card fields */return r.why||r.why_you||r.keep||r.blocks||r.card?r:null;};
 async function conSaveWhy(env,repo,key,w){const r=conWhyIn(w);if(!r)return;await env.DB.prepare('INSERT OR REPLACE INTO question_why(repo,key,why,keep,why_you,blocks) VALUES(?,?,?,?,?,?)').bind(repo,key,r.why||null,r.keep||null,r.why_you||null,r.blocks?JSON.stringify(r.blocks):null).run();if(r.card)await env.DB.prepare('INSERT OR REPLACE INTO question_card(repo,key,card) VALUES(?,?,?)').bind(repo,key,JSON.stringify(r.card)).run();}
-async function conWhyMap(env){const m={};for(const x of(((await env.DB.prepare('SELECT repo,key,why,keep,why_you,blocks FROM question_why ORDER BY rowid DESC LIMIT 800').all()).results)||[])){const v={};if(x.why)v.why=x.why;if(x.keep)v.keep=x.keep;if(x.why_you)v.why_you=x.why_you;if(x.blocks){try{v.blocks=JSON.parse(x.blocks);}catch(e){}}m[x.repo+'|'+x.key]=v;}for(const x of(((await env.DB.prepare('SELECT repo,key,card FROM question_card ORDER BY rowid DESC LIMIT 800').all()).results)||[])){try{const c=JSON.parse(x.card);if(c){const k=x.repo+'|'+x.key;m[k]=m[k]||{};m[k].card=c;}}catch(e){}}return m;}
+async function conWhyMap(env,cards){/* #4671 only the shown cards: one indexed read per repo and 40 keys (the old newest-800 read of each table cost ~1600 D1 rows on every poll) */const m={},by={};for(const c of cards||[])if(c&&c.repo&&c.key!=null)(by[c.repo]=by[c.repo]||new Set()).add(c.key);const get=async(tbl,cols,repo,ks)=>((await env.DB.prepare('SELECT '+cols+' FROM '+tbl+' WHERE repo=? AND key IN ('+ks.map(()=>'?').join(',')+')').bind(repo,...ks).all()).results)||[];for(const repo of Object.keys(by)){const all=[...by[repo]];for(let i=0;i<all.length;i+=40){const ks=all.slice(i,i+40);for(const x of await get('question_why','repo,key,why,keep,why_you,blocks',repo,ks)){const v={};if(x.why)v.why=x.why;if(x.keep)v.keep=x.keep;if(x.why_you)v.why_you=x.why_you;if(x.blocks){try{v.blocks=JSON.parse(x.blocks);}catch(e){}}m[x.repo+'|'+x.key]=v;}for(const x of await get('question_card','repo,key,card',repo,ks)){try{const c=JSON.parse(x.card);if(c){const k=x.repo+'|'+x.key;m[k]=m[k]||{};m[k].card=c;}}catch(e){}}}}return m;}
 /* #3405 the facts of ONE card, the same for the page and the chat card (pure, self-contained: it is injected as source): the kind (word + icon id), the recommended answer, why, why it is his, what it blocks.
    A card with no why record says 'אין סיבה רשומה' (nothing invented); 'לא חוסם כלום' only when a record exists and names no blocked work. */
 function conCardFacts(q){
@@ -586,7 +587,7 @@ async function conQuestions(env){await conaInit(env);
  const now=Date.now(),since=now-864e5;/* #2628: only rows still needed (open, or answered in the last 24 h); the filter below stays as the safety net */
  const rows=((await env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions WHERE answered_at IS NULL OR answered_at>? ORDER BY asked_at DESC LIMIT 400').bind(since).all()).results)||[];
  const trs=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 400').bind(since).all()).results)||[];
- const mcs=await conMergeCards(env),wm=await conWhyMap(env),lm=await conLaterMap(env);const raw=conRows(rows).map(r=>({...r,...(lm[r.repo+'|'+r.key]?{later:lm[r.repo+'|'+r.key]}:{}),...(mcs[r.repo+'|'+r.key]?{merge:mcs[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})})).concat(conTodoRows(trs).map(t=>({...conTodoQ(wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t),...(lm[t.repo+'|'+t.key]?{later:lm[t.repo+'|'+t.key]}:{})}))).filter(q=>q.answered_at==null||now-q.answered_at<=864e5);const v=conSortCollapse(raw,now);v.raw=raw;
+ const mcs=await conMergeCards(env),wm=await conWhyMap(env,rows.concat(trs)),lm=await conLaterMap(env);const raw=conRows(rows).map(r=>({...r,...(lm[r.repo+'|'+r.key]?{later:lm[r.repo+'|'+r.key]}:{}),...(mcs[r.repo+'|'+r.key]?{merge:mcs[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})})).concat(conTodoRows(trs).map(t=>({...conTodoQ(wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t),...(lm[t.repo+'|'+t.key]?{later:lm[t.repo+'|'+t.key]}:{})}))).filter(q=>q.answered_at==null||now-q.answered_at<=864e5);const v=conSortCollapse(raw,now);v.raw=raw;
  v.pending=((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision FROM pending_answers WHERE state='pending' AND until>? ORDER BY at LIMIT 20").bind(now-36e5).all()).results)||[];return v;}
 async function conNewOtc(env){const c=conRand(24),now=Date.now();await env.DB.prepare('DELETE FROM con_otc WHERE exp<?').bind(now).run();await env.DB.prepare('INSERT INTO con_otc(hash,exp) VALUES(?,?)').bind(await conH(env,'otc',c),now+CON_OTC_MS).run();return c;}
 async function conUseOtc(env,c){if(typeof c!=='string'||c.length!==48)return false;const r=await env.DB.prepare('DELETE FROM con_otc WHERE hash=? AND exp>?').bind(await conH(env,'otc',c),Date.now()).run();return !!(r&&r.meta&&r.meta.changes===1);}
@@ -924,7 +925,8 @@ function conNowClean(o){
  if(o.agent_alarms!=null){if(!nn(o.agent_alarms))return null;out.agent_alarms=o.agent_alarms;}
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
-const conCmdOk=o=>(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null);
+const conApproveOk=o=>o.cmd==='approve'&&typeof o.arg==='string'&&o.arg.length<=700&&(()=>{try{const a=JSON.parse(o.arg);return a&&typeof a.ref==='string'&&a.ref.length>0&&a.ref.length<=80&&typeof a.quote==='string'&&a.quote.trim().length>0&&a.quote.length<=500&&(a.channel==='app'||a.channel==='console');}catch(e){return false;}})();
+const conCmdOk=o=>conApproveOk(o)||(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null);
 /* #2760 the Factory journal view (project 'journal', tools/runner/journal_view.py): the last 24 h of the ONE journal + a next-24-hours forecast in its own key.
    Only these fields are kept; short ids and scrubbed titles, no prompts, no credentials, no play data (#786). The forecast is data of the scheduler, never an event. */
 /* #2910 the rule that refused a journal push (a name only, never the payload text): the 400 body says it, so the sender's log names the failing field */
@@ -1075,6 +1077,7 @@ function conStatusHtml(){return '<!doctype html><html lang="he" dir="rtl"><head>
 const CON_URI='ui://console/questions.html';
 const CON_TOOLS=[
  {name:'show_questions',description:'Show the owner the card of questions that wait for him. Takes no input. Never answer a question for him.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_URI,visibility:['model','app']}}},
+ {name:'answer_card',description:'The owner approves a card or answers it, in his own words (#4713). ref = a PR number, a card key, or "all" (every merge-OK card, recommended yes). quote = his exact words, required. Same path as the inspector chat: exact option only, quote stored, PR head check. Never use it without his explicit words; permission-rule cards need him to name them.',inputSchema:{type:'object',properties:{ref:{type:'string'},quote:{type:'string'}},required:['ref','quote']},_meta:{ui:{visibility:['model']}}},
  {name:'refresh_questions',description:'App only: the current questions for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
  {name:'show_topics',description:'Show the owner the table of topics (what is open, what is done, with status and ETA) and the from-to view of what got done. Takes no input. Read-only.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_TOPICS_URI,visibility:['model','app']}}},
  {name:'show_status',description:'Show the owner the card "מה קורה": per project what is open (by P-level), blocked and waiting-for-him counts, PRs waiting (green / red), the last deploy and the lanes line. Optional project = the one to start on (default: all projects in one list). Read-only; changes nothing.',inputSchema:{type:'object',properties:{project:{type:'string'}}},_meta:{ui:{resourceUri:CON_STATUS_URI,visibility:['model','app']}}},
@@ -1092,6 +1095,13 @@ const conMcpT=(text,sc,meta,err)=>({content:[{type:'text',text}],...(sc?{structu
 async function conTool(name,a,env){
  if(!env.DB)return conMcpT('no database',null,null,1);
  if(name==='show_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending});}
+ if(name==='answer_card'){
+  if(!a||typeof a.ref!=='string'||typeof a.quote!=='string'||!a.ref||!a.quote.trim()||a.quote.length>500||a.ref.length>80)return conMcpT('בקשה לא תקינה',{error:'bad request'},null,1);
+  if(a.ref.replace(/^[\s#]+/,'').trim().toLowerCase()==='all')return conMcpT('יש לציין כרטיס או PR מסוים',{error:'all refused'},null,1);
+  const arg=JSON.stringify({ref:a.ref,quote:a.quote,channel:'app'});
+  const dup=await env.DB.prepare("SELECT id FROM console_cmds WHERE cmd='approve' AND IFNULL(arg,'')=? AND status='queued'").bind(arg).first();
+  if(!dup)await env.DB.prepare("INSERT INTO console_cmds(cmd,arg,confirm,created_at) VALUES('approve',?,0,?)").bind(arg,Date.now()).run();
+  return conMcpT('התשובה נשלחה; היא תיכנס לתוקף תוך דקה',{queued:true});}
  if(name==='refresh_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending},{code:await conNewOtc(env)});}
  if(name==='show_status'||name==='refresh_status'){const pj=a&&typeof a.project==='string'&&a.project.length<=60?a.project:null;const v=await conStatus(env,pj);return conMcpT(v.text,v.sc);}
  if(name==='show_topics'||name==='refresh_topics'){const v=await conTopics(env);return conMcpT(v.text,v.sc);}
