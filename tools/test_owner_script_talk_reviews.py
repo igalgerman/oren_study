@@ -26,7 +26,7 @@ assert t.main(check=True, targets=tg, backup_dir=bak) == 0 and {p: p.read_bytes(
 assert t.main(targets=tg, backup_dir=bak) == 0
 for p, b in before.items():
     got = p.read_text(encoding="utf-8")
-    assert got.count(t.MARKER) == 1 and got.replace("\n" + t.LINE, "", 1) == b.decode("utf-8"), p
+    assert got.count(t.MARKER) == 1 and got.replace("\n" + t.LINE, "", 1) == t.trim(b.decode("utf-8"), p.name), p   # #3690: the same run also cuts examples (TRIMS)
 assert len(list(bak.iterdir())) == len(tg), "every file backed up first"
 snap = {p: p.read_bytes() for p in before}
 assert t.main(targets=tg, backup_dir=tmp / "bak2") == 0 and {p: p.read_bytes() for p in before} == snap and not (tmp / "bak2").exists(), "second run changes nothing"
