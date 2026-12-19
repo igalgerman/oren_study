@@ -101,24 +101,25 @@ STATUS_ROLES = {"dashboard_ai", "summary"}   # #714: the only roles that may run
 
 def floors(role, model, effort=None, labels=()):
     """#714: the owner's quality floors in ONE place -> (model, effort) a step may run with.
-    Effort never below medium. Reviewer always opus: medium, high when the issue is model:opus or effort:high|xhigh.
+    Effort never below medium. Reviewer always opus: medium, high when the issue is effort:high|xhigh (#4806: model:opus alone stays medium, docs/agents/models.md).
     Haiku only for STATUS_ROLES; any other role on haiku is raised to sonnet."""
     eff = raise_effort(effort)
     if role == "reviewer":
-        high = "model:opus" in labels or "effort:high" in labels or "effort:xhigh" in labels
+        high = "effort:high" in labels or "effort:xhigh" in labels
         want = "high" if high else "medium"
         if _EFFORTS.index(eff) < _EFFORTS.index(want): eff = want
         return "opus", eff
     if model in (None, "haiku") and role not in STATUS_ROLES: model = "sonnet"
     return model or "haiku", eff
 
-# #716: each failed review/test moves the next fix run one rung up; max/fable stay owner-only.
-LADDER = [("sonnet", "medium"), ("sonnet", "high"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh")]
+# #716: each failed review/test moves the next fix run one rung up; max/fable stay owner-only. #4806: Sonnet high is no rung: Sonnet medium climbs straight to Opus medium.
+LADDER = [("sonnet", "medium"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh")]
+OPUS_HIGH = LADDER.index(("opus", "high"))
 
 def _rung_index(model, effort):
     eff = raise_effort(effort)
-    if model == "opus": return 2 + min(_EFFORTS.index(eff) - 1, 2)
-    return 0 if eff == "medium" else 1               # sonnet (and a haiku raised to sonnet) at medium / high or more
+    if model == "opus": return 1 + min(_EFFORTS.index(eff) - 1, 2)
+    return 0                                         # sonnet (and a haiku raised to sonnet) at any effort: the next rung is opus medium
 
 def next_rung(model, effort):
     """#716: (model, effort) one rung up the ladder; never above opus-xhigh; fable (and effort max) stay as they are."""
@@ -154,13 +155,13 @@ def fix_rung(rnd, model, effort, concrete=False, from_round=None):
     cur = (model, effort)
     if from_round is None: from_round = fix_step_up_round()
     for _ in range(max(0, rnd - from_round + 1)): cur = next_rung(*cur)
-    if rnd >= FIX_ROUNDS and cur[0] != MODEL_IDS["fable"] and _rung_index(*cur) < 3 and cur[1] != "max": cur = LADDER[3]
-    if concrete and cur[0] == "opus" and cur[1] == "xhigh": cur = LADDER[3]
+    if rnd >= FIX_ROUNDS and cur[0] != MODEL_IDS["fable"] and _rung_index(*cur) < OPUS_HIGH and cur[1] != "max": cur = LADDER[OPUS_HIGH]
+    if concrete and cur[0] == "opus" and cur[1] == "xhigh": cur = LADDER[OPUS_HIGH]
     return cur
 
 def apply_shift(shift, model, effort, lane):
     """#719: the governor's budget shift (0 or +1, #711) at the start of a worker run: +1 and a core task move one rung up the ladder
-    (sonnet medium -> high -> opus medium ...); 0 changes nothing; never lowers (no negative shift). Floors are applied by the caller."""
+    (sonnet -> opus medium -> opus high ...); 0 changes nothing; never lowers (no negative shift). Floors are applied by the caller."""
     if shift != 1 or lane != "core": return model, effort
     return next_rung(model, effort)
 
@@ -983,6 +984,41 @@ def _approver_code(pr, head, issues):
 
 def _trusted(c): return bool(trust.only([c]))
 
+_CARRY_MISS = {}          # (pr, head) -> time of the last carry check that found nothing (10 min, so a held head does not fetch on every pass)
+
+def _approver_carried(pr, head, issues, cs=None, log=None):
+    """#4806 (owner, 19 Dec: answer 4 of #4788): the older head whose Opus approver APPROVE carries to `head`, or ''. It carries when only main moved since that head
+    (mechsync.only_main_moved: the PR's own diff is unchanged; CI still runs on the new head), like merge_ok.carry (#1784) does for the owner's yes. Only this runner's own
+    approver codes (.runs/<n>/approver_<sha12>, approver_lost_<sha12>) count. A carry is remembered (approver_carry_<sha12>) and logged once in review_log.jsonl
+    (kind approver_carry). Never raises (any doubt = '')."""
+    import approver, mechsync, review_log
+    try:
+        if not re.fullmatch(r"[0-9a-f]{40}", head or ""): return ""
+        mark = _approver_mark(pr, head, issues)
+        done = mark.with_name(f"approver_carry_{head[:12]}")
+        if done.exists(): return done.read_text(encoding="utf-8").strip()
+        if time.time() - _CARRY_MISS.get((pr, head), 0) < 600: return ""
+        codes = [f.read_text(encoding="utf-8").strip() for f in sorted(mark.parent.glob("approver_*"))
+                 if re.fullmatch(r"approver_(lost_)?[0-9a-f]{12}", f.name) and not f.name.endswith(head[:12])]
+        codes = [c for c in codes if c]
+        if not codes: return ""
+        if cs is None: cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
+        git = []
+        def same(old, new):
+            if not git:
+                br = pr_field(gh("pr", "view", str(pr), "--json", "headRefName", log=log)[1], "headRefName")
+                run(["git", "fetch", "-q", REMOTE, BRANCH, br], cwd=str(MAIN_CHECKOUT), log=log)
+                git.append(lambda a: run(["git", *a], cwd=str(MAIN_CHECKOUT))[:2])
+            return mechsync.only_main_moved(git[0], old, new, f"{REMOTE}/{BRANCH}")
+        old = approver.carried_from(pr, head, cs, codes, same, _trusted)
+        if not old: _CARRY_MISS[(pr, head)] = time.time(); return ""
+        done.write_text(old, encoding="utf-8")
+        review_log.approver_carry(pr, old, head, RUNS)
+        msg = f"#4806: PR #{pr} head {head[:7]}: only main moved since approved head {old[:7]}: the approver's APPROVE carries (no new approver run)"
+        log_to(log, "[runner] " + msg) if log else log_line(msg)
+        return old
+    except Exception: return ""
+
 def _approver_ok(pr, head, d):
     """#1607: True when tools/runner/approver.py lets an agent approval stand for this head (no owner-only reason, approved for EXACTLY this
     head by the approver run this runner started: its one-time code). Any unreadable input or no started run -> False (the owner decides)."""
@@ -993,11 +1029,12 @@ def _approver_ok(pr, head, d):
         if not code:
             try: code = _approver_lost(pr, head, issues).read_text(encoding="utf-8").strip()      # #4391: the start reported a failure but the session may have run
             except OSError: code = ""
-        if not code: return False
+        if not code and not _approver_carried(pr, head, issues): return False
         files, pt = _approver_files(pr)
         if files is None: return False
         cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
-        return approver.allowed(pr, head, files, d.get("labels"), pt, cs, code, _trusted)
+        if code and approver.allowed(pr, head, files, d.get("labels"), pt, cs, code, _trusted): return True
+        return bool(_approver_carried(pr, head, issues, cs)) and not approver.needs_owner(files, d.get("labels"), pt)      # #4806: an APPROVE of an older head where only main moved
     except (ValueError, AttributeError, TypeError, KeyError): return False
 APPROVER_OK = _approver_ok          # tests swap in a fake (#1607)
 
@@ -1159,6 +1196,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
         mark = _approver_mark(pr, sha, issues)
         refused = _approver_refused(pr, sha, issues)
         if mark.exists() or refused.exists(): return False      # once per head (no reads on later passes); #4004: a cap-refused head is not asked again
+        if _approver_carried(pr, sha, issues, log=log): return False     # #4806: only main moved since an approved head: its APPROVE carries, no new approver run
         files, pt = _approver_files(pr, log)
         why = approver.needs_owner(files, d.get("labels"), pt)
         if (why_ := skip_model_run(pr, sha, log, opus_only=True)) and not (files is not None and not why and approver.approver_first(files, d.get("labels"), pt)):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run; #4649: NOT for an approver-first PR (a carried Opus PASS is no approver APPROVE for this head)
@@ -1246,9 +1284,9 @@ def _approved_for(pr, sha, issues):
     import approver
     try:
         code = _approver_code(pr, sha, issues)
-        if not code: return False
+        if not code: return bool(_approver_carried(pr, sha, issues))      # #4806: an APPROVE of an older head where only main moved
         cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
-        return approver.approval_state(pr, sha, cs, code, _trusted) == "approved"
+        return approver.approval_state(pr, sha, cs, code, _trusted) == "approved" or bool(_approver_carried(pr, sha, issues, cs))
     except (ValueError, AttributeError, TypeError, KeyError): return False
 
 def model_gate_cleared(pr, sha, issues):
@@ -1334,6 +1372,7 @@ def approver_first_stuck(pr, sha, issues, d=None, log=None):
     will NOT clear this head by itself ('not started' is never a card (#3615) but the merge-gap watchdog alarms once per head). With d (labels, title) and no approver run of ours for this head, start it now (APPROVER_ASK, once per head: a head that
     moved after the lane ended, a cloud or manual PR). Then APPROVER_STUCK, or 'not started' when this runner still holds no approver code for the head (the start
     was refused or its file read failed): never a silent wait. '' = the approver really works on this head."""
+    if not _approver_code(pr, sha, issues) and _approver_carried(pr, sha, issues, log=log): return ""      # #4806: an older head's APPROVE carries (only main moved): nothing is stuck
     if d is not None and not _approver_code(pr, sha, issues): APPROVER_ASK(pr, sha, issues, d, log)
     st = approver_silent_step(pr, sha, issues, APPROVER_STUCK(pr, sha, issues), d, log) or ("" if _approver_code(pr, sha, issues) else "not started")     # #4672: one retry of a silent approver
     if st == "not started" and d is not None: _approver_mark(pr, sha, issues).unlink(missing_ok=True)       # #3615: a start that never ran is retried (APPROVER_ASK once the marker is gone), never an owner card; only a caller that can ask again clears it (a status read has no side effect)
