@@ -390,7 +390,7 @@ async function consoleApi(req,env,u){
    const r=await env.DB.prepare("SELECT json,at FROM console_state WHERE project='journal'").first(),now=Date.now();
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
-   return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,events:v?v.events:[],workers:v?v.workers:null,lanes:v?v.lanes:null,
+   return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,workers:v?v.workers:null,lanes:v?v.lanes:null,
     incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,nd:v?(v.nd||null):null,pj:v?(v.pj||null):null,built_at:v?v.at:null,pc_off:v?(v.pc_off||[]):[],added});}
   if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
   const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
@@ -429,7 +429,9 @@ async function consoleApi(req,env,u){
   const workers={state:sNow,at:nw?nw.at:null,working:cn?cn.running:null,allowed:cn?cn.allowed:null,requested:lane('requested'),cap:lane('cap'),actual:lane('actual'),lanes_state:sJn,running:N?N.running:null};
   const tk=k=>N?(N.tasks||[]).filter(x=>x.s===k).map(x=>({n:x.n,t:x.t,p:x.p})):null;
   const queue=N?{startable:tk('ready'),blocked:N.blocked||[],waits_for_you:tk('needs_you'),manual:tk('waiting'),parts:(N.work&&N.work.parts)||null,total:N.work?N.work.total:null,counts:cn}:null;
-  const evs=JV?(JV.events||[]).filter(e=>e.t>=now/1000-172800).sort((a,b)=>b.t-a.t):[];/* all of the 48 h: the filters are applied per request, to the cached copy */
+  /* #4264 the events come from the diary table (the snapshot has none): the newest CON_FACTORY_EVENTS of the 48 h in the old snapshot shape, newest first; the filters are applied per request, to the cached copy */
+  const er=((await env.DB.prepare('SELECT id,ts,source,project,event,severity,worker,issue,cid,detail FROM events WHERE ts>=? ORDER BY ts DESC,id DESC LIMIT 200').bind(Math.floor(now/1000-172800)).all()).results)||[];
+  const evs=er.map(r=>({t:r.ts,s:r.source,v:r.severity,e:r.event,c:r.cid,...(r.project?{p:r.project}:{}),...(r.worker!=null?{w:r.worker}:{}),...(r.issue!=null?{k:r.issue}:{}),...(r.detail?{d:r.detail}:{})}));
   const qs=((await env.DB.prepare('SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions ORDER BY (answered_at IS NULL) DESC, asked_at DESC LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
   const mc={};if(qs.length)for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state FROM merge_cards m WHERE m.key IN ('+qs.map(()=>'?').join(',')+')').bind(...qs.map(r=>r.key)).all()).results)||[]))mc[x.repo+'|'+x.key]=x;/* only the shown questions */
   const questions=qs.map(r=>{const m=mc[r.repo+'|'+r.key],g=[];try{for(const x of JSON.parse(r.gates||'[]'))g.push(String(x));}catch(e){}
@@ -438,7 +440,7 @@ async function consoleApi(req,env,u){
   const ts=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,status,created_at,done_at,done_by FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 50').bind(now-864e5).all()).results)||[];
   const base={api:1,at:now,state:sNow,pushed_at:{now:nw?nw.at:null,journal:jn?jn.at:null,health:hl?hl.at:null},workers,queue,review_route:N?(N.running||[]).map(x=>({n:x.n,step:x.step,pr:x.pr==null?null:x.pr})):null,
    tiles:N?N.tiles||null:null,health:hl?{...hl.v,at:hl.at,state:st(hl,CON_NOW_STALE_MS)}:null,deploy:N?N.deploy:null,governor:N?N.governor:null,
-   events:{state:sJn,hours:48,from:Math.floor(now/1000-172800),routine_from:JV&&JV.store?JV.store.routine_from:null,incidents_open:JV?JV.incidents_open:null,filters:{source:null,severity:null,issue:null},items:evs},
+   events:{state:sJn,hours:48,from:Math.floor(now/1000-172800),routine_from:er.length>=200?er[er.length-1].ts:null,incidents_open:JV?JV.incidents_open:null,filters:{source:null,severity:null,issue:null},items:evs},
    questions,todos:ts};
   const out=JSON.stringify(base);
   if(ttl>0){if(cApi)await cApi.put(new Request(ck),new Response(out,{headers:{'cache-control':'public, s-maxage='+ttl}}));else{if(conFactoryMem.size>40)conFactoryMem.clear();conFactoryMem.set(ck,{at:now,body:out});}}
@@ -788,7 +790,7 @@ const CON_TOPICS_CSS=`#sub{margin:-4px 0 12px;color:var(--mut)}#rg{display:flex;
 function conTopicsHtml(){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>נושאים</title><style>'+CON_CARD_CSS+CON_TOPICS_CSS+'</style></head><body><h1 id="t">נושאים</h1><p id="sub"></p><div id="rg"></div><div id="l"><p class="none">טוען…</p></div><p id="fresh" class="mut"></p><script>'+(CON_RPC_JS+CON_TOPICS_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- #888 the status card 'מה קורה': per project what is open, what waits, the last deploy ---- */
 const CON_STATE_MAX=10240;/* bytes of one project's json */
-const CON_JOURNAL_MAX=26624;/* #2760 the journal view (project 'journal') carries up to 120 events and a 24 h forecast */
+const CON_JOURNAL_MAX=20480;/* #2760 the journal view (project journal): a 24 h forecast, the sample arrays; #4264 no events (the diary has them) */
 const CON_JOURNAL_ADDS_PER_HOUR=20;/* #2761 D1 budget: at most 20 added rows an hour (one count read + one write each); a read lists at most 50 rows */
 const conFactoryMem=new Map();/* #3445 the 60 s answer cache of /api/console/factory when the platform has no Cache API (per isolate) */
 const CON_NOW_STALE_MS=9e5,CON_JOURNAL_STALE_MS=18e5,CON_JOURNAL_ADD_SOURCE='dot-api';
@@ -932,15 +934,12 @@ let conJWhy='';function conJW(w){conJWhy=w;return null;}
 function conJournalClean(o){conJWhy='';
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=1e12,sx=(x,n,min)=>typeof x==='string'&&x.length>=(min==null?1:min)&&x.length<=n,arr=(x,n)=>Array.isArray(x)&&x.length<=n,ob=x=>x&&typeof x==='object'&&!Array.isArray(x);
  const ST=['ok','stale','unknown'],nul=(x,f)=>x==null||f(x);
- if(!ob(o)||o.v!==1||!nn(o.at)||!ob(o.store)||!ST.includes(o.store.state)||!nul(o.store.newest_age_s,nn)||!nn(o.store.n)||!nul(o.store.routine_from,nn)||!nn(o.incidents_open))return conJW('top');
+ if(!ob(o)||o.v!==1||!nn(o.at)||!ob(o.store)||!ST.includes(o.store.state)||!nul(o.store.newest_age_s,nn)||!nn(o.store.n)||!nn(o.incidents_open))return conJW('top');
  const w=o.workers,l=o.lanes,f=o.forecast;
  if(!ob(w)||!ST.includes(w.state)||!nul(w.age_s,nn)||!nn(w.n)||!ob(l)||!ob(f))return conJW('workers_lanes_forecast');
- const out={v:1,at:o.at,store:{state:o.store.state,newest_age_s:o.store.newest_age_s==null?null:o.store.newest_age_s,n:o.store.n,routine_from:o.store.routine_from==null?null:o.store.routine_from},events:[],workers:{state:w.state,age_s:w.age_s==null?null:w.age_s,n:w.n},lanes:{},incidents_open:o.incidents_open,forecast:null};
+ const out={v:1,at:o.at,store:{state:o.store.state,newest_age_s:o.store.newest_age_s==null?null:o.store.newest_age_s,n:o.store.n},workers:{state:w.state,age_s:w.age_s==null?null:w.age_s,n:w.n},lanes:{},incidents_open:o.incidents_open,forecast:null};
  for(const k of ['requested','cap','actual']){const x=l[k];if(!ob(x)||!ST.includes(x.state)||!nul(x.v,v=>Number.isFinite(v)&&v>=0&&v<=1e6)||!nul(x.age_s,nn))return conJW('lanes.item');out.lanes[k]={v:x.v==null?null:x.v,state:x.state,age_s:x.age_s==null?null:x.age_s};}
- if(!arr(o.events,200))return conJW('events.count');
- for(const e of o.events){
-  const bf=!ob(e)?'not an object':!(Number.isFinite(e.t)&&e.t>=0)?'t':!sx(e.s,64)?'s':!['debug','info','warn','error','critical'].includes(e.v)?'v':!sx(e.e,64)?'e':!sx(e.c,64)?'c':(e.w!=null&&!sx(e.w,64))?'w':(e.k!=null&&!(nn(e.k)||sx(e.k,64)))?'k':(e.d!=null&&!sx(e.d,100,0))?'d':(e.p!=null&&!sx(e.p,60))?'p':null;if(bf)return conJW('event.'+bf);
-  const r={t:e.t,s:e.s,v:e.v,e:e.e,c:e.c};if(e.p!=null)r.p=e.p;if(e.w!=null)r.w=e.w;if(e.k!=null)r.k=e.k;if(e.d)r.d=e.d;out.events.push(r);}
+ /* #4264 an older PC may still push `events` / store.routine_from: they are dropped here, the diary table has every event */
  if(!ST.includes(f.state)||!sx(f.source,120)||!nul(f.updated_at,nn)||!arr(f.items,12)||!arr(f.windows,6)||!nul(f.more,nn))return conJW('forecast.head');
  const fc={state:f.state,source:f.source,updated_at:f.updated_at==null?null:f.updated_at,items:[],windows:[],more:f.more||0};
  for(const i of f.items){

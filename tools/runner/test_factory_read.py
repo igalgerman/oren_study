@@ -22,9 +22,9 @@ route = route[:route.index("return view(base,0);}")]
 B = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))
 assert "factory_api_read" in B["steps"], "the factory read needs a D1 budget entry (rows read per hour)"
 limits = [int(x) for x in re.findall(r"LIMIT (\d+)", route)]
-assert limits == [50, 50], f"the route reads at most 50 questions and 50 to-dos: {limits}"
+assert limits == [200, 50, 50], f"the route reads at most 200 events (#4264, the diary table), 50 questions and 50 to-dos: {limits}"
 assert "m.key IN (" in route and "LIMIT 400" not in route, "merge cards only for the shown questions (an IN list of their keys), never the whole table"
-per_get = 3 + sum(limits) + limits[0]      # 3 pushed rows + questions + to-dos + at most one merge card per shown question
+per_get = 3 + sum(limits) + limits[1]      # 3 pushed rows + events + questions + to-dos + at most one merge card per shown question
 assert B["steps"]["factory_api_read"] >= 60 * per_get, ("one uncached read a minute", per_get)
 # the server-side cap (D1 is shared with the kid's saves): ONE answer cached 60 s for every query string, so a poller cannot multiply the reads
 assert "FACTORY_CACHE_S==null?60" in route and "caches.default" in route and "conFactoryMem" in route, "the 60 s answer cache"
@@ -38,7 +38,8 @@ for p in sorted(HERE.glob("*.py")):
     assert "FACTORY_READ_KEY" not in src, f"{p.name} handles the factory key"
 assert "'/api/console/factory'" not in SRC.replace(route, ""), "one route, named once"
 # nothing the route reads can carry a question text, an answer, the options, a merge detail, the steps of a to-do or a game table
-sel = " ".join(re.findall(r"SELECT [^\"']+", route))
+sel = " ".join(x for x in re.findall(r"SELECT [^\"']+", route) if " FROM events " not in x)      # #4264 the diary table's `detail` is the scrubbed one-line journal detail (the same text the console's journal tab shows), not a merge detail: its own select is checked below
+assert [x for x in re.findall(r"SELECT [^\"']+", route) if " FROM events " in x] and "text," not in route.split("FROM events")[0].split("SELECT")[-1], "the events select reads the one-line detail, never the plain-sentence text column of the diary"
 for bad in ("text_he", "options", "recommended", "steps_he", "detail", "saves", "evlog", "famsave", "diag", "console_msgs", "pending_answers"):
     assert bad not in sel, f"the factory read must not select {bad}"
 assert not re.search(r"[ ,]answer[ ,]", sel), "the factory read must not select the answer column (answered_at is enough)"
@@ -48,9 +49,9 @@ assert not re.search(r"\b(INSERT|UPDATE|DELETE|REPLACE)\b", route), "the route w
 doc = (ROOT / "docs" / "agents" / "factory-read-api.md").read_text(encoding="utf-8")
 for must in ("https://sw-factory.pages.dev/api/console/factory", "console-deploy", "x-console-key", "FACTORY_READ_KEY", "hours=", "source=", "severity=", "issue=", "curl", "--revoke", "403", "never", "Roy"):
     assert must in doc, f"the note for Roy lacks: {must}"
-# the note says exactly what is kept for the 48 h and what is only the newest (it must match journal_view.py)
-import journal_view as _JV
-assert f"newest {_JV.MAX_INCIDENT_EVENTS}" in doc and f"newest {_JV.MAX_WARN_EVENTS}" in doc and "work_failed" in doc and f"~{_JV.MAX_EVENTS}" in doc and "routine_from" in doc and "x-factory-cache" in doc, "the note states the kept events with the real numbers"
+# the note says what the events are (#4264: the newest 200 of the diary table), and the route reads them from the table, not from the snapshot
+assert "newest 200" in doc and "routine_from" in doc and "x-factory-cache" in doc and "work_failed" in doc, "the note states the events with the real numbers"
+assert "FROM events WHERE ts>=?" in route and "LIMIT 200" in route and "JV.events" not in route and "JV.store.routine_from" not in route, "the events come from the diary table, not the snapshot"
 assert set(re.findall(r"https://([\w.-]+)\.pages\.dev", doc)) == {"sw-factory"}, "#3969: the note names only the console's own site"
 assert "text_he" not in doc and not re.search(r"fk_[A-Za-z0-9_-]{20,}", doc), "the note holds no key"
 
