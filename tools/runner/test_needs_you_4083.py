@@ -42,7 +42,7 @@ for bad in ("", "  ", "none:", "none:   "):
 it = T.build("infra", "o/i", 1, "t", "a", no_check_why="a setting on the owner's own account that nothing here can read")
 assert it["check"] == "none" and "own account" in it["no_check_why"], it
 # the real console pattern (console_part.js todo): every check built here must match it, or the console answers 400 (#4083 fix)
-_m = re.search(r"o\.check!=null&&!/(\^\[[^/]*\$)/\.test\(o\.check\)", (HERE.parent / "console" / "console_part.js").read_text(encoding="utf-8")); assert _m, "console check pattern not found"
+_m = re.search(r"const conCheck=x=>[^\n]*?/(\^\[.*?\$)/\.test\(x\)", (HERE.parent / "console" / "console_part.js").read_text(encoding="utf-8")); assert _m, "console check pattern not found"
 CONSOLE_CHECK = re.compile(_m.group(1))
 assert CONSOLE_CHECK.match(it["check"]) and CONSOLE_CHECK.match(T.OLD_NO_CHECK) and CONSOLE_CHECK.match(T.build("infra", "o/i", 1, "t", "a", no_check_why="x " * 100)["check"])
 assert T.build("infra", "o/i", 1, "t", "a", "secret:X")["check"] == "secret:X"

@@ -23,7 +23,8 @@ class Fake:
         return 0, "[]"
 
 CONSOLE_SITE_FILES = {"tools/runner/console_copy.py", "tools/owner_scripts/3730_console_project.py", "tools/owner_scripts/3732_console_login.py", "tools/owner_scripts/3445_factory_read_key.py", "tools/console/worker_part.js", "tools/console/deploy.py", ".github/workflows/console-deploy.yml",
-                      "tools/console/make_console_worker.py", "tools/owner_scripts/registry.json"}   # by PATH, not by bare name (a same-named file elsewhere is still checked)
+                      "tools/console/make_console_worker.py", "tools/owner_scripts/registry.json",
+                      "tools/runner/owner_todo.py"}   # #4562: the default Pages project of the `pages-secret` check is the console's own   # by PATH, not by bare name (a same-named file elsewhere is still checked)
 # ---- the config names, repo = INFRA, no hardcoded name anywhere else (rename readiness)
 def test_no_hardcoded_repo():
     names = {I, G, repos.DATA, I.split("/")[1], G.split("/")[1], repos.DATA.split("/")[1], "sw-factory", "learn-quest", "family-vault"}
