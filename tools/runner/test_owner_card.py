@@ -119,6 +119,8 @@ plain = M.plain_change(files)
 assert plain and OC.problems({**f, "asked": plain}) == [], plain      # Hebrew, short
 assert "הקונסולה" in plain and "המשחק" in plain and "הוראות הפעלה" not in plain, plain
 assert M.plain_change([{"path": "docs/x.md"}]) == "משנה רק מסמכים, בלי שינוי במשחק או בכלים"
+assert M.plain_change([{"path": "oren2/talents.js"}, {"path": "tools/console/x.js"}, {"path": "tools/runner/x.py"}]).count("את ") == 3 and " ואת " in M.plain_change([{"path": "oren2/talents.js"}, {"path": "tools/console/x.js"}, {"path": "tools/runner/x.py"}]), "#4129: את X, את Y ואת Z"
+assert M.card_plain(1, "someone/else-repo") == "", "#4129: another repo never reads this repo's PR files"
 assert M.plain_change([]) == "", "unreadable file list: no invented sentence"
 assert M.plain_change([{"path": "CLAUDE.md"}]) == "משנה את הכללים של הסוכנים" and M.plain_change([{"path": "FLOW.md"}, {"path": "docs/x.md"}]) == "משנה את הכללים של הסוכנים", "a rule file is never 'only documents' (a Tier R PR)"
 assert M.plain_change([{"path": "projects.toml"}]) == "" and M.plain_change([{"path": "tools/runner/x.py"}, {"path": "projects.toml"}]) == "", "an unknown path: no sentence, the card keeps the PR title"

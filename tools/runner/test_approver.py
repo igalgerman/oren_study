@@ -16,7 +16,7 @@ for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/app
           "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
 # #4130: a change that adds or widens a way for agents to approve / run / edit (script_gate, wording_gate, any new *_gate.py in tools/runner) is the owner's by the path rule, not the approver's
-for p in ("tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/brand_new_gate.py"):
+for p in ("tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/brand_new_gate.py", "tools/owner_run.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
     assert "approval rules" in A.needs_owner([{"path": p, "status": "added"}]), p
 assert A.needs_owner(F("tools/runner/test_wording_gate.py", "tools/runner/test_script_gate.py")) == ""

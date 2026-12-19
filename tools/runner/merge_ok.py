@@ -130,12 +130,14 @@ def plain_change(files):
         if he not in seen: seen.append(he)
     if seen == ["מסמכים"]: return DOCS_ONLY
     seen = [a for a in seen if a != "מסמכים"][:3]
-    return "משנה את " + (seen[0] if len(seen) == 1 else ", ".join(seen[:-1]) + " ואת " + seen[-1])
+    return "משנה את " + (seen[0] if len(seen) == 1 else ", ".join("את " + a if i else a for i, a in enumerate(seen[:-1])) + " ואת " + seen[-1])
 
-def card_plain(pr):
-    """#3737: plain_change of PR `pr` read from GitHub now; never raises ('' = unknown: the card keeps the PR title)."""
+def card_plain(pr, repo=None):
+    """#3737: plain_change of PR `pr` read from GitHub now; never raises ('' = unknown: the card keeps the PR title).
+    #4129: runner reads only its own repo, so a card of another repo gets '' (never the files of a same-numbered PR here)."""
     try:
         import runner as R
+        if repo and repo != R.REPO: return ""
         files, _pt = R._approver_files(pr)
         return plain_change(files)
     except Exception: return ""
@@ -697,7 +699,7 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         if state == "failed": _read_failed(pr, head, state); return None      # #4242: a failed read is no reason to ask the owner: nothing is recorded, the next pass reads again
         _read_ok(pr, head)
         why_text = area
-    else: why_text, plain = (why or ""), (card_plain(pr) if post is None else "")
+    else: why_text, plain = (why or ""), (card_plain(pr, repo) if post is None else "")
     text = question(pr, head, title, verdict, repo, why_text, plain=plain)
     if gone: text += f"\n(card re-posted after the retired one, #{nret})"     # #4004: same text = same key = owner_q._post answers '' (key already in `posted`): a re-posted card needs a new key
     r = (post or OQ.post)(f"#{issues[0]}", text, gates=tuple(issues), keep="merge-system")
@@ -780,7 +782,7 @@ def reissue(key, pr, head, title, verdict, repo, live=None, why="", gh=None, iss
     a = (answered or (lambda: answered_head(pr, head, issues)))()      # #3935: a head the owner answered gets no replacement card (no skip: an answer still being relayed to the card being replaced counts)
     if a is None: return None, "the owner's answers could not be read"
     if a: return None, "the owner already answered this head"
-    r, err = OQ.replace(key, question(pr, head, title, verdict, repo, why or "", plain=card_plain(pr) if gh is None else ""), gh=gh)
+    r, err = OQ.replace(key, question(pr, head, title, verdict, repo, why or "", plain=card_plain(pr, repo) if gh is None else ""), gh=gh)
     if r:
         s = OQ._state(); s.setdefault("merge_ok", {})[f"{pr}:{head}"] = r if isinstance(r, str) else "posted"; OQ._save(s)
     return (r or None), err
@@ -815,6 +817,6 @@ def escalate_head(pr, issues, head, title, verdict, repo, post=None, live=None, 
         a = (answered or (lambda: answered_head(pr, head, issues)))()       # #3935: an ANSWERED card is not an open one: the owner's answer to this head still counts
         if a is None: return None
         if a: return ""
-        r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, why, plain=card_plain(pr) if post is None else ""), gates=tuple(issues))
+        r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, why, plain=card_plain(pr, repo) if post is None else ""), gates=tuple(issues))
         if r is not None: s = OQ._state(); s.setdefault("merge_ok", {})[f"{pr}:{head}"] = r or "posted"; OQ._save(s)
         return r

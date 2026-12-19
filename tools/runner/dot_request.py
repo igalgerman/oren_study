@@ -70,7 +70,7 @@ def _request(key, cls, text, ref="", post=None, queue=None, seen=None, names=Non
     if NOW() - seen.get(tk, 0) < DUP_S:
         (log or (lambda m: R.log_to(LOG, m)))(f"duplicate key={key} (same text already forwarded)"); return "duplicate"
     if window not in seen:      # #1968 one card per ref (a new text for the same head makes no second card; a moved head is a new ref)
-        (post or owner_q.post)(window, text, why=DOT_WHY, keep=KEEP_OF.get(kind, "judgment")); seen[window] = 1
+        (post or owner_q.post)(window, text, why=DOT_WHY, keep=KEEP_OF.get(kind, "judgment"), card=owner_q.worker_card(window)); seen[window] = 1
         if own: _save_seen(seen)
     if dot_approve.CARDS_TO_DOT: (queue or (lambda i: slack_io.queue_as(i, "inspector")))({"op": "approval_expect", "key": key, "cls": cls, "text": text, "ref": ref, "qkey": owner_q.key_of(window, text),      # #3553 the console card's key: its tap reaches the approval
          **({"action": action} if action else {}), **({"kind": kind} if kind else {}), **({"options": list(options)} if options else {})})
