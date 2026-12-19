@@ -264,7 +264,9 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     items = st.setdefault("items", {})
     if board_only(rule, text):      # #4805: the card is already on the owner's list: counted on the board, nobody is messaged
         b = st.setdefault("board", {}); b[key] = b.get(key, 0) + 1; _save(st, path); return "board"
+    waits_before = None
     if rule == "WAITS-NO-CARD":      # #4805: each issue is alarmed at most once per 24 h; a new list alarms only for its new issues
+        waits_before = dict(st.get("waits_issue") or {})
         text = waits_new(st, text, now)
         if not text: _save(st, path); return "suppressed"
     prev = items.get(key); fp = fingerprint(text); hold = unchanged_hold_h()
@@ -326,6 +328,7 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     if out == "fallback" and refreshing("orchestrator", now, refresh_runs):      # #3695: the send failed because the refresh began meanwhile: keep it for the fresh session
         if prev is None: items.pop(key, None)
         else: items[key] = prev
+        if waits_before is not None: st["waits_issue"] = waits_before      # #4805: not sent: its issues are not marked as alarmed
         _save(st, path); return "deferred"
     if out == "fallback":
         items[key]["attention"] = rule
