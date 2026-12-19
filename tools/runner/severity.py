@@ -178,7 +178,7 @@ def approver_decision(body):
     return "approve", "levels 2-5 and findings without evidence never reject"
 
 APPROVER_RULES = ("#3675 rubric: you check ONLY three things and write them on one line `CHECKS: acceptance=ok|no tests=ok|no blockers=ok|no` (Acceptance met, the tests green, the earlier blockers resolved). "
-                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: approval rules, instruction files, permissions, keys, money, privacy, deletes, outward sends, anything only the owner may decide; a missing or unclear line counts as yes). "
+                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: instruction files, settings, permissions, who counts as the owner, keys, money, privacy, deletes, outward sends, anything only the owner may decide; a missing or unclear line counts as yes). "
                   "You may add a NEW finding only at level 1 with `evidence:` (`FINDING: 1 [kind] @file:line <text> evidence: <proof>`); a level 2-5 finding of yours never rejects. " + RUBRIC_TEXT)
 
 # ---------- round plan: levels 3-5 never get their own round
