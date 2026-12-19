@@ -13,8 +13,22 @@ A review that was not an Opus medium+ run on the head (docs-only Sonnet review, 
 **Opus approver** (`approver.py`, #1607; it logs model + effort too) does a merge check first: the diff matches the issue, no owner-only area, review
 verdict and CI ok. It merges only if the approver approves; otherwise it goes back to review, or to the owner as one card.
 
+## The merge system goes to the Opus approver (#4806, owner 19 Dec 2026)
+Owner's words: "i want faster and less approver for me.. the factory should go without me". The merge system is no longer an owner card. The separate Opus approver decides it
+as the moved kind `merge-system` (`approver.MERGE_SYSTEM`, `approver.moved_kinds`). The approver must APPROVE the exact head: a review alone never merges it. The owner gets the usual notice after the merge
+(he can undo it with a new issue). The kind covers runner.py, merge.py, merge_ok.py, approver.py and its tests, owner_q.py, qwin.py, console_mirror.py, `tools/console/console_part.js`, config.toml,
+game_runner_config.toml, guards.py and test_no_gh_bypass.py. The approver's rule (`KIND_RULES["merge-system"]`): REJECT with `OWNER-ONLY: yes` if the change adds a way to merge without a review PASS or its APPROVE,
+answers for the owner, changes who counts as the owner, or touches secrets, keys, logins, money or deletes.
+Still the owner's card (`approver.APPROVAL_PATHS`, `merge_rules.RULE_PATHS`, `KEEP_WORDS`): CLAUDE.md, `.claude/hooks`, `.claude/settings` and permissions, merge_rules.py, tester.py, trust.py (who counts as the owner),
+ghauth.py (the GitHub sign-in), the agent-power gates (every `*_gate.py`, pc_setting.py, owner_run.py), money / paid limits, secrets / keys / logins, irreversible deletes, workflows that touch secrets,
+permissions or the merge gate, `keep-owner`, and an unreadable file list.
+Approver carry (#4806): if the approver APPROVEs head H and a later head only merged main (`mechsync.only_main_moved`: the PR's own diff is the same), the APPROVE carries to the new head
+(`approver.carried_from`, `runner._approver_carried`). No new approver run starts and CI still runs on the new head. Each carry writes one `approver_carry` row in `review_log.jsonl`.
+Tests: `test_approver.py`, `test_approver_kinds.py`, `test_owner_four_kinds.py`, `test_comment_only.py`.
+The sections below are older. Where they call a merge-system file "the owner's", this section wins.
+
 ## The owner-only areas (these stay owner cards)
-1. CLAUDE.md, settings, permissions (and the approval rules themselves: merge guard, approver, owner questions)
+1. CLAUDE.md, settings, permissions, hooks, who counts as the owner (trust.py, ghauth.py) and the agent-power gates (the rest of the merge system goes to the approver since #4806, see above)
 2. secrets (keys, logins, tokens)
 3. money and paid limits
 4. ~~the kid's privacy and play data~~ — no longer an owner reason (owner order, 10 Dec 2026, #3290): a PR touching only play-log events, the play-data guard or the privacy scrub goes to the Opus approver like other Tier R PRs. The rule that play data and the kid's name never go to GitHub, and its CI checks (`tools/test_no_playdata_to_github.py`, `kidname`), are unchanged.

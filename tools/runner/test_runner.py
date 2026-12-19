@@ -550,7 +550,9 @@ assert r.reviewer_model(["model:haiku"]) == r.reviewer_model([]) == r.reviewer_m
 # #714: floors(role, model, effort, labels) table
 assert r.floors("reviewer", "sonnet", None, []) == ("opus", "medium")
 assert r.floors("reviewer", "sonnet", "low", []) == ("opus", "medium")
-assert r.floors("reviewer", "sonnet", "medium", ["model:opus"]) == ("opus", "high")
+assert r.floors("reviewer", "sonnet", "medium", ["model:opus"]) == ("opus", "medium")       # #4806: model:opus alone reviews on medium (docs/agents/models.md)
+assert r.floors("reviewer", "opus", None, ["model:opus", "effort:medium"]) == ("opus", "medium") and r.floors("reviewer", "sonnet", None, ["effort:high"]) == ("opus", "high")
+assert r.floors("reviewer", "sonnet", "high", ["model:opus"]) == ("opus", "high")             # a higher asked effort is never lowered
 assert r.floors("reviewer", "sonnet", None, ["effort:xhigh"]) == ("opus", "high")
 assert r.floors("worker", "sonnet", "low") == ("sonnet", "medium")
 assert r.floors("worker", "haiku", "high") == ("sonnet", "high") and r.floors("resolver", "haiku")[0] == "sonnet"
@@ -2442,7 +2444,7 @@ assert _gl[0]["p"] > _gl[1]["p"] > _gl[2]["p"] and _gl[0]["lanes"] >= _gl[1]["la
 assert all(x["shift"] in (0, 1) for x in _gl)
 
 # #719 budget shift at start: behind (+1) raises a core worker above the floors; tight (0) changes nothing; never lowers; an upgraded task keeps its rung
-assert r.apply_shift(1, "sonnet", "medium", "core") == ("sonnet", "high")                       # behind: Sonnet core task -> high
+assert r.apply_shift(1, "sonnet", "medium", "core") == ("opus", "medium")                       # behind: Sonnet core task -> one rung up (#4806: Opus medium)
 assert r.apply_shift(0, "sonnet", "medium", "core") == ("sonnet", "medium")                     # tight: labels as they are
 assert r.apply_shift(1, "sonnet", "medium", "pack") == ("sonnet", "medium")                     # not core: unchanged
 assert r.apply_shift(-1, "sonnet", "high", "core") == ("sonnet", "high")                        # no negative shift
