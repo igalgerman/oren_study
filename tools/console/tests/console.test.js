@@ -943,7 +943,7 @@ function fakeD1() {
       await np.evaluate(() => { location.hash = 'card3403'; }); await reopen(); await np.waitForSelector('.q[data-k="card3403"]');      // the console is loaded on a card link: no journal read yet
       await Promise.all([np.waitForResponse(r => /api\/console\/journal/.test(r.url()), { timeout: 3000 }), screen(np, '')]); await np.waitForSelector('.bars', { timeout: 3000 });      // the route itself reads the journal: not the 30 s refresh
       const head = async () => (await np.locator('.strip .hd b').innerText()).replace(/\s+/g, ' ');
-      ok('#4081 the console strip and the panel strip read the same samples and show the same numbers (N of M quarter hours with a worker)', +m[1] > 0 && +m[2] === 96 && await head() === m[1] + ' מתוך ' + m[2], m.join('/') + ' vs ' + await head());
+      ok('#4081 #4094 the console strip and the panel strip read the same samples and show the same numbers, and the header names the unit (N מתוך M רבעי שעה, not "of 96" alone)', +m[1] > 0 && +m[2] === 96 && await head() === m[1] + ' מתוך ' + m[2] + ' רבעי שעה', m.join('/') + ' vs ' + await head());
       ok('#3403 the strip has its bars right after a card link and a tap on the home (no wait for the 30 s refresh), in 24 hourly bars', (await np.locator('.bars b').count()) === 24);
       D1.db.prepare("DELETE FROM console_state WHERE project='journal'").run(); await reopen();
       ok('#3403 no journal: the strip says "אין נתונים" (unknown), no bars, no count', /אין נתונים/.test(await np.locator('button.strip').innerText()) && (await np.locator('.bars').count()) === 0); }
