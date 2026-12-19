@@ -1081,7 +1081,7 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None, why=None):
     except (ValueError, AttributeError, TypeError): return False
     verdict = pr_resume_info(pj)["verdict"] or merge_ok.log_verdict(pr, sha, RUNS)      # #2943: a head that only merged main has its PASS in the review log (carry), not in a comment; never invented
     # #3015: the latest verdict of THIS head (the sweep's rule), never the last one of any head and never an invented PASS: ensure_item posts only on PASS / PASS-NOTES
-    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr), why=why)   # #1389: open PR at this head, read now; #1252: one per head; #2644: why = the card's reason (None = the area)
+    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr), why=why, conflicting=lambda: merge_ok.pr_conflicting(pr))   # #1389: open PR at this head, read now; #1252: one per head; #2644: why = the card's reason (None = the area)
     return True
 SWEEP_CARDS_PER_PASS = 3      # #3632: PRs looked at live per sweep pass (each ~5 gh calls: files, approver state, card); the rest are looked at by the next pass
 _SWEEP_LOOKED = {}            # (pr, head) -> when the sweep last looked at it (the order of the next pass)
@@ -1094,7 +1094,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
     import merge_ok
     default = post is None
     post = post or (lambda pr, sha, issues, title, verdict: "" if merge_ok.recorded(pr, sha) else    # #1816: a head already asked is not asked or reported again (ensure_item hands back the stored card)
-                    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr)))
+                    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr), conflicting=lambda: merge_ok.pr_conflicting(pr)))
     cand = []
     for p in prs or []:
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
