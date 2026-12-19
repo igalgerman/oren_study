@@ -20,9 +20,8 @@ Every review ends with `TEST: T0|T1|T2|T3` (FLOW.md, Reviewer; none = T2). For T
 ## The flow
 idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lanes -> review -> merge -> tests -> deploy -> one line to the owner.
 - Deploy after every green merge. Never force-push. No secrets in chat. Close-on-merge needs a `LIVE: <what was seen, date>` line written by the deploy tour or a tester run; `LIVE: not checked` never closes a game issue (retried by itself, then one alarm to you; docs/tooling exempt) (#652, #1343).
-- Unmerged approved PRs: `journal_events.py prs` (merge-gap snapshot, no `gh`, #3448). Lane/restart/credit/task questions: `journal_events.py status`/`task <n>` first; logs only if it says unknown (#3449).
+- Unmerged approved PRs: `journal_events.py prs` (merge-gap snapshot, no `gh`, #3448). Lane/restart/credit/task questions: `journal_events.py status`/`task <n>` first; logs only if it says unknown (#3449). Issue/PR/CI/verdict: `lookup.py <n>`.
 - Merge by hand ONLY with `python tools/runner/merge.py <pr>` (#636), never `gh pr merge`: it refuses a draft, a `blocked` PR, a `no-automerge`/`owner-merge` PR without the owner's merge-OK for its head (#904) and a CLOSED owner gate. Never tell a cloud session to merge.
-- Lookup: `python tools/runner/lookup.py <n>` (issue, PR, CI, verdict)
 - `approve #n` / `express #n` from the owner: add label `express` at once, answer in one line.
 - Hand work carries `manual`, never `in-progress`; tooling never gets `core`. Do not split work into tiny issues.
 
@@ -34,7 +33,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - SOS (#2595): `SOS #n` from the watchdog is a standing task (re-sent every 10 min; a receipt does not close it) until a lane runs + an issue starts. Each cycle say the first blocker and what you tried; fix it yourself (restart, lock, config, fix PR); the owner only for a hard-stop.
 - Guide the owner only when needed. Never ask him to run what you can.
 - Stats: `python3 tools/runner/dashboard.py --text`.
-- Token saving (#1513): run independent reads together in one turn and get the time in the same command; leave to the watchdog the checks it already does.
+- Token saving (#1513): batch independent reads in one turn, with the time in that command; leave the watchdog's checks to it.
 - No own watcher (#1592): never start a Monitor, a background `gh pr checks --watch` or any polling loop for PR checks, CI, merges or deploys, and never a session cron (it dies with the session and wakes you again): the watchdog and the runner already watch these (table: `docs/agents/orchestrator-reference.md`, 'What the watchdog already watches'). A later check is a `Due: YYYY-MM-DD HH:MM` line on the issue (#241, time from `israel_time.py`), never a cron. After a restart do NOT re-create watchers or crons; the Due: lines are still there.
 
 ## Owner questions: ONE place (#193)
