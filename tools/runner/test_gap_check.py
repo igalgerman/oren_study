@@ -234,4 +234,11 @@ assert b is True and G.blocked_fact("Blocked by: #3", [{"number": 1, "labels": [
 e = Env(); e.world = snap(wanted=3, running=2, tasks={1: {"blocked_by": True}})
 e.tick(NOON); e.tick(NOON + 300)
 assert e.tick(NOON + 600)["mode"] != "HELD" and not e.alerts, e.alerts
+# ---------- #3843: wording says max(running, floor), FLOOR comes from config governor_floor ----------
+e = Env(); e.world = snap(tasks={1: {}}, poller_dead=True)
+for k in range(6): e.tick(NOON + 300 * k)
+assert "max(running, floor 1)" in e.alerts[0][0] and "held at the running count" not in e.alerts[0][0], e.alerts[0][0]
+e.tick(NOON + 4 * 3600 + 1500); assert "max(running, floor 1)" in e.alerts[1][0] and "running count" not in e.alerts[1][0], e.alerts[1][0]
+import localcfg
+assert G.FLOOR == int(localcfg.load(G.HERE).get("governor_floor", 1)), G.FLOOR
 print("test_gap_check: ok")
