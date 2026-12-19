@@ -545,3 +545,13 @@ assert T.tick(now=NOW, send=lambda m: None, ctx=T.Ctx(gh=lambda p: (1, None), cf
 assert T.tick(now=NOW + T.BLIND_S + 60, send=lambda m: None, ctx=T.Ctx(gh=lambda p: (1, None), cf=_cfx, now=NOW + T.BLIND_S + 60, cfg={}), c=C) is True and _bk in T.fail_reason(), T.fail_reason()
 fk.rows.clear(); T._save({})
 print("ok 3538 blind")
+
+# #4724: the watchdog's todo_tick was abandoned at its limit: every card's check read the same GitHub path again. One loop = one read per path.
+_calls = []
+def _count_gh(p): _calls.append(p); return 0, {"ok": 1}
+_cx = T.Ctx(gh=_count_gh, cf=lambda p: (1, None), now=NOW, cfg={})
+from concurrent.futures import ThreadPoolExecutor as _TPE
+with _TPE(max_workers=8) as _ex: list(_ex.map(lambda i: _cx.gh("repos/o/a/actions/permissions"), range(12)))
+_cx.gh("repos/o/b"); _cx.gh("repos/o/b")
+assert sorted(_calls) == ["repos/o/a/actions/permissions", "repos/o/b"], f"todo_tick reads per card instead of once per loop: {_calls}"
+print("ok #4724 one gh read per path per loop")
