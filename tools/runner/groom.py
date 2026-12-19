@@ -54,6 +54,7 @@ IDLE_ALARM_S = 26 * 3600                     # D7
 WEEK_TIGHT_PCT, WEEK_TIGHT_PROJ = 90.0, 110.0
 CAPS = {"total": 30, "CLOSE": 20, "fold": 8, "SPLIT": 3, "children": 4, "PRIORITY": 10, "IMPORTANCE": 60, "SHELF": 10, "HOLD": 10, "careful_destructive": 5,
         "ROOTCAUSE": 2, "TELL": 5, "owner_b": 5, "RELEASE-SLOT": 5, "NOTE": 20}
+CHECKED_MIN = 30                             # #4715 (owner, 18 Dec): no automatic close until this many closes were checked (reviewer-confirmed, listed, not applied); the gate D2 dropped
 RULE14_MIN = 5                               # rule 14: fewer closes than this say too little about a rate (one reopen of 4 is 25 percent by chance); from 5 on, over 1 in 10 reopened stops the closes (#4520: was 10)
 HOLD_MAX_S = 72 * 3600
 MERGE_MAX = 4
@@ -783,6 +784,10 @@ def run(stage, now=None, runs=None, cache=None, check=False):
                 if p["action"] in ("REWRITE", "REPAIR", "SPLIT"): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": f"loops gate failed, so the text change waits: {e!r}"[:160]}); continue      # fail closed: no text change when a check cannot run
             if p["action"] in CLOSING and closes_off: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "closes are stopped (ladder or rule 14)"}); continue
             if p["action"] in ("REWRITE", "REPAIR", "SPLIT") and p["group"] == "owner" and OC.ab_shadow(now, runs): rec["shadow"] += 1; continue
+            if p["action"] in CLOSING and m == "on" and not check and (st.get("checked_closes") or 0) < CHECKED_MIN:      # #4715: the 30-checked-closes gate
+                st["checked_closes"] = (st.get("checked_closes") or 0) + 1; rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], "gate": "checked close", **_brief(p)})
+                if not st.get("gate_alarm"): st["gate_alarm"] = now; _alarm("groom-gate", f"HYGIENE: the groomer holds its closes until {CHECKED_MIN} checked closes are listed (owner, 18 Dec); they are in .runs/groom_runs_would.jsonl. Owner: orchestrator. Action: read the listed closes; closes apply by themselves from the {CHECKED_MIN}th.")
+                continue
             if m != "on" or check or GL.level(lad, "two-key") == "shadow":
                 rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], **_brief(p)}); continue
             res = GA.apply(p, ctx, rec["run"], now, runs)
