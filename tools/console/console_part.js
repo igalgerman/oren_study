@@ -542,7 +542,7 @@ function conCardFacts(q){
  const mm=/^אישור מיזוג:\s*PR #\d+\s*-\s*/.exec(first);
  if(mm){first=first.slice(mm[0].length);const i=first.search(/\. (?:בדיקה עצמאית|סקירת הקוד):/);/* #3500 the review has two names: older cards say 'בדיקה עצמאית' */if(i>=0){tail=first.slice(i+2).replace(/\s*1\)\s.*$/,'').replace(/PASS-NOTES/g,'עבר עם הערות').replace(/PASS/g,'עבר').trim();first=first.slice(0,i);}else first=first.replace(/\s*1\)\s.*$/,'');}
  first=first.replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').replace(/\s+/g,' ').trim();
- const title=first.length>90?first.slice(0,87)+'…':first,asked=[tail].concat(rest).filter(Boolean).join(' ').replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').slice(0,400);
+ const title=first.length>90?first.slice(0,87)+'…':first,asked=[tail].concat(rest).filter(Boolean).join(' ').replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').slice(0,700);/* #4034: the card already keeps whole sentences (verdict 120, why 230, each plus the rest-is-in-the-PR sentence): 700 holds the longest card, so this never cuts a sentence */
  const why=(w&&w.why)||NR,whyYou=(w&&w.why_you)||NR;
  /* the boxes, in order: ONE list for the page and the chat card (c = colour class) */
  const boxes=(q.recommended?[{k:'rec',c:'g',l:'ההמלצה',t:q.recommended}]:[]).concat([{k:'why',c:'',l:'למה',t:why},{k:'you',c:'a',l:'למה זה צריך אותך (ולא אושר אוטומטית)',t:whyYou},{k:'blocks',c:'',l:'מה זה חוסם',t:blocks}]);
