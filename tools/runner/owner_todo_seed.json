@@ -590,5 +590,17 @@
   ],
   "check": "dot-powers-on",
   "kind": "step"
+ },
+ {
+  "slug": "inspector-slim-3361",
+  "project": "infra",
+  "issue": 3361,
+  "title_he": "לכבות שני תוספים לא בשימוש בסשן המפקח (פחות כלים בכל התחלה)",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter: python tools/owner_run.py --only 3317 (מתוך תיקיית המאגר)",
+   "בדיקה: אחרי הרענון הבא של המפקח, הפקודה /plugin מראה את שני התוספים כבויים; ללחוץ עשיתי"
+  ],
+  "check": "script-done:3317_inspector_slim.py",
+  "kind": "step"
  }
 ]
