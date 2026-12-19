@@ -23,7 +23,9 @@ fresh(); rc, _ = QW.owner_answer("inspector", "101", "approve", "אשר את 101
 fresh(); assert QW.owner_answer("app", "#102", "approve", "approve 102", verified=True)[0] == 0 and recorded[0][0] == "kB" and recorded[0][3] == "app"
 fresh(); assert QW.owner_answer("console", "https://github.com/o/r/pull/101", "approve", "ok", verified=True)[0] == 0 and recorded[0][0] == "kA"
 # 'all' = every merge-OK card; never a permission card, never a plain question
-fresh(); QW.owner_answer("app", "all", "approve", "approve all", verified=True); assert [r[0] for r in recorded] == ["kA", "kB"], recorded
+fresh(); QW.owner_answer("console", "all", "approve", "approve all", verified=True); assert [r[0] for r in recorded] == ["kA", "kB"], recorded
+# the app channel (model-visible MCP tool): never "all"
+fresh(); rc, _ = QW.owner_answer("app", "all", "approve", "approve all", verified=True); assert rc == 1 and not recorded
 # 'approve' maps to the merge-OK option; anything else passes through unchanged (the core refuses a non-option)
 fresh(); QW.owner_answer("app", "101", "banana", "x", verified=True); assert recorded[0][1] == "banana"
 # an unverified caller (Dot / app / console) records nothing
@@ -38,7 +40,8 @@ fresh(); assert QW.owner_answer("app", "999", "approve", "q", verified=True)[0] 
 # permission-rule card: never from the Dot; from app / console only when the quote names it
 fresh(); rc, msg = QW.owner_answer("dot", "103", "approve", "approve הרשאה", verified=True); assert rc == 1 and not recorded and "never through the Dot" in msg
 fresh(); rc, _ = QW.owner_answer("app", "103", "approve", "approve", verified=True); assert rc == 1 and not recorded
-fresh(); rc, _ = QW.owner_answer("app", "103", "approve", "אני מאשר את הרשאה 103", verified=True); assert rc == 0 and recorded[0][0] == "kP"
+fresh(); rc, _ = QW.owner_answer("app", "103", "approve", "אני מאשר את הרשאה 103", verified=True); assert rc == 1 and not recorded      # app: never a permission card
+fresh(); rc, _ = QW.owner_answer("console", "103", "approve", "אני מאשר את הרשאה 103", verified=True); assert rc == 0 and recorded[0][0] == "kP"
 
 # Dot path: needs the owner's own typed message (owner_said), then the same function
 fresh(); r = X.execute('APPROVE 101 "approve 101"', owner_said=lambda q: True, alarm=lambda m: None); assert r[0] == "ok" and recorded[0][3] == "dot", r

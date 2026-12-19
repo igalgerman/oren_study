@@ -183,7 +183,7 @@ def run_cmd(c, ctl, now):
         (R.RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
         if R.auto_on(): console_rule(c["arg"], now)
         return True, "mode " + c["arg"]
-    if k == "approve":      # #4713 arg = JSON {"ref","quote","channel": "app"|"console"}: the answer-key door already proved the owner; ONE function records it
+    if k == "approve":      # #4713 arg = JSON {"ref","quote","channel": "app"|"console"}: rows from the answer-key door (console) proved the owner; rows from the MCP answer_card (app) did NOT, so qwin refuses 'all' and permission cards for channel app; ONE function records it
         try: a = json.loads(c.get("arg") or "{}"); ch = a.get("channel") if a.get("channel") in ("app", "console") else "console"
         except Exception: return False, "bad approve, nothing done"
         import qwin

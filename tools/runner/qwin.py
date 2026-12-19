@@ -360,7 +360,7 @@ def resolve_ref(ref, ql):
 def owner_answer(channel, ref, text, quote, verified=False):
     """#4713 THE one owner-answer function: the inspector chat, the Dot, the Claude app (connector) and the console all end here, with the same safety
     (exact option only, the owner's quote stored, PR head check, one record). `verified` = the CALLER proved the words are the owner's own (the Dot bridge: owner_said;
-    the connector / console: their answer key); the inspector is proved by its process chain. Permission-rule cards: never from the Dot; from the others only when the quote names it.
+    the connector / console: their answer key); the inspector is proved by its process chain. Permission-rule cards: never from the Dot or the app (its MCP tool is model-visible); from the others only when the quote names it.
     `text` = 'approve' (-> the merge-OK option) or the exact option. -> (exit code, message)."""
     if channel not in CHANNELS: return 2, f"unknown channel {channel}"
     quote = R.redact((quote or "").strip())
@@ -375,12 +375,13 @@ def owner_answer(channel, ref, text, quote, verified=False):
         if not keys: return 1, f"no open card for {ref}"
         import merge_ok as MOK
         is_all = (ref or "").strip().lower() == "all"
+        if channel == "app" and is_all: return 1, "refused: 'all' is not allowed from the app channel (name the card or PR)"      # MCP answer_card is model-visible: no owner proof, so never a bulk approve
         if (text or "").strip().lower() in ("approve", "yes", "אשר", "מאשר"): text = MOK.OK
         out, rc = [], 0
         for k in keys:
             q = next(x for x in ql if x["key"] == k)
-            if PERMISSION_WORDS.search(q.get("text", "")) and (channel == "dot" or not PERMISSION_WORDS.search(quote)):
-                r = (1, "refused: a permission-rule change needs the owner's explicit word" + (" (never through the Dot)" if channel == "dot" else ""))
+            if PERMISSION_WORDS.search(q.get("text", "")) and (channel in ("dot", "app") or not PERMISSION_WORDS.search(quote)):
+                r = (1, "refused: a permission-rule change needs the owner's explicit word" + (" (never through the Dot or the app)" if channel in ("dot", "app") else ""))
             else: r = _record(k, text, quote, channel)
             out.append(f"{k}: {r[1]}"); rc = rc or (0 if is_all and r[0] else r[0])
         return rc, "; ".join(out)
