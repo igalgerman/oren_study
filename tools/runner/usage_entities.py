@@ -81,6 +81,17 @@ def classify(first_prompt, known):
         if p and (p == k or p.startswith(k) or (len(p) >= MIN_PREFIX and k.startswith(p))): return name
     return "other"
 
+OWNER_SESSION = "owner-session"      # #4829: a session of the owner's own from the parent folder of the repo (not a control prompt)
+APPROVER_RE = re.compile(r"^PR\d+ approver$")
+
+def rollup(entity):
+    """#4829 pure: 'PR12 approver' (one estimate row per approver run, #4804) -> 'approver', so the approver shows as ONE line; any other entity unchanged."""
+    return "approver" if APPROVER_RE.match(str(entity or "")) else entity
+
+def parent_cwd(cwd):
+    """#4829 pure: True when cwd is the parent folder of the repo checkouts (the inspector starts there: recover.control_argv uses Path(mc).parent)."""
+    return _norm_cwd(cwd).rsplit("/", 1)[-1] == "oren_study"
+
 def _norm_cwd(c):
     return str(c or "").replace("\\", "/").rstrip("/").lower()
 
@@ -125,7 +136,9 @@ def classify_session(first_prompt, known, title="", cwd="", hints=None, sid="", 
         if re.sub(r"-\d{4}-\d{4}$", "", re.sub("^o" "ren-", "", (title or "").strip().lower())) == role: return role
     n = local_issue(cwd)
     if n: return f"#{n} local"
-    return (hints or {}).get(_norm_cwd(cwd), "other")
+    h = (hints or {}).get(_norm_cwd(cwd))
+    if h: return h
+    return OWNER_SESSION if parent_cwd(cwd) else "other"      # #4829: an owner chat from the parent folder is never mixed with a factory role
 
 def local_issue(cwd):
     """#955 pure: a local worker/reviewer window runs in worktree wt-<n> -> n (int), else None."""
@@ -320,7 +333,7 @@ def build(rows, wk, day="", now=None):
     tot = sum(units(r) for r in rows) or 1.0
     g = {}
     for r in rows:
-        k = (r["entity"], r.get("model") or "", r.get("effort") or "")
+        k = (rollup(r["entity"]), r.get("model") or "", r.get("effort") or "")      # #4829: one approver line
         a = g.setdefault(k, {"entity": k[0], "model": k[1], "effort": k[2], "tokens": 0.0, "minutes": 0.0, "units": 0.0, "runs": 0,
                              "merged": 0, "proxy": bool(r.get("proxy")), "issue": r.get("issue")})
         a["tokens"] += r["tokens"]; a["minutes"] += r.get("minutes", 0) or 0; a["units"] += units(r)
