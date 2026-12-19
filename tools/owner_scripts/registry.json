@@ -575,6 +575,15 @@
    "reason": "privacy",
    "added": "2026-12-16T19:56:00Z",
    "note": "standing tool (like the panel section it mirrors): lists the stored earlier versions of the family save by date and brings one back; keeps the current save first, --check, --restore N, undo printed; not run by agents on the real save"
+  },
+  {
+   "id": "3600",
+   "file": "3600_rules_to_checks.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-19T13:46:00Z",
+   "note": "removes the prose of two CLAUDE.md rules that now have a test (voice, raw issue create), -107 chars; opens a PR from owner/3600-claude-md; --check changes nothing"
   }
  ]
 }

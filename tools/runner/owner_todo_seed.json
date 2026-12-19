@@ -590,5 +590,17 @@
   ],
   "check": "dot-powers-on",
   "kind": "step"
+ },
+ {
+   "slug": "claude-md-rules-to-checks-3600",
+   "project": "infra",
+   "issue": 3600,
+   "title_he": "לעדכן ב-CLAUDE.md: להסיר שני כללים שיש להם עכשיו בדיקה אוטומטית (קול המשחק, פתיחת issue ישירה)",
+   "steps_he": [
+     "ONE_COMMAND:3600",
+     "ללחוץ Merge על ה-PR החדש"
+   ],
+   "check": "main-has:CLAUDE.md=- After adding/changing missions or kid text",
+   "kind": "step"
  }
 ]
