@@ -91,6 +91,21 @@ assert [r["entity"] for r in r5].count("#12 reviewer") == 1                     
 assert by5["#14 reviewer"]["tokens"] == 600 and not by5["#14 reviewer"]["measured"]            # the role's median, not 57 minutes of waiting
 assert by5["#13 worker"]["tokens"] == 2100
 
+# #4804: a resume start of 1 minute or less that reported 0 tokens is booked 0 and is not a median sample; a long run with no token keys keeps the median;
+# an approver run (review_log, no TOKENS line) is booked at the reviewer median as an estimate
+ev6 = [T(1000, 21, "start"), T(1600, 21, "worker_done", input=1000, output=100, cache_read=10000),
+       T(1000, 22, "start"), T(1040, 22, "worker_done", input=0, output=0, cache_read=0),
+       T(1000, 23, "start"), T(1600, 23, "worker_done"),
+       T(1000, 24, "start"), T(1040, 24, "worker_done"),
+       T(1700, 21, "review_pass", input=200, output=100, cache_read=0, review_model="opus")]
+r6 = {r["entity"]: r for r in U.cloud_rows(ev6 + [T(1800, 21, "merged")], 0, [{"ts": 1500, "pr": 5, "kind": "approver"}, {"ts": 1500, "pr": 5, "kind": "review"}]) if not r.get("merged")}
+assert r6["#22 worker"]["tokens"] == 0 and r6["#22 worker"]["zero"], r6["#22 worker"]          # phantom resume: 0, not the median
+assert r6["#23 worker"]["tokens"] == 2100 and not r6["#23 worker"]["measured"], r6["#23 worker"]   # 10 min, no TOKENS line: median of measured
+assert r6["#24 worker"]["tokens"] == 2100                                                       # no token keys at all: today's rule
+assert r6["#21 worker"]["tokens"] == 2100                                                       # the measured run is the only sample (zero run did not lower it)
+assert r6["PR5 approver"]["tokens"] == r6["#21 reviewer"]["tokens"] == 600 and r6["PR5 approver"]["estimate"] and len([k for k in r6 if "approver" in k]) == 1
+assert not [r for r in U.cloud_rows(ev6, 0) if r["role"] == "approver"]                         # no approver lines given: none
+
 # --- (4) alarms: thresholds, 3 h repeat ---
 rows_a = [{"entity": "orchestrator", "day_pct": 16.0, "week_pct": 1, "issue": None}, {"entity": "inbox", "day_pct": 10.5, "week_pct": 1, "issue": None},
           {"entity": "inspector", "day_pct": 9.0, "week_pct": 1, "issue": None}, {"entity": "governor", "day_pct": 3.5, "week_pct": 0.3, "issue": None},
