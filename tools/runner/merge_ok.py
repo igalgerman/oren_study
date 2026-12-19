@@ -8,7 +8,7 @@ Pure functions here; runner.py wires them in (merge_block, ci_integrate).
 #875, #4488: the question is answered on the console card OR in the chat with the inspector (`qwin.py chat-answer`, exactly one of the two options; his own words
 go in --quote), whether the console is up or not: both count. #4488: a standing approval he gave in the chat for NAMED tasks (`qwin.py chat-standing`) counts for the merge
 card of a PR whose every issue is named (`standing_open`). There is no PC question page any more (it was the fallback of #1301)."""
-import contextlib, os, re, sys, threading, time
+import contextlib, json, os, re, sys, threading, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -186,6 +186,40 @@ def auto_carry(pr, head, qcs, git, main_ref):
         if same and carry(pr, old, head): return True
     return False
 
+def harmless_path(path):
+    """Pure (#4719): True for a file whose change keeps the owner's yes: a test file or a doc, and NOT a path of the approval rules, a gate file, settings, hooks, workflows,
+    CLAUDE.md / FLOW.md, a privacy or owner area, or a name with a money / secret / key word (all of those ask the owner again)."""
+    import approver
+    p = (path or "").replace("\\", "/"); b = p.rsplit("/", 1)[-1]
+    if approver.approval_path(p) or approver.moved_path(p) or approver.keep_word_path(p, False): return False
+    if p.startswith((".github/", ".claude/", "tools/owner_scripts/")) or b in ("CLAUDE.md", "FLOW.md", "config.toml", "settings.json", "settings.local.json", "registry.json", "tiers.json"): return False
+    if "settings" in b.lower() or "permission" in p.lower(): return False
+    is_test = b.startswith("test_") or ".test." in b or "/tests/" in "/" + p or "/__tests__/" in p
+    is_doc = p.startswith("docs/") or b.endswith((".md", ".rst"))
+    return is_test or is_doc
+
+CARRIED_LINE = "carried over, only tests changed"      # #4719: the one line the card gets (the console shows it, Hebrew: הועבר, שונו רק בדיקות)
+
+def _note_carried(pr, head, text):
+    """#4719: remember the card line of a carried head (owner_q state `merge_carry_note`, shown on the card by the console); never raises."""
+    try:
+        s = OQ._state(); m = s.setdefault("merge_carry_note", {}); m[f"{pr}:{head}"] = text; s["merge_carry_note"] = dict(list(m.items())[-200:]); OQ._save(s)
+    except Exception: pass
+
+def soft_carry(pr, head, qcs, git, main_ref, approved, green):
+    """#4719 (owner yes 18 Dec): the owner's merge yes of an earlier head carries to `head` when the head differs only in tests / docs (mechsync.harmless_delta + harmless_path; a
+    merge of main is no difference), the Opus approver approved THIS head (`approved()`: same scope, nothing new) and CI is green (`green()`). Anything else asks again as now.
+    No owner answer is invented: the answer must exist for the old head. True only when a carry was recorded now."""
+    import mechsync
+    if f"{pr}:{head}" in carry_map(): return False
+    for old in card_heads(pr, qcs):
+        if old == head: return False
+        try: same = mechsync.harmless_delta(git, old, head, main_ref, harmless_path)
+        except Exception: same = False
+        if not same or not approved() or not green(): continue
+        if carry(pr, old, head): _note_carried(pr, head, CARRIED_LINE); return True
+    return False
+
 _TRIED = set()
 
 def auto_carry_live(pr, head, qcs):
@@ -201,7 +235,11 @@ def auto_carry_live(pr, head, qcs):
         git(["fetch", "-q", R.REMOTE, R.BRANCH])
         for h in [head] + card_heads(pr, qcs):
             if git(["cat-file", "-e", h + "^{commit}"])[0]: git(["fetch", "-q", R.REMOTE, h])
-        if not auto_carry(pr, head, qcs, git, f"{R.REMOTE}/{R.BRANCH}"): return False
+        main = f"{R.REMOTE}/{R.BRANCH}"
+        if not auto_carry(pr, head, qcs, git, main):
+            issues = R.pr_issues(R.pr_field(R.gh("pr", "view", str(pr), "--json", "body")[1], "body"))      # #4719: tests / docs only + approver same scope + green CI
+            if not soft_carry(pr, head, qcs, git, main, lambda: R._approved_for(pr, head, issues),
+                              lambda: R.checks_green(json.loads(R.gh("pr", "checks", str(pr), "--json", "name,bucket")[1] or "[]"))): return False
         old = chain(pr, head, carry_map())[1]
         try: import review_log; review_log.carry(pr, old, head, R.RUNS)       # like mech_update (#2644): the Opus review of the old head stays
         except Exception: pass
