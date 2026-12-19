@@ -404,6 +404,17 @@ INTAKE_COOLDOWN_MIN = 30            # #3296: an issue whose window was opened le
 def _intake_busy(ts):
     return any((t.get("name") or "").startswith("intake") and t.get("state") == "live" and (t.get("status") not in INTAKE_DONE or t.get("waiting")) for t in ts)   # a done window that waits for the owner's answer (QUESTION:) still holds the slot
 
+INTAKE_OWN_EDIT_S = 2 * 3600
+
+def _needs_info_due(i, tried, now):
+    """#4805: a needs-info issue (not needs-triage) already tried is reopened only when it changed since (updatedAt) or once a day."""
+    t = tried.get(i["number"], 0)
+    if not t or "needs-triage" in i["labels"] or "needs-info" not in i["labels"]: return True
+    import calendar
+    try: up = calendar.timegm(time.strptime((i.get("updatedAt") or "")[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError: up = 0
+    return up > t + INTAKE_OWN_EDIT_S or now - t >= 24 * 3600      # the window's own comments (first 2 h) are no change
+
 def pick_intake(issues, ts, tried=None, now=None):
     """Pure (pass now): the needs-triage / needs-info issue whose window was opened longest ago (never-tried first, then oldest),
     unless a working intake-* window is live (never two). A done/idle window does not block (#3296), but its own issue is
@@ -413,7 +424,7 @@ def pick_intake(issues, ts, tried=None, now=None):
     now = time.time() if now is None else now
     live = {t.get("name") for t in ts if t.get("state") == "live"}
     cand = [i for i in issues if {"needs-triage", "needs-info"} & set(i["labels"]) and "ready-for-agent" not in i["labels"] and f"intake-{i['number']}" not in live
-            and now - tried.get(i["number"], 0) >= INTAKE_COOLDOWN_MIN * 60]
+            and now - tried.get(i["number"], 0) >= INTAKE_COOLDOWN_MIN * 60 and _needs_info_due(i, tried, now)]
     return min(cand, key=lambda i: (tried.get(i["number"], 0), i.get("createdAt") or "", i["number"])) if cand else None
 
 def stale_triage(issues, ts, now, min_age=INTAKE_STALE_MIN):
@@ -437,7 +448,7 @@ def check_intake(ts):
     """Owner lane: open ONE `intake-<n>` window (grill-me) for the oldest issue that needs the owner; tell the orchestrator."""
     ts = mark_waiting(ts)
     if _intake_busy(ts): return
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,title")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title")
     if rc: return
     issues = [{**x, "labels": [l["name"] for l in x["labels"]]} for x in json.loads(out)]
     try: tried = {int(k): v for k, v in json.loads(INTAKE_TRIED.read_text(encoding="utf-8")).items()}
