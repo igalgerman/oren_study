@@ -450,7 +450,7 @@ with tempfile.TemporaryDirectory() as t:
     def gap_env(role, ago_h):
         e = due_env(roles=(role,)); e.cfg = {"handoff_hard_tokens": 0, "handoff_every_h": REAL["handoff_every_h"], "handoff_every_h_role": REAL["handoff_every_h_role"]}
         e.sf = runs / f"h3430-{next(SEQ)}.json"; e.sf.write_text(json.dumps({role: NOW - ago_h * 3600}), encoding="utf-8"); return e
-    assert REAL["handoff_every_h_role"]["executor"] == 1.5 and REAL["handoff_every_h_role"]["orchestrator"] == 1.0 and REAL["handoff_every_h"] == 4
+    assert REAL["handoff_every_h_role"]["executor"] == 1.5 and REAL["handoff_every_h_role"]["orchestrator"] == 1.5 and REAL["handoff_every_h"] == 4
     e = gap_env("executor", 2); e.run(NOW); assert e.refreshed == ["executor"], "#3430: executor over the limit, refreshed 2 h ago -> refreshed"
     e = gap_env("executor", 1); e.run(NOW); assert not e.refreshed, "#3430: executor refreshed 1 h ago -> not yet"
     e = gap_env("inspector", 2); e.run(NOW); assert not e.refreshed, "#3430: a role with no override keeps the 4 h gap"

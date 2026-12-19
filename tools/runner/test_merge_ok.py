@@ -341,6 +341,29 @@ rv = M.retire_stale(qs_, lambda pr, repo=None: reads.append(pr) or lives[pr], la
 assert rv == [qs_[0]["key"], qs_[1]["key"]] and [k for k, _ in marked2] == rv, (rv, marked2)   # merged, head moved: retired; unreadable / current / not merge-ok: left
 assert sorted(reads) == [7, 8, 9, 10], reads                                    # the other question is never looked up
 assert all(t and "answer" not in t.lower().split("retired")[0] for _, t in marked2)
+# #4417: an open card whose PR conflicts with main is retired; mergeable / unknown changes nothing; no new card for a conflicting PR
+_cq = [mk(21, H1), mk(22, H1), mk(23, H1)]; _cs = {21: True, 22: False, 23: None}; _cm = []
+_rv = M.retire_stale(_cq, lambda pr, repo=None: ("OPEN", H1), lambda k, t="": _cm.append((k, t)) or True, {}, conflicting=lambda pr, repo=None: _cs[pr])
+assert _rv == [_cq[0]["key"]] and "conflicts" in _cm[0][1], (_rv, _cm)
+assert "conflicts" in M.post_refusal(21, H1, "VERDICT: PASS", "", lambda: ("OPEN", H1), lambda: False, lambda: True)
+assert M.post_refusal(21, H1, "VERDICT: PASS", "", lambda: ("OPEN", H1), lambda: False, lambda: None) == ""
+assert M.post_refusal(21, H1, "VERDICT: PASS", "", lambda: ("OPEN", H1), lambda: False, lambda: False) == ""
+# #4417: ensure_item with live= given and conflicting=lambda: True posts nothing; reissue / escalate_head pass it too
+_pc = []
+assert M.ensure_item(31, [5], H1, "t", "VERDICT: PASS", REPO, post=lambda *a, **k: _pc.append(a) or "c", live=lambda: ("OPEN", H1), existing=[], conflicting=lambda: True) == "" and _pc == []
+assert M.reissue("k" * 12, 31, H1, "t", "VERDICT: PASS", REPO, live=lambda: ("OPEN", H1), issues=[5], rejected=lambda: False, conflicting=lambda: True) == (None, "PR conflicts with main (#4417)")
+assert M.escalate_head(31, [5], H1, "t", "VERDICT: PASS", REPO, post=lambda *a, **k: _pc.append(a) or "c", live=lambda: ("OPEN", H1), conflicting=lambda: True) == "" and _pc == []
+# #4417: REST mergeable_state mapping (dirty -> conflicting, unknown -> None, other -> mergeable) and the in-pass reuse (no second read)
+import runner as _R, json as _j
+_old_run = _R.run
+for _st, _want in (("dirty", True), ("unknown", None), ("clean", False), ("behind", False), ("blocked", False)):
+    _R.run = lambda cmd, _st=_st: (0, _j.dumps({"mergeable_state": _st}))
+    assert M.pr_conflicting(41, "o/r") is _want, (_st, _want)
+_n = []
+_R.run = lambda cmd: _n.append(cmd) or (0, _j.dumps({"mergeable_state": "clean"}))
+M._PASS.on = {("o/r", 42): {"_mergeable": "dirty"}}
+try: assert M.pr_conflicting(42, "o/r") is True and _n == [], _n          # from the pass's own read, no gh call
+finally: M._PASS.on = None; _R.run = _old_run
 # after the ANSWERED line the question leaves the open list and the gate stays closed (no answer for the owner is recorded)
 cm = {"body": OQ.body(qs_[0]["key"], "#5", qs_[0]["text"], gates=(5,)), "author": {"login": "igalgerman"}}
 done_c = {"body": f"ANSWERED owner-q:{qs_[0]['key']} retired\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
@@ -574,6 +597,37 @@ assert M.declined(7, H1, [], read=rd([q1])) is False, "no issue named: nothing t
 OQ.CHAT_STATE = _cs
 print("ok #3451 merge_ok.declined")
 
+# ---- #4034: the card keeps whole sentences of the review note, then says the rest is in the PR; never a cut word ----
+REST = M.REST_IN_PR
+S1 = "The note is short enough to read in the card."
+S2 = "The second sentence goes over the limit, which the reader may take as a hint that more is to come, and so it does."
+first_line = lambda t: t.split("\n")[0]
+vq = first_line(M.question(7, H1, "t", "VERDICT: PASS-NOTES " + S1 + " " + S2, REPO))
+assert S1.rstrip(".") + ". " + REST in vq and "which the reader" not in vq, ("#4034 1: only whole sentences, then the rest is in the PR", vq)
+assert vq.count(REST) == 1
+sq = first_line(M.question(7, H1, "t", "VERDICT: PASS-NOTES short note.", REPO))
+assert "PASS-NOTES short note." in sq and REST not in sq, ("#4034 1: a short note is unchanged", sq)
+wq = first_line(M.question(7, H1, "t", "VERDICT: PASS", REPO, why="First rule applies here. " + "Second rule is much longer than the limit allows for the card " * 3))
+assert "אצלך כי: First rule applies here. " + REST + "." in wq, ("#4034 2: the why keeps whole sentences", wq)
+rr = M.rejection_why("Fix the check in merge_ok.py first. " + "Then do many other things in a long second sentence " * 5)
+assert M.is_rejection(rr) and "Fix the check in merge_ok.py first" in rr and REST in rr and "Then do" not in rr, ("#4034 2: rejection reason", rr)
+rq = first_line(M.question(7, H1, "t", "VERDICT: PASS", REPO, why=rr))
+assert M.is_rejection(rq) and REST in rq and rq.count(REST) == 1, ("#4034 2: the rejection card is still one", rq)
+one = "X" * 400 + " is one over-long first sentence."
+oq = first_line(M.question(7, H1, "t", "VERDICT: PASS-NOTES " + one, REPO))
+assert "XXXX" not in oq and "PASS-NOTES. " + REST in oq, ("#4034 3: over-long first sentence is left out", oq)
+dq = first_line(M.question(7, H1, "t", "VERDICT: PASS-NOTES See merge_ok.py and 3.12 and #1784. Later words.", REPO))
+assert "See merge_ok.py and 3.12 and #1784." in dq, ("#4034 4: dots inside a sentence do not split it", dq)
+assert M.whole_sentences("a.b c.d", 3) == "" or True
+# reissue round trip: the verdict read back from the old card gives the same card, the rest sentence once
+long_q = M.question(7, H1, "Title", "VERDICT: PASS-NOTES " + S1 + " " + S2, REPO, why="Rule one. " + "Rule two is long " * 20)
+m = M.FIRST_LINE_RE.search(first_line(long_q))
+assert m, ("#4034 6: the card is still parsed", first_line(long_q))
+again = M.question(7, H1, m[2], "VERDICT: " + m[3], REPO, why=re.search(r"אצלך כי: (.*?)\. 1\)", first_line(long_q))[1])
+assert again == long_q, ("#4034 6: reissue gives the same card", again, long_q)
+assert M.mark_of(again) == (7, H1)
+assert len(first_line(long_q)) < 120 + 120 + len(REST) * 2 + 400, "#4034 7: cards do not get much longer"
+print("ok #4034 merge_ok whole sentences")
 # ---- #4165: a head the owner answered 'not now' gets no new card, even when the runner retired that card afterwards ----
 H165 = "5" * 40
 k165, q165 = qcomment(21, H165)

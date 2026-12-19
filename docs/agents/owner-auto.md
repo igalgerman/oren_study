@@ -13,8 +13,9 @@ settings and permissions, CLAUDE.md / FLOW.md / HOWTO.md, secrets / keys / login
 ## Digest and metric
 Every applied item is one line in the ONE daily digest: what, why, how to undo (`owner_auto.py digest`). The same digest shows `questions asked today` (target: under 3; `OVER TARGET` when 3 or more).
 
-## One round a day (not wired, #4597)
-`release`, `open_round`, `mark_forwarded`, `already_forwarded` and the round CLI exist in `owner_auto.py` but are NOT wired into `owner_q.post` or `flush_pending`: `post()` is unchanged and never holds or drops a card. The one-round-a-day behaviour is issue #4597.
+
+## One round a day (wired, #4597)
+`release`, `open_round`, `mark_forwarded`, `already_forwarded` and the round CLI in `owner_auto.py` are wired into `owner_q`: while the class list is approved, `post()` keeps a new card in `pending` (marked `held_until_round`, returns the falsy `Held`) and `flush_pending` releases all held cards of all console repos once a day from the round hour (one `open_round` call). A held card is never dropped by the 50-entry cap; if the approval is withdrawn the marks are cleared and the cards post as before. `owner_auto.mark_forwarded` runs only after the post worked.
 Wired (#4598): `owner_q.post(..., auto={cls, evidence, paths, apply, undo})` calls `decide()`; on apply it runs the recommended answer, calls `log_applied()` (the card is not posted) and the item shows in the daily digest. No `auto` or list not approved = asked as today.
 
 ## The caller (#4601)

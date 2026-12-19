@@ -88,3 +88,14 @@ def settle(pr, comments, head_now="", runs=None):
             _append({"done": st["id"], "pr": st["pr"], "logged": True, "comment": key}, runs)
             break
     return wrote
+
+def settle_pending(read, runs=None):
+    """#4720: settle only the PRs that have a pending start, each from its own small read `read(pr) -> (comments, head)` (None = unreadable, skipped).
+    No whole PR-list read is needed, so a slow list read can never keep a finished hand review out of review_log. -> rows written. Never raises."""
+    wrote = 0
+    for pr in sorted({s["pr"] for s in pending(runs)}):
+        try:
+            got = read(pr)
+            if got: wrote += settle(pr, got[0] or [], head_now=got[1] or "", runs=runs)
+        except Exception: continue
+    return wrote
