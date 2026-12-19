@@ -530,6 +530,15 @@
    "reason": "privacy",
    "added": "2026-12-16T19:56:00Z",
    "note": "standing tool (like the panel section it mirrors): lists the stored earlier versions of the family save by date and brings one back; keeps the current save first, --check, --restore N, undo printed; not run by agents on the real save"
+  },
+  {
+   "id": "3381",
+   "file": "3381_delete_trigger_secrets.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "delete",
+   "added": "2026-12-19T08:40:00Z",
+   "note": "deletes the two unused cloud-trigger repo secrets (cannot be undone, no backup possible); --check lists names only; refuses while the workflow is on main or a file names them"
   }
  ]
 }
