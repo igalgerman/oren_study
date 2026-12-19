@@ -104,8 +104,11 @@ const path = require('path');
     const tl = (await (await mcp(T, 'tools/list')).json()).result.tools, vis = n => tl.find(t => t.name === n)._meta.ui.visibility;
     ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,answer_card,show_topics,show_status,propose_task,message_inspector');
     { const cn = () => sq.prepare("SELECT COUNT(*) n FROM console_cmds WHERE cmd='approve'").get().n, b0 = cn();
-      const bad = [await call('answer_card', {}), await call('answer_card', { ref: '101', quote: '  ' }), await call('answer_card', { ref: '101', quote: 'x'.repeat(501) }), await call('answer_card', { ref: 'x'.repeat(81), quote: 'ok' }), await call('answer_card', { ref: 'ALL', quote: 'approve all' }), await call('answer_card', { ref: '#all', quote: 'approve all' }), await call('answer_card', { ref: '##All', quote: 'approve all' })];
-      ok('answer_card: bad input and "all" are refused, nothing queued', bad.every(r => r.isError) && cn() === b0);
+      const bad = [await call('answer_card', {}), await call('answer_card', { ref: '101', quote: '  ' }), await call('answer_card', { ref: '101', quote: 'x'.repeat(501) }), await call('answer_card', { ref: 'x'.repeat(81), quote: 'ok' })];
+      ok('answer_card: bad input is refused, nothing queued', bad.every(r => r.isError) && cn() === b0);
+      { const al = await call('answer_card', { ref: 'ALL', quote: 'approve all' }), q = sq.prepare("SELECT arg FROM console_cmds WHERE cmd='approve'").all();      // #4820 owner 19 Dec: the app has the inspector chat's power; 'all' is queued, qwin decides
+        ok('answer_card: "all" is queued (channel app), qwin decides', !al.isError && cn() === b0 + 1 && JSON.parse(q[q.length - 1].arg).ref === 'ALL' && JSON.parse(q[q.length - 1].arg).channel === 'app');
+        sq.exec("DELETE FROM console_cmds WHERE cmd='approve'"); }
       await call('answer_card', { ref: '101', quote: 'approve 101' }); await call('answer_card', { ref: '101', quote: 'approve 101' });
       const rows = sq.prepare("SELECT arg FROM console_cmds WHERE cmd='approve'").all();
       ok('answer_card: a good call is queued once (duplicate ignored), channel app', cn() === b0 + 1 && JSON.parse(rows[rows.length - 1].arg).channel === 'app');
