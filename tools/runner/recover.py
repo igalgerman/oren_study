@@ -484,6 +484,14 @@ def subagent_reason(role, screen="", check=None):
         return f"{role} has a sub-agent running, restart waits until it ends"
     return ""
 
+def transcript_subagent_check(role, sessions, root, cwd, now, known, classify):
+    """#3999: -> callable for subagent_reason: True when the role's transcript has a sub-agent file changed in the last 5 min (the signal the auto tick has). Reads at call time."""
+    def check():
+        import handoff
+        tp = handoff.find_transcript(role, sessions, root, cwd, now, known, classify)
+        return bool(tp) and handoff.recent_subagent(tp, now)
+    return check
+
 def busy_reason(role, status, queue_text="", screen="", patterns=None):
     """#923: why a control session must not be refreshed now, else ''. Pure."""
     if status in BUSY_STATES: return f"{role} is {status}"
@@ -719,7 +727,18 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
         state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
         mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress, nowait=nowait,      # #4204
+        subagent=_role_subagent(R, role),      # #3999: a manual refresh sees the transcript signal too
         outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old: _archive_old(R, r, old)))      # #3572
+
+def _role_subagent(R, role):
+    """#3999: the transcript sub-agent check of a control role for refresh_role (same lookup as the watchdog's handoff tick)."""
+    import usage_entities as UE
+    try: sessions = json.loads((Path(R.RUNS) / "control_sessions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): sessions = {}
+    def check():
+        mc = R.CFG.get("main_checkout", str(R.ROOT))
+        return transcript_subagent_check(role, sessions, UE.projects_root(), control_argv(role, mc, "", model_dir=None)[0], time.time(), UE.known_prompts(), UE.classify)()
+    return check
 
 def _outgoing(R, role, t):
     """#3572: the session a handover replaces: id and Remote Control title from control_sessions.json (recorded at its start); the title in a
