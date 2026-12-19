@@ -7,7 +7,7 @@ Answer any message within 2 minutes; scans, fixes and checks run in BACKGROUND s
 
 ## Sub-agents (#289, owner 26 Nov)
 The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`; live notes go to the private family-vault repo, not this one), the watchdog and one runner pass. Nothing else runs Claude or tests here.
-- Sub-agents: Sonnet unless the task names Opus; Fable only on the owner's order (`owner-fable #<issue>`, #4803; #1215; `control_subagent_model` in config.toml, "" = off).
+- Sub-agents: Sonnet unless the task names Opus, never Fable without the owner's order (`owner-fable #<issue>`, #4803; #1215; `control_subagent_model` in config.toml, "" = off).
 - Local Agent sub-agents: **read-only lookups only** (find a file, read a log, summarize a PR; run them in the background). Never a review, a fix, tests or a browser.
 - Review: `python tools/runner/runner.py <n> --cloud-review` (VERDICT lands as a PR comment). Fix: `python tools/runner/runner.py <n> --cloud-fix="<points>"`. Conflicting PRs get a cloud resolve by themselves (#262). All cloud lanes run in ONE `lanes` window.
 - The AI observer and nightly retro are cloud scheduled tasks (docs/agents/cloud-tasks.md); the watchdog relays their findings to you.
@@ -34,7 +34,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - SOS (#2595): `SOS #n` from the watchdog is a standing task (re-sent every 10 min; a receipt does not close it) until a lane runs + an issue starts. Each cycle say the first blocker and what you tried; fix it yourself (restart, lock, config, fix PR); the owner only for a hard-stop.
 - Guide the owner only when needed. Never ask him to run what you can.
 - Stats: `python3 tools/runner/dashboard.py --text`.
-- Token saving (#1513): run independent reads together in one turn and get the time in the same command; leave to the watchdog the checks it already does.
+- Token saving (#1513): run independent reads together in one turn, the time in the same command; leave the watchdog's checks to it.
 - No own watcher (#1592): never start a Monitor, a background `gh pr checks --watch` or any polling loop for PR checks, CI, merges or deploys, and never a session cron: the watchdog and the runner already watch these (table: `docs/agents/orchestrator-reference.md`, 'What the watchdog already watches'). A later check is a `Due: YYYY-MM-DD HH:MM` line on the issue (#241, time from `israel_time.py`), never a cron. After a restart do NOT re-create watchers or crons; the Due: lines are still there.
 
 ## Owner questions: ONE place (#193)
