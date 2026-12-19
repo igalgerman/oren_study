@@ -713,6 +713,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     try:
         import inspector_notes; text += "\n" + inspector_notes.night_now(now)      # #3357: tagged / untagged notes to the inspector (counts only); more than 5 untagged = ONE alarm
     except Exception as e: text += f"\ninspector notes: unavailable ({e!r})"
+    try:
+        import msg_line; text += "\n" + msg_line.night_line(None, now)      # #3347: messages by kind, replies missing, raw sends, 7-day check (counts only)
+    except Exception as e: text += f"\nMSG: unavailable ({e!r})"
     ml = merged_list_now(now) if prs is None else merged_list_now(now, prs)      # #1910
     if ml: text += "\n" + ml
     try:
