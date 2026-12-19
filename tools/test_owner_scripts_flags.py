@@ -23,8 +23,9 @@ for s in SCRIPTS:
     subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)       # a repo with no remote: a real run could not succeed anyway
     before = snap(tmp)
     if s.name in HELD:     # #4113: a held script refuses itself in every mode with exit 1 and changes nothing (tools/test_owner_run_ready.py covers the guard)
-        for flags in (["--check"], [], ["--definitely-not-a-flag"]):
-            r = run(tmp, s, *flags); assert r.returncode == 1 and "held" in r.stdout.lower(), f"{s.name} held but {flags} gave exit {r.returncode}: {r.stdout}{r.stderr}"
+        for flags in (["--check"], [], ["--definitely-not-a-flag"], ["--check", "--bogus"]):     # #4123: an unknown flag is exit 2 even when held; the rest is the held exit 1
+            want = 2 if any(f not in ("--check",) for f in flags) and flags != [] else 1
+            r = run(tmp, s, *flags); assert r.returncode == want and (want == 2 or "held" in r.stdout.lower()), f"{s.name} held but {flags} gave exit {r.returncode} (want {want}): {r.stdout}{r.stderr}"
             assert snap(tmp) == before, f"{s.name} held but changed files"
         continue
     r = run(tmp, s, "--check")
