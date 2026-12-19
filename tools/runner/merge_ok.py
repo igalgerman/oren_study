@@ -183,8 +183,16 @@ def chain(pr, head, carried):
     """Pure (#1784): the heads whose owner question counts for `head`: itself and, one by one, the head it was carried forward from
     (carried = {"pr:new head": "old head"}, written only by carry() after mechsync.pr_files_unchanged proved the PR's files are the same)."""
     out = [head]
-    while len(out) < 20 and (o := (carried or {}).get(f"{pr}:{out[-1]}")) and o not in out: out.append(o)
+    while len(out) < 20 and (o := (carried or {}).get(f"{pr}:{out[-1]}")) and o not in out and not _declined(pr, o): out.append(o)      # #4546: a declined head (no / not now) is never part of a later head's chain, so the new head gets its own card
     return out
+
+def _declined(pr, head):
+    """#4546: True when the owner's noted answer for exactly this head is a refusal. Never raises."""
+    try:
+        import owner_q as OQ
+        r = (OQ._state().get("merge_answers") or {}).get(f"{pr}:{head}")
+        return isinstance(r, dict) and OQ.refusal(r.get("answer"))
+    except Exception: return False
 
 def carry_map():
     try:
@@ -214,8 +222,10 @@ def auto_carry(pr, head, qcs, git, main_ref):
     answer must exist for the old head. git(args) -> (rc, out) runs in a checkout of the PR; True only when a carry was recorded now."""
     import mechsync
     if f"{pr}:{head}" in carry_map(): return False
+    import owner_q as OQ
     for old in card_heads(pr, qcs):
         if old == head: return False       # this head has its own card
+        if (n := noted(pr, old)) and OQ.refusal(n["answer"]): continue     # #4546: the owner declined (no / not now) that card: it never carries, the head gets its own new card
         try: same = mechsync.pr_diff_unchanged(git, old, head, main_ref)
         except Exception: same = False
         if same and carry(pr, old, head): return True
