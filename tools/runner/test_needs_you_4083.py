@@ -104,6 +104,26 @@ T.tick(now=NOW + 400, send=sent.append, ctx=ctx(), c=C)
 st = {r["key"]: r["status"] for r in fk.rows.values()}
 assert st[x1["key"]] == "open" and st[x2["key"]] == "done" and fk.rows[x2["key"]]["done_by"] == "agent" and not [m for m in sent if m.startswith("✓")], (st, sent)
 
+# #4091: of two open items for one step the one WITH a real check stays (not the oldest unchecked one)
+fk.rows.clear(); T._save({})
+o1 = dict(T.build("infra", "o/i", 21, "להפעיל את X", "a", no_check_why="r", slug="old-none"), created_at=1000)
+o2 = dict(T.build("infra", "o/i", 22, "להפעיל את X", "a", "dot-do-on", slug="new-real"), created_at=2000)
+assert T.same_step(o1, o2) and T.extra_duplicates([o1, o2]) == [o1["key"]], T.extra_duplicates([o1, o2])
+assert T.extra_duplicates([dict(o1, created_at=3000), o2]) == [o1["key"]] and T.extra_duplicates([o1, dict(o2, check="none")]) == [o2["key"]], "no real check on either: the oldest stays"
+# #4091: equal title words with two DIFFERENT real checks are two different steps (credit-stop causes share a first sentence)
+k1 = T.build("infra", "o/i", 31, "הקרדיט נגמר", "a", "check-one", slug="c1"); k2 = T.build("infra", "o/i", 32, "הקרדיט נגמר", "b", "check-two", slug="c2")
+assert not T.same_step(k1, k2) and T.extra_duplicates([k1, k2]) == [], "different real checks are different steps"
+assert T.same_step(k1, dict(k2, check="check-one")) and T.same_step(k1, dict(k2, check="")), "same check, or a side with no real check: still the same step"
+# #4091: script_gate's card uses the owner script's own done check (as owner_action does), so one script is never two cards
+import script_gate as SG0
+seen_args = []
+class _P: returncode = 0
+SG0.subprocess.run = lambda args, **kw: (seen_args.append(args), _P())[1]
+SG0._add_card("T", "needs you", HERE.parent / "owner_scripts" / "3321_dot_powers.py")
+assert seen_args[-1][seen_args[-1].index("--check") + 1] == OA.script_check("3321_dot_powers.py") == "dot-powers-on", seen_args[-1]
+SG0._add_card("T", "needs you", HERE.parent / "owner_scripts" / "1858_allow_rules.py")
+assert seen_args[-1][seen_args[-1].index("--check") + 1] == "script-done:1858_allow_rules.py", seen_args[-1]
+
 # ---------------- 3. an owner script's step closes by the script's own record ----------------
 os.environ["OREN_HOME"] = TMP
 import owner_run as OR
@@ -197,7 +217,7 @@ import script_gate as SG
 for r in opens():
     if not (r.get("check") or "").strip(): bad.append(f"todo {r['key']}: no-check")
 # the script gate and the dot / owner_apply add through the CLI: their argument lists carry a check or a reason
-for src, want in (("script_gate.py", '"--check", "script-done:"'), ("dot_ops.py", '"--no-check-why"'), ("owner_apply.py", '"--no-check-why"')):
+for src, want in (("script_gate.py", '"--check", _script_check('), ("dot_ops.py", '"--no-check-why"'), ("owner_apply.py", '"--no-check-why"')):
     if want not in (HERE / src).read_text(encoding="utf-8"): bad.append(f"{src}: its owner_todo add has no check or reason")
 if 'no_check_why=' not in (HERE / "watchdog.py").read_text(encoding="utf-8").split("def mission_tick")[1].split("def eta_text")[0]: bad.append("watchdog mission step: no check or reason")
 # (c) the console list itself: the open questions and merge cards; the declined head is the one expected finding, anything else would break the rule
