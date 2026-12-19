@@ -86,10 +86,21 @@ def make_key(project, repo, slug):
     return f"{project}:{repo.replace('/', '.')}:{slug}"
 
 # ---------- done checks ----------
+def _once(fn):
+    """#4724: fn(path) cached per path for the life of one Ctx (one tick); parallel checks of the same path wait for the one read."""
+    import threading
+    memo, locks, guard = {}, {}, threading.Lock()
+    def get(path):
+        with guard: lk = locks.setdefault(path, threading.Lock())
+        with lk:
+            if path not in memo: memo[path] = fn(path)
+            return memo[path]
+    return get
+
 class Ctx:
     """gh(path) -> (rc, parsed json or None); cf(path) -> same for the Cloudflare API. Both replaced by fakes in tests."""
     def __init__(self, gh=None, cf=None, now=None, cfg=None, main=None):
-        self.gh, self.cf, self.now, self.cfg = gh or _gh, cf or _cf, now or time.time(), CM.R.CFG if cfg is None else cfg
+        self.gh, self.cf, self.now, self.cfg = _once(gh or _gh), cf or _cf, now or time.time(), CM.R.CFG if cfg is None else cfg   # #4724: one Ctx = one tick: a path is read once, not once per card
         self.main = Path(main or CM.R.MAIN_CHECKOUT)   # #1837: the PC's main checkout (local-config check)
 
 def _gh(path):
