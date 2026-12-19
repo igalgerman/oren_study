@@ -315,6 +315,7 @@ OTHER["groom_state.json"] = "#4345: {judged, queue, kept, holds, last_run, day_r
 OTHER["groom_runs.jsonl"] = "#4345: append-only run log of the groomer; readers skip a bad line; a missing file means no runs yet"
 OTHER["groom_runs_would.jsonl"] = "#4345: append-only shadow log (what would have been applied), never read by code"
 OTHER["groom_ladder.json"] = "#4345: {levels, moved, stop, until, day}, read with a {} default; a missing or bad file means every piece at its top step and nothing stopped"
+OTHER["msg_line.json"] = "#3347: {day number: {sent, missing, raw}} (7 rows), read with a {} default and .get per key; a missing or bad file means the 7-day check starts again"
 OTHER["groom_review.json"] = "#4345: {verdicts, decoy_log, decoys}, read with a {} default; a missing or bad file means no review history (the ladder moves nothing)"
 OTHER["groom_pending.json"] = "#4345: {issue:action: ts} of reviews that could not run, read with a {} default; a missing or bad file means nothing pending"
 OTHER["groom_questions.json"] = "#4345: {waiting, asked, today, owner_undos}, read with a {} default; a missing or bad file may ask one question again (no answer = keep)"
