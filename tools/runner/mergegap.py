@@ -123,7 +123,7 @@ def _default_card(r):
     import merge_ok
     issues = R.pr_issues(r["body"])
     if not issues or merge_ok.recorded(r["pr"], r["sha"]): return None
-    return merge_ok.ensure_item(r["pr"], issues, r["sha"], r["title"], r["verdict"], R.cur_repo(), live=lambda: merge_ok.pr_live(r["pr"]), why=r.get("why"))      # #4242: why = the reason the caller knows (the run cap refused the approver), None = the area
+    return merge_ok.ensure_item(r["pr"], issues, r["sha"], r["title"], r["verdict"], R.cur_repo(), live=lambda: merge_ok.pr_live(r["pr"]), why=r.get("why"), conflicting=lambda: merge_ok.pr_conflicting(r["pr"]))      # #4242: why = the reason the caller knows (the run cap refused the approver), None = the area
 
 def merge_ok_read_failed(r):
     """#4242: counts one failed try for this head (ONE alarm after merge_ok.READ_FAIL_ALARM tries); never raises."""
@@ -148,7 +148,7 @@ def _default_rejected(r):
 def _default_escalate(r):
     """#3015: the approver rejected this head and no card is open: the deliberate card that says so (#2644: never parked silently)."""
     import merge_ok
-    return merge_ok.escalate_head(r["pr"], R.pr_issues(r["body"]), r["sha"], r["title"], r["verdict"], R.cur_repo(), live=lambda: merge_ok.pr_live(r["pr"]))
+    return merge_ok.escalate_head(r["pr"], R.pr_issues(r["body"]), r["sha"], r["title"], r["verdict"], R.cur_repo(), live=lambda: merge_ok.pr_live(r["pr"]), conflicting=lambda: merge_ok.pr_conflicting(r["pr"]))
 
 def _default_card_open(r):
     import merge_ok
