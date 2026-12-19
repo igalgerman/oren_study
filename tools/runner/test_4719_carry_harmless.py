@@ -34,6 +34,12 @@ assert ok(head_after(lambda: write(dev, "other.txt", "o2\n"))) is False, "non-te
 assert ok(head_after(lambda: write(dev, ".github/workflows/ci.yml", "permissions: write-all\n"))) is False
 assert ok(head_after(lambda: write(dev, "docs/secrets_token.md", "x\n"))) is False, "secret-named path"
 assert ok(head_after(lambda: write(dev, "tools/runner/test_approver.py", "t\n"))) is False, "approval rules test file"
+assert ok(head_after(lambda: write(dev, "docs/agents/flow-owner-questions.md", "x\n"))) is False, "rule doc (approval rules)"
+assert ok(head_after(lambda: write(dev, "docs/adr/0001.md", "x\n"))) is False, "adr"
+assert ok(head_after(lambda: write(dev, "HOWTO.md", "x\n"))) is False and ok(head_after(lambda: write(dev, "GLOSSARY.md", "x\n"))) is False
+assert ok(head_after(lambda: write(dev, "oren2/tests/run.sh", "x\n"))) is False, "test runner is code"
+assert ok(head_after(lambda: write(dev, "oren2/tests/walk.js", "x\n"))) is False, "test helper is code"
+assert ok(head_after(lambda: write(dev, "oren2/tests/new.test.js", "x\n"))) is True
 assert ok(head_after(lambda: write(dev, ".claude/settings.json", "{}\n"))) is False
 assert ok(head_after(lambda: write(dev, "CLAUDE.md", "x\n"))) is False
 assert ok("0" * 40) is False and ok(old) is False, "unknown head / no change is not a harmless delta (the plain carry handles it)"
@@ -45,14 +51,31 @@ trust.login = lambda c: "igalgerman"
 _MAP = {}
 M.carry_map = lambda: _MAP
 M.carry = lambda pr, o_, n_: _MAP.__setitem__(f"{pr}:{n_}", o_) or True
-noted = []
-M._note_carried = lambda pr, head, text: noted.append((pr, head, text))
+import owner_q as OQ
+_ST = {}
+OQ._state = lambda: _ST; OQ._save = lambda st: None      # the real _note_carried / carry_note run against this in-memory state
 args = (9, new, [card()], git(dev), "origin/main")
 assert M.soft_carry(*args, approved=lambda: False, green=lambda: True) is False, "no approver same-scope verdict"
 assert M.soft_carry(*args, approved=lambda: True, green=lambda: False) is False, "CI not green"
-assert not _MAP and not noted
+assert not _MAP and not _ST
 assert M.soft_carry(*args, approved=lambda: True, green=lambda: True) is True and _MAP == {f"9:{new}": old}
-assert noted and "carried over, only tests changed" in noted[0][2], noted
-code = head_after(lambda: write(dev, "tools/x.py", "a = 9\n")); _MAP.clear(); noted.clear()
+assert _ST["merge_carry_note"] == {f"9:{new}": M.CARRIED_LINE} and M.carry_note(9) == M.CARRIED_LINE, "the card line is really stored"
+import owner_cards as OC
+row = OC.merge_rows([{"text": f"{M.PREFIX}: PR #9 - t. {M.REVIEW_NAME}: ok. בדיקות אוטומטיות: עברו. גרסה {old[:7]}. merge-ok PR #9 head {old}", "key": "k"}])
+assert row and row[0]["note"] == M.CARRIED_LINE and M.CARRIED_LINE in OC.day_table([{"text": f"{M.PREFIX}: PR #9 - t. {M.REVIEW_NAME}: ok. בדיקות אוטומטיות: עברו. גרסה {old[:7]}. merge-ok PR #9 head {old}", "key": "k"}]), "the card line is shown"
+_ST.clear()
+# retry: CI / approver pending on the first check must not stop the carry on a later check (_TRIED)
+import types, sys
+state = {"green": False}
+fr = types.SimpleNamespace(mech_root=lambda: (str(dev), ""), run=lambda c, cwd=None: run(c, cwd=cwd), REMOTE="origin", BRANCH="main", RUNS=Path(os.environ["RUNNER_RUNS"]),
+    gh=lambda *a: (0, "{}" if a[1:2] == ("view",) else "[]"), pr_field=lambda js, n: "", pr_issues=lambda b: [1],
+    _approved_for=lambda pr, h, i: True, checks_green=lambda c: state["green"])
+sys.modules["runner"] = fr; M._TRIED.clear(); _MAP.clear()
+M.card_heads = lambda pr, qcs: [old]
+G(dev, "update-ref", "refs/remotes/origin/main", "main")
+assert M.auto_carry_live(9, new, []) is False and not _MAP, "CI pending: nothing carried yet"
+state["green"] = True
+assert M.auto_carry_live(9, new, []) is True and _MAP == {f"9:{new}": old}, "CI turned green on a later check: carried"
+code = head_after(lambda: write(dev, "tools/x.py", "a = 9\n")); _MAP.clear()
 assert M.soft_carry(9, code, [card()], git(dev), "origin/main", approved=lambda: True, green=lambda: True) is False and not _MAP, "code change asks again"
 print("ok #4719 harmless carry")

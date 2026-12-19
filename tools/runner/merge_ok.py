@@ -194,17 +194,27 @@ def harmless_path(path):
     if approver.approval_path(p) or approver.moved_path(p) or approver.keep_word_path(p, False): return False
     if p.startswith((".github/", ".claude/", "tools/owner_scripts/")) or b in ("CLAUDE.md", "FLOW.md", "config.toml", "registry.json", "tiers.json"): return False
     if "settings" in b.lower() or "permission" in p.lower(): return False
-    is_test = b.startswith("test_") or ".test." in b or "/tests/" in "/" + p or "/__tests__/" in p
+    if p.startswith(("docs/agents/", "docs/adr/", "docs/roles/")) or b in ("HOWTO.md", "GLOSSARY.md"): return False      # rule docs (the approval rules among them) ask again
+    is_test = b.startswith("test_") or ".test." in b      # test infrastructure (run.sh, walk.js, other helpers in a tests/ folder) is code, not a test
     is_doc = p.startswith("docs/") or b.endswith((".md", ".rst"))
     return is_test or is_doc
 
-CARRIED_LINE = "carried over, only tests changed"      # #4719: the one line the card gets (the console shows it, Hebrew: הועבר, שונו רק בדיקות)
+CARRIED_LINE = "הועבר, שונו רק בדיקות"      # #4719: the one line the card gets (carried over, only tests changed); the console table shows it (owner_cards.day_table)
 
 def _note_carried(pr, head, text):
     """#4719: remember the card line of a carried head (owner_q state `merge_carry_note`, shown on the card by the console); never raises."""
     try:
+        import owner_q as OQ
         s = OQ._state(); m = s.setdefault("merge_carry_note", {}); m[f"{pr}:{head}"] = text; s["merge_carry_note"] = dict(list(m.items())[-200:]); OQ._save(s)
     except Exception: pass
+
+def carry_note(pr):
+    """#4719: the card line of the newest carried head of PR `pr` ('' when none); never raises."""
+    try:
+        import owner_q as OQ
+        m = OQ._state().get("merge_carry_note") or {}
+        return next((t for k, t in reversed(list(m.items())) if k.split(":")[0] == str(pr)), "")
+    except Exception: return ""
 
 def soft_carry(pr, head, qcs, git, main_ref, approved, green):
     """#4719 (owner yes 18 Dec): the owner's merge yes of an earlier head carries to `head` when the head differs only in tests / docs (mechsync.harmless_delta + harmless_path; a
@@ -227,6 +237,9 @@ def auto_carry_live(pr, head, qcs):
     tried = (pr, head, tuple(card_heads(pr, qcs)))
     if tried in _TRIED: return False       # the gate reads this on every check: one try (and its git fetches) per head and set of cards
     _TRIED.add(tried)
+    pending = []       # #4719: the approver or CI is not ready yet: a later check must try again (the head is not marked as tried)
+    def _ready(f):
+        r = f(); (r or pending.append(1)); return r
     try:
         import runner as R
         root, err = R.mech_root()
@@ -238,8 +251,10 @@ def auto_carry_live(pr, head, qcs):
         main = f"{R.REMOTE}/{R.BRANCH}"
         if not auto_carry(pr, head, qcs, git, main):
             issues = R.pr_issues(R.pr_field(R.gh("pr", "view", str(pr), "--json", "body")[1], "body"))      # #4719: tests / docs only + approver same scope + green CI
-            if not soft_carry(pr, head, qcs, git, main, lambda: R._approved_for(pr, head, issues),
-                              lambda: R.checks_green(json.loads(R.gh("pr", "checks", str(pr), "--json", "name,bucket")[1] or "[]"))): return False
+            if not soft_carry(pr, head, qcs, git, main, lambda: _ready(lambda: R._approved_for(pr, head, issues)),
+                              lambda: _ready(lambda: R.checks_green(json.loads(R.gh("pr", "checks", str(pr), "--json", "name,bucket")[1] or "[]")))):
+                if pending: _TRIED.discard(tried)
+                return False
         old = chain(pr, head, carry_map())[1]
         try: import review_log; review_log.carry(pr, old, head, R.RUNS)       # like mech_update (#2644): the Opus review of the old head stays
         except Exception: pass
