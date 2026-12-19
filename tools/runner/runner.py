@@ -1286,8 +1286,21 @@ def _approved_for(pr, sha, issues):
         code = _approver_code(pr, sha, issues)
         if not code: return bool(_approver_carried(pr, sha, issues))      # #4806: an APPROVE of an older head where only main moved
         cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
-        return approver.approval_state(pr, sha, cs, code, _trusted) == "approved" or bool(_approver_carried(pr, sha, issues, cs))
+        st = approver.approval_state(pr, sha, cs, code, _trusted); approver_done(pr, sha, st, cs, code)
+        return st == "approved" or bool(_approver_carried(pr, sha, issues, cs))
     except (ValueError, AttributeError, TypeError, KeyError): return False
+
+def approver_done(pr, sha, st, cs, code):
+    """#4840: the approver's verdict for this head is on the PR: ONE review_log row kind approver_done (verdict approve | reject) with the real tokens of its
+    TOKENS line (none when the comment has no line); never twice for the same head. Never raises."""
+    import approver, review_log
+    try:
+        if st not in ("approved", "rejected"): return False
+        if any(r.get("pr") == int(pr) and r.get("head") == sha and r.get("kind") == "approver_done" for r in review_log.rows(RUNS)): return False
+        c = approver.approver_comment(code, cs, _trusted)
+        return review_log.record(pr, sha, "opus", "medium", "approver_done", "approve" if st == "approved" else "reject", RUNS,
+                                 tokens=usage_monitor.parse_tokens([(c or {}).get("body")]))
+    except Exception: return False
 
 def model_gate_cleared(pr, sha, issues):
     """#2644: the head may merge without the owner on the review side: an Opus medium+ review PASS on exactly this head (read from the review log) OR the Opus approver approved it."""
@@ -1332,7 +1345,7 @@ def _approver_stuck(pr, sha, issues, now=None):
         if not any(r.get("pr") == int(pr) and r.get("head") == sha and r.get("kind") == "approver" for r in review_log.rows(RUNS)):
             return "not started" if age >= APPROVER_START_MIN * 60 else ""
         cs = (_MO.pr_field(pr, "comments") or {}).get("comments", [])      # #4605: once per pass inside the retire pass
-        st = approver.approval_state(pr, sha, cs, code, _trusted)
+        st = approver.approval_state(pr, sha, cs, code, _trusted); approver_done(pr, sha, st, cs, code)
         if st == "rejected": return "rejected"
         return "no answer" if st == "none" and age >= APPROVER_ANSWER_MIN * 60 else ""
     except Exception: return ""

@@ -262,7 +262,7 @@ def cloud_rows(events, since, approvers=None):
     (measured); one that did not counts the median of the measured runs of its role, and by run-minutes only when the role has none. A review that
     ran on the API credit or was the script pre-check (`via`) used no plan: no row. #4804: a run of SHORT_RUN_MIN or less that reported 0 tokens
     (the keys are there, all 0) is booked as 0 and is not a median sample; a run with no token keys keeps the median. `approvers` = review_log
-    lines: each kind "approver" line (it has no TOKENS line) is booked at the reviewer median, `estimate` True."""
+    lines: each kind "approver" line is booked with the real tokens of its approver_done row (#4840), else at the reviewer median, `estimate` True."""
     per, out = {}, []
     for e in sorted((e for e in events if isinstance(e, dict) and "ts" in e and "issue" in e), key=lambda e: e["ts"]):
         n, ev, ts = e["issue"], e.get("event"), e["ts"]
@@ -298,11 +298,16 @@ def cloud_rows(events, since, approvers=None):
         v = seen.get(r.get("role"))
         if v and not r.get("measured") and not r.get("zero"): r["tokens"] = sorted(v)[len(v) // 2]
     rv = seen.get("reviewer")
-    if rv:      # #4804: an approver run has no token record: the reviewer median, marked as an estimate
-        med = sorted(rv)[len(rv) // 2]
-        out += [{"entity": f"PR{d.get('pr')} approver", "issue": None, "model": "opus", "effort": "", "minutes": 0, "tokens": med, "proxy": True,
-                 "measured": False, "estimate": True, "role": "approver", "ts": d["ts"]}
-                for d in (approvers or []) if d.get("kind") == "approver" and d.get("ts", 0) >= since]
+    med = sorted(rv)[len(rv) // 2] if rv else None
+    done = [d for d in (approvers or []) if d.get("kind") == "approver_done" and isinstance(d.get("tokens"), dict)]
+    for d in (approvers or []):
+        if d.get("kind") != "approver" or d.get("ts", 0) < since: continue
+        got = next((x for x in done if x.get("pr") == d.get("pr") and x.get("head") == d.get("head") and x.get("ts", 0) >= d.get("ts", 0)), None)
+        real = run_units(got["tokens"], "opus") if got else 0      # #4840: the approver's own TOKENS line (its approver_done row)
+        if got: done.remove(got)
+        if not real and med is None: continue
+        out.append({"entity": f"PR{d.get('pr')} approver", "issue": None, "model": "opus", "effort": "", "minutes": 0, "tokens": real or med, "proxy": True,
+                    "measured": bool(real), "estimate": not real, "role": "approver", "ts": d["ts"]})      # #4804: no token record = the reviewer median, an estimate
     return out
 
 def week_burn(hist, now, hours=24):
