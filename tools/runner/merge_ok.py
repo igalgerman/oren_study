@@ -57,6 +57,11 @@ def card_info(pr):
         return state, why, plain_change(files)
     except Exception: return "failed", "", ""
 
+def has_record(pr, head):
+    """#4382: True when a card for this head is recorded locally (owner_q state file): no gh read."""
+    import owner_q as OQ
+    return bool((OQ._state().get("merge_ok") or {}).get(f"{pr}:{head}"))
+
 def _read_failed(pr, head, state):
     """#4242: the file list could not be read for this head: count the try; at READ_FAIL_ALARM tries in a row ONE alarm (a read that works clears the count, `_read_ok`) (never a card that blames the list). Logs the gh budget left."""
     import owner_q as OQ

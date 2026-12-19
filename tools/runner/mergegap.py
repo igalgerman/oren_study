@@ -164,6 +164,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
     #3015: a head the Opus approver REJECTED gets no PASS card and no 'waiting' alarm here, but never parks silently (#2644): when no card is open for it, `escalate` posts the deliberate card that says so.
     #3049: a moved kind the Opus approver APPROVED for this head (no lane hold: a cloud or manual PR, a lane that ended) is merged here
     (merge_block lets it through via APPROVER_OK); a refusal alarms once per head and the wait_min alarm still holds."""
+    import merge_ok
     card, gate = card or _default_card, gate or _default_gate
     approved = approved or (lambda r: R._approved_for(r["pr"], r["sha"], R.pr_issues(r["body"])))
     first, stuck = first or (lambda r: R.APPROVER_FIRST(r["pr"], [{"name": x} for x in r.get("labels", ())])), stuck or (lambda r: R.approver_first_stuck(r["pr"], r["sha"], R.pr_issues(r["body"]), {"labels": [{"name": x} for x in r.get("labels", ())], "title": r.get("title") or ""}))
@@ -197,6 +198,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
                 if card_open(r) is not True: escalate(r)
                 continue
             kind = first(r)
+            if kind is None and merge_ok.has_record(r["pr"], r["sha"]): continue      # #4382: the card of this head is already recorded: an unreadable file list is no failed try and no alarm
             if kind is None:                                        # #4242: the kind could not be read (file list read failed): an outward-send PR must not get an owner card from a second, lucky read; try again next pass
                 merge_ok_read_failed(r)
                 continue
