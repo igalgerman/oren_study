@@ -2857,11 +2857,12 @@ def _bulk_refuse(issues):
     now = time.time()
     if now - _sos_git["at"] < _SOS_GIT_TTL and _sos_git["heads"] is not None: heads = _sos_git["heads"]      # #3632: ls-remote + fetch are network calls (60 s each when GitHub is slow); the stall alarm needs heads minutes fresh, not seconds
     else:
+        ok = True      # #3912: only a successful ls-remote is cached; a failed one is asked again next pass
         try: heads = [(r.removeprefix("refs/heads/"), sha) for r, sha in R.remote.branch_heads("", git=lambda a: R.remote.git_run(a, timeout=20))]
-        except OSError: heads = []
+        except OSError: heads, ok = [], False
         mine = [sha for h, sha in heads if h.startswith(("lane/", "claude/github-issue-"))]
         if any(R.remote.git_run(["cat-file", "-e", sha])[0] != 0 for sha in mine): R.remote.git_run(["fetch", "--no-tags", "--quiet", "origin"], timeout=20)    # one fetch per refresh, never per issue
-        _sos_git.update(at=now, heads=heads)
+        if ok: _sos_git.update(at=now, heads=heads)
     def date(sha):
         if sha in _sos_dates: return _sos_dates[sha]      # #4172: a commit date never changes: kept across ticks
         rc_, d = R.remote.git_run(["show", "-s", "--format=%cI", sha], timeout=20)
