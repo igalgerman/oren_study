@@ -192,7 +192,7 @@ def harmless_path(path):
     import approver
     p = (path or "").replace("\\", "/"); b = p.rsplit("/", 1)[-1]
     if approver.approval_path(p) or approver.moved_path(p) or approver.keep_word_path(p, False): return False
-    if p.startswith((".github/", ".claude/", "tools/owner_scripts/")) or b in ("CLAUDE.md", "FLOW.md", "config.toml", "settings.json", "settings.local.json", "registry.json", "tiers.json"): return False
+    if p.startswith((".github/", ".claude/", "tools/owner_scripts/")) or b in ("CLAUDE.md", "FLOW.md", "config.toml", "registry.json", "tiers.json"): return False
     if "settings" in b.lower() or "permission" in p.lower(): return False
     is_test = b.startswith("test_") or ".test." in b or "/tests/" in "/" + p or "/__tests__/" in p
     is_doc = p.startswith("docs/") or b.endswith((".md", ".rst"))
