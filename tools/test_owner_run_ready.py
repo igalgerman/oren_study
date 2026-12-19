@@ -111,6 +111,33 @@ sc = {"1": fake("1", check_out="CHECK: a", apply_out=f"Next: paste {SECRET} into
 t, sd, root, home = setup(sc, [OWN("1")]); rc, asked, ran, out = go(t, sd, root, home, answers=("y",))
 assert SECRET not in next((t / "bak").glob("owner-summary-*.txt")).read_text(encoding="utf-8")
 assert R.redact("key " + SECRET + " end") == "key <hidden> end" and R.redact("tools/owner_scripts/3290_claude_privacy_not_merge_reason.py") == "tools/owner_scripts/3290_claude_privacy_not_merge_reason.py"
+# ---- #4767: redact() only ADDS rules; never weaker than the #4754 version (frozen copy) ----
+import re as _re
+_OLDK = _re.compile(r"[A-Za-z0-9_\-]{24,}|\b(?:sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_A-Za-z0-9]{8,}")
+def _old_redact(text):
+    def hide(m):
+        w = m.group(0)
+        if _re.match(r"(sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_]", w) or _re.fullmatch(r"[0-9a-fA-F]{32,}", w): return "<hidden>"
+        return "<hidden>" if _re.search(r"[a-z]", w) and _re.search(r"[A-Z]", w) and _re.search(r"\d", w) else w
+    return _OLDK.sub(hide, text or "")
+_CORPUS = ["xo" + "xb-123456789012-abcdefABCDEF1234", "gh" + "p_aB3dEf6hIj9kLm2nOp5qRs8tUv1wXy4Z", "sk-ant-api03-Ab1Cd2Ef3Gh4Ij5Kl6", "cfut_Ab12Cd34Ef56Gh78Ij90Kl12",
+    "0123456789abcdef0123456789abcdef", "0123456789ABCDEF0123456789ABCDEF0123", "aB3dEf6hIj9kLm2nOp5qRs8tUv1wXy4Z_tail-more",
+    "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0_-x", "AKIA_ABCDEFGH12345678", "AKIA-ABCDEFGH12345678", "github_pat_11ABCDEFG0abcdefgh_ijklmnop"]
+for k in _CORPUS:
+    for text in (k, "key " + k + " end", "k=" + k + ";"):
+        old = _old_redact(text)
+        if "<hidden>" not in old: continue
+        new = R.redact(text)
+        assert new.count("<hidden>") >= old.count("<hidden>"), (text, new)
+        rest = _re.sub(r"[^A-Za-z0-9]", "", new.replace("<hidden>", ""))
+        assert not any(len(x) >= 8 for x in _re.findall(r"[A-Za-z0-9]+", new.replace("<hidden>", "")) if x in k and x not in ("key", "end")), (text, new)
+# the new rules
+for k in ("AK" + "IAIOSFODNN7EXAMPLE", "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8", "abcdefghijklmnopqrstuvwxyz0123456789", "Ab1/Cd2+Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Yz3=="):
+    assert R.redact("key " + k + " end") == "key <hidden> end", (k, R.redact("key " + k + " end"))
+# ordinary paths stay readable
+for pth in ("C:\\Users\\Someone\\Projects\\oren_study\\tools\\owner_run.py", "oren2/tests/Run2Walk.js", "tools/owner_scripts/3290_claude_privacy_not_merge_reason.py",
+            "C:\\Program Files\\Git2\\usr\\bin\\bash.exe", "tools/runner/script_gate.py and tools/test_owner_run_ready.py", "owner_scripts/registry.json"):
+    assert R.redact("see " + pth + " now") == "see " + pth + " now", (pth, R.redact(pth))
 print("ok --ready")
 
 # ---- held scripts: refused in every mode, with the reason ----
