@@ -4709,7 +4709,17 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             + SKILL_NOTE_CLOUD + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n)
-            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", ""))
+            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", "") + one_context_block(n, pr, plan))
+
+def one_context_block(n, pr, plan):
+    """#4858 A/B (config review_one_context, default off): '' = today's prompt. On: one context, the Acceptance list + diff pasted (a delta review: no full diff). Never raises."""
+    if not review_cut.one_context(CFG) or plan.get("light"): return ""
+    try:
+        import view
+        rc, out = gh("issue", "view", str(n), "--json", "number,title,body,author")
+        acc = view.acceptance(json.loads(out)) if rc == 0 and out.strip() else ""
+        return review_cut.one_context_text(acc, None if plan.get("delta") else pr_diff(pr))
+    except Exception: return ""
 
 def owner_phone_push(text):
     """#3447: the credit-lane stop alert must reach the PHONE (owner_push.send stops at the console notice)."""
