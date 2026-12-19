@@ -588,7 +588,7 @@ def comments(n, gh=None, max_age=None):
     #4587: `max_age` (s) = this reader accepts the cached list up to that old (default CACHE_TTL); our own writes still make it fresh. The one cache for every reader."""
     global LAST_WHY
     LAST_WHY = ""
-    if max_age is None: max_age = PASS_AGE_S       # #4745: inside retire_merge_ok one read per issue serves every card (our own writes still make it fresh)
+    if max_age is None: max_age = getattr(_PASS_AGE, "s", None)       # #4745: inside retire_merge_ok (this thread only) one read per issue serves every card (our own writes still make it fresh)
     hit = _cached(n) if max_age is None else _cached(n, ttl=max_age)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
@@ -1136,13 +1136,13 @@ def new_answers(cs, seen):
     tool = lambda b: MARK in b or KEY_RE.search(b) or b.lstrip().startswith("ANSWERED")
     return [c for c in trust.only(cs[seen:]) if not tool(c.get("body") or "")]    # #800: only the owner's own account
 
-PASS_AGE_S = None     # #4745: set only while retire_merge_ok runs
+_PASS_AGE = threading.local()     # #4745: per thread, set only while retire_merge_ok runs in it
+RETIRE_CACHE_S = 120              # a retire pass accepts a cached comment list up to this old (never below CACHE_TTL)
 
 def retire_merge_ok(gh=None):
-    global PASS_AGE_S
-    PASS_AGE_S = max(CACHE_TTL, 120) if CACHE_TTL > 0 else None
+    _PASS_AGE.s = max(CACHE_TTL, RETIRE_CACHE_S) if CACHE_TTL > 0 else None
     try: return _retire_merge_ok(gh)
-    finally: PASS_AGE_S = None
+    finally: _PASS_AGE.s = None
 
 def _retire_merge_ok(gh=None):
     """#1389: every project's OPEN merge-OK question whose PR is merged/closed or whose head moved is marked done (ANSWERED line only: no answer

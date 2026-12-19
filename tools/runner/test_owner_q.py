@@ -1411,15 +1411,15 @@ def _g4745(*a, **k):
     if a[:2] == ("pr", "view"): return 0, json.dumps(_pr_json(int(a[2])))
     return 0, "[]"
 _reads_graphql = []
-_orig4745 = (R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck)
+_orig4745 = (OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck)
 R.gh = _g4745; R.APPROVER_FIRST = lambda pr, labels: False; R.approver_first_stuck = lambda pr, head, issues: ""
 OQ.CACHE_TTL = 60; OQ.CACHE = tmp / 'c4745.json'    # production TTL; the cache file is fresh
 OQ._read_retry = lambda call, args, tries=None: (_reads_graphql.append(args), (0, json.dumps({"data": {"repository": {"issue": {"comments": {"nodes": [], "pageInfo": {"hasNextPage": False}}}}, "rateLimit": {"cost": 1}}})))[1]
-_mk = lambda pr: (lambda t: {"key": OQ.key_of(f"#{pr}", t), "text": t, "gates": [pr], "window": f"#{pr}"})(_M.question(pr, "a" * 40, "t", "PASS", ""))
+_mk = lambda pr: (lambda t: {"key": OQ.key_of(f"#{pr}", t), "text": t, "gates": [pr], "window": f"#{pr}"})(_M.question(pr, "a" * 40, "t", "PASS", R.cur_repo()))
 OQ.open_list = lambda gh_=None: [_mk(n) for n in range(100, 106)]; OQ.mark_answered = lambda *a, **k: True; OQ.all_repos = lambda: [R.REPO]; OQ.find_issue = lambda gh=None: 7
 OQ.retire_merge_ok(_g4745)
 _views = [c for c in _calls if c[:2] == ("pr", "view")]; _lists = [c for c in _calls if c[:2] == ("pr", "list")]
 assert not _views and len(_lists) == 1, ("one shared open-PR list, no `gh pr view` per open card", len(_views), len(_lists))
 _ns = [a[a.index("-F") + 1] for a in _reads_graphql]; assert len(_ns) == len(set(_ns)), ("each issue's comments are read once per pass, not once per card", _ns)
-R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck = _orig4745
+OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck = _orig4745
 print("ok owner_q #4745 answers_tick shared reads")

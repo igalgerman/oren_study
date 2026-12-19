@@ -455,17 +455,24 @@ def _open_pr(seen, pr):
         except ValueError: lst = None
         seen[key] = {str(d.get("number")): d for d in lst if isinstance(d, dict) and d.get("headRefOid")} if isinstance(lst, list) else None
     m = seen[key]
-    return m.get(str(pr)) if m else None
+    return m.get(str(pr)) if m else None     # trade-off: the list's `mergeable` is often UNKNOWN, then #4417's conflict retire waits for a later pass (a weaker check, never a wrong retire)
+
+def _pass_entry(d, mergeable):
+    """The pass's one read of a PR: what approver_working and pr_conflicting need."""
+    return {"body": d.get("body") or "", "labels": d.get("labels") or [], "_mergeable": mergeable}
 
 def pr_live(pr, repo=None):
     """(state, head) of PR `pr` read from GitHub now: ('OPEN'|'MERGED'|'CLOSED', head sha), or None when it cannot be read (never a guess).
     `repo` names the PR's repo; None = the runner's current PR repo (`gh pr view`)."""
     import json, runner as R
     seen = getattr(_PASS, "on", None)
-    if seen is not None and not repo:                # #4745: inside a pass the open-PR list is read ONCE per repo; an open PR in it needs no `gh pr view` of its own
+    here = not repo or repo == R.cur_repo()
+    if seen is not None and here:                    # #4745: inside a pass the open-PR list is read ONCE per repo; an open PR in it needs no read of its own (a real card carries its repo URL: the current repo counts too)
         d = _open_pr(seen, pr)
         if d:
-            seen[("", pr)] = {"body": d.get("body") or "", "labels": d.get("labels") or [], "_mergeable": d.get("mergeable")}
+            m = d.get("mergeable")
+            if repo: m = {"CONFLICTING": "dirty", "MERGEABLE": "clean"}.get(str(m).upper(), "unknown")     # pr_conflicting reads `mergeable_state` for a card with a repo
+            seen[(repo or "", pr)] = _pass_entry(d, m)
             return ("OPEN", d["headRefOid"])
     try:
         if repo: rc, out = R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"])
@@ -475,7 +482,7 @@ def pr_live(pr, repo=None):
     if not isinstance(d, dict): return None
     if repo: state = "MERGED" if d.get("merged") else (d.get("state") or "").upper(); head = (d.get("head") or {}).get("sha") or ""
     else: state, head = (d.get("state") or "").upper(), d.get("headRefOid") or ""
-    if seen is not None and state and head: seen[(repo or "", pr)] = {"body": d.get("body") or "", "labels": d.get("labels") or [], "_mergeable": d.get("mergeable_state" if repo else "mergeable")}
+    if seen is not None and state and head: seen[(repo or "", pr)] = _pass_entry(d, d.get("mergeable_state" if repo else "mergeable"))
     return (state, head) if state and head else None
 
 def stale_reason(live, head):
