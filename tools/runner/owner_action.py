@@ -39,6 +39,18 @@ def script_check(name):
 
 NO_CHECK_WHY = "a step by hand that nothing can see: the owner taps done"
 
+def seeded(script):
+    """#4019: True when a seed card of owner_todo_seed.json already carries this owner script (its file name, or `--only <registry id>`, in a step): that card is the one the owner sees, no second oa- card."""
+    m = re.fullmatch(r"(?:tools/owner_scripts/)?([\w-]+\.py)", script or "")
+    if not m: return False
+    try:
+        import owner_run as OR
+        e = next((x for x in OR.load_registry() if x.get("file") == m[1]), None)
+        seed = json.loads(OT.SEED.read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError): return False
+    keys = [m[1]] + ([f"--only {e['id']}", f"ONE_COMMAND:{e['id']}"] if e else [])
+    return any(re.search(re.escape(k) + r"(?![\w-])", " ".join(it.get("steps_he") or [])) for it in seed for k in keys)
+
 def card(project, repo, issue, words, script=None):
     """The card of one merged owner step. #4083: with an owner script the key and the done check belong to the SCRIPT (two issues for one script = one card, closed by the script's own record);
     without one the check is `none:` with the reason (the owner's tap closes it)."""
@@ -79,6 +91,10 @@ def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None)
         mk = marker(texts, labels, title)
         if not mk:
             n["none"] += 1
+            if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
+            continue
+        if mk[1] and seeded(mk[1]):      # #4019: a seed card already carries this script: no second card
+            n["exists"] += 1
             if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
             continue
         it = card(project, repo, issue or pr.get("number"), *mk)

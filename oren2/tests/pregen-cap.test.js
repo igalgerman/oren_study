@@ -10,7 +10,7 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
 (async () => {
   let mode = 'ok', n = 0;
   const srv = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { n++;
-    let j = {}; if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: t.map(() => mode === 'cap' ? 'cap' : mode === '403' ? 'google 403' : 'hit') }; }
+    let j = {}; if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: (mode === 'partial' ? t.slice(0, 1) : t).map(() => mode === 'partial' ? 'new' : mode === 'cap' ? 'cap' : mode === '403' ? 'google 403' : 'hit') }; }
     r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(j)); }); });
   await new Promise(r => srv.listen(0, r)); const site = 'http://127.0.0.1:' + srv.address().port;
   const run = (home, m, state) => { mode = m; const dir = path.join(home, '.cache', 'oren-pregen'); fs.mkdirSync(dir, { recursive: true });
@@ -49,5 +49,8 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
     ok(!/waiting a minute/.test(f.log) && n <= 3, '#4295 google 403: no sleep loop (few calls)', 'calls ' + n);
     const g = await run(h2, '403');
     ok(g.code === 0 && !/^::error/m.test(g.log) && !g.sum.trim() && /stopping/.test(g.log), '#4295 google 403 again the same month: no second alarm', g.log.slice(0, 200)); }
+  // 8. #4077 the site answers for only part of a batch (it stopped on a Google 5xx): the unanswered texts are not marked done, so a later run tries them again
+  { const h3 = tmp(); const r = await run(h3, 'partial'); const ids = Object.keys(r.state.done || {});
+    ok(ids.length === 1 && ids[0].includes(LIST[0]), '#4077 only the answered text is done; the unanswered ones stay for the next run', JSON.stringify(r.state.done)); }
   srv.close(); L.finish('pregen-cap', out);
 })().catch(e => { ok(false, 'crash ' + e.stack); L.finish('pregen-cap', out); });

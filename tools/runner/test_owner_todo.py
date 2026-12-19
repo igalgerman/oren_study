@@ -178,8 +178,8 @@ try:
     (_dh / "dot" / "answerer_profile.json").write_text(json.dumps({**_pr, "tools": _pr["tools"] + ["Write"]})); assert T.run_check("dot-powers-on", "o/a", ctx()) is False, "a widened profile is not on"
 finally:
     os.environ.pop("OREN_HOME", None) if _old_oh is None else os.environ.__setitem__("OREN_HOME", _old_oh)
-_i = _seed["dot-powers-on"]; assert _i["issue"] == 3354 and _i["check"] == "dot-powers-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
-_i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
+_i = _seed["dot-powers-on"]; assert _i["issue"] == 3354 and _i["check"] == "dot-powers-on" and "--only 3321" in " ".join(T.expand_steps(_i["steps_he"])) and len(_i["steps_he"]) <= 3
+_i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "--only 3321" in " ".join(T.expand_steps(_i["steps_he"])) and len(_i["steps_he"]) <= 3
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open
@@ -545,3 +545,21 @@ assert T.tick(now=NOW, send=lambda m: None, ctx=T.Ctx(gh=lambda p: (1, None), cf
 assert T.tick(now=NOW + T.BLIND_S + 60, send=lambda m: None, ctx=T.Ctx(gh=lambda p: (1, None), cf=_cfx, now=NOW + T.BLIND_S + 60, cfg={}), c=C) is True and _bk in T.fail_reason(), T.fail_reason()
 fk.rows.clear(); T._save({})
 print("ok 3538 blind")
+
+# #4724: the watchdog's todo_tick was abandoned at its limit: every card's check read the same GitHub path again. One loop = one read per path.
+_calls = []
+def _count_gh(p): _calls.append(p); return 0, {"ok": 1}
+_cx = T.Ctx(gh=_count_gh, cf=lambda p: (1, None), now=NOW, cfg={})
+from concurrent.futures import ThreadPoolExecutor as _TPE
+with _TPE(max_workers=8) as _ex: list(_ex.map(lambda i: _cx.gh("repos/o/a/actions/permissions"), range(12)))
+_cx.gh("repos/o/b"); _cx.gh("repos/o/b")
+assert sorted(_calls) == ["repos/o/a/actions/permissions", "repos/o/b"], f"todo_tick reads per card instead of once per loop: {_calls}"
+print("ok #4724 one gh read per path per loop")
+
+# #4019: the Dot cards use the ONE paste-ready absolute command of owner_run.one_command (any folder), and no step says the dry run prints ON
+import owner_run as _OR
+_cmd = "להדביק ב-PowerShell וללחוץ Enter: " + _OR.one_command("3321_dot_powers.py")
+for _s in ("dot-do-on", "dot-powers-on"):
+    assert _seed[_s]["steps_he"][0] == "ONE_COMMAND:3321" and T.expand_steps(_seed[_s]["steps_he"])[0] == _cmd, (_s, _seed[_s]["steps_he"][0])
+    assert not any("מדפיס ON" in x for x in _seed[_s]["steps_he"]), _s
+    assert len(_seed[_s]["steps_he"]) <= 3
