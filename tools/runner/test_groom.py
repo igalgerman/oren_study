@@ -17,6 +17,8 @@ ROOT = Path(tempfile.mkdtemp(prefix="groom-root-"))
 (ROOT / "tools/runner/net.py").write_text("def fetch():\n    for attempt in range(3):\n        # retry with backoff, then self-heal by reconnecting\n        pass\n", encoding="utf-8")
 (ROOT / "tools/runner/x.py").write_text("a = 1\nb = 2\n", encoding="utf-8")
 
+G.CHECKED_MIN = 0                                   # #4715: the older tests run with the gate open; the gate has its own section at the end
+
 def run_with(issues, decisions="", prs=(), stage="nightly", mode="on", review=None, events=(), world=None, week=None, tokens=0, runs=None):
     gh = FakeGH(issues); K.flags(groom=mode)
     seen = []
@@ -448,6 +450,20 @@ check("#4520 rule 14: under 5 closes is too few to judge", not G._read(Path(runs
 import hygiene_flags as HF, creator as CR, intake_cap as IC, world_map as WM, task_class as TC
 check("#4520 one switch: no trigger-* or owner-classes flags", not [k for k in HF.FLAGS if k.startswith("trigger-") or k == "owner-classes"], [k for k in HF.FLAGS if k.startswith("trigger-")])
 check("#4520 one machine-creator list", IC.MACHINE is CR.MACHINE and WM.MACHINE is CR.MACHINE and TC.MACHINE_CREATORS is CR.MACHINE and "alarm" in CR.MACHINE and "owner" not in CR.MACHINE and "agent" not in CR.MACHINE)
+
+# 8. #4715: the gate is back: no automatic close until 30 checked closes (reviewer-confirmed, listed, not applied); rule 14 is unchanged
+G.CHECKED_MIN = 30
+ok1 = line(issue=1, action="CLOSE", rule=1, evidence=[{"type": "pr", "ref": 5}])
+runsg = tempfile.mkdtemp(prefix="groom-runs-")
+gh, rec, r, _ = run_with([issue(1)], ok1, prs=[merged_pr(5, 1)], runs=runsg)
+check("#4715 gate: a close below the bar is refused (the issue stays open, listed as checked)", gh.issues[1]["state"] == "OPEN" and rec["applied"] == 0 and G._read(Path(runsg) / G.STATE, {}).get("checked_closes") == 1, rec)
+check("#4715 gate: one alarm says the closes wait for the gate", [s for s, _ in K.ALARMS].count("groom-gate") == 1, K.ALARMS)
+st = G._read(Path(runsg) / G.STATE, {}); st["checked_closes"] = 30; G._write(Path(runsg) / G.STATE, st)
+ok2 = line(issue=2, action="CLOSE", rule=1, evidence=[{"type": "pr", "ref": 6}])
+gh, rec, r, _ = run_with([issue(2)], ok2, prs=[merged_pr(6, 2)], runs=runsg)
+check("#4715 gate: at 30 checked closes the close is applied", gh.issues[2]["state"] == "CLOSED" and rec["applied"] == 1, rec)
+check("#4715 rule 14 unchanged: still over 1 in 10 of at least 5", G.RULE14_MIN == 5)
+G.CHECKED_MIN = 0
 
 if fails: print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok test_groom")
