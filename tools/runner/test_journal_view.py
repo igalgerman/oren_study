@@ -385,3 +385,13 @@ assert _pj["game"]["day"][0] is None and _pj["infra"]["week"][0] is None, "a buc
 assert _pj["game"]["day"][95 - 1][0] + _pj["infra"]["day"][95 - 1][0] == 2, "the task the cache does not know (999) is in no project"
 assert JV._size(JV.payload("r", JV.build(TMP, T8, None, None, {}))["state"]) <= JV.MAX_BYTES
 print("ok #3738 per-project buckets")
+
+import re, pathlib; Path = pathlib.Path   # (the head of this file has none)
+# #3862: the journal view reaches other modules only through their public helpers (no J._names / J._check_text / JI._load)
+import factory_journal as _FJ, journal_items as _JI
+_src = "\n".join(Path(__file__).with_name(f).read_text(encoding="utf-8") for f in ("journal_view.py", "journal_items.py"))
+assert not re.search(r"\b(?:J|JI|_FJ|factory_journal|journal_items)\._\w+", _src), "a private helper of another journal module is used"
+try: _FJ.check_text("t", "mail me at someone@example.com"); raise AssertionError("check_text accepted an email")
+except _FJ.Refused: pass
+_FJ.check_text("t", "a plain sentence", []); assert isinstance(_FJ.private_names(), list) and _JI.load(Path(tempfile.mkdtemp()))["items"] == {}
+print("ok #3862 public helpers")
