@@ -283,16 +283,16 @@ class FakeGH:
         if a[:2] == ("issue", "comment"): self.cs.append({"body": a[a.index("--body") + 1], "author": {"login": "igalgerman"}, "reactionGroups": []}); return 0, f"https://github.com/o/r/issues/205#issuecomment-{len(self.cs)}"
         return 0, ""
 def run4004(fake, head, ans=None):
-    saved = (OQ4.find_issue, OQ4.comments, OQ4.question_comments, OQ4.GH, OQ4.hebrew_of, OQ4.touch, M4.pr_live, M4.approver_rejected, M4.card_info, M4.card_plain, OQ4.answered_elsewhere, OQ4.local_chat, OQ4._issue_title)
+    saved = (OQ4.find_issue, OQ4.comments, OQ4.question_comments, OQ4.GH, OQ4.hebrew_of, OQ4.touch, M4.pr_live, M4.pr_conflicting, M4.approver_rejected, M4.card_info, M4.card_plain, OQ4.answered_elsewhere, OQ4.local_chat, OQ4._issue_title)
     OQ4.find_issue = lambda gh=None: 205; OQ4.comments = lambda n, gh=None, why=None: list(fake.cs); OQ4.question_comments = lambda gh=None: list(fake.cs)
     OQ4.GH = fake; OQ4.hebrew_of = lambda q: None; OQ4.touch = lambda n: None; OQ4._issue_title = lambda n: "t"
-    M4.pr_live = lambda pr, repo=None: ("OPEN", head); M4.approver_rejected = lambda *a, **k: False; M4.card_info = lambda pr: ("ok", "", ""); M4.card_plain = lambda pr: ""
+    M4.pr_live = lambda pr, repo=None: ("OPEN", head); M4.pr_conflicting = lambda pr, repo=None: False; M4.approver_rejected = lambda *a, **k: False; M4.card_info = lambda pr: ("ok", "", ""); M4.card_plain = lambda pr: ""
     OQ4.answered_elsewhere = (lambda k: k in (ans or ())); OQ4.local_chat = lambda: {k: {"answer": "no"} for k in (ans or ())}
     al = []
     try:
         row = {**MG.stalled([pr(77, labels=["owner-merge"], head=head)], NOW, None, 0)[0], "title": "t", "verdict": "VERDICT: PASS", "body": "Fixes #5"}
         MG.tier_r_step([row], {}, lambda k: (1, "x"), lambda *a: al.append(a), NOW, gate=lambda r: "closed", first=lambda r: "", rejected=lambda r: False, card_open=lambda r: True)
-    finally: (OQ4.find_issue, OQ4.comments, OQ4.question_comments, OQ4.GH, OQ4.hebrew_of, OQ4.touch, M4.pr_live, M4.approver_rejected, M4.card_info, M4.card_plain, OQ4.answered_elsewhere, OQ4.local_chat, OQ4._issue_title) = saved
+    finally: (OQ4.find_issue, OQ4.comments, OQ4.question_comments, OQ4.GH, OQ4.hebrew_of, OQ4.touch, M4.pr_live, M4.pr_conflicting, M4.approver_rejected, M4.card_info, M4.card_plain, OQ4.answered_elsewhere, OQ4.local_chat, OQ4._issue_title) = saved
     return al
 H77 = "7" * 40
 _s = OQ4._state(); _snap = json.dumps(_s)
