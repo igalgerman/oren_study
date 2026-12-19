@@ -33,7 +33,7 @@ def gh_issue(n, now=None, run=subprocess.run, cache=None):
     hit = data.get(str(n)) if isinstance(data, dict) else None
     if isinstance(hit, dict) and now - float(hit.get("at") or 0) < CACHE_TTL: return hit.get("issue") or {}
     repo = _repo()
-    if not repo: raise RuntimeError("no repo in tools/runner/config.toml")
+    if not repo: raise RuntimeError("no repo in the runner config")
     try: r = run(["gh", "issue", "view", str(n), "-R", repo, "--json", "labels,body,comments"], capture_output=True, text=True, encoding="utf-8", timeout=30)
     except Exception as e: raise RuntimeError(f"gh could not run: {e}")
     if r.returncode != 0: raise RuntimeError((r.stderr or r.stdout or f"gh exit {r.returncode}").strip()[:200])
