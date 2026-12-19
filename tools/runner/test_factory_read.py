@@ -22,7 +22,7 @@ route = route[:route.index("return view(base,0);}")]
 B = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))
 assert "factory_api_read" in B["steps"], "the factory read needs a D1 budget entry (rows read per hour)"
 limits = [int(x) for x in re.findall(r"LIMIT (\d+)", route)]
-assert limits == [200, 50, 50], f"the route reads at most 200 events (#4264, the diary table), 50 questions and 50 to-dos: {limits}"
+assert limits == [200, 120, 50, 50], f"the route reads at most 200 newest events + 120 warn+ events (#4264, the diary table), 50 questions and 50 to-dos: {limits}"
 assert "m.key IN (" in route and "LIMIT 400" not in route, "merge cards only for the shown questions (an IN list of their keys), never the whole table"
 per_get = 3 + sum(limits) + limits[1]      # 3 pushed rows + events + questions + to-dos + at most one merge card per shown question
 assert B["steps"]["factory_api_read"] >= 60 * per_get, ("one uncached read a minute", per_get)

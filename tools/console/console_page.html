@@ -380,22 +380,30 @@ async function ctlSend(body){
    and the drill-downs always read ({t,s,v,e,c,p,w,k = the task,d}). When the diary holds more than we read, the list says where it starts (store.routine_from): an earlier stretch is unknown, never 'no events'. null = the diary could not be read. */
 const JD_PAGES=6;
 async function loadDiary48(){
- const from=Math.floor(Date.now()/1000)-172800;let out=[],cur=null;
- for(let i=0;i<JD_PAGES;i++){
-  const sp=new URLSearchParams({limit:'100',from:String(from)});if(cur)sp.set('cursor',cur);
-  const r=await api('events?'+sp.toString()).catch(()=>null);
-  if(!r||r.s!==200||!Array.isArray(r.j.events))return i?{evs:out.reverse(),cut:true}:null;
-  out=out.concat(r.j.events.map(x=>({t:x.t,s:x.s,v:x.v,e:x.e,c:x.c,...(x.p?{p:x.p}:{}),...(x.w!=null?{w:x.w}:{}),...(x.i!=null?{k:x.i}:{}),...(x.d?{d:x.d}:{})})));
-  cur=r.j.next;if(!cur)return {evs:out.reverse(),cut:false};
- }
- return {evs:out.reverse(),cut:true};      /* oldest first, like the list always had them */
+ const from=Math.floor(Date.now()/60000)*60-172800,seen=new Set();      /* from is rounded to the minute so the 60 s events cache can answer */
+ const conv=x=>({id:x.id,t:x.t,s:x.s,v:x.v,e:x.e,c:x.c,...(x.p?{p:x.p}:{}),...(x.w!=null?{w:x.w}:{}),...(x.i!=null?{k:x.i}:{}),...(x.d?{d:x.d}:{})});
+ const pages=async(extra,max)=>{let out=[],cur=null;
+  for(let i=0;i<max;i++){
+   const sp=new URLSearchParams({limit:'100',from:String(from),...extra});if(cur)sp.set('cursor',cur);
+   const r=await api('events?'+sp.toString()).catch(()=>null);
+   if(!r||r.s!==200||!Array.isArray(r.j.events))return i?{out,cut:true}:null;
+   out=out.concat(r.j.events.map(conv));cur=r.j.next;if(!cur)return {out,cut:false};
+  }
+  return {out,cut:true};};
+ const main=await pages({},JD_PAGES);if(!main)return null;
+ main.out.forEach(e=>seen.add(e.id));
+ /* warn / error / critical rows of the whole 48 h are read on their own, so an old incident is never cut with the routine rows (#jroutine says incidents are all 48 h) */
+ let extra=[];
+ if(main.cut)for(const v of ['warn','error','critical']){const r=await pages({severity:v},2);if(r)extra=extra.concat(r.out.filter(e=>!seen.has(e.id)));}
+ const evs=main.out.concat(extra).sort((a,b)=>b.t-a.t).map(({id,...e})=>e);
+ return {evs:evs.reverse(),cut:main.cut,rf:main.cut&&main.out.length?main.out[main.out.length-1].t:null};      /* oldest first, like the list always had them */
 }
 async function loadJournal(){
  const wantEv=['journal','today'].includes(route());      /* the home strip needs only the snapshot: the events are read when a screen that lists them is open */
  const [r,dv]=await Promise.all([api('journal').catch(()=>null),wantEv?loadDiary48():Promise.resolve(undefined)]);      /* #2761 the ONE shared journal API (the same one the Dot reads and adds through) */
  jErr=!r||r.s!==200||dv===null;jLoad=false;      /* a failed read says so, it is not 'no journal yet' */
  if(r&&r.s===200){const j=r.j;
-  const prev=journal&&journal.s;let evs=dv?dv.evs:(prev?prev.events.filter(e=>!String(e.c).startsWith('add-')):[]),rf=dv?(dv.cut&&dv.evs.length?dv.evs[0].t:null):(prev&&prev.store?prev.store.routine_from:null);
+  const prev=journal&&journal.s;let evs=dv?dv.evs:(prev?prev.events.filter(e=>!String(e.c).startsWith('add-')):[]),rf=dv?dv.rf:(prev&&prev.store?prev.store.routine_from:null);
   /* entries ADDED through the API sit in the same list, marked with their source and the server's time (read only here: the page never adds) */
   const add=(j.added||[]).map(a=>({t:Math.floor(a.at/1000),s:a.source,v:'info',e:a.kind,c:'add-'+a.id,...(a.task!=null?{k:a.task}:{}),d:a.text}));
   journal=j.state==='unknown'?null:{at:j.pushed_at,built:j.built_at,s:{day:j.day||null,week:j.week||null,store:{...j.store,routine_from:rf},events:[...evs,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items,pc_off:j.pc_off||[],nd:j.nd||null,pj:j.pj||null}};}

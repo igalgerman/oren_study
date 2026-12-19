@@ -325,8 +325,10 @@ function fakeD1() {
     ok('#2760 journal tab: a push older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await txt()));
     // #4264 the diary is read in at most 6 pages of 100 (the newest 600): when it holds more, the page says where the list starts (store.routine_from is the page's own)
     const MANY = Array.from({ length: 650 }, (_, i) => ({ id: 'zz' + String(i).padStart(4, '0'), t: Math.floor(nowS) - 3000 + i, s: 'runner', v: 'info', e: 'work_started', c: 'task-' + (3000 + i), k: 3000 + i }));
-    await put({ ...FX, __diary: [...FX.__diary, ...MANY] }); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
+    const OLDINC = { id: 'aa-oldinc', t: Math.floor(nowS) - 90000, s: 'runner', v: 'error', e: 'work_failed', c: 'task-4001', k: 4001 };
+    await put({ ...FX, __diary: [...FX.__diary, OLDINC, ...MANY] }); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
     ok('#3004 journal tab: when routine_from is set the page says from what time routine events start (incidents: all 48 h)', await p.locator('#jroutine').count() === 1 && (await p.locator('#jroutine').innerText()).includes(await p.evaluate(() => hmS(journal.s.store.routine_from))) && await p.evaluate(() => Number.isInteger(journal.s.store.routine_from) && journal.s.events.filter(e => e.k >= 3000).length > 500) && /תקלות: כל 48 השעות/.test(await p.locator('#jroutine').innerText()));
+    ok('#4264 journal tab: an incident older than the 600-row cut is still listed (errors are read for the whole 48 h)', await p.evaluate(() => journal.s.events.some(e => e.k === 4001 && e.v === 'error') && journal.s.events[0].t === journal.s.events.map(x => x.t).sort((a, b) => a - b)[0]));
     await put(FX); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
     ok('#3004 journal tab: no routine_from, no #jroutine line', await p.locator('#jroutine').count() === 0);
     const U = { ...FX, __diary: [], store: { state: 'unknown', newest_age_s: null, n: 0 }, forecast: { ...FX.forecast, state: 'unknown', updated_at: null, items: [], windows: [] } };

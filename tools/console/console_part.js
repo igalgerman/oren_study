@@ -431,7 +431,9 @@ async function consoleApi(req,env,u){
   const queue=N?{startable:tk('ready'),blocked:N.blocked||[],waits_for_you:tk('needs_you'),manual:tk('waiting'),parts:(N.work&&N.work.parts)||null,total:N.work?N.work.total:null,counts:cn}:null;
   /* #4264 the events come from the diary table (the snapshot has none): the newest CON_FACTORY_EVENTS of the 48 h in the old snapshot shape, newest first; the filters are applied per request, to the cached copy */
   const er=((await env.DB.prepare('SELECT id,ts,source,project,event,severity,worker,issue,cid,detail FROM events WHERE ts>=? ORDER BY ts DESC,id DESC LIMIT 200').bind(Math.floor(now/1000-172800)).all()).results)||[];
-  const evs=er.map(r=>({t:r.ts,s:r.source,v:r.severity,e:r.event,c:r.cid,...(r.project?{p:r.project}:{}),...(r.worker!=null?{w:r.worker}:{}),...(r.issue!=null?{k:r.issue}:{}),...(r.detail?{d:r.detail}:{})}));
+  const wr=((await env.DB.prepare("SELECT id,ts,source,project,event,severity,worker,issue,cid,detail FROM events WHERE ts>=? AND severity IN ('warn','error','critical') ORDER BY ts DESC,id DESC LIMIT 120").bind(Math.floor(now/1000-172800)).all()).results)||[];/* warn+ rows of the whole 48 h next to the newest rows */
+  const seenE=new Set(er.map(r=>r.id)),rfT=er.length>=200?er[er.length-1].ts:null,erAll=er.concat(wr.filter(r=>!seenE.has(r.id))).sort((a,b)=>b.ts-a.ts||(a.id<b.id?1:-1));
+  const evs=erAll.map(r=>({t:r.ts,s:r.source,v:r.severity,e:r.event,c:r.cid,...(r.project?{p:r.project}:{}),...(r.worker!=null?{w:r.worker}:{}),...(r.issue!=null?{k:r.issue}:{}),...(r.detail?{d:r.detail}:{})}));
   const qs=((await env.DB.prepare('SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions ORDER BY (answered_at IS NULL) DESC, asked_at DESC LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
   const mc={};if(qs.length)for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state FROM merge_cards m WHERE m.key IN ('+qs.map(()=>'?').join(',')+')').bind(...qs.map(r=>r.key)).all()).results)||[]))mc[x.repo+'|'+x.key]=x;/* only the shown questions */
   const questions=qs.map(r=>{const m=mc[r.repo+'|'+r.key],g=[];try{for(const x of JSON.parse(r.gates||'[]'))g.push(String(x));}catch(e){}
@@ -440,7 +442,7 @@ async function consoleApi(req,env,u){
   const ts=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,status,created_at,done_at,done_by FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 50').bind(now-864e5).all()).results)||[];
   const base={api:1,at:now,state:sNow,pushed_at:{now:nw?nw.at:null,journal:jn?jn.at:null,health:hl?hl.at:null},workers,queue,review_route:N?(N.running||[]).map(x=>({n:x.n,step:x.step,pr:x.pr==null?null:x.pr})):null,
    tiles:N?N.tiles||null:null,health:hl?{...hl.v,at:hl.at,state:st(hl,CON_NOW_STALE_MS)}:null,deploy:N?N.deploy:null,governor:N?N.governor:null,
-   events:{state:sJn,hours:48,from:Math.floor(now/1000-172800),routine_from:er.length>=200?er[er.length-1].ts:null,incidents_open:JV?JV.incidents_open:null,filters:{source:null,severity:null,issue:null},items:evs},
+   events:{state:sJn,hours:48,from:Math.floor(now/1000-172800),routine_from:rfT,incidents_open:JV?JV.incidents_open:null,filters:{source:null,severity:null,issue:null},items:evs},
    questions,todos:ts};
   const out=JSON.stringify(base);
   if(ttl>0){if(cApi)await cApi.put(new Request(ck),new Response(out,{headers:{'cache-control':'public, s-maxage='+ttl}}));else{if(conFactoryMem.size>40)conFactoryMem.clear();conFactoryMem.set(ck,{at:now,body:out});}}
