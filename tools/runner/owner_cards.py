@@ -57,12 +57,13 @@ def _rows(days=None, state="open"):
         batch = json.loads(out or "[]") if rc == 0 else []
         prs += batch
         if len(batch) < 100 or (cut and calendar.timegm(time.strptime(batch[-1]["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut): break
-    rows = []
-    for p in prs:
-        if cut and calendar.timegm(time.strptime(p["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut: continue
-        files, pt = R._approver_files(p["number"])
+    prs = [p for p in prs if not (cut and calendar.timegm(time.strptime(p["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut)]
+    def one(p):
+        files, pt = R._approver_files(p["number"])           # 2 reads per PR (info + one page of files), the cost that made `list` take minutes when done one PR after the other (#3958)
         if files is None: files = []                         # unreadable -> 'no readable file list' -> the owner (the safe answer)
-        rows.append({"number": p["number"], "title": p["title"], "files": files, "patches": pt, "labels": p.get("labels") or []})
+        return {"number": p["number"], "title": p["title"], "files": files, "patches": pt, "labels": p.get("labels") or []}
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as ex: rows = list(ex.map(one, prs))   # map keeps the PR order
     return rows
 
 # ---- #3596 point 4: the merge-OK cards left for the day are ONE table in the owner round, one answer per row ----
