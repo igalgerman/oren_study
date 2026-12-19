@@ -66,12 +66,22 @@ def hand_in(src, task, files):
         manifest.pop(rel, None)
     return manifest
 
-def _walk(system, task):
-    """-> {path: file} of the task folder. A link, a .git entry, a strange name or a second name of a file refuses everything."""
+_scandir = os.scandir      # the tests close folders through this
+TEMP_RE = re.compile(r"tmp[a-z0-9_]{8}")      # #4669: the name Python's temp-folder call makes
+
+def _walk(system, task, manifest=(), skipped=None):
+    """-> {path: file} of the task folder. A link, a .git entry, a strange name or a second name of a file refuses everything.
+    #4669: a temp folder (tmp + 8 characters) that cannot be opened and holds no manifest file is skipped and its path added to `skipped`."""
     found, stack = {}, [(Path(task), "")]
     while stack:
         folder, prefix = stack.pop()
-        with os.scandir(folder) as it: entries = list(it)
+        try:
+            with _scandir(folder) as it: entries = list(it)
+        except OSError:
+            rel = prefix.rstrip("/")
+            if prefix and TEMP_RE.fullmatch(folder.name) and not any(r.startswith(prefix) for r in manifest) and skipped is not None:
+                skipped.append(rel); continue
+            raise
         for e in entries:
             rel, name = prefix + e.name, e.name.lower()
             if system.is_link(e.path): raise Refused(f"a link in the task folder: {rel}")
@@ -83,10 +93,11 @@ def _walk(system, task):
             else: found[rel] = Path(e.path)
     return found
 
-def hand_back(system, task, dest, manifest, made):
-    """Copy changed, new and deleted files back into the factory's worktree -> their paths. Everything is checked before the first write."""
+def hand_back(system, task, dest, manifest, made, skipped=None):
+    """Copy changed, new and deleted files back into the factory's worktree -> their paths. Everything is checked before the first write.
+    `skipped` (a list) collects the unreadable temp folders that were left out (#4669)."""
     try:      # everything is read into memory before the first write: a file Codex closed to the owner refuses the whole copy back
-        found = _walk(system, task)
+        found = _walk(system, task, manifest, skipped)
         data = {rel: p.read_bytes() for rel, p in sorted(found.items())
                 if not (rel in made or SKIP_DIRS & set(rel.split("/")[:-1]) or rel.endswith(".pyc"))}
     except OSError as e: raise Refused(f"the task folder cannot be read ({type(e).__name__})")
@@ -153,6 +164,8 @@ def prompt(n, issue_text, points=""):
             "git or gh and never try to push, merge, deploy or open anything: the factory commits your changes to branch "
             f"lane/{n}, pushes, opens the pull request and has it reviewed. Where a rule asks for that, skip it. Work only inside this folder. "
             "Do not change .github/, .githooks/, .claude/, CLAUDE.md or AGENTS.md. Never write the kid's name or play data.\n"
+            "Tests must not leave temp folders: delete every temp folder your tests make, or point the temp path (TMP and TEMP) inside this work folder "
+            "and delete it before you finish. A temp folder only you can open stops the copy back.\n"
             "Do the issue's Acceptance list and nothing more. Add or change tests for what you change (CI runs them after the pull request; "
             "run them yourself when a runtime is there; never the game suites).\n"
             "If only the owner can decide something, end with one line `QUESTION: <question> (recommend: <option>)` and stop.\n"
@@ -406,6 +419,32 @@ class Env:
         try: return str(json.loads(out).get("mergeable") or "").upper() if rc == 0 else ""
         except ValueError: return ""
 
+def handback_only(env, cfg, n, model, effort, workspace):
+    """#4669: hand back an already finished workspace (no new Codex run) -> 0 done, 1 anything else. The last line said is the RESULT line."""
+    ws = Path(workspace).resolve()
+    root = (Path(cfg["work"]) / "ws").resolve()
+    if root not in ws.parents or not ws.is_dir(): raise Refused(f"the workspace must be a folder inside {root}")
+    title, _ = issue_of(env, n)
+    wt, pr = prepare(env.sh, env.main, n, "fix" if _pr_open(env, n) else "run", env.repo)
+    files = [f for f in _sh(env.sh, ["git", "ls-files", "-z"], wt).split("\0") if f.strip()]
+    manifest = {r: hashlib.sha256((Path(wt) / r).read_bytes()).hexdigest() for r in files if ".git" not in r.split("/") and (Path(wt) / r).is_file()}
+    made = set(generated(wt, manifest))
+    out_dir = env.runs / f"{n}-handback-{time.strftime('%m%d-%H%M%S')}"; out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        L.kill_all(cfg, env.system)
+        skipped = []
+        changed = hand_back(env.system, ws, wt, manifest, made, skipped)
+        if skipped: env.say("skipped unreadable temp folders: " + ", ".join(skipped))
+        url = deliver(env.sh, wt, n, env.repo, title, changed, model, effort, known_secrets(env, cfg), pr, out_dir)
+    except Refused as e:
+        env.say(f"RESULT: FAILED {e}"); return 1
+    shutil.rmtree(ws, ignore_errors=True)
+    env.say(f"RESULT: DONE {url}")
+    return 0
+
+def _pr_open(env, n):
+    return bool(json.loads(_sh(env.sh, ["gh", "pr", "list", "--repo", env.repo, "--head", f"lane/{n}", "--state", "open", "--json", "number"], env.main) or "[]"))
+
 def known_secrets(env, cfg):
     """The values a push must never carry: the private folder, the repo's .env, the GitHub logins and the Codex user's own login.
     Without the last one there is no push."""
@@ -495,7 +534,9 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     if status == "ok":
         try:
             L.kill_all(cfg, env.system)      # nothing of the Codex user is alive while its files are read
-            changed = hand_back(env.system, task, wt, manifest, made)
+            skipped = []
+            changed = hand_back(env.system, task, wt, manifest, made, skipped)
+            if skipped: env.say("skipped unreadable temp folders: " + ", ".join(skipped))
             marked = [r for r in changed if (Path(wt) / r).is_file() and re.search(r"^(<{7}|>{7})( |$)", (Path(wt) / r).read_text(encoding="utf-8", errors="replace"), re.M)]
             if marked: raise Refused("a conflict marker is left in: " + ", ".join(marked[:5]))
             values = known_secrets(env, cfg)
@@ -523,8 +564,9 @@ def main(argv=None, env=None, settings=None):
     ap = argparse.ArgumentParser(prog="codex_task.py", description=__doc__.splitlines()[0], allow_abbrev=False)
     sub = ap.add_subparsers(dest="mode", required=True)
     sub.add_parser("usage", allow_abbrev=False)
-    for mode in ("run", "fix"):
+    for mode in ("run", "fix", "handback"):
         p = sub.add_parser(mode, allow_abbrev=False)
+        if mode == "handback": p.add_argument("--workspace", required=True)
         p.add_argument("issue", type=int); p.add_argument("--model", required=True); p.add_argument("--effort", required=True, choices=EFFORTS)
         p.add_argument("--quote", required=(mode == "run"), default=""); p.add_argument("--minutes", type=int, default=60)
     a = ap.parse_args(argv)
@@ -537,6 +579,7 @@ def main(argv=None, env=None, settings=None):
                 env.say(f"Codex plan week used: {pct_text(pct)}" + (f" (read {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))})" if at else ""))
                 return 0
             if not re.fullmatch(r"[A-Za-z0-9._-]+", a.model): raise Refused("the model name has unexpected characters")
+            if a.mode == "handback": return handback_only(env, cfg, a.issue, a.model, a.effort, a.workspace)
             return run_task(env, cfg, a.issue, a.mode, a.model, a.effort, a.quote, a.minutes)
     except (Refused, OSError, ValueError) as e:
         env.say(f"RESULT: FAILED {e}")

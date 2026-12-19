@@ -222,6 +222,40 @@ for bad_rel in ("../x.txt", "sub/../../x.txt", "/abs.txt", "C:/abs.txt"):
 os.link(task / "sub" / "CLAUDE.md", task / "second-name")
 refused(lambda: T.hand_back(Sys(), task, dest, m, made), "not a plain file", "a hard link")
 
+# #4669: an unreadable temp folder (tmp + 8 random characters) that is not in the manifest is skipped and named; anything else still refuses
+_scan = T._scandir
+def closed(*names):
+    def scan(path):
+        if Path(path).name in names: raise PermissionError(13, "denied", str(path))
+        return _scan(path)
+    return scan
+try:
+    for where in ("", "sub/"):
+        task, dest, m, made = fresh()
+        T._put(task / f"{where}tmpm8tzk6hk" / "x.txt", b"x"); (task / "a.txt").write_text("two\n")
+        T._scandir = closed("tmpm8tzk6hk"); skipped = []
+        got = T.hand_back(Sys(), task, dest, m, made, skipped)
+        check("a.txt" in got and skipped == [f"{where}tmpm8tzk6hk"] and (dest / "a.txt").read_text() == "two\n", f"an unreadable temp folder {where!r} is skipped and named: {got} {skipped}")
+    task, dest, m, made = fresh()
+    T._put(task / "tmpm8tzk6hk" / "x.txt", b"x"); T._scandir = closed("tmpm8tzk6hk")
+    refused(lambda: T.hand_back(Sys(), task, dest, {**m, "tmpm8tzk6hk/x.txt": "0" * 64}, made), "cannot be read", "an unreadable folder holding a manifest file refuses")
+    for name in ("secretfolder", "tmp123", "tmpm8tzk6hkk", "TMPm8tzk6hk!"):
+        task, dest, m, made = fresh()
+        T._put(task / name / "x.txt", b"x"); T._scandir = closed(name)
+        refused(lambda: T.hand_back(Sys(), task, dest, m, made, []), "cannot be read", f"an unreadable folder named {name} refuses")
+    task, dest, m, made = fresh()
+    T._scandir = _scan; (task / "a.txt").chmod(0)
+    class Deny(Sys): pass
+    orig = Path.read_bytes
+    Path.read_bytes = lambda self: (_ for _ in ()).throw(PermissionError(13, "denied")) if self.name == "a.txt" and self.parent == task else orig(self)
+    try: refused(lambda: T.hand_back(Sys(), task, dest, m, made, []), "cannot be read", "an unreadable manifest file refuses")
+    finally: Path.read_bytes = orig
+finally: T._scandir = _scan
+
+# #4669: the prompt tells the worker about its temp folders
+pt = T.prompt(5, "issue text")
+check("temp" in pt.lower() and "delete" in pt.lower() and "TMP" in pt, f"the prompt covers temp folders: {pt[:80]}")
+
 # ---------------------------------------------------------------- known secrets, words that go to GitHub
 vals = T.secret_values(["KEY=abcdefgh12345678XYZ\npath=C:\\Users\\x\\very-long-folder\nshort=abc\n", AUTH])
 check("abcdefgh12345678XYZ" in vals and "eyJdummyAccessToken0123456789" in vals and not any(v.startswith("C:") for v in vals), f"values: {len(vals)}")
@@ -338,6 +372,20 @@ check(all("core.hooksPath=" + os.devnull in c for c in env.ran if c[0] == "git" 
 env = Env(Codex({"b.txt": "fix\n"}), pr=77)
 check(go(env, 1, "fix") == 0 and "fix this" in env.codex.prompt and env.said[-1] == "RESULT: DONE #77" and env.stats[0][1] == "fix_done", f"a fix run on the same branch: {env.said}")
 check(not any(c[1:3] == ["pr", "create"] for c in env.gh), "a fix opens no second PR")
+# ---------------------------------------------------------------- #4669: hand back a finished workspace without a new Codex run
+env = Env(Codex({}))
+env.runs.mkdir(parents=True, exist_ok=True)
+ws = WORK / "ws" / "t77-0101-000000"
+tracked = [f for f in sh_real(["git", "ls-files", "-z"], MAIN)[1].split("\0") if f]
+T.hand_in(MAIN, ws, tracked); (ws / "a.txt").write_text("finished\n"); T._put(ws / "tmpabcd1234" / "t.txt", b"x")
+def hb(w, n=40):
+    try: return T.handback_only(env, CFG, n, "some-model", "high", w)
+    except L.Refused as e: env.said.append(f"RESULT: FAILED {e}"); return 1
+check(hb(ws) == 0 and env.said[-1] == "RESULT: DONE https://github.com/o/r/pull/77" and remote("lane/40")[1] == "finished\n", f"hand back only: {env.said}")
+check(not any(" exec " in c[0] for c in env.system.calls if isinstance(c[0], str)) and not env.codex.lines, "no Codex run is started")
+check(not ws.exists(), "the handed-back workspace is removed")
+check(hb(WORK / "elsewhere") == 1 and "inside" in env.said[-1], f"a folder outside the work area is refused: {env.said[-1]}")
+check(T.main(["handback", "41", "--model", "m", "--effort", "high", "--workspace", str(WORK / "nope")], env=env, settings=None) == 1, "the handback command exists and refuses a missing folder")
 # ---------------------------------------------------------------- #4151: a fix resumes the session that wrote the code
 env = Env(Codex({"a.txt": "first\n"}))
 check(go(env, 20) == 0, f"run for the resume test: {env.said}")
