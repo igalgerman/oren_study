@@ -6,6 +6,7 @@ import os, re, sys, json, time, tempfile
 from pathlib import Path
 RUNS = Path(tempfile.mkdtemp(prefix="runs-runcap-")); os.environ["RUNNER_RUNS"] = str(RUNS); os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_DIAGNOSIS"] = "off"   # #4343: these cases pin today's diagnosis issue; the comment mode is in test_creator_fixes.py
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+time.sleep = lambda s_: None   # #4758: no real waits (this file took 186 s in CI, F7); nothing here needs a real pause
 import starts, run_cap, remote
 
 HERE = Path(__file__).resolve().parent

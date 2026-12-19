@@ -191,8 +191,11 @@ def flow(verdict, ci_rc=0, labels=("P0", "pack"), path="tools/runner/runner.py",
     (r.RUNS / "stats.jsonl").write_text(json.dumps({"ts": int(time.time()) - 23 * 60, "issue": n, "event": "start"}) + "\n")   # an earlier run of this issue
     (r.RUNS / "runner.log").write_text("")
     (r.RUNS / "review_log.jsonl").unlink(missing_ok=True)   # #4356: a PASS row of an earlier run on the same head would skip the review
+    t_flow = time.time(); real_sleep = r.time.sleep; r.time.sleep = lambda s: None   # #4758: no real 20 s waits
     try: out = r.process_locked({"number": n, "labels": list(labels), "createdAt": "", "body": ""}, "remote")
     finally:
+        r.time.sleep = real_sleep
+        assert time.time() - t_flow < 10, "#4758: flow() must not really sleep (CI duration F7): %.0fs" % (time.time() - t_flow)
         for k, v in saved.items(): setattr(r, k, v)
         for k, v in rsaved.items(): setattr(r.remote, k, v)
         r.gitid.set_email = set_email
