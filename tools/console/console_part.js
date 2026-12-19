@@ -924,7 +924,8 @@ function conNowClean(o){
  if(o.agent_alarms!=null){if(!nn(o.agent_alarms))return null;out.agent_alarms=o.agent_alarms;}
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
-const conCmdOk=o=>(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null);
+const conApproveOk=o=>o.cmd==='approve'&&typeof o.arg==='string'&&o.arg.length<=700&&(()=>{try{const a=JSON.parse(o.arg);return a&&typeof a.ref==='string'&&a.ref.length>0&&a.ref.length<=80&&typeof a.quote==='string'&&a.quote.trim().length>0&&a.quote.length<=500&&(a.channel==='app'||a.channel==='console');}catch(e){return false;}})();
+const conCmdOk=o=>conApproveOk(o)||(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null);
 /* #2760 the Factory journal view (project 'journal', tools/runner/journal_view.py): the last 24 h of the ONE journal + a next-24-hours forecast in its own key.
    Only these fields are kept; short ids and scrubbed titles, no prompts, no credentials, no play data (#786). The forecast is data of the scheduler, never an event. */
 /* #2910 the rule that refused a journal push (a name only, never the payload text): the 400 body says it, so the sender's log names the failing field */
@@ -1075,6 +1076,7 @@ function conStatusHtml(){return '<!doctype html><html lang="he" dir="rtl"><head>
 const CON_URI='ui://console/questions.html';
 const CON_TOOLS=[
  {name:'show_questions',description:'Show the owner the card of questions that wait for him. Takes no input. Never answer a question for him.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_URI,visibility:['model','app']}}},
+ {name:'answer_card',description:'The owner approves a card or answers it, in his own words (#4713). ref = a PR number, a card key, or "all" (every merge-OK card, recommended yes). quote = his exact words, required. Same path as the inspector chat: exact option only, quote stored, PR head check. Never use it without his explicit words; permission-rule cards need him to name them.',inputSchema:{type:'object',properties:{ref:{type:'string'},quote:{type:'string'}},required:['ref','quote']},_meta:{ui:{visibility:['model']}}},
  {name:'refresh_questions',description:'App only: the current questions for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
  {name:'show_topics',description:'Show the owner the table of topics (what is open, what is done, with status and ETA) and the from-to view of what got done. Takes no input. Read-only.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_TOPICS_URI,visibility:['model','app']}}},
  {name:'show_status',description:'Show the owner the card "מה קורה": per project what is open (by P-level), blocked and waiting-for-him counts, PRs waiting (green / red), the last deploy and the lanes line. Optional project = the one to start on (default: all projects in one list). Read-only; changes nothing.',inputSchema:{type:'object',properties:{project:{type:'string'}}},_meta:{ui:{resourceUri:CON_STATUS_URI,visibility:['model','app']}}},
@@ -1092,6 +1094,13 @@ const conMcpT=(text,sc,meta,err)=>({content:[{type:'text',text}],...(sc?{structu
 async function conTool(name,a,env){
  if(!env.DB)return conMcpT('no database',null,null,1);
  if(name==='show_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending});}
+ if(name==='answer_card'){
+  if(!a||typeof a.ref!=='string'||typeof a.quote!=='string'||!a.ref||!a.quote.trim()||a.quote.length>500||a.ref.length>80)return conMcpT('בקשה לא תקינה',{error:'bad request'},null,1);
+  if(a.ref.replace(/^[\s#]+/,'').trim().toLowerCase()==='all')return conMcpT('יש לציין כרטיס או PR מסוים',{error:'all refused'},null,1);
+  const arg=JSON.stringify({ref:a.ref,quote:a.quote,channel:'app'});
+  const dup=await env.DB.prepare("SELECT id FROM console_cmds WHERE cmd='approve' AND IFNULL(arg,'')=? AND status='queued'").bind(arg).first();
+  if(!dup)await env.DB.prepare("INSERT INTO console_cmds(cmd,arg,confirm,created_at) VALUES('approve',?,0,?)").bind(arg,Date.now()).run();
+  return conMcpT('התשובה נשלחה; היא תיכנס לתוקף תוך דקה',{queued:true});}
  if(name==='refresh_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending},{code:await conNewOtc(env)});}
  if(name==='show_status'||name==='refresh_status'){const pj=a&&typeof a.project==='string'&&a.project.length<=60?a.project:null;const v=await conStatus(env,pj);return conMcpT(v.text,v.sc);}
  if(name==='show_topics'||name==='refresh_topics'){const v=await conTopics(env);return conMcpT(v.text,v.sc);}
