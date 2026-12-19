@@ -888,7 +888,7 @@ def _tick700(blocked):
     def _gh(*a, **k):
         _gh_calls.append(a)
         if a[:2] == ("pr", "list"): return 0, _json.dumps(_pr700)
-        return 0, _json.dumps([{"number": 700}] if (a[:2] == ("issue", "list") and blocked) else [])
+        return 0, _json.dumps([{"number": 700, "labels": [{"name": "blocked"}]}] if (a[:2] == ("issue", "list") and blocked) else [])
     W.R.gh = _gh; W.review_passed = lambda nums, events=None, ever=False: {700} & set(nums)
     W.alarm = lambda rule, subj, text, info=False: _calls.append(text)
     try: W.orch_idle_tick(now=_n, ts=[])
