@@ -14,6 +14,7 @@ Usage:
   python tools/runner/owner_q.py drop <KEY> "<reason>"           # #1117: remove one pending (unposted) question and log why; flush_pending also drops those of closed issues
   python tools/runner/owner_q.py archive [--apply]               # #912: move answered questions older than a month out of the pinned issue (dry-run without --apply)
   python tools/runner/owner_q.py notgate <KEY> "<reason>"       # #3607: mark a card as NOT a gate card (an answer recorded on the wrong card): it counts for no gate; the answer stays as history; unknown key or a merge-ok / approver-reject card = exit 2
+  python tools/runner/owner_q.py repair-lost                     # #4790: repost a lost merge-OK answer record from the App's ANSWERED line (the watchdog runs it every tick)
   python tools/runner/owner_q.py gate <#n>                      # #608: the owner's answers for issue n (exit 0 = gate open, 1 = closed)
   python tools/runner/owner_q.py gate <project|owner/repo>#<n>  # #977: the same for issue n of another console project's repo
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
@@ -1054,6 +1055,35 @@ def repair(keys, gh=None):
             if src: post_or_queue(n, src["body"], gh); out[k] = out.get(k, 0) + 1
     return out
 
+def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
+    """#4790: the owner answered a merge-OK card (the App bot's `ANSWERED owner-q:<key> <OK|LATER>` line in the questions issue), but the answer
+    record on a gated issue was lost (GitHub timeout, nothing queued): repost that record from the ANSWERED line, once, so the gate reads his answer.
+    Only the trusted bot's line counts (never the owner login, never a chat quote), only a merge-OK card, only his two answers (merge_ok.owner_answered_line):
+    the runner's closing lines (`retired:`, CLOSED_BY_RUNNER, a bare marker) are never reposted. An unreadable issue repairs nothing (the next tick reads again).
+    -> [(issue, key)] reposted (or queued) now; each is logged."""
+    import merge_ok as MO
+    qcs = question_comments() if qcs is _UNSET else qcs
+    if qcs is None: return []
+    read, log = read or comments, log or _log
+    post = post or (lambda n, text: post_or_queue(n, text))
+    queued, out, ok = queued_keys(), [], set(_state().get("lost_ok") or [])   # lost_ok: `key:n` already seen with its record: never read again (no GraphQL per tick)
+    bot_lines, seen = trust.bots(qcs), []
+    for c in trust.only(qcs):
+        b = c.get("body") or ""; m = KEY_RE.search(b)
+        if not (m and MO.MARK_RE.search(b)) or m[1] in queued: continue
+        a = next((x for l in bot_lines for x in [re.search(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+({re.escape(MO.OK)}|{re.escape(MO.LATER)})\s*$", l.get("body") or "")] if x), None)
+        if not a: continue
+        for n in dict.fromkeys(gates_of(b)):
+            if f"{m[1]}:{n}" in ok: continue
+            cs = read(n)
+            if cs is None: continue
+            if any(trust.answer_ok(x) and (r := record_answer(x.get("body"))) and r[0] == m[1] for x in cs): seen.append(f"{m[1]}:{n}"); continue
+            post(n, answer_body(m[1], a[1], "repair")); out.append((n, m[1]))
+            log(f"repost_lost owner-q:{m[1]} -> #{n} (record lost, reposted from the App's ANSWERED line, #4790)")
+    if seen:
+        s = _state(); s["lost_ok"] = list(dict.fromkeys((s.get("lost_ok") or []) + seen))[-500:]; _save(s)
+    return out
+
 # ---------- #912: archive answered questions out of the pinned issue ----------
 ARCHIVE_DAYS = 30
 def archive_max(): return int(R.CFG.get("owner_q_archive_max", 100))
@@ -1163,6 +1193,8 @@ def answers_tick(tell, gh=None, alarm=None):
     """Watchdog: the owner replied in the questions issue -> tell the orchestrator (reply + open questions) so it relays the answer."""
     flush_pending(gh)                                # gh=None here: queued answer records go out as the App only (#800), never via R.gh's owner fallback
     retire_merge_ok(gh)                              # #1389
+    try: repost_lost()                               # #4790: an owner answer record lost after his yes is reposted from the App's ANSWERED line
+    except Exception as e: _log(f"repost_lost failed: {e!r}")
     gh = gh or GH
     try: archive_tick(gh)                            # #912: no-op until the owner's OK for the first move
     except Exception: pass
@@ -1267,6 +1299,8 @@ def main(argv):
         apply = "--apply" in argv
         if apply: s = _state(); s["archive_ok"] = True; _save(s)
         r = archive(apply); print(json.dumps(r, ensure_ascii=False)); return 0 if "error" not in r else 1
+    if argv == ["repair-lost"]:                              # #4790: repost lost answer records now (the watchdog does it every tick)
+        print(f"reposted: {repost_lost() or 'nothing lost'}"); return 0
     if len(argv) >= 2 and argv[0] == "repair":              # #897: python3 tools/runner/owner_q.py repair KEY KEY (the two 28 Nov answers)
         done = repair([k for k in argv[1:] if re.fullmatch(r"[0-9a-f]{12}", k)]); print(f"re-posted as the App (or queued): {done or 'nothing to repair'}"); return 0
     if len(argv) == 2 and argv[0] == "gate":
