@@ -16,7 +16,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import groom as G
-import hygiene_flags as HF
 import hygiene_log as HL
 
 STATE = "groom_questions.json"
@@ -106,8 +105,13 @@ def reply(text, runs=None, now=None, gh=None):
         import groom_apply as GA
         cur = GA.live(n, gh)
         if not cur or cur.get("state") != "OPEN": return f"#{n} is not open"
+        try: ctx = G.world(now)                                          # read BEFORE the close: the tasks that wait on it are the ones whose open blockers name it
+        except Exception: ctx = None
         if not GA._close(gh, n, f"{G.MARK} closed on the owner's answer \"drop {n}\" to the daily summary of {a.get('day')}. Undo: reopen it.", "not planned"): return "close failed"
-        HL.log_action("close", n, "groomer", f"drop: the owner's answer to the question of {a.get('day')}", undo={"action": "CLOSE", "group": "owner", "snap": {str(n): GA._snap(cur)}, "children": [], "answer": "drop"},
+        snap = {str(n): GA._snap(cur)}
+        try: snap.update({str(k): v for k, v in GA._release(gh, n, ctx).items()})        # rule 23 (#4520): the tasks that waited on it are released, and undo puts their lines back
+        except Exception: pass
+        HL.log_action("close", n, "groomer", f"drop: the owner's answer to the question of {a.get('day')}", undo={"action": "CLOSE", "group": "owner", "snap": snap, "children": [], "answer": "drop"},
                       now=now, path=runs / HL.NAME, owner_task=True, title=cur.get("title") or "")
         a["answer"] = "drop"; save(runs, st)
         return f"#{n} closed on your answer"
@@ -136,7 +140,7 @@ def ab_check(now, runs):
     return False
 
 def ab_shadow(now, runs):
-    return HF.state("owner-classes") == "shadow" or now < load(runs).get("ab_shadow_until", 0)
+    return G.mode() == "shadow" or now < load(runs).get("ab_shadow_until", 0)
 
 def protected_hit(entries, groups, now, runs, alarm=None):
     """Any applied action on a protected task (D5): every close and merge off at once and ONE alarm. groups: {issue: group now}. -> True when it fired."""

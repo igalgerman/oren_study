@@ -225,7 +225,7 @@ def _saver(st, path=None, clock=time.time):
         try:
             B.prune_state(st, clock()); data = json.dumps(st)
             if data == last[0]: return
-            f.parent.mkdir(parents=True, exist_ok=True); AW.write_text(f, data); last[0] = data
+            f.parent.mkdir(parents=True, exist_ok=True); AW.write_text(f, data); last[0] = data      # #3379: atomic, cleans its temp
         except OSError: pass
     return save
 
@@ -270,7 +270,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     alarm = lambda m: br.send("inspector", m)
     br.dot_channel = conf.dot_channel or ""; br.dot_from_channel = conf.dot_from_channel or ""; br.owner_channel = getattr(conf, "owner_channel", "") or ""; br.cutover_channel = lambda t: CUT.post_channel(CUT.load(), t); br.cutover_reads = lambda: CUT.all_read_channels(CUT.load(), clock(), CUT.DOT_TOPICS); br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.home = home; br.bot_id = conf.bot_id
     if names: br.approvals = DA.Approvals(st.setdefault("approvals", {}), br, card_channel=(lambda: topics.ensure("inspector")), clock=clock, names=names)      # #1887
-    if names: import dot_exec; br.dot_run = dot_exec.execute      # #2034
+    if names: import dot_exec, dot_answerer; br.dot_run = dot_exec.execute; br.answerer = dot_answerer.start      # #2034; #3354
     if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names)      # #1887
     def task_post(ch, text):      # #2010 a for-dot task is a thread in factory-to-dot (its id from the private folder); nothing else is a dot task channel
         if ch != T.dot_channels()[0] or not conf.dot_channel: raise RuntimeError("dot task channel unknown")
@@ -377,6 +377,7 @@ def main(argv):
     co = sub.add_parser("correct"); co.add_argument("id"); co.add_argument("--text", required=True); co.add_argument("--as", dest="role", default="")      # #2775 a visible note after an automatic refusal
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no", "eta", "blocked")); an.add_argument("--reason", default=""); an.add_argument("--text", default=""); an.add_argument("--as", dest="role", default="")      # #1867; #2076 ok needs --text (the visible answer), eta|blocked take --reason
     tk = sub.add_parser("task"); tk.add_argument("--number", required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
+    fc = sub.add_parser("factory-close"); fc.add_argument("id"); fc.add_argument("--as", dest="role", default="")      # #4221 close a stuck dot task record (nothing is sent to the dot)
     ft = sub.add_parser("factory"); ft.add_argument("kind", choices=("research", "check")); ft.add_argument("--text", required=True); ft.add_argument("--for", dest="requester", choices=("inspector", "orchestrator"), default="inspector"); ft.add_argument("--as", dest="role", default="")      # #1887 a dot task
     ae = sub.add_parser("approval"); ae.add_argument("key"); ae.add_argument("cls", choices=("A", "B")); ae.add_argument("--as", dest="role", default="")      # #1887 register an open owner question for approval through the dot
     sub.add_parser("dot-tasks")      # #1887 the open dot tasks
@@ -413,6 +414,7 @@ def main(argv):
         ok, v = valid_task_number(a.number)
         if not ok: print("refused: " + v); return 2
         queue_as({"op": "dot_task", "number": v, "title": a.title, "labels": [x for x in a.labels.split(",") if x]}, a.role); print("queued"); return 0
+    if a.cmd == "factory-close": queue_as({"op": "factory_close", "id": a.id}, a.role); print("queued (the task record and its ack are closed; nothing is sent to the dot)"); return 0
     if a.cmd == "factory": queue_as({"op": "factory_task", "kind": a.kind, "text": a.text, "requester": a.requester}, a.role); print("queued (posted top-level in the dot channel; see: slack_io.py dot-tasks)"); return 0
     if a.cmd == "approval": queue_as({"op": "approval_expect", "key": a.key, "cls": a.cls}, a.role); print("queued"); return 0
     if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0

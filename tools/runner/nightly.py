@@ -531,6 +531,8 @@ def cloud_retro(tell, log, hour, now):
     if FALLBACK_MARK not in (found.get("body") or ""): st["proven"] = True
     save_state(st)
     close_old_retros(RETRO_TITLE, log)      # #2483 / #4313
+    try: import close_by_symptom; log(f"close by symptom: reopened {close_by_symptom.step(close_by_symptom.real_io())}")      # #3338: the PC step (this runs on the PC watchdog, the cloud retro stays read-only)
+    except Exception as e: log(f"close by symptom: skipped ({e!r})")
     if insp: write_inspector_handoff(insp, log)
     pr = orchestrator_handoff_pr(orch, date, log, found.get("url")) if orch else None
     tell(f"NIGHTLY RETRO {date} (cloud task): {len(props)} proposal(s) in {found.get('url') or '#' + str(found.get('number'))}"
@@ -675,7 +677,7 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     except Exception as e: text += f"\nFIX-SHARE: unavailable ({e!r})"
     try:
         import causes, stats; ev = [e for e in stats.read_events(R.RUNS / "stats.jsonl") if e.get("ts", 0) > now - 86400]      # #2526: the split of sent-back reviews
-        text += "\nREVIEWS: " + causes.sent_text(sum(e.get("event") == "review_fix" for e in ev), sum(e.get("event") in ("review_fix", "review_pass") for e in ev), causes.sent_split(ev))
+        text += "\nREVIEWS: " + causes.sent_text(sum(e.get("event") == "review_fix" for e in ev), sum(e.get("event") in ("review_fix", "review_pass") for e in ev), causes.sent_split(ev), skips=causes.skip_split(ev))
     except Exception as e: text += f"\nREVIEWS: unavailable ({e!r})"
     try:
         import efficiency, stats, json; hist = [json.loads(l) for l in (R.RUNS / "usage_hist.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()] if (R.RUNS / "usage_hist.jsonl").exists() else []

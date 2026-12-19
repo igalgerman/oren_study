@@ -105,3 +105,17 @@ assert not F.is_health_expected_no_pr(None, None)
 _k = _rs.index("is_health_expected_no_pr"); _blk = _rs[_k:_rs.index("worker said DONE but no open PR")]
 assert '"issue", "close"' in _blk, "runner closes the Health: issue before the Blocked line"
 print("ok #3657 EXPECTED without a PR closes")
+
+# --- #4016: DONE "no change needed" with a stated reason closes the task with that reason; a plain DONE with no PR stays blocked
+OK = "RESULT: DONE no change needed: all 8 notes are already on main (checked each file)"
+assert F.no_change_reason(OK) == "all 8 notes are already on main (checked each file)", F.no_change_reason(OK)
+assert F.no_change_reason("RESULT: DONE no changes needed - #1 exists in a.py, #2 exists in b.py").startswith("#1 exists")
+assert F.no_change_reason("RESULT: DONE nothing to change: the guard already covers every path in x.py")
+assert F.no_change_reason("RESULT: DONE") == "", "plain DONE: still blocked"
+assert F.no_change_reason("RESULT: DONE no change needed") == "", "no reason stated: still blocked"
+assert F.no_change_reason("RESULT: DONE no change needed.") == "" and F.no_change_reason("RESULT: DONE no change needed: ok") == "", "a bare word is no reason"
+assert F.no_change_reason("RESULT: STUCK no change needed: it is all there already on main") == ""
+assert F.no_change_reason("RESULT: DONE https://github.com/x/pull/1") == "" and F.no_change_reason(None) == ""
+_k = _rs.index("no_change_reason"); _blk = _rs[_k:_rs.index("worker said DONE but no open PR")]
+assert '"issue", "close"' in _blk and "reason" in _blk, "runner closes the issue with the reason before the Blocked line"
+print("ok #4016 no change needed closes")

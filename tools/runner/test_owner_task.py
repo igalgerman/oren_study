@@ -83,7 +83,7 @@ assert lab == [(9001, ["manual"])], lab
 lab.clear(); O.start("v", "go", "local", {"via": "chat"}, OWN, mk, lambda c: (2, "boom"), logpath=lg, label=lb)
 assert lab == [], lab
 lab.clear(); O.start("v", "go", "cloud", {"via": "chat"}, OWN, mk, sp, logpath=lg, label=lb)
-assert lab == [], lab
+assert lab == [(9001, ["cloud"])], lab   # #2978: `cloud` only, never `manual`: it stays startable
 # cloud: a link, no terminal
 n = len(cmds); ok, line = O.start("x", "q", "cloud", {"via": "chat"}, OWN, mk, sp, logpath=lg); assert ok and "cloud" in line and len(cmds) == n
 # no quote refused; Dot: verified relay starts, unsure waits, ACK without quote refused
@@ -263,6 +263,17 @@ w78 = {w["issue"]: w for w in O.workers_of(gh78, runs=rr)}
 assert w78[9101]["where"] == "cloud" and w78[9102]["where"] == "local", w78
 al78 = O.reconcile(list(w78.values()), {}, NOW)       # herdr knows no tab at all
 assert [a["issue"] for a in al78] == [9102], al78       # only the local one is stale
+# #2978 reopened: `start --where cloud` labels it cloud at once; no tab-gone alarm; no record after 15 min = one "never started"
+_lab = []
+_ok, _ = O.start("t", "q", where="cloud", make_issue=lambda *a: 9201, label=lambda n, a: _lab.append((n, a)), logpath=os.path.join(rr, "l.log"))
+assert _ok and (9201, ["cloud"]) in _lab, _lab
+import time; _c0 = 1_800_000_000
+_g = {"open": [{"number": 9201, "state": "OPEN", "labels": lbl("owner-worker", "cloud"), "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(_c0))}], "prs": []}
+_w = O.workers_of(_g, runs=rr)
+assert _w[0]["where"] == "cloud" and O.reconcile(_w, {}, _c0 + 60) == [], _w
+_a = O.reconcile(_w, {}, _c0 + 16 * 60)
+assert [(a["issue"], a["kind"]) for a in _a] == [(9201, "never-started")], _a
+assert O.reconcile([{**_w[0], "record": True}], {}, _c0 + 3600) == []
 _w3 = [{"issue": 9001, "where": "local", "pr": None, "state": "running"}]
 # #3022: an open owner question = waiting for the owner: no idle alarm; a gone tab still alarms; no question = alarms as before
 _wq = O.mark_waiting(_w3, {9001})

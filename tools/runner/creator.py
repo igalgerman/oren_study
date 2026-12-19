@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 PREFIX = "creator:"
 NAMES = ("diagnosis", "followup", "retro", "deploy", "groom", "health", "main-red", "canary", "owner", "alarm", "agent", "groomer")   # #4345: groomer = the AI cleaner's own splits and root-cause issues (scored like any creator)
+MACHINE = tuple(n for n in NAMES if n not in ("owner", "agent"))   # #4520: the creators that are scripts, not people or role sessions; the one list (intake_cap, task_class, world_map import it)
 SEPARATE = ("deploy", "groom", "retro", "canary", "main-red")   # scored apart from merge yield (#4343 1A): alarm and report creators are measured by their own number, not by merges (deploy: closed by itself; groom: ready issues; retro, canary, main-red: share closed with no change)
 YOUNG_S = 2 * 86400
 WINDOW_S = 7 * 86400

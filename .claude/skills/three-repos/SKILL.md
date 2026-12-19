@@ -49,7 +49,7 @@ T4 must NOT start during the watch day (`cutover_watch.py` would count it as a f
 - The cutover sitting (#796): new Cloudflare token, the flip commands.
 - The merge OK of every `no-automerge` PR: #796, #797 clean-up, #1636, #1637 (`owner_q.py gate #n` must print OPEN).
 - The #797 old-token deletion; the cloud-environment re-select for the new repo (#1636); phone bookmarks.
-- The ready scripts of T3 and T5 (create repo, privatise click): he runs them, agents never do.
+- The privatise click of T5 (old repo to private) is owner-only. The T3 scripts (create repo, remote switch) agents run only via `tools/runner/script_gate.py` after an independent Opus approver approves (#2422, owner order 4 Dec, #3644); script_gate's never-auto-run list is unchanged, and a script it refuses stays an owner to-do card.
 Everything else the roles decide and say what they decided. A role that finds the move idle starts or unblocks it at once (CLAUDE.md "Be proactive").
 
 ## Rules for roles

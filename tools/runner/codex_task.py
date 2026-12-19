@@ -241,6 +241,7 @@ def plan_now(cfg, system, owner_root=None, now=None):
     return newest_plan(mine + theirs, now)
 
 # ---------------------------------------------------------------- plan limits (#4152): config.toml [codex_limits], owner rules 14 Dec 2026
+PING_S = 120      # the refresh ping is one tiny call
 LIMIT_DEFAULTS = {"start_pct": 75, "max_pct": 80, "max_age_min": 180, "poll_s": 60}
 
 def limits(env):
@@ -304,7 +305,8 @@ def pct_text(value): return "unknown" if value is None else f"{value:g}%"
 
 # ---------------------------------------------------------------- the factory side (git, gh): every command through the guard
 def _sh(sh, cmd, cwd=None):
-    why = guard.check(" ".join(shlex.quote(str(c)) for c in cmd))
+    chk = ["git", *cmd[len(NO_HOOKS):]] if list(cmd[:len(NO_HOOKS)]) == NO_HOOKS else list(cmd)   # #4493: the runner's own hooks-off (Codex wrote the hooks) is not checked; the rest still is
+    why = guard.check(" ".join(shlex.quote(str(c)) for c in chk))
     if why: raise Refused(f"the guard refuses a factory command: {why}")
     rc, out = sh([str(c) for c in cmd], cwd=cwd)
     if rc != 0: raise Refused(f"`{' '.join(map(str, cmd[:6]))}` failed: {out.strip()[-200:]}")
@@ -357,6 +359,26 @@ def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir)
     made = _sh(sh, ["gh", "pr", "create", "--repo", repo, "--head", br, "--base", "main", "--title", f"{title} (#{n})", "--body-file", body], wt)
     url = re.search(r"https://\S+/pull/\d+", made)
     return url.group(0) if url else made.strip()[-200:]
+PING_PROMPT = "PING-ONLY: reply with the single word ok. Do nothing else; there are no files here."
+
+def ping(env, cfg, n, model, before, read_at, now):
+    """#4613 One tiny Codex call as the Codex user (low effort, an empty folder: no repo, no files) that refreshes the plan reading,
+    which only a Codex model call writes. Logged with the plan percent before and after. -> (week percent, its time) re-read.
+    A failed call refuses with a plain reason."""
+    folder = Path(cfg["work"]) / "ws" / f"ping-{time.strftime('%m%d-%H%M%S')}"
+    if folder.exists(): shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    try:
+        rc, _, err, late = L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(exec_argv(cfg, folder, model, "low"))),
+                                    L.system32("cmd.exe"), cwd=folder, stdin=PING_PROMPT, timeout=PING_S)
+    finally: shutil.rmtree(folder, ignore_errors=True)
+    if rc != 0 or late:
+        why = "it ran too long" if late else f"Codex exited with {rc}"
+        raise Refused(f"the Codex plan usage reading is old and the refresh ping failed ({why}): refused")
+    after, after_at = plan_now(cfg, env.system, env.owner_sessions)
+    env.say(f"Codex #{n}: refresh ping (low effort, no repo). Plan week used before: {pct_text(before)}, after: {pct_text(after)}")
+    env.stat(n, "ping", before=before, after=after)
+    return after, after_at
 
 # ---------------------------------------------------------------- one task
 class Env:
@@ -408,6 +430,9 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         if why: raise Refused(f"not the owner's start: {why}")
     lim = limits(env)
     before, read_at = plan_now(cfg, env.system, env.owner_sessions)
+    now = time.time()
+    if before is None or (now - read_at) / 60 > lim["max_age_min"]:      # #4613: refresh once before refusing for age
+        before, read_at = ping(env, cfg, n, model, before, read_at, now)
     why = check_plan(mode, before, read_at, time.time(), lim)
     if why: raise Refused(why)
     if env.busy(): raise Refused("the PC is busy (memory or CPU): try later")

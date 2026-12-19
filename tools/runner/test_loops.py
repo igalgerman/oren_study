@@ -264,21 +264,22 @@ finally: _AW.write_text = _w0
 check("loops state files go through atomic_io", _wr == [str(r8 / "x.json")] and L._read(r8 / "x.json", {}) == {"a": 1})
 
 # ---------- the groomer's gates: a REPAIR on an owner task is only logged in shadow; a failing loops gate drops the text change (fails closed)
-def _groom_repair(labels, owner_classes, gate_raises=False):
+def _groom_repair(labels, owner_shadow, gate_raises=False):
     """A real groom run with ONE REPAIR proposal for task 70: -> (the body after the run, the run record)."""
-    flags(groom="on", repair="on", learning="off", owner_classes=owner_classes)
+    flags(groom="on", repair="on", learning="off")
     gh = FakeGH([issue(70, body=BODY, labels=labels)])
     rg = K.setup(G, gh, propose=lambda t: (True, json.dumps(prop(70)), 10)); L.IO["runs"] = str(rg); L.request(70, [MISSED], runs=rg, now=NOW)
+    if owner_shadow: __import__("owner_classes").save(rg, {"ab_shadow_until": NOW + 86400})      # #4520: the owner classes go to shadow by two owner undos (no own flag any more)
     keep = L.text_repair_allowed
     if gate_raises: L.text_repair_allowed = lambda *a, **k: 1 / 0
     try: rec = G.run("nightly", NOW, rg)
     finally: L.text_repair_allowed = keep
     return gh.issues[70]["body"], rec
-_body, _rec = _groom_repair(("owner-order", "pack", "P1"), "shadow")
+_body, _rec = _groom_repair(("owner-order", "pack", "P1"), True)
 check("an owner's task gets no REPAIR while the owner classes are in shadow (it is only logged)", _body == BODY and _rec.get("shadow", 0) >= 1, (_rec.get("shadow"), _rec.get("dropped")))
-_body, _rec = _groom_repair(("pack", "P1"), "on")
+_body, _rec = _groom_repair(("pack", "P1"), False)
 check("control: the same REPAIR on an ordinary task is applied", _body != BODY, (_rec.get("applied"), _rec.get("dropped")))
-_body, _rec = _groom_repair(("pack", "P1"), "on", gate_raises=True)
+_body, _rec = _groom_repair(("pack", "P1"), False, gate_raises=True)
 check("a loops gate that raises drops the text change (fails closed)", _body == BODY and any("loops gate failed" in str(d.get("why")) for d in _rec.get("dropped") or []), _rec.get("dropped"))
 
 # ---------- the cause lines come out of the groom run's own output (no extra run)

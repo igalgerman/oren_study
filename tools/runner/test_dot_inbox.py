@@ -168,7 +168,7 @@ risky = ["yes please merge #3187 now", "any news on #3187", "how is card c536452
 for i, x in enumerate(risky): br.handle(dot(x, f"900.{i + 10}", thread_ts="899.0" if i % 2 else None))
 ghcache.load = _gl
 assert all(r["idea"] for r in br.inbox.items.values()), [(r["ts"], r["not_idea"]) for r in br.inbox.items.values() if not r["idea"]]
-assert all(any(x[:20] in t for r2, t in hc) or True for x in risky) and len(to_inspector(hc, "from the dot")) == len(risky), "every message is forwarded to the inspector"
+assert len(to_inspector(hc, "from the dot")) == len(risky), "every message is forwarded to the inspector"
 now[0] += 61 * 60; br.flush(); assert len(to_inspector(hc, "RELAYED IDEA UNFILED")) == 1 and "900.10" in to_inspector(hc, "RELAYED IDEA UNFILED")[0], "all risky ones alarm"
 # drop log + re-send
 br, hc, slack, flags = wired(); br.handle(dot("yes, done", "910.1")); n = len(to_inspector(hc, "yes, done"))
@@ -214,3 +214,12 @@ rep = br.inbox.report()
 assert rep == [] or all("NOT FILED" not in l for l in rep), f"#3670 acknowledged notes are not listed as not filed: {rep}"
 assert br.inbox.items[f"{FROM}:1900.7"]["closed"] and br.inbox.items[f"{FROM}:1900.7"].get("filed"), "#3670 the ack closed and filed the follow-up"
 print("ok #3670 reply to a recorded note")
+
+# 12 #4224 a follow-up inside a thread: a reply to the thread ROOT that files it (NO ISSUE: reason) also files the follow-up; no unfiled-idea alarm for it
+br, hc, slack, flags = wired()
+br.handle(dot("idea: let the quests remember the last screen", "1200.1")); br.handle(dot("idea: also let the lanes remember their last tab", "1200.2", thread_ts="1200.1"))
+assert br.inbox.items[f"{FROM}:1200.2"]["idea"] and not br.inbox.items[f"{FROM}:1200.2"]["filed"]
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "1200.1", "text": "FACTORY NO NO ISSUE: duplicate of an open one"}) in ("posted", "not-verified")
+fu = br.inbox.items[f"{FROM}:1200.2"]; assert fu["filed"].startswith("no issue: duplicate") and fu["closed"], fu
+now[0] += 2 * 3600; br.flush(); assert not to_inspector(hc, "RELAYED IDEA UNFILED"), "#4224 no alarm for an answered follow-up"
+print("ok #4224 thread follow-up filed by the root reply")

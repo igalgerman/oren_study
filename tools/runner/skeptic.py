@@ -1,4 +1,4 @@
-"""#4344 part 2A (design sections 5 and 6.1): the skeptic. ONE short model call (Sonnet, medium effort, NO tools, the AI governor's call pattern) asks three
+"""#4344 part 2A (design sections 5 and 6.1): the skeptic. ONE short model call (Sonnet, medium effort, NO tools, a no-tools call pattern) asks three
 questions of every new issue: 1 needed? 2 conflict, repeat or undo? 3 improves something measurable? plus the READY tick: can "done" be checked as written?
 It answers ONE line per issue, PASS or FLAG, into `.runs/skeptic_log.jsonl` (with the fingerprint), and changes nothing else. There is no ASK and NO owner card,
 question or message: this module never imports an owner channel. A flag on the owner's own task carries OWNER, the task is never held, and its worker gets one hint line.

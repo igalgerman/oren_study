@@ -526,10 +526,10 @@ def _cache_load():
     try: return json.loads(CACHE.read_text(encoding="utf-8"))
     except Exception: return {}
 
-def _cached(n, now=None):
-    """#912: the cached comments of issue n when younger than CACHE_TTL and no write of ours touched n since; else None."""
-    e = _cache_load().get(_ck(n)); now = time.time() if now is None else now
-    if not e or CACHE_TTL <= 0 or not (0 <= now - e["ts"] < CACHE_TTL): return None
+def _cached(n, now=None, ttl=None):
+    """#912: the cached comments of issue n when younger than CACHE_TTL (#4587: or `ttl`, a reader that can live with older) and no write of ours touched n since; else None."""
+    e = _cache_load().get(_ck(n)); now = time.time() if now is None else now; ttl = CACHE_TTL if ttl is None else ttl
+    if not e or CACHE_TTL <= 0 or not (0 <= now - e["ts"] < ttl): return None
     if {_ck(n), "*"} & ghcache._dirty_since(e["ts"]): return None
     return e["comments"]
 
@@ -577,17 +577,18 @@ def _is_question_issue(n):
     s = _state()
     return n == s.get("issue") or n in (s.get("archives") or [])
 
-def comments(n, gh=None):
+def comments(n, gh=None, max_age=None):
     """All comments of issue n, oldest first, with author login, url and the reacting users (`gh issue view --json comments` has no
     reaction logins, so every owner thumbs-up was invisible). GraphQL, first:100 + after-cursor loop. None when unreadable.
     A test fake gh is called as gh('api', 'graphql', ...); the real one runs plain `gh api`.
     #911: reaction users are fetched only for the pinned questions issue (gate() and the archive read reactions of question comments only;
     an archived question carries its reaction as a marker): a read of any other issue costs ~1 point instead of ~9 per page.
     #2095: the reason of a failed read (e.g. the budget guard's 'retry in N s') is left in LAST_WHY (#4267: the one way, no `why` list); the pinned questions issue and its
-    archives are exempt from slow mode (the merge-path rule: only the critical rule stops them)."""
+    archives are exempt from slow mode (the merge-path rule: only the critical rule stops them).
+    #4587: `max_age` (s) = this reader accepts the cached list up to that old (default CACHE_TTL); our own writes still make it fresh. The one cache for every reader."""
     global LAST_WHY
     LAST_WHY = ""
-    hit = _cached(n)
+    hit = _cached(n) if max_age is None else _cached(n, ttl=max_age)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
         LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
@@ -655,7 +656,7 @@ def non_decision(question, window=""):
 class Refused(str):
     """#2379: post() result for a refused question: falsy like '' (callers treat it as nothing posted), but the CLI can tell it apart from 'already posted'."""
 
-def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you=""):
+def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you="", auto=None):
     """Post the question once per window+question. #3399: `why` (one or two sentences) and `keep` (a KEEP kind, owner_why.KEEP) are kept in the private state with
     the 'what it blocks' list; a merge card gets them by itself from its own text. The CLI refuses a question with no kind; this function never does (old queued entries). -> comment url when posted now, '' when already there, None when gh failed:
     then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
@@ -665,6 +666,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     if nd:
         nd_alarm(f"#2379: no owner card for {window}: {nd}: {question[:120]!r}. Orchestrator: handle it (re-deliver the text, or answer the worker).", window)
         return Refused("")
+    if auto and _auto_apply(window, question, tail, keep, card, auto): return ""
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
@@ -685,6 +687,22 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
                                "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False)})
     if pend != s.get("pending", []): s["pending"] = pend[-50:]; _save(s)
     return r
+
+def _auto_apply(window, question, tail, keep, card, auto):
+    """#4598: a card of an approved class (owner_auto.decide) is NOT asked: run its recommended answer and log it for the daily digest. -> True when applied.
+    auto = {cls, evidence, paths, apply(reco), undo, home}. Off until the owner approves the class list; any error means: ask as today."""
+    try:
+        import owner_auto as OA
+        home = auto.get("home"); reco = ((card or {}).get("reco") or "").strip()
+        if not OA.approved(home): return False
+        d = OA.decide({"key": key_of(window, question or tail[-600:]), "title": (card or {}).get("title") or "", "text": question or "", "keep": keep or "judgment",
+                       "reco": reco, "cls": auto.get("cls"), "paths": auto.get("paths") or []}, auto.get("evidence"), True)
+        if not d["apply"]: return False
+        auto["apply"](reco)
+        OA.log_applied(home, key_of(window, question or tail[-600:]), d["class"], (card or {}).get("title") or reco, d["why"], auto.get("undo") or "reopen the item", time.time())
+        return True
+    except Exception as e:
+        _log(f"auto-apply failed, asking as today: {type(e).__name__}: {e}"); return False
 
 def _note_why(key, question, gates, why, keep, card=None, why_you=""):
     """#3399: remember the card's fields in the private state: given why/keep, plus the tasks behind its gate, plus (merge card) why / why-you read from its own text."""
@@ -743,6 +761,10 @@ def _flush_one(gh=None):
         why = MO.pending_stale(p["question"])
         if why is None: continue
         if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
+        if (mk := MO.mark_of(p["question"]) if MO.is_merge_ok(p["question"]) else None):      # #3935: a queued card is posted AFTER the owner may have answered its head (chat, console, GitHub record): then it is dropped, never posted
+            a = MO.answered_head(mk[0], mk[1], p.get("gates") or None)
+            if a is None: continue
+            if a: drop_pending(key_of(p["window"], p["question"]), "the owner already answered this head (#3935)"); continue
         post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()))
     for p in list(_state().get("pending_answers", [])):      # #800: answer records waiting for the App token
         if post_app(p["n"], p["text"], gh):
@@ -1067,9 +1089,11 @@ def retire_merge_ok(gh=None):
     out = []
     for repo in all_repos():
         try:
-            with in_repo(repo):
-                out += MO.retire_stale(open_list(gh) or [], MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working,
+            with in_repo(repo), MO.pass_reads():             # #4587: one PR read per card (pr_live keeps the body and labels approver_working needs)
+                qs = open_list(gh) or []
+                gone = MO.retire_stale(qs, MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working, declined_head=MO.declined,
                                      escalate=lambda q, pr, head: MO.escalate_rejected(q, pr, head, gh=gh))      # #3015: a rejected head's PASS card is replaced by the card that says the approver rejected
+                out += gone + MO.retire_duplicates([q for q in qs if q["key"] not in gone], lambda key, text="": mark_answered(key, text, gh))      # #3935: a second card for a head the owner answered leaves his list (no answer recorded)
         except Exception as e: _log(f"retire_merge_ok {repo}: {type(e).__name__}: {e}")
     return out
 

@@ -8,7 +8,7 @@ The method (skill `.claude/skills/groom/SKILL.md`, run by the inbox role through
   3. AI check 2 (groom_review.py, a separate fresh Opus session that never sees answer 1) tries to DEFEND the task. Both agree = applied (D2) with a backup log and undo
      (groom_apply.py); otherwise the task stays as it is. Close only when both fail to keep it.
 Stages (D3): `intake` (new tasks), `prestart` (the next-up window, before a worker starts), `nightly` (02:00 Israel: changed tasks, rule 25, plus what the event
-triggers queued) and `weekly` (Saturday 02:00: a full pass, rule 26; tasks 3+ deep in a blocked chain wait, rule 36). Day stages: at least 30 min apart, at most 12 a day.
+triggers queued) and `weekly` (Saturday 02:00: a full pass, rule 26); in every stage tasks 3+ deep in a blocked chain wait (rule 36, #4520). Day stages: at least 30 min apart, at most 12 a day.
 D4 the owner's tasks and game tasks: a close is a QUESTION to him (owner_classes.py), no answer = keep. D5 money, privacy, secrets, kid-safety: never closed (looked at only).
 D6 running tasks are not touched. D7 no finished run in 26 h while on = one HYGIENE alarm. Rule 24: a run has a token limit and is skipped when the week budget is tight.
 Switch: flag `groom` (off | shadow | on), lands OFF: nothing runs and no GitHub write happens. Never raises into the watchdog."""
@@ -21,15 +21,17 @@ import hygiene_log as HL
 import task_class as TC
 
 # #4347 Build 4: REPAIR (a task's text made checkable after a fix loop) is one more action of the same menu (loops.py: its checks, caps and the split test); CAUSE lines are taken by loops.take_causes.
-ACTIONS = ("CLOSE", "MERGE-INTO", "FOLD-LEFTOVER", "REWRITE", "REPAIR", "SPLIT", "PRIORITY", "IMPORTANCE", "SHELF", "HOLD", "DOUBT", "TELL", "ROOTCAUSE", "RUN", "RELEASE-SLOT")
-SCRIPT_ONLY = ("RUN", "RELEASE-SLOT")          # never taken from the model's lines
+ACTIONS = ("CLOSE", "MERGE-INTO", "FOLD-LEFTOVER", "REWRITE", "REPAIR", "SPLIT", "PRIORITY", "IMPORTANCE", "SHELF", "HOLD", "DOUBT", "TELL", "ROOTCAUSE", "RUN", "RELEASE-SLOT", "NOTE")
+SCRIPT_ONLY = ("RUN", "RELEASE-SLOT", "NOTE")          # never taken from the model's lines
 CLOSING = {"CLOSE", "MERGE-INTO", "FOLD-LEFTOVER", "SPLIT"}            # the issue itself is closed (a split closes the parent into its parts)
-LOG_KIND = {"CLOSE": "close", "MERGE-INTO": "fold", "FOLD-LEFTOVER": "fold", "REWRITE": "rewrite", "REPAIR": "rewrite", "SPLIT": "split", "PRIORITY": "label", "IMPORTANCE": "label", "SHELF": "label", "HOLD": "hold", "RELEASE-SLOT": "label"}
-EVIDENCE_TYPES = ("pr", "commit", "file", "gone", "issue", "alarm", "quote", "review")
+LOG_KIND = {"CLOSE": "close", "MERGE-INTO": "fold", "FOLD-LEFTOVER": "fold", "REWRITE": "rewrite", "REPAIR": "rewrite", "SPLIT": "split", "PRIORITY": "label", "IMPORTANCE": "label", "SHELF": "label", "HOLD": "hold", "RELEASE-SLOT": "label", "NOTE": "rewrite"}
+EVIDENCE_TYPES = ("pr", "commit", "file", "gone", "issue", "alarm", "quote", "review", "check")
 RULES = {1: "already done in the code", 2: "a duplicate", 3: "what it is about was removed or replaced", 4: "cosmetic only, no behaviour change",
          5: "the problem it guards against did not happen in 30 days", 6: "low priority and nobody started it in 2 weeks",
-         7: "it recovers by itself (a quoted retry or self-heal from the code)", 8: "a newer owner decision made it pointless", 13: "nice but not now: the someday shelf",
-         16: "an old investigation: today's data shows no problem", 17: "importance mark", 19: "a small leftover folded into a task on the same subject"}
+         7: "it recovers by itself (a quoted retry or self-heal from the code)", 8: "a newer owner decision made it pointless", 9: "small tasks on the same screen or tool, merged (rule 28 wins)", 13: "nice but not now: the someday shelf",
+         16: "an old investigation: today's data shows no problem", 17: "importance mark", 19: "a small leftover folded into a task on the same subject",
+         20: "review follow-up notes handled together (cosmetic ones dropped)", 27: "a noisy alarm nobody acted on in 30 days was removed", 28: "one task per shared root cause",
+         32: "the due date moved 3 or more times", 33: "the check after a date passed", 34: "a current-state note on top"}
 PROOF_RULES = (1, 2, 3)                      # fix (a)/(e): done, duplicate, gone: run first, by script where a script can prove them
 GAME_NOT = (4, 5, 6)                         # rule 18: cosmetic-only, quiet-30-days and low-and-unstarted do not apply to game tasks
 SELF_HEAL = re.compile(r"retr(?:y|ies|ied)|self[- ]?heal|recover|backoff|back-off|reconnect|restart|fallback|try again", re.I)
@@ -51,7 +53,8 @@ GAP_S, DAY_RUNS = 1800, 12                   # day stages (intake, prestart): 30
 IDLE_ALARM_S = 26 * 3600                     # D7
 WEEK_TIGHT_PCT, WEEK_TIGHT_PROJ = 90.0, 110.0
 CAPS = {"total": 30, "CLOSE": 20, "fold": 8, "SPLIT": 3, "children": 4, "PRIORITY": 10, "IMPORTANCE": 60, "SHELF": 10, "HOLD": 10, "careful_destructive": 5,
-        "ROOTCAUSE": 2, "TELL": 5, "owner_b": 5, "RELEASE-SLOT": 5}
+        "ROOTCAUSE": 2, "TELL": 5, "owner_b": 5, "RELEASE-SLOT": 5, "NOTE": 20}
+RULE14_MIN = 5                               # rule 14: fewer closes than this say too little about a rate (one reopen of 4 is 25 percent by chance); from 5 on, over 1 in 10 reopened stops the closes (#4520: was 10)
 HOLD_MAX_S = 72 * 3600
 MERGE_MAX = 4
 STATE, RUNLOG, DECISIONS, RESTORE = "groom_state.json", "groom_runs.jsonl", "groom", "groom_restore"
@@ -318,7 +321,8 @@ def verify(p, ctx):
         elif t == "file": good = _file_ok(root, r) is True
         elif t == "gone": good = _file_ok(root, r, False) is False and str(r).split(":")[0] in (iss.get("body") or "")
         elif t == "issue": good = _int(r) in ctx["issues"] and _int(r) != p["issue"]
-        elif t == "alarm": good = alarm_active(str(r)) is False
+        elif t == "alarm": good = alarm_active(str(r)) is False or (p.get("rule") == 27 and str(r) in (ctx.get("removed_alarms") or ()))      # #4486 rule 27: the alarm was removed
+        elif t == "check": good = __import__("date_check").passed(ctx, p["issue"], r)                                                       # #4486 rule 33: the dated check passed
         elif t == "quote": good = _quote_ok(e, iss, root)
         elif t == "review": good = __import__("loops").quote_ok(e.get("text") or r, p["issue"], ctx.get("runs_dir") or _runs())      # #4347: the reviewer's missed point
         else: good = False
@@ -326,7 +330,7 @@ def verify(p, ctx):
         ok_types.add(t)
     a, rule = p["action"], p["rule"]
     if a == "CLOSE":
-        need = {1: {"pr", "commit"}, 2: {"issue"}, 3: {"gone", "pr", "commit"}, 4: {"quote"}, 5: {"alarm"}, 7: {"quote"}, 8: {"issue"}, 16: {"alarm", "pr", "commit", "file"}}
+        need = {1: {"pr", "commit"}, 2: {"issue"}, 3: {"gone", "pr", "commit"}, 4: {"quote"}, 5: {"alarm"}, 7: {"quote"}, 8: {"issue"}, 16: {"alarm", "pr", "commit", "file"}, 27: {"alarm"}, 33: {"check"}}
         if rule == 6:
             if not low_and_unstarted(p["issue"], ctx): return False, "rule 6: not low priority, or started in the last 2 weeks"
         elif rule not in need: return False, f"no close rule {rule}"
@@ -342,7 +346,10 @@ def verify(p, ctx):
     elif a in ("MERGE-INTO", "FOLD-LEFTOVER"):
         t = ctx["issues"].get(_int(p.get("target")))
         if not t or t.get("state") != "OPEN" or t["number"] == p["issue"]: return False, "the target is not an open issue"
-        if not same_subject(iss, t): return False, "not the same project, sub-project or files"
+        if p.get("source") == "script" and p.get("rule") in __import__("board_rules").MERGE_RULES:      # #4486 rules 28, 9, 20: the script re-derives the group
+            import board_rules as BR
+            if not (BR.same_group(iss, t) and BR.eligible(p["issue"], ctx)): return False, f"rule {p.get('rule')}: not the same root cause, screen or subject, or a stuck or protected task"
+        elif not same_subject(iss, t): return False, "not the same project, sub-project or files"
         if not isinstance(p.get("new_text"), str): return False, "the survivor's new text is missing"
         lost = lost_points(points(iss.get("body")) + points(t.get("body")), p["new_text"])
         if lost: return False, f"{len(lost)} Acceptance point(s) would be lost: {lost[0][:60]}"
@@ -359,7 +366,9 @@ def verify(p, ctx):
         if lost: return False, f"{len(lost)} Acceptance point(s) are in no part: {lost[0][:60]}"
     elif a == "PRIORITY":
         if p.get("priority") not in PRIOS: return False, "no priority"
-        if p["priority"] == "P0": return False, "the groomer never raises to P0 (it tells the orchestrator)"
+        if p.get("rule") == 32:                                                  # #4486: one step more urgent than now; P0 stays P0
+            if _prio_rank(p["priority"]) != _prio_rank(_prio_of(iss)) - 1: return False, "rule 32: exactly one step more urgent than now (P0 stays P0)"
+        elif p["priority"] == "P0": return False, "the groomer never raises to P0 (it tells the orchestrator)"
         if not p["evidence"] and not p.get("reason"): return False, "no rule quoted"
     elif a == "IMPORTANCE":
         if p.get("importance") not in ("high", "medium", "low"): return False, "no importance level"
@@ -368,6 +377,10 @@ def verify(p, ctx):
         if not t or t.get("state") != "OPEN": return False, "a hold names an open issue or PR"
     elif a == "RELEASE-SLOT":
         if not any(q["issue"] == p["issue"] for q in stuck_lists(ctx)): return False, "not a released polish list waiting for an open issue"
+    elif a == "NOTE":
+        import board_rules as BR
+        if not BR.note_ok(p, iss): return False, "rule 34: the new text must be the old text with only the state note on top added or replaced"
+    elif a == "SHELF" and p.get("rule") == 32 and p.get("harm") != "H0": return False, "rule 32: shelved only when no harm is shown (H0)"
     elif a in ("SHELF", "DOUBT", "TELL", "ROOTCAUSE"):
         if a in ("TELL", "ROOTCAUSE") and not (p.get("text") or p.get("reason")): return False, "no text"
     return True, ""
@@ -423,6 +436,8 @@ def _permit_source(p, group, ctx):
     protected (D5), running (D6), shelf, alone: looked at only. owner: a close, a merge, a fold, a shelf or a doubt is a QUESTION (D4); a rewrite or split keeps his words (class b).
     owner-game: only a question on a close. game (rule 18): rules 4, 5, 6 do not apply; a drop is the owner's (question). careful and ordinary: applied after both keys."""
     a, rule = p["action"], p.get("rule")
+    if rule == 32 and group in ("owner", "owner-game") and a != "PRIORITY": return "drop", "rule 32: an owner task is only raised one step, never asked, shelved or closed"      # #4486
+    if rule == 33 and a == "CLOSE" and group == "alone" and (set((ctx["issues"].get(p["issue"]) or {}).get("labels") or []) & LEFT_ALONE) == {"later"}: return "apply", ""      # a task parked on `later` waits for its dated check: its own script may close it
     if a == "RELEASE-SLOT": return ("drop", f"{group}: looked at only") if group in ("protected", "running") else ("apply", "")
     if group in LOOKED_AT_ONLY: return "drop", f"{group}: looked at only"
     if a in ("TELL", "ROOTCAUSE"): return "apply", ""
@@ -458,6 +473,9 @@ def h0_fallback(p, group):
 def memory_block(p, ctx, st, log_entries):
     """-> why it is blocked, or ''."""
     n, fp = p["issue"], ctx["fp_of"](p["issue"])
+    if p["action"] == "NOTE":                                                       # #4486 rule 34: the note follows every new comment; only a rejection on the same facts blocks it
+        rej = {(r.get("issue"), r.get("action"), r.get("fp")) for r in ctx.get("rejections") or []}
+        return "the reviewer rejected the same action on the same facts" if (n, "NOTE", fp) in rej else ""
     kept = (st.get("kept") or {}).get(str(n))
     if kept and kept == fp: return "rule 22: the owner kept or reopened it, and it did not change"
     rej = {(r.get("issue"), r.get("action"), r.get("fp")) for r in ctx.get("rejections") or []}
@@ -472,7 +490,7 @@ def memory_block(p, ctx, st, log_entries):
 def capped(p, group, used, total=None):
     a = p["action"]; total = CAPS["total"] if total is None else total
     k = "fold" if a in ("MERGE-INTO", "FOLD-LEFTOVER") else a
-    if a not in ("IMPORTANCE", "TELL", "ROOTCAUSE") and used.get("total", 0) >= total: return f"the daily cap of {total} actions"
+    if a not in ("IMPORTANCE", "TELL", "ROOTCAUSE", "NOTE") and used.get("total", 0) >= total: return f"the daily cap of {total} actions"
     if k in CAPS and used.get(k, 0) >= CAPS[k]: return f"the daily cap of {CAPS[k]} {k}"
     if group == "careful" and a in CLOSING and used.get("careful_destructive", 0) >= CAPS["careful_destructive"]: return "5 destructive actions on careful tasks a day"
     if group == "owner" and a in ("REWRITE", "REPAIR", "SPLIT") and used.get("owner_b", 0) >= CAPS["owner_b"]: return "5 class (b) rewrites or splits a day"
@@ -481,28 +499,24 @@ def capped(p, group, used, total=None):
 def count_use(used, p, group):
     a = p["action"]; k = "fold" if a in ("MERGE-INTO", "FOLD-LEFTOVER") else a
     used[k] = used.get(k, 0) + 1
-    if a not in ("IMPORTANCE", "TELL", "ROOTCAUSE"): used["total"] = used.get("total", 0) + 1
+    if a not in ("IMPORTANCE", "TELL", "ROOTCAUSE", "NOTE"): used["total"] = used.get("total", 0) + 1
     if group == "careful" and a in CLOSING: used["careful_destructive"] = used.get("careful_destructive", 0) + 1
     if group == "owner" and a in ("REWRITE", "REPAIR", "SPLIT"): used["owner_b"] = used.get("owner_b", 0) + 1
 
 # ---------- the scope of each stage (D3, rules 25, 26, 36) ----------
 def scope_for(stage, ctx, st):
     """-> sorted issue numbers to judge. A task judged on its current fingerprint is not judged again (rule 25), except in the weekly pass (rule 26).
-    Weekly: tasks 3+ deep in a blocked chain wait, except P1, protected and owner tasks (rule 36)."""
+    Every stage (#4520): tasks 3+ deep in a blocked chain wait, except P1, protected and owner tasks (rule 36)."""
     now, iss, judged = ctx["now"], ctx["issues"], st.get("judged") or {}
     opn = [n for n in ctx["open"] if n in iss]
     fresh = lambda n: judged.get(str(n)) != ctx["fp_of"](n)
     if stage == "intake": out = [n for n in opn if now - _ep(iss[n].get("createdAt")) <= 2 * 3600 and str(n) not in judged]
     elif stage == "prestart": out = [n for n in ctx["next_up"] if n in iss and fresh(n)]
     elif stage == "nightly": out = [n for n in opn if fresh(n) or str(n) in (st.get("queue") or {})]
-    elif stage == "weekly":
-        out = []
-        for n in opn:
-            g = group_in(ctx, n)
-            if blocked_depth(n, ctx["blockers"]) >= 3 and not ("P1" in iss[n].get("labels", []) or g in ("protected", "owner", "owner-game")): continue
-            out.append(n)
+    elif stage == "weekly": out = list(opn)
     else: out = []
-    return sorted(set(out))
+    waits = lambda n: blocked_depth(n, ctx["blockers"]) >= 3 and not ("P1" in iss[n].get("labels", []) or group_in(ctx, n) in ("protected", "owner", "owner-game"))
+    return sorted({n for n in out if not waits(n)})
 
 def flag_first_blockers(ctx, n_min=5):
     """Rule 36: a first task (no open blocker itself) that blocks many others is flagged. -> [(n, how many it holds)]."""
@@ -659,19 +673,20 @@ def run(stage, now=None, runs=None, cache=None, check=False):
     rec = {"ts": now, "run": f"{int(now)}-{stage}", "stage": stage, "scope": 0, "proposed": 0, "dropped": [], "questions": 0, "applied": 0, "rejected": 0, "shadow": 0,
            "tokens": 0, "line": ""}
     st = _read(runs / STATE, {}); base = json.loads(json.dumps(st))      # `base`: the file as this run read it; _end writes only what the run changed
+    end = (lambda rec, *a, **k: rec) if check else _end                  # #4520 --check is a real dry run: no model session, nothing recorded (no state, no run log, no questions, no rejections, nothing judged)
     try:
         m = mode()
         if m == "off": rec["line"] = "off"; return rec
         import groom_ladder as GL
         lad = GL.load(runs)
-        if model_parts_off(now): rec["line"] = "skipped: the daily token ceiling (4 M) is reached"; return _end(rec, runs, st, False, base)
-        if week_tight(now):
+        if model_parts_off(now): rec["line"] = "skipped: the daily token ceiling (4 M) is reached"; return end(rec, runs, st, False, base)
+        if week_tight(now) and not check:                                  # a dry run spends no tokens, so the budget gate and the owner's one allowance are left alone
             if _take_week_allowance(runs): rec["week_override"] = "owner"      # #4589: the owner allowed this one run; the run record says so
-            else: rec["line"] = "skipped: the week budget is tight (rule 24)"; return _end(rec, runs, st, False, base)
-        if not GL.allows_stage(lad, stage): rec["line"] = f"skipped: the ladder holds {stage} runs ({GL.level(lad, 'groom')})"; return _end(rec, runs, st, False, base)
+            else: rec["line"] = "skipped: the week budget is tight (rule 24)"; return end(rec, runs, st, False, base)
+        if not GL.allows_stage(lad, stage): rec["line"] = f"skipped: the ladder holds {stage} runs ({GL.level(lad, 'groom')})"; return end(rec, runs, st, False, base)
         lk = st.get("lock", 0)
-        if lk and now - lk < TIMEOUT_S + 120: rec["line"] = "skipped: another groom run holds the lock"; return rec
-        st["lock"] = now; _write(runs / STATE, st)
+        if lk and now - lk < TIMEOUT_S + 120 and not check: rec["line"] = "skipped: another groom run holds the lock"; return rec
+        if not check: st["lock"] = now; _write(runs / STATE, st)
         ctx = world(now, cache)
         ctx["fp_of"] = lambda n: (ctx["fp"](ctx["issues"][n]) if n in ctx["issues"] else "")
         ctx["rejections"] = _jsonl(runs / "groom_rejections.jsonl")
@@ -681,13 +696,23 @@ def run(stage, now=None, runs=None, cache=None, check=False):
         scope = scope_for(stage, ctx, st)
         rec["scope"] = len(scope)
         stuck = stuck_lists(ctx)
-        if not scope and not stuck: rec["line"] = "nothing in scope"; return _end(rec, runs, st, True, base, ctx=ctx)
+        bprops, bst, moved = [], None, []
+        if HF.on("board-rules"):                                           # #4486 Build 3b: the board upkeep rules (script only; their proposals take the same two keys)
+            bprops, bst = _board(ctx, st, runs, now, m, check, rec)
+            import board_rules as BR
+            moved = [n for n in BR.moved_often(bst, ctx) if group_in(ctx, n) in ("ordinary", "careful", "game")]
+        if not scope and not stuck and not bprops and not moved: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)
         props = proof_proposals(ctx, scope)
         props += [p for p in stuck if p["issue"] not in {q["issue"] for q in props}]
+        props += [p for p in bprops if p["issue"] not in {q["issue"] for q in props}]
         proven = {p["issue"] for p in props}
-        rest = [n for n in scope if n not in proven]
-        if rest:
+        rest = [n for n in scope if n not in proven] + [n for n in moved if n not in scope and n not in proven]      # rule 32: what is left of a task whose due date moved 3 times
+        if rest and check: rec["line"] = f"check: {len(rest)} task(s) would go to the proposer (no model session started)"
+        elif rest:
             pk = packet(ctx, rest, stage, st)
+            if bst is not None:
+                import board_rules as BR
+                pk += BR.due_request(ctx, bst)
             try:
                 import loops as LP
                 pk += LP.repair_packet(rest, runs, now) + LP.stopped_packet(rest, runs)
@@ -695,9 +720,12 @@ def run(stage, now=None, runs=None, cache=None, check=False):
             except Exception: pass
             if stage == "nightly" and lad.get("cause_lines"):
                 pk += "\n\nWASTE NOT FALLING (write ONE TELL line with the likely cause for each, issue = the most related open issue in scope): " + ", ".join(lad["cause_lines"])
-            ok, text, tok = (_io("propose") or (lambda t: ask(t)))(prompt(pk))
+            ptext = prompt(pk)
+            if len(ptext) // 3 > RUN_TOKENS: ok, text, tok = None, "", 0; rec["line"] = f"cut: the packet alone (about {len(ptext) // 3} tokens) is over the run's token limit; the proposer was not called"      # #4520: checked before the proposer spends
+            else: ok, text, tok = (_io("propose") or (lambda t: ask(t)))(ptext)
             rec["tokens"] += tok or 0
-            if not ok: rec["line"] = f"proposer failed: {text[:80]}"; rec["dropped"].append({"why": "proposer: " + str(text)[:120]})
+            if ok is None: pass
+            elif not ok: rec["line"] = f"proposer failed: {text[:80]}"; rec["dropped"].append({"why": "proposer: " + str(text)[:120]})
             elif (tok or 0) > RUN_TOKENS: rec["line"] = "cut: over the run's token limit; its decisions are dropped"
             else:
                 _write_decisions(runs, rec["run"], text)
@@ -729,9 +757,15 @@ def run(stage, now=None, runs=None, cache=None, check=False):
             if c: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "listed only: " + c}); continue
             count_use(used, p, g); to_review.append(p)
         import groom_review as GR, owner_classes as OC, groom_apply as GA
-        confirmed, rejected, rtok, pend = GR.review(to_review + questions, ctx, now, runs, decoys=failed)
+        if check:                                                          # no reviewer session: what would go to it is counted, nothing is recorded
+            rec["shadow"] = len(to_review) + len(questions); rec["line"] = rec["line"] or f"check: {len(to_review) + len(questions)} proposal(s) would go to the reviewer (no model session started)"
+            return rec
+        confirmed, rejected, rtok, pend = GR.review(to_review + questions, ctx, now, runs, decoys=failed, budget=RUN_TOKENS - rec["tokens"])
         GR.expire_pending(now, runs, _io("alarm"))
         rec["tokens"] += rtok; rec["rejected"] = len(rejected)
+        if rec["tokens"] > RUN_TOKENS:                                    # #4520: the reviewer counts too; over the limit the run's decisions are dropped
+            rec["line"] = (rec["line"] + "; " if rec["line"] else "") + "cut: over the run's token limit (reviewer included); its decisions are dropped"
+            return end(rec, runs, st, True, base, ctx=ctx)
         for p in rejected: GR.remember_rejection(p, runs, now)
         conf_q = [p for p in confirmed if p in questions]
         rec["questions"] = OC.queue_questions(conf_q, now, runs)
@@ -766,10 +800,44 @@ def run(stage, now=None, runs=None, cache=None, check=False):
             if not st.get("first_full"):
                 st["first_full"] = now
                 _tell(f"Groomer, first full pass: {nn} of {len(scope)} tasks judged not needed (closed, folded, shelved or asked); no target number of closes.")
-        return _end(rec, runs, st, True, base, ctx=ctx)
+        return end(rec, runs, st, True, base, ctx=ctx)
     except Exception as e:
         rec["line"] = f"failed: {e!r}"[:200]
-        return _end(rec, runs, st, False, base)
+        return end(rec, runs, st, False, base)
+
+def _board(ctx, st, runs, now, m, check, rec):
+    """#4486: the facts of the board rules: due-date moves (rule 32), the noisy alarm list (rule 27: listed first, removed in a later run, only when the groomer is on and the switch is `on`),
+    the dated checks (rule 33). -> (script proposals, the board state)."""
+    import board_rules as BR, date_check as DC, alerts as AL
+    live = m == "on" and not check and HF.state("board-rules") == "on"
+    bst = st.setdefault("board", {}); apath = runs / "alerts.json"
+    ast = (_io("alerts") or (lambda: AL.load(apath)))() or {}
+    ctx["removed_alarms"] = set(ast.get("removed") or {}); ctx["date_checks"] = DC.load(runs)
+    BR.track_due(ctx, bst, now)
+    work = bst if live else json.loads(json.dumps(bst))                    # a shadow run lists and counts nothing for real
+    new, rm = BR.alarm_step(BR.noisy_alarms(BR.alarms_from_alerts(ast, now), now), work, now)
+    if new and live: _tell("Board rule 27 (#4486): noisy alarms nobody acted on in 30 days are listed; each is removed the day after unless it stops qualifying: " + ", ".join(f"{c['rule']} ({c['raises']} raises, {c['age_days']} days)" for c in new[:8]))
+    for c in rm:
+        if live and AL.remove_rule(c["rule"], f"rule 27: noisy, nobody acted in {BR.NOISY_DAYS} days ({c['raises']} raises)", now, apath): ctx["removed_alarms"].add(c["rule"])
+        elif not live and not check: _append(runs / WOULD, {"ts": now, "run": rec["run"], "rule": 27, "alarm": c["rule"], "action": "REMOVE-ALARM"}); rec["shadow"] += 1
+    return BR.proposals(ctx, bst), bst
+
+def _board_tick(now, runs, c):
+    """#4486 rule 33: once an hour at most, the dated checks of open tasks are recorded and run (script; a fail opens the task, a pass is a close proposal of the next groom run)."""
+    import date_check as DC, groom_apply as GA
+    st = _read(runs / STATE, {})
+    if now - (st.get("board_tick") or 0) < 3600: return
+    st["board_tick"] = now; _write(runs / STATE, st)
+    if not any(DC.DATE_RE.search(str(i.get("body") or "")) for i in c.get("open") or [] if isinstance(i, dict)) and not DC.load(runs): return
+    live = mode() == "on" and HF.state("board-rules") == "on"
+    if not live:                                                      # log / shadow: write down what would happen, run nothing, save nothing
+        ctx = world(now, c); would = [str(n) for n in ctx["open"] if (DC.parse((ctx["issues"].get(n) or {}).get("body")) or {}) and __import__("trust").ok(ctx["issues"].get(n) or {})]
+        if would: _append(runs / WOULD, {"ts": now, "rule": 33, "action": "RUN-DATE-CHECKS", "issues": would[:20]})
+        return
+    ctx = world(now, c); DC.register(ctx, runs)
+    DC.run_due(now, runs, ask=_io("judge"))
+    for r in DC.unopened(runs):                                       # a fail opens its task; a failed gh write is retried on the next tick
+        if DC.apply_fail(r, GA._gh()): DC.mark_opened(runs, r["issue"])
 
 def _brief(p): return {k: p.get(k) for k in ("issue", "action", "rule", "target", "group", "priority", "importance", "reason")}
 
@@ -821,7 +889,7 @@ def _end(rec, runs, st, finished, base=None, ctx=None):
             r = GR.reopen_rate(HL.read(0, runs / HL.NAME), ctx, rec["ts"]) if ctx else None
             if r:
                 rec["line"] = (rec["line"] + "; " if rec["line"] else "") + f"closed {r['closed']}, reopened {r['reopened']}, merged {r['merged']}"
-                if r["closed"] >= 10 and r["reopened"] / r["closed"] > 0.10 and not st.get("closes_stopped"):
+                if r["closed"] >= RULE14_MIN and r["reopened"] / r["closed"] > 0.10 and not st.get("closes_stopped"):
                     st["closes_stopped"] = f"{r['reopened']} of {r['closed']} groomer closes reopened (over 1 in 10) on {day(rec['ts'])}"
                     _alarm("groom-reopened", f"HYGIENE: {st['closes_stopped']}: the groomer stopped closing until the rule is fixed. Owner: orchestrator. Action: read .runs/groom_runs.jsonl, fix the rule, then `python3 tools/runner/groom.py resume-closes`.")
         if rec["stage"] in ("intake", "prestart") and rec.get("scope"):
@@ -882,6 +950,9 @@ def tick(now=None, runs=None, alarm=None, log=None, cache=None):
         wm = (_io("world") or (lambda: _read(runs / "world_map.json", {})))() or {}
         nxt = any(str(n) not in (st.get("judged") or {}) for n in (wm.get("flow") or {}).get("next_up") or [])
         _expire_holds(now, runs, st, c)
+        if HF.on("board-rules"):
+            try: _board_tick(now, runs, c)
+            except Exception as e: (log or (lambda s: None))(f"board rules tick failed: {e!r}")
         import groom_ladder as GL, owner_classes as OC
         GL.tick(now, runs, _io("alarm"))
         OC.unanswered_keep(now, runs)

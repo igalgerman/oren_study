@@ -1,7 +1,7 @@
 """#3632: the watchdog ticks that went over their time budget read GitHub live, one call per PR. Inside one loop the open PRs are read ONCE
 (the shared snapshot) and each named tick makes at most a fixed number of gh calls, however many PRs are open.
 Run: python3 tools/runner/test_watchdog_gh_budget.py"""
-import os, sys, json, tempfile, pathlib; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+import os, re, sys, json, tempfile, pathlib; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import watchdog as W, runner as R, pr_list, conflicts, mergegap
 
@@ -56,13 +56,16 @@ def fake_run(cmd, *a, **k):
     if c[1:3] == ["pr", "list"]: return 0, json.dumps([pr(i) for i in range(1, N_PRS + 1)])
     if c[1:3] == ["pr", "view"]: return 0, json.dumps({"comments": [], "commits": [], "files": [], "statusCheckRollup": []})
     if c[1:3] == ["issue", "list"]: return 0, json.dumps([iss(i) for i in range(1, 41)])
+    if c[1:3] == ["issue", "view"]: return 0, json.dumps({"comments": []})      # #4301: the RESULT-line issue read must be answered
+    m = c[1] == "api" and re.search(r"/issues/(\d+)$", c[2].split("?")[0])
+    if m: return 0, json.dumps({"number": int(m[1]), "state": "open", "title": "t", "body": "", "labels": [], "comments": 0, "user": {"login": "x"}})
     return 0, "[]"
 W._gh_read = lambda *a: fake_run(["gh", *a])          # the REST list reader answers like gh
 real_run, real_test = R.run, os.environ.pop("OREN_TEST")   # some ticks skip themselves under OREN_TEST (they never make the real read)
 R.run = fake_run; R.gh = lambda *a, **k: fake_run(["gh", *a])
 W.tell = lambda *a, **k: None; W.alarm = lambda *a, **k: None
 LANES = 3       # check_lanes: 3 free lanes (fixed here, not from the PC); it reads the issue list once and checks only the picks (one per free lane)
-CHECK_LANES_CAP = 1 + 4 * LANES     # the issue list + per pick: find its PR (2 list reads), the issue, the open PRs = 13, however many of the 40 issues are ready
+CHECK_LANES_CAP = 1 + 5 * LANES     # the issue list + per pick: find its PR (2 list reads), the issue + its comments (#4301: that read now succeeds or is refused, never skipped), the open PRs = 16, however many of the 40 issues are ready
 def lanes_case():
     gv0, loc0 = R.governor_now, R.local_lanes_now
     g = gv0(); R.governor_now = lambda: {**g, "lanes": LANES, "stop": False}; R.local_lanes_now = lambda *a: LANES

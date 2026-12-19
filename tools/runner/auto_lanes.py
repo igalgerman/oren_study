@@ -11,6 +11,8 @@ Soft daily limit (uniform use over the week), all from the week meter, the hours
   today's room   = limit - used_today ; room <= 0 -> the floor (a burst day is slowed, never stopped hard)
   rate per hour  = room / hours left in the day ; lanes = round((rate - base) / cost). base and cost = forecast.py's measured rates (#2875, the SAME
                    two numbers as the weekly view); without them lane_cost.measure() as before (prior PRIOR_COST)
+  pace (#4466)   = the rate is capped at PACE_MAX x today's even hourly rate (limit / day length), so the day's share is spread over the day and not used in bursts;
+                   not in the last day before the reset. The floor (n_lo, also 0 when the weekly budget requires it) is never raised by the pace.
   bounds         = [core N_lo (floor, 1 while work is ready), min(core N_hi, ceiling)], at most `step` lanes change per pass.
 A day under the limit catches up (the limit follows what is left). Pure functions, no IO, never raise."""
 import pace, lane_cost
@@ -21,6 +23,7 @@ ENDGAME_H = 48.0        # #2875: this close to the reset the upper band is off
 RESERVE_DEFAULT = 3.0   # #2437: end-of-week reserve, points of the week kept free (config auto_week_reserve); the plan aims at goal - reserve
 PRIOR_COST = 0.20       # %/h per busy agent until a cost is measured
 DAY = 86400
+PACE_MAX = 2.0          # #4466: the lane rate never goes above this many times the even hourly rate of today's limit (a day that sat idle does not burst at its end)
 MIN_LIMIT = 1.0         # #2571: the day limit is never 0.0 (week at the target at day start): the floor lane still starts work
 
 def shape_fn(bonus):
@@ -84,12 +87,16 @@ def status(week_pct, week_reset, hist, now, target=TARGET, day_max=BAND_HI, marg
     used = max(0.0, float(week_pct) - w0)
     kept = m(now, end)                  # what today's limit still holds for the owner: never the factory's room
     weight = shape(ds, end) / ((end - ds) / DAY) if shape and end > ds else 1.0      # #3501: today's weight against a plain day (Friday and Saturday > 1)
-    return {"limit": limit, "used": used, "w0": w0, "room": limit - used - kept, "kept": kept, "hours_left": max(1.0, (end - now) / 3600), "weight": weight}
+    day_h = max(1.0, (de - ds) / 3600)
+    free = week_reset <= de                 # #4466: the last day before the reset is not paced: what is left of the week must be usable
+    return {"limit": limit, "used": used, "w0": w0, "room": limit - used - kept, "kept": kept, "hours_left": max(1.0, (end - now) / 3600), "weight": weight,
+            "pace_rate": PACE_MAX * limit / day_h, "pace_free": free}
 
 def plan(st, control, cost, lo, hi):
     """pure: lanes for the rest of today. Over the limit -> the floor."""
     if st["room"] <= 0: return int(lo)
     rate = st["room"] / st["hours_left"]
+    if not st.get("pace_free", True) and st.get("pace_rate") is not None: rate = min(rate, st["pace_rate"])      # #4466: paced over the day: a late hour never takes the whole unused room (it flows to the next days by the week plan)
     n = int(round(max(0.0, rate - (control or 0.0)) / (cost or PRIOR_COST)))
     return max(int(lo), min(n, max(int(hi), int(lo))))
 

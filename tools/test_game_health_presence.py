@@ -43,9 +43,18 @@ def test_bot_flag_on_event_is_not_real():
     ev = sess("a", 0); ev[1]["bot"] = 1
     assert GP.presence(ev, NOW)["c"] == "r"
 
-def test_exactly_two_days_is_the_red_boundary():
-    r = GP.presence(sess("a", 2) + sess("b", 0, auto=True), NOW)
-    assert r["c"] == "r" and r["days_since"] == 2 and r["verdict"] == "no_play"
+def test_red_only_after_red_days_whole_days_of_no_play():   # #3835: the same rule as back_after_gap (whole empty days between the last real day and today)
+    short = GP.presence(sess("a", GP.RED_DAYS) + sess("b", 0, auto=True), NOW)   # play 2 days ago: only 1 whole empty day (yesterday) = one day short
+    assert short["c"] == "g" and short["days_since"] == GP.RED_DAYS and short["verdict"] == "ok", short
+    full = GP.presence(sess("a", GP.RED_DAYS + 1) + sess("b", 0, auto=True), NOW)   # play 3 days ago: 2 whole empty days = red
+    assert full["c"] == "r" and full["days_since"] == GP.RED_DAYS + 1 and full["verdict"] == "no_play", full
+
+def test_presence_and_back_after_gap_agree_on_a_gap():   # #3835
+    old = "2026-12-01"; d0 = int(time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1)) * 1000)
+    for gap in range(1, 7):   # `gap` days between the last real day and the day looked at
+        red = GP.presence(at(d0, "a") + at(d0 + gap * DAY, "z", auto=True), d0 + gap * DAY)["c"] == "r"   # today = old + gap, nothing real since old
+        back = GP.back_after_gap(old, at(d0 + gap * DAY, "b")) is not None                               # real play on old + gap
+        assert red == back, (gap, red, back)
 
 def test_main_missing_day_files_are_unknown_not_logging_broken(monkeypatch=None):
     import tempfile, io, contextlib

@@ -21,6 +21,72 @@ def pr_heads(prs):
             for n in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:\S*#)(\d+)", p.get("body") or ""): h[int(n)] = p["headRefOid"]
     return h
 
+HAND_SEND_S = 7200                # #4124: a cloud session that got a message by hand counts as working at most this long (no RESULT ever = a dead session)
+
+def issue_of_session(runs, session):
+    """#4124: the issue whose worker session is `session` (.runs/<n>/remote.json, written by the run that started it), or None. Never raises."""
+    try:
+        for f in Path(runs).glob("*/remote.json"):
+            try:
+                if json.loads(f.read_text(encoding="utf-8")).get("session") == session and f.parent.name.isdigit(): return int(f.parent.name)
+            except (OSError, ValueError): continue
+    except OSError: pass
+    return None
+
+def note_send(runs, n, now):
+    """#4124: a message went to the cloud session of issue n (remote.send, from the runner or by hand): it works again until its RESULT (sweep_hand_sends) or HAND_SEND_S.
+    .runs/handsend/<n>.json = {"at"}. Never raises."""
+    try:
+        from atomic_io import write_text
+        p = Path(runs) / "handsend" / f"{int(n)}.json"; p.parent.mkdir(parents=True, exist_ok=True); write_text(p, json.dumps({"at": now}))
+    except Exception: pass
+
+def hand_sends(runs, now, limit_s=HAND_SEND_S):
+    """#4124: {issue: sent_at} of the cloud sessions that got a message within limit_s and have not ended (marks older than that are deleted). Never raises."""
+    out = {}
+    try:
+        for f in (Path(runs) / "handsend").glob("*.json"):
+            try: at = float(json.loads(f.read_text(encoding="utf-8")).get("at") or 0); n = int(f.stem)
+            except (OSError, ValueError): continue
+            if 0 <= now - at <= limit_s: out[n] = at
+            elif now - at > limit_s: f.unlink(missing_ok=True)
+    except OSError: pass
+    return out
+
+def sweep_hand_sends(runs, now, comments_of):
+    """#4124: a hand-sent session stops counting when its RESULT line is out. comments_of(n) -> [{"body", "createdAt" (ISO UTC)}] or None (unreadable: keeps counting).
+    A RESULT written after the message ends it; an older one is another run's. -> the issues dropped. Never raises."""
+    import datetime
+    gone = []
+    for n, at in sorted(hand_sends(runs, now).items()):
+        try:
+            cs = comments_of(n)
+            if cs is None: continue
+            since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
+                (Path(runs) / "handsend" / f"{n}.json").unlink(missing_ok=True); gone.append(n)
+        except Exception: continue
+    return gone
+
+def sweep_fix_locks(runs, now, comments_of):
+    """#4704: a started fix lock ends when a RESULT line was posted after the lock's `at` (the round is over even when the PR head did not move).
+    comments_of(n) -> [{"body", "createdAt"}] or None (unreadable: keeps counting). The lock file is deleted. -> sorted issues dropped. Never raises."""
+    import datetime
+    gone = set()
+    try:
+        for f in sorted((Path(runs) / "fixlock").glob("*.json")):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8")); at = float(d.get("at", 0) or 0); n = int(f.name.split("-", 1)[0])
+                if d.get("started") is not True: continue
+                cs = comments_of(n)
+                if cs is None: continue
+                since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
+                    f.unlink(missing_ok=True); gone.add(n)
+            except Exception: continue
+    except Exception: pass
+    return sorted(gone)
+
 def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
     """#2668: issue numbers with a live cloud fix round (one .runs/fixlock/<n>-<head>.json younger than the lock limit; `runner.py --cloud-fix` has no in-progress label).
     #2711: a round is over, not a lane, when the PR head moved past the locked head (`heads` = {issue: current PR head sha}; an issue not in it = unknown = still counts)
@@ -41,7 +107,7 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
             if h and key != "nohead" and not h.startswith(key): continue          # head moved on: the round is over
             out.add(n)
     except OSError: pass
-    return out
+    return out | set(hand_sends(runs, now))             # #4124: a message sent by hand to a cloud worker is a fix round in effect: it works until its RESULT
 
 def _nt(): return os.name == "nt"
 
@@ -167,10 +233,32 @@ def recent_start(runs, now, limit_s=RECENT_START_S):
     except OSError: pass
     return bool(started_recent(runs, now, limit_s))
 
+def exempt_kind(labels):
+    """#3998, #3766: THE one exempt rule (runner.exempt_labels calls it): why a run starts at once outside the normal cap, or None. The kinds: 'canary' (own slot), 'fast-path'
+    (fast_ok: label fast-path / owner-now, no game/core label; own slot), 'express' (label express, or P0), 'owner-order' (the owner's own order)."""
+    import fast_path
+    l = set(labels or ())
+    if "canary" in l: return "canary"
+    if fast_path.is_fast(l) and fast_path.in_scope_labels(l): return "fast-path"
+    if "express" in l or "P0" in l: return "express"
+    if "owner-order" in l: return "owner-order"
+    return None
+
+def exempt_split(issues, nums, express_limit, fast_limit):
+    """#3998: {kind: how many of the working runs `nums` are outside the cap}, each kind with the limit the runner applies: express / P0 at most `express_limit` (config express_lanes,
+    same rule as governor.extra_in_use, #2461), fast-path at most `fast_limit` (config fast_lanes: its own slot), the canary none (it is taken out of the count by its own slot already),
+    the owner's order has no lane limit of its own. A kind with 0 is left out."""
+    lab = {i["number"]: i["labels"] for i in issues or []}
+    cnt = {}
+    for n in nums or []:
+        k = exempt_kind(lab.get(n, []))
+        if k: cnt[k] = cnt.get(k, 0) + 1
+    lim = {"express": int(express_limit or 0), "fast-path": int(fast_limit or 0), "canary": 0}
+    return {k: min(v, lim.get(k, v)) for k, v in cnt.items() if min(v, lim.get(k, v)) > 0}
+
 def express_extra(issues, nums, express_limit):
     """Express / P0 runs may go above allowed by at most `express_limit` lanes (same rule as governor.extra_in_use, #2461)."""
-    lab = {i["number"]: i["labels"] for i in issues or []}
-    return max(0, min(sum("express" in lab.get(n, []) for n in nums), int(express_limit or 0)))
+    return exempt_split(issues, nums, express_limit, 0).get("express", 0)
 
 def ready_nums(issues, sp=None):
     """#3397: the numbers `ready` counts. With a ready_hold split `sp` only the startable issues (held ones are not ready work)."""
@@ -189,9 +277,13 @@ def plan(gv, nums, extra=0):
     n, m = len(nums), allowed_of(gv or {})
     return {"working": n, "allowed": m, "warn": n != m and not (n > m and n <= m + extra), "stop": bool((gv or {}).get("stop"))}
 
-def state_line(nums, allowed, extra=0, ready=None):
+def outside_text(parts):
+    """#3998: 'outside the cap: 2 (1 owner-order, 1 fast-path)' for the lane line ('' when none)."""
+    return f"outside the cap: {sum(parts.values())} ({', '.join(f'{v} {k}' for k, v in sorted(parts.items()))})" if parts else ""
+
+def state_line(nums, allowed, extra=0, ready=None, parts=None):
     """#3643: `ready` = the startable count (ready_nums with a ready_hold split), the same number the lane line and the lanes alarm use; None = not shown."""
-    return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
+    return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" ({outside_text(parts)})" if extra and parts else f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
 
 def factor(gv, n_ready, poller_ok, paused="", blocker="", working=None):
     """Pure: the plain limiting factor. #3373: the kind comes from idle_kind.classify (the ONE function the console and the scoreboard read too); this only turns the kind
@@ -277,7 +369,7 @@ def counted(issues, runs, now, prs=None, off_lane=None, canary_slot=None):
         except Exception: off_lane, canary_slot = None, False
     return running(issues, runs, now, off_lane, bool(canary_slot), pr_heads(prs))
 
-def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None, paused=None, open_prs=None):
+def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, fast_limit=0, ready_split=None, paused=None, open_prs=None):
     """The minute step. open_prs = the count of open PRs (#3402, None = not read). ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
     try: S = json.loads(sp.read_text(encoding="utf-8"))
@@ -298,7 +390,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         try: rsp = ready_split(issues) if ready_split else None
         except Exception: rsp = None
         rd = ready(issues, rsp)
-        ex = express_extra(issues, nums, express_limit)
+        parts = exempt_split(issues, nums, express_limit, fast_limit); ex = sum(parts.values())      # #3998: every run the runner treats as exempt, with its limit
         import budget_zero as _bz; ex = max(ex, _bz.extra_running(len(nums), _bz.held(gv, now)))      # #3501: a budget 0 lets the runs already going finish: no over-cap warning
         try: pz = paused() if paused else ""
         except Exception: pz = ""
@@ -308,7 +400,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"}, full=bool(m) and len(nums) >= m)
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)
-        log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
+        log(f"{state_line(nums, m, ex, parts=parts)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
         ev, st = check(S.get("st"), len(nums), m, rd, why, now, ex); S["st"] = st
         if ev:
             log(("WARN " + ev["kind"] if ev["kind"] != "clear" else "CLEAR") + " lanes: " + ev["text"])
@@ -316,7 +408,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
             if ev["kind"] == "clear": S.pop("told_why", None)
             else: S["told_why"] = why
         elif st.get("kind") and S.get("told_why") != why:        # #3374: told once per change of state (the limiting factor), never repeated while nothing changed
-            S["raised"] = now; S["told_why"] = why; alarm("LANES-COUNT", "lanes", "CHANGED " + f"{state_line(nums, m, ex)}; limiting factor {why}")
+            S["raised"] = now; S["told_why"] = why; alarm("LANES-COUNT", "lanes", "CHANGED " + f"{state_line(nums, m, ex, parts=parts)}; limiting factor {why}")
     try: sp.write_text(json.dumps(S), encoding="utf-8")
     except OSError: pass
 

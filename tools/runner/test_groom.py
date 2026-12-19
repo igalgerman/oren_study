@@ -356,5 +356,98 @@ G.allow_week_skip(NOW, r3)
 rec = G.run("nightly", NOW, r3)
 check("allowance: the daily ceiling still applies and keeps the allowance", "ceiling" in rec["line"] and (Path(r3) / ALLOW).exists(), rec)
 
+# ---- #4520: non-blocking review notes of PR #4516 ----
+BODY = "## Acceptance\n- [ ] x (t.py)\n"
+# 1. rule 23 releases only tasks the groomer may touch (not protected, running, shelf, left alone, owner, owner-game)
+waits = [issue(1)] + [issue(n, body="Blocked by: #1\n" + BODY, labels=lb) for n, lb in (
+    (2, ("owner-order", "pack", "P2")), (3, ("creator:agent", "pack", "in-progress")), (4, ("creator:agent", "pack", G.SHELF)), (5, ("creator:agent", "pack", "P2")),
+    (6, ("creator:agent", "standing")), (7, ("owner-order", "area:game", "P2")))]
+waits.append(issue(8, body="Blocked by: #1\nrotate the API key in the secret store\n" + BODY, labels=("creator:agent", "pack", "P2")))
+gh, rec, r, _ = run_with(waits, ok_close, prs=[merged_pr(5, 9)])
+still = [n for n in (2, 3, 4, 6, 7, 8) if "Blocked by: #1" in gh.issues[n]["body"]]
+check("#4520 rule 23: only an ordinary task is released; owner, running, shelf, left-alone, game-owner and protected tasks keep their line", gh.issues[1]["state"] == "CLOSED" and still == [2, 3, 4, 6, 7, 8] and "Blocked by" not in gh.issues[5]["body"], (still, rec))
+
+# 2. `--check` is a real dry run: no model session, nothing recorded, scope not marked judged
+chk = FakeGH([issue(1), issue(2, title="Follow-up: other words")]); K.flags(groom="on"); K.PROMPTS.clear()
+calls = []
+r = K.setup(G, chk, propose=lambda t: calls.append("p") or (True, line(issue=2, action="CLOSE", rule=1, evidence=[{"type": "pr", "ref": 5}]), 5), review=lambda t, e: calls.append("r") or K.reject_all(t, e), prs=[merged_pr(5, 1)], root=ROOT)
+rec = G.run("nightly", NOW, r, check=True)
+runs_files = sorted(p.name for p in Path(r).iterdir())
+check("#4520 --check: no model session, no write to GitHub", not calls and not chk.writes() and rec["scope"] == 2, (calls, rec))
+check("#4520 --check: no rejection, no question, nothing judged, no state or run log", not any(f in runs_files for f in ("groom_rejections.jsonl", "groom_questions.json", G.STATE, G.RUNLOG)), runs_files)
+chk_o = FakeGH([issue(1, labels=("owner-order", "pack", "P2"))]); r = K.setup(G, chk_o, prs=[merged_pr(5, 1)], root=ROOT)
+rec = G.run("nightly", NOW, r, check=True)
+check("#4520 --check: a question on an owner task is not recorded either", not (Path(r) / "groom_questions.json").exists() and rec["questions"] == 0, rec)
+
+# 3. a SPLIT of an owner or game task: the parts are filed, the parent stays open, the owner is asked before it is closed (D4)
+for lbls in (("owner-order", "pack", "P2"), ("creator:agent", "area:game", "P2")):
+    K.FILED.clear(); runs_s = tempfile.mkdtemp(prefix="groom-runs-")
+    sp = line(issue=1, action="SPLIT", children=[{"title": "part one", "body": "- [ ] one (a.py)"}, {"title": "part two", "body": "- [ ] two (b.py)"}])
+    gh, rec, r, _ = run_with([issue(1, labels=lbls, body="## Acceptance\n- [ ] one (a.py)\n- [ ] two (b.py)\n")], sp, runs=runs_s)
+    qs = G._read(Path(runs_s) / "groom_questions.json", {})
+    check(f"#4520 D4: split of {lbls[0]}: parts filed, parent still open, one question to the owner", len(K.FILED) == 2 and gh.issues[1]["state"] == "OPEN" and "1" in (qs.get("waiting") or {}), (rec, qs, gh.issues[1]["state"]))
+    check(f"#4520 D4: split of {lbls[0]}: a question is not a second close", rec["applied"] == 1, rec)
+K.FILED.clear()
+gh, rec, r, _ = run_with([issue(1, body="## Acceptance\n- [ ] one (a.py)\n- [ ] two (b.py)\n")], sp)
+check("#4520 D4: an ordinary task is still split and closed with no question", gh.issues[1]["state"] == "CLOSED" and len(K.FILED) == 2, rec)
+
+# 4a. the owner's "drop N" releases the tasks waiting on N (rule 23)
+import owner_classes as OC
+runs_d = tempfile.mkdtemp(prefix="groom-runs-")
+gh = FakeGH([issue(1, labels=("owner-order", "pack", "P2")), issue(2, body="Blocked by: #1\n" + BODY), issue(3, body="Blocked by: #1, #9\n" + BODY)]); K.flags(groom="on")
+K.setup(G, gh, runs=runs_d, root=ROOT)
+OC.save(runs_d, {"asked": {"1": {"day": G.day(NOW), "action": "CLOSE"}}})
+msg = OC.reply("drop 1", runs_d, NOW, gh)
+check("#4520 drop N: closed on his answer and the waiting tasks are released", gh.issues[1]["state"] == "CLOSED" and "Blocked by" not in gh.issues[2]["body"] and "#1" not in gh.issues[3]["body"] and "#9" in gh.issues[3]["body"], (msg, gh.issues[2]["body"]))
+ent = [e for e in HL.read(0, Path(runs_d) / HL.NAME) if e.get("issue") == 1]
+check("#4520 drop N: the undo snapshot holds the released tasks", ent and {"1", "2", "3"} <= set(ent[0]["undo"]["snap"]), ent)
+
+# 4b. a failed SPLIT logs the parts already filed (so an undo closes them)
+runs_f = tempfile.mkdtemp(prefix="groom-runs-"); K.FILED.clear()
+gh = FakeGH([issue(1, body="## Acceptance\n- [ ] one (a.py)\n- [ ] two (b.py)\n")]); K.flags(groom="on")
+r = K.setup(G, gh, runs=runs_f, root=ROOT); n_f = []
+G.IO["file_issue"] = lambda title, body, labels: (n_f.append(1), 7000 + len(n_f))[1] if len(n_f) < 1 else None
+res = GA.apply({"issue": 1, "action": "SPLIT", "group": "ordinary", "rule": None, "children": [{"title": "a", "body": "x"}, {"title": "b", "body": "y"}]}, G.world(NOW) | {"fp": lambda i: ""}, "run-x", NOW, runs_f)
+ent = [e for e in HL.read(0, Path(runs_f) / HL.NAME) if e.get("issue") == 1]
+check("#4520 failed split: not ok, the part already filed is logged for undo", not res["ok"] and ent and ent[0]["undo"]["children"] == [7001] and gh.issues[1]["state"] == "OPEN", (res, ent))
+
+# 4c. the run's token limit counts the reviewer and is checked before the proposer spends
+lim = G.RUN_TOKENS
+try:
+    G.RUN_TOKENS = 1500
+    gh = FakeGH([issue(1)]); K.flags(groom="on"); K.PROMPTS.clear()
+    r = K.setup(G, gh, prs=[merged_pr(5, 9)], propose=lambda t: (True, ok_close, 1000), review=lambda t, e: (True, "CONFIRM r0", 900), root=ROOT)
+    rec = G.run("nightly", NOW, r)
+    check("#4520 token limit: proposer 1000 + reviewer 900 is over 1500: cut, nothing applied", gh.issues[1]["state"] == "OPEN" and rec["applied"] == 0 and "cut" in rec["line"] and rec["tokens"] == 1900, rec)
+    G.RUN_TOKENS = 100
+    gh = FakeGH([issue(1)]); calls = []
+    r = K.setup(G, gh, prs=[merged_pr(5, 9)], propose=lambda t: calls.append(1) or (True, ok_close, 1), root=ROOT)
+    rec = G.run("nightly", NOW, r)
+    check("#4520 token limit: a packet that cannot fit is cut before the proposer is called", not calls and "cut" in rec["line"] and gh.issues[1]["state"] == "OPEN", (calls, rec))
+finally: G.RUN_TOKENS = lim
+
+# 5. rule 36: a task 3 or more deep in a blocked chain waits in every stage, not only the weekly pass
+iss36 = [issue(1, age=60), issue(2, body="Blocked by: #1", age=60), issue(3, body="Blocked by: #2", age=60), issue(4, body="Blocked by: #3", age=60),
+         issue(5, body="Blocked by: #4", labels=("creator:agent", "P1"), age=60), issue(6, body="Blocked by: #4", labels=("owner-order",), age=60)]
+gh = FakeGH(iss36); K.setup(G, gh, root=ROOT); ctx = G.world(NOW); ctx["fp_of"] = lambda n: ctx["fp"](ctx["issues"][n]); ctx["next_up"] = [1, 2, 3, 4, 5, 6]
+for stg in ("intake", "prestart", "nightly", "weekly"):
+    sc = G.scope_for(stg, ctx, {})
+    check(f"#4520 rule 36: {stg} leaves out the task 3 deep (P1 and owner tasks stay)", sc == [1, 2, 3, 5, 6], (stg, sc))
+
+# 6. rule 14 stops on a small sample too (5 closes, over 1 in 10 reopened)
+runs5 = tempfile.mkdtemp(prefix="groom-runs-")
+for k in range(5): HL.log_action("close", 300 + k, "groomer", "x", undo={"action": "CLOSE"}, now=NOW - 3600, path=Path(runs5) / HL.NAME)
+gh, rec, r, _ = run_with([issue(300 + k, state="OPEN" if k < 2 else "CLOSED") for k in range(5)] + [issue(1)], "", runs=runs5)
+check("#4520 rule 14: 2 of 5 closes reopened already stops closing", G._read(Path(runs5) / G.STATE, {}).get("closes_stopped"), rec["line"])
+runs4 = tempfile.mkdtemp(prefix="groom-runs-")
+for k in range(4): HL.log_action("close", 400 + k, "groomer", "x", undo={"action": "CLOSE"}, now=NOW - 3600, path=Path(runs4) / HL.NAME)
+gh, rec, r, _ = run_with([issue(400 + k, state="OPEN" if k < 2 else "CLOSED") for k in range(4)] + [issue(1)], "", runs=runs4)
+check("#4520 rule 14: under 5 closes is too few to judge", not G._read(Path(runs4) / G.STATE, {}).get("closes_stopped"), rec["line"])
+
+# 7. simplicity: one groom switch, one machine-creator list
+import hygiene_flags as HF, creator as CR, intake_cap as IC, world_map as WM, task_class as TC
+check("#4520 one switch: no trigger-* or owner-classes flags", not [k for k in HF.FLAGS if k.startswith("trigger-") or k == "owner-classes"], [k for k in HF.FLAGS if k.startswith("trigger-")])
+check("#4520 one machine-creator list", IC.MACHINE is CR.MACHINE and WM.MACHINE is CR.MACHINE and TC.MACHINE_CREATORS is CR.MACHINE and "alarm" in CR.MACHINE and "owner" not in CR.MACHINE and "agent" not in CR.MACHINE)
+
 if fails: print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok test_groom")

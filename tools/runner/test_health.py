@@ -217,11 +217,21 @@ ch = lambda *ok: [(T0 - (len(ok) - i) * 30 * M, o) for i, o in enumerate(ok)]
 assert val("Q7", {**base, "canary_hist": ch(True, True, True)})[1] == "g"
 assert val("Q7", {**base, "canary_hist": ch(True, False, True)})[1] == "y"
 assert val("Q7", {**base, "canary_hist": ch(True, True, False)})[1] == "r"
-import canary as _CA   # #3665: the age limit is the canary's own schedule (interval + give-up time), not a fixed 3 h
-_lim_h = (24 if _CA.HF.on("canary") else _CA.EVERY_H) + _CA.GIVE_UP_H
+import canary as _CA   # #3665/#4576: the age limit = the real cadence (config canary_minutes) + give-up time, not the hygiene flag's name
+_flag_was, _gap_was = _CA.HF.on, _CA.GAP_MIN
+_CA.HF.on = lambda name, *a, **k: False      # the hygiene flag is off in this test, whatever the live config says; the gap is set here, never read from config.toml
+_CA.GAP_MIN = 1440
+_lim_h = 1440 / 60 + _CA.GIVE_UP_H
+assert H._canary_limit_h() == _lim_h == 27 == _CA.cadence_h() + _CA.GIVE_UP_H, H._canary_limit_h()
 assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True)]})[1] == "g", "quiet 4 h, on schedule: not red (#3665)"
+assert val("Q7", {**base, "canary_hist": [(T0 - 17 * HR, True)]})[1] == "g", "#4576: quiet 17 h at the 1440-minute config is on schedule"
 assert val("Q7", {**base, "canary_hist": [(T0 - (_lim_h - 1) * HR, True)]})[1] == "g", "just inside the schedule"
-assert val("Q7", {**base, "canary_hist": [(T0 - (_lim_h + 1) * HR, True)]})[1] == "r", "overdue: no OK run for interval + give-up"
+assert val("Q7", {**base, "canary_hist": [(T0 - (_lim_h + 1) * HR, True)]})[1] == "r", "overdue: no OK run for cadence + give-up"
+_CA.GAP_MIN = 360; assert H._canary_limit_h() == 9, "flag off: the limit follows the config gap"
+assert val("Q7", {**base, "canary_hist": [(T0 - 17 * HR, True)]})[1] == "r", "same 17 h is overdue at a 6 h cadence"
+_CA.HF.on = lambda name, *a, **k: True; assert H._canary_limit_h() == 27 == _CA.cadence_h() + _CA.GIVE_UP_H, "flag on: canary.py runs daily, so Q7 waits for the daily run (no false red at a 6 h config)"
+assert val("Q7", {**base, "canary_hist": [(T0 - 17 * HR, True)]})[1] == "g", "flag on, 360 min gap: 17 h is still on the daily schedule"
+_CA.HF.on, _CA.GAP_MIN = _flag_was, _gap_was
 assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True), (T0 - HR, False)]})[1] == "r", "last run failed stays red"
 assert val("Q7", {**base, "canary_hist": []})[1] == "n"
 # Q8 deploy success: the `deploy` commit statuses in gh_cache `deploys` (#815), newest first; commits without a deploy status are skipped
@@ -399,7 +409,10 @@ assert val("I3", {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens
 assert val("I3", {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"inbox": 160000}, "ctx_limit": 150000})[1] == "r"
 pc = lambda ram, cpu: {**base, "pc": {"ram_free": 100 - ram, "cpu": cpu}, "sust": {}}
 assert val("I4", pc(50, 20))[1] == "g" and val("I4", pc(80, 20))[1] == "y" and val("I4", pc(50, 90))[1] == "y"
-p4 = pc(92, 20); assert val("I4", p4)[1] == "y"; p4["now"] = T0 + 11 * M; assert val("I4", p4)[1] == "r", "red only after 10 min"
+p4 = pc(92, 20); assert val("I4", p4)[1] == "y"; p4["now"] = T0 + 11 * M; assert val("I4", p4)[1] == "y", "#4678: 11 min of high load is still yellow"
+p4["now"] = T0 + 59 * M; assert val("I4", p4)[1] == "y", "#4678: 59 min hold is yellow"
+p4["now"] = T0 + 60 * M; assert val("I4", p4)[1] == "r", "#4678: red only after 60 min"
+p4["now"] = T0 + 61 * M; p4["pc"] = {"ram_free": 50, "cpu": 20}; assert val("I4", p4)[1] == "g" and "I4" not in p4["sust"], "#4678: a drop below the limit resets the clock"
 assert val("I4", base)[1] == "n"
 assert val("I5", {**base, "beat_age": {"health": 120.0}})[1] == "g" and val("I5", {**base, "beat_age": {"health": 1000.0}})[1] == "r"
 
@@ -457,8 +470,8 @@ table("I2", lambda x: {**base, "pass_age_min": x, "ready": [1], "rate_limited": 
 i3 = lambda x: {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"inbox": x * 1000}, "ctx_limit": 1000}
 table("I3", i3, [(0.79, "g"), (0.8, "y"), (0.99, "y"), (1.0, "r")], [base, {**base, "control_expected": 4}, {**base, "control_alive": 4, "control_expected": 0}])
 i4 = lambda x: {**base, "pc": {"ram_free": 100 - x[0], "cpu": x[1]}, "sust": {"I4": T0 - x[2] * M} if x[2] is not None else {}}
-table("I4", i4, [((74, 0, None), "g"), ((75, 0, None), "y"), ((89, 0, None), "y"), ((90, 0, None), "y"), ((90, 0, 9.9), "y"), ((90, 0, 10), "r"),
-                 ((0, 79, None), "g"), ((0, 80, None), "y"), ((0, 94, None), "y"), ((0, 95, 10), "r")], [base, {**base, "pc": {}}])
+table("I4", i4, [((74, 0, None), "g"), ((75, 0, None), "y"), ((89, 0, None), "y"), ((90, 0, None), "y"), ((90, 0, 10), "y"), ((90, 0, 59.9), "y"), ((90, 0, 60), "r"),
+                 ((0, 79, None), "g"), ((0, 80, None), "y"), ((0, 94, None), "y"), ((0, 95, 60), "r")], [base, {**base, "pc": {}}])
 # no control_health file / no roles = grey (not "0 alive" red)
 assert "control_alive" not in H.snapshot(T0, tempfile.mkdtemp(prefix="hci-"), {}, cache={}, gh=lambda p: "{}", allow=lambda r: (True, ""), git=lambda a: "", conf={})
 
