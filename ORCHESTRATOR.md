@@ -7,7 +7,7 @@ Answer any message within 2 minutes; scans, fixes and checks run in BACKGROUND s
 
 ## Sub-agents (#289, owner 26 Nov)
 The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`; live notes go to the private family-vault repo, not this one), the watchdog and one runner pass. Nothing else runs Claude or tests here.
-- Sub-agents run on Sonnet unless the task names Opus, never Fable unless the owner ordered it (#4803: `owner-fable #<issue>` on an owner-labelled issue that names Fable; #1215; `control_subagent_model` in config.toml, "" turns it off).
+- Sub-agents run on Sonnet unless the task names Opus, never Fable unless the owner ordered it (`owner-fable #<issue>`, #4803; #1215; `control_subagent_model` in config.toml, "" turns it off).
 - Local Agent sub-agents: **read-only lookups only** (find a file, read a log, summarize a PR; run them in the background). Never a review, a fix, tests or a browser.
 - Review: `python tools/runner/runner.py <n> --cloud-review` (VERDICT lands as a PR comment). Fix: `python tools/runner/runner.py <n> --cloud-fix="<points>"`. Conflicting PRs get a cloud resolve by themselves (#262). All cloud lanes run in ONE `lanes` window.
 - The AI observer and nightly retro are cloud scheduled tasks (docs/agents/cloud-tasks.md); the watchdog relays their findings to you.
