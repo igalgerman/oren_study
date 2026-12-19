@@ -340,16 +340,20 @@ def _chat_answer(key, text, quote):
     if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
     return _record(key, text, quote, "inspector-chat")
 
-PERMISSION_WORDS = re.compile(r"(?i)(permission|allow[- ]?rule|settings\.json|הרשאה|הרשאות|כלל הרשאה)")
+PERMISSION_WORDS = re.compile(r"(?i)(permiss|allow|deny|denied|settings|\.claude|sandbox|auto[- ]?mode|bypass|הרשא|הרשה|רשאי|מורשה|היתר|הגדרות|חסימ)")      # #4713: fail closed, any wording near permissions / settings / rules
 CHANNELS = ("inspector", "dot", "app", "console")
 
 def _open_cards():
     ql = OQ.open_list()
     return None if ql is None else ql
 
+def norm_ref(ref):
+    """#4713: ONE normal form of a ref (spaces and every leading # dropped), used by the all-check and by resolve_ref."""
+    return re.sub(r"^[\s#]+", "", (ref or "").strip()).strip()
+
 def resolve_ref(ref, ql):
     """#4713: the owner's ref -> the open card keys: a card key, a PR number ('4595' or '#4595' or a PR url) or 'all' (every open merge-OK card, recommended yes). -> list of keys."""
-    r = (ref or "").strip().lstrip("#")
+    r = norm_ref(ref)
     if r.lower() == "all": return [q["key"] for q in ql if is_merge_ok(q) and not PERMISSION_WORDS.search(q.get("text", ""))]
     m = re.search(r"/pull/(\d+)", r) or re.fullmatch(r"(\d+)", r)
     if m:
@@ -371,11 +375,13 @@ def owner_answer(channel, ref, text, quote, verified=False):
     with R.ghcache.quick(CHAT_BUDGET_S):
         ql = _open_cards()
         if ql is None: return 2, "unreadable, retry: GitHub could not be read"
+        ref = norm_ref(ref)                              # ONE normal form: '#all', '##all', ' ALL ' are all 'all'
+        is_all = ref.lower() == "all"
+        if channel == "app" and is_all: return 1, "refused: 'all' is not allowed from the app channel (name the card or PR)"
         keys = resolve_ref(ref, ql)
         if not keys: return 1, f"no open card for {ref}"
         import merge_ok as MOK
-        is_all = (ref or "").strip().lower() == "all"
-        if channel == "app" and is_all: return 1, "refused: 'all' is not allowed from the app channel (name the card or PR)"      # MCP answer_card is model-visible: no owner proof, so never a bulk approve
+        if channel == "app" and not all(is_merge_ok(q) for q in ql if q["key"] in keys): return 1, "refused: the app channel answers only a PR number or a merge-OK card key"      # MCP answer_card is model-visible: no owner proof, so never a bulk approve
         if (text or "").strip().lower() in ("approve", "yes", "אשר", "מאשר"): text = MOK.OK
         out, rc = [], 0
         for k in keys:

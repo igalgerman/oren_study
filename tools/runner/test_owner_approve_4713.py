@@ -26,6 +26,13 @@ fresh(); assert QW.owner_answer("console", "https://github.com/o/r/pull/101", "a
 fresh(); QW.owner_answer("console", "all", "approve", "approve all", verified=True); assert [r[0] for r in recorded] == ["kA", "kB"], recorded
 # the app channel (model-visible MCP tool): never "all"
 fresh(); rc, _ = QW.owner_answer("app", "all", "approve", "approve all", verified=True); assert rc == 1 and not recorded
+for r in ("#all", "##all", " # ALL ", "All"):
+    fresh(); rc, _ = QW.owner_answer("app", r, "approve", "approve all", verified=True); assert rc == 1 and not recorded, r
+fresh(); QW.owner_answer("console", "##all", "approve", "approve all", verified=True); assert [r[0] for r in recorded] == ["kA", "kB"], recorded      # other channels: same normal form, still works
+fresh(); rc, _ = QW.owner_answer("app", "kQ", "approve", "approve", verified=True); assert rc == 1 and not recorded      # app: a non-merge-OK card key
+fresh(); assert QW.owner_answer("app", "kA", "approve", "approve", verified=True)[0] == 0 and recorded[0][0] == "kA"      # app: a merge-OK card key
+for w in ("Permissions", "allowed tools list", "deny rule", "settings change", "הרשאות", "היתר חדש", "הגדרות"):
+    CARDS.append(card("kW", 104, w)); fresh(); rc, _ = QW.owner_answer("app", "104", "approve", "approve", verified=True); CARDS.pop(); assert rc == 1 and not recorded, w
 # 'approve' maps to the merge-OK option; anything else passes through unchanged (the core refuses a non-option)
 fresh(); QW.owner_answer("app", "101", "banana", "x", verified=True); assert recorded[0][1] == "banana"
 # an unverified caller (Dot / app / console) records nothing
