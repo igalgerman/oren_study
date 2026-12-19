@@ -4,7 +4,8 @@
 - An open issue with a 'Due:' line and a line 'Due-task: executor' -> ONE TASK to the executor when the time has passed (next pass if the PC was off).
 - Once per event: state .runs/task_trigger.json survives restarts. A failed send is retried each pass; not sent 2 h after the event -> ONE alarm TASK-TRIGGER-MISSED.
   A TASK with no RESULT is covered by the msg.py 30-minute alarm.
-Runs from watchdog.due_tick (the PC watchdog, also while cloud-watch is fresh). Texts name issues only, never play data. Test: test_task_trigger.py"""
+Runs from watchdog.due_tick (the PC watchdog, also while the cloud runner is fresh). Texts name issues only, never play data. Test: test_task_trigger.py"""
+import atomic_io as AW
 import json, os, re, sys, time
 from pathlib import Path
 
@@ -25,7 +26,7 @@ def _load_state():
 
 def _save_state(st):
     p = _runs() / "task_trigger.json"; p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+    AW.write_text(p, json.dumps(st))
 
 def _send(to, text):
     import msg
@@ -57,13 +58,31 @@ def _events(issues, cfg, now):
                        "then report to the owner in plain Hebrew via the Dot route."))
     return ev
 
+def _pass_failed(st, alarm, now, reason):
+    """#4370: the pass itself could not run (issue list unreadable, exception). Failing for 2 h -> ONE alarm TASK-TRIGGER-PASS-FAILED with the reason."""
+    since = st.setdefault("fail_since", now)
+    if now - since > MISSED_S and not st.get("fail_alarmed"):
+        alarm("TASK-TRIGGER-PASS-FAILED", "pass", f"The task-trigger pass could not run for over 2 h: {str(reason)[:200]}. Due or finished tasks are not being sent; check gh and the watchdog.")
+        st["fail_alarmed"] = True
+
 def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None):
-    """One pass -> [event keys sent now]; None when gh failed. st=None: state on disk (the watchdog); a dict is used as is (tests)."""
-    if gh is None: import runner as R; gh = R.gh
+    """One pass -> [event keys sent now]; None when the pass failed. st=None: state on disk (the watchdog); a dict is used as is (tests)."""
     send, alarm, now = send or _send, alarm or _alarm, now or time.time()
-    cfg = cfg or load_cfg(); disk = st is None; st = _load_state() if disk else st
+    disk = st is None; st = _load_state() if disk else st
+    try:
+        if gh is None: import runner as R; gh = R.gh
+        cfg = cfg or load_cfg()
+        res = _pass(gh, send, alarm, now, cfg, st)
+        if res is not None: st.pop("fail_since", None); st.pop("fail_alarmed", None)      # a good pass clears the failure state
+        else: _pass_failed(st, alarm, now, st.pop("_why", "issue list unreadable"))
+    except Exception as e:
+        res = None; _pass_failed(st, alarm, now, repr(e))
+    if disk: _save_state(st)
+    return res
+
+def _pass(gh, send, alarm, now, cfg, st):
     rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body")
-    if rc: return None
+    if rc: st["_why"] = f"gh issue list rc={rc}: {str(out)[:120]}"; return None
     sent, seen, done, ch = [], st.setdefault("seen", {}), st.setdefault("sent", {}), False
     for key, ready, text in _events(json.loads(out or "[]"), cfg, now):
         if key in done: continue
@@ -72,5 +91,4 @@ def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None):
         if now - seen[key] > MISSED_S and key not in st.setdefault("alarmed", []):
             alarm("TASK-TRIGGER-MISSED", key, f"The task for {key} was not sent to the executor within 2 h. Send it by hand (msg.py send executor TASK ...) and check the watchdog.")
             st["alarmed"].append(key); ch = True
-    if disk and ch: _save_state(st)
     return sent

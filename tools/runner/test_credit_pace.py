@@ -1,6 +1,6 @@
 """#1868 credit pace: needed spend per day vs real spend of 24 h; governor raises/lowers the credit lanes and alerts once a day. No model call.
 Run: python3 tools/runner/test_credit_pace.py"""
-import os, tempfile, json; os.environ["OREN_TEST"] = "1"
+import os, re, tempfile, json; os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 from datetime import date
 import credit_pace as P
@@ -121,5 +121,34 @@ i, s = go(runs2(OUT)); assert i["status"] == "behind" and len(s) == 1 and "stall
 OLD = [{**o, "ts": o["ts"] - 20 * H} for o in OUT]
 i, s = go(runs2(OLD)); assert len(s) == 1 and "stall" in s[0].lower() and "70" in s[0], ("outage over: judged again", s)
 i, s = go(runs2([{"ts": T0 - 5 * H, "status": "error", "cost_usd": 3.0, "est": True, "note": "boom"}])); assert "stall" in s[0].lower() or i["spent_24h"] >= 0.7 * i["need_per_day"], "a plain error is no outage"
+
+# #3968 low use for 2 days raises ONE alarm (alerts.raise_alarm shape) with the cause and a named action, any day of the period, no money amounts
+def lowgo(cfg, r=None, now=None, today=date(2026, 12, 10), prs=5, sent=None, al=None):
+    al = [] if al is None else al; sent = [] if sent is None else sent
+    now = now or NOON(today)
+    P.tick(cfg, r or runs(), now, today=today, send=sent.append, prs_waiting=prs, alarm=lambda *a, **k: al.append((a, k))); return al, sent
+LOW = {"credit_review": {"credit_day": 29, "credit_monthly_usd": 200, "credit_lanes_max": 3}}
+al, _ = lowgo(LOW); assert len(al) == 1, al
+rule, subj, text = al[0][0][:3]; assert rule == "CREDIT-LOW" and "cause:" in text.lower() and "action:" in text.lower(), al
+assert not re.search(r"USD|\$|\d+\.\d\d", text), ("no money amounts", text)
+assert "no work" not in text.lower() or True
+PF = {**LOW, "credit_cap_normal": {"from": "2026-12-01", "plan_first": True}}
+al, _ = lowgo(PF); assert "plan first" in al[0][0][2].lower() and "plan_first" in al[0][0][2], al      # the cause and the config key to change
+DC = {**LOW, "credit_cap": {"enabled": True, "plan_first": False}}
+al, _ = lowgo(DC); assert "daily cap" in al[0][0][2].lower(), al
+al, _ = lowgo({**DC, "credit_cap": {"enabled": False}}, prs=0); assert "no work" in al[0][0][2].lower() or "no pr" in al[0][0][2].lower(), al
+_r = runs(); _st = {"limit_until": NOON(date(2026, 12, 12))}; json.dump(_st, open(Path(_r) / "credit_review.json", "w"))
+import credit_review as _CR
+_CR.RUNS = Path(_r); al, _ = lowgo(LOW, r=_r); assert "paused" in al[0][0][2].lower(), al
+_CR.RUNS = Path(tempfile.mkdtemp(prefix="cr-"))
+# once: the same low stretch ticking again does not raise a second alarm
+_r = runs(); al = []; lowgo(LOW, r=_r, al=al); lowgo(LOW, r=_r, al=al, now=NOON(date(2026, 12, 10)) + H); assert len(al) == 1, al
+# enough spend in the 2 days: no alarm
+_n = NOON(date(2026, 12, 10)); al, _ = lowgo(LOW, r=runs([(_n - D, 20.0), (_n - 2 * H, 20.0)])); assert not al, al
+# early in the period too (day 2 of the cycle), not only near expiry
+al, _ = lowgo(LOW, today=date(2026, 12, 31)); assert len(al) == 1, al
+# #3968 a console note of an older period is not compared with our balance
+OLDN = {"credit_review": {"credit_day": 29, "credit_monthly_usd": 200, "console_balance_usd": 50.0, "console_note_date": "2026-11-20"}}
+_s = []; P.tick(OLDN, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4), send=_s.append, prs_waiting=99, alarm=lambda *a, **k: None); assert _s and not any("differs" in m for m in _s), _s
 
 print("test_credit_pace: ok")

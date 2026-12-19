@@ -7,7 +7,7 @@ import re
 
 OWNER_LABELS = {"no-automerge", "owner-merge"}
 FIXES = re.compile(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s+(?:\S*#)(\d+)")
-NAMES = {"factory": "factory start cap (config factory_max_pct)", "owner": "owner merge-OK on an open PR", "core": "core limit full", "startable": "startable work (governor / pass)"}
+NAMES = {"factory": "factory start cap (config factory_max_pct)", "owner": "owner merge-OK on an open PR", "core": "core limit full", "day": "day limit (the daily budget stops starts)", "startable": "startable work (governor / pass)"}
 
 def _names(x): return [l.get("name") if isinstance(l, dict) else l for l in x.get("labels") or []]
 
@@ -28,14 +28,31 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None):
     waits = waits or (lambda n: hasattr(R, "_resume_file") and R._resume_file(n, "merge_ok_hold").exists())      # #2730: the runner's own hold file = the PR waits for the owner's merge-OK, whatever labels the PR has
     out, core = {"startable": [], "owner": [], "core": []}, core_held
     refused = getattr(R, "guard_refused", lambda n: False)      # #3109: the start guard refused it a moment ago: not startable work
+    parked, same_file = _parked_fn(R), _same_file_fn(issues)
     for i in sorted(R.ready_issues(issues), key=lambda i: i["number"]):
         if refused(i["number"]): out.setdefault("guard", []).append(i["number"])      # only present when used
+        elif parked(i["number"]): out.setdefault("parked", []).append(i["number"])      # #3626: at the model-start cap: the start would be refused / parked
+        elif same_file(i): out.setdefault("same_file", []).append(i["number"])          # #3626: names a file an in-progress issue names: it waits for that one
         elif i["number"] in held or waits(i["number"]) or OWNER_LABELS & set(i["labels"]): out["owner"].append(i["number"])
         elif R.lane_of(i["labels"]) == "core":
             if core >= max_core: out["core"].append(i["number"])
             else: core += 1; out["startable"].append(i["number"])
         else: out["startable"].append(i["number"])
     return _factory(out, issues, R)
+
+def _parked_fn(R):
+    """#3626: n -> True when issue n reached the model-start cap (or was parked by it): the runner refuses its next start, so it is not startable work."""
+    S = getattr(R, "starts", None)
+    def f(n):
+        try: lim = S.limit(); return bool(S.hit(n) or (lim > 0 and S.count(n) >= lim))
+        except Exception: return False
+    return f if S is not None else (lambda n: False)
+
+def _same_file_fn(issues):
+    """#3626: issue -> True when an in-progress issue names the same file (doublework.overlap_why, the rule the start uses: only one of them runs)."""
+    import doublework
+    others = [(i["number"], i.get("body") or "") for i in issues if "in-progress" in i["labels"]]
+    return (lambda i: bool(others and doublework.overlap_why(i["number"], i.get("body") or "", others)))
 
 def _factory(out, issues, R):
     """#3873: the factory start cap (#3766) also holds startable issues: move them to out['factory'], same rule as select() (first start of the week counts, exempt labels do not)."""
@@ -56,6 +73,12 @@ def _factory(out, issues, R):
     if held: out["factory"] = held      # only present when used
     return out
 
+def day_limit_held(gv, busy):
+    """#4429: True when the daily budget stops a start: the governor's day room is used up (auto.room <= 0) AND the floor of one worker is already running (busy >= 1).
+    A free floor lane (busy 0) can still start work: the floor wins over the budget, so that minute stays idle time."""
+    a = (gv or {}).get("auto") or {}
+    return bool(isinstance(a, dict) and a.get("room", 1) is not None and a.get("room", 1) <= 0 and (busy or 0) >= 1)
+
 def main_cause(counts):
     """The biggest bucket of {owner, core, startable} counts -> its plain name ('none' when all are 0)."""
     k = max(NAMES, key=lambda k: (counts or {}).get(k, 0))
@@ -63,7 +86,7 @@ def main_cause(counts):
 
 def text(sp):
     """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
-    held = [(n, k) for k in ("owner", "core", "factory") for n in (sp or {}).get(k, [])]
+    held = [(n, k) for k in ("owner", "core", "factory", "same_file", "parked") for n in (sp or {}).get(k, [])]
     return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
 
 def blocked(issues, runner=None):

@@ -78,8 +78,8 @@ assert len(long) < 12000                                                 # fits 
 print("ok escalation text")
 
 # ---- process(): the escalation path labels for the orchestrator, records the event, never ready-for-human ----
-src = inspect.getsource(r.process_locked)
-assert "needs a human" not in src and "red_escalation(" in src and '"red_escalated"' in src
+src = inspect.getsource(r.red_after_rounds)      # the escalation step (#4347: moved out of process_locked so a test runs it for real)
+assert "red_after_rounds(" in inspect.getsource(r.process_locked) and "needs a human" not in src and "red_escalation(" in src and '"red_escalated"' in src
 assert "ready-for-human" not in inspect.getsource(r.block) and r.stuck_labels() == ["blocked", "needs-orchestrator"]
 print("ok process wiring")
 

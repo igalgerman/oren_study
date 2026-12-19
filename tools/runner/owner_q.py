@@ -19,6 +19,7 @@ Usage:
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
 #2838: only an approving answer opens a gate: the owner's latest answer being a no / not now (or a thumbs-down) keeps it CLOSED, so a question needs no "do not answer" warning.
 """
+import atomic_io as AW
 import contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
@@ -440,11 +441,22 @@ def state_alarm(msg):
     try: alerts.raise_alarm("owner-q-state-unreadable", "owner_q", msg)
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
 
+LOCK_TRIES = 5                          # #3613: a transient Windows lock (two writers, antivirus, sync) on the state file: 5 tries, 0.2-1 s apart
+def _retry_sleep(secs): time.sleep(secs)    # tests swap this
+
+def _retry_perm(fn):
+    """#3613: fn() with up to LOCK_TRIES tries on PermissionError; the last error is raised. Other errors are not retried."""
+    for i in range(LOCK_TRIES):
+        try: return fn()
+        except PermissionError:
+            if i == LOCK_TRIES - 1: raise
+            _retry_sleep(min(1.0, 0.2 * (i + 1)))      # 0.2, 0.4, 0.6, 0.8 s
+
 def _read_state():
     """-> (state, ok). A missing file is a normal first start (empty state, ok). An unreadable one (bad JSON, partial file, OSError) is not ok:
     its bytes are copied aside once and one alarm goes out (#3278)."""
     path = _state_path(); empty = {"issue": 0, "posted": []}
-    try: return json.loads(path.read_text(encoding="utf-8")), True
+    try: return json.loads(_retry_perm(lambda: path.read_text(encoding="utf-8"))), True   # #3613: retried, one alarm only after the last try
     except FileNotFoundError: return empty, True
     except Exception as e:
         try: raw = path.read_bytes()
@@ -469,11 +481,15 @@ def _save(s):
     R.RUNS.mkdir(parents=True, exist_ok=True)
     path = _state_path()
     if not _read_state()[1]: return
+    AW.sweep(path)                                           # #3379: old temp files of this helper (> 1 h)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(json.dumps(s)); f.flush(); os.fsync(f.fileno())
-        os.replace(tmp, path)
+        try: _retry_perm(lambda: os.replace(tmp, path))                      # #3613: same retry; the old file stays whole while it fails
+        except PermissionError as e:
+            state_alarm(f"owner_q state file {path.name} could not be saved after {LOCK_TRIES} tries ({type(e).__name__}); the old file is untouched. Saves are failing until the lock goes.")
+            raise
     finally:
         with contextlib.suppress(OSError): tmp.unlink()
 
@@ -510,10 +526,10 @@ def _cache_load():
     try: return json.loads(CACHE.read_text(encoding="utf-8"))
     except Exception: return {}
 
-def _cached(n, now=None):
-    """#912: the cached comments of issue n when younger than CACHE_TTL and no write of ours touched n since; else None."""
-    e = _cache_load().get(_ck(n)); now = time.time() if now is None else now
-    if not e or CACHE_TTL <= 0 or not (0 <= now - e["ts"] < CACHE_TTL): return None
+def _cached(n, now=None, ttl=None):
+    """#912: the cached comments of issue n when younger than CACHE_TTL (#4587: or `ttl`, a reader that can live with older) and no write of ours touched n since; else None."""
+    e = _cache_load().get(_ck(n)); now = time.time() if now is None else now; ttl = CACHE_TTL if ttl is None else ttl
+    if not e or CACHE_TTL <= 0 or not (0 <= now - e["ts"] < ttl): return None
     if {_ck(n), "*"} & ghcache._dirty_since(e["ts"]): return None
     return e["comments"]
 
@@ -561,17 +577,18 @@ def _is_question_issue(n):
     s = _state()
     return n == s.get("issue") or n in (s.get("archives") or [])
 
-def comments(n, gh=None):
+def comments(n, gh=None, max_age=None):
     """All comments of issue n, oldest first, with author login, url and the reacting users (`gh issue view --json comments` has no
     reaction logins, so every owner thumbs-up was invisible). GraphQL, first:100 + after-cursor loop. None when unreadable.
     A test fake gh is called as gh('api', 'graphql', ...); the real one runs plain `gh api`.
     #911: reaction users are fetched only for the pinned questions issue (gate() and the archive read reactions of question comments only;
     an archived question carries its reaction as a marker): a read of any other issue costs ~1 point instead of ~9 per page.
     #2095: the reason of a failed read (e.g. the budget guard's 'retry in N s') is left in LAST_WHY (#4267: the one way, no `why` list); the pinned questions issue and its
-    archives are exempt from slow mode (the merge-path rule: only the critical rule stops them)."""
+    archives are exempt from slow mode (the merge-path rule: only the critical rule stops them).
+    #4587: `max_age` (s) = this reader accepts the cached list up to that old (default CACHE_TTL); our own writes still make it fresh. The one cache for every reader."""
     global LAST_WHY
     LAST_WHY = ""
-    hit = _cached(n)
+    hit = _cached(n) if max_age is None else _cached(n, ttl=max_age)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
         LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
@@ -639,7 +656,26 @@ def non_decision(question, window=""):
 class Refused(str):
     """#2379: post() result for a refused question: falsy like '' (callers treat it as nothing posted), but the CLI can tell it apart from 'already posted'."""
 
-def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you=""):
+class Held(str):
+    """#4597: post() result for a card kept for the ONE daily round: falsy (nothing posted), but never '' ('already posted'); the CLI prints it."""
+    def __bool__(self): return False
+
+AUTO_HOME = None      # #4597: the private owner_auto folder (tests swap it; None = the real one)
+
+def _round_hour():
+    import owner_auto; return owner_auto.ROUND_HOUR
+
+def _round_on():
+    """#4597: the one-round hold is on only while the owner approved the class list (gate #4594)."""
+    try: import owner_auto; return owner_auto.approved(AUTO_HOME)
+    except Exception as e: _log(f"round hold off, owner_auto unreadable: {type(e).__name__}: {e}"); return False
+
+def _cap_pending(pend):
+    """#4597: pending keeps its last 50 entries, but a held card is never dropped (it waits up to 24 h)."""
+    rest = [p for p in pend if not p.get("held_until_round")]; keep = {id(p) for p in rest[-50:]}
+    return [p for p in pend if p.get("held_until_round") or id(p) in keep]
+
+def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you="", release=False, now=None, auto=None):
     """Post the question once per window+question. #3399: `why` (one or two sentences) and `keep` (a KEEP kind, owner_why.KEEP) are kept in the private state with
     the 'what it blocks' list; a merge card gets them by itself from its own text. The CLI refuses a question with no kind; this function never does (old queued entries). -> comment url when posted now, '' when already there, None when gh failed:
     then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
@@ -649,6 +685,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     if nd:
         nd_alarm(f"#2379: no owner card for {window}: {nd}: {question[:120]!r}. Orchestrator: handle it (re-deliver the text, or answer the worker).", window)
         return Refused("")
+    if auto and _auto_apply(window, question, tail, keep, card, auto): return ""
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
@@ -658,8 +695,15 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     if not old and key not in s.get("posted", []):      # #2895: a NEW question in the factory journal (window + key only, never the text); never raises
         try: import journal_events; journal_events.on_owner_question(R.RUNS, window, key)
         except Exception: pass
+    if (not release and not is_test_window(window) and key not in s.get("posted", []) and key not in queued_keys()
+            and (old is None or old.get("held_until_round")) and _round_on()):
+        # #4597: hold for the ONE daily round; a held card stays in pending (never '' / 'already posted'); flush_pending releases it at the round hour
+        if old is None:
+            pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "tries": 0, "alarmed": False, "held_until_round": True}]      # no "he": post() translates it on release
+            s["pending"] = _cap_pending(pend); _save(s)
+        return Held(f"held for the {_round_hour():02d}:00 round")
     if old and "he" in old: he = old["he"]
-    elif key in s.get("posted", []) or key in queued_keys(): he = None      # already posted: nothing to translate
+    elif key in s.get("posted", []) or (old is None and key in queued_keys()): he = None      # already posted: nothing to translate
     elif _to_translate(question) and _in_comments(key): he = None                                          # #2927: already in the issue comments: nothing to translate
     else: he = hebrew_of(question)
     with ghcache.quick(QUICK_S):
@@ -667,8 +711,27 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     s = _state(); pend = [p for p in s.get("pending", []) if (p["window"], p["question"]) != (window, question)]
     if r is None: pend.append({"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "he": he,
                                "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False)})
-    if pend != s.get("pending", []): s["pending"] = pend[-50:]; _save(s)
+    elif _round_on() and not is_test_window(window):      # #4597: marked forwarded ONLY after _post worked
+        try: import owner_auto; owner_auto.mark_forwarded(key, now, AUTO_HOME)
+        except Exception as e: _log(f"mark_forwarded failed: {type(e).__name__}: {e}")
+    if pend != s.get("pending", []): s["pending"] = _cap_pending(pend); _save(s)
     return r
+
+def _auto_apply(window, question, tail, keep, card, auto):
+    """#4598: a card of an approved class (owner_auto.decide) is NOT asked: run its recommended answer and log it for the daily digest. -> True when applied.
+    auto = {cls, evidence, paths, apply(reco), undo, home}. Off until the owner approves the class list; any error means: ask as today."""
+    try:
+        import owner_auto as OA
+        home = auto.get("home"); reco = ((card or {}).get("reco") or "").strip()
+        if not OA.approved(home): return False
+        d = OA.decide({"key": key_of(window, question or tail[-600:]), "title": (card or {}).get("title") or "", "text": question or "", "keep": keep or "judgment",
+                       "reco": reco, "cls": auto.get("cls"), "paths": auto.get("paths") or []}, auto.get("evidence"), True)
+        if not d["apply"]: return False
+        auto["apply"](reco)
+        OA.log_applied(home, key_of(window, question or tail[-600:]), d["class"], (card or {}).get("title") or reco, d["why"], auto.get("undo") or "reopen the item", time.time())
+        return True
+    except Exception as e:
+        _log(f"auto-apply failed, asking as today: {type(e).__name__}: {e}"); return False
 
 def _note_why(key, question, gates, why, keep, card=None, why_you=""):
     """#3399: remember the card's fields in the private state: given why/keep, plus the tasks behind its gate, plus (merge card) why / why-you read from its own text."""
@@ -712,22 +775,50 @@ def drop_pending(key, reason):
     _log(f"dropped pending {key} ({hit[0]['window']}): {reason}")
     return True
 
-def flush_pending(gh=None):
+def flush_pending(gh=None, now=None):
     """#469: post the questions that could not be posted earlier (GitHub limited); each stays queued until it is posted.
     #1117: a question whose issue is closed is dropped (logged), never posted."""
+    _release_held(now)
     for repo in all_repos():                                  # #977: each console project has its own queue
-        with in_repo(repo): _flush_one(gh)
+        with in_repo(repo): _flush_one(gh, now)
 
-def _flush_one(gh=None):
+def _release_held(now):
+    """#4597: at the round hour the held cards of ALL console repos leave ONCE through ONE owner_auto.open_round call (it has one round_day); they stay pending
+    (mark off) so a failed post is retried with its tries growing. Approval withdrawn: the marks are cleared, the cards post as before."""
+    held, on = [], _round_on()
+    for repo in all_repos():
+        with in_repo(repo):
+            s = _state(); h = [p for p in s.get("pending", []) if p.get("held_until_round")]
+            if h and not on:
+                for p in h: p.pop("held_until_round", None)
+                _save(s)
+            held += [(repo, p["window"], p["question"]) for p in h]
+    if not held or not on: return
+    import owner_auto
+    out = {c["key"] for c in owner_auto.open_round([{"key": key_of(w, q)} for _, w, q in held], now, AUTO_HOME)}
+    if not out: return
+    for repo in dict.fromkeys(r for r, _, _ in held):
+        with in_repo(repo):
+            s = _state()
+            for p in s.get("pending", []):
+                if p.get("held_until_round") and key_of(p["window"], p["question"]) in out: p.pop("held_until_round", None)
+            _save(s)
+
+def _flush_one(gh=None, now=None):
     with ghcache.quick(QUICK_S):                              # #2633: ONE budget for all queued questions (post() nests quick(), the smaller deadline wins)
       for p in list(_state().get("pending", [])):
+        if p.get("held_until_round"): continue                # #4597: waits for the round
         ref = issue_ref(p["window"])
         if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
         import merge_ok as MO                                 # #1389: a queued merge-OK question is checked again now: PR open and head unchanged, else dropped (unreadable: stays queued)
         why = MO.pending_stale(p["question"])
         if why is None: continue
         if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
-        post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()))
+        if (mk := MO.mark_of(p["question"]) if MO.is_merge_ok(p["question"]) else None):      # #3935: a queued card is posted AFTER the owner may have answered its head (chat, console, GitHub record): then it is dropped, never posted
+            a = MO.answered_head(mk[0], mk[1], p.get("gates") or None)
+            if a is None: continue
+            if a: drop_pending(key_of(p["window"], p["question"]), "the owner already answered this head (#3935)"); continue
+        post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()), **({"release": True, "now": now} if _round_on() else {}))
     for p in list(_state().get("pending_answers", [])):      # #800: answer records waiting for the App token
         if post_app(p["n"], p["text"], gh):
             s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s)
@@ -1051,9 +1142,11 @@ def retire_merge_ok(gh=None):
     out = []
     for repo in all_repos():
         try:
-            with in_repo(repo):
-                out += MO.retire_stale(open_list(gh) or [], MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working,
+            with in_repo(repo), MO.pass_reads():             # #4587: one PR read per card (pr_live keeps the body and labels approver_working needs)
+                qs = open_list(gh) or []
+                gone = MO.retire_stale(qs, MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working, declined_head=MO.declined, conflicting=MO.pr_conflicting,
                                      escalate=lambda q, pr, head: MO.escalate_rejected(q, pr, head, gh=gh))      # #3015: a rejected head's PASS card is replaced by the card that says the approver rejected
+                out += gone + MO.retire_duplicates([q for q in qs if q["key"] not in gone], lambda key, text="": mark_answered(key, text, gh))      # #3935: a second card for a head the owner answered leaves his list (no answer recorded)
         except Exception as e: _log(f"retire_merge_ok {repo}: {type(e).__name__}: {e}")
     return out
 
@@ -1134,6 +1227,7 @@ def main(argv):
     if len(argv) == 3 and argv[0] == "ask":
         url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep, card=card, why_you=(cf.get("why_you") or "") if card else "")
         if isinstance(url, Refused): print("refused: not an owner decision, sent to the orchestrator"); return 0
+        if isinstance(url, Held): print(url); return 0      # #4597: held for the 09:00 round
         print(url or ("already posted" if url == "" else _busy_text())); return 0
     if argv == ["open"]:
         qs = open_list()

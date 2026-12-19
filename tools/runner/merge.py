@@ -40,12 +40,42 @@ def alarm(text, pr=None, gh=None):
             gh("api", "-X", "POST", path, "-f", f"body=ALARM AUTO-MERGE-DISARM (merge workflow): {text}\n{mark}")
         except Exception: pass
 
+GENERATED = ("oren2/index.html", "oren2/cf/public/index.html")     # #3809: built copies, rebuilt by every game PR from the sources: a shared build output alone is no shared change (game-tree-ok: only path names compared, nothing is read)
+
+def main_changed_files(since, gh):
+    """#3809: {path} changed by the commits on main made since `since` (ISO time); None when GitHub could not be read."""
+    rc, out = gh("api", f"repos/{R.REPO}/commits?sha={R.BRANCH}&since={since}&per_page=30", "--jq", "[.[].sha]")
+    try: shas = json.loads(out) if rc == 0 else None
+    except (ValueError, TypeError): shas = None
+    if not isinstance(shas, list): return None
+    files = set()
+    for sha in shas:
+        rc, out = gh("api", f"repos/{R.REPO}/commits/{sha}", "--jq", "[.files[].filename]")
+        try: fl = json.loads(out) if rc == 0 else None
+        except (ValueError, TypeError): fl = None
+        if not isinstance(fl, list): return None
+        files |= set(fl)
+    return files
+
+def stale_ci_refusal(p, gh):
+    """#3809: '' | why. main changed one of the PR's files AFTER the PR's CI started: that CI never saw both changes together (two PRs on the same file, each green alone, broke main).
+    A head with main merged in has a newer CI and passes. No shared file, no CI start time or an unreadable main = '' (nothing else is loosened)."""
+    since = MR.ci_started((p or {}).get("statusCheckRollup"))
+    mine = {f.get("path") for f in (p or {}).get("files") or [] if f.get("path")} - set(GENERATED)
+    if not since or not mine: return ""
+    changed = main_changed_files(since, gh)
+    shared = sorted(mine & (changed or set()))
+    if not shared: return ""
+    return (f"main changed {', '.join(shared[:3])}{f' (+{len(shared) - 3} more)' if len(shared) > 3 else ''} after this PR's CI started ({since}); "
+            f"merge main into the branch so CI runs again on both changes")
+
 def is_armed(p): return bool((p or {}).get("autoMergeRequest"))
 
 def disarm(pr, gh):
     """#2972: take GitHub's auto-merge off. -> '' (done) | the error text."""
     rc, out = gh("pr", "merge", str(pr), "--disable-auto")
-    return "" if rc == 0 else (out or "").strip() or f"gh pr merge --disable-auto failed (exit {rc})"
+    if rc == 0: return ""
+    return MR.disarm_error(pr, gh, (out or "").strip() or f"gh pr merge --disable-auto failed (exit {rc})")   # #3806: a cancelled call or a finished PR is no alarm
 
 def refuse(pr, line, gh, armed=None):
     """#2972: a guard refused PR `pr`: if its auto-merge is armed (armed=None: read it) take it off, so GitHub cannot merge a head the guard refused on an old arming.
@@ -73,6 +103,12 @@ def merge_pr(pr, gh=None, block=None, direct=False, sha=None, armed=None):
     why = "" if block else R.merge_block(pr, sha=sha)
     if why:
         return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
+    if not block and armed is not False:                       # #3809: merge_in_actions checked it on its own read already (armed=False)
+        rc_, o = gh("pr", "view", str(pr), "--json", "files,statusCheckRollup")
+        try: pv = json.loads(o) if rc_ == 0 else {}
+        except (ValueError, TypeError): pv = {}
+        why = stale_ci_refusal(pv, gh) if isinstance(pv, dict) else ""
+        if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
     pin = ["--match-head-commit", sha]
     if direct:                                # #862: the workflow checked everything just now: merge, no auto-merge arming
         rc, out = gh("pr", "merge", pr, "--squash", *pin)
@@ -118,6 +154,8 @@ def merge_in_actions(pr, gh=None, tests=None, tested_main=None, current_main=Non
     if tested_main:                       # #3061: separate runs (one per --pr) must not merge on a merged-tests result from an older main; the PR head stays untouched
         cur = (current_main or (lambda: globals()["current_main"](gh)))()
         if cur != tested_main: return refuse(pr, f"REFUSED: PR #{pr}: main moved since its merged-tests ({tested_main[:7]} -> {(cur or 'unreadable')[:7]}); re-tested next run", gh, armed)
+    why = stale_ci_refusal(p, gh)                                      # #3809
+    if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
     rc, line = merge_pr(pr, gh, direct=True, sha=p.get("headRefOid"), armed=False)    # armed=False: merge_pr does not disarm, this wrapper does it once
     if rc == 1 and line.startswith("REFUSED"): return refuse(pr, line, gh, armed)   # #2972: also a race refusal of the direct merge
     return (1 if line.startswith("REFUSED") and rc != 3 else rc), line
@@ -142,7 +180,7 @@ def sweep_armed(gh=None):
         drc, diff = gh("pr", "diff", pr)
         why = MR.review_refusal(p, diff if drc == 0 else "")
         if why.startswith("the tests are not green"): why = ""      # pending / red checks: GitHub's own wait
-        why = why or R.merge_block(pr, sha=sha)
+        why = why or R.merge_block(pr, sha=sha) or stale_ci_refusal(p, gh)     # #3809: an arming made on a CI that did not see main's change to the same file
         if not why: continue
         rc2, line = refuse(pr, f"PR #{pr}: armed auto-merge refused for head {sha[:7]}: {why}", gh, True)
         if rc2 == 3: line = f"::warning::{line}"      # #3093: the alarm (alerts.py) already reached the orchestrator; the run stays green, no main-red P0 for a refusal that broke no code

@@ -75,7 +75,8 @@ def problems(reg, scripts_dir=None):
         i, f = e.get("id"), e.get("file")
         if i in seen: bad.append(f"duplicate id {i}")
         seen.add(i); files.add(f)
-        if not (sd / str(f)).is_file(): bad.append(f"{i}: file {f} does not exist")
+        gone = e.get("status") in ("done", "retired") and re.fullmatch(r"[0-9a-f]{7,40}", str(e.get("sha") or ""))     # #3378: a finished script may have left the tree: the entry keeps id, file name, status and its last commit sha
+        if not gone and not (sd / str(f)).is_file(): bad.append(f"{i}: file {f} does not exist")
         if e.get("status") not in STATUS: bad.append(f"{i}: status must be one of {STATUS}")
         if e.get("kind", "agent") not in AGENT_KINDS + ("owner-only",): bad.append(f"{i}: kind must be agent, pc-setting or owner-only")
         if e.get("kind") == "pc-setting": bad += [f"{i}: {w}" for w in pc_problems(e)]

@@ -66,6 +66,9 @@ assert C.point_tags("VERDICT: FIX the Acceptance point 2 is not implemented; no 
 assert C.point_tags("VERDICT: FIX violates the CLAUDE.md rule: nikud missing") == ["style_rule"]
 assert C.point_tags("VERDICT: FIX something odd") == ["other"]
 assert C.point_tags("CI check failed: tools") == []
+for _v in ("VERDICT: FIX", "VERDICT: FIX\n", "VERDICT: FIX\n\n  \n", ""):   # #4739: nothing after the words must not raise
+    assert C.point_tags(_v) == [], _v
+assert C.sent_cause("CI check failed:") == "own_ci" and C.sent_cause("CI check failed:\n") == "own_ci"
 T = [{"ts": 5, "issue": 1, "event": "review_fix", "tags": ["spec_miss", "test_missing"]}, {"ts": 5, "issue": 2, "event": "review_fix", "tags": ["spec_miss"]},
      {"ts": 5, "issue": 3, "event": "review_fix", "tags": ["loose_regex", "style_rule", "spec_miss"]}, {"ts": 5, "issue": 4, "event": "review_fix", "tags": ["test_missing"]}, {"ts": 5, "issue": 5, "event": "review_fix"}]
 assert C.top_tags(T, 1) == "spec_miss 3, test_missing 2, loose_regex 1", C.top_tags(T, 1)

@@ -1,12 +1,12 @@
 """#2597 one true working-lane count. N = issues in progress (local and cloud lanes alike, `manual` hand work excluded), M = the governor's allowed number
 (the same one governor.log uses; `stop` = 0). `python tools/runner/startup.py state` prints `lanes: working N (#a, #b), allowed M`.
-The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, ready count); N < M with ready work for 10 min = WARN under-use, N > M = WARN over
-the cap (at once); each raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line; #3374: told once per change of state (kind or limiting factor), no repeat;
+The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, ready count); N > M = WARN over
+the cap (at once; #3373: the under-use warning is folded into the one idle alarm, idle_kind.check); it raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line; #3374: told once per change of state (kind or limiting factor), no repeat;
 N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
 import json, os
 from pathlib import Path
+import idle_kind
 
-UNDER_S = 600                     # N < M with ready work this long = warn
 
 STALE_WAIT_S = 600                # #2977: a run waiting for a fix lane waits this long for an unread lane count, then goes (a broken read never holds a fix for ever)
 FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
@@ -20,6 +20,72 @@ def pr_heads(prs):
         if p.get("state") == "OPEN" and p.get("headRefOid"):
             for n in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:\S*#)(\d+)", p.get("body") or ""): h[int(n)] = p["headRefOid"]
     return h
+
+HAND_SEND_S = 7200                # #4124: a cloud session that got a message by hand counts as working at most this long (no RESULT ever = a dead session)
+
+def issue_of_session(runs, session):
+    """#4124: the issue whose worker session is `session` (.runs/<n>/remote.json, written by the run that started it), or None. Never raises."""
+    try:
+        for f in Path(runs).glob("*/remote.json"):
+            try:
+                if json.loads(f.read_text(encoding="utf-8")).get("session") == session and f.parent.name.isdigit(): return int(f.parent.name)
+            except (OSError, ValueError): continue
+    except OSError: pass
+    return None
+
+def note_send(runs, n, now):
+    """#4124: a message went to the cloud session of issue n (remote.send, from the runner or by hand): it works again until its RESULT (sweep_hand_sends) or HAND_SEND_S.
+    .runs/handsend/<n>.json = {"at"}. Never raises."""
+    try:
+        from atomic_io import write_text
+        p = Path(runs) / "handsend" / f"{int(n)}.json"; p.parent.mkdir(parents=True, exist_ok=True); write_text(p, json.dumps({"at": now}))
+    except Exception: pass
+
+def hand_sends(runs, now, limit_s=HAND_SEND_S):
+    """#4124: {issue: sent_at} of the cloud sessions that got a message within limit_s and have not ended (marks older than that are deleted). Never raises."""
+    out = {}
+    try:
+        for f in (Path(runs) / "handsend").glob("*.json"):
+            try: at = float(json.loads(f.read_text(encoding="utf-8")).get("at") or 0); n = int(f.stem)
+            except (OSError, ValueError): continue
+            if 0 <= now - at <= limit_s: out[n] = at
+            elif now - at > limit_s: f.unlink(missing_ok=True)
+    except OSError: pass
+    return out
+
+def sweep_hand_sends(runs, now, comments_of):
+    """#4124: a hand-sent session stops counting when its RESULT line is out. comments_of(n) -> [{"body", "createdAt" (ISO UTC)}] or None (unreadable: keeps counting).
+    A RESULT written after the message ends it; an older one is another run's. -> the issues dropped. Never raises."""
+    import datetime
+    gone = []
+    for n, at in sorted(hand_sends(runs, now).items()):
+        try:
+            cs = comments_of(n)
+            if cs is None: continue
+            since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
+                (Path(runs) / "handsend" / f"{n}.json").unlink(missing_ok=True); gone.append(n)
+        except Exception: continue
+    return gone
+
+def sweep_fix_locks(runs, now, comments_of):
+    """#4704: a started fix lock ends when a RESULT line was posted after the lock's `at` (the round is over even when the PR head did not move).
+    comments_of(n) -> [{"body", "createdAt"}] or None (unreadable: keeps counting). The lock file is deleted. -> sorted issues dropped. Never raises."""
+    import datetime
+    gone = set()
+    try:
+        for f in sorted((Path(runs) / "fixlock").glob("*.json")):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8")); at = float(d.get("at", 0) or 0); n = int(f.name.split("-", 1)[0])
+                if d.get("started") is not True: continue
+                cs = comments_of(n)
+                if cs is None: continue
+                since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
+                    f.unlink(missing_ok=True); gone.add(n)
+            except Exception: continue
+    except Exception: pass
+    return sorted(gone)
 
 def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
     """#2668: issue numbers with a live cloud fix round (one .runs/fixlock/<n>-<head>.json younger than the lock limit; `runner.py --cloud-fix` has no in-progress label).
@@ -41,7 +107,7 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
             if h and key != "nohead" and not h.startswith(key): continue          # head moved on: the round is over
             out.add(n)
     except OSError: pass
-    return out
+    return out | set(hand_sends(runs, now))             # #4124: a message sent by hand to a cloud worker is a fix round in effect: it works until its RESULT
 
 def _nt(): return os.name == "nt"
 
@@ -83,7 +149,7 @@ def working(issues, off_lane=None, canary_slot=False, extra=None, finished=None)
 
 def hand_started(issues):
     """#3311: hand-started and express runs (label `manual` + `in-progress`, e.g. owner-task) hold a lane's worth of burn; the lane line ignores them, the governor's running figure counts them."""
-    return sorted(i["number"] for i in issues or [] if "manual" in i["labels"] and "in-progress" in i["labels"])
+    return sorted(i["number"] for i in issues or [] if "manual" in i["labels"] and "in-progress" in i["labels"] and "blocked" not in i["labels"])      # #3655: a parked run (blocked + manual, e.g. at its start limit) runs nothing: it is not counted as running
 
 def busy_kinds(nums, issues, runs, now, heads=None):
     """#3643, pure: [(issue, kind)] of the busy lanes `nums`: 'fix round' (live cloud fix round), 'owner worker' (manual + in-progress), else 'lane'."""
@@ -107,14 +173,24 @@ def split(runs, nums, fix=()):
 
 WORKING_MAX_AGE_S = 300
 
-def write_working(runs, now, nums=None, local=0, cloud=0, ready=None, held=None):
+def write_working(runs, now, nums=None, local=0, cloud=0, ready=None, held=None, full=False):
     """#2614: the one count, in .runs/working.json (nums None = unknown: poller down). Governor log, over-cap alarm and panel read it.
     #3397: also the can-start list the lane line counted (`ready` = the startable numbers, `held` = {owner: [n], core: [n]}): board.build() reads the working AND the can-start
     number from here, so the lane line, board.json and the console cannot count them three ways."""
     rec = {"at": now, "unknown": True} if nums is None else {"at": now, "n": len(nums), "local": local, "cloud": cloud, "labels": list(nums)}
     if nums is not None and ready is not None: rec["ready"] = len(ready); rec["ready_nums"] = sorted(ready); rec["held"] = {k: sorted(v) for k, v in (held or {}).items()}
-    try: (Path(runs) / "working.json").write_text(json.dumps(rec), encoding="utf-8")
+    try:
+        f = Path(runs) / "working.json"
+        try: old = json.loads(f.read_text(encoding="utf-8")).get("full_at", 0)
+        except (OSError, ValueError, AttributeError): old = 0
+        rec["full_at"] = now if full else old      # #3626: the last minute every allowed lane was busy (an idle episode that began before it is over)
+        f.write_text(json.dumps(rec), encoding="utf-8")
     except OSError: pass
+
+def full_at(runs):
+    """#3626: epoch of the last lane-line minute with every allowed lane busy (0 = never / unreadable)."""
+    try: return float(json.loads((Path(runs) / "working.json").read_text(encoding="utf-8")).get("full_at") or 0)
+    except (OSError, ValueError, TypeError, AttributeError): return 0.0
 
 def read_working(runs, now):
     """-> the last written count, or None when unknown / stale (older than WORKING_MAX_AGE_S)."""
@@ -136,15 +212,53 @@ def running_for_governor(runs, now, fallback_n, issues=None):
 
 RECENT_START_S = 360              # #3273: a start in the last 6 min = the lane count may lag: no STARVED alarm
 
+def started_recent(runs, now, limit_s=RECENT_START_S):
+    """#3626: the issues with a `start` event in .runs/stats.jsonl within limit_s: the start event is written the moment a run starts, before the lock file or the
+    in-progress label are readable by the watchdog, so a start seconds before an alarm counts. Reads only the tail of the file. Never raises."""
+    try:
+        with open(Path(runs) / "stats.jsonl", "rb") as f:
+            f.seek(0, 2); f.seek(max(0, f.tell() - 65536)); tail = f.read().decode("utf-8", "replace")
+        out = set()
+        for line in tail.splitlines():
+            try: e = json.loads(line)
+            except ValueError: continue
+            if isinstance(e, dict) and e.get("event") == "start" and 0 <= now - float(e.get("ts") or 0) < limit_s: out.add(int(e["issue"]))
+        return out
+    except (OSError, ValueError, TypeError, KeyError): return set()
+
 def recent_start(runs, now, limit_s=RECENT_START_S):
-    """#3273: True when a run started within limit_s (newest .runs/issue-<n>.lock mtime). Never raises."""
-    try: return any(now - f.stat().st_mtime < limit_s for f in Path(runs).glob("issue-*.lock"))
-    except OSError: return False
+    """#3273: True when a run started within limit_s (newest .runs/issue-<n>.lock mtime, or, #3626, a `start` event in stats.jsonl). Never raises."""
+    try:
+        if any(now - f.stat().st_mtime < limit_s for f in Path(runs).glob("issue-*.lock")): return True
+    except OSError: pass
+    return bool(started_recent(runs, now, limit_s))
+
+def exempt_kind(labels):
+    """#3998, #3766: THE one exempt rule (runner.exempt_labels calls it): why a run starts at once outside the normal cap, or None. The kinds: 'canary' (own slot), 'fast-path'
+    (fast_ok: label fast-path / owner-now, no game/core label; own slot), 'express' (label express, or P0), 'owner-order' (the owner's own order)."""
+    import fast_path
+    l = set(labels or ())
+    if "canary" in l: return "canary"
+    if fast_path.is_fast(l) and fast_path.in_scope_labels(l): return "fast-path"
+    if "express" in l or "P0" in l: return "express"
+    if "owner-order" in l: return "owner-order"
+    return None
+
+def exempt_split(issues, nums, express_limit, fast_limit):
+    """#3998: {kind: how many of the working runs `nums` are outside the cap}, each kind with the limit the runner applies: express / P0 at most `express_limit` (config express_lanes,
+    same rule as governor.extra_in_use, #2461), fast-path at most `fast_limit` (config fast_lanes: its own slot), the canary none (it is taken out of the count by its own slot already),
+    the owner's order has no lane limit of its own. A kind with 0 is left out."""
+    lab = {i["number"]: i["labels"] for i in issues or []}
+    cnt = {}
+    for n in nums or []:
+        k = exempt_kind(lab.get(n, []))
+        if k: cnt[k] = cnt.get(k, 0) + 1
+    lim = {"express": int(express_limit or 0), "fast-path": int(fast_limit or 0), "canary": 0}
+    return {k: min(v, lim.get(k, v)) for k, v in cnt.items() if min(v, lim.get(k, v)) > 0}
 
 def express_extra(issues, nums, express_limit):
     """Express / P0 runs may go above allowed by at most `express_limit` lanes (same rule as governor.extra_in_use, #2461)."""
-    lab = {i["number"]: i["labels"] for i in issues or []}
-    return max(0, min(sum("express" in lab.get(n, []) for n in nums), int(express_limit or 0)))
+    return exempt_split(issues, nums, express_limit, 0).get("express", 0)
 
 def ready_nums(issues, sp=None):
     """#3397: the numbers `ready` counts. With a ready_hold split `sp` only the startable issues (held ones are not ready work)."""
@@ -163,42 +277,50 @@ def plan(gv, nums, extra=0):
     n, m = len(nums), allowed_of(gv or {})
     return {"working": n, "allowed": m, "warn": n != m and not (n > m and n <= m + extra), "stop": bool((gv or {}).get("stop"))}
 
-def state_line(nums, allowed, extra=0, ready=None):
-    """#3643: `ready` = the startable count (ready_nums with a ready_hold split), the same number the lane line and the lanes alarm use; None = not shown."""
-    return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
+def outside_text(parts):
+    """#3998: 'outside the cap: 2 (1 owner-order, 1 fast-path)' for the lane line ('' when none)."""
+    return f"outside the cap: {sum(parts.values())} ({', '.join(f'{v} {k}' for k, v in sorted(parts.items()))})" if parts else ""
 
-def factor(gv, n_ready, poller_ok, paused="", blocker=""):
-    """Pure: the plain limiting factor. Order: poller down, no ready work, cloud starts paused (#3334: the E kind of the scoreboard), CI gate, day limit, governor."""
+def state_line(nums, allowed, extra=0, ready=None, parts=None):
+    """#3643: `ready` = the startable count (ready_nums with a ready_hold split), the same number the lane line and the lanes alarm use; None = not shown."""
+    return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" ({outside_text(parts)})" if extra and parts else f" (+{extra} express)" if extra else "") + ("" if ready is None else f", {ready} startable")
+
+def factor(gv, n_ready, poller_ok, paused="", blocker="", working=None):
+    """Pure: the plain limiting factor. #3373: the kind comes from idle_kind.classify (the ONE function the console and the scoreboard read too); this only turns the kind
+    into the lane-line words. poller down first (no kind), then: C 'no ready work', E 'cloud starts paused', A (0 workers, a lane allowed) 'lanes free, nothing started: <blocker>',
+    1..M-1 workers 'lanes free: N of M working' (+ blocker), and for a full allowance (working >= M) or 0 lanes (B) the governor words: CI gate, day limit, governor.
+    `working` None (count unknown) = the governor words, as before. Neither A nor the partial case ever names the governor, the CI gate or the day limit."""
     if not poller_ok: return "poller down"
-    if not n_ready: return "no ready work"
-    if paused: return "cloud starts paused"
+    m = allowed_of(gv or {})
+    k = idle_kind.classify(0 if working is None else working, m, n_ready, paused=paused, blocker=blocker, gov_why=str((gv or {}).get("why") or ""))["kind"]
+    if working is None and k in ("A", "B"): k = "unknown"      # C and E do not depend on the worker count; with it unknown only the governor words are left
+    if k == "C": return "no ready work"
+    if k == "E": return "cloud starts paused"
+    bl = f": {blocker}" if blocker else ""
+    if k == "A": return "lanes free, nothing started" + bl
+    if k == "working" and working < m: return f"lanes free: {working} of {m} working" + bl
     cg = (gv or {}).get("ci_gate") or {}
     if cg.get("reason") and "CI gate" in str((gv or {}).get("why")): return "CI gate: " + str(cg["reason"])      # only when the gate really lowered the lanes (ci_gate.apply writes it on every pass)
     a = (gv or {}).get("auto") or {}
     if isinstance(a, dict) and a.get("room", 1) is not None and a.get("room", 1) <= 0: return "day limit used"
-    return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120] + (f"; runner pass: {blocker}" if blocker else "")      # #4098: the under-use alarm names the pass's own blocker
+    return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120] + (f"; runner pass: {blocker}" if blocker else "")      # #4098: the idle alarm names the pass's own blocker
 
 def check(st, n, m, n_ready, why, now, extra=0):
-    """Pure: -> (event or None, state). event = {"kind": under|over|clear, "text"}. under: N<M with ready work for UNDER_S; over: N>M at once."""
+    """Pure: -> (event or None, state). event = {"kind": over|clear, "text"}. over: N>M at once. #3373: the under-use warning (N<M with ready work) is gone: the ONE idle
+    alarm is idle_kind.check (watchdog idle_tick)."""
     st = dict(st or {}); kind = st.get("kind")
     base = f"working {n}, allowed {m}"
     if n > m + extra: want = "over"
-    elif n < m and n_ready: want = "under"
     else: want = None
     if want is None:
         st.pop("since", None)
         if kind:
             st.pop("kind", None); return {"kind": "clear", "text": f"CLEARED lanes count: {base}" + ("" if n == m else f" ({why})")}, st
         return None, st
-    if want == "under":
-        st.setdefault("since", now)
-        if now - st["since"] < UNDER_S: return None, st
-    else: st.setdefault("since", now)
+    st.setdefault("since", now)
     if kind == want: return None, st
     st["kind"] = want
-    txt = (f"WARN over the cap: {base}: more lanes work than the governor allows. " if want == "over" else
-           f"WARN under-use: {base}, {n_ready} ready for {(now - st['since']) / 60:.0f} min; limiting factor: {why}. ") + \
-          "Owner: orchestrator, until working equals allowed or the blocker is named."
+    txt = f"WARN over the cap: {base}: more lanes work than the governor allows. Owner: orchestrator, until working equals allowed or the blocker is named."
     return {"kind": want, "text": txt}, st
 
 def _journal(runs, now, nums, cloud):
@@ -244,7 +366,7 @@ def counted(issues, runs, now, prs=None, off_lane=None, canary_slot=None):
         except Exception: off_lane, canary_slot = None, False
     return running(issues, runs, now, off_lane, bool(canary_slot), pr_heads(prs))
 
-def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None, paused=None, open_prs=None):
+def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, fast_limit=0, ready_split=None, paused=None, open_prs=None):
     """The minute step. open_prs = the count of open PRs (#3402, None = not read). ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
     try: S = json.loads(sp.read_text(encoding="utf-8"))
@@ -265,17 +387,17 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         try: rsp = ready_split(issues) if ready_split else None
         except Exception: rsp = None
         rd = ready(issues, rsp)
-        ex = express_extra(issues, nums, express_limit)
+        parts = exempt_split(issues, nums, express_limit, fast_limit); ex = sum(parts.values())      # #3998: every run the runner treats as exempt, with its limit
         import budget_zero as _bz; ex = max(ex, _bz.extra_running(len(nums), _bz.held(gv, now)))      # #3501: a budget 0 lets the runs already going finish: no over-cap warning
         try: pz = paused() if paused else ""
         except Exception: pz = ""
         try: import reason as _rs; bl = _rs.alarm_why(runs, "") if len(nums) < m and rd else ""      # #4098: the saved reason of the last pass that started nothing
         except Exception: bl = ""
-        why = factor(gv, rd, True, pz, bl)
-        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"})
+        why = factor(gv, rd, True, pz, bl, len(nums))
+        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"}, full=bool(m) and len(nums) >= m)
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)
-        log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
+        log(f"{state_line(nums, m, ex, parts=parts)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
         ev, st = check(S.get("st"), len(nums), m, rd, why, now, ex); S["st"] = st
         if ev:
             log(("WARN " + ev["kind"] if ev["kind"] != "clear" else "CLEAR") + " lanes: " + ev["text"])
@@ -283,7 +405,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
             if ev["kind"] == "clear": S.pop("told_why", None)
             else: S["told_why"] = why
         elif st.get("kind") and S.get("told_why") != why:        # #3374: told once per change of state (the limiting factor), never repeated while nothing changed
-            S["raised"] = now; S["told_why"] = why; alarm("LANES-COUNT", "lanes", "CHANGED " + f"{state_line(nums, m, ex)}; limiting factor {why}")
+            S["raised"] = now; S["told_why"] = why; alarm("LANES-COUNT", "lanes", "CHANGED " + f"{state_line(nums, m, ex, parts=parts)}; limiting factor {why}")
     try: sp.write_text(json.dumps(S), encoding="utf-8")
     except OSError: pass
 

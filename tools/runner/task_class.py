@@ -1,6 +1,6 @@
 """#4344 part 2B (design sections 4.5 and 5.4): whose task is it? A PURE function of the issue dict: no gh, no model, no file, no owner channel.
 classify(issue) -> "hands-off" | "owner" | "careful" | "ordinary"   (the script decides, never the model)
-  hands-off: the kid's privacy or play data, money or a paid limit, security or a secret named in the text or a label; or an owner's task with a game label
+  hands-off: the kid's privacy or play data, kid-safety (unsafe or harmful content, outside links), money or a paid limit, security or a secret named in the text or a label; or an owner's task with a game label
              (`game`, `area:game`, `core`: the script cannot tell a design choice from a bug, so every game task of his counts). Gets no skeptic call and no flag.
   owner:     an owner label, an owner path, a body that quotes him (only on an issue opened by the owner's or the bot's account), the creator tag `owner`.
              An issue the script cannot place (not a dict, no label list, no creator tag and no machine title family) counts as the OWNER's.
@@ -16,13 +16,14 @@ OWNER_LABELS = {"owner-order", "owner-decision", "owner-reported", "owner-now", 
 GAME_LABELS = {"game", "area:game", "core"}
 CAREFUL_LABELS = GAME_LABELS | {"P0", "express", "in-progress", "manual"}
 OWNER_PATH_LABELS = {"owner-task", "dot-owner"}              # filed through the console "new task", the Dot owner path or the owner-task skill
-HANDS_OFF_LABELS = {"privacy", "security", "money", "secret", "play-data"}
+HANDS_OFF_LABELS = {"privacy", "security", "money", "secret", "play-data", "kid-safety"}
 OWNER_QUOTE = re.compile(r"^\s*(?:>\s*)?(?:\*\*)?(?:Owner order|Owner report|Owner,\s*\d)", re.I | re.M)
 HANDS_OFF_TEXT = re.compile(
     r"play[- ]?(?:data|log)|playlog|session recordings?|\bprivacy\b|\bthe kid'?s? (?:name|answers?|words|privacy)|\bkid'?s? privacy"       # the kid's privacy or play data
     r"|\bmoney\b|paid limits?|\bbilling\b|\bpayments?\b|credit card|\bpaid (?:plan|tier|api)\b"                                              # money or a paid limit
-    r"|\bsecurity\b|vulnerabilit|\bsecrets?\b|\bpasswords?\b|\bcredentials?\b|\b(?:api|access|auth|bearer)[- ]?(?:key|token)s?\b|private key", re.I)   # security or a secret
-MACHINE_CREATORS = ("diagnosis", "followup", "retro", "deploy", "groom", "health", "main-red", "canary", "alarm")
+    r"|\bsecurity\b|vulnerabilit|\bsecrets?\b|\bpasswords?\b|\bcredentials?\b|\b(?:api|access|auth|bearer)[- ]?(?:key|token)s?\b|private key"
+    r"|\bkid[- ]?safe(?:ty)?\b|\bchild[- ]?safe(?:ty)?\b|\bunsafe\b|harmful (?:content|words?)|inappropriate content|\boutside links?\b", re.I)   # security or a secret; kid-safety (D5)
+from creator import MACHINE as MACHINE_CREATORS      # #4520: the one list of machine creators
 
 def _names(labels): return {(l.get("name") if isinstance(l, dict) else l) for l in labels or [] if l}
 def _creator(labels): return {n[8:] for n in _names(labels) if isinstance(n, str) and n.startswith("creator:")}

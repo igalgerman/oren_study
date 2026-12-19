@@ -15,7 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 PREFIX = "creator:"
-NAMES = ("diagnosis", "followup", "retro", "deploy", "groom", "health", "main-red", "canary", "owner", "alarm", "agent")
+NAMES = ("diagnosis", "followup", "retro", "deploy", "groom", "health", "main-red", "canary", "owner", "alarm", "agent", "groomer")   # #4345: groomer = the AI cleaner's own splits and root-cause issues (scored like any creator)
+MACHINE = tuple(n for n in NAMES if n not in ("owner", "agent"))   # #4520: the creators that are scripts, not people or role sessions; the one list (intake_cap, task_class, world_map import it)
 SEPARATE = ("deploy", "groom", "retro", "canary", "main-red")   # scored apart from merge yield (#4343 1A): alarm and report creators are measured by their own number, not by merges (deploy: closed by itself; groom: ready issues; retro, canary, main-red: share closed with no change)
 YOUNG_S = 2 * 86400
 WINDOW_S = 7 * 86400
@@ -114,6 +115,8 @@ def run_daily(now=None, dry=False, issues=None, events=None, send=None):
              + (f", alarms closed by themselves {r['alarm_closed_share']}%" if "alarm_closed_share" in r else "") + (f", filed ready-for-agent {r['ready']}" if c == "groom" else "") + (" (alarm/report: own measure, no-change share)" if r.get("own_measure") else "")
              for c, r in sorted(sc.items())]
     text = "Creator score (7 days):\n" + "\n".join(lines)
+    try: text += __import__("loops").creator_note(sc)          # #4347 4C: loop cases and not-needed closes per creator; scores creator:groomer (under 60 percent: its splits off)
+    except Exception: pass
     if msgs:
         text += "\nALARM:\n" + "\n".join(msgs)
         if not dry and send: send("\n".join(msgs))

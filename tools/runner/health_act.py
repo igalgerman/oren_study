@@ -116,6 +116,8 @@ def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "
         if closed: gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
         gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": body})
         return ("reopened" if closed else "commented"), n
+    labels = [*labels, *(l for l in ("ready-for-agent", "model:sonnet", "effort:medium") if l not in labels)]   # #3845: filed complete: lane (in `labels`), model, effort, ready
+    if not re.search(r"^#{2,3}\s*Acceptance\b", body, re.M): body += "\n\n## Acceptance\n- The cause of the red metric is found and fixed, with a test or a check that shows it.\n- The metric turns green on its next reading."
     r = gh(f"repos/{repo}/issues", "POST", {"title": title, "body": body, "labels[]": [*labels, "creator:health"]}) or {}   # #4315
     return "created", r.get("number", 0)
 
@@ -182,6 +184,7 @@ def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None, sleep=tim
                     if how in ("created", "reopened"): st["issues_new"].append(now)
                     l["stage"], l["issue"] = ("waiting" if how == "wait" else "filed"), n; l.pop("error", None); break
                 except Exception as e:
+                    if l["stage"] == "waiting": break                # #3657: a failed title search keeps a waiting metric waiting: no 'could not be filed' notice, next tick tries again
                     l["stage"] = "unfiled"; l["error"] = (str(e).strip().splitlines() or [repr(e)])[0][:200] or repr(e)[:200]
                     if attempt == 1: sleep(FILE_RETRY_S)
     return st
@@ -411,16 +414,9 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         (d / "daily.txt").write_text(text + "\n", encoding="utf-8")
         (daily or (lambda t: alarm("HEALTH-DAILY", il_day(now), t, info=True)))(text)
         st["daily_day"] = il_day(now); return "sent"
-    def _env(rg):
-        import health_revert as RV
-        def pr_merged_at(n):
-            m = (gh(f"repos/{repo}/pulls/{n}") or {}).get("merged_at"); return H.iso(m) if m else None
-        def reopen(n, text):
-            gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"}); gh(f"repos/{repo}/issues/{n}/labels", "POST", {"labels": ["needs-orchestrator"]}); gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": text})   # #2028: the label keeps Q5 from counting it
-        return {**RV.default_env(repo=repo, log=lambda id, rule, text: actions_log(d, now, id, rule, text)), "gh": gh, "pr_merged_at": pr_merged_at, "reopen": reopen}
     def p_regress():
-        """#1224 (H9, H10, H12): hourly drift + step change; a single relevant suspect may get the automatic revert PR (health_revert.consider)."""
-        import health_regress as HR, health_revert as RV
+        """#1224 (H9, H10, H12): hourly drift + step change; the revert of a bad merge is /undo."""
+        import health_regress as HR
         rg = st.setdefault("regress_state", {})
         sha, cfg = HR.read_config()                                                         # fresh each tick (runner.CFG is read only at import)
         HR.track_config(rg, cfg, now, sha=sha)                                              # every call: a change is kept 24 h
@@ -434,15 +430,8 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         rg["budget_seen"] = lv or rg.get("budget_seen")
         ctx = {"config_changes": rg.get("cfg_changes") or [], "outside": HR.outside_signals(info, H.stats.read_events(rd_ / "stats.jsonl"), now),
                "load": (ms.get("I4") or {}).get("c") in ("y", "r")}
-        env = {**_env(rg), "later": prs}
-        rv = st.setdefault("revert_state", {})
-        out_ = HR.run(d, ms, rg, now, prs=prs, ctx=ctx, filer=HR.make_filer(gh, repo), revert=lambda s_, id, step, m: RV.consider(s_, id, step, m, now, rv, env))
+        out_ = HR.run(d, ms, rg, now, prs=prs, ctx=ctx, filer=HR.make_filer(gh, repo))
         return "ok" if not out_.get("errors") else "errors " + json.dumps(out_["errors"])[:100]
-    def p_revert():
-        import health_revert as RV
-        rv = st.setdefault("revert_state", {})
-        if rv.get("revert"): RV.followup(rv, ms, now, _env(rv))
-        return "ok"
     def p_weekly():
         """#1224 (H13): the Sunday component line, after the daily line."""
         import health_score as HS
@@ -451,7 +440,7 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         (d / "weekly.txt").write_text(line + "\n", encoding="utf-8")
         (daily or (lambda t: alarm("HEALTH-WEEKLY", il_day(now), t, info=True)))(line)
         return "sent"
-    for name, fn in (("ladder", p_ladder), ("alarm", p_alarm), ("card", p_card), ("daily", p_daily), ("regress", p_regress), ("revert", p_revert), ("weekly", p_weekly)): part(name, fn)
+    for name, fn in (("ladder", p_ladder), ("alarm", p_alarm), ("card", p_card), ("daily", p_daily), ("regress", p_regress), ("weekly", p_weekly)): part(name, fn)
     try: save_act(d, st)
     except OSError: pass
     return out

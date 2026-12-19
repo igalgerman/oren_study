@@ -1,8 +1,8 @@
-"""#1857 Slack organization: question threads, reaction = answer (T2), news digest cap, factory-dot wake/round trip/rate limit/alarm. Fakes only.
+"""#1857 Slack organization: factory-dot wake/round trip/rate limit/alarm, secret scan, read/post lists. Fakes only. (#3370: the question threads and the news digest are gone.)
 Run: python3 tools/runner/test_slack_threads.py"""
 import os, sys, tempfile
 from pathlib import Path
-os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ.setdefault("OREN_HOME", tempfile.mkdtemp(prefix="home-test-")); os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slack_bridge as B, slack_threads as T
 
@@ -11,36 +11,12 @@ class P:
     def __init__(s): s.posts = []
     def __call__(s, ch, text): s.posts.append((ch, text)); return f"{len(s.posts)}.5"
 
-# one question = one thread; the same question is never posted twice; a closed one is closed
-p = P(); qt = T.QuestionThreads(p, OWNER, {})
-new = qt.sync("CQ", ["pick A or B?", "ship it?"]); assert len(new) == 2 and len(p.posts) == 2, "two questions = two threads"
-assert qt.sync("CQ", ["pick A or B?", "ship it?"]) == [] and len(p.posts) == 2, "no repeat posts"
-assert qt.sync("CQ", ["token xoxb-1234567890-aaaaaaaaaa"]) == [], "a secret line is never posted"
+assert not hasattr(T, 'QuestionThreads') and not hasattr(T, 'qid'), '#3370 no question threads in Slack: the console is the one place for owner questions'
 # #1891: a lowercase repo path is no secret; a mixed-case random string still is; a dropped question is flagged once
 assert B.scan("see someorg/somerepo/oren2/tests/run2.sh now") is None, "a repo path (2+ slashes, no uppercase) is not a secret"
 assert B.scan("key aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5") == "secret", "a mixed-case random string still matches"
 assert B.scan("path a/b/aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3") == "secret", "a mixed-case string with slashes still matches"
-fl = []; st1 = {}; qd = T.QuestionThreads(P(), OWNER, st1, flag=fl.append)
-for _ in range(3): qd.sync("CQ", ["token xoxb-1234567890-aaaaaaaaaa"])
-assert fl == ["out:secret"], "a dropped question is flagged once, not every tick"
-pq = P(); assert len(T.QuestionThreads(pq, OWNER, {}).sync("CQ", ["merge someorg/somerepo/tools/runner/x1.py?"])) == 1 and len(pq.posts) == 1, "a question with a repo path gets its thread"
-# reaction: owner id only, on the question's own message
-q1 = new[0]; ts1 = qt.q[q1]["ts"]
-qt.sync("CQ", ["pick A or B?", "ship it?"])
-bad = {"type": "reaction_added", "user": "U0OTHER", "reaction": "+1", "item": {"ts": ts1, "channel": "CQ"}}
-assert qt.reaction(bad) is None and qt.q[q1]["open"], "a reaction from a wrong user id is ignored"
-assert qt.reaction({**bad, "user": OWNER, "item": {"ts": "99.9", "channel": "CQ"}}) is None, "a reaction on another message is ignored"
-assert qt.reaction({**bad, "user": OWNER, "reaction": "tada"}) is None, "an unknown emoji is no answer"
-assert qt.reaction({**bad, "user": OWNER}) == (q1, "yes"), "the owner's thumbs-up answers that question"
-assert qt.reaction({**bad, "user": OWNER}) is None, "an answer counts once"
-assert T.QuestionThreads(P(), "", {}).reaction({**bad, "user": ""}) is None, "no owner id configured: nobody counts"
-
-# news digest is capped (one per hour, DAILY_CAP a day)
-now = [10 * 86400.0]; d = B.Digest(lambda: now[0], {}); posted = 0
-for i in range(100):
-    d.add("news", f"update {i}"); posted += len(d.due()); now[0] += 3600
-assert 0 < posted <= B.DAILY_CAP * 5 and posted < 100, "the digest is capped, no mass posts"
-assert "news" in B.ALLOWED_TOPICS and T.can_post("factory-news") and not T.can_read("factory-news"), "read and post are separate lists"
+assert T.can_read("factory-to-dot") and not T.can_read("factory-inspector") and T.can_post("factory-inspector") and not T.can_post("factory-news"), "read and post are separate lists, only used channels"
 
 # factory-dot: wake = top-level post, round trip in the same thread, rate limit with a queue, alarm
 clk, alarms, dp = [1000.0], [], P(); st = {}
@@ -65,16 +41,6 @@ while bl.queue:
 assert max(per) <= T.allow()["dot"]["rate_max"] and sum(per) == 40 and len(set(ids)) == 40 and len(bp.posts) == 40, "burst: limit holds, none lost"
 bl2 = T.DotLink(bp, DOT, BOT, {}, clock=lambda: 1.0, channel="CD"); a = [bl2.request("z") for _ in range(2)]; bl2.flush(); assert len(bl2.sent) == 2
 assert bl2.request("pass" "word: hunter2hunter2") is None, "a secret never goes to the dot"
-# through the bridge: a reaction reaches the inspector only from the owner id
-out = []; br = B.Bridge(OWNER, send=lambda r, t: out.append((r, t)) or 0, flag=lambda w: None, names=["דמיון"]); bp2 = P(); br.threads = T.QuestionThreads(bp2, OWNER, {})
-k = br.threads.sync("CQ", ["one decision?"])[0]; rx = lambda u: {"type": "events_api", "envelope_id": "E", "payload": {"event": {"type": "reaction_added", "user": u, "reaction": "+1", "item": {"ts": br.threads.q[k]["ts"], "channel": "CQ"}}}}
-br.handle(rx("U0OTHER")); assert out == [], "wrong user id: nothing reaches the inspector"
-br.handle(rx(OWNER)); assert len(out) == 1 and out[0][0] == "inspector" and k in out[0][1] and "yes" in out[0][1], "owner id: one line to the inspector"
-# Roy status line: its text changes every minute, but it must never become a thread (one decision = one question)
-clk3 = [1000.0]; rp = P(); rb = B.Bridge(OWNER, send=lambda r, t: 0, flag=lambda w: None, names=["דמיון"], clock=lambda: clk3[0], api_topics=type("A", (), {"ensure": lambda s, t: "CQ"})(), roy_id="U0ROY001")
-rb.view = type("V", (), {"update": lambda s, ch, lines: None})(); rb.threads = T.QuestionThreads(rp, OWNER, {}); rb.stats["last_out"] = 900.0
-for _ in range(5): rb.update_view(["only question?"]); clk3[0] += 61
-assert len(rp.posts) == 1 and len(rb.threads.q) == 1, "Roy's changing line does not open a thread per minute"
 # the dot through the bridge loop: queue -> top-level post -> same-thread answer to the inspector -> no-answer alarm to the inspector
 sent = []; dp2 = P(); clk4 = [2000.0]
 db = B.Bridge(OWNER, send=lambda r, t: sent.append((r, t)) or 0, flag=lambda w: None, names=["דמיון"], clock=lambda: clk4[0], post=dp2, api_topics=type("A", (), {"ensure": lambda s, t: "CQ"})())

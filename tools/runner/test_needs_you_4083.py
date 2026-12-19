@@ -53,6 +53,14 @@ with contextlib.redirect_stderr(__import__("io").StringIO()):
 assert T.main(["add", "--project", "infra", "--repo", "o/i", "--title", "has a reason", "--steps", "a", "--no-check-why", "a paste only the owner sees"]) == 0
 assert [r["check"] for r in opens()] == ["none"] and opens()[0]["no_check_why"] == "a paste only the owner sees"
 
+# #4095: the item's reason reaches the console as one Hebrew line that also says the 'done' tap closes it; an item with a check is unchanged
+fk.rows.clear(); T._save({})
+T.push(C, T.build("infra", "o/i", 8, "t8", "a", no_check_why="a paste only the owner sees", slug="k8")); T.push(C, T.build("infra", "o/i", 9, "t9", "a", "secret:X", slug="k9"))
+_w = {r["issue"]: r.get("why") for r in fk.rows.values()}
+assert "a paste only the owner sees" in _w[8]["why_you"] and "סוגרת את המשימה" in _w[8]["why_you"] and re.search(r"[\u0590-\u05ff]", _w[8]["why_you"]), _w
+assert _w[9] is None, "an item with an automatic check is unchanged"
+T.push(C, T.build("infra", "o/i", 10, "t10", "a", why_you="סיבה שלו", no_check_why="r", slug="k10")); assert list(fk.rows.values())[-1]["why"]["why_you"].startswith("סיבה שלו "), "the item's own why_you stays"
+
 # a `none:` item: the tick does not look at it; the owner's 'done' tap closes it (by 'owner'), with the usual one line
 fk.rows.clear(); T._save({}); sent = []
 T.SEED = Path(TMP) / "empty.json"; T.SEED.write_text("[]")
@@ -72,10 +80,10 @@ assert opens()[0]["check"] == T.OLD_NO_CHECK and T.audit(opens()) == [], opens()
 # ---------------- 2. the same step asked twice is ONE item ----------------
 fk.rows.clear(); T._save({})
 reg = json.loads((HERE.parent / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]
-assert next(e for e in reg if e["file"] == "3321_dot_powers.py")["done_check"] == "dot-do-on", "the Dot switch script closes by its own state check"
+assert next(e for e in reg if e["file"] == "3321_dot_powers.py")["done_check"] == "dot-powers-on", "the Dot switch script closes by its own state check"
 a = OA.card("infra", "o/i", 3945, "להפעיל את מתג הדוט", "tools/owner_scripts/3321_dot_powers.py")
 b = OA.card("infra", "o/i", 3716, "מתג הפקודות של הדוט", "3321_dot_powers.py")        # another issue, another words, the same owner script
-assert a["check"] == b["check"] == "dot-do-on" and a["key"] == b["key"], (a, b)
+assert a["check"] == b["check"] == "dot-powers-on" and a["key"] == b["key"], (a, b)
 assert T.add(C, a, ctx()) == "added" and T.add(C, b, ctx()) == "exists" and len(opens()) == 1, "two adds for one script = one item"
 assert opens()[0]["title_he"] == "מתג הפקודות של הדוט", "the second add updated the open item"
 # a script with no state check of its own: its done record is the check, and the key is the script's too
@@ -139,6 +147,7 @@ assert [q["key"] for q in CM.listed_of([qa, qb, qplain], st, dec)] == ["card2", 
 assert T.merge_ok_cards([qa, qb], dec) == [{"pr": 7, "title": "Tier R rule"}], "the batched reminder skips the declined head too"
 assert T.merge_ok_cards([qa], ()) != [], "and still lists it when nobody declined it"
 # a 'not now' for a head the PR already left is refused as before: nothing declined (the card is asked again for the new head)
+_s = OQ._state(); _s.pop("merge_answers", None); OQ._save(_s)      # #3935: the answers noted above belong to the first scenario
 st2 = {}; CM.remember_cards(st2, [qb], REPO); CM.pr_now = lambda repo, n: ("OPEN", H1)
 net_rows[:] = [{"repo": REPO, "key": "card2", "answer": M.LATER, "via": "console", "answered_at": 1}]
 CM.pull({REPO: {"card2"}}, {"url": "https://c.test", "push_key": "p", "read_key": "r"}, st2)

@@ -168,6 +168,17 @@ try:
     (_dh / "dot" / "relay_owner_order").write_text("junk"); assert T.run_check("dot-do-on", "o/a", ctx()) is False
 finally:
     os.environ.pop("OREN_HOME", None) if _old_oh is None else os.environ.__setitem__("OREN_HOME", _old_oh)
+# #3354: dot-powers-on = the DO switch on AND the answerer switch on with its allowed profile (a widened profile = still open)
+_dh = Path(tempfile.mkdtemp(prefix="dotpow-")); os.environ["OREN_HOME"] = str(_dh)
+try:
+    import dot_answerer as _DA
+    (_dh / "dot").mkdir(); (_dh / "dot" / "relay_owner_order").write_text('{"on": true, "daily_cap": 3}'); assert T.run_check("dot-powers-on", "o/a", ctx()) is False, "DO on, no answerer: still open"
+    (_dh / "dot" / "answerer").write_text('{"on": true}'); assert T.run_check("dot-powers-on", "o/a", ctx()) is False, "answerer on with no profile: still open"
+    _pr = {"tools": list(_DA.TOOLS), "model": "sonnet", "timeout_s": 600}; (_dh / "dot" / "answerer_profile.json").write_text(json.dumps(_pr)); assert T.run_check("dot-powers-on", "o/a", ctx()) is True
+    (_dh / "dot" / "answerer_profile.json").write_text(json.dumps({**_pr, "tools": _pr["tools"] + ["Write"]})); assert T.run_check("dot-powers-on", "o/a", ctx()) is False, "a widened profile is not on"
+finally:
+    os.environ.pop("OREN_HOME", None) if _old_oh is None else os.environ.__setitem__("OREN_HOME", _old_oh)
+_i = _seed["dot-powers-on"]; assert _i["issue"] == 3354 and _i["check"] == "dot-powers-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
 _i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
@@ -189,7 +200,7 @@ class Fake:
             if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
             s.rows[body["key"]] = dict(body, status=body.get("status", "open"), created_at=body.get("created_at", NOW * 1000)); return 200, {"ok": True}
         if p == "/todo-done":
-            if body["done_by"] not in ("check", "owner", "agent"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
+            if body["done_by"] not in ("check", "owner", "agent", "retired", "credit_review"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
             r = s.rows[body["key"]]; r.update(status=body["status"], done_by=body["done_by"]); return 200, {"ok": True}
         if p == "/todos": return 200, {"todos": [r for r in s.rows.values() if "all" in url or "full" in url or r["status"] == "open"]}
         if p == "/notices": return 200, {"notices": s.notices}
@@ -237,7 +248,7 @@ assert T.tick(now=NOW + 60, send=sent.append, ctx=ctx(G), c=C) is False and sent
 rt = _B("infra", "o/i", 3303, "לכבות את דף השאלות", "x", "ask-page-off"); T.push(C, rt); sent.clear()
 assert T.run_check("ask-page-off", "o/i", ctx(G)) is True
 T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C)
-assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "agent" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
+assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "retired" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
 assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no longer makes the card"
 # #3967: the DIAG_KEY secret step is retired: the open card passes with no secret set, and the seed no longer makes it
 assert T.run_check("secret:DIAG_KEY", "o/a", ctx()) is True and "secret:DIAG_KEY" in T.RETIRED
@@ -389,6 +400,14 @@ assert len(fk.rows) == total
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+# ---- #4544: the full read fails -> the seed pushes nothing (no empty 'have') and says failed ----
+_fe = T.fetch; _pushed = []; _pp = T.push
+T.fetch = lambda c, state="open": None; T.push = lambda c, it: _pushed.append(it) or True
+_nf = T.seed(C, x); assert _nf["failed"] == 1 and _nf["added"] == 0 and not _pushed, (_nf, _pushed)
+T.fetch = _fe; T.push = _pp
+assert T.by_key([{"key": "a"}, {"key": "b"}]) == {"a": {"key": "a"}, "b": {"key": "b"}} and T.by_key(None) == {}
+_js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")
+assert "ON questions(answered_at)" in _js and "ON todos(status,created_at)" in _js, "indexes missing"
 # ---- #3972: an OPEN card whose seed text changed gets the new text; a done one is left alone ----
 _open = next(r for r in fk.rows.values() if r["status"] == "open"); _done = next(r for r in fk.rows.values() if r["status"] == "done")
 _want = list(_open["steps_he"]); _open["steps_he"] = ["old step"]; _done["steps_he"] = ["old done step"]
@@ -488,3 +507,51 @@ _ak.write_text("junk"); assert T.run_check("app-key-present", "o/a", ctx()) is F
 _ak.write_text("-----BEGIN RSA PRIVATE KEY-----\nFAKE\n"); assert T.run_check("app-key-present", "o/a", ctx()) is True
 _GA._cfg = lambda: {}; assert T.run_check("app-key-present", "o/a", ctx()) is False, "App not configured"
 _GA._cfg = _cf0
+# #3453: an open script card whose [label] no longer matches the registry is corrected, same key, one card
+_sd = Path(tempfile.mkdtemp(prefix="sd-"))
+(_sd / "registry.json").write_text(json.dumps({"scripts": [{"id": "x", "file": "x.py", "kind": "owner-only", "reason": "settings"}]}), encoding="utf-8")
+(_sd / "x.py").write_text("print(1)\n", encoding="utf-8")
+_card = {"key": "p:o/a:x", "status": "open", "check": "script:x.py", "title_he": "Run x [auto-run if approved]"}
+_new = T.relabel_title(_card, _sd)
+assert _new.startswith("Run x [needs you") and "owner-only in the registry (settings)" in _new and "auto-run" not in _new, _new
+assert T.relabel_title(dict(_card, check="script-done:x.py"), _sd) == _new
+assert T.relabel_title(dict(_card, check="script:none.py"), _sd) == _card["title_he"], "unknown script: unchanged"
+assert T.relabel_title(dict(_card, title_he=_new), _sd) == _new, "idempotent"
+_pushed = []; _p0 = T.push; T.push = lambda c, it: _pushed.append(it) or True
+_items = [dict(_card)]
+assert T.relabel(None, _items, _sd) == 1 and _pushed[0]["key"] == _card["key"] and _pushed[0]["title_he"] == _new and len(_pushed) == 1
+assert T.relabel(None, _items, _sd) == 0 and len(_pushed) == 1, "second pass pushes nothing"
+T.push = _p0
+print("ok relabel")
+
+# #3538: the automatic closes (retired, credit_review) are words the console rule accepts; the fake enforces the same rule as console_part.js
+for _w in ("retired", "credit_review", "check"):
+    fk.rows["k3538"] = {"key": "k3538", "status": "open"}
+    assert T.close(C, {"key": "k3538"}, _w) is True and fk.rows["k3538"]["done_by"] == _w, _w
+assert T.DONE_BY == ("check", "owner", "agent", "retired", "credit_review")
+print("ok 3538 done_by")
+
+# #3538 point 2: confirmed (pages-secret needs the Cloudflare token); an unreadable check alarms once after 24 h, naming card and reason
+_os = {}; _it = {"key": "k-blind", "check": "pages-secret:X"}; _n0 = len(T._FAILS)
+os.environ.pop("CLOUDFLARE_API_TOKEN", None)
+T.blind_note(_os, _it, 1000); assert len(T._FAILS) == _n0, "not yet"
+T.blind_note(_os, _it, 1000 + T.BLIND_S); assert len(T._FAILS) == _n0 + 1 and "k-blind" in T._FAILS[-1] and "Cloudflare" in T._FAILS[-1], T._FAILS[-1]
+T.blind_note(_os, _it, 1000 + 2 * T.BLIND_S); assert len(T._FAILS) == _n0 + 1, "one alarm only"
+assert T.blind_note({}, _it, 5) is False
+# the tick itself: a pages-secret card unreadable past 24 h -> tick() True and fail_reason() names the card (the watchdog alarms on True)
+fk.rows.clear(); T._save({}); T.push(C, _B("infra", "o/i", 3538, "blind", "s", "pages-secret:X")); _bk = list(fk.rows)[0]
+_cfx = lambda p: (1, None)
+assert T.tick(now=NOW, send=lambda m: None, ctx=T.Ctx(gh=lambda p: (1, None), cf=_cfx, now=NOW, cfg={}), c=C) is not True
+assert T.tick(now=NOW + T.BLIND_S + 60, send=lambda m: None, ctx=T.Ctx(gh=lambda p: (1, None), cf=_cfx, now=NOW + T.BLIND_S + 60, cfg={}), c=C) is True and _bk in T.fail_reason(), T.fail_reason()
+fk.rows.clear(); T._save({})
+print("ok 3538 blind")
+
+# #4724: the watchdog's todo_tick was abandoned at its limit: every card's check read the same GitHub path again. One loop = one read per path.
+_calls = []
+def _count_gh(p): _calls.append(p); return 0, {"ok": 1}
+_cx = T.Ctx(gh=_count_gh, cf=lambda p: (1, None), now=NOW, cfg={})
+from concurrent.futures import ThreadPoolExecutor as _TPE
+with _TPE(max_workers=8) as _ex: list(_ex.map(lambda i: _cx.gh("repos/o/a/actions/permissions"), range(12)))
+_cx.gh("repos/o/b"); _cx.gh("repos/o/b")
+assert sorted(_calls) == ["repos/o/a/actions/permissions", "repos/o/b"], f"todo_tick reads per card instead of once per loop: {_calls}"
+print("ok #4724 one gh read per path per loop")

@@ -76,9 +76,11 @@ def raise_level(level, diff):
     """The reviewer's level, raised to T3 when the diff touches sync/speech/home-redraw code."""
     return "T3" if touches_t3(diff) else level
 
+GAME_PATHS = ("oren2/", "tools/console/")   # #3642: the owner console is a screen with a UI: a reviewer TEST: T2/T3 on it keeps its tester, never lowered to T0
+
 def touches_game(diff):
     """#1478: Pure: True when the PR's unified diff changes a file under oren2/ (the game). A pack-only PR (tools, docs, workflows) has no game to play."""
-    return any(ln.startswith("diff --git") and ln.split(" b/", 1)[-1].startswith("oren2/") for ln in (diff or "").splitlines())
+    return any(ln.startswith("diff --git") and ln.split(" b/", 1)[-1].startswith(GAME_PATHS) for ln in (diff or "").splitlines())
 
 def lower_level(level, diff):
     """#1478: the tester runs only when the PR changes oren2/: a readable diff with no oren2/ file is T0 (CI only), whatever the reviewer wrote.

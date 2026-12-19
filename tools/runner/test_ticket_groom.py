@@ -24,9 +24,9 @@ f3 = [f for f in res["fixes"] if f["number"] == 3]
 assert len(f3) == 1 and f3[0]["kind"] == "incomplete" and "needs-triage" in f3[0]["add"] and "ready-for-agent" in f3[0]["remove"] and "Acceptance" in f3[0]["comment"], f3
 # #1474 (reopened): ready-for-agent with an Acceptance list is never given needs-triage for a missing lane / model / effort label
 assert not [f for f in res["fixes"] if f["number"] == 4], res["fixes"]
-res6 = G.analyze([issue(6, labels=("pack", "P2")), issue(7, labels=("ready-for-agent", "pack", "P2"), body="no list")], [], NOW)
+res6 = G.analyze([issue(6, labels=("pack", "P2"), body="no list"), issue(7, labels=("ready-for-agent", "pack", "P2"), body="no list")], [], NOW)
 f6 = [f for f in res6["fixes"] if f["number"] == 6]
-assert len(f6) == 1 and "needs-triage" in f6[0]["add"] and all(w in f6[0]["comment"] for w in ("model", "effort")), f6   # not ready: still flagged
+assert len(f6) == 1 and "needs-triage" in f6[0]["add"] and "Acceptance" in f6[0]["comment"] and not any(w in f6[0]["comment"] for w in ("model", "effort")), f6   # #3845: no Acceptance = flagged; a missing model / effort label never is
 f7 = [f for f in res6["fixes"] if f["number"] == 7]
 assert len(f7) == 1 and "ready-for-agent" in f7[0]["remove"], f7   # ready but no Acceptance: unchanged
 assert not [f for f in res["fixes"] if f["number"] == 5], "already needs-triage: no second comment"
@@ -165,6 +165,12 @@ for _tz in ("UTC", "Asia/Jerusalem", "Etc/GMT+12", "Etc/GMT-14"):
     _os.environ["TZ"] = _tz; _tm.tzset(); _r2 = _t.mkdtemp()
     _n2 = time.mktime(time.strptime("2026-12-08 09:00", "%Y-%m-%d %H:%M"))
     assert G.tick(_n2, _r2, lambda *a: (0, "[]"), lambda *a: (0, ""), lambda *_: None, hour=1, events=[], log=lambda *_: None), _tz
+# --- #3525: a freshly promoted polish list (ready-for-agent, P3, lane, model, effort, Acceptance) produces no "incomplete" fix
+res = G.analyze([issue(8, "Polish backlog (pack)", labels=("pack", "ready-for-agent", "P3", "model:sonnet", "effort:medium"))], [], NOW)
+assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
+# --- #3649: a collecting polish list (lane + later) produces no "incomplete" fix
+res = G.analyze([issue(9, "Polish backlog (pack)", labels=("pack", "later"))], [], NOW)
+assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
 print("test_ticket_groom: ok")
 
 # --- wiring: the watchdog runs it every pass (a daily check with no manual start) and the hour is a config key
@@ -172,3 +178,8 @@ W = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8"
 assert '("ticket_groom_tick", ticket_groom_tick)' in W and "TICKET-GROOM-MISSED" in W and "TGR.tick(" in W and "TGR.missed(" in W
 assert "ticket_groom_hour" in (Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")
 print("ok wiring")
+
+# #3845: a missing model or effort label alone never sets needs-triage (the runner defaults both)
+_r = G.analyze([issue(95, labels=("pack", "P2"))], [], NOW)
+assert not [f for f in _r["fixes"] if f["number"] == 95], _r["fixes"]
+print("ok: #3845 no model/effort check")

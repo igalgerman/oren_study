@@ -121,6 +121,35 @@ said = []
 check(L.main(["login"], Sys(), p, said.append) == 0 and said == ["open https://example.invalid/device", "code ABCD"], f"login shows the code: {said}")
 said = []
 check(L.main(["login"], Sys(busy_lock=True), p, said.append) == 1 and "one at a time" in said[0], "a second run is refused")
+# #3742: a run that timed out is a failure, with one line
+class Late(Sys):
+    def run_as(self, user, password, line, app, cwd, stdin, timeout, echo=None):
+        self.calls.append((line, app, cwd, stdin, timeout)); return 1, b"", b"", True
+for mode in ("login", "logout"):
+    said = []
+    check(L.main([mode], Late(), p, said.append) == 1, f"{mode} that timed out fails")
+said = []
+check(L.main(["check"], Late(), p, said.append) == 1 and said == ["FAIL"], f"check that timed out prints FAIL only: {said}")
+# #3742: the real CreateProcessWithLogonW call, with a fake advapi32: NULL environment block, full program path, password in its own argument only
+import ctypes as _ct
+box = []
+class _Fn:
+    def __call__(self, *a): box.append(a); return 1
+class _Dll:
+    def __init__(self): self.CreateProcessWithLogonW = _Fn()
+_win = getattr(_ct, "WinDLL", None)
+_ct.WinDLL = lambda name, **kw: _Dll()
+try:
+    class _SI(_ct.Structure): _fields_ = [("cb", _ct.c_int)]
+    L.System().create(None, "dummyworker", PASSWORD, 'x.exe "a b"', "C:\\codex\\codex.exe", str(WORK), _SI(), _SI())
+finally:
+    if _win is None: del _ct.WinDLL
+    else: _ct.WinDLL = _win
+user_, domain_, pw_, flags_, app_, cmd_, cflags_, env_, cwd_ = box[0][:9]
+check(env_ is None, "the environment block is NULL: nothing of the factory is inherited")
+check(flags_ == 1, "LOGON_WITH_PROFILE")
+check(pw_ == PASSWORD and PASSWORD not in str(cmd_) + str(app_) + str(cwd_), "the password is in its own argument only")
+check(app_ == "C:\\codex\\codex.exe" and cmd_.value == 'x.exe "a b"', "the full program path and the command line as given")
 real = L.System(); h = real.lock(TMP / "l.lock")
 check(h is not None, "the lock is taken")
 real.unlock(h)
@@ -185,6 +214,11 @@ class Linked(Sys):
     def is_link(self, p): return p.endswith("a.txt")
 task, dest, m, made = fresh()
 refused(lambda: T.hand_back(Linked(), task, dest, m, made), "a link", "a link refuses the whole copy back")
+# #3742: a path that leaves the task folder is refused, going in and coming back
+for bad_rel in ("../x.txt", "sub/../../x.txt", "/abs.txt", "C:/abs.txt"):
+    task_, dest_ = Path(tempfile.mkdtemp(dir=TMP)), Path(tempfile.mkdtemp(dir=TMP))
+    refused(lambda: T.hand_in(SRC, task_, [bad_rel]), "outside", f"copy in refuses {bad_rel}")
+    refused(lambda: T.hand_back(Sys(), task_, dest_, {bad_rel: "0" * 64}, set()), "outside", f"copy back refuses a manifest path {bad_rel}")
 os.link(task / "sub" / "CLAUDE.md", task / "second-name")
 refused(lambda: T.hand_back(Sys(), task, dest, m, made), "not a plain file", "a hard link")
 
@@ -219,7 +253,13 @@ class Codex:
         self.write, self.final, self.rc, self.done, self.extra, self.prompt, self.folder = write, final, rc, done, extra, "", None
         self.lines, self.folders, self.no_session = [], [], False
         self.hang, self.killed = hang, threading.Event()
+        self.pings, self.ping_fail, self.ping_pct = [], False, 10.0
     def run(self, folder, prompt, line):
+        if "PING-ONLY" in prompt:      # #4613: the refresh call: tiny, no repo files, then a fresh reading
+            self.pings.append((folder, line, not list(folder.iterdir())))
+            if self.ping_fail: return 1, b"", b"error: boom", False
+            self.pct, self.at = self.ping_pct, NOW_ISO
+            return 0, events("ok", True, ()).encode(), b"", False
         self.prompt, self.folder = prompt, folder
         self.lines.append(line); self.folders.append(folder)
         if " resume " in line and self.no_session: return 1, b"", b"error: no session found", False
@@ -383,10 +423,33 @@ for pct, n, want in ((74.0, 20, 0), (75.0, 21, 1), (80.0, 22, 1)):
     env = Env(c)
     check(go(env, n) == want and (want == 0 or ("plan week is at" in env.said[-1] and not c.prompt)), f"a new task at {pct}%: exit {want}: {env.said[-1]}")
     check((remote(f"lane/{n}")[0] == 0) == (want == 0), f"{pct}%: pushed only when it started")
-c = Codex({}); c.pct = "none"; env = Env(c)
+c = Codex({}); c.pct, c.ping_pct = "none", "none"; env = Env(c)      # #4613: the ping does not help either
 check(go(env, 23) == 1 and "unknown" in env.said[-1] and not c.prompt, f"no reading, no start: {env.said[-1]}")
-c = Codex({}); c.pct, c.at = 10.0, "2020-01-01T00:00:00Z"; env = Env(c)
-check(go(env, 24) == 1 and "min old" in env.said[-1] and not c.prompt, f"a stale reading, no start: {env.said[-1]}")
+c = Codex({}); c.pct, c.at, c.ping_fail = 10.0, "2020-01-01T00:00:00Z", True; env = Env(c)
+check(go(env, 24) == 1 and "old" in env.said[-1] and not c.prompt, f"a stale reading, no start: {env.said[-1]}")
+
+# #4613: a stale reading is refreshed by one tiny ping before the run is refused for age
+c = Codex({"a.txt": "pinged\n"}); c.pct, c.at = 10.0, "2020-01-01T00:00:00Z"; env = Env(c)
+check(go(env, 30) == 0 and len(c.pings) == 1, f"a stale reading: one ping, then the run starts: {env.said[-1]}")
+pf, pline, empty = c.pings[0]
+check(empty and "model_reasoning_effort=low" in pline, "the ping runs in an empty folder at low effort")
+pcalls = [x for x in env.system.calls if "model_reasoning_effort=low" in x[0]]
+check(pcalls and all(str(x[1]).lower().endswith("cmd.exe") for x in pcalls), f"#4645: the ping starts cmd.exe as the app, not codex: {[x[1] for x in pcalls]}")
+# #4645: every L.launch with a cmd line (with_python / cmd_line) uses cmd.exe as the app
+_src = Path(T.__file__).read_text().splitlines()
+_bad = [i + 1 for i, ln in enumerate(_src) if "L.launch(" in ln and ("L.with_python" in ln or "L.cmd_line" in ln)
+        and 'L.system32("cmd.exe")' not in " ".join(_src[i:i + 2])]
+check(not _bad, f"#4645: L.launch with a cmd line must use cmd.exe as the app; wrong calls at lines {_bad}")
+check(any("ping" in x and "before" in x and "after" in x and "10%" in x for x in env.said), f"the ping is logged with the percent before and after: {env.said}")
+check(any(e == "ping" and f.get("after") == 10.0 for _, e, f in env.stats), "the ping is counted as a stat")
+c = Codex({"a.txt": "fresh\n"}); env = Env(c)
+check(go(env, 31) == 0 and not c.pings, "a fresh reading: no ping")
+c = Codex({}); c.pct, c.at, c.ping_fail = 10.0, "2020-01-01T00:00:00Z", True; env = Env(c)
+check(go(env, 32) == 1 and "ping failed" in env.said[-1] and not c.prompt, f"a failed ping refuses with a plain reason: {env.said[-1]}")
+c = Codex({}); c.pct, c.at, c.ping_pct = 10.0, "2020-01-01T00:00:00Z", 76.0; env = Env(c)
+check(go(env, 33) == 1 and "76%" in env.said[-1] and len(c.pings) == 1 and not c.prompt, f"after the ping the 75 limit still applies: {env.said[-1]}")
+c = Codex({}); c.pct, c.ping_pct = "none", "none"; env = Env(c)
+check(go(env, 34) == 1 and len(c.pings) == 1 and not c.prompt, "an unknown reading is pinged once, and still refused when it stays unknown")
 
 # the first approval is recorded and reused: the fix needs no new words; an unapproved task still does
 env = Env(Codex({"a.txt": "first\n"}))

@@ -17,7 +17,7 @@ LIM = 10
 # ---- the counter: persisted, survives a runner restart (module reload), at the limit nothing starts + ONE alarm ----
 fired = []
 starts.ON_LIMIT = lambda n, c, what: fired.append((n, c, what))
-for k in range(LIM): starts.take(901, "review", lim=LIM)
+for k in range(LIM): starts.take(901, "worker", lim=LIM)
 assert starts.count(901) == LIM
 importlib.reload(starts)                                   # a runner restart: only the file is left
 assert starts.count(901) == LIM, "the count must survive a restart"
@@ -54,7 +54,7 @@ r.set_labels = lambda n, add=(), remove=(): labels.append((n, tuple(add), tuple(
 r.tell_orchestrator = lambda t: told.append(t)   # #2885: the start-limit line goes to the orchestrator only
 r.gh = lambda *a, **k: (comments.append(a) if a[:2] == ("issue", "comment") else None) or (0, "")
 starts.ON_LIMIT = r.limit_park
-for k in range(LIM - 3): starts.take(903, "review")
+for k in range(LIM - 3): starts.take(903, "worker")
 n_ran = len(ran)
 s = remote.launch(903, "task", ".", run=fake_run)
 assert not s["ok"] and s.get("limit") and len(ran) == n_ran, "at the limit no window may start"

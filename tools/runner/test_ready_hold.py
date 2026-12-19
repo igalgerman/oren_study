@@ -44,7 +44,7 @@ cache["prs"] = []
 assert H.ready_split(cache, FakeR)["startable"] == [2]
 now = 1_800_000_000.0
 c = {"now": now, "idle_ticks": [now - 300 * i for i in range(2)], "idle_held": [[now - 300 * i, "owner"] for i in range(5)] + [[now - 3000, "core"]]}
-assert H.idle_split(c) == {"startable": 10.0, "owner": 25.0, "core": 5.0, "main": "owner merge-OK on an open PR"}, H.idle_split(c)
+assert H.idle_split(c) == {"startable": 10.0, "owner": 25.0, "core": 5.0, "day": 0.0, "main": "owner merge-OK on an open PR"}, H.idle_split(c)
 print("ok2")
 
 # review fixes: the LIVE core limit, the split in state.json, the alarm names the holder
@@ -69,7 +69,7 @@ print("ok3")
 
 # round 2: live_idle_data keeps the 3-tuple every caller unpacks; only usage_alarms gets the held counts (live_idle_full)
 import sys; sys.argv.append("--dry-run")
-import watchdog as W, ghcache, ramp_check, use_it, findwork, starve
+import watchdog as W, ghcache, ramp_check, use_it, findwork, idle_kind
 fake = {"ts": __import__("time").time(), "open": [{"number": 7, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"},
                  {"number": 8, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"}], "prs": [pr(8, "owner-merge")]}
 _load, _gate, _lim, _held, _tot = ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes
@@ -78,15 +78,15 @@ try:
     live, full = W.live_idle_data(), W.live_idle_full()
     assert live == (1, 0, 4), live
     assert full[:3] == live and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
-    ready, busy, lanes = live                                                              # the shape starve_tick / findwork / ramp / use_it unpack
+    ready, busy, lanes = live                                                              # the shape idle_tick / findwork / ramp / use_it unpack
     findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
-    ramp_check.tick(now, {"week_reset": now - 1800}, live, now, {}, lambda *a: None, lambda *a: None)
+    ramp_check.tick(now, {"week_reset": now - 1800}, live, {}, lambda *a: None)
     called = []; use_it.retry_tick(now, {}, live, {}, lambda: called.append(1)); use_it.idle_tick(now, {}, live, now, {}, lambda *a: None)
-    seen, _starve_check = [], starve.check
-    starve.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None: seen.append((busy, ready)) or None
-    try: W.starve_tick(now)
-    finally: starve.check = _starve_check
-    assert seen == [(0, 1)], seen                                                          # starve_tick reached the check (no swallowed ValueError)
+    seen, _starve_check = [], idle_kind.check
+    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append((busy, ready)) or None
+    try: W.idle_tick(now)
+    finally: idle_kind.check = _starve_check
+    assert seen == [(0, 1)], seen                                                          # idle_tick reached the check (no swallowed ValueError)
     assert "live=live_idle_full()" in open(_o.path.join(_D, "watchdog.py")).read()                           # IDLE-HELD still gets the held counts
 finally:
     ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
@@ -98,16 +98,16 @@ assert r == {"startable": [21], "owner": [20], "core": []}, r
 import runner as _RN
 (_RN.RUNS / "22").mkdir(parents=True, exist_ok=True); (_RN.RUNS / "22" / "merge_ok_hold").write_text("{}")
 assert RH.split([iss(22)], [pr(22)], max_core=1, runner=_RN)["owner"] == [22]       # the default rule reads the real hold file
-# #2730: LANES STARVED counts only startable work: owner-held and core-held issues are not 'ready'
+# #2730: LANES IDLE counts only startable work: owner-held and core-held issues are not 'ready'
 fake2 = {"ts": __import__("time").time(), "open": [{"number": n, "labels": [{"name": "ready-for-agent"}] + [{"name": "core" if n == 31 else "pack"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"} for n in (30, 31, 32)], "prs": [pr(30)]}
 ghcache.load = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []); W.R.total_lanes = lambda: 4; W.R.core_held = lambda: 1; W.R.core_limit_now = lambda: 1
 _rs = W.R._resume_file; W.R._resume_file = lambda n, name: (_RN.RUNS / "22" / "merge_ok_hold") if (n == 30 and name == "merge_ok_hold") else _rs(n, name)
 try:
     assert W.live_idle_data() == (1, 0, 4), W.live_idle_data()        # 30 owner-held (no label), 31 core-held, only 32 is ready
-    seen = []; starve.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None: seen.append(ready) or None
-    W.starve_tick(now); assert seen == [1], seen
+    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append(ready) or None
+    W.idle_tick(now); assert seen == [1], seen
 finally:
-    W.R._resume_file = _rs; starve.check = _starve_check
+    W.R._resume_file = _rs; idle_kind.check = _starve_check
     ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok5")
 
@@ -168,3 +168,12 @@ try:
 finally:
     W.alarm, W.push_idle_slack, ghcache.last_error, ghcache.load = _alarm, _push, _lerr, _load; W._ghstale.clear()
 print("ok #3643 stale alarm")
+
+# #4429: minutes the daily budget stops a start are not startable idle time; a free floor lane still is
+gv = {"auto": {"room": 0}}
+assert RH.day_limit_held(gv, 1) is True and RH.day_limit_held(gv, 0) is False      # floor lane free: the floor wins over the budget
+assert RH.day_limit_held({"auto": {"room": 2.5}}, 3) is False and RH.day_limit_held({}, 3) is False
+assert RH.main_cause({"owner": 1, "core": 0, "day": 5, "startable": 2}) == "day limit (the daily budget stops starts)"
+c = {"now": now, "idle_ticks": [now - 300 * i for i in range(2)], "idle_held": [[now - 300 * i, "day"] for i in range(4)]}
+assert H.idle_split(c)["day"] == 20.0 and H.idle_split(c)["startable"] == 10.0 and H.idle_split(c)["main"].startswith("day limit"), H.idle_split(c)
+print("ok #4429")

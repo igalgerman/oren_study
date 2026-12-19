@@ -37,7 +37,7 @@ def mk():
     return T.Tiers(d, {"owner": OWNER, "dot": DOT}, alarm=alarms.append, clock=lambda: now[0])
 t = mk()
 assert t.request(OWNER, "status")["ok"] and t.request(DOT, "status")["ok"], "T0 automatic from verified ids"
-assert t.request(OWNER, "slack_post", {"channel": "factory-alarms", "text": "hi"})["ok"]
+assert t.request(OWNER, "slack_post", {"channel": "factory-inspector", "text": "hi"})["ok"]
 assert not t.request(OWNER, "slack_post", {"channel": "C-other", "text": "hi"})["ok"], "channel not on the list"
 assert t.request(DOT, "reminder_add", {"text": "call back", "minutes": 30})["tier"] == "T1" and t.request(DOT, "reminder_add", {"text": "call back", "minutes": 30})["ok"]
 assert not t.request(DOT, "reminder_add", {"text": "x", "minutes": "30"})["ok"], "typed args"
@@ -129,17 +129,6 @@ import slack_io as SIO
 for bad in ("w-1", "x1", "-3", ""):
     assert not SIO.valid_task_number(bad)[0] and "issue number" in SIO.valid_task_number(bad)[1], "free id refused with message: " + bad
 assert SIO.valid_task_number("1909") == (True, 1909)
-# ---------- owner script for the rule text (never edited by the worker) ----------
-import importlib.util
-spec = importlib.util.spec_from_file_location("rules1855", HERE.parent / "owner_scripts" / "1855_relay_rules.py")
-S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
-root = Path(tempfile.mkdtemp()); (root / "CLAUDE.md").write_text("# rules\n", encoding="utf-8"); os.environ["OREN_HOME"] = tempfile.mkdtemp()
-assert S.main(check=True, root=root) == 0 and (root / "CLAUDE.md").read_text() == "# rules\n", "--check changes nothing"
-assert S.main(root=root) == 0 and S.MARK in (root / "CLAUDE.md").read_text() and list((Path(os.environ["OREN_HOME"]) / "backups").glob("CLAUDE.md.*")), "adds the rules, backup first"
-once = (root / "CLAUDE.md").read_text(); assert S.main(root=root) == 0 and (root / "CLAUDE.md").read_text() == once, "second run touches nothing"
-assert S.main(root=Path(tempfile.mkdtemp())) == 1
-assert subprocess.run([sys.executable, str(HERE.parent / "owner_scripts" / "1855_relay_rules.py"), "--nope"], capture_output=True).returncode == 2
-print("ok #1855 relay + tiers + dot tasks")
 # ---------- #2266 Roy relays an owner request: verified against the owner's own Slack message ----------
 H2 = tempfile.mkdtemp(prefix="relay2266-"); OWN = "U0OWNER01"; NOWT = 1_800_000_000.0; CH = "C0OWNERCH"
 req = "please queue issue 12 again"

@@ -8,7 +8,7 @@ H10 step change: change point = the best two-level fit of the last 12 h; a step 
 consecutive hourly checks. The infra PRs merged in [t - 1 h, t + 30 min] are ranked by relevance (PATH_MAP), then closeness; ONE relevant PR = the
 suspect, several = no single suspect (all listed, none blamed). Output = ONE neutral issue `Health regression: <id>` (open and closed searched first,
 at most 3 new a day, one per metric per day); `express` only when the metric is red and no A action exists (a red metric with an A goes through the
-ladder of health_act.py); never for C5 (usage alarms have their own path, #710/#3027). A drift or a step is never an owner alarm. The automatic revert PR of a single suspect is health_revert.py (H12)."""
+ladder of health_act.py); never for C5 (usage alarms have their own path, #710/#3027). A drift or a step is never an owner alarm. Revert: use /undo."""
 import statistics, sys, time
 from pathlib import Path
 
@@ -148,10 +148,24 @@ def outside_signals(info, events, now):
     if model_speed_up(events, now): out.append("model speed")
     return out
 
+def worse_before(rows, id, direction, ts):
+    """#3522: True when the metric was already worse than its 7-day baseline (by the drift band) in the last complete hour before `ts`: a PR merged
+    after that cannot be the cause. No data for that hour = not judged (False)."""
+    s = series(rows, id)
+    hk = ts - ts % HOUR - HOUR
+    if hk not in s: return False
+    roll = [v for h, v in s.items() if hk - 7 * DAY <= h < hk - 6 * HOUR]
+    if len(roll) < MIN_HOURS: return False
+    b = statistics.median(roll)
+    return worse_by(direction, s[hk], b) > band(b, roll)
+
 def drift_cause(id, ctx):
-    """First match wins: PR > config > outside > load > unknown."""
+    """First match wins: PR > config > outside > load > unknown. A PR counts only if the metric was not yet worse in the hour before it merged
+    (needs ctx rows + dir; #3522) and, for a step change, it merged no later than the change point (ctx before)."""
     now = ctx.get("now", time.time())
-    prs = [p for p in ctx.get("prs") or [] if _infra(p) and now - CAUSE_WINDOW_S <= p.get("ts", 0) <= now and relevant(p.get("paths"), id)]
+    rows, direction, upto = ctx.get("rows"), ctx.get("dir"), ctx.get("before")
+    prs = [p for p in ctx.get("prs") or [] if _infra(p) and now - CAUSE_WINDOW_S <= p.get("ts", 0) <= now and relevant(p.get("paths"), id)
+           and (upto is None or p["ts"] <= upto) and not (rows is not None and direction and worse_before(rows, id, direction, p["ts"]))]
     if prs: return "PR #" + str(max(prs, key=lambda p: p["ts"])["number"])
     cfg = [c for c in ctx.get("config_changes") or [] if now - c["ts"] < CONFIG_KEEP_S]
     if cfg: return f"{CONFIG_KEY} changed" if cfg[-1]["key"] == CONFIG_KEY else f"config: {cfg[-1]['key']} changed"
@@ -262,10 +276,9 @@ def _body(id, kind, m, cause=None, step=None, match=None):
     return "\n".join(lines)
 
 # ---------- the hourly run ----------
-def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts=None, step_only=False, revert=None):
+def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts=None, step_only=False):
     """One hourly pass (the gate is inside: once per clock hour). `ms` = the metrics state {id: {c, v, since}}; `st` = a dict kept by the caller;
-    `acts` = the ids that have an A action (a red one goes through the ladder: no second issue); `revert(suspect, id, step, m)` is called for a single
-    suspect (health_revert.consider). Never raises for one metric: each is isolated. -> {drift: {id: cause}, steps: {id: suspect numbers}, filed: [ids]}."""
+    `acts` = the ids that have an A action (a red one goes through the ladder: no second issue); never raises for one metric: each is isolated. -> {drift: {id: cause}, steps: {id: suspect numbers}, filed: [ids]}."""
     rg = st.setdefault("regress", {})
     h0 = int(now - now % HOUR)
     if rg.get("hour") == h0: return {"skipped": "same hour"}
@@ -296,12 +309,11 @@ def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts
             if step:
                 mt = match_prs(id, step["t"], ctx["prs"])
                 out["steps"][id] = [p["number"] for p in mt["suspects"]]
-                file(id, "step", m, step=step, match=mt, cause=drift_cause(id, ctx) if not mt["suspects"] else None)
-                if mt["single"] and revert: revert(mt["single"], id, step, m)
+                file(id, "step", m, step=step, match=mt, cause=drift_cause(id, {**ctx, "rows": rows, "dir": direction, "before": step["t"]}) if not mt["suspects"] else None)
             elif not step_only:
                 dr = drift(rows, id, direction, now)
                 if dr:
-                    cause = drift_cause(id, ctx); out["drift"][id] = cause
+                    cause = drift_cause(id, {**ctx, "rows": rows, "dir": direction}); out["drift"][id] = cause
                     file(id, "drift", m, cause=cause)
         except Exception as e:
             out.setdefault("errors", {})[id] = repr(e)[:100]

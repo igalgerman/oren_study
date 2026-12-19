@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """#1637 (move end T5, plan docs/plan-three-repos.md 4b step 5): OWNER script, agents never run it (#1486). Freezes the OLD repo, then makes it private (and freezes it again).
-  python3 tools/split/owner_archive_old_repo.py --old OWNER/OLD --new OWNER/NEW [--check | --dry-run]   step 1: FREEZE (Actions off, then archive)
-  python3 tools/split/owner_archive_old_repo.py --old OWNER/OLD --new OWNER/NEW --private [--dry-run]   step 2: un-archive, private, archive again (only on a frozen repo)
+  python3 tools/split/owner_archive_old_repo.py --old OWNER/OLD --new OWNER/NEW [--check]   step 1: FREEZE (Actions off, then archive)
+  python3 tools/split/owner_archive_old_repo.py --old OWNER/OLD --new OWNER/NEW --private [--check]   step 2: un-archive, private, archive again (only on a frozen repo)
   python3 tools/split/owner_archive_old_repo.py --old OWNER/OLD --verify                              the done check: prints OK only when private + archived + no workflow can run
 Refuses (exit 2, changes nothing) when: the new repo has not been green for one full day (the 24 h clock of cutover_watch.py is not `done`), config.toml
 does not point at the new repo yet, gh is another account, a workflow run is queued or running in the old repo, or (step 2) the old repo is not frozen yet.
-Never private before the freeze: a private Free repo has no branch rule and metered CI. GitHub refuses a visibility change on an ARCHIVED repo, so step 2 runs: un-archive, set private, archive again; Actions stay off all the time, so no workflow can start in between (--verify checks it). --check / --dry-run print the plan and the undo and change NOTHING.
-The settings JSON of the old repo is saved to a backup file before any change. Unknown flag = exit 2. The interaction limit stays as it is.
+Never private before the freeze: a private Free repo has no branch rule and metered CI. GitHub refuses a visibility change on an ARCHIVED repo, so step 2 runs: un-archive, set private, archive again; Actions stay off all the time, so no workflow can start in between (--verify checks it). --check prints the plan and the undo, and changes NOTHING (#3366: --dry-run is gone).
+The settings JSON of the old repo is saved to a backup file before any change. Unknown flag = exit 2. The freeze deletes NO secret: CLOUDFLARE_API_TOKEN and KID_NAME stay in the old repo (a frozen archive cannot use them, and deleting them is irreversible). The interaction limit stays as it is.
 WAY BACK (unarchive + public again; owner click or these commands): gh api -X PATCH repos/OLD -F archived=false ; gh api -X PATCH repos/OLD -f visibility=public -F private=false ;
 gh api -X PUT repos/OLD/actions/permissions -F enabled=true . Then it is whole again (work done in the new repo meanwhile is re-filed back, plan 4b).
 Not done here: deleting the old repo or purging caches."""
@@ -70,7 +70,8 @@ def commands(old, private_step):
     a = lambda *x: ["gh", "api", *x]
     if private_step: return [a("-X", "PATCH", f"repos/{old}", "-F", "archived=false"), a("-X", "PATCH", f"repos/{old}", "-f", "visibility=private", "-F", "private=true"),
                              a("-X", "PATCH", f"repos/{old}", "-F", "archived=true")]
-    return [a("-X", "PUT", f"repos/{old}/actions/permissions", "-F", "enabled=false"), a("-X", "PATCH", f"repos/{old}", "-F", "archived=true")]
+    return ([a("-X", "PUT", f"repos/{old}/actions/permissions", "-F", "enabled=false")] +
+            [a("-X", "PATCH", f"repos/{old}", "-F", "archived=true")])
 
 def undo(old, private_step):
     if private_step: return f"UNDO: gh api -X PATCH repos/{old} -F archived=false ; gh api -X PATCH repos/{old} -f visibility=public -F private=false   (the repo may be left un-archived with Actions still off: that is safe; archive again with -F archived=true)"
@@ -80,7 +81,8 @@ def backup(old, step, now):
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     rc, r = rj(f"repos/{old}"); rc2, a = rj(f"repos/{old}/actions/permissions")
     p = BACKUP_DIR / f"archive-old-{old.replace('/', '.')}-{step}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(now))}.json"
-    p.write_text(json.dumps({"repo": old, "step": step, "found": r if not rc else "unreadable", "actions": a if not rc2 else "unreadable"}, indent=1), encoding="utf-8")
+    p.write_text(json.dumps({"repo": old, "step": step, "found": r if not rc else "unreadable", "actions": a if not rc2 else "unreadable",
+                              "date": time.strftime("%Y-%m-%d", time.localtime(now))}, indent=1), encoding="utf-8")
     return p
 
 def verify(old, out):
@@ -98,7 +100,7 @@ def main(argv=None, out=print):
     ap.add_argument("--old", required=True, help="OWNER/NAME of the old repo"); ap.add_argument("--new", help="OWNER/NAME of the fresh repo (config.toml must point at it)")
     ap.add_argument("--private", action="store_true", help="step 2: make the frozen old repo private")
     ap.add_argument("--verify", action="store_true", help="the done check: private + archived + no workflow can run")
-    ap.add_argument("--dry-run", "--check", dest="dry", action="store_true", help="print the plan, change nothing")
+    ap.add_argument("--check", dest="dry", action="store_true", help="dry run: print the plan, change nothing")
     a = ap.parse_args(argv)
     if a.verify: return verify(a.old, out)
     if not a.new: out("--new is required"); return 2
