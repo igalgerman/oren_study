@@ -27,6 +27,8 @@ def unknown_flags(cmd):
 for sid in ("", "spc1"):
     c = O.spawn_cmd("hc", 9001, "t", "local", ".", sid)
     assert unknown_flags(c) == [] and ("herdr.space=spc1" in c) == bool(sid), c
+assert c[-1].endswith("update it after every step, and when your context reaches about 120k tokens (the watchdog notice, same as the control roles).") and "C:/work/Oren_study/reports/owner-task-9001-progress.md" in c[-1] and "read it FIRST" in c[-1]   # #4830
+assert O.progress_path(7) == "C:/work/Oren_study/reports/owner-task-7-progress.md"
 assert unknown_flags(c[:2] + ["--focus"] + c[2:]) == ["--focus"]      # the check does fail on an unknown flag
 # #2791: a failed spawn says why (hc's own words)
 ok, line = O.start("v", "go", "local", {"via": "chat"}, OWN, mk, lambda c: (2, '{"error":"unexpected argument\n --x"}'), logpath=lg)
