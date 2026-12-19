@@ -8,7 +8,11 @@ import argparse, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools")); import utf8run as U
+sys.path.insert(0, str(ROOT / "tools"))
+try: import utf8run as U
+except ModuleNotFoundError:   # a lone copy of the script (no tools/ next to it)
+    class U:
+        run = staticmethod(lambda cmd, **kw: subprocess.run(cmd, text=True, encoding="utf-8", errors="replace", **kw))
 NAMES = ("CLAUDE_TRIGGER_URL", "CLAUDE_TRIGGER_TOKEN")
 WORKFLOW = ".github/workflows/cloud-trigger.yml"
 SELF = {"tools/runner/owner_todo_seed.json", "tools/owner_scripts/3381_delete_trigger_secrets.py", "tools/test_owner_script_3381.py", "tools/owner_scripts/registry.json"}
