@@ -81,7 +81,7 @@ def merge_rows(open_qs):
         m = ROW_RE.search(t); mk = merge_ok.mark_of(t) or merge_ok.mark_of(q.get("en"))
         h = re.search(r"גרסה ([0-9a-f]{7})\.", t)
         if not m: continue
-        out.append({"pr": int(m[1]), "title": m[2].strip(), "head": h[1] if h else (mk[1][:7] if mk else ""), "why": (WHY_RE.search(t) or ["", ""])[1].strip(), "key": q.get("key") or ""})
+        out.append({"pr": int(m[1]), "title": m[2].strip(), "head": h[1] if h else (mk[1][:7] if mk else ""), "why": (WHY_RE.search(t) or ["", ""])[1].strip(), "key": q.get("key") or "", "note": merge_ok.carry_note(int(m[1]))})
     out.sort(key=lambda r: (r["pr"], r["key"]))
     return [{**r, "n": i} for i, r in enumerate(out, 1)]
 
@@ -96,7 +96,7 @@ def day_table(open_qs):
     rows = merge_rows(open_qs)
     if not rows: return "אין כרגע אישורי מיזוג שמחכים לך."
     lines = ["| # | PR | מה משתנה | אצלך כי | גרסה |", "|---|---|---|---|---|"]
-    lines += [f"| {r['n']} | #{r['pr']} | {r['title'][:80].replace('|', '/')} | {(r['why'] or '-')[:60].replace('|', '/')} | {r['head']} |" for r in rows]
+    lines += [f"| {r['n']} | #{r['pr']} | {r['title'][:80].replace('|', '/')}{(' (' + r['note'] + ')') if r.get('note') else ''} | {(r['why'] or '-')[:60].replace('|', '/')} | {r['head']} |" for r in rows]
     lines.append(f"תשובה אחת לכל שורה, לפי הסדר (למשל {','.join(['1'] * len(rows))}): 1 = {merge_ok.OK}, 2 = {merge_ok.LATER}.")
     lines.append(f"קוד הטבלה: {table_id(rows)}")
     return "\n".join(lines)
