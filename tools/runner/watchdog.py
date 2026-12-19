@@ -2137,6 +2137,15 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     now = now or time.time()
     launch = launch or remote.launch
     path = seen_path or REVIEW_GAP_SEEN
+    try:                                                                      # #4720: FIRST, before the slow whole-PR-list read: settle only the PRs with a pending hand start (one small read each)
+        import hand_review
+        def _one(n):
+            rc, out = R.gh("pr", "view", str(n), "--json", "comments,headRefOid")
+            if rc: return None
+            d = json.loads(out); return d.get("comments"), d.get("headRefOid")
+        k = hand_review.settle_pending(_one, runs=R.RUNS)
+        if k: log(f"#4720 review log: {k} verdict(s) of a cloud review start logged before the PR list read")
+    except Exception as e: log(f"#4720 review log settle failed: {e!r}")
     try: rc, out = _pl_read("number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
     except RuntimeError as e:
         if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return   # #2153: a test run never makes the real gh read (runner.real_gh_blocked raised: the step crashed every pass); a test with a fake gh still runs

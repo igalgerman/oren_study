@@ -18,12 +18,16 @@ TITLE = "Main red for 30+ minutes"
 LABELS = ("P0", "bug", "main-red", "ready-for-agent", "pack")     # P0 + a lane + ready-for-agent: the runner starts it (P0 needs no Acceptance list, #186)
 IO = namedtuple("IO", "read find_open file close log comment reopen rerun", defaults=(None, None, None))     # comment(n, text) / reopen(n): #3227, one issue per red streak; rerun(runs) -> bool: #4343 row 7, one re-run of the failed checks before filing (None = file at once, as before)
 RED_CONCLUSIONS = ("failure", "timed_out")
+NON_GATE = ("pregen",)     # #4723: post-deploy jobs (voice pre-generation runs for hours): not CI gates, so they never keep main 'pending' or mark it red
+
+def is_gate(r):
+    return not any(w in str(r.get("name") or "").lower() for w in NON_GATE)
 
 def classify(d):
     """Pure. d = {"sha", "runs": [check runs]} or None -> (kind, failing names, link): 'red' (a failure; link = the first failing run), 'green' (all done; link = the last run),
     'pending' (nothing failed but something still runs, or no runs yet) or 'unreadable' (None)."""
     if not d: return "unreadable", [], ""
-    runs = d.get("runs") or []
+    runs = [r for r in d.get("runs") or [] if is_gate(r)]
     bad = [r for r in runs if r.get("conclusion") in RED_CONCLUSIONS]
     if bad:
         names = list(dict.fromkeys(r.get("name") or "?" for r in bad))
