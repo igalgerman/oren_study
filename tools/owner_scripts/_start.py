@@ -20,7 +20,11 @@ def in_git_checkout(folder):
 def begin(file, registry=None, cwd_repo=False):
     """cwd_repo=True is for the scripts that repair THE CHECKOUT YOU STAND IN (1837, 2067, 1881: git rev-parse of the current folder is their design): they keep the current folder when it
     is inside a git checkout, and go to the script's repo only when you stand outside any repo."""
+    try: src = Path(file).read_text(encoding="utf-8")
+    except OSError: src = ""
+    bad = [a for a in sys.argv[1:] if a.startswith("-") and a not in ("--check", "-h", "--help") and f'"{a}"' not in src and f"'{a}'" not in src]     # #4123: a flag the script itself does not name is unknown
     why = held_reason(file, registry)
+    if why and bad: print(f"Unknown flag {bad[0]} (the script is also held: {why}). Nothing changed."); sys.exit(2)     # #4123: flags first (CLAUDE.md: unknown flag = exit 2), then the held check
     if why:
         print(f"HELD: {Path(file).name} is held: {why}. Refused. Nothing changed."); sys.exit(1)
     if not (cwd_repo and in_git_checkout(Path.cwd())): os.chdir(Path(file).resolve().parents[2])

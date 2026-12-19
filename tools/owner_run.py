@@ -219,8 +219,9 @@ def verdict_block(passed, failed, notrun, colour=False, stopped=True):
     """#4140: the verdict block every run ends with. passed = [id]; failed = [(id, reason, next command)]; notrun = [(id, why)] (held, skipped, not reached). Words always, colour only if asked."""
     g, r, y, z = ("\033[32m", "\033[31m", "\033[33m", "\033[0m") if colour else ("", "", "", "")
     if failed:
-        n, k = len(notrun), len(failed)
-        head = f"{r}FAILED - stopped at {failed[0][0]}, {n} script{'' if n == 1 else 's'} not reached{z}" if stopped else f"{r}FAILED - {k} script{'' if k == 1 else 's'} failed{z}"
+        k = len(failed); ap = [f for f in failed if not f[1].startswith("check failed")]      # #4145: "stopped at" names a failed APPLY, never a failed check
+        n = sum(1 for _, why in notrun if why == "not reached" or why.startswith("not asked: the run stopped"))      # #4145: only scripts never got to
+        head = f"{r}FAILED - stopped at {ap[0][0]}, {n} script{'' if n == 1 else 's'} not reached{z}" if stopped and ap else f"{r}FAILED - {k} script{'' if k == 1 else 's'} failed{z}"
     elif passed: head = f"{g}ALL PASSED{z}"
     else: head = f"{y}NOTHING RAN{z}"
     ids = lambda xs: ", ".join(xs) or "none"
