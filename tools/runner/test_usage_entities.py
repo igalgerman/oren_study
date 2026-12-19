@@ -170,6 +170,7 @@ hints = U.terminal_hints(terms)
 assert hints == {"c:/work/oren_study": "inspector", "/home/x/exec": "executor"}, hints      # '/shared' is two roles: left out
 assert U.classify_session("some hand typed prompt", KNOWN, cwd="C:/work/Oren_study", hints=hints) == "inspector"
 assert U.classify_session("hi", KNOWN, title="oren-executor") == "executor" and U.classify_session("hi", KNOWN, cwd="/shared", hints=hints) == "other"
+U.PARENT_NAME = "oren_study"      # #4829: the checkout folder name differs per machine (CI, worktrees)
 root2 = Path(tempfile.mkdtemp(prefix="proj2-")); s2 = root2 / "p" / "h1.jsonl"
 write(s2, [{"type": "agent-name", "agentName": "x"}, {**user("hand typed " + SECRET), "cwd": "C:/work/Oren_study"}, asst(T0, "n1", "claude-opus-5-5", 1000, 0)])
 write(root2 / "p" / "h2.jsonl", [{**user("something else"), "cwd": "/elsewhere"}, asst(T0, "n2", "claude-sonnet-5-5", 10, 0)])
@@ -281,6 +282,7 @@ assert U.classify("/mattpocock-skills:grill-me issue #89 (x)", real) == "intake-
 assert U.classify("<command-name>/mattpocock-skills:grill-me</command-name>\n<command-args>something</command-args>", real) == "other"
 print("test_usage_entities: ok")
 
+U.PARENT_NAME = "oren_study"      # the checkout folder name differs per machine
 # #4829: the owner's own chat from the parent folder is 'owner-session' (not 'other'); a recorded control session or live hint keeps its role; one approver line
 assert U.classify_session("hi", KNOWN, cwd="C:\\work\\Oren_study") == "owner-session" and U.classify_session("hi", KNOWN, cwd="C:\\work\\Oren_study\\a") == "other"
 assert U.classify_session("hi", KNOWN, sid="s1", sessions={"s1": "inspector"}, cwd="C:/work/Oren_study") == "inspector"

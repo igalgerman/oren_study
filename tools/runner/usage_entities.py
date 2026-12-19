@@ -82,6 +82,7 @@ def classify(first_prompt, known):
     return "other"
 
 OWNER_SESSION = "owner-session"      # #4829: a session of the owner's own from the parent folder of the repo (not a control prompt)
+PARENT_NAME = HERE.parent.parent.parent.name.lower()      # the folder that holds the checkouts (a, wt-<n>); an env override is not needed
 APPROVER_RE = re.compile(r"^PR\d+ approver$")
 
 def rollup(entity):
@@ -90,7 +91,7 @@ def rollup(entity):
 
 def parent_cwd(cwd):
     """#4829 pure: True when cwd is the parent folder of the repo checkouts (the inspector starts there: recover.control_argv uses Path(mc).parent)."""
-    return _norm_cwd(cwd).rsplit("/", 1)[-1] == "oren_study"
+    return _norm_cwd(cwd).rsplit("/", 1)[-1] == PARENT_NAME
 
 def _norm_cwd(c):
     return str(c or "").replace("\\", "/").rstrip("/").lower()
