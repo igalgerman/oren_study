@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """#4144 keep Claude Code and Codex up to date on the factory PC, run daily by the watchdog (no model, no new service).
 For every install: read the installed and latest version; newer + tool not running -> install it, run the health check; health fails ->
-reinstall the previous version and raise TOOL-UPDATE-FAILED. A running tool is skipped (never killed or restarted). Alarms: TOOL-BEHIND (behind
+reinstall the previous version and raise TOOL-UPDATE-FAILED naming the failing check (#4454: the check also runs BEFORE an install; already
+failing = nothing installed, the row names that check; a failed npm install = nothing to restore). The Codex user runs the standalone codex.exe
+named in its settings and has no Node (#4149), so npm never updates it: its row says so and nothing is installed. A running tool is skipped (never killed or restarted). Alarms: TOOL-BEHIND (behind
 > 3 days), TOOL-UPDATE-IDLE (no run for 2 days). Status for the owner: `python3 tools/runner/tool_update.py status` (private file
 <private home>/tool_update.json; also one watchdog log line per run). Installs: built-in owner defaults, or <private home>/tool_update_installs.json
 (a list of {name, tool, codex_user?, models_cmd?}). Cloud sessions run the environment's own image (managed there, not by this job).
@@ -90,10 +92,14 @@ class Sys:
     def install(self, i, version):
         rc, _ = self._run(i, ["npm", "install", "-g", f"{PKG[i['tool']]}@{version}"], 600); return rc == 0
     def health(self, i):
+        """-> (ok, the failing check by name; "" when ok)."""
         if i["tool"] == "codex" and i.get("codex_user"):
             p = utf8run.run([sys.executable, str(HERE / "codex_launch.py"), "check"], capture_output=True, text=True, timeout=600)
-            return p.returncode == 0 and "PASS" in p.stdout        # logins and fences kept
-        return self.installed(i) is not None
+            if p.returncode == 0 and "PASS" in p.stdout: return True, ""        # logins and fences kept
+            try: bad = (scrub.HOME / "codex_check.log").read_text(encoding="utf-8").splitlines()[1:]
+            except OSError: bad = []
+            return False, "codex_launch check: " + ("; ".join(l.split(":", 1)[0] for l in bad if l.strip()) or "FAIL")
+        return (True, "") if self.installed(i) is not None else (False, f"{BIN[i['tool']]} --version unreadable")
     def model_list(self, i):
         cmd = i.get("models_cmd")
         if not cmd: return []
@@ -123,13 +129,20 @@ def one(i, now, system, prev, alarm, log, dry=False):
     row["behind_since"] = prev.get("behind_since") or now
     if dry:
         row["result"] = f"behind {latest} (check only, nothing installed)"
+    elif i.get("codex_user"):
+        row["result"] = f"behind {latest}: cannot be updated this way (the Codex user runs the codex.exe named in its settings and has no Node; npm does not change it)"
     elif system.busy(i):
         row["result"] = f"skipped: {i['tool']} is running, will retry"
-    elif not system.install(i, latest) or not system.health(i):
+    elif not (pre := system.health(i))[0]:
+        row["result"] = f"not updated: the health check already fails before the update ({pre[1]}); nothing installed"
+    elif not system.install(i, latest):
+        row["result"] = f"not updated: installing {latest} with npm failed; {cur} left as it was"
+        alarm("TOOL-UPDATE-FAILED", name, f"TOOL UPDATE: {name}: installing {latest} with npm failed, {cur} left as it was. The orchestrator checks it. No owner step.")
+    elif not (post := system.health(i))[0]:
         ok = system.install(i, cur)                              # restore the previous version
         row["version"] = cur if ok else row["version"]
-        row["result"] = f"rolled back to {cur}: {latest} failed its health check"
-        alarm("TOOL-UPDATE-FAILED", name, f"TOOL UPDATE: {name} {latest} failed the health check, {cur} restored" + ("" if ok else " (RESTORE FAILED: check by hand)") + f". If it needs admin the owner runs ONE command in an admin shell: npm install -g {PKG[i['tool']]}@{latest}")
+        row["result"] = f"rolled back to {cur}: {latest} failed the health check ({post[1]})" + ("" if ok else " (RESTORE FAILED)")
+        alarm("TOOL-UPDATE-FAILED", name, f"TOOL UPDATE: {name} {latest} failed the health check ({post[1]}), " + (f"{cur} restored" if ok else f"restoring {cur} FAILED") + ". The orchestrator checks it. No owner step.")
     else:
         row.update(version=latest, result=f"updated {cur} -> {latest}", behind_since=None)
         log(f"TOOL UPDATE: {name} {cur} -> {latest}")
