@@ -22,7 +22,12 @@ EVERY_S = 300
 REQUEST_TTL_S = 15 * 60
 REMIND_S = 4 * 3600
 MAX_ROUNDS, MAX_DAY = 3, 6
-FLOOR = 1                  # #3289: governor_floor; HELD / EXPLAINED requests are never below it
+def _floor():
+    """#3843: governor_floor from config.toml (default 1), so the two never drift."""
+    try:
+        import localcfg; return int(localcfg.load(HERE).get("governor_floor", 1))
+    except Exception: return 1
+FLOOR = _floor()           # #3289: governor_floor; HELD / EXPLAINED requests are never below it
 NIGHT = (23, 7)            # Israel hours with no phone push
 
 GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FACTORY-CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET")
@@ -148,7 +153,7 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
             save(runs, st); return st
         st["request"] = max(int(st["held_running"]), FLOOR)
         if not st.get("reminded") and now - float(st.get("alerted_at") or now) >= REMIND_S:
-            st["reminded"] = True; alert(f"Gap check: still HELD after {int((now - st['alerted_at']) // 3600)} h [{', '.join(key)}]: {_why(ex, s)}. Nothing was fixed; the governor request stays at the running count.", not is_night(now))
+            st["reminded"] = True; alert(f"Gap check: still HELD after {int((now - st['alerted_at']) // 3600)} h [{', '.join(key)}]: {_why(ex, s)}. Nothing was fixed; the governor request stays at max(running, floor {FLOOR}).", not is_night(now))
         save(runs, st); return st
     if st["mode"] == "EXPLAINED" and key != st.get("codes"):     # our own cap (request = running) may be why a new task did not start: lift it, one uncapped pass, then judge the new set (two checks in a row again)
         log(f"gap check: reasons changed while EXPLAINED ({', '.join(st.get('codes') or [])} -> {', '.join(key)}): request lifted, judging again at the next check")
@@ -177,7 +182,7 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
         save(runs, st); return st
     why = "no remedy exists for it" if not todo else "3 remedy rounds did not fix it" if st["rounds"] >= MAX_ROUNDS else "the 6 remedies of the day are used"
     st.update(mode="HELD", held_running=int(s.get("running") or 0), request=max(int(s.get("running") or 0), FLOOR), alerted_at=now, reminded=False)
-    alert(f"Gap check HELD [{', '.join(key)}]: {_why(ex, s)}; {why}. The governor request is held at the running count ({st['request']}) until the reasons change, a worker starts or you clear it (python3 tools/runner/gap_check.py clear).", not is_night(now))
+    alert(f"Gap check HELD [{', '.join(key)}]: {_why(ex, s)}; {why}. The governor request is held at max(running, floor {FLOOR}) = {st['request']} until the reasons change, a worker starts or you clear it (python3 tools/runner/gap_check.py clear).", not is_night(now))
     log(f"gap check HELD: {', '.join(key)} ({why})")
     save(runs, st); return st
 
