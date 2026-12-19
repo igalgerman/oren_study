@@ -57,12 +57,13 @@ def _rows(days=None, state="open"):
         batch = json.loads(out or "[]") if rc == 0 else []
         prs += batch
         if len(batch) < 100 or (cut and calendar.timegm(time.strptime(batch[-1]["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut): break
-    rows = []
-    for p in prs:
-        if cut and calendar.timegm(time.strptime(p["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut: continue
-        files, pt = R._approver_files(p["number"])
+    prs = [p for p in prs if not (cut and calendar.timegm(time.strptime(p["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut)]
+    def one(p):
+        files, pt = R._approver_files(p["number"])           # 2 reads per PR (info + one page of files), the cost that made `list` take minutes when done one PR after the other (#3958)
         if files is None: files = []                         # unreadable -> 'no readable file list' -> the owner (the safe answer)
-        rows.append({"number": p["number"], "title": p["title"], "files": files, "patches": pt, "labels": p.get("labels") or []})
+        return {"number": p["number"], "title": p["title"], "files": files, "patches": pt, "labels": p.get("labels") or []}
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as ex: rows = list(ex.map(one, prs))   # map keeps the PR order
     return rows
 
 # ---- #3596 point 4: the merge-OK cards left for the day are ONE table in the owner round, one answer per row ----
@@ -81,7 +82,7 @@ def merge_rows(open_qs):
         m = ROW_RE.search(t); mk = merge_ok.mark_of(t) or merge_ok.mark_of(q.get("en"))
         h = re.search(r"גרסה ([0-9a-f]{7})\.", t)
         if not m: continue
-        out.append({"pr": int(m[1]), "title": m[2].strip(), "head": h[1] if h else (mk[1][:7] if mk else ""), "why": (WHY_RE.search(t) or ["", ""])[1].strip(), "key": q.get("key") or ""})
+        out.append({"pr": int(m[1]), "title": m[2].strip(), "head": h[1] if h else (mk[1][:7] if mk else ""), "why": (WHY_RE.search(t) or ["", ""])[1].strip(), "key": q.get("key") or "", "note": merge_ok.carry_note(int(m[1]))})
     out.sort(key=lambda r: (r["pr"], r["key"]))
     return [{**r, "n": i} for i, r in enumerate(out, 1)]
 
@@ -96,7 +97,7 @@ def day_table(open_qs):
     rows = merge_rows(open_qs)
     if not rows: return "אין כרגע אישורי מיזוג שמחכים לך."
     lines = ["| # | PR | מה משתנה | אצלך כי | גרסה |", "|---|---|---|---|---|"]
-    lines += [f"| {r['n']} | #{r['pr']} | {r['title'][:80].replace('|', '/')} | {(r['why'] or '-')[:60].replace('|', '/')} | {r['head']} |" for r in rows]
+    lines += [f"| {r['n']} | #{r['pr']} | {r['title'][:80].replace('|', '/')}{(' (' + r['note'] + ')') if r.get('note') else ''} | {(r['why'] or '-')[:60].replace('|', '/')} | {r['head']} |" for r in rows]
     lines.append(f"תשובה אחת לכל שורה, לפי הסדר (למשל {','.join(['1'] * len(rows))}): 1 = {merge_ok.OK}, 2 = {merge_ok.LATER}.")
     lines.append(f"קוד הטבלה: {table_id(rows)}")
     return "\n".join(lines)

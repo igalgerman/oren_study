@@ -69,7 +69,7 @@ for p in ("tools/release_stable.py", "tools/hardware/x.py", "tools/runner/three_
 
 # ---- kind 3: owner scripts and their runner ----
 sc = patch("-    print('done')", "+    print('done, backed up first')", head="def main(argv):")
-for p, st in ((OS, "modified"), (OS, "added"), (RUN, "modified"), ("tools/owner_scripts/TEMPLATE.py", "modified")):
+for p, st in ((OS, "modified"), (OS, "added"), ("tools/owner_scripts/TEMPLATE.py", "modified")):
     assert owner(p, sc, st) == "", (p, st)
     assert A.relaxed_kinds(F(p, st), {p: sc}) == {p: "owner-scripts"}, p
     assert M.owner_reason(F(p, st), (), {p: sc}) == "", p
@@ -155,12 +155,9 @@ for pt in (patch("+    phone_push(text)"), patch("+    _hc_send(text)"), patch("
     assert A.relaxed_kinds(F(SL), {SL: pt}) == {}, pt
 assert owner(SL, patch("-    phone_push(text)", "+    phone_push(text[:100])")) != ""                    # a changed call of a helper is doubt too
 assert owner(SL, fix) == ""                                                                             # the plain fix still passes
-# owner_run.py: a kind defaulting to / set to agent makes scripts agent-run
-for pt in (patch("-    kind = e.get('kind', 'owner-only')", "+    kind = 'agent'"), patch('-    kind = "owner-only"', '+    kind = "agent"'), patch("+    e.setdefault('kind', 'agent')"),
-           patch('-        if e.get("kind", "agent") == "owner-only": x()', '+        if e.get("kind", "owner-only") == "agent": x()'), patch("-    if kind == 'owner-only':", "+    if kind:")):
-    assert "owner scripts" in owner(RUN, pt), pt
-    assert A.relaxed_kinds(F(RUN), {RUN: pt}) == {}, pt
-assert owner(RUN, sc) == ""
+# owner_run.py: it runs scripts for agents, so a change is the owner's by the approval path rule (#4130), never relaxed
+for pt in (sc, patch("-    kind = e.get('kind', 'owner-only')", "+    kind = 'agent'")):
+    assert "approval rules" in owner(RUN, pt), pt
 
 # ---- #3049 fix round 4: force push and irreversible deletes in owner scripts, new network calls in the console file ----
 for pt in (patch("+    run(['git', 'push', 'origin', '+main'])"), patch("+    run('git push origin +main')"), patch("+    run(['gh', 'api', '-X', 'DELETE', 'repos/o/r/git/refs/heads/x'])"),

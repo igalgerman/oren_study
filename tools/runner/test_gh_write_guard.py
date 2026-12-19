@@ -58,6 +58,21 @@ assert len(files) > 100, len(files)
 bad = [str(p.relative_to(TOOLS.parent)) for p in files if not GW.active(str(p), env={})]
 assert not bad, f"#3678: these test files run without the real-gh-write guard: {bad}"
 assert not GW.active("tools/runner/runner.py", env={}) and GW.active("x.py", env={"OREN_TEST": "1"}), "the guard is for tests only"
+# #4308: the walk above is by name only, so add (a) a negative control and (b) a call-path walk: a module that starts a gh WRITE straight from subprocess / utf8run
+# (not through runner.run / remote.sh, which guard) must call testguard.gh_write itself.
+import ast
+assert not GW.active("tools/runner/runner.py", env={}) and not GW.active("tools/x/notatest.py", env={}), "negative control: only test_*.py counts"
+direct = []
+for p in sorted(TOOLS.rglob("*.py")):
+    if {"node_modules", ".runs"} & set(p.parts) or p.name.startswith("test_"): continue
+    try: src = p.read_text(encoding="utf-8"); tree = ast.parse(src)
+    except (OSError, SyntaxError, UnicodeDecodeError): continue
+    for n in ast.walk(tree):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("run", "Popen", "call", "check_output", "check_call") and isinstance(n.func.value, ast.Name) and n.func.value.id in ("subprocess", "utf8run") and n.args and isinstance(n.args[0], ast.List)): continue
+        lit = [e.value if isinstance(e, ast.Constant) else "<dyn>" for e in n.args[0].elts]
+        if lit[:1] == ["gh"] and ghcache.is_write([str(x) for x in lit]) and "gh_write" not in src: direct.append(f"{p.relative_to(TOOLS.parent)}:{n.lineno}")
+assert not direct, f"#4308: these modules start a real gh write without testguard.gh_write (a test can reach GitHub): {direct}"
+
 alone = Path(tempfile.mkdtemp(prefix="alone-")) / "test_alone.py"          # a real file run alone as a child: no OREN_TEST, no helper, only its name
 alone.write_text(textwrap.dedent(f"""
     import sys, os; sys.path.insert(0, {str(HERE)!r}); os.environ["RUNNER_RUNS"] = {os.environ["RUNNER_RUNS"]!r}; sys.argv.append("--dry-run")
