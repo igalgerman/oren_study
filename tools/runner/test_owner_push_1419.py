@@ -18,4 +18,12 @@ assert OP.phone_push("x", **kw) is False and sent == [], sent                # n
 assert len(logs) == 1 and len(alarms) == 1 and "inbox" in alarms[0], (logs, alarms)
 # send(): console down + phone fails -> 0 (callers then use the other channels)
 assert OP.send("x", console=lambda t: False, phone=lambda t: OP.phone_push(t, **kw)) == 0
+# the REAL alarm path (#1419 review): real alerts, temp RUNS, orchestrator unreachable, console off -> exactly one log line, no recursion
+import alerts, runner as R
+real_logs = []
+R.log_line = real_logs.append
+OP.console_notice = lambda t: False
+assert OP.phone_push("y", hc=hc, log=real_logs.append) is False
+assert len(real_logs) == 1, real_logs
+assert "PHONE-PUSH" in alerts.NO_PUSH
 print("ok")

@@ -32,7 +32,7 @@ def mark_no_tool(name):
 
 def _default_alarm(text):
     import alerts
-    alerts.raise_alarm("PHONE-PUSH", "no session", text, tell=lambda t: R.hc("send", "inspector", t, timeout=30)[0])
+    alerts.raise_alarm("PHONE-PUSH", "no session", text)
 
 def phone_push(text, hc=None, alarm=None, log=None):
     """The phone push path (qwin.py, #390): one hc line to an idle inbox/orchestrator session that sends the PushNotification.
