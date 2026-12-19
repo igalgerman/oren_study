@@ -1,4 +1,5 @@
-"""#4788 step 4: start-time model label lint. Run: python3 tools/runner/test_label_lint.py"""
+"""#4855 (#4788 step 4): start-time model label lint. Run: python3 tools/runner/test_label_lint.py"""
+import os; os.environ["OREN_TEST"] = "1"
 import sys; from pathlib import Path; sys.path.insert(0, str(Path(__file__).resolve().parent))
 import label_lint as L
 
