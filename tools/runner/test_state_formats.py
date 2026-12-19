@@ -326,6 +326,7 @@ OTHER["prestart_rules_log.jsonl"] = "#4485: append-only log of what the pick che
 OTHER["date_checks.json"] = "#4486 rule 33: {issue: {date, cmd, judge, result, ts, detail}} of date_check.py, read with a {} default; a missing or bad file means the dated checks are recorded again from the task texts (a check that already ran may run once more)"
 OTHER["status_comment_log.jsonl"] = "#4486 rule 35: append-only history of status comments (status_comment.py), never read by code"
 OTHER["hygiene_history.json"] = "#4343: {day: waste numbers} for the 7-days-before value, read with a default; a missing or bad file prints no data"
+OTHER["actions_told.json"] = "#4349: [[PR, head sha]] already alarmed for one head with no check suite, read with a set() default; a missing or bad file means each such head may alarm once more after a restart (the old in-memory behaviour)"
 OTHER["hygiene_summary.json"] = "#4343: {day sent, numbering per day}, read with a default; a missing or bad file means the summary may be sent again once"
 OTHER["intake_cap.json"] = "#4343: {cap step, alarm days}, read with a default; a missing or bad file means the built-in cap and file as today"
 OTHER["world_map_fail.json"] = "#4343: {since}: when the map builds started failing, read with a default"
