@@ -3,7 +3,7 @@ Seams: slack_bridge.py public functions (accept/forward, scan, Topics, run loop 
 Run: python3 tools/runner/test_slack_bridge.py"""
 import ast, importlib.util, json, os, subprocess, sys, tempfile
 from pathlib import Path
-os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"; os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-"); os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import slack_bridge as B
@@ -876,6 +876,18 @@ for nm, item, setup, word in [
 r, res, lg, posted = drop_case({"op": "correct", "id": "k1", "text": "x"}, lambda b: (b.roy["k1"].update(prescreen=True), setattr(b, "reply", lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))))
 assert r == "dropped" and res["rule"] == "post-failed", "#2801 a failed correction post names post-failed"
 print("ok #2801 dropped answers name a reason")
+# ---- #4468: a long request id must not make its own answer a "secret"; a real withheld answer is a drop, not a given answer ----
+LONG_ID = "r1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e"      # 35 chars, digits + letters: looked like a random token
+b, out, clk = mkv(); b.reply = lambda ch, th, t: out.posted.append((ch, t))
+b.roy[LONG_ID] = {"channel": "C0DOTCH", "ts": "1.5", "at": 1000.0, "sent": True, "answered": False, "alarmed": False, "msg": "m"}
+assert b.answer(LONG_ID, "ok", detail="done, merged") == "answered" and "withheld" not in b.roy[LONG_ID]["answer"], "#4468 the request's own long id is not a secret"
+b.roy["k2"] = {"channel": "C0DOTCH", "ts": "1.6", "at": 1000.0, "sent": True, "answered": False, "alarmed": False, "msg": "m"}
+assert b.answer("k2", "ok", detail="token: abcdefghijkl1234") == "dropped" and b._rule == "secret:assignment", "#4468 a real secret is dropped and names the rule"
+assert not b.roy["k2"].get("answer"), "#4468 a withheld answer does not count as given"
+assert b.answer("k2", "ok", detail="fixed text") == "answered", "#4468 a corrected text can be sent"
+assert B.scan("x " + LONG_ID + " y") == "secret", "#4468 the exemption is only for the known request id, scan() is unchanged"
+assert B.secret_kind("x " + LONG_ID + " y") == "secret:long-random" and B.secret_kind("token: abcdefghijkl1234") == "secret:assignment" and B.secret_kind("xoxb-1-2") == "secret:slack-token" and B.secret_kind("hello") is None, "#4468 each pattern has its own kind word"
+print("ok #4468 long request id")
 # ---------- #3714 owner_said: only a real, fresh, unedited human message of the owner id proves the owner wrote the words ----------
 NOW = 10000.0
 def said_bridge(msgs, channel="CDOT1"):

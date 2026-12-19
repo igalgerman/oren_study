@@ -322,14 +322,15 @@ assert M.stale_reason(None, H1) is None and M.mark_of(f"x\nmerge-ok PR #7 head {
 # a queued question: the check runs again when the queue is flushed; stale -> dropped and logged; unreadable -> stays queued
 qtext = M.question(7, H1, "t", "VERDICT: PASS", REPO)
 def queue(): s2 = OQ._state(); s2["pending"] = [{"window": "#9", "question": qtext, "tail": "", "gates": [5]}]; OQ._save(s2)
-asked_now = []; orig_post, orig_live = OQ.post, M.pr_live
+asked_now = []; orig_post, orig_live, orig_ah = OQ.post, M.pr_live, M.answered_head
+M.answered_head = lambda *a, **k: False                  # #3935: the flush also asks whether the owner answered the head (tested in test_merge_card_answered.py)
 OQ.post = lambda w, qn, tail="", gh=None, gates=(), **kw: asked_now.append(qn)
 OQ._issue_closed = lambda n, gh=None: False
 for live_, expect in ((("MERGED", H1), "dropped"), (("OPEN", H2), "dropped"), (None, "kept"), (("OPEN", H1), "posted")):
     queue(); asked_now.clear(); M.pr_live = lambda pr, repo=None, l=live_: l; OQ._flush_one()
     assert bool(OQ._state().get("pending")) == (expect != "dropped") and bool(asked_now) == (expect in ("posted",)), (live_, expect, OQ._state().get("pending"), asked_now)
     if expect == "dropped": assert "dropped pending" in OQ.LOG.read_text(encoding="utf-8") and "merge-OK" in OQ.LOG.read_text(encoding="utf-8")
-OQ.post, M.pr_live = orig_post, orig_live
+OQ.post, M.pr_live, M.answered_head = orig_post, orig_live, orig_ah
 s2 = OQ._state(); s2["pending"] = []; OQ._save(s2)
 # an open question whose PR is merged / closed, or whose head is no longer the PR head, is marked done (only the ANSWERED line, never an answer record)
 mk = lambda pr, head: {"key": OQ.key_of("#5", M.question(pr, head, "t", "PASS", REPO)), "text": M.question(pr, head, "t", "PASS", REPO), "gates": [5], "window": "#5"}
@@ -516,7 +517,7 @@ def fp11(window, text, gates=(), **kw): posted11.append(text); return "card-11"
 RET = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted to the Opus approver (#3295)\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
 OKB3 = lambda: ("OPEN", HB3)
 assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3]) == "" and not posted11      # card A still open: carried, none posted
-assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3, RET(ka3)]) == "card-11" and len(posted11) == 1 and f"head {HB3}" in posted11[0]   # retired as rerouted: one new card
+assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3, RET(ka3)], answered=lambda: False) == "card-11" and len(posted11) == 1 and f"head {HB3}" in posted11[0]   # retired as rerouted: one new card
 assert M.gate_open(11, HB3, [5], {5: []}, [qa3], OQ.gate, M.carry_map()) is False          # the retired card is never an approval
 print("ok #3768 a card retired as rerouted is not the carried card: one new card for the carried head")
 
@@ -529,7 +530,7 @@ OK4 = lambda: ("OPEN", H4)
 s4 = OQ._state(); s4.setdefault("merge_ok", {})[f"12:{H4}"] = "old-card"; OQ._save(s4)     # the local record of the retired card
 try:
     assert M.ensure_item(12, [5], H4, "t", "VERDICT: PASS", REPO, post=fp12, live=OK4, existing=[q4]) == "old-card" and not posted12   # card still open: none posted
-    assert M.ensure_item(12, [5], H4, "t", "VERDICT: PASS", REPO, post=fp12, live=OK4, existing=[q4, RET(k4)]) == "card-12" and len(posted12) == 1   # retired: one new card
+    assert M.ensure_item(12, [5], H4, "t", "VERDICT: PASS", REPO, post=fp12, live=OK4, existing=[q4, RET(k4)], answered=lambda: False) == "card-12" and len(posted12) == 1   # retired: one new card
 finally:
     s4 = OQ._state(); s4.get("merge_ok", {}).pop(f"12:{H4}", None); OQ._save(s4)
 print("ok #4004 a card of this head retired as rerouted does not block a new card")
@@ -562,3 +563,31 @@ assert M.declined(7, H1, [5], read=lambda n: (None, None)) is False, "unreadable
 assert M.declined(7, H1, [], read=rd([q1])) is False, "no issue named: nothing to read"
 OQ.CHAT_STATE = _cs
 print("ok #3451 merge_ok.declined")
+
+# ---- #4165: a head the owner answered 'not now' gets no new card, even when the runner retired that card afterwards ----
+H165 = "5" * 40
+k165, q165 = qcomment(21, H165)
+posted165 = []
+def fp165(window, text, gates=(), **kw): posted165.append(text); return "card-165"
+ANS165 = lambda key, a: {"body": f"ANSWERED owner-q:{key} {a}\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}      # the production layout: the questions issue holds ANSWERED lines, no OWNER ANSWER record
+RET165 = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
+OK165 = lambda: ("OPEN", H165)
+assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, ANS165(k165, M.LATER)]) == "" and not posted165
+assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, ANS165(k165, M.LATER), RET165(k165)]) == "" and not posted165, "answered 'not now', then retired: no new card"
+assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, RET165(k165)], answered=lambda: False) == "card-165", "retired and never answered: the #4004 re-post stays"
+print("ok #4165 a 'not now' head is never asked again")
+
+# ---- #4165: an open duplicate of a card answered 'not now' for the same head is retired by itself ----
+_cs = OQ.CHAT_STATE; OQ.CHAT_STATE = Path(tempfile.mkdtemp(prefix="lc-")) / "qwin_chat.json"
+loc({})
+kd, qd = qcomment(22, "6" * 40)
+done165 = []
+openq = {"key": "dupkey", "text": M.question(22, "6" * 40, "t", "PASS", REPO), "gates": [5]}
+loc({kd: {"answer": M.LATER, "final": True}})
+r165 = M.retire_stale([openq], lambda pr, repo=None: ("OPEN", "6" * 40), lambda k, t="": done165.append((k, t)) or True, carried={},
+                      declined_head=lambda pr, head, issues: M.declined(pr, head, issues, read=lambda n: ([], [qd])))
+assert r165 == ["dupkey"] and "duplicate" in done165[0][1] and M.OK not in done165[0][1], (r165, done165)
+done165.clear()
+assert M.retire_stale([openq], lambda pr, repo=None: ("OPEN", "6" * 40), lambda k, t="": done165.append(k) or True, carried={}, declined_head=lambda *a: False) == [] and not done165
+OQ.CHAT_STATE = _cs
+print("ok #4165 open duplicate of a 'not now' card is retired, no answer invented")

@@ -112,10 +112,10 @@ out, q, _ = replay([(T, mixed)], frac=0.85)
 check("80 percent: only stuck and spam", {t for fr in out for t, _ in fr} == {"fix2", "spam"} and 1 not in q, out)
 
 # a switched-off trigger never fires
-K.flags(**{"trigger-blocked": "off"})
+K.flags(groom="off")
 out, _, _ = replay([(T, b(T))])
-check("a trigger switched off never fires", count(out, "blocked") == 0)
-K.flags(**{"trigger-blocked": "on"})
+check("with the groom switch off no trigger fires", count(out, "blocked") == 0)
+K.flags(groom="on")
 
 # the real signals, through the watchdog tick: a trigger only QUEUES for the night (D3); the night run judges the queue; 26 h unjudged = one alarm
 gh = FakeGH([issue(88), issue(89)]); runs = K.setup(G, gh, world={"flow": {"blocked_over_2h": [88], "two_fix_verdicts": [89]}, "runs": {"88": {"last_ts": T - 9000}}})

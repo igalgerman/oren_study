@@ -192,6 +192,28 @@ merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100755"
 infra_bit("oren2/talents.js", False); r = tick(11000.0); assert "mirror PR" in r, r
 merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100644"
 print("ok INFRA removing the exec bit is mirrored (#4263)")
+# ---- #3811: a file newly added to GAME_FILES reaches GAME on the next mirror run (its content did not change since the last mirrored commit, so no delta names it)
+# cause: the mirror applies only the files that CHANGED between the last mirrored INFRA commit and INFRA main; an allowlist change alone changes no file.
+NEWF = "tools/newgame.txt"
+commit_infra({NEWF: "new game file\n"}, "add a file the allowlist does not name yet")
+assert "no allowlisted change" in tick(11500.0) and not M.load()["pr"]
+commit_infra({"oren2/c3811.js": "// x\n"}, "an unrelated game change moves the last mirrored commit past the new file")
+r = tick(11600.0); assert r.startswith("mirror PR"), r
+merge_pr(); reset_gw(); assert mode_main(NEWF) is None
+_d = C.is_game_path.__defaults__; C.is_game_path.__defaults__ = (_d[0], _d[1] + (NEWF,), _d[2])      # the allowlist change: GAME_FILES gets the file (HEAD does not move; the main sync brings the change itself)
+try:
+    commit_infra({"HOWTO.md": "flow after allowlist\n"}, "the allowlist commit itself (outside the allowlist)")
+    r = tick(11700.0); assert r.startswith("mirror PR"), r                                                  # before the fix: 'no allowlisted change'
+    brn = "mirror/" + sh(infra, "rev-parse", "HEAD")[:12]
+    assert sh(gbare, "show", f"{brn}:{NEWF}") == "new game file", "the new file is in the mirror PR"
+    assert sh(gbare, "diff", "--name-only", "main", brn).split().count(NEWF) == 1
+    merge_pr(); reset_gw(); assert mode_main(NEWF) == "100644"
+    assert tick(11800.0) in ("nothing to mirror", "no allowlisted change") and not M.load()["pr"]           # now in GAME: no second PR
+    # a file a GAME commit deleted on purpose (it WAS in GAME) is not brought back
+    sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "-B", "main", "origin/main"); sh(gw, "rm", "-q", NEWF); sh(gw, "commit", "-qm", "deleted in GAME on purpose"); sh(gw, "push", "-q", "origin", "HEAD:main")
+    assert tick(12500.0) in ("nothing to mirror", "no allowlisted change") and not M.load()["pr"] and tick(12600.0) == "nothing to mirror"
+finally: C.is_game_path.__defaults__ = _d
+print("ok a newly allowlisted file is mirrored once, a deliberate GAME delete stays (#3811)")
 # ---- #2450: an idle tick (INFRA unchanged, fetched < 5 min ago) runs no git fetch (only the one rev-parse of INFRA main)
 import subprocess as _sp
 _calls = []; _real = _sp.run
@@ -221,7 +243,6 @@ rerun_rc[0] = 0; r = tick(K0 + 460); assert "rerun once" in r and M.load()["reru
 print("ok failed rerun call is reported, not 'still red' (#3456)")
 # ---- the lag clock restarts when the mirror PR merges (back-to-back PRs must not add up)
 M.save({**M.load(), "pr": first, "behind_since": K0, "lag_alarmed": True, "paused": "", "rerun": None}); pr_state[0] = "MERGED"; checks[0] = []; alarms.clear()
-sh(gbare, "branch", "-D", "mirror/" + sh(infra, "rev-parse", "HEAD")[:12], ok=True)   # a merged PR's branch is gone; left behind, the next push clashed whenever its commit time differed by a second (flaky)
 r = tick(K0 + 3000); st = M.load(); assert st["behind_since"] in (None, K0 + 3000) and not st["lag_alarmed"] and not alarms, (st, alarms)   # cleared; a follow-up PR starts a NEW clock at now
 print("ok lag clock reset on merge")
 # lag alarm: after 24 h behind it repeats once a day and names the red check
@@ -253,6 +274,22 @@ commit_infra({"oren2/talents.js": "// changed in infra\n"}); sh(gw, "fetch", "-q
 r = M.tick(infra, gw, run=fake_gh, say=alarms.append, now=K0 + 20000, rerun=fake_rerun); assert r == "paused: conflict", r
 assert wt_count() == 1 and sh(gw, "rev-parse", "HEAD") == head1 and not sh(gw, "status", "--porcelain") and not sh(gw, "branch", "--list", "mirror/*")
 print("ok mirror works in a temporary worktree (#3457)")
+# ---- #4568: the mirror branch name is already on the remote (replaced PR, stale branch): the push is accepted under a suffixed name, the old branch stays
+M.resume(); last0 = M.last_mirrored(gw); t0 = sh(infra, "show", f"{last0}:oren2/talents.js") + "\n"
+sh(g2, "pull", "-q", "origin", "main"); put(g2, {"oren2/talents.js": t0}); sh(g2, "add", "-A"); sh(g2, "commit", "-qm", "game catches up"); sh(g2, "push", "-q", "origin", "main")
+commit_infra({"oren2/talents.js": t0, "oren2/c4568.js": "// n\n"}); head2 = sh(infra, "rev-parse", "HEAD"); br2 = "mirror/" + head2[:12]
+sh(gw, "fetch", "-q", "origin"); stale = sh(gw, "commit-tree", "-m", "stale", "origin/main^{tree}"); sh(gw, "push", "-q", "origin", f"{stale}:refs/heads/{br2}")
+M.save({**M.load(), "pr": None, "seen": "", "paused": "", "rerun": None}); prs.clear(); alarms.clear()
+r = tick(K0 + 30000); assert r.startswith("mirror PR"), (r, alarms)
+assert sh(gbare, "rev-parse", br2) == stale, "the old remote branch is left untouched"
+assert f"head={br2}-{int(K0 + 30000)}" in " ".join(prs[0]), prs[0]
+assert sh(gbare, "show", f"{br2}-{int(K0 + 30000)}:oren2/c4568.js") == "// n"
+# two mirror PRs for the same head with the same clock value do not collide
+M.save({**M.load(), "pr": None, "seen": "", "paused": "", "rerun": None}); prs.clear(); sh(gw, "fetch", "-q", "origin")
+r = tick(K0 + 30000); assert r.startswith("mirror PR"), (r, alarms)
+assert f"head={br2}-{int(K0 + 30000)}-2" in " ".join(prs[0]), prs[0]
+assert sh(gbare, "rev-parse", br2) == stale
+print("ok mirror branch name already on the remote (#4568)")
 print("test_mirror ok")
 
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself

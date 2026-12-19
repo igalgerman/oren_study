@@ -1272,6 +1272,14 @@ class Snapshot3397(unittest.TestCase):
         m["todos"] = [{"title": "צעד", "issue": 5, "at": NOW - 60}]; f.write_text(json.dumps(m), encoding="utf-8")
         self.assertIn(6, B.build(d, NOW)["work"]["no_card"])      # a step of another issue is no card of #6
 
+    def test_4672_an_issue_with_its_approver_mid_retry_is_no_no_card_gap(self):
+        d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
+        self.assertIn(3, B.build(d, NOW)["work"]["no_card"])
+        (d / "3").mkdir(exist_ok=True); (d / "3" / ("approver_retry_" + "a" * 12)).write_text("1")
+        self.assertNotIn(3, B.build(d, NOW)["work"]["no_card"])
+        (d / "3" / ("approver_retry_alarmed_" + "a" * 12)).write_text("1")      # the second silent run: alarmed, the card is due
+        self.assertIn(3, B.build(d, NOW)["work"]["no_card"])
+
     def test_3933_a_merge_card_covers_every_issue_it_gates(self):
         """#3933: a card that gates two issues puts both in 'waits for you' (no WAITS-NO-CARD for the second); the no-card reason does not claim a PR exists."""
         d = self.fixture(); self.held_owner(d, [3, 6]); self.cards(d, [{"text": "אישור מיזוג PR #30", "en": "", "window": "#3", "gates": [3, 6], "url": "", "at": iso(60)[:19] + "Z"}])

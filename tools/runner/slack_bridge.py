@@ -6,7 +6,7 @@ Secrets are dropped and flagged everywhere; the kid's name and play-data paths t
 Tokens: the owner's private folder only (~/.oren/slack: bot_token, app_token, owner_id, optional roy_id and channel), see load_conf; never in the repo, a log, a repr or the heartbeat file.
 Runbook: docs/agents/slack-bridge.md. Test: tools/runner/test_slack_bridge.py"""
 import atomic_io as AW
-import ast, hashlib, json, os, re, time
+import ast, contextlib, hashlib, json, os, re, threading, time
 from pathlib import Path
 
 LONG_MAX = 5000          # #2076 longest answer text taken (it is split into numbered parts of dot_protocol.POST_CAP)
@@ -46,6 +46,8 @@ _SECRET = [re.compile(p) for p in (
     r"-----BEGIN [A-Z ]*PRIVATE KEY", r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}",
     r"(?i)\b(pass(word)?|passwd|secret|token|api[_-]?key)\b\s*[:=]\s*\S{6,}",
     r"(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*[A-Z]|(?![A-Za-z0-9+_-]*/[A-Za-z0-9+_-]*/))[A-Za-z0-9+/_-]{32,}")]       # a long mixed random-looking string (#1891: 2+ slashes and no uppercase = a repo path, skipped)
+_SECRET_KIND = ("slack-token", "slack-app-token", "github-token", "github-pat", "api-key-prefix", "aws-key", "private-key", "bearer", "assignment", "long-random")      # #4468 one label per _SECRET entry, same order; the kind of pattern, never the text
+assert len(_SECRET_KIND) == len(_SECRET)
 _MERGE_MARK = re.compile(r"(merge-ok PR #\d+ head )[0-9a-f]{40}(?![A-Za-z0-9+/_-])")       # #3277: the exact merge-card marker; only its head sha is exempt from the secret scan
 _PLAY = re.compile(r"(?i)playlog|\.oren[/\\]")
 
@@ -61,6 +63,13 @@ def scan(text, names=(), private=False):
     n = _norm(t)
     if any(x.strip() and _norm(x) in n for x in names): return "name"
     if _PLAY.search(t): return "playdata"
+    return None
+
+def secret_kind(text):
+    """#4468 -> 'secret:<kind>' naming which _SECRET pattern matched (never the text), else None. scan() itself still returns the bare 'secret'."""
+    ts = _MERGE_MARK.sub(r"\1<sha>", text or "")
+    for p, k in zip(_SECRET, _SECRET_KIND):
+        if p.search(ts): return "secret:" + k
     return None
 
 def redact(text):
@@ -239,6 +248,7 @@ class Bridge:
         self._pub_alarmed = set()
         self.owner_channel = ""      # #2084 id of the private factory-owner channel (owner-ask and news go there; set by the glue from the private folder)
         self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
+        self.answerer = None         # #3354 dot_answerer.start (set by the glue): a free-text ASK / non-verb request is answered by ONE read-only run; None = the inspector as before
         self.intake_home = None      # #2354 the private folder intake_trace.json lives in (None = OREN_HOME, the same one dot_exec writes)
         self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
         self.inbox = None            # #2588 dot_inbox.DotInbox (set by the glue): the dot's plain messages reach the inspector, no reply in 10 min = one alarm
@@ -251,6 +261,8 @@ class Bridge:
         self.roy_channels = None     # #1867 callable -> channel ids where Roy's requests count (None = none: fail closed)
         self.noise = _noise.Noise(self.state, clock, lambda line: self.outlog(line)); self._rid = ""
         self.roy = self.state.setdefault("roy_req", {})      # request id -> {channel, ts, at, sent, msg, answer, answered, alarmed}
+        self.lock = threading.RLock()      # #3354 the answerer thread's fallback and the bridge loop (run) change self.roy / save() one at a time
+        self._orphans = [k for k, v in self.roy.items() if v.get("answerer") and not v.get("answered") and not self._final(v, k)]      # #3354 runs cut by a restart: sent to the inspector at the first flush
 
     def _filtered_send(self, role, text):
         self.noise.suffix = ""
@@ -466,7 +478,39 @@ class Bridge:
             if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else "", by="script"); return True
             self._intake_receipt(rid, ch, ts)                                   # #2354 an owner-word ADD TASK is filed and goes on to the inspector: the sender still gets its receipt
         if not why and self.proto is not None and self.proto.auto_status(rid): rec["sent"] = True; return True      # #2076 a status-type request: answered by code from the live state
+        if not why and self._try_answerer(rid, body): return True      # #3354 only a request the code did not answer
         self._send_roy(rid); return True
+
+    def _note_roy(self, rid, body, text):
+        """#3354 one visible line in the request text the inspector gets (before the quoted request)."""
+        r = self.roy[rid]; q = quote(body) if body else None; i = r["msg"].rfind(q) if q else -1      # body None (a restart): the line goes at the end
+        r["msg"] = r["msg"][:i] + f"> ({text})\n" + r["msg"][i:] if i >= 0 else r["msg"] + f"\n> ({text})"
+
+    def _try_answerer(self, rid, body):
+        """#3354 start the read-only answerer run for a free-text request. True = it runs (the inspector is NOT asked now). False = the inspector gets the request as today, with the reason in its text."""
+        if self.answerer is None: return False
+        try:
+            import dot_exec as X
+            if not X.wants_answerer(body): return False
+            rec = self.roy[rid]; rec["answerer"] = True      # before the run starts: its answer must already count as the answerer's
+            ok, why = self.answerer(rid, body, answered=lambda: self._final(rec, rid), fallback=lambda w: self._answerer_failed(rid, body, w))
+        except Exception as e: ok, why = False, f"the answerer failed to start ({type(e).__name__})"
+        if ok: self.roy[rid]["sent"] = True; return True
+        self.roy[rid].pop("answerer", None); self._note_roy(rid, body, "dot answerer not used: " + str(why)[:160]); return False
+
+    @staticmethod
+    def _final(r, rid):
+        """#3354 True only for an ok-with-text or no answer of THIS request id (an eta / blocked line is not an answer)."""
+        a = str(r.get("answer") or "")
+        return a.startswith(f"FACTORY NO {rid}") or (a.startswith(f"FACTORY OK {rid} ") and bool(a[len(f"FACTORY OK {rid} "):].strip()))
+
+    def _answerer_failed(self, rid, body, why):
+        """#3354 the run failed, timed out or ended with no answer: the inspector gets the request now, with the reason. Once."""
+        with self.lock:      # it runs on the answerer thread: never at the same time as the bridge loop
+            r = self.roy.get(rid)
+            if not r or self._final(r, rid) or r.get("sent_to_inspector"): return
+            r.pop("answerer", None); r["sent_to_inspector"] = True      # the inspector's answer after this is not the answerer's
+            self._note_roy(rid, body, "dot answerer failed: " + " ".join(str(why).split())[:160]); self._send_roy(rid); self.save()
 
     def _intake_receipt(self, rid, ch, ts):
         """#2354 dot_run returned None but filed an issue (the OWNER_WORDS path): post the receipt line in the request's thread, once. Ids only."""
@@ -502,8 +546,10 @@ class Bridge:
         why = " ".join(_P.tidy(reason).split())[:LONG_MAX]      # #2076 no 140-character cut: a long text goes out in numbered parts
         det = " ".join(_P.tidy(detail or (reason if verdict == "ok" else "")).split())[:LONG_MAX]      # #2074 an OK carries the --reason text in the visible line too
         line = " ".join(x for x in (f"FACTORY {verdict.upper()} {rid}", det if verdict == "ok" else why or ("refused" if verdict == "no" else det or "no reason given")) if x)
-        bad = scan(line, self.names, private=self.data_ok(r.get("channel")))      # #2425
-        if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
+        body = line.replace(f"FACTORY {verdict.upper()} {rid}", "FACTORY " + verdict.upper(), 1)      # #4468 the known request id is ours, not a secret: scan the rest
+        bad = scan(body, self.names, private=self.data_ok(r.get("channel")))      # #2425
+        if bad:      # #4468 a withheld answer is a drop naming the rule (never the text); it is not recorded, so a corrected text can follow
+            self.flag("out:" + bad); return self._why((secret_kind(body) or bad) if bad == "secret" else bad)
         if r.get("answer") == line: return self._why("duplicate")                                     # the same answer again: nothing new to post
         r["answer"], r["answered"], r["posted_n"], r["posted_ts"] = line, False, 0, []
         if verdict == "no" or verdict == "ok" and det: _L.stamp(r, "answered", self.clock())      # #2739 stamped here too: no proto can never mean a false SLOW alarm
@@ -617,7 +663,7 @@ class Bridge:
         if not isinstance(item, dict) or item.get("by") != "inspector": return "refused"
         op, topic = item.get("op"), item.get("topic")
         if op == "answer":      # #1867; #2076 an ok carries its answer text in `detail` (slack_io answer --text), a receipt alone never closes
-            r = self.answer(str(item.get("id") or ""), item.get("verdict"), str(item.get("reason") or ""), detail=str(item.get("detail") or ""), by=item.get("role")); self.save(); return r
+            r = self.answer(str(item.get("id") or ""), item.get("verdict"), str(item.get("reason") or ""), detail=str(item.get("detail") or ""), by="answerer" if (self.roy.get(str(item.get("id") or "")) or {}).get("answerer") else item.get("role")); self.save(); return r
         if op == "correct":      # #2775
             r = self.correct(str(item.get("id") or ""), str(item.get("text") or "")); self.save(); return r
         if self.api_topics is None: return "refused"
@@ -812,6 +858,7 @@ class Bridge:
         return bool(ids) and all((self.roy.get(i) or {}).get("state") == "answered" for i in ids)
     def flush(self):
         """The timers of the bridge: the dot queue (rate limit), its no-answer alarm (#1857), the waiting posts."""
+        while self._orphans: self._answerer_failed(self._orphans.pop(0), None, "the bridge restarted during the answerer run")      # #3354 that run is gone: the inspector answers
         if self.approvals is not None:
             try: self.approvals.tick()
             except Exception: self.flag("approvals:failed")
@@ -887,6 +934,7 @@ class Heartbeat:
 def run(io, br, hb, sleep=time.sleep, stop=lambda: False, outbox=lambda: [], recv_s=OUTBOX_POLL_S):
     """Connect, read frames, ack, forward; on any drop reconnect with backoff (1,2,4..60 s, reset by a hello). The heartbeat moves every loop."""
     bo, down_since = Backoff(), None
+    lock = getattr(br, "lock", None) or contextlib.nullcontext()      # #3354; a test's fake bridge may have none
     def beat(**kw): hb.update(last_event=br.stats["last_event"], last_out=br.stats["last_out"], queue=br.queue_status(), **kw)      # #2641
     try: br.ensure_all()
     except Exception: br.flag("setup:failed")
@@ -900,12 +948,13 @@ def run(io, br, hb, sleep=time.sleep, stop=lambda: False, outbox=lambda: [], rec
                     env = json.loads(f)
                     if env.get("type") == "hello": bo.reset(); down_since = None; beat(connected=True, disconnected_since=None); continue
                     if env.get("type") == "disconnect": break
-                    ack = br.handle(env)
+                    with lock: ack = br.handle(env)      # #3354 the answerer thread's fallback takes the same lock
                     if ack: conn.send(json.dumps(ack))
-                for item in outbox():
-                    try: br.outbox(item)
-                    except Exception: br.flag("out:error")
-                br.flush()
+                with lock:
+                    for item in outbox():
+                        try: br.outbox(item)
+                        except Exception: br.flag("out:error")
+                    br.flush()
                 beat()
         except Exception:
             pass
