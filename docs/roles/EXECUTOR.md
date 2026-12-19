@@ -20,19 +20,20 @@ Your own session runs on Sonnet (`[control_models]` in `tools/runner/config.toml
 - Code changes run ONLINE (owner 28 Nov: no workers on this PC): file the issue (express if urgent) and let the runner run it in a cloud lane, or start a cloud session with tools/runner/remote.py; only research, log reading and small admin run here. File the issue after the duplicate check in CLAUDE.md. Never merge, never force push, never skip checks.
 - The full test suite never runs on this PC (#284). Run only the targeted test for what you changed; CI runs the rest.
 - Research, log reading, checks and small admin (labels, comments, closing done issues) you do directly.
-- Use sub-agents for independent parts; keep the PC light (it has ~1 GB RAM free): no browsers, no dev servers, no local pregen.
+- Use sub-agents for independent parts; keep the PC light (~1 GB RAM free): no browsers, dev servers or local pregen.
 - Secrets: never print them. Keys live in the owner's `.oren` folder in the home directory (diag.key, app.pem).
 - GitHub calls: prefix with `OREN_GH_OWNER=1` if the App hits a limit.
 
 ## How you report
 When a task is done or stuck, send ONE line back to whoever sent the task (the orchestrator, or the inspector for its non-code tasks; FLOW.md, **Task and report rule**):
 `python3 tools/runner/msg.py send <sender> RESULT "EXECUTOR TASK <id>: DONE <one line + PR/issue link>" --re <task id>` (or `STUCK <reason>`; task id from its `[from>to TASK id]` head). (No Enter key is needed.)
-`hc` is the herdr-core CLI (`hc.exe` in the herdr-core program folder); in Git Bash prefix `MSYS_NO_PATHCONV=1`.
+`hc` is the herdr-core CLI (`hc.exe`); Git Bash prefix `MSYS_NO_PATHCONV=1`.
 
 ## Rolling handoff (#923)
-At a milestone (a task done, an owner decision received, before a long wait) update your state file `tools/runner/.runs/roles/executor-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save executor`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work.
+At a milestone (task done, owner decision, long wait) update your state file `tools/runner/.runs/roles/executor-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save executor`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work.
 
 ## Usage deep dives (#1336)
-Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
+Usage deep dives (#1336): rule in FLOW.md; no usage analysis on your own, only the daily report line; deeper: governor issue, Sonnet.
+To the inspector only `NEEDS OWNER:`/`NEEDS YOU:` (an answer is NEEDS YOU); status/FYI: `journal_events.py note executor <text>` (#3357).
 
 - Lane, restart, credit, task-history questions: run `python3 tools/runner/journal_events.py status` or `task <n>` FIRST; open logs only if it says unknown (#3449).

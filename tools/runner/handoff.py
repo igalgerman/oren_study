@@ -172,6 +172,9 @@ FACTORY_RE = re.compile(r"<hc[ >]|HANDOFF (NOW|ALARM)\b|Context notice\b|WATCHDO
 MARK_RE = re.compile(r"\[(?!owner>)[^\]\s>]+>[^\]\s]+[ \]]|\[from the dot\]")      # the target may be a herdr address (t:9)
 OWNER_RE = re.compile(r"\[owner>[^\]\s]+\]")      # owner words relayed by the console / Slack: they DO count as the owner
 
+START_RE = re.compile(r"Read your handoff \(python ")      # #4309: the start prompt recover.py types at each session start
+ALARM_OWNER_RE = re.compile(r"\[owner>[^\]\s]+\]\s*(RELAYED IDEA|DOT NO ANSWER|DOT ALARM DIGEST)\b")      # #4309: automatic alarms that carry the [owner>...] marker
+
 def factory_text(to, text, frm="factory"):
     """The text with the factory marker at the start (unchanged when it already has one)."""
     t = str(text)
@@ -191,6 +194,7 @@ def _owner_line(o):
     c = c.lstrip()
     m = PASTE_RE.match(c)      # #4199: a factory line wrapped in <pasted_content ...>: look inside the wrapper
     if m: c = c[m.end():].lstrip()
+    if START_RE.match(c) or ALARM_OWNER_RE.match(c): return False
     if OWNER_RE.match(c): return True
     return not (MARK_RE.match(c) or FACTORY_RE.match(c[:60]))      # #4199: our own HANDOFF NOW / notices are not the owner
 
@@ -234,15 +238,19 @@ def session_title(path):
     return title
 
 def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=600, title_window_s=86400):
-    """control_sessions.json entry first; a hand-started session: the newest .jsonl of the cwd folder changed in the last 10 min whose first prompt is the role's. -> Path|None"""
+    """control_sessions.json entry first (when its file exists); else (#3431: also when the recorded session has no file) a session started by hand or not yet recorded:
+    the newest .jsonl of the cwd folder changed in the last 10 min whose first prompt is the role's, never an earlier session of the role (its `history`). -> Path|None"""
     e = (sessions or {}).get(role) or {}
-    if e.get("session"): return transcript_path(root, e.get("cwd") or cwd, e["session"])
-    try: files = sorted((f for f in (Path(root) / slug(cwd)).glob("*.jsonl") if now - f.stat().st_mtime < window_s), key=lambda f: f.stat().st_mtime, reverse=True)
+    skip = {*(e.get("history") or []), e.get("session")} - {None}      # #3431: an earlier session of the role is never "the real one" (a just-refreshed session has no file yet)
+    if e.get("session"):
+        rec = transcript_path(root, e.get("cwd") or cwd, e["session"])
+        if rec.exists(): return rec
+    try: files = sorted((f for f in (Path(root) / slug(cwd)).glob("*.jsonl") if f.stem not in skip and now - f.stat().st_mtime < window_s), key=lambda f: f.stat().st_mtime, reverse=True)
     except OSError: return None
     hit = next((f for f in files if classify(first_prompt(f), known) == role), None)
     if hit: return hit
     # #1213: an idle hand-started session (the inbox) has not written for > 10 min and its first prompt may be the owner's own words: its name still says the role
-    try: old = sorted((f for f in (Path(root) / slug(cwd)).glob("*.jsonl") if now - f.stat().st_mtime < title_window_s), key=lambda f: f.stat().st_mtime, reverse=True)
+    try: old = sorted((f for f in (Path(root) / slug(cwd)).glob("*.jsonl") if f.stem not in skip and now - f.stat().st_mtime < title_window_s), key=lambda f: f.stat().st_mtime, reverse=True)
     except OSError: return None
     import recover      # #3554: the stamped title <prefix><role>-DDMM-HHMM is the same role as the old <prefix><role>
     def named(f):
@@ -351,7 +359,7 @@ def _watch(d, ctx):
         if bad:
             if not e: e = w[role] = {"kind": bad, "since": now}
             hard = bad == "over" and 0 < hard_thr <= tokens      # #1383: over the hard size _tick raises its own single alarm (with the reason); no second, hourly one here
-            if now - e["since"] >= after and now - e.get("alarm_at", 0) >= ALARM_EVERY_H * 3600 and d.get("alarm") and not hard:
+            if now - e["since"] >= after and now - e.get("alarm_at", 0) >= ALARM_EVERY_H * 3600 and d.get("alarm") and not hard and role not in (d.get("_gap") or ()):      # #3430: only the gap holds the refresh: it acts by itself when the gap ends
                 mins = int((now - e["since"]) / 60)
                 fbn = (d.get("_fb") or {}).get(role)
                 d["alarm"](role, f"{role} context {'over ' + str(rthr // 1000) + 'k' if bad == 'over' else 'cannot be read'} for {mins} min, not refreshed" + (f" (fallback used: {fbn})" if fbn else ""))
@@ -372,7 +380,7 @@ def _tick(d):
     ctx = d.setdefault("_ctx", {})
     thr, idle_s = int(cfg.get("handoff_context_tokens", 150000)), float(cfg.get("handoff_idle_s", 180))
     quiet, every = float(cfg.get("handoff_owner_quiet_min", 20)), float(cfg.get("handoff_every_h", 4))
-    every_by_role = cfg.get("handoff_every_h_role") or {}      # #1513: per-role gap (the orchestrator is refreshed after 1.5 h when over the limit)
+    every_by_role = cfg.get("handoff_every_h_role") or {}      # #1513: per-role gap (the orchestrator is refreshed after its own, shorter gap when over the limit)
     req_min = int(cfg.get("handoff_request_min_tokens", 120000))      # #1482
     req_quiet = float(cfg.get("handoff_request_quiet_min", 2))      # #1087: owner quiet for a usage-alarm refresh
     sf = Path(d["state_file"])
@@ -480,6 +488,7 @@ def _tick(d):
                 mem["_subalarm"][role] = now
                 (d.get("alarm") or (lambda r, t: None))(role, f"{role} restart waits for a running sub-agent for {int((now - since) / 60)} min (bound {int(cfg.get('handoff_subagent_max_min', 60))} min); is the sub-agent hung? finish or stop it, then the restart happens by itself")
         else: sw.pop(role, None); mem.get("_subalarm", {}).pop(role, None)
+        if why == "refreshed lately" and not hard: d.setdefault("_gap", set()).add(role)      # #3430: every other condition holds, only the role's refresh gap is left: _watch writes no CONTEXT-OVER line for it
         key = why or "due"                                  # #1213: the log names, per role, which condition holds the refresh back (once per change)
         if mem.setdefault("_why", {}).get(role) != key:
             mem["_why"][role] = key
@@ -510,8 +519,12 @@ def _tick(d):
     cands.sort(key=lambda c: c[0] not in pend)      # #4204: stable: a pending refresh before any new one
     role, tokens, force, sent_at, tp, was_hard = cands[0]
     t_start = time.time()
+    try: import alerts as _A; _A.mark_refreshing(role, sf.parent, t_start)      # #3695: alarms to the role wait for the fresh session
+    except Exception: pass
     # #1262: the real refresh skips its own busy-by-screen check when forced; #1654: a never-idle role is refreshed mid-turn, after its handoff file is newer than sent_at
     rc, line = d["refresh"](role, force=force, owner_last=lambda: owner_last(tp) if tp else None, wait_scale=min(WAIT_SCALE_MAX, 1 + (auto.get(role) or {}).get("fails", 0)), **({"mid_turn": True, "sent_at": sent_at, "hard": was_hard} if sent_at is not None else {}))      # #3350: a retry waits longer for the handoff   # #1353: owner_last = checked again before the kill
+    try: _A.clear_refreshing(role, sf.parent)
+    except Exception: pass
     if rc == 5:      # #4204: asked, the role has not saved yet: nothing counted, nothing written; the next tick resumes (ONE log line per wait)
         if mem.setdefault("_wait", {}).get(role) is None: mem["_wait"][role] = now; d["log"](f"handoff: {role} asked for its handoff, waiting without holding the loop")
         return ""

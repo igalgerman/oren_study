@@ -217,7 +217,22 @@ ch = lambda *ok: [(T0 - (len(ok) - i) * 30 * M, o) for i, o in enumerate(ok)]
 assert val("Q7", {**base, "canary_hist": ch(True, True, True)})[1] == "g"
 assert val("Q7", {**base, "canary_hist": ch(True, False, True)})[1] == "y"
 assert val("Q7", {**base, "canary_hist": ch(True, True, False)})[1] == "r"
-assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True)]})[1] == "r", "no canary for 3 h"
+import canary as _CA   # #3665/#4576: the age limit = the real cadence (config canary_minutes) + give-up time, not the hygiene flag's name
+_flag_was, _gap_was = _CA.HF.on, _CA.GAP_MIN
+_CA.HF.on = lambda name, *a, **k: False      # the hygiene flag is off in this test, whatever the live config says; the gap is set here, never read from config.toml
+_CA.GAP_MIN = 1440
+_lim_h = 1440 / 60 + _CA.GIVE_UP_H
+assert H._canary_limit_h() == _lim_h == 27 == _CA.cadence_h() + _CA.GIVE_UP_H, H._canary_limit_h()
+assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True)]})[1] == "g", "quiet 4 h, on schedule: not red (#3665)"
+assert val("Q7", {**base, "canary_hist": [(T0 - 17 * HR, True)]})[1] == "g", "#4576: quiet 17 h at the 1440-minute config is on schedule"
+assert val("Q7", {**base, "canary_hist": [(T0 - (_lim_h - 1) * HR, True)]})[1] == "g", "just inside the schedule"
+assert val("Q7", {**base, "canary_hist": [(T0 - (_lim_h + 1) * HR, True)]})[1] == "r", "overdue: no OK run for cadence + give-up"
+_CA.GAP_MIN = 360; assert H._canary_limit_h() == 9, "flag off: the limit follows the config gap"
+assert val("Q7", {**base, "canary_hist": [(T0 - 17 * HR, True)]})[1] == "r", "same 17 h is overdue at a 6 h cadence"
+_CA.HF.on = lambda name, *a, **k: True; assert H._canary_limit_h() == 27 == _CA.cadence_h() + _CA.GIVE_UP_H, "flag on: canary.py runs daily, so Q7 waits for the daily run (no false red at a 6 h config)"
+assert val("Q7", {**base, "canary_hist": [(T0 - 17 * HR, True)]})[1] == "g", "flag on, 360 min gap: 17 h is still on the daily schedule"
+_CA.HF.on, _CA.GAP_MIN = _flag_was, _gap_was
+assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True), (T0 - HR, False)]})[1] == "r", "last run failed stays red"
 assert val("Q7", {**base, "canary_hist": []})[1] == "n"
 # Q8 deploy success: the `deploy` commit statuses in gh_cache `deploys` (#815), newest first; commits without a deploy status are skipped
 def dep(*states, voice=None, repo="o/game"):
@@ -394,7 +409,10 @@ assert val("I3", {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens
 assert val("I3", {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"inbox": 160000}, "ctx_limit": 150000})[1] == "r"
 pc = lambda ram, cpu: {**base, "pc": {"ram_free": 100 - ram, "cpu": cpu}, "sust": {}}
 assert val("I4", pc(50, 20))[1] == "g" and val("I4", pc(80, 20))[1] == "y" and val("I4", pc(50, 90))[1] == "y"
-p4 = pc(92, 20); assert val("I4", p4)[1] == "y"; p4["now"] = T0 + 11 * M; assert val("I4", p4)[1] == "r", "red only after 10 min"
+p4 = pc(92, 20); assert val("I4", p4)[1] == "y"; p4["now"] = T0 + 11 * M; assert val("I4", p4)[1] == "y", "#4678: 11 min of high load is still yellow"
+p4["now"] = T0 + 59 * M; assert val("I4", p4)[1] == "y", "#4678: 59 min hold is yellow"
+p4["now"] = T0 + 60 * M; assert val("I4", p4)[1] == "r", "#4678: red only after 60 min"
+p4["now"] = T0 + 61 * M; p4["pc"] = {"ram_free": 50, "cpu": 20}; assert val("I4", p4)[1] == "g" and "I4" not in p4["sust"], "#4678: a drop below the limit resets the clock"
 assert val("I4", base)[1] == "n"
 assert val("I5", {**base, "beat_age": {"health": 120.0}})[1] == "g" and val("I5", {**base, "beat_age": {"health": 1000.0}})[1] == "r"
 
@@ -452,8 +470,8 @@ table("I2", lambda x: {**base, "pass_age_min": x, "ready": [1], "rate_limited": 
 i3 = lambda x: {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"inbox": x * 1000}, "ctx_limit": 1000}
 table("I3", i3, [(0.79, "g"), (0.8, "y"), (0.99, "y"), (1.0, "r")], [base, {**base, "control_expected": 4}, {**base, "control_alive": 4, "control_expected": 0}])
 i4 = lambda x: {**base, "pc": {"ram_free": 100 - x[0], "cpu": x[1]}, "sust": {"I4": T0 - x[2] * M} if x[2] is not None else {}}
-table("I4", i4, [((74, 0, None), "g"), ((75, 0, None), "y"), ((89, 0, None), "y"), ((90, 0, None), "y"), ((90, 0, 9.9), "y"), ((90, 0, 10), "r"),
-                 ((0, 79, None), "g"), ((0, 80, None), "y"), ((0, 94, None), "y"), ((0, 95, 10), "r")], [base, {**base, "pc": {}}])
+table("I4", i4, [((74, 0, None), "g"), ((75, 0, None), "y"), ((89, 0, None), "y"), ((90, 0, None), "y"), ((90, 0, 10), "y"), ((90, 0, 59.9), "y"), ((90, 0, 60), "r"),
+                 ((0, 79, None), "g"), ((0, 80, None), "y"), ((0, 94, None), "y"), ((0, 95, 60), "r")], [base, {**base, "pc": {}}])
 # no control_health file / no roles = grey (not "0 alive" red)
 assert "control_alive" not in H.snapshot(T0, tempfile.mkdtemp(prefix="hci-"), {}, cache={}, gh=lambda p: "{}", allow=lambda r: (True, ""), git=lambda a: "", conf={})
 
@@ -543,7 +561,7 @@ assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
 print("test_health #2028 ok")
 
 # #2028 round 2: Q5 stayed red (35). More runner-made reopens: an issue closed WITHOUT in-progress (runner closed it, or a later tick) and then reopened by
-# the runner (finish_issue no-proof / CAUSES / health_revert, auto-resume) comes back WITH a flow label (blocked, needs-orchestrator, ready-for-agent, in-progress);
+# the runner (finish_issue no-proof / CAUSES, auto-resume) comes back WITH a flow label (blocked, needs-orchestrator, ready-for-agent, in-progress);
 # trends.py and main_red.py reopen their own titled issues. None of these is a regression; a plain reopen without flow labels still counts.
 _st = {}
 _closed = [{"number": n, "title": t, "labels": []} for n, t in ((10, "A"), (11, "B"), (12, "C"), (13, "Repeated runner failure: x"), (14, "Main red for 30+ minutes"), (15, "D"))]
@@ -553,9 +571,50 @@ _ctx = H.track(_st, {"cache": {"open": [{"number": 10, "title": "A", "labels": _
                                           {"number": 12, "title": "C", "labels": _L("in-progress")}, {"number": 13, "title": "Repeated runner failure: x", "labels": []},
                                           {"number": 14, "title": "Main red for 30+ minutes", "labels": []}, {"number": 15, "title": "D", "labels": _L("bug")}], "closed": []}}, 200100)
 assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
-# round 3: logkey_check keeps #1567 open with ready-for-human; the revert follow-up and the game-health filer reopen with needs-orchestrator / ready-for-agent
+# round 3: logkey_check keeps #1567 open with ready-for-human; the game-health filer reopens with needs-orchestrator / ready-for-agent
 _st = {}
 H.track(_st, {"cache": {"open": [], "closed": [{"number": 20, "title": "E", "labels": []}]}}, 300000)
 _ctx = H.track(_st, {"cache": {"open": [{"number": 20, "title": "E", "labels": _L("ready-for-human")}], "closed": []}}, 300100)
 assert len(_ctx["reopened"]) == 0, _ctx["reopened"]
 print("test_health #2028 round 2 ok")
+
+# ---------- #3658: a frozen GitHub cache copy is grey, never a number ----------
+class _R3658:
+    REPO = "o/r"
+    def total_lanes(self): return 2
+    def gate(self, issues): return issues, []
+    def ready_issues(self, issues): return [i for i in issues if "ready-for-agent" in i["labels"]]
+    def run(self, a): return 1, ""
+    off_lane = None; CANARY_SLOT = 0
+_ip = {"number": 7, "labels": _L("in-progress"), "comments": [{"createdAt": iso(T0 - 3600)}]}      # last sign of life an hour before the freeze
+_rd = {"number": 8, "labels": _L("ready-for-agent"), "comments": []}
+_mk = lambda ts: {"ts": ts, "open": [_ip, _rd], "prs": [], "closed": [], "deploys": {}}
+_snap = lambda now, ca, st: H.snapshot(now, tempfile.mkdtemp(prefix="h3658-"), st, cache=ca, gh=lambda p: "{}", http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "", conf={}, R=_R3658())
+_gv = lambda ctx, id: val(id, ctx)
+# stale (older than 15 min) = grey for S1-S4 and every other cache metric; the old copy is not read
+_stale = _snap(T0, _mk(T0 - 16 * M), {})
+assert _stale.get("cache_stale") and _stale["cache"] is None
+_rows, _ = H.collect(_stale)
+for _r in _rows:
+    if _r["id"] in H.CACHE_IDS: assert (_r["v"], _r["c"]) == (None, "n"), _r
+    if _r["id"] == "F5": assert "x" not in _r
+assert {"S1", "S2", "S3", "S4"} <= set(H.CACHE_IDS)
+# fresh = unchanged: S1 measures the hour of silence
+_fresh = _snap(T0, _mk(T0 - 14 * M), {})
+assert not _fresh.get("cache_stale") and val("S1", _fresh)[0] >= 59, val("S1", _fresh)
+assert [r for r in H.collect(_fresh)[0] if r["id"] == "S1"][0]["c"] == "r"       # a real silence through a fresh copy is still red
+# trackers neither updated nor reset by a stale tick
+_trk = {}; _snap(T0, _mk(T0 - 1 * M), _trk); _cut = lambda t: json.dumps({k: v for k, v in t.items() if k != "runs_at"}, sort_keys=True)      # runs_at = the Actions-runs timer, not fed by the cache
+_before = _cut(_trk)
+_snap(T0 + 20 * M, _mk(T0 - 1 * M), _trk)
+assert _cut(_trk) == _before, "stale tick must not touch trackers"
+# frozen-cache replay: the copy freezes at T0, the clock runs on; no S1 number reaches rollup.jsonl, so no drift
+_d = Path(tempfile.mkdtemp(prefix="h3658r-")); _frozen = _mk(T0)
+H.hdir(_d); (_d / "health" / "rollup.jsonl").write_text("")      # no first-run backfill: only live ticks are judged
+for _k in range(0, 7):
+    _now = T0 + 2 * HR + _k * 5 * M * 3       # 2 h to 3.5 h after the freeze
+    H.tick(_now, runs=_d, snap=lambda n, r, st, **kw: _snap(n, _frozen, st))
+H.tick(T0 + 5 * HR, runs=_d, snap=lambda n, r, st, **kw: _snap(n, _frozen, st))
+_rl = H.read_rows(_d / "health" / "rollup.jsonl")
+assert not [r for r in _rl if r["id"] in H.CACHE_IDS], ("grey ticks add nothing to the rollup", [r for r in _rl if r["id"] in H.CACHE_IDS][:3])
+print("test_health #3658 ok")

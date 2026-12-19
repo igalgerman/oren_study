@@ -60,11 +60,15 @@ class Noise:
         t = str(text)[:300]
         if t not in h["items"]: h["items"].append(t)
         self._count("suppressed"); self.log("noise held a dot alarm for the digest"); return True
-    def alarm_digest_due(self):
-        """#2885: -> ONE digest text once BATCH_S passed since the first held alarm, else ''."""
+    def alarm_digest_due(self, stale=None):
+        """#2885: -> ONE digest text once BATCH_S passed since the first held alarm, else ''.
+        #4362 stale(text) -> True drops an alarm whose state changed since it was raised (answered by now); all dropped = no digest."""
         h = self.st.get("alarm_hold") or {}
         if not h.get("items") or self.clock() - h.get("first", 0) < BATCH_S: return ""
         items, self.st["alarm_hold"] = h["items"], {"first": 0, "items": []}
+        if stale:
+            items = [t for t in items if not stale(t)]
+            if not items: return ""
         self._count("delivered"); return f"DOT ALARM DIGEST ({len(items)}, #2885):\n- " + "\n- ".join(items)
     def classify(self, text):
         """-> 'real' | 'ack' | 'nack-dup' | 'handled' | 'dup-id' | 'never'. Never suppresses an owner answer, SOS, a question or an alarm."""

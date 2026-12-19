@@ -13,10 +13,10 @@ def issue_read(n, py, cfg):
     return f"the issue with its comments (`{py} tools/runner/view.py issue {n}` (trusted authors only))"
 
 def skip_same_head(pr, head, runs, cfg):
-    """-> the log verdict ('pass' / 'notes') when this exact head already has a review PASS in the review log and the cut is on, else ''. The merge gate
-    still reads the same log row (opus_pass), so a skipped review never lowers the Opus medium+ requirement: no row, no skip."""
+    """-> the log verdict ('pass' / 'notes') when this exact head already has an OPUS medium+ review PASS in the review log and the cut is on, else ''. The merge
+    gate reads the same row (opus_pass), so a skip on any other model's PASS would stall it (#4444): no Opus row, no skip."""
     if not enabled(cfg) or not head: return ""
-    try: return review_log.pass_on_head(pr, head, runs)
+    try: return review_log.pass_on_head(pr, head, runs) if review_log.opus_pass(pr, head, runs) else ""
     except Exception: return ""
 
 def skip_main_merge(pr, old, new, runs, cfg, git, main_ref):
@@ -29,3 +29,15 @@ def skip_main_merge(pr, old, new, runs, cfg, git, main_ref):
         if not mechsync.only_main_moved(git, old, new, main_ref): return False
         return bool(review_log.carry(pr, old, new, runs)) or review_log.opus_pass(pr, new, runs)
     except Exception: return False
+
+def skip_head(pr, head, runs, cfg, git_factory, main_ref, opus_only=True):
+    """#4611: THE one check before any model run (review, re-review, gap review, Opus approver) for `head`: -> 'same-head' (this exact head already has a review PASS
+    in the log; #4444: always an Opus medium+ one, the merge gate reads that row; `opus_only` is kept for old callers and no longer changes it) | 'main-merge' (only clean merges of main on the newest Opus-PASSed head: the PASS is carried to `head`, CI decides)
+    | '' (run the model). git_factory() -> git(args) -> (rc, out) is called only when an older Opus PASS head exists. Never raises (any doubt = '')."""
+    if not enabled(cfg) or not head: return ""
+    try:
+        if review_log.opus_pass(pr, head, runs): return "same-head"
+        old = review_log.last_opus_pass_head(pr, runs)
+        if old and old != head and skip_main_merge(pr, old, head, runs, cfg, git_factory(), main_ref): return "main-merge"
+    except Exception: pass
+    return ""

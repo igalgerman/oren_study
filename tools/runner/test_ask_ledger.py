@@ -110,5 +110,15 @@ if HOOK.exists():
     Hk = tempfile.mkdtemp(prefix="ledger-k-")
     check(G.decide({"hook_event_name": "Stop"}, role="inspector", home=Hk) is None, "no open items: reply passes")
 
+# #3450 relayed messages and the Slack signature line are no owner asks; a typed ask still is
+H3 = tempfile.mkdtemp(prefix="ledger-3450-")
+check(L.add("ROY NACK a12 not allowed", home=H3, now=T0) == [] and L.add("Roy: please check PR 3593", home=H3, now=T0) == [], "relayed Roy text creates no item")
+check(L.add("DOT TASK t1 idle\nsecond line", home=H3, now=T0) == [] and L.add("[from dot>inspector REQUEST x] do it", home=H3, now=T0) == [], "Dot / hc-tagged text creates no item")
+check(L.add("Sent using Slack", home=H3, now=T0) == [] and L.load(H3)["items"] == [], "a signature line alone creates no item")
+i1 = L.add("make the map bigger\n*Sent using* Slack", home=H3, now=T0)
+check([x["words"] for x in L.load(H3)["items"]] == ["make the map bigger"], "the footer is stripped, the owner's words stay")
+i2 = L.add("Sent using Slack", home=H3, now=T0 + 5); L.add("other ask\nSent using Slack", home=H3, now=T0 + 6)
+check(not any(x.get("repeat") for x in L.load(H3)["items"]), "a signature line is never REPEAT")
+
 if fails: print(f"{len(fails)} failed"); sys.exit(1)
 print("ask_ledger: all ok")

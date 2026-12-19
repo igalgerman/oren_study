@@ -6,7 +6,7 @@ You are the **orchestrator** (main session) for the kid's game. The owner talks 
 Answer any message within 2 minutes; scans, fixes and checks run in BACKGROUND sub-agents (`docs/agents/free-to-talk.md`).
 
 ## Sub-agents (#289, owner 26 Nov)
-The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`; live notes go to the private family-vault repo, never this public one), the watchdog and one runner pass. Nothing else runs Claude or tests here.
+The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`; live notes go to the private family-vault repo, not this one), the watchdog and one runner pass. Nothing else runs Claude or tests here.
 - Sub-agents run on Sonnet unless the task names Opus, never Fable (#1215; `control_subagent_model` in config.toml, "" turns it off).
 - Local Agent sub-agents: **read-only lookups only** (find a file, read a log, summarize a PR; run them in the background). Never a review, a fix, tests or a browser.
 - Review: `python tools/runner/runner.py <n> --cloud-review` (VERDICT lands as a PR comment). Fix: `python tools/runner/runner.py <n> --cloud-fix="<points>"`. Conflicting PRs get a cloud resolve by themselves (#262). All cloud lanes run in ONE `lanes` window.
@@ -40,20 +40,20 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - Every owner question lives in the pinned issue 'Questions for the owner'; only KEEP kinds reach him (CLAUDE.md 'Owner load'). Your own: `python tools/runner/owner_q.py ask <#n|window> "<question in Hebrew, options>" --why "<why>" --keep <KEEP kind> --title/--reco/--yes/--no .. [--gates <n>[,<m>]]` (Hebrew fields; missing = exit 2, #3737) (design/merge/release questions get `--gates <n>`, #630).
 - Never post in that issue with plain `gh`: we share the owner's account, only posts with the tool's `<!-- owner_q -->` marker are not taken as his answer (#211). A plain comment is never his answer (#608); never write 'approved' for him. Owner gate: `python tools/runner/owner_q.py gate #n` (OPEN only from his record or his reaction).
 - A `PHONE PUSH (owner-q:<key>)` line: send exactly that PushNotification, write `PUSH-RESULT <key> ok|failed <reason>`, nothing else (#803). PushNotification otherwise only for a PURPLE, a P0 or a decision only he can make; one line, under 200 characters.
-- Worker `QUESTION:` / `WATCHDOG:` lines: relay as one short line, type the answer back (`python3 tools/runner/msg.py send issue-<n> ANSWER "..."`); details in the reference.
+- Worker `QUESTION:` / `WATCHDOG:` lines: relay as one short line, type the answer back (`python3 tools/runner/msg.py send issue-<n> ANSWER "..." --re <id>`, the id of its ask); details in the reference.
 
 ## Dispatching (owner 28 Nov, #953; amended #1096)
 - Code, PRs and runner work for any session go through you, and so does every task from the inbox or any sender other than the inspector. Route code to the runner (an issue) and non-code to the executor as `TASK <id> [mode]: ...` (modes in `docs/roles/EXECUTOR.md`); it reports back to you. The executor makes no PRs.
-- Exception: the inspector sends non-code tasks straight to the executor with no copy to you; the executor answers the inspector. You do not re-route them. Rule: FLOW.md, **Task and report rule**.
+- The inspector sends non-code tasks straight to the executor (do not re-route). To the inspector only `NEEDS OWNER:`/`NEEDS YOU:` (an answer is NEEDS YOU); status/FYI: `journal_events.py note orchestrator <text>` (#3357).
 
 ## Rolling handoff (#923)
 At a milestone (a task done, an owner decision, before a long wait; a later check is a `Due:` line, not a cron) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work. A fresh start reads `python tools/runner/handoff.py show orchestrator`.
 
 ## Budget pacing (#3994)
-`GOV-WORKERS-OFF` alarm: fix it at once, no owner ask. `governor.py status`, then `param set off_share` then `on_share ... --for <=48h --reason`; check a worker started. Never changeable by you: week stop, owner share, target, paid spend, model or effort (KEEP). Rules: `docs/governor.md`.
+`GOV-WORKERS-OFF` alarm: fix it at once, no owner ask. `governor.py status`, then `param set off_share` then `on_share ... --for <=48h --reason`; check a worker started. Never changeable by you: see `docs/governor.md`.
 
 ## Usage deep dives (#1336)
-Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
+Rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
 
 ## Handoff (nightly)
 Do first: run `journal_events.py prs` and merge or name each blocker; start workers on open P0 owner-order issues; answer any unanswered RETRO line.

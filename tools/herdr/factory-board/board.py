@@ -51,6 +51,12 @@ def _read_at(ra):
     try: return datetime.fromisoformat(ra.replace("Z", "+00:00")).timestamp()
     except Exception: return None
 
+def _usage_read_at(usage):
+    """#3464: when the panel last SUCCESSFULLY read the usage numbers: `checked_at` (moves on every good read), else `read_at` (an older file; it moves only when a number changes). Epoch s or None."""
+    if not isinstance(usage, dict): return None
+    t = _read_at(usage.get("checked_at"))
+    return t if t is not None else _read_at(usage.get("read_at"))
+
 def _lanes_file(runs, now):
     """#1233: lanes.py writes lanes.json only while the poller runs and deletes it on exit. Missing file = {"issues": []}.
     Fresh = its issues. Present but stale (> STALE_S) or not valid JSON = None (unknown)."""
@@ -226,6 +232,10 @@ def _express_limit():
     try: return int(_config_table().get("express_lanes") or 0)
     except Exception: return 0
 
+def _fast_limit():
+    try: return int(_config_table().get("fast_lanes", 1))
+    except Exception: return 1
+
 def _kind_nums(runs, nums, running):
     """#2866: the lane numbers by kind. The governor cap covers NEW work only (`new`); the rest holds a lane lock but is not new work:
     `testing` (stage-<n> = review: the cloud review / tester), `other` (stage = fix), `waiting` (its PR waits: merge OK, CI, conflict...)."""
@@ -256,7 +266,7 @@ def _plan(runs, now, lanes, gh=None, running=None):
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import lane_count
         li = _open_lane_issues(gh)
-        if li is not None and kn is not None: ex = min(lane_count.express_extra(li, kn["new"], _express_limit()), max(0, len(kn["new"]) - lane_count.allowed_of(g)))   # only the express lanes really above allowed
+        if li is not None and kn is not None: ex = min(sum(lane_count.exempt_split(li, kn["new"], _express_limit(), _fast_limit()).values()), max(0, len(kn["new"]) - lane_count.allowed_of(g)))   # only the express lanes really above allowed
         pl = lane_count.plan(g, list(range(len(kn["new"]) if kn else 0)), ex)   # #2866: the cap covers new work only
     except Exception: pl = {"allowed": 0 if g.get("stop") else int(g["lanes"]), "warn": None}
     return {"kinds": None if kn is None else {k: len(v) for k, v in kn.items()}, "allowed": pl["allowed"], "busy": busy, "express": ex, "floor": _governor_floor(),
@@ -342,7 +352,7 @@ def _stamp(runs, name, key):
 
 def _input_at(runs, gh_at):
     """#3398: when each input of the panel was last read (epoch s or None): lanes, GitHub cache, usage, CI. The view turns it into ages."""
-    ra = _read_at((_raw(runs, "usage.json") or {}).get("read_at"))
+    ra = _usage_read_at(_raw(runs, "usage.json"))
     return {"lanes": _stamp(runs, "lanes.json", "at"), "github": gh_at, "usage": int(ra) if ra is not None else _stamp(runs, "usage.json", "ts"), "ci": _stamp(runs, "main_ci.json", "at")}
 
 def view_sync(runs, app_home=None):
@@ -552,7 +562,8 @@ def _owner_q_by_project(ny, gh, r, oq):
     for i in ny:
         q = i.get("q") if isinstance(i.get("q"), dict) else {}
         n = _window_n(q.get("window") if isinstance(q.get("window"), str) else "")
-        out[_side(r, _names(by[n])) if n in by else names[0]] += 1
+        own = q.get("project") if q.get("project") in out else None      # #3857 a card of another console project keeps its own project (modcache.qs_of): it is not looked up in the main repo's cache
+        out[own or (_side(r, _names(by[n])) if n in by else names[0])] += 1
     return out
 
 LANES = ("core", "pack", "review")   # #3445 the lane labels (FLOW.md "Lanes"); the one place the running rows read them (console_now passes the value on)
@@ -769,6 +780,7 @@ def _credit(runs, now, cfg=None):
     out["days_left_at_pace"] = round(out["balance"] / out["spent_24h"], 1) if isinstance(out["balance"], (int, float)) and out["spent_24h"] > 0 else None
     out["lane"], out["why"] = _lane_state(runs, cfg, out["grants"], now)
     out["pace"] = _pace(runs, cfg, now)
+    if out["pace"] and isinstance(out["balance"], (int, float)): out["pace"]["account"] = out["balance"]   # #3612: the account balance next to the pace figure, so the panel labels both
     return out
 
 
@@ -782,9 +794,12 @@ def _pace(runs, cfg, now):
         if i["status"] not in ("behind", "on pace", "ahead"): return None
         bal, rate, days = i["balance"], i["spent_24h"], i["days_left"]
         out = rate > 0 and rate * days > bal
-        note = str(credit_pace.settings(cfg)["console_note_date"]) if i["from_console"] else None
+        cs = credit_pace.settings(cfg)
+        note = str(cs["console_note_date"]) if i["from_console"] else None
+        # #3612: the figure is the month-limit headroom (not the account balance) when the console note's month spend leaves less than its credit
+        by_limit = bool(i["from_console"] and float(cs["console_month_spend_usd"]) > 0 and (float(cs["credit_monthly_usd"]) - float(cs["console_month_spend_usd"]) < float(cs["console_balance_usd"]) or float(cs["console_balance_usd"]) <= 0))
         return {"status": i["status"], "left": round(bal, 2), "per_day": round(rate, 2), "need_per_day": round(i["need_per_day"], 2), "days": days, "ends": str(i["expires"]),
-                "unused": None if out else round(bal - rate * days, 2), "runs_out_days": round(bal / rate, 1) if out else None, "console_note": note}
+                "unused": None if out else round(bal - rate * days, 2), "runs_out_days": round(bal / rate, 1) if out else None, "console_note": note, "by_limit": by_limit, "account": None}
     except Exception: return None
 
 def credit_set(usd, now=None):
@@ -849,14 +864,26 @@ def _batch_of(op):
                 if int(m) != i.get("number"): out[int(m)] = i["number"]
     return out
 
-def _work(gh, working, ready, held, proj=None, cards=None):
+def _approver_retrying(runs):
+    """#4672: the issues whose silent Opus approver was started again and is not yet alarmed twice (files .runs/<n>/approver_retry_<sha12>, set by the runner)."""
+    out = set()
+    try:
+        for f in Path(runs).glob("*/approver_retry_*"):
+            if f.name.startswith("approver_retry_alarmed_") or not f.parent.name.isdigit(): continue
+            if not (f.parent / ("approver_retry_alarmed_" + f.name[len("approver_retry_"):])).exists(): out.add(int(f.parent.name))
+    except OSError: pass
+    return out
+
+def _work(gh, working, ready, held, proj=None, cards=None, running=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
     issue, named in words), parked (put aside on purpose: later, manual, part of a batch, held; plus the rest that is not ready). Each part: n, its top reasons with counts, and the first items.
     #3727: an issue is in "waits for you" only when it has an open card (a question or a merge card: `cards` = the issue numbers the console lists, None = unknown: the old rule stands);
     without one it shows the real reason and its number goes to `no_card`.
     None when the open list is not complete (unknown, never a partial sum). -> (breakdown, part_of): part_of maps EVERY open issue to its part, built before the
-    ITEMS_MAX cut (the fix-issue state must not be unknown because its part has more than ITEMS_MAX items)."""
+    ITEMS_MAX cut (the fix-issue state must not be unknown because its part has more than ITEMS_MAX items).
+    #3885: a running issue that is not in the cached open list (the cache is older than the lane line) is still working: `running` (the board's running rows) gives it a working item
+    under the project its row says, so "all" equals the sum of the projects; it is not in part_of (it is not an open issue of the cache)."""
     if not gh or not isinstance(gh.get("open"), list) or not gh.get("open_complete"): return None, {}
     op = [i for i in gh["open"] if isinstance(i, dict) and isinstance(i.get("number"), int)]
     by = {i["number"]: i for i in op}; batch = _batch_of(op); held = held or {}
@@ -869,7 +896,7 @@ def _work(gh, working, ready, held, proj=None, cards=None):
         elif "ready-for-human" in L and (cards is None or n in cards): k, why = "waits_for_you", "מחכה להחלטה שלך"
         elif "ready-for-human" in L: k, why = "parked", "מסומנת כמחכה לך, אבל אין שאלה פתוחה"; no_card.append(n)   # #3727
         elif n in set(held.get("owner") or []) and (cards is None or n in cards): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
-        elif n in set(held.get("owner") or []): k, why = "parked", "ה-PR שלה מחכה לביקורת (אין עדיין כרטיס מיזוג)"; no_card.append(n)   # #3727
+        elif n in set(held.get("owner") or []): k, why = "parked", "מחכה לאישור שלך, אבל אין עדיין כרטיס (ה-PR בביקורת או שעוד אין PR)"; no_card.append(n)   # #3727
         elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & {"in-progress", "blocked", "manual"}): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
         elif n in batch and not L & {"in-progress"}: k, why = "parked", f"חלק מאצווה #{batch[n]}"
         elif open_blk or "blocked" in L:
@@ -884,12 +911,14 @@ def _work(gh, working, ready, held, proj=None, cards=None):
         parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i), "project": _side(proj, L)})   # #3734 the project of the task (the same rule as the running rows)
     names = _project_names(proj)
     out, part_of = {}, {x["n"]: k for k, items in parts.items() for x in items}
+    extra = [r for r in running or [] if isinstance(r, dict) and isinstance(r.get("n"), int) and r["n"] in working and r["n"] not in by]
+    parts["working"] += [{"n": r["n"], "title": str(r.get("title") or "")[:70], "why": "סוכן עובד עליה", "p": None, "project": r.get("project")} for r in sorted(extra, key=lambda r: r["n"])]
     for k, items in parts.items():
         cnt = {}
         for x in items: cnt[x["why"]] = cnt.get(x["why"], 0) + 1
         out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX],
                   "by_project": {nm: sum(1 for x in items if x["project"] == nm) for nm in names}}   # #3734 counted before the cut: the projects add up to `n`
-    return {"total": len(op), "parts": out, "no_card": no_card}, part_of
+    return {"total": len(op) + len(extra), "parts": out, "no_card": no_card}, part_of
 
 IDLE_HE = (("core limit", "מגבלת משימות הליבה הושגה"), ("start failed", "ההתחלה נכשלה"), ("no ready", "אין משימה מוכנה"), ("budget", "תקציב השבוע לא מספיק"), ("stop", "המווסת עצר עבודה חדשה"), ("paused", "ההפעלה מושהית"))
 
@@ -1066,7 +1095,8 @@ def _tiles(runs, now, c):
         reason = _rule_he((c["plan"] or {}).get("rule")) if c["plan"] else "אין שורת מווסת"
         zu = (c["plan"] or {}).get("zero_until")
         if zu: reason += f", חזרה צפויה {_il().now_il(zu):%d.%m %H:%M}"      # #3501: the budget 0 says until when
-        out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים{c.get('est_note', '')}, {cn['allowed']} מותרים ({reason}). {c['why_no']}", min(c["at_working"], c["at_gov"])))
+        out.append(_known("workers", f"{'≈' if c.get('est_note') else ''}{cn['working']} מתוך {cn['allowed']}",   # #3648: an estimated count carries ≈ on the tile itself, a verified one has none
+                           f"{cn['working']} עובדים{c.get('est_note', '')}, {cn['allowed']} מותרים ({reason}). {c['why_no']}", min(c["at_working"], c["at_gov"])))
     # 3 can start
     if cn["can_start"] is None: out.append(_unknown("can_start", "שורת הנתיבים או קובץ התור", c["at_ready_last"]))
     else:
@@ -1188,7 +1218,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         five, week = bk.get("five_hour") or {}, bk.get("seven_day") or {}
         u = {"five_h": five.get("pct", usage.get("five_h_pct")), "week": week.get("pct", usage.get("week_pct")),
              "five_h_reset": _reset_text(five.get("reset", usage.get("five_h_reset")), False), "week_reset": _reset_text(week.get("reset", usage.get("week_reset")), True)}
-        ra = _read_at(usage.get("read_at"))   # #1413: when the panel last READ the numbers (the file's own time can be newer than its numbers)
+        ra = _usage_read_at(usage)   # #1413, #3464: when the panel last READ the numbers (checked_at, else read_at; the file's own time can be newer than its numbers)
         u["read_at_local"] = _hhmm(ra) if ra is not None else None
         u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
     ny = needs_you_items(insp.get("data") or insp, now) if insp is not None else None     # #3726: the one list; the panel's number and rows are this list, like the tile
@@ -1227,8 +1257,9 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     at_working = ll["at"] if ll_mode == "ok" else (_last_at(runs, "lanes.json") or now) if working_est else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
-    cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny if i["kind"] != "todo"}    # #3727: the issues that have an open question or merge card (the console's list)
-    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards)
+    cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny if i["kind"] != "todo"} | {g for i in ny if i["kind"] != "todo" for g in i["q"].get("gates") or [] if isinstance(g, int)}   # #3933: a card also covers every issue it gates    # #3727: the issues that have an open question or merge card (the console's list)
+    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running)
+    if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     areas, area_done = _areas(runs, gh, part_of, now, prev_done)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
@@ -1263,7 +1294,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "usage": u,
             "projects": proj_rows,
             "today": today, "done_by_project": _merged_today_by_project(gh, reg, ((today or {}).get("merged") or [None])[0], now),   # #3734 the merges of today per project (they add up to the tile)
-            "counts": counts, "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now
+            "counts": counts, "working_estimate": bool(working_est), "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now
             "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False, "sha": dep["sha"]},   # #3397
             "credit": credit,
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)

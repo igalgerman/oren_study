@@ -80,7 +80,7 @@ import shutil as _sh
 REG = Path(__file__).resolve().parents[1] / "owner_scripts" / "registry.json"
 for e in json.loads(REG.read_text(encoding="utf-8"))["scripts"]:
     sp = REG.parent / e["file"]
-    if e.get("kind") == "owner-only":
+    if e.get("kind") == "owner-only" and sp.is_file():     # #3378: a removed script has no file
         assert G.eligible(sp).startswith("never:"), (e["file"], G.eligible(sp))
         assert G.todo_label(sp) == "needs you", e["file"]
 # a clean copy named like an owner-only registry entry is still refused (the rule is the registry kind, not the source text)

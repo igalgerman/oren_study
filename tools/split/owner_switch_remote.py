@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """#1635 (move end T3, plan 4b): OWNER script, agents never run it (#1486). Points `origin` of this PC's checkouts to the fresh INFRA repo
 and keeps the old one as the read-only remote `old` (push URL disabled).
-  python tools/split/owner_switch_remote.py --old OWNER/OLD --new OWNER/NEW [--path DIR ...] [--dry-run]
+  python tools/split/owner_switch_remote.py --old OWNER/OLD --new OWNER/NEW [--path DIR ...] [--check]
 Worktrees share the .git/config of their main checkout, so one path per checkout (default: the current directory).
-Refuses, changing NOTHING for any path, when a path is not a git repo, has no `origin`, its origin is not the old repo, or an `old` remote
-exists with another URL. A path already switched is reported and skipped. Every .git/config is copied to `config.bak-<time>` first; the
+Any unknown flag stops with exit 2 before any change. --check = dry run (changes nothing, #3366). Refuses, changing NOTHING for any path, when a path is not a git repo, has no `origin`, or its origin is not the old repo
+exists with another URL (#3978: that remote is KEPT, renamed to old-prev, old-prev2 ...; no URL is lost). Refuses when the NEW repo does not exist (gh api). A path already switched is reported and skipped. Every .git/config is copied to `config.bak-<time>` first; the
 undo line is printed. No fetch happens here: run `git fetch origin` yourself after."""
 import argparse, shutil, subprocess, sys, time
 from pathlib import Path
@@ -21,8 +21,21 @@ def slug_url(url, old, new):
     if i < 0 or low[i + len(o):] not in ("", ".git", "/") or (i and low[i - 1] not in "/:"): return ""
     return url[:i] + new + url[i + len(o):]
 
+def _new_exists(slug):
+    r = utf8run.run(["gh", "api", f"repos/{slug}"], capture_output=True); return r.returncode == 0
+NEW_EXISTS = _new_exists        # tests swap in a fake
+
+def free_name(path, base):
+    """#3978: 'old-prev', else 'old-prev2', ... : a remote name not used yet."""
+    n = 1
+    while True:
+        name = base if n == 1 else f"{base}{n}"
+        if git(path, "config", "--get", f"remote.{name}.url")[0]: return name
+        n += 1
+
 def plan(paths, old, new):
-    """-> (steps, refusals). step = (path, 'switch'|'skip', origin_url, new_url, config_path, old_remote_exists)."""
+    """-> (steps, refusals). step = (path, 'switch'|'skip', origin_url, new_url, config_path, old_remote_exists, kept_name)
+    kept_name = the new name of an existing `old` remote with another URL ('' when none)."""
     steps, bad, seen = [], [], set()
     for p in paths:
         rc, common = git(p, "rev-parse", "--git-common-dir")
@@ -33,35 +46,37 @@ def plan(paths, old, new):
         rc, url = git(p, "config", "--get", "remote.origin.url")
         if rc: bad.append(f"{p}: no `origin` remote"); continue
         if slug_url(url, new, new):
-            steps.append((p, "skip", url, url, cfg, False)); continue     # origin is already the new repo
+            steps.append((p, "skip", url, url, cfg, False, "")); continue     # origin is already the new repo
         nu = slug_url(url, old, new)
         if not nu: bad.append(f"{p}: origin is not the old repo ({old})"); continue
         rc, oldurl = git(p, "config", "--get", "remote.old.url")
-        if not rc and oldurl != url: bad.append(f"{p}: a remote `old` already exists with another URL"); continue
-        steps.append((p, "switch", url, nu, cfg, not rc))
+        kept = free_name(p, "old-prev") if (not rc and oldurl != url) else ""
+        steps.append((p, "switch", url, nu, cfg, not rc and not kept, kept))
     return steps, bad
 
 def main(argv=None, out=print):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], allow_abbrev=False)
     ap.add_argument("--old", required=True); ap.add_argument("--new", required=True)
-    ap.add_argument("--path", action="append"); ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--path", action="append"); ap.add_argument("--check", action="store_true", help="dry run: change nothing, print the plan")
     a = ap.parse_args(argv)
     steps, bad = plan(a.path or ["."], a.old, a.new)
+    if not bad and not NEW_EXISTS(a.new): bad.append(f"{a.new} does not exist (or gh cannot read it): create it first")
     if bad:
         for b in bad: out("REFUSED: " + b)
-        out("nothing was changed"); return 2
+        out("Nothing changed."); return 2
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    for p, act, url, nu, cfg, has_old in steps:
+    for p, act, url, nu, cfg, has_old, kept in steps:
         if act == "skip": out(f"{p}: origin already points to {a.new}, skipped"); continue
-        out(f"{'DRY RUN: ' if a.dry_run else ''}{p}: origin {url} -> {nu}; old = {url} (push disabled)")
-        if a.dry_run: continue
+        out(f"{'DRY RUN: ' if a.check else ''}{p}: origin {url} -> {nu}; old = {url} (push disabled)" + (f"; the existing remote `old` is kept as `{kept}`" if kept else ""))
+        if a.check: continue
         bak = cfg.with_name(f"config.bak-{stamp}"); shutil.copy2(cfg, bak)
+        if kept: git(p, "remote", "rename", "old", kept)
         git(p, "remote", "set-url", "origin", nu)
         if not has_old: git(p, "remote", "add", "old", url)
         git(p, "remote", "set-url", "--push", "old", "DISABLED")
         out(f"  backup {bak}")
         out(f"  UNDO: copy {bak} over {cfg}")
-    out("dry run: nothing was changed" if a.dry_run else "done. Next: git fetch origin   (then `git branch -u origin/main main` if a branch lost its upstream)")
+    out("dry run: nothing was changed" if a.check else "done. Next: git fetch origin   (then `git branch -u origin/main main` if a branch lost its upstream)")
     return 0
 
 if __name__ == "__main__": sys.exit(main())

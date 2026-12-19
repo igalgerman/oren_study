@@ -144,14 +144,14 @@ print("ok held")
 # ---- the real registry (#4108, #4113) ----
 reg = R.load_registry(); by = {e["id"]: e for e in reg}; assert R.problems(reg) == []
 for i in ("3290", "2885"): assert by[i]["status"] == "blocked" and "#3538" in by[i]["note"], i
-assert by["3295"]["status"] == "pending", "3295 is not held (3205 is the issue of talk_rule, which is held)"
+assert by["3295"]["status"] == "retired" and "3378" in by["3295"]["note"], "3295: the rule is already in CLAUDE.md (#3378)"
             # held until #3538
 for i in ("3586", "3589"): assert by[i]["status"] == "retired" and "3730" in by[i].get("note", ""), i              # replaced by 3730
 assert by["2785"]["status"] == "retired" and "3540" in by["2785"]["note"]                                        # declined by the owner on 11 Dec
 for i in ("2425", "3596", "talk_rule"): assert by[i]["status"] == "blocked" and "size cap" in by[i]["note"], i   # each would push a rules file over its cap
 assert by["2885"]["status"] == "blocked" and "size cap" in by["2885"]["note"]
 for i in ("2240", "2091"): assert by[i]["status"] == "done", "the dry runs of these two exit 1 here, so they must not be pending (the run-all would skip them anyway)"
-DONE = "2422 1732 1837 2055 2067 1858 2240 2415 2091 2635 2634 2807 3503 3445 3730 3732 3321 3972 4112".split()      # the list of #4108
+DONE = "2422 1732 1837 2055 2067 1858 2240 2415 2091 2635 2634 2807 3503 3445 3730 3732 3972 4112".split()      # the list of #4108
 assert not [i for i in DONE if by[i]["status"] != "done"], [i for i in DONE if by[i]["status"] != "done"]
 assert all(by[i].get("note") for i in by if by[i]["status"] == "blocked"), "a held script names what holds it"
 # no pending script whose own check says it is already done: it must be marked done (fails with the list); and every script works from another folder (#4100)
@@ -159,7 +159,7 @@ other = tempfile.mkdtemp(prefix="t4100-")
 def chk(e, cwd):
     p = subprocess.run([sys.executable, "-B", str(R.SCRIPTS / e["file"]), "--check"], cwd=cwd, capture_output=True, text=True, timeout=120, input="", encoding="utf-8", errors="replace", env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     return p.returncode, p.stdout + p.stderr
-check_list = [e for e in reg if e["status"] in ("pending", "blocked", "standing", "done", "retired")]
+check_list = [e for e in reg if e["status"] in ("pending", "blocked", "standing", "done", "retired") and (R.SCRIPTS / e["file"]).is_file()]      # #3378: a removed script has no file to check
 with ThreadPoolExecutor(8) as ex: results = list(ex.map(lambda e: (e, chk(e, R.HERE.parent), chk(e, other)), check_list))
 BAD_WORDS = ("repo root", "not inside the repo", "open the repo folder", "not in the repo")
 still_pending_done = [e["id"] for e, a, b in results if e["status"] == "pending" and R.is_done_output(a[1])]

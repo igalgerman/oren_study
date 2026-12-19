@@ -297,13 +297,20 @@ def q6(c):
     if c.get("flaky") is None: return None
     return float(sum(1 for t in c["flaky"].values() if c["now"] - 7 * DAY < t <= c["now"]))
 
+def _canary_limit_h():
+    """#3665/#4576: how long without an OK canary run is still on schedule = the canary's own cadence (config canary_minutes) + its give-up time (canary.py)."""
+    try:
+        import canary as CA
+        return CA.cadence_h() + CA.GIVE_UP_H      # #4576: canary.py's own cadence (hygiene flag, EVERY_H, config canary_minutes): one definition
+    except Exception: return 6 + 3      # canary.py cannot load: the old 6 h interval + 3 h give-up
+
 @metric("Q7", "QUALITY", "canary: failures among the last 3 runs", unit="")
 def q7(c):
     h = sorted(c.get("canary_hist") or [])
     if not h: return None
     last3 = h[-3:]; fails = sum(1 for _, ok in last3 if not ok)
     last_ok = max((t for t, ok in h if ok), default=0)
-    if not last3[-1][1] or c["now"] - last_ok > 3 * HOUR: return fails, "r"
+    if not last3[-1][1] or c["now"] - last_ok > _canary_limit_h() * HOUR: return fails, "r"
     return fails, "y" if fails else "g"
 
 @metric("Q8", "QUALITY", "deploy: 0 ok, 1 ok after a failed one, 2 failed", unit="")
@@ -445,7 +452,7 @@ def idle_split(c):
     """#2724: the last 24 h of the C2 minutes by cause, counts only: {startable, owner, core} minutes (startable = counted by C2), and the main cause by name."""
     cnt = lambda ts: float(sum(1 for t in ts if c["now"] - DAY < t <= c["now"]) * STEP_S / 60)
     held = c.get("idle_held") or []
-    out = {"startable": cnt(c.get("idle_ticks") or []), "owner": cnt([t for t, k in held if k == "owner"]), "core": cnt([t for t, k in held if k == "core"])}
+    out = {"startable": cnt(c.get("idle_ticks") or []), "owner": cnt([t for t, k in held if k == "owner"]), "core": cnt([t for t, k in held if k == "core"]), "day": cnt([t for t, k in held if k == "day"])}      # #4429: day = minutes the daily budget stopped a start (not startable idle time)
     import ready_hold
     return {**out, "main": ready_hold.main_cause(out)}
 
@@ -519,6 +526,8 @@ def i3(c):
     col = "r" if alive < want or share >= 1.0 else "y" if share >= 0.8 else "g"
     return float(alive), col
 
+I4_RED_MIN = 60     # #4678: high PC load (RAM >= 90% or CPU >= 95%) is red only after it held this many minutes (a short spike stays yellow)
+
 @metric("I4", "INFRA", "PC load: max of RAM used % and CPU %", unit="%")
 def i4(c):
     pc = c.get("pc")
@@ -526,7 +535,7 @@ def i4(c):
     ram, cpu = 100 - float(pc.get("ram_free") if pc.get("ram_free") is not None else 100), float(pc.get("cpu") or 0)
     red = ram >= 90 or cpu >= 95
     held = _sustained(c, "I4", red)
-    col = "r" if red and held >= 10 else "y" if red or ram >= 75 or cpu >= 80 else "g"
+    col = "r" if red and held >= I4_RED_MIN else "y" if red or ram >= 75 or cpu >= 80 else "g"
     return max(ram, cpu), col
 
 @metric("I5", "INFRA", "health job beat age (min)", th=(10, 15))
@@ -540,12 +549,23 @@ def collect(ctx):
     now, cfg, rows, errs = ctx["now"], ctx.get("cfg") or {}, [], {}
     ctx.setdefault("cfg", cfg)
     for id, spec in SPECS.items():
+        if ctx.get("cache_stale") and id in CACHE_IDS:      # #3658: stale copy = no value (grey), the collector is not even asked
+            rows.append({"ts": int(now), "id": id, "v": None, "c": "n"}); continue
         try: v, c = norm(spec, spec["fn"](ctx), cfg)
         except Exception as e: errs[id] = repr(e); continue
         row = {"ts": int(now), "id": id, "v": v, "c": c}
-        if id == "F5": row["x"] = state_counts(ctx.get("cache"), ctx.get("ready") or [])
+        if id == "F5" and not ctx.get("cache_stale"): row["x"] = state_counts(ctx.get("cache"), ctx.get("ready") or [])
         rows.append(row)
     return rows, errs
+
+# #3658: metrics read from the GitHub cache copy (or from trackers fed by it). While the copy is older than CACHE_STALE_S they are grey, never a number from the old copy or a 0 for "unknown".
+CACHE_IDS = ("F1", "F4", "F5", "T1", "T2", "T3", "C1", "C2", "Q5", "Q8", "O1", "O2", "G2", "G3", "S1", "S2", "S3", "S4")
+CACHE_STALE_S = 15 * 60      # the stale-cache alarm's limit (watchdog.gh_stale_tick)
+
+def cache_stale(cache, now):
+    """True when the cache copy carries a `ts` older than 15 min (a copy without `ts`, as in tests, counts as fresh)."""
+    ts = (cache or {}).get("ts")
+    return isinstance(ts, (int, float)) and now - ts > CACHE_STALE_S
 
 BACKFILL = ("F2", "F3", "F4", "F6", "F8", "T1", "Q1", "C6")     # the metrics that read only stats.jsonl / usage_hist
 
@@ -737,9 +757,11 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
     def p_events(): ctx["events"] = stats.read_events(runs / "stats.jsonl")
     def p_cache():
         ctx["cache"] = cache if cache is not None else _json(runs / "gh_cache.json")
+        if cache_stale(ctx["cache"], now): ctx["cache_stale"], ctx["cache"] = True, None      # #3658: nothing below reads, tracks or resets from the old copy
         ctx["ready"] = ready_numbers(ctx["cache"], R) if ctx["cache"] else []
         if ctx["cache"]: track(st, ctx, now)
     def p_lanes():
+        if ctx.get("cache_stale"): return      # #3658: trackers neither updated nor reset
         Rr = R or __import__("runner")
         cache = ctx.get("cache") or {}
         iss = [{**i, "labels": labels(i)} for i in cache.get("open") or []]
@@ -772,7 +794,9 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         held = [x for x in st.get("idle_held") or [] if now - x[0] <= DAY]
         if free and ctx.get("ready"):
             sp = sp or ready_split(ctx.get("cache"), R)      # #2724: only work that can really start is an idle minute; the rest is named by its holder
-            if sp is None or sp["startable"]: idle.append(now)
+            import ready_hold
+            if (sp is None or sp["startable"]) and ready_hold.day_limit_held(_json(runs / "governor.json"), busy): held += [[now, "day"]]      # #4429: the day limit stops the start (a free floor lane still counts as idle)
+            elif sp is None or sp["startable"]: idle.append(now)
             else: held += [[now, "owner" if sp["owner"] else "core"]]
         st["idle_ticks"] = ctx["idle_ticks"] = idle
         st["idle_held"] = ctx["idle_held"] = held
@@ -833,6 +857,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         ctx["flaky"] = flaky_update(st, ctx["runs"], now, gh=gh_, repo=R_.REPO, allow=al)
     def p_deploy():
         """Q8, G2, G3 from gh_cache `deploys` (no extra call) + the deploy-workflow runs; G2 = game commits after the deployed sha (git)."""
+        if ctx.get("cache_stale"): return      # #3658
         deps = (ctx.get("cache") or {}).get("deploys") or {}
         game = _game_repo()
         ctx["deploy_states"] = deploy_states(deps, game if game in deps else None)

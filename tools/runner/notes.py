@@ -113,15 +113,19 @@ def note(text, send, now=None, path=None, every_min=None, on=None, board_path_ar
     _save(p, d)
     return 0
 
-def flush(send, now=None, path=None, every_min=None, on=None):
-    """-> number of notes sent (0 when too early, empty, or the send failed: they stay queued)."""
+def flush(send, now=None, path=None, every_min=None, on=None, board_file=None):
+    """#3346 -> number of notes handled (0 when too early or empty). Only an URGENT queued line is sent (never queued by note(), a safety net);
+    every non-urgent note goes to the board file (orch_board.txt, `notes.py board`) and wakes no one. A failed urgent send keeps that line queued."""
     on, every_min = _cfg(on, every_min)
     p = _path(path); d = _load(p); items = d.get("items") or []
     now = time.time() if now is None else now
     if not items: return 0
     if on and now - d.get("first", now) < every_min * 60 * _pace_factor(now): return 0
-    text = f"NOTES ({len(items)}, batched #1216):\n- " + "\n- ".join(items)
-    if send(text) not in (0, None): return 0
+    urg = [t for t in items if urgent(t)]
+    for t in items:
+        if t not in urg: board(t, board_file)
+    if urg and send(f"NOTES ({len(urg)}, urgent):\n- " + "\n- ".join(urg)) not in (0, None):
+        _save(p, {"first": d.get("first", now), "items": urg}); return 0
     _save(p, {})
     return len(items)
 

@@ -45,7 +45,7 @@ OUT = ("thinking...\nRETRO: cap the core lane at 2 | EVIDENCE: 14:02 #166 waited
 props, insp, orch = N.parse(OUT)
 assert props == [("cap the core lane at 2", "14:02 #166 waited 59 min for a core slot"), ("rerun flaky reading suite alone", "runner.log 16:40 #210 BLOCKED reading")]
 assert insp == "Watch #210." and orch == "Start with #166."
-assert N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0][6] == ("p6", "#6") and len(N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0]) == 7
+assert N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0][2] == ("p2", "#2") and len(N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0]) == 3
 assert N.parse("nothing useful") is None and N.parse("") is None
 assert N.replace_section("# A\n\n## UPDATE\nold\nold2\n\n## Next\nkeep\n", "## UPDATE", "new") == "# A\n\n## UPDATE\nnew\n\n## Next\nkeep\n"
 assert N.replace_section("# A\n", "## UPDATE", "new") == "# A\n\n## UPDATE\nnew\n" and N.replace_section("", "## UPDATE", "n") == "## UPDATE\nn\n"
@@ -164,6 +164,7 @@ _st0 = N.STATE; N.STATE = tmp / "flaky.state.json"
 _t = N.night_report_if_due([].append, lambda s: None, hour=23, now=lt(23), data=lambda: (iss, [], set()))
 assert "Q6 flaky causes: 2x shard (2) / Run suites" in _t, _t
 assert "SCOREBOARD:" in _t, _t      # #3334
+assert "MSG" in _t, _t      # #3347
 (_H.hdir() / "state.json").unlink(); N.STATE = _st0
 assert N.night_report_if_due(told.append, lambda s: None, hour=23, now=lt(23) + 60, data=lambda: (iss, [], set())) is None and len(told) == 1   # once a day
 print("nightly #282 night report OK")
@@ -316,12 +317,12 @@ _ri = [{"number": 5, "title": "Daily retro 2026-12-03"}, {"number": 6, "title": 
 g = N.GH = RetroGH(_ri); N.close_old_retros("Daily retro 2026-12-05", logs.append)
 _closed = [c[2] for c in g.calls if c[:2] == ["issue", "close"]]
 assert _closed == ["5", "6"], _closed                                                        # only the older retro issues; the kept one and other issues stay open
-_props = [("cap the core lane at two", "e"), ("rerun flaky reading suite alone", "e"), ("add a new owner dashboard", "e")]
-_iss = [{"number": 20, "title": "Cap the core lane at two", "state": "OPEN"}, {"number": 21, "title": "Rerun flaky reading suite alone", "state": "CLOSED"}, {"number": 22, "title": "Unrelated", "state": "OPEN"}]
-_ad = N.adoption(_props, _iss)
-assert [s for _, s in _ad] == ["filed #20", "merged #21", "none"], _ad
-assert N.adoption_line(_ad) == "RETRO-ADOPTION: 2 of 3 filed, 1 merged", N.adoption_line(_ad)
-assert N.adoption_line([]) == "RETRO-ADOPTION: no recommendations yesterday"
+_kept, _cov = N.drop_covered([("cap the core lane at two", "e"), ("rerun flaky reading suite alone", "e"), ("add a new owner dashboard", "e")],
+    [{"number": 20, "title": "Cap the core lane at two", "state": "OPEN"}, {"number": 21, "title": "Rerun flaky reading suite alone", "state": "CLOSED"}, {"number": 22, "title": "Unrelated", "state": "OPEN"}])
+assert [p for p, _ in _kept] == ["add a new owner dashboard"] and [s for _, s in _cov] == ["filed #20", "merged #21"], (_kept, _cov)
+# #3762: the 'Yesterday's recommendations' comment and the adoption line are gone
+assert not any(hasattr(N, n) for n in ("adoption", "adoption_line", "adoption_now", "adoption_comment")), "adoption code removed"
+assert "Yesterday's recommendations" not in open(N.__file__).read() and "RETRO-ADOPTION" not in open(N.__file__).read()
 print("ok #2483 retro")
 print("ok #1910 merged list")
 

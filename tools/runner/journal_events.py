@@ -57,7 +57,7 @@ except ImportError: fcntl = None
 
 WORKERS_STALE_S = 300            # a worker list older than this is stale (lane_count.WORKING_MAX_AGE_S)
 LANES_STALE_S = 300              # the actual count
-GOV_STALE_S = 900                # a governor decision older than this is stale (runner.py: governor.json < 15 min old)
+GOV_STALE_S = RF.GOV_STALE_S      # one number, defined in run_facts.py
 STATE = "journal_state.json"
 HOLDS = {"waiting": ("info", "why"), "parked": ("warn", "why"), "blocked": ("warn", "why"), "wait_save": ("info", "wait")}
 LIFE = {"start": "work_started", "worker_done": "work_finished", "merged": "work_merged", "ended": "work_ended", "wait_resume": "work_resumed"}
@@ -119,7 +119,7 @@ def on_stat(runs, n, lane, event, extra=None, now=None):
             att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
             _emit(runs, "runner", "run_usage", "info", task=n, ts=ts, detail={"attempt": att, "role": _short(extra["role"], 12), "harness": _short(extra.get("harness") or "unknown", 12),
                   "model": _short(extra.get("model") or "unknown", RF.MODEL_MAX), "effort": _short(extra.get("effort") or "unknown", 12), **RF.usage_fields(extra),
-                  **{k: (extra[k] if isinstance(extra.get(k), (int, float)) and not isinstance(extra.get(k), bool) else "unknown") for k in PLAN_KEYS}})
+                  **{k: (_num(extra.get(k)) if _num(extra.get(k)) is not None else "unknown") for k in PLAN_KEYS}})
         if event in HOLDS:
             sev, key = HOLDS[event]
             why = _short(extra.get(key)) if extra.get(key) else ""
@@ -567,6 +567,8 @@ def main(argv=None):
     if a[:1] == ["prs"]: print("\n".join(prs_lines(None))); return 0
     if a[:1] == ["status"]: print("\n".join(status_lines(None))); return 0
     if len(a) == 2 and a[0] == "task" and a[1].isdigit(): print("\n".join(task_lines(None, int(a[1])))); return 0
-    print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>", file=sys.stderr); return 2
+    if len(a) >= 3 and a[0] == "note":      # #3357: an agent's status/FYI line goes to the factory journal instead of waking the inspector: note <source> <text...>
+        e = note(None, a[1], "note", detail={"note": " ".join(a[2:])}); print("noted" if e else "refused (looks private or too long)"); return 0 if e else 1
+    print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>|note <source> <text>", file=sys.stderr); return 2
 
 if __name__ == "__main__": sys.exit(main())

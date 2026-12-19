@@ -109,7 +109,7 @@ assert ask(iss, H1, rejected=lambda: False).startswith("card-")
 # the REJECT must not park the PR silently (#2644): the PASS card is REPLACED by the card that says the approver rejected (old one: ANSWERED line, never an owner answer)
 reset(); iss = Issue(); ask(iss, H1); sv = install(iss)
 try:
-    esc = lambda q, pr, head: M.escalate_rejected(q, pr, head, live=lambda: ("OPEN", H1))
+    esc = lambda q, pr, head: M.escalate_rejected(q, pr, head, live=lambda: ("OPEN", H1), answered=lambda: False)
     got = M.retire_stale(iss.open(), lambda pr, repo=None: ("OPEN", H1), lambda k, t="": iss.mark(k, t), {}, rejected=rej, escalate=esc)
     cards = [q for q in iss.open() if M.is_merge_ok(q["text"])]
     assert got == [key] or len(got) == 1, got
@@ -122,8 +122,8 @@ try:
     assert M.gate_open(7, H1, [5], {5: [ok]}, [c for c in iss.cs if "merge-ok PR" in c["body"]], OQ.gate) is True
     # the merge-gap watchdog path: a rejected head with NO open card gets the deliberate card once; with an open card nothing more
     reset(); iss2 = Issue(); restore(sv); sv = install(iss2)
-    assert M.escalate_head(7, [5], H1, "t", "VERDICT: PASS", REPO, live=lambda: ("OPEN", H1)).startswith("card-") and len(iss2.open()) == 1 and M.WHY_REJECTED in list(iss2.texts.values())[0]
-    assert M.escalate_head(7, [5], H1, "t", "VERDICT: PASS", REPO, live=lambda: ("OPEN", H1)) == "" and len(iss2.open()) == 1, "an open card: no second one"
+    assert M.escalate_head(7, [5], H1, "t", "VERDICT: PASS", REPO, live=lambda: ("OPEN", H1), answered=lambda: False).startswith("card-") and len(iss2.open()) == 1 and M.WHY_REJECTED in list(iss2.texts.values())[0]
+    assert M.escalate_head(7, [5], H1, "t", "VERDICT: PASS", REPO, live=lambda: ("OPEN", H1), answered=lambda: False) == "" and len(iss2.open()) == 1, "an open card: no second one"
     assert M.escalate_head(7, [5], H1, "t", FIXPC, REPO, live=lambda: ("OPEN", H1)) == "", "no PASS: no card"
 finally: restore(sv)
 print("ok #3015 2: approver REJECT retires the head's card, no owner answer")
@@ -196,7 +196,7 @@ try:
     approver[H3] = "APPROVE"; sweep_head(H3); assert open_heads(iss) == [H3], "approver APPROVE (no REJECT): head 3 gets its card"
     approver[H3] = "REJECT"                                                              # the approver changes its mind later: the open card of the head goes
     got = M.retire_stale(iss.open(), lambda pr, repo=None: ("OPEN", H3), lambda k, t="": iss.mark(k, t), {}, rejected=lambda pr, h, issues=None: approver.get(h) == "REJECT",
-                         escalate=lambda q, pr, head: M.escalate_rejected(q, pr, head, live=lambda: ("OPEN", H3)))
+                         escalate=lambda q, pr, head: M.escalate_rejected(q, pr, head, live=lambda: ("OPEN", H3), answered=lambda: False))
     assert got and open_heads(iss) == [H3], "REJECT after the card: the PASS card is replaced, exactly one open card for the head"
     only = [q for q in iss.open() if M.is_merge_ok(q["text"])]
     assert len(only) == 1 and M.WHY_REJECTED in only[0]["text"], "... and it names the approver's rejection (#2644: never parked silently)"

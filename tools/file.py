@@ -1,6 +1,6 @@
 """#956: the one filing helper. `python3 tools/file.py issue|pr|question [--project NAME] [--path PATH ...] [--area TAG] [--sub SLUG] --title T --body B [--head BRANCH] [--dry-run]` (question: --why "..." --keep <KEEP kind> is required, #3399)
 Repo comes from projects.toml; files under a project's tree map to it (--path), else the default (INFRA). Issues get a duplicate check first."""
-import argparse, json, os, subprocess, sys
+import argparse, json, os, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import projects as P
@@ -29,6 +29,21 @@ def resolve(project, paths, reg=None):
     warns = [w for _, w in found if w]
     return (names[0] if len(names) == 1 else reg["default"]), "; ".join(warns + ([f"paths span {names}: filed to default"] if len(names) > 1 else []))
 
+CORE_FILES = {"core.html", "talents.js", "talents.css", "arcade.js", "arcade.css"}   # #3845: the core of the game (CLAUDE.md, Project layout)
+LANES = ("core", "pack", "review")
+ACCEPT_RE = re.compile(r"^#{2,3}\s*Acceptance\b", re.I | re.M)
+ACCEPT_EXEMPT = {"needs-triage", "manual", "later", "P0"}
+
+def with_defaults(lab, paths, given=None):
+    """#3845: the runner's defaults on a new issue, only for a kind of label the caller did not give: model:sonnet, effort:medium, a lane (core when a path is a core file, else pack)."""
+    lab = list(lab)
+    if not any(l.startswith("model:") for l in lab): lab.append("model:sonnet")
+    if not any(l.startswith("effort:") for l in lab): lab.append("effort:medium")
+    is_core = any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths)   # game-tree-ok: only the path text is compared, nothing is read
+    if is_core and given is not None and not set(LANES) & set(given): lab = [l for l in lab if l not in LANES]   # the project's standard lane label (pack) gives way to core when the caller named no lane
+    if not set(LANES) & set(lab): lab.append("core" if any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths) else "pack")   # game-tree-ok: only the path text is compared, nothing is read
+    return lab
+
 def _fields(**kv): return [x for k, v in kv.items() for x in ("-f", f"{k}={v}")]
 
 def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), creator_name="agent", drop=()):
@@ -36,6 +51,7 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
     pr = P.get(project, reg); repo = pr["repo"]
     lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
+    if kind == "issue": lab = with_defaults(lab, paths, labels)
     if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
@@ -122,6 +138,34 @@ def cached_duplicates(repo, title):
     return [{"number": i["number"], "title": i["title"], "state": str(i.get("state") or ("OPEN" if i in sec["open"] else "CLOSED")).upper()}
             for i in [*sec["open"], *sec["closed"]] if i["title"].strip().lower() == t]
 
+def pool_for(repo, run=None):
+    """#4485 rule 21: recent issues, open AND closed (number, title, state), from the watchdog cache when fresh, else REST. Unreadable -> [] (the check is then skipped, never blocks filing)."""
+    try:
+        c = cached_duplicates(repo, "")                  # fresh cache? (None = stale or missing)
+        if c is not None:
+            import ghcache
+            sec = ghcache._section(ghcache._usable(__import__("time").time()), repo)
+            return [{"number": i["number"], "title": i["title"], "state": str(i.get("state") or ("OPEN" if i in sec["open"] else "CLOSED")).upper()} for i in [*sec["open"], *sec["closed"]]]
+        r = (run or gh)(["api", f"repos/{repo}/issues?state=all&per_page=100"], capture_output=True, text=True)
+        got = json.loads(r.stdout or "") if not r.returncode else []
+        return [{"number": i["number"], "title": i["title"], "state": str(i.get("state", "")).upper()} for i in got if isinstance(i, dict) and "pull_request" not in i]
+    except Exception: return []
+
+def stage1(o, pl):
+    """#4485 stage 1 of the task hygiene, for a new issue. Mutates o.title / o.body / o.label (tidy text, the card, a priority). -> 2 = refused (reason printed), a new plan, or None (off, or any failure: file as today)."""
+    try:
+        import task_hygiene as TH
+        mode = TH.mode_intake()
+        if mode == "off": return None
+        res = TH.intake(o.title, o.body, pl["labels"], o.creator, pool_for(pl["repo"]), mode=mode)
+        for h in res["hints"]: print(f"hint: {h}", file=sys.stderr)
+        if res["would_refuse"] and mode == "log": print(f"would refuse (log mode): {res['reason']}", file=sys.stderr)
+        if not res["ok"]: print(res["reason"], file=sys.stderr); return 2
+        if mode != "on": return None
+        o.title, o.body, o.label = res["title"], res["body"], [*o.label, *res["add_labels"]]
+        return plan(o.kind, resolve(o.project, o.path)[0], o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator)
+    except Exception: return None
+
 _DRY_N = 0
 def dry_report(kind, pl, title, body, head, dups, src="none"):
     """#2196: the one JSON object a dry run prints: a synthetic id (dry-0001 ... per run, never an issue number), what would be filed, and the duplicate check. Only GET calls ran."""
@@ -143,7 +187,14 @@ def main(argv=None):
     a.add_argument("--round", help="question only (#1079): voice|story|screen|weekly-report, a judgment item for the owner round"); a.add_argument("--min", type=int, help="with --round: minutes it takes")
     a.add_argument("--why", default="", help="question only (#3399): one or two sentences: why he is asked")
     a.add_argument("--keep", default="", help="question only (#3399): money|secret|privacy|delete|account-click|merge-system|judgment; none = refused")
+    a.add_argument("--owner-order", choices=["A", "B", "C"], help="issue only (#3359): lane of the owner order (A read-only, B owner script, C repo code); needs --quote")
+    a.add_argument("--quote", default="", help="with --owner-order: the owner's words")
     o = a.parse_args(argv)
+    if o.owner_order or o.quote:
+        if o.kind != "issue" or not o.owner_order or not o.quote.strip(): print("--owner-order A|B|C needs --quote '<owner words>' and is only for `issue`", file=sys.stderr); return 2
+        import owner_order
+        o.label = [*o.label, owner_order.LABEL, *LANE_LABELS[o.owner_order]]
+        o.body = (o.body + "\n\nOwner order (his words): " + o.quote.strip()).strip()
     if o.kind == "question":                              # #3399: the Owner load rule in code: no KEEP kind = no owner question
         import owner_why
         if owner_why.check(o.keep): print(owner_why.REFUSAL, file=sys.stderr); return 2
@@ -155,6 +206,8 @@ def main(argv=None):
         try: o.body = (o.body + "\n\n" + owner_round.marker(o.round, o.min)).strip()
         except ValueError as e: print(e, file=sys.stderr); return 2
     if o.kind == "issue": o.label = drop_ready(o.title, o.label)
+    if o.kind == "issue" and not ACCEPT_RE.search(o.body) and not ACCEPT_EXEMPT & set(o.label):   # #3845: nothing is filed without the list triage needs
+        print("refused, nothing filed: the body has no '## Acceptance' heading. Add `## Acceptance` with one checkable line per point (or label needs-triage / manual / later / P0).", file=sys.stderr); return 2
     proj, warn = resolve(o.project, o.path)
     if warn: print(warn, file=sys.stderr)
     if o.area: o.label = [*o.label, mission.AREA + o.area]
@@ -171,6 +224,10 @@ def main(argv=None):
         except DuplicateCheckError as e:
             if o.dry_run: print(json.dumps({**dry_report(o.kind, pl, o.title, o.body, o.head, [], src), "duplicates_check": {"error": str(e)[:200]}}, ensure_ascii=False)); return 0
             print(f"duplicate check failed, nothing filed: {e}", file=sys.stderr); return 3
+        if o.kind == "issue" and not d:
+            st1 = stage1(o, pl)                          # #4485 stage 1: rules 10 and 21, no tiny tasks, the card, a priority (off | log | on)
+            if st1 == 2: return 2
+            if st1: pl = st1
         if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d], src), ensure_ascii=False)); return 0
         if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
     if o.kind == "issue" and not o.dry_run:
@@ -193,16 +250,50 @@ def main(argv=None):
                 if not res[1] and "ready-for-agent" in pl["labels"]:
                     pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator, drop=("ready-for-agent",)); print("not ready yet: the still-true check has not passed twice", file=sys.stderr)
         except Exception: pass
+        try:                                              # #4345 3C: a spamming creator is paused (stop the line, 6 h at most by the clock): filed, not ready
+            import groom_events
+            if "ready-for-agent" in pl["labels"] and groom_events.creator_paused(o.creator, labels=pl["labels"]):
+                pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator, drop=("ready-for-agent",)); print(f"creator {o.creator} is paused for spamming: filed, not ready", file=sys.stderr)
+        except Exception: pass
         o.body, bl = add_blocked_by(pl["repo"], o.title, o.body)
         if bl: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"overlaps open {', '.join(f'#{n}' for n in bl)}: Blocked by added", file=sys.stderr)
     if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
     r = gh(pl["cmd"], capture_output=True, text=True)
     if r.stdout: print(_url(r.stdout))
     if r.stderr: print(r.stderr, file=sys.stderr, end="")
+    if o.owner_order and not r.returncode: return triage(pl["repo"], r.stdout, o.owner_order)
     if r.returncode or o.kind != "pr" or not pl["labels"]: return r.returncode
     try: n = json.loads(r.stdout)["number"]
     except (ValueError, KeyError, TypeError): print("PR created but its number is unreadable: labels not added", file=sys.stderr); return 4
     return gh(label_args(pl["repo"], n, pl["labels"]), capture_output=True, text=True).returncode
+
+LANE_LABELS = {"A": ["review"], "B": ["manual"], "C": ["pack"]}    # #3359: the labels of each owner-order lane (owner_order.lane reads them back)
+
+def eta_line(n):
+    """eta.py's one line for issue n (it logs the ETA too)."""
+    import eta, time
+    issues = eta.load_issues(); now = time.time(); r = eta.eta(n, issues, eta.stats.read_events(), now); eta.log_eta(r, now)
+    return eta.format_eta(r, now)
+
+def split_eta(line):
+    """'#n: today ~21:00 (basis)...' -> (eta text, basis); no data -> ('no time given', the line's reason)."""
+    import re
+    line = line.strip()
+    m = re.match(r"#\d+: no data \((.*?)\) -> no time given(?: \[(.*?)\])?", line)
+    if m: return "no time given", m.group(1) + ("; " + m.group(2) if m.group(2) else "")
+    m = re.match(r"#\d+: (.*?) \((.*)\)(?:; separately.*)?$", line)
+    return (m.group(1), m.group(2)) if m else ("no time given", line)
+
+def triage(repo, out, lane):
+    """#3359: after filing an owner order: eta.py, then the ONE triage message (owner_order.triage_line) as a comment on it."""
+    import owner_order
+    try: n = json.loads(out)["number"]
+    except (ValueError, KeyError, TypeError): print("order filed but its number is unreadable: no triage message", file=sys.stderr); return 4
+    try: eta_text, basis = split_eta(eta_line(n))
+    except Exception as e: eta_text, basis = "no time given", f"eta.py failed: {str(e)[:120]}"
+    msg = owner_order.triage_line(n, lane, eta_text, basis)
+    c = gh(["api", "-X", "POST", f"repos/{repo}/issues/{n}/comments", *_fields(body=msg)], capture_output=True, text=True)
+    print(msg); return c.returncode
 
 def _url(out):
     try: return json.loads(out).get("html_url") or out.strip()

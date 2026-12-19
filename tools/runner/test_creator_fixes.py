@@ -330,14 +330,14 @@ FILE.gh = fake_gh8; FILE.duplicates = lambda repo, title, run=None: []; FILE.add
 openrows = []; FILE.open_issues = lambda repo, run=None: openrows
 try:
     with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-        rc8 = FILE.main(["issue", "--title", "Board false alarm WAITS-NO-CARD: new", "--body", "b", "--label", "ready-for-agent", "--creator", "alarm"])
+        rc8 = FILE.main(["issue", "--title", "Board false alarm WAITS-NO-CARD: new", "--body", "b\n\n## Acceptance\n- x", "--label", "ready-for-agent", "--creator", "alarm"])
         create = [c for c in calls8 if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
         calls8.clear(); openrows[:] = [{"number": 5, "title": "Board false alarm WAITS-NO-CARD: new", "labels": [{"name": "creator:health"}]}]
-        rc9 = FILE.main(["issue", "--title", "WAITS-NO-CARD again", "--body", "b", "--creator", "alarm"])
+        rc9 = FILE.main(["issue", "--title", "WAITS-NO-CARD again", "--body", "b\n\n## Acceptance\n- x", "--creator", "alarm"])
     check(rc8 == 0 and create and "labels[]=ready-for-agent" not in create[0], f"row 8 via file.py: filed without ready-for-agent on the first pass: {create}")
     check(rc9 == 0 and not [c for c in calls8 if c[3:4] and c[3].endswith("/issues")] and any(c[3].endswith("/issues/5/labels") for c in calls8 if len(c) > 3), f"row 8 via file.py: the second look makes #5 ready, nothing new filed: {calls8}")
     with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-        calls8.clear(); rc10 = FILE.main(["issue", "--title", "Fix WAITS-NO-CARD false alarms", "--body", "b", "--label", "ready-for-agent"])   # an agent issue that only NAMES the rule
+        calls8.clear(); rc10 = FILE.main(["issue", "--title", "Fix WAITS-NO-CARD false alarms", "--body", "b\n\n## Acceptance\n- x", "--label", "ready-for-agent"])   # an agent issue that only NAMES the rule
         create10 = [c for c in calls8 if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
     check(rc10 == 0 and create10 and "labels[]=ready-for-agent" in create10[0] and not any(c[3].endswith("/comments") for c in calls8 if len(c) > 3), f"row 8 via file.py: an agent issue naming a rule is filed normally, not folded: {calls8}")
 finally:
@@ -345,6 +345,43 @@ finally:
 check("alarm_text.for_filing" in (tools / "file.py").read_text(encoding="utf-8"), "row 8: tools/file.py calls alarm_text.for_filing")
 
 with flag("bug-reports", "off"): check(CI.real_file("t", "b", []) is None, "row 9: the test guard does not depend on the bug-reports flag")
+
+# ---------------------------------------------------------------- #4311: diagnosis counts only worker/fix runs, still-true check, never a second one
+rd4 = Path(tempfile.mkdtemp())
+for k in ("resolve-90", "resolve-90", "resolve-90", "review-90", "review-90", "review-90", "plan-90", "approver-5"): STS.take(90, k, runs=rd4, lim=6)
+STS.take(90, "remote-90", runs=rd4, lim=6); STS.take(90, "remote-90", runs=rd4, lim=6)
+check(STS.count(90, rd4) == 2, f"#4311: 6 resolve/review runs and 2 worker runs count as 2: {STS.count(90, rd4)}")
+try: [STS.take(90, "redo-pr90", runs=rd4, lim=6) for _ in range(4)]; ok_ = True
+except STS.LimitHit: ok_ = False
+check(ok_ and STS.count(90, rd4) == 6, "#4311: the cap is not hit by waits and merge rounds, 6 worker/fix runs still fill it")
+try: STS.take(90, "remote-90", runs=rd4, lim=6); check(False, "#4311: the 7th worker/fix run hits the cap")
+except STS.LimitHit: pass
+# the two in-run merge-main resolve paths (runner.py resolve_round): the cloud start (take_as via with_effort -> remote.start -> launch) and the local agent() take the free name
+import remote as RM, runner as RN
+rd5 = Path(tempfile.mkdtemp()); oldrun = STS.RUNS
+STS.RUNS = rd5
+try:
+    RM.HC = "hc"
+    ok_run = lambda cmd, env=None: (0, json.dumps({"ok": True, "session": "s", "url": "u"}) if "--cloud" in cmd else "")
+    RN.with_effort(RM.launch, "medium", None, take_as="resolve-91-1")(91, "t", "/tmp", run=ok_run)
+    RN.with_effort(RM.launch, "medium", None, take_as=None)(91, "t", "/tmp", run=ok_run)
+    check(STS.count(91, rd5) == 1, f"#4311: an in-run cloud merge-main resolve is free, a red-CI fix start counts: {STS.count(91, rd5)}")
+finally: STS.RUNS = oldrun
+import inspect
+src_ = inspect.getsource(RN)
+check('take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}"' in src_ and src_.count('take_as=None if kind["ci"]') == 2, "#4311: both resolve_round paths (cloud + local agent) pass the free name for a merge-main resolve")
+# still-true: closed -> nothing; open + green reviewed PR -> ONE ready comment; neither -> the diagnosis comment
+def cap_case(n, **kw):
+    STS._write(n, {"count": 6}, rd4); cm.clear(); filed2.clear(); planned.clear()
+    return RC.on_cap(n, "run cap", runs=rd4, now=T0, **adapters, **kw)
+check(cap_case(91, task_state=lambda k: "closed") == "skip" and not cm and not planned and not filed2, f"#4311: a closed task: no comment, no planner, no issue: {cm}")
+check(cap_case(92, pr_status=lambda k: {"green": True, "reviewed": True}) == "skip" and len(cm) == 1 and "ready to merge" in cm[0][1] and cm[0][0] == 92 and not planned and not filed2, f"#4311: a green reviewed PR: one ready-to-merge comment, no diagnosis: {cm}")
+RC.on_cap(92, "run cap", runs=rd4, now=T0, **adapters, pr_status=lambda k: {"green": True, "reviewed": True})
+check(len(cm) == 1, "#4311: the ready-to-merge comment is not repeated")
+check(cap_case(93, pr_status=lambda k: {"green": True, "reviewed": False}) == "replanned" and planned == [(93, 93)] and not filed2 and "only diagnosis" in cm[0][1], "#4311: a green PR without a review gets the diagnosis as a comment on the parent")
+# never a second diagnosis: the state is reset by hand between rounds
+STS.reset(93, rd4); STS._write(93, {**STS._read(93, rd4), "count": 6}, rd4); cm.clear(); planned.clear()
+check(RC.on_cap(93, "run cap", runs=rd4, now=T0 + 99, **adapters) == "parked-final" and not cm and not planned and not filed2, f"#4311: a second cap hit after a reset parks it, no comment, no planner: {cm} {planned}")
 
 # the state-format of the new alarm_text file is a plain dict
 check(isinstance(FILE._alarm_state(), dict), "alarm state reads as a dict")

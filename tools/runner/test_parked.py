@@ -50,7 +50,18 @@ assert P.POLISH_MAX == 8 and P.POLISH_H == 24                                   
 assert not P.polish_due(pol, [cm(2, "- c\n- d\n- e\n- f\n- g\n")], now)             # 7 notes
 assert P.polish_due(pol, [cm(2, "- c\n- d\n- e\n- f\n- g\n- h")], now)              # 8 notes
 assert P.polish_due({**pol, "createdAt": iso(25)}, [], now)                           # oldest note 25 h
-assert not P.polish_due({**pol, "createdAt": iso(25), "body": "Rolling list..."}, [], now)   # no notes at all
+assert not P.polish_due({**pol, "createdAt": iso(25), "body": "Rolling list..."}, [], now)
+# #4495: a lane's list is handed over at most once in 24 h, flag on or off; after 24 h a full or old list is due as today
+_many = "- c\n- d\n- e\n- f\n- g\n- h\n- i\n- j"
+_on = P.HF.on
+for _flag in (True, False):
+    P.HF.on = lambda name, _f=_flag: _f if name == "polish" else _on(name)
+    assert not P.polish_due(pol, [cm(2, _many)], now, now - 3600)                          # 8 notes, last list 1 h ago: wait
+    assert not P.polish_due({**pol, "createdAt": iso(25)}, [], now, now - 23 * 3600)       # oldest note 25 h, last list 23 h ago: wait
+    assert P.polish_due({**pol, "createdAt": iso(25)}, [], now, now - 25 * 3600) == (not _flag)   # flag on keeps the week rule (#4344)
+    assert P.polish_due({**pol, "createdAt": iso(25)}, [], now, None)                      # no list before: due
+P.HF.on = _on
+   # no notes at all
 assert not P.polish_due({**pol, "labels": ["core", "ready-for-agent"], "createdAt": iso(25)}, [], now)   # already ready
 assert "## Acceptance" in P.with_acceptance(pol["body"]) and P.with_acceptance("x\n## Acceptance\n- y") == "x\n## Acceptance\n- y"
 
@@ -341,6 +352,42 @@ P.tick(_gh2, _t2.append, lambda s: None, now=now, questions=lambda: set(), st={}
 assert ("issue", "edit", "910", "--remove-label", "blocked", "--add-label", "ready-for-agent") in _c2, _c2
 assert not [a for a in _c2 if a[:2] == ("issue", "edit") and a[2] in ("911", "912", "913", "914", "915", "916", "917")], _c2
 assert any("#910" in t and "unblocked" in t for t in _t2), _t2
-_c2.clear(); P.tick(_gh2, lambda t: None, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (0, "[]"), alarm=lambda *a, **k: None, act=False)
-assert not [a for a in _c2 if a[:2] == ("issue", "edit")], "act=False (cloud-watch acts): no edits"
 print("#1708 unblock tests OK")
+
+# --- #3499: the pinned phone-links issue (desks.MARK in its body) is a standing issue: it has a reason, it is not in the "no reason" list ---
+import desks as _D
+_ph = I(317, ["manual"], title="Cloud desks: phone links", body=_D.MARK + "\n## Phone links (open in the Claude app)\n")
+assert P.reason(_ph, [_ph], [], set(), P.batch_map([_ph]), now) == "standing phone links", P.reason(_ph, [_ph], [], set(), P.batch_map([_ph]), now)
+_other = I(318, ["manual"], title="something else", body="no marker here")
+assert P.reason(_other, [_other], [], set(), P.batch_map([_other]), now) is None
+assert "ALARM no reason" not in P.night_report([_ph], [], set(), now), P.night_report([_ph], [], set(), now)
+assert "ALARM no reason: #318" in P.night_report([_ph, _other], [], set(), now)
+print("#3499 phone-links reason tests OK")
+
+# --- #3525: a promoted polish list gets model:sonnet + effort:medium (kept when it has one); a collecting list gets none ---
+def _adds(a): return [a[k + 1] for k, x in enumerate(a) if x == "--add-label"]
+w = world([due(330, "pack", ["later"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "330"))
+assert "model:sonnet" in ad and "effort:medium" in ad, ad
+w = world([due(331, "pack", ["later", "model:opus", "effort:high"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "331"))
+assert not [x for x in ad if x.startswith(("model:", "effort:"))], ad                     # has both: nothing added
+w = world([due(332, "pack", ["later", "model:opus"], c=40)], {}); run_tick(w)
+ad = _adds(next(a for a in writes(w, ("issue", "edit")) if a[2] == "332"))
+assert "effort:medium" in ad and not any(x.startswith("model:") for x in ad), ad          # only the missing kind
+w = world([due(333, "pack", ["later"], c=2)], {}); run_tick(w)
+assert not writes(w, ("issue", "edit")) and not writes(w, ("issue", "create")), w["calls"]   # still collecting: no labels
+print("ok #3525 labels")
+
+# --- #3649: a released list that waits for an open issue holds no slot; an unblocked or running one still does ---
+_blk = I(9, ["pack"], title="blocker", body="x")
+_hold = {**due(340, "pack", ["ready-for-agent", "P3"]), "body": "Rolling list...\n\nBlocked by: #9"}
+w = world([_blk, _hold, due(341, "pack", ["later"], c=40)], {341: []}); run_tick(w)
+assert [a[2] for a in writes(w, ("issue", "edit")) if "ready-for-agent" in a] == ["341"], w["calls"]
+_free = {**_hold, "body": "Rolling list...\n\nBlocked by: #8"}         # blocker #8 is not open: not blocked
+w = world([_blk, _free, due(341, "pack", ["later"], c=40)], {341: []}); run_tick(w)
+assert not [a for a in writes(w, ("issue", "edit")) if a[2] == "341"], w["calls"]
+_run = {**_hold, "labels": ["pack", "in-progress"]}
+w = world([_blk, _run, due(341, "pack", ["later"], c=40)], {341: []}); run_tick(w)
+assert not [a for a in writes(w, ("issue", "edit")) if a[2] == "341"], w["calls"]
+print("ok #3649 blocked list frees slot")

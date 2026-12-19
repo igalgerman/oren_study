@@ -44,7 +44,7 @@ cache["prs"] = []
 assert H.ready_split(cache, FakeR)["startable"] == [2]
 now = 1_800_000_000.0
 c = {"now": now, "idle_ticks": [now - 300 * i for i in range(2)], "idle_held": [[now - 300 * i, "owner"] for i in range(5)] + [[now - 3000, "core"]]}
-assert H.idle_split(c) == {"startable": 10.0, "owner": 25.0, "core": 5.0, "main": "owner merge-OK on an open PR"}, H.idle_split(c)
+assert H.idle_split(c) == {"startable": 10.0, "owner": 25.0, "core": 5.0, "day": 0.0, "main": "owner merge-OK on an open PR"}, H.idle_split(c)
 print("ok2")
 
 # review fixes: the LIVE core limit, the split in state.json, the alarm names the holder
@@ -80,10 +80,10 @@ try:
     assert full[:3] == live and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
     ready, busy, lanes = live                                                              # the shape idle_tick / findwork / ramp / use_it unpack
     findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
-    ramp_check.tick(now, {"week_reset": now - 1800}, live, now, {}, lambda *a: None, lambda *a: None)
+    ramp_check.tick(now, {"week_reset": now - 1800}, live, {}, lambda *a: None)
     called = []; use_it.retry_tick(now, {}, live, {}, lambda: called.append(1)); use_it.idle_tick(now, {}, live, now, {}, lambda *a: None)
     seen, _starve_check = [], idle_kind.check
-    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None: seen.append((busy, ready)) or None
+    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append((busy, ready)) or None
     try: W.idle_tick(now)
     finally: idle_kind.check = _starve_check
     assert seen == [(0, 1)], seen                                                          # idle_tick reached the check (no swallowed ValueError)
@@ -104,7 +104,7 @@ ghcache.load = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []); W.R.total_la
 _rs = W.R._resume_file; W.R._resume_file = lambda n, name: (_RN.RUNS / "22" / "merge_ok_hold") if (n == 30 and name == "merge_ok_hold") else _rs(n, name)
 try:
     assert W.live_idle_data() == (1, 0, 4), W.live_idle_data()        # 30 owner-held (no label), 31 core-held, only 32 is ready
-    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None: seen.append(ready) or None
+    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append(ready) or None
     W.idle_tick(now); assert seen == [1], seen
 finally:
     W.R._resume_file = _rs; idle_kind.check = _starve_check
@@ -168,3 +168,12 @@ try:
 finally:
     W.alarm, W.push_idle_slack, ghcache.last_error, ghcache.load = _alarm, _push, _lerr, _load; W._ghstale.clear()
 print("ok #3643 stale alarm")
+
+# #4429: minutes the daily budget stops a start are not startable idle time; a free floor lane still is
+gv = {"auto": {"room": 0}}
+assert RH.day_limit_held(gv, 1) is True and RH.day_limit_held(gv, 0) is False      # floor lane free: the floor wins over the budget
+assert RH.day_limit_held({"auto": {"room": 2.5}}, 3) is False and RH.day_limit_held({}, 3) is False
+assert RH.main_cause({"owner": 1, "core": 0, "day": 5, "startable": 2}) == "day limit (the daily budget stops starts)"
+c = {"now": now, "idle_ticks": [now - 300 * i for i in range(2)], "idle_held": [[now - 300 * i, "day"] for i in range(4)]}
+assert H.idle_split(c)["day"] == 20.0 and H.idle_split(c)["startable"] == 10.0 and H.idle_split(c)["main"].startswith("day limit"), H.idle_split(c)
+print("ok #4429")

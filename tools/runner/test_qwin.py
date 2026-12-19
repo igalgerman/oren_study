@@ -477,6 +477,7 @@ for cr in (False, True):                                  # #1360: in force at o
 # 2) the 'not now' option is recorded but never opens the gate
 key, t0 = mo_scenario(); assert QW.chat_answer(key, MOK.LATER, "לא עכשיו")[0] == 0
 assert marked == [(key, MOK.LATER)] and mo_gate(HEAD1) == "closed"
+assert f"7:{HEAD1}" in MOK.noted_refusals(), "#3935: a chat 'not now' is noted like a console answer: no reminder, no new card for this head"
 # 3) a record not written by the App bot never opens it (the same comments, authored by the owner login)
 key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן")
 forged = {n: [{**c, "author": {"login": "igalgerman"}} for c in g3.c[n]] for n in (61, 62)}

@@ -27,7 +27,7 @@ INFRA_FILES = {
     "oren2/docs/STATUS.md": "private doc\n", "oren2/docs/story-mixer.md": "story\n", "oren2/docs/voice-map.md": "voice\n", "oren2/node_modules/x/y.js": "junk\n",
     ".github/workflows/tests.yml": "name: tests\n", ".github/workflows/deploy.yml": "name: deploy\n", ".github/workflows/preview.yml": "name: preview\n",
     ".github/workflows/canary-daily.yml": "name: canary-daily\n",
-    ".github/workflows/cloud-trigger.yml": "name: infra only\n", ".github/actions/playwright/action.yml": "name: playwright\n",
+    ".github/workflows/infra-only.yml": "name: infra only\n", ".github/actions/playwright/action.yml": "name: playwright\n",
     "GLOSSARY.md": "# glossary\n", ".gitattributes": "* text=auto\n", ".claude/settings.json": "{}\n", ".claude/hooks/guard.py": "# guard\n",
     ".claude/commands/go.md": "infra\n", "CLAUDE.md": "infra rules\n", "FLOW.md": "flow\n", "tools/runner/runner.py": "infra\n",
     "tools/split/game_CLAUDE.md": "# game rules\n",
@@ -41,7 +41,7 @@ infra = tmp / "infra"; infra.mkdir(); put(infra, INFRA_FILES)
 out = tmp / "out"; out.mkdir()
 assert C.build_tree(infra, out) == GAME_PATHS, C.build_tree(infra, tmp / "o2")
 assert (out / "CLAUDE.md").read_text() == "# game rules\n"
-for bad in ("oren2/docs/STATUS.md", ".claude/commands/go.md", "tools/runner/runner.py", ".github/workflows/cloud-trigger.yml", "oren2/node_modules/x/y.js"):
+for bad in ("oren2/docs/STATUS.md", ".claude/commands/go.md", "tools/runner/runner.py", ".github/workflows/infra-only.yml", "oren2/node_modules/x/y.js"):
     assert not (out / bad).exists(), bad
 assert not C.is_game_path("oren2/docs/x.md") and not C.is_game_path("other/x") and C.is_game_path("oren2/ci/a.js")
 assert C.to_game("tools/split/game_CLAUDE.md") == "CLAUDE.md" and C.to_infra("CLAUDE.md") == "tools/split/game_CLAUDE.md" and C.to_game("CLAUDE.md") == ""

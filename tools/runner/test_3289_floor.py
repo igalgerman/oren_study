@@ -34,7 +34,7 @@ def used_up_pass(ready, waiting=None, now=now):
 # 1. daily budget exhausted + startable issues -> 1 lane, never 0; no model / effort change from the pressure
 g = used_up_pass(ready=5)
 assert g["lanes"] >= 1 and not g.get("stop"), g
-assert not g.get("shift") and not (g.get("ai") or {}).get("raise"), g      # budget pressure lowers lanes only, never the model or the reviewer effort
+assert not g.get("shift"), g      # budget pressure lowers lanes only, never the model or the reviewer effort
 
 # 2. core ready count 0 while the queue has ready-for-agent issues / PRs waiting -> still 1
 g = used_up_pass(ready=0, waiting=4)

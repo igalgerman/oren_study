@@ -6,7 +6,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-dotinbox-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import slack_bridge as B, slack_io as IO, slack_e2e as E
+import slack_bridge as B, slack_io as IO, slack_fakes as E
 
 TO, FROM = "CTODOT01", "CFROMDOT1"
 now = [50_000.0]
@@ -168,7 +168,7 @@ risky = ["yes please merge #3187 now", "any news on #3187", "how is card c536452
 for i, x in enumerate(risky): br.handle(dot(x, f"900.{i + 10}", thread_ts="899.0" if i % 2 else None))
 ghcache.load = _gl
 assert all(r["idea"] for r in br.inbox.items.values()), [(r["ts"], r["not_idea"]) for r in br.inbox.items.values() if not r["idea"]]
-assert all(any(x[:20] in t for r2, t in hc) or True for x in risky) and len(to_inspector(hc, "from the dot")) == len(risky), "every message is forwarded to the inspector"
+assert len(to_inspector(hc, "from the dot")) == len(risky), "every message is forwarded to the inspector"
 now[0] += 61 * 60; br.flush(); assert len(to_inspector(hc, "RELAYED IDEA UNFILED")) == 1 and "900.10" in to_inspector(hc, "RELAYED IDEA UNFILED")[0], "all risky ones alarm"
 # drop log + re-send
 br, hc, slack, flags = wired(); br.handle(dot("yes, done", "910.1")); n = len(to_inspector(hc, "yes, done"))
@@ -200,3 +200,26 @@ assert sent == [("CFROMDOT1", "1800.1", "FACTORY OK 9 done")] and res["g1"]["sta
 assert looked and all(t == "1800.1" for _, _, t in looked), "#3286 the read-back looked up the THREAD id (the stub finds nothing without it)"
 print("ok #3286 follow-up thread reply")
 
+
+# 3670 a note the inbox recorded can be acknowledged by its own ts (also when the thread list forgot it), and the ack closes it
+br, hc, slack, flags = wired()
+br.handle(dot("evidence only: card text was wrong", "1900.1")); br.handle(dot("one more follow-up note", "1900.7", thread_ts="1900.1"))
+br.state["dot_threads"] = []      # the bounded thread list no longer holds them
+sent = []; br.reply = lambda ch, th, t: (sent.append((ch, th, t)), "1900.9")[1]
+br.readback = lambda ch, ts, th=None: [{"ts": "1900.9", "text": sent[-1][2]}]
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "1900.1", "text": "FACTORY ACK NO ISSUE: evidence for #3643"}) in ("posted", "not-verified"), "#3670 a top-level note is acknowledged by its ts"
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "1900.7", "text": "FACTORY ACK NO ISSUE: card wording"}) in ("posted", "not-verified"), "#3670 a follow-up is acknowledged by its own ts"
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "9999.1", "text": "FACTORY ACK x"}) == "refused", "#3670 an unknown thread stays refused"
+rep = br.inbox.report()
+assert rep == [] or all("NOT FILED" not in l for l in rep), f"#3670 acknowledged notes are not listed as not filed: {rep}"
+assert br.inbox.items[f"{FROM}:1900.7"]["closed"] and br.inbox.items[f"{FROM}:1900.7"].get("filed"), "#3670 the ack closed and filed the follow-up"
+print("ok #3670 reply to a recorded note")
+
+# 12 #4224 a follow-up inside a thread: a reply to the thread ROOT that files it (NO ISSUE: reason) also files the follow-up; no unfiled-idea alarm for it
+br, hc, slack, flags = wired()
+br.handle(dot("idea: let the quests remember the last screen", "1200.1")); br.handle(dot("idea: also let the lanes remember their last tab", "1200.2", thread_ts="1200.1"))
+assert br.inbox.items[f"{FROM}:1200.2"]["idea"] and not br.inbox.items[f"{FROM}:1200.2"]["filed"]
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "1200.1", "text": "FACTORY NO NO ISSUE: duplicate of an open one"}) in ("posted", "not-verified")
+fu = br.inbox.items[f"{FROM}:1200.2"]; assert fu["filed"].startswith("no issue: duplicate") and fu["closed"], fu
+now[0] += 2 * 3600; br.flush(); assert not to_inspector(hc, "RELAYED IDEA UNFILED"), "#4224 no alarm for an answered follow-up"
+print("ok #4224 thread follow-up filed by the root reply")

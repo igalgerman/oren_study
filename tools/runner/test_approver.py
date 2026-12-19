@@ -210,3 +210,21 @@ assert A._kind_of(row("tools/runner/merge.py"), _patch(add=['    return True  # 
 assert A._kind_of(row("tools/runner/test_approver.py"), _patch(rem=['assert x == "a"  # why'])) == ""
 assert A._kind_of(row("tools/runner/test_approver.py"), _patch(rem=['print("a")  # why'])) == "approval-tightening"
 print("ok #3771 _kind_of with an unclear comment line")
+
+# #4391: a start that reports a failure (it may have run) keeps the code on record, logs PR + head, and an approval carrying it still counts
+import approver as _A4391
+_calls = {}
+class _Rem:
+    @staticmethod
+    def start(*a, **k): return {"ok": False, "error": "timed out"}
+_real_start, _real_skip, _real_files = R.remote.start, R.skip_model_run, R._approver_files
+R.remote.start = _Rem.start; R.skip_model_run = lambda *a, **k: ""; R._approver_files = lambda pr, log=None: (["oren2/talents.js"], None)
+_logs = []; _H = "a" * 40
+R.log_to = lambda log, msg: _logs.append(msg)
+R._approver_ask(4391, _H, [4391], {"labels": []}, None)
+_lost = R._approver_lost(4391, _H, [4391])
+assert _lost.exists() and _lost.read_text(encoding="utf-8").strip(), "code kept"
+assert not R._approver_mark(4391, _H, [4391]).exists()
+assert any("#4391" in m and "4391" in m and _H[:7] in m for m in _logs), _logs
+R.remote.start, R.skip_model_run, R._approver_files = _real_start, _real_skip, _real_files
+print("ok #4391 lost approver code kept")

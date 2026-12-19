@@ -9,6 +9,7 @@
 State: .runs/gh_budget_watch.json."""
 import json, os, time
 from pathlib import Path
+import budget as B
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -87,7 +88,7 @@ def week_stats(st, rate_lines, now):
         except (IndexError, ValueError): continue
         if now - t > 7 * 86400: continue
         first = min(first, t)
-        calls += sum(int(x.split("=")[1]) for x in l.partition("readers:")[2].partition("304:")[0].split() if "=" in x and x.split("=")[1].isdigit())
+        calls += sum(B.readers_of(l).values())
     days = max(1.0, min(7.0, (now - first) / 86400)) if calls else 1.0
     stalls = [s for s in (st or {}).get("stalls", []) if now - s[1] <= 7 * 86400]
     return round(calls / days), len(stalls), round(sum(s[1] - s[0] for s in stalls) / 60)
