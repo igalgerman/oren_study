@@ -23,7 +23,7 @@ def problems(text, root=ROOT):
         if code.lower().startswith("yes") and not paths: out.append(f"yes with no check file: {rule[:50]}")
         if prose.startswith("removed") and "(new)" not in check: out.append(f"prose removed but the check is not a new #3600 check: {rule[:50]}")
         for p in paths:
-            if p.startswith("oren2/") and not (root / "oren2").is_dir(): continue
+            if p.startswith("oren2/") and not (root / "oren2").is_dir(): continue   # game-tree-ok: skipped when the game tree is absent
             if not (root / p).exists(): out.append(f"missing check file {p} ({rule[:40]})")
     return out
 

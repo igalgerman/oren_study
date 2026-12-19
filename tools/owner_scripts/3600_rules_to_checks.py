@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#3600 owner script (agents never run it; it edits CLAUDE.md): removes the prose of the two rules that now have an automatic check, from CLAUDE.md ON MAIN:
-  - "Game voice is fixed: Google he-IL-Chirp3-HD-Kore at 0.9." (test: oren2/ci/test_game_voice.py)
+  - "Game voice is fixed: Google he-IL-Chirp3-HD-Kore at 0.9." (test: oren2/ci/test_game_voice.py)  game-tree-ok: text only
   - "Sessions do not use raw `gh issue create -R ...`." (test: tools/test_no_raw_issue_create.py)
 The list of every rule and its check is docs/rule-enforcement.md. It never touches your working copy (mainsync stays clean): it takes CLAUDE.md from origin/main,
 changes the lines in a temporary git worktree on the new branch owner/3600-claude-md, commits, pushes and opens the PR (tools/file.py pr). You then press Merge in GitHub.
@@ -19,7 +19,7 @@ CUTS = (   # sentences whose rule is now a test; each must be on main exactly on
 )
 TITLE = "CLAUDE.md: drop two rules that now have a test (#3600)"
 BODY = ("Owner script `tools/owner_scripts/3600_rules_to_checks.py`: removes the prose of the voice rule and the raw-issue-create rule from CLAUDE.md; "
-        "their tests are oren2/ci/test_game_voice.py and tools/test_no_raw_issue_create.py (list: docs/rule-enforcement.md). Undo: close this PR, or revert it after the merge.")
+        "their tests are oren2/ci/test_game_voice.py and tools/test_no_raw_issue_create.py (list: docs/rule-enforcement.md). Undo: close this PR, or revert it after the merge.")   # game-tree-ok: PR text only
 
 def cut(text):
     for c in CUTS: text = text.replace(c, "")
