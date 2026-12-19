@@ -375,12 +375,20 @@ assert fk.rows[k]["status"] == "done" and fk.rows[k]["done_by"] == "owner"
 T._save({})
 
 T.SEED = REAL_SEED
+def seed_all(c, cx):
+    """#4724: one seed run checks at most SEED_CHECKS_PER_RUN new entries; run it until nothing is deferred -> the summed counts."""
+    tot = {"added": 0, "done": 0, "failed": 0}
+    for _ in range(50):
+        r = T.seed(c, cx)
+        for k in tot: tot[k] += r[k]
+        if not r.get("deferred"): return {**r, **tot}      # exists / held / deferred: as the last run saw them
+    raise AssertionError("the seed never finished")
 # ---- #3977: the old create card (closed by the wrong-repo check) is history; the seed opens the new one by itself while the new repo is missing ----
 fk.rows.clear(); T._save({})
 _oldk = T.make_key("infra", "o/i", "infra-repo-create"); fk.rows[_oldk] = dict(key=_oldk, project="infra", repo="o/i", kind="step", title_he="old", status="done", done_by="check", check="repo-exists")
 _old_only = lambda p: (0, {"id": 1, "allow_auto_merge": True, "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}}) if "sw-factory" not in p and p in ("repos/o/i", "repos/o/i/branches/main/protection") else (1, None)
 _m = T.Ctx(gh=_old_only, cf=lambda p: (1, None), now=NOW, cfg={}); _pm = T.projects; T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
-T.seed(C, _m)
+seed_all(C, _m)
 _new = {k: r for k, r in fk.rows.items() if k.endswith("infra-repo-create-3977") or k.endswith("infra-repo-settings-3977") or "3977" in k}
 assert len(_new) == 2 and all(r["status"] == "open" for r in _new.values()), _new
 assert fk.rows[_oldk]["status"] == "done"
@@ -393,10 +401,10 @@ allok = lambda p: (0, {"secrets": [{"name": n} for n in ("PRIVATE_NAMES",)], "re
                        "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}})
 x = T.Ctx(gh=lambda p: allok(p), cf=lambda p: (1, None), now=NOW, cfg={})
 T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
-n1 = T.seed(C, x); n2 = T.seed(C, x)
+n1 = seed_all(C, x); n2 = T.seed(C, x)
 total = len(json.loads(T.SEED.read_text(encoding="utf-8")))
 _held = n1["held"]      # #4431: an entry whose owner script is held in the registry opens no card
-assert _held >= 1 and n1["added"] + n1["done"] + _held == total and n2 == {"added": 0, "done": 0, "exists": total - _held, "failed": 0, "held": _held}, (n1, n2)
+assert _held >= 1 and n1["added"] + n1["done"] + _held == total and n2 == {"added": 0, "done": 0, "exists": total - _held, "failed": 0, "held": _held, "deferred": 0}, (n1, n2)
 assert len(fk.rows) == total - _held
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
@@ -557,6 +565,37 @@ _cx.gh("repos/o/b"); _cx.gh("repos/o/b")
 assert sorted(_calls) == ["repos/o/a/actions/permissions", "repos/o/b"], f"todo_tick reads per card instead of once per loop: {_calls}"
 print("ok #4724 one gh read per path per loop")
 
+# #4724 (live, 19 Dec): the slow todo_tick passes were the SEED passes (49-72 gh calls; other passes 0-2): every new seed entry ran its
+# GitHub done check one after the other in the step's own thread. One seed run checks at most SEED_CHECKS_PER_RUN entries; the rest wait.
+_sv, _pv = T.SEED, T.projects
+T.SEED = Path(tempfile.mkdtemp(prefix="seed4724-")) / "s.json"
+T.SEED.write_text(json.dumps([{"project": "infra", "slug": f"s{i}", "title_he": f"צעד {i}", "steps_he": ["x"], "check": f"variable:V{i}=1"} for i in range(20)]), encoding="utf-8")
+T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"]}
+fk.rows.clear(); T._save({}); _calls.clear()
+_n1 = T.seed(C, T.Ctx(gh=_count_gh, cf=lambda p: (1, None), now=NOW, cfg={}))
+assert len(_calls) <= T.SEED_CHECKS_PER_RUN < 20, f"one seed run read GitHub per entry ({len(_calls)} reads for 20 new entries)"
+assert _n1["deferred"] == 20 - T.SEED_CHECKS_PER_RUN and _n1["failed"] == 0, _n1
+for _ in range(5): T.seed(C, T.Ctx(gh=_count_gh, cf=lambda p: (1, None), now=NOW, cfg={}))
+assert len(fk.rows) == 20, "the deferred entries arrive on the next seed runs"
+# a seed that dies mid-way (the watchdog abandons the step) must not start again on the very next pass: that was the 'abandoned 3 runs in a row'
+fk.rows.clear(); T._save({}); _runs = []
+_seed0 = T.seed
+def _dies(c, ctx, cfg=None): _runs.append(1); raise TimeoutError("abandoned")
+T.seed = _dies
+T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C)
+T.tick(now=NOW + 61, send=lambda m: None, ctx=ctx(), c=C)
+assert len(_runs) == 1, f"the seed ran again on the next pass after it failed ({len(_runs)} runs)"
+T.tick(now=NOW + T.SEED_RETRY_S + 1, send=lambda m: None, ctx=ctx(), c=C)
+assert len(_runs) == 2, "a failed seed is tried again after SEED_RETRY_S"
+# deferred entries: the next seed comes after SEED_RETRY_S (not an hour), and a deferral is not a failure
+def _defers(c, ctx, cfg=None): _runs.append(1); return {"added": 0, "done": 0, "exists": 0, "failed": 0, "held": 0, "deferred": 3}
+T.seed = _defers; T._save({}); _runs.clear()
+assert T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C) is not True
+T.tick(now=NOW + T.SEED_RETRY_S + 1, send=lambda m: None, ctx=ctx(), c=C)
+assert len(_runs) == 2, "deferred seed entries wait SEED_RETRY_S, not an hour"
+T.seed = _seed0; T.SEED, T.projects = _sv, _pv; fk.rows.clear(); T._save({})
+print("ok #4724 seed reads capped per run, an abandoned seed waits")
+
 # ---- #4431: every built-in to-do entry passes the SERVER rules (console_part.js todo), so the seed never gets an HTTP 400 ----
 def _server_rules():
     """The rules of POST /api/console/todo, read out of console_part.js itself (so a test can never drift from the deployed rule)."""
@@ -603,7 +642,7 @@ def _gh4431(p):
     if m: return (0, {"content": base64.b64encode(_paths.get(m.group(1), "").encode()).decode()})
     return (1, None)
 _c4431 = T.Ctx(gh=_gh4431, cf=lambda p: (1, None), now=NOW, cfg={})
-_r = T.seed(C, _c4431)
+_r = seed_all(C, _c4431)
 assert not _sk.refused and _r["failed"] == 0, ("the console refused built-in entries", _sk.refused, _r)
 for _slug in ("claude-md-approver-1607", "slack-bridge-setup", "claude-md-owner-merge-3295", "claude-md-owner-scripts-3972"):
     _row = next(r for k, r in _sk.rows.items() if k.endswith(":" + _slug) or k.split(":")[-1].startswith(_slug)) if any(k.split(":")[-1].startswith(_slug) for k in _sk.rows) else None
@@ -733,14 +772,14 @@ T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"]}
 fk.rows.clear(); T._save({}); _x = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={})
 T.seed(C, _x); _kd, _kn, _kx = (T.make_key("infra", "o/i", s) for s in ("done-one", "new-one", "dropped-one"))
 fk.rows[_kd]["status"] = "done"; fk.rows[_kx]["status"] = "dropped"
-assert T.seed(C, _x) == {"added": 0, "done": 0, "exists": 3, "failed": 0, "held": 0}, "the seed is idempotent"      # the full read sees the closed cards: the record knows them
+assert T.seed(C, _x) == {"added": 0, "done": 0, "exists": 3, "failed": 0, "held": 0, "deferred": 0}, "the seed is idempotent"      # the full read sees the closed cards: the record knows them
 fk.rows.clear()                                                         # the console list is EMPTY now (a new or wiped database); the record of closed cards is on the PC
 _pushed5 = []; _pp5 = T.push; T.push = lambda c, it: _pushed5.append((it["key"], it.get("status", "open"))) or _pp5(c, it)
 _r5 = T.seed(C, _x); T.push = _pp5
 assert not any(k in (_kd, _kx) for k, _ in _pushed5), ("a closed card was pushed into the empty list", _pushed5)
 assert [k for k, s in _pushed5 if s == "open"] == [_kn] and _r5["failed"] == 0, _pushed5                                 # the card the console never had closed still opens
 assert _kd not in fk.rows and _kx not in fk.rows and fk.rows[_kn]["status"] == "open", fk.rows
-assert T.seed(C, _x) == {"added": 0, "done": 0, "exists": 3, "failed": 0, "held": 0}, "a second seed adds nothing"
+assert T.seed(C, _x) == {"added": 0, "done": 0, "exists": 3, "failed": 0, "held": 0, "deferred": 0}, "a second seed adds nothing"
 _n5 = len(fk.rows); T.seed(C, _x); assert len(fk.rows) == _n5 == 1
 T.projects = _proj; T.SEED = REAL_SEED; fk.rows.clear(); T._save({})
 print("ok 4562 follow-up (close, dry run, pages project, 403, empty-list seed)")
