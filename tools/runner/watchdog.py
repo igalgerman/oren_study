@@ -2542,7 +2542,8 @@ def ci_gate_tick():
         r = AH.read_full(now, get); ns, sf, ok, st, hd = r["no_suite"], r["startup"], r["others_ok"], r["started"], r["heads"]; AH.write_state(ns, sf, now, R.RUNS, ok, st, hd)
         txt = AH.alarm_text(ns, sf, ok, st, hd)
         if txt and ns and not sf and st:                           # #4232: one head with no suite while other runs start: its own line, once per head
-            new = AH.new_heads(ns, hd, _ah_told)
+            if not _ah_told: _ah_told.update(AH.load_told(R.RUNS))     # #4349: after a restart the told heads come back from the file
+            new = AH.new_heads(ns, hd, _ah_told); AH.save_told(_ah_told, R.RUNS)
             if new: alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + AH.alarm_text(new, sf, ok, st, hd))
         elif txt: alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + txt)
     except Exception as e: log(f"actions health check failed: {e!r}")
@@ -2656,7 +2657,7 @@ def budget_watch_tick():
     c = ghcache.load() or {}
     def file_issue(title, body):
         rc, out = R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body + ("" if "## Acceptance" in body else "\n\n## Acceptance\n- The cause is found and fixed, and the alarm is quiet on the next check."),
-                         "--label", "P1", "--label", "ready-for-agent", "--creator", "alarm"], timeout=120)
+                         "--label", "P1", "--label", "ready-for-agent"], timeout=120)      # #4655: no --creator alarm (that path files not-ready and folds repeats; this P1 is ready at once)
         log(f"gh budget issue filed rc={rc}: {out[-200:]}")
     now = time.time()
     BW.tick(now, owner_push.send, file_issue, [i.get("number") for i in c.get("closed") or []], log)

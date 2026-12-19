@@ -96,6 +96,8 @@ assert DR.request("q-dr014", "A", "Merge PR 8? Recommended: yes.", "pr-8-bb", **
 cq4, ops4, seen4 = [], [], {}
 kw4 = dict(post=lambda w, t, **k: cq4.append(w), queue=ops4.append, seen=seen4)
 assert DR.request("q-dr030", "A", "Merge PR 30? Recommended: yes.", **kw4) == "ok" and len(cq4) == 1 and len(ops4) == 1
+lg4 = []
+assert DR.request("q-dr031", "A", "Merge PR 30? Recommended: yes.", **kw4, log=lg4.append) == "duplicate" and len(cq4) == 1 and any("q-dr030" in l for l in lg4), lg4
 assert DR.request("q-dr031", "A", "Merge PR 30? Recommended: yes.", **kw4) == "duplicate" and len(cq4) == 1 and len(ops4) == 1, "duplicate suppressed"
 assert DR.request("q-dr032", "A", "Merge PR 31? Recommended: yes.", **kw4) == "ok" and len(cq4) == 2 and len(ops4) == 2, "a real different request still goes"
 assert DR.request("q-dr033", "B", "Delete the old key? Recommended: no.", kind="delete", **kw4) == "ok" and len(ops4) == 3, "owner decision still goes"
