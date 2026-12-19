@@ -140,14 +140,35 @@ def card_plain(pr):
         return plain_change(files)
     except Exception: return ""
 
+REST_IN_PR = "המשך ההערות בבקשת המיזוג"      # #4034: said after the whole sentences a card kept, when the rest of a review note did not fit
+
+def whole_sentences(text, limit):
+    """Pure (#4034): `text` as whole sentences from its start that fit `limit` chars, then REST_IN_PR when anything was left out; never a cut word.
+    A sentence ends at . ! ? followed by a space or the end (so merge_ok.py, 3.12 stay whole). A short text is unchanged (its last dot removed: the card adds its own).
+    Even the first sentence too long -> only its first word (the verdict word) stays, then REST_IN_PR. A text that already ends with REST_IN_PR (a card read back) gives the same result."""
+    t = re.sub(r"\s+", " ", text or "").strip()
+    had = t.rstrip(".").endswith(REST_IN_PR)
+    if had: t = t.rstrip(".")[:-len(REST_IN_PR)].strip()
+    sents = [x for x in re.split(r"(?<=[.!?])\s+", t) if x]
+    kept = []
+    for x in sents:
+        if len(" ".join(kept + [x]).rstrip(".")) > limit: break
+        kept.append(x)
+    cut = had or len(kept) < len(sents)
+    body = " ".join(kept).rstrip(".")
+    if not cut: return body
+    if not kept: body = t.split(" ")[0] if (sents and len(t.split(" ")[0]) <= limit and " " in t) else ""
+    return f"{body.rstrip('.')}. {REST_IN_PR}" if body else REST_IN_PR
+
 def question(pr, head, title, verdict, repo, why="", plain=""):
     """The question text: ONE Hebrew line (what it changes, the reviewer's verdict, the tests, the short head id, the options), then the link and the machine marker of the head.
     #2869: the caller posts it only with a review PASS and green tests on `head`, so the line says the tests passed; the one action 'מאשר מיזוג' merges ONLY this head."""
-    v = re.sub(r"^VERDICT:\s*", "", verdict or "PASS").strip()[:120]
+    v = re.sub(r"^VERDICT:\s*", "", verdict or "PASS").strip()
+    v = whole_sentences(v, 120)
     t = re.sub(r"\s+", " ", plain or title or "").strip()[:100]      # #3737: the plain Hebrew sentence of the change replaces the PR title when it is known
     rej = is_rejection(why)      # #3500: a rejected change lists 'not now' first and marks it recommended; the answer is the option's text, so the order never changes what an answer means
     opts = f"1) {LATER} {RECOMMENDED} 2) {OK}" if rej else f"1) {OK} 2) {LATER}"
-    return (f"{PREFIX}: PR #{pr} - {t}. {REVIEW_NAME}: {v}. בדיקות אוטומטיות: עברו. גרסה {short_head(head)}.{(' אצלך כי: ' + re.sub(r'\s+', ' ', why).strip().rstrip('.')[:230 if rej else 120] + '.') if why else ''} {opts}\n"
+    return (f"{PREFIX}: PR #{pr} - {t}. {REVIEW_NAME}: {v}. בדיקות אוטומטיות: עברו. גרסה {short_head(head)}.{(' אצלך כי: ' + whole_sentences(why, 230 if rej else 120) + '.') if why else ''} {opts}\n"
             f"https://github.com/{repo}/pull/{pr}\nmerge-ok PR #{pr} head {head}")
 
 CHAT_SUFFIX = " (inspector chat)"           # owner_q.gate reads a chat answer back with this suffix (#803); qwin.chat_answer allows only the two options here
@@ -562,7 +583,8 @@ def plain_option(o):
 
 def rejection_why(reason=""):
     """Pure (#3500): the card's why for a rejected change: who rejected, then the approver's reason as ONE plain sentence ('' = no reason: the first part alone, nothing invented)."""
-    r = re.sub(r"(\d)[.)]\s", r"\1 ", re.sub(r"\s+", " ", reason or "")).strip().rstrip(".!?").strip()[:170]
+    r = re.sub(r"(\d)[.)]\s", r"\1 ", re.sub(r"\s+", " ", reason or "")).strip().rstrip(".!?").strip()
+    r = whole_sentences(r, 170)
     return f"{WHY_REJECTED}: {r}" if r else WHY_REJECTED
 
 def rejection_reason(pr, head, issues):
