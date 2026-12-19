@@ -42,6 +42,9 @@ assert ok(head_after(lambda: write(dev, "oren2/tests/walk.js", "x\n"))) is False
 assert ok(head_after(lambda: write(dev, "oren2/tests/new.test.js", "x\n"))) is True
 assert ok(head_after(lambda: write(dev, ".claude/settings.json", "{}\n"))) is False
 assert ok(head_after(lambda: write(dev, "CLAUDE.md", "x\n"))) is False
+assert ok(head_after(lambda: write(dev, "ORCHESTRATOR.md", "x\n"))) is False, "role rules"
+assert ok(head_after(lambda: write(dev, "tools/split/game_CLAUDE.md", "x\n"))) is False, "a CLAUDE.md copy"
+assert ok(head_after(lambda: write(dev, "tools/.hidden/notes.md", "x\n"))) is False, "hidden path"
 assert ok("0" * 40) is False and ok(old) is False, "unknown head / no change is not a harmless delta (the plain carry handles it)"
 
 # the carry: approver same-scope + green CI needed
