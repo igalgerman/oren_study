@@ -178,8 +178,8 @@ try:
     (_dh / "dot" / "answerer_profile.json").write_text(json.dumps({**_pr, "tools": _pr["tools"] + ["Write"]})); assert T.run_check("dot-powers-on", "o/a", ctx()) is False, "a widened profile is not on"
 finally:
     os.environ.pop("OREN_HOME", None) if _old_oh is None else os.environ.__setitem__("OREN_HOME", _old_oh)
-_i = _seed["dot-powers-on"]; assert _i["issue"] == 3354 and _i["check"] == "dot-powers-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
-_i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
+_i = _seed["dot-powers-on"]; assert _i["issue"] == 3354 and _i["check"] == "dot-powers-on" and "--only 3321" in " ".join(T.expand_steps(_i["steps_he"])) and len(_i["steps_he"]) <= 3
+_i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "--only 3321" in " ".join(T.expand_steps(_i["steps_he"])) and len(_i["steps_he"]) <= 3
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open
@@ -744,3 +744,11 @@ assert T.seed(C, _x) == {"added": 0, "done": 0, "exists": 3, "failed": 0, "held"
 _n5 = len(fk.rows); T.seed(C, _x); assert len(fk.rows) == _n5 == 1
 T.projects = _proj; T.SEED = REAL_SEED; fk.rows.clear(); T._save({})
 print("ok 4562 follow-up (close, dry run, pages project, 403, empty-list seed)")
+
+# #4019: the Dot cards use the ONE paste-ready absolute command of owner_run.one_command (any folder), and no step says the dry run prints ON
+import owner_run as _OR
+_cmd = "להדביק ב-PowerShell וללחוץ Enter: " + _OR.one_command("3321_dot_powers.py")
+for _s in ("dot-do-on", "dot-powers-on"):
+    assert _seed[_s]["steps_he"][0] == "ONE_COMMAND:3321" and T.expand_steps(_seed[_s]["steps_he"])[0] == _cmd, (_s, _seed[_s]["steps_he"][0])
+    assert not any("מדפיס ON" in x for x in _seed[_s]["steps_he"]), _s
+    assert len(_seed[_s]["steps_he"]) <= 3

@@ -773,3 +773,21 @@ with tempfile.TemporaryDirectory() as tmp:
     d["now"] = lambda: 1e9; d["owner_last"] = lambda: None; assert rc.refresh("inbox", d)[0] == 0
 print("#3554 ok")
 assert "file.py issue --owner-order" in rc.INSPECTOR_PROMPT and "(#3359)" in rc.INSPECTOR_PROMPT   # #3359: one command instead of lane + eta.py + message by hand
+# #3999: a manual refresh (refresh_role) also sees a recently changed sub-agent transcript of the role, even when the screen shows none
+import handoff as _H
+with tempfile.TemporaryDirectory() as _t:
+    _root = Path(_t) / "proj"; _cwd = "C:/main"; _now = 10000.0
+    _tp = _H.transcript_path(_root, _cwd, "s-orch"); _tp.parent.mkdir(parents=True); _tp.write_text("{}\n", encoding="utf-8")
+    _sub = _tp.with_suffix("") / "subagents" / "a.jsonl"; _sub.parent.mkdir(parents=True); _sub.write_text("{}\n", encoding="utf-8")
+    _sess = {"orchestrator": {"session": "s-orch", "cwd": _cwd}}
+    _chk = lambda now: rc.transcript_subagent_check("orchestrator", _sess, _root, _cwd, now, {}, lambda p, k: "")
+    os.utime(_sub, (_now - 60, _now - 60)); assert _chk(_now)(), "sub-agent file changed 1 min ago: seen"
+    os.utime(_sub, (_now - 900, _now - 900)); assert not _chk(_now)(), "old sub-agent file: no hold"
+    assert not rc.transcript_subagent_check("orchestrator", {}, _root, _cwd, _now, {}, lambda p, k: "")(), "no recorded transcript: no hold"
+    os.utime(_sub, (_now - 60, _now - 60))
+    for _force in (False, True):      # held with a quiet screen, forced or not
+        d, ev = fake("orchestrator", tmp=_t); d["force"] = _force; d["subagent"] = _chk(_now)
+        r, line = rc.refresh("orchestrator", d); assert r == 4 and "sub-agent" in line and not [e for e in ev if e[0] in ("send", "start")], (_force, r, line)
+    os.utime(_sub, (_now - 900, _now - 900))
+    d, ev = fake("orchestrator", tmp=_t); d["subagent"] = _chk(_now); assert rc.refresh("orchestrator", d)[0] == 0, "no recent sub-agent: refresh runs as today"
+print("ok #3999 manual refresh sees a transcript sub-agent")

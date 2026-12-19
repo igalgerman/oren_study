@@ -413,7 +413,7 @@ ORCH_HEADROOM = 300   # #3516: a PR merged beside the handoff must not push the 
 def ORCH_CAP():
     import startup; return dict(startup.CAPS["orchestrator"])["ORCHESTRATOR.md"] - ORCH_HEADROOM      # #2884: the cap lives only in startup.py
 
-def orchestrator_handoff_pr(text, date, log, retro_url=None):
+def orchestrator_handoff_pr(text, date, log, retro_url=None, tell=None):
     """ORCHESTRATOR.md handoff section through a PR (GitHub REST, no local checkout touched, never a direct push to main)."""
     api, branch = f"repos/{R.REPO}", f"nightly/handoff-{date}"
     rc, out = gh("api", f"{api}/contents/ORCHESTRATOR.md?ref={R.BRANCH}")
@@ -422,8 +422,13 @@ def orchestrator_handoff_pr(text, date, log, retro_url=None):
     new, left = fit_section(old, ORCH_HEADING, text, ORCH_CAP())
     if left:    # #3800: name what did not fit in the retro issue
         log("handoff: day's items left out (over cap)")
+        msg = "Handoff: these items did not fit ORCHESTRATOR.md and were left out:\n\n" + left
         n = re.search(r"/issues/(\d+)", retro_url or "")
-        if n: gh("issue", "comment", n.group(1), "--repo", R.REPO, "--body", "Handoff: these items did not fit ORCHESTRATOR.md and were left out:\n\n" + left)
+        num = n.group(1) if n else None
+        if not num:      # #4021: no new retro issue today (no proposals, or it already exists): the existing standing issue, else the tell() message
+            sd = standing_in(list_retro_items()); num = str(sd["number"]) if sd else None
+        if num: gh("issue", "comment", num, "--repo", R.REPO, "--body", msg)
+        elif tell: tell("NIGHTLY HANDOFF: " + msg)
     if new == old: log("handoff: ORCHESTRATOR.md unchanged"); return None
     rc, out = gh("api", f"{api}/git/ref/heads/{R.BRANCH}")
     if rc: log(f"handoff: no {R.BRANCH} sha: {out[:120]}"); return None
@@ -476,7 +481,7 @@ def run_once(tell=print, log=print, now=None):
     url = open_retro_issue(props, date, log) if props else None
     if not props: log("retro: no proposals with evidence today")
     if insp: write_inspector_handoff(insp, log)
-    pr = orchestrator_handoff_pr(orch, date, log, url) if orch else None
+    pr = orchestrator_handoff_pr(orch, date, log, url, tell) if orch else None
     tell(f"NIGHTLY RETRO {date}: {len(props)} proposal(s)" + (f" in {url}" if url else "") + (f"; handoff PR {pr}" if pr else "")
          + ". Turn the accepted ones into tickets.")
     usage_tell(tell)
@@ -534,7 +539,7 @@ def cloud_retro(tell, log, hour, now):
     try: import close_by_symptom; log(f"close by symptom: reopened {close_by_symptom.step(close_by_symptom.real_io())}")      # #3338: the PC step (this runs on the PC watchdog, the cloud retro stays read-only)
     except Exception as e: log(f"close by symptom: skipped ({e!r})")
     if insp: write_inspector_handoff(insp, log)
-    pr = orchestrator_handoff_pr(orch, date, log, found.get("url")) if orch else None
+    pr = orchestrator_handoff_pr(orch, date, log, found.get("url"), tell) if orch else None
     tell(f"NIGHTLY RETRO {date} (cloud task): {len(props)} proposal(s) in {found.get('url') or '#' + str(found.get('number'))}"
          + (f"; handoff PR {pr}" if pr else "") + ". Turn the accepted ones into tickets.")
     usage_tell(tell)
