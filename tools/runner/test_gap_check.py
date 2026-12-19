@@ -185,7 +185,7 @@ mk = lambda n, labels, body="x": {"number": n, "labels": [{"name": l} for l in l
 ghcache._save({"ts": now, "prs": [{"number": 90, "state": "OPEN", "headRefName": "lane/11", "body": "Fixes #11", "labels": []}],
                "open": [mk(10, ["ready-for-agent"], "edit tools/runner/aa.py"), mk(11, ["ready-for-agent"]), mk(13, ["ready-for-agent"]), mk(12, ["in-progress"], "edit tools/runner/aa.py")]})
 (runs / "governor.json").write_text(json.dumps({"lanes": 4, "stop": False, "gap_uncapped": 6, "at": now}))
-R.FACTORY_MAX = 100      # #3873: the factory cap also holds infra issues in ready_hold.split; this test is about the gap, so no cap
+_fm = R.FACTORY_MAX; R.FACTORY_MAX = 100      # #4349: restored below; #3873: the factory cap also holds infra issues in ready_hold.split; this test is about the gap, so no cap
 c = G.collect(R, now, runs)
 assert c["wanted"] == 6 and c["running"] == 1 and c["startable"] == 3, c               # the uncapped number, not the capped lanes
 assert c["tasks"][10].get("same_file") and c["tasks"][11].get("wait_review") and not c["tasks"][13], c["tasks"]
@@ -241,4 +241,5 @@ assert "max(running, floor 1)" in e.alerts[0][0] and "held at the running count"
 e.tick(NOON + 4 * 3600 + 1500); assert "max(running, floor 1)" in e.alerts[1][0] and "running count" not in e.alerts[1][0], e.alerts[1][0]
 import localcfg
 assert G.FLOOR == int(localcfg.load(G.HERE).get("governor_floor", 1)), G.FLOOR
+R.FACTORY_MAX = _fm
 print("test_gap_check: ok")

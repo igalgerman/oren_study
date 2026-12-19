@@ -163,6 +163,7 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
             st = state.get(k, {})                                              # not started: this round does not count
             st["rounds"] -= 1
             if st["rounds"] <= 0: state.pop(k, None)
+            else: st.pop("at", None)                                           # #4218: a refused round 2+ is not running and not in cooldown: no stamp
             skips[k] = REFUSED + str(a.get("why") or "it could not start")[:200]   # #3808: e.g. the run cap
             refused[k] = {"head": next((p.get("headRefOid") for p in prs if key_of(p) == k), None), "main": main_sha, "reason": skips[k]}   # #3807: not asked again until the head or main moves
             if old.get(k) != skips[k]:                                     # #3807: told once per reason (a different reason is told again)

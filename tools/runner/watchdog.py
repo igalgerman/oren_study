@@ -879,7 +879,7 @@ def run_cap_tick():
     import run_cap
     if time.time() - _rcwatch["last"] < 300: return
     _rcwatch["last"] = time.time()
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,updatedAt")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,updatedAt")   # #4692: shared REST list
     if rc != 0: return
     try: issues = [{"number": i["number"], "labels": [l.get("name") for l in i.get("labels") or []], "updatedAt": i.get("updatedAt")} for i in json.loads(out or "[]")]
     except (ValueError, KeyError, TypeError): return
@@ -1810,9 +1810,16 @@ def stuck_runs(ts, mtimes, now, stuck_hours, st, held=None, gaps=()):
 
 def in_progress_nums():
     """#521: open issues labelled in-progress (from the gh cache); None when GitHub can't be read (then nothing is dropped)."""
-    rc, out = R.gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "5000", "--json", "number")
-    try: return None if rc else {int(i["number"]) for i in json.loads(out or "[]")}
-    except (ValueError, KeyError, TypeError): return None
+    return open_numbers_with_label("in-progress")
+
+def open_numbers_with_label(label):
+    """#4692: the numbers of the open issues with this label, cut from the ONE shared open-issue list (_gh_read: REST, ETag, a 304 is free) instead of
+    a GraphQL `gh issue list --label` of its own per reader. None when GitHub can't be read."""
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
+    try:
+        if rc: return None
+        return {int(i["number"]) for i in json.loads(out or "[]") if label in [l.get("name") for l in i.get("labels") or []]}
+    except (ValueError, KeyError, TypeError, AttributeError): return None
 
 def stuck_tick(ts, now=None):
     now = now or time.time()
@@ -1944,7 +1951,7 @@ def merge_ok_sweep_tick():
     rc, out = _pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName")
     if rc: return
     by = {}                                                        # #3632: the issue labels of ALL PRs from ONE issue list (it was one `issue view` per PR: 40 PRs = 40 reads)
-    rc2, out2 = R.gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
+    rc2, out2 = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")   # #4692: shared REST list
     try: by = {i["number"]: [l.get("name") for l in i.get("labels") or []] for i in json.loads(out2 or "[]")} if rc2 == 0 else {}
     except (ValueError, KeyError, TypeError, AttributeError): by = {}
     fallback = [0]
@@ -2058,9 +2065,7 @@ def orch_idle_tick(now=None, ts=None):
     parked = set()
     live_run = any(t.get("state") == "live" and re.match(r"^run-\d+$", t.get("name") or "") for t in ts)
     if locked or live_run or passed is None or (nums & passed):       # #2633: skip the gh call only when nothing needs `parked` (run_owned AND held_prs, #1165)
-        rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "5000", "--json", "number")
-        try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
-        except (ValueError, KeyError, TypeError): parked = set()
+        parked = open_numbers_with_label("blocked") or set()   # #4692: from the shared list
     owned = run_owned(prs, ts, parked, locked)   # #471: a live run reviews/merges its own PR
     try: held = held_prs(prs, parked, passed)
     except Exception: held = set()
@@ -2147,9 +2152,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         raise
     if rc: return
     prs = json.loads(out)
-    rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "5000", "--json", "number")
-    try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
-    except (ValueError, KeyError, TypeError): parked = set()
+    parked = open_numbers_with_label("blocked") or set()   # #4692: from the shared list
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
     try:                                                                      # #3647: a verdict of a hand / gap / late-lane review start is logged (model + effort of the start), whenever its comment came
         import hand_review
@@ -2542,7 +2545,8 @@ def ci_gate_tick():
         r = AH.read_full(now, get); ns, sf, ok, st, hd = r["no_suite"], r["startup"], r["others_ok"], r["started"], r["heads"]; AH.write_state(ns, sf, now, R.RUNS, ok, st, hd)
         txt = AH.alarm_text(ns, sf, ok, st, hd)
         if txt and ns and not sf and st:                           # #4232: one head with no suite while other runs start: its own line, once per head
-            new = AH.new_heads(ns, hd, _ah_told)
+            if not _ah_told: _ah_told.update(AH.load_told(R.RUNS))     # #4349: after a restart the told heads come back from the file
+            new = AH.new_heads(ns, hd, _ah_told); AH.save_told(_ah_told, R.RUNS)
             if new: alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + AH.alarm_text(new, sf, ok, st, hd))
         elif txt: alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + txt)
     except Exception as e: log(f"actions health check failed: {e!r}")
@@ -2656,7 +2660,7 @@ def budget_watch_tick():
     c = ghcache.load() or {}
     def file_issue(title, body):
         rc, out = R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body + ("" if "## Acceptance" in body else "\n\n## Acceptance\n- The cause is found and fixed, and the alarm is quiet on the next check."),
-                         "--label", "P1", "--label", "ready-for-agent", "--creator", "alarm"], timeout=120)
+                         "--label", "P1", "--label", "ready-for-agent"], timeout=120)      # #4655: no --creator alarm (that path files not-ready and folds repeats; this P1 is ready at once)
         log(f"gh budget issue filed rc={rc}: {out[-200:]}")
     now = time.time()
     BW.tick(now, owner_push.send, file_issue, [i.get("number") for i in c.get("closed") or []], log)
