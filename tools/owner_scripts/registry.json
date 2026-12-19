@@ -401,19 +401,19 @@
    "id": "1635a",
    "file": "../split/owner_create_repo.py",
    "status": "standing",
-   "kind": "owner-only",
+   "kind": "agent",
    "reason": "settings",
    "added": "2026-12-12T06:00:00Z",
-   "note": "needs --repo; owner-only: agents never run it (PR 3660 review); #3366"
+   "note": "needs --repo; agents run it only via script_gate after an independent Opus approver (#4666, owner order in PR 4661); #3366"
   },
   {
    "id": "1635b",
    "file": "../split/owner_switch_remote.py",
    "status": "standing",
-   "kind": "owner-only",
+   "kind": "agent",
    "reason": "settings",
    "added": "2026-12-12T06:00:00Z",
-   "note": "needs --old/--new; owner-only: agents never run it (PR 3660 review); #3366"
+   "note": "needs --old/--new; agents run it only via script_gate after an independent Opus approver (#4666, owner order in PR 4661); #3366"
   },
   {
    "id": "1637",
