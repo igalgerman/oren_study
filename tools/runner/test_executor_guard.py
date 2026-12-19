@@ -67,6 +67,17 @@ assert rc == 0 and json.loads(o)["hookSpecificOutput"]["permissionDecision"] == 
 assert call({"tool_name": "Agent", "tool_input": {"model": "sonnet"}}) == (0, "")
 assert call({"tool_name": "Bash", "tool_input": {"model": "opus"}}) == (0, ""), "only Agent calls"
 assert G.main(io.StringIO("not json")) == 0
+# #4841: --fable-only (orchestrator, inbox, inspector): only the Fable check, never the executor's Opus rule
+def call_fo(d):
+    out = io.StringIO(); real = sys.stdout; sys.stdout = out
+    try: rc = G.main(io.StringIO(json.dumps(d)), fetch=fake, fable_only=True)
+    finally: sys.stdout = real
+    return rc, out.getvalue()
+assert call_fo({"tool_name": "Agent", "tool_input": {"model": "opus", "prompt": "x"}}) == (0, ""), "fable-only: Opus allowed"
+assert json.loads(call_fo({"tool_name": "Agent", "tool_input": {"model": "fable", "description": "draw"}})[1])["hookSpecificOutput"]["permissionDecision"] == "deny"
+assert json.loads(call_fo({"tool_name": "Agent", "tool_input": {"model": "fable", "description": "owner-fable #13"}})[1])["hookSpecificOutput"]["permissionDecision"] == "deny"
+assert call_fo({"tool_name": "Agent", "tool_input": {"model": "fable", "description": "owner-fable #10 mockup"}}) == (0, ""), "the owner's Fable order"
+assert 'fable_only="--fable-only" in sys.argv' in (Path(__file__).resolve().parent / "executor_guard.py").read_text(encoding="utf-8")
 print("ok executor guard")
 
 # --- every headless `claude -p` start logs its caller

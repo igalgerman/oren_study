@@ -38,6 +38,11 @@ def state_of(name):
 
 def hm(t): return time.strftime("%H:%M", time.localtime(t))
 
+def stamped(t):
+    """#4825: an alert to a control role starts with the Israel time (israel_time.fmt), so the role needs no israel_time.py call."""
+    try: import israel_time; return f"{israel_time.fmt()} IL {t}"
+    except Exception: return t
+
 # ---------- pure ----------
 def health_state(health, name):
     """The #890 file: {name: 'frozen'} or {name: {'state': 'frozen'}} -> the state string ('' when unknown)."""
@@ -288,18 +293,18 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     if not send: _save(st, path); return "suppressed"
     if prev and hold > 0 and reach and owner_wait(text) and prev.get("fp") == fp:     # #3255: waits on the owner: after the first line only the inspector (the owner list has it)
         _save(st, path)
-        try: (inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text)
+        try: (inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0]))(text)
         except Exception: pass
         return "inspector"
     suffix = f" x{count} since {hm(since)}" if count > 1 else ""
     if rule in INSPECTOR_ONLY:     # #1587: never wakes the orchestrator
         _save(st, path)
-        try: rc = (inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text + suffix)
+        try: rc = (inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0]))(text + suffix)
         except Exception as e: rc = f"{type(e).__name__}: {e}"
         if rc not in (0, None): print(f"[alerts] #2709: inspector send of {rule} failed: {str(rc)[:160]}", file=sys.stderr)
         return "inspector"
-    tell = tell or (lambda t: R.hc("send", "orchestrator", t, timeout=30)[0])
-    inspector = inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0])
+    tell = tell or (lambda t: R.hc("send", "orchestrator", stamped(t), timeout=30)[0])
+    inspector = inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0])
     push = push or _push
     if orch_state is None: orch_state = state_of("orchestrator")
     if health is None: health = load(R.RUNS / "control_health.json")
