@@ -445,11 +445,28 @@ def pr_field(pr, field):
     if seen is not None and d is not None: seen[key] = d
     return d
 
+def _open_pr(seen, pr):
+    """#4745: the open PR `pr` of the runner's current repo from the pass's one list read (light fields only), or None (not in it, or the list was unreadable: the caller reads that PR itself)."""
+    import json, runner as R
+    key = ("open_list", R.cur_repo())
+    if key not in seen:
+        rc, out = R.gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,headRefOid,body,labels,mergeable")
+        try: lst = json.loads(out) if rc == 0 and (out or "").strip() else None
+        except ValueError: lst = None
+        seen[key] = {str(d.get("number")): d for d in lst if isinstance(d, dict) and d.get("headRefOid")} if isinstance(lst, list) else None
+    m = seen[key]
+    return m.get(str(pr)) if m else None
+
 def pr_live(pr, repo=None):
     """(state, head) of PR `pr` read from GitHub now: ('OPEN'|'MERGED'|'CLOSED', head sha), or None when it cannot be read (never a guess).
     `repo` names the PR's repo; None = the runner's current PR repo (`gh pr view`)."""
     import json, runner as R
     seen = getattr(_PASS, "on", None)
+    if seen is not None and not repo:                # #4745: inside a pass the open-PR list is read ONCE per repo; an open PR in it needs no `gh pr view` of its own
+        d = _open_pr(seen, pr)
+        if d:
+            seen[("", pr)] = {"body": d.get("body") or "", "labels": d.get("labels") or [], "_mergeable": d.get("mergeable")}
+            return ("OPEN", d["headRefOid"])
     try:
         if repo: rc, out = R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"])
         else: rc, out = R.gh("pr", "view", str(pr), "--json", "state,headRefOid" + (",body,labels,mergeable" if seen is not None else ""))
