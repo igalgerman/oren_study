@@ -24,4 +24,14 @@ for i in range(1, 7): M.night_line(runs, now + i * 86400, raw=i)
 l7 = M.night_line(runs, now + 7 * 86400, raw=0)
 assert "7d ready" in l7 and "top=raw" in l7, l7                    # raw total 1+..+6+3 beats missing
 assert M.night_line(runs, now + 7 * 86400 + 5, raw=0).count("7d ready") == 1   # same day twice: one row, not two
+# real flow (review fix): msg.send + msg.tick past ALARM_S marks done_at+alarmed; still counted missing. Answered in the journal: not counted.
+import msg as G
+r2 = Path(tempfile.mkdtemp()); n0 = 1_900_000_000.0; ok = lambda *a, **k: (0, "")
+m = G.send("a", "b", "ASK", "q", runs=r2, hc=ok, now=n0)["id"]
+assert G.tick(r2, lambda *a: {"rc": 0}, now=n0 + 31 * 60) == [m]
+assert M.day(r2, n0 + 2 * 3600, raw=0)["missing"] == 1
+r3 = Path(tempfile.mkdtemp()); m = G.send("a", "b", "ASK", "q", runs=r3, hc=ok, now=n0)["id"]
+J.append("messages", "msg_sent", "info", detail={"from": "b", "to": "a", "kind": "ANSWER", "id": "x", "re": m, "rc": 0}, ts=n0 + 600, runs=r3)
+G.tick(r3, lambda *a: {"rc": 0}, now=n0 + 31 * 60)
+assert M.day(r3, n0 + 2 * 3600, raw=0)["missing"] == 0
 print("ok #3347 msg line")
