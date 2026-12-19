@@ -395,8 +395,9 @@ x = T.Ctx(gh=lambda p: allok(p), cf=lambda p: (1, None), now=NOW, cfg={})
 T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
 n1 = T.seed(C, x); n2 = T.seed(C, x)
 total = len(json.loads(T.SEED.read_text(encoding="utf-8")))
-assert n1["added"] + n1["done"] == total and n2 == {"added": 0, "done": 0, "exists": total, "failed": 0}, (n1, n2)
-assert len(fk.rows) == total
+_held = n1["held"]      # #4431: an entry whose owner script is held in the registry opens no card
+assert _held >= 1 and n1["added"] + n1["done"] + _held == total and n2 == {"added": 0, "done": 0, "exists": total - _held, "failed": 0, "held": _held}, (n1, n2)
+assert len(fk.rows) == total - _held
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
@@ -555,3 +556,95 @@ with _TPE(max_workers=8) as _ex: list(_ex.map(lambda i: _cx.gh("repos/o/a/action
 _cx.gh("repos/o/b"); _cx.gh("repos/o/b")
 assert sorted(_calls) == ["repos/o/a/actions/permissions", "repos/o/b"], f"todo_tick reads per card instead of once per loop: {_calls}"
 print("ok #4724 one gh read per path per loop")
+
+# ---- #4431: every built-in to-do entry passes the SERVER rules (console_part.js todo), so the seed never gets an HTTP 400 ----
+def _server_rules():
+    """The rules of POST /api/console/todo, read out of console_part.js itself (so a test can never drift from the deployed rule)."""
+    js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")
+    ck = re.search(r"const conCheck=x=>[^\n]*?/(\^.*?\$)/\.test\(x\)", js); key = re.search(r"const conKey=x=>conStr\(x,(\d+)\)&&/(\^.*?\$)/\.test\(x\)", js)
+    assert ck and key, "the check or key rule moved in console_part.js: update this reader"
+    ck_re, key_re, key_n = re.compile(ck.group(1)), re.compile(key.group(2)), int(key.group(1))
+    def why(o):
+        s = lambda x, n: isinstance(x, str) and 0 < len(x) <= n
+        if not (s(o.get("key"), key_n) and key_re.search(o["key"])): return "key"
+        if not s(o.get("project"), 60): return "project"
+        if not (s(o.get("repo"), 100) and re.fullmatch(r"[\w.-]+/[\w.-]+", o["repo"])): return "repo"
+        if not s(o.get("title_he"), 300): return "title"
+        if o.get("kind") not in ("question", "step", "merge-ok", "notice"): return "kind"
+        st = o.get("steps_he") or []
+        if len(st) > 3 or not all(s(x, 200) for x in st): return "steps (at most 3, each 1-200 characters)"
+        if o.get("check") is not None and not ck_re.search(o["check"]): return "check " + repr(o["check"])
+        return ""
+    return why
+_srv = _server_rules()
+_rules_probe = {"key": "a:b:c", "project": "p", "repo": "o/r", "kind": "step", "title_he": "t", "steps_he": ["a"], "check": "secret:X"}
+assert _srv(_rules_probe) == "" and _srv(dict(_rules_probe, check="a b")) and _srv(dict(_rules_probe, steps_he=["x" * 201])), "the reader sees the rules"
+assert _srv(dict(_rules_probe, check="main-has:tools/x.py=Already")) == "" and _srv(dict(_rules_probe, check="main-has:CLAUDE.md=#3295")) == "", "the check rule lets a main-has path, = and # through"
+assert _srv(dict(_rules_probe, check="x;rm")) and _srv(dict(_rules_probe, check="x y")) and _srv(dict(_rules_probe, check="x\ny")) and _srv(dict(_rules_probe, check="`x`")) and _srv(dict(_rules_probe, check="$(x)")) and _srv(dict(_rules_probe, check='a"b')), "the check rule stays a strict allow-list"
+assert _srv(dict(_rules_probe, check="x" * 81)), "the check stays at most 80 characters"
+_sd4431 = json.loads(REAL_SEED.read_text(encoding="utf-8")); _bad = []
+for _s in _sd4431:
+    _built = T.seed_item(_s, "o/r"); _w = _srv(_built)
+    if _w: _bad.append(f"{_s['slug']}: {_w}")
+assert not _bad, "built-in to-do entries the console refuses (HTTP 400):\n" + "\n".join(_bad)
+assert all(T.seed_item(_s, "o/r").get("no_check_why") for _s in _sd4431 if T.no_check(_s.get("check"))), "a `none:<reason>` entry sends the check `none` and the reason apart"
+print("ok 4431 every built-in entry passes the server rules")
+
+# the console that REFUSES what the real one refuses: a seed never stays 'failed' by a rule, and an item that is done or held opens NO card
+class Strict(Fake):
+    def http(s, method, url, key, body=None):
+        if url.endswith("/api/console/todo") and body is not None and _srv(body): s.refused = getattr(s, "refused", []) + [(body.get("key"), _srv(body))]; return 400, {}
+        return Fake.http(s, method, url, key, body)
+_sk = Strict(); CM.http = _sk.http; T.SEED = REAL_SEED; T._save({}); _sk.refused = []
+T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
+_paths = {"CLAUDE.md": "approver.py #3295 #3290 #3972", "tools/owner_scripts/1831_slack_bridge_setup.py": "Already done"}
+def _gh4431(p):
+    m = re.match(r"repos/o/\w+/contents/(.+)\?ref=main", p)
+    if m: return (0, {"content": base64.b64encode(_paths.get(m.group(1), "").encode()).decode()})
+    return (1, None)
+_c4431 = T.Ctx(gh=_gh4431, cf=lambda p: (1, None), now=NOW, cfg={})
+_r = T.seed(C, _c4431)
+assert not _sk.refused and _r["failed"] == 0, ("the console refused built-in entries", _sk.refused, _r)
+for _slug in ("claude-md-approver-1607", "slack-bridge-setup", "claude-md-owner-merge-3295", "claude-md-owner-scripts-3972"):
+    _row = next(r for k, r in _sk.rows.items() if k.endswith(":" + _slug) or k.split(":")[-1].startswith(_slug)) if any(k.split(":")[-1].startswith(_slug) for k in _sk.rows) else None
+    assert _row is not None and _row["status"] == "done", (_slug, "an item that is already done must be recorded done, never an open card", _row and _row["status"])
+assert not any(k.split(":")[-1].startswith("claude-md-privacy-merge-3290") for k, r in _sk.rows.items() if r["status"] == "open"), "an item whose owner script is held (registry status blocked) shows no card"
+print("ok 4431 done and held items open no card")
+
+# a failed seed is not 'recovered' by the next ordinary tick, and it is tried again in minutes, not in an hour
+_sk2 = Fake(); CM.http = _sk2.http; _sk2.rows.clear(); T._save({}); T.SEED = Path(tempfile.mkdtemp(prefix="seed4431-")) / "s.json"; T.SEED.write_text(json.dumps([{"project": "nosuchproject", "slug": "bad-one", "title_he": "x", "steps_he": ["a"], "check": "none:test"}]), encoding="utf-8")
+assert T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C) is True, "the failed seed fails the tick"
+_t2 = T.tick(now=NOW + 120, send=lambda m: None, ctx=ctx(), c=C)
+assert _t2 is True and "seed" in T.fail_reason(), ("the next tick (the seed still failing) must not report recovered", _t2, T.fail_reason())
+T.SEED.write_text("[]", encoding="utf-8")
+assert T.tick(now=NOW + 3 * T.SEED_RETRY_S, send=lambda m: None, ctx=ctx(), c=C) is not True, "the retried seed succeeds: only then the tick is good again"
+assert T.tick(now=NOW + 3 * T.SEED_RETRY_S + 120, send=lambda m: None, ctx=ctx(), c=C) is not True and T.fail_reason() == ""
+T.SEED = REAL_SEED; T._save({})
+print("ok 4431 a failed seed is not reported as recovered")
+
+# ---- #4570: with more than CHECKS_PER_TICK open cards a blind card keeps its 'since' time while it waits its turn in the rotation, so the 24 h alarm fires ----
+_sd = T.SEED; T.SEED = Path(tempfile.mkdtemp(prefix="seed4570-")) / "s.json"; T.SEED.write_text("[]", encoding="utf-8")
+fk.rows.clear(); T._save({}); CM.http = fk.http
+for _i in range(T.CHECKS_PER_TICK + 1): T.push(C, _B("infra", "o/i", 4570, f"סוד {_i}", "x", f"secret:S{_i}", "step", f"s4570-{_i}"))     # 9 cards whose check answers False (the secret is not there)
+T.push(C, _B("infra", "o/i", 4570, "לא קריא", "x", "variable:BLIND=1", "step", "zblind-4570")); _blind_key = T.make_key("infra", "o/i", "zblind-4570")   # the 10th answers 'could not tell' from the first tick
+_gh4570 = lambda p: (0, {"secrets": []}) if p.endswith("/actions/secrets?per_page=100") else (1, None)
+_alarms, _kept = [], []
+for _i in range(27):                                                    # hourly for 26 h: the rotation leaves the blind card out of the batch about every 5th tick
+    _now = NOW + _i * 3600; T._FAILS.clear()
+    T.tick(now=_now, send=lambda m: None, ctx=T.Ctx(gh=_gh4570, cf=lambda p: (1, None), now=_now, cfg={}), c=C)
+    _alarms += [f for f in T._FAILS if "check unreadable >24h" in f and _blind_key in f]
+    _kept.append(_blind_key in (T._st().get("blind") or {}))
+assert len(_alarms) == 1, ("exactly ONE 24 h alarm naming the card", _alarms)                                     # points 3, 4 (no second alarm after it, though the card is out of the batch on some ticks)
+assert True in _kept and all(_kept[_kept.index(True):]), "from its first check on, the blind card is remembered on every tick, also when it is not in the checked batch"          # points 1, 2
+assert (T._st()["blind"][_blind_key].get("alarmed")), "the alarmed flag stays"
+# point 2: forgotten when it is checked and answers, or when its card is no longer open
+_stt = {"blind": {"gone": {"since": 1}, "kept-out": {"since": 2}, "answered": {"since": 3}}}
+T.CHECKS_PER_TICK, _cp = 1, T.CHECKS_PER_TICK
+fk.rows.clear()
+for _k in ("answered", "kept-out"): fk.rows[_k] = {"key": _k, "project": "infra", "repo": "o/i", "kind": "step", "title_he": _k, "steps_he": ["x"], "check": "secret:S0", "status": "open", "created_at": NOW * 1000}
+T._save(_stt); T._FAILS.clear()
+T.tick(now=NOW + 99 * 3600, send=lambda m: None, ctx=T.Ctx(gh=_gh4570, cf=lambda p: (1, None), now=NOW + 99 * 3600, cfg={}), c=C)
+_b = T._st().get("blind") or {}
+assert "gone" not in _b and "answered" not in _b and "kept-out" in _b, ("forgotten only when answered or no longer open", _b)
+T.CHECKS_PER_TICK = _cp; T.SEED = _sd; fk.rows.clear(); T._save({})
+print("ok 4570 blind card keeps its time beyond the batch")

@@ -350,6 +350,8 @@ def relabel(c, items, scripts_dir=None):
 def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why=""):
     """#4083: an item has a done check, or `no_check_why` (stored as the check `none:<why>`): the reason no automatic check is possible. Neither = ValueError."""
     reason = " ".join((no_check_why or "").split())[:120]
+    if no_check(check) and not reason: reason = " ".join(check.strip()[len(NONE) + 1:].split())[:120]      # #4431: `none:<reason>` is the written form; the console gets only `none` (its check rule has no spaces), the reason travels apart
+    if (check or "").strip().startswith(NONE + ":") and reason: check = NONE
     if not (check or "").strip() and reason: check = NONE
     if not (check or "").strip() or (no_check(check) and not reason and not check.strip()[len(NONE) + 1:].strip()):
         raise ValueError("a to-do needs a done check, or no_check_why (the reason no automatic check is possible)")
@@ -415,18 +417,32 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
         return "done" if push(c, dict(it, status="done", done_by="check")) else "failed"
     return "added" if push(c, it) else "failed"
 
+def seed_item(s, repo):
+    """#4431 the item a seed entry becomes (ValueError when it has no done check): the same build the seed pushes, so a test can run every entry through the console's rules."""
+    return build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
+
+def held_script(s):
+    """#4431 pure-ish: True when the seed entry's owner script (`... owner_run.py --only <id>` in a step) is HELD in the registry (status blocked): no card for a step he cannot take yet."""
+    m = next(iter(re.findall(r"owner_run\.py --only (\d+)", " ".join(s.get("steps_he") or []))), None)
+    if not m: return False
+    try:
+        import owner_run as OR
+        return any(e.get("id") == m and OR.held(e) for e in OR.load_registry())
+    except Exception: return False
+
 def seed(c, ctx, cfg=None):
     """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
-    n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
+    n = {"added": 0, "done": 0, "exists": 0, "failed": 0, "held": 0}
     rows = fetch(c, "full")   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
     if rows is None: log("seed skipped: the full read failed"); n["failed"] += 1; return n     # #4544: never seed against an empty 'have' (it would push every entry as new)
     have = by_key(rows)
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
-        try: it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
+        try: it = seed_item(s, repo)
         except ValueError as e: log(f"seed skipped {s.get('slug')}: {e}"); n["failed"] += 1; continue      # #4083: a seed entry with no done check is refused (the test names it)
         old = have.get(it["key"])
+        if held_script(s) and not old: n["held"] += 1; continue      # #4431: its owner script is held: no card until the registry releases it
         if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
                                                     or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
             n["exists" if push(c, it) else "failed"] += 1; continue
@@ -436,6 +452,7 @@ def seed(c, ctx, cfg=None):
 # ---------- the watchdog tick ----------
 POLL_MIN_S = 60       # #2628: the console todos list is read at most once a minute (D1 rows_read quota)
 SEED_EVERY_S = 3600   # #2628: the seed's full read at most once an hour
+SEED_RETRY_S = 600    # #4431: after a failed seed the next try is 10 min later (not an hour, not every minute)
 def _st():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
@@ -641,9 +658,13 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
         st0["poll_at"] = now; _save(st0)
         seed_failed = False
-        if now - st0.get("seed_at", 0) >= SEED_EVERY_S:               # #2628: the seed (one full read) at most once an hour
-            try: seed_failed = bool(seed(c, ctx).get("failed")); st0["seed_at"] = now; _save(st0)       # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
+        if now - st0.get("seed_at", 0) >= (SEED_RETRY_S if st0.get("seed_failed") else SEED_EVERY_S):               # #2628: the seed (one full read) at most once an hour; #4431: a failed one is tried again after SEED_RETRY_S
+            try:
+                r = seed(c, ctx); seed_failed = bool(r.get("failed"))      # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
+                if seed_failed: _FAILS.append(f"seed: {r['failed']} entries failed")
             except Exception as e: log(f"seed failed: {type(e).__name__}: {e}"); seed_failed = True; _FAILS.append(f"seed: {type(e).__name__}")
+            st0["seed_at"], st0["seed_failed"] = now, seed_failed; _save(st0)      # #4431: the failure is remembered until a seed succeeds, so the next tick is not reported as 'recovered'
+        elif st0.get("seed_failed"): seed_failed = True; _FAILS.append("seed: the last seed failed, not tried again yet")
         items = fetch(c, "open")
         if items is None: return True
         st, failed = _st(), seed_failed
@@ -679,7 +700,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
             elif it.get("tap_at") and r is not None and not it.get("missing"):
                 why = "לא מוכר לבדיקה אוטומטית" if r == "unknown" else "עדיין חסר"
                 push(c, dict(it, missing=why))
-        _ro = {it["key"] for it, r in zip(todo, results) if r is None}; st["blind"] = {k: v for k, v in (st.get("blind") or {}).items() if k in _ro}   # #3538: readable again -> forgotten
+        _ro, _batch, _open = {it["key"] for it, r in zip(todo, results) if r is None}, {it["key"] for it in todo}, {i["key"] for i in items}
+        st["blind"] = {k: v for k, v in (st.get("blind") or {}).items() if k in _ro or (k in _open and k not in _batch)}   # #3538: readable again -> forgotten; #4570: a card still open that was not in this tick's batch keeps its time (the rotation will reach it), else the 24 h alarm never fires with more than CHECKS_PER_TICK cards
         items = [i for i in items if i.get("status") == "open"]
         for k in extra_duplicates(items):                              # #4083: the same step open twice (an older record): only the oldest stays, the others close at once
             dup = next(i for i in items if i["key"] == k)
