@@ -373,6 +373,7 @@ def same_step(a, b):
     if a.get("project") != b.get("project"): return False
     ca, cb = a.get("check") or "", b.get("check") or ""
     if ca.startswith("script-done:") or cb.startswith("script-done:"): return ca == cb
+    if ca and cb and not no_check(ca) and not no_check(cb) and ca != cb: return False      # #4091: two different real checks = two different steps, even with the same title words
     return bool(_norm_title(a.get("title_he"))) and _norm_title(a.get("title_he")) == _norm_title(b.get("title_he"))
 
 def duplicate_of(it, items):
@@ -380,8 +381,8 @@ def duplicate_of(it, items):
     return next((x for x in items if x.get("status", "open") == "open" and x.get("key") != it.get("key") and same_step(x, it)), None)
 
 def extra_duplicates(items):
-    """#4083 pure: of the open items that ask the same step, the keys of every one but the oldest (the one that stays)."""
-    op = sorted((i for i in items if i.get("status", "open") == "open"), key=lambda i: (i.get("created_at") or 0, i.get("key") or ""))
+    """#4083 pure: of the open items that ask the same step, the keys of every one but the one that stays (a real check first, then the oldest)."""
+    op = sorted((i for i in items if i.get("status", "open") == "open"), key=lambda i: (no_check(i.get("check")) or not i.get("check"), i.get("created_at") or 0, i.get("key") or ""))      # #4091: an item with a real check stays before an older one without
     keep, extra = [], []
     for i in op:
         (extra if any(same_step(k, i) for k in keep) else keep).append(i)
