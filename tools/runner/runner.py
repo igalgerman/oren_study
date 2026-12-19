@@ -4449,7 +4449,8 @@ def hc_raw(*args, timeout=300):
     if cap and getattr(ghcache._TICK, "hc_down", False): return 124, "skipped: herdr timed out earlier in this watchdog tick"   # #2033: one hung hc call per tick, like gh
     if args[:1] == ("send",) and len(args) > 2:      # #4199: every factory line to a session carries the marker the handoff check skips
         import handoff; args = (*args[:2], handoff.factory_text(args[1], args[2]), *args[3:])
-    rc, out = run([HC, *args], timeout=timeout)
+    try: rc, out = run([HC, *args], timeout=timeout)
+    except OSError as e: rc, out = 127, f"cannot start hc ({HC}): {e.__class__.__name__}"   # #4774: a missing/moved hc binary is a failed send, not a crashed watchdog step
     if cap and rc == 124 and out.startswith("timed out"): ghcache._TICK.hc_down = True
     if args[:1] == ("send",) and len(args) > 1:
         try: import journal_events; journal_events.on_message(RUNS, str(args[1])[:40], rc)      # #2895: a message to a session (no text), and a wake that did not happen
