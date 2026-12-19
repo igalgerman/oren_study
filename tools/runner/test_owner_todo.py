@@ -648,3 +648,99 @@ _b = T._st().get("blind") or {}
 assert "gone" not in _b and "answered" not in _b and "kept-out" in _b, ("forgotten only when answered or no longer open", _b)
 T.CHECKS_PER_TICK = _cp; T.SEED = _sd; fk.rows.clear(); T._save({})
 print("ok 4570 blind card keeps its time beyond the batch")
+
+# ---- #4562 (follow-up of #3538): CLI close, dry run, the console's own Pages project, 403 reads, seed into an empty list ----
+import io, contextlib
+def _cli(argv):
+    out, err = io.StringIO(), io.StringIO(); _c0 = CM.conf; CM.conf = lambda: C
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try: rc = T.main(argv)
+            except SystemExit as e: rc = e.code
+    finally: CM.conf = _c0
+    return rc, out.getvalue(), err.getvalue()
+def _row4562(key, check="secret:S0", status="open"): return {"key": key, "project": key.split(":")[0], "repo": "o/i", "kind": "step", "title_he": key, "steps_he": ["x"], "check": check, "status": status, "created_at": NOW * 1000}
+CM.http = fk.http; T.SEED = Path(tempfile.mkdtemp(prefix="seed4562-")) / "s.json"; T.SEED.write_text("[]", encoding="utf-8")
+
+# 1. CLI `close <key> --status done|dropped --evidence <text>`
+fk.rows.clear(); T._save({})
+for _k in ("infra:o.i:close-me", "infra:o.i:and-me", "a:o.i:same", "b:o.i:same"): fk.rows[_k] = _row4562(_k)
+_snap = lambda: {k: dict(r) for k, r in fk.rows.items()}
+rc, o, e = _cli(["close", "close-me", "--status", "done", "--evidence", "PR merged, seen live"])
+assert rc == 0 and fk.rows["infra:o.i:close-me"]["status"] == "done" and fk.rows["infra:o.i:close-me"]["done_by"] == "agent", (rc, o, e)
+rc, o, e = _cli(["close", "infra:o.i:and-me", "--status", "dropped", "--evidence", "not needed any more"])
+assert rc == 0 and fk.rows["infra:o.i:and-me"]["status"] == "dropped" and fk.rows["infra:o.i:and-me"]["done_by"] == "agent", (rc, o, e)
+for _argv, _why in ((["close", "no-such", "--status", "done", "--evidence", "x"], "unknown key"), (["close", "same", "--status", "done", "--evidence", "x"], "a short key naming two cards"),
+                    (["close", "a:o.i:same", "--status", "done"], "no evidence"), (["close", "a:o.i:same", "--status", "done", "--evidence", "  "], "empty evidence"),
+                    (["close", "a:o.i:same", "--status", "maybe", "--evidence", "x"], "another status"), (["close", "a:o.i:same", "--evidence", "x"], "no status")):
+    _b4 = _snap(); rc, o, e = _cli(_argv)
+    assert rc in (1, 2) and _snap() == _b4 and (o + e).strip(), (_why, rc, o, e)
+_h = CM.http; CM.http = lambda m, u, k, b=None: (503, {}); _b4 = _snap()
+rc, o, e = _cli(["close", "a:o.i:same", "--status", "done", "--evidence", "x"]); CM.http = _h
+assert rc == 1 and _snap() == _b4 and "console" in (o + e).lower() or "read" in (o + e).lower(), ("console unreadable", rc, o, e)
+
+# 2. dry run: `check` prints every open card with true / false / could not tell and sends nothing
+fk.rows.clear()
+fk.rows["infra:o.i:yes"] = _row4562("infra:o.i:yes", "secret:HAVE"); fk.rows["infra:o.i:no"] = _row4562("infra:o.i:no", "secret:MISSING"); fk.rows["infra:o.i:blind"] = _row4562("infra:o.i:blind", "variable:V=1")
+fk.rows["infra:o.i:closed"] = _row4562("infra:o.i:closed", "secret:HAVE", "done")
+_g = lambda p: (0, {"secrets": [{"name": "HAVE"}]}) if p.endswith("/actions/secrets?per_page=100") else (1, None)
+_Ctx0, _push0, _close0 = T.Ctx, T.push, T.close
+def _boom(*a, **k): raise AssertionError("the dry run must send nothing")
+T.Ctx = lambda *a, **k: _Ctx0(gh=_g, cf=lambda p: (1, None), now=NOW, cfg={}); T.push = T.close = _boom
+rc, o, e = _cli(["check"]); T.Ctx, T.push, T.close = _Ctx0, _push0, _close0
+_lines = [l for l in o.splitlines() if l.strip()]
+assert rc == 0 and len(_lines) == 3, ("one line per open card", rc, o, e)
+_by = {l.split()[0]: l for l in _lines}
+assert " true" in _by["infra:o.i:yes"] and " false" in _by["infra:o.i:no"] and "could not tell" in _by["infra:o.i:blind"] and not any("closed" in l for l in _lines), _by
+
+# 3. `pages-secret` asks the console's OWN Pages project (sw-factory) unless config says another; `pages-secret:<project>/<NAME>` names another project's secret
+_asked = []
+def _cfa(p): _asked.append(p); return 0, {"result": {"deployment_configs": {"production": {"env_vars": {"K": {}}}}}}
+_c3 = lambda cfg: T.Ctx(gh=lambda p: (1, None), cf=_cfa, now=NOW, cfg=cfg)
+assert T.run_check("pages-secret:K", "o/a", _c3({})) is True and _asked == ["pages/projects/sw-factory"], _asked
+_asked.clear(); T.run_check("pages-secret:K", "o/a", _c3({"pages_project": "pg"})); assert _asked == ["pages/projects/pg"], _asked
+_asked.clear(); assert T.run_check("pages-secret:oren-game/K", "o/a", _c3({})) is True and _asked == ["pages/projects/oren-game"], _asked
+_sd4562 = json.loads(REAL_SEED.read_text(encoding="utf-8")); _by_slug = {s["slug"]: s for s in _sd4562}
+assert _by_slug["log-read-key"]["check"] == "pages-secret:oren-game/LOG_READ_KEY" and _by_slug["dot-read-key"]["check"] == "pages-secret:oren-game/DOT_READ_KEY", "the game site's own secrets say so"
+_console_cards = [s for s in _sd4562 if re.match(r"pages-secret:(?:[\w.-]+/)?CONSOLE_", s.get("check") or "") or "VAPID" in (s.get("skip_if") or "")]
+assert len(_console_cards) >= 4, "the console secret cards"
+_named = [s["slug"] for s in _console_cards if "oren-game" in json.dumps(s, ensure_ascii=False)]
+assert not _named, ("a console-secret card names the old project (oren-game)", _named)
+import owner_run as _OR
+_reg = {e["id"]: e for e in _OR.load_registry()}
+_olds = [f.name for f in (Path(T.__file__).resolve().parents[1] / "owner_scripts").glob("*console*.py") if "oren-game" in f.read_text(encoding="utf-8") and _reg.get(f.name.split("_")[0], {}).get("status") not in ("retired", "done")]
+assert not _olds, ("an active console owner script names oren-game", _olds)
+
+# 4. a 403 read says so: the result is 'could not tell' (never false, never done), the reason names it in the dry run line and in the 24 h alarm
+_403 = lambda p: (1, {"message": "Resource not accessible by personal access token", "status": "403"})
+_x403 = T.Ctx(gh=_403, cf=lambda p: (1, None), now=NOW, cfg={})
+for _chk in ("secret:HAVE", "variable:V=1", "branch-rule", "interaction-limit"):
+    _it = {"key": "k-" + _chk.split(":")[0], "repo": "o/i", "check": _chk}
+    assert T.run_item(_it, _x403) is None, (_chk, "a 403 is 'could not tell', never false or done")
+    assert "HTTP 403" in T.blind_reason(_chk, "o/i") and "owner login" in T.blind_reason(_chk, "o/i"), (_chk, T.blind_reason(_chk, "o/i"))
+    _n = len(T._FAILS); _st4 = {}; T.blind_note(_st4, _it, 1000); T.blind_note(_st4, _it, 1000 + T.BLIND_S)
+    assert len(T._FAILS) == _n + 1 and "HTTP 403" in T._FAILS[-1] and _it["key"] in T._FAILS[-1], (_chk, T._FAILS[-1:])
+fk.rows.clear(); fk.rows["infra:o.i:forbidden"] = _row4562("infra:o.i:forbidden", "secret:HAVE"); T.Ctx = lambda *a, **k: _x403
+rc, o, e = _cli(["check"]); T.Ctx = _Ctx0
+assert rc == 0 and "could not tell" in o and "HTTP 403" in o, ("dry run line names the 403", o)
+assert T.blind_reason("secret:HAVE", "o/i") != T.blind_reason("secret:OTHER", "o/zz"), "the reason belongs to the card it was read for"
+
+# 5. a seed into an EMPTY console list does not reopen a card the console had as done or dropped
+T.SEED = Path(tempfile.mkdtemp(prefix="seed4562b-")) / "s.json"
+T.SEED.write_text(json.dumps([{"project": "infra", "slug": "done-one", "title_he": "נסגר", "steps_he": ["a"], "check": "none:test"}, {"project": "infra", "slug": "new-one", "title_he": "חדש", "steps_he": ["a"], "check": "none:test"},
+                              {"project": "infra", "slug": "dropped-one", "title_he": "נזנח", "steps_he": ["a"], "check": "none:test"}]), encoding="utf-8")
+T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"]}
+fk.rows.clear(); T._save({}); _x = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={})
+T.seed(C, _x); _kd, _kn, _kx = (T.make_key("infra", "o/i", s) for s in ("done-one", "new-one", "dropped-one"))
+fk.rows[_kd]["status"] = "done"; fk.rows[_kx]["status"] = "dropped"
+assert T.seed(C, _x) == {"added": 0, "done": 0, "exists": 3, "failed": 0, "held": 0}, "the seed is idempotent"      # the full read sees the closed cards: the record knows them
+fk.rows.clear()                                                         # the console list is EMPTY now (a new or wiped database); the record of closed cards is on the PC
+_pushed5 = []; _pp5 = T.push; T.push = lambda c, it: _pushed5.append((it["key"], it.get("status", "open"))) or _pp5(c, it)
+_r5 = T.seed(C, _x); T.push = _pp5
+assert not any(k in (_kd, _kx) for k, _ in _pushed5), ("a closed card was pushed into the empty list", _pushed5)
+assert [k for k, s in _pushed5 if s == "open"] == [_kn] and _r5["failed"] == 0, _pushed5                                 # the card the console never had closed still opens
+assert _kd not in fk.rows and _kx not in fk.rows and fk.rows[_kn]["status"] == "open", fk.rows
+assert T.seed(C, _x) == {"added": 0, "done": 0, "exists": 3, "failed": 0, "held": 0}, "a second seed adds nothing"
+_n5 = len(fk.rows); T.seed(C, _x); assert len(fk.rows) == _n5 == 1
+T.projects = _proj; T.SEED = REAL_SEED; fk.rows.clear(); T._save({})
+print("ok 4562 follow-up (close, dry run, pages project, 403, empty-list seed)")

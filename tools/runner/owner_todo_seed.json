@@ -85,7 +85,7 @@
    "Cloudflare Pages ← Settings ← Variables, להוסיף LOG_READ_KEY",
    "claude.ai/code ← Environments ← Network secrets: host oren-game.pages.dev, header x-admin-key, הערך LOG_READ_KEY"
   ],
-  "check": "pages-secret:LOG_READ_KEY",
+  "check": "pages-secret:oren-game/LOG_READ_KEY",
   "kind": "step"
  },
  {
@@ -406,7 +406,7 @@
    "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2091",
    "להדביק את המפתח בהגדרות הכלי של ה-dot (לא ב-Slack ולא בקובץ). לבטל בכל רגע: סקריפט 2091 עם --revoke"
   ],
-  "check": "pages-secret:DOT_READ_KEY",
+  "check": "pages-secret:oren-game/DOT_READ_KEY",
   "kind": "step"
  },
  {
