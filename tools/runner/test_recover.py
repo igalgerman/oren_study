@@ -791,3 +791,60 @@ with tempfile.TemporaryDirectory() as _t:
     os.utime(_sub, (_now - 900, _now - 900))
     d, ev = fake("orchestrator", tmp=_t); d["subagent"] = _chk(_now); assert rc.refresh("orchestrator", d)[0] == 0, "no recent sub-agent: refresh runs as today"
 print("ok #3999 manual refresh sees a transcript sub-agent")
+
+# ---- #4810: one-call restart: the start pack (handoff + packet + live state in ONE file) and no save turn for a fresh handoff
+import handoff as _H4810, usage_entities as _UE4810
+_FIX_HANDOFF = "\n".join(["## Now"] + [f"- step {i}: PR #{4700 + i} green, merge after review; next lane/{4700 + i}" for i in range(40)] + ["## Owner", "none"])   # a full-size orchestrator handoff (~2.6k chars)
+for _r in rc.CONTROL:
+    _old = rc.control_argv(_r, "C:/m", "C:/m/plug", "claude", "python", "C:/m/w.py", "C:/m/mod")[1][-1]
+    _new = rc.control_argv(_r, "C:/m", "C:/m/plug", "claude", "python", "C:/m/w.py", "C:/m/mod", pack="C:/m/tools/runner/.runs/roles/" + _r + "-start.md")[1][-1]
+    assert _old == rc.act_prompt(_r, "C:/m") and "state_packet.py` (" in _old and "startup.py state` (#1322)" in _old, "no pack = the old prompt, word for word"
+    assert _new.startswith(rc.HANDOFF_LINE.format(role=_r, handoff=str(Path("C:/m") / "tools" / "runner" / "handoff.py"))), "the handoff line stays first"
+    assert _r + "-start.md" in _new and "do not run handoff.py show, state_packet.py or startup.py state" in _new, _new
+    assert _UE4810.classify(_new, _UE4810.known_prompts()) == _r and rc.prompt_role(_new) == _r, "usage and the tab check still name the role"
+    assert "\n" not in _new and '"' not in _new and "%" not in _new, "the prompt goes through claude.CMD: no newline, quote or percent"
+assert "Read ORCHESTRATOR.md" in rc.control_argv("orchestrator", "C:/m", "", pack="p")[1][-1], "the role doc line stays as today"
+_ins = rc.control_argv("inspector", "C:/m", "", pack="p")[1][-1]
+assert "handoff.py show inspector` first" not in _ins and "Read INSPECTOR_HANDOFF.md" in _ins and "The repo is C:/m" in _ins, _ins
+assert rc.INSPECTOR_SHOW in rc.INSPECTOR_PROMPT, "the inspector prompt still holds the line the pack replaces"
+_txt = rc.start_pack_text("orchestrator", _FIX_HANDOFF, "state packet from x (1 min old): {}", "freeze: off\nopen PRs: 2", "2026-12-19 22:00 Israel time")
+assert _txt.index("## HANDOFF") < _txt.index("## STATE PACKET") < _txt.index("## LIVE STATE") and "step 39" in _txt and "open PRs: 2" in _txt
+with tempfile.TemporaryDirectory() as _t:
+    class _R: RUNS = Path(_t) / "runs"
+    _p = rc.write_start_pack(_R, "orchestrator", "C:/m", show=lambda r: _FIX_HANDOFF, packet=lambda: "state packet: P", live=lambda: "freeze: off", stamp="S")
+    assert _p and Path(_p).name == "orchestrator-start.md" and Path(_p).parent == (_R.RUNS / "roles").resolve(), _p
+    _body = Path(_p).read_text(encoding="utf-8"); assert "step 39" in _body and "state packet: P" in _body and "freeze: off" in _body
+    def _boom(): raise RuntimeError("gh down")
+    _p = rc.write_start_pack(_R, "orchestrator", "C:/m", show=lambda r: "H", packet=_boom, live=_boom, stamp="S")
+    assert _p and "state packet: unknown" in Path(_p).read_text(encoding="utf-8"), "a packet / live-state failure leaves that part 'unknown', the pack is still written"
+    def _noshow(r): raise OSError("x")
+    assert rc.write_start_pack(_R, "orchestrator", "C:/m", show=_noshow, packet=lambda: "", live=lambda: "", stamp="") is None, "no handoff: no pack, the old prompt"
+    # the size proof for the PR: the orchestrator's first message before/after (same fixture handoff)
+    _before = rc.act_prompt("orchestrator", "C:/work/Oren_study/a")
+    _after = rc.control_argv("orchestrator", "C:/work/Oren_study/a", "", pack=(_R.RUNS / "roles" / "orchestrator-start.md").resolve().as_posix())[1][-1]
+    print(f"#4810 orchestrator start prompt: before {len(_before)} chars + 3 commands to run; after {len(_after)} chars + 1 file of {len(_body)} chars to read")
+    assert len(_after) < 2000, "the prompt stays far below the 8191-character cmd.exe line"
+# refresh: an IDLE skip-save role with a fresh handoff (newer than the owner's last line) restarts without HANDOFF NOW; a busy one is never restarted mid-turn on it; stale or owner-newer = the old ask
+with tempfile.TemporaryDirectory() as _t:
+    def _skip(status="done", saved=1000.0 - 120, owner=None, **kw):
+        d, ev = fake("orchestrator", status=status, tmp=_t); os.utime(d["live_file"], (saved, saved))
+        d.update(skip_save=True, owner_last=lambda: owner, nowait=True, **kw); return d, ev
+    d, ev = _skip(status="working"); r, _ = rc.refresh("orchestrator", d)
+    assert r == 4 and not [e for e in ev if e[0] in ("send", "kill", "start")], "fresh handoff + working: no restart mid-turn, it waits for idle"
+    d, ev = _skip(status="working", force=True); assert rc.refresh("orchestrator", d)[0] == 4 and not [e for e in ev if e[0] in ("send", "kill")], "forced (hard size) + working: still no mid-turn kill on the skip path"
+    d, ev = _skip(); r, line = rc.refresh("orchestrator", d)
+    assert r == 0 and not [e for e in ev if e[0] == "send"] and ("start", "orchestrator") in ev and "no save turn" in line, (r, line, ev)
+    d, ev = _skip(status="blocked"); assert rc.refresh("orchestrator", d)[0] == 4 and not [e for e in ev if e[0] in ("send", "kill")], "an open dialog still holds it"
+    d, ev = _skip(subagent=lambda: True); assert rc.refresh("orchestrator", d)[0] == 4 and not [e for e in ev if e[0] in ("send", "kill")], "a running sub-agent still holds it"
+    d, ev = _skip(status="working", saved=1000.0 - 20 * 60); r, _ = rc.refresh("orchestrator", d)
+    assert r == 4 and not [e for e in ev if e[0] in ("send", "kill")], "a stale handoff + working: no skip, the old busy rule (the watchdog asks HANDOFF NOW first)"
+    d, ev = _skip(status="done", saved=1000.0 - 20 * 60); r, _ = rc.refresh("orchestrator", d)
+    assert any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev) and "no save turn" not in str(ev), "a stale handoff, idle: the old ask"
+    d, ev = _skip(status="done", owner=1000.0 - 60); r, _ = rc.refresh("orchestrator", d)
+    assert any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), "the owner wrote after the save: the old ask"
+    d, ev = fake("orchestrator", tmp=_t); os.utime(d["live_file"], (880, 880)); r, _ = rc.refresh("orchestrator", d)
+    assert r == 0 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), "the manual refresh (no skip_save) still asks"
+assert _H4810.save_skippable(100, 100 + 14 * 60, None) and not _H4810.save_skippable(100, 100 + 16 * 60, None)
+assert not _H4810.save_skippable(None, 100, None) and not _H4810.save_skippable(100, 200, 150) and _H4810.save_skippable(150, 200, 150)
+assert _H4810.skip_save_roles({}) == ("orchestrator",) and _H4810.skip_save_roles({"handoff_skip_save_roles": []}) == ()
+print("ok #4810 start pack and no save turn")
