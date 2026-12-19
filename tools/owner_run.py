@@ -40,6 +40,7 @@ def redact(text):
     digits) or a known key prefix is replaced by <hidden>; file names and paths (lower case) stay readable. Second line of defence: secret scripts' output is never written at all."""
     def hide(m):
         w = m.group(0)
+        if re.match(r"(sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_]", w): return "<hidden>"          # known key prefix first, before the base64 rule
         if re.fullmatch(r"AKIA[0-9A-Z]{16}", w): return "<hidden>"          # #4123: an AWS key id has no - or _
         if re.fullmatch(r"[a-z0-9]{32,}", w): return "<hidden>" if re.fullmatch(r"[0-9a-f]{32,}", w) or (re.search(r"\d", w) and re.search(r"[a-z]", w)) else w     # lower-case key: letters and digits mixed
         if re.fullmatch(r"[0-9a-fA-F]{32,}", w): return "<hidden>"          # upper or mixed-case hex key
