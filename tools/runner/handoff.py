@@ -321,7 +321,9 @@ HANDOFF_NOW = "HANDOFF NOW: update your state file, run `python tools/runner/han
 
 # #4810: a role that saves its handoff often (the orchestrator saves every few minutes) is restarted by the watchdog from the file it saved
 # last, with no context notice and no HANDOFF NOW save turn, when that file is fresh and not older than the owner's last message.
-SKIP_SAVE_ROLES, SKIP_SAVE_MIN = ("orchestrator",), 15
+# #4839: all four control roles start through the same start pack prompt (recover.start_prompt), so all four get the one-call restart;
+# a role whose handoff is stale (the inspector and inbox save at milestones) still gets the old notice + HANDOFF NOW path.
+SKIP_SAVE_ROLES, SKIP_SAVE_MIN = ("orchestrator", "inspector", "inbox", "executor"), 15
 def skip_save_roles(cfg): return tuple((cfg or {}).get("handoff_skip_save_roles", SKIP_SAVE_ROLES))
 def skip_save_min(cfg):
     try: return float((cfg or {}).get("handoff_skip_save_min", SKIP_SAVE_MIN))
@@ -332,6 +334,48 @@ def save_skippable(saved_at, now, owner_at, max_min=SKIP_SAVE_MIN):
     return saved_at is not None and 0 <= now - saved_at <= float(max_min) * 60 and (owner_at is None or saved_at >= owner_at)
 
 NOTICE = "Context notice: {n}k tokens, hand-off at the next quiet moment (hard restart if it keeps growing). Keep your state file current."     # #2098
+# #4839: an owner-task worker (tab owner-task-<issue>, owner_task.term_name) is never restarted (the owner may be chatting in it); over
+# handoff_owner_task_tokens it gets ONE notice per crossing (re-armed when its context falls back under, e.g. after a compaction) to update its progress file.
+OWNER_TASK_TOKENS = 120000
+OWNER_TASK_RE = re.compile(r"owner-task-(\d+)")
+OWNER_TASK_NOTICE = ("Context notice: {n}k tokens. Update your progress file {path} now (done, in progress, next, owner decisions), so a fresh worker can go on from it. "
+                     "Nothing is restarted; keep working.")
+def owner_task_progress(issue): return f"C:/work/Oren_study/reports/owner-task-{issue}-progress.md"      # the file of PR 4831 (owner_task.py first message)
+
+def owner_task_tabs(ts):
+    """#4839 pure: live herdr terminals -> {name: address} of the owner-task-<issue> workers."""
+    return {t["name"]: t["address"] for t in ts or () if t.get("state") == "live" and t.get("address") and OWNER_TASK_RE.fullmatch(str(t.get("name") or ""))}
+
+def owner_task_tick(d):
+    """#4839: one pass over the owner-task workers. d: tabs {name: addr}, cfg, now, find(name)->transcript Path|None, send(addr, text), log, state_file.
+    Sends nothing while the owner wrote in the last handoff_request_quiet_min minutes (he may be typing; the next pass sends it). -> the names noticed."""
+    thr = int((d["cfg"] or {}).get("handoff_owner_task_tokens", OWNER_TASK_TOKENS))
+    if thr <= 0: return []
+    quiet = float((d["cfg"] or {}).get("handoff_request_quiet_min", 2)) * 60
+    sf = Path(d["state_file"])
+    try: st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
+    except (OSError, ValueError): st = {}
+    done = st.get("_ot_notice") if isinstance(st.get("_ot_notice"), dict) else {}
+    keep, sent = {}, []
+    for name, addr in sorted((d.get("tabs") or {}).items()):
+        tp = d["find"](name)
+        tokens = context_tokens(tp) if tp else None
+        if tokens is None or tokens < thr: continue      # under the line (or unreadable): the episode is over, re-armed
+        if name in done: keep[name] = done[name]; continue
+        oa = owner_last(tp)
+        if oa is not None and d["now"] - oa < quiet: continue
+        issue = OWNER_TASK_RE.fullmatch(name).group(1)
+        try: d["send"](addr, OWNER_TASK_NOTICE.format(n=int(tokens / 1000), path=owner_task_progress(issue)))
+        except Exception as e: d["log"](f"handoff: notice to {name} failed ({e!r})"); continue
+        keep[name] = d["now"]; sent.append(name); d["log"](f"handoff: {name} at {int(tokens / 1000)}k: sent the progress-file notice once (no restart)")
+    if keep != done:
+        try: cur = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
+        except (OSError, ValueError): cur = {}
+        cur["_ot_notice"] = keep
+        try: sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(cur), encoding="utf-8")
+        except OSError: pass
+    return sent
+
 ALARM_AFTER_MIN, ALARM_EVERY_H = 30, 1     # #1213: over the limit (or unreadable) this long = a red alarm; repeated at most hourly
 
 def tick(d):

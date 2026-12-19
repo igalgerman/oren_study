@@ -715,6 +715,9 @@ def handoff_tick(ts):
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, nowait=True, **kw), pending=lambda: recover.pending_roles(R.RUNS / "handoff.json", time.time()), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
         send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
+    now, known = time.time(), UE.known_prompts()      # #4839: owner-task workers: ONE progress-file notice at ~120k, never a restart
+    handoff.owner_task_tick(dict(tabs=handoff.owner_task_tabs(ts), cfg=R.CFG, now=now, send=send_enter, log=logboth, state_file=R.RUNS / "handoff.json",
+        find=lambda name: handoff.find_transcript(name, {}, UE.projects_root(), mc, now, known, UE.classify)))
 
 def wakeup_tick(ts):
     """#1751: log the orchestrator wake-ups that ended with no tool call (wakeups.py); the daily usage line shows the last 24 h. Read-only."""

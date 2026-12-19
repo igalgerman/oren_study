@@ -366,6 +366,44 @@ with tempfile.TemporaryDirectory() as t:
     e = skip_env(120, state="working"); e.cfg["handoff_skip_save_roles"] = []; skip_run(e)      # the switch: the old behaviour
     assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and all("skip_save" not in k for k in e.kw4810)
     print("ok #4810 no notice and no save turn for a fresh skip-save role")
+    # ---- #4839: the inspector, inbox and executor are on the one-call path too (same start pack prompt): an idle one with a fresh handoff
+    # is restarted with skip_save and gets no notice; with a stale handoff it keeps the old notice
+    assert H.skip_save_roles({}) == ("orchestrator", "inspector", "inbox", "executor"), H.skip_save_roles({})
+    for r4839 in ("inspector", "inbox", "executor"):
+        for fresh_s in (120, 20 * 60):
+            rr = runs / f"r4839-{next(SEQ)}"; (rr / "roles").mkdir(parents=True)
+            e = Env(setup(tokens=180_000, owner_min_ago=60, roles=(r4839,)), roles=(r4839,)); e.sf = rr / "handoff.json"; kw39 = []
+            def fresh39(role, force=False, **kw): e.refreshed.append(role); kw39.append(kw); return 0, "ok"
+            e.refresh = fresh39; lf = rr / "roles" / f"{r4839}-state.md"; lf.write_text("x")
+            e.state = "working"; os.utime(lf, (NOW - fresh_s,) * 2); e.run(NOW)      # over the limit and busy: the notice only when the file is stale
+            assert bool(e.sent) == (fresh_s > 900), (r4839, fresh_s, e.sent)
+            e.state = "done"
+            for i in range(0, 900, 60):
+                if e.refreshed: break
+                os.utime(lf, (NOW + i - fresh_s,) * 2); e.run(NOW + i)
+            if fresh_s < 900: assert e.refreshed == [r4839] and kw39[0].get("skip_save") is True, (r4839, e.refreshed, kw39, e.logs[-3:])
+            else: assert all("skip_save" not in k for k in kw39), (r4839, kw39)
+    print("ok #4839 one-call restart for the inspector, inbox and executor")
+    # ---- #4839: owner-task workers: ONE progress-file notice per crossing of handoff_owner_task_tokens, never a restart
+    tabs = H.owner_task_tabs([{"name": "owner-task-77", "address": "t:1", "state": "live"}, {"name": "owner-task-78", "address": "t:2", "state": "dead"},
+                              {"name": "inspector", "address": "t:3", "state": "live"}, {"name": "owner-task-x", "address": "t:4", "state": "live"}])
+    assert tabs == {"owner-task-77": "t:1"}, tabs
+    otp = t / "ot" / "s77.jsonl"; ot_sent, ot_logs = [], []
+    def ot_run(tokens, now, owner_ago_s=3600, cfg=None, sf=runs / "h4839.json"):
+        write(otp, [user("go", now - owner_ago_s), asst(tokens)])
+        return H.owner_task_tick(dict(tabs=tabs, cfg=cfg or {}, now=now, find=lambda name: otp if name == "owner-task-77" else None,
+                                      send=lambda a, x: ot_sent.append((a, x)), log=ot_logs.append, state_file=sf))
+    assert ot_run(100_000, NOW) == [] and not ot_sent, "under 120k: nothing"
+    assert ot_run(121_000, NOW, owner_ago_s=30) == [] and not ot_sent, "the owner wrote 30 s ago: wait (he may be typing)"
+    assert ot_run(121_000, NOW + 60) == ["owner-task-77"] and len(ot_sent) == 1, ot_sent
+    a, x = ot_sent[0]
+    assert a == "t:1" and "C:/work/Oren_study/reports/owner-task-77-progress.md" in x and x.startswith("Context notice: 121k") and "restart" in x, x
+    assert H.FACTORY_RE.match(x[:60]), "the notice is never counted as the owner"
+    assert ot_run(150_000, NOW + 120) == [] and len(ot_sent) == 1, "once per crossing"
+    assert ot_run(40_000, NOW + 180) == [] and ot_run(125_000, NOW + 240) == ["owner-task-77"] and len(ot_sent) == 2, "re-armed after the context fell back (compaction)"
+    assert ot_run(200_000, NOW, cfg={"handoff_owner_task_tokens": 0}, sf=runs / "h4839b.json") == [], "0 = off"
+    assert ot_run(90_000, NOW, cfg={"handoff_owner_task_tokens": 80_000}, sf=runs / "h4839c.json") == ["owner-task-77"], "the line comes from config"
+    print("ok #4839 owner-task progress-file notice")
     # ---- #1353: a role share is SOFT: going over it never blocks or delays the owner, express/P0 or a merge
     for who, ago in (("owner message", 1), ("owner answer", 1.5)):
         e = req_env(owner_min_ago=ago); e.run(NOW); assert not e.refreshed, f"{who} {ago} min ago: the usage refresh waits, the owner is never interrupted"
