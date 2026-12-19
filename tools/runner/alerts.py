@@ -185,6 +185,30 @@ def fingerprint(text):
 
 def owner_wait(text): return bool(OWNER_WAIT_RE.search(text or ""))
 
+def board_only(rule, text):
+    """#4805: an owner wait whose card is already on the owner's list is a board count only: no orchestrator, inspector or phone message (nobody but the owner can act).
+    A Tier R MERGE-GAP with a missing or unconfirmed card, SOS and main-red keep their route."""
+    r, t = str(rule or ""), str(text or "")
+    if re.search(r"main[ -]?(?:is )?red|\bSOS\b|\bP0\b", r + " " + t, re.I): return False
+    if r == "owner-card-unseen": return True
+    if r.startswith("OWNER-WORKER") and "BURN" not in r.upper(): return bool(re.search(r"stale", r + " " + t, re.I))
+    return r == "MERGE-GAP" and "no owner merge-OK (the card is on the owner's list)" in t
+
+WAITS_ISSUE_HOLD_H = 24
+WAITS_NO_CARD_RE = re.compile(r"WAITS-NO-CARD \(board\): (\d+) issue\(s\)(.*?): ((?:#\d+(?:, )?)+)\.")
+
+def waits_new(st, text, now, hold_h=WAITS_ISSUE_HOLD_H):
+    """#4805: WAITS-NO-CARD per issue. -> text naming only the issues not alarmed in the last `hold_h` h (they are marked now), or '' when every issue was alarmed lately.
+    A text that is not the board's list is returned unchanged. State: st['waits_issue'] = {issue: epoch of its last alarm}."""
+    m = WAITS_NO_CARD_RE.search(text or "")
+    if not m: return text
+    seen = st.setdefault("waits_issue", {})
+    for k in [k for k, v in seen.items() if now - v > 7 * 86400]: seen.pop(k)
+    nums = re.findall(r"#(\d+)", m.group(3)); new = [n for n in nums if now - seen.get(n, 0) >= hold_h * 3600]
+    if not new: return ""
+    for n in new: seen[n] = now
+    return text[:m.start(1)] + str(len(new)) + text[m.end(1):m.start(3)] + ", ".join(f"#{n}" for n in new) + text[m.end(3):]
+
 def decide(st, key, now, every=None):
     """-> (send now?, count, since, new entry). n = repeats held back since the last send; a send reports n+1 and the time of the first held-back one."""
     every = every_min() if every is None else every
@@ -216,8 +240,8 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, journal_ru
     try:
         import journal_events as E
         key = f"{rule}|{subject}"
-        r = E.incident_open(journal_runs, key, "alarm", "alerts", "orchestrator", now, severity="info" if info else "warn", rule=clean(rule), event_on_repeat=out not in ("suppressed", "digested"))
-        if r and out not in ("suppressed", "digested"): E.incident_action(journal_runs, key, f"alarm_{out}", now)
+        r = E.incident_open(journal_runs, key, "alarm", "alerts", "orchestrator", now, severity="info" if info else "warn", rule=clean(rule), event_on_repeat=out not in ("suppressed", "digested", "board"))
+        if r and out not in ("suppressed", "digested", "board"): E.incident_action(journal_runs, key, f"alarm_{out}", now)
     except Exception: pass
     return out
 
@@ -238,6 +262,11 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     st = load(path)
     counts = st.setdefault("counts", {}); counts[rule] = counts.get(rule, 0) + 1
     items = st.setdefault("items", {})
+    if board_only(rule, text):      # #4805: the card is already on the owner's list: counted on the board, nobody is messaged
+        b = st.setdefault("board", {}); b[key] = b.get(key, 0) + 1; _save(st, path); return "board"
+    if rule == "WAITS-NO-CARD":      # #4805: each issue is alarmed at most once per 24 h; a new list alarms only for its new issues
+        text = waits_new(st, text, now)
+        if not text: _save(st, path); return "suppressed"
     prev = items.get(key); fp = fingerprint(text); hold = unchanged_hold_h()
     send, count, since, e = decide(items, key, now, every)
     reach = True
