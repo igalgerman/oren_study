@@ -575,6 +575,15 @@
    "reason": "privacy",
    "added": "2026-12-16T19:56:00Z",
    "note": "standing tool (like the panel section it mirrors): lists the stored earlier versions of the family save by date and brings one back; keeps the current save first, --check, --restore N, undo printed; not run by agents on the real save"
+  },
+  {
+   "id": "3382",
+   "file": "3382_clear_dead_runs.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "delete",
+   "added": "2026-12-19T09:00:00Z",
+   "note": "removes dead files in the runner's .runs folder on his PC (zip backup first, --restore); agents only run --check"
   }
  ]
 }

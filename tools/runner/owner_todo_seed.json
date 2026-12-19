@@ -579,6 +579,20 @@
   "kind": "step"
  },
  {
+  "slug": "clear-dead-runs-3382",
+  "project": "infra",
+  "issue": 3382,
+  "title_he": "לנקות מהמחשב קבצי מצב מתים בתיקיית .runs (עם גיבוי zip)",
+  "steps_he": [
+   "בתיקיית הריפו ב-PowerShell: C:/Users/97254/miniforge3/python.exe tools/owner_run.py --only 3382",
+   "הפקודה מגבה ל-zip לפני, ומדפיסה איך משחזרים",
+   "בדיקה: הרצת --check מדפיסה No dead files; ללחוץ עשיתי"
+  ],
+  "check": "none:the files are on the PC, nothing here can read them",
+  "no_check_why": "the dead files live only on the owner's PC; its --check prints No dead files",
+  "kind": "step"
+ },
+ {
   "slug": "dot-powers-on",
   "project": "infra",
   "issue": 3354,
