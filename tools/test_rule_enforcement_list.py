@@ -33,7 +33,7 @@ if __name__ == "__main__":
     assert not bad, "docs/rule-enforcement.md:\n" + "\n".join(bad)
     # self-test: each kind of rot is caught
     first = next(l for l in text.splitlines() if l.startswith("| CLAUDE.md Layout | game voice"))
-    assert problems(text.replace(first, first.replace("oren2/ci/test_game_voice.py", "oren2/ci/test_nothing.py")))
+    assert problems(text.replace(first, first.replace("oren2/ci/test_game_voice.py", "tools/test_nothing.py")))
     assert problems(text.replace(first, first.replace("`oren2/ci/test_game_voice.py` (new)", "")))
     assert problems(text.replace(first, first.replace("| yes |", "| maybe |")))
     assert problems(text.replace(first, first.replace("| removed |", "| gone |")))
