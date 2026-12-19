@@ -13,7 +13,8 @@ GOOD = {"success", "neutral", "skipped"}
 
 def gh_api(path):
     """The one place that runs gh (tests replace it): REST GET, parsed JSON."""
-    r = subprocess.run(["gh", "api", path], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    r = subprocess.run(["gh", "api", path], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                       creationflags=0x08000000 if os.name == "nt" else 0)   # #284: no console window
     if r.returncode != 0: raise RuntimeError("gh api %s: %s" % (path, (r.stderr or "").strip()[:200]))
     return json.loads(r.stdout or "null")
 

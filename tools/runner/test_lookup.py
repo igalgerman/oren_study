@@ -1,5 +1,6 @@
 # Unit test for lookup.py (#4801) with a faked gh: python tools/runner/test_lookup.py
 import json, os, tempfile
+os.environ["OREN_TEST"] = "1"   # watchdog guard: set before importing runner modules
 import lookup as V
 
 assert V.acceptance("x\n## Acceptance\n- [ ] a\n\n- [ ] b\n## Other\n- no") == ["- [ ] a", "- [ ] b"]
