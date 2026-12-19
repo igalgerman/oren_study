@@ -415,6 +415,15 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
         return "done" if push(c, dict(it, status="done", done_by="check")) else "failed"
     return "added" if push(c, it) else "failed"
 
+def expand_steps(steps):
+    """#4019: a seed step `ONE_COMMAND:<script file>` becomes the paste-ready absolute line of owner_run.one_command (no checkout path in the seed file)."""
+    out = []
+    for x in steps:
+        if str(x).startswith("ONE_COMMAND:"):
+            import owner_run as OR; x = "להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(x.split(":", 1)[1])
+        out.append(x)
+    return out
+
 def seed(c, ctx, cfg=None):
     """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
     n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
@@ -424,7 +433,7 @@ def seed(c, ctx, cfg=None):
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
-        try: it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
+        try: it = build(s["project"], repo, s.get("issue"), s["title_he"], expand_steps(s.get("steps_he", [])), s.get("check", ""), s.get("kind", "step"), s["slug"])
         except ValueError as e: log(f"seed skipped {s.get('slug')}: {e}"); n["failed"] += 1; continue      # #4083: a seed entry with no done check is refused (the test names it)
         old = have.get(it["key"])
         if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
