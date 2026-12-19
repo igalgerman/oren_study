@@ -5263,13 +5263,17 @@ def post_followup(n, pr, findings, from_followup=False):
         def read(path):
             r = subprocess.run(["git", "show", f"{REMOTE}/{BRANCH}:{path}"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=no_window())
             return r.stdout if r.returncode == 0 else None
+        lt = subprocess.run(["git", "ls-tree", "-r", "--name-only", f"{REMOTE}/{BRANCH}"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=no_window())
+        tree = lt.stdout.splitlines() if lt.returncode == 0 else None     # #4317: origin/main's own file list (not the local checkout)
+        rcf, outf = gh("pr", "view", str(pr), "--json", "files", "--jq", ".files[].path")
+        new = [x for x in (outf or "").splitlines() if x.strip()] if rcf == 0 else []     # #4317: the PR's own files: a new one is not on main yet
         with _POLISH_LOCK:
             rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "5000", "--json", "number,title,body")
             rows = json.loads(out) if rc == 0 else None
             if not isinstance(rows, list):
                 log_line(f"post_followup: follow-up list unreadable (rc {rc}); nothing filed for PR #{pr}"); return None
             mine = next((x for x in rows if x.get("title") == title), None)
-            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, limit, read=read, day=time.strftime("%Y-%m-%d"))
+            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, limit, read=read, day=time.strftime("%Y-%m-%d"), tree=tree, new=new)
             for f in plan["dropped"]: log_line(f"post_followup: PR #{pr}: dropped finding fp:{f['fp']} (@{f['where']} is gone on main)")
             if plan["pr_log"]:
                 gh("pr", "comment", str(pr), "--body", redact("Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{limit}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"])))
