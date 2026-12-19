@@ -169,6 +169,18 @@ def read_block_kind(n):
     try: return causes.restart_rung((RUNS / str(n) / "rung.blocked").read_text())
     except OSError: return None
 
+def restart_pick(n, wm, eff):
+    """#3852 (was inline in process_locked): (model, effort, upgrade, kept, block_kind) of a start. A blocked restart (rung file) starts one rung above
+    its last run after a model failure (#716), keeps the rung after a wait/infra block (#3348); the rung.blocked marker is consumed. No earlier run: unchanged."""
+    upgrade = kept = bk = None
+    if read_rung(n):
+        bk = read_block_kind(n)
+        if bk == "wait": wm, eff = read_rung(n); kept = "blocked restart (kept rung: wait or infra)"
+        else: wm, eff = next_rung(*read_rung(n)); upgrade = "blocked restart (model failure)"
+        try: (RUNS / str(n) / "rung.blocked").unlink()
+        except OSError: pass
+    return wm, eff, upgrade, kept, bk
+
 def read_rung(n):
     """#716: the last (model, effort) a run of issue n used, when that run ended blocked (rung + rung.blocked files); else None."""
     try:
@@ -6194,13 +6206,7 @@ def process_locked(issue, where="local"):
     wt = Path(CFG["worktree_prefix"] + str(n))
     wm = floors("worker", model_of(issue["labels"]))[0]
     eff = effort_of(issue["labels"]); reff0 = eff
-    upgrade = None; kept = None; bk = None
-    if read_rung(n):                                                            # #716: a blocked restart starts one rung above its last run
-        bk = read_block_kind(n)                                                 # #3348: only after a model failure; a wait/infra block keeps the rung
-        if bk == "wait": wm, eff = read_rung(n); kept = "blocked restart (kept rung: wait or infra)"
-        else: wm, eff = next_rung(*read_rung(n)); upgrade = "blocked restart (model failure)"
-        try: (RUNS / str(n) / "rung.blocked").unlink()
-        except OSError: pass
+    wm, eff, upgrade, kept, bk = restart_pick(n, wm, eff)
     shift = 0
     if not upgrade and not kept:                                                # #719: an upgraded task keeps its rung; else budget shift +1 (behind pace) raises a core worker
         shift = governor_now().get("shift", 0)

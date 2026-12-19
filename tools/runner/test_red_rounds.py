@@ -144,9 +144,40 @@ print("ok dashboard count")
 (r.RUNS / str(n_) / "rung.blocked").write_text("model"); assert r.read_block_kind(n_) == "model"
 (r.RUNS / str(n_) / "rung.blocked").unlink(); assert r.read_block_kind(n_) is None
 src2 = inspect.getsource(r.process_locked)
-assert 'upgrade = "blocked restart (model failure)"' in src2 and 'kept = "blocked restart (kept rung' in src2 and "block_cause" in src2
 assert "if upgrade: gh(" in src2 and "if kept" not in src2.split("Runner: upgraded to {rung_name(wm, eff)}")[0].rsplit("\n", 1)[-1]   # a kept rung writes no upgrade comment
 print("ok kept rung")
 # #3348 fix: block_cause comes only from the rung.blocked kind, never from a budget-shift upgrade
-assert "bk = None" in src2 and '**({"block_cause": bk} if bk else {})' in src2 and '"wait" if kept else "model"' not in src2
+assert '**({"block_cause": bk} if bk else {})' in src2 and '"wait" if kept else "model"' not in src2
 print("ok block_cause")
+
+# #3852: the kept/climbed choice is run, not read from source: a `wait` marker keeps the rung, a `model` marker climbs one
+(r.RUNS / str(n_)).mkdir(parents=True, exist_ok=True)
+r.write_rung(n_, "sonnet", "medium")
+(r.RUNS / str(n_) / "rung.blocked").write_text("wait")
+assert r.restart_pick(n_, "sonnet", "medium") == ("sonnet", "medium", None, "blocked restart (kept rung: wait or infra)", "wait")
+assert not (r.RUNS / str(n_) / "rung.blocked").exists()                      # the marker is consumed
+r.write_rung(n_, "sonnet", "medium")
+(r.RUNS / str(n_) / "rung.blocked").write_text("model")
+assert r.restart_pick(n_, "sonnet", "medium") == ("sonnet", "high", "blocked restart (model failure)", None, "model")
+(r.RUNS / str(n_) / "rung.blocked").write_text("1")                          # an old marker counts as model
+r.write_rung(n_, "opus", "high"); assert r.restart_pick(n_, "opus", "high")[:2] == ("opus", "xhigh")
+assert r.restart_pick(n_ + 1000, "sonnet", "medium") == ("sonnet", "medium", None, None, None)   # no earlier run: untouched
+print("ok restart_pick")
+
+# #3852: drift guard: every `raise Blocked(<text>)` in runner.py is classified by block_kind; the model failures are exactly the listed ones
+import ast, causes
+tree = ast.parse(Path(r.__file__).read_text())
+def _text(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str): return node.value
+    if isinstance(node, ast.JoinedStr): return "".join(_text(v) if isinstance(v, ast.Constant) else "{}" for v in node.values)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)): return _text(node.left)
+    return None                                                              # a computed reason (res, verdict ...): not checkable here
+texts = [t for nd in ast.walk(tree) if isinstance(nd, ast.Raise) and isinstance(nd.exc, ast.Call) and getattr(nd.exc.func, "id", "") == "Blocked"
+         and nd.exc.args and (t := _text(nd.exc.args[0])) is not None]
+assert len(texts) > 15, texts
+MODEL_TEXTS = {"cloud worker silent {} min ({}); already auto-resumed {} times",
+               "auto-resume: no open PR for #{}",
+               "worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')"}
+got = {t for t in texts if causes.block_kind(t) == "model"}
+assert got == MODEL_TEXTS, ("block_kind drifted from the raise Blocked texts in runner.py", sorted(got ^ MODEL_TEXTS))
+print("ok block_kind drift")
