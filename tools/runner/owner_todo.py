@@ -466,7 +466,7 @@ def expand_steps(steps):
 
 def seed(c, ctx, cfg=None):
     """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
-    n = {"added": 0, "done": 0, "exists": 0, "failed": 0, "held": 0}
+    n = {"added": 0, "done": 0, "exists": 0, "failed": 0, "held": 0, "deferred": 0}
     rows = fetch(c, "full")   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
     if rows is None: log("seed skipped: the full read failed"); n["failed"] += 1; return n     # #4544: never seed against an empty 'have' (it would push every entry as new)
     have = by_key(rows); closed = closed_record(rows)
@@ -482,12 +482,14 @@ def seed(c, ctx, cfg=None):
         if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
                                                     or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
             n["exists" if push(c, it) else "failed"] += 1; continue
+        if it["key"] not in have and n["added"] + n["done"] + n["failed"] >= SEED_CHECKS_PER_RUN: n["deferred"] += 1; continue   # #4724: its check (a GitHub read) waits for the next seed run
         n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n
 
 # ---------- the watchdog tick ----------
 POLL_MIN_S = 60       # #2628: the console todos list is read at most once a minute (D1 rows_read quota)
 SEED_EVERY_S = 3600   # #2628: the seed's full read at most once an hour
+SEED_CHECKS_PER_RUN = 8   # #4724: a seed run checks at most this many new entries (each a serial GitHub read in the watchdog step: 49-72 reads per seed pass abandoned todo_tick at 120 s)
 SEED_RETRY_S = 600    # #4431: after a failed seed the next try is 10 min later (not an hour, not every minute)
 def _st():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
@@ -695,11 +697,13 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         st0["poll_at"] = now; _save(st0)
         seed_failed = False
         if now - st0.get("seed_at", 0) >= (SEED_RETRY_S if st0.get("seed_failed") else SEED_EVERY_S):               # #2628: the seed (one full read) at most once an hour; #4431: a failed one is tried again after SEED_RETRY_S
+            st0["seed_at"], st0["seed_failed"] = now, True; _save(st0)      # #4724: 'tried now' BEFORE the seed: a seed the watchdog abandons waits SEED_RETRY_S, never restarts on the next pass
+            seed_more = False
             try:
-                r = seed(c, ctx); seed_failed = bool(r.get("failed"))      # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
+                r = seed(c, ctx); seed_failed = bool(r.get("failed")); seed_more = bool(r.get("deferred"))      # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
                 if seed_failed: _FAILS.append(f"seed: {r['failed']} entries failed")
             except Exception as e: log(f"seed failed: {type(e).__name__}: {e}"); seed_failed = True; _FAILS.append(f"seed: {type(e).__name__}")
-            st0 = _st(); st0["seed_at"], st0["seed_failed"] = now, seed_failed; _save(st0)      # #4431: the failure is remembered until a seed succeeds, so the next tick is not reported as 'recovered'
+            st0 = _st(); st0["seed_at"], st0["seed_failed"] = (now - SEED_EVERY_S + SEED_RETRY_S if seed_more and not seed_failed else now), seed_failed; _save(st0)      # #4724: deferred entries come SEED_RETRY_S later; #4431: the failure is remembered until a seed succeeds, so the next tick is not reported as 'recovered'
         elif st0.get("seed_failed"): seed_failed = True; _FAILS.append("seed: the last seed failed, not tried again yet")
         items = fetch(c, "open")
         if items is None: return True
