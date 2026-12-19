@@ -1520,7 +1520,7 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
             f": run `git merge -X renormalize {REMOTE}/{BRANCH}`, resolve the conflicts keeping BOTH sides' intent")
     where = (f"for GitHub issue #{n} of {REPO}; the PR is in the game repo, in repo {repo}, and you start in its checkout (the game tree oren2/ is at its root)"
              if game else f"for GitHub issue #{n} in repo {REPO}")
-    return (f"You are an unattended resolve worker {where}. Read CLAUDE.md and FLOW.md. "
+    return (f"You are an unattended resolve worker {where}. Read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). "
             f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + ("" if ci else RESOLVE_KEEP) + REBUILD + "Run the tests you touched, commit "
             f"and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line." + TOKEN_NOTE +      # #4337: the resolve run reports tokens too
@@ -2776,8 +2776,10 @@ SPEC = ("A 'Batch:' issue (title starts with Batch:) or an issue labelled 'spec'
 
 # #4354 (token cut 2): a tools task loads only what it names; hot files are read by function
 HOT_NOTE = ("Hot files (tools/runner/runner.py, watchdog.py) are huge: find the function with Grep, then Read only that range (offset/limit); never read them whole (#4354).\n")
-TOOLS_READ = ("Read CLAUDE.md and FLOW.md only for the parts your task names (the worker rules in FLOW.md, 'Working rules', 'One backlog'); "
-              "the reviewer still checks every rule, so a rule you skipped is caught there (#4354). ")
+SHEET_READ = ("Read docs/agents/worker-sheet.md (the worker rules on one page; CLAUDE.md is already loaded, do not read it again; open FLOW.md only for a section "
+              "the sheet or the issue names, by grep and a line range) (#4788), then the issue ")
+TOOLS_READ = ("Read docs/agents/worker-sheet.md (the worker rules on one page; CLAUDE.md is already loaded); FLOW.md only for the parts your task names; "
+              "the reviewer still checks every rule, so a rule you skipped is caught there (#4354, #4788). ")
 
 def is_tools_task(title, body):
     """Pure (#4354): the issue names tools/ files and no game file (oren2/): it needs no game rules, no repo-move skill, no spec flow."""
@@ -2792,7 +2794,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
                 f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). " + owner_order.lane_a_prompt(n, REPO, cloud=True))
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
-            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. " + (TOOLS_READ if tools else "Read CLAUDE.md and FLOW.md, then the issue ") + "Then the issue " * bool(tools) +
+            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. " + (TOOLS_READ if tools else SHEET_READ) + "Then the issue " * bool(tools) +
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mp-tdd skill (the project skill, .claude/skills/mp-tdd; test first): load it before the first edit of any file (#3836). {SKILL_NOTE_CLOUD + TOKEN_NOTE}{'' if tools else REPO_MOVE_NOTE} Before you write the PR body, load the mp-pr skill (.claude/skills/mp-pr) and write the body in its shape (Summary, Evidence, Merge danger).\n"
             f"{ACCEPT}\n" + HOT_NOTE + owner_gate(n) + ("" if tools else SPEC) + REPORT)
     base += stack_note(n)                        # #3047: blocked only behind a PR that waits for the owner: build on its head
@@ -2802,7 +2804,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
     if retry:                                    # #137: an earlier cloud session died without a RESULT comment
         base += (f"An earlier cloud session for this issue ended without a RESULT comment: if lane/{n} exists on GitHub, "
                  f"continue from it (`git fetch {REMOTE} lane/{n}` and check it out; its draft PR may already exist, do not open a second one) instead of starting over.\n")
-    return base + REBUILD + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker rules in FLOW.md: run the tests you touched, commit "
+    return base + REBUILD + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker sheet: run the tests you touched, commit "
                    f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `{GIT_PUSH} -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
                    f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `Fixes {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by `Fixes #{n}`). Never deploy, never force-push, never push to {BRANCH}.\n"
                    f"You have no terminal the owner can see, so report ONLY through an issue comment (that line on its own line): "
@@ -4642,9 +4644,9 @@ def launch_self():
 def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
-            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
+            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. " + SHEET_READ +
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Work only inside this worktree (your cwd). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first): load it before the first edit of any file (#3836). {SKILL_NOTE}{REPO_MOVE_NOTE}\n"
-            f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
+            f"{ACCEPT}\n" + HOT_NOTE + owner_gate(n) + SPEC + REPORT)
     if lane == "review" and OWNER_ORDER in labels:       # #1860: owner order, lane A
         return owner_order.LANE_A_MARK + "\n" + base + owner_order.lane_a_prompt(n, REPO)
     if lane == "review":
@@ -5125,7 +5127,7 @@ def remote_fix_prompt(n, review_text, br=None, pr=None):
     where = f"PR #{pr}, head branch {br}" if pr else f"head branch {br}"
     return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
             + fix_text_first(review_text) + "\n---\n"
-            f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD
+            f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). " + REBUILD
             + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE
             + "A reviewer point about a missed Acceptance point is fixed only when its proof is named."
