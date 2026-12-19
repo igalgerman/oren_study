@@ -1,6 +1,6 @@
 """#3935 a head the owner already answered (yes, no or 'not now') never gets another merge card until the head changes.
 Acceptance, each with its test below:
- 1. (moved to #4625: naming the exact path from the 12-14 Dec runner logs; this file only proves the guards below, it claims no cause)
+ 1. (#4625, read from the runner/owner_q logs 18 Dec: the 12-14 Dec re-posts came from merge_ok.escalate_head via mergegap.tier_r_step, by elimination (ensure_item refused those heads, reissue had no open card); section 2 below replays exactly that case: answered head, no open card)
  2. a head with a recorded answer gets no new card, also after the approver-rejected escalation (the tests fail without the fix)
  3. a duplicate card that is already open is retired with no answer recorded for the owner
  4. a head answered 'not now' gets no 'card still open' push or alarm until the head changes
