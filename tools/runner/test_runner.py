@@ -621,7 +621,7 @@ assert res["state"] == "timeout"
 assert r.wait_remote(lambda: {"state": "question", "line": "QUESTION: a or b?"}, sl, lambda: 0, 100, 30)["state"] == "question"
 # a started remote issue records where=remote in stats
 import json as _j
-r.RUNS = r.HERE / ".runs-test133"
+import tempfile as _tf; r.RUNS = Path(_tf.mkdtemp(prefix="runs-test-"))   # #4731: never inside the repo (the privacy test watches the repo while files run in parallel)
 r.stat(5, "core", "start", where="remote")
 ev = _j.loads((r.RUNS / "stats.jsonl").read_text().splitlines()[-1]); assert ev["where"] == "remote"
 import shutil as _sh; _sh.rmtree(r.RUNS)
