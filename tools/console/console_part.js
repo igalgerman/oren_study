@@ -348,8 +348,9 @@ async function consoleApi(req,env,u){
   if(!(await (post?conAuth(req,env.CONSOLE_PUSH_KEY):conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
   if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
-  const smax=o.project==='journal'?CON_JOURNAL_MAX:CON_STATE_MAX;if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>smax)return J({error:'too big (max '+smax+' bytes)'},413);
+  const smax=o.project==='journal'?CON_JOURNAL_IN_MAX:CON_STATE_MAX,sz=x=>new TextEncoder().encode(JSON.stringify(x==null?null:x)).length;if(sz(o.state)>smax)return J({error:'too big (max '+smax+' bytes)'},413);
   const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:conStateClean)(o.state);if(!v)return J({error:'bad request'+(o.project==='journal'&&conJWhy?' ('+conJWhy+')':'')},400);
+  if(o.project==='journal'&&sz(v)>CON_JOURNAL_MAX)return J({error:'too big (max '+CON_JOURNAL_MAX+' bytes)'},413);/* #4264 the stored row is checked AFTER the clean: an old-shape push (its 48 h events inside, up to 26000 B) is accepted, the events are dropped */
   await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
  /* #3736 the console DIARY: every journal event the PC pushes, in the console's own D1 table `events` (migration 0015). PUSH (push key): a batch of at most 200 events a minute, deduped by event id (INSERT OR IGNORE:
@@ -431,9 +432,9 @@ async function consoleApi(req,env,u){
   const tk=k=>N?(N.tasks||[]).filter(x=>x.s===k).map(x=>({n:x.n,t:x.t,p:x.p})):null;
   const queue=N?{startable:tk('ready'),blocked:N.blocked||[],waits_for_you:tk('needs_you'),manual:tk('waiting'),parts:(N.work&&N.work.parts)||null,total:N.work?N.work.total:null,counts:cn}:null;
   /* #4264 the events come from the diary table (the snapshot has none): the newest CON_FACTORY_EVENTS of the 48 h in the old snapshot shape, newest first; the filters are applied per request, to the cached copy */
-  const er=((await env.DB.prepare('SELECT id,ts,source,project,event,severity,worker,issue,cid,detail FROM events WHERE ts>=? ORDER BY ts DESC,id DESC LIMIT 200').bind(Math.floor(now/1000-172800)).all()).results)||[];
-  const wr=((await env.DB.prepare("SELECT id,ts,source,project,event,severity,worker,issue,cid,detail FROM events WHERE ts>=? AND severity IN ('warn','error','critical') ORDER BY ts DESC,id DESC LIMIT 120").bind(Math.floor(now/1000-172800)).all()).results)||[];/* warn+ rows of the whole 48 h next to the newest rows */
-  const seenE=new Set(er.map(r=>r.id)),rfT=er.length>=200?er[er.length-1].ts:null,erAll=er.concat(wr.filter(r=>!seenE.has(r.id))).sort((a,b)=>b.ts-a.ts||(a.id<b.id?1:-1));
+  const er=((await env.DB.prepare('SELECT id,ts,source,project,event,severity,worker,issue,cid,detail FROM events WHERE ts>=? ORDER BY ts DESC,id DESC LIMIT 201').bind(Math.floor(now/1000-172800)).all()).results)||[],erCut=er.length>200;if(erCut)er.pop();/* one row more than shown: a cut is said only when the table really holds more */
+  const wr=((await env.DB.prepare("SELECT id,ts,source,project,event,severity,worker,issue,cid,detail FROM events WHERE ts>=? AND (severity IN ('warn','error','critical') OR kind='prob') ORDER BY ts DESC,id DESC LIMIT 121").bind(Math.floor(now/1000-172800)).all()).results)||[],wrCut=wr.length>120;if(wrCut)wr.pop();/* warn+ rows and every incident_* row (kind prob, an incident_resolved row is info) of the whole 48 h next to the newest rows */
+  const seenE=new Set(er.map(r=>r.id)),rfT=erCut?er[er.length-1].ts:null,pfT=erCut&&wrCut?wr[wr.length-1].ts:null,erAll=er.concat(wr.filter(r=>!seenE.has(r.id))).sort((a,b)=>b.ts-a.ts||(a.id<b.id?1:-1));
   const evs=erAll.map(r=>({t:r.ts,s:r.source,v:r.severity,e:r.event,c:r.cid,...(r.project?{p:r.project}:{}),...(r.worker!=null?{w:r.worker}:{}),...(r.issue!=null?{k:r.issue}:{}),...(r.detail?{d:r.detail}:{})}));
   const qs=((await env.DB.prepare('SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions ORDER BY (answered_at IS NULL) DESC, asked_at DESC LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
   const mc={};if(qs.length)for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state FROM merge_cards m WHERE m.key IN ('+qs.map(()=>'?').join(',')+')').bind(...qs.map(r=>r.key)).all()).results)||[]))mc[x.repo+'|'+x.key]=x;/* only the shown questions */
@@ -443,7 +444,7 @@ async function consoleApi(req,env,u){
   const ts=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,status,created_at,done_at,done_by FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 50').bind(now-864e5).all()).results)||[];
   const base={api:1,at:now,state:sNow,pushed_at:{now:nw?nw.at:null,journal:jn?jn.at:null,health:hl?hl.at:null},workers,queue,review_route:N?(N.running||[]).map(x=>({n:x.n,step:x.step,pr:x.pr==null?null:x.pr})):null,
    tiles:N?N.tiles||null:null,health:hl?{...hl.v,at:hl.at,state:st(hl,CON_NOW_STALE_MS)}:null,deploy:N?N.deploy:null,governor:N?N.governor:null,
-   events:{state:sJn,hours:48,from:Math.floor(now/1000-172800),routine_from:rfT,incidents_open:JV?JV.incidents_open:null,filters:{source:null,severity:null,issue:null},items:evs},
+   events:{state:sJn,hours:48,from:Math.floor(now/1000-172800),routine_from:rfT,problems_from:pfT,incidents_open:JV?JV.incidents_open:null,filters:{source:null,severity:null,issue:null},items:evs},
    questions,todos:ts};
   const out=JSON.stringify(base);
   if(ttl>0){if(cApi)await cApi.put(new Request(ck),new Response(out,{headers:{'cache-control':'public, s-maxage='+ttl}}));else{if(conFactoryMem.size>40)conFactoryMem.clear();conFactoryMem.set(ck,{at:now,body:out});}}
@@ -793,7 +794,7 @@ const CON_TOPICS_CSS=`#sub{margin:-4px 0 12px;color:var(--mut)}#rg{display:flex;
 function conTopicsHtml(){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>נושאים</title><style>'+CON_CARD_CSS+CON_TOPICS_CSS+'</style></head><body><h1 id="t">נושאים</h1><p id="sub"></p><div id="rg"></div><div id="l"><p class="none">טוען…</p></div><p id="fresh" class="mut"></p><script>'+(CON_RPC_JS+CON_TOPICS_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- #888 the status card 'מה קורה': per project what is open, what waits, the last deploy ---- */
 const CON_STATE_MAX=10240;/* bytes of one project's json */
-const CON_JOURNAL_MAX=20480;/* #2760 the journal view (project journal): a 24 h forecast, the sample arrays; #4264 no events (the diary has them) */
+const CON_JOURNAL_MAX=20480,CON_JOURNAL_IN_MAX=26624;/* the stored row / the request: an old PC still pushes the old shape (26000 B with the events) until it updates *//* #2760 the journal view (project journal): a 24 h forecast, the sample arrays; #4264 no events (the diary has them) */
 const CON_JOURNAL_ADDS_PER_HOUR=20;/* #2761 D1 budget: at most 20 added rows an hour (one count read + one write each); a read lists at most 50 rows */
 const conFactoryMem=new Map();/* #3445 the 60 s answer cache of /api/console/factory when the platform has no Cache API (per isolate) */
 const CON_NOW_STALE_MS=9e5,CON_JOURNAL_STALE_MS=18e5,CON_JOURNAL_ADD_SOURCE='dot-api';

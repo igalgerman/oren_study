@@ -394,7 +394,7 @@ async function loadDiary48(){
  main.out.forEach(e=>seen.add(e.id));
  /* warn / error / critical rows of the whole 48 h are read on their own, so an old incident is never cut with the routine rows (#jroutine says incidents are all 48 h) */
  let extra=[];
- if(main.cut)for(const v of ['warn','error','critical']){const r=await pages({severity:v},2);if(r)extra=extra.concat(r.out.filter(e=>!seen.has(e.id)));}
+ if(main.cut)for(const f of [{severity:'warn'},{severity:'error'},{severity:'critical'},{kind:'prob'}]){const r=await pages(f,2);if(r)for(const e of r.out)if(!seen.has(e.id)){seen.add(e.id);extra.push(e);}}      /* kind prob = every incident_* row too (an incident_resolved row is info level) */
  const evs=main.out.concat(extra).sort((a,b)=>b.t-a.t).map(({id,...e})=>e);
  return {evs:evs.reverse(),cut:main.cut,rf:main.cut&&main.out.length?main.out[main.out.length-1].t:null};      /* oldest first, like the list always had them */
 }

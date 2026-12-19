@@ -22,7 +22,7 @@ route = route[:route.index("return view(base,0);}")]
 B = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))
 assert "factory_api_read" in B["steps"], "the factory read needs a D1 budget entry (rows read per hour)"
 limits = [int(x) for x in re.findall(r"LIMIT (\d+)", route)]
-assert limits == [200, 120, 50, 50], f"the route reads at most 200 newest events + 120 warn+ events (#4264, the diary table), 50 questions and 50 to-dos: {limits}"
+assert limits == [201, 121, 50, 50], f"the route reads at most 200 newest events + 120 warn+ / incident events (each one row more, to know a real cut) (#4264, the diary table), 50 questions and 50 to-dos: {limits}"
 assert "m.key IN (" in route and "LIMIT 400" not in route, "merge cards only for the shown questions (an IN list of their keys), never the whole table"
 per_get = 3 + sum(limits) + limits[2]      # 3 pushed rows + events + questions + to-dos + at most one merge card per shown question
 assert B["steps"]["factory_api_read"] >= 60 * per_get, ("one uncached read a minute", per_get)
@@ -50,8 +50,8 @@ doc = (ROOT / "docs" / "agents" / "factory-read-api.md").read_text(encoding="utf
 for must in ("https://sw-factory.pages.dev/api/console/factory", "console-deploy", "x-console-key", "FACTORY_READ_KEY", "hours=", "source=", "severity=", "issue=", "curl", "--revoke", "403", "never", "Roy"):
     assert must in doc, f"the note for Roy lacks: {must}"
 # the note says what the events are (#4264: the newest 200 of the diary table), and the route reads them from the table, not from the snapshot
-assert "newest 200" in doc and "routine_from" in doc and "x-factory-cache" in doc and "work_failed" in doc, "the note states the events with the real numbers"
-assert "FROM events WHERE ts>=?" in route and "LIMIT 200" in route and "JV.events" not in route and "JV.store.routine_from" not in route, "the events come from the diary table, not the snapshot"
+assert "newest 200" in doc and "up to 320" in doc and "problems_from" in doc and "routine_from" in doc and "x-factory-cache" in doc and "work_failed" in doc, "the note states the events with the real numbers"
+assert "FROM events WHERE ts>=?" in route and "LIMIT 201" in route and "JV.events" not in route and "JV.store.routine_from" not in route, "the events come from the diary table, not the snapshot"
 assert set(re.findall(r"https://([\w.-]+)\.pages\.dev", doc)) == {"sw-factory"}, "#3969: the note names only the console's own site"
 assert "text_he" not in doc and not re.search(r"fk_[A-Za-z0-9_-]{20,}", doc), "the note holds no key"
 

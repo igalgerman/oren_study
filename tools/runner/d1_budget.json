@@ -56,7 +56,7 @@
   "issues_stuck_tick": 0,
   "journal_api_add": 40,
   "journal_api_read": 3120,
-  "factory_api_read": 28400,
+  "factory_api_read": 28500,
   "journal_merges_tick": 0,
   "pc_down_tick": 0,
   "journal_view_tick": 0,
