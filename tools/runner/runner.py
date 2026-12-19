@@ -6264,6 +6264,8 @@ def process_locked(issue, where="local"):
     wt = Path(CFG["worktree_prefix"] + str(n))
     wm = floors("worker", model_of(issue["labels"]))[0]
     eff = effort_of(issue["labels"]); reff0 = eff
+    lint = __import__("label_lint").start_pick(issue["labels"], issue.get("title")) if CFG.get("label_lint", True) else None    # #4788 step 4: models.md table, owner order wins
+    if lint: wm, eff = lint[0], lint[1]; log_to(log, f"[runner] #{n}: {lint[2]}")
     wm, eff, upgrade, kept, bk = restart_pick(n, wm, eff)
     shift = 0
     if not upgrade and not kept:                                                # #719: an upgraded task keeps its rung; else budget shift +1 (behind pace) raises a core worker
@@ -6275,7 +6277,7 @@ def process_locked(issue, where="local"):
     rule31_rung = __import__("loops").rung_after_failures(n, (wm, eff))                    # #4347 owner rule 31: after 2 Sonnet failures the task moves up to Opus
     if rule31_rung != (wm, eff): wm, eff, upgrade = rule31_rung[0], rule31_rung[1], "rule 31: 2 Sonnet failures"
     write_rung(n, wm, eff)
-    rstart = with_effort(remote.start, eff, wm if upgrade or kept else None)           # #713
+    rstart = with_effort(remote.start, eff, wm if upgrade or kept or lint else None)           # #713; #4788: a linted start names its model
     rm, reff = floors("reviewer", None, reff0, issue["labels"])                   # #714: reviewer opus, medium (high for model:opus / effort:high)
     rstart_test = with_effort(remote.start, floors("tester", "sonnet")[1])      # #714: tester medium
     resolver = lambda k: floors("resolver", "opus" if k >= 2 else "sonnet")     # #714: sonnet medium; opus medium on the 2nd failure of the same conflict
@@ -6283,8 +6285,8 @@ def process_locked(issue, where="local"):
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     try:
-        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": bk} if bk else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, side=side_of(issue["labels"]), **({"free": True} if exempt_labels(issue["labels"]) else {}), **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
-        set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + ").")
+        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": bk} if bk else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, side=side_of(issue["labels"]), **({"free": True} if exempt_labels(issue["labels"]) else {}), **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}), **({"label_lint": True} if lint else {}))   # #2054: the EFFICIENCY line; #4788: a linted start is counted
+        set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + (", label lint #4788: model by the docs/agents/models.md table" if lint and not (upgrade or kept) else "") + ").")
         if upgrade: gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(wm, eff)} ({upgrade}).")
         run(["git", "fetch", "-q", REMOTE], cwd=ROOT, log=log)
         def prep_worktree():
