@@ -110,6 +110,7 @@ for col in ("script", "result", "what to do", "undo"): assert col in out[out.ind
 sc = {"1": fake("1", check_out="CHECK: a", apply_out=f"Next: paste {SECRET} into the box.")}
 t, sd, root, home = setup(sc, [OWN("1")]); rc, asked, ran, out = go(t, sd, root, home, answers=("y",))
 assert SECRET not in next((t / "bak").glob("owner-summary-*.txt")).read_text(encoding="utf-8")
+assert R.redact("k 0123456789ABCDEF0123456789ABCDEF") == "k <hidden>" and R.redact("k 0123456789abcdefABCDEF0123456789abcdef") == "k <hidden>"
 assert R.redact("key " + SECRET + " end") == "key <hidden> end" and R.redact("tools/owner_scripts/3290_claude_privacy_not_merge_reason.py") == "tools/owner_scripts/3290_claude_privacy_not_merge_reason.py"
 # #4123: AKIA keys without - or _, lower-case 32+ keys, base64 with + or /; plain paths and words stay readable
 for k in ("AKIAIOSFODNN7EXAMPLE", "9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a"[:32].replace("9f8a", "k3x9"), "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"):

@@ -42,6 +42,7 @@ def redact(text):
         w = m.group(0)
         if re.fullmatch(r"AKIA[0-9A-Z]{16}", w): return "<hidden>"          # #4123: an AWS key id has no - or _
         if re.fullmatch(r"[a-z0-9]{32,}", w): return "<hidden>" if re.fullmatch(r"[0-9a-f]{32,}", w) or (re.search(r"\d", w) and re.search(r"[a-z]", w)) else w     # lower-case key: letters and digits mixed
+        if re.fullmatch(r"[0-9a-fA-F]{32,}", w): return "<hidden>"          # upper or mixed-case hex key
         if re.fullmatch(r"[A-Za-z0-9+/]{32,}={0,2}", w):               # base64 with + or /: needs both, plus a mixed-case, digit word
             return "<hidden>" if re.search(r"[+/]", w) and re.search(r"[a-z]", w) and re.search(r"[A-Z]", w) and re.search(r"\d", w) else (w if not re.fullmatch(r"[A-Za-z0-9_\-]{24,}", w) else hide2(w))
         if re.match(r"(sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_]", w) or re.fullmatch(r"[0-9a-fA-F]{32,}", w): return "<hidden>"
