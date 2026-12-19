@@ -6,6 +6,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import groom as G, groom_apply as GA, hygiene_log as HL, groom_fake as K
+G.CHECKED_MIN = 0                                   # #4715: gate open here; tested in test_groom.py
 import board_rules as B, date_check as DC, status_comment as SC
 from groom_fake import NOW, issue, FakeGH, line, iso
 
