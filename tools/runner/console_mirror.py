@@ -164,8 +164,9 @@ LISTED_FRESH_S = 1200      # #3726: the saved list is current for 20 min (the wa
 
 def declined_set(st):
     """#4083: {'pr:head'} of the merge cards the owner answered 'not now' (merge_card_answer keeps them): that head is not shown again, a new head is a new card."""
-    d = st.get("declined")
-    return set(d) if isinstance(d, (dict, list)) else set()
+    d = st.get("declined")      # the older local list; #3935: the one record of an answer is merge_ok.note_answer (console, chat and GitHub answers all write it)
+    import merge_ok as MOK
+    return (set(d) if isinstance(d, (dict, list)) else set()) | MOK.noted_refusals()
 
 def unlisted(qs, declined=()):
     """#4083 pure: {key: why} of the open questions that must NOT be on the Needs-you list: already answered in another channel ('answered'), a merge card of a head the owner
@@ -228,9 +229,7 @@ def merge_card_answer(c, st, r, mk, opens):
             if why == MOK.WHY_RELAY: MOK.forget(mk["pr"], mk["head"])
         opens.get(repo, set()).discard(k)
         log(f"merge card {repo}|{k}: answer refused ({why})"); return True
-    if ans == MOK.LATER:                                # #4083: 'not now' for exactly this head: the card does not come back on the list until the head changes
-        d = st.setdefault("declined", {}); d[f"{mk['pr']}:{mk['head']}"] = time.time()
-        for dk in sorted(d, key=d.get)[:-300]: d.pop(dk)
+    with OQ.in_repo(repo): MOK.note_answer(mk["pr"], mk["head"], ans, k)      # #3935 (#4083 for 'not now'): his answer to this head is kept even if the card was retired before it was pulled: the head is never asked again, a new head is a new card
     if k not in opens.get(repo, ()): return True        # answered another way already: no second record
     res = QW.answer(k, ans, via=r["via"], **({} if repo == R.REPO else {"repo": repo}))
     if res.get("question_back"): return False
@@ -385,7 +384,7 @@ def tick(now=None, answers=None):
             try: close_stale_merge_ok(qs, repo)             # #1619: before the push, so a moot merge-OK card is never sent again
             except Exception as e: log(f"merge-OK close failed: {type(e).__name__}: {e}")
             sub = st if repo == R.REPO else st.setdefault("repos", {}).setdefault(repo, {})   # the main repo's state stays where it was
-            dec = declined_set(st)                           # #4083
+            with OQ.in_repo(repo): dec = declined_set(st)      # #4083; #3935: includes the 'no' / 'not now' answers the runner noted (console, chat)
             failed = push(qs, c, sub, project, now, repo, dec) or failed
             bad = unlisted(qs, dec)
             try: import card_push; card_push.tick([q for q in shown(qs, sub) if q["key"] not in bad], sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
