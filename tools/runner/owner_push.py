@@ -15,11 +15,41 @@ def console_notice(text):
                       {"repo": R.REPO, "project": R.CFG.get("console_project", "oren"), "text_he": text})
     return code == 200
 
-def phone_push(text):
-    """The phone push path (qwin.py, #390): one hc line to an idle inbox/orchestrator session that sends the PushNotification."""
-    msg = R.one_line(f"PHONE PUSH (watchdog alarm, #1067): send ONE PushNotification with exactly this text: {R.one_line(text)} Then go on with your own work.")
+NO_TOOL = "push_no_tool.json"   # #1419: sessions that said they have no PushNotification tool: never chosen again for a push
+
+def _no_tool_path(): return R.RUNS / NO_TOOL
+
+def no_tool_sessions():
+    import json
+    try: return set(json.loads(_no_tool_path().read_text()))
+    except Exception: return set()
+
+def mark_no_tool(name):
+    """A session reports it has no PushNotification tool (`python3 tools/runner/owner_push.py --no-tool <name>`)."""
+    import json
+    names = no_tool_sessions() | {name}
+    _no_tool_path().write_text(json.dumps(sorted(names)))
+
+def _default_alarm(text):
+    import alerts
+    alerts.raise_alarm("PHONE-PUSH", "no session", text)
+
+def phone_push(text, hc=None, alarm=None, log=None):
+    """The phone push path (qwin.py, #390): one hc line to an idle inbox/orchestrator session that sends the PushNotification.
+    #1419: a session that reported the tool missing is skipped; when no session is left: one log line + an alarm, and False
+    (send() then returns 0, so the callers use their other channels: the question page, the console card)."""
+    hc = hc or R.hc; log = log or R.log_line
+    msg = R.one_line(f"PHONE PUSH (watchdog alarm, #1067): send ONE PushNotification with exactly this text: {R.one_line(text)} "
+                     "If you have NO PushNotification tool, do NOT answer yes: run `python3 tools/runner/owner_push.py --no-tool <your session name>` and say PUSH-RESULT failed. Then go on with your own work.")
+    skip = no_tool_sessions()
     for n in ("inbox", "orchestrator"):
-        if R.hc("send", n, msg, timeout=30)[0] == 0: return True
+        if n in skip: continue
+        if hc("send", n, msg, timeout=30)[0] == 0: return True
+    why = "no session with a PushNotification tool is left (no tool: " + (", ".join(sorted(skip)) or "none") + "); the owner line was not pushed to the phone"
+    try: log("phone push failed (#1419): " + why)
+    except Exception: pass
+    try: (alarm or _default_alarm)("Phone push failed: " + why)
+    except Exception: pass
     return False
 
 def send(text, silent=False, console=None, phone=None):
@@ -31,3 +61,8 @@ def send(text, silent=False, console=None, phone=None):
     if silent: return 0
     try: return 1 if (phone or phone_push)(text) else 0
     except Exception: return 0
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) == 3 and sys.argv[1] == "--no-tool": mark_no_tool(sys.argv[2]); print("marked", sys.argv[2])
+    else: print("usage: owner_push.py --no-tool <session>"); sys.exit(2)

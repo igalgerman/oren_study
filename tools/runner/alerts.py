@@ -55,7 +55,7 @@ INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONT
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
-NO_PUSH = ("WAITS-NO-CARD",)        # #3933: a board gap is for the agents (the orchestrator, else the inspector copy); it never becomes a phone push to the owner
+NO_PUSH = ("WAITS-NO-CARD", "PHONE-PUSH")        # #3933: a board gap is for the agents (the orchestrator, else the inspector copy); it never becomes a phone push to the owner; #1419: PHONE-PUSH is the failed phone push itself (a push of it would recurse)
 NO_INSPECTOR = ("RESTARTED", "WAITING-REVIEW", "WAITING-FIX")       # #2885: restart news is never copied to the inspector (the watchdog log has it); #3695: the inspector does not review or merge, so WAITING-REVIEW/-FIX never go to it
 COPY_NOTE = "[copy of an orchestrator alarm, not your task] "      # #3695: an inspector fallback copy says so
 REFRESH_MARK = "refreshing.json"
