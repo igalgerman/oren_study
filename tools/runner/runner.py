@@ -1346,10 +1346,11 @@ def model_gate_wait(pr, sha, d, issues, log=None, update=None):
         log_to(log, f"[runner] #2644: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
         MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=approver_why(pr, sha, issues, stuck))
         raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
+    why = approver_not_started_why(pr, sha, issues)                       # #4349: a start that failed (not the cap) is named, not only in the log
     if not _approver_code(pr, sha, issues):                              # the approver may not decide this one: the owner does, with the reason on the card
         MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
-        raise MergeOkWaiting(f"PR #{pr}: review was not an Opus medium+ run and an owner-only area is touched: owner card (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
-    raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (review not an Opus medium+ run on head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True)
+        raise MergeOkWaiting(f"PR #{pr}: review was not an Opus medium+ run and an owner-only area is touched: owner card (head {sha[:7]})" + (f"; approver not started: {why[:200]}" if why else ""), pr=pr, sha=sha, issues=issues)
+    raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (review not an Opus medium+ run on head {sha[:7]})" + (f"; approver not started: {why[:200]}" if why else ""), pr=pr, sha=sha, issues=issues, model=True)
 
 MODEL_GATE_REFUSAL = "the review was not an Opus medium+ run on this head"
 
