@@ -8,7 +8,7 @@ H10 step change: change point = the best two-level fit of the last 12 h; a step 
 consecutive hourly checks. The infra PRs merged in [t - 1 h, t + 30 min] are ranked by relevance (PATH_MAP), then closeness; ONE relevant PR = the
 suspect, several = no single suspect (all listed, none blamed). Output = ONE neutral issue `Health regression: <id>` (open and closed searched first,
 at most 3 new a day, one per metric per day); `express` only when the metric is red and no A action exists (a red metric with an A goes through the
-ladder of health_act.py); never for C5 (usage alarms have their own path, #710/#3027). A drift or a step is never an owner alarm. Revert: use /undo."""
+ladder of health_act.py); never for C5 (usage alarms have their own path, #710/#3027). A drift or a step on a GREEN metric files nothing and reopens nothing (#4037, #1879). A drift or a step is never an owner alarm. Revert: use /undo."""
 import statistics, sys, time
 from pathlib import Path
 
@@ -294,7 +294,7 @@ def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts
     def file(id, kind, m, cause=None, step=None, match=None):
         if id in NO_ISSUE: return
         if m.get("c") == "r" and id in acts: return             # the ladder acts on it
-        if kind == "drift" and m.get("c") == "g": return       # #4037: no filing or reopening for drift on a green metric
+        if m.get("c") == "g": return                            # #4037, #1879: no filing or reopening for a drift or a step on a green metric
         if now - filed_ts.get(id, 0) < PER_METRIC_S or len(rg["issues"]) >= NEW_PER_DAY or filer is None: return
         express = m.get("c") == "r"
         lab = (H.SPECS.get(id) or {}).get("label", "")
