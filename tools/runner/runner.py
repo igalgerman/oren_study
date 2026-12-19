@@ -6252,7 +6252,16 @@ def process_one(issue, where="local"):
                 return process_locked(issue, where)
             finally: clear_pass(n)                       # #1219: whatever the end, the marker never outlives the run (the poller's pid stays alive); only the run holding issue-<n> clears it
     except Blocked:
-        return "BLOCKED: already running"
+        return start_refused_text(n)
+
+def start_refused_text(n):
+    """#4798: a second start of issue n refused by the held issue-<n> lock is not a failure (the first run goes on): -> 'SKIPPED: ...' with the holder,
+    which trends.py and sos.start_failed do not count. Logs who tried the second start (argv, thread) so the next case names the second starter."""
+    held = FileLock(f"issue-{n}").info()
+    pid, note = (held[0], held[1]) if held else ("?", "")
+    try: log_line(f"{now()} #{n}: second start refused (issue lock held by pid {pid}, note {note!r}); this start: pid {os.getpid()}, thread {threading.current_thread().name}, argv {sys.argv[1:]} (#4798)")
+    except Exception: pass
+    return f"SKIPPED: already running (lock held by pid {pid}, {note})"
 
 def process_locked(issue, where="local"):
     repos.set_pr_repo(None)                                 # #792: a new run starts with no PR repo (the lane thread may have run another issue)
