@@ -156,7 +156,7 @@ def state_line(workers):
 
 def panel_rows(workers):
     """Separate panel rows (not lanes): one per owner worker."""
-    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running"), **({"step": w["step"]} if w.get("step") else {})} for w in workers]
+    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running"), "title": str(w.get("title") or ""), "blocked": bool(w.get("blocked")), **({"step": w["step"]} if w.get("step") else {})} for w in workers]
 
 # ---- #2654 part 2: the wiring. Pure functions on data the watchdog already reads (gh cache, usage.json, usage_hist, usage_by_entity, herdr terminals).
 def _names(i): return {l.get("name") if isinstance(l, dict) else l for l in (i.get("labels") or [])}
@@ -209,7 +209,7 @@ def workers_of(gh, runs=None):
             st = "waiting-owner" if step else "finished"
         if st == "running" and pr is None and _reported(i): st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
         rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
-        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, **({"step": step} if step else {})})
+        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": "blocked" in ls, **({"step": step} if step else {})})   # #4105: the title is what the panel and the console show
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm

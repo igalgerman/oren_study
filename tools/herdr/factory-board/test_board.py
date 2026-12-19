@@ -398,6 +398,79 @@ class T(unittest.TestCase):
         src = (Path(B.__file__)).read_text()
         for w in ("urllib", "requests", "socket", "subprocess", "http"): self.assertNotIn("import " + w, src)
 
+    def test_needs_you_counts_only_what_he_can_act_on_now(self):   # #3954 (owner 13 Dec)
+        insp = {"ts": NOW, "at": NOW, "data": {"owner_q": 3, "console_qs": [{"text": "a question?", "key": "q1", "window": "", "at": iso(60)}],
+                "todos": [{"key": "free", "kind": "step", "title": "do it", "at": NOW - 60}, {"key": "held", "kind": "step", "title": "later", "at": NOW - 60}]}}
+        d = mk({"inspector_mod.json": insp, "owner_waiting.json": {"ts": NOW, "rows": {"held": {"on": "the move (#5)", "when": "tomorrow"}, "q1": {"on": "a fix", "when": "unknown: why"}}}})
+        b = B.build(d, NOW)
+        self.assertEqual(b["owner_q"], 1)
+        self.assertEqual([q["text"] for q in b["owner_qs"]], ["do it"])
+        self.assertEqual(sorted((w["title"], w["on"], w["when"]) for w in b["owner_waiting"]), [("a question?", "a fix", "unknown: why"), ("later", "the move (#5)", "tomorrow")])
+        t = next(t for t in b["tiles"] if t["key"] == "needs_you")
+        self.assertEqual(t["value"], 1); self.assertIn("ועוד 2 מחכים", t["why"])
+
+    def test_waiting_for_you_is_the_same_rule_as_the_top_number(self):   # #3954: two different numbers were a complaint
+        iss = lambda n, *l: {"number": n, "title": f"t{n}", "labels": list(l), "body": ""}
+        gh = {"ts": NOW, "open_prs": 0, "open_complete": True, "prs": [], "open": [iss(1, "ready-for-human"), iss(2, "ready-for-human"), iss(3)]}
+        cq = lambda n: {"text": f"q{n}?", "key": f"c{n}", "window": f"#{n}", "at": iso(60)}   # #3727: an issue labelled as his counts as waiting for him only with an open card; both cards wait for something else
+        insp = {"ts": NOW, "at": NOW, "data": {"owner_q": 2, "console_qs": [cq(1), cq(2)], "todos": [{"key": "free", "kind": "step", "title": "do", "issue": 3, "at": NOW}, {"key": "held", "kind": "step", "title": "later", "issue": 2, "at": NOW}]}}
+        b = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": insp, "owner_waiting.json": {"rows": {"held": {"on": "x", "when": "y"}, "c1": {"on": "x", "when": "y"}, "c2": {"on": "x", "when": "y"}}}}), NOW)
+        mine = b["work"]["parts"]["waits_for_you"]
+        self.assertEqual((mine["n"], mine["asked"]), (2, 0), "labelled as his, but nothing asks him now")
+        wk = {"parts": {"waits_for_you": {}}}
+        self.assertEqual(B.yours_now(wk, {1: "waits_for_you", 2: "waits_for_you", 3: "parked"}, {2}), {1: "parked", 2: "waits_for_you", 3: "parked"})
+        self.assertEqual(wk["parts"]["waits_for_you"]["asked"], 1)
+        self.assertEqual(b["owner_q"], 1)
+
+    def test_hebrew_title_line_replaces_the_title(self):   # #3954
+        gh = {"open": [{"title": "Fix the door", "body": "intro\n\n**שם בעברית:**  לתקן את הדלת \r\nmore"},
+                       {"title": "No line", "body": "שם בעברית בתוך משפט"}, {"title": "Empty", "body": "שם בעברית: **"}],
+              "prs": [{"title": "PR", "body": "> שם בעברית: בקשת מיזוג"}, {"title": "None", "body": None}]}
+        out = B._hebrew_titles(gh)
+        self.assertEqual([i["title"] for i in out["open"]], ["לתקן את הדלת", "No line", "Empty"])
+        self.assertEqual([i["title"] for i in out["prs"]], ["בקשת מיזוג", "None"])
+        self.assertIsNone(B._hebrew_titles(None))
+
+    def test_a_new_preview_writer_replaces_the_old_one(self):   # #3954: 25 writers once ran side by side
+        import preview as V
+        runs = Path(tempfile.mkdtemp()); out = runs / "panel-preview"; out.mkdir(parents=True)
+        calls = []
+        def one_write(*a, **k):
+            calls.append(1); (out / "writer.pid").write_text("1", encoding="utf-8")   # a newer loop started
+            self.assertLess(len(calls), 3, "the old writer kept running")
+        with mock.patch.object(V.subprocess, "run", one_write), mock.patch.object(V, "installed_board", return_value="x/panel-preview/panel/board.json"), \
+             mock.patch.object(V.time, "sleep", lambda s: None):
+            V.loop(runs)
+        self.assertEqual(len(calls), 1)
+
+    def test_the_preview_writer_survives_an_unreadable_panel_file(self):   # #4055: the PC restart rewrote the mod folder; one failed read ended the loop for good (no log: stderr was DEVNULL)
+        import preview as V
+        runs = Path(tempfile.mkdtemp()); out = runs / "panel-preview"; out.mkdir(parents=True)
+        calls, reads = [], []
+        def one_write(*a, **k):
+            calls.append(1)
+            if len(calls) >= 3: (out / "stop").write_text("stop", encoding="utf-8")
+        def board(mod):
+            reads.append(1)
+            if len(reads) == 1: raise FileNotFoundError("main.js is being rewritten")
+            return "x/panel-preview/panel/board.json"
+        with mock.patch.object(V.subprocess, "run", one_write), mock.patch.object(V, "installed_board", board), mock.patch.object(V.time, "sleep", lambda s: None):
+            V.loop(runs)
+        self.assertGreaterEqual(len(calls), 3, "the writer ended after one unreadable read")
+
+    def test_the_preview_writer_survives_a_failed_write_round(self):   # #4055: a locked writer.log (or any error in one round) must not end the loop, and says so in loop.log
+        import preview as V
+        runs = Path(tempfile.mkdtemp()); out = runs / "panel-preview"; out.mkdir(parents=True)
+        calls = []
+        def one_write(*a, **k):
+            calls.append(1)
+            if len(calls) == 1: raise PermissionError("locked")
+            if len(calls) >= 3: (out / "stop").write_text("stop", encoding="utf-8")
+        with mock.patch.object(V.subprocess, "run", one_write), mock.patch.object(V, "installed_board", return_value="x/panel-preview/panel/board.json"), mock.patch.object(V.time, "sleep", lambda s: None):
+            V.loop(runs)
+        self.assertGreaterEqual(len(calls), 3)
+        self.assertIn("PermissionError", (out / "loop.log").read_text(encoding="utf-8"))
+
 @unittest.skipUnless(shutil.which("sh"), "needs sh")
 class Install(unittest.TestCase):
     """#1328: install.sh must not trust a python3 that is on PATH but does not run (Git Bash Store alias)."""
@@ -1219,6 +1292,11 @@ class Snapshot3397(unittest.TestCase):
         self.assertIn("#3", p["blocked"]["items"][0]["why"]); self.assertIn("task 3", p["blocked"]["items"][0]["why"]); self.assertTrue(p["blocked"]["items"][0]["why"].startswith("מחכה ל-"))   # the blocker in words
         reasons = {r["why"] for r in p["parked"]["reasons"]}
         self.assertTrue(any("later" in r for r in reasons) and any("מיון" in r for r in reasons), reasons)
+        for k in ("blocked", "parked"):   # #3954: the panel's groups: every item in one, so they add up to the part
+            self.assertEqual(sum(r["n"] for r in p[k]["groups"]), p[k]["n"], k)
+        self.assertEqual(p["blocked"]["groups"], [{"why": "מחכות למשימה אחרת", "n": 1}])
+        self.assertIn("סומנו לאחר כך", {r["why"] for r in p["parked"]["groups"]})
+        self.assertNotIn("groups", p["can_start"])
 
     def cards(self, d, qs):
         """#3727: rewrite the console's open cards of the fixture."""
@@ -1541,6 +1619,19 @@ class Snapshot3397(unittest.TestCase):
         r3 = {r["key"]: r for r in B.build(d, T2, prev_health=green)["health"]}
         self.assertGreater(r3["main_tests"]["since"], NOW - 3600)
 
+    def test_3954_this_pc_runs_without_a_break_only_while_the_board_kept_looking_and_the_site_row_says_when_it_was_checked(self):
+        d = self.ok_fixture(); out = d / "board.json"
+        (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "told": {}}), encoding="utf-8")
+        rows = lambda: {r["key"]: r for r in json.loads(out.read_text(encoding="utf-8"))["health"]}
+        def old(age):
+            b = B.build(d, NOW); b["at"] = NOW - age
+            for r in b["health"]: r["since"] = NOW - 9000
+            out.write_text(json.dumps(b), encoding="utf-8"); B.write(d, out, NOW)
+            return rows()
+        self.assertEqual(old(60)["this_pc"]["since"], NOW - 9000)
+        self.assertEqual(old(B.LOOP_STALE_S + 60)["this_pc"]["since"], NOW)
+        self.assertTrue(rows()["game_site"]["checked_local"])
+
     def test_3401_game_site_is_unknown_when_the_live_page_could_not_be_read(self):
         d = self.ok_fixture()
         gs = lambda: {r["key"]: r for r in B.build(d, NOW)["health"]}["game_site"]
@@ -1749,5 +1840,140 @@ class Areas3957(unittest.TestCase):
 
     def test_no_complete_open_list_is_unknown(self):
         self.assertIsNone(B.build(mk({}), NOW)["areas"])
+
+class Redesign3954(unittest.TestCase):
+    """#3954: the data of the redesigned panel (board_day): nothing is invented, what is not recorded stays empty."""
+    def test_steps_do_now_or_later_and_what_waits(self):
+        import board_day as D
+        gh = {"open": [{"number": 1, "title": "Step", "body": ""}, {"number": 2, "title": "Held step", "body": "Blocked by: #3"}, {"number": 3, "title": "Blocker", "body": ""},
+                       {"number": 4, "title": "Waits for step", "body": "Blocked by: #1"}]}
+        rows = [{"title": "one", "issue": 1, "repo": "o/r", "steps": ["להריץ: python x.py"], "at": NOW - 60}, {"title": "two", "issue": 2, "repo": "o/r", "at": NOW - 90}]
+        s = D.steps(rows, gh, "", NOW)
+        self.assertEqual([x["title"] for x in s["do"]], ["one"]); self.assertEqual([x["title"] for x in s["later"]], ["two"])
+        self.assertEqual((s["do"][0]["cmd"], s["do"][0]["url"]), ("python x.py", "https://github.com/o/r/issues/1")); self.assertIn("#4", s["do"][0]["waits"]); self.assertIn("#3", s["later"][0]["dep"])
+        self.assertIsNone(D.steps(None, gh, "", NOW))
+
+    def test_hour_below_and_not_measured(self):
+        import board_day as D
+        smp = lambda w, a, r, why="": {"ts": NOW, "w": w, "a": a, "r": r, "why": why}
+        h = D.hour_workers([smp(1, 3, 5, "ci gate")] * 2 + [smp(3, 3, 5)] * 10, NOW - 3600, NOW)
+        self.assertEqual([h[k] for k in ("run", "sug", "below_min", "gap_min")], [1, 3, 10, 0]); self.assertTrue(h["why"])
+        none = D.hour_workers([], NOW - 3600, NOW)
+        self.assertEqual((none["run"], none["sug"], none["gap_min"]), (None, None, 60))
+        idle = D.hour_workers([smp(0, 3, 0)] * 12, NOW - 3600, NOW)
+        self.assertEqual(idle["below_min"], 0, "nothing to start is not a shortfall")
+
+    def test_workers_say_why_more_or_fewer(self):
+        import board_day as D
+        w = lambda working, allowed, run=(): D.workers([], {"counts": {"working": working, "allowed": allowed, "can_start": 4}, "running": list(run)}, "rule", NOW)
+        over = w(4, 1, [{"labels": ["express"]}])
+        self.assertEqual((over["over"], over["under"]), (3, 0)); self.assertIn("דחופה", over["why_over"]); self.assertTrue(over["short"])
+        self.assertTrue(w(2, 1)["why_over"], "no record: said so")
+        under = w(1, 3); self.assertEqual((under["under"], under["over"]), (2, 0)); self.assertIn("rule", under["why_suggested"])
+        self.assertEqual(w(None, 3)["under"], 0)
+
+    def test_health_row_says_who_or_that_nobody_is_listed(self):
+        import board_day as D
+        rows = [{"key": "usage", "state": "failing", "text": "x"}, {"key": "deploy", "state": "failing", "text": "משימת תיקון #7 (מחכה)"}, {"key": "this_pc", "state": "ok", "text": "y"}]
+        who = D.health_who({"health": rows}, mk({}), NOW)
+        self.assertEqual(who["usage"]["who"], "אין מטפל רשום"); self.assertIn("#7", who["deploy"]["who"]); self.assertNotIn("this_pc", who)
+
+    def test_day_covers_the_last_24_hours(self):
+        import board_day as D
+        first = D._floor_hour(NOW) - 23 * 3600
+        merged = lambda t, n: {"ts": t, "event": "pr_merged", "task": n, "detail": {"pr": 100 + n}}
+        day = D.day([merged(first - 60, 1), merged(first + 60, 2), merged(NOW - 1, 3)], {}, {}, [], NOW)
+        hours = day["hours"]
+        self.assertEqual(len(hours), 24)
+        self.assertEqual([h["ts"] for h in hours], [first + i * 3600 for i in range(23, -1, -1)], "newest first, one row per hour")
+        self.assertEqual([h["now"] for h in hours], [True] + [False] * 23)
+        self.assertEqual([e["n"] for h in hours for e in h["events"] if e["t"] == "done"], [3, 2], "older than 24 hours is left out")
+        midnight = D._midnight(NOW)
+        self.assertEqual([h["yday"] for h in hours], [h["ts"] < midnight for h in hours])
+        self.assertEqual(day["summary"]["done"], sum(1 for t in (first + 60, NOW - 1) if D._floor_hour(t) >= midnight), "the sums are today only")
+        self.assertIsNone(D.day(None, {}, {}, [], NOW), "no journal: unknown")
+
+    def test_4104_hour_follows_the_minutes_of_the_log(self):
+        import board_day as D
+        h0 = NOW - 3600
+        smp = lambda i, w, a, r, why="": {"ts": h0 + i * 300, "w": w, "a": a, "r": r, "why": why}
+        # 3 short samples (15 min) apart in two stretches, 6 with a worker, the rest nothing recommended and nothing ran
+        s = [smp(0, 0, 1, 5, "day limit"), smp(1, 0, 1, 5, "day limit"), smp(2, 1, 1, 5), smp(3, 1, 1, 5), smp(4, 1, 1, 5), smp(5, 1, 1, 5),
+             smp(6, 0, 1, 5, "governor"), smp(7, 1, 1, 5), smp(8, 1, 1, 5), smp(9, 0, 0, 0), smp(10, 0, 0, 0), smp(11, 0, 0, 0)]
+        h = D.hour_workers(s, h0, NOW)
+        self.assertEqual([h["short_min"], h["run_min"], h["gap_min"]], [15, 30, 0], "red = short minutes, blue = minutes a worker ran, not one value for the hour")
+        self.assertEqual(h["spans"], [[D._hhmm(h0), D._hhmm(h0 + 600)], [D._hhmm(h0 + 1800), D._hhmm(h0 + 2100)]], "only the short stretches, not first-to-last")
+        self.assertEqual(h["why"], "מגבלת היום נוצלה", "a day-limit stop says day limit; the governor fallback is no cause")
+        quiet = D.hour_workers([smp(i, 0, 0, 0) for i in range(12)], h0, NOW)
+        self.assertEqual([quiet["short_min"], quiet["run_min"], quiet["gap_min"], quiet["run"]], [0, 0, 0, 0], "a measured empty hour")
+        five = D.hour_workers([smp(0, 1, 0, 0)] + [smp(i, 0, 0, 0) for i in range(1, 12)], h0, NOW)
+        self.assertEqual([five["run_min"], five["short_min"]], [5, 0], "5 minutes of work is 5 minutes")
+        nor = D.hour_workers([smp(0, 0, 1, 5, "governor")], h0, NOW)
+        self.assertEqual(nor["why"], "", "no recorded blocker stays empty here; the view says no recorded reason")
+
+    def test_4104_real_sample_jitter_is_one_stretch(self):
+        import board_day as D
+        h0 = NOW - 3600
+        ts = [h0 + 100 + 280 * i for i in range(4)] + [h0 + 100 + 280 * 3 + 900]     # four short samples ~280 s apart, then a later one
+        s = [{"ts": t, "w": 0, "a": 1, "r": 3, "why": ""} for t in ts]
+        h = D.hour_workers(s, h0, NOW)
+        self.assertEqual(len(h["spans"]), 2, "jittered samples are one stretch, a 15 min hole splits")
+
+    def test_4104_more_ran_than_allowed_is_counted_apart(self):
+        import board_day as D
+        h0 = NOW - 3600
+        smp = lambda i, w, a, r, ex=0, ow=0: {"ts": h0 + i * 300, "w": w, "a": a, "r": r, "why": "", "ex": ex, "ow": ow}
+        # fixed log: 3 over (allowed 1: 2 workers, then 3 with 1 express + 1 owner), 2 short, 3 normal, 4 idle
+        s = [smp(0, 2, 1, 5, 1, 0), smp(1, 3, 1, 5, 1, 1), smp(2, 2, 1, 5, 1, 1), smp(3, 0, 1, 5), smp(4, 0, 1, 5), smp(5, 1, 1, 5), smp(6, 1, 1, 5), smp(7, 1, 1, 5)] + [smp(i, 0, 0, 0) for i in range(8, 12)]
+        h = D.hour_workers(s, h0, NOW)
+        self.assertEqual([h["over_min"], h["over_n"], h["over_express"], h["over_owner"], h["short_min"], h["run_min"]], [15, 2, 1, 1, 10, 30], "over is not short; run_min holds the over minutes too")
+        none = D.hour_workers([smp(i, 1, 1, 5) for i in range(12)], h0, NOW)
+        self.assertEqual([none["over_min"], none["over_n"]], [0, 0])
+        old = D.hour_workers([{"ts": h0, "w": 2, "a": 1, "r": 1, "why": ""}], h0, NOW)
+        self.assertEqual((old["over_min"], old["over_express"], old["over_owner"]), (5, None, None), "an old sample without the counts: unknown, never 0")
+
+    def test_4104_now_line_counts_express_and_owner_apart(self):
+        import board_day as D
+        run = [{"labels": ["express", "in-progress"]}, {"labels": ["manual", "owner-worker"]}, {"labels": ["express", "owner-now"]}, {"labels": []}]
+        w = D.workers([], {"counts": {"working": 5, "allowed": 2, "can_start": 4}, "running": run}, "rule", NOW)
+        self.assertEqual((w["over"], w["over_express"], w["over_owner"]), (3, 2, 1))
+        self.assertIn("3 עובדים מעל המומלץ", w["why_over"]); self.assertIn("2 עבודות דחופות", w["why_over"]); self.assertIn("עבודה אחת שלך", w["why_over"])
+
+    def test_4104_only_express_is_a_cause_capped_at_the_excess(self):
+        import board_day as D
+        run = [{"labels": ["express"]}, {"labels": ["fast-path"]}, {"labels": ["manual", "owner-worker"]}]
+        w = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": run}, "rule", NOW)
+        self.assertEqual((w["over"], w["over_express"], w["over_owner"]), (1, 1, 1), "2 express but 1 over: the cause is capped at 1")
+        self.assertIn("עבודה דחופה אחת", w["why_over"]); self.assertIn("בנוסף עבודה אחת שלך, מחוץ לספירה", w["why_over"])
+        o = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": [{"labels": ["manual"]}]}, "rule", NOW)
+        self.assertEqual(o["over_express"], 0); self.assertTrue(o["why_over"].startswith("הסיבה לא רשומה")); self.assertIn("שלך", o["why_over"])
+
+    def test_4105_owner_row_title_falls_back_to_the_issue(self):
+        d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": None, "state": "running"}]},
+                "gh_cache.json": {"ts": NOW, "open_complete": True, "open": [{"number": 9001, "title": "From the issue", "state": "OPEN", "labels": [], "body": ""}], "closed": [], "prs": []}})
+        self.assertEqual(B.build(d, NOW)["owner_workers"]["rows"][0]["title"], "From the issue")
+
+    def test_4104_day_has_24_hours_and_totals_match_the_boxes(self):
+        import board_day as D
+        first = D._floor_hour(NOW) - 23 * 3600
+        mid = D._midnight(NOW)
+        smp = lambda t, w, a, r, why="": {"ts": t, "event": "sample", "detail": {"workers": w, "allowed": a, "can_start": r, "why": why}}
+        ev = []
+        for i in range(24):
+            h0 = first + i * 3600
+            if i == 5: continue                                   # an hour with no readings at all
+            for k in range(12):
+                t = h0 + k * 300
+                if t >= NOW: break
+                if i == 7 and k >= 4: continue                    # half measured
+                ev.append(smp(t, 0, 0, 0) if i != 9 else smp(t, 0, 1, 4, "day limit") if k < 3 else smp(t, 1, 1, 4))
+        day = D.day(ev, {}, {}, [], NOW)
+        hrs = day["hours"][::-1]
+        self.assertEqual(len(hrs), 24)
+        self.assertEqual([hrs[1]["short_min"], hrs[1]["run_min"], hrs[1]["gap_min"]], [0, 0, 0], "a measured hour with nothing is a box, not missing")
+        self.assertEqual(hrs[5]["gap_min"], 60); self.assertEqual(hrs[7]["gap_min"], 40)
+        self.assertEqual((hrs[9]["short_min"], hrs[9]["run_min"]), (15, 45))
+        today = [h for h in hrs if h["ts"] >= mid]
+        self.assertEqual(day["below"], {"minutes": sum(h["short_min"] for h in today), "hours": sum(1 for h in today if h["short_min"])})
 
 if __name__ == "__main__": unittest.main()

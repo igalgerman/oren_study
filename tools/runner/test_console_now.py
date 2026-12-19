@@ -110,6 +110,17 @@ c4 = CN.payload("o/x", BD.build(d4, NOW), "", False, "")["state"]
 assert c4["counts"]["running"] is None and c4["counts"]["ready"] is None, c4["counts"]
 assert c4["lanes"].startswith("עובדים ? מתוך") and "? משימות יכולות להתחיל" in c4["lanes"], c4["lanes"]
 assert CN.payload("o/x", {}, "", False, "")["state"]["counts"] == {"running": None, "allowed": None, "needs_you": None, "blocked": None, "waiting": None, "ready": None}, "no snapshot: every count unknown"
+# ---- #4105: a running owner worker is a row of the console's "working now", outside the lane count; closed and merged ones are not sent
+_ow = lambda n, st: {"kind": "owner-worker", "issue": n, "state": st, "title": f"Owner job {n}", "where": "local", "pr": None}
+ob = {"counts": {"working": 1, "allowed": 2, "can_start": 3}, "running": [], "owner_workers": {"rows": [_ow(4087, "running"), _ow(4088, "waiting"), _ow(4089, "merged"), _ow(4090, "closed")]}}
+os_ = CN.payload("o/x", ob, "", False, "")["state"]
+assert [(r["n"], r["t"], r["step"]) for r in os_["owner_running"]] == [(4087, "Owner job 4087", "רץ"), (4088, "Owner job 4088", "מחכה לך")], os_["owner_running"]
+_pk = CN.payload("o/x", {"counts": {}, "owner_workers": {"rows": [{**_ow(5, "parked"), "blocked": True}, _ow(6, "parked")]}}, "", False, "")["state"]["owner_running"]
+assert [r["step"] for r in _pk] == ["תקוע", "מחכה לך"], "a blocked owner task is not shown as waiting for the owner"
+assert os_["counts"]["running"] == 1 and os_["running"] == [], "owner workers are outside the lane count"
+assert CN.payload("o/x", {}, "", False, "")["state"]["owner_running"] == []
+page = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "console", "console_page.html"), encoding="utf-8").read()
+assert "d.owner_running" in page and "לא נספרות במספר המומלץ" in page, "the console page draws them"
 # ---- #3445 Roy's read-only API: each running row carries its lane (the issue's core / pack / review label) and its PR; the counts carry the allowed number
 rb = {"counts": {"working": 2, "allowed": 3, "can_start": 1},
       "running": [{"n": 7, "title": "seven", "state": "running", "pr": {"n": 70, "url": "u"}, "lane": "pack"}, {"n": 8, "title": "eight", "state": "review", "pr": None, "lane": None}]}
