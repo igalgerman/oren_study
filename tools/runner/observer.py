@@ -14,7 +14,7 @@ STATE, LOG, LAST = R.RUNS / "observer.state.json", R.RUNS / "observer.log", R.RU
 LOCK = R.RUNS / "integrate.lock"
 ACTIONS = ("make_ready", "rerun", "fix_blocked_by", "fix_labels")
 MAX_ACTIONS, REPEAT_MIN = 5, 60
-TELL_MIN = 6 * 60                     # #1474: an unclear label problem goes to the orchestrator once, not again for 6 h
+TELL_MIN = 7 * 24 * 60                # #1474/#4827: an unclear label problem is told once (a board line, no wake), not again for a week
 ORCH_MIN, NORUN_MIN = 30, 10          # needs-orchestrator / P0 untouched this long; in-progress without run terminal this long
 _running = globals().get("_running") or {"v": False}   # #345: kept across a reload (a thread may be running)
 
@@ -246,7 +246,7 @@ def run_once(dry=False, now=None):
     told = st.setdefault("label_told", {})                        # #1474: one line per unclear label problem, not again for 6 h
     for key, n, text in label_unclear(snap, st, now)[:MAX_ACTIONS]:
         olog(f"{'WOULD ' if dry else ''}tell_orchestrator {text}")
-        if not dry: R.tell_orchestrator(text); told[key] = now
+        if not dry: import notes; notes.board(text); told[key] = now   # #4827: a board line, never a wake
     for a, n, why in chosen:
         olog(f"{'WOULD ' if dry else ''}{a} #{n} {why}")
         if dry: continue
