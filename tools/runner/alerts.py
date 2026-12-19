@@ -153,9 +153,23 @@ def flush_digest(tell, now=None, path=None, digest_h=None):
     if not items or (h > 0 and now - d.get("first", now) < h * 3600): return 0
     un = st.get("unchanged") or {}
     extra = ("\n- UNCHANGED REPEATS counted only (#3255): " + ", ".join(f"{k} x{n}" for k, n in sorted(un.items()))) if un else ""
-    if tell(f"ALARM DIGEST ({len(items)}, #1334):\n- " + "\n- ".join(items) + extra) not in (0, None): return 0
-    st["digest"] = {}; st["unchanged"] = {}; _save(st, path)
-    return len(items)
+    text, k = digest_text(items, extra)
+    if tell(text) not in (0, None): return 0
+    st["digest"] = {"first": now, "items": items[k:]} if k < len(items) else {}; st["unchanged"] = {}; _save(st, path)   # #4794: the rest waits for the next digest
+    return k
+
+DIGEST_MAX_CHARS = 6000      # #4794: one digest message stays far below the Windows command line limit (WinError 206, 32767 with hc's path and the handoff marker)
+
+def digest_text(items, extra=""):
+    """#4794: -> (text, k): the digest of the first k items that fit in DIGEST_MAX_CHARS, a "+N more" line for the rest; one huge alarm is cut."""
+    room = DIGEST_MAX_CHARS - 200 - len(extra[:1000])     # 200: head line + the "+N more" line
+    body, k = [], 0
+    for it in items:
+        it = it if len(it) <= room else it[:room - 20] + " ... (cut, #4794)"
+        if body and sum(len(b) + 3 for b in body) + len(it) + 3 > room: break
+        body.append(it); k += 1
+    more = f"\n- +{len(items) - k} more in the next digest (#4794)" if k < len(items) else ""
+    return f"ALARM DIGEST ({k}, #1334):\n- " + "\n- ".join(body) + extra[:1000] + more, k
 
 # ---------- #3255: an unchanged alarm that was already answered gives no new turn ----------
 OWNER_WAIT_RE = re.compile(r"owner scripts? pending|owner worker #\d+.*stale|OWNER ORDER #?\d+.*open|no owner merge-OK|waits? (?:for|on) the owner|owner card", re.I)
