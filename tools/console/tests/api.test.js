@@ -876,6 +876,11 @@ const path = require('path');
       const reads = []; const prep = sq.prepare.bind(sq); sq.prepare = q => { reads.push(q); return prep(q); };
       await c('/questions?state=answered&lite=1&since=0', 'read-k'); sq.prepare = prep;
       ok('#3419 lite list: the server never reads merge_cards or question_why', reads.length > 0 && !reads.some(q => /merge_card|question_why/.test(q)), reads.join(' ; '));
+      // #4671 the why/card side tables are read for the SHOWN cards only (the old read took the newest 800 rows of each table on every poll = ~1600 D1 rows per list)
+      { for (let i = 0; i < 300; i++) { sq.prepare("INSERT OR REPLACE INTO question_why(repo,key,why) VALUES(?,?,?)").run('igalgerman/old', 'oldw' + i, 'x'); sq.prepare("INSERT OR REPLACE INTO question_card(repo,key,card) VALUES(?,?,?)").run('igalgerman/old', 'oldw' + i, '{"title":"t"}'); }
+        let rr = 0; const prep2 = sq.prepare.bind(sq); sq.prepare = q => { const st2 = prep2(q); if (!/question_why|question_card/.test(q)) return st2; return { all: (...a) => { const r = st2.all(...a); rr += r.length; return r; }, get: (...a) => st2.get(...a), run: (...a) => st2.run(...a) }; };
+        const sub = (await (await c('/questions?state=open', 'read-k')).json()).questions; sq.prepare = prep2;
+        ok('#4671 questions list: the why read returns only the shown cards\' rows (' + rr + ' rows for ' + sub.length + ' cards)', sub.some(x => x.key === 'lite1' && x.why && x.why.why === 'סיבה') && rr <= sub.length * 2 + 2, String(rr)); }
       const n0 = (await (await c('/questions?state=answered&lite=1&since=0', 'read-k')).json()).questions.length, n1 = (await (await c('/questions?state=answered&lite=1&since=' + (Date.now() + 1e6), 'read-k')).json()).questions.length;
       ok('#3419 since: answers older than the cut are not returned (' + n0 + ' then ' + n1 + ')', n0 >= 1 && n1 === 0);
       ok('#3419 a bad since is refused', (await c('/questions?state=answered&since=abc', 'read-k')).status === 400);
