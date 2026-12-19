@@ -77,7 +77,7 @@ def collect(n, api=gh_api, log=None):
     com = api("repos/{owner}/{repo}/issues/%d/comments?per_page=100" % n)
     d = {"number": n, "title": iss.get("title", ""), "state": iss.get("state", ""), "is_pr": "pull_request" in iss,
          "labels": [l.get("name", "") if isinstance(l, dict) else l for l in iss.get("labels", [])],
-         "acceptance": acceptance(iss.get("body")), "comments": last_comments(com), "hidden_comments": trust.hidden(com), "pr": None, "events": events(n, log)}
+         "acceptance": acceptance(iss.get("body")) if trust.ok(iss) else ["[body hidden: written by an untrusted author]"], "comments": last_comments(com), "hidden_comments": trust.hidden(com), "pr": None, "events": events(n, log)}
     pr = None
     if d["is_pr"]: pr, pcom = api("repos/{owner}/{repo}/pulls/%d" % n), com
     else:
