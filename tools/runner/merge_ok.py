@@ -620,13 +620,13 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
     return out
 
 def closed_stale(card, cs):
-    """Pure (#1989): True when the runner closed this question comment as stale (an ANSWERED line with CLOSED_BY_RUNNER or `retired:`, never an owner answer).
+    """Pure (#1989): True when the runner closed this question comment as stale (an ANSWERED line with CLOSED_BY_RUNNER or `retired:` written by the App bot, trust.answer_ok #3913; never an owner answer).
     Such a card is gone from the owner's list, so it is not the carried card of a later head: ensure_item posts a fresh one."""
     import owner_q as OQ
     m = OQ.KEY_RE.search(card.get("body") or "")
     if not m: return False
     pat = re.compile(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+(?:{re.escape(CLOSED_BY_RUNNER)}|retired:)")
-    if any(pat.search(c.get("body") or "") for c in trust.only(cs)): return True
+    if any(pat.search(c.get("body") or "") for c in trust.only(cs) if trust.answer_ok(c)): return True     # #3913: only the App bot writes a closing line (trust.answer_ok), never the owner login
     return any(pat.search(x.get("text") or "") for x in OQ._state().get("pending_answers", []))     # a closing line still queued (post_or_queue) counts too
 
 _POST_LOCK = threading.Lock()

@@ -534,14 +534,18 @@ print("ok #1816 sweep x3 on one head: one card, one report")
 # ---- #3768 case 3: no approver approval; the card of head A was retired as rerouted to the approver, head B is carried from A: ONE new card is posted ----
 HA3, HB3 = "1" * 40, "2" * 40
 ka3, qa3 = qcomment(11, HA3)
-M.carry(11, HA3, HB3)
-posted11 = []
-def fp11(window, text, gates=(), **kw): posted11.append(text); return "card-11"
-RET = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted to the Opus approver (#3295)\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
-OKB3 = lambda: ("OPEN", HB3)
-assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3]) == "" and not posted11      # card A still open: carried, none posted
-assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3, RET(ka3)], answered=lambda: False) == "card-11" and len(posted11) == 1 and f"head {HB3}" in posted11[0]   # retired as rerouted: one new card
-assert M.gate_open(11, HB3, [5], {5: []}, [qa3], OQ.gate, M.carry_map()) is False          # the retired card is never an approval
+_cm3 = dict(M.carry_map())   # #3913: restore the carry map afterwards
+try:
+    M.carry(11, HA3, HB3)
+    posted11 = []
+    def fp11(window, text, gates=(), **kw): posted11.append(text); return "card-11"
+    RET = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted to the Opus approver (#3295)\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
+    OKB3 = lambda: ("OPEN", HB3)
+    assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3]) == "" and not posted11      # card A still open: carried, none posted
+    assert M.ensure_item(11, [5], HB3, "t", "VERDICT: PASS", REPO, post=fp11, live=OKB3, existing=[qa3, RET(ka3)], answered=lambda: False) == "card-11" and len(posted11) == 1 and f"head {HB3}" in posted11[0]   # retired as rerouted: one new card
+    assert M.gate_open(11, HB3, [5], {5: []}, [qa3, RET(ka3)], OQ.gate, M.carry_map()) is False   # the retired card is never an approval (#3913: the RET line is in the list)
+finally:
+    _s3 = OQ._state(); _s3["merge_carry"] = _cm3; OQ._save(_s3)
 print("ok #3768 a card retired as rerouted is not the carried card: one new card for the carried head")
 
 # ---- #4004 reopened: the card of THIS head was retired as rerouted, the approver start was refused by the run cap: ONE new card for the same head ----
@@ -570,7 +574,13 @@ try:
 finally:
     _s4b = OQ._state(); _s4b["pending_answers"] = [x for x in _s4b.get("pending_answers", []) if kq not in x.get("text", "")]; OQ._save(_s4b)
 assert M.closed_stale(qq, [qq]) is False
+# #3913: only the App bot may write the closing line (trust.answer_ok): the owner login's 'retired:' line does not drop a card
+OWN_RET = {"body": f"ANSWERED owner-q:{kq} retired: typed by hand\n" + OQ.MARK, "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}
+OWN_CLS = {"body": f"ANSWERED owner-q:{kq} {M.CLOSED_BY_RUNNER}\n" + OQ.MARK, "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}
+assert M.closed_stale(qq, [qq, OWN_RET]) is False and M.closed_stale(qq, [qq, OWN_CLS]) is False, "#3913: a non-bot retired line is no retirement"
+assert M.closed_stale(qq, [qq, OWN_RET, RET(kq)]) is True, "#3913: the bot's line still counts next to a stray one"
 print("ok #4255 closed_stale: retired ending and queued closing line")
+print("ok #3913 closed_stale takes the closing line from the bot only")
 
 # ---- #3451: declined(pr, head, issues): the owner's latest answer on a card of exactly this head is a 'not now'; a new head is a new question ----
 _cs = OQ.CHAT_STATE; OQ.CHAT_STATE = Path(tempfile.mkdtemp(prefix="lc-")) / "qwin_chat.json"
