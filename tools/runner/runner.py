@@ -1706,6 +1706,19 @@ def stale_reading(usage, hist, now, g):
         since = h["at"]
     return busy and since is not None and now - since >= g["frozen_s"]
 
+def stale_why(usage, now, g):
+    """Pure (#4171): WHICH source stopped when stale_reading() is True, in one sentence with the restart. `read_at` moves only when a number changes, `checked_at` on every good read:
+    - no file / an old write time (`at`, or `checked_at` when it is the newer): the READER (panel mod oren-lanes) stopped. Restart: open the panel; the runner asks for a new read (.runs/usage_reread.request).
+    - the reader is alive (a fresh checked_at) but the 5h number has not changed for frozen_s while lanes are busy: the SOURCE of the number is stuck, not the reader. Restart: refresh the usage in the panel (or re-login to Claude)."""
+    u = usage if isinstance(usage, dict) else {}
+    at, ck = _ts(u.get("at")), _ts(u.get("checked_at"))
+    newest = max([t for t in (at, ck) if t is not None], default=None)
+    if not u or newest is None or now - newest > g["stale_s"]:
+        return "the reader stopped (usage.json is missing or older than %d min); restart: open the panel (oren-lanes), the runner asks it to read again" % (g["stale_s"] // 60)
+    ra = _ts(u.get("read_at"))
+    since = f" since {time.strftime('%H:%M', time.localtime(ra))}" if ra is not None else ""
+    return f"the reader works (checked lately) but the 5h number has not changed{since} while lanes are busy: the usage source is stuck; restart: refresh the usage in the panel or log in to Claude again"
+
 def end_free(g, week_reset, now):
     """#2875 (owner 8 Dec: 100 % is the must goal): in the last `end_free_h` hours before the weekly reset nothing holds the week below 100 %."""
     h = float(g.get("end_free_h") or 0)
@@ -1787,7 +1800,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
         n_lo_cap = n_lo
         if newwk or (isinstance(usage, dict) and (_ts(usage.get("week_reset")) or now + 1) <= now): holding, n_lo_cap = False, min(n_lo, g["floor"])      # #3740: a reading from before the weekly reset holds nothing
         gv = {"lanes": prev if holding else n_lo_cap, "stop": n_lo == 0, "pct": None, "projected": None, "reset": None, "week_projected": None,
-              "week_pct": wk, "stale_since": since, "why": "stale reading: hold" if holding else "stale reading: floor"}
+              "week_pct": wk, "stale_since": since, "stale_why": stale_why(usage, now, g), "why": "stale reading: hold" if holding else "stale reading: floor"}
         return week_gate(gv, g)
     mode = plan_mode(usage)
     wk, wreset = usage.get("week_pct"), _ts(usage.get("week_reset"))
@@ -3482,6 +3495,14 @@ def main_moved_while_held(n, h):
     if not (BEHIND_BY(h.get("pr"), h.get("sha")) or 0) > 0: return False
     mark.write_text(h.get("sha") or "", encoding="utf-8"); return True
 
+def _mark_refused(f, h):
+    """#4408: the owner answered 'not now' on this head's card: write `refused` into the hold record once, so the board and the lane line do not wait for a card. Unreadable = leave it."""
+    if h.get("refused") or h.get("model"): return
+    try:
+        import merge_ok
+        if merge_ok.refused_gate(h.get("pr"), h.get("sha"), h.get("issues") or []): h["refused"] = True; f.write_text(json.dumps(h), encoding="utf-8")
+    except Exception: pass
+
 def held_merge_ok(n, info, gate=None):
     """#1259: True while issue n waits for the owner's merge-OK on the same head and the gate is still closed (no new run).
     Head moved / gate open -> the hold is dropped; gate unreadable -> not held this pass (retry)."""
@@ -3502,6 +3523,7 @@ def held_merge_ok(n, info, gate=None):
     st = (gate or MERGE_OK)(h.get("pr"), h.get("sha"), h.get("issues") or [n])
     if st == "closed":
         MERGE_OK_POST(h.get("pr"), h.get("sha"), h.get("issues") or [n])     # #1349: checks that turned green after the hold started
+        _mark_refused(f, h)
         return True
     if st == "open": f.unlink(missing_ok=True)
     return False
