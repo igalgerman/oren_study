@@ -10,23 +10,24 @@ import dashboard as D
 
 # ---- #716: the upgrade ladder replaces the fixed Opus round ----
 assert r.FIX_ROUNDS == 2
-assert r.LADDER == [("sonnet", "medium"), ("sonnet", "high"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh")]
+assert r.LADDER == [("sonnet", "medium"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh")]      # #4806: Sonnet high is no rung
+assert r.next_rung("sonnet", "medium") == ("opus", "medium") and r.next_rung("sonnet", "high") == ("opus", "medium")
 for (m, e), want in zip(r.LADDER, r.LADDER[1:] + [r.LADDER[-1]]):           # every step, and the cap
     assert r.next_rung(m, e) == want, (m, e)
 assert r.next_rung("opus", "xhigh") == ("opus", "xhigh")
-assert r.next_rung("haiku", "medium") == ("sonnet", "high") and r.next_rung("sonnet", "low") == ("sonnet", "high")   # haiku/low never used: raised first
+assert r.next_rung("haiku", "medium") == ("opus", "medium") and r.next_rung("sonnet", "low") == ("opus", "medium")   # haiku/low never used: raised first
 assert r.next_rung("claude-fable-5-2", "high") == ("claude-fable-5-2", "high")                                       # fable stays
 assert r.next_rung("opus", "max") == ("opus", "max")                                                                  # max stays owner-only
 assert all(e != "low" and m != "haiku" for m, e in r.LADDER) and all(r.next_rung(m, e)[1] != "low" for m in ("haiku", "sonnet", "opus") for e in ("low", "medium"))
 # #1340: from_round=1 is the OFF switch = the old behaviour (every FIX steps up); the default is round 2 (see below)
-assert r.fix_rung(1, "sonnet", "medium", from_round=1) == ("sonnet", "high")
+assert r.fix_rung(1, "sonnet", "medium", from_round=1) == ("opus", "medium")
 assert r.fix_rung(2, "sonnet", "medium", from_round=1) == ("opus", "high")               # round 2 is at least opus-high
 assert r.fix_rung(2, "opus", "medium", from_round=1) == ("opus", "xhigh") and r.fix_rung(2, "opus", "xhigh", from_round=1) == ("opus", "xhigh")
 assert r.fix_rung(2, "claude-fable-5-2", "medium", from_round=1) == ("claude-fable-5-2", "medium")
 # #1654: a review that already gave the concrete fix never runs the round at xhigh; no concrete fix keeps the rung; reviewer rules are untouched
 assert r.fix_rung(2, "opus", "medium", concrete=True, from_round=1) == ("opus", "high") and r.fix_rung(2, "opus", "xhigh", concrete=True, from_round=1) == ("opus", "high")
 assert r.fix_rung(2, "opus", "medium", concrete=False, from_round=1) == ("opus", "xhigh")
-assert r.fix_rung(1, "sonnet", "medium", concrete=True, from_round=1) == ("sonnet", "high") and r.fix_rung(2, "sonnet", "medium", concrete=True, from_round=1) == ("opus", "high")
+assert r.fix_rung(1, "sonnet", "medium", concrete=True, from_round=1) == ("opus", "medium") and r.fix_rung(2, "sonnet", "medium", concrete=True, from_round=1) == ("opus", "high")
 # #1340: the model goes up only on the 2nd FIX: the first FIX keeps the worker's rung (model AND effort), the 2nd is at least opus-high
 assert r.fix_rung(1, "sonnet", "medium", from_round=2) == ("sonnet", "medium") and r.fix_rung(1, "sonnet", "high", from_round=2) == ("sonnet", "high")
 assert r.fix_rung(1, "opus", "high", from_round=2) == ("opus", "high")                     # never lowers, never steps on round 1
@@ -38,7 +39,7 @@ assert r.fix_rung(1, "sonnet", "medium") == ("sonnet", "medium") and r.fix_rung(
 _cfg = r.CFG.get("stage_models")
 try:
     r.CFG["stage_models"] = {"fix_step_up_round": 1}                                       # config off switch: the old rule
-    assert r.fix_step_up_round() == 1 and r.fix_rung(1, "sonnet", "medium") == ("sonnet", "high")
+    assert r.fix_step_up_round() == 1 and r.fix_rung(1, "sonnet", "medium") == ("opus", "medium")
     r.CFG["stage_models"] = {"fix_step_up_round": "x"}; assert r.fix_step_up_round() == 2    # a broken value never raises: the default
     r.CFG["stage_models"] = {}; assert r.fix_step_up_round() == 2
     # the tester stage: Sonnet at every level by the rule; "" = off = the old rule (T3 Opus)
@@ -158,7 +159,7 @@ assert r.restart_pick(n_, "sonnet", "medium") == ("sonnet", "medium", None, "blo
 assert not (r.RUNS / str(n_) / "rung.blocked").exists()                      # the marker is consumed
 r.write_rung(n_, "sonnet", "medium")
 (r.RUNS / str(n_) / "rung.blocked").write_text("model")
-assert r.restart_pick(n_, "sonnet", "medium") == ("sonnet", "high", "blocked restart (model failure)", None, "model")
+assert r.restart_pick(n_, "sonnet", "medium") == ("opus", "medium", "blocked restart (model failure)", None, "model")      # #4806: Sonnet medium climbs straight to Opus medium
 (r.RUNS / str(n_) / "rung.blocked").write_text("1")                          # an old marker counts as model
 r.write_rung(n_, "opus", "high"); assert r.restart_pick(n_, "opus", "high")[:2] == ("opus", "xhigh")
 assert r.restart_pick(n_ + 1000, "sonnet", "medium") == ("sonnet", "medium", None, None, None)   # no earlier run: untouched
