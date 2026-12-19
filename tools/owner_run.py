@@ -32,20 +32,12 @@ AGENT_KINDS = ("agent", "pc-setting")     # #4119: agents run both through scrip
 ALARM_H = 2
 SKIP_FILES = ("TEMPLATE.py",)
 
-_KEYISH = re.compile(r"[A-Za-z0-9+/_\-]{32,}={0,2}|[a-z0-9]{32,}|\bAKIA[0-9A-Z]{16}\b|[A-Za-z0-9_\-]{24,}|\b(?:sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_A-Za-z0-9]{8,}")
-def hide2(w):      # the original word rule: 24+ letters/digits with upper and lower case and a digit
-    return "<hidden>" if re.search(r"[a-z]", w) and re.search(r"[A-Z]", w) and re.search(r"\d", w) else w
+_KEYISH = re.compile(r"[A-Za-z0-9_\-]{24,}|\b(?:sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_A-Za-z0-9]{8,}")
 def redact(text):
     """#4113: a secret value never goes to the saved table, the manifest or any log. A long random-looking word (24+ letters/digits with upper and lower case and a digit, or 32+ hex
     digits) or a known key prefix is replaced by <hidden>; file names and paths (lower case) stay readable. Second line of defence: secret scripts' output is never written at all."""
     def hide(m):
         w = m.group(0)
-        if re.match(r"(sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_]", w): return "<hidden>"          # known key prefix first, before the base64 rule
-        if re.fullmatch(r"AKIA[0-9A-Z]{16}", w): return "<hidden>"          # #4123: an AWS key id has no - or _
-        if re.fullmatch(r"[a-z0-9]{32,}", w): return "<hidden>" if re.fullmatch(r"[0-9a-f]{32,}", w) or (re.search(r"\d", w) and re.search(r"[a-z]", w)) else w     # lower-case key: letters and digits mixed
-        if re.fullmatch(r"[0-9a-fA-F]{32,}", w): return "<hidden>"          # upper or mixed-case hex key
-        if re.fullmatch(r"[A-Za-z0-9+/_\-]{32,}={0,2}", w):          # base64 / url-safe key run incl. _ and -: the whole run is hidden when it has upper, lower and a digit
-            return hide2(w)
         if re.match(r"(sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_]", w) or re.fullmatch(r"[0-9a-fA-F]{32,}", w): return "<hidden>"
         return "<hidden>" if re.search(r"[a-z]", w) and re.search(r"[A-Z]", w) and re.search(r"\d", w) else w
     return _KEYISH.sub(hide, text or "")
