@@ -227,7 +227,7 @@ def harmless_path(path):
     import approver
     p = (path or "").replace("\\", "/"); b = p.rsplit("/", 1)[-1]
     if approver.approval_path(p) or approver.moved_path(p) or approver.keep_word_path(p, False): return False
-    if p.startswith((".github/", ".claude/", "tools/owner_scripts/")) or b in ("CLAUDE.md", "FLOW.md", "config.toml", "registry.json", "tiers.json"): return False
+    if p.startswith((".github/", ".claude/", "tools/owner_scripts/")) or b in ("CLAUDE.md", "FLOW.md", "registry.json", "tiers.json") or b.startswith("config.") and b.endswith(".toml"): return False   # the runner's settings files (#1837: named by pattern, not read here)
     if "settings" in b.lower() or "permission" in p.lower(): return False
     if p.startswith(("docs/agents/", "docs/adr/", "docs/roles/")) or b in ("HOWTO.md", "GLOSSARY.md"): return False      # rule docs (the approval rules among them) ask again
     if "/" not in p or b.endswith("CLAUDE.md") or any(part.startswith(".") for part in p.split("/")): return False   # root rule files (ORCHESTRATOR.md, ...), any CLAUDE.md copy, hidden files
