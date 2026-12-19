@@ -203,7 +203,9 @@ def listed_snapshot(now, st=None):
     st = _load() if st is None else st
     l, at = st.get("listed"), st.get("listed_at")
     if not isinstance(l, list) or not isinstance(at, (int, float)) or now - at > LISTED_FRESH_S: return None
-    return l
+    try: qk = OQ.queued_keys()       # #4714: an answer made since that pass (record still queued, or answered in chat) leaves the list at once, like owner_q open
+    except Exception: qk = set()
+    return [q for q in l if q.get("key") not in qk and not OQ.answered_elsewhere(q.get("key"))]
 
 def post_receipt(c, repo, key, state, detail):
     """#2869: the receipt of a merge card on the console (push key): state merged | refused, detail one short Hebrew line. -> True when the console has it."""

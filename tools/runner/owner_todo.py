@@ -86,10 +86,21 @@ def make_key(project, repo, slug):
     return f"{project}:{repo.replace('/', '.')}:{slug}"
 
 # ---------- done checks ----------
+def _once(fn):
+    """#4724: fn(path) cached per path for the life of one Ctx (one tick); parallel checks of the same path wait for the one read."""
+    import threading
+    memo, locks, guard = {}, {}, threading.Lock()
+    def get(path):
+        with guard: lk = locks.setdefault(path, threading.Lock())
+        with lk:
+            if path not in memo: memo[path] = fn(path)
+            return memo[path]
+    return get
+
 class Ctx:
     """gh(path) -> (rc, parsed json or None); cf(path) -> same for the Cloudflare API. Both replaced by fakes in tests."""
     def __init__(self, gh=None, cf=None, now=None, cfg=None, main=None):
-        self.gh, self.cf, self.now, self.cfg = gh or _gh, cf or _cf, now or time.time(), CM.R.CFG if cfg is None else cfg
+        self.gh, self.cf, self.now, self.cfg = _once(gh or _gh), cf or _cf, now or time.time(), CM.R.CFG if cfg is None else cfg   # #4724: one Ctx = one tick: a path is read once, not once per card
         self.main = Path(main or CM.R.MAIN_CHECKOUT)   # #1837: the PC's main checkout (local-config check)
 
 def _gh(path):
@@ -362,6 +373,7 @@ def same_step(a, b):
     if a.get("project") != b.get("project"): return False
     ca, cb = a.get("check") or "", b.get("check") or ""
     if ca.startswith("script-done:") or cb.startswith("script-done:"): return ca == cb
+    if ca and cb and not no_check(ca) and not no_check(cb) and ca != cb: return False      # #4091: two different real checks = two different steps, even with the same title words
     return bool(_norm_title(a.get("title_he"))) and _norm_title(a.get("title_he")) == _norm_title(b.get("title_he"))
 
 def duplicate_of(it, items):
@@ -369,8 +381,8 @@ def duplicate_of(it, items):
     return next((x for x in items if x.get("status", "open") == "open" and x.get("key") != it.get("key") and same_step(x, it)), None)
 
 def extra_duplicates(items):
-    """#4083 pure: of the open items that ask the same step, the keys of every one but the oldest (the one that stays)."""
-    op = sorted((i for i in items if i.get("status", "open") == "open"), key=lambda i: (i.get("created_at") or 0, i.get("key") or ""))
+    """#4083 pure: of the open items that ask the same step, the keys of every one but the one that stays (a real check first, then the oldest)."""
+    op = sorted((i for i in items if i.get("status", "open") == "open"), key=lambda i: (no_check(i.get("check")) or not i.get("check"), i.get("created_at") or 0, i.get("key") or ""))      # #4091: an item with a real check stays before an older one without
     keep, extra = [], []
     for i in op:
         (extra if any(same_step(k, i) for k in keep) else keep).append(i)
@@ -403,6 +415,15 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
         return "done" if push(c, dict(it, status="done", done_by="check")) else "failed"
     return "added" if push(c, it) else "failed"
 
+def expand_steps(steps):
+    """#4019: a seed step `ONE_COMMAND:<script file>` becomes the paste-ready absolute line of owner_run.one_command (no checkout path in the seed file)."""
+    out = []
+    for x in steps:
+        if str(x).startswith("ONE_COMMAND:"):
+            import owner_run as OR; x = "להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(x.split(":", 1)[1])
+        out.append(x)
+    return out
+
 def seed(c, ctx, cfg=None):
     """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
     n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
@@ -412,7 +433,7 @@ def seed(c, ctx, cfg=None):
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
-        try: it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
+        try: it = build(s["project"], repo, s.get("issue"), s["title_he"], expand_steps(s.get("steps_he", [])), s.get("check", ""), s.get("kind", "step"), s["slug"])
         except ValueError as e: log(f"seed skipped {s.get('slug')}: {e}"); n["failed"] += 1; continue      # #4083: a seed entry with no done check is refused (the test names it)
         old = have.get(it["key"])
         if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])

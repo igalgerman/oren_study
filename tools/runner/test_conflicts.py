@@ -372,3 +372,16 @@ assert _launched == [81], _launched
 print("ok #3808 watchdog maps with the runner's lookup")
 _doc = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "flow-runner.md").read_text(encoding="utf-8")
 assert "claude/github-issue-<n>-*" in _doc and "remote.pr_where" in _doc and "maps to none is told to the orchestrator once" in _doc
+
+# #4218: a resolve run refused on round 2 leaves no "running" or cooldown record: the next pass asks again
+_d = Path(tempfile.mkdtemp()); tried, said, notes = [], [], []
+def _ref(a): tried.append(a["round"]); a["why"] = "LIMIT: x"; return False
+_p = [pr(74, "lane/74", auto=True, head="h1")]
+def _run5(now, start): C.tick(set(), lambda ns: set(), lambda *a: (0, ""), start, said.append, _d / "conflicts.json", now=now, read_prs=lambda: _p, note=notes.append, main=lambda: "m1")
+_run5(1000, lambda a: tried.append(a["round"]) or True)                     # round 1 starts
+_run5(1000 + 3600 * 6, _ref)                                                # round 2 (long after: no wait) is refused
+st = json.loads((_d / "conflicts.json").read_text())["74"]
+assert st["rounds"] == 1 and "at" not in st, st                            # not marked as running, no cooldown stamp
+_p[0] = pr(74, "lane/74", auto=True, head="h1")
+_run5(1000 + 3600 * 6 + 1, lambda a: tried.append(a["round"]) or True)     # same main: still held by the refusal record
+print("ok #4218 refused round 2 leaves no running record")

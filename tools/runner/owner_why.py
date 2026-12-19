@@ -36,9 +36,12 @@ MERGE_YOU_RE = re.compile(r"אצלך כי: (.*?)\. 1\)", re.S)
 MERGE_YOU_DEFAULT = "קובץ של מנגנון המיזוג או תהליכי העבודה"      # the same plain sentence as merge_ok.card_info when its rule is unreadable
 
 def verdict_he(v):
-    """Pure: the reviewer's verdict word in Hebrew (PASS = עברה, PASS-NOTES = עברה עם הערות); any other text stays as written."""
-    v = plain(re.sub(r"^VERDICT:\s*", "", v or ""), 120)
-    return "עברה עם הערות" if v.upper().startswith("PASS-NOTES") else "עברה" if v.upper() == "PASS" else v
+    """Pure: the reviewer's verdict word in Hebrew (PASS = עברה, PASS-NOTES = עברה עם הערות); any other text stays as written.
+    #4034: the whole sentences of the note stay after the word (the card already cut them at sentence ends: never cut again here)."""
+    v = re.sub(r"\s+", " ", re.sub(r"^VERDICT:\s*", "", v or "")).strip()
+    word, _, note = v.partition(" ")
+    if word.upper().startswith("PASS-NOTES"): return "עברה עם הערות" + (": " + note.strip().rstrip(".") if note.strip().rstrip(".") else "")
+    return "עברה" if v.upper() == "PASS" else v
 
 def merge_fields(text):
     """Pure: the why and why-you of a merge card, read from its own text: why = the review result and the test state, why_you = the rule that sent it to him
@@ -47,7 +50,7 @@ def merge_fields(text):
     if not merge_ok.is_merge_ok(text): return "", ""
     w, y = MERGE_WHY_RE.search(text or ""), MERGE_YOU_RE.search(text or "")
     why = f"סקירת הקוד: {verdict_he(w[1])}; הבדיקות האוטומטיות: {plain(w[2], 40)}" if w else ""
-    return why, plain(y[1], 160) if y else MERGE_YOU_DEFAULT
+    return why, plain(y[1], 400) if y else MERGE_YOU_DEFAULT
 
 def blocks_of(gates, title_of=None):
     """Pure: {n, titles} of the tasks behind a gate: the count of distinct gate issues and the titles that could be read (a title that cannot be read is left out, never invented)."""

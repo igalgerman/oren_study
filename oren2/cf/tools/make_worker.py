@@ -614,7 +614,7 @@ async function pregen(req,env){if(req.method!=='POST')return new Response('{"err
   const key=await ttsKey(voice,rate,text);
   if(await kvGet(env,key,'arrayBuffer')){out.push('hit');continue;}
   if(du+made>=bgBudget(env)){out.push('budget');continue;}
-  const bin=await synth(env,voice,rate,text);if(!bin.length){out.push(bin.why?(bin.why==='monthly cap'?'cap':'counter'):'google '+bin.status);continue;}
+  const bin=await synth(env,voice,rate,text);if(!bin.length){out.push(bin.why?(bin.why==='monthly cap'?'cap':'counter'):'google '+bin.status);if(!bin.why&&bin.status>=500)break;continue;}/* #4077 a Google 5xx (or a throw = 502) stays counted: stop the batch, no later text is sent or listed */
   await kvPut(env,key,bin);made++;out.push('new');}
  if(made)await dayPut(env,du+made);
  return new Response(JSON.stringify({ok:true,res:out,used:await ttsUsed(env),cap:TTS_CAP}),{headers:JH});}

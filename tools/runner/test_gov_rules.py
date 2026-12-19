@@ -209,3 +209,11 @@ assert G.prune(pst, T + 6 * H + 60)["rules"]                                    
 print("pause ok")
 
 print("ok #3994 wider dials, guardrails")
+
+# #4014: reserve and margin_scale ARE movable by the governor/orchestrator, in their ranges only (docs/governor.md says so); the week stop, owner share and target are no dial
+for _n, _ok, _bad in (("reserve", 5, 11), ("margin_scale", 1.5, 2.5)):
+    assert G.set_param(fresh(), _n, _ok, 10, "r", G.GOVERNOR, T)[1] is True, _n
+    assert G.set_param(fresh(), _n, _bad, 10, "r", G.GOVERNOR, T)[1] is False, _n
+assert not any(w in k for k in G.PARAMS for w in ("week_stop", "owner_share", "target", "goal"))
+_doc = next(l for l in (Path(__file__).resolve().parent.parent.parent / "docs" / "governor.md").read_text(encoding="utf-8").splitlines() if "GOV-WORKERS-OFF" in l and "no dial" in l)
+assert "`reserve`" in _doc and "`margin_scale`" in _doc and "narrow" in _doc, "docs/governor.md names reserve and margin_scale as movable in their ranges"

@@ -903,6 +903,10 @@ assert said_bridge([hm(client_msg_id=None)]).owner_said("start the batch now") i
 assert said_bridge([hm(edited={"user": OWNER, "ts": "1.0"})]).owner_said("start the batch now") is False, "#3714 an edited message is false"
 assert said_bridge([hm(age=601)]).owner_said("start the batch now") is False and said_bridge([hm(age=600)]).owner_said("start the batch now") is True, "#3714 older than 10 minutes is false (exactly 10 minutes still counts)"
 assert said_bridge([hm()]).owner_said("start the other batch") is False, "#3714 text not contained word for word is false"
+assert said_bridge([hm("start the batch now")]).owner_said("art the batch") is False, "#3909 a fragment inside a word is false (word boundaries)"
+assert said_bridge([hm("do not start the batch now")]).owner_said("start the batch now") is False, "#3909 a negated message is false"
+assert said_bridge([hm("don't start the batch now")]).owner_said("start the batch now") is False, "#3909 a negated message (contraction) is false"
+assert said_bridge([hm("start the batch now!")]).owner_said("start the batch now") is True, "#3909 punctuation next to the words still counts"
 assert said_bridge([hm()]).owner_said("") is False and said_bridge([]).owner_said("start the batch now") is False, "#3714 empty text or no history is false"
 b = said_bridge([hm()]); b.history = None
 assert b.owner_said("start the batch now") is False, "#3714 no history reader: false"
