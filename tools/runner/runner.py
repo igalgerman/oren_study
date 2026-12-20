@@ -5867,11 +5867,11 @@ def limit_park(n, count, what):
         tell_orchestrator(f"LIMIT #{n}: {why}. Blocked, diagnosis issue filed and a planner re-spec started (#3674); a second failure parks it for good (daily summary only). To go on by hand: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
 starts.ON_LIMIT = limit_park
 
-def day_park(n, count):
-    """#4957 (starts.ON_DAY): task n was entered more than `count` times today: blocked + manual (as the run cap parks), ONE alarm line to the orchestrator. Script only, no planner, no model."""
+def day_park(n, limit):
+    """#4957 (starts.ON_DAY): task n had `limit` real model starts (worker / fix) today and a next one was asked: blocked + manual (as the run cap parks), ONE alarm line to the orchestrator. Script only, no planner, no model."""
     set_labels(n, add=["blocked", "manual"], remove=["in-progress", "ready-for-agent"])
-    gh("issue", "comment", str(n), "--body", f"Runner (#4957): this task was entered {count + 1} times today (limit {count}): parked (blocked + manual). Look at why it keeps restarting (an open PR waiting?), then python3 tools/runner/starts.py reset {n} and remove blocked + manual.")
-    tell_orchestrator(f"DAYCAP #{n}: more than {count} run starts in one Israel day (a restart loop); blocked + manual, no model call. To go on: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
+    gh("issue", "comment", str(n), "--body", f"Runner (#4957): this task had {limit} model starts (worker or fix) today and a next one was asked: parked (blocked + manual). Look at why it keeps needing runs, then python3 tools/runner/starts.py reset {n} and remove blocked + manual.")
+    tell_orchestrator(f"DAYCAP #{n}: more than {limit} model starts (worker or fix) in one Israel day; blocked + manual, no model call. To go on: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
 starts.ON_DAY = day_park
 
 def block_reason(why, tail):
@@ -6549,6 +6549,23 @@ def process(issue, where="local"):
         except Exception as e: log_line(f"#{issue['number']}: fast path finish failed: {e}")
     return res
 
+def _run_core(issue, where):
+    if lane_of(issue["labels"]) == "core":
+        with core_slot(issue["number"]):                 # at most max_core core issues run; an extra one waits here, it does not fail
+            return process_locked(issue, where)
+    return process_locked(issue, where)
+
+def wait_fp(n):
+    """#4957: the state a waiting run depends on: its PR head, verdict, red checks and the owner / approver gate. '' = unknown or no open PR (never throttled)."""
+    try:
+        info = resume_lookup(n)
+        if not info or not info.get("pr"): return ""
+        h = _resume_file(n, "merge_ok_hold")
+        hold = json.loads(h.read_text(encoding="utf-8")) if h.exists() else {}
+        gate = MERGE_OK(info["pr"], info.get("sha"), hold.get("issues") or [n]) if info.get("sha") else ""
+        return json.dumps([info.get("sha"), str(info.get("verdict"))[:80], sorted(info.get("ci_red") or []), str(gate)], default=str)
+    except Exception: return ""
+
 def process_one(issue, where="local"):
     n = issue["number"]
     where, flagged = local_start_where(where, fast=fast_ok(issue.get("labels", [])))
@@ -6558,10 +6575,13 @@ def process_one(issue, where="local"):
     try:
         with FileLock(f"issue-{n}"):
             try:
-                if lane_of(issue["labels"]) == "core":
-                    with core_slot(n):                   # at most max_core core issues run; an extra one waits here, it does not fail
-                        return process_locked(issue, where)
-                return process_locked(issue, where)
+                fp = wait_fp(n)                          # #4957: a task whose last run only waited (no model call) is not re-entered for 30 min while its PR head and gate are unchanged
+                if starts.throttled(n, fp): return "WAITING: not re-entered, its last run only waited and nothing changed (#4957)"
+                before = starts.day_count(n)
+                res = _run_core(issue, where)
+                if str(res).startswith(("WAITING", "RETRY")) and starts.day_count(n) == before: starts.note_wait(n, wait_fp(n))
+                else: starts.note_ran(n)
+                return res
             finally: clear_pass(n)                       # #1219: whatever the end, the marker never outlives the run (the poller's pid stays alive); only the run holding issue-<n> clears it
     except Blocked:
         return start_refused_text(n)
@@ -6609,7 +6629,6 @@ def process_locked(issue, where="local"):
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     launch = {"posted": False, "up": False}      # #4220: the 'started' comment is posted and no worker came up -> one 'launch failed' line at the end
     try:
-        starts.take_day(n, issue["labels"])         # #4957: more than 5 run entries of one task in an Israel day (a waiting PR re-entered every 5 min): refused, parked, no model
         stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": bk} if bk else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, side=side_of(issue["labels"]), **({"free": True} if exempt_labels(issue["labels"]) else {}), **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}), **({"label_lint": True} if lint else {}))   # #2054: the EFFICIENCY line; #4788: a linted start is counted
         set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + (", label lint #4788: model by the docs/agents/models.md table" if lint and not (upgrade or kept) else "") + ").")
         launch["posted"] = True

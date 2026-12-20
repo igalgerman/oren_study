@@ -3,7 +3,7 @@
 Every model start for an issue (cloud launch, a message sent to its cloud session, a local claude window) calls take().
 The count lives in .runs/<n>/model_starts.json; a new run, a watchdog restart, an auto-resume or a hand --cloud-review
 all add to the same count (a per-head count alone is not enough: the head moves every fix round).
-#4957: a day rule on top (take_day): more than day_start_limit (5) entries of one task into the run function in one Israel day = no start, blocked + manual, one alarm line.
+#4957: a day rule on top: more than day_start_limit (5) real model starts of one task in one Israel day = no start, blocked + manual, one alarm line; and a wait throttle (note_wait / throttled).
 At the limit: no start, the issue is parked (blocked + manual, so no restart path takes it again) and ONE alarm goes out.
 Config: model_start_limit in config.toml (0 = off). After a look by hand: `python3 tools/runner/starts.py reset <n>`.
 """
@@ -67,11 +67,12 @@ def hit(n, runs=None):
     """True when issue n was parked by the limit and not reset since."""
     return bool(_read(n, runs).get("parked"))
 
-def take(n, what, head="", runs=None, lim=None, now=None):
+def take(n, what, head="", runs=None, lim=None, now=None, day_lim=None):
     """Count one model start of issue n (what = review|fix|worker|send|...; head = the PR head when known).
     Raises LimitHit (and starts nothing) at the limit; the first time it also calls ON_LIMIT once. lim 0 = off."""
     k = issue_of(n)
     if k is None: return
+    dlim = (day_limit() if lim is None else 0) if day_lim is None else day_lim     # #4957: an explicit lim (a test / hand call) leaves the day rule off unless day_lim is given
     lim = limit() if lim is None else lim
     if lim <= 0: return
     d = _read(k, runs)
@@ -90,6 +91,7 @@ def take(n, what, head="", runs=None, lim=None, now=None):
         d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": "", "free": True, "planner": True}); d["log"] = d["log"][-50:]
         _write(k, d, runs); return
     free = what.startswith(GATE + FREE)                                 # #4032: a gate start takes no start; #4311: a FREE start (resolve / review / plan) neither; the token ceiling and a park still hold
+    if not free and not d.get("parked"): _day_block(k, what, runs, dlim, now)       # #4957: the 6th real start of the Israel day
     if c < lim or free:                                          # #3674: the token ceiling holds like the cap (3x the median task of the last 7 days)
         try: import run_cap; over = run_cap.token_block(k, d, runs)
         except Exception: over = ""
@@ -105,20 +107,20 @@ def take(n, what, head="", runs=None, lim=None, now=None):
             try: ON_LIMIT(k, c, what)
             except Exception: pass
         raise LimitHit(f"#{k}: {over or f'{c} model starts (limit {lim})'}; {what} not started, the issue is parked")
-    if not free: d["count"] = c + 1
+    if not free: d["count"] = c + 1; _day_add(k, 1, runs, now)
     if what.startswith("review"): d["rereview_grant"] = ""       # #3699: every review start uses the grant (the normal under-cap path too), never a leftover
     d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": (head or "")[:12], **({"free": True} if free else {})})
     d["log"] = d["log"][-50:]
     _write(k, d, runs)
 
-# ---------- #4957: the day rule. The cap above counts model starts and a waiting resume run is refunded (#1662), so a task whose open PR kept
-# waiting (owner gate, merge-OK, approver) was re-entered every 5 min (171 lane runs of 3 tasks on 17-18 Dec) and never reached the cap. The day rule counts
-# every entry of a task into the runner's run function (worker, fix, resume), per Israel day, in its own file (end_run / reset / refund never touch it).
+# ---------- #4957: the day rule and the wait throttle.
+# Day rule: more than day_start_limit (5) real model starts (take() keeps them: worker, fix round, send; not FREE / GATE, not refunded) of one task in one Israel day
+# = no start, the task is parked (blocked + manual) and ONE alarm line goes out. Kept in its own file (end_run / reset() never touch it; a hand `reset` does).
 DAY_LIMIT = 5
-ON_DAY = None       # runner.py sets it: on_day(n, count) labels the task blocked + manual and sends the one alarm line (no model, no planner)
+ON_DAY = None       # runner.py sets it: on_day(n, limit) labels the task blocked + manual and sends the one alarm line (no model, no planner)
 
 def day_limit():
-    """Entries per task per Israel day (config day_start_limit, 5; 0 = off)."""
+    """Real model starts per task per Israel day (config day_start_limit, 5; 0 = off)."""
     try: cfg = localcfg.load(HERE)
     except (OSError, ValueError): cfg = {}
     try: return int(cfg.get("day_start_limit", DAY_LIMIT))
@@ -126,28 +128,59 @@ def day_limit():
 
 def _day_file(n, runs=None): return Path(runs or RUNS) / str(n) / "day_starts.json"
 
-def take_day(n, labels=(), runs=None, lim=None, now=None):
-    """Count one entry of issue n into the run function today (Israel day). The (lim+1)th is refused with LimitHit and starts nothing; the first refusal
-    of the day calls ON_DAY once (park + one alarm line). The canary (rolling, own slot) is exempt. A hand `reset <n>` clears the count; the next day starts at 0."""
-    k = issue_of(n)
-    lim = day_limit() if lim is None else lim
-    if k is None or lim <= 0 or "canary" in (labels or ()): return
+def _day_read(n, runs=None, now=None):
     import israel_time
-    today = israel_time.day(now)
-    f = _day_file(k, runs)
-    try: d = json.loads(f.read_text(encoding="utf-8"))
+    try: d = json.loads(_day_file(n, runs).read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
-    if not isinstance(d, dict) or d.get("day") != today: d = {"day": today, "count": 0}
-    if int(d.get("count", 0) or 0) >= lim:
-        first = not d.get("alarmed")
-        d["alarmed"] = True; d["count"] = int(d["count"]) + 1
-        f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(d), encoding="utf-8")
-        if first and ON_DAY:
-            try: ON_DAY(k, lim)
-            except Exception: pass
-        raise LimitHit(f"#{k}: more than {lim} run starts today; not started, the issue is parked (#4957)")
-    d["count"] = int(d.get("count", 0) or 0) + 1
-    f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(d), encoding="utf-8")
+    today = israel_time.day(now)
+    return d if isinstance(d, dict) and d.get("day") == today else {"day": today, "count": 0}
+
+def day_count(n, runs=None, now=None):
+    """Real model starts of issue n today (Israel day)."""
+    return int(_day_read(n, runs, now).get("count", 0) or 0)
+
+def _day_write(n, d, runs=None):
+    f = _day_file(n, runs); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(d), encoding="utf-8")
+
+def _day_add(n, k, runs=None, now=None):
+    d = _day_read(n, runs, now); d["count"] = max(0, int(d.get("count", 0) or 0) + k); _day_write(n, d, runs)
+
+def clear_day(n, runs=None):
+    """A hand reset, or the canary's new run: today's count and the wait throttle start again."""
+    _day_file(n, runs).unlink(missing_ok=True); _throttle_file(n, runs).unlink(missing_ok=True)
+
+def _day_block(n, what, runs, dlim, now):
+    """The (dlim+1)th real start of the day: park (once a day: ON_DAY) and refuse. No-op under the limit."""
+    d = _day_read(n, runs, now)
+    if dlim <= 0 or int(d.get("count", 0) or 0) < dlim: return
+    first = not d.get("alarmed")
+    if first: d["alarmed"] = True; _day_write(n, d, runs)
+    if first and ON_DAY:
+        try: ON_DAY(n, dlim)
+        except Exception: pass
+    raise LimitHit(f"#{n}: more than {dlim} model starts today; {what} not started, the issue is parked (#4957)")
+
+# Wait throttle: a run that ended WAITING or RETRY with no model call is not entered again for THROTTLE_S unless the PR head or the gate state changed
+# (the fingerprint). A pass that re-entered such a task every ~5 min (3893, 3978, 4345 on 17-18 Dec; 4172, 4233 on 20 Dec) did nothing but refund and wait.
+THROTTLE_S = 30 * 60
+
+def _throttle_file(n, runs=None): return Path(runs or RUNS) / str(n) / "next_try.json"
+
+def throttled(n, fp, runs=None, now=None):
+    """True while the last no-model wait of issue n is under THROTTLE_S old and its fingerprint (head + gate state) is unchanged. An empty fingerprint never throttles."""
+    if not fp: return False
+    try: t = json.loads(_throttle_file(n, runs).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    return isinstance(t, dict) and t.get("fp") == fp and float(t.get("until") or 0) > (time.time() if now is None else now)
+
+def note_wait(n, fp, runs=None, now=None):
+    """The run of issue n ended WAITING / RETRY with no model call: do not enter it again for THROTTLE_S while `fp` stays the same."""
+    f = _throttle_file(n, runs)
+    if not fp: f.unlink(missing_ok=True); return
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"fp": fp, "until": (time.time() if now is None else now) + THROTTLE_S}), encoding="utf-8")
+
+def note_ran(n, runs=None): _throttle_file(n, runs).unlink(missing_ok=True)
 
 def has_grant(n, runs=None, head=None):
     """#3699: a free re-review is granted and not yet used; with `head`, only when it was granted for exactly that head."""
@@ -182,6 +215,7 @@ def refund(n, base, runs=None, why="waiting"):
     b = max(0, min(int(base or 0), c))
     if b >= c: return 0
     d["count"] = b
+    _day_add(k, -(c - b), runs)                 # #4957: a refunded start is no real start of the day
     d.setdefault("log", []).append({"ts": int(time.time()), "what": f"refund:{why}", "head": "", "back": c - b})
     d["log"] = d["log"][-50:]
     _write(k, d, runs)
@@ -203,7 +237,7 @@ def reset(n, runs=None):
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "reset":
-        reset(int(sys.argv[2])); _day_file(int(sys.argv[2])).unlink(missing_ok=True); print(f"#{sys.argv[2]}: model start count and today's run count reset")   # #4957: a look by hand also gives the day count back
+        reset(int(sys.argv[2])); clear_day(int(sys.argv[2])); print(f"#{sys.argv[2]}: model start count, today's count and the wait throttle reset")   # #4957: a look by hand also gives the day count back
     elif len(sys.argv) == 3 and sys.argv[1] == "show":
         print(json.dumps(_read(int(sys.argv[2])), indent=1))
     else:
