@@ -11,7 +11,10 @@ assert RH.split([iss(1)], [], max_core=1) == {"startable": [1], "owner": [], "co
 # an issue whose open PR waits for the owner's merge-OK is held by the owner, not startable
 assert RH.split([iss(2)], [pr(2, "owner-merge")], max_core=1) == {"startable": [], "owner": [2], "core": []}
 # the issue's own Tier R label too
-assert RH.split([iss(3, "no-automerge")], [], max_core=1)["owner"] == [3]
+assert RH.split([iss(3, "no-automerge")], [pr(3)], max_core=1)["owner"] == [3]
+# #4408: the label with NO open PR holds nothing (the runner starts it); prs unknown (None) keeps the label rule
+assert RH.split([iss(3, "owner-merge")], [], max_core=1) == {"startable": [3], "owner": [], "core": []}
+assert RH.split([iss(3, "owner-merge")], None, max_core=1)["owner"] == [3]
 # core cap full: a core issue is held by the core limit; a pack issue still starts
 r = RH.split([iss(4, "core"), iss(5, "pack")], [], max_core=1, core_held=1)
 assert r == {"startable": [5], "owner": [], "core": [4]}, r
@@ -133,12 +136,12 @@ print("ok3")
 def lab(n, *labels, body=""): return {"number": n, "labels": list(labels), "body": body, "createdAt": "2026-12-07T00:00:00Z"}
 _all = [iss(1, "pack"), iss(2, "in-progress"), iss(3, "blocked"), iss(4, "manual"), iss(5, "later"), iss(6, body="Blocked by: #1"),
         iss(7, "no-automerge"), iss(8, "core"), iss(9, "pack"), lab(10, "bug")]
-_why = RH.reasons(_all, [], max_core=1, core_held=1)
+_why = RH.reasons(_all, [pr(7)], max_core=1, core_held=1)
 assert set(_why) == set(range(1, 10)), _why                                  # only ready-labelled issues; none is left without a reason
 assert _why[1].startswith("startable") and _why[9].startswith("startable")
 assert "running" in _why[2] and "blocked label" in _why[3] and "manual" in _why[4] and "later" in _why[5]
 assert "#1" in _why[6] and "owner" in _why[7] and "core limit" in _why[8], _why
-_line = RH.owner_line(_all, [], max_core=1, core_held=1)
+_line = RH.owner_line(_all, [pr(7)], max_core=1, core_held=1)
 assert _line.startswith("2 issues can run now"), _line                      # 1 and 9 = split()["startable"]
 assert RH.owner_line([iss(3, "blocked")], [], max_core=1).startswith("0 issues can run now") and "blocked label" in RH.owner_line([iss(3, "blocked")], [], max_core=1)
 print("ok4")
@@ -168,6 +171,26 @@ try:
 finally:
     W.alarm, W.push_idle_slack, ghcache.last_error, ghcache.load = _alarm, _push, _lerr, _load; W._ghstale.clear()
 print("ok #3643 stale alarm")
+
+# #4408: an approver hold (model: true) is the Opus approver's, not the owner's; a refused ('not now') head is not waiting for a card; both are held, not startable
+import json as _j
+for n, rec in ((40, {"model": True}), (41, {"refused": True}), (42, {})):
+    (_RN.RUNS / str(n)).mkdir(parents=True, exist_ok=True); (_RN.RUNS / str(n) / "merge_ok_hold").write_text(_j.dumps(rec))
+r = RH.split([iss(40), iss(41), iss(42), iss(43)], [pr(40), pr(41), pr(42)], max_core=1, runner=_RN)
+assert r == {"startable": [43], "owner": [42], "core": [], "approver": [40], "refused": [41]}, r
+print("ok4408")
+# #4408: held_merge_ok writes `refused` into the hold record when the gate is closed by a 'not now'; the next split puts it in "refused"
+import merge_ok as _MO, json as _j2
+(_RN.RUNS / "50").mkdir(parents=True, exist_ok=True); _f50 = _RN._resume_file(50, "merge_ok_hold")
+_f50.write_text(_j2.dumps({"pr": 950, "sha": "a" * 40, "issues": [50]}))
+_old_rg, _old_post = _MO.refused_gate, _RN.MERGE_OK_POST
+_MO.refused_gate = lambda pr, head, issues, read=None: True; _RN.MERGE_OK_POST = lambda *a: None
+try:
+    assert _RN.held_merge_ok(50, {"sha": "a" * 40}, gate=lambda *a: "closed") is True
+finally: _MO.refused_gate, _RN.MERGE_OK_POST = _old_rg, _old_post
+assert _j2.loads(_f50.read_text()).get("refused") is True
+assert RH.split([iss(50)], [pr(50)], max_core=1, runner=_RN)["refused"] == [50]
+print("ok4408b")
 
 # #4429: minutes the daily budget stops a start are not startable idle time; a free floor lane still is
 gv = {"auto": {"room": 0}}
