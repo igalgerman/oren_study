@@ -9,7 +9,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -1561,8 +1561,11 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
         if merge_rules_where_pc(): model_gate_wait(pr, sha, d, issues, log, update)     # #2644: Opus medium+ review on this head, or the Opus approver first
         return
     st = MERGE_OK(pr, sha, issues)
+    if st == "error":                                           # #4974: 3 unreadable passes in a row: 30 min before the next try (one orchestrator line)
+        gate_backoff.unreadable(pr, RUNS, tell_orchestrator)
+        raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr, pr=pr, sha=sha, issues=issues, unreadable=True)
+    gate_backoff.readable(pr, RUNS)
     if st == "open": return
-    if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr, pr=pr, sha=sha, issues=issues, unreadable=True)
     if update:                                                  # #1252: a conflict is resolved (and the new head reviewed + tested) BEFORE the question, never after
         rc, out, new = update()
         if rc or new: raise MergeOkUpdated(rc, out, new)
@@ -3835,6 +3838,7 @@ def open_pr_resumes(chosen, lookup, gate=None):
     for c in chosen:
         n = c["number"]
         if _resume_file(n, "merge_ok_hold").exists() and held_merge_ok(n, lookup(n), gate): continue
+        if gate_backoff_wait(n, lookup): continue                       # #4974: its owner gate stayed unreadable: next try after the back-off
         if _resume_file(n, "resume").exists() or pending_answer(n): out.append(c); continue
         info = lookup(n)
         if info and info.get("pr"):
@@ -3843,6 +3847,12 @@ def open_pr_resumes(chosen, lookup, gate=None):
             set_resume(n, step, red, info.get("sha", ""))
         out.append(c)
     return out
+
+def gate_backoff_wait(n, lookup=None):
+    """#4974: True while the PR of issue n waits out the back-off of an unreadable owner gate (gate_backoff). No state file = no lookup."""
+    if not gate_backoff.any_waiting(RUNS): return False
+    info = (lookup or resume_lookup)(n)
+    return bool(info and info.get("pr") and gate_backoff.backing_off(info["pr"], RUNS))
 
 def held_refuse(gate=None, lookup=None):
     """#1355: pass_choice refusal for an issue whose head is held for the owner's merge-OK: it takes no lane slot (the next ready issue starts)."""
@@ -3853,7 +3863,7 @@ def pr_waits(n, lookup=None, gate=None):
     resume (open_pr_resumes drops it). Used as a pass_choice refusal (run_pass AND the watchdog): such an issue takes no lane slot, the next ready issue starts,
     and a pass that starts nothing only for them is no failure. A stored resume step or a pending owner answer is real work: never True."""
     lookup = lookup or resume_lookup
-    if held_refuse(gate, lookup)(n): return True
+    if held_refuse(gate, lookup)(n) or gate_backoff_wait(n, lookup): return True
     if _resume_file(n, "resume").exists() or pending_answer(n): return False
     info = lookup(n)
     return bool(info and info.get("pr") and not resume_of(info)[0])

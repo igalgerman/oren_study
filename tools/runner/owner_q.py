@@ -568,7 +568,7 @@ def _read_retry(call, args, tries=None):
     tries = 1 if ghcache.tick_cap() else (tries or READ_TRIES)      # #3632: inside a watchdog tick one try, no 1 s + 2 s sleeps (the next loop retries)
     for i in range(tries):
         rc, txt = call("api", *args)
-        if not rc: return rc, txt
+        if not rc or not_an_issue(txt): return rc, txt       # #4974: no issue of that number: asking again cannot help
         first = (str(txt or "").strip().splitlines() or [""])[0][:200]
         try: print(f"owner_q: gh read failed (try {i + 1}/{tries}) rc={rc}: {first}", file=sys.stderr)
         except Exception: pass
@@ -580,6 +580,16 @@ def _read_retry(call, args, tries=None):
     return rc, txt
 
 LAST_WHY = ""                                        # #2095: reason of the last failed comments() read ('' = none)
+
+def not_an_issue(txt):
+    """Pure (#4974): True when a failed GraphQL read says the repository exists but NO ISSUE has that number (data.repository.issue is null with a NOT_FOUND on that path):
+    a PR number (a PR body's 'fixed #4586' names PRs), or a deleted issue. It has no owner question; it is not an unreadable gate. A missing repository, a rate limit or garbage is False."""
+    try:
+        d = json.loads(txt or "")
+        errs = d.get("errors") or []
+        return isinstance(d.get("data", {}).get("repository"), dict) and d["data"]["repository"].get("issue", 1) is None and bool(errs) \
+            and all(e.get("type") == "NOT_FOUND" and list(e.get("path") or []) == ["repository", "issue"] for e in errs)
+    except (ValueError, AttributeError, TypeError): return False
 
 def _is_question_issue(n):
     s = _state()
@@ -612,6 +622,7 @@ def comments(n, gh=None, max_age=None):
         args = ["graphql", "-f", f"query={_CQ if n == _state().get('issue') else _CQ_PLAIN}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
         with ghcache.gate_read(), (ghcache.merge_reads() if _is_question_issue(n) else contextlib.nullcontext()):   # #911: owner login fallback; #2095: no slow mode
             rc, txt = _read_retry(call, args)                  # #2093: retried
+        if rc and not_an_issue(txt): _store(n, []); return []     # #4974: a PR number named in a PR body is no issue: no question gates it (was: 'gate unreadable' for ever)
         if rc:
             LAST_WHY = (txt or "").strip()[:200]
             return None
