@@ -861,5 +861,8 @@ with tempfile.TemporaryDirectory() as _t:
     assert r == 0 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), "the manual refresh (no skip_save) still asks"
 assert _H4810.save_skippable(100, 100 + 14 * 60, None) and not _H4810.save_skippable(100, 100 + 16 * 60, None)
 assert not _H4810.save_skippable(None, 100, None) and not _H4810.save_skippable(100, 200, 150) and _H4810.save_skippable(150, 200, 150)
-assert _H4810.skip_save_roles({}) == ("orchestrator",) and _H4810.skip_save_roles({"handoff_skip_save_roles": []}) == ()
+assert _H4810.skip_save_roles({}) == ("orchestrator", "inspector", "inbox", "executor") and _H4810.skip_save_roles({"handoff_skip_save_roles": []}) == ()      # #4839
+for _r in _H4810.skip_save_roles({}):      # #4839: every role on the one-call path starts by reading its start pack, never by handoff.py show
+    _pp = f"C:/x/.runs/roles/{_r}-start.md"; _a = rc.control_argv(_r, "C:/x/a", "C:/pd", pack=_pp)[1][-1]
+    assert _pp in _a and "do not run handoff.py show" in _a and "show " + _r + "` first" not in _a and "startup.py state` (#1322)" not in _a, (_r, _a)
 print("ok #4810 start pack and no save turn")
