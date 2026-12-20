@@ -16,19 +16,29 @@ def console_notice(text):
     return code == 200
 
 NO_TOOL = "push_no_tool.json"   # #1419: sessions that said they have no PushNotification tool: never chosen again for a push
+HAS_TOOL = "push_has_tool.json" # #1419: sessions that confirmed a sent PushNotification: only a hand-off to one of these counts as pushed
 
-def _no_tool_path(): return R.RUNS / NO_TOOL
-
-def no_tool_sessions():
+def _read(name):
     import json
-    try: return set(json.loads(_no_tool_path().read_text()))
+    try: return set(json.loads((R.RUNS / name).read_text()))
     except Exception: return set()
+
+def _write(name, names):
+    """Atomic: temp file + os.replace, so a reader never sees half a file."""
+    import json, os
+    p = R.RUNS / name; tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(sorted(names))); os.replace(tmp, p)
+
+def no_tool_sessions(): return _read(NO_TOOL)
+def has_tool_sessions(): return _read(HAS_TOOL)
 
 def mark_no_tool(name):
     """A session reports it has no PushNotification tool (`python3 tools/runner/owner_push.py --no-tool <name>`)."""
-    import json
-    names = no_tool_sessions() | {name}
-    _no_tool_path().write_text(json.dumps(sorted(names)))
+    _write(NO_TOOL, no_tool_sessions() | {name}); _write(HAS_TOOL, has_tool_sessions() - {name})
+
+def mark_has_tool(name):
+    """A session confirms it sent the PushNotification (`python3 tools/runner/owner_push.py --has-tool <name>`)."""
+    _write(HAS_TOOL, has_tool_sessions() | {name}); _write(NO_TOOL, no_tool_sessions() - {name})
 
 def _default_alarm(text):
     import alerts
@@ -36,15 +46,21 @@ def _default_alarm(text):
 
 def phone_push(text, hc=None, alarm=None, log=None):
     """The phone push path (qwin.py, #390): one hc line to an idle inbox/orchestrator session that sends the PushNotification.
-    #1419: a session that reported the tool missing is skipped; when no session is left: one log line + an alarm, and False
-    (send() then returns 0, so the callers use their other channels: the question page, the console card)."""
+    #1419: True only when the receiving session is KNOWN to have the tool (push_has_tool.json); an unmarked receiver gets the
+    line (it marks itself) but the result is False, so send() returns 0 and the callers use their other channels (the question
+    page, the console card). A session that reported the tool missing is skipped; none left: one log line + an alarm, False."""
     hc = hc or R.hc; log = log or R.log_line
-    msg = R.one_line(f"PHONE PUSH (watchdog alarm, #1067): send ONE PushNotification with exactly this text: {R.one_line(text)} "
-                     "If you have NO PushNotification tool, do NOT answer yes: run `python3 tools/runner/owner_push.py --no-tool <your session name>` and say PUSH-RESULT failed. Then go on with your own work.")
-    skip = no_tool_sessions()
+    skip, known = no_tool_sessions(), has_tool_sessions()
     for n in ("inbox", "orchestrator"):
         if n in skip: continue
-        if hc("send", n, msg, timeout=30)[0] == 0: return True
+        msg = R.one_line(f"PHONE PUSH (watchdog alarm, #1067): send ONE PushNotification with exactly this text: {R.one_line(text)} "
+                         f"If you sent it, run `python3 tools/runner/owner_push.py --has-tool {n}`. "
+                         f"If you have NO PushNotification tool, do NOT answer yes: run `python3 tools/runner/owner_push.py --no-tool {n}` and say PUSH-RESULT failed. Then go on with your own work.")
+        if hc("send", n, msg, timeout=30)[0] != 0: continue
+        if n in known: return True
+        try: log(f"phone push handed to {n}, not known to have PushNotification (#1419): counted as not pushed")
+        except Exception: pass
+        return False
     why = "no session with a PushNotification tool is left (no tool: " + (", ".join(sorted(skip)) or "none") + "); the owner line was not pushed to the phone"
     try: log("phone push failed (#1419): " + why)
     except Exception: pass
@@ -64,5 +80,6 @@ def send(text, silent=False, console=None, phone=None):
 
 if __name__ == "__main__":
     import sys
-    if len(sys.argv) == 3 and sys.argv[1] == "--no-tool": mark_no_tool(sys.argv[2]); print("marked", sys.argv[2])
-    else: print("usage: owner_push.py --no-tool <session>"); sys.exit(2)
+    if len(sys.argv) == 3 and sys.argv[1] == "--no-tool": mark_no_tool(sys.argv[2]); print("marked no tool:", sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--has-tool": mark_has_tool(sys.argv[2]); print("marked has tool:", sys.argv[2])
+    else: print("usage: owner_push.py --no-tool|--has-tool <session>"); sys.exit(2)
