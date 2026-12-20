@@ -6,7 +6,7 @@ import subprocess, sys
 from pathlib import Path
 sys.argv.append("--dry-run")
 import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
-import runner as r
+import runner as r, prfake
 import starts; starts.day_limit = lambda: 0      # #4957: this suite re-enters one issue many times in a second; the day rule has its own test (test_4957_day_rule.py)
 r.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 
@@ -218,7 +218,7 @@ print("ok #1137 parallel review, merge needs both, start->merge logged")
 
 # #1219: the real flow (process -> process_locked) with fakes: a run past review PASS holds no lane (off_lane), it stays off the lane
 # through a conflict resolve and the tester wait, a review FIX / TEST: FAIL takes the lane back, and the marker is gone when the run ends
-def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False, edit=None, redo=None, prs=None):
+def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False, edit=None, redo=None, prs=None, meta0=None, pc=False):
     seen = []
     open_prs = {9, 10} if redo else {9}      # #4686: redo = "review" / "fix": PR 9 is closed (name-check redo) during that step and PR 10 is its replacement
     cur = lambda: 10 if redo and 9 not in open_prs else 9
@@ -236,13 +236,15 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
     def fake_ci(*a, **k):
         mark("ci"); rc = cs.pop(0); return rc, "CONFLICT (content): Merge conflict in x.txt" if rc == 2 else "merged"
     head = ["a" * 40]
-    meta = ["body0", "pack"]                                  # #4180: the PR body and the PR labels as the fix round finds them
+    meta = list(meta0 or ["body0", "pack"])                   # #4180: the PR body and the PR labels as the fix round finds them
     def fake_fix(*a, **k):
         mark("fix"); pr_log.append(("fix", k.get("pr")))
         if redo == "fix": open_prs.discard(9)
         head[0] = chr(ord(head[0][0]) + 1) * 40 if push else head[0]
         if edit == "body": meta[0] = "body1 (Refs, not Fixes)"        # a fix round that only edits the PR description
         if edit == "label": meta[1] = "pack,reviewed"                 # a fix round that only changes a PR label
+        if edit == "link": meta[0] = f"Summary\nFixes #{n}"           # #4275: the fix round adds the missing closing line
+        if edit == "unblock": meta[1] = "pack"                        # #4275: the fix round removes the `blocked` label
         return "RESULT: DONE"
     def fake_state(pr): return crap.pr_state(head[0], meta[0], meta[1].split(","))      # #4032: a real fix round pushes a new commit (push=False: it pushed nothing)
     def fake_resolve(*a, **k): mark("resolve"); return "RESULT: DONE"
@@ -256,6 +258,10 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
              "disable_auto": lambda *a, **k: None, "relay_report": lambda *a, **k: None, "record_refusal": lambda *a, **k: True}
     rfakes = {"checkout_for": lambda repo: (str(repo_dir), "", ""), "pr_where": lambda *a, **k: (9, f"lane/{n}", r.REPO),
               "find_pr": lambda *a, **k: {"number": 9, "files": [], "mergedAt": ""}}
+    if pc:      # #4275: the REAL pre-check: the shared cache (`pr view`) keeps the PR as it was before the fix round, only a REST read sees the edit
+        pr_now = lambda: {"body": meta[0], "labels": [{"name": x} for x in meta[1].split(",") if x], "files": [{"path": "tools/runner/x.py", "additions": 3}, {"path": "tools/runner/test_x.py", "additions": 3}], "statusCheckRollup": [], "state": "OPEN", "mergeable": "MERGEABLE"}
+        fakes.update(gh=prfake.gh(pr_now, stale=pr_now()), wait_tools_green=lambda *a, **k: "green")
+        del fakes["precheck_text"]
     saved = {k: getattr(r, k) for k in fakes}; rsaved = {k: getattr(r.remote, k) for k in rfakes}
     set_email = r.gitid.set_email
     for k, v in fakes.items(): setattr(r, k, v)
@@ -351,5 +357,11 @@ s0 = crap.pr_state("a" * 40, "b", ["x", "y"])
 assert s0 == crap.pr_state("a" * 40, "b", ["y", "x"]) and len({s0, crap.pr_state("c" * 40, "b", ["x", "y"]), crap.pr_state("a" * 40, "B", ["x", "y"]), crap.pr_state("a" * 40, "b", ["x"])}) == 4
 assert crap.fix_pushed(4183, s0, crap.pr_state("a" * 40, "b2", ["x", "y"])) and not crap.fix_repeats(4183, "a" * 40)
 assert not crap.fix_pushed(4183, s0, s0) and crap.fix_repeats(4183, "a" * 40), "the mark holds the head, as before"
+# #4275: the pre-check bounced the PR for its description / a `blocked` label; the fix round changed only that. The next pre-check reads the PR live (REST),
+# not the shared cache that still holds the old text: no second fix round, no BLOCKED, the review starts
+for what, m0, nn in (("link", ["body0", "pack"], 4275), ("unblock", ["Summary\nFixes #4276", "pack,blocked"], 4276)):
+    out, seen = flow1219([PASS], push=False, edit=what, n=nn, meta0=m0, pc=True)
+    assert out.startswith("DONE") and [t for t, _ in seen if t != "blocked"] == ["fix", "review", "test", "ci"], (what, out, seen)
+print("ok #4275: after a body/label-only fix round the pre-check judges the live PR, not the cached old one")
 print("ok #4180: a fix round that only edits the PR body or a label is progress; no change at all stays STUCK")
 print("ok #4032: Blocked branches (no push, marked head) and the uncached head read")
