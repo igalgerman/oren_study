@@ -98,6 +98,7 @@
   "week_fill_tick": 0,
   "qwin_tick": 0,
   "ramp_check_tick": 0,
+  "effort_trial_tick": 0,
   "reap_tick": 0,
   "red_stale_tick": 0,
   "repo_access_tick": 0,

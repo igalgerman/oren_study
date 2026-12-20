@@ -227,6 +227,9 @@ def main(argv=None):
             if o.dry_run: print(json.dumps({**dry_report(o.kind, pl, o.title, o.body, o.head, [], src), "duplicates_check": {"error": str(e)[:200]}}, ensure_ascii=False)); return 0
             print(f"duplicate check failed, nothing filed: {e}", file=sys.stderr); return 3
         if o.kind == "issue" and not d:
+            import task_hygiene as TH                    # #4916: an agent's factory issue names its measured problem (flag `measured`)
+            why = TH.measured_refusal(pl["labels"], o.creator, o.body, o.title)
+            if why: print(why, file=sys.stderr); return 2
             st1 = stage1(o, pl)                          # #4485 stage 1: rules 10 and 21, no tiny tasks, the card, a priority (off | log | on)
             if st1 == 2: return 2
             if st1: pl = st1

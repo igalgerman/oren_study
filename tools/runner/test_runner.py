@@ -20,6 +20,7 @@ def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t 
 R = "ready-for-agent"
 def nums(x): return [i["number"] for i in x]
 # #3766 (owner 12 Dec): at most 40% of NEWLY STARTED normal work is factory (infra) work; hard, counted over the starts of the last 7 days
+r.FACTORY_MAX = 40   # these cases test the cap itself; config.toml is 100 (no cap) since #4788
 G, N = "core", "infra"   # lane_of: no pack label counts as core, so the core-limit case uses pack infra issues below
 def sp(issues, slots=20, **k): return nums(r.select(issues, slots, 20, **k))      # what really starts, lanes and core limit free
 def H(g, f): return {"game": g, "infra": f}

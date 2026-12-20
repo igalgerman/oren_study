@@ -304,3 +304,26 @@ assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle"}}, lambda c: 
 assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle", "idle_s": 3700}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [8001] and _c4     # quiet over 60 min: closed
 assert [r.get("rule") for r in O.parse_log(open(_lg5).read())] == ["close_finished:idle>=60min"], open(_lg5).read()
 print("ok 4821")
+
+# ---- #4910: close_finished closes a DONE tab by default, but never when work remains (parent issue open, progress file lists open items) or the owner said keep it open
+_t = {"owner-task-9101": {"status": "idle", "idle_s": 4000}}
+def _gh91(labels=("owner-worker",), body="", parent_open=False):
+    return {"open": [{"number": 9101, "state": "OPEN", "labels": lbl(*labels), "body": body, "comments": []}] + ([{"number": 9100, "state": "OPEN", "labels": [], "comments": []}] if parent_open else []),
+            "closed": [] if parent_open else [{"number": 9100, "state": "CLOSED", "labels": [], "comments": []}],
+            "prs": [{"number": 91, "state": "MERGED", "headRefName": "lane/9101", "mergedAt": "2026-12-19T10:00:00Z"}]}
+_none = lambda n: None
+_c5 = []; assert O.close_finished(O.workers_of(_gh91(body="RESUME the work on issue 9100")), _t, lambda c: _c5.append(c) or 0, "hc", "t", os.path.join(runs, "o6.log"), progress=_none) == [9101] and _c5   # default: done = closed
+_c5 = []; assert O.close_finished(O.workers_of(_gh91(body="RESUME the work on issue 9100", parent_open=True)), _t, lambda c: _c5.append(c) or 0, "hc", "t", os.path.join(runs, "o6.log"), progress=_none) == [] and not _c5   # parent open: kept
+_c5 = []; assert O.close_finished(O.workers_of(_gh91(body="Parent: #9100", parent_open=True)), _t, lambda c: _c5.append(c) or 0, "hc", "t", os.path.join(runs, "o6.log"), progress=_none) == [] and not _c5
+assert O.workers_of(_gh91(body="Parent: #9100", parent_open=True))[0]["parents_open"] == [9100]
+_w = O.workers_of(_gh91())
+for txt, kept in (("## Done\n- a\n## Next\n- b still to do\n", True), ("- [ ] wire the alarm\n- [x] the test\n", True), ("## Done\n- a\n## Next\n- none\n", False), ("- [x] all\n", False)):
+    _c5 = []; r = O.close_finished(_w, _t, lambda c: _c5.append(c) or 0, "hc", "t", os.path.join(runs, "o6.log"), progress=lambda n, s=txt: s)
+    assert (r == []) == kept and bool(_c5) != kept, (txt, r)
+assert O.open_items("## In progress\n- the panel row\n") == ["the panel row"] and O.open_items("") == []
+# keep-open label (owner): never closed until he says close
+_k = O.workers_of(_gh91(labels=("owner-worker", "keep-open")))
+assert _k[0]["keep"] is True
+_c5 = []; assert O.close_finished(_k, _t, lambda c: _c5.append(c) or 0, "hc", "t", os.path.join(runs, "o6.log"), progress=_none) == [] and not _c5
+assert O.keep_cmd("gh", 9101, True)[-2:] == ["--add-label", "keep-open"] and O.keep_cmd("gh", 9101, False)[-2:] == ["--remove-label", "keep-open"]
+print("ok 4910")

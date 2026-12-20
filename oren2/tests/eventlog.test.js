@@ -892,6 +892,7 @@ function fakeD1() {
     const ssA = await pA.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'ss').map(e => e.ad)); ok('#3388 the session start carries the adult mark while the switch is on', JSON.stringify(ssA) === '[1]', JSON.stringify(ssA));
     await p.evaluate(() => { const sw = document.querySelector('#parAdult'); if (sw && !window.OREN.adultOn()) sw.click(); }); /* #3895 the switch is ON in p before pB opens */
     const onP = await p.evaluate(() => window.OREN.adultOn());
+    const ev4935 = await p.evaluate(() => localStorage.getItem('oren4-ev'));   // #4935 pB plants a fake event in the buffer ctx shares with p: keep the old value, put it back after pB closes
     const pB = await ctx.newPage();
     /* #4923 the event buffer is shared by the tabs (localStorage oren4-ev): the new tab loads the first tab's marked events that were not uploaded yet (a loaded runner uploads later; it was the flaky cause).
        Plant one such event, so this always runs the worst case; the new tab's own events must carry no mark */
@@ -899,7 +900,9 @@ function fakeD1() {
     await pB.goto(BASE + '/'); await pB.waitForFunction(() => window.OREN, null, { timeout: 20000 });
     ok('#3895 the switch is on in the first tab', onP === true);
     const offB = await pB.evaluate(() => ({ on: window.OREN.adultOn(), own: window.OREN.evBuf().filter(e => !e.osid && e.ad).length }));   // #4923 events loaded from another tab carry osid (core: the buffer restore) and keep their own mark
-    ok('#3388 the switch turns itself off in a new tab (tab closed)', !offB.on && offB.own === 0, JSON.stringify(offB)); await pA.close(); await cA.close(); await pB.close(); }
+    ok('#3388 the switch turns itself off in a new tab (tab closed)', !offB.on && offB.own === 0, JSON.stringify(offB)); await pA.close(); await cA.close(); await pB.close();
+    await p.evaluate(v => { if (v == null) localStorage.removeItem('oren4-ev'); else localStorage.setItem('oren4-ev', v); }, ev4935);
+    ok('#4935 the planted tabA4923 event does not stay in the shared buffer of ctx after pB closes', await p.evaluate(() => !(localStorage.getItem('oren4-ev') || '').includes('tabA4923'))); }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
     ok('parent sandbox is not logged', st); }

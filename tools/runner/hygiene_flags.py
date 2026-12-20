@@ -23,6 +23,7 @@ FLAGS = {   # name -> default state
     "repair": "off",              # 4A/4B (#4347): REPAIR of a task text + the text repair split test: off | shadow | split (odd issue numbers only, until the gate decides) | on
     "learning": "off",            # 4C (#4347): loop cases, cause lines, lessons file, retro section, creator columns: off | on
     "groom": "off",               # 3A-3D (#4345, #4520): the ONE switch of the AI cleaner, its reviewer, the event triggers and the owner's classes: off | shadow | on (lands off: nothing runs, no GitHub write; shadow = proposals and reviews, nothing applied on his tasks either)
+    "measured": "on",             # #4916 (owner, 4788): an agent's new non-game issue needs a `Measured:` line (a number or a #/PR/run ref), else tools/file.py refuses it: on | off (off = filed as before)
     "intake-rules": "log",        # #4485 stage 1: rules 10 and 21, no tiny tasks, the card and a priority at filing (tools/file.py): off | log | on (log: nothing refused or written, the would-be is printed)
     "prestart-rules": "log",      # #4485 stage 2: the light check, rule 30 and the card refresh at a pick: off | log | on (log: only the would-be goes to .runs/prestart_rules_log.jsonl)
     "board-rules": "off",         # #4486 Build 3b: the board upkeep rules 9, 20, 27, 28, 32, 33, 34 (board_rules.py; their proposals take the groomer's two keys): off | log | on (lands off; the groomer's own mode still decides shadow or apply)
