@@ -198,10 +198,37 @@ def _owner_step(issue, labels):
     if labels & {"owner-action", "ready-for-human", "owner-merge"}: return str(issue.get("title") or "owner step")
     return None
 
+KEEP_LABEL = "keep-open"      # #4910: the owner said keep this worker's tab open (until he says close)
+def keep_cmd(gh, issue, on):
+    """#4910: the one command that marks (on) or unmarks the owner's keep-open on an owner worker."""
+    return [gh, "issue", "edit", str(issue), "--add-label" if on else "--remove-label", KEEP_LABEL]
+
+def parents(body, self_n=None):
+    """#4910: the parent issues an owner task names in its body: 'Parent: #n', 'Part of #n', 'on issue n', 'of issue n' (a resume task names its parent this way)."""
+    ns = [int(m) for m in re.findall(r"(?i)\b(?:parent:?|part of|on issue|of issue)\s*#?(\d+)", str(body or ""))]
+    return [n for i, n in enumerate(ns) if n != self_n and n not in ns[:i]]
+
+def open_items(text):
+    """#4910: the open items of a progress file: unchecked '- [ ]' lines and the bullets under a 'Next' / 'In progress' / 'Open' heading ('none' does not count)."""
+    out, sec = [], False
+    for ln in str(text or "").splitlines():
+        h = re.match(r"\s*#+\s*(.+?)\s*$", ln)
+        if h: sec = bool(re.match(r"(?i)(next|in progress|open|todo|to do)\b", h.group(1))); continue
+        m = re.match(r"\s*[-*]\s+\[ \]\s+(.+?)\s*$", ln)
+        if m: out.append(m.group(1)); continue
+        b = re.match(r"\s*[-*]\s+(?!\[[xX]\])(.+?)\s*$", ln)
+        if sec and b and not re.fullmatch(r"(?i)(none|nothing|-|n/a)\.?", b.group(1)): out.append(b.group(1))
+    return out
+
+def _progress_text(issue):
+    try: return Path(progress_path(issue)).read_text(encoding="utf-8")
+    except OSError: return None
+
 def workers_of(gh, runs=None):
     """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
     state: running | waiting-owner (PR merged, issue open, owner step recorded) | finished (PR merged, issue open, no owner step) | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
     gh = gh or {}; out = []
+    open_nums = {i.get("number") for i in gh.get("open") or []}
     for i in [*(gh.get("open") or []), *(gh.get("closed") or [])]:
         ls = _names(i)
         if "owner-worker" not in ls: continue
@@ -217,7 +244,9 @@ def workers_of(gh, runs=None):
             st = "waiting-owner" if step else "finished"
         if st == "running" and pr is None and _reported(i): st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
         rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
-        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, **({"step": step} if step else {})})
+        po = [p for p in parents(i.get("body"), n) if p in open_nums]      # #4910: the parent issue still has open work
+        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st,
+                    "keep": KEEP_LABEL in ls, "parents_open": po, **({"step": step} if step else {})})
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
@@ -241,7 +270,7 @@ def reconcile(workers, terminals, now, idle_s=IDLE_S):
         t = (terminals or {}).get(name)
         if t is None: out.append({"issue": n, "kind": "stale", "text": f"owner worker #{n} is still open but its herdr tab {name} is gone (stale: close the issue or restart the worker)"})
         elif w["state"] == "waiting": continue      # #3022: an open owner question on its issue/PR: it waits for the owner, not idle (a gone tab above still alarms)
-        elif str(t.get("status")) in ("idle", "done") and float(t.get("idle_s") or 0) >= idle_s:
+        elif tab_idle(t, idle_s):
             out.append({"issue": n, "kind": "idle", "text": f"owner worker #{n} has been idle for {int(float(t.get('idle_s') or 0) // 60)} min with its issue open"})
     return out
 
@@ -329,23 +358,44 @@ def close_cmds(hc, issue):
     """#2796: the hc commands that end the worker and remove its terminal (`hc` has no `close`: kill, then rm, by name like the runner does)."""
     return [[hc, "kill", term_name(issue)], [hc, "rm", term_name(issue)]]
 
-KEEP_S = 3600       # #4821: a tab with activity (the owner typing wakes the worker) in the last 60 min is never closed by close_finished
+def tab_idle(t, limit):
+    """#4870: the one 'idle/done tab, idle for at least `limit` s' check (reconcile's idle alarm and close_finished's keep rule)."""
+    return str((t or {}).get("status")) in ("idle", "done") and float((t or {}).get("idle_s") or 0) >= limit
+
+KEEP_S = 3600       # #4821: a tab with ANY activity in the last 60 min (herdr's idle time: the owner typing, the worker's own output) is never closed by close_finished
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
-def close_finished(workers, terminals, close, hc, now, logpath=None):
+def close_finished(workers, terminals, close, hc, now, logpath=None, progress=_progress_text):
     """#2887 (watchdog, every minute): a LOCAL worker that is finished (PR merged, issue closed, or no PR and its report says RESULT: DONE) and whose tab is still live
     gets its tab closed + ONE end log line. Needs no runner `end` (a no-PR task never reaches it; `manual` issues are skipped by the runner). Working, parked and
     PR-open workers keep the tab; terminals None (herdr unknown) = nothing. #4821: a tab idle under KEEP_S (or idle time unknown) is kept, so the owner's open
-    conversation is never cut; the log line names the rule. close(cmd)->rc. -> the issues closed."""
+    conversation is never cut; the log line names the rule. #4910: never closed while work remains (a parent issue still open, or the progress file
+    lists open items: progress(issue)->text or None) or the owner marked it keep-open (label, `owner_task.py keep-open <n> [--off]`). close(cmd)->rc. -> the issues closed."""
     out = []
     for w in workers:
         n = w["issue"]
         if w.get("where") == "cloud" or w["state"] not in _OUTCOME or term_name(n) not in (terminals or {}): continue
         t = terminals[term_name(n)] or {}
-        if str(t.get("status")) not in ("idle", "done") or float(t.get("idle_s") or 0) < KEEP_S: continue
+        if not tab_idle(t, KEEP_S) or w.get("keep") or w.get("parents_open") or open_items(progress(n)): continue
         for c in close_cmds(hc, n): close(c)
         write_log(log_line("-", now, "owner worker", "local", n, w.get("pr"), _OUTCOME[w["state"]], rule=f"close_finished:idle>={KEEP_S // 60}min"), logpath)
         out.append(n)
     return out
+
+def orphan_tabs(workers, terminals, seen):
+    """#4031: a finished (idle/done for KEEP_S) owner-task-<n> tab whose issue is not in the owner worker registry (no owner-worker label): close_finished never sees it,
+    and its claude process counts as PC load. -> (texts to report now, new seen). Each tab is named ONCE (seen = tab names already reported; a gone tab is forgotten).
+    Reported, not closed: an unknown task may still be the owner's open conversation. terminals None (herdr unknown) = nothing, seen kept. Pure."""
+    if terminals is None: return [], list(seen or [])
+    known = {term_name(w["issue"]) for w in workers or []}
+    keep = [n for n in seen or [] if n in terminals]
+    out = []
+    for name in sorted(terminals):
+        m = re.fullmatch(r"owner-task-(\d+)", name)
+        if not m or name in known or name in keep or not tab_idle(terminals[name], KEEP_S): continue
+        keep.append(name)
+        out.append(f"owner-task tab {name} is finished (idle {int(float(terminals[name].get('idle_s') or 0) // 60)} min) but #{m.group(1)} is not an owner worker "
+                   f"(no owner-worker label), so the watchdog does not close it and it counts as PC load: close it (hc kill {name}; hc rm {name}) or label the issue owner-worker")
+    return out, keep
 
 def follow_up_cmd(hc, issue, text):
     """A follow-up message for the running worker (the same hc send the orchestrator uses for lanes)."""
@@ -449,7 +499,8 @@ def main(argv=None):
     """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed --relay-switch] TASK
     owner_task.py follow-up <issue> --same-task <text> [--dry]   (#2881: only a clarification of the SAME task; new work = its own issue)
     owner_task.py move <running-issue> <new-issue>   (#2916: the running worker drops that part; both issues linked)
-    owner_task.py usage [--day|--week]   (no flag = today)"""
+    owner_task.py usage [--day|--week]   (no flag = today)
+    owner_task.py keep-open <issue> [--off]   (#4910: the owner says keep this worker's tab open; --off = he says close, the watchdog may close it when done)"""
     import argparse
     a = list(sys.argv[1:] if argv is None else argv)
     if a and a[0] == "usage":  # no flag = today
@@ -465,6 +516,13 @@ def main(argv=None):
         import runner as R
         rc = R.run(follow_up_cmd(os.environ.get("HC", "hc"), a[1], text), timeout=30)[0]
         print("sent" if rc == 0 else f"hc send failed rc={rc}"); return 0 if rc == 0 else 2
+    if a and a[0] == "keep-open":      # #4910
+        if len(a) not in (2, 3) or not a[1].isdigit() or (len(a) == 3 and a[2] != "--off"): print("usage: owner_task.py keep-open <issue> [--off]"); return 2
+        import runner as R
+        on = len(a) == 2
+        if on: R.gh("label", "create", KEEP_LABEL, "--force", "--description", "owner: keep this owner worker tab open until he says close (#4910)")
+        rc, out = R.gh(*keep_cmd("gh", a[1], on)[1:])
+        print((f"#{a[1]} kept open until the owner says close" if on else f"#{a[1]} may close when done") if rc == 0 else f"gh failed rc={rc}: {_one(out)}"); return 0 if rc == 0 else 2
     if a and a[0] == "move":      # #2916
         if len(a) != 3 or not all(x.isdigit() for x in a[1:]): print("usage: owner_task.py move <running-issue> <new-issue>"); return 2
         import runner as R

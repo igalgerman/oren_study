@@ -33,6 +33,15 @@ def shared_runs(here):
     except Exception: return Path(here) / ".runs"
 
 def _runs(runs=None): return Path(runs or os.environ.get("RUNNER_RUNS") or shared_runs(HERE))
+# #4909 (4788 A): another role does not open an ASK/TASK/ALARM with the inspector unless it waits on the owner (or is P0); status/FYI is a journal note, a task goes to its owning role.
+NOT_TO_INSPECTOR = ("orchestrator", "executor", "inbox")
+INSPECTOR_OK = OWNER_WAIT + ("P0",)
+def inspector_refused(frm, to, kind, text):
+    """-> hint text when this send should go to the owning role / the journal instead of the inspector, else ''."""
+    if to != "inspector" or frm not in NOT_TO_INSPECTOR or str(kind).upper() not in ("ASK", "TASK", "ALARM"): return ""
+    if str(text).lstrip().upper().startswith(INSPECTOR_OK): return ""
+    return ("msg.py: refused (#4909): the inspector gets only NEEDS OWNER / NEEDS YOU / P0 items. Status or FYI: python3 tools/runner/journal_events.py note <role> <text>; "
+            "a task: send it to the role that owns it (orchestrator, executor, inbox).")
 def new_id(): return "m" + secrets.token_hex(3)
 def header(frm, to, kind, mid, re=None, now=None):
     """#4825: the header ends with the Israel time `YYYY-MM-DD HH:MM IL` (israel_time.fmt), so the receiver needs no israel_time.py call; it counts as a fresh reading for that turn."""
@@ -144,6 +153,8 @@ def main(argv):
         opts[rest[i]] = rest[i + 1]; i += 2
     if not opts["--from"].strip():      # #3344: no sender = no way to alarm it; OREN_ROLE is set at role start (recover.control_argv)
         print("msg.py: no sender: OREN_ROLE is not set; pass --from <role>", file=sys.stderr); return 2
+    why = inspector_refused(opts["--from"], to, kind, text)
+    if why: print(why, file=sys.stderr); return 2
     r = send(opts["--from"], to, kind, text, re=opts["--re"])
     print(r["header"] + (" (OREN_TEST: not sent)" if r.get("skipped") else ""))
     if r.get("closed"): print(f"closed the open ask {r['closed'][0]}")      # #4679

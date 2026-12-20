@@ -57,7 +57,7 @@ def check(role, used, new_pr=None):
     None = unknown (a local transcript, an old row) = required as before. Every other skill (tdd, diagnosing-bugs, code-review) is counted whatever new_pr says."""
     return [s for s in REQUIRED.get(role, []) if s not in used and not (s == "pr" and new_pr is False)]
 
-PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b|\bfile\.py\s+pr\b")
+PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b|\bfile\.py\s+pr\b|\bgh\s+api\b[^|;&\n]*?\brepos/[^/\s]+/[^/\s]+/pulls(?=[\s'\"]|$)[^|;&\n]*?\s-[fF]\s")      # #4870: also a PR opened by REST (gh api .../pulls -f ...)
 
 def opened_pr(rows):
     """pure (#4630): did this transcript run `gh pr create` (or `tools/file.py pr`)? Only then is the pr skill required for a local session:

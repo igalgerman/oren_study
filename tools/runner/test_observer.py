@@ -201,6 +201,19 @@ def test_due_future_no_make_ready():   # #4506: an issue that only waits for its
     assert mk("Due: 2000-01-01 08:00\n## Acceptance\n- x")      # passed: as today
     assert mk("## Acceptance\n- x")                              # no Due line: as today
 
+def test_health_regression_done_no_restart():   # #4900: a 'Health regression:' issue answered DONE with a finding and no PR is not re-readied
+    def mk(title, comments):
+        i = issue(2524, "P2", "needs-orchestrator"); i["touched_min_ago"] = 10**6; i["title"] = title
+        i["last_result"] = ob.last_result(comments)
+        sn = snap(i); sn["orchestrator"] = "idle"; sn["orchestrator_idle_min"] = 10**6
+        return [a for a in ob.rules(sn) if a[0] == "make_ready"]
+    done = [{"body": "work log"}, {"body": "SKILLS-USED: x\nRESULT: DONE expected: the metric rose because of the new missions\nTOKENS: input=1"}]
+    assert not mk("Health regression: build minutes up", done)
+    assert mk("Health regression: build minutes up", done + [{"body": "Reopened: still high"}, {"body": "RESULT: STUCK no access"}])   # last RESULT is STUCK: as today
+    assert mk("Health regression: build minutes up", [{"body": "RESULT: DONE"}])     # bare DONE, no finding: as today
+    assert mk("Other task", done)                                                    # not a health regression: as today
+    assert mk("Health regression: build minutes up", [])                             # no RESULT yet: as today
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"): v(); print("ok", k)

@@ -137,6 +137,9 @@ function fakeD1() {
     ok('indexes: events(kind,ts) and events(project,ts) are in the migration and in CON_SQL', has(mig, 'events_kind_ts', 'kind,ts') && has(mig, 'events_project_ts', 'project,ts') && has(part, 'events_kind_ts', 'kind,ts') && has(part, 'events_project_ts', 'project,ts'));
     const plan = q => D1.db.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
     const pk = plan("SELECT id FROM events WHERE kind='merge' ORDER BY ts DESC,id DESC LIMIT 101"), pp = plan("SELECT id FROM events WHERE project='game' AND ts>=1 ORDER BY ts DESC,id DESC LIMIT 101");
+    ok('indexes: events(severity,ts) (the warn+ read of the factory API and the severity pages) is in the migration and in CON_SQL', has(mig, 'events_sev_ts', 'severity,ts') && has(part, 'events_sev_ts', 'severity,ts'));
+    const psv = plan("SELECT id FROM events WHERE severity IN ('warn','error') AND ts>=1 ORDER BY ts DESC,id DESC LIMIT 120");
+    ok('indexes: a warn+ read uses the severity index, not a walk of all events', /events_sev_ts/.test(psv), psv);
     ok('indexes: a chip filter and a project filter are answered from their index, not a scan of the table', /events_kind_ts/.test(pk) && /events_project_ts/.test(pp), pk + ' / ' + pp); }
   // the D1 budget: constants in the worker are the ones d1_budget.json states
   { const part = fs.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), bud = JSON.parse(fs.readFileSync(path.join(L.CON, '..', 'runner', 'd1_budget.json'), 'utf8')).events || {};

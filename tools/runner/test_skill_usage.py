@@ -29,6 +29,11 @@ assert S.row_for([start(R.remote_review_prompt(1, 2)), use("a", "mattpocock-skil
 assert S.row_for([start(R.remote_review_prompt(1, 2, plan={"light": True}))])["missing"] == []
 assert S.row_for([start(R.remote_worker_prompt(1, "pack")), use("a", "tdd"), res("a"), {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "g", "name": "Bash", "input": {"command": "gh pr create --draft"}}]}}])["missing"] == ["pr"]
 assert S.row_for([start("some other session")]) is None
+# #4870: a PR opened by REST (gh api .../pulls -f title=...) also needs the pr skill; a read of the pulls list does not
+_b = lambda cmd: {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "g", "name": "Bash", "input": {"command": cmd}}]}}
+assert S.opened_pr([_b("gh api repos/o/r/pulls -f title=x -f head=lane/1 -f base=main")])
+assert S.opened_pr([_b("gh api -X POST repos/o/r/pulls -F body=@b.md")])
+assert not S.opened_pr([_b("gh api repos/o/r/pulls?state=open")]) and not S.opened_pr([_b("gh api repos/o/r/pulls/7/comments -f body=x")])
 
 # alarm text + once per 3 h
 runs = Path(tempfile.mkdtemp()); S.record(r, runs); S.record(S.row_for([start(R.remote_review_prompt(1, 2))], "s2", 10**7), runs)

@@ -205,7 +205,12 @@ try:
     c = R.stall_counts([_ok(1), _ok(2)], refuse=lambda n: False)
     assert c["raw"] == 2 and c["ready"] == 0 and c["refusal"] == "cloud-pause", c
     R.refusal_state = lambda: {}; R.pcload.busy = lambda runs, now=None: True
-    assert R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"] == "pc-load"
+    _gn = R.governor_now
+    R.governor_now = lambda now=None: {"lanes": 0, "stop": False}
+    assert R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"] == "other"      # #4031: 0 lanes (day limit): no start is wanted, PC load is not named
+    R.governor_now = lambda now=None: {"lanes": 2, "stop": False}; R.refusal_state = lambda: {"at": time.time(), "error": "refused", "issue": 5}; _ll, R.LOCAL_LANES = R.LOCAL_LANES, 1
+    _rc = R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"]; assert _rc.endswith("+pc-load"), _rc      # a lane allowed, the cloud paused: the waiting start is local
+    R.governor_now = _gn; R.refusal_state = lambda: {}; R.LOCAL_LANES = _ll
     R.pcload.busy = lambda runs, now=None: False; R.diskwatch.stop_lanes_now = lambda runs: True
     assert R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"] == "disk-stop"
     R.diskwatch.stop_lanes_now = lambda runs: False
@@ -341,6 +346,7 @@ try:
     _reads(0, "[]")
     ok_c = R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))
     _reads(1, "API rate limit exceeded")
+    W._pr_snap_last.clear()           # #4172: a good snapshot up to SNAP_KEEP_S old would answer; here no good read is kept
     bad_c = R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))
     assert bad_c["ready"] == 0 and bad_c["raw"] == 0, bad_c          # unknown = not counted (the old per-issue ReadRefused answer), not 'no PRs'
     assert ok_c["raw"] == 3, ok_c                                    # the same issues count when the read works
@@ -358,6 +364,7 @@ def _bulk_world(n_ready):
         return 0, "[]"
     sv = (R.run, RM.git_run)
     R.run = fake_run; RM.git_run = lambda a: (gits.append(list(a)), (0, ""))[1]
+    W._pr_snap_last.clear()                                   # #4172: each world reads its own list (no snapshot kept from the one before)
     try:
         iss = [{"number": 300 + j, "labels": ["ready-for-agent"], "comments": [], "body": ""} for j in range(n_ready)]
         W._bulk_refuse(iss)

@@ -166,7 +166,7 @@ def stale_owner(runs, now, max_age_s=STALE_MAX_AGE_S):
 
 def hand_text(nums):
     """#4860: the words the NO-START reason and the lanes line use for the hand-started runs that hold lanes."""
-    return f"{len(nums)} hand-started worker{'s' if len(nums) != 1 else ''} hold the lanes ({' '.join('#%d' % n for n in nums)})"
+    return f"{len(nums)} hand-started worker{'s hold' if len(nums) != 1 else ' holds'} the lanes ({' '.join('#%d' % n for n in nums)})"
 
 def busy_kinds(nums, issues, runs, now, heads=None):
     """#3643, pure: [(issue, kind)] of the busy lanes `nums`: 'fix round' (live cloud fix round), 'owner worker' (manual + in-progress), else 'lane'."""
@@ -438,6 +438,7 @@ def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok
     if not r: return (True, "") if stale_ok else (False, f"the lane count was not read; the fix round for #{n} waits for it (P0 goes at once)")
     if own and n in r.get("labels", []): return True, ""
     held = r["n"] - (not own and n in r.get("labels", []))
+    held += len(started_recent(runs, now, max(0.0, now - float(r.get("at") or now))) - set(r.get("labels", [])) - {n})      # #3894: a run started after the count minute is not in it yet: it holds a lane
     gv = gv or {}; m = allowed_of(gv)
     if held == 0 and m == 0:        # #3037 floor (#1516): nothing works, nothing allowed: one hand fix round goes, unless a safety stop or the pace brake holds
         if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 goes at once)"

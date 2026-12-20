@@ -120,3 +120,10 @@ assert W.pick_intake(ni, [], tried={}, now=t_up)["number"] == 3                 
 nt = [{**I(4, ["needs-triage"], "2026-11-03"), "updatedAt": "2020-01-01T00:00:00Z"}]
 assert W.pick_intake(nt, [], tried={4: t_up - 2 * H}, now=t_up)["number"] == 4           # needs-triage keeps the 30 min cooldown only
 print("test_intake: ok (#4805)")
+
+# #3988: an issue labelled followup never opens an intake window (and is not reported as stale triage)
+fu = [I(6, ["needs-triage", "followup"], "2026-11-01")]
+assert W.pick_intake(fu, []) is None
+assert W.stale_triage(fu, [], 10 ** 10) == []
+assert W.pick_intake(fu + [I(7, ["needs-triage"], "2026-11-02")], [])["number"] == 7
+print("test_intake: ok (#3988)")

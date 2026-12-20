@@ -48,7 +48,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - The inspector sends non-code tasks straight to the executor (do not re-route). To the inspector only `NEEDS OWNER:`/`NEEDS YOU:` (an answer is NEEDS YOU); status/FYI: `journal_events.py note orchestrator <text>` (#3357).
 
 ## Rolling handoff (#923)
-At a milestone (a task done, an owner decision, before a long wait; a later check is a `Due:` line, not a cron) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work. A fresh start reads `python tools/runner/handoff.py show orchestrator`.
+Save ONCE at the end of a turn that changed state (not per decision; a later check is a `Due:` line, not a cron): update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the current request first. A fresh start reads `python tools/runner/handoff.py show orchestrator`.
 
 ## Budget pacing (#3994)
 `GOV-WORKERS-OFF` alarm: fix it at once, no owner ask. `governor.py status`, then `param set off_share` then `on_share ... --for <=48h --reason`; check a worker started. Never changeable by you: see `docs/governor.md`.

@@ -584,6 +584,15 @@
    "reason": "settings",
    "added": "2026-12-19T08:30:00Z",
    "note": "#3361: turns the Playwright and mattpocock plugins off in the inspector folder's .claude/settings.local.json; backup, --check, --undo"
+  },
+  {
+   "id": "3381",
+   "file": "3381_delete_trigger_secrets.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "delete",
+   "added": "2026-12-19T08:40:00Z",
+   "note": "deletes the two unused cloud-trigger repo secrets (cannot be undone, no backup possible); --check lists names only; refuses while the workflow is on main or a file names them"
   }
  ]
 }

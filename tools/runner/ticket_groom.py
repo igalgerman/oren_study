@@ -25,6 +25,8 @@ LANES = ("core", "pack", "review")
 EXEMPT = {"ready-for-human", "later", "manual", "in-progress", "retro", "ai-observer", "owner-order", "owner-now", "canary", "question", "wontfix", "duplicate", "invalid"}
 BOOKKEEPING = ("Batch:", "Daily retro", "Polish backlog (", "Find work", "Health regression", "Owner questions", "Failure with no ticket")
 MARK = "(#2783)"
+OPEN_LIMIT, CLOSED_LIMIT = 5000, 1000   # #4897: every open issue; closed ones only for the recent window
+FIELDS = "number,title,state,labels,body,createdAt,updatedAt,closedAt"
 ACCEPT_RE = re.compile(r"^#{2,3}\s*Acceptance\b", re.I | re.M)
 DUE_RE = re.compile(r"(?im)^[\s*_>-]*Due:?[*_]*:?\s+(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\b")      # same line as due.py (#241)
 LIVE_RE = re.compile(r"live[ -]?(?:proof|check)", re.I)
@@ -45,10 +47,17 @@ def _nums(s): return re.findall(r"\d+", s)
 
 def _fix(n, kind, comment, add=(), remove=()): return {"number": n, "kind": kind, "comment": f"{comment} {MARK}", "add": list(add), "remove": list(remove)}
 
+def failed_runs(events, now):
+    """{issue number: its last event} for issues whose last run event is a failure in the last FAIL_S."""
+    last = {}
+    for e in sorted(events or [], key=lambda e: e.get("ts", 0)): last[e.get("issue")] = e
+    return {n: e for n, e in sorted(last.items(), key=lambda kv: str(kv[0]))
+            if isinstance(n, int) and e.get("event") in FAIL_EVENTS and now - e.get("ts", 0) <= FAIL_S}
+
 def analyze(issues, events, now):
     """pure -> {'fixes': [{number, kind, comment, add, remove}], 'left': [(n, text)], 'file': [(title, body)]}. issues: gh JSON with label NAMES, state OPEN/CLOSED."""
     state = {i["number"]: i["state"] for i in issues}
-    opened = [i for i in issues if i["state"] == "OPEN"]
+    opened = [i for i in issues if i["state"] == "OPEN" and not i.get("lookup")]   # #4897: a state-only lookup row is never groomed
     fixes, left, file_ = [], [], []
     live = [i for i in opened if not (set(i["labels"]) & EXEMPT)]
     for i in live:
@@ -94,12 +103,11 @@ def analyze(issues, events, now):
                 left.append((b["number"], f"duplicate of #{a['number']}"))
                 break
     # failed runs with no open ticket
-    last = {}
-    for e in sorted(events or [], key=lambda e: e.get("ts", 0)): last[e.get("issue")] = e
     closed_at = {i["number"]: _epoch(i.get("closedAt")) for i in issues if i["state"] != "OPEN"}
     texts = "\n".join((i.get("title") or "") + "\n" + (i.get("body") or "") for i in opened)
-    for n, e in sorted(last.items(), key=lambda kv: str(kv[0])):
-        if e.get("event") in FAIL_EVENTS and now - e.get("ts", 0) <= FAIL_S and isinstance(n, int) and state.get(n) != "OPEN" and not ((closed_at.get(n) or 0) >= e.get("ts", 0)) and not re.search(rf"#{n}\b", texts):
+    for n, e in failed_runs(events, now).items():
+        # #4897: only a KNOWN closed issue: an unknown state (not in the lists, lookup failed) is never filed
+        if state.get(n) == "CLOSED" and not ((closed_at.get(n) or 0) >= e.get("ts", 0)) and not re.search(rf"#{n}\b", texts):
             file_.append((f"Failure with no ticket: the run of #{n} ended {e['event']}",
                           f"Filed by the daily ticket cleanup {MARK}: the last run of #{n} ended `{e['event']}` and no open ticket names it.\n\n"
                           f"Do: find why (runner log, the issue comments), fix it or file the right ticket, and say so here.\n\n## Acceptance\n- The cause of the failed run of #{n} is named in a comment.\n"
@@ -135,11 +143,22 @@ def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print):
     if st.get("day") == _day(now) or now - float(st.get("tried_at", 0)) < RETRY_S: return None
     st["tried_at"] = now; _save(runs, st)
     try:
-        rc, out = gh("issue", "list", "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt,closedAt")
-        if rc: log(f"ticket_groom: GitHub unreadable (rc {rc})"); return None
-        issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out or "[]")]
+        # #4897: every OPEN issue (its own call, the watchdog's 5000) + the newest CLOSED ones; one list call of `all` saw only the newest 1000
+        rows = {}
+        for st_, lim in (("open", OPEN_LIMIT), ("closed", CLOSED_LIMIT)):
+            rc, out = gh("issue", "list", "--state", st_, "--limit", str(lim), "--json", FIELDS)
+            if rc: log(f"ticket_groom: GitHub unreadable (rc {rc})"); return None
+            for i in json.loads(out or "[]"): rows.setdefault(i["number"], i)
         if events is None:
             import stats; events = stats.read_events(Path(runs or RUNS) / "stats.jsonl")
+        # a failed issue in neither list: look it up (state + closedAt); unreadable = left unknown, never filed
+        for n in failed_runs([e for e in events if now - e.get("ts", 0) <= FAIL_S], now):
+            if n in rows: continue
+            rc, out = gh("issue", "view", str(n), "--json", "number,state,closedAt")
+            try: v = json.loads(out) if not rc else None
+            except ValueError: v = None
+            if isinstance(v, dict) and v.get("state") in ("OPEN", "CLOSED"): rows[n] = {"title": "", "body": "", "labels": [], **v, "number": n, "lookup": True}
+        issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in rows.values()]
         res = analyze(issues, [e for e in events if now - e.get("ts", 0) <= FAIL_S], now)
         told = {k: v for k, v in (st.get("told") or {}).items() if now - v < TOLD_S}
         fixed, filed = {}, 0
