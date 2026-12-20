@@ -356,6 +356,19 @@ _d = Path(tempfile.mkdtemp()); acts.clear(); run(_other, refused)
 assert not acts and not said and "refused" in json.loads((_d / "conflict_skips.json").read_text())["80"], said   # unknown is not absent: no alarm
 print("ok #3808 claude/* head mapped by the PR lookup")
 
+# #4816: a lane/<n>-<word> head (the real PR 3983 head) is mapped by the PR lookup too, the head's own number first
+_d = Path(tempfile.mkdtemp()); said.clear(); acts.clear(); asked.clear()
+def find2(n): asked.append(n); return (3983, "lane/3954-console") if n == 3954 else (None, None)
+run([pr(3983, "lane/3954-console", auto=True)], find2)
+assert [(a["pr"], a["n"]) for a in acts] == [(3983, 3954)] and asked == [3954] and not said, (acts, asked, said)
+# a dirty PR that waits for the owner's merge-OK says so, not "no issue number" (and raises no alarm)
+_d = Path(tempfile.mkdtemp()); said.clear(); acts.clear()
+for _l in ("owner-merge", "no-automerge"):
+    sk = {}; assert C.decide([lab(pr(3983, "lane/3954-console"), _l)], set(), set(), {}, skips=sk) == [] and sk == {"3983": "waits for the owner's merge-OK"}, sk
+run([lab(pr(3983, "lane/3954-console"), "owner-merge")])
+assert not said and json.loads((_d / "conflict_skips.json").read_text()) == {"3983": "waits for the owner's merge-OK"}, said
+print("ok #4816 lane/<n>-<word> head mapped; owner wait named before no issue")
+
 # the watchdog passes the runner's lookup (remote.pr_where, the find_pr rule) to the tick
 _old = (W.log, W.tell, W._pl_read, _remote.launch, _remote.pr_where, W.R.RUNS)
 _launched = []

@@ -23,17 +23,22 @@ def classify(rows):
     import owner_areas
     out = []
     for r in rows:
+        if r.get("unread"):                                   # #4851: GitHub could not be read now: not the owner's, retry later (never 'no readable file list')
+            out.append({"number": r["number"], "title": r.get("title") or "", "owner": False, "owner_before": False, "why": "", "why_before": "", "he": "", "unread": True}); continue
         now = reason(r.get("files"), r.get("labels"), r.get("patches"), True)
         before = reason(r.get("files"), r.get("labels"), r.get("patches"), False)
         out.append({"number": r["number"], "title": r.get("title") or "", "owner": bool(now), "owner_before": bool(before), "why": now, "why_before": before,
                     "he": owner_areas.plain_he(now, r.get("labels")) or "שינוי במנגנון המיזוג או בתהליכי העבודה" if now else ""})
     return sorted(out, key=lambda d: d["number"])
 
+UNREAD_HE = "לא ניתן לקרוא את השינוי מ-GitHub כרגע, נסו שוב בעוד כמה דקות"    # #4851: one plain line, no owner reason
+
 def short_list(rows):
     """Pure: one line per owner card: '#n title - אצלך כי: <plain sentence>'. No cards -> one plain line."""
-    cards = [d for d in classify(rows) if d["owner"]]
-    if not cards: return "אין כרגע שינויים שמחכים לאישורך."
-    return "\n".join(f"#{d['number']} {d['title'][:70]} - אצלך כי: {d['he']}" for d in cards)
+    d_all = classify(rows)
+    cards, unread = [d for d in d_all if d["owner"]], [d for d in d_all if d.get("unread")]
+    if not cards and not unread: return "אין כרגע שינויים שמחכים לאישורך."
+    return "\n".join([f"#{d['number']} {d['title'][:70]} - {UNREAD_HE}" for d in unread] + [f"#{d['number']} {d['title'][:70]} - אצלך כי: {d['he']}" for d in cards])
 
 def with_waits(text, waits):
     """Pure (#4549): the card list plus one line per open ask that waits on the owner (NEEDS OWNER / NEEDS YOU, from msg.waiting_owner); roles, id and minutes only."""
@@ -43,6 +48,8 @@ def audit_table(rows):
     """Pure: a markdown table, one row per PR that was the owner's under the old rule or is now: the trigger and whether the owner is still needed."""
     lines = ["| PR | title | old trigger rule | owner needed now? |", "|---|---|---|---|"]
     for d in classify(rows):
+        if d.get("unread"):
+            lines.append(f"| #{d['number']} | {d['title'][:60].replace('|', '/')} | - | unknown: could not read the file list now, retry |"); continue
         if not (d["owner"] or d["owner_before"]): continue
         now = ("yes: " + d["why"]) if d["owner"] else "no (narrower rule: comment-only edit or test time-budget file)"
         lines.append(f"| #{d['number']} | {d['title'][:60].replace('|', '/')} | {d['why_before'] or '-'} | {now} |")
@@ -59,9 +66,10 @@ def _rows(days=None, state="open"):
         if len(batch) < 100 or (cut and calendar.timegm(time.strptime(batch[-1]["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut): break
     prs = [p for p in prs if not (cut and calendar.timegm(time.strptime(p["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut)]
     def one(p):
-        files, pt = R._approver_files(p["number"])           # 2 reads per PR (info + one page of files), the cost that made `list` take minutes when done one PR after the other (#3958)
-        if files is None: files = []                         # unreadable -> 'no readable file list' -> the owner (the safe answer)
-        return {"number": p["number"], "title": p["title"], "files": files, "patches": pt, "labels": p.get("labels") or []}
+        files, pt, st = R._approver_files_read(p["number"])  # 2 reads per PR (info + one page of files), the cost that made `list` take minutes when done one PR after the other (#3958)
+        if st == "failed": files, pt, st = R._approver_files_read(p["number"])   # #4851: a failed read (transient) is read once more
+        # 'cut' (GitHub lists fewer files than the PR changed, over 3000) -> [] -> 'no readable file list' -> the owner; still 'failed' -> unread: a retry line, not the owner's
+        return {"number": p["number"], "title": p["title"], "files": files or [], "patches": pt, "labels": p.get("labels") or [], "unread": st == "failed"}
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=8) as ex: rows = list(ex.map(one, prs))   # map keeps the PR order
     return rows

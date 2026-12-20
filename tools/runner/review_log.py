@@ -108,6 +108,14 @@ def daily_line(events, since):
         if e.get("event") == "merged" and e.get("ts", 0) >= since: c[e.get("by") if e.get("by") in c else "auto"] += 1
     return f"AUTO-MERGE: auto-merged {c['auto']}, approver-first {c['approver']}, owner cards {c['owner']} (24 h)"
 
+def approver_carry(pr, old, new, runs=None):
+    """#4806: one `approver_carry` row: the Opus approver's APPROVE of head `old` was carried to `new` (only main moved; no model run). Never raises."""
+    try:
+        d = _runs(runs); d.mkdir(parents=True, exist_ok=True)
+        with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "pr": int(pr), "head": new, "kind": "approver_carry", "carried_from": old}) + "\n")
+        return True
+    except (OSError, ValueError, TypeError): return False
+
 def cost_kind(r, first_heads):
     """#2880: the cost kind of a log row: first (the first real review of a PR), fix delta (a re-review after a fix round), carried (no model run),
     resolve (a re-review of a head after a main merge / conflict resolve / rebuild: kind rereview). Pure."""

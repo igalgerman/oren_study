@@ -1252,6 +1252,26 @@ class Snapshot3397(unittest.TestCase):
         w = B.build(d, NOW)["work"]
         self.assertEqual([x["n"] for x in w["parts"]["waits_for_you"]["items"]], [3]); self.assertNotIn(3, w["no_card"])
 
+    def held(self, d, **kinds):
+        (d / "working.json").write_text(json.dumps({"at": NOW, "labels": [], "ready": 0, "ready_nums": [], "held": {"owner": [], "core": [], **kinds}}), encoding="utf-8")
+
+    def test_4408_approver_and_not_now_holds_are_parked_with_a_reason_and_no_card_alarm(self):
+        d = self.fixture(); self.cards(d, [])
+        self.held(d, approver=[3], refused=[4])
+        w = B.build(d, NOW)["work"]
+        by = {x["n"]: x["why"] for x in w["parts"]["parked"]["items"]}
+        self.assertIn("Opus", by[3]); self.assertIn("לא עכשיו", by[4])
+        self.assertNotIn(3, w["no_card"]); self.assertNotIn(4, w["no_card"])
+        self.assertEqual(w["total"], sum(x["n"] for x in w["parts"].values()))
+
+    def test_4408_an_open_todo_step_of_the_issue_is_its_card(self):
+        d = self.fixture(); self.cards(d, [])
+        f = d / "inspector_mod.json"; m = json.loads(f.read_text(encoding="utf-8")); m["todos"] = [{"title": "צעד", "issue": 6, "at": NOW - 60}]; f.write_text(json.dumps(m), encoding="utf-8")
+        w = B.build(d, NOW)["work"]
+        self.assertEqual(w["parts"]["waits_for_you"]["n"], 1); self.assertNotIn(6, w["no_card"])
+        m["todos"] = [{"title": "צעד", "issue": 5, "at": NOW - 60}]; f.write_text(json.dumps(m), encoding="utf-8")
+        self.assertIn(6, B.build(d, NOW)["work"]["no_card"])      # a step of another issue is no card of #6
+
     def test_4672_an_issue_with_its_approver_mid_retry_is_no_no_card_gap(self):
         d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
         self.assertIn(3, B.build(d, NOW)["work"]["no_card"])

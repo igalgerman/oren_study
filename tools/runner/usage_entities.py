@@ -81,6 +81,18 @@ def classify(first_prompt, known):
         if p and (p == k or p.startswith(k) or (len(p) >= MIN_PREFIX and k.startswith(p))): return name
     return "other"
 
+OWNER_SESSION = "owner-session"      # #4829: a session of the owner's own from the parent folder of the repo (not a control prompt)
+PARENT_NAME = HERE.parent.parent.parent.name.lower()      # the folder that holds the checkouts (a, wt-<n>); an env override is not needed
+APPROVER_RE = re.compile(r"^PR\d+ approver$")
+
+def rollup(entity):
+    """#4829 pure: 'PR12 approver' (one estimate row per approver run, #4804) -> 'approver', so the approver shows as ONE line; any other entity unchanged."""
+    return "approver" if APPROVER_RE.match(str(entity or "")) else entity
+
+def parent_cwd(cwd):
+    """#4829 pure: True when cwd is the parent folder of the repo checkouts (the inspector starts there: recover.control_argv uses Path(mc).parent)."""
+    return _norm_cwd(cwd).rsplit("/", 1)[-1] == PARENT_NAME
+
 def _norm_cwd(c):
     return str(c or "").replace("\\", "/").rstrip("/").lower()
 
@@ -125,7 +137,9 @@ def classify_session(first_prompt, known, title="", cwd="", hints=None, sid="", 
         if re.sub(r"-\d{4}-\d{4}$", "", re.sub("^o" "ren-", "", (title or "").strip().lower())) == role: return role
     n = local_issue(cwd)
     if n: return f"#{n} local"
-    return (hints or {}).get(_norm_cwd(cwd), "other")
+    h = (hints or {}).get(_norm_cwd(cwd))
+    if h: return h
+    return OWNER_SESSION if parent_cwd(cwd) else "other"      # #4829: an owner chat from the parent folder is never mixed with a factory role
 
 def local_issue(cwd):
     """#955 pure: a local worker/reviewer window runs in worktree wt-<n> -> n (int), else None."""
@@ -253,12 +267,16 @@ def run_units(e, model):
     """Pure (#2875): the REAL tokens a run line carries (#2051, input + output + cache reads at their weight), x the model weight; 0 = not reported."""
     return usage_tokens({"input_tokens": e.get("input"), "output_tokens": e.get("output"), "cache_read_input_tokens": e.get("cache_read")}) * weight(model)
 
-def cloud_rows(events, since):
+SHORT_RUN_MIN = 1.0      # #4804: a run this short that reported 0 tokens never ran (a resume start that stopped at once)
+
+def cloud_rows(events, since, approvers=None):
     """Pure: stats.jsonl events -> rows for the cloud runs. start->worker_done = worker, worker_done->review_* = reviewer,
     review_fix->fix_done (or worker_done) = fix, review_pass->test_* = tester (Sonnet, Opus at T3), resolve->next event = resolve. A row: {entity '#n worker|reviewer|fix',
     issue, model, minutes, tokens (units, model weight included), proxy, measured, merged}. #2875: a run that reported its tokens counts them
     (measured); one that did not counts the median of the measured runs of its role, and by run-minutes only when the role has none. A review that
-    ran on the API credit or was the script pre-check (`via`) used no plan: no row."""
+    ran on the API credit or was the script pre-check (`via`) used no plan: no row. #4804: a run of SHORT_RUN_MIN or less that reported 0 tokens
+    (the keys are there, all 0) is booked as 0 and is not a median sample; a run with no token keys keeps the median. `approvers` = review_log
+    lines: each kind "approver" line (it has no TOKENS line) is booked at the reviewer median, `estimate` True."""
     per, out = {}, []
     for e in sorted((e for e in events if isinstance(e, dict) and "ts" in e and "issue" in e), key=lambda e: e["ts"]):
         n, ev, ts = e["issue"], e.get("event"), e["ts"]
@@ -270,9 +288,11 @@ def cloud_rows(events, since):
             timed = st["at"] is not None and ts > st["at"]
             if ts >= since and e.get("via") not in ("credit", "script") and (timed or real):
                 mins = (ts - st["at"]) / 60 if timed else 0.0
+                zero = not real and mins <= SHORT_RUN_MIN and any(k in e for k in ("input", "output", "cache_read"))
                 if role == "resolve": mins = min(mins, RESOLVE_CAP_MIN)      # #1654: no resolve run is booked as a long block (a watchdog round has no end event: capped at its wait)
                 out.append({"entity": f"#{n} {role}", "issue": n, "model": m, "effort": "", "minutes": round(mins, 2),
-                            "tokens": real or mins * PROXY_TOK_PER_MIN * weight(m), "proxy": True, "measured": bool(real), "role": role, "ts": ts})
+                            "tokens": 0 if zero else real or mins * PROXY_TOK_PER_MIN * weight(m), "proxy": True, "measured": bool(real), "role": role, "ts": ts,
+                            **({"zero": True} if zero else {})})
             st["at"] = None
         if st["role"] == "resolve" and st["at"] is not None and ev not in ("start", "resolve"): close("resolve")   # #1220: a resolve round ends at its resolve_done (#1654) or the next event
         if ev == "start": st.update(at=ts, role="worker", model=mdl)
@@ -290,7 +310,13 @@ def cloud_rows(events, since):
         if r.get("measured"): seen.setdefault(r["role"], []).append(r["tokens"])
     for r in out:
         v = seen.get(r.get("role"))
-        if v and not r.get("measured"): r["tokens"] = sorted(v)[len(v) // 2]
+        if v and not r.get("measured") and not r.get("zero"): r["tokens"] = sorted(v)[len(v) // 2]
+    rv = seen.get("reviewer")
+    if rv:      # #4804: an approver run has no token record: the reviewer median, marked as an estimate
+        med = sorted(rv)[len(rv) // 2]
+        out += [{"entity": f"PR{d.get('pr')} approver", "issue": None, "model": "opus", "effort": "", "minutes": 0, "tokens": med, "proxy": True,
+                 "measured": False, "estimate": True, "role": "approver", "ts": d["ts"]}
+                for d in (approvers or []) if d.get("kind") == "approver" and d.get("ts", 0) >= since]
     return out
 
 def week_burn(hist, now, hours=24):
@@ -308,7 +334,7 @@ def build(rows, wk, day="", now=None):
     tot = sum(units(r) for r in rows) or 1.0
     g = {}
     for r in rows:
-        k = (r["entity"], r.get("model") or "", r.get("effort") or "")
+        k = (rollup(r["entity"]), r.get("model") or "", r.get("effort") or "")      # #4829: one approver line
         a = g.setdefault(k, {"entity": k[0], "model": k[1], "effort": k[2], "tokens": 0.0, "minutes": 0.0, "units": 0.0, "runs": 0,
                              "merged": 0, "proxy": bool(r.get("proxy")), "issue": r.get("issue")})
         a["tokens"] += r["tokens"]; a["minutes"] += r.get("minutes", 0) or 0; a["units"] += units(r)
@@ -418,7 +444,7 @@ def compute(now=None, root=None, known=None, terminals=None):
     except Exception: pass
     local = {r["issue"] for r in raw if r.get("issue") is not None}
     # #955: an issue run in a local wt-<n> window has real tokens: its run-minute proxy rows would count it twice
-    raw += headless_rows(since) + [r for r in cloud_rows(_jsonl("stats.jsonl", since - 86400), since) if r["issue"] not in local]
+    raw += headless_rows(since) + [r for r in cloud_rows(_jsonl("stats.jsonl", since - 86400), since, _jsonl("review_log.jsonl", since)) if r["issue"] not in local]
     wk = week_burn(_jsonl("usage_hist.jsonl"), now)
     rows = build(raw, wk, now=now)
     day = time.strftime("%Y-%m-%d", time.localtime(now))

@@ -9,12 +9,26 @@ K, K2 = "0123456789abcdef", "fedcba9876543210"           # one-time codes of two
 F = lambda *p: [{"path": x, "status": "modified"} for x in p]
 # the rule: an ordinary tooling PR may be approved by an agent
 assert A.needs_owner(F("tools/runner/watchdog.py", "tools/runner/test_watchdog.py")) == ""
-# the approval rules themselves: always the owner (merge guard, approver, merge-OK, owner questions, Tier R list in runner.py, the rule files,
-# the trust config that decides whose answer records count)
-for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py",
-          "tools/runner/runner.py", "tools/runner/trust.py", "CLAUDE.md", "tools/runner/test_approver.py",
-          "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py"):
+# #4806 (owner, 19 Dec 2026): the merge system (merge guard, approver, merge-OK, owner questions, runner, config, the console answer part) goes to the Opus approver,
+# kind merge-system: no owner reason, and the approver's APPROVE of the exact head is a must (approver_first)
+for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py",
+          "tools/console/console_part.js", "tools/runner/runner.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
+          "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py", "tools/split/guards.py"):
+    assert A.needs_owner(F("tools/runner/watchdog.py", p)) == "", p
+    assert A.approver_first(F("tools/runner/watchdog.py", p)) == "merge-system" and A.moved_path(p) and R.tier_r_path(p), p
+    assert A.needs_owner([{"path": p, "status": "removed"}]).startswith("deletes a file"), p        # a delete stays the owner's
+assert "merge-system" in A.KIND_RULES and "OWNER-ONLY: yes" in A.KIND_RULES["merge-system"] and A.KIND_HE["merge-system"]
+assert "KIND merge-system" in A.prompt(5, 7, H1, "o/r", K, "", A.approver_kinds(F("tools/runner/runner.py")))
+assert "Never approve a change to CLAUDE.md" in A.prompt(5, 7, H1, "o/r", K) and "approval rules" not in A.prompt(5, 7, H1, "o/r", K)
+# still the owner's: CLAUDE.md, hooks, who counts as the owner (trust.py), the GitHub sign-in (ghauth.py); settings / permissions / merge_rules.py / tester.py (RULE_PATHS)
+for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "CLAUDE.md", ".claude/hooks/x.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
+    assert "approval rules" in A.needs_owner(F("tools/runner/runner.py", p)), p        # a merge-system PR that also touches one of them stays the owner's
+for p in (".claude/settings.json", ".claude/permissions.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"):
+    assert "rules, permissions or settings" in A.needs_owner(F("tools/runner/runner.py", p)), p
+for p in ("tools/runner/api_credit.py", "tools/runner/login_secret.py"):
+    assert "secrets, keys, logins or money" in A.needs_owner(F("tools/runner/runner.py", p)), p
+assert A.needs_owner(F("tools/runner/runner.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
 # #4130: a change that adds or widens a way for agents to approve / run / edit (script_gate, wording_gate, any new *_gate.py in tools/runner) is the owner's by the path rule, not the approver's
 for p in ("tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/brand_new_gate.py", "tools/owner_run.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
@@ -34,7 +48,7 @@ assert A.needs_owner([{"path": "tools/x.py", "status": "removed"}]) and A.needs_
 assert A.needs_owner(F("tools/x.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
 # a rename counts by its OLD path too: moving a rule file away is still the owner's
 mv = lambda old, new: [{"path": new, "previous": old, "status": "renamed"}]
-assert "approval rules" in A.needs_owner(mv("tools/runner/merge_ok.py", "tools/runner/old/m.py"))
+assert A.needs_owner(mv("tools/runner/merge_ok.py", "tools/runner/old/m.py")) == "" and A.approver_first(mv("tools/runner/merge_ok.py", "tools/runner/old/m.py")) == "merge-system"   # #4806
 assert "approval rules" in A.needs_owner(mv("tools/runner/trust.py", "tools/x.py"))
 assert A.needs_owner(mv("tools/runner/scrub.py", "tools/runner/s.py")) == "" and A.approver_first(mv("tools/runner/scrub.py", "tools/runner/s.py")) == "privacy"
 assert "approval rules" in A.needs_owner(mv(".claude/hooks/guard.py", "tools/g.py"))
@@ -48,7 +62,7 @@ assert A.file_list(rows + [row("tools/runner/merge_ok.py")], 100) is None
 assert A.file_list(rows, None) is None and A.file_list(None, 3) is None and A.file_list(rows, True) is None
 assert A.file_list([row("tools/b.py", "tools/runner/trust.py", "renamed")], 1) == [{"path": "tools/b.py", "previous": "tools/runner/trust.py", "status": "renamed"}]
 assert "approval rules" in A.needs_owner(A.file_list([row("tools/b.py", "tools/runner/trust.py", "renamed")], 1))
-assert "approval rules" in A.needs_owner(A.file_list(rows + [row("tools/runner/merge_ok.py")], 101))   # the rule file after the first 100
+assert "approval rules" in A.needs_owner(A.file_list(rows + [row("tools/runner/trust.py")], 101))   # the rule file after the first 100
 # workflows: harmless change ok, secrets / permissions / merge gate / unreadable -> owner
 wf = ".github/workflows/ci.yml"
 assert A.needs_owner(F(wf), patches={wf: "+      - run: echo hi"}) == ""
@@ -85,8 +99,9 @@ assert A.approval_state(7, H1, [ap(7, H1, includesCreatedEdit=True)], K) == "non
 assert A.approval_state(7, H1, [ap(7, H1, created_at="2026-12-01T10:00:00Z", updated_at="2026-12-01T10:05:00Z")], K) == "none"
 assert A.approval_state(7, H1, [{"body": "x " + K, "author": {"login": "x"}}, ap(7, H1)], K) == "none"
 assert A.approval_state(7, H1, [ap(7, H1)], "nothex") == "none"
-# an agent can NOT approve a change to the approval rules, whatever the comment says
-assert not A.allowed(7, H1, F("tools/runner/merge.py"), [], {}, [ap(7, H1)], K)
+# an agent can NOT approve a change to what stays the owner's, whatever the comment says; #4806: the merge system it may
+assert not A.allowed(7, H1, F("tools/runner/trust.py"), [], {}, [ap(7, H1)], K) and not A.allowed(7, H1, F("CLAUDE.md"), [], {}, [ap(7, H1)], K)
+assert A.allowed(7, H1, F("tools/runner/merge.py"), [], {}, [ap(7, H1)], K)
 assert A.allowed(7, H1, F("tools/runner/watchdog.py"), [], {}, [ap(7, H1)], K)
 assert not A.allowed(7, H2, F("tools/runner/watchdog.py"), [], {}, [ap(7, H1)], K)
 assert not A.allowed(7, H1, F("tools/runner/watchdog.py"), [], {}, [ap(7, H1)], "")
@@ -141,7 +156,7 @@ GH["repos/%s/pulls/7" % R.REPO] = {"changed_files": 2}
 # paging: 100 files on page 1, the rule file on page 2 -> the owner
 GH["repos/%s/pulls/9" % R.REPO] = {"changed_files": 101}
 GH["repos/%s/pulls/9/files?per_page=100&page=1" % R.REPO] = rows
-GH["repos/%s/pulls/9/files?per_page=100&page=2" % R.REPO] = [row("tools/runner/merge_ok.py")]
+GH["repos/%s/pulls/9/files?per_page=100&page=2" % R.REPO] = [{"filename": "tools/runner/trust.py", "status": "modified"}]
 fl, _ = R._approver_files(9); assert len(fl) == 101 and "approval rules" in A.needs_owner(fl)
 # _approver_ask: once per head, one-time code in the marker and in the prompt, nothing started for an owner-only PR, a failure logged
 started = []
@@ -228,3 +243,70 @@ assert not R._approver_mark(4391, _H, [4391]).exists()
 assert any("#4391" in m and "4391" in m and _H[:7] in m for m in _logs), _logs
 R.remote.start, R.skip_model_run, R._approver_files = _real_start, _real_skip, _real_files
 print("ok #4391 lost approver code kept")
+
+# #4806: an approver APPROVE of head H carries to a new head that only merged main (mechsync.only_main_moved), like merge_ok.carry (#1784) for an owner yes
+HA, HB, HC = "1" * 40, "2" * 40, "3" * 40
+cs = [ap(7, HA)]
+assert A.carried_from(7, HB, cs, [K], lambda o, n: (o, n) == (HA, HB)) == HA
+assert A.carried_from(7, HB, cs, [K], lambda o, n: False) == ""                              # the PR's own diff changed: no carry
+assert A.carried_from(7, HB, cs, [K], lambda o, n: 1 / 0) == ""                              # cannot tell: no carry
+assert A.carried_from(7, HB, [ap(7, HA, "REJECT")], [K], lambda o, n: True) == ""            # a REJECT never carries
+assert A.carried_from(8, HB, cs, [K], lambda o, n: True) == ""                               # another PR
+assert A.carried_from(7, HB, cs, [K2], lambda o, n: True) == ""                              # not this runner's code
+assert A.carried_from(7, HB, [ap(7, HA, includesCreatedEdit=True)], [K], lambda o, n: True) == ""   # an edited comment
+assert A.carried_from(7, HB, cs, [K], lambda o, n: True, trusted=lambda c: False) == ""     # untrusted
+assert A.carried_from(7, HA, cs, [K], lambda o, n: True) == "" and A.carried_from(7, "x", cs, [K], lambda o, n: True) == ""   # its own head is no carry; a bad head
+# the runner: the marker of head HA holds K; a new head HB with no approver run of its own gets the carry, ONE approver_carry row, and no new approver start
+import mechsync, review_log
+R.log_to = lambda log, msg: None
+R.gh = lambda *a, **k: (0, json.dumps({"comments": [ap(7, HA)], "headRefName": "lane/31", "body": "Fixes #31", "labels": []})) if a[:2] == ("pr", "view") else (0, "")
+R.run = lambda cmd, **k: (0, "")
+moved = {"v": True}
+_real_omm = mechsync.only_main_moved
+mechsync.only_main_moved = lambda git, old, new, ref: moved["v"] and old == HA
+ma = R._approver_mark(7, HA, [31]); ma.parent.mkdir(parents=True, exist_ok=True); ma.write_text(K, encoding="utf-8")
+assert R._approver_carried(7, HB, [31]) == HA
+assert R._approved_for(7, HB, [31]) is True
+rows_ = [r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_carry" and r.get("pr") == 7]
+assert len(rows_) == 1 and rows_[0]["head"] == HB and rows_[0]["carried_from"] == HA, rows_
+assert R._approver_carried(7, HB, [31]) == HA and len([r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_carry"]) == 1   # remembered, logged once
+started.clear(); R.remote.start = lambda n, task, cwd, **kw: started.append(n) or {"ok": True}
+assert R._approver_ask(7, HB, [31], {"labels": []}, None) is False and started == []          # no new approver run for the carried head
+assert R.approver_first_stuck(7, HB, [31], {"labels": []}) == ""                               # nothing stuck: no owner card
+GH["repos/%s/pulls/7" % R.REPO] = {"changed_files": 1}; GH["repos/%s/pulls/7/files?per_page=100&page=1" % R.REPO] = [{"filename": "tools/runner/runner.py", "status": "modified"}]
+R.run = lambda cmd, **k: (0, json.dumps(GH[cmd[2]])) if cmd[:2] == ["gh", "api"] and cmd[2] in GH else (0, "")
+R.pr_issues = lambda body: [31]
+assert R._approver_ok(7, HB, {"labels": [], "body": "Fixes #31"}) is True                     # the merge gate: carried approval, no owner reason
+GH["repos/%s/pulls/7/files?per_page=100&page=1" % R.REPO] = [{"filename": "tools/runner/trust.py", "status": "modified"}]
+assert R._approver_ok(7, HB, {"labels": [], "body": "Fixes #31"}) is False                    # an owner path: a carry never clears it
+moved["v"] = False                                                                           # HC: the PR's own diff changed: no carry, a new approver run
+assert R._approver_carried(7, HC, [31]) == "" and R._approved_for(7, HC, [31]) is False
+# #4871: an approver REJECT of the CURRENT head beats an older head's APPROVE (no carry), in the runner and in merge.py (both use the same gate)
+HD = "4" * 40
+moved["v"] = True
+md = R._approver_mark(7, HD, [31]); md.write_text(K2, encoding="utf-8")
+R.gh = lambda *a, **k: (0, json.dumps({"comments": [ap(7, HA), ap(7, HD, "REJECT", K2)], "headRefName": "lane/31", "body": "Fixes #31", "labels": []})) if a[:2] == ("pr", "view") else (0, "")
+_logs4871 = []; R.log_line = lambda m: _logs4871.append(m)
+assert R._approver_carried(7, HD, [31]) == ""
+assert any("#4871" in m and HD[:7] in m and "reject" in m.lower() for m in _logs4871), _logs4871     # the refusal names the rejecting head
+assert R._approved_for(7, HD, [31]) is False
+GH["repos/%s/pulls/7/files?per_page=100&page=1" % R.REPO] = [{"filename": "tools/runner/runner.py", "status": "modified"}]
+assert R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is False                    # the merge gate (runner.merge_block -> APPROVER_OK, used by merge.py too)
+assert HD[:7] in R.approver_head_rejected_why(7, HD, [31])                                     # merge_block's refusal text names the rejecting head
+_PRD = {"labels": [{"name": "no-automerge"}], "body": "Fixes #31", "isDraft": False, "files": [], "headRefName": "lane/31", "headRefOid": HD,
+        "comments": [ap(7, HA), ap(7, HD, "REJECT", K2)]}
+_gh0 = R.gh; R.gh = lambda *a, **k: (0, json.dumps(_PRD)) if a[:2] == ("pr", "view") else (0, "")
+_mok, _aok = R.MERGE_OK, R.AUTO_OK; R.MERGE_OK = lambda pr, head, issues: "closed"; R.AUTO_OK = lambda pr, head, d: False
+_why = R.merge_block(7, sha=HD); assert HD[:7] in _why and "rejected" in _why, _why                        # the runner's merge guard refuses, naming the head
+import merge as MG
+_merges = []
+_rc, _line = MG.merge_pr("7", gh=lambda *a, **k: (_merges.append(a), R.gh(*a, **k))[1], sha=HD, armed=False)
+assert _rc != 0 and "REFUSED" in _line and HD[:7] in _line and not [a for a in _merges if a[:2] == ("pr", "merge")], (_rc, _line)   # merge.py refuses too
+R.gh, R.MERGE_OK, R.AUTO_OK = _gh0, _mok, _aok
+# a remembered carry (from before the head's REJECT) never wins over that REJECT
+R._approver_mark(7, HD, [31]).with_name(f"approver_carry_{HD[:12]}").write_text(HA, encoding="utf-8")
+assert R._approver_carried(7, HD, [31]) == "" and R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is False
+# only a harmless main merge and NO verdict on the current head: still carries (the #4806 case above with HB)
+assert R._approver_carried(7, HB, [31]) == HA
+mechsync.only_main_moved = _real_omm
+print("ok #4806 approver APPROVE carries across main-only merges")
