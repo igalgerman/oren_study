@@ -3,7 +3,9 @@
 For every install: read the installed and latest version; newer + tool not running -> install it, run the health check; health fails ->
 reinstall the previous version and raise TOOL-UPDATE-FAILED naming the failing check (#4454: the check also runs BEFORE an install; already
 failing = nothing installed, the row names that check; a failed npm install = nothing to restore). The Codex user runs the standalone codex.exe
-named in its settings and has no Node (#4149), so npm never updates it: its row says so and nothing is installed. A running tool is skipped (never killed or restarted). Alarms: TOOL-BEHIND (behind
+named in its settings and has no Node (#4149), so npm never updates it; #4953: the public release exe (GitHub, no login) is downloaded next to
+the old one, asked --version as that user, and only then its settings point at it (backup codex.json.bak, the old exe stays; a failed check
+keeps the old exe). A running tool is skipped (never killed or restarted). Alarms: TOOL-BEHIND (behind
 > 3 days), TOOL-UPDATE-IDLE (no run for 2 days). Status for the owner: `python3 tools/runner/tool_update.py status` (private file
 <private home>/tool_update.json; also one watchdog log line per run). Installs: built-in owner defaults, or <private home>/tool_update_installs.json
 (a list of {name, tool, codex_user?, models_cmd?}). Cloud sessions run the environment's own image (managed there, not by this job).
@@ -25,6 +27,12 @@ BIN = {"claude": "claude", "codex": "codex"}
 DEFAULT_INSTALLS = [{"name": "owner-claude", "tool": "claude"}, {"name": "owner-codex", "tool": "codex"},
                     {"name": "codex-user", "tool": "codex", "codex_user": True}]
 VER = re.compile(r"\d+\.\d+\.\d+")
+WIN_ASSET = "codex-x86_64-pc-windows-msvc.exe.zip"                  # #4953 the public Codex release asset for Windows
+RELEASE = "https://github.com/openai/codex/releases/download/rust-v{v}/" + WIN_ASSET
+
+def codex_settings_path():
+    """The Codex user's settings file, found the way codex_launch.load_settings finds it."""
+    return Path(os.environ.get("CODEX_SETTINGS") or scrub.HOME / "codex.json")
 
 def ver_tuple(v):
     m = VER.search(str(v or ""))
@@ -100,6 +108,38 @@ class Sys:
             except OSError: bad = []
             return False, "codex_launch check: " + ("; ".join(l.split(":", 1)[0] for l in bad if l.strip()) or "FAIL")
         return (True, "") if self.installed(i) is not None else (False, f"{BIN[i['tool']]} --version unreadable")
+    def download(self, url):
+        import urllib.request
+        try:
+            with urllib.request.urlopen(url, timeout=600) as r: return r.read()
+        except Exception as e: print(f"tool_update: download failed: {e!r}"[:200], file=sys.stderr); return None
+    def fetch_exe(self, i, version):
+        """#4953 the release codex.exe saved as codex-<version>.exe next to the old one (same folder = same rights for the Codex user). -> path or None."""
+        import codex_launch as L, io, zipfile
+        data = self.download(RELEASE.format(v=version))
+        if not data: return None
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                names = [n for n in z.namelist() if n.lower().endswith(".exe")]
+                if not names: return None
+                exe = z.read(names[0])
+            dst = Path(L.load_settings()["codex"]).parent / f"codex-{version}.exe"
+            tmp = dst.with_name(dst.name + ".part"); tmp.write_bytes(exe); os.replace(tmp, dst)
+            return str(dst)
+        except Exception as e: print(f"tool_update: unpacking codex {version} failed: {e!r}"[:200], file=sys.stderr); return None
+    def exe_version(self, i, path):
+        """The version the given exe answers to --version, run as the Codex user. None = no answer."""
+        rc, out = self._run(i, [path, "--version"], 60); m = VER.search(out or "")
+        return m.group() if rc == 0 and m else None
+    def switch_exe(self, i, path):
+        """The settings point at the new exe; the old settings are kept as codex.json.bak. Other keys untouched."""
+        p = codex_settings_path()
+        try:
+            raw = p.read_text(encoding="utf-8-sig"); d = json.loads(raw)
+            p.with_name(p.name + ".bak").write_text(raw, encoding="utf-8")
+            d["codex"] = path; tmp = p.with_name(p.name + ".part")
+            tmp.write_text(json.dumps(d, indent=1), encoding="utf-8"); os.replace(tmp, p); return True
+        except (OSError, ValueError) as e: print(f"tool_update: switching codex settings failed: {e!r}"[:200], file=sys.stderr); return False
     def model_list(self, i):
         cmd = i.get("models_cmd")
         if not cmd: return []
@@ -129,10 +169,10 @@ def one(i, now, system, prev, alarm, log, dry=False):
     row["behind_since"] = prev.get("behind_since") or now
     if dry:
         row["result"] = f"behind {latest} (check only, nothing installed)"
-    elif i.get("codex_user"):
-        row["result"] = f"behind {latest}: cannot be updated this way (the Codex user runs the codex.exe named in its settings and has no Node; npm does not change it)"
     elif system.busy(i):
         row["result"] = f"skipped: {i['tool']} is running, will retry"
+    elif i.get("codex_user"):
+        row.update(codex_exe(i, cur, latest, system, alarm, log))
     elif not (pre := system.health(i))[0]:
         row["result"] = f"not updated: the health check already fails before the update ({pre[1]}); nothing installed"
     elif not system.install(i, latest):
@@ -151,6 +191,18 @@ def one(i, now, system, prev, alarm, log, dry=False):
             row["behind_alarm"] = row["behind_since"]
             alarm("TOOL-BEHIND", name, f"TOOL UPDATE: {name} is behind {latest} for more than {BEHIND_DAYS} days ({row['result']}). The orchestrator checks it. No owner step.")
     return row
+
+def codex_exe(i, cur, latest, system, alarm, log):
+    """#4953 the Codex user's codex.exe: fetch the release exe, it must answer --version with the new version, then switch the settings. -> row fields."""
+    name = i["name"]; path = system.fetch_exe(i, latest)
+    if not path: return {"result": f"not updated: the codex.exe {latest} download failed; {cur} kept, will retry"}
+    got = system.exe_version(i, path)
+    if got != latest:
+        alarm("TOOL-UPDATE-FAILED", name, f"TOOL UPDATE: {name}: the downloaded codex.exe {latest} did not answer --version ({got or 'no answer'}); {cur} kept. The orchestrator checks it. No owner step.")
+        return {"result": f"not updated: the new codex.exe did not answer --version with {latest}; {cur} kept"}
+    if not system.switch_exe(i, path): return {"result": f"not updated: the settings could not be switched to codex.exe {latest}; {cur} kept"}
+    log(f"TOOL UPDATE: {name} {cur} -> {latest} (codex.exe)")
+    return {"version": latest, "result": f"updated to {latest} (codex.exe {cur} -> {latest}, old exe and settings backup kept)", "behind_since": None}
 
 def watch(now, st, alarm):
     """The check itself must run: no run for IDLE_DAYS = one alarm."""
