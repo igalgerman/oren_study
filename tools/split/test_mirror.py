@@ -386,6 +386,33 @@ assert [h[0] for h in held if h[0]] and all(h[0] is not None for h in held) and 
 G.set_hold = _sh
 # already on in GAME only and nothing running: nothing to do, no second deploy
 fresh(); VARS.clear(); VARS["o/g"] = "1"; rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 0 and "nothing to do" in line and not W["dispatched"] and not ORDER, line
+# #4984: a deploy.yml run whose only unfinished job is the voice pregen is no running deploy; any other unfinished job (or no job list) is
+def runs_world(jobs):
+    def run(cmd, input=None):
+        path = next(x for x in cmd if x.startswith("repos/"))
+        if "status=in_progress" in path: return 0, json.dumps({"total_count": 1, "workflow_runs": [{"id": 7}]})
+        if "/workflows/deploy.yml/runs?status=" in path: return 0, json.dumps({"total_count": 0, "workflow_runs": []})
+        if path.endswith("/runs/7/jobs?per_page=100"): return (0, json.dumps({"jobs": jobs})) if jobs is not None else (1, "HTTP 502")
+        return 1, "HTTP 404 " + path
+    return run
+done = lambda n: {"name": n, "status": "completed"}
+assert F.deploy_running("o/i", runs_world([done("plan"), done("deploy"), {"name": "pregen", "status": "in_progress"}])) == ""
+assert "active" in F.deploy_running("o/i", runs_world([done("plan"), {"name": "deploy", "status": "in_progress"}, {"name": "pregen", "status": "queued"}]))
+assert "active" in F.deploy_running("o/i", runs_world([done("plan"), {"name": "preview-main", "status": "in_progress"}]))
+assert "active" in F.deploy_running("o/i", runs_world([])) and "active" in F.deploy_running("o/i", runs_world(None))     # no jobs yet / unreadable = active
+# #4984: the flip waits for passing states (tests still running) with game-tree merges held, then flips; a real failure refuses at once
+fresh(); W["tests"]["o/g"] = ("in_progress", None, "g1"); slept = []
+def finish(s): slept.append(s); W["tests"]["o/g"] = ("completed", "success", "g1") if len(slept) >= 2 else W["tests"]["o/g"]
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=finish, wait_s=600)
+assert rc == 0 and "flipped" in line and len(slept) >= 2 and ORDER[:2] == [("o/i", "0"), ("o/g", "1")] and not G.load(R0)["hold"], (line, slept)
+fresh(); W["tests"]["o/g"] = ("completed", "failure", "g1"); slept.clear()
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=finish, wait_s=600); assert rc == 1 and not slept and not ORDER, line
+fresh(); W["running"] = {"o/i": ("in_progress",)}; tick_t = [0]
+def clk(): tick_t[0] += 100; return tick_t[0]
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=lambda s: None, clock=clk, wait_s=600)
+assert rc == 1 and "refused" in line and "active" in line and not ORDER and not G.load(R0)["hold"], line           # waited too long: refused, hold released
+# #4984: --check without --game reads config `game_checkout` (by hand it read 'not at lag 0' every time)
+assert F.game_checkout() is None or Path(F.game_checkout()).is_dir()
 # a failed GAME deploy: exactly ONE switch on, and the line says which (INFRA, as before the switch)
 for why, setup in (("job failed", lambda: W.update(conclusion="failure")), ("could not start", lambda: W.update(dispatch_rc=1)), ("job skipped", lambda: W.update(conclusion="skipped"))):
     fresh(); setup(); rc, line = F.flip("o/i", "o/g", **NOSLEEP)
