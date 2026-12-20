@@ -1322,10 +1322,16 @@ class MergeOkUpdated(Exception):
     """#1252: a Tier R PR was updated with main (or has a conflict) BEFORE its merge-OK question: rc/out like mech_update, new = the new head ('' = none)."""
     def __init__(self, rc, out, new): super().__init__(out); self.rc, self.out, self.new = rc, out, new
 
-def record_review(pr, head, plan, kind, verdict_kind, n=None, narrow=False):
-    """#2644: one review_log line: the model + effort this review really ran with (plan = review_plan), for the head it judged. Never raises."""
+def review_level(text):
+    """#3902: Pure: the reviewer's own last `TEST: Tn` line ('' when it wrote none; never the T2 default of tester.parse_level)."""
+    hits = [h.upper() for h in tester.LEVEL.findall(text or "")]
+    return hits[-1] if hits and hits[-1] in tester.LEVELS else ""
+
+def record_review(pr, head, plan, kind, verdict_kind, n=None, narrow=False, review=""):
+    """#2644: one review_log line: the model + effort this review really ran with (plan = review_plan), for the head it judged. Never raises.
+    #3902: review = the reviewer's text; its TEST level is logged so a resume at merge from the log keeps it."""
     try:
-        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")), narrow=narrow, task=n)      # #2880; #2901: the reviewer's tokens when its comment had the line
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review))      # #2880; #2901: the reviewer's tokens when its comment had the line
     except Exception: pass
 
 def _review_ok(pr, sha):
@@ -2737,15 +2743,22 @@ def pr_live_check(n):
 
 def reopened_at(n, min_closed=3600):
     """#4037: the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
-    a merge close (no LIVE line yet) is not one. Unreadable = ''. #4220: min_closed=0 = any reopen (limit_park: a failed LIVE check's quick reopen counts)."""
+    a merge close (no LIVE line yet) is not one. Unreadable = ''. #4220: min_closed=0 = any reopen (limit_park: a failed LIVE check's quick reopen counts).
+    #4052: the whole timeline is read, page by page (an issue with over 100 events); a reopen after a merge close (`commit_id` set) with no `LIVE:` line
+    posted between the close and the reopen is the runner's own (finish_issue, however slow the deploy), not one."""
     try:
-        rc, out = gh("api", f"repos/{REPO}/issues/{n}/events?per_page=100")
-        if rc: return ""
-        closed, last = None, ""
-        for e in sorted(json.loads(out), key=lambda e: e.get("created_at") or ""):
+        items = []
+        for page in range(1, 51):
+            rc, out = gh("api", f"repos/{REPO}/issues/{n}/timeline?per_page=100&page={page}")
+            if rc: return ""
+            got = json.loads(out); items += got
+            if len(got) < 100: break
+        closed, merge_close, live, last = None, False, False, ""
+        for e in sorted(items, key=lambda e: e.get("created_at") or ""):
             t = e.get("created_at") or ""
-            if e.get("event") == "closed": closed = t
-            elif e.get("event") == "reopened" and closed and (iso_ts(t) - iso_ts(closed)) >= min_closed: last = t
+            if e.get("event") == "closed": closed, merge_close, live = t, bool(e.get("commit_id")), False
+            elif e.get("event") == "commented" and LIVE_RE.search(e.get("body") or ""): live = True
+            elif e.get("event") == "reopened" and closed and (iso_ts(t) - iso_ts(closed)) >= min_closed and (min_closed == 0 or not merge_close or live): last = t
         return last
     except Exception: return ""
 
@@ -2798,10 +2811,10 @@ def merged_proof(n):
     return f" PR: {repos.pr_ref(rp, num)}" if num and rp != REPO else ""
 
 def issue_closed_live(n, cached):
-    """#4416: is issue n CLOSED, read fresh (one REST read, no tick memo; the shared snapshot never knows a close GitHub made at merge).
+    """#4416: is issue n CLOSED, read fresh (one REST read of the INFRA issue repo REPO, never the PR repo; no tick memo; the shared snapshot never knows a close GitHub made at merge).
     `cached` (the view's state) only when the live read fails."""
     prev = getattr(ghcache._TICK, "nomemo", False); ghcache._TICK.nomemo = True
-    try: rc, out = gh("api", f"repos/{cur_repo()}/issues/{n}", "--jq", ".state")
+    try: rc, out = gh("api", f"repos/{REPO}/issues/{n}", "--jq", ".state")
     finally: ghcache._TICK.nomemo = prev
     st = (out or "").strip().lower() if not rc else ""
     return st == "closed" if st in ("open", "closed") else cached
@@ -2837,9 +2850,12 @@ def finish_issue(n, text, live=None):
         gh("issue", "comment", str(n), "--body", stays(note, ("The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. " if again else
            "The issue stays open: an owner-reported bug closes only with ALL causes listed and the live check of the reported symptom. ") +
            "Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`."))
-        set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
+        if OWNER_REPORTED in labels: set_labels(n, add=["ready-for-agent"], remove=["in-progress"])     # #1626: the owner's bug goes back to a worker
+        else:      # #4052: reopened once (#4037): no new model start just for one comment line (#4032); the orchestrator posts it or sends it on
+            set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
+            tell_orchestrator(f"#{n}: merged, but it was reopened once, so it closes again only with a `CAUSES:` line naming every path to the symptom. Left open (blocked + needs-orchestrator, no model start). No owner question.")
         return False
-    game = bool(labels & LIVE_EXEMPT) or merged_is_game(n)
+    game =bool(labels & LIVE_EXEMPT) or merged_is_game(n)
     if labels & LIVE_EXEMPT or (has_live_line(comments) if game else has_own_live_line(comments)):
         return True if closed else gh("issue", "close", str(n), "--comment", text)[0] == 0
     if not game:      # #4037: the game site smoke does not measure this issue: it stays open, no model start, until a line measuring its own point is posted
@@ -3449,16 +3465,22 @@ def pr_resume_info(pj):
 
 def resume_of(info):
     """#618: resume_step + the tester: a reviewed head whose tester said `TEST: FAIL` resumes at fix with the repro as the red
-    verdict, never at merge (the merge step itself runs the tester gate when the head has no TEST: PASS). -> (step, stored verdict)."""
+    verdict, never at merge (the merge step itself runs the tester gate when the head has no TEST: PASS). -> (step, stored verdict).
+    #3494: a head with no VERDICT comment whose LATEST review_log verdict is a PASS resumes at merge too (no second review); its stored verdict is
+    made from the log row (#3902: it names the log as its source and carries the reviewer's TEST level when one was logged). Reads review_log.jsonl."""
     step = resume_step(info.get("mergeable", ""), info.get("verdict", ""))
     t = info.get("test", "")
-    if step == "merge" and tester.parse_result(t)[0] == "fail": return "fix", tester.fail_red(t)
+    v = info.get("verdict", "")
     if step == "review" and info.get("pr") and info.get("sha"):      # #3494: this exact head already has a review PASS in the log: no second review (a new head is still reviewed)
         try:
-            import review_log; k = review_log.pass_on_head(info["pr"], info["sha"], RUNS)
-            if k: return "merge", "VERDICT: PASS-NOTES" if k == "notes" else "VERDICT: PASS"
+            import review_log
+            r = review_log.last_on_head(info["pr"], info["sha"], RUNS)
+            if r and r.get("verdict") in review_log.PASSES:
+                step = "merge"
+                v = f"VERDICT: {'PASS-NOTES' if r['verdict'] == 'notes' else 'PASS'} (from the review log, head {info['sha'][:7]}, #3494)" + (f"\nTEST: {r['level']}" if r.get("level") else "")
         except Exception: pass
-    return step, info.get("verdict", "")
+    if step == "merge" and tester.parse_result(t)[0] == "fail": return "fix", tester.fail_red(t)      # #3902: also after a PASS taken from the log
+    return step, v
 
 def fix_resume(red0, info):
     """#1467: a resume at 'fix' re-reads the PR's own VERDICT for the head. PASS / PASS-NOTES -> ('merge', that verdict, BLUE notes text to
@@ -3613,6 +3635,10 @@ def net_due(pj, phase, now, quiet_min=NET_QUIET_MIN):
     if phase != "start" or not pj or pj.get("isDraft") or (pj.get("state") or "OPEN") != "OPEN": return False
     info = pr_resume_info(pj)
     if resume_step(info["mergeable"], info["verdict"]) != "review": return False
+    try:                                                                      # #3902: the head's PASS is in the review log (#3494): it is reviewed, no second review
+        import review_log
+        if review_log.pass_on_head(pj.get("number"), pj.get("headRefOid"), RUNS): return False
+    except Exception: pass
     head = max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
     old = lambda iso: remote._epoch(iso or "") > 0 and now - remote._epoch(iso) >= quiet_min * 60
     return old(pj.get("createdAt")) and old(head)
@@ -3820,14 +3846,14 @@ def stall_refuse(waits=None, probe=None):
 
 def bulk_find_pr(n, prs_by_repo, comments, repo_list=None):
     """#3153: find_pr(n) answered from lists read once: prs_by_repo = {repo: open PR list}, comments = the issue's comments (gh issue list). The same rule as
-    remote._find_pr_repo: lane/<n> (in both repos = ValueError -> None), else the newest lane/<n>-<k> (#1811), else the PR named in the current run's
+    remote._find_pr_repo: lane/<n> (in both repos = ValueError -> None), else the newest lane/<n>-<k> (#1811) or lane/<n>-redo (#4686), else the PR named in the current run's
     RESULT: DONE line (#246, a cloud worker's other claude/* branch; its repo is named in the URL, #792), else a PR whose body says Fixes/Closes #n."""
     where = repo_list or list(prs_by_repo)
     hits = [(p, rp) for rp in where for p in [next((p for p in prs_by_repo.get(rp, []) if p.get("headRefName") == f"lane/{n}"), None)] if p]
     if len(hits) > 1: return None
     if hits: return hits[0]
     for rp in where:
-        more = sorted((p for p in prs_by_repo.get(rp, []) if re.fullmatch(rf"lane/{n}-\d+", p.get("headRefName") or "")), key=lambda p: p.get("createdAt", ""), reverse=True)
+        more = sorted((p for p in prs_by_repo.get(rp, []) if re.fullmatch(rf"lane/{n}-(?:\d+|redo\d*)", p.get("headRefName") or "")), key=lambda p: p.get("createdAt", ""), reverse=True)
         if more: return more[0], rp
     line = remote.state_from([c.get("body", "") for c in remote.current_run(comments or [])], None)["line"]
     if (line or "").startswith("RESULT: DONE"):
@@ -4341,13 +4367,16 @@ def precheck_text(n, pr, log=None):
                 try: gh("pr", "comment", str(pr), "--body", f"Flaky check quarantined (#3676): {', '.join(res['flaky'])} failed, then passed on a rerun of the same head. No fix round; health counts it (Q6).", log=log)
                 except Exception as e: log_to(log, f"[runner] #3676 #{pr}: quarantine comment not posted: {e!r}")
                 d = precheck.without_failed(d, res["flaky"])
-        text = precheck.run(d, n, CFG, precheck.issue_info(n, lambda cmd: gh(*cmd[1:], log=log)))      # #4037: the issue's labels and Acceptance decide Fixes vs Refs
+        gate, text = precheck.review_gate(d, n, precheck.cfg_max_lines(CFG), info=precheck.issue_info(n, lambda cmd: gh(*cmd[1:], log=log)))      # #4037: the issue's labels and Acceptance decide Fixes vs Refs
+        if gate == "wait": raise Blocked(f"PR #{pr}: {text}: no review is started (#3906)")     # #3906: this ONE read also holds the review (the wait above may have said green on an unreadable / low-budget read)
+        text = text or None
         if text:
             log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
             try: gh("pr", "comment", str(pr), "--body", redact(scrub.scrub(text)), log=log)      # #2771: the points are also on the PR (the worker and a resume read them there)
             except Exception as e: log_to(log, f"[runner] #2771 #{pr}: pre-check comment not posted: {e!r}")
             VIA[n] = "script"                                               # #2875: no model ran
         return text
+    except Blocked: raise
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
 
@@ -4393,12 +4422,32 @@ def repro_checkout(n, pr, log=None):
             except Exception: pass
         shutil.rmtree(tmp, ignore_errors=True)
 
+REPRO_NOSTART_RC = {124, 126, 127, 9009}     # #3906: timed out, not executable, command not found (127 POSIX, 9009 Windows): the repro did not run
+REPRO_CRASH = re.compile(r"^(?:ModuleNotFoundError|ImportError|SyntaxError|IndentationError)\b|^Error: Cannot find module\b|is not recognized as an internal or external command|command not found\s*$")
+
+def repro_crashed(rc, out):
+    """Pure (#3906): True when a repro could not start or crashed before testing anything (import / syntax error, command or module not found), so it is an
+    error (the finding drops to 3), never a confirmed failure. Judged by the exit code and the LAST line of its output (a test's own message is not)."""
+    if rc in REPRO_NOSTART_RC: return True
+    last = next((l.strip() for l in reversed((out or "").splitlines()) if l.strip()), "")
+    return bool(rc and REPRO_CRASH.search(last))
+
+def game_tests_allowed(env=None):
+    """#3906 (#284): game node tests run only in CI, a cloud session or with ALLOW_LOCAL_TESTS=1 (the same rule as oren2/tests/run.sh), never on the owner's PC."""
+    e = os.environ if env is None else env
+    return e.get("CI") == "true" or e.get("CLAUDE_CODE_REMOTE") == "true" or e.get("ALLOW_LOCAL_TESTS") == "1"
+
 def repro_exec(cwd, log=None):
-    """#3676: run(argv) -> exit code of ONE allowed repro command in the PR-head checkout `cwd`; None = it timed out or could not start (never raises)."""
+    """#3676: run(argv) -> exit code of ONE allowed repro command in the PR-head checkout `cwd`; None = it timed out, could not start or crashed before testing (never raises).
+    #3906: a python repro runs with this interpreter (sys.executable); a game node repro is not run on a local runner host (#284): None, the finding drops to 3."""
     def go(argv):
-        try: rc, _ = run(list(argv), cwd=str(cwd), log=log, timeout=severity.REPRO_TIMEOUT_S)
+        argv = list(argv)
+        if argv and argv[0] == "node" and not game_tests_allowed():
+            log_to(log, f"[runner] #3906: game repro {argv[-1]} not run on this host (#284: CI or cloud only)"); return None
+        if argv and argv[0] == "python3": argv[0] = sys.executable
+        try: rc, out = run(argv, cwd=str(cwd), log=log, timeout=severity.REPRO_TIMEOUT_S)
         except Exception: return None
-        return None if rc == 124 else rc
+        return None if repro_crashed(rc, out) else rc
     return go
 
 def repro_results(n, pr, findings, log=None):
@@ -5923,6 +5972,11 @@ def resume_lookup(n):
     rc, out = gh("pr", "view", str(pr), "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,statusCheckRollup")    # #3492: statusCheckRollup: a held head whose checks turned red
     try: pj = json.loads(out) if rc == 0 else {}
     except ValueError: return None
+    return resume_info(n, pj)
+
+def resume_info(n, pj):
+    """#264: resume_lookup's answer from issue n's PR json (number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,statusCheckRollup), or None.
+    #4172: the watchdog's orphan check passes the PR from the loop's one open-PR snapshot (no find_pr + pr view per issue)."""
     if pj.get("isDraft"): return None                 # #747: a draft PR has no RESULT yet: resume at worker (new session continues on the branch), never review
     if pj.get("state", "OPEN") != "OPEN": return None
     info = pr_resume_info(pj)
@@ -6755,7 +6809,10 @@ def process_locked(issue, where="local"):
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             if sev_stronger[0] and not (rnd == 1 and step == "fix"): plan = {**plan, "effort": severity.stronger_effort(plan["effort"])}      # #3675: the same blocker came back after a fix: the next review runs one effort rung up
+            if not (rnd == 1 and step == "fix"): plan = {**plan, "effort": __import__("rereview").cap_effort(pr, plan["effort"], RUNS, sev_stronger[0])}      # #4848: the 3rd+ model review of a PR runs at medium (the #3675 escalation keeps its rung)
             ran = plan if not (rnd == 1 and step == "fix") else {}                               # #2644: the model + effort the review REALLY ran with (the local agent runs rm/reff, a pre-check runs no model)
+            if not model_sha and not (rnd == 1 and step == "fix") and (_sh := __import__("rereview").seed_head(pr, reviewed["sha"], RUNS)):      # #4848: a NEW run narrows a later review too (delta since the newest Opus-reviewed head of this PR)
+                model_sha, model_red = _sh, (red0 if has_points(red0) else "") or __import__("rereview").SEED_POINTS
             rred = __import__("rereview").narrow(model_sha, model_red)     # #2879: narrow (round-1 points + delta) only after a REAL model review of a recorded head; a pre-check bounce never narrows the first review
             if rred and not (rnd == 1 and step == "fix"):
                 try:
@@ -6826,7 +6883,7 @@ def process_locked(issue, where="local"):
                     if _lg["action"] == "finish": lg_finish[0] = True
             kind, text, extra = parse_verdict(verdict)
             if lg_finish[0]: loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=bool(rred))      # #4324: the real review (FIX) is logged, then the gate row (no model PASS)
-            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
+            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred), review=rv or verdict))      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
@@ -6957,7 +7014,7 @@ def process_locked(issue, where="local"):
                                           ended=over, task=rereview_prompt(n, pr, base, new, plan), backoff=time.sleep)
                 (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
                 kind_, text_, extra_ = parse_verdict(verdict)
-                record_review(pr, new, plan, "rereview", kind_, n, narrow=bool(base))          # #2644: re-reviews log model + effort too
+                record_review(pr, new, plan, "rereview", kind_, n, narrow=bool(base), review=rv or verdict)          # #2644: re-reviews log model + effort too
                 if kind_ == "notes":
                   if not plan["polish"]: post_polish(n, lane, pr, text_)
                   post_decided(n, pr, text_)

@@ -97,3 +97,17 @@ assert len(wl) == 1 and "roy push failed" in wl[0], wl
 print("test_roy_push: all ok")
 import dot_factory as DF2
 assert DF2.WATCH_RE.match(s.posts[0]), "the bridge ack tracking (ROY ACK) picks the push up"
+
+# #4788 with the card mirror off (default) tick() pushes nothing and reads nothing from GitHub
+def _t4788():
+    import types, importlib
+    _DAsw.CARDS_TO_DOT = False
+    try:
+        import owner_q; boom = lambda *a, **k: (_ for _ in ()).throw(AssertionError("GitHub read with the mirror off"))
+        old = owner_q.question_comments; owner_q.question_comments = boom
+        import runner as R, tempfile, pathlib; oldr = R.RUNS; R.RUNS = pathlib.Path(tempfile.mkdtemp(prefix="rp4788-"))
+        try: rc = OP.tick(now=1.0)
+        finally: owner_q.question_comments = old; R.RUNS = oldr
+        assert rc == 0, rc
+    finally: _DAsw.CARDS_TO_DOT = True
+_t4788(); print("test_roy_push 4788 ok")

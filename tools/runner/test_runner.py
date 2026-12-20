@@ -2114,6 +2114,10 @@ try:                                                                            
         r.reopened_at = lambda n: "2026-12-10T10:00:00Z"
         r.gh = _lab_c(["pack"], [("CAUSES: 1 (old)", "2026-12-09T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False and not any(a[:2] == ("issue", "close") for a in _calls), _calls
         assert any("every path" in " ".join(map(str, a)) for a in _calls if a[:2] == ("issue", "comment")), _calls
+        _flat = [" ".join(map(str, a)) for a in _calls]      # #4052: no new model start just for one comment line: blocked + needs-orchestrator
+        assert not any("--add-label ready-for-agent" in s for s in _flat) and any("--add-label needs-orchestrator" in s for s in _flat), _calls
+        r.gh = _lab_c(["pack", "owner-reported"], []); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False
+        assert any("--add-label ready-for-agent" in " ".join(map(str, a)) for a in _calls), _calls     # #1626 owner-reported path: unchanged
         r.gh = _lab_c(["pack"], [("CAUSES: 2 (a; b)", "2026-12-11T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True, _calls
         # #4254: the canary's own by-design reopen is no CAUSES case; a non-canary issue in the same state keeps the gate
         _own = [("LIVE: health card shows the new line, read 2026-12-14", "2026-12-09T10:00:00Z")]
@@ -2152,6 +2156,13 @@ try:                                                                            
             r.gh = _stale(["pack"], live_state="open"); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
             assert not any(a[1] == "reopen" for a in _calls), _calls                                          # really open: no reopen
             r.gh = _stale(["pack"], live_state=""); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True   # live read failed: the view state (OPEN) is used
+            # the fresh read goes to the INFRA issue repo (REPO), never the PR repo, also inside a GAME PR thread (#792)
+            _seen = []; _g0 = r.gh
+            r.gh = lambda *a, **k: (_seen.append(a), (0, "closed") if a[:1] == ("api",) else _g0(*a, **k))[1]
+            repos.set_pr_repo("someowner/game-repo")
+            try: assert r.issue_closed_live(7, False) is True
+            finally: repos.set_pr_repo(None); r.gh = _g0
+            assert _seen and _seen[0][1] == f"repos/{r.REPO}/issues/7" and "game-repo" not in _seen[0][1], _seen
         finally:
             r.log_line = _ll; r.pr_live_check = _pc
         # reopened_at: a reopen counts only when the issue stayed closed for an hour (the runner's own reopen right after the merge is not one)
@@ -2160,6 +2171,20 @@ try:                                                                            
         r.gh = _ev([("closed", "2026-12-10T08:00:00Z"), ("reopened", "2026-12-10T08:05:00Z")]); assert r.reopened_at(7) == ""
         r.gh = _ev([("closed", "2026-12-10T08:00:00Z"), ("reopened", "2026-12-10T10:00:00Z"), ("closed", "2026-12-10T11:00:00Z")]); assert r.reopened_at(7) == "2026-12-10T10:00:00Z"
         r.gh = lambda *a, **k: (1, "boom"); assert r.reopened_at(7) == "" ; r.gh = lambda *a, **k: (0, "not json"); assert r.reopened_at(7) == ""
+        # #4052: the timeline is paged (a reopen after the first 100 events still counts)
+        _page1 = [{"event": "commented", "created_at": "2026-12-01T00:00:00Z", "body": "x"}] * 100
+        _page2 = [{"event": "closed", "created_at": "2026-12-10T08:00:00Z"}, {"event": "reopened", "created_at": "2026-12-10T10:00:00Z"}]
+        def _pg(*a, **k):
+            url = a[1]; return 0, json.dumps(_page1 if url.endswith("page=1") else _page2 if url.endswith("page=2") else [])
+        r.gh = _pg; assert r.reopened_at(7) == "2026-12-10T10:00:00Z"
+        # #4052: the runner's own reopen after a merge close (commit_id set, no LIVE line yet) is no reopen, even when the deploy took hours
+        def _tl(items): return lambda *a, **k: (0, json.dumps(items if a[1].endswith("page=1") else []))
+        _merge_close = {"event": "closed", "created_at": "2026-12-10T08:00:00Z", "commit_id": "abc"}
+        r.gh = _tl([_merge_close, {"event": "reopened", "created_at": "2026-12-10T11:00:00Z"}]); assert r.reopened_at(7) == ""
+        r.gh = _tl([_merge_close, {"event": "commented", "created_at": "2026-12-10T08:30:00Z", "body": "Merged.\nLIVE: card shows it, read 2026-12-10"},
+                    {"event": "reopened", "created_at": "2026-12-12T11:00:00Z"}]); assert r.reopened_at(7) == "2026-12-12T11:00:00Z"   # proven done, then reopened: counts
+        r.gh = _tl([_merge_close, {"event": "reopened", "created_at": "2026-12-10T08:05:00Z"}]); assert r.reopened_at(7, 0) == "2026-12-10T08:05:00Z"   # #4220: min_closed=0 = any reopen
+        r.gh = _tl([{"event": "closed", "created_at": "2026-12-10T08:00:00Z"}, {"event": "reopened", "created_at": "2026-12-11T08:00:00Z"}]); assert r.reopened_at(7) == "2026-12-11T08:00:00Z"   # a hand close, reopened a day later
         # merged_is_game: any merged-PR file under the game project's paths
         r.merged_is_game = _mg
         _find = r.remote.find_pr
