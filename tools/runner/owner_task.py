@@ -351,6 +351,22 @@ def close_finished(workers, terminals, close, hc, now, logpath=None):
         out.append(n)
     return out
 
+def orphan_tabs(workers, terminals, seen):
+    """#4031: a finished (idle/done for KEEP_S) owner-task-<n> tab whose issue is not in the owner worker registry (no owner-worker label): close_finished never sees it,
+    and its claude process counts as PC load. -> (texts to report now, new seen). Each tab is named ONCE (seen = tab names already reported; a gone tab is forgotten).
+    Reported, not closed: an unknown task may still be the owner's open conversation. terminals None (herdr unknown) = nothing, seen kept. Pure."""
+    if terminals is None: return [], list(seen or [])
+    known = {term_name(w["issue"]) for w in workers or []}
+    keep = [n for n in seen or [] if n in terminals]
+    out = []
+    for name in sorted(terminals):
+        m = re.fullmatch(r"owner-task-(\d+)", name)
+        if not m or name in known or name in keep or not tab_idle(terminals[name], KEEP_S): continue
+        keep.append(name)
+        out.append(f"owner-task tab {name} is finished (idle {int(float(terminals[name].get('idle_s') or 0) // 60)} min) but #{m.group(1)} is not an owner worker "
+                   f"(no owner-worker label), so the watchdog does not close it and it counts as PC load: close it (hc kill {name}; hc rm {name}) or label the issue owner-worker")
+    return out, keep
+
 def follow_up_cmd(hc, issue, text):
     """A follow-up message for the running worker (the same hc send the orchestrator uses for lanes)."""
     return [hc, "send", term_name(issue), text]

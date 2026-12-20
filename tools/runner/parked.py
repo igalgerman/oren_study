@@ -320,6 +320,10 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
             elif p["action"] == "close" and gh("issue", "close", str(p["batch"]), "--comment", "Every member of this batch is closed (fixed on the side): nothing left to run, batch closed (#4343).")[0] == 0:
                 hygiene_log.log_action("close", p["batch"], "parked", "batch with no open member closed", {"reopen": p["batch"], "old_body": old, "members": p["closed"]})
                 notes.append(f"batch #{p['batch']} closed (no open member)")
+    try:                                                   # #4917: ready small P2/P3 issues of one area + sub -> one batch issue (flag auto-batch)
+        import batch_plan
+        notes += [f"auto-batch #{n} filed" for n in batch_plan.auto(issues, prs, gh, log)]
+    except Exception as e: log(f"auto-batch failed: {e!r}"[:200])
     for n, b in orphans(issues, bm):
         gh("issue", "edit", str(n), "--add-label", "ready-for-agent")
         gh("issue", "comment", str(n), "--body", f"Batch #{b} closed while this issue stayed open: ready-for-agent is back (#282).")

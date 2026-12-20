@@ -2,7 +2,7 @@
 SOS = one of (the FIRST that holds is named):
   1. the lanes poller runs older code than the runner code on disk and the watchdog's own restart did not take (a runner process older than the code it runs),
   2. the last SAME_N start attempts all failed with the same error (numbers in the text do not count),
-  3. no lane running for STALL_MIN minutes while ready work exists.
+  3. no lane running for STALL_MIN minutes while ready work exists (not while a budget 0 or the day limit holds the lanes on purpose: the watchdog takes that work out, #3501, #4031).
 In SOS the orchestrator gets the task at once and again every REPEAT_MIN minutes while it is open (the last blocker text is kept); a receipt never closes it
 (no receipt is read). It clears only when no blocker holds and a lane runs AND a worker start succeeded after the SOS opened, or when no ready work is left.
 Case 1 is fixed here without the owner (ONE log line): an idle poller (no running lane) is killed (the next pass starts a new one); a busy poller is asked to
@@ -90,6 +90,14 @@ def blocker(now, st, lanes, ready, rows, poller, code_mtime, raw=None, refusal="
     if st.get("idle_since") is not None and now - st["idle_since"] >= STALL_MIN * 60:
         return f"no lane has run for {int((now - st['idle_since']) / 60)} min (limit {STALL_MIN}) while {raw} ready issue(s) wait" + (f" (runner refusal: {refusal})" if refusal and ready <= 0 else "")
     return None
+
+def day_limit_hold(gv):
+    """#4031: 'day limit used' when the governor plans 0 lanes because today's room is used up (auto.room <= 0), else None. A deliberate daily cap, not a stall:
+    the watchdog takes the ready work out of the SOS counts (budget_zero.quiet_counts) and the lanes line names the day limit (lane_count.factor). Pure, never raises."""
+    try:
+        a = (gv or {}).get("auto") or {}
+        return "day limit used" if isinstance(a, dict) and a.get("room") is not None and float(a["room"]) <= 0 and int((gv or {}).get("lanes", 1)) <= 0 else None
+    except (TypeError, ValueError, AttributeError): return None
 
 def started_since(rows, since):
     """-> True when a start succeeded at or after since."""
