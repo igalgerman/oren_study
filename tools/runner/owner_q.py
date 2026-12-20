@@ -613,10 +613,10 @@ def comments(n, gh=None, max_age=None):
     #4587: `max_age` (s) = this reader accepts the cached list up to that old (default CACHE_TTL); our own writes still make it fresh. The one cache for every reader."""
     global LAST_WHY
     LAST_WHY = ""
-    if max_age is None: max_age = getattr(_PASS, "s", None) or getattr(_T, "age", None)      # #4959: or the chat answer's cache_age; #4745: inside retire_merge_ok (this thread only) one read per issue serves every card (our own writes still make it fresh)
+    if max_age is None: max_age = getattr(_PASS, "s", None) or getattr(_T, "age", None)      # #4959: or the chat answer's cache_age; #4745: inside a watch_pass (answers_tick, retire_merge_ok; this thread only) one read per issue serves every card (our own writes still make it fresh)
     hit = _cached(n) if max_age is None else _cached(n, ttl=max_age)
     limited = ghcache.tick_cap() and ghcache.reset_wait() > 0      # #4870: checked first, so the shared updated-issues search (GraphQL) is not spent while limited
-    if hit is None and not limited and getattr(_PASS, "s", None) and not _is_question_issue(n): hit = _unchanged(n)   # #4745 fix round: an older list still exact (the issue did not change since)
+    if hit is None and not limited and getattr(_PASS, "s", None) and n != _state().get("issue"): hit = _unchanged(n)   # #4745 fix round: an older list still exact (the issue did not change since); fix round 3: an archive issue too (its cards carry their reaction as a marker), only the pinned questions issue is read live
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
         LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
@@ -1207,7 +1207,7 @@ def new_answers(cs, seen):
     tool = lambda b: MARK in b or KEY_RE.search(b) or b.lstrip().startswith("ANSWERED")
     return [c for c in trust.only(cs[seen:]) if not tool(c.get("body") or "")]    # #800: only the owner's own account
 
-_PASS = threading.local()     # #4745: per thread, set only while retire_merge_ok runs in it: the pass context (s = accepted cache age, gh, upd = the updated-issues memo; #4870: was _PASS_AGE)
+_PASS = threading.local()     # #4745: per thread, set only inside watch_pass (answers_tick, retire_merge_ok): the pass context (s = accepted cache age, gh, upd = the updated-issues memo; #4870: was _PASS_AGE)
 RETIRE_CACHE_S = 120              # a retire pass accepts a cached comment list up to this old (never below CACHE_TTL)
 
 UNCHANGED_KEEP_S = 3600           # #4745 fix round: a cached list up to this old is kept while GitHub says the issue was not updated after it was read
@@ -1239,11 +1239,17 @@ def _unchanged(n, now=None):
     t = upd.get(int(n))
     return e["comments"] if t is None or t < e["ts"] - UNCHANGED_SKEW_S else None
 
-def retire_merge_ok(gh=None):
+@contextlib.contextmanager
+def watch_pass(gh=None):
+    """#4745: ONE pass context for this thread (accepted cache age, gh, the one updated-issues memo); a nested call joins the open one, the outermost clears it."""
+    if getattr(_PASS, "s", None) or getattr(_PASS, "on", False): yield; return
     _PASS.s = max(CACHE_TTL, RETIRE_CACHE_S) if CACHE_TTL > 0 else None
-    _PASS.gh, _PASS.upd = gh, {}
-    try: return _retire_merge_ok(gh)
-    finally: _PASS.s, _PASS.gh, _PASS.upd = None, None, {}
+    _PASS.gh, _PASS.upd, _PASS.on = gh, {}, True
+    try: yield
+    finally: _PASS.s, _PASS.gh, _PASS.upd, _PASS.on = None, None, {}, False
+
+def retire_merge_ok(gh=None):
+    with watch_pass(gh): return _retire_merge_ok(gh)
 
 def _retire_merge_ok(gh=None):
     """#1389: every project's OPEN merge-OK question whose PR is merged/closed or whose head moved is marked done (ANSWERED line only: no answer
@@ -1261,7 +1267,11 @@ def _retire_merge_ok(gh=None):
     return out
 
 def answers_tick(tell, gh=None, alarm=None):
-    """Watchdog: the owner replied in the questions issue -> tell the orchestrator (reply + open questions) so it relays the answer."""
+    """Watchdog: the owner replied in the questions issue -> tell the orchestrator (reply + open questions) so it relays the answer.
+    #4745 fix round 3: the whole tick is ONE pass (watch_pass): retire, repost_lost, the archive issues and the new-answer read share the one updated-issues search."""
+    with watch_pass(gh): return _answers_tick(tell, gh, alarm)
+
+def _answers_tick(tell, gh=None, alarm=None):
     flush_pending(gh)                                # gh=None here: queued answer records go out as the App only (#800), never via R.gh's owner fallback
     retire_merge_ok(gh)                              # #1389
     try: repost_lost()                               # #4790: an owner answer record lost after his yes is reposted from the App's ANSWERED line
