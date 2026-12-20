@@ -83,12 +83,12 @@ def take(n, what, head="", runs=None, lim=None, now=None, day_lim=None):
         except Exception: over = ""
         if not over and d.get("stage") != "parked-final":
             d["count"] = c + 1; d["rereview_grant"] = ""
-            d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": "rereview-free", "head": (head or "")[:12]})
+            d["seq"] = int(d.get("seq", 0) or 0) + 1; d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": "rereview-free", "head": (head or "")[:12]})
             d["log"] = d["log"][-50:]
             _write(k, d, runs); return
     if what.startswith("plan-") and d.get("stage") == "replanned" and d.get("planner_pending"):   # #4343: the ONE planner run of a capped task that is its own diagnosis (a comment, no diagnosis issue): not counted, the park does not refuse it, and it cannot be used twice
         d.pop("planner_pending", None)
-        d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": "", "free": True, "planner": True}); d["log"] = d["log"][-50:]
+        d["seq"] = int(d.get("seq", 0) or 0) + 1; d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": "", "free": True, "planner": True}); d["log"] = d["log"][-50:]
         _write(k, d, runs); return
     free = what.startswith(GATE + FREE)                                 # #4032: a gate start takes no start; #4311: a FREE start (resolve / review / plan) neither; the token ceiling and a park still hold
     if not free and not d.get("parked"): _day_block(k, what, runs, dlim, now)       # #4957: the 6th real start of the Israel day
@@ -109,7 +109,7 @@ def take(n, what, head="", runs=None, lim=None, now=None, day_lim=None):
         raise LimitHit(f"#{k}: {over or f'{c} model starts (limit {lim})'}; {what} not started, the issue is parked")
     if not free: d["count"] = c + 1; _day_add(k, 1, runs, now)
     if what.startswith("review"): d["rereview_grant"] = ""       # #3699: every review start uses the grant (the normal under-cap path too), never a leftover
-    d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": (head or "")[:12], **({"free": True} if free else {})})
+    d["seq"] = int(d.get("seq", 0) or 0) + 1; d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": (head or "")[:12], **({"free": True} if free else {})})
     d["log"] = d["log"][-50:]
     _write(k, d, runs)
 
@@ -134,6 +134,10 @@ def _day_read(n, runs=None, now=None):
     except (OSError, ValueError): d = {}
     today = israel_time.day(now)
     return d if isinstance(d, dict) and d.get("day") == today else {"day": today, "count": 0}
+
+def seq(n, runs=None):
+    """#4957: how many model starts of issue n take() has logged (free and gate starts too, never reset): a run that moves it called a model."""
+    return int(_read(n, runs).get("seq", 0) or 0)
 
 def day_count(n, runs=None, now=None):
     """Real model starts of issue n today (Israel day)."""
@@ -232,6 +236,7 @@ def reset(n, runs=None):
     #3831: the token ceiling counts only runs after this moment (tok_since = now), so a rolling issue's old runs do not add up."""
     old = _read(n, runs)
     new = {"tok_since": int(time.time())}
+    if old.get("seq"): new["seq"] = old["seq"]            # #4957: the model-start sequence never goes back
     if old.get("diag_done"): new["diag_done"] = True      # #4311: a task never gets a second diagnosis, a hand reset does not give it back
     _write(n, new, runs)
 

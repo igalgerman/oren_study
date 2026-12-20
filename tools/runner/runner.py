@@ -5972,6 +5972,8 @@ def resume_info(n, pj):
     try: cs = json.loads(out).get("comments", []) if rc == 0 else []
     except ValueError: cs = []
     info["batch"] = any(re.search(r"\bIn batch #\d+", c.get("body") or "") for c in cs)
+    info["ci_open"] = sum(not merge_rules.check_ok(c) for c in merge_rules.latest_checks(pj.get("statusCheckRollup")))      # #4957: checks still pending (or red): CI going green changes the wait fingerprint
+    info["talk"] = [len(pj.get("comments") or []), max([c.get("createdAt") or "" for c in pj.get("comments") or []] or [""]), len(cs), max([c.get("createdAt") or "" for c in cs] or [""])]      # #4957: PR + issue comment count and newest time: an owner answer or a verdict ends the wait throttle
     return info
 
 def migrate_human():
@@ -6563,7 +6565,7 @@ def wait_fp(n):
         h = _resume_file(n, "merge_ok_hold")
         hold = json.loads(h.read_text(encoding="utf-8")) if h.exists() else {}
         gate = MERGE_OK(info["pr"], info.get("sha"), hold.get("issues") or [n]) if info.get("sha") else ""
-        return json.dumps([info.get("sha"), str(info.get("verdict"))[:80], sorted(info.get("ci_red") or []), str(gate)], default=str)
+        return json.dumps([info.get("sha"), str(info.get("verdict"))[:80], sorted(info.get("ci_red") or []), str(gate), info.get("ci_open"), info.get("talk")], default=str)
     except Exception: return ""
 
 def process_one(issue, where="local"):
@@ -6577,9 +6579,9 @@ def process_one(issue, where="local"):
             try:
                 fp = wait_fp(n)                          # #4957: a task whose last run only waited (no model call) is not re-entered for 30 min while its PR head and gate are unchanged
                 if starts.throttled(n, fp): return "WAITING: not re-entered, its last run only waited and nothing changed (#4957)"
-                before = starts.day_count(n)
+                before = starts.seq(n)                   # any model start of the run (worker, fix, review, resolve, approver, tester) moves it: that run is not "only waited"
                 res = _run_core(issue, where)
-                if str(res).startswith(("WAITING", "RETRY")) and starts.day_count(n) == before: starts.note_wait(n, wait_fp(n))
+                if str(res).startswith(("WAITING", "RETRY")) and starts.seq(n) == before: starts.note_wait(n, wait_fp(n))
                 else: starts.note_ran(n)
                 return res
             finally: clear_pass(n)                       # #1219: whatever the end, the marker never outlives the run (the poller's pid stays alive); only the run holding issue-<n> clears it
