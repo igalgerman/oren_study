@@ -48,6 +48,7 @@ max_core_max = 8                # #903: also the number of core slots; no rule s
 core_conflict_rate = 1.0        # #903: +1 only while conflict rounds per merged core PR (24 h) are at or below this; above it -1
 canary_slot = 1                 # #910: lanes reserved for the canary, outside express and outside the governor count; the canary never waits behind express (0 = off)
 model_start_limit = 6           # #1259/#3674: agent runs per task (every path counts before it runs, kept on disk); at the cap: blocked + diagnosis issue + one planner re-spec, a second failure parks for good; 0 = off. The governor tightens it when over pace
+day_start_limit = 5            # #4957: more than this many run entries of one task in one Israel day = no start, blocked + manual, one alarm line (a restart loop of a waiting PR); 0 = off
 run_cap_min = 3                 # #3674: the tightest cap the governor sets when over pace
 token_ceiling_mult = 3          # #3674, #3754: per-task token ceiling = max(this x p50, p95, this x p50 of all) of the tasks merged in the last 7 days with the same (effort, model, area) (group of 20+, else (effort, model), (effort), all); 0 = off; x0.75 on the result when over pace
 stall_park_hours = 6            # #3674: the watchdog parks an in-progress task with no state change for this long

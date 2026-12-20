@@ -5867,6 +5867,13 @@ def limit_park(n, count, what):
         tell_orchestrator(f"LIMIT #{n}: {why}. Blocked, diagnosis issue filed and a planner re-spec started (#3674); a second failure parks it for good (daily summary only). To go on by hand: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
 starts.ON_LIMIT = limit_park
 
+def day_park(n, count):
+    """#4957 (starts.ON_DAY): task n was entered more than `count` times today: blocked + manual (as the run cap parks), ONE alarm line to the orchestrator. Script only, no planner, no model."""
+    set_labels(n, add=["blocked", "manual"], remove=["in-progress", "ready-for-agent"])
+    gh("issue", "comment", str(n), "--body", f"Runner (#4957): this task was entered {count + 1} times today (limit {count}): parked (blocked + manual). Look at why it keeps restarting (an open PR waiting?), then python3 tools/runner/starts.py reset {n} and remove blocked + manual.")
+    tell_orchestrator(f"DAYCAP #{n}: more than {count} run starts in one Israel day (a restart loop); blocked + manual, no model call. To go on: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
+starts.ON_DAY = day_park
+
 def block_reason(why, tail):
     """Pure (#2859): the reason of a blocked run, never empty: the given one, else 'unknown' + the last command seen failing in the log tail."""
     if (why or "").strip(): return why.strip()
@@ -6602,6 +6609,7 @@ def process_locked(issue, where="local"):
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     launch = {"posted": False, "up": False}      # #4220: the 'started' comment is posted and no worker came up -> one 'launch failed' line at the end
     try:
+        starts.take_day(n, issue["labels"])         # #4957: more than 5 run entries of one task in an Israel day (a waiting PR re-entered every 5 min): refused, parked, no model
         stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": bk} if bk else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, side=side_of(issue["labels"]), **({"free": True} if exempt_labels(issue["labels"]) else {}), **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}), **({"label_lint": True} if lint else {}))   # #2054: the EFFICIENCY line; #4788: a linted start is counted
         set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + (", label lint #4788: model by the docs/agents/models.md table" if lint and not (upgrade or kept) else "") + ").")
         launch["posted"] = True

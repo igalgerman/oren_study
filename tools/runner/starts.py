@@ -3,6 +3,7 @@
 Every model start for an issue (cloud launch, a message sent to its cloud session, a local claude window) calls take().
 The count lives in .runs/<n>/model_starts.json; a new run, a watchdog restart, an auto-resume or a hand --cloud-review
 all add to the same count (a per-head count alone is not enough: the head moves every fix round).
+#4957: a day rule on top (take_day): more than day_start_limit (5) entries of one task into the run function in one Israel day = no start, blocked + manual, one alarm line.
 At the limit: no start, the issue is parked (blocked + manual, so no restart path takes it again) and ONE alarm goes out.
 Config: model_start_limit in config.toml (0 = off). After a look by hand: `python3 tools/runner/starts.py reset <n>`.
 """
@@ -110,6 +111,44 @@ def take(n, what, head="", runs=None, lim=None, now=None):
     d["log"] = d["log"][-50:]
     _write(k, d, runs)
 
+# ---------- #4957: the day rule. The cap above counts model starts and a waiting resume run is refunded (#1662), so a task whose open PR kept
+# waiting (owner gate, merge-OK, approver) was re-entered every 5 min (171 lane runs of 3 tasks on 17-18 Dec) and never reached the cap. The day rule counts
+# every entry of a task into the runner's run function (worker, fix, resume), per Israel day, in its own file (end_run / reset / refund never touch it).
+DAY_LIMIT = 5
+ON_DAY = None       # runner.py sets it: on_day(n, count) labels the task blocked + manual and sends the one alarm line (no model, no planner)
+
+def day_limit():
+    """Entries per task per Israel day (config day_start_limit, 5; 0 = off)."""
+    try: cfg = localcfg.load(HERE)
+    except (OSError, ValueError): cfg = {}
+    try: return int(cfg.get("day_start_limit", DAY_LIMIT))
+    except (TypeError, ValueError): return DAY_LIMIT
+
+def _day_file(n, runs=None): return Path(runs or RUNS) / str(n) / "day_starts.json"
+
+def take_day(n, labels=(), runs=None, lim=None, now=None):
+    """Count one entry of issue n into the run function today (Israel day). The (lim+1)th is refused with LimitHit and starts nothing; the first refusal
+    of the day calls ON_DAY once (park + one alarm line). The canary (rolling, own slot) is exempt. A hand `reset <n>` clears the count; the next day starts at 0."""
+    k = issue_of(n)
+    lim = day_limit() if lim is None else lim
+    if k is None or lim <= 0 or "canary" in (labels or ()): return
+    import israel_time
+    today = israel_time.day(now)
+    f = _day_file(k, runs)
+    try: d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = {}
+    if not isinstance(d, dict) or d.get("day") != today: d = {"day": today, "count": 0}
+    if int(d.get("count", 0) or 0) >= lim:
+        first = not d.get("alarmed")
+        d["alarmed"] = True; d["count"] = int(d["count"]) + 1
+        f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(d), encoding="utf-8")
+        if first and ON_DAY:
+            try: ON_DAY(k, lim)
+            except Exception: pass
+        raise LimitHit(f"#{k}: more than {lim} run starts today; not started, the issue is parked (#4957)")
+    d["count"] = int(d.get("count", 0) or 0) + 1
+    f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(d), encoding="utf-8")
+
 def has_grant(n, runs=None, head=None):
     """#3699: a free re-review is granted and not yet used; with `head`, only when it was granted for exactly that head."""
     g = _read(n, runs).get("rereview_grant")
@@ -164,7 +203,7 @@ def reset(n, runs=None):
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "reset":
-        reset(int(sys.argv[2])); print(f"#{sys.argv[2]}: model start count reset")
+        reset(int(sys.argv[2])); _day_file(int(sys.argv[2])).unlink(missing_ok=True); print(f"#{sys.argv[2]}: model start count and today's run count reset")   # #4957: a look by hand also gives the day count back
     elif len(sys.argv) == 3 and sys.argv[1] == "show":
         print(json.dumps(_read(int(sys.argv[2])), indent=1))
     else:
