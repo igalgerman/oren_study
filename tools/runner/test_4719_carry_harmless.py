@@ -44,6 +44,8 @@ assert ok(head_after(lambda: write(dev, ".claude/settings.json", "{}\n"))) is Fa
 assert ok(head_after(lambda: write(dev, "CLAUDE.md", "x\n"))) is False
 assert ok(head_after(lambda: write(dev, "ORCHESTRATOR.md", "x\n"))) is False, "role rules"
 assert ok(head_after(lambda: write(dev, "tools/split/game_CLAUDE.md", "x\n"))) is False, "a CLAUDE.md copy"
+assert ok(head_after(lambda: write(dev, "tools/runner/credit_jobs/x.md", "x\n"))) is False, "#4731: an agent prompt .md under tools/ is a rule, not a doc"
+assert ok(head_after(lambda: write(dev, "tools/runner/prompts/x.md", "x\n"))) is False, "#4731: any .md under tools/ is an agent prompt"
 assert ok(head_after(lambda: write(dev, "tools/.hidden/notes.md", "x\n"))) is False, "hidden path"
 assert ok("0" * 40) is False and ok(old) is False, "unknown head / no change is not a harmless delta (the plain carry handles it)"
 
