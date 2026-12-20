@@ -48,7 +48,10 @@ A missing (or unknown) TEST line counts as `T2` (`tools/runner/tester.py parse_l
 Moved to the skill `flow-tester` (.claude/skills/flow-tester/SKILL.md): read it when this applies.
 
 ## Inspector noise (#2356)
-Moved to the skill `flow-inspector` (.claude/skills/flow-inspector/SKILL.md): read it when this applies.
+- Executor and orchestrator send the inspector only `NEEDS OWNER:` / `NEEDS YOU:` (an answer to its ask is `NEEDS YOU:`), max 3 lines + a report path; status/FYI: `journal_events.py note <source> <text>` (#3357). Over 5 untagged a day: ONE alarm to the orchestrator (`inspector_notes.py`, nightly).
+- Roy: a plain status ask uses `STATUS` (answered by script); a do-this ask uses `DO <task>` (#3716; dot-protocol.md); a track-this ask uses `ADD TASK` (an ADD TASK that names the owner, a priority, an approval or a decision is filed AND still reaches the inspector, guard in `dot_exec.py`). Anything the script cannot answer with certainty (analysis, why, plans, free text, `ASK`) reaches the inspector.
+- Moved: `REFRESH ... restarted` -> watchdog log only (`REFRESH FAILED` still to the inspector); owner-order-open-2h -> orchestrator only; relayed cloud worker reports -> orchestrator.
+- Never filtered: owner chat and shell, owner Slack text and yes/no, DOT APPROVAL COUNTS, TIERS ALARM, hard-stop refusals, FACTORY NO, ROY REQUEST UNANSWERED, DOT NO ACK, refused posts, instant alarms, REFRESH FAILED, any NEEDS OWNER line.
 
 ## Alarms (#3374)
 - An alarm names its action and owner; an alarm with no action in 7 days is removed. (Removed rules and reasons: `alerts.REMOVED_RULES`; a rule is told once per change of state. The nightly line `ALARMS` prints per rule opened/acted on. SOS and main-red alarms are never removed.)
@@ -93,6 +96,8 @@ Plain script, zero model tokens, never merges: `tools/runner/health.py`, `health
 
 ## Owner scripts and owner steps (#1667, #3972)
 Moved to the skill `flow-upkeep` (.claude/skills/flow-upkeep/SKILL.md): read it when this applies.
+
+Usage deep dives (#1336): only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet; owner work never limited. Off: revert this.
 
 ## Owner asks ledger (#2602)
 Moved to the skill `flow-inspector` (.claude/skills/flow-inspector/SKILL.md): read it when this applies.
