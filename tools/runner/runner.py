@@ -1321,8 +1321,21 @@ def _approved_for(pr, sha, issues):
         code = _approver_code(pr, sha, issues)
         if not code: return bool(_approver_carried(pr, sha, issues))      # #4806: an APPROVE of an older head where only main moved
         cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
-        return approver.approval_state(pr, sha, cs, code, _trusted) == "approved" or bool(_approver_carried(pr, sha, issues, cs))
+        st = approver.approval_state(pr, sha, cs, code, _trusted); approver_done(pr, sha, st, cs, code)
+        return st == "approved" or bool(_approver_carried(pr, sha, issues, cs))
     except (ValueError, AttributeError, TypeError, KeyError): return False
+
+def approver_done(pr, sha, st, cs, code):
+    """#4840: the approver's verdict for this head is on the PR: ONE review_log row kind approver_done (verdict approve | reject) with the real tokens of its
+    TOKENS line (none when the comment has no line); never twice for the same head. Never raises."""
+    import approver, review_log
+    try:
+        if st not in ("approved", "rejected"): return False
+        if any(r.get("pr") == int(pr) and r.get("head") == sha and r.get("kind") == "approver_done" for r in review_log.rows(RUNS)): return False
+        c = approver.approver_comment(code, cs, _trusted)
+        return review_log.record(pr, sha, "opus", "medium", "approver_done", "approve" if st == "approved" else "reject", RUNS,
+                                 tokens=usage_monitor.parse_tokens([(c or {}).get("body")]))
+    except Exception: return False
 
 def model_gate_cleared(pr, sha, issues):
     """#2644: the head may merge without the owner on the review side: an Opus medium+ review PASS on exactly this head (read from the review log) OR the Opus approver approved it."""
@@ -1367,7 +1380,7 @@ def _approver_stuck(pr, sha, issues, now=None):
         if not any(r.get("pr") == int(pr) and r.get("head") == sha and r.get("kind") == "approver" for r in review_log.rows(RUNS)):
             return "not started" if age >= APPROVER_START_MIN * 60 else ""
         cs = (_MO.pr_field(pr, "comments") or {}).get("comments", [])      # #4605: once per pass inside the retire pass
-        st = approver.approval_state(pr, sha, cs, code, _trusted)
+        st = approver.approval_state(pr, sha, cs, code, _trusted); approver_done(pr, sha, st, cs, code)
         if st == "rejected": return "rejected"
         return "no answer" if st == "none" and age >= APPROVER_ANSWER_MIN * 60 else ""
     except Exception: return ""
@@ -1555,7 +1568,7 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
             f": run `git merge -X renormalize {REMOTE}/{BRANCH}`, resolve the conflicts keeping BOTH sides' intent")
     where = (f"for GitHub issue #{n} of {REPO}; the PR is in the game repo, in repo {repo}, and you start in its checkout (the game tree oren2/ is at its root)"
              if game else f"for GitHub issue #{n} in repo {REPO}")
-    return (f"You are an unattended resolve worker {where}. Read CLAUDE.md and FLOW.md. "
+    return (f"You are an unattended resolve worker {where}. Read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). "
             f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + ("" if ci else RESOLVE_KEEP) + REBUILD + "Run the tests you touched, commit "
             f"and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line." + TOKEN_NOTE +      # #4337: the resolve run reports tokens too
@@ -2845,8 +2858,10 @@ SPEC = ("A 'Batch:' issue (title starts with Batch:) or an issue labelled 'spec'
 
 # #4354 (token cut 2): a tools task loads only what it names; hot files are read by function
 HOT_NOTE = ("Hot files (tools/runner/runner.py, watchdog.py) are huge: find the function with Grep, then Read only that range (offset/limit); never read them whole (#4354).\n")
-TOOLS_READ = ("Read CLAUDE.md and FLOW.md only for the parts your task names (the worker rules in FLOW.md, 'Working rules', 'One backlog'); "
-              "the reviewer still checks every rule, so a rule you skipped is caught there (#4354). ")
+SHEET_READ = ("Read docs/agents/worker-sheet.md (the worker rules on one page; CLAUDE.md is already loaded, do not read it again; open FLOW.md only for a section "
+              "the sheet or the issue names, by grep and a line range) (#4788), then the issue ")
+TOOLS_READ = ("Read docs/agents/worker-sheet.md (the worker rules on one page; CLAUDE.md is already loaded); FLOW.md only for the parts your task names; "
+              "the reviewer still checks every rule, so a rule you skipped is caught there (#4354, #4788). ")
 
 def is_tools_task(title, body):
     """Pure (#4354): the issue names tools/ files and no game file (oren2/): it needs no game rules, no repo-move skill, no spec flow."""
@@ -2861,7 +2876,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
                 f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). " + owner_order.lane_a_prompt(n, REPO, cloud=True))
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
-            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. " + (TOOLS_READ if tools else "Read CLAUDE.md and FLOW.md, then the issue ") + "Then the issue " * bool(tools) +
+            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. " + (TOOLS_READ if tools else SHEET_READ) + "Then the issue " * bool(tools) +
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mp-tdd skill (the project skill, .claude/skills/mp-tdd; test first): load it before the first edit of any file (#3836). {SKILL_NOTE_CLOUD + TOKEN_NOTE}{'' if tools else REPO_MOVE_NOTE} Before you write the PR body, load the mp-pr skill (.claude/skills/mp-pr) and write the body in its shape (Summary, Evidence, Merge danger).\n"
             f"{ACCEPT}\n" + HOT_NOTE + owner_gate(n) + ("" if tools else SPEC) + REPORT)
     base += stack_note(n)                        # #3047: blocked only behind a PR that waits for the owner: build on its head
@@ -2871,7 +2886,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
     if retry:                                    # #137: an earlier cloud session died without a RESULT comment
         base += (f"An earlier cloud session for this issue ended without a RESULT comment: if lane/{n} exists on GitHub, "
                  f"continue from it (`git fetch {REMOTE} lane/{n}` and check it out; its draft PR may already exist, do not open a second one) instead of starting over.\n")
-    return base + REBUILD + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker rules in FLOW.md: run the tests you touched, commit "
+    return base + REBUILD + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker sheet: run the tests you touched, commit "
                    f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `{GIT_PUSH} -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
                    f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `Fixes {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by `Fixes #{n}`). Never deploy, never force-push, never push to {BRANCH}.\n"
                    f"You have no terminal the owner can see, so report ONLY through an issue comment (that line on its own line): "
@@ -3630,6 +3645,7 @@ def held_merge_ok(n, info, gate=None):
         if not held_follows(h, info): f.unlink(missing_ok=True); return False
         log_line(f"{now()} #{n}: held PR #{h.get('pr')} head {str(h.get('sha'))[:7]} -> {info['sha'][:7]} only merged main: still held for the merge-OK, no run (#4611)")
         h["sha"] = info["sha"]; h.pop("refused", None); f.write_text(json.dumps(h), encoding="utf-8")
+    if parse_verdict(info.get("verdict"))[0] == "fix": f.unlink(missing_ok=True); return False      # #4850: a FIX on the held head (e.g. the approver's fixable REJECT sent back to the worker): the PR gets its fix run, no wait for an OK
     if info.get("ci_red") and not set(info["ci_red"]) <= set(_main_red_safe()): f.unlink(missing_ok=True); return False      # #3492; #4611: checks red only because main is red stay held (a resolver cannot fix main, #4842): a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
     if h.get("model") and not _approver_code(h.get("pr"), h.get("sha"), h.get("issues") or [n]) and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830; #4611: only while NO approver works on this head: an approver run on it is not thrown away (a release made a main merge, a new head, a new approver + review every time main moved: 7 heads, 14 Opus runs in 5 h)
     if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
@@ -4752,9 +4768,9 @@ def launch_self():
 def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
-            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
+            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. " + SHEET_READ +
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Work only inside this worktree (your cwd). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first): load it before the first edit of any file (#3836). {SKILL_NOTE}{REPO_MOVE_NOTE}\n"
-            f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
+            f"{ACCEPT}\n" + HOT_NOTE + owner_gate(n) + SPEC + REPORT)
     if lane == "review" and OWNER_ORDER in labels:       # #1860: owner order, lane A
         return owner_order.LANE_A_MARK + "\n" + base + owner_order.lane_a_prompt(n, REPO)
     if lane == "review":
@@ -4819,7 +4835,17 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             + SKILL_NOTE_CLOUD + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n)
-            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", ""))
+            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", "") + one_context_block(n, pr, plan))
+
+def one_context_block(n, pr, plan):
+    """#4858 A/B (config review_one_context, default off): '' = today's prompt. On: one context, the Acceptance list + diff pasted (a delta review: no full diff). Never raises."""
+    if not review_cut.one_context(CFG) or plan.get("light"): return ""
+    try:
+        import view
+        rc, out = gh("issue", "view", str(n), "--json", "number,title,body,author")
+        acc = view.acceptance(json.loads(out)) if rc == 0 and out.strip() else ""
+        return review_cut.one_context_text(acc, None if plan.get("delta") else pr_diff(pr))
+    except Exception: return ""
 
 def owner_phone_push(text):
     """#3447: the credit-lane stop alert must reach the PHONE (owner_push.send stops at the console notice)."""
@@ -5241,7 +5267,7 @@ def remote_fix_prompt(n, review_text, br=None, pr=None):
     where = f"PR #{pr}, head branch {br}" if pr else f"head branch {br}"
     return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
             + fix_text_first(review_text) + "\n---\n"
-            f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD
+            f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). " + REBUILD
             + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE
             + "A reviewer point about a missed Acceptance point is fixed only when its proof is named."
@@ -6389,6 +6415,8 @@ def process_locked(issue, where="local"):
     wt = Path(CFG["worktree_prefix"] + str(n))
     wm = floors("worker", model_of(issue["labels"]))[0]
     eff = effort_of(issue["labels"]); reff0 = eff
+    lint = __import__("label_lint").start_pick(issue["labels"], issue.get("title")) if CFG.get("label_lint", True) else None    # #4788 step 4: models.md table, owner order wins
+    if lint: wm, eff = lint[0], lint[1]; log_to(log, f"[runner] #{n}: {lint[2]}")
     wm, eff, upgrade, kept, bk = restart_pick(n, wm, eff)
     shift = 0
     if not upgrade and not kept:                                                # #719: an upgraded task keeps its rung; else budget shift +1 (behind pace) raises a core worker
@@ -6400,7 +6428,7 @@ def process_locked(issue, where="local"):
     rule31_rung = __import__("loops").rung_after_failures(n, (wm, eff))                    # #4347 owner rule 31: after 2 Sonnet failures the task moves up to Opus
     if rule31_rung != (wm, eff): wm, eff, upgrade = rule31_rung[0], rule31_rung[1], "rule 31: 2 Sonnet failures"
     write_rung(n, wm, eff)
-    rstart = with_effort(remote.start, eff, wm if upgrade or kept else None)           # #713
+    rstart = with_effort(remote.start, eff, wm if upgrade or kept or lint else None)           # #713; #4788: a linted start names its model
     rm, reff = floors("reviewer", None, reff0, issue["labels"])                   # #714: reviewer opus, medium (high for model:opus / effort:high)
     rstart_test = with_effort(remote.start, floors("tester", "sonnet")[1])      # #714: tester medium
     resolver = lambda k: floors("resolver", "opus" if k >= 2 else "sonnet")     # #714: sonnet medium; opus medium on the 2nd failure of the same conflict
@@ -6408,8 +6436,8 @@ def process_locked(issue, where="local"):
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     try:
-        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": bk} if bk else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, side=side_of(issue["labels"]), **({"free": True} if exempt_labels(issue["labels"]) else {}), **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
-        set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + ").")
+        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": bk} if bk else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, side=side_of(issue["labels"]), **({"free": True} if exempt_labels(issue["labels"]) else {}), **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}), **({"label_lint": True} if lint else {}))   # #2054: the EFFICIENCY line; #4788: a linted start is counted
+        set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + (", label lint #4788: model by the docs/agents/models.md table" if lint and not (upgrade or kept) else "") + ").")
         if upgrade: gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(wm, eff)} ({upgrade}).")
         run(["git", "fetch", "-q", REMOTE], cwd=ROOT, log=log)
         def prep_worktree():
