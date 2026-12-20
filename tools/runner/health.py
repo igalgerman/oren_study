@@ -777,6 +777,9 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         rdy = set(ctx.get("ready") or [])
         sp = ready_split(ctx.get("cache"), R) if rdy and free else None      # #2712: F1 clock only for work that can really start (owner / core held ready issues are not a wait)
         if sp is not None: rdy = set(sp["startable"])
+        if rdy and free:
+            import ready_hold
+            if ready_hold.day_limit_held(_json(runs / "governor.json"), busy): rdy = set()      # #2712 (19 Dec step): the daily budget stops the start (C2 rule #4429): not a wait, the clock restarts
         for n in rdy:
             if free: rf.setdefault(n, now)
             else: rf.pop(n, None)

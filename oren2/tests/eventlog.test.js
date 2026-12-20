@@ -35,7 +35,7 @@ function fakeD1() {
     const w0 = D1.log.length;
     const r = await post({ fam, sid: 'abcd1234', tz: -120, ev }); const j = await r.json();
     ok('log: a batch is stored', r.status === 200 && j.ok && j.n === ev.length, JSON.stringify(j));
-    const R = rows(); ok('log: one D1 row per batch (one write)', R.length === 1 && R[0].n === ev.length && D1.log.slice(w0).filter(s => /^\s*(INSERT|UPDATE|REPLACE)/i.test(s)).length === 1, String(R.length));
+    const R = rows(); ok('log: one D1 row per batch (one write)', R.length === 1 && R[0].n === ev.length && D1.log.slice(w0).filter(s => /^\s*(INSERT|UPDATE|REPLACE)/i.test(s) && !/INTO meta\(k,v\) VALUES\('evprune'/.test(s)).length === 1 /* #4886 the hourly prune slot claim is not the batch's write */, String(R.length));
     ok('log: only a short hash of the family id is kept', R[0].fam.length === 6 && !JSON.stringify(R).includes(fam));
     const st = JSON.parse(R[0].ev); ok('log: nested objects dropped, long strings cut', st[10].nest === undefined && st[10].long.length <= 160 && st[10].msg === 'boom', JSON.stringify(st[10]).slice(0, 120));
     const w1 = D1.log.length; await post({ fam, sid: 'abcd1234', tz: -120, ev: [{ i: 13, t: t0 + 16000, k: 'tap', s: 'sPlay', tg: '.key' }] });
@@ -134,6 +134,14 @@ function fakeD1() {
     ok('#641 raw: every event carries its session id', p1.ev[0].sid === 'sessa000' && p2.ev[0].sid === 'sessb000', JSON.stringify(p2.ev[0]));
     const one = await raw(Q + '&n=5000');
     ok('#641 raw: one page of up to 5000, only events inside from..to', one.ev.length === 6 && !one.next, JSON.stringify(one.ev.map(e => e.i)));
+    // #4886 since=<row id>: only rows that arrived after that row (the hourly game-health tick reads only what is new); top = the newest row id read
+    { const s0 = await raw(Q + '&n=5000&since=0'), maxId = D1.db.prepare('SELECT MAX(id) m FROM evlog').get().m;
+      ok('#4886 raw since=0: every event of the window and top = the newest row id read', s0.ev.length === 6 && s0.top === maxId && one.top === undefined, JSON.stringify({ top: s0.top, maxId, n: s0.ev.length }));
+      D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)').run('f', 'sessd000', day + 8000, 0, 1, JSON.stringify([E(7, 'tap')]));
+      const s1 = await raw(Q + '&n=5000&since=' + s0.top), s2 = await raw(Q + '&n=5000&since=' + (s0.top + 1));
+      ok('#4886 raw since=top: only the row that arrived later; nothing new = no events, top stays', s1.ev.map(e => e.i).join() === '7' && s1.top === s0.top + 1 && s2.ev.length === 0 && s2.top === s0.top + 1, JSON.stringify({ s1, s2 }));
+      ok('#4886 raw: a bad since is refused', (await raw(Q + '&since=x')).status === 400);
+      D1.db.prepare("DELETE FROM evlog WHERE sid='sessd000'").run(); }
     ok('#641 raw filters: sid and kind', (await raw(Q + '&sid=sessb000')).ev.map(e => e.i).join() === '4,5,6' && (await raw(Q + '&k=ss')).ev.map(e => e.i).join() === '1,4', '');
     const n1 = await raw('n=2'), n2 = await raw('n=2&before=' + encodeURIComponent(n1.next || ''));
     ok('#641 raw without from: newest first, before= gives the older page', n1.ev.map(e => e.i).join() === '90000,6' && n2.ev.map(e => e.i).join() === '5,4', JSON.stringify({ n1, n2 }));

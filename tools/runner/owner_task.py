@@ -19,6 +19,14 @@ HARD_STOPS = "never settings/permissions, paid API, secrets, force push, merging
 
 def term_name(issue): return f"owner-task-{issue}"
 
+PROGRESS_DIR = "C:/work/Oren_study/reports"
+def progress_path(issue): return f"{PROGRESS_DIR}/owner-task-{issue}-progress.md"
+
+def progress_note(issue):
+    """#4830: appended to the worker's first message: the one progress file a restarted worker reads first."""
+    return (f" Progress file {progress_path(issue)}: if it exists, read it FIRST and resume from it. Keep it (done, in progress, next, owner decisions) and update it after every step, "
+            "and when your context reaches about 120k tokens (the watchdog notice, same as the control roles).")
+
 def first_line(task):
     """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
     return "Owner task: " + " ".join(str(task or "").split())
@@ -40,7 +48,7 @@ def spawn_cmd(hc, issue, task, where, cwd, space="", model="", effort=""):
     space = Herdr space id: without the herdr.space label the terminal is only in `hc ls`, not in the owner's window (#2791).
     Only flags of `hc run` (hc_run_help.txt, test_owner_task.py)."""
     if where != "local": return None
-    first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge)"
+    first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge; once its review PASS and CI are green run 'python3 tools/runner/card_now.py <pr>' once: merge card or approver now, #4865)" + progress_note(issue)
     return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
             *(["--label", f"herdr.space={space}"] if space else []), "claude", *(["--model", model, "--effort", effort] if model and effort else []), first]      # #4513: the exact model + effort of the request
 
@@ -73,11 +81,11 @@ def show_tab(issue, app, run, clock=time.time, sleep=time.sleep):
 
 def _one(text): return " ".join(str(text or "").split())[-200:]
 
-def log_line(start, end, task, where, issue, pr, outcome, tok_in=None, tok_out=None, week_pct=None):
-    """ONE line per worker run. Unknown usage says 'unknown', never zero."""
+def log_line(start, end, task, where, issue, pr, outcome, tok_in=None, tok_out=None, week_pct=None, rule=None):
+    """ONE line per worker run. Unknown usage says 'unknown', never zero. rule (#4821) = the rule that closed the tab."""
     u = lambda v: "unknown" if v is None else (f"{v:g}" if isinstance(v, float) else str(v))
     return (f"{start} | {end or '-'} | task={' '.join(str(task).split())[:80]} | where={where} | issue=#{issue} | pr={pr or '-'} | outcome={outcome} | "
-            f"tokens_in={u(tok_in)} tokens_out={u(tok_out)} week_pct={u(week_pct)}")
+            f"tokens_in={u(tok_in)} tokens_out={u(tok_out)} week_pct={u(week_pct)}" + (f" | rule={rule}" if rule else ""))
 
 def write_log(line, path=None):
     p = Path(path or RUNS / LOG)
@@ -321,17 +329,21 @@ def close_cmds(hc, issue):
     """#2796: the hc commands that end the worker and remove its terminal (`hc` has no `close`: kill, then rm, by name like the runner does)."""
     return [[hc, "kill", term_name(issue)], [hc, "rm", term_name(issue)]]
 
+KEEP_S = 3600       # #4821: a tab with activity (the owner typing wakes the worker) in the last 60 min is never closed by close_finished
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
 def close_finished(workers, terminals, close, hc, now, logpath=None):
     """#2887 (watchdog, every minute): a LOCAL worker that is finished (PR merged, issue closed, or no PR and its report says RESULT: DONE) and whose tab is still live
     gets its tab closed + ONE end log line. Needs no runner `end` (a no-PR task never reaches it; `manual` issues are skipped by the runner). Working, parked and
-    PR-open workers keep the tab; terminals None (herdr unknown) = nothing. close(cmd)->rc. -> the issues closed."""
+    PR-open workers keep the tab; terminals None (herdr unknown) = nothing. #4821: a tab idle under KEEP_S (or idle time unknown) is kept, so the owner's open
+    conversation is never cut; the log line names the rule. close(cmd)->rc. -> the issues closed."""
     out = []
     for w in workers:
         n = w["issue"]
         if w.get("where") == "cloud" or w["state"] not in _OUTCOME or term_name(n) not in (terminals or {}): continue
+        t = terminals[term_name(n)] or {}
+        if str(t.get("status")) not in ("idle", "done") or float(t.get("idle_s") or 0) < KEEP_S: continue
         for c in close_cmds(hc, n): close(c)
-        write_log(log_line("-", now, "owner worker", "local", n, w.get("pr"), _OUTCOME[w["state"]]), logpath)
+        write_log(log_line("-", now, "owner worker", "local", n, w.get("pr"), _OUTCOME[w["state"]], rule=f"close_finished:idle>={KEEP_S // 60}min"), logpath)
         out.append(n)
     return out
 

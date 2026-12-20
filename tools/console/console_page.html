@@ -852,7 +852,7 @@ function stripHtml(){
  const d=journal&&journal.s,day=d&&Array.isArray(d.day)&&d.day.length?d.day:null,now=Date.now()/1000;let bars='',n=null;
  if(day){const none=x=>x[6]===1||!Number.isInteger(x[0]),busy=x=>!none(x)&&x[0]>0,per=Math.max(1,Math.round(day.length/24)),c=[];
   for(let i=0;i<24;i++){const g=day.slice(i*per,(i+1)*per);c.push({u:g.every(none),x:Math.max(0,...g.filter(x=>!none(x)).map(x=>x[0]))});}
-  n=day.filter(busy).length+' מתוך '+day.length;const mx=Math.max(1,...c.map(o=>o.x));
+  n=day.filter(busy).length+' מתוך '+day.length+' רבעי שעה';      /* #4094 the unit, so it does not read as 'N of 96 workers' */const mx=Math.max(1,...c.map(o=>o.x));
   const off=d.pc_off||[],isOff=i=>off.some(g=>g.from<now-(23-i)*3600&&g.to>now-(24-i)*3600);      /* #3564 an hour inside a PC-off gap is 'PC off', not an empty hour */
   bars=c.map((o,i)=>{if(isOff(i))return '<b class="off" title="PC off" style="height:3px"></b>';return '<b'+(o.x&&!o.u?'':' class="z"')+' style="height:'+(o.u?3:Math.max(3,Math.round(44*o.x/mx)))+'px"></b>';}).join('');}
  return '<button class="strip" type="button" data-go="journal"><span class="hd"><span>עובדים ב-24 השעות האחרונות</span><span class="sp"></span>'+(n==null?'':'<b>'+n+'</b>')+'<svg class="ico" style="transform:scaleX(-1)" aria-hidden="true"><use href="#i-back"/></svg></span>'+(day?'<div class="bars" aria-hidden="true">'+bars+'</div>'+(bars.includes('class="off"')?'<span class="sm" id="pcoff">PC off</span>':''):'<span class="sm">אין נתונים</span>')+'</button>';
