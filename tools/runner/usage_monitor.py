@@ -33,7 +33,7 @@ def cloud_records(events, since):
         ev = [e for e in events or [] if isinstance(e, dict) and isinstance(e.get("ts"), (int, float)) and isinstance(e.get("issue"), int) and isinstance(e.get("event"), str)]
         return [{"ts": int(r["ts"]), "event": "Stop", "session": f"cloud:{r['entity']}:{int(r['ts'])}", "role": r["entity"], "model": r.get("model") or "",
                  "effort": "", "tokens": int(r["minutes"] * UE.PROXY_TOK_PER_MIN), "context": 0, "origin": "cloud", "proxy": True}
-                for r in UE.cloud_rows(ev, since) if not r.get("merged") and r.get("minutes", 0) > 0]
+                for r in UE.cloud_rows(ev, since) if not r.get("merged") and not r.get("zero") and r.get("minutes", 0) > 0]      # #4829: a 0-token short resume (booked 0) is no record
     except Exception: return []
 
 def merge_cloud(lines, events, since):
@@ -44,11 +44,31 @@ def merge_cloud(lines, events, since):
     have = {m.group(1) for r in hook for m in [re.match(r"#(\d+) ", str(r.get("role") or ""))] if m}
     return hook + [r for r in cloud_records(events, since) if str(r["role"]).split(" ")[0][1:] not in have]
 
-def records_with_cloud(since=0, runs=None):
-    """#1285 the records every total uses: usage_sessions.jsonl (hooks) + proxy cloud rows from stats.jsonl. A missing or broken file adds nothing."""
+def parent_records(since, root=None, runs=None):
+    """#4829 no model call: transcripts of the parent folder of the repo (the inspector starts there, outside the repo hooks) -> hook-shaped
+    records, one per session: role 'inspector' (its prompt or recorded session id) or 'owner-session' (the owner's own chats), numbers only.
+    Nothing raises; a missing folder adds nothing."""
+    try:
+        import usage_entities as UE
+        base = Path(root) if root else UE.projects_root() / re.sub(r"[^A-Za-z0-9]", "-", str(HERE.parent.parent.parent))
+        if not base.is_dir(): return []
+        g = {}
+        for r in UE.transcript_rows(base, since, sessions=UE.control_session_map(runs)):
+            a = g.setdefault(r["session"], {"role": str(r["entity"]).split("/")[0], "tokens": 0, "ts": 0, "model": "", "effort": ""})
+            a["tokens"] += r["tokens"]
+            if r["ts"] >= a["ts"]: a.update(ts=r["ts"], model=r["model"], effort=r["effort"])
+        return [{"ts": int(a["ts"]), "event": "Stop", "session": sid, "role": a["role"], "model": a["model"], "effort": a["effort"], "tokens": int(a["tokens"]),
+                 "context": 0, "origin": "parent-folder"} for sid, a in g.items() if a["tokens"] > 0]
+    except Exception: return []
+
+def records_with_cloud(since=0, runs=None, parent_root=None):
+    """#1285 the records every total uses: usage_sessions.jsonl (hooks) + proxy cloud rows from stats.jsonl (+ #4829 the parent-folder sessions the
+    hooks never see; a session that has a hook record is not added again). A missing or broken file adds nothing."""
     try: ev = jsonl("stats.jsonl", since - DAY, runs)
     except Exception: ev = []
-    return merge_cloud(jsonl("usage_sessions.jsonl", since, runs), ev, since)
+    hook = jsonl("usage_sessions.jsonl", since, runs)
+    seen = {r.get("session") for r in hook}
+    return merge_cloud(hook + [r for r in parent_records(since, parent_root, runs) if r["session"] not in seen], ev, since)
 
 # #2051: real tokens per cloud run. A cloud session writes `TOKENS: input=N output=N cache_read=N` (run_tokens.py prints it) in its comment;
 # the runner copies the numbers into the run's stats.jsonl line. A run line always has the fields (0 = the session did not report).

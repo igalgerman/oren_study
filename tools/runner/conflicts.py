@@ -40,10 +40,11 @@ def issue_of(p):
     return int(m[1]) if m else p.get("issue")
 
 def lookup(p, find):
-    """#3808: a claude/* head that names no issue: the runner's own PR lookup (find(n) -> (pr, branch, ...), the find_pr rule: lane, RESULT line, Fixes)
-    is asked about the issues the body mentions, `Refs #n` first, at most LOOKUPS. -> issue number or None."""
+    """#3808: a claude/* (#4816: or lane/*) head that names no issue: the runner's own PR lookup (find(n) -> (pr, branch, ...), the find_pr rule: lane,
+    RESULT line, Fixes) is asked about the number of a lane/<n>-<word> head, then the issues the body mentions, `Refs #n` first, at most LOOKUPS.
+    -> issue number or None."""
     body = p.get("body") or ""
-    nums = dict.fromkeys(int(n) for n in re.findall(r"\bRefs\s+(?:[\w.-]+/[\w.-]+)?#(\d+)", body, re.I) + re.findall(r"#(\d+)\b", body))
+    nums = dict.fromkeys(int(n) for n in re.findall(r"^lane/(\d+)-", p.get("headRefName") or "") + re.findall(r"\bRefs\s+(?:[\w.-]+/[\w.-]+)?#(\d+)", body, re.I) + re.findall(r"#(\d+)\b", body))
     return next((n for n in list(nums)[:LOOKUPS] if tuple(find(n)[:2]) == (p["number"], p["headRefName"])), None)
 
 def is_dirty(p):
@@ -82,7 +83,8 @@ def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=R
             s = state.get(k)
             if (p.get("mergeable") or "").upper() == "MERGEABLE" and (now is None or not s or now - s.get("at", -1e18) >= COOLDOWN_MIN * 60): state.pop(k, None)   # resolved (#3496: the record stays through the cooldown); UNKNOWN = GitHub still computing
             continue
-        why = ("draft" if p.get("isDraft") else (p.get("unread") or NO_ISSUE) if n is None
+        why = ("draft" if p.get("isDraft") else "waits for the owner's merge-OK" if n is None and waits_for_owner(p)   # #4816: the true reason first
+               else (p.get("unread") or NO_ISSUE) if n is None
                else "no review PASS and no auto-merge (last verdict: " + (last_verdict(p) or "none") + ")" if not eligible(p, passed)
                else f"a run for #{n} is live" if n in busy else "waits for the owner's merge-OK" if waits_for_owner(p) else "")
         if why: skips[k] = why; continue
@@ -118,7 +120,7 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     #1376: game = the GAME repo name and in_repo(repo) = the context that sends `gh pr ...` to it: its open PRs are listed too
     (marked with `repo`), a GAME list that fails leaves the INFRA PRs alone.
     #3807: main() -> the sha of main (a refused resolve run is asked again only when the PR head or main moved; none = the PR head alone).
-    #3808: find = the runner's PR lookup for a dirty claude/* PR that names no issue; one that still maps to none is told to the orchestrator once.
+    #3808: find = the runner's PR lookup for a dirty claude/* or lane/* (#4816) PR that names no issue; one that still maps to none is told to the orchestrator once.
     #4587: read_game = the loop's own snapshot of the GAME repo's open PRs (the watchdog shares it with the stall alarm): no second list, and no `gh pr view` per PR after a refused list."""
     prs = read_prs() if read_prs else list_prs(gh)     # #3632: read_prs = the watchdog's one PR snapshot of this loop (no own list + per-PR reads)
     if prs is None: return []
@@ -134,7 +136,7 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     try: (path.parent / "pr_conflicts.json").write_text(json.dumps(sorted(p["number"] for p in prs if is_dirty(p))), encoding="utf-8")
     except OSError: pass
     for p in prs:
-        if find and is_dirty(p) and not p.get("isDraft") and issue_of(p) is None and (p.get("headRefName") or "").startswith("claude/"):
+        if find and is_dirty(p) and not p.get("isDraft") and issue_of(p) is None and (p.get("headRefName") or "").startswith(("claude/", "lane/")):   # #4816: lane/<n>-<word> too
             import remote
             try: p["issue"] = lookup(p, find)
             except remote.ReadRefused: p["unread"] = UNREAD               # unknown is not absent: no alarm on a refused read
