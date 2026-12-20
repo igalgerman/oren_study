@@ -52,7 +52,7 @@ Only the owner chooses Fable, and only for a task he names. A session never pick
 
 ## Helpers and reviewers
 
-Helpers (sub-agents): a worker MAY start its own helpers for independent read-only work (search, screenshots, a content check), Haiku or Sonnet, never more expensive than the worker, at most 2 at a time, only when it saves real time. Writing code stays with the worker.
+Helpers (sub-agents): a worker MAY start its own helpers for independent read-only work (search, screenshots, a content check), Haiku or Sonnet, never more expensive than the worker, at most 2 at a time, only when it saves real time. Writing code stays with the worker. Control roles (orchestrator, inspector, inbox, executor): a read-only look-up or summary sub-agent (find a file, read a log, summarise a thread) is Haiku 5.5 (#4909).
 
 Reviewers: always Opus, medium; high for the Opus-high rows (tricky bug, security/save/sync, kid game UI), that is `effort:high` issues. Today `runner.floors()` also reviews every `model:opus` issue on high; making that `effort:high` only is a code step of #4788. A failed review or test climbs the ladder (#716), and work where the owner named Opus stays on Opus. Floors live in `runner.floors()` (#714).
 
