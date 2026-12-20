@@ -600,7 +600,7 @@
      "ONE_COMMAND:3600",
      "ללחוץ Merge על ה-PR החדש"
    ],
-   "check": "main-has:CLAUDE.md=- After adding/changing missions or kid text",
+   "check": "script-done:3600_rules_to_checks.py",
    "kind": "step"
  }
 ]

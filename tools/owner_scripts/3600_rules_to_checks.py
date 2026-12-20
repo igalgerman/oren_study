@@ -8,7 +8,7 @@ Changes NOTHING when: main already has the text removed, or a sentence is not th
 Backup first: the current main CLAUDE.md is copied OUTSIDE the repo (your temp folder; the path is printed).
 Undo: before the merge, close the PR (the script prints the exact branch delete command); after the merge, revert its commit.
 Run from the repo root: python3 tools/owner_scripts/3600_rules_to_checks.py   (add --check to only print what it would do; any other flag stops with exit 2)
-Owner to-do item: claude-md-rules-to-checks-3600 (done when `Game voice is fixed` is gone from CLAUDE.md on main)."""
+Owner to-do item: claude-md-rules-to-checks-3600 (done check script-done:3600_rules_to_checks.py: the script's own record)."""
 import argparse, shutil, subprocess, sys, tempfile
 from pathlib import Path
 

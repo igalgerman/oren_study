@@ -63,7 +63,6 @@ reg = {e["id"]: e for e in json.loads((HERE / "owner_scripts" / "registry.json")
 assert reg["3600"]["file"] == "3600_rules_to_checks.py" and reg["3600"]["kind"] == "owner-only" and reg["3600"]["status"] == "pending"
 item = {i["slug"]: i for i in json.loads((HERE / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8"))}["claude-md-rules-to-checks-3600"]
 assert item["issue"] == 3600 and item["steps_he"][0] == "ONE_COMMAND:3600" and len(item["steps_he"]) <= 3
-done = item["check"].split("=", 1)[1]
-assert done in S.cut(text), "done check must be true after the script"
-assert done in text or all(text.count(c) == 1 for c in S.CUTS) and done not in text, "done check must be false before the script"
+# the console refuses a check with a space (HTTP 400, #4431) and no space-free text is new after the cut, so the card closes on the script's own record (#4083)
+assert item["check"] == "script-done:3600_rules_to_checks.py" and re.fullmatch(r"[\w:.=#/-]{0,80}", item["check"]), item["check"]
 print("ok #3600 owner script")
