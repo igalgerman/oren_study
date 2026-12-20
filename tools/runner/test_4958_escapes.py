@@ -1,7 +1,8 @@
 """#4958: the escape proxy (a merge followed within 24 h by a new start / review_fix / resolve on the same issue, or by a revert commit that names it),
 the 7-day rate next to the send-back rate with the 9-15 Dec baseline, and the plain line "no further review cut" when the rate is above it.
 Run: python3 tools/runner/test_4958_escapes.py"""
-import sys
+import os, sys
+os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import causes as CA
