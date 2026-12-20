@@ -881,6 +881,7 @@ def recorded(pr, head, cs=None):
 
 # ---- #2869: the owner console merge card: refusals and receipts (the answer path is the console card only) ----
 CONSOLE_VIA = ("console", "chat-card")      # the owner's own console login: the page (answer key) or the card in the Claude chat (OAuth + one-time code)
+VIA_SINCE = 1797732424.0                    # #4882: 2026-12-20 02:07 UTC, when note_answer began keeping `via` (#4792 merged); a note with no via written after it is a relayed answer
 WHY_RELAY = "התשובה לא הגיעה מהקונסולה של הבעלים ולכן לא נספרה"
 WHY_MOVED = "הגרסה השתנתה אחרי הכרטיס; כרטיס חדש יישלח אחרי שהגרסה החדשה נבדקת"
 WHY_CLOSED = "ה-PR נסגר"

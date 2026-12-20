@@ -1063,6 +1063,14 @@ def repair(keys, gh=None):
             if src: post_or_queue(n, src["body"], gh); out[k] = out.get(k, 0) + 1
     return out
 
+def legacy_note(proof, answer):
+    """#4882: the one narrow exception to the console proof of repost_lost: a merge_answers note written before notes kept `via` (#4792,
+    merge_ok.VIA_SINCE) with the OK option. The caller still demands the same card key, the same PR and head (the note is keyed by them) and
+    the bot's ANSWERED line, and uses it once per head. A note with no channel written after VIA_SINCE is a relayed answer: never."""
+    import merge_ok as MO
+    at = proof.get("at")
+    return "via" not in proof and answer == MO.OK and isinstance(at, (int, float)) and at < MO.VIA_SINCE
+
 def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     """#4790: the owner answered a merge-OK card (the App bot's `ANSWERED owner-q:<key> <OK|LATER>` line in the questions issue), but the answer
     record on a gated issue was lost (GitHub timeout, nothing queued): repost that record from the ANSWERED line, once, so the gate reads his answer.
@@ -1070,6 +1078,7 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     the runner's closing lines (`retired:`, CLOSED_BY_RUNNER, a bare marker) are never reposted. An unreadable issue repairs nothing (the next tick reads again).
     The ANSWERED line alone is no proof (`owner_q.py answered` writes it as the App for any caller): the local note of his answer to this card's head
     (merge_ok.note_answer) must name the same key and answer with a `via` in merge_ok.CONSOLE_VIA (his console login, #2869); a relayed answer is never reposted.
+    #4882: the one exception is legacy_note (a note from before notes kept `via`, OK option), once per head.
     -> [(issue, key)] reposted (or queued) now; each is logged."""
     import merge_ok as MO
     qcs = question_comments() if qcs is _UNSET else qcs
@@ -1078,7 +1087,7 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     post = post or (lambda n, text: post_or_queue(n, text))
     st0 = _state()      # #4870: read once, not per card
     queued, out, ok = queued_keys(), [], set(st0.get("lost_ok") or [])   # lost_ok: `key:n` already seen with its record: never read again (no GraphQL per tick)
-    bot_lines, seen = trust.bots(qcs), []
+    bot_lines, seen, used = trust.bots(qcs), [], []
     for c in trust.only(qcs):
         b = c.get("body") or ""; m, mk = KEY_RE.search(b), MO.MARK_RE.search(b)      # #4870: the marker match is reused below
         if not (m and mk) or m[1] in queued: continue
@@ -1086,14 +1095,19 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
         if not a: continue
         notes = st0.get("merge_answers") or {}
         proof = notes.get(f"{mk[1]}:{mk[2]}")
-        if not (isinstance(proof, dict) and proof.get("key") == m[1] and proof.get("answer") == a[1] and proof.get("via") in MO.CONSOLE_VIA): continue   # #4790 review: no console proof, no repost
+        if not (isinstance(proof, dict) and proof.get("key") == m[1] and proof.get("answer") == a[1]): continue
+        legacy = f"{mk[1]}:{mk[2]}" if legacy_note(proof, a[1]) else ""
+        if proof.get("via") not in MO.CONSOLE_VIA and not (legacy and legacy not in (st0.get("legacy_reposted") or [])): continue   # #4790 review: no console proof, no repost (#4882: one old note, once)
         for n in dict.fromkeys(gates_of(b)):
             if f"{m[1]}:{n}" in ok: continue
             cs = read(n)
             if cs is None: continue
             if any(trust.answer_ok(x) and (r := record_answer(x.get("body"))) and r[0] == m[1] for x in cs): seen.append(f"{m[1]}:{n}"); continue
             post(n, answer_body(m[1], a[1], "repair")); out.append((n, m[1]))
-            log(f"repost_lost owner-q:{m[1]} -> #{n} (record lost, reposted from the App's ANSWERED line, #4790)")
+            if legacy and proof.get("via") not in MO.CONSOLE_VIA: used.append(legacy)
+            log(f"repost_lost owner-q:{m[1]} -> #{n} (record lost, reposted from the App's ANSWERED line, #4790" + (", old note without via, #4882)" if legacy and proof.get("via") not in MO.CONSOLE_VIA else ")"))
+    if used:
+        s = _state(); s["legacy_reposted"] = list(dict.fromkeys((s.get("legacy_reposted") or []) + used))[-50:]; _save(s)
     if seen:
         s = _state(); s["lost_ok"] = list(dict.fromkeys((s.get("lost_ok") or []) + seen))[-500:]; _save(s)
     return out
