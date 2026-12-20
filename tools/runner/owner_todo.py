@@ -799,7 +799,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
         if new and "seen" in st: send(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
-        st["open"], st["open_at"] = _open_of(items, now), now                # #3726: the same list, for the needs-you tile
+        st["open"], st["open_at"] = _open_of(act, now), now                  # #3726: the same list, for the needs-you tile; #4992: only what he can act on now (act, #3954), as the board counts: a step that waits on other work is not "needs you"
         if dot: push_dot(act, st, dot)
         if now - st.get("daily", 0) >= DAY:
             t = daily_text(act + [m for m in merge_ok_items() if m.get("key") not in waits], now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
