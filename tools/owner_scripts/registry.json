@@ -584,6 +584,15 @@
    "reason": "delete",
    "added": "2026-12-19T08:40:00Z",
    "note": "deletes the two unused cloud-trigger repo secrets (cannot be undone, no backup possible); --check lists names only; refuses while the workflow is on main or a file names them"
+  },
+  {
+   "id": "4788",
+   "file": "4788_keep_line.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-19T20:35:00Z",
+   "note": "owner 19 Dec (#4788): drops the merge-system merge OK from the CLAUDE.md KEEP line (the Opus approver decides); edits CLAUDE.md, so his command: python tools/owner_run.py --cmd 4788"
   }
  ]
 }
