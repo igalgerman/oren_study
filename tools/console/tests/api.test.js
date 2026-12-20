@@ -728,8 +728,10 @@ const path = require('path');
           // the same through the platform Cache API when there is one (Cloudflare caches.default)
           const store = new Map(); const keepCaches = globalThis.caches; let cm = 0, cp = 0;
           globalThis.caches = { default: { match: async r => { cm++; const x = store.get(r.url); return x ? x.clone() : undefined; }, put: async (r, x) => { cp++; store.set(r.url, x.clone()); } } };
-          try { sqls.length = 0; const c1 = await F('fk', '?source=cacheapi', 'GET', cenv60); const m1 = sqls.length; const c2 = await F('fk', '?source=cacheapi', 'GET', cenv60);
-            ok('factory api #3445: with the platform Cache API the same two reads also cost one D1 read', m1 >= 4 && sqls.length === m1 && cp === 1 && cm === 2 && c2.headers.get('x-factory-cache') === 'hit' && (await c1.text()) === (await c2.text())); }
+          try { sqls.length = 0; const c1 = await F('fk', '?source=cacheapi', 'GET', cenv60); const m1 = sqls.length;
+              /* #4923 the flaky cause: the two reads crossed a second on a loaded runner and events.from moved with the clock; the second read is now always 1 s later (inside the 60 s window) */
+              const rn2 = Date.now; Date.now = () => rn2() + 1000; let c2; try { c2 = await F('fk', '?source=cacheapi', 'GET', cenv60); } finally { Date.now = rn2; }
+            ok('factory api #3445: with the platform Cache API the same two reads also cost one D1 read', m1 >= 4 && sqls.length === m1 && cp === 1 && cm === 2 && c2.headers.get('x-factory-cache') === 'hit' && nofrom(await c1.text()) === nofrom(await c2.text())); }
           finally { globalThis.caches = keepCaches; } }
         sq.exec("DELETE FROM console_state WHERE project IN ('now','journal','health'); DELETE FROM questions; DELETE FROM todos; DELETE FROM merge_cards; DELETE FROM merge_card_links; DROP TABLE saves; DROP TABLE evlog;"); }
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----
