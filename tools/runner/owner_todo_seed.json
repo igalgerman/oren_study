@@ -597,7 +597,7 @@
   "issue": 3361,
   "title_he": "לכבות שני תוספים לא בשימוש בסשן המפקח (פחות כלים בכל התחלה)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: python tools/owner_run.py --only 3317 (מתוך תיקיית המאגר)",
+   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3317",
    "בדיקה: אחרי הרענון הבא של המפקח, הפקודה /plugin מראה את שני התוספים כבויים; ללחוץ עשיתי"
   ],
   "check": "script-done:3317_inspector_slim.py",
