@@ -34,10 +34,10 @@ assert S.blocker(T0, {}, 1, 3, errs[:2], None, 0) is None                  # two
 assert S.blocker(T0, {}, 1, 3, errs + [{"at": T0 + 9, "ok": True, "err": ""}], None, 0) is None   # a later success breaks the streak
 assert S.blocker(T0, {}, 1, 3, errs[:2] + [{"at": 5, "ok": False, "err": "other"}], None, 0) is None
 assert S.blocker(T0, {}, 1, 3, [], (4242, T0 - 100, 0), T0 + 5) is None    # a stale poller the watchdog has not tried to restart yet: it fixes it itself, no SOS
-kst = {"killed_pid": 4242, "killed_at": T0 - 6 * MIN}
+kst = {"killed_pid": 4242, "killed_at": T0 - 6 * MIN, "killed_started": T0 - 100}   # #4667: same pid AND same start time
 b = S.blocker(T0, kst, 1, 3, [], (4242, T0 - 100, 0), T0 + 5)
 assert b and "4242" in b and "older than the code" in b and "still up" in b   # the kill did not take: SOS
-assert S.blocker(T0, {"killed_pid": 4242, "killed_at": T0 - 2 * MIN}, 1, 3, [], (4242, T0 - 100, 0), T0 + 5) is None   # within the grace
+assert S.blocker(T0, {"killed_pid": 4242, "killed_at": T0 - 2 * MIN, "killed_started": T0 - 100}, 1, 3, [], (4242, T0 - 100, 0), T0 + 5) is None   # within the grace
 assert S.blocker(T0, kst, 1, 3, [], (4242, T0 + 10, 0), T0 + 5) is None
 # the FIRST blocker is named first (stale poller before the others)
 b = S.blocker(T0, dict(kst), 0, 3, errs, (4242, T0 - 100, 0), T0 + 5)
