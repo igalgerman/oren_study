@@ -52,7 +52,8 @@ for p in cm:
     assert M.owner_reason(F(p), (), cm) == "", p               # the no-card merge rule agrees
 # the game tests' time budget is no money, whatever the change; other 'budget' files still are
 assert A.needs_owner(F("oren2/tests/budget.txt", "oren2/tests/budget.test.sh")) == "" and A.needs_owner(F("oren2/tests/budget.txt"), (), None, narrow=False)
-assert A.needs_owner(F("tools/runner/d1_budget.json")) and A.needs_owner(F("tools/runner/api_credit.py")) and A.needs_owner(F("oren2/tests/budget_x/api_credit.py"))
+assert A.needs_owner(F("tools/runner/d1_budget.json")) == "" and A.needs_owner(F("tools/runner/d1_budget.json"), (), None, narrow=False) and A.needs_owner(F("tools/runner/d1_budget2.json")), "#4921: only the exact D1 budget file is safe (narrow)"
+assert A.needs_owner(F("tools/runner/api_credit.py")) and A.needs_owner(F("oren2/tests/budget_x/api_credit.py"))
 # a real code change in the same files still reaches the owner
 code = {"tools/vapid_secrets.py": patch("-    return a", "+    return b"), "tools/playlog.py": patch("+x = 2"), "tools/runner/api_credit.py": patch("-a = 1", "+a = 2"),
         "tools/runner/slack_io.py": patch("+import os"), "tools/runner/three_repos.py": patch("+x = 1")}
