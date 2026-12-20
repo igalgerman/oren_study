@@ -1063,13 +1063,20 @@ def repair(keys, gh=None):
             if src: post_or_queue(n, src["body"], gh); out[k] = out.get(k, 0) + 1
     return out
 
-def legacy_note(proof, answer):
-    """#4882: the one narrow exception to the console proof of repost_lost: a merge_answers note written before notes kept `via` (#4792,
-    merge_ok.VIA_SINCE) with the OK option. The caller still demands the same card key, the same PR and head (the note is keyed by them) and
-    the bot's ANSWERED line, and uses it once per head. A note with no channel written after VIA_SINCE is a relayed answer: never."""
+# #4882 (PR 4932 review): the ONE answer record the legacy exception covers: the owner's yes on PR 4627's card, answered on 19 Dec before notes
+# kept `via`. Card key, PR, the head it was answered for, the OK option, and the note's own time: the note sits in the runner's private state
+# (not readable from here), so its `at` is bound to the bot's ANSWERED line for this card (issue 205 comment 7871605672, 2026-12-19 17:36:08 UTC)
+# +- 1 h, and must be before merge_ok.VIA_SINCE. Used once (legacy_reposted); any other note, key, head, time or answer is skipped.
+LEGACY = {"pr": "4627", "head": "ac38317f431ed0b3311d77ba2000a26e2b4f62e1", "key": "a95992af7467", "at": (1797701768.0 - 3600, 1797701768.0 + 3600)}
+
+def legacy_note(pr, head, proof, answer):
+    """#4882: the one narrow exception to the console proof of repost_lost: exactly the LEGACY record (PR 4627's card key, its head, the OK
+    option, a note without `via` written in LEGACY's time window before merge_ok.VIA_SINCE). The caller still demands the bot's ANSWERED line
+    and uses it once. Every other note without a channel is a relayed answer: never."""
     import merge_ok as MO
-    at = proof.get("at")
-    return "via" not in proof and answer == MO.OK and isinstance(at, (int, float)) and at < MO.VIA_SINCE
+    at, lo_hi = proof.get("at"), LEGACY["at"]
+    return (str(pr) == LEGACY["pr"] and head == LEGACY["head"] and proof.get("key") == LEGACY["key"] and "via" not in proof
+            and answer == MO.OK and proof.get("answer") == MO.OK and isinstance(at, (int, float)) and lo_hi[0] <= at <= lo_hi[1] and at < MO.VIA_SINCE)
 
 def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     """#4790: the owner answered a merge-OK card (the App bot's `ANSWERED owner-q:<key> <OK|LATER>` line in the questions issue), but the answer
@@ -1078,7 +1085,7 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     the runner's closing lines (`retired:`, CLOSED_BY_RUNNER, a bare marker) are never reposted. An unreadable issue repairs nothing (the next tick reads again).
     The ANSWERED line alone is no proof (`owner_q.py answered` writes it as the App for any caller): the local note of his answer to this card's head
     (merge_ok.note_answer) must name the same key and answer with a `via` in merge_ok.CONSOLE_VIA (his console login, #2869); a relayed answer is never reposted.
-    #4882: the one exception is legacy_note (a note from before notes kept `via`, OK option), once per head.
+    #4882: the one exception is legacy_note (exactly one old record: PR 4627's card, its head, OK, its note time), once.
     -> [(issue, key)] reposted (or queued) now; each is logged."""
     import merge_ok as MO
     qcs = question_comments() if qcs is _UNSET else qcs
@@ -1096,7 +1103,7 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
         notes = st0.get("merge_answers") or {}
         proof = notes.get(f"{mk[1]}:{mk[2]}")
         if not (isinstance(proof, dict) and proof.get("key") == m[1] and proof.get("answer") == a[1]): continue
-        legacy = f"{mk[1]}:{mk[2]}" if legacy_note(proof, a[1]) else ""
+        legacy = f"{mk[1]}:{mk[2]}" if legacy_note(mk[1], mk[2], proof, a[1]) else ""
         if proof.get("via") not in MO.CONSOLE_VIA and not (legacy and legacy not in (st0.get("legacy_reposted") or [])): continue   # #4790 review: no console proof, no repost (#4882: one old note, once)
         for n in dict.fromkeys(gates_of(b)):
             if f"{m[1]}:{n}" in ok: continue

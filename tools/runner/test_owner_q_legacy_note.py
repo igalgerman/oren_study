@@ -1,4 +1,5 @@
 """#4882 a merge-OK answer note written before notes kept `via` (#4790) may still repair its lost record, narrowly.
+The exception is ONE record (PR 4627's card, its head, OK, the note's time, OQ.LEGACY); the test points LEGACY at its fake card.
 Acceptance:
  1. repost_lost posts the record for an old note without via that matches a real merge-ok card key + head + OK option;
     the same note shape with an unknown key, another head or a 'not now' answer is still skipped.
@@ -41,6 +42,11 @@ class World:
     def repair(self): return OQ.repost_lost(qcs=self.qcs, read=self.read, post=self.post, log=self.logs.append)
     def state(self): return OQ.merge_state(ISSUE, self.issues[ISSUE], self.qcs)
 
+assert OQ.LEGACY["pr"] == "4627" and OQ.LEGACY["key"] == "a95992af7467" and OQ.LEGACY["head"].startswith("ac38317") and len(OQ.LEGACY["head"]) == 40
+assert OQ.LEGACY["at"][1] < M.VIA_SINCE, "the one record is from before notes kept via"
+key, c = card()
+OQ.LEGACY = {"pr": str(PR), "head": HEAD, "key": key, "at": (OLD - 60, OLD + 60)}   # the test's card stands in for PR 4627's
+
 # ---- 1) the old note without via: same card key + head + OK -> reposted through the normal path, the gate opens ----
 key, c = card()
 w = World([c, answered(key, M.OK)], (HEAD, M.OK, key, OLD))
@@ -56,6 +62,11 @@ w.issues[ISSUE] = []
 assert w.repair() == [] and len(w.posts) == 1, "legacy exception is one-time"
 
 # the same note shape is skipped with an unknown key, another head or a 'not now' answer
+w = World([c, answered(key, M.OK)], (HEAD, M.OK, key, OLD + 3600))                # same card, head, OK, but another note time
+assert w.repair() == [] and not w.posts and w.state() == "closed"
+k2, c2 = card(OTHER)                                                              # a second old card of the same shape: another key + head
+w = World([c2, answered(k2, M.OK)], (OTHER, M.OK, k2, OLD))
+assert w.repair() == [] and not w.posts, "only the one LEGACY record, not any old note"
 w = World([c, answered(key, M.OK)], (HEAD, M.OK, "0" * 12, OLD))                  # unknown key (not this card)
 assert w.repair() == [] and not w.posts and w.state() == "closed"
 w = World([c, answered(key, M.OK)], (OTHER, M.OK, key, OLD))                      # a note of another head
