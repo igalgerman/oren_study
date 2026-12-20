@@ -4862,8 +4862,14 @@ def notify_run(rc, line, to, send, batch=None):
     if batch and not rc and not re.search(r"BLOCKED|STUCK|FAIL|ERROR|PARKED", line, re.I): batch(line)
     else: send(to, line)
 
+def send_notify(to, text):
+    """#4202: an urgent end/pass line to the notify target through live_parent: a window closed mid-run -> the live orchestrator, else nothing."""
+    if not USE_HERDR: return
+    to = live_parent(to)
+    if to: hc("send", to, text, timeout=30)
+
 def tell_run_end(rc, line):
-    notify_run(rc, line, NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)
+    notify_run(rc, line, NOTIFY, send_notify, batch=tell_orchestrator)
 
 def code_mode(n):
     """Code Mode trial (owner, 26 Nov): issues whose number is a multiple of code_mode_every run their Claude windows with
@@ -7405,7 +7411,7 @@ def one_pass(fn):
             return fn()
     except Exception as e:                      # #357: a crashed pass leaves one FAILED line, then the traceback as before
         log_pass_exit(repr(e))
-        try: notify_pass(1, 0, f"pass: error {e!r}"[:300], NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None)      # #2679: a crashed pass reaches the orchestrator at once (never batched)
+        try: notify_pass(1, 0, f"pass: error {e!r}"[:300], NOTIFY, send_notify)      # #2679: a crashed pass reaches the orchestrator at once (never batched)
         except Exception: pass
         raise
     finally: lock.__exit__()
@@ -7631,7 +7637,7 @@ def run_pass():
     log_line(f"{now()} {line}")
     if not DRY:
         import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, rs.get("text") or "no ready issue could start", code=rs.get("code", ""), issues=rs.get("issues", []), picked=picked, dropped=dropped, step=PICK_WHY[0] if PICK_WHY else "", free=max(0, gv["lanes"] - len(lbusy)) if isinstance(gv.get("lanes"), int) else None)      # #2276, #3643: ready count + idle cause for board.json; #2747: + code
-    notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)   # #279, #1513
+    notify_pass(started, len(stuck), line.strip(), NOTIFY, send_notify, batch=tell_orchestrator)   # #279, #1513
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0
 
