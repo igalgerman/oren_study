@@ -7,6 +7,7 @@ from pathlib import Path
 sys.argv.append("--dry-run"); sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
 import observer as ob
+import notes
 
 NOW = 1_000_000.0
 
@@ -22,14 +23,15 @@ def label_acts(*issues):
 class Fake:
     """Records set_labels / gh comment / tell_orchestrator calls instead of touching GitHub."""
     def __enter__(self):
-        self.labels, self.gh, self.told = [], [], []
-        self.o = (R.set_labels, R.gh, R.tell_orchestrator, ob.STATE, ob.LOG, ob.LAST, ob.snapshot)
+        self.labels, self.gh, self.told, self.woke = [], [], [], []
+        self.o = (R.set_labels, R.gh, R.tell_orchestrator, ob.STATE, ob.LOG, ob.LAST, ob.snapshot, notes.board)
         R.set_labels = lambda n, add=(), remove=(): self.labels.append((n, list(add), list(remove)))
         R.gh = lambda *a, **k: (self.gh.append(a), (0, ""))[1]
-        R.tell_orchestrator = lambda t: self.told.append(t)
+        R.tell_orchestrator = lambda t: self.woke.append(t)   # #4827: must stay empty, the line goes to the board
+        notes.board = lambda t, path=None: self.told.append(t) or 0
         tmp = Path(tempfile.mkdtemp()); ob.STATE, ob.LOG, ob.LAST = tmp / "s.json", tmp / "l.log", tmp / "last"
         return self
-    def __exit__(self, *e): R.set_labels, R.gh, R.tell_orchestrator, ob.STATE, ob.LOG, ob.LAST, ob.snapshot = self.o
+    def __exit__(self, *e): R.set_labels, R.gh, R.tell_orchestrator, ob.STATE, ob.LOG, ob.LAST, ob.snapshot, notes.board = self.o
 
 def test_ready_and_blocked():
     assert not label_acts(issue(1, "P2", "ready-for-agent")) and not label_acts(issue(1, "P2", "blocked"))
@@ -91,11 +93,11 @@ def test_two_model_or_effort_labels():
     st = {}
     (key, n, text), = ob.label_unclear(s0, st, NOW)
     assert n == 4 and key == "two-model:4" and text.startswith("OBSERVER: #4") and "orchestrator" in text
-    with Fake() as f:                       # told once, not again for 6 h, again after
+    with Fake() as f:                       # #4827: told once as a board line (never a wake), not again for a week
         ob.snapshot = lambda now=None, st=None: s0
-        ob.run_once(now=NOW); assert len(f.told) == 1
-        ob.run_once(now=NOW + 5 * 3600); assert len(f.told) == 1
-        ob.run_once(now=NOW + 6 * 3600 + 60); assert len(f.told) == 2
+        ob.run_once(now=NOW); assert len(f.told) == 1 and f.woke == []
+        ob.run_once(now=NOW + 6 * 3600 + 60); assert len(f.told) == 1
+        ob.run_once(now=NOW + 7 * 24 * 3600 + 60); assert len(f.told) == 2
 
 def test_skips_and_limits():
     assert not label_acts(issue(5, "ready-for-human"), issue(6, "manual"))

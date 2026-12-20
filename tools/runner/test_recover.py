@@ -51,20 +51,21 @@ d332 = {"spaces": lambda: {"oren": "c1", "oren-workers": "w1"}, "control_space":
 started = []; rc.start_tabs(d332, [])
 assert started == [], started
 
-# exact commands (owner, #140 comments)
+# exact commands (owner, #140 comments). #4841: every role now carries --settings <hook> and --disallowedTools <servers> (4 more words)
+_head = lambda r, a: a[:9] == ["claude", "--settings", a[2], "--model", "sonnet", "--disallowedTools", a[6], "--remote-control", rc.rc_name(r)]
 cwd, a = rc.control_argv("inbox", "C:/work/Or" + "en_study/a", "P")
-assert cwd == "C:/work/Or" + "en_study/a" and a[:5] == ["claude", "--model", "sonnet", "--remote-control", rc.rc_name("inbox")] and "INBOX" in a[5]
-assert "effort:" in a[5] and "split" in a[5] and "600 lines" in a[5]   # #718
+assert cwd == "C:/work/Or" + "en_study/a" and _head("inbox", a) and "INBOX" in a[9]
+assert "effort:" in a[9] and "split" in a[9] and "500 lines" in a[9]   # #718
 cwd, a = rc.control_argv("inspector", "C:/work/Or" + "en_study/a", "P")
-assert Path(cwd) == Path("C:/work/Or" + "en_study") and a[:5] == ["claude", "--model", "sonnet", "--remote-control", rc.rc_name("inspector")] and "INSPECTOR_HANDOFF.md" in a[5]
+assert Path(cwd) == Path("C:/work/Or" + "en_study") and _head("inspector", a) and "INSPECTOR_HANDOFF.md" in a[9]
 cwd, a = rc.control_argv("orchestrator", "C:/work/Or" + "en_study/a", "P")
-assert a[:7] == ["claude", "--model", "sonnet", "--remote-control", rc.rc_name("orchestrator"), "--plugin-dir", "P"]
+assert _head("orchestrator", a) and a[9:11] == ["--plugin-dir", "P"]
 cwd, a = rc.control_argv("executor", "C:/work/Or" + "en_study/a", "P")
-assert cwd == "C:/work/Or" + "en_study/a" and a[0] == "claude" and a[1] == "--settings" and a[3:7] == ["--model", "sonnet", "--remote-control", rc.rc_name("executor")] and "EXECUTOR.md" in a[7] and "executor" in rc.CONTROL   # #1482: --settings = the Sonnet-helpers hook
+assert cwd == "C:/work/Or" + "en_study/a" and _head("executor", a) and "EXECUTOR.md" in a[9] and "executor" in rc.CONTROL   # #1482: --settings = the Sonnet-helpers hook
 # #850: model_dir -> --plugin-dir right after oren-<role> for inspector/executor/inbox, prompt still last; orchestrator and watchdog unchanged
 for role in ("inspector", "executor", "inbox"):
     _, a0 = rc.control_argv(role, "C:/work/Or" + "en_study/a", "P"); _, a1 = rc.control_argv(role, "C:/work/Or" + "en_study/a", "P", model_dir="MD")
-    k = 7 if role == "executor" else 5      # #1482: the executor carries --settings <hook> first (2 more words)
+    k = 9
     assert a1[:k] == a0[:k] and a1[k:k + 2] == ["--plugin-dir", "MD"] and a1[k + 2:] == a0[k:] and a1[-1] == a0[-1] and "P" not in a1, (role, a1)
 _, ao = rc.control_argv("orchestrator", "C:/work/Or" + "en_study/a", "P", model_dir="MD")
 assert "MD" not in ao and ao == rc.control_argv("orchestrator", "C:/work/Or" + "en_study/a", "P")[1]
@@ -506,7 +507,7 @@ assert set(_cm) == set(rc.CONTROL), _cm
 assert _cm["inspector"] == _cm["executor"] == {"model": "sonnet", "effort": "medium"}, _cm
 assert _cm["orchestrator"] == _cm["inbox"] == {"model": "sonnet", "effort": ""}, _cm   # unchanged: no --effort flag
 _a = rc.control_argv("inspector", "C:/m", "P", models={"inspector": {"model": "opus", "effort": "high"}})[1]
-assert _a[:6] == ["claude", "--model", "opus", "--effort", "high", "--remote-control"], _a
+assert _a[3:8] == ["--model", "opus", "--effort", "high", "--disallowedTools"] and _a[9] == "--remote-control", _a   # #4841: --settings first
 assert "--effort" not in rc.control_argv("inbox", "C:/m", "P", models=_cm)[1]
 
 def _started(runs, role, cfg, here):
@@ -563,13 +564,16 @@ def _env(a): return json.loads(a[a.index("--settings") + 1])["env"] if "--settin
 assert tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))["control_subagent_model"] == "sonnet"
 for _r in ("orchestrator", "inbox", "inspector"):
     assert _env(_sa(_r, subagent_model="sonnet")) == {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, _r
-    assert "--settings" not in _sa(_r, subagent_model=""), "switch off = old launch"
-    assert "--settings" not in _sa(_r), "default = old launch"
+    assert "env" not in json.loads(_sa(_r, subagent_model="")[_sa(_r).index("--settings") + 1]), "switch off = no env"
 # #1482: the executor is not forced by the env var (an owner-asked Opus task must work) but a PreToolUse hook on Agent enforces Sonnet
 _xs = json.loads(_sa("executor")[_sa("executor").index("--settings") + 1])
 assert "env" not in _xs and _xs["hooks"]["PreToolUse"][0]["matcher"] == "Agent", _xs
 assert "executor_guard.py" in _xs["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-assert "hooks" not in json.loads(_sa("inbox")[_sa("inbox").index("--settings") + 1]) if "--settings" in _sa("inbox") else True
+assert not _xs["hooks"]["PreToolUse"][0]["hooks"][0]["command"].endswith("--fable-only"), "the executor keeps the full guard"
+# #4841: the orchestrator, inbox and inspector get the guard's Fable-only check (not the executor's Opus rule)
+for _r in ("orchestrator", "inbox", "inspector"):
+    _h = json.loads(_sa(_r)[_sa(_r).index("--settings") + 1])["hooks"]["PreToolUse"][0]
+    assert _h["matcher"] == "Agent" and "executor_guard.py" in _h["hooks"][0]["command"] and _h["hooks"][0]["command"].endswith(" --fable-only"), (_r, _h)
 assert "--settings" not in rc.control_argv("watchdog", "C:/m", "P", subagent_model="sonnet")[1]
 _ex = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "EXECUTOR.md").read_text(encoding="utf-8")
 _or = (Path(__file__).resolve().parents[2] / "ORCHESTRATOR.md").read_text(encoding="utf-8")
@@ -577,6 +581,17 @@ assert "owner-opus" in _ex, "#1482: the marker the guard hook looks for is in th
 assert "the task says the owner asked for Opus" in _ex and "otherwise run it on Sonnet" in _ex and "Never Fable" in _ex  # #1264: executor Opus only when the owner names it
 assert "unless the task names Opus" in _or and "never Fable" in _or
 print("ok #1215 control sub-agents on Sonnet")
+
+# #4841: lean launch: each control role is started without the MCP servers it never called (server-level deny, before a -- flag)
+_used = {"orchestrator": ("claude_ai_Slack", "claude_ai_Cloudflare_Developer_Platform"), "inbox": (),
+         "inspector": ("claude_ai_Slack", "claude-artifacts"), "executor": ("claude_ai_Slack", "claude_ai_Cloudflare_Developer_Platform", "plugin_playwright_playwright")}
+for _r in ("orchestrator", "inbox", "inspector", "executor"):
+    _a = _sa(_r); _d = _a[_a.index("--disallowedTools") + 1].split(",")
+    assert _d == ["mcp__" + m for m in rc.UNUSED_MCP[_r]] and all(x.startswith("mcp__") and "__" not in x[5:] for x in _d), (_r, _d)
+    assert not set(_used[_r]) & set(rc.UNUSED_MCP[_r]), f"{_r}: a server it used is never denied"
+    assert _a[_a.index("--disallowedTools") + 2].startswith("--"), "the variadic flag never swallows the prompt"
+assert "--disallowedTools" not in rc.control_argv("watchdog", "C:/m", "P")[1]
+print("ok #4841 lean control launch")
 
 # #1514: a control session restart opens no claude.ai tab (artifact auto-open off in every role, as start_control launches), the phone link stays
 assert rc.NO_TAB_ENV == {"CLAUDE_CODE_ARTIFACT_AUTO_OPEN": "1"}
@@ -846,5 +861,8 @@ with tempfile.TemporaryDirectory() as _t:
     assert r == 0 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), "the manual refresh (no skip_save) still asks"
 assert _H4810.save_skippable(100, 100 + 14 * 60, None) and not _H4810.save_skippable(100, 100 + 16 * 60, None)
 assert not _H4810.save_skippable(None, 100, None) and not _H4810.save_skippable(100, 200, 150) and _H4810.save_skippable(150, 200, 150)
-assert _H4810.skip_save_roles({}) == ("orchestrator",) and _H4810.skip_save_roles({"handoff_skip_save_roles": []}) == ()
+assert _H4810.skip_save_roles({}) == ("orchestrator", "inspector", "inbox", "executor") and _H4810.skip_save_roles({"handoff_skip_save_roles": []}) == ()      # #4839
+for _r in _H4810.skip_save_roles({}):      # #4839: every role on the one-call path starts by reading its start pack, never by handoff.py show
+    _pp = f"C:/x/.runs/roles/{_r}-start.md"; _a = rc.control_argv(_r, "C:/x/a", "C:/pd", pack=_pp)[1][-1]
+    assert _pp in _a and "do not run handoff.py show" in _a and "show " + _r + "` first" not in _a and "startup.py state` (#1322)" not in _a, (_r, _a)
 print("ok #4810 start pack and no save turn")

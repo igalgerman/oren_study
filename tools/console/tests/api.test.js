@@ -697,8 +697,8 @@ const path = require('path');
           ok('factory api #3445: the questions query does not read the answer or the question text', !/\banswer\b|text_he|options/.test(qSql.replace(/answered_at/g, '')) && /answered_at/.test(qSql));
           // the cache: the same read again inside the window = no D1 prepare at all; another query string is its own entry; a revoked key is refused before the cache is looked at
           const cenv60 = { ...cenvF, FACTORY_CACHE_S: undefined };
-          sqls.length = 0; const r1 = await F('fk', '?hours=24', 'GET', cenv60); const n1 = sqls.length; const b1 = await r1.text();
-          const r2 = await F('fk', '?hours=24', 'GET', cenv60); const b2 = await r2.text();
+          sqls.length = 0; const r1 = await F('fk', '?hours=24', 'GET', cenv60); const n1 = sqls.length; const nofrom = t => t.replace(/"from":\d+/g, ''); /* events.from moves with the clock: a slow runner can cross a second between the two reads */ const b1 = nofrom(await r1.text());
+          const r2 = await F('fk', '?hours=24', 'GET', cenv60); const b2 = nofrom(await r2.text());
           ok('factory api #3445: two quick reads cost ONE full D1 read: the second runs no query and gives the same answer', n1 >= 4 && sqls.length === n1 && b1 === b2 && r2.status === 200 && r2.headers.get('x-factory-cache') === 'hit' && r1.headers.get('x-factory-cache') !== 'hit', n1 + ' ' + sqls.length);
           const rf = await (await F('fk', '?hours=1&severity=warn', 'GET', cenv60)).json(); await F('fk', '?source=zz', 'GET', cenv60); await F('fk', '?issue=7', 'GET', cenv60);
           ok('factory api #3445: a poller that changes the filter still costs no second D1 read: the filters run on the cached copy, and they still filter', sqls.length === n1 && rf.events.hours === 1 && rf.events.filters.severity === 'warn' && rf.events.items.every(e => e.v === 'warn'));
@@ -897,6 +897,10 @@ const path = require('path');
         ok('#4671 questions list: the why read returns only the shown cards\' rows (' + rr + ' rows for ' + sub.length + ' cards)', sub.some(x => x.key === 'lite1' && x.why && x.why.why === 'סיבה') && rr <= sub.length * 2 + 2, String(rr)); }
       const n0 = (await (await c('/questions?state=answered&lite=1&since=0', 'read-k')).json()).questions.length, n1 = (await (await c('/questions?state=answered&lite=1&since=' + (Date.now() + 1e6), 'read-k')).json()).questions.length;
       ok('#3419 since: answers older than the cut are not returned (' + n0 + ' then ' + n1 + ')', n0 >= 1 && n1 === 0);
+      { const seen = []; const prep3 = sq.prepare.bind(sq); sq.prepare = q => { if (/FROM questions/.test(q)) seen.push(q); return prep3(q); };
+        await c('/questions?state=answered&lite=1&since=' + (Date.now() - 6e4), 'read-k'); sq.prepare = prep3;
+        const q = seen.find(x => /answered_at>\?/.test(x)) || '', pl = q ? plan(q.replace('answered_at>?', 'answered_at>1')) : '';
+        ok('#4886 the answered poll with since reads only the newer answers (a search on the answered_at index, not a walk of every question: ' + pl + ')', /SEARCH questions USING (COVERING )?INDEX idx_questions_answered/.test(pl), q); }
       ok('#3419 a bad since is refused', (await c('/questions?state=answered&since=abc', 'read-k')).status === 400);
       const pOpen = plan("SELECT repo,key FROM questions WHERE answered_at IS NULL ORDER BY asked_at DESC LIMIT 200"), pAns = plan("SELECT repo,key FROM questions WHERE answered_at IS NOT NULL AND answered_at>1 ORDER BY asked_at DESC LIMIT 200"), pAll = plan("SELECT repo,key FROM questions ORDER BY asked_at DESC LIMIT 200");
       ok('#3419 questions open list uses an index (' + pOpen + ')', /USING (COVERING )?INDEX/.test(pOpen));

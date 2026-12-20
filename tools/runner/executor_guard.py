@@ -6,7 +6,8 @@ the owner asked to run on Opus). No model given = the sub-agent inherits the exe
 Fable (#1215, #3333, #4803: only the owner chooses Fable): denied unless the description carries `owner-fable #<issue>` AND that issue is the
 owner's Fable order: an owner label (OWNER_LABELS) and its body or an owner/bot comment names Fable. The issue is read via gh (short file cache);
 a gh error denies. `fable_reason` is the one check every control role's hook can call.
-Wired by recover.control_argv (the executor's `--settings`). Never raises: an unreadable call is allowed (the role file still says Sonnet)."""
+Wired by recover.control_argv (the executor's `--settings`); the orchestrator, inbox and inspector get it with `--fable-only` (#4841:
+only the Fable check, not the executor's Opus rule). Never raises: an unreadable call is allowed (the role file still says Sonnet)."""
 import json, os, re, subprocess, sys, time
 from pathlib import Path
 
@@ -83,13 +84,14 @@ def decide(tool_input, fetch=None):
                 f"then put `{MARK}` in the sub-agent's description. Otherwise pass model sonnet at the matching effort.")
     return ""
 
-def main(stdin=None, fetch=None):
+def main(stdin=None, fetch=None, fable_only=False):
+    """fable_only (#4841, flag --fable-only): the hook of the orchestrator/inbox/inspector, only fable_reason."""
     try: call = json.loads((stdin or sys.stdin).read() or "{}")
     except ValueError: return 0
     if not isinstance(call, dict) or call.get("tool_name") not in ("Agent", "Task"): return 0
-    try: why = decide(call.get("tool_input"), fetch)
+    try: why = (fable_reason if fable_only else decide)(call.get("tool_input"), fetch)
     except Exception: why = ""
     if why: print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}}))
     return 0
 
-if __name__ == "__main__": sys.exit(main())
+if __name__ == "__main__": sys.exit(main(fable_only="--fable-only" in sys.argv[1:]))

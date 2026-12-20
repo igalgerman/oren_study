@@ -27,6 +27,8 @@ def unknown_flags(cmd):
 for sid in ("", "spc1"):
     c = O.spawn_cmd("hc", 9001, "t", "local", ".", sid)
     assert unknown_flags(c) == [] and ("herdr.space=spc1" in c) == bool(sid), c
+assert c[-1].endswith("update it after every step, and when your context reaches about 120k tokens (the watchdog notice, same as the control roles).") and "C:/work/Oren_study/reports/owner-task-9001-progress.md" in c[-1] and "read it FIRST" in c[-1]   # #4830
+assert O.progress_path(7) == "C:/work/Oren_study/reports/owner-task-7-progress.md"
 assert unknown_flags(c[:2] + ["--focus"] + c[2:]) == ["--focus"]      # the check does fail on an unknown flag
 # #2791: a failed spawn says why (hc's own words)
 ok, line = O.start("v", "go", "local", {"via": "chat"}, OWN, mk, lambda c: (2, '{"error":"unexpected argument\n --x"}'), logpath=lg)
@@ -209,7 +211,7 @@ gh["open"].append(dict(_i(8007, ["owner-worker", "manual"], comments=["working"]
 ws = {w["issue"]: w for w in O.workers_of(gh)}
 assert ws[8007]["state"] == "running" and O.close_finished([ws[8007]], {"owner-task-8007": {}}, lambda c: 1/0, "hc", "t", None) == []      # keeps its tab
 assert [ws[k]["state"] for k in (8001, 8002, 8003, 8004, 8005, 8006)] == ["reported", "running", "parked", "running", "closed", "merged"], ws
-live = {O.term_name(k): {"status": "idle"} for k in ws}
+live = {O.term_name(k): {"status": "idle", "idle_s": 3600} for k in ws}      # #4821: quiet 60 min
 cl, lg4 = [], os.path.join(tempfile.mkdtemp(), "c.log")
 done = O.close_finished(list(ws.values()), live, lambda c: cl.append(c) or 0, "hc", "2026-12-07 23:50", lg4)
 assert done == [8001, 8005, 8006], done
@@ -283,13 +285,22 @@ assert "running" not in O.state_line(_mo) and "waiting for the owner" in O.state
 assert O.panel_rows(_mo)[0]["state"] == "waiting-owner"
 assert O.reconcile(_mo, {}, NOW) == [], "tab gone on purpose: no stale alarm"
 _closed = []
-assert O.close_finished(_mo, {"owner-task-9002": {}}, lambda c: _closed.append(c) or 0, "hc", "2026-12-11 12:00", os.path.join(runs, "o3.log")) == [9002]
+assert O.close_finished(_mo, {"owner-task-9002": {"status": "idle", "idle_s": 4000}}, lambda c: _closed.append(c) or 0, "hc", "2026-12-11 12:00", os.path.join(runs, "o3.log")) == [9002]
 assert _mo[0]["step"] == "run the script" and O.panel_rows(_mo)[0]["step"] == "run the script" and "run the script" in O.state_line(_mo)
 # #4176: merged, issue open, NO recorded owner step = finished (not waiting for the owner); its tab is still closed
 _nf = O.workers_of({"open": [{"number": 9003, "state": "OPEN", "labels": lbl("owner-worker", "in-progress"), "comments": []}], "closed": [],
                     "prs": [{"number": 9, "state": "MERGED", "headRefName": "lane/9003", "mergedAt": "2026-12-09T10:00:00Z"}]})
 assert [(w["issue"], w["state"]) for w in _nf] == [(9003, "finished")] and "step" not in _nf[0], _nf
 assert "waiting for the owner" not in O.state_line(_nf) and O.reconcile(_nf, {}, NOW) == []
-_cl = []; assert O.close_finished(_nf, {"owner-task-9003": {}}, lambda c: _cl.append(c) or 0, "hc", "2026-12-14 12:00", os.path.join(runs, "o4.log")) == [9003]
+_cl = []; assert O.close_finished(_nf, {"owner-task-9003": {"status": "done", "idle_s": 4000}}, lambda c: _cl.append(c) or 0, "hc", "2026-12-14 12:00", os.path.join(runs, "o4.log")) == [9003]
 # an open PR still runs
 assert O.workers_of({"open": gh_mo["open"], "prs": [{"number": 8, "state": "OPEN", "headRefName": "lane/9002"}]})[0]["state"] == "running"
+# #4821: a reported worker whose tab saw activity (the owner typing wakes it) in the last 60 min keeps its tab; the close log line names the rule
+_rp = [w for w in O.workers_of(gh) if w["issue"] == 8001]
+_c4 = []; _lg5 = os.path.join(runs, "o5.log")
+assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle", "idle_s": 600}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [] and not _c4      # owner wrote 10 min ago: kept
+assert O.close_finished(_rp, {"owner-task-8001": {"status": "working", "idle_s": 0}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [] and not _c4    # owner chatting now: kept
+assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle"}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [] and not _c4                    # idle time unknown: kept
+assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle", "idle_s": 3700}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [8001] and _c4     # quiet over 60 min: closed
+assert [r.get("rule") for r in O.parse_log(open(_lg5).read())] == ["close_finished:idle>=60min"], open(_lg5).read()
+print("ok 4821")

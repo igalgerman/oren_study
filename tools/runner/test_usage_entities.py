@@ -105,6 +105,16 @@ assert r6["#24 worker"]["tokens"] == 2100                                       
 assert r6["#21 worker"]["tokens"] == 2100                                                       # the measured run is the only sample (zero run did not lower it)
 assert r6["PR5 approver"]["tokens"] == r6["#21 reviewer"]["tokens"] == 600 and r6["PR5 approver"]["estimate"] and len([k for k in r6 if "approver" in k]) == 1
 assert not [r for r in U.cloud_rows(ev6, 0) if r["role"] == "approver"]                         # no approver lines given: none
+# #4840: an approver run whose approver_done row (same PR + head) carries its TOKENS line is booked with those real tokens (measured, no estimate)
+H = "a" * 40
+apv = [{"ts": 1500, "pr": 5, "head": H, "kind": "approver"}, {"ts": 1600, "pr": 5, "head": H, "kind": "approver_done", "verdict": "approve", "tokens": {"input": 10, "output": 20, "cache_read": 1000}},
+       {"ts": 1500, "pr": 6, "head": "b" * 40, "kind": "approver"}, {"ts": 1650, "pr": 6, "head": "b" * 40, "kind": "approver_done", "verdict": "reject"}]
+r7 = {r["entity"]: r for r in U.cloud_rows(ev6, 0, apv)}
+assert r7["PR5 approver"]["tokens"] == U.run_units({"input": 10, "output": 20, "cache_read": 1000}, "opus") and r7["PR5 approver"]["measured"] and not r7["PR5 approver"]["estimate"], r7["PR5 approver"]
+assert r7["PR6 approver"]["tokens"] == 600 and r7["PR6 approver"]["estimate"], r7["PR6 approver"]          # done row without tokens: the median estimate as before
+assert len([k for k in r7 if "approver" in k]) == 2                                                       # an approver_done row is no second run
+r8 = [r for r in U.cloud_rows([], 0, apv[:2]) if r["role"] == "approver"]
+assert len(r8) == 1 and r8[0]["measured"], r8                                                             # real tokens need no reviewer median
 
 # --- (4) alarms: thresholds, 3 h repeat ---
 rows_a = [{"entity": "orchestrator", "day_pct": 16.0, "week_pct": 1, "issue": None}, {"entity": "inbox", "day_pct": 10.5, "week_pct": 1, "issue": None},
@@ -170,6 +180,7 @@ hints = U.terminal_hints(terms)
 assert hints == {"c:/work/oren_study": "inspector", "/home/x/exec": "executor"}, hints      # '/shared' is two roles: left out
 assert U.classify_session("some hand typed prompt", KNOWN, cwd="C:/work/Oren_study", hints=hints) == "inspector"
 assert U.classify_session("hi", KNOWN, title="oren-executor") == "executor" and U.classify_session("hi", KNOWN, cwd="/shared", hints=hints) == "other"
+U.PARENT_NAME = "oren_study"      # #4829: the checkout folder name differs per machine (CI, worktrees)
 root2 = Path(tempfile.mkdtemp(prefix="proj2-")); s2 = root2 / "p" / "h1.jsonl"
 write(s2, [{"type": "agent-name", "agentName": "x"}, {**user("hand typed " + SECRET), "cwd": "C:/work/Oren_study"}, asst(T0, "n1", "claude-opus-5-5", 1000, 0)])
 write(root2 / "p" / "h2.jsonl", [{**user("something else"), "cwd": "/elsewhere"}, asst(T0, "n2", "claude-sonnet-5-5", 10, 0)])
@@ -177,9 +188,9 @@ write(root2 / "p" / "h1" / "subagents" / "agent-a.jsonl", [asst(T0 + 1, "n3", "c
 (root2 / "p" / "h1" / "subagents" / "agent-a.meta.json").write_text(json.dumps({"agentType": "Explore"}))
 r2 = U.transcript_rows(root2, 0, KNOWN, hints)
 assert sorted({r["entity"] for r in r2}) == ["inspector", "inspector/sub:Explore", "other"], r2
-assert sorted({r["entity"] for r in U.transcript_rows(root2, 0, KNOWN)}) == ["other", "other/sub:Explore"]   # no tab list: as before
+assert sorted({r["entity"] for r in U.transcript_rows(root2, 0, KNOWN)}) == ["other", "owner-session", "owner-session/sub:Explore"]   # no tab list: #4829 the parent folder is owner-session
 t2b = U.build(r2, None); assert U.other_share(t2b) < 5 and U.usage_line(t2b).endswith("other total %.1f%%" % U.other_share(t2b))
-assert U.other_share(U.build(U.transcript_rows(root2, 0, KNOWN), None)) > 99
+assert U.other_share(U.build(U.transcript_rows(root2, 0, KNOWN), None)) < 5      # #4829: owner-session is attributed, not unknown
 # --- #955 reopen: the REAL current control argv (handoff line first) classifies all four roles; local wt-<n> windows are their own class, once ---
 import recover as RC
 real = U.known_prompts()
@@ -280,3 +291,12 @@ assert U.classify(_stored, real) == "intake-88"
 assert U.classify("/mattpocock-skills:grill-me issue #89 (x)", real) == "intake-89"
 assert U.classify("<command-name>/mattpocock-skills:grill-me</command-name>\n<command-args>something</command-args>", real) == "other"
 print("test_usage_entities: ok")
+
+U.PARENT_NAME = "oren_study"      # the checkout folder name differs per machine
+# #4829: the owner's own chat from the parent folder is 'owner-session' (not 'other'); a recorded control session or live hint keeps its role; one approver line
+assert U.classify_session("hi", KNOWN, cwd="C:\\work\\Oren_study") == "owner-session" and U.classify_session("hi", KNOWN, cwd="C:\\work\\Oren_study\\a") == "other"
+assert U.classify_session("hi", KNOWN, sid="s1", sessions={"s1": "inspector"}, cwd="C:/work/Oren_study") == "inspector"
+assert U.rollup("PR12 approver") == "approver" and U.rollup("#5 reviewer") == "#5 reviewer" and U.rollup(None) is None
+tb = U.build([{"entity": "PR1 approver", "model": "opus", "tokens": 100, "proxy": True}, {"entity": "PR2 approver", "model": "opus", "tokens": 50, "proxy": True}], None)
+assert [(r["entity"], r["tokens"], r["runs"]) for r in tb] == [("approver", 150, 2)], tb
+print("usage_entities 4829 ok")
