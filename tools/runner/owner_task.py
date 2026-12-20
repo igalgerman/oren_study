@@ -81,11 +81,11 @@ def show_tab(issue, app, run, clock=time.time, sleep=time.sleep):
 
 def _one(text): return " ".join(str(text or "").split())[-200:]
 
-def log_line(start, end, task, where, issue, pr, outcome, tok_in=None, tok_out=None, week_pct=None):
-    """ONE line per worker run. Unknown usage says 'unknown', never zero."""
+def log_line(start, end, task, where, issue, pr, outcome, tok_in=None, tok_out=None, week_pct=None, rule=None):
+    """ONE line per worker run. Unknown usage says 'unknown', never zero. rule (#4821) = the rule that closed the tab."""
     u = lambda v: "unknown" if v is None else (f"{v:g}" if isinstance(v, float) else str(v))
     return (f"{start} | {end or '-'} | task={' '.join(str(task).split())[:80]} | where={where} | issue=#{issue} | pr={pr or '-'} | outcome={outcome} | "
-            f"tokens_in={u(tok_in)} tokens_out={u(tok_out)} week_pct={u(week_pct)}")
+            f"tokens_in={u(tok_in)} tokens_out={u(tok_out)} week_pct={u(week_pct)}" + (f" | rule={rule}" if rule else ""))
 
 def write_log(line, path=None):
     p = Path(path or RUNS / LOG)
@@ -329,17 +329,21 @@ def close_cmds(hc, issue):
     """#2796: the hc commands that end the worker and remove its terminal (`hc` has no `close`: kill, then rm, by name like the runner does)."""
     return [[hc, "kill", term_name(issue)], [hc, "rm", term_name(issue)]]
 
+KEEP_S = 3600       # #4821: a tab with activity (the owner typing wakes the worker) in the last 60 min is never closed by close_finished
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
 def close_finished(workers, terminals, close, hc, now, logpath=None):
     """#2887 (watchdog, every minute): a LOCAL worker that is finished (PR merged, issue closed, or no PR and its report says RESULT: DONE) and whose tab is still live
     gets its tab closed + ONE end log line. Needs no runner `end` (a no-PR task never reaches it; `manual` issues are skipped by the runner). Working, parked and
-    PR-open workers keep the tab; terminals None (herdr unknown) = nothing. close(cmd)->rc. -> the issues closed."""
+    PR-open workers keep the tab; terminals None (herdr unknown) = nothing. #4821: a tab idle under KEEP_S (or idle time unknown) is kept, so the owner's open
+    conversation is never cut; the log line names the rule. close(cmd)->rc. -> the issues closed."""
     out = []
     for w in workers:
         n = w["issue"]
         if w.get("where") == "cloud" or w["state"] not in _OUTCOME or term_name(n) not in (terminals or {}): continue
+        t = terminals[term_name(n)] or {}
+        if str(t.get("status")) not in ("idle", "done") or float(t.get("idle_s") or 0) < KEEP_S: continue
         for c in close_cmds(hc, n): close(c)
-        write_log(log_line("-", now, "owner worker", "local", n, w.get("pr"), _OUTCOME[w["state"]]), logpath)
+        write_log(log_line("-", now, "owner worker", "local", n, w.get("pr"), _OUTCOME[w["state"]], rule=f"close_finished:idle>={KEEP_S // 60}min"), logpath)
         out.append(n)
     return out
 

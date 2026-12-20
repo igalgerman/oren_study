@@ -993,6 +993,25 @@ def _trusted(c): return bool(trust.only([c]))
 
 _CARRY_MISS = {}          # (pr, head) -> time of the last carry check that found nothing (10 min, so a held head does not fetch on every pass)
 
+def _head_codes(pr, head, issues):
+    """#4871: the one-time codes of the approver runs of exactly this head (approver_<sha12>, approver_lost_<sha12>), [] when none."""
+    out = [_approver_code(pr, head, issues)]
+    try: out.append(_approver_lost(pr, head, issues).read_text(encoding="utf-8").strip())
+    except OSError: pass
+    return [c for c in out if c]
+
+def approver_head_rejected_why(pr, head, issues, cs=None):
+    """#4871: the refusal text when this runner's approver run REJECTED exactly this head ('' otherwise; never raises). Names the rejecting head."""
+    import approver
+    try:
+        own = _head_codes(pr, head, issues)
+        if not own: return ""
+        if cs is None: cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
+        if any(approver.approval_state(pr, head, cs, c, _trusted) == "rejected" for c in own):
+            return f"the Opus approver rejected head {head[:7]}: an older head's approver APPROVE does not carry to it (#4871)"
+    except Exception: pass
+    return ""
+
 def _approver_carried(pr, head, issues, cs=None, log=None):
     """#4806 (owner, 19 Dec: answer 4 of #4788): the older head whose Opus approver APPROVE carries to `head`, or ''. It carries when only main moved since that head
     (mechsync.only_main_moved: the PR's own diff is unchanged; CI still runs on the new head), like merge_ok.carry (#1784) does for the owner's yes. Only this runner's own
@@ -1003,6 +1022,13 @@ def _approver_carried(pr, head, issues, cs=None, log=None):
         if not re.fullmatch(r"[0-9a-f]{40}", head or ""): return ""
         mark = _approver_mark(pr, head, issues)
         done = mark.with_name(f"approver_carry_{head[:12]}")
+        own = _head_codes(pr, head, issues)
+        if own:      # #4871: the approver ran on THIS head: its REJECT beats any older APPROVE (also a carry remembered before it)
+            if cs is None: cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
+            if any(approver.approval_state(pr, head, cs, c, _trusted) == "rejected" for c in own):
+                msg = f"#4871: PR #{pr}: the approver REJECTED head {head[:7]}: an older head's APPROVE does not carry to it"
+                log_to(log, "[runner] " + msg) if log else log_line(msg)
+                return ""
         if done.exists(): return done.read_text(encoding="utf-8").strip()
         if time.time() - _CARRY_MISS.get((pr, head), 0) < 600: return ""
         codes = [f.read_text(encoding="utf-8").strip() for f in sorted(mark.parent.glob("approver_*"))
@@ -1104,6 +1130,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         if not allow and AUTO_OK(pr, head, d) and model_gate_cleared(pr, head, pr_issues(body)) and not owner_question_open_or_answered(pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card; #2837: not when an owner question gates the issue (an answer to another question is no merge-OK)
         if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
             allow = by_approver = True
+        if not allow and (rj := approver_head_rejected_why(pr, head, pr_issues(body))): return rj      # #4871: name the rejecting head
     elif merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
@@ -5145,6 +5172,12 @@ def fix_fresh_on(cfg=None):
     """#3349: the one-line switch `fix_fresh_session` in config.toml. On (default): a cloud fix round starts a NEW short session with a brief; off: the points go to the saved worker session (#134)."""
     return bool((CFG if cfg is None else cfg).get("fix_fresh_session", True))
 
+def fix_not_fresh(n, where, info):
+    """Pure (#4846): the FIX-NOT-FRESH alarm text when a cloud fix round did not run in a fresh session (#3349: resumed rounds cost ~9x), else ''. Local rounds: ''."""
+    if where != "remote" or (info or {}).get("fix_session") == "fresh": return ""
+    return (f"#{n}: a cloud fix round ran with fix_session={(info or {}).get('fix_session') or 'missing'}, not fresh (#3349: a resumed Opus fix ~15.7M raw tokens vs ~1.7M fresh). "
+            "Check fix_fresh_session in tools/runner/config.toml and remote_fix (#4846).")
+
 def issue_acceptance(body):
     """#3349: the text of the issue's '## Acceptance' section (up to the next '## ' heading), '' when there is none."""
     m = re.search(r"^##\s*Acceptance[^\n]*\n(.*?)(?=^##\s|\Z)", body or "", re.S | re.M | re.I)
@@ -6667,6 +6700,10 @@ def process_locked(issue, where="local"):
             _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
             if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(fix_no_push_msg(pr, _pbr, reviewed["sha"]))
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)      # #3349: fix_session = fresh | resumed (+ the run's tokens)
+            if (_nf := fix_not_fresh(n, where, fix_info)):      # #4846: the #3349 saving is watched, not assumed
+                log_to(log, f"[runner] {_nf}")
+                try: __import__("alerts").raise_alarm("FIX-NOT-FRESH", f"#{n}", _nf)
+                except Exception: pass
             if lg_last_fix[0]: loop_gate_last_fix(n, pr, reviewed, log); break      # #4324: the ladder's one last fix, then CI (the new head read live)
             if bounced: rnd -= 1; step = "review"; tfail0 = False      # #3230: the next pass is the same round and a real review (a fix-first start is over)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
