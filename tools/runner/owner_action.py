@@ -3,7 +3,7 @@ Marker (any one): a line `OWNER-ACTION: <plain words>` in the PR body or the lin
 or the label `owner-action` (title = the issue title). No marker = no card. The key is per issue (`oa-<issue>`), so a second merge event,
 a re-scan or a duplicate PR for the same step never makes a second card or a second notice (#1664).
 Only TRUSTED authors count (trust.py, #800, like view.py): the repo is public, so a marker in a stranger's comment, issue body or PR body is ignored.
-Budget (#1103): tick() runs at most once per EVERY seconds; a PR is read again only when its issue's updated_at (or the PR's) changed (state file `owner_action.json`).
+Budget (#1103): tick() runs at most once per EVERY seconds; the linked issues come from ONE list read per scan (#4724); a PR is read again only when its issue's updated_at (or the PR's) changed (state file `owner_action.json`).
 CLI: python tools/runner/owner_action.py scan [--days N]   (N=2 back-checks the last two days; no notice is sent from the CLI, only the cards are made)"""
 import json, os, re, sys, time
 from pathlib import Path
@@ -63,6 +63,18 @@ def card(project, repo, issue, words, script=None):
         else: steps.append(f"להריץ את הסקריפט: {script}")
     return OT.build(project, repo, issue, words, steps, check, kind="step", slug=slug, no_check_why="" if check else no)
 
+LIST_PAGES = 3   # #4724: pages of 100 of the one issue-list read per scan (a busy day updates ~100-200 issues and PRs)
+
+def issues_since(repo, ctx_gh, since_ts):
+    """#4724 -> {number: issue} of the issues and PRs of repo updated since since_ts, in at most LIST_PAGES list reads; {} when unreadable (the scan falls back to single reads)."""
+    out, since = {}, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since_ts))
+    for page in range(1, LIST_PAGES + 1):
+        rc, d = ctx_gh(f"repos/{repo}/issues?state=all&since={since}&per_page=100&page={page}")
+        if rc or not isinstance(d, list): break
+        out.update({x["number"]: x for x in d if isinstance(x, dict) and isinstance(x.get("number"), int)})
+        if len(d) < 100: break
+    return out
+
 def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None):
     """Merged PRs of the last since_days -> cards. -> {'added': n, 'exists': n, 'none': n}. One notice per NEW card.
     seen = {key: stamp} (mutated): a PR whose issue and PR updated_at did not change since the last scan is skipped without comment calls."""
@@ -71,13 +83,14 @@ def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None)
     rc, d = ctx_gh(f"search/issues?q=repo:{repo}+is:pr+is:merged+merged:>={day}&per_page=100")
     n = {"added": 0, "exists": 0, "none": 0}
     if rc or not isinstance(d, dict): return n
+    listed = issues_since(repo, ctx_gh, now - (since_days + 1) * 86400) if d.get("items") else {}   # #4724: ONE list read for all linked issues (a merge updates its issue), not one read per merged PR
     for pr in d.get("items", []):
         issues = {int(x) for x in REF.findall(pr.get("body") or "")}
         texts = [pr.get("body") or ""] if trust.ok(pr) else []   # only a trusted author's PR body counts
         labels, title, issue, stamp = [l.get("name") for l in pr.get("labels") or []], pr.get("title") or "", None, str(pr.get("updated_at") or "")
         i, skip = next(iter(sorted(issues)), None), False
         if i is not None:
-            rc2, iss = ctx_gh(f"repos/{repo}/issues/{i}")
+            rc2, iss = (0, listed[i]) if i in listed else ctx_gh(f"repos/{repo}/issues/{i}")   # not in the list (not updated in the window): read on its own
             if not rc2 and isinstance(iss, dict):
                 issue = i; stamp = f"{iss.get('updated_at') or ''}|{stamp}"
                 if trust.ok(iss): texts.append(iss.get("body") or "")

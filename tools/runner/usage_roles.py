@@ -14,7 +14,8 @@ KEEP_DAYS = 7
 
 def role_of(entity):
     """'#12 worker' -> worker, 'inspector/sub:x' -> inspector, '#5 merged' -> merged (the same rule as governor.burn_by_role)."""
-    return re.sub(r"^#\d+\s+", "", str(entity or "")).split("/")[0].strip() or "other"
+    e = re.sub(r"^#\d+\s+", "", str(entity or "")).split("/")[0].strip()
+    return "approver" if re.match(r"^PR\d+ approver$", e) else e or "other"      # #4829: approver estimate rows are one role
 
 def by_role(rows):
     """Pure: usage rows (entity, model, tokens, cache_read, prompt) -> {role: {model: {tokens, cache_read, prompt}}}. Proxy rows (cloud run-minutes) carry no tokens and are skipped."""

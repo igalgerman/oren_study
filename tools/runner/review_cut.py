@@ -1,6 +1,6 @@
 """#4356 token cut 4: the reviewer gets the diff + the issue's Acceptance list (not the whole task thread), and a head that already has a review is
 not reviewed again. Config `review_cut` (default true; false = today's behaviour: full thread, every head reviewed). Plain functions; never raise."""
-import review_log
+import re, review_log
 
 def enabled(cfg):
     return bool((cfg or {}).get("review_cut", True))
@@ -41,3 +41,26 @@ def skip_head(pr, head, runs, cfg, git_factory, main_ref, opus_only=True):
         if old and old != head and skip_main_merge(pr, old, head, runs, cfg, git_factory(), main_ref): return "main-merge"
     except Exception: pass
     return ""
+
+BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a diff, nothing is read
+ONE_CONTEXT_CAP = 60000
+
+def one_context(cfg):
+    """#4858 A/B switch (config `review_one_context`, default False = today's review)."""
+    return bool((cfg or {}).get("review_one_context", False))
+
+def _drop_built(diff):
+    parts = re.split(r"(?m)^(?=diff --git )", diff or "")
+    return "".join(p for p in parts if not any(p.startswith(f"diff --git a/{b} ") for b in BUILT))
+
+def one_context_text(acceptance, diff, cap=ONE_CONTEXT_CAP):
+    """Pure (#4858): the prompt block of the one-context review: no skill, no sub-agents, Standards + Spec in one comment; the runner pastes the Acceptance
+    list and the diff (built files dropped). diff None = a delta re-review (its delta is already in the prompt); a diff over `cap` is not pasted."""
+    d = None if diff is None else _drop_built(diff)
+    head = ("\nONE CONTEXT (A/B trial #4858): this replaces the mp-code-review step above: do NOT load that skill and start NO sub-agents; review in this one context "
+            "and write two headings in your one comment: Standards (CLAUDE.md + FLOW.md) and Spec (the Acceptance list below). The runner read the Acceptance list"
+            + (" and the diff" if d and len(d) <= cap else "") + " for you: do not fetch them again (open a file only to check a line in its context).")
+    if d is not None and len(d) > cap: head += " The diff was too big to paste: read it yourself (`gh pr diff`)."
+    body = f"\n=== ACCEPTANCE ===\n{(acceptance or '(none found: read the issue)')[:6000]}\n=== END ACCEPTANCE ==="
+    if d and len(d) <= cap: body += f"\n=== DIFF ===\n{d}\n=== END DIFF ==="
+    return head + body
