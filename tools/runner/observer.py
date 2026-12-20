@@ -58,7 +58,8 @@ def snapshot(now=None, st=None):
     for i in (json.loads(out) if rc == 0 else []):
         last = max([ts(c.get("createdAt")) for c in (i.get("comments") or [])] + [ts(i["updatedAt"])])
         issues.append({"number": i["number"], "title": i["title"], "labels": [l["name"] for l in i["labels"]], "body": (i.get("body") or "")[:1500],
-                       "createdAt": i["createdAt"], "updatedAt": i["updatedAt"], "touched_min_ago": int((now - last) / 60)})
+                       "createdAt": i["createdAt"], "updatedAt": i["updatedAt"], "touched_min_ago": int((now - last) / 60),
+                       "last_result": last_result(i.get("comments"))})
     for i in issues: i["label_times"] = label_times(i["number"]) if contradiction(i["labels"], {})[1] else {}   # #2489: events only for the suspects
     rc, out = R.hc("ls", "--json", timeout=30)
     terms = []
@@ -154,6 +155,18 @@ def label_unclear(snap, st, now):
             if now - told.get(key, 0) >= TELL_MIN * 60: out.append((key, i["number"], f"OBSERVER: #{i['number']} {why} -> orchestrator: pick the right one"))
     return out
 
+def last_result(comments):
+    """#4900 pure: the last `RESULT:` line in the issue comments (newest comment last), or ""."""
+    for c in reversed(comments or []):
+        line = next((l.strip() for l in reversed(str(c.get("body") or "").splitlines()) if l.strip().startswith("RESULT:")), "")
+        if line: return line
+    return ""
+
+def _answered_health(i):
+    """#4900: a 'Health regression:' issue whose last worker RESULT is DONE with a finding and no PR (#2738) waits for the orchestrator to close it:
+    make_ready would only start another paid worker run for the same answer."""
+    return __import__("findwork").is_health_regression_with_finding(i.get("title"), i.get("last_result"))
+
 def _due_waits(body):
     """#4506: True when the body has a 'Due:' time still in the future (the issue only waits for it: no worker run)."""
     import due
@@ -170,7 +183,7 @@ def rules(snap):
         if not snap.get("integrating"):
             # #2225: an issue with an open 'Blocked by' issue never gets make_ready (it would restart in a loop)
             if ("needs-orchestrator" in L or ("blocked" in L and "P0" in L)) and orch_idle and idle >= ORCH_MIN and m >= ORCH_MIN \
-                    and not R.open_blockers(i.get("body"), snap["issues"]) and not _due_waits(i.get("body")):
+                    and not R.open_blockers(i.get("body"), snap["issues"]) and not _due_waits(i.get("body")) and not _answered_health(i):
                 acts.append(("make_ready", n, f"{'P0 ' if 'P0' in L else ''}needs-orchestrator untouched {m} min, orchestrator idle {idle} min"))
             elif "in-progress" in L and "cloud" not in L and i["no_run_min"] >= NORUN_MIN:   # #203: a cloud lane has no local window by design
                 acts.append(("rerun", n, f"in-progress with no live run-{n} terminal for {i['no_run_min']} min"))
