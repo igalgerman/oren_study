@@ -57,5 +57,20 @@ check(tries == [8, 8, 8], f"a new head ends the wait at once: {tries}")
 check(A.refuse_wait(None, "aaa", 0, 10) is False and A.refuse_wait({"sha": "aaa", "at": 0}, "aaa", 5, 10) is True
       and A.refuse_wait({"sha": "aaa", "at": 0}, "aaa", 10, 10) is False and A.refuse_wait({"sha": "aaa", "at": 0}, "bbb", 5, 10) is False, "refuse_wait: same head inside the wait only")
 shutil.rmtree(env.runs, ignore_errors=True)
+
+# #4158: a fix refused because its run folder could not be removed counts a round (codex_task notes it before refusing, test_codex.py):
+# no hourly wait, the round count goes up, and after FIX_ROUNDS the fixed stop comment, once
+env = Env()
+T.record_approval(env, 9, "words", "m1", "high")
+infos = {9: {"pr": 90, "ci_red": [], "step": "fix", "sha": "ccc"}}
+tries, said = [], []
+def folder_refused(n, model, effort): tries.append(n); T.note_round(env, n); return 1      # as codex_task fix does on a folder that stays
+def tick3(): return A.tick(env, folder_refused, 2, infos.get, lambda i: i["step"], lambda n, t: said.append((n, t)), now=lambda: 1000.0)
+out = tick3()
+check(T.rounds(env, 9) == 1 and any("fix round 1/2" in w for _, w in out) and not A.waitfile(env, 9).exists(), f"#4158: a refused fix counts a round: {out}")
+tick3(); tick3(); tick3()
+check(tries == [9, 9] and T.rounds(env, 9) == 2, f"#4158: it stops at FIX_ROUNDS, no retry every pass: {tries}")
+check(len(said) == 1 and "2 fix rounds" in said[0][1], f"#4158: the fixed stop comment, once: {said}")
+shutil.rmtree(env.runs, ignore_errors=True)
 if fails: print("%d failed" % len(fails)); sys.exit(1)
 print("ok test_codex_auto")
