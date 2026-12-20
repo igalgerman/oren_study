@@ -97,6 +97,25 @@ def fix_text(title, body):
     b = re.sub(r"\n{3,}", "\n\n", b).strip()
     return t, (b + "\n") if b else ""
 
+MEASURED = re.compile(r"^[ \t>]*(?:[-*][ \t]+)?(?:\*\*)?(?:measured|evidence)(?:\*\*)?[ \t]*:(?:\*\*)?[^\n]*\d", re.I | re.M)
+GOAL_CHILD = re.compile(r"^Goal: #\d+\s*\nRole: ", re.M)   # a child of an owner goal (goal.py split_plan writes these two lines; the goal itself is the owner's)
+MEASURED_FREE = {"owner-order", "owner-reported", "owner-now", "owner", "keep-owner", "P0", "main-red", "followup", "goal", "needs-triage"}   # goal: the split of an owner goal (goal.py)
+MEASURED_WHY = ("refused, nothing filed: an agent files a factory issue only with a measured problem (owner, #4788): add a line "
+                "`Measured: <a rate, a count, a failing run, or a #issue / PR / run reference>` (#4916; switch: hygiene flag `measured`)")
+
+def measured_refusal(labels, creator, body, title=""):
+    """#4916: '' = may be filed; else the one-line refusal. Only creator `agent` in area:factory is checked; owner / P0 / main-red / followup / goal (and a goal child: `Goal: #n` + `Role:` lines) /
+    needs-triage (the Dot's add_task: the inbox triages it) labels, every machine creator (alarm, health, canary, ...), the owner's and hands-off tasks
+    always pass. Flag `measured` off = always ''. A fault in the check itself passes, with a line on stderr."""
+    try:
+        if creator != "agent" or not HF.on("measured"): return ""
+        names = set(_names(labels))
+        if "area:factory" not in names or names & MEASURED_FREE or MEASURED.search(strip_card(body)) or GOAL_CHILD.search(body or ""): return ""
+        if TC.classify({"title": title, "body": body, "labels": sorted(names)}) in ("hands-off", "owner"): return ""
+        return MEASURED_WHY
+    except Exception as e:
+        print(f"measured check failed ({e!r}): filed without it (#4916)", file=sys.stderr); return ""
+
 # ---------- the card (rule 37) ----------
 def build_card(body, pool=()):
     """The five lines from the task text (a first card). Related names the issues the text names, with their state when the pool knows it."""

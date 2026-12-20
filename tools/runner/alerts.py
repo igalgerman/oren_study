@@ -38,6 +38,11 @@ def state_of(name):
 
 def hm(t): return time.strftime("%H:%M", time.localtime(t))
 
+def stamped(t):
+    """#4825: an alert to a control role starts with the Israel time (israel_time.fmt), so the role needs no israel_time.py call."""
+    try: import israel_time; return f"{israel_time.fmt()} IL {t}"
+    except Exception: return t
+
 # ---------- pure ----------
 def health_state(health, name):
     """The #890 file: {name: 'frozen'} or {name: {'state': 'frozen'}} -> the state string ('' when unknown)."""
@@ -153,9 +158,23 @@ def flush_digest(tell, now=None, path=None, digest_h=None):
     if not items or (h > 0 and now - d.get("first", now) < h * 3600): return 0
     un = st.get("unchanged") or {}
     extra = ("\n- UNCHANGED REPEATS counted only (#3255): " + ", ".join(f"{k} x{n}" for k, n in sorted(un.items()))) if un else ""
-    if tell(f"ALARM DIGEST ({len(items)}, #1334):\n- " + "\n- ".join(items) + extra) not in (0, None): return 0
-    st["digest"] = {}; st["unchanged"] = {}; _save(st, path)
-    return len(items)
+    text, k = digest_text(items, extra)
+    if tell(text) not in (0, None): return 0
+    st["digest"] = {"first": now, "items": items[k:]} if k < len(items) else {}; st["unchanged"] = {}; _save(st, path)   # #4794: the rest waits for the next digest
+    return k
+
+DIGEST_MAX_CHARS = 6000      # #4794: one digest message stays far below the Windows command line limit (WinError 206, 32767 with hc's path and the handoff marker)
+
+def digest_text(items, extra=""):
+    """#4794: -> (text, k): the digest of the first k items that fit in DIGEST_MAX_CHARS, a "+N more" line for the rest; one huge alarm is cut."""
+    room = DIGEST_MAX_CHARS - 200 - len(extra[:1000])     # 200: head line + the "+N more" line
+    body, k = [], 0
+    for it in items:
+        it = it if len(it) <= room else it[:room - 20] + " ... (cut, #4794)"
+        if body and sum(len(b) + 3 for b in body) + len(it) + 3 > room: break
+        body.append(it); k += 1
+    more = f"\n- +{len(items) - k} more in the next digest (#4794)" if k < len(items) else ""
+    return f"ALARM DIGEST ({k}, #1334):\n- " + "\n- ".join(body) + extra[:1000] + more, k
 
 # ---------- #3255: an unchanged alarm that was already answered gives no new turn ----------
 OWNER_WAIT_RE = re.compile(r"owner scripts? pending|owner worker #\d+.*stale|OWNER ORDER #?\d+.*open|no owner merge-OK|waits? (?:for|on) the owner|owner card", re.I)
@@ -170,6 +189,30 @@ def fingerprint(text):
     return re.sub(r"\s+", " ", re.sub(r"(?<![#\w])\d+(?:[.,:]\d+)*(?!\w)", "N", (text or "").lower())).strip()
 
 def owner_wait(text): return bool(OWNER_WAIT_RE.search(text or ""))
+
+def board_only(rule, text):
+    """#4805: an owner wait whose card is already on the owner's list is a board count only: no orchestrator, inspector or phone message (nobody but the owner can act).
+    A Tier R MERGE-GAP with a missing or unconfirmed card, SOS and main-red keep their route."""
+    r, t = str(rule or ""), str(text or "")
+    if re.search(r"main[ -]?(?:is )?red|\bSOS\b|\bP0\b", r + " " + t, re.I): return False
+    if r == "owner-card-unseen": return True
+    if r.startswith("OWNER-WORKER") and "BURN" not in r.upper(): return bool(re.search(r"stale", r + " " + t, re.I))
+    return r == "MERGE-GAP" and "no owner merge-OK (the card is on the owner's list)" in t
+
+WAITS_ISSUE_HOLD_H = 24
+WAITS_NO_CARD_RE = re.compile(r"WAITS-NO-CARD \(board\): (\d+) issue\(s\)(.*?): ((?:#\d+(?:, )?)+)\.")
+
+def waits_new(st, text, now, hold_h=WAITS_ISSUE_HOLD_H):
+    """#4805: WAITS-NO-CARD per issue. -> text naming only the issues not alarmed in the last `hold_h` h (they are marked now), or '' when every issue was alarmed lately.
+    A text that is not the board's list is returned unchanged. State: st['waits_issue'] = {issue: epoch of its last alarm}."""
+    m = WAITS_NO_CARD_RE.search(text or "")
+    if not m: return text
+    seen = st.setdefault("waits_issue", {})
+    for k in [k for k, v in seen.items() if now - v > 7 * 86400]: seen.pop(k)
+    nums = re.findall(r"#(\d+)", m.group(3)); new = [n for n in nums if now - seen.get(n, 0) >= hold_h * 3600]
+    if not new: return ""
+    for n in new: seen[n] = now
+    return text[:m.start(1)] + str(len(new)) + text[m.end(1):m.start(3)] + ", ".join(f"#{n}" for n in new) + text[m.end(3):]
 
 def decide(st, key, now, every=None):
     """-> (send now?, count, since, new entry). n = repeats held back since the last send; a send reports n+1 and the time of the first held-back one."""
@@ -202,8 +245,8 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, journal_ru
     try:
         import journal_events as E
         key = f"{rule}|{subject}"
-        r = E.incident_open(journal_runs, key, "alarm", "alerts", "orchestrator", now, severity="info" if info else "warn", rule=clean(rule), event_on_repeat=out not in ("suppressed", "digested"))
-        if r and out not in ("suppressed", "digested"): E.incident_action(journal_runs, key, f"alarm_{out}", now)
+        r = E.incident_open(journal_runs, key, "alarm", "alerts", "orchestrator", now, severity="info" if info else "warn", rule=clean(rule), event_on_repeat=out not in ("suppressed", "digested", "board"))
+        if r and out not in ("suppressed", "digested", "board"): E.incident_action(journal_runs, key, f"alarm_{out}", now)
     except Exception: pass
     return out
 
@@ -224,6 +267,13 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     st = load(path)
     counts = st.setdefault("counts", {}); counts[rule] = counts.get(rule, 0) + 1
     items = st.setdefault("items", {})
+    if board_only(rule, text):      # #4805: the card is already on the owner's list: counted on the board, nobody is messaged
+        b = st.setdefault("board", {}); b[key] = b.get(key, 0) + 1; _save(st, path); return "board"
+    waits_before = None
+    if rule == "WAITS-NO-CARD":      # #4805: each issue is alarmed at most once per 24 h; a new list alarms only for its new issues
+        waits_before = dict(st.get("waits_issue") or {})
+        text = waits_new(st, text, now)
+        if not text: _save(st, path); return "suppressed"
     prev = items.get(key); fp = fingerprint(text); hold = unchanged_hold_h()
     send, count, since, e = decide(items, key, now, every)
     reach = True
@@ -243,18 +293,18 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     if not send: _save(st, path); return "suppressed"
     if prev and hold > 0 and reach and owner_wait(text) and prev.get("fp") == fp:     # #3255: waits on the owner: after the first line only the inspector (the owner list has it)
         _save(st, path)
-        try: (inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text)
+        try: (inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0]))(text)
         except Exception: pass
         return "inspector"
     suffix = f" x{count} since {hm(since)}" if count > 1 else ""
     if rule in INSPECTOR_ONLY:     # #1587: never wakes the orchestrator
         _save(st, path)
-        try: rc = (inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text + suffix)
+        try: rc = (inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0]))(text + suffix)
         except Exception as e: rc = f"{type(e).__name__}: {e}"
         if rc not in (0, None): print(f"[alerts] #2709: inspector send of {rule} failed: {str(rc)[:160]}", file=sys.stderr)
         return "inspector"
-    tell = tell or (lambda t: R.hc("send", "orchestrator", t, timeout=30)[0])
-    inspector = inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0])
+    tell = tell or (lambda t: R.hc("send", "orchestrator", stamped(t), timeout=30)[0])
+    inspector = inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0])
     push = push or _push
     if orch_state is None: orch_state = state_of("orchestrator")
     if health is None: health = load(R.RUNS / "control_health.json")
@@ -283,6 +333,7 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     if out == "fallback" and refreshing("orchestrator", now, refresh_runs):      # #3695: the send failed because the refresh began meanwhile: keep it for the fresh session
         if prev is None: items.pop(key, None)
         else: items[key] = prev
+        if waits_before is not None: st["waits_issue"] = waits_before      # #4805: not sent: its issues are not marked as alarmed
         _save(st, path); return "deferred"
     if out == "fallback":
         items[key]["attention"] = rule

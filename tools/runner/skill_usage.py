@@ -57,6 +57,18 @@ def check(role, used, new_pr=None):
     None = unknown (a local transcript, an old row) = required as before. Every other skill (tdd, diagnosing-bugs, code-review) is counted whatever new_pr says."""
     return [s for s in REQUIRED.get(role, []) if s not in used and not (s == "pr" and new_pr is False)]
 
+PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b|\bfile\.py\s+pr\b|\bgh\s+api\b[^|;&\n]*?\brepos/[^/\s]+/[^/\s]+/pulls(?=[\s'\"]|$)[^|;&\n]*?\s-[fF]\s")      # #4870: also a PR opened by REST (gh api .../pulls -f ...)
+
+def opened_pr(rows):
+    """pure (#4630): did this transcript run `gh pr create` (or `tools/file.py pr`)? Only then is the pr skill required for a local session:
+    a fix round ('no new PR') or a resume on an open PR never opens one."""
+    for d in rows:
+        c = (d.get("message") or {}).get("content") if isinstance(d, dict) else None
+        if not isinstance(c, list): continue
+        for b in c:
+            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Bash" and PR_CREATE.search(str((b.get("input") or {}).get("command") or "")): return True
+    return False
+
 def first_prompt(rows):
     for d in rows:
         if isinstance(d, dict) and d.get("type") == "user":
@@ -81,7 +93,7 @@ def row_for(rows, session="", now=None):
     role = role_of(first_prompt(rows))
     if not role: return None
     used, failed = scan(rows)
-    return {"ts": int(now or time.time()), "session": str(session), "role": role, "used": used, "failed": failed, "missing": check(role, used)}   # #3836: the FULL session id (a cut id made two sessions share a row)
+    return {"ts": int(now or time.time()), "session": str(session), "role": role, "used": used, "failed": failed, "missing": check(role, used, opened_pr(rows))}   # #4630: pr only when it ran `gh pr create`; #3836: the FULL session id (a cut id made two sessions share a row)
 
 MARK = r"^[\s>*_`#-]*"   # #2830: a bullet, quote, bold or backtick before the label still counts
 USED = re.compile(MARK + r"SKILLS-USED[\s*_`]*:[\s*_`]*(.*)$", re.M)

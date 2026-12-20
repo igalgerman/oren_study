@@ -50,9 +50,10 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     full = busy is not None and isinstance(lanes, int) and busy >= lanes      # #4098: no refusal and the lanes are full: name who holds them
     return out("GOV-LANES", (gv.get("why") or "no free lane") + (f": {busy} of {lanes} lane(s) busy" + (" (" + ", ".join(f"#{n} ({k})" for n, k in busy_list) + ")" if busy_list else "") if full else ""))
 
-def pc_blocks(pc_busy, local_lanes, cloud_lanes):
-    """#3136: PC load is the reason only when it stopped a LOCAL start that was wanted: local lanes exist and no cloud lane could have taken the work."""
-    return bool(pc_busy) and local_lanes > 0 and cloud_lanes <= 0
+def pc_blocks(pc_busy, local_lanes, cloud_lanes, allowed=None):
+    """#3136: PC load is the reason only when it stopped a LOCAL start that was wanted: local lanes exist and no cloud lane could have taken the work.
+    #4031: `allowed` = the governor's lanes; 0 (day limit, budget 0, stop) = no start is wanted at all, so PC load holds nothing (None = not known, as before)."""
+    return bool(pc_busy) and local_lanes > 0 and cloud_lanes <= 0 and (allowed is None or allowed > 0)
 
 def age_s(runs, now=None):
     """#3136: seconds since the last runner pass wrote pass.json; None when there is no file."""

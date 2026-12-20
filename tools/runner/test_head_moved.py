@@ -290,11 +290,20 @@ assert out.startswith("DONE") and seen == [("review", True), ("test", True), ("f
 out, seen = flow1219([PASS], ci_rcs=(7,))
 assert out.startswith("BLOCKED") and not r._pass_file(1219).exists(), (out, seen)
 assert not r.off_lane(1219)
-# 6. a second start refused with BLOCKED: already running must not delete the live run's marker
+# 6. a second start refused by the held issue lock is SKIPPED (#4798: not a failure, names the holder) and must not delete the live run's marker
 r.mark_pass(1220)
-with r.FileLock("issue-1220"):
-    assert r.process({"number": 1220, "labels": ["pack"]}, "remote") == "BLOCKED: already running"
+_lines = []; _ll = r.log_line; r.log_line = _lines.append
+try:
+    with r.FileLock("issue-1220", note="first start"):
+        res = r.process({"number": 1220, "labels": ["pack"]}, "remote")
+finally: r.log_line = _ll
+assert res == f"SKIPPED: already running (lock held by pid {os.getpid()}, first start)", res
+assert not res.startswith("BLOCKED") and not __import__("sos").start_failed(res)
+assert any("#1220" in l and "argv" in l and "thread" in l and f"pid {os.getpid()}" in l and "first start" in l for l in _lines), _lines   # #4798: the second starter is named
 assert r._pass_file(1220).exists(); r.clear_pass(1220)
+# #4870: the first run released the lock between the refusal and the holder read: the text says so, never "pid ?"
+_t = r.start_refused_text(1221)
+assert _t.startswith("SKIPPED: already running") and "pid ?" not in _t and "just ended" in _t, _t
 # 7. switch off (free_lane_at_pass = false): the PASS marker never frees the lane in the same flow
 r.FREE_AT_PASS = False
 try: out, seen = flow1219([PASS])

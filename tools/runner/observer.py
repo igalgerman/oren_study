@@ -14,7 +14,7 @@ STATE, LOG, LAST = R.RUNS / "observer.state.json", R.RUNS / "observer.log", R.RU
 LOCK = R.RUNS / "integrate.lock"
 ACTIONS = ("make_ready", "rerun", "fix_blocked_by", "fix_labels")
 MAX_ACTIONS, REPEAT_MIN = 5, 60
-TELL_MIN = 6 * 60                     # #1474: an unclear label problem goes to the orchestrator once, not again for 6 h
+TELL_MIN = 7 * 24 * 60                # #1474/#4827: an unclear label problem is told once (a board line, no wake), not again for a week
 ORCH_MIN, NORUN_MIN = 30, 10          # needs-orchestrator / P0 untouched this long; in-progress without run terminal this long
 _running = globals().get("_running") or {"v": False}   # #345: kept across a reload (a thread may be running)
 
@@ -58,7 +58,8 @@ def snapshot(now=None, st=None):
     for i in (json.loads(out) if rc == 0 else []):
         last = max([ts(c.get("createdAt")) for c in (i.get("comments") or [])] + [ts(i["updatedAt"])])
         issues.append({"number": i["number"], "title": i["title"], "labels": [l["name"] for l in i["labels"]], "body": (i.get("body") or "")[:1500],
-                       "createdAt": i["createdAt"], "updatedAt": i["updatedAt"], "touched_min_ago": int((now - last) / 60)})
+                       "createdAt": i["createdAt"], "updatedAt": i["updatedAt"], "touched_min_ago": int((now - last) / 60),
+                       "last_result": last_result(i.get("comments"))})
     for i in issues: i["label_times"] = label_times(i["number"]) if contradiction(i["labels"], {})[1] else {}   # #2489: events only for the suspects
     rc, out = R.hc("ls", "--json", timeout=30)
     terms = []
@@ -154,6 +155,18 @@ def label_unclear(snap, st, now):
             if now - told.get(key, 0) >= TELL_MIN * 60: out.append((key, i["number"], f"OBSERVER: #{i['number']} {why} -> orchestrator: pick the right one"))
     return out
 
+def last_result(comments):
+    """#4900 pure: the last `RESULT:` line in the issue comments (newest comment last), or ""."""
+    for c in reversed(comments or []):
+        line = next((l.strip() for l in reversed(str(c.get("body") or "").splitlines()) if l.strip().startswith("RESULT:")), "")
+        if line: return line
+    return ""
+
+def _answered_health(i):
+    """#4900: a 'Health regression:' issue whose last worker RESULT is DONE with a finding and no PR (#2738) waits for the orchestrator to close it:
+    make_ready would only start another paid worker run for the same answer."""
+    return __import__("findwork").is_health_regression_with_finding(i.get("title"), i.get("last_result"))
+
 def _due_waits(body):
     """#4506: True when the body has a 'Due:' time still in the future (the issue only waits for it: no worker run)."""
     import due
@@ -170,7 +183,7 @@ def rules(snap):
         if not snap.get("integrating"):
             # #2225: an issue with an open 'Blocked by' issue never gets make_ready (it would restart in a loop)
             if ("needs-orchestrator" in L or ("blocked" in L and "P0" in L)) and orch_idle and idle >= ORCH_MIN and m >= ORCH_MIN \
-                    and not R.open_blockers(i.get("body"), snap["issues"]) and not _due_waits(i.get("body")):
+                    and not R.open_blockers(i.get("body"), snap["issues"]) and not _due_waits(i.get("body")) and not _answered_health(i):
                 acts.append(("make_ready", n, f"{'P0 ' if 'P0' in L else ''}needs-orchestrator untouched {m} min, orchestrator idle {idle} min"))
             elif "in-progress" in L and "cloud" not in L and i["no_run_min"] >= NORUN_MIN:   # #203: a cloud lane has no local window by design
                 acts.append(("rerun", n, f"in-progress with no live run-{n} terminal for {i['no_run_min']} min"))
@@ -246,7 +259,7 @@ def run_once(dry=False, now=None):
     told = st.setdefault("label_told", {})                        # #1474: one line per unclear label problem, not again for 6 h
     for key, n, text in label_unclear(snap, st, now)[:MAX_ACTIONS]:
         olog(f"{'WOULD ' if dry else ''}tell_orchestrator {text}")
-        if not dry: R.tell_orchestrator(text); told[key] = now
+        if not dry: import notes; notes.board(text); told[key] = now   # #4827: a board line, never a wake
     for a, n, why in chosen:
         olog(f"{'WOULD ' if dry else ''}{a} #{n} {why}")
         if dry: continue
