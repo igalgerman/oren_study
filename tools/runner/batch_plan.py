@@ -4,22 +4,39 @@ no cloud/in-progress/blocked/manual/spec label, has an Acceptance list, no 'Bloc
 the title prefix before ':'; no open PR on it and not named in another open issue's 'Blocked by'; 3-8 members per batch
 (the skill aims at 5-8 and says fewer than 3 = no batch; this script is the source for the exact bounds 3-8, more -> several
 batches). Review of the batch PR is unchanged (the normal review: Opus medium or higher). Pure function plan(); main() only
-reads gh. The repo comes from projects.toml (#956)."""
+reads gh. The repo comes from projects.toml (#956).
+#4917 (owner, #4788): the area is the `area:` + `sub:` labels (title prefix only when there is no area label); small also means no
+effort:high/xhigh, no model:opus/fable, not the owner's task (task_class) and not the review lane. auto() is the automatic form: the
+hourly watchdog tick (parked.py) files each planned batch (creator:groom) and marks the members as the skill does (comment
+'In batch #N', ready-for-agent removed). Hygiene flag `auto-batch` (on | off; off = manual only, as before)."""
 import json, re, subprocess, sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1])); sys.path.insert(0, str(Path(__file__).resolve().parent))
 import projects
 
 MIN_M, MAX_M = 3, 8
-SKIP = {"cloud", "in-progress", "blocked", "manual", "spec", "later"}
+SKIP = {"cloud", "in-progress", "blocked", "manual", "spec", "later", "P0", "P1", "effort:high", "effort:xhigh", "model:opus", "model:fable", "review"}   # #4917: big or review-lane = never batched
 
-def small(i):
+def small(i, open_nums=None):
+    """open_nums (#4917): the open issue numbers; a 'Blocked by' whose blockers are all closed no longer counts. None = any 'Blocked by' line skips (as before)."""
     L = set(i.get("labels") or [])
     if "ready-for-agent" not in L or not L & {"P2", "P3"} or L & SKIP: return False
     t, b = i.get("title") or "", i.get("body") or ""
-    return not t.startswith("Batch:") and "## Acceptance" in b and not re.search(r"(?i)blocked by:\s*#\d", b)
+    try:                                                   # #4917: the owner's task and money/privacy/secret/kid-safety stay alone
+        import task_class as TC
+        if L & (TC.OWNER_LABELS | TC.OWNER_PATH_LABELS | {"creator:owner"}) or TC.is_hands_off_text(i): return False
+    except Exception: return False
+    waits = {int(n) for line in re.findall(r"(?i)blocked by:([^\n]*)", b) for n in re.findall(r"#(\d+)", line)}
+    return not t.startswith("Batch:") and "## Acceptance" in b and not (waits if open_nums is None else waits & set(open_nums))
+
+def tags(i):
+    """#4917: the issue's `area:` and `sub:` labels (each '' when missing)."""
+    L = i.get("labels") or []
+    return tuple(next((l for l in L if l.startswith(p)), "") for p in ("area:", "sub:"))
 
 def area(i):
+    a, s = tags(i)
+    if a: return " ".join(x.split(":", 1)[1] for x in (a, s) if x)   # #4917: same area + sub = one group ('factory leftovers')
     t = i.get("title") or ""
     return t.split(":", 1)[0].strip() if ":" in t else ""
 
@@ -33,8 +50,9 @@ def blocked_targets(issues):
 def plan(issues, open_pr=()):
     """open_pr: issue numbers that already have an open PR (skipped)"""
     skip = blocked_targets(issues) | set(open_pr)
+    live = {x["number"] for x in issues if str(x.get("state") or "OPEN").upper() == "OPEN"}
     groups = {}
-    for i in sorted((x for x in issues if small(x) and area(x) and x["number"] not in skip), key=lambda x: x["number"]):
+    for i in sorted((x for x in issues if small(x, live) and area(x) and x["number"] not in skip), key=lambda x: x["number"]):
         groups.setdefault(area(i), []).append(i)
     out = []
     for a, items in groups.items():
@@ -48,11 +66,39 @@ def plan(issues, open_pr=()):
             out.append({"area": a, "members": nums, "lane": lane,
                         "title": "Batch: %s (%s)" % (a, ", ".join("#%d" % n for n in nums)),
                         "labels": ["P3" if all("P3" in l and "P2" not in l for l in ls) else "P2", "ready-for-agent",
-                                   lane, "model:sonnet"],
-                        "body": "Members:\n" + "\n".join("- [ ] #%d  %s" % (x["number"], x["title"]) for x in c) +
+                                   lane, "model:sonnet", *[t for t in tags(c[0]) if t]],
+                        "body": "Members (each keeps its own acceptance; read every member issue with --comments):\n" + "\n".join("- [ ] #%d  %s" % (x["number"], x["title"]) for x in c) +
                                 "\n## Acceptance\nEvery member's acceptance is met; all suites green; ONE PR with one 'Fixes' line per member. "
-                                "Review stays the normal one (Opus medium or higher)."})
+                                "Review stays the normal one (Opus medium or higher).\n" + HOW})
     return out
+
+HOW = ("## How to work (worker)\n- Members that touch DIFFERENT files are independent: you may hand each to a sub-agent with the member issue, the files it may touch and 'do not commit'. "
+       "Members on the same files: do them yourself, one after the other.\n- You integrate: review every sub-agent diff, run the tests once for all, commit, push, open the ONE PR.\n"
+       "- A member that turns out bigger than expected: leave it out, comment on it 'taken out of batch #N: <why>', put ready-for-agent back on it, and say so in the PR.\n")
+
+def open_prs(prs):
+    """Issue numbers an open PR names (#n in its title/body, or its lane/<n> branch): never batched."""
+    return {int(a or b) for p in prs or [] for a, b in re.findall(r"#(\d+)|lane/(\d+)", "%s %s %s" % (p.get("title") or "", p.get("body") or "", p.get("headRefName") or ""))}
+
+def auto(issues, prs, gh, log=print):
+    """#4917 the automatic batch (hourly watchdog tick, parked.py). issues: [{number, title, state, labels: [names], body}]; prs: the open PRs;
+    gh(*args, input=None) -> (rc, out). Files each planned batch (creator:groom) and marks its members as the skill does. -> the new batch numbers.
+    Flag `auto-batch` off = nothing. A failed create touches no member."""
+    import hygiene_flags as HF, creator
+    if not HF.on("auto-batch"): return []
+    made = []
+    for p in plan([i for i in issues if str(i.get("state") or "OPEN").upper() == "OPEN"], open_prs(prs)):
+        args = ["issue", "create", "--title", p["title"], "--body-file", "-"]
+        for l in [*p["labels"], creator.label("groom")]: args += ["--label", l]
+        rc, out = gh(*args, input=p["body"])
+        m = re.search(r"/issues/(\d+)", out or "")
+        if rc or not m: log(f"auto-batch: could not file {p['title']}"); continue
+        n = int(m.group(1)); made.append(n)
+        for x in p["members"]:
+            gh("issue", "comment", str(x), "--body", f"In batch #{n} (auto-batch, #4917): the batch worker does this one; ready-for-agent is off so it is not started alone.")
+            gh("issue", "edit", str(x), "--remove-label", "ready-for-agent")
+        log(f"auto-batch: #{n} {p['area']}: {', '.join('#%d' % x for x in p['members'])}")
+    return made
 
 def gh(path, *jq):
     r = subprocess.run(["gh", "api", "-X", "GET", path, "-f", "state=open", "-f", "per_page=100", "--paginate", "--jq", *jq],
