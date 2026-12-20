@@ -505,10 +505,10 @@ import tomllib
 _cm = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))["control_models"]
 assert set(_cm) == set(rc.CONTROL), _cm
 assert _cm["inspector"] == _cm["executor"] == {"model": "sonnet", "effort": "medium"}, _cm
-assert _cm["orchestrator"] == _cm["inbox"] == {"model": "sonnet", "effort": ""}, _cm   # unchanged: no --effort flag
+assert _cm["orchestrator"] == _cm["inbox"] == {"model": "sonnet", "effort": "medium"}, _cm   # #4788 trial: --effort medium
 _a = rc.control_argv("inspector", "C:/m", "P", models={"inspector": {"model": "opus", "effort": "high"}})[1]
 assert _a[3:8] == ["--model", "opus", "--effort", "high", "--disallowedTools"] and _a[9] == "--remote-control", _a   # #4841: --settings first
-assert "--effort" not in rc.control_argv("inbox", "C:/m", "P", models=_cm)[1]
+_ia = rc.control_argv("inbox", "C:/m", "P", models=_cm)[1]; assert _ia[_ia.index("--effort") + 1] == "medium", _ia   # #4788: the restart passes --effort medium
 
 def _started(runs, role, cfg, here):
     seen = []
