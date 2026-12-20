@@ -666,7 +666,8 @@ function drawJournal(app){
 }
 /* #3736 the DIARY screen (#/diary): every event the PC pushed (14 days), read from /api/console/events by page. A search box, the chips of the journal, a project row and a date range; the results are grouped by hour,
    one plain sentence each (the sentence is built once, on the server, with the same wording as the table above); a tap opens the event's details; "עוד" adds the next 50. Nothing is drawn from the 48 h snapshot. */
-const D_CHIPS=J_CHIPS,D_PROJ=[['','כל הפרויקטים']].concat(PROJ),D_PAGE=50;
+const D_CHIPS=J_CHIPS,D_PAGE=50;
+const dProj=()=>{const l=projList();return [['','כל הפרויקטים']].concat((l.length?l:PROJ.map(x=>x[0])).map(k=>[k,PNAME[k]||k]));};      /* #3862 the project row follows the registry projects the page knows (a new project shows with no code change); the two names are only the labels, and the fallback while nothing is known yet */
 let dS={q:'',cat:'all',p:'',from:'',to:'',tm:null,rows:[],next:null,busy:false,err:false,seq:0,open:new Set()},dTm=0;
 const dDay=(v,add)=>{const t=new Date(v+'T00:00:00').getTime();return Number.isNaN(t)?null:Math.floor(t/1000)+(add?86400:0);};      /* a picked day = from its first second to the last (the phone's own time zone) */
 function dQueryString(more){
@@ -716,9 +717,9 @@ function dUpdate(){
 }
 function dAgain(){clearTimeout(dTm);dLoad(false);}
 function drawDiary(app){
- let h='<div id="jfilters"><input id="dq" type="search" maxlength="60" enterkeyhint="search" autocomplete="off" placeholder="חיפוש: מספר משימה או מילה" aria-label="חיפוש: מספר משימה או מילה" value="'+esc(dS.q)+'">'
+ let h='<div id="jfilters"><input id="dq" type="search" maxlength="60" enterkeyhint="search" autocomplete="off" placeholder="חיפוש: מספר משימה (רק ספרות) או מילה" aria-label="חיפוש: מספר משימה (רק ספרות) או מילה" value="'+esc(dS.q)+'">'
   +'<div class="jchips" id="dchips" role="group" aria-label="סינון אירועים">'+D_CHIPS.map(([k,t])=>'<button type="button" data-c="'+k+'" aria-pressed="'+(dS.cat===k)+'">'+t+'</button>').join('')+'</div>'
-  +'<div class="jchips" id="dproj" role="group" aria-label="פרויקט">'+D_PROJ.map(([k,t])=>'<button type="button" data-p="'+k+'" aria-pressed="'+(dS.p===k)+'">'+t+'</button>').join('')+'</div>'
+  +'<div class="jchips" id="dproj" role="group" aria-label="פרויקט">'+dProj().map(([k,t])=>'<button type="button" data-p="'+esc(k)+'" aria-pressed="'+(dS.p===k)+'">'+esc(t)+'</button>').join('')+'</div>'
   +'<div class="drange"><label>מתאריך <input id="dfrom" type="date" value="'+esc(dS.from)+'"></label><label>עד תאריך <input id="dto" type="date" value="'+esc(dS.to)+'"></label></div></div>'
   +'<div id="dlist">'+dListHtml()+'</div>';
  app.insertAdjacentHTML('beforeend',h);
@@ -851,7 +852,7 @@ function stripHtml(){
  const d=journal&&journal.s,day=d&&Array.isArray(d.day)&&d.day.length?d.day:null,now=Date.now()/1000;let bars='',n=null;
  if(day){const none=x=>x[6]===1||!Number.isInteger(x[0]),busy=x=>!none(x)&&x[0]>0,per=Math.max(1,Math.round(day.length/24)),c=[];
   for(let i=0;i<24;i++){const g=day.slice(i*per,(i+1)*per);c.push({u:g.every(none),x:Math.max(0,...g.filter(x=>!none(x)).map(x=>x[0]))});}
-  n=day.filter(busy).length+' מתוך '+day.length;const mx=Math.max(1,...c.map(o=>o.x));
+  n=day.filter(busy).length+' מתוך '+day.length+' רבעי שעה';      /* #4094 the unit, so it does not read as 'N of 96 workers' */const mx=Math.max(1,...c.map(o=>o.x));
   const off=d.pc_off||[],isOff=i=>off.some(g=>g.from<now-(23-i)*3600&&g.to>now-(24-i)*3600);      /* #3564 an hour inside a PC-off gap is 'PC off', not an empty hour */
   bars=c.map((o,i)=>{if(isOff(i))return '<b class="off" title="PC off" style="height:3px"></b>';return '<b'+(o.x&&!o.u?'':' class="z"')+' style="height:'+(o.u?3:Math.max(3,Math.round(44*o.x/mx)))+'px"></b>';}).join('');}
  return '<button class="strip" type="button" data-go="journal"><span class="hd"><span>עובדים ב-24 השעות האחרונות</span><span class="sp"></span>'+(n==null?'':'<b>'+n+'</b>')+'<svg class="ico" style="transform:scaleX(-1)" aria-hidden="true"><use href="#i-back"/></svg></span>'+(day?'<div class="bars" aria-hidden="true">'+bars+'</div>'+(bars.includes('class="off"')?'<span class="sm" id="pcoff">PC off</span>':''):'<span class="sm">אין נתונים</span>')+'</button>';

@@ -19,6 +19,14 @@ HARD_STOPS = "never settings/permissions, paid API, secrets, force push, merging
 
 def term_name(issue): return f"owner-task-{issue}"
 
+PROGRESS_DIR = "C:/work/Oren_study/reports"
+def progress_path(issue): return f"{PROGRESS_DIR}/owner-task-{issue}-progress.md"
+
+def progress_note(issue):
+    """#4830: appended to the worker's first message: the one progress file a restarted worker reads first."""
+    return (f" Progress file {progress_path(issue)}: if it exists, read it FIRST and resume from it. Keep it (done, in progress, next, owner decisions) and update it after every step, "
+            "and when your context reaches about 120k tokens (the watchdog notice, same as the control roles).")
+
 def first_line(task):
     """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
     return "Owner task: " + " ".join(str(task or "").split())
@@ -40,7 +48,7 @@ def spawn_cmd(hc, issue, task, where, cwd, space="", model="", effort=""):
     space = Herdr space id: without the herdr.space label the terminal is only in `hc ls`, not in the owner's window (#2791).
     Only flags of `hc run` (hc_run_help.txt, test_owner_task.py)."""
     if where != "local": return None
-    first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge)"
+    first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge; once its review PASS and CI are green run 'python3 tools/runner/card_now.py <pr>' once: merge card or approver now, #4865)" + progress_note(issue)
     return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
             *(["--label", f"herdr.space={space}"] if space else []), "claude", *(["--model", model, "--effort", effort] if model and effort else []), first]      # #4513: the exact model + effort of the request
 
