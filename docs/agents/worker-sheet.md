@@ -13,3 +13,4 @@ The rules a worker needs, from CLAUDE.md and FLOW.md. CLAUDE.md is already loade
 9. Push `lane/<n>` and open the PR as your prompt says (its Fixes/Refs line). Never push to main, never deploy, never force-push, never `gh pr merge` (only the runner merges).
 10. A guard or permission block is final: never work round it (wrapper, eval, other tool, editing the guard); stop that step and report STUCK. A block that looks wrong is a bug: file an issue.
 11. Report as your prompt says: `RESULT: DONE`, `RESULT: STUCK <why>`, or `QUESTION: <short question, options>` for something only the owner can decide. Never wait silently.
+12. Not a game change: put one PR body line `LIVE-CHECK: <command>` (`grep -n <text> <repo file>`, `curl -sf https://...` or `python3 tools/owner_scripts/<x>.py --check`) that exits 0 only when the Acceptance holds on main; the runner runs it after the merge and closes the issue (#4915).
