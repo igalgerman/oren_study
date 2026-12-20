@@ -126,7 +126,7 @@ for pt in (patch("+    run(['git', 'commit', '--no-verify'])"), patch("+    bypa
     assert "outward sends" in owner(SL, pt), pt
 for st in ("removed",): stays_owner("tools/runner/some_tool.py", None, "deletes a file", st)
 # a money-named file (keyword path) next to a moved kind, and a money-named owner script / send file: the owner
-for other in ("tools/runner/api_credit.py", "tools/runner/billing.py", "tools/runner/d1_budget.json", "tools/runner/paid_limits.py"):
+for other in ("tools/runner/api_credit.py", "tools/runner/billing.py", "tools/runner/paid_limits.py"):
     stays_owner(other, neutral, "secrets, keys, logins or money")
 for named in ("tools/owner_scripts/3000_billing_fix.py", "tools/owner_scripts/3001_api_credit.py", "tools/owner_scripts/3002_paid_limit.py"):
     assert "secrets, keys, logins or money" in owner(named, sc), named

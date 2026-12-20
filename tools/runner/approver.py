@@ -47,7 +47,7 @@ def merge_system_path(path):
     """Pure (#4806): True for a merge-system file (MERGE_SYSTEM) that is not also an owner path: the Opus approver decides it (kind 'merge-system')."""
     p = _p(path); return p.startswith(MERGE_SYSTEM) and not approval_path(p)
 
-KEEP_WORD_SAFE = ("oren2/tests/budget.",)       # #2781: the game tests' time budget (seconds per suite), not money: the word 'budget' in the name is a false hit; game-tree-ok: a path prefix matched against PR file lists, never read from disk
+KEEP_WORD_SAFE = ("oren2/tests/budget.", "tools/runner/d1_budget.json")       # #2781: the game tests' time budget (seconds per suite); #4921: the D1 rows-read budget per tick step: neither is money, the word 'budget' in the name is a false hit; game-tree-ok: a path prefix matched against PR file lists, never read from disk
 
 def moved_path(path):
     """Pure (#3295): True for a path whose owner card moved to the Opus approver: a privacy-named file, FLOW.md or an owner area path (owner_areas.AREAS).
