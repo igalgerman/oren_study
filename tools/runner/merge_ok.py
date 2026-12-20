@@ -695,6 +695,7 @@ def rejection_reason(pr, head, issues):
     try:
         import json, runner as R, approver
         code = R._approver_code(pr, head, [int(n) for n in issues or []])
+        if not code and (old := R._approver_rcarry_of(pr, head, [int(n) for n in issues or []])): code = R._approver_code(pr, old, [int(n) for n in issues or []])      # #4962: a carried REJECT: the reason is the older head's
         if not code: return ""
         cs = json.loads(R.gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
         return approver.reason_sentence(approver.approver_comment(code, cs, R._trusted))

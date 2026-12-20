@@ -322,6 +322,53 @@ assert R._approver_carried(7, HB, [31]) == HA
 mechsync.only_main_moved = _real_omm
 print("ok #4806 approver APPROVE carries across main-only merges")
 
+# #4962: an OWNER-ONLY approver REJECT of head H also stands for a new head that only merged main: no new Opus run (20 Dec: 5 of 18 runs re-judged an unchanged diff)
+RA, RB, RC = "5" * 40, "6" * 40, "7" * 40
+rej = lambda h, flag="yes": {"body": f"אני לא מאשר.\napprover PR #9 head {h} REJECT {K}\nOWNER-ONLY: {flag}\nCHECKS: acceptance=ok tests=ok blockers=ok", "author": {"login": "x"}}
+assert A.rejected_from(9, RB, [rej(RA)], [K], lambda o, n: (o, n) == (RA, RB)) == RA
+assert A.rejected_from(9, RB, [rej(RA)], [K], lambda o, n: False) == ""                      # the PR's own diff changed: the approver judges the new diff
+assert A.rejected_from(9, RB, [rej(RA)], [K], lambda o, n: 1 / 0) == ""                      # cannot tell: it runs
+assert A.rejected_from(9, RB, [rej(RA, "no")], [K], lambda o, n: True) == ""                 # a fixable REJECT goes to the worker, never carried
+assert A.rejected_from(9, RB, [ap(9, RA)], [K], lambda o, n: True) == ""                     # an APPROVE is carried_from's business
+assert A.rejected_from(8, RB, [rej(RA)], [K], lambda o, n: True) == ""                       # another PR
+assert A.rejected_from(9, RB, [rej(RA)], [K2], lambda o, n: True) == ""                      # not this runner's code
+assert A.rejected_from(9, RB, [{**rej(RA), "includesCreatedEdit": True}], [K], lambda o, n: True) == ""   # an edited comment
+assert A.rejected_from(9, RB, [rej(RA)], [K], lambda o, n: True, trusted=lambda c: False) == ""
+assert A.rejected_from(9, RA, [rej(RA)], [K], lambda o, n: True) == "" and A.rejected_from(9, "x", [rej(RA)], [K], lambda o, n: True) == ""
+_cs9 = {"v": [rej(RA)]}
+R.gh = lambda *a, **k: (0, json.dumps({"comments": _cs9["v"], "headRefName": "lane/41", "body": "Fixes #41", "labels": []})) if a[:2] == ("pr", "view") else (0, "")
+R.run = lambda cmd, **k: (0, "")
+R.pr_issues = lambda body: [41]
+moved9 = {"v": True}
+mechsync.only_main_moved = lambda git, old, new, ref: moved9["v"] and old == RA
+m9 = R._approver_mark(9, RA, [41]); m9.parent.mkdir(parents=True, exist_ok=True); m9.write_text(K, encoding="utf-8")
+started.clear(); R.remote.start = lambda n, task, cwd, **kw: started.append(n) or {"ok": True}
+assert R._approver_ask(9, RB, [41], {"labels": []}, None) is False and started == [], "no new approver run for the carried REJECT"
+assert R._approver_rcarry_of(9, RB, [41]) == RA and not R._approver_mark(9, RB, [41]).exists()
+rows9 = [r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_reject_carry" and r.get("pr") == 9]
+assert len(rows9) == 1 and rows9[0]["head"] == RB and rows9[0]["carried_from"] == RA, rows9
+assert R._approver_ask(9, RB, [41], {"labels": []}, None) is False and started == [] and len([r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_reject_carry"]) == 1   # remembered, logged once
+assert R.APPROVER_STUCK(9, RB, [41]) == "rejected"                                           # the owner card path (mergegap / the sweep) sees a rejected head
+import merge_ok as _MO4962
+assert _MO4962.approver_rejected(9, RB, [41]) is True
+assert _MO4962.rejection_reason(9, RB, [41]) == A.reason_sentence(rej(RA)) and _MO4962.rejection_reason(9, RB, [41]), "the card carries the older head's reason"
+assert R._approver_ok(9, RB, {"labels": [], "body": "Fixes #41"}) is False and R._approved_for(9, RB, [41]) is False
+assert RB[:7] in R.approver_head_rejected_why(9, RB, [41]) or RA[:7] in R.approver_head_rejected_why(9, RB, [41])      # the merge guard refuses it, naming the rejecting head
+# an older APPROVE never carries over a carried REJECT
+_cs9["v"] = [ap(9, RA), rej(RA)]
+assert R._approver_carried(9, RB, [41]) == ""
+# the PR's own diff changed (a worker fix): the approver runs on the new head, as before
+moved9["v"] = False
+started.clear()
+_files_real = R._approver_files; R._approver_files = lambda pr, log=None: (["tools/owner_scripts/x.py"], {}); R.skip_model_run = lambda *a, **k: ""
+_cs9["v"] = [rej(RA)]
+assert R._approver_reject_carried(9, RC, [41]) == "" and R._approver_rcarry_of(9, RC, [41]) == ""
+R._approver_ask(9, RC, [41], {"labels": []}, None)
+assert started == [41], started      # the approver of the new head started (name approver-9, issue 41)
+R._approver_files = _files_real
+mechsync.only_main_moved = _real_omm
+print("ok #4962 an OWNER-ONLY approver REJECT carries across main-only merges: no new approver run")
+
 # #4840: the approver reports its real tokens: the prompt asks for the TOKENS line; reading its verdict writes ONE approver_done row with the tokens;
 # the owner's plain words never show the TOKENS line
 assert "run_tokens.py" in A.prompt(5, 7, H1, "o/r", K) and "TOKENS:" in A.prompt(5, 7, H1, "o/r", K)
