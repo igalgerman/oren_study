@@ -11,10 +11,10 @@ def mk(runs, name, age_days, body="secret-content"):
     p = runs / name; p.write_text(body, encoding="utf-8"); t = NOW - age_days * DAY; os.utime(p, (t, t)); return p
 def setup():
     runs = Path(tempfile.mkdtemp()); home = Path(tempfile.mkdtemp())
-    dead = ["qwin_fails.json", "telegram_state.json", "pc_alarm.json", "remote_refused.cleared-1.json", "pregen.log", "integrate-12.log", "dashboard.html",
-            "credit_job_old.json", "gh_limited.1.tmp", "queue.json.bak"]
+    dead = ["qwin_fails.json", "telegram_state.json", "pc_alarm.1.json", "remote_refused.cleared-1.json", "integrate-12.log",
+            "credit_job_old.json", "gh_limited.1.tmp", "queue.json.bak", "pregen.2.log", "dashboard-old.html"]
     for n in dead: mk(runs, n, 10)
-    live = ["remote_refused.json", "gh_budget.json", "pass.lock", "usage_sessions.jsonl"]
+    live = ["remote_refused.json", "gh_budget.json", "pass.lock", "usage_sessions.jsonl"] + sorted(S.LIVE)   # credit_jobs.json etc. must survive
     for n in live: mk(runs, n, 10)
     return runs, home, dead, live
 def run(runs, home, **kw):
@@ -33,9 +33,9 @@ assert sorted(zipfile.ZipFile(zips[0]).namelist()) == sorted(dead) and "secret-c
 # --check afterwards: the list is empty (the done check)
 rc, o = run(runs, home, check=True); assert rc == 0 and "No dead files" in o, o
 # --restore puts everything back, never overwrites an existing file
-mk(runs, "dashboard.html", 0, "newer")
+mk(runs, "dashboard-old.html", 0, "newer")
 rc, o = run(runs, home, restore=zips[0]); assert rc == 0 and sorted(names(runs)) == sorted(live + dead), o
-assert (runs / "dashboard.html").read_text() == "newer", "restore overwrote a file"
+assert (runs / "dashboard-old.html").read_text() == "newer", "restore overwrote a file"
 # refuses while the watchdog holds its lock (live pid): nothing changes
 runs, home, dead, live = setup(); (runs / "watchdog.lock").write_text("4242\nwatchdog loop\n1")
 lines = []; rc = S.main(runs=runs, home=home, now=NOW, out=lines.append, alive=lambda pid: pid == 4242)
@@ -43,13 +43,25 @@ assert rc == 1 and "watchdog" in "\n".join(lines) and all((runs / n).exists() fo
 # a stale lock (dead pid) does not block
 rc, o = run(runs, home, check=True); assert rc == 0, o
 # refuses when any listed file changed in the last 3 days
-mk(runs, "pregen.log", 1); before = names(runs)
+mk(runs, "pregen.2.log", 1); before = names(runs)
 rc, o = run(runs, home); assert rc == 1 and "changed in the last 3 days" in o and names(runs) == before and not list(home.rglob("*.zip")), o
 rc, o = run(runs, home, check=True); assert rc == 1, o
 # restore refuses a zip entry that would leave the folder
 bad = home / "bad.zip"
 with zipfile.ZipFile(bad, "w") as z: z.writestr("../evil.txt", "x")
 rc, o = run(runs, home, restore=bad); assert rc == 1 and not (runs.parent / "evil.txt").exists(), o
+# a fresh LIVE file (pregen.log, dashboard.html written today) never makes the run refuse and is never removed
+runs, home, dead, live = setup(); mk(runs, "pregen.log", 0); mk(runs, "dashboard.html", 0); mk(runs, "credit_jobs.json", 0)
+rc, o = run(runs, home); assert rc == 0 and names(runs) == sorted(live), (o, names(runs))
+# every .runs name the live runner code writes that a dead pattern matches is in LIVE (a new live writer fails here)
+import fnmatch, re
+written = set()
+for f in list((HERE / "runner").glob("*.py")) + list(HERE.glob("*.py")):
+    if f.name.startswith("test_"): continue
+    written |= set(re.findall(r'(?:RUNS|runs)\)?\s*/\s*f?"([^"{]+)"', f.read_text(encoding="utf-8")))
+assert len(written) > 50, len(written)
+hit = {n for n in written if any(fnmatch.fnmatch(n, g) for g in S.PATTERNS)}
+assert hit <= S.LIVE and "credit_jobs.json" in hit, hit - S.LIVE
 # an unknown flag exits 2 before any change
 r = subprocess.run([sys.executable, str(SCRIPT), "--bogus"], capture_output=True, text=True); assert r.returncode == 2, r
 print("ok #3382")

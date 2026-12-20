@@ -3,7 +3,8 @@
   --check          = dry run: lists each dead file with its age and size (names only, never content) and changes NOTHING.
   (no flags)       = zips the dead files into <private folder>/reports/ first, then removes them, and prints the undo.
   --restore <zip>  = puts the files of a backup zip back (an existing file is never overwritten).
-Dead list: qwin_fails*, telegram*, pc_alarm*, remote_refused.cleared-*, pregen*.log, integrate*.log, dashboard.html, credit_job* leftovers, gh_limited.*.tmp, *.bak.
+Dead list: qwin_fails*, telegram*, pc_alarm*, remote_refused.cleared-*, old pregen*.log, integrate*.log, old dashboard*.html, credit_job* leftovers, gh_limited.*.tmp, *.bak.
+Never touched: LIVE, the names live runner code still writes (credit_jobs.json/.log, pregen.log, dashboard.html, pc_alarm.json); the test scans the code for them.
 Changes nothing when something is unexpected: the watchdog holds its lock, or a listed file changed in the last 3 days. Only the .runs folder is touched.
 Any other flag stops with exit code 2 BEFORE any change. Done check: --check says there are no dead files.
 Run from the repo root: python3 tools/owner_scripts/3382_clear_dead_runs.py [--check | --restore <zip>]"""
@@ -11,7 +12,8 @@ import argparse, fnmatch, os, sys, time, zipfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
 ME = "tools/owner_scripts/3382_clear_dead_runs.py"
-PATTERNS = ("qwin_fails*", "telegram*", "pc_alarm*", "remote_refused.cleared-*", "pregen*.log", "integrate*.log", "dashboard.html", "credit_job*", "gh_limited.*.tmp", "*.bak")
+PATTERNS = ("qwin_fails*", "telegram*", "pc_alarm*", "remote_refused.cleared-*", "pregen*.log", "integrate*.log", "dashboard*.html", "credit_job*", "gh_limited.*.tmp", "*.bak")
+LIVE = frozenset(("credit_jobs.json", "credit_jobs.log", "pregen.log", "dashboard.html", "pc_alarm.json"))   # still written by live code: never dead
 RECENT_DAYS = 3
 HOME = Path(os.environ.get("OREN_HOME") or "~/.oren/").expanduser()
 
@@ -22,7 +24,7 @@ def default_alive(pid):
     return __import__("runner").pid_alive(pid)    # the one copy (Windows-safe)
 
 def dead_files(runs):
-    return sorted(p for p in Path(runs).iterdir() if p.is_file() and any(fnmatch.fnmatch(p.name, g) for g in PATTERNS))
+    return sorted(p for p in Path(runs).iterdir() if p.is_file() and p.name not in LIVE and any(fnmatch.fnmatch(p.name, g) for g in PATTERNS))
 
 def main(check=False, restore=None, runs=None, home=None, now=None, out=print, alive=None):
     """-> 0 done / listed / restored, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
