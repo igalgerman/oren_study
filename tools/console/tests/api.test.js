@@ -107,11 +107,11 @@ const path = require('path');
       const bad = [await call('answer_card', {}), await call('answer_card', { ref: '101', quote: '  ' }), await call('answer_card', { ref: '101', quote: 'x'.repeat(501) }), await call('answer_card', { ref: 'x'.repeat(81), quote: 'ok' })];
       ok('answer_card: bad input is refused, nothing queued', bad.every(r => r.isError) && cn() === b0);
       { const al = await call('answer_card', { ref: 'ALL', quote: 'approve all' }), q = sq.prepare("SELECT arg FROM console_cmds WHERE cmd='approve'").all();      // #4820 owner 19 Dec: the app has the inspector chat's power; 'all' is queued, qwin decides
-        ok('answer_card: "all" is queued (channel app), qwin decides', !al.isError && cn() === b0 + 1 && JSON.parse(q[q.length - 1].arg).ref === 'ALL' && JSON.parse(q[q.length - 1].arg).channel === 'app');
-        sq.exec("DELETE FROM console_cmds WHERE cmd='approve'"); }
+        ok('answer_card: "all" is queued (channel app), qwin decides', !al.isError && cn() === b0 + 1 && JSON.parse(q[q.length - 1].arg).ref === 'ALL' && JSON.parse(q[q.length - 1].arg).channel === 'app'); }
+      const b1 = cn();                                                                    // fresh baseline after the 'all' row, no deleting
       await call('answer_card', { ref: '101', quote: 'approve 101' }); await call('answer_card', { ref: '101', quote: 'approve 101' });
       const rows = sq.prepare("SELECT arg FROM console_cmds WHERE cmd='approve'").all();
-      ok('answer_card: a good call is queued once (duplicate ignored), channel app', cn() === b0 + 1 && JSON.parse(rows[rows.length - 1].arg).channel === 'app');
+      ok('answer_card: a good call is queued once (duplicate ignored), channel app', cn() === b1 + 1 && JSON.parse(rows[rows.length - 1].arg).channel === 'app');
       sq.exec("DELETE FROM console_cmds WHERE cmd='approve'"); }
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
