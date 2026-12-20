@@ -3,7 +3,7 @@ never approves. Run: python3 tools/runner/test_precheck.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import json, sys
 sys.argv.append("--dry-run")
-import precheck as P, runner as R
+import precheck as P, runner as R, prfake
 
 def f(path, a=1, d=0): return {"path": path, "additions": a, "deletions": d}
 GOOD = {"isDraft": False, "labels": [{"name": "pack"}], "body": "Summary\nFixes o/r#7", "files": [f("tools/runner/x.py", 40, 2), f("tools/runner/test_x.py", 9), f("oren2/index.html", 9000), f("oren2/cf/public/index.html", 9000)],
@@ -33,12 +33,25 @@ assert R.parse_verdict(P.verdict_text(["x"]))[0] == "fix" and all(R.parse_verdic
 # runner wiring: gh read -> text or None; unreadable / error -> None (the review starts as before, never blocked by the pre-check)
 orig = R.gh
 try:
-    R.gh = lambda *a, **k: (0, json.dumps({**GOOD, "body": ""}))
+    R.gh = prfake.gh({**GOOD, "body": ""})
     assert R.precheck_text(7, 5).startswith("VERDICT: FIX")
-    R.gh = lambda *a, **k: (0, json.dumps(GOOD)); assert R.precheck_text(7, 5) is None
+    R.gh = prfake.gh(GOOD); assert R.precheck_text(7, 5) is None
     # #2303: a MERGED or CLOSED PR gets no VERDICT (editing a merged body changes nothing), whatever is wrong with it; an OPEN one is checked as before
     for _st, _want in (("MERGED", False), ("CLOSED", False), ("OPEN", True)):
-        R.gh = lambda *a, **k: (0, json.dumps({**GOOD, "body": "no link", "state": _st})); assert (R.precheck_text(7, 5) is not None) == _want, _st
+        R.gh = prfake.gh({**GOOD, "body": "no link", "state": _st}); assert (R.precheck_text(7, 5) is not None) == _want, _st
+    # #4275: the description and labels come from a live REST read of the PR in the current repo, never the shared snapshot (`pr view`, up to 180 s old)
+    for _stale, _fresh in (({**GOOD, "body": "no link"}, GOOD), ({**GOOD, "labels": [{"name": "blocked"}]}, GOOD)):
+        _calls = []; R.gh = prfake.gh(_fresh, stale=_stale, calls=_calls)
+        assert R.precheck_text(7, 5) is None, "the stale cached answer decided the verdict"
+        assert not [c for c in _calls if c[:2] == ("pr", "view")], _calls
+        assert ("api", f"repos/{R.cur_repo()}/pulls/5") in _calls, _calls
+        R.gh = prfake.gh(_stale, stale=_fresh); assert (R.precheck_text(7, 5) or "").startswith("VERDICT: FIX"), "a fresh bad body/label is still sent back"
+    # the flaky rerun and the changed files still reach the pre-check on the REST read (#3676)
+    R.gh = prfake.gh({**GOOD, "files": [f("a.py", 6000, 1)]}); assert "too big" in (R.precheck_text(7, 5) or "")
+    R.gh = prfake.gh({**GOOD, "statusCheckRollup": [{"name": "tests", "status": "COMPLETED", "conclusion": "FAILURE"}]})
+    _fr = R.flaky_rerun; R.flaky_rerun = lambda n, pr, names, log=None: {"flaky": [], "real": list(names)}
+    try: assert "CI check failed: tests" in (R.precheck_text(7, 5) or "")
+    finally: R.flaky_rerun = _fr
     R.gh = lambda *a, **k: (1, ""); assert R.precheck_text(7, 5) is None
     R.gh = lambda *a, **k: (0, "not json"); assert R.precheck_text(7, 5) is None
 finally: R.gh = orig
@@ -162,11 +175,11 @@ orig = R.gh
 try:
     def _g(*a, **k):
         if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": "main-red"}], "body": ""})
-        return 0, json.dumps({**GOOD, "body": "Fixes o/r#7", "state": "OPEN"})
+        return prfake.gh({**GOOD, "body": "Fixes o/r#7", "state": "OPEN"})(*a, **k)
     R.gh = _g; assert "Refs" in (R.precheck_text(7, 5) or ""), "runner: main-red + Fixes is sent back"
     def _g2(*a, **k):
         if a[:2] == ("issue", "view"): return 1, ""
-        return 0, json.dumps({**GOOD, "body": "Fixes o/r#7", "state": "OPEN"})
+        return prfake.gh({**GOOD, "body": "Fixes o/r#7", "state": "OPEN"})(*a, **k)
     R.gh = _g2; assert R.precheck_text(7, 5) is None, "issue unreadable: the old rule"
 finally: R.gh = orig
 print("test_precheck #4037 ok")
