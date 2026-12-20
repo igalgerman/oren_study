@@ -132,9 +132,9 @@ def coverage_target(events, now):
 ZERO_MAX = 2.0     # #4337: % of the run lines that may carry zero tokens
 
 def zero_token_check(events, since=0):
-    """pure (#4337): -> (ok, text). A run line with a real model call (not the script pre-check or the API credit, `via`) and zero tokens is a gap:
+    """pure (#4337): -> (ok, text). A run line with a real model call (not the script pre-check, the API credit or no call at all, `via`, #4884) and zero tokens is a gap:
     over ZERO_MAX percent of the run lines the named check ZERO-TOKEN-RUNS fails and names the runs; never a silent zero."""
-    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since and e.get("via") not in ("credit", "script") and e.get("where") != "local"]      # a local run has no cloud comment to carry the line
+    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since and e.get("via") not in __import__("usage_entities").NO_MODEL_VIA and e.get("where") != "local"]      # a local run has no cloud comment to carry the line
     zero = [e for e in runs if not all(isinstance(e.get(k), int) for k in TOK_FIELDS) or sum(e[k] for k in TOK_FIELDS) == 0]
     pct = 100.0 * len(zero) / len(runs) if runs else 0.0
     if pct < ZERO_MAX: return True, f"zero-token runs {len(zero)} of {len(runs)} ({pct:.1f}%, limit {ZERO_MAX:.0f}%)"
