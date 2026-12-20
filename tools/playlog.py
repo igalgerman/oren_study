@@ -98,6 +98,22 @@ def fetch_all(get, frm, to):
     raise RuntimeError(f"more than {MAX_PAGES} pages")
 
 
+def fetch_new(get, frm, to, since):
+    """#4886 like fetch_all, but only the rows that arrived after row id `since` (0 = all) -> (events, top). top = the newest row id read, to pass as since next time;
+    None when the site does not know since (an older worker): the events are then the whole window."""
+    out, cur, top = [], None, since
+    for _ in range(MAX_PAGES):
+        q = {"from": frm, "to": to, "n": PAGE, "since": since}
+        if cur: q["after"] = cur
+        j = get(q)
+        out += j.get("ev") or []
+        t = j.get("top")
+        top = max(top, t) if isinstance(t, int) and top is not None else None
+        cur = j.get("next")
+        if not cur: return out, top
+    raise RuntimeError(f"more than {MAX_PAGES} pages")
+
+
 def http_get(key):
     def get(q):
         req = urllib.request.Request(SITE + "/api/log/raw?" + urllib.parse.urlencode(q),

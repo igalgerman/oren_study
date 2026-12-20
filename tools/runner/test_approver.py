@@ -281,5 +281,72 @@ GH["repos/%s/pulls/7/files?per_page=100&page=1" % R.REPO] = [{"filename": "tools
 assert R._approver_ok(7, HB, {"labels": [], "body": "Fixes #31"}) is False                    # an owner path: a carry never clears it
 moved["v"] = False                                                                           # HC: the PR's own diff changed: no carry, a new approver run
 assert R._approver_carried(7, HC, [31]) == "" and R._approved_for(7, HC, [31]) is False
+# #4871: an approver REJECT of the CURRENT head beats an older head's APPROVE (no carry), in the runner and in merge.py (both use the same gate)
+HD = "4" * 40
+moved["v"] = True
+md = R._approver_mark(7, HD, [31]); md.write_text(K2, encoding="utf-8")
+R.gh = lambda *a, **k: (0, json.dumps({"comments": [ap(7, HA), ap(7, HD, "REJECT", K2)], "headRefName": "lane/31", "body": "Fixes #31", "labels": []})) if a[:2] == ("pr", "view") else (0, "")
+_logs4871 = []; R.log_line = lambda m: _logs4871.append(m)
+assert R._approver_carried(7, HD, [31]) == ""
+assert any("#4871" in m and HD[:7] in m and "reject" in m.lower() for m in _logs4871), _logs4871     # the refusal names the rejecting head
+assert R._approved_for(7, HD, [31]) is False
+GH["repos/%s/pulls/7/files?per_page=100&page=1" % R.REPO] = [{"filename": "tools/runner/runner.py", "status": "modified"}]
+assert R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is False                    # the merge gate (runner.merge_block -> APPROVER_OK, used by merge.py too)
+assert HD[:7] in R.approver_head_rejected_why(7, HD, [31])                                     # merge_block's refusal text names the rejecting head
+_PRD = {"labels": [{"name": "no-automerge"}], "body": "Fixes #31", "isDraft": False, "files": [], "headRefName": "lane/31", "headRefOid": HD,
+        "comments": [ap(7, HA), ap(7, HD, "REJECT", K2)]}
+_gh0 = R.gh; R.gh = lambda *a, **k: (0, json.dumps(_PRD)) if a[:2] == ("pr", "view") else (0, "")
+_mok, _aok = R.MERGE_OK, R.AUTO_OK; R.MERGE_OK = lambda pr, head, issues: "closed"; R.AUTO_OK = lambda pr, head, d: False
+_why = R.merge_block(7, sha=HD); assert HD[:7] in _why and "rejected" in _why, _why                        # the runner's merge guard refuses, naming the head
+_mgc, _oq = R.model_gate_cleared, R.owner_question_open_or_answered
+R.AUTO_OK = lambda pr, head, d: True; R.model_gate_cleared = lambda *a, **k: True; R.owner_question_open_or_answered = lambda *a, **k: False
+_why = R.merge_block(7, sha=HD); assert HD[:7] in _why and "rejected" in _why, ("#4870: the #1910 path (review PASS, no owner card) never merges a head the approver rejected", _why)
+R.AUTO_OK, R.model_gate_cleared, R.owner_question_open_or_answered = (lambda pr, head, d: False), _mgc, _oq
+import merge as MG
+_merges = []
+_rc, _line = MG.merge_pr("7", gh=lambda *a, **k: (_merges.append(a), R.gh(*a, **k))[1], sha=HD, armed=False)
+assert _rc != 0 and "REFUSED" in _line and HD[:7] in _line and not [a for a in _merges if a[:2] == ("pr", "merge")], (_rc, _line)   # merge.py refuses too
+R.gh, R.MERGE_OK, R.AUTO_OK = _gh0, _mok, _aok
+# a remembered carry (from before the head's REJECT) never wins over that REJECT
+R._approver_mark(7, HD, [31]).with_name(f"approver_carry_{HD[:12]}").write_text(HA, encoding="utf-8")
+assert R._approver_carried(7, HD, [31]) == "" and R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is False
+# #4870: the head has its own approver run but the comments read fails (rc != 0 or empty): the REJECT cannot be seen, so no carry (fail closed), also not a remembered one
+_gh1 = R.gh
+for _bad in ((1, ""), (0, ""), (0, "not json")):
+    R.gh = lambda *a, _b=_bad, **k: _b if a[:2] == ("pr", "view") else (0, "")
+    assert R._approver_carried(7, HD, [31]) == "", _bad
+    assert R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is False, _bad
+R.gh = _gh1
+# only a harmless main merge and NO verdict on the current head: still carries (the #4806 case above with HB)
+assert R._approver_carried(7, HB, [31]) == HA
 mechsync.only_main_moved = _real_omm
 print("ok #4806 approver APPROVE carries across main-only merges")
+
+# #4840: the approver reports its real tokens: the prompt asks for the TOKENS line; reading its verdict writes ONE approver_done row with the tokens;
+# the owner's plain words never show the TOKENS line
+assert "run_tokens.py" in A.prompt(5, 7, H1, "o/r", K) and "TOKENS:" in A.prompt(5, 7, H1, "o/r", K)
+TOK = "TOKENS: input=12 output=34 cache_read=5600"
+assert "TOKENS" not in A.plain_words({"body": "זה מתקן משהו קטן.\n" + TOK + "\napprover PR #7 head " + H1 + " APPROVE " + K})
+# #4888: approver_done is written once per head and the rows file is shared by the whole script, so each head below must be new here
+def _fresh_head(h):
+    used = [r.get("verdict") for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_done" and r.get("head") == h]
+    assert not used, f"#4888: head {h[:7]} already has approver_done rows {used} from an earlier block: pick an unused head"
+    return h
+HD = _fresh_head("7" * 40)
+md = R._approver_mark(7, HD, [31]); md.write_text(K, encoding="utf-8")
+R.gh = lambda *a, **k: (0, json.dumps({"comments": [dict(ap(7, HD), body=ap(7, HD)["body"] + "\n" + TOK)]})) if a[:2] == ("pr", "view") else (0, "")
+assert R._approved_for(7, HD, [31]) is True and R._approved_for(7, HD, [31]) is True
+dn = [r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_done" and r.get("head") == HD]
+assert len(dn) == 1 and dn[0]["verdict"] == "approve" and dn[0]["tokens"] == {"input": 12, "output": 34, "cache_read": 5600} and dn[0]["model"] == "opus", dn   # once per head
+HE = _fresh_head("5" * 40)
+me = R._approver_mark(7, HE, [31]); me.write_text(K, encoding="utf-8")
+R.gh = lambda *a, **k: (0, json.dumps({"comments": [ap(7, HE, "REJECT")]})) if a[:2] == ("pr", "view") else (0, "")
+R._approved_for(7, HE, [31])
+dn = [r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_done" and r.get("head") == HE]
+assert len(dn) == 1 and dn[0]["verdict"] == "reject" and "tokens" not in dn[0], dn                  # no TOKENS line: the row has no tokens (the meter keeps its estimate)
+HF = _fresh_head("6" * 40)
+mf = R._approver_mark(7, HF, [31]); mf.write_text(K, encoding="utf-8")
+R.gh = lambda *a, **k: (0, json.dumps({"comments": []})) if a[:2] == ("pr", "view") else (0, "")
+R._approved_for(7, HF, [31])
+assert not [r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_done" and r.get("head") == HF]   # no verdict yet: no row
+print("ok #4840 approver tokens")

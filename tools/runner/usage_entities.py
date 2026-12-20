@@ -10,6 +10,8 @@ Usage: python usage_entities.py [--write]"""
 import json, os, re, sys, time
 from pathlib import Path
 
+NO_MODEL_VIA = ("credit", "script", "none")      # #2875 API credit, script pre-check; #4884 none = the runner wrote the run line without a model call (auto-resume, a failed start)
+
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 OUT_NAME = "usage_by_entity.json"
@@ -81,6 +83,18 @@ def classify(first_prompt, known):
         if p and (p == k or p.startswith(k) or (len(p) >= MIN_PREFIX and k.startswith(p))): return name
     return "other"
 
+OWNER_SESSION = "owner-session"      # #4829: a session of the owner's own from the parent folder of the repo (not a control prompt)
+PARENT_NAME = HERE.parent.parent.parent.name.lower()      # the folder that holds the checkouts (a, wt-<n>); an env override is not needed
+APPROVER_RE = re.compile(r"^PR\d+ approver$")
+
+def rollup(entity):
+    """#4829 pure: 'PR12 approver' (one estimate row per approver run, #4804) -> 'approver', so the approver shows as ONE line; any other entity unchanged."""
+    return "approver" if APPROVER_RE.match(str(entity or "")) else entity
+
+def parent_cwd(cwd):
+    """#4829 pure: True when cwd is the parent folder of the repo checkouts (the inspector starts there: recover.control_argv uses Path(mc).parent)."""
+    return _norm_cwd(cwd).rsplit("/", 1)[-1] == PARENT_NAME
+
 def _norm_cwd(c):
     return str(c or "").replace("\\", "/").rstrip("/").lower()
 
@@ -125,7 +139,9 @@ def classify_session(first_prompt, known, title="", cwd="", hints=None, sid="", 
         if re.sub(r"-\d{4}-\d{4}$", "", re.sub("^o" "ren-", "", (title or "").strip().lower())) == role: return role
     n = local_issue(cwd)
     if n: return f"#{n} local"
-    return (hints or {}).get(_norm_cwd(cwd), "other")
+    h = (hints or {}).get(_norm_cwd(cwd))
+    if h: return h
+    return OWNER_SESSION if parent_cwd(cwd) else "other"      # #4829: an owner chat from the parent folder is never mixed with a factory role
 
 def local_issue(cwd):
     """#955 pure: a local worker/reviewer window runs in worktree wt-<n> -> n (int), else None."""
@@ -262,7 +278,7 @@ def cloud_rows(events, since, approvers=None):
     (measured); one that did not counts the median of the measured runs of its role, and by run-minutes only when the role has none. A review that
     ran on the API credit or was the script pre-check (`via`) used no plan: no row. #4804: a run of SHORT_RUN_MIN or less that reported 0 tokens
     (the keys are there, all 0) is booked as 0 and is not a median sample; a run with no token keys keeps the median. `approvers` = review_log
-    lines: each kind "approver" line (it has no TOKENS line) is booked at the reviewer median, `estimate` True."""
+    lines: each kind "approver" line is booked with the real tokens of its approver_done row (#4840), else at the reviewer median, `estimate` True."""
     per, out = {}, []
     for e in sorted((e for e in events if isinstance(e, dict) and "ts" in e and "issue" in e), key=lambda e: e["ts"]):
         n, ev, ts = e["issue"], e.get("event"), e["ts"]
@@ -272,7 +288,7 @@ def cloud_rows(events, since, approvers=None):
             m = model or mdl
             real = run_units(e, m)      # #4337: a resolve run reports tokens too
             timed = st["at"] is not None and ts > st["at"]
-            if ts >= since and e.get("via") not in ("credit", "script") and (timed or real):
+            if ts >= since and e.get("via") not in NO_MODEL_VIA and (timed or real):
                 mins = (ts - st["at"]) / 60 if timed else 0.0
                 zero = not real and mins <= SHORT_RUN_MIN and any(k in e for k in ("input", "output", "cache_read"))
                 if role == "resolve": mins = min(mins, RESOLVE_CAP_MIN)      # #1654: no resolve run is booked as a long block (a watchdog round has no end event: capped at its wait)
@@ -298,11 +314,16 @@ def cloud_rows(events, since, approvers=None):
         v = seen.get(r.get("role"))
         if v and not r.get("measured") and not r.get("zero"): r["tokens"] = sorted(v)[len(v) // 2]
     rv = seen.get("reviewer")
-    if rv:      # #4804: an approver run has no token record: the reviewer median, marked as an estimate
-        med = sorted(rv)[len(rv) // 2]
-        out += [{"entity": f"PR{d.get('pr')} approver", "issue": None, "model": "opus", "effort": "", "minutes": 0, "tokens": med, "proxy": True,
-                 "measured": False, "estimate": True, "role": "approver", "ts": d["ts"]}
-                for d in (approvers or []) if d.get("kind") == "approver" and d.get("ts", 0) >= since]
+    med = sorted(rv)[len(rv) // 2] if rv else None
+    done = [d for d in (approvers or []) if d.get("kind") == "approver_done" and isinstance(d.get("tokens"), dict)]
+    for d in (approvers or []):
+        if d.get("kind") != "approver" or d.get("ts", 0) < since: continue
+        got = next((x for x in done if x.get("pr") == d.get("pr") and x.get("head") == d.get("head") and x.get("ts", 0) >= d.get("ts", 0)), None)
+        real = run_units(got["tokens"], "opus") if got else 0      # #4840: the approver's own TOKENS line (its approver_done row)
+        if got: done.remove(got)
+        if not real and med is None: continue
+        out.append({"entity": f"PR{d.get('pr')} approver", "issue": None, "model": "opus", "effort": "", "minutes": 0, "tokens": real or med, "proxy": True,
+                    "measured": bool(real), "estimate": not real, "role": "approver", "ts": d["ts"]})      # #4804: no token record = the reviewer median, an estimate
     return out
 
 def week_burn(hist, now, hours=24):
@@ -320,7 +341,7 @@ def build(rows, wk, day="", now=None):
     tot = sum(units(r) for r in rows) or 1.0
     g = {}
     for r in rows:
-        k = (r["entity"], r.get("model") or "", r.get("effort") or "")
+        k = (rollup(r["entity"]), r.get("model") or "", r.get("effort") or "")      # #4829: one approver line
         a = g.setdefault(k, {"entity": k[0], "model": k[1], "effort": k[2], "tokens": 0.0, "minutes": 0.0, "units": 0.0, "runs": 0,
                              "merged": 0, "proxy": bool(r.get("proxy")), "issue": r.get("issue")})
         a["tokens"] += r["tokens"]; a["minutes"] += r.get("minutes", 0) or 0; a["units"] += units(r)

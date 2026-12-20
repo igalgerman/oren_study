@@ -423,7 +423,7 @@ def pick_intake(issues, ts, tried=None, now=None):
     tried = tried or {}
     now = time.time() if now is None else now
     live = {t.get("name") for t in ts if t.get("state") == "live"}
-    cand = [i for i in issues if {"needs-triage", "needs-info"} & set(i["labels"]) and "ready-for-agent" not in i["labels"] and f"intake-{i['number']}" not in live
+    cand = [i for i in issues if {"needs-triage", "needs-info"} & set(i["labels"]) and not {"ready-for-agent", "followup"} & set(i["labels"]) and f"intake-{i['number']}" not in live   # #3988: a follow-up never needs the owner
             and now - tried.get(i["number"], 0) >= INTAKE_COOLDOWN_MIN * 60 and _needs_info_due(i, tried, now)]
     return min(cand, key=lambda i: (tried.get(i["number"], 0), i.get("createdAt") or "", i["number"])) if cand else None
 
@@ -433,7 +433,7 @@ def stale_triage(issues, ts, now, min_age=INTAKE_STALE_MIN):
     have = {t.get("name") for t in ts}
     out = []
     for i in issues:
-        if "needs-triage" not in i["labels"] or "ready-for-agent" in i["labels"] or f"intake-{i['number']}" in have: continue   # #3652: already triaged
+        if "needs-triage" not in i["labels"] or {"ready-for-agent", "followup"} & set(i["labels"]) or f"intake-{i['number']}" in have: continue   # #3652: already triaged; #3988: a follow-up never goes to intake
         try: t0 = calendar.timegm(time.strptime((i.get("createdAt") or "")[:19], "%Y-%m-%dT%H:%M:%S"))
         except ValueError: continue
         if now - t0 >= min_age * 60: out.append(i)
@@ -715,6 +715,9 @@ def handoff_tick(ts):
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, nowait=True, **kw), pending=lambda: recover.pending_roles(R.RUNS / "handoff.json", time.time()), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
         send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
+    now, known = time.time(), UE.known_prompts()      # #4839: owner-task workers: ONE progress-file notice at ~120k, never a restart
+    handoff.owner_task_tick(dict(tabs=handoff.owner_task_tabs(ts), cfg=R.CFG, now=now, send=send_enter, log=logboth, state_file=R.RUNS / "handoff.json",
+        find=lambda name: handoff.find_transcript(name, {}, UE.projects_root(), mc, now, known, UE.classify)))
 
 def wakeup_tick(ts):
     """#1751: log the orchestrator wake-ups that ended with no tool call (wakeups.py); the daily usage line shows the last 24 h. Read-only."""
@@ -2801,6 +2804,11 @@ def goal_tick():
     GL.tick(c, time.time(), st, lambda n, t: alarm("GOAL", f"#{n}", t), tell_owner, close)
     GL.save_state(st, f)
 
+def _allowed_or_none():
+    """#4361: the governor's allowed lanes, None when governor.json is missing or unreadable (then no lane rule is applied)."""
+    import lane_count; gv = _gov_file()
+    return lane_count.allowed_of(gv) if gv else None
+
 def owner_order_tick():
     """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
     import ghcache, owner_order as OO; importlib.reload(OO)
@@ -2808,7 +2816,7 @@ def owner_order_tick():
     if not c: return
     f = str(R.RUNS / OO.STATE); st = OO.load_state(f)
     now = time.time()
-    done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now))
+    done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none()))
     if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
 
 def startable_tick():

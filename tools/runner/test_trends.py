@@ -53,6 +53,9 @@ assert "label" not in fo["summary"], fo["summary"]
 _old = {"last": 0, "new": [], "seen": {"1": 1}, "commented": {"x": 1}, "alarm": {}}
 _st = T.act({"repeats": {}, "alarms": []}, 1000.0, _old, lambda *a: (0, ""), lambda t: None, {})
 assert "seen" not in _st and "commented" not in _st and "alarm" in _st
+# #4798: a refused second start (issue lock held) is SKIPPED, never a repeated runner failure
+fsk = T.findings(more(*[f"2026-11-26 08:4{i}:00 #{80+i}: SKIPPED: already running (lock held by pid 9{i}, )" for i in range(3)]), ev, iss, now)
+assert fsk["repeats"] == f["repeats"], fsk["repeats"]
 print("ok trends")
 # #357: failed passes show in the summary; a rate-limit SKIPPED pass is not a runner failure
 fp = T.findings(log + "\n2026-11-26 08:30:00 pass: FAILED HTTP 500\n2026-11-26 08:31:00 pass: SKIPPED rate limit (retry after 09:00)", ev, iss, now)
