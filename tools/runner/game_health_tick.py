@@ -2,7 +2,7 @@
 """#1069 game health (G3, G6): the watchdog step `game_health_tick`. ZERO tokens. It READS play data, so it may never write GitHub (STRICT in tools/test_no_playdata_to_github.py, #786).
 
 Every 5 minutes (own watchdog step, so a failing tick never skips the others, #445): fetch the last 36 hours of events with the read key
-(playlog.fetch_all), run the engine (tools/game_health.py: finished sessions -> rows, checks, private files), PUT the weekly page json to the Worker
+(playlog.fetch_new: only the rows new since the last tick, #4886; the 24 h window is kept privately), run the engine (tools/game_health.py: finished sessions -> rows, checks, private files), PUT the weekly page json to the Worker
 at most once an hour (parent key; `?week=` once on Sunday from 20:00 Israel), and write HOME/game_health/game_health.beat at the END of a successful tick.
 A failed fetch writes no beat, so a silent job shows as a stale beat (the 15-minute dead-man rule of #1068 H5 reads it).
 It files NOTHING (it only sends the orchestrator the fixed 'real play is back' note once per episode, #3390): the red ladder and the neutral issues are tools/runner/game_health_act.py (G11), which the watchdog step runs after this tick and which sees ids only.
@@ -61,6 +61,21 @@ def tell_orchestrator(text):
         return R.hc("send", "orchestrator", text, timeout=30)[0] == 0
     except Exception: return False
 
+def window_events(d, get, ms):
+    """#4886 the last 24 h of events, reading from the site only the rows that arrived since the last tick (the whole window every hour was ~700 D1 queries a day).
+    The window is kept in the private game_health folder (ev_cache.json, next to sessions.jsonl); an older worker without since/top = the whole window, no copy kept."""
+    c = GH.jload(d / "ev_cache.json", {})
+    since = c.get("top") if isinstance(c, dict) and isinstance(c.get("top"), int) else 0
+    new, top = playlog.fetch_new(get, ms - WINDOW_MS, ms, since)
+    if top is None:
+        ev = new; c = {}
+    else:
+        tm = lambda e: e.get("t") or e.get("at") or 0
+        ev = [e for e in ((c.get("ev") or []) if since else []) if tm(e) >= ms - WINDOW_MS] + new
+        c = {"top": top, "ev": ev}
+    (d / "ev_cache.json").write_text(json.dumps(c, ensure_ascii=False, separators=(",", ":")), encoding="utf-8", newline="\n")   # compact: up to a day of events
+    return ev
+
 def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=None, s5=..., tell=None, alarm=None):
     """-> {ok, skipped?, new_sessions?, error?}. Never raises (a failing step must not stop the watchdog)."""
     now = time.time() if now is None else now
@@ -78,7 +93,7 @@ def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=No
     meta["last"] = now; GH.jsave(d / "tick.json", meta)   # the hourly gate (#2623) holds also when the fetch fails: a failing fetch is retried at most once an hour
     try:
         ms = int(now * 1000)
-        ev = playlog.fetch_all(get, ms - WINDOW_MS, ms)
+        ev = window_events(d, get, ms)
         pr = GP.update(home, ev, ms, tell=tell or tell_orchestrator)   # #3123 P1: days since a real (non-automated) session, red at 2; dates only. #3390: ONE note per episode when real play is back
         if pr.get("note_failed"):   # #3390: the note was not delivered after NOTE_TRIES ticks: ONE alarm (text fixed, no play data); the orchestrator then runs the play review by hand
             try:
