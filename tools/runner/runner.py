@@ -2116,7 +2116,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         issues = [{**i, "labels": i["labels"] + ["in-progress"]} if i["number"] in fx and "in-progress" not in i["labels"] else i for i in issues]
         off = lambda n: (off0(n) or fin0(n)) and n not in fx
     import lane_count; busy = lane_count.working(issues, None, CANARY_SLOT > 0)      # #910: a running canary in its own slot is no busy lane; #3062: the one lane definition
-    hand = [n for n in lane_count.hand_started(issues) if n not in busy and not off(n)]      # #3655: a hand-started run (owner-task: manual + in-progress, not parked) holds a lane too: the gate counts it, so a pass never starts new work above the allowed number
+    hand = [n for n in lane_count.hand_started(issues, lane_count.stale_owner(RUNS, time.time())) if n not in busy and not off(n)]      # #3655: a hand-started run (owner-task: manual + in-progress, not parked) holds a lane too: the gate counts it, so a pass never starts new work above the allowed number
     busy = sorted(set(busy) | set(hand))
     rbusy = remote_count(busy, where, off)
     slots = min(local_lanes + remote_lanes, max(int(gv.get("lanes") or 0), 1)) if gv.get("lanes") is not None else local_lanes + remote_lanes      # #3422: the cap is the governor's allowed number (the one the lane line and both alarms compare with), not allowed + the local lane on top; floor 1 (rule 1516)
@@ -2153,6 +2153,8 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     pool = [i for i in issues if i["number"] not in dropped]
     def _step(before, after, name, why):
         if before and not after and not PICK_WHY: PICK_WHY.append(f"{name}: {why}")
+    if not out and hand and k < slots and any("ready-for-agent" in i["labels"] for i in pool):      # #4860: the hand-started runs took the slots: name them (the reason blamed core limit / blocker / pace)
+        PICK_WHY.append(lane_count.hand_text(hand) + f": {len(hand)} of {slots} slot(s), the owner-worker issues are manual + in-progress")
     if not out:
         ready_n = sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in pool)
         if not dropped and FACTORY_HELD: PICK_WHY.append(f"factory cap holds {len(FACTORY_HELD)} ready issue(s) ({', '.join('#' + str(n) for n in FACTORY_HELD[:5])}), limit {FACTORY_MAX:g}% factory starts (7 d): a game start frees them")      # #3873
@@ -6253,7 +6255,16 @@ def process_one(issue, where="local"):
                 return process_locked(issue, where)
             finally: clear_pass(n)                       # #1219: whatever the end, the marker never outlives the run (the poller's pid stays alive); only the run holding issue-<n> clears it
     except Blocked:
-        return "BLOCKED: already running"
+        return start_refused_text(n)
+
+def start_refused_text(n):
+    """#4798: a second start of issue n refused by the held issue-<n> lock is not a failure (the first run goes on): -> 'SKIPPED: ...' with the holder,
+    which trends.py and sos.start_failed do not count. Logs who tried the second start (argv, thread) so the next case names the second starter."""
+    held = FileLock(f"issue-{n}").info()
+    pid, note = (held[0], held[1]) if held else ("?", "")
+    try: log_line(f"{now()} #{n}: second start refused (issue lock held by pid {pid}, note {note!r}); this start: pid {os.getpid()}, thread {threading.current_thread().name}, argv {sys.argv[1:]} (#4798)")
+    except Exception: pass
+    return f"SKIPPED: already running (lock held by pid {pid}, {note})"
 
 def process_locked(issue, where="local"):
     repos.set_pr_repo(None)                                 # #792: a new run starts with no PR repo (the lane thread may have run another issue)
