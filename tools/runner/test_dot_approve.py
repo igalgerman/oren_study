@@ -96,6 +96,8 @@ assert DR.request("q-dr014", "A", "Merge PR 8? Recommended: yes.", "pr-8-bb", **
 cq4, ops4, seen4 = [], [], {}
 kw4 = dict(post=lambda w, t, **k: cq4.append(w), queue=ops4.append, seen=seen4)
 assert DR.request("q-dr030", "A", "Merge PR 30? Recommended: yes.", **kw4) == "ok" and len(cq4) == 1 and len(ops4) == 1
+lg4 = []
+assert DR.request("q-dr031", "A", "Merge PR 30? Recommended: yes.", **kw4, log=lg4.append) == "duplicate" and len(cq4) == 1 and any("q-dr030" in l for l in lg4), lg4
 assert DR.request("q-dr031", "A", "Merge PR 30? Recommended: yes.", **kw4) == "duplicate" and len(cq4) == 1 and len(ops4) == 1, "duplicate suppressed"
 assert DR.request("q-dr032", "A", "Merge PR 31? Recommended: yes.", **kw4) == "ok" and len(cq4) == 2 and len(ops4) == 2, "a real different request still goes"
 assert DR.request("q-dr033", "B", "Delete the old key? Recommended: no.", kind="delete", **kw4) == "ok" and len(ops4) == 3, "owner decision still goes"
@@ -310,13 +312,4 @@ if os.environ.get("WALK"): print("\n".join(W))
 H = H_OLD
 # ---- every step audited; texts with secrets refused ----
 steps = {e["action"] for e in audit(H)}; assert {"dot_approve", "dot_confirm", "dot_approval"} <= steps, steps      # #3553 no owner_card_reaction: a hard stop has no thumbs-up card any more
-# ---- owner script: adds the dot exception text; --check changes nothing; unknown flag exit 2; never run by an agent here (temp root only) ----
-import importlib.util, subprocess
-spec = importlib.util.spec_from_file_location("s1887", HERE.parent / "owner_scripts" / "1887_dot_approval.py")
-S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
-root = Path(tempfile.mkdtemp()); (root / "CLAUDE.md").write_text("# rules\n", encoding="utf-8"); os.environ["OREN_HOME"] = tempfile.mkdtemp()
-assert S.main(check=True, root=root) == 0 and (root / "CLAUDE.md").read_text() == "# rules\n"
-assert S.main(root=root) == 0 and S.MARK in (root / "CLAUDE.md").read_text() and "ROY APPROVE" in (root / "CLAUDE.md").read_text()
-once = (root / "CLAUDE.md").read_text(); assert S.main(root=root) == 0 and (root / "CLAUDE.md").read_text() == once
-assert subprocess.run([sys.executable, str(HERE.parent / "owner_scripts" / "1887_dot_approval.py"), "--nope"], capture_output=True).returncode == 2
 print("test_dot_approve: OK")

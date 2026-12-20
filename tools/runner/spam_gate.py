@@ -7,6 +7,7 @@ Anything unsure, any error in the gate, any message that holds an action word, a
 with a changed text is DELIVERED. A dropped message is written to .runs/spam_dropped.jsonl (id, ts, to, reason, text; local, never GitHub) and can be listed and re-sent:
   python3 tools/runner/spam_gate.py list | resend <id> | replay <to> <file>
 Dropping happens before the send (nothing is queued), so a real message is never behind a dropped one. Under OREN_TEST the log goes to RUNNER_RUNS."""
+import atomic_io as AW
 import json, os, re, sys, time, hashlib
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -25,6 +26,13 @@ NO_ACTION = re.compile(r"(?i)\bno action (needed|required)\b|\bnothing (to do|ne
 # an alarm ABOUT a missing acknowledgement ("DOT NO ROY ACK", "no ack after 30 min") holds the ACK wording but is never an acknowledgement
 MISSING_ACK = re.compile(r"(?i)\bno\b(\s+\w+){0,3}\s+ack\b|\b(missing|without|lacks?|lacking|overdue|not|never|unanswered)\b(\s+\w+){0,2}\s+ack(nowledg\w*)?\b|\back(nowledg\w*)?\s+(missing|overdue|timeout|not\b)|\bunack|\bnot acknowledged\b|\balarm\b")
 
+# #2885 news and progress ("started, result follows", "blocked by the lane cap, will be retried at 22:40") wakes nobody. Dropped ONLY with this wording AND nothing that asks,
+# orders, fails or comes from the owner, and never under an ASK/TASK/ANSWER/ALARM head. A real RESULT ("DONE <url>") has no such wording and is delivered.
+PROGRESS = re.compile(r"(?i)\bresult follows\b|\bwill (be )?retr(y|ied) (at|in) \d|\bretry (at|in) \d|\bstill (running|working)\b|\bprogress (update|note)\b")
+PROGRESS_HARD = re.compile(r"\?|[֐-׿]|\b(owner|sos|question|ask|task|alarm|error|fail(ed|s|ing|ure|ures)?|stuck|broken|crash(ed)?|red|timeout|timed out|please|pls|need(s|ed)?|must|should|"
+                           r"can you|could you|would you|decide|decision|confirm|approve|answer|reply|respond|didn't|did not|cannot|unable|refused|denied|rejected)\b|n't\b", re.I)
+KIND_HEAD_ACT = re.compile(r"^\s*\[[^\]>]+>[^\]\s]+\s+(ASK|TASK|ANSWER|ALARM)\b")
+
 def _runs(runs=None): return Path(runs or os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 def _norm(t): return re.sub(r"\s+", " ", re.sub(r"\[[^\]]*>[^\]]*\]", "", str(t or ""))).strip()      # the [from>to KIND id] head holds a fresh id: ignore it
 def _key(to, t): return hashlib.sha1((str(to) + "\0" + _norm(t)).encode("utf-8", "replace")).hexdigest()[:16]
@@ -34,6 +42,7 @@ def classify(to, text):
     t = str(text or "")
     if not t.strip(): return "send", "empty"
     rest = _norm(NO_ACTION.sub(" ", t))
+    if PROGRESS.search(t) and not KIND_HEAD_ACT.match(t) and not PROGRESS_HARD.search(_norm(t)): return "drop", "progress note (no action, no answer needed)"
     if KIND_HEAD.match(t): return "send", "kinded message (ASK/TASK/ANSWER/RESULT/ALARM) is never dropped by wording"
     if re.search(r"n't\b", rest, re.I): return "send", "failure or negation"
     if NEEDS.search(rest): return "send", "needs action"
@@ -66,7 +75,7 @@ def delivered(to, text, runs=None, now=None):
     try:
         now = time.time() if now is None else now; r = _runs(runs); r.mkdir(parents=True, exist_ok=True); sp = r / SEEN; seen = _load(sp); seen[_key(to, text)] = now
         if len(seen) > KEEP_SEEN: seen = dict(sorted(seen.items(), key=lambda kv: kv[1])[-KEEP_SEEN // 2:])
-        tmp = sp.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(seen), encoding="utf-8"); os.replace(tmp, sp)
+        AW.write_text(sp, json.dumps(seen))
     except Exception: pass
 
 # a repeat is "noise" when it is a list or an alarm/status line, never a message that asks something of the agent or comes from the owner

@@ -122,7 +122,7 @@ def routed_start(n, task, labels, start=None, both=False, **kw):
     if err: return {"ok": False, "session": "", "url": "", "error": err, "alarm": True}
     return (start or globals()["start"])(n, (sibling_line(repo, sib, cwd) if both else "") + task, cwd, **kw)
 
-def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None):
+def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
     task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
@@ -131,7 +131,7 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     fixed = [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
     task = cap_prompt(task, task_budget(fixed))                  # #2570: a long prompt is capped to what is left of the whole command line, never refused
     task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
-    try: starts.take(n, name)                                    # #1259: every issue start counts, a named one too (fix-/resolve-/review-...: #3674); approver-<pr> and test-<n> are logged but NOT counted (#4032); take() skips a desk (n is no issue number)
+    try: starts.take(n, take_as or name)                                    # #1259: every issue start counts, a named one too (fix-/resolve-/review-...: #3674); approver-<pr> and test-<n> are logged but NOT counted (#4032); take() skips a desk (n is no issue number)
     except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([*fixed, task])                                # model: #303
@@ -178,18 +178,18 @@ def read_start(name, run=sh, sleep=None, wait_s=None):
         if res["ok"] or re.search("rror|fail", res["error"]) or waited >= (START_WAIT_S if wait_s is None else wait_s): return res
         sleep(START_POLL_S); waited += START_POLL_S         # progress text without error: keep waiting
 
-def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None):
+def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, take_as=None):
     """cwd must be a checkout whose current commit is on GitHub (e.g. the main checkout): the session starts there.
     name (#306): a session that is not an issue's worker (the cloud desks) -> window <name>, label role=desk.
     effort (#713): `--effort <level>`; a start refused because of that flag is tried once more without it (logged); other errors are not retried (#1453)."""
-    s = launch(n, task, cwd, run, name, model, desk=bool(name), effort=effort)
+    s = launch(n, task, cwd, run, name, model, desk=bool(name), effort=effort, take_as=take_as)
     if not s["ok"]: return s
     name = s["name"]
     run([HC, "wait", name, "--timeout", "180", "--json"])
     res = read_start(name, run, sleep)
     if not res["ok"] and effort and "effort" in res["error"].lower():   # #1453: only an effort-flag error; any other error keeps the effort and is reported
         log_line(f"#{n}: cloud start refused with --effort {effort} ({res['error'][:120]}); retrying without it")
-        return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model)
+        return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model, take_as=take_as)
     return res
 
 def send(session, text, run=sh, n=None):
@@ -204,8 +204,19 @@ def send(session, text, run=sh, n=None):
         except ValueError:
             continue
         if isinstance(d, dict) and d.get("ok"):
+            mark_sent(session, n)
             return {"ok": True, "error": ""}
     return {"ok": False, "error": out.strip()[:300] or f"exit {rc}"}
+
+def mark_sent(session, n=None):
+    """#4124: a delivered message makes the worker session work again: the one lane count (lane_count.fix_rounds) counts it until its RESULT, however the message was sent
+    (n unknown = the issue whose saved session this is; a session that is no worker's counts nothing). A test run with no RUNNER_RUNS writes nowhere. Never raises."""
+    try:
+        if os.environ.get("OREN_TEST") == "1" and not os.environ.get("RUNNER_RUNS"): return
+        import lane_count
+        n = n if n is not None else lane_count.issue_of_session(RUNS, session)
+        if n is not None: lane_count.note_send(RUNS, n, time.time())
+    except Exception: pass
 
 NO_APPROVAL = ("Never use the Artifact tool or anything else that asks the owner for approval (it pops up on his phone, #808); report results only as "
                "RESULT/VERDICT/TEST lines in comments. Screenshots stay in the lane branch, and none that show the child's play go on public GitHub.")
@@ -387,8 +398,8 @@ def open_prs(n, run=sh):
     return out
 
 def pr_view(pr, run=sh):
-    """#4033: {number, headRefName, body} of PR `pr` (None when unreadable)."""
-    rc, txt = rest1(run, "pr", "view", pr, "--repo", repos.pr_repo(), "--json", "number,headRefName,body")
+    """#4033: {number, headRefName, body, headRefOid, labels (#3647)} of PR `pr` (None when unreadable)."""
+    rc, txt = rest1(run, "pr", "view", pr, "--repo", repos.pr_repo(), "--json", "number,headRefName,body,headRefOid,labels")
     d = _json(rc, txt, None)
     return d if isinstance(d, dict) and d.get("number") else None
 
@@ -447,9 +458,9 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
     hits = [(p, rp) for rp in where for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
-    for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>; two open = the newest, logged
+    for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>, a name-check redo lane/<n>-redo (#4686); two open = the newest, logged
         prs = listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fields.split(",") + ["headRefName", "createdAt"]))), [])
-        more = sorted((p for p in prs if re.fullmatch(rf"lane/{n}-\d+", p.get("headRefName") or "") and fresh({**p, "createdAt": p.get("createdAt", "")})),
+        more = sorted((p for p in prs if re.fullmatch(rf"lane/{n}-(?:\d+|redo\d*)", p.get("headRefName") or "") and fresh({**p, "createdAt": p.get("createdAt", "")})),
                       key=lambda p: p.get("createdAt", ""), reverse=True)
         if more:
             if len(more) > 1: log_line(f"#{n}: {len(more)} PRs {', '.join('#%s' % p['number'] for p in more)}: using the newest #{more[0]['number']} ({more[0]['headRefName']})")
@@ -458,6 +469,7 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
             return p, rp
     if line is None:
         rc, out = rest1(run, "issue", "view", n, "--repo", REPO, "--json", "comments")
+        if rc != 0: failed.append(out)                  # #4301: a refused issue read is a failed read, not 'no RESULT line'
         line = state_from([c.get("body", "") for c in current_run(_json(rc, out, {}).get("comments", []))], None)["line"]
     rp = num = None
     if (line or "").startswith("RESULT: DONE"):

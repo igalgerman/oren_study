@@ -6,6 +6,7 @@ No approval (DENY, unsure, approver failed, not eligible) = one owner to-do card
   request(script, args, who) = review + run. Approved scripts run through here only, never ad hoc.
 #4119: registry kind `pc-setting` (pc_setting.py) is the ONE class that may be looser: three reviewed scripts pinned by file hash (a local runner config key or our own Windows task), and only while main's CLAUDE.md carries the #4119 wording; the approver gets a stricter, class prompt.
 Audit: <home>/script_gate.jsonl, one JSON line per decision/run: who, script, head (sha256), verdict, time. No script output is logged (it may hold values)."""
+import atomic_io as AW
 import hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -36,12 +37,15 @@ def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def _text(path): return Path(path).read_text(encoding="utf-8", errors="replace")
 
 def registry_never(script):
-    """#3220: '' or 'never: ...' from the registry entry (registry.json next to the script): kind owner-only = only the owner runs it. One list, the registry."""
-    try: reg = json.loads((Path(script).parent / "registry.json").read_text(encoding="utf-8"))["scripts"]
-    except (OSError, ValueError, KeyError): return ""
-    for e in reg:
-        if e.get("file") == Path(script).name and e.get("kind", "agent") == "owner-only":
-            return f"never: owner-only in the registry ({e.get('reason', 'no reason')})"
+    """#3220: '' or 'never: ...' from the registry entry (tools/owner_scripts/registry.json): kind owner-only = only the owner runs it. One list, the registry.
+    #3366: a registered file may be a path relative to the registry folder (../split/owner_archive_old_repo.py); the registry next to the script is tried first."""
+    script = Path(script).resolve()
+    for regf in (script.parent / "registry.json", HERE.parent / "owner_scripts" / "registry.json"):
+        try: reg = json.loads(regf.read_text(encoding="utf-8"))["scripts"]
+        except (OSError, ValueError, KeyError): continue
+        for e in reg:
+            if e.get("file") and (regf.parent / e["file"]).resolve() == script and e.get("kind", "agent") == "owner-only":
+                return f"never: owner-only in the registry ({e.get('reason', 'no reason')})"
     return ""
 
 def registry_entry(script):
@@ -151,12 +155,15 @@ def _pending(home=None):
     try: d = json.loads(_pending_file(home).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except Exception: return {}
 def _save_pending(d, home=None):
-    f = _pending_file(home); tmp = f.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8"); os.replace(tmp, f)
+    f = _pending_file(home)
+    AW.write_text(f, json.dumps(d, ensure_ascii=False, indent=1))
 
 def _owner_run():
     sys.path.insert(0, str(ROOT / "tools")); import owner_run as OR
     return OR
+
+def _script_check(name):
+    import owner_action as OA; return OA.script_check(name)
 
 def _add_card(title, reason, script):
     """One owner_todo add. -> (ok, why). Never raises."""
@@ -164,7 +171,7 @@ def _add_card(title, reason, script):
         how = "לפתוח PowerShell כמנהל, להדביק וללחוץ Enter: " if ADMIN.search(reason) else "להדביק ב-PowerShell וללחוץ Enter: "
         steps = how + _owner_run().one_command(script)     # #3972: ONE ready command, never manual steps
         p = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title} [needs you]: {reason}"[:200],
-                            "--steps", steps, "--check", "script-done:" + Path(script).name],   # #4083: the script's own done record (registry / done mark) closes the card
+                            "--steps", steps, "--check", _script_check(Path(script).name)],   # #4083 #4091: the same done check as owner_action's card of this script (its registry `done_check`, else its done record), so one script is one card
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
         return (True, "") if p.returncode == 0 else (False, f"owner_todo add exited {p.returncode}")
     except Exception as e: return False, f"owner_todo add failed ({type(e).__name__})"

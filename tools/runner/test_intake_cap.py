@@ -197,23 +197,23 @@ def g_fake(machine_30):
 import io, contextlib
 F.gh = g_fake(True)
 with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
-    rc = F.main(["issue", "--title", "Diagnosis: runner failure 1", "--body", "b", "--creator", "diagnosis", "--path", "tools/file.py"])
+    rc = F.main(["issue", "--title", "Diagnosis: runner failure 1", "--body", "b\n\n## Acceptance\n- x", "--creator", "diagnosis", "--path", "tools/file.py"])
 creates = [c for c in posted if c[3].endswith("/issues")]
 check("file.py over the cap: a rolling list instead of the issue", rc == 0 and len(creates) == 1 and any(a == "title=Rolling list: diagnosis" for a in creates[0]) and "Diagnosis: runner failure 1" in " ".join(creates[0]), (rc, posted))
 posted.clear(); F.gh = g_fake(False)
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-    rc = F.main(["issue", "--title", "Diagnosis: runner failure 2", "--body", "b", "--creator", "diagnosis", "--path", "tools/file.py"])
+    rc = F.main(["issue", "--title", "Diagnosis: runner failure 2", "--body", "b\n\n## Acceptance\n- x", "--creator", "diagnosis", "--path", "tools/file.py"])
 check("file.py under the cap files as today", rc == 0 and len(posted) == 1 and "title=Diagnosis: runner failure 2" in posted[0], posted)
 posted.clear(); F.gh = g_fake(True)
 os.environ["HYGIENE_INTAKE_CAP"] = "log"
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-    rc = F.main(["issue", "--title", "Diagnosis: runner failure 3", "--body", "b", "--creator", "diagnosis", "--path", "tools/file.py"])
+    rc = F.main(["issue", "--title", "Diagnosis: runner failure 3", "--body", "b\n\n## Acceptance\n- x", "--creator", "diagnosis", "--path", "tools/file.py"])
 check("file.py in log mode files as today", rc == 0 and len(posted) == 1 and "title=Diagnosis: runner failure 3" in posted[0], posted)
 posted.clear(); os.environ["HYGIENE_INTAKE_CAP"] = "on"
 real = I.for_filing; I.for_filing = lambda *a, **k: 1 / 0
 try:
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-        rc = F.main(["issue", "--title", "Diagnosis: runner failure 4", "--body", "b", "--creator", "diagnosis", "--path", "tools/file.py"])
+        rc = F.main(["issue", "--title", "Diagnosis: runner failure 4", "--body", "b\n\n## Acceptance\n- x", "--creator", "diagnosis", "--path", "tools/file.py"])
 finally: I.for_filing = real
 check("file.py keeps working when intake_cap raises", rc == 0 and len(posted) == 1, (rc, posted))
 posted.clear()

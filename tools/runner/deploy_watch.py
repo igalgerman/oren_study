@@ -9,6 +9,7 @@ INFRA, through R.gh (App token, the #783 scrub):
 Each (repo, sha, context, state) is handled once (.runs/deploy_watch.json); the very first run only records what is there (no old issues)."""
 import json, os, re, time
 from pathlib import Path
+import alarm_issue as AI   # #3335: one open issue per cause, one comment per hour per issue, a new streak names the old issue
 import creator   # #4315: creator:<name> tag on every issue
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -110,36 +111,57 @@ def jobs_for(repo, url):
 
 def rerun_failed(repo, url):
     m = re.search(r"/actions/runs/(\d+)", url or "")
-    if m: utf8run.run(["gh", "api", "-X", "POST", f"repos/{repo}/actions/runs/{m.group(1)}/rerun-failed-jobs"], capture_output=True)
+    if m:
+        cmd = ["gh", "api", "-X", "POST", f"repos/{repo}/actions/runs/{m.group(1)}/rerun-failed-jobs"]
+        __import__("testguard").gh_write(cmd)   # #4308: a test never re-runs a real workflow (same guard as runner.run, #3678)
+        utf8run.run(cmd, capture_output=True)
 
-def apply(acts, open_issues, gh, files_of=None, rerun=None):
-    """Writes the actions in INFRA with gh(*args) -> (rc, out) (R.gh: --repo INFRA, App token, scrubbed). -> lines done."""
+def apply(acts, open_issues, gh, files_of=None, rerun=None, st=None, now=None):
+    """Writes the actions in INFRA with gh(*args) -> (rc, out) (R.gh: --repo INFRA, App token, scrubbed). -> lines done.
+    #3335: st = the alarm state (comment times, last issue per cause; the caller saves it)."""
     import tester
+    st = {} if st is None else st; now = time.time() if now is None else now
     done = []
     df = next((str(i["number"]) for i in open_issues or [] if i.get("title") == TITLE), "")
     titles = {i.get("title"): str(i["number"]) for i in open_issues or []}
     for ai, a in enumerate(acts):
         if a[0] == "rerun": (rerun or rerun_failed)(a[1], a[2]); done.append("re-ran a flaky deploy once")
         elif a[0] == "fail":
-            if df: gh("issue", "comment", df, "--body", a[1]); done.append(f"commented on #{df}")
+            if df:      # #3335: the open issue is reused; at most one comment per hour
+                if AI.may_comment(st, df, now): gh("issue", "comment", df, "--body", a[1]); done.append(f"commented on #{df}")
+                else: done.append(f"comment on #{df} held (one per hour)")
             else:
                 import still_true   # #4343: the shared still-true check; a False verdict (deploy no longer failing) files nothing; no verdict = file as today
                 if still_true.check("deploy", {"status": "success" if any(b[0] == "fixed" for b in acts[ai + 1:]) else "failure"}) is False: done.append("deploy no longer failing: nothing filed"); continue   # live fact: a green deploy later in the same pass means it is not failing now
                 gh("label", "create", creator.label("deploy"), "--color", "ededed", "--force")
                 if gh("label", "create", "alarm", "--color", "B60205", "--description", "alarm creator kind (#4314)", "--force")[0]: done.append("label alarm not created")   # a missing label fails the create
-                rc, out = gh("issue", "create", "--title", TITLE, "--label", "P0", "--label", "alarm", "--label", creator.label("deploy"), "--body", a[1])
-                df = (out or "").strip().rstrip("/").rsplit("/", 1)[-1] if rc == 0 else ""; done.append(f"opened {TITLE}" if rc == 0 else f"FAILED to open {TITLE} (rc {rc})")
+                rc, out = gh("issue", "create", "--title", TITLE, "--label", "P0", "--label", "alarm", "--label", creator.label("deploy"), "--body", AI.follow_line(AI.last_issue(st, "deploy")) + a[1])
+                df = (out or "").strip().rstrip("/").rsplit("/", 1)[-1] if rc == 0 else ""
+                if df.isdigit(): AI.remember(st, "deploy", df)
+                done.append(f"opened {TITLE}" if rc == 0 else f"FAILED to open {TITLE} (rc {rc})")
         elif a[0] == "fixed" and df:
             gh("issue", "close", df, "--comment", a[1]); done.append(f"fixed #{df}"); df = ""
         elif a[0] == "tour":
             fl = (files_of or files_changed)(a[5], a[1]) if a[4] == "pass" else None
             t = tester.tour_fail_actions(a[3], a[1], a[2], a[4], game=bool(fl) and any(is_game_file(f) for f in fl))
-            n = titles.get(t["title"])
-            if n: gh("issue", "comment", n, "--body", "The tour failed again on a rerun: " + a[3]); done.append(f"commented on #{n}"); continue
-            cmd = ["issue", "create", "--title", t["title"], "--body", t["body"], "--label", creator.label("deploy")]
+            n = titles.get(t["title"]) or ("" if t["undo"] else AI.open_number(open_issues, prefix=tester.UNDO_TITLE))      # #3335: ONE open tour issue per cause, whatever the sha (an undo of a fresh regression is its own)
+            if n:
+                if AI.may_comment(st, n, now): gh("issue", "comment", n, "--body", f"The tour failed again after deploy {a[1][:7]}: " + a[3]); done.append(f"commented on #{n}")
+                else: done.append(f"comment on #{n} held (one per hour)")
+                continue
+            cmd = ["issue", "create", "--title", t["title"], "--body", AI.follow_line(AI.last_issue(st, "tour")) + t["body"], "--label", creator.label("deploy")]
             for l in t["labels"]: cmd += ["--label", l]
-            gh("label", "create", creator.label("deploy"), "--color", "ededed", "--force"); gh(*cmd); done.append("opened " + t["title"] + (" (+ undo)" if t["undo"] else ""))
+            gh("label", "create", creator.label("deploy"), "--color", "ededed", "--force"); rc, out = gh(*cmd)
+            num = re.search(r"/issues/(\d+)", out or "")
+            if rc == 0 and num: AI.remember(st, "tour", num[1]); titles[t["title"]] = num[1]
+            done.append("opened " + t["title"] + (" (+ undo)" if t["undo"] else ""))
     return done
+
+def _alarm(path):
+    """#3335: the alarm state (comment times, last issue per cause) kept next to the seen keys."""
+    try: a = json.loads(path.read_text(encoding="utf-8")).get("alarm")
+    except (OSError, ValueError): return {}
+    return a if isinstance(a, dict) else {}
 
 def _load(path):
     try: return set(json.loads(path.read_text(encoding="utf-8")).get("seen") or [])
@@ -159,14 +181,14 @@ def tick(cache=None, gh=None, log=print, path=None, files_of=None, jobs_of=None,
             jobs, concl = jf(repo, x.get("url", "")); return classify_run(jobs, concl)
         except Exception: return ("real", "")
     acts, keep = decide(cache["deploys"], seen or set(), cache.get("open") or [], judge if seen is not None else None, time.time())
-    done = []
+    done = []; alarm = _alarm(path)
     if seen is not None and acts:
         if gh is None:
             import runner as R; gh = R.gh
-        done = apply(acts, cache.get("open") or [], gh, files_of, rerun)
+        done = apply(acts, cache.get("open") or [], gh, files_of, rerun, st=alarm)
         for d in done: log("deploy watch: " + d)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"seen": sorted(keep)}), encoding="utf-8")
+        path.write_text(json.dumps({"seen": sorted(keep), "alarm": alarm}), encoding="utf-8")
     except OSError as e: log(f"deploy watch state not saved: {e!r}")
     return done

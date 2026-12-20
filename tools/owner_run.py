@@ -33,6 +33,13 @@ ALARM_H = 2
 SKIP_FILES = ("TEMPLATE.py",)
 
 _KEYISH = re.compile(r"[A-Za-z0-9_\-]{24,}|\b(?:sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_A-Za-z0-9]{8,}")
+_AKIA = re.compile(r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{12,}(?![A-Za-z0-9])")                      # AKIA ids without - or _
+_LOWER_KEY = re.compile(r"(?<![\w/.\\-])[a-z0-9]{32,}(?![\w/.\\-])")                          # lower-case 32+ keys (letters + digits)
+_B64 = re.compile(r"(?<![\w/.+\\-])(?:[A-Za-z0-9+/]{32,}|[A-Za-z0-9+/]*<hidden>[A-Za-z0-9+/]*)={0,2}(?![\w.\\-])")
+def _b64_hide(m):
+    w = m.group(0)
+    if "<hidden>" in w: return "<hidden>" if re.search(r"[+/]", w.replace("<hidden>", "")) else w   # old rule hid a middle piece of a +// key: hide the whole word
+    return "<hidden>" if "+" in w or (len(w) >= 40 and re.search(r"[a-z]", w) and re.search(r"[A-Z]", w) and re.search(r"\d", w)) else w
 def redact(text):
     """#4113: a secret value never goes to the saved table, the manifest or any log. A long random-looking word (24+ letters/digits with upper and lower case and a digit, or 32+ hex
     digits) or a known key prefix is replaced by <hidden>; file names and paths (lower case) stay readable. Second line of defence: secret scripts' output is never written at all."""
@@ -40,7 +47,11 @@ def redact(text):
         w = m.group(0)
         if re.match(r"(sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_]", w) or re.fullmatch(r"[0-9a-fA-F]{32,}", w): return "<hidden>"
         return "<hidden>" if re.search(r"[a-z]", w) and re.search(r"[A-Z]", w) and re.search(r"\d", w) else w
-    return _KEYISH.sub(hide, text or "")
+    out = _KEYISH.sub(hide, text or "")
+    # #4767: rules ADDED after the old ones (never replacing them): an old-hidden text stays hidden, these only hide more.
+    out = _AKIA.sub("<hidden>", out)
+    out = _LOWER_KEY.sub(lambda m: "<hidden>" if re.search(r"[a-z]", m.group(0)) and re.search(r"\d", m.group(0)) else m.group(0), out)
+    return _B64.sub(_b64_hide, out)
 
 def is_done_output(out):
     """The done check of a script is its own --check: a line starting 'Already done' (exit 0) means there is nothing left to apply."""
@@ -75,7 +86,8 @@ def problems(reg, scripts_dir=None):
         i, f = e.get("id"), e.get("file")
         if i in seen: bad.append(f"duplicate id {i}")
         seen.add(i); files.add(f)
-        if not (sd / str(f)).is_file(): bad.append(f"{i}: file {f} does not exist")
+        gone = e.get("status") in ("done", "retired") and re.fullmatch(r"[0-9a-f]{7,40}", str(e.get("sha") or ""))     # #3378: a finished script may have left the tree: the entry keeps id, file name, status and its last commit sha
+        if not gone and not (sd / str(f)).is_file(): bad.append(f"{i}: file {f} does not exist")
         if e.get("status") not in STATUS: bad.append(f"{i}: status must be one of {STATUS}")
         if e.get("kind", "agent") not in AGENT_KINDS + ("owner-only",): bad.append(f"{i}: kind must be agent, pc-setting or owner-only")
         if e.get("kind") == "pc-setting": bad += [f"{i}: {w}" for w in pc_problems(e)]
@@ -218,8 +230,9 @@ def verdict_block(passed, failed, notrun, colour=False, stopped=True):
     """#4140: the verdict block every run ends with. passed = [id]; failed = [(id, reason, next command)]; notrun = [(id, why)] (held, skipped, not reached). Words always, colour only if asked."""
     g, r, y, z = ("\033[32m", "\033[31m", "\033[33m", "\033[0m") if colour else ("", "", "", "")
     if failed:
-        n, k = len(notrun), len(failed)
-        head = f"{r}FAILED - stopped at {failed[0][0]}, {n} script{'' if n == 1 else 's'} not reached{z}" if stopped else f"{r}FAILED - {k} script{'' if k == 1 else 's'} failed{z}"
+        k = len(failed); ap = [f for f in failed if not f[1].startswith("check failed")]      # #4145: "stopped at" names a failed APPLY, never a failed check
+        n = sum(1 for _, why in notrun if why == "not reached" or why.startswith("not asked: the run stopped"))      # #4145: only scripts never got to
+        head = f"{r}FAILED - stopped at {ap[0][0]}, {n} script{'' if n == 1 else 's'} not reached{z}" if stopped and ap else f"{r}FAILED - {k} script{'' if k == 1 else 's'} failed{z}"
     elif passed: head = f"{g}ALL PASSED{z}"
     else: head = f"{y}NOTHING RAN{z}"
     ids = lambda xs: ", ".join(xs) or "none"

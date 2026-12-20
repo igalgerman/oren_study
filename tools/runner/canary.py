@@ -14,7 +14,7 @@ Side paths, read-only, every hour: the cloud inbox/ask desks (.runs/desks.json, 
 the GitHub budget (gh_cache.json, #329) > BUDGET_PCT. A new problem is told once; it stays on the NEEDS-ATTENTION line.
 Panel + dashboard read .runs/canary.json {"text": ...}.
 Usage: python tools/runner/canary.py   (prints the line)"""
-import json, subprocess, sys, time
+import json, re, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -23,6 +23,7 @@ import runner as R
 import trust
 import hygiene_flags as HF   # #4343 part 1B, row 12: flag `canary` ("off" = today's cadence)
 import creator   # #4315: creator:<name> tag on every issue
+import alarm_issue as AI   # #3335: one open issue per cause, one comment per hour, a new streak names the old issue
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 EVERY_H = 6
@@ -41,6 +42,11 @@ WATCH = ("tools/runner", "tools/mods", f":(exclude){FILE}")   # the canary's own
 STATE = R.RUNS / "canary.json"
 
 # ---------- pure ----------
+def cadence_h(gap_min=None):
+    """#4576: THE hours between two scheduled canary runs: once a day under the hygiene flag, else EVERY_H, and never less than the config gap (canary_minutes).
+    due() schedules by it and health.py's Q7 age limit adds the give-up time to it, so the two can not drift apart."""
+    return max(24 if HF.on("canary") else EVERY_H, (GAP_MIN if gap_min is None else gap_min) / 60)
+
 def due(st, now, changed_at, gap_min=None):
     """-> why a new canary starts now, or None. #538: never within gap_min (canary_minutes) of the last start."""
     if st.get("run"): return None
@@ -48,7 +54,7 @@ def due(st, now, changed_at, gap_min=None):
     if HF.on("canary") and now - st["started"] < DAY_S: return None      # #4343 row 12: once a day (a tools change no longer starts one, the daily run covers it)
     if now - st["started"] < (GAP_MIN if gap_min is None else gap_min) * 60: return None
     if changed_at and changed_at > st["started"]: return "tools/runner or tools/mods changed"
-    if now - st["started"] >= (24 if HF.on("canary") else EVERY_H) * 3600: return f"every {24 if HF.on('canary') else EVERY_H} h"
+    if now - st["started"] >= cadence_h(gap_min) * 3600: return f"every {cadence_h(gap_min):g} h"
     return None
 
 DAY_S = 86400
@@ -264,16 +270,24 @@ def _blocked(run, stopped, own_slot=None):
 
 def p0_title(step): return f"Canary: step '{step}' of the flow is broken"
 
-def _p0(run, step, n, detail, log):
-    """Owner 19:50 (#330): a red step also opens ONE P0 issue, so the alarm is not lost when no window is up. Searched first:
-    an open P0 with the same title -> nothing new. A GitHub error -> nothing (the hc alarm went out)."""
+def _p0(run, step, n, detail, log, st=None, now=None):
+    """Owner 19:50 (#330): a red step also opens ONE P0 issue, so the alarm is not lost when no window is up. Searched first.
+    #3335: an open P0 with the same title is reused: the new canary is a comment on it (at most one per hour), never a second issue; after a close,
+    a new streak's issue names the old one. A GitHub error -> nothing (the hc alarm went out)."""
+    st = {} if st is None else st; now = time.time() if now is None else now
+    alarm = st.setdefault("alarm", {})
     rc, out = run(["gh", "issue", "list", "--repo", R.REPO, "--state", "open", "--label", "P0", "--limit", "100", "--json", "number,title"])
     if rc: log(f"P0 for step {step} not checked (GitHub unreadable)"); return
-    if any(i.get("title") == p0_title(step) for i in _json(rc, out, [])): return
+    have = AI.open_number(_json(rc, out, []), title=p0_title(step))
+    if have:
+        if AI.may_comment(alarm, have, now): run(["gh", "issue", "comment", have, "--repo", R.REPO, "--body", f"Canary #{n}: step '{step}' is still broken ({detail})."])
+        return
     creator.ensure(lambda a: run([*a, "--repo", R.REPO]), "canary")
-    run(["gh", "issue", "create", "--repo", R.REPO, "--title", p0_title(step), "--label", "P0,needs-orchestrator," + creator.label("canary"),
-         "--body", f"Opened by the canary (#330): canary #{n}, step '{step}': {detail}.\n\nFind why that step of the flow is broken, "
+    rc, out = run(["gh", "issue", "create", "--repo", R.REPO, "--title", p0_title(step), "--label", "P0,needs-orchestrator," + creator.label("canary"),
+         "--body", AI.follow_line(AI.last_issue(alarm, "canary:" + step)) + f"Opened by the canary (#330): canary #{n}, step '{step}': {detail}.\n\nFind why that step of the flow is broken, "
                    f"fix it, then close this issue. The next canary shows whether it works again."])
+    m = re.search(r"/issues/(\d+)", out or "")
+    if rc == 0 and m: AI.remember(alarm, "canary:" + step, m[1])
     log(f"P0 opened for step {step} (canary #{n})")
 
 def _check(run, st, now, say, log, stopped=gov_stop):
@@ -307,7 +321,7 @@ def _check(run, st, now, say, log, stopped=gov_stop):
     if lt and lt[0] not in r["alarmed"]:
         r["alarmed"].append(lt[0])
         say(f"CANARY ALARM (#330): canary #{n} step '{lt[0]}' missed its {lt[1]} min deadline. That step of the flow is broken: check it now.")
-        _p0(run, lt[0], n, f"missed its {lt[1]} min deadline", log)
+        _p0(run, lt[0], n, f"missed its {lt[1]} min deadline", log, st, now)
         log(f"#{n} step {lt[0]} late")
     if now - r["opened"] >= GIVE_UP_H * 3600:
         step = next(s for s, _ in STEPS if s not in r["at"])
@@ -317,7 +331,7 @@ def _check(run, st, now, say, log, stopped=gov_stop):
             run(["gh", "issue", "close", str(n), "--repo", R.REPO, "--reason", "not planned", "--comment", f"Canary stuck at '{step}' for {GIVE_UP_H} h, closed (#330)."])
         st["run"], st["fail"] = None, {"n": n, "step": step, "at": now}
         say(f"CANARY ALARM (#330): canary #{n} stuck at '{step}' for {GIVE_UP_H} h: its PR and issue are closed; the next canary runs at the regular time.")
-        _p0(run, step, n, f"stuck for {GIVE_UP_H} h, canary closed", log)
+        _p0(run, step, n, f"stuck for {GIVE_UP_H} h, canary closed", log, st, now)
         log(f"#{n} given up at {step}")
 
 def _frozen():

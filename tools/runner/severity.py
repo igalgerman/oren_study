@@ -22,6 +22,9 @@ FOLLOWUP_ROLL = "Follow-up ("             # #4312: ONE rolling issue per area: "
 FOLLOWUP_DAYS = 7                         # a finding this old that was never started is dropped by the daily cleanup
 FP_TOKEN = re.compile(r"\bfp:([0-9a-f]{8})\b")
 
+RUBRIC_S = ("Names of the five levels (#4347): S1 blocker (broken build, data loss, security, kid-facing break), S2 wrong behaviour (wrong behaviour, a spec miss, a failing or missing test), "
+            "S3 should-fix (real, nothing breaks), S4 minor, S5 nit (cosmetic). S1 = level 1 ... S5 = level 5; the machine-read line stays `FINDING: <1-5> ...`.")
+
 RUBRIC_TEXT = (
     "ONE severity rubric (#3675), machine-read: every finding is ONE line `FINDING: <1-5> [<kind>] @<file:line> <text>` with 1 = must-fix, 2 = high, 3 = medium, 4 = low, "
     "5 = cosmetic; kind = code (default), security, data-loss, secrets, migration or acceptance. Only levels 1 and 2 block (`VERDICT: FIX`); 3-5 never block, never cause a REJECT "
@@ -31,7 +34,7 @@ RUBRIC_TEXT = (
     "(any level 1-2 finding = FIX with those points; none = PASS or PASS-NOTES with the 3-5 notes). "
     "Machine-checked evidence (#3676): a level 1-2 finding blocks only when it ends with `repro: <path>`, the path of ONE test file of the repo (a python tool test tools/<dir>/test_<name>.py "
     "or a game node test oren2/tests/<name>.test.js, nothing else) that fails on the PR head; the runner runs it there: it fails = confirmed, it passes or cannot run = the finding drops to level 3. An unmet Acceptance point is `[acceptance] @file:line` "   # game-tree-ok: message text only
-    "(the line where it is unmet); without a file and line it is not accepted and counts as level 3.")
+    "(the line where it is unmet); without a file and line it is not accepted and counts as level 3.")      # #4347: RUBRIC_S (the S1-S5 names) is added by hygiene_hooks.review_lines only while `severity-levels` is on
 
 _FIND = re.compile(r"^\s*(?:[-*•]\s*)?FINDING:\s*([1-5])\b\s*(?:\[([a-z-]+)\])?\s*(?:@(\S+?:\d+(?:-\d+)?))?\s*(.*)$", re.I)
 _PATH = re.compile(r"\S+:\d+")
@@ -175,7 +178,7 @@ def approver_decision(body):
     return "approve", "levels 2-5 and findings without evidence never reject"
 
 APPROVER_RULES = ("#3675 rubric: you check ONLY three things and write them on one line `CHECKS: acceptance=ok|no tests=ok|no blockers=ok|no` (Acceptance met, the tests green, the earlier blockers resolved). "
-                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: approval rules, instruction files, permissions, keys, money, privacy, deletes, outward sends, anything only the owner may decide; a missing or unclear line counts as yes). "
+                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: instruction files, settings, permissions, who counts as the owner, keys, money, privacy, deletes, outward sends, anything only the owner may decide; a missing or unclear line counts as yes). "
                   "You may add a NEW finding only at level 1 with `evidence:` (`FINDING: 1 [kind] @file:line <text> evidence: <proof>`); a level 2-5 finding of yours never rejects. " + RUBRIC_TEXT)
 
 # ---------- round plan: levels 3-5 never get their own round
@@ -206,19 +209,26 @@ def followup_area(findings):
 
 def followup_title(area): return f"{FOLLOWUP_ROLL}{area}): rolling list of leftover findings"
 
-def still_true(f, read):
-    """#4312: the cited file (and line) still exists on main. read(path) -> the file text, or None when the file is gone. A finding that cites no file is kept."""
+def still_true(f, read, tree=None, new=()):
+    """#4312/#4317: the cited file exists on main and the line is in range (the line's text is not compared). read(path) -> the file text, or None when gone.
+    tree = origin/main's file list: a bare name (`severity.py:12`) is looked up in it, kept if the line is in range of ANY file with that name.
+    new = files the PR under review adds (not on main yet): a finding citing one (full path or bare name) is kept. A finding that cites no file is kept."""
     where = f.get("where") or ""
     if not where: return True
     path, _, line = where.rpartition(":") if re.search(r":\d+$", where) else (where, "", "")
-    text = read(path)
-    if text is None: return False
-    return not line or int(line) <= max(1, len(text.splitlines()))
+    new = list(new or ())
+    if path in new or ("/" not in path and any(n.rsplit("/", 1)[-1] == path for n in new)): return True
+    paths = [path]
+    if "/" not in path and tree is not None: paths = [t for t in tree if t.rsplit("/", 1)[-1] == path] or [path]
+    for p in paths:
+        text = read(p)
+        if text is not None and (not line or int(line) <= max(1, len(text.splitlines()))): return True
+    return False
 
 def followup_lines(findings, pr, day=""):
     return [f"- [{f['level']}/{LEVELS[f['level']]}] {('@' + f['where'] + ' ') if f['where'] else ''}{f['text']} (PR #{pr}) fp:{f['fp']}" + (f" d:{day}" if day else "") for f in findings]
 
-def plan_followup(pr, findings, open_count, existing_body=None, from_followup=False, limit=FOLLOWUP_LIMIT, read=None, day=""):
+def plan_followup(pr, findings, open_count, existing_body=None, from_followup=False, limit=FOLLOWUP_LIMIT, read=None, day="", tree=None, new=()):
     """Pure: -> {action: create|append|none, issue_lines, pr_log, dropped}. #4312: ONE rolling issue per area (existing_body = that area's issue body, None = none yet).
     A finding whose cited file/line is gone on main (`read`) is dropped (listed in `dropped`, one log line). At or over `limit` open follow-ups NO level is filed (all stay in the PR log).
     A follow-up PR never spawns another (everything is logged on the PR)."""
@@ -228,7 +238,7 @@ def plan_followup(pr, findings, open_count, existing_body=None, from_followup=Fa
     for f in todo:
         if f["fp"] in seen or f["fp"] in dup: continue
         dup.add(f["fp"])
-        if read is not None and not still_true(f, read): dropped.append(f); continue
+        if read is not None and not still_true(f, read, tree, new): dropped.append(f); continue
         fresh.append(f)
     if from_followup: return {"action": "none", "issue_lines": [], "pr_log": followup_lines(fresh, pr), "dropped": dropped}
     if open_count >= limit: return {"action": "none", "issue_lines": [], "pr_log": followup_lines(fresh, pr), "dropped": dropped}
@@ -247,6 +257,38 @@ def prune_body(body, today, days=FOLLOWUP_DAYS):
         else: keep.append(line)
     if n: keep.append(f"- (cleanup {today}: dropped {n} finding(s) older than {days} days, never started)")
     return "\n".join(keep), n
+
+# ---------- #3989: a later round of the same PR names the follow-up lines it now sees fixed; those lines are struck
+_FIXED = re.compile(r"^\s*(?:[-*•]\s*)?FIXED:\s*(.*)$", re.I)
+
+def pr_followup_lines(body, pr):
+    """The finding lines of PR `pr` in a follow-up body (`(PR #<pr>) fp:<id>`)."""
+    tag = re.compile(rf"\(PR #{int(pr)}\)\s+fp:[0-9a-f]{{8}}\b")
+    return [l for l in (body or "").splitlines() if tag.search(l)]
+
+def fixed_prompt(lines):
+    """The prompt block for a later review round: the PR's open follow-up lines and how to name the fixed ones ('' when none)."""
+    if not lines: return ""
+    return ("\nOpen follow-up lines of this PR (filed by an earlier review round, #3989). If the change now fixes any of them, write ONE line "
+            "`FIXED: fp:<id> fp:<id>` with their fp ids (only lines really fixed in the diff; none fixed = no FIXED line):\n" + "\n".join(lines[:40]) + "\n")
+
+def parse_fixed(text):
+    """The fp ids on the `FIXED:` lines of a review comment."""
+    out = set()
+    for l in (text or "").splitlines():
+        m = _FIXED.match(l)
+        if m: out |= set(FP_TOKEN.findall(m.group(1)))
+    return out
+
+def strike_fixed(body, fps, pr):
+    """Pure: drop PR `pr`'s finding lines whose fp is in `fps`; every other line stays. -> (new_body, struck, finding lines left (any PR))."""
+    mine = set(pr_followup_lines(body, pr))
+    keep, n = [], 0
+    for l in (body or "").splitlines():
+        if l in mine and set(FP_TOKEN.findall(l)) & set(fps or ()): n += 1; continue
+        keep.append(l)
+    left = sum(1 for l in keep if FP_TOKEN.search(l))
+    return ("\n".join(keep) if n else body), n, left
 
 def followup_refused(labels, gv):
     """Dispatcher: a follow-up issue runs only on a budget surplus: not over the daily pace, no budget-zero, no stop (it sorts last, P3, so it only takes a lane normal work leaves free)."""

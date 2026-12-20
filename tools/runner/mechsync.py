@@ -87,6 +87,13 @@ def only_clean_merges(git, old_head, new_head, main_ref):
         if git(["merge-base", "--is-ancestor", r[2], main_ref])[0]: return False       # the merged-in side is not main
     return True
 
+def _own_diffs(git, old_head, new_head, main_ref):
+    """(#3596, #4719) The PR's own diff of each head against its merge-base with main_ref: (old_diff, new_diff), None when anything is unreadable."""
+    rc, mb_old = git(["merge-base", old_head, main_ref]); rc2, mb_new = git(["merge-base", new_head, main_ref])
+    if rc or rc2 or not mb_old.strip() or not mb_new.strip(): return None
+    rc1, a = git(["diff", "-U0", "--no-color", "--no-renames", mb_old.strip(), old_head]); rc2, b = git(["diff", "-U0", "--no-color", "--no-renames", mb_new.strip(), new_head])
+    return None if rc1 or rc2 else (a, b)
+
 def pr_diff_unchanged(git, old_head, new_head, main_ref):
     """Pure decision over git(args) -> (rc, stdout) (#3596, the real PR 3558 case): main was merged into the PR branch (old_head -> new_head) and the merge also
     changed a PR file (in another region, git merged it cleanly, so pr_files_unchanged says no). True = the PR's OWN diff against its main base is the same
@@ -95,12 +102,30 @@ def pr_diff_unchanged(git, old_head, new_head, main_ref):
     if old_head == new_head: return True
     if git(["merge-base", "--is-ancestor", old_head, new_head])[0]: return False
     if not only_clean_merges(git, old_head, new_head, main_ref): return False
-    rc, mb_old = git(["merge-base", old_head, main_ref]); rc2, mb_new = git(["merge-base", new_head, main_ref])
-    if rc or rc2 or not mb_old.strip() or not mb_new.strip(): return False
-    rc1, a = git(["diff", "-U0", "--no-color", "--no-renames", mb_old.strip(), old_head]); rc2, b = git(["diff", "-U0", "--no-color", "--no-renames", mb_new.strip(), new_head])
-    if rc1 or rc2: return False
+    ab = _own_diffs(git, old_head, new_head, main_ref)
+    if ab is None: return False
+    a, b = ab
     la, lb = _own_lines(a), _own_lines(b)
     return bool(la) and la == lb
+
+def _own_by_file(diff):
+    """Pure (#4719): `_own_lines` grouped by file path: {path: [line, ...]}."""
+    out = {}
+    for hdr, ln in _own_lines(diff):
+        m = re.match(r"diff --git a/(.*) b/(.*)$", hdr); out.setdefault(m[2] if m else hdr, []).append(ln)
+    return out
+
+def harmless_delta(git, old_head, new_head, main_ref, harmless):
+    """Decision over git(args) -> (rc, stdout) (#4719): new_head contains old_head and the PR's OWN diff differs between the two heads ONLY in files for which
+    `harmless(path)` is True (tests, docs; the caller's rule also refuses permission, settings and secret paths). Main merged in between is not a difference
+    (the own diff is measured against each head's merge-base with main_ref). Same diff (nothing differs), a non-ancestor, any other file or anything unreadable = False."""
+    if old_head == new_head or git(["merge-base", "--is-ancestor", old_head, new_head])[0]: return False
+    ab = _own_diffs(git, old_head, new_head, main_ref)
+    if ab is None: return False
+    a, b = ab
+    fa, fb = _own_by_file(a), _own_by_file(b)
+    changed = [f for f in set(fa) | set(fb) if fa.get(f) != fb.get(f)]
+    return bool(changed) and all(harmless(f) for f in changed)
 
 def _rev(run, wt, ref): return run(["git", "rev-parse", ref], cwd=wt)[1].strip()
 
@@ -144,3 +169,8 @@ def sync(run, wt, remote, main, br, python=sys.executable, log=None):
     rc, pout = run(["git", "push", "-q", remote, f"HEAD:{br}"], cwd=wt, log=log)
     if rc: return 5, pout, ""
     return 0, "", _rev(run, wt, "HEAD")
+
+def only_main_moved(git, old_head, new_head, main_ref):
+    """#4324: THE "only main moved" test: the PR's files are untouched since `old_head` (pr_files_unchanged) or its own diff against its main base is the same
+    (pr_diff_unchanged). review_cut and loop_gate call this one, never a copy."""
+    return bool(pr_files_unchanged(git, old_head, new_head, main_ref) or pr_diff_unchanged(git, old_head, new_head, main_ref))

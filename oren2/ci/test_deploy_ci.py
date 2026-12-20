@@ -1,4 +1,5 @@
 # Unit test for the deploy workflow helper (#192): python3 oren2/ci/test_deploy_ci.py
+import shutil
 import subprocess, json, os, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -268,7 +269,7 @@ assert "DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}" in t.split("- name: Deploy (
 import subprocess
 sh = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")
 for env_extra in ({"DEPLOY_BRANCH": "main"}, {}):
-    r = subprocess.run(["bash", sh], capture_output=True, text=True, env={k: v for k, v in dict(os.environ, DEPLOY_ENABLED="0", **env_extra).items() if k != "DEPLOY_BRANCH" or env_extra})
+    r = subprocess.run([shutil.which("bash") or "bash", sh], capture_output=True, text=True, env={k: v for k, v in dict(os.environ, DEPLOY_ENABLED="0", **env_extra).items() if k != "DEPLOY_BRANCH" or env_extra})
     assert r.returncode == 1 and "STOPPED" in r.stdout and "deploy off" in r.stdout, (env_extra, r.stdout[-300:], r.stderr[-300:])
 print("ok preview without the switch, no production deploy while off (#1377)")
 

@@ -12,7 +12,7 @@ REAL_RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # #1963 t
 os.environ.setdefault("OREN_TEST", "1"); os.environ.setdefault("RUNNER_RUNS", tempfile.mkdtemp(prefix="runs-accept-"))      # the fake run never touches the real .runs
 sys.path.insert(0, str(HERE))
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper (no console window)
-import slack_bridge as B, slack_e2e as E
+import slack_bridge as B, slack_fakes as E
 
 ROY, DOT_CH, OWNER, CMAIN = E.ROY, E.DOT_CH, E.OWNER, "CMAIN"
 DOT = ROY      # the live setup (#1873, #1899): the dot is ONE account, dot_id = roy_id (the e2e fixture uses two ids)

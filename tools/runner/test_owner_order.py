@@ -135,7 +135,15 @@ S = O.states(c3, NOW)
 assert S == {1: "running", 2: "in review", 3: "tracker", 4: "owner card", 5: "chained behind #1", 6: "chained behind #2", 7: "in review", 8: "merged", 9: "stuck", 10: "owner card", 11: "in review", 12: "tracker"}, S
 assert not O.is_tracker({"title": "Fix the trackers page"}) and not O.is_tracker({"title": "Epicenter quest"}), "whole word only"
 assert O.reportable(c3, NOW) == {7: "in review", 9: "stuck"}, "only a stale PR and a dead run are reported; 6 waits behind #2 whose PR is moving"
-assert O.reportable({**c3, "open": [oi(6, body="Blocked by: #2"), oi(2, upd=5 * H)], "prs": []}, NOW) == {6: "chained behind #2", 2: "stuck"}, "an idle blocker is reported"
+assert O.reportable({**c3, "open": [oi(6, body="Blocked by: #2"), oi(2, upd=5 * H)], "prs": []}, NOW) == {2: "stuck"}, "#4361: an idle head is reported, its tail waits quietly behind it"
+# --- #4361: a planned serial chain of 3 orders (head <- mid <- tail) is a normal wait ---
+def chain(head_labels=(OO, "pack"), head_upd=5 * H):
+    return {"open": [oi(21, head_labels, upd=head_upd), oi(22, body="Blocked by: #21", upd=5 * H), oi(23, body="Blocked by: #22", upd=5 * H)], "prs": [], "game": {"prs": []}}
+assert O.reportable(chain((OO, "pack", "in-progress"), head_upd=H // 2), NOW) == {}, "head running, mid and tail open over 2 h: no alarm"
+assert O.reportable(chain(), NOW, allowed=3) == {21: "stuck"}, "head idle over 2 h and lanes allowed: the head only"
+assert O.reportable(chain(), NOW, allowed=0) == {}, "governor 0 lanes: no alarm for the chain"
+assert O.reportable({"open": [oi(31, upd=5 * H)], "prs": []}, NOW, allowed=0) == {}, "0 lanes: nothing can start, a free order is quiet too"
+assert O.reportable({"open": [oi(31, upd=5 * H)], "prs": []}, NOW, allowed=2) == {31: "stuck"}, "the real alarm for an unblocked order over 2 h still fires"
 # one batched line per sweep, with the states; silent issues are not marked sent (they alarm later if they get stuck)
 sent3 = []; st4 = {}
 os3 = O.orders(c3)
@@ -192,5 +200,19 @@ for tool, inp in WRITES:
     rc, err = pre("laneA-1", tool, inp); assert rc == 2 and "lane A" in err, (tool, inp, rc, err)
 for tool, inp in READS:
     rc, err = pre("laneA-1", tool, inp); assert rc == 0, (tool, inp, rc, err)
+# #4493: lane A is read-only for every way of writing, not only the common ones (a quote split, a wrapper, a substitution, another interpreter, a git or gh write)
+MORE_WRITES = ["git pull", "git switch x", "git restore f", "git revert HEAD", "git clean -fd", "git config user.name x", "git update-ref refs/heads/x HEAD", "git worktree add ../x",
+               "git fetch", "git remote add x y", "git diff --output=f", "git -C . commit -m x", "perl -e 'unlink 1'", "perl -pi -e s/a/b/ f", "ruby -e 1", "awk 'BEGIN{system(\"x\")}'",
+               "dd if=/dev/zero of=f", "ln -s a b", "install a b", "truncate -s0 f", "patch -p1 < x", "find . -delete", "sed --in-place s/a/b/ f", "sed -ni 1p f", "r''m f", "\\rm f",
+               "gh pr update-branch 5", "gh pr lock 5", "gh pr reopen 5", "gh issue pin 5", "gh secret set X", "gh gist create f", "gh cache delete x", "gh auth login", "gh alias set a b",
+               "gh extension install x", "gh -R a/b pr close 5", "pwsh -c x", "unzip a.zip", "tar xf a.tar", "rsync a b", "zsh -c x", "eval ls", "timeout 5 ls", "nice ls", "xargs ls",
+               "ls $(pwd)", "cat `pwd`", "cat <(ls)", "source x.sh", "make", "pytest", "pip install x"]
+MORE_READS = ["git log -3 --oneline", "git diff main", "git show HEAD", "git status", "git --no-pager log", "git -C . log -1", "git blame f", "git grep x", "git ls-files", "git rev-parse HEAD",
+              "gh issue view 5", "gh -R a/b issue view 5", "gh --repo a/b pr view 5 --json files", "gh pr diff 5", "gh pr checks 5", "gh issue list --label x", "ls -la", "cat CLAUDE.md", "grep -rn x tools",
+              "find . -name '*.py'", "head -5 f", "wc -l f", "sed -n 1,5p f", "python3 tools/runner/view.py issue 5", "gh issue comment 1860 --repo a/b --body 'RESULT: DONE'"]
+bad = [c for c in MORE_WRITES if not O.refuses_write(f"Bash({c})")]; assert not bad, ("lane A must refuse", bad)
+bad = [c for c in MORE_READS if O.refuses_write(f"Bash({c})")]; assert not bad, ("lane A must allow", bad)
+for c in MORE_WRITES[:6]:
+    rc, err = pre("laneA-1", "Bash", {"command": c}); assert rc == 2 and "do not look for another way" in err and "RESULT: STUCK" in err, (c, rc, err)
 assert pre("laneA-1", "Bash", {"command": "git push origin main"})[0] == 2 and pre("normal-1", "Bash", {"command": "git push origin main"})[0] == 2, "the #800 guard still holds"
 print("test_owner_order: OK")

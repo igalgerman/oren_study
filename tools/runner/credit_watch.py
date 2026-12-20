@@ -7,6 +7,7 @@ Two alarms to the owner (owner_push), each ONCE:
   nospend6  #1952: lane ON, work is due (a PR was reviewed in the last 6 h, or the credit pace is behind so jobs are due) and no credit run with a cost
             was recorded for 6 h: ONE note per stretch (the cause may be a failure that leaves no row).
 Lane off (config) = nothing. State: .runs/credit_watch.json {streak, silent_since, silent_told}. Every alarm text also carries the day's cost vs the per-run cap."""
+import atomic_io as AW
 import json, os, time
 from pathlib import Path
 
@@ -53,7 +54,7 @@ def _state(runs):
 def _save(runs, st):
     try:
         p = Path(runs) / "credit_watch.json"; p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+        AW.write_text(p, json.dumps(st))
     except OSError: pass
 
 def _tell(send, text):
@@ -61,7 +62,28 @@ def _tell(send, text):
     try: return send(text) != 0
     except Exception: return False
 
-def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None, phone=None):
+def stale_credit_stop(now, cfg, runs, today=None):
+    """#3968: a 'credit used up' stop from an OLDER credit period is over (the credit renewed): close it, so it mutes no alarm; the lane retries by itself.
+    -> True when it was closed. A stop of the current period, or of another cause, is left alone."""
+    import credit_review as CR, credit_pace as CP
+    from datetime import date
+    st = CR.load_state(runs); ua = st.get("used_up_at")
+    if not ua: return False
+    try:
+        day = int(CP.settings(cfg)["credit_day"])
+        if day <= 0: return False
+        start, _ = CP.cycle(today or date.fromtimestamp(now), day)
+    except Exception: return False
+    if float(ua) >= CP._ts(start): return False
+    cause = st.get("stop_sent") or st.get("stop_cause")
+    for k in ("used_up_at", "stop_sent", "stop_parts", "stop_cause"):
+        if k != "used_up_at" and cause not in ("credit", None): continue
+        st.pop(k, None)
+    CR.save_state(st, runs)
+    if cause in ("credit", None): CR.close_stop("credit", now, runs)
+    return True
+
+def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None, phone=None, today=None):
     """-> the list of alarms sent this tick ('unread2', 'silent24', 'err5', 'nospend6'). reviewed(since_epoch) -> number of PRs reviewed since then;
     behind() -> True while the credit pace says 'behind' (extra jobs are due)."""
     runs = runs or RUNS
@@ -70,6 +92,8 @@ def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None, phone
     st = _state(runs); out = []; rows = live_rows(runs)
     import credit_review as CR
     try: CR.stop_tick(now, runs, phone or send)                                         # #3447: retry an undelivered stop alert
+    except Exception: pass
+    try: stale_credit_stop(now, cfg, runs, today)
     except Exception: pass
     stopped = CR.stop_open(runs)                                              # an open stop: the two silence notes below say the same, so they stay quiet
     # 1. two unread (not ok) live lines in a row; the streak is named by the ts of its first line, so one alarm per streak

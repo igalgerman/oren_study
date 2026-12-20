@@ -73,14 +73,15 @@ def _question(q):
     else: t, more = _one(q), 0
     return f"שאלה אחת: {t}" + (f" עוד {more} ממתינות לימים הבאים." if more else "") if t else None
 
-def build(entries, board, waste, now=None, question=None, alarms=(), names=None, full_list_name=FULL_LIST):
-    """-> list of Hebrew lines (at most MAX_LINES unless the owner's own lines alone are more)."""
+def build(entries, board, waste, now=None, question=None, alarms=(), names=None, full_list_name=FULL_LIST, weekly=None):
+    """-> list of Hebrew lines (at most MAX_LINES unless the owner's own lines alone are more). weekly: the one short weekly line of the groomer's full pass (#4345)."""
     nums = number(entries); q = _question(question); al = [f"התראה: {_one(a)}" for a in (alarms or ()) if _one(a)]
-    if not nums and not q and not al:
+    wk = [_one(weekly)] if _one(weekly) else []
+    if not nums and not q and not al and not wk:
         o = (board or {}).get("open")
         return [clean("אין שינויים" + (f"; {o} פתוחות" if o is not None else "") + ".", names)]
     fac = [(n, e) for n, e in nums if not e.get("owner_task")]; own = [(n, e) for n, e in nums if e.get("owner_task")]
-    head = [board_line(board), waste_line(waste)]
+    head = [board_line(board), waste_line(waste)] + wk
     tail = ([q] if q else []) + al
     own_lines = [_action_line(n, e, own=True) for n, e in own]
     fac_lines = [_action_line(n, e) for n, e in fac]
@@ -149,12 +150,13 @@ def fill_titles(entries, titles=None):
     t = cache_titles() if titles is None else titles
     return [e if e.get("title") or not t.get(e.get("issue")) else {**e, "title": t[e["issue"]]} for e in entries]
 
-def send_summary(now, runs, entries=None, board=None, waste=None, question=None, alarms=(), send=None, names=None, path=None):
+def send_summary(now, runs, entries=None, board=None, waste=None, question=None, alarms=(), send=None, names=None, path=None, weekly=None):
     """Builds, sends (injected send or the real one), saves the numbering of the day. -> (sent, lines). Raises only RealChannelInTest."""
     day, _ = il_parts(now)
     if entries is None: entries = L.read(now - 86400, path or Path(runs) / L.NAME)
     entries = fill_titles(entries)
-    lines = build(entries, board() if callable(board) else board, waste() if callable(waste) else waste, now, question, alarms, names)
+    lines = build(entries, board() if callable(board) else board, waste() if callable(waste) else waste, now, question() if callable(question) else question, alarms, names,
+                  weekly=weekly() if callable(weekly) else weekly)
     nums = number(entries)
     if nums:                                                      # the grouped summary points at this file
         try: (Path(runs) / FULL_LIST).write_text(full_list(entries, names) + "\n", encoding="utf-8")
@@ -168,7 +170,7 @@ def send_summary(now, runs, entries=None, board=None, waste=None, question=None,
 
 RETRY_S = 15 * 60   # a failed send is tried again after this long, not on every tick
 
-def tick(now, runs, entries=None, board=None, waste=None, question=None, alarms=(), send=None, alarm=None, names=None, path=None):
+def tick(now, runs, entries=None, board=None, waste=None, question=None, alarms=(), send=None, alarm=None, names=None, path=None, weekly=None):
     """Once per Israel day at/after 07:45 (state .runs/hygiene_summary.json). Not sent by 09:00 (or sent after 09:00): ONE HYGIENE alarm
     (alarm(text), injected; the watchdog passes its alarm). Never raises (except RealChannelInTest). Skipped under OREN_TEST unless send is injected.
     -> the lines sent, or None."""
@@ -180,7 +182,7 @@ def tick(now, runs, entries=None, board=None, waste=None, question=None, alarms=
         if st.get("day") == day or hm < SEND_AT or now - float(st.get("tried", 0) or 0) < RETRY_S: return None
         st["tried"] = now; _save(runs, st)                                  # a failed send waits RETRY_S before the next try (no gh calls on every tick)
         if board is None and send is None: board = lambda: default_board(now)
-        try: ok, lines = send_summary(now, runs, entries, board, waste, question, alarms, send, names, path)
+        try: ok, lines = send_summary(now, runs, entries, board, waste, question, alarms, send, names, path, weekly)
         except RealChannelInTest: raise
         except Exception: ok, lines = False, []
         if hm >= ALARM_AT and st.get("alarmed") != day and alarm:
@@ -224,6 +226,9 @@ def undo(entry, gh=None, path=None, now=None):
     fold: reopen the closed members; rewrite: restore the old body; label: restore the old labels. Others: by hand.
     On success the issue is immune and the entry is marked undone. -> (ok, plain text)."""
     gh = gh or default_gh
+    if entry.get("source") == "groomer":                                               # #4345: a groomer action restores its full snapshot (state, body, labels, parts)
+        import groom_apply
+        return groom_apply.undo_entry(entry, gh, Path(path).parent if path else None, now)
     try:
         kind, n, u = entry["kind"], int(entry["issue"]), entry.get("undo") or {}
         if kind == "close":

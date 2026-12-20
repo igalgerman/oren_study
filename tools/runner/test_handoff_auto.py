@@ -269,15 +269,15 @@ with tempfile.TemporaryDirectory() as t:
     assert tomllib.loads((Path(H.__file__).parent / "config.toml").read_text(encoding="utf-8"))["handoff_context_tokens"] == 150000
     # ---- #1758: the orchestrator, inspector and executor refresh at ~100k (config.toml, one place); inbox keeps 150k
     _cfg = tomllib.loads((Path(H.__file__).parent / "config.toml").read_text(encoding="utf-8"))
-    assert _cfg["handoff_context_tokens_role"] == {r: 120000 for r in ("orchestrator", "inspector", "executor", "inbox")}  # #4353
-    assert H.role_limit(_cfg, "orchestrator") == 120000 and H.role_limit(_cfg, "inbox") == 120000 and H.role_limit({}, "orchestrator") == 150000
+    assert _cfg["handoff_context_tokens_role"] == {r: 90000 for r in ("orchestrator", "inspector", "executor", "inbox")}  # #4353, #4839: 90k
+    assert H.role_limit(_cfg, "orchestrator") == 90000 and H.role_limit(_cfg, "inbox") == 90000 and H.role_limit({}, "orchestrator") == 150000
     def env13(tokens, roles=("inbox",), **k):
         e = Env(setup(tokens=tokens, roles=roles), roles=roles, **k); e.alarms = []; e.sf = runs / f"h13-{next(SEQ)}.json"; return e
     def run13(e, now, cfg=None):
         dd = e.d(now); dd["cfg"] = cfg or {}; dd["alarm"] = lambda role, text: e.alarms.append((role, text)); return H.tick(dd)
     for tk, want in ((149_999, []), (150_000, ["inbox"]), (160_000, ["inbox"])):
         e = env13(tk); run13(e, NOW - 400); run13(e, NOW); assert e.refreshed == want, (tk, e.refreshed)
-    for role, tk, want in (("orchestrator", 119_999, []), ("orchestrator", 120_000, ["orchestrator"]), ("inspector", 120_000, ["inspector"]), ("inbox", 119_999, []), ("inbox", 120_000, ["inbox"])):  # #4353
+    for role, tk, want in (("orchestrator", 89_999, []), ("orchestrator", 90_000, ["orchestrator"]), ("inspector", 90_000, ["inspector"]), ("inbox", 89_999, []), ("inbox", 90_000, ["inbox"])):  # #4353, #4839: 90k
         e = env13(tk, roles=(role,)); run13(e, NOW - 400, _cfg); run13(e, NOW, _cfg); assert e.refreshed == want, (role, tk, e.refreshed)
     e = env13(160_000); run13(e, NOW, {"handoff_auto": False}); assert not e.refreshed and not e.sf.exists(), "the switch turns it all off"
     # numbers for the status line / dashboard
@@ -341,6 +341,69 @@ with tempfile.TemporaryDirectory() as t:
     assert H.refresh_due(tokens=400000, threshold=300000, status="working", status_ms=1000, idle_s=180, screen_still_s=1, owner_age_min=30, quiet_min=20, never_idle=True) == ""
     assert H.refresh_due(tokens=400000, threshold=300000, status="working", status_ms=1000, idle_s=180, screen_still_s=1, owner_age_min=1, quiet_min=2, never_idle=True), "owner active still blocks"
     print("ok #1654 never-idle handoff")
+    # ---- #4810: a skip-save role (the orchestrator) with a fresh handoff file: idle = restarted without notice or HANDOFF NOW (skip_save);
+    # busy = never restarted mid-turn on it (waits for idle); over the hard size and busy = the old HANDOFF NOW ask
+    def skip_env(fresh_s, hard=False, state="done"):
+        e = never_idle(60, state=state); e.ms = 400000; rr = runs / f"r4810-{next(SEQ)}"; (rr / "roles").mkdir(parents=True); e.sf = rr / "handoff.json"; e.kw4810 = []
+        if hard: e.cfg["handoff_hard_tokens"] = 150_000
+        def fresh(role, force=False, **kw): e.refreshed.append(role); e.kw4810.append(kw); e.sess = setup(tokens=1000, owner_min_ago=60, roles=("orchestrator",)); return 0, "ok"
+        e.refresh = fresh; e.live = rr / "roles" / "orchestrator-state.md"; e.live.write_text("x"); e.fresh_s = fresh_s; return e
+    def skip_run(e):
+        for i in range(0, 3000, 60):
+            if e.refreshed: break
+            os.utime(e.live, (NOW - 3000 + i - e.fresh_s,) * 2); e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
+    for hard in (False, True):
+        e = skip_env(120, hard); skip_run(e)      # fresh + idle: restarted, no notice, no HANDOFF NOW
+        assert e.refreshed == ["orchestrator"] and not e.sent, (hard, e.sent, e.refreshed)
+        assert e.kw4810[0].get("skip_save") is True and "mid_turn" not in e.kw4810[0], e.kw4810
+    e = skip_env(120, state="working"); skip_run(e)      # fresh + working (never idle), under the hard size: no restart, no ask, it waits
+    assert not e.refreshed and not any(x[1].startswith("HANDOFF NOW") for x in e.sent), (e.sent, e.refreshed)
+    e = skip_env(120, hard=True, state="working"); skip_run(e)      # fresh + working over the hard size: the old ask first, never a restart on the old file
+    assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and all("skip_save" not in k for k in e.kw4810), (e.sent, e.kw4810)
+    assert all(k.get("mid_turn") for k in e.kw4810), "a restart of the busy role only after its HANDOFF NOW (mid_turn + sent_at)"
+    e = skip_env(20 * 60, state="working"); skip_run(e)      # stale + working: the old never-idle ask
+    assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and all("skip_save" not in k for k in e.kw4810), e.sent
+    e = skip_env(120, state="working"); e.cfg["handoff_skip_save_roles"] = []; skip_run(e)      # the switch: the old behaviour
+    assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and all("skip_save" not in k for k in e.kw4810)
+    print("ok #4810 no notice and no save turn for a fresh skip-save role")
+    # ---- #4839: the inspector, inbox and executor are on the one-call path too (same start pack prompt): an idle one with a fresh handoff
+    # is restarted with skip_save and gets no notice; with a stale handoff it keeps the old notice
+    assert H.skip_save_roles({}) == ("orchestrator", "inspector", "inbox", "executor"), H.skip_save_roles({})
+    for r4839 in ("inspector", "inbox", "executor"):
+        for fresh_s in (120, 20 * 60):
+            rr = runs / f"r4839-{next(SEQ)}"; (rr / "roles").mkdir(parents=True)
+            e = Env(setup(tokens=180_000, owner_min_ago=60, roles=(r4839,)), roles=(r4839,)); e.sf = rr / "handoff.json"; kw39 = []
+            def fresh39(role, force=False, **kw): e.refreshed.append(role); kw39.append(kw); return 0, "ok"
+            e.refresh = fresh39; lf = rr / "roles" / f"{r4839}-state.md"; lf.write_text("x")
+            e.state = "working"; os.utime(lf, (NOW - fresh_s,) * 2); e.run(NOW)      # over the limit and busy: the notice only when the file is stale
+            assert bool(e.sent) == (fresh_s > 900), (r4839, fresh_s, e.sent)
+            e.state = "done"
+            for i in range(0, 900, 60):
+                if e.refreshed: break
+                os.utime(lf, (NOW + i - fresh_s,) * 2); e.run(NOW + i)
+            if fresh_s < 900: assert e.refreshed == [r4839] and kw39[0].get("skip_save") is True, (r4839, e.refreshed, kw39, e.logs[-3:])
+            else: assert all("skip_save" not in k for k in kw39), (r4839, kw39)
+    print("ok #4839 one-call restart for the inspector, inbox and executor")
+    # ---- #4839: owner-task workers: ONE progress-file notice per crossing of handoff_owner_task_tokens, never a restart
+    tabs = H.owner_task_tabs([{"name": "owner-task-77", "address": "t:1", "state": "live"}, {"name": "owner-task-78", "address": "t:2", "state": "dead"},
+                              {"name": "inspector", "address": "t:3", "state": "live"}, {"name": "owner-task-x", "address": "t:4", "state": "live"}])
+    assert tabs == {"owner-task-77": "t:1"}, tabs
+    otp = t / "ot" / "s77.jsonl"; ot_sent, ot_logs = [], []
+    def ot_run(tokens, now, owner_ago_s=3600, cfg=None, sf=runs / "h4839.json"):
+        write(otp, [user("go", now - owner_ago_s), asst(tokens)])
+        return H.owner_task_tick(dict(tabs=tabs, cfg=cfg or {}, now=now, find=lambda name: otp if name == "owner-task-77" else None,
+                                      send=lambda a, x: ot_sent.append((a, x)), log=ot_logs.append, state_file=sf))
+    assert ot_run(100_000, NOW) == [] and not ot_sent, "under 120k: nothing"
+    assert ot_run(121_000, NOW, owner_ago_s=30) == [] and not ot_sent, "the owner wrote 30 s ago: wait (he may be typing)"
+    assert ot_run(121_000, NOW + 60) == ["owner-task-77"] and len(ot_sent) == 1, ot_sent
+    a, x = ot_sent[0]
+    assert a == "t:1" and "C:/work/Oren_study/reports/owner-task-77-progress.md" in x and x.startswith("Context notice: 121k") and "restart" in x, x
+    assert H.FACTORY_RE.match(x[:60]), "the notice is never counted as the owner"
+    assert ot_run(150_000, NOW + 120) == [] and len(ot_sent) == 1, "once per crossing"
+    assert ot_run(40_000, NOW + 180) == [] and ot_run(125_000, NOW + 240) == ["owner-task-77"] and len(ot_sent) == 2, "re-armed after the context fell back (compaction)"
+    assert ot_run(200_000, NOW, cfg={"handoff_owner_task_tokens": 0}, sf=runs / "h4839b.json") == [], "0 = off"
+    assert ot_run(90_000, NOW, cfg={"handoff_owner_task_tokens": 80_000}, sf=runs / "h4839c.json") == ["owner-task-77"], "the line comes from config"
+    print("ok #4839 owner-task progress-file notice")
     # ---- #1353: a role share is SOFT: going over it never blocks or delays the owner, express/P0 or a merge
     for who, ago in (("owner message", 1), ("owner answer", 1.5)):
         e = req_env(owner_min_ago=ago); e.run(NOW); assert not e.refreshed, f"{who} {ago} min ago: the usage refresh waits, the owner is never interrupted"
@@ -443,5 +506,42 @@ with tempfile.TemporaryDirectory() as t:
     e.run(NOW + 180); e.run(NOW + 600); assert len(e.refreshed) == 3 and len(e.alarms) == 1, "backed off: no further refresh ask, no second alarm"
     e.rc = 0; e.run(NOW + 3 * 3600); assert len(e.refreshed) == 4, "after the backoff it tries again"
     assert "defers" not in json.loads(e.sf.read_text()).get("_auto", {}).get("inspector", {}), "success clears the deferral count"
+
+    # ---- #3430: the executor has its own refresh gap (config.toml), and no CONTEXT-OVER line while only that gap holds the refresh
+    import tomllib
+    REAL = tomllib.loads((Path(__file__).parent / "config.toml").read_text(encoding="utf-8"))
+    def gap_env(role, ago_h):
+        e = due_env(roles=(role,)); e.cfg = {"handoff_hard_tokens": 0, "handoff_every_h": REAL["handoff_every_h"], "handoff_every_h_role": REAL["handoff_every_h_role"]}
+        e.sf = runs / f"h3430-{next(SEQ)}.json"; e.sf.write_text(json.dumps({role: NOW - ago_h * 3600}), encoding="utf-8"); return e
+    assert REAL["handoff_every_h_role"]["executor"] == 1.5 and REAL["handoff_every_h_role"]["orchestrator"] == 1.5 and REAL["handoff_every_h"] == 4
+    e = gap_env("executor", 2); e.run(NOW); assert e.refreshed == ["executor"], "#3430: executor over the limit, refreshed 2 h ago -> refreshed"
+    e = gap_env("executor", 1); e.run(NOW); assert not e.refreshed, "#3430: executor refreshed 1 h ago -> not yet"
+    e = gap_env("inspector", 2); e.run(NOW); assert not e.refreshed, "#3430: a role with no override keeps the 4 h gap"
+    e = gap_env("executor", 0.2); e.run(NOW); e.run(NOW + 31 * 60)
+    assert not e.refreshed and not any("CONTEXT-OVER" in a[1] or "not refreshed" in a[1] for a in e.alarms), ("only the gap holds it: no over line", e.alarms)
+    e = gap_env("executor", 3); e.state = "working"; e.run(NOW); e.run(NOW + 31 * 60)
+    assert not e.refreshed and len(e.alarms) == 1 and e.alarms[0][0] == "executor", ("gap over, held by another reason (working): the line as today", e.alarms)
+    e.run(NOW + 40 * 60); assert len(e.alarms) == 1, "at most hourly, log only"
+    # ---- #3431: a recorded session with no transcript file -> find the real one (never an earlier session of the role)
+    froot, fcwd, FN = t / "proj3431", "/w/f3431", NOW
+    def mk(sid, text, age):
+        p = H.transcript_path(froot, fcwd, sid); write(p, [user(text, FN - age), asst(150000, t=FN - age)]); os.utime(p, (FN - age, FN - age)); return p
+    cls = lambda prompt, known: "inspector" if "I AM INSPECTOR" in prompt else "other"
+    ft = lambda sess: H.find_transcript("inspector", sess, froot, fcwd, FN, {}, cls)
+    old_p, real_p = mk("old-s", "I AM INSPECTOR", 120), mk("real-s", "I AM INSPECTOR", 30)
+    assert ft({"inspector": {"session": "rec-s", "cwd": fcwd, "history": []}}) == real_p, "#3431 1: recorded id has no file -> the real transcript of the role"
+    assert ft({"inspector": {"session": "rec-s", "cwd": fcwd, "history": ["old-s", "real-s"]}}) is None, "#3431 2: an earlier session of the role (history) is never returned"
+    rec_p = mk("rec-s", "I AM INSPECTOR", 300)
+    assert ft({"inspector": {"session": "rec-s", "cwd": fcwd, "history": []}}) == rec_p, "#3431 5: the recorded file exists -> returned although a newer one of the role exists"
+    rec_p.unlink()
+    # 3 + 4: through a tick: adopt gets the real id, context read from that file; nothing matches -> plain log, no adopt, time fallback
+    e = Env({"inspector": {"session": "rec-s", "cwd": fcwd, "history": []}}); e.sf = runs / "h3431.json"; adopted = []
+    def tick3431(root_, sess, now):
+        dd = e.d(now); dd.update(root=root_, cwd=lambda r: fcwd, known={}, classify=cls, sessions=sess, adopt=lambda r, sid, c: adopted.append((r, sid, c))); return H.tick(dd), dd
+    _, dd = tick3431(froot, e.sess, FN)
+    assert adopted == [("inspector", "real-s", fcwd)] and dd["_ctx"]["inspector"] == 150000, ("#3431 3", adopted, dd["_ctx"])
+    adopted.clear(); e.logs.clear(); e.mem.clear()
+    _, dd = tick3431(t / "empty-proj", {"inspector": {"session": "zzz", "cwd": fcwd, "history": []}}, FN)
+    assert not adopted and any("no transcript found for inspector" in l for l in e.logs), ("#3431 4", adopted, e.logs)
 
 print("test_handoff_auto: ok")

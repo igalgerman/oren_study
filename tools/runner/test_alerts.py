@@ -51,6 +51,9 @@ for h in ({"orchestrator": "frozen"}, {"orchestrator": {"state": "error"}}, {"or
     f = Fake(); go(f, "STUCK", "x" + str(len(str(h))), T0, health=h); assert f.told == [] and len(f.tg) == 1, (h, f.told, f.tg)
 f = Fake(); go(f, "STUCK", "ok", T0, health={"orchestrator": {"state": "ok"}}); assert len(f.told) == 1 and f.tg == []
 
+# #3933: WAITS-NO-CARD is a board gap for the agents: with the orchestrator out of reach it is copied to the inspector, never pushed to the owner's phone
+f = Fake(); go(f, "WAITS-NO-CARD", "board", T0, orch="gone", ins="live", text="WAITS-NO-CARD (board): 1 issue(s)"); assert f.tg == [] and len(f.ins) == 1, (f.tg, f.ins)
+
 # orchestrator and inspector both down -> 1 owner push, no tell, no inspector send
 f = Fake(); go(f, "STUCK", "both", T0, orch="gone", ins="gone"); assert f.told == [] and f.ins == [] and len(f.tg) == 1
 # live but `hc send` fails (rc != 0) -> not reachable: owner push
@@ -196,14 +199,15 @@ W.alarms_once = lambda now: [("pr5", "PR #5 has not moved for 90 min")]; W.alarm
 assert told == [] , told                                                                 # a quiet PR is digested, not instant
 W._alarm["last"] = 0.0; W.alarms_once = lambda now: [("free", "2 lane(s) free for 20 min while work is ready")]; W.alarm_tick()
 assert len(told) == 1 and "lane(s) free" in told[0], told                                # the earlier PR alarm does not suppress the free-lanes alarm
-# replay: 30 passes of mixed idle alarms + 2 real stalls (starve, under-use)
+assert A.flush_digest(W._send_orch, now=time.time() + 4 * 3600) == 1 and "PR #5 has not moved" in told[-1] and len(told) == 2, told   # #4479: the held quiet-PR alarm really goes out with the digest
+# replay: 30 passes of mixed idle alarms + 2 real stalls (idle lanes, over the cap)
 told.clear(); A.R.RUNS = Path(tempfile.mkdtemp(prefix="runs-r-")); W._alarm.update(last=0.0, sent={})
 for i in range(30):
     W._alarm["last"] = 0.0; W.alarms_once = lambda now, i=i: [(f"pr{i % 4}", f"PR #{i % 4} has not moved for {60 + i} min"), (f"bl{i % 3}", f"#{i % 3} blocked for 3 h")]
     W.alarm_tick()
     if i == 10: W.alarm("STARVE", "lanes", "STARVE: 2 lanes idle, ready work waits")
-    if i == 20: W.alarm("LANES-COUNT", "lanes", "ALARM (lanes): WARN under-use: working 1, allowed 3")
-assert sum("STARVE" in t for t in told) == 1 and sum("under-use" in t for t in told) == 1 and len(told) < 30, told
+    if i == 20: W.alarm("LANES-COUNT", "lanes", "ALARM (lanes): WARN over the cap: working 4, allowed 3")
+assert sum("STARVE" in t for t in told) == 1 and sum("over the cap" in t for t in told) == 1 and len(told) < 30, told
 print("test_alerts: ok (#2748 keyed idle alarms)")
 
 # ---------- #3255: unchanged, already answered alarms give no new turn ----------
@@ -230,14 +234,14 @@ f = Fake(); p = fresh()
 assert raise_(f, p, "SCRIPTS", "s", "18 owner scripts pending", T0) == "told" and len(f.told) == 1
 assert raise_(f, p, "SCRIPTS", "s", "17 owner scripts pending", T0 + 300 * M) == "suppressed"
 assert raise_(f, p, "SCRIPTS", "s", "17 owner scripts pending", T0 + 25 * 60 * M) == "inspector" and len(f.told) == 1 and len(f.ins) == 1, (f.told, f.ins)
-assert raise_(f, p, "OWNER-WORKER", "2886", "owner worker #2886 stale: tab gone", T0) == "told"
-assert raise_(f, p, "OWNER-WORKER", "2886", "owner worker #2886 stale: tab gone", T0 + 26 * 60 * M) == "inspector"
+assert raise_(f, p, "OWNER-WORKER-STALE", "2886", "owner worker #2886 stale: tab gone", T0) == "board"      # #4805: the card is on the owner's list: a board count only
+assert raise_(f, p, "OWNER-WORKER-STALE", "2886", "owner worker #2886 stale: tab gone", T0 + 26 * 60 * M) == "board" and len(f.told) == 1
 assert raise_(f, p, "SCRIPTS", "s", "owner scripts pending: one is REFUSED by the gate", T0 + 26 * 60 * M) == "told"
 # (c) before/after on a fixture night: ~150 repeated lines, wake-ups counted from the watchdog log lines
 import random; random.seed(3)
 night = []
 for k in range(150):
-    rule, subj, txt = [("SCRIPTS", "s", "{} owner scripts pending"), ("OWNER-WORKER", "2886", "owner worker #2886 stale ({} min)"),
+    rule, subj, txt = [("SCRIPTS", "s", "{} owner scripts pending"), ("OWNER-WORKER-STALE", "2886", "owner worker #2886 stale ({} min)"),
                        ("LANES-COUNT", "lanes", "ALARM (lanes): over-cap {} of 3"), ("IDLE", "pr5", "PR #5 waits on an owner card for {} min"),
                        ("STUCK", "i9", "STUCK #9: no marker for {} min")][k % 5]
     night.append((T0 + k * 8 * M, rule, subj, txt.format(10 + k)))
@@ -248,7 +252,7 @@ def run_night(hold):
     return A.wakeups(log, T0 + 150 * 8 * M + 60, hours=24)
 before, after = run_night(0), run_night(24)
 print(f"test_alerts: #3255 orchestrator wake-ups on the fixture night: before {before}, after {after}")
-assert before >= 30 and after <= 8 and after < before / 4, (before, after)
+assert before >= 20 and after <= 8 and after < before / 4, (before, after)
 A.R.CFG.pop("alarm_unchanged_hold_h", None)
 print("test_alerts: ok (#3255 unchanged alarms)")
 
@@ -272,6 +276,93 @@ for k in range(1, 4): assert g3("STUCK", "a", T0 + k * M, f"STUCK #1: waits {k +
 assert g3("SYNC", "", T0, "SYNC: main behind") == "digested"
 line = A.night_line(P3, reset=False)
 assert "STUCK 4/1" in line and "SYNC 1/0" in line and line.startswith("ALARMS (since last report, opened/acted on):"), line
-A.night_line(P3); assert A.night_line(P3) == "ALARMS (since last report, opened/acted on): none"
+A.night_line(P3); assert A.night_line(P3).startswith("ALARMS (since last report, opened/acted on): none")
 for o in A.ACTED + ("suppressed", "digested", "dropped"): assert repr(o) in A.raise_alarm.__doc__, o   # #4455: the docstring lists every return value ('inspector' was missing)
 print("test_alerts: ok (#3374 night line)")
+
+# ---- #3584: `events` lists alarm incidents from the journal; the night line shows sent and resolved apart
+import tempfile as _tf
+JR = Path(_tf.mkdtemp(prefix="ev3584-")); P9 = Path(_tf.mkdtemp()) / "alerts.json"
+def go9(rule, subj, now, text="SECRET alarm text"):
+    return A.raise_alarm(rule, subj, text, False, now=now, path=P9, orch_state="live", health={}, tell=lambda t: 0, inspector=lambda t: 0, push=lambda *a: 1, inspector_state="live", journal_runs=JR)
+go9("STUCK", "run-secret-9", T0); go9("STUCK", "run-secret-9", T0 + 5 * M)       # repeat: same incident
+go9("IDLE", "lane-x", T0 + 10 * M)
+go9("STUCK", "other-subj", T0 + 30 * 3600)      # sweep: STUCK and IDLE close as quiet_24h
+txt = A.events_text(48, now=T0 + 31 * 3600, runs=JR)
+rows = txt.splitlines()
+assert len(rows) == 3, txt      # STUCK run (repeat folded in) + late STUCK + IDLE
+assert sum(r.startswith("STUCK") for r in rows) == 2, txt          # a repeat is not a second line
+assert "secret" not in txt.lower() and "alarm text" not in txt and "run-" not in txt and "lane-x" not in txt, txt
+assert any(r.startswith("STUCK") and "resolved: quiet_24h" in r for r in rows) and any(r.startswith("STUCK") and r.endswith("open") for r in rows), txt
+nl = A.night_line(P9, reset=False, now=T0 + 31 * 3600, runs=JR, hours=48)
+assert "sent/resolved: IDLE 0/1 · STUCK 2/1" in nl, nl      # STUCK: 2 sends, 1 closed (the late one is still open)
+assert A.sent_resolved_line(1, now=T0 + 31 * 3600, runs=JR) == "STUCK 1/0", A.sent_resolved_line(1, now=T0 + 31 * 3600, runs=JR)      # sent, never closed -> resolved 0
+assert "no alarm events" in A.events_text(1, now=T0 + 99 * 3600, runs=JR)
+import factory_journal as _J; assert _J.KEEP_DAYS >= 7      # #3584: the journal keeps events 90 days, so alarm incidents stay readable for 7+ days
+print("OK #3584 alarm events")
+
+# ---- #3695: a planned orchestrator refresh is not "unreachable"; WAITING-* never copied to the inspector; other copies are labelled
+P5 = Path(_tf.mkdtemp()) / "alerts.json"; RUNS5 = Path(_tf.mkdtemp())
+def go5(f, rule, subj, now, orch="live", text="x review them now", runs=RUNS5):
+    return A.raise_alarm(rule, subj, text, False, now=now, path=P5, orch_state=orch, health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", refresh_runs=runs, digest_h=0)
+A.mark_refreshing("orchestrator", RUNS5, T0)
+f = Fake(tell_rc=1)      # send fails during the refresh
+assert go5(f, "WAITING-REVIEW", "prs-1", T0 + 3) == "deferred" and f.ins == [] and f.tg == [], (f.ins, f.tg)
+f = Fake(); assert go5(f, "STUCK", "run-1", T0 + 5, orch="gone") == "deferred" and f.ins == [] and f.tg == []      # unreachable while refreshing: no copy, no push
+A.clear_refreshing("orchestrator", RUNS5)
+f = Fake(); r5 = go5(f, "WAITING-REVIEW", "prs-1", T0 + 60); assert r5 == "told" and len(f.told) == 1, r5      # retried for the fresh session
+assert A.refreshing("orchestrator", T0 + 20 * M, RUNS5) is False
+A.mark_refreshing("orchestrator", RUNS5, T0); assert A.refreshing("orchestrator", T0 + 20 * M, RUNS5) is False      # a stale marker (dead refresh) does not hold alarms
+# WAITING-REVIEW / WAITING-FIX: orchestrator really gone -> owner push, never the inspector
+for r in ("WAITING-REVIEW", "WAITING-FIX"):
+    f = Fake(); go5(f, r, "prs-2", T0 + 99 * M, orch="gone"); assert f.ins == [] and len(f.tg) == 1, (r, f.ins, f.tg)
+# any other fallback copy says it is a copy
+f = Fake(); go5(f, "STUCK", "run-7", T0 + 99 * M, orch="gone")
+assert len(f.ins) == 1 and f.ins[0].startswith("[copy of an orchestrator alarm"), f.ins
+print("OK #3695 refresh-aware fallback")
+
+# ---- #3780: a paused mirror reaches the orchestrator as an action line at once (not the digest); the same pause is told once; a new pause after a resume is told again
+P6 = Path(tempfile.mkdtemp()) / "alerts.json"
+PAUSE1 = "MIRROR ACTION: paused at INFRA abc123def456: INFRA abc123def456 does not apply on GAME main (2 files). Do: fix it in GAME, then run mirror.py --resume. (pause #1)"
+PAUSE2 = PAUSE1.replace("(pause #1)", "(pause #2)")
+LAG = "MIRROR ACTION: lag over 30 min with the mirror paused (paused at INFRA abc123def456). Do: fix it in GAME, then run mirror.py --resume. (pause #1)"
+def go6(f, rule, text, now, digest_h=3):
+    return A.raise_alarm(rule, "", text, False, now=now, path=P6, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", digest_h=digest_h)
+f = Fake(); assert go6(f, "MIRROR-PAUSED", PAUSE1, T0) == "told" and f.told == [PAUSE1], f.told                  # told at once, digest on
+assert go6(f, "MIRROR-PAUSED", PAUSE1, T0 + 10 * M) == "suppressed" and len(f.told) == 1, f.told                 # nothing changed: not again
+assert go6(f, "MIRROR-PAUSED", PAUSE2, T0 + 20 * M) == "told" and f.told[-1].startswith(PAUSE2), f.told                   # a new pause after a resume: told again
+assert go6(f, "MIRROR-PAUSED", LAG, T0 + 40 * M) == "told" and f.told[-1].startswith(LAG), f.told                         # the lag alarm of a paused mirror: an action line too
+f = Fake(); r = go6(f, "MIRROR", "MIRROR lag over 30 min: mirror PR #5 is open and stuck", T0 + 2 * 24 * 60 * M)
+assert r == "digested" and f.told == [], (r, f.told)                                                              # the plain lag of an open PR stays a digest entry
+print("OK #3780 paused mirror is an action line")
+
+# ---- #4805: owner waits are board counts only; WAITS-NO-CARD is alarmed once per issue per 24 h
+P7 = Path(tempfile.mkdtemp()) / "alerts.json"
+def go7(f, rule, subj, text, now): return A.raise_alarm(rule, subj, text, False, now=now, path=P7, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", digest_h=0)
+f = Fake()
+assert go7(f, "owner-card-unseen", "q1", 'Owner card still open after 30 min: "x".', T0) == "board"
+TIER = "WATCHDOG (#2132): Tier R PR #9 is green with PASS for 2+ h and still has no owner merge-OK (the card is on the owner's list)."
+assert go7(f, "MERGE-GAP", "pr-9", TIER, T0) == "board"
+assert f.told == [] and f.ins == [] and f.tg == [], (f.told, f.ins, f.tg)
+for where in ("no open card for this head: the orchestrator reissues it", "no open card for this head could be confirmed on the owner's list: the orchestrator checks it"):
+    r8 = go7(f, "MERGE-GAP", "pr-8", TIER.replace("the card is on the owner's list", where), T0); assert r8 in ("told", "notice"), (where, r8)      # a really missing card still alarms
+assert not A.board_only("OWNER-WORKER-STALE", "owner worker #5 stale; main is red") and not A.board_only("owner-card-unseen", "SOS")
+assert A.board_only("OWNER-WORKER-STALE", "x") and not A.board_only("OWNER-WORKER-BURN", "burn 90%")
+NC = lambda *n: f"WAITS-NO-CARD (board): {len(n)} issue(s) wait for the owner but have no open question or merge card for 40 min: " + ", ".join(f"#{x}" for x in n) + ". Action: create the card or correct the label/reason."
+f = Fake()
+assert go7(f, "WAITS-NO-CARD", "board", NC(11, 12), T0) == "told" and "2 issue(s)" in f.told[-1]
+assert go7(f, "WAITS-NO-CARD", "board", NC(11, 12), T0 + 5 * 60 * M) == "suppressed"
+assert go7(f, "WAITS-NO-CARD", "board", NC(12, 11), T0 + 7 * 60 * M) == "suppressed"                  # same issues, other order
+assert go7(f, "WAITS-NO-CARD", "board", NC(11, 12, 13), T0 + 8 * 60 * M) == "told" and "1 issue(s)" in f.told[-1] and "#13" in f.told[-1] and "#11" not in f.told[-1], f.told[-1]      # only the new issue
+assert go7(f, "WAITS-NO-CARD", "board", NC(13), T0 + 9 * 60 * M) == "suppressed"
+assert go7(f, "WAITS-NO-CARD", "board", NC(11), T0 + 25 * 60 * M) == "told" and len(f.told) == 3             # after 24 h each issue may alarm again
+# a send that is deferred (refresh began during the send) does not mark the issues: the next tick alarms them again
+P8 = Path(tempfile.mkdtemp()) / "alerts.json"; RUNS8 = Path(tempfile.mkdtemp())
+def go8(f, now): return A.raise_alarm("WAITS-NO-CARD", "board", NC(21), False, now=now, path=P8, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", digest_h=0, refresh_runs=RUNS8)
+class Racing(Fake):
+    def tell(s, t): s.told.append(t); A.mark_refreshing("orchestrator", RUNS8, T0 + 10); return 1      # the send fails and the refresh began meanwhile
+f = Racing(); assert go8(f, T0 + 10) == "deferred", "deferred"
+A.clear_refreshing("orchestrator", RUNS8)
+f2 = Fake(); assert go8(f2, T0 + 20) == "told" and "#21" in f2.told[-1], f2.told      # the next tick alarms the same issue
+assert go8(f2, T0 + 30) == "suppressed"
+print("OK #4805 board-only owner waits, WAITS-NO-CARD per issue")

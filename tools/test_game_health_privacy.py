@@ -44,7 +44,7 @@ def fixture_events(day_ms=1_700_000_000_000):
 
 def walk_files(root):
     for p in Path(root).rglob("*"):
-        if p.is_file() and ".git" not in p.parts and "node_modules" not in p.parts and "__pycache__" not in p.parts: yield p
+        if p.is_file() and ".git" not in p.parts and "node_modules" not in p.parts and "__pycache__" not in p.parts and not any(x.startswith(".runs-test") for x in p.parts): yield p   # other tests run in parallel and keep their own temp run dirs here
 
 def leaks(texts):
     """-> names of the sentinels found in any text (never their values)."""

@@ -442,6 +442,28 @@ class Install(unittest.TestCase):
         for bad in (None, "", "not a time", True, [1]):   # junk = no claim, never a crash
             self.assertIsNone(read({**real, "read_at": bad})["read_age_min"], bad)
         self.assertIsNone(B.build(mk({"usage.json": {"at": NOW, "week_pct": 29}}), NOW)["usage"]["read_age_min"])   # no read_at = no claim
+    def test_3464_usage_age_counts_from_the_last_good_read_not_the_last_change(self):
+        """#3464: read_at moves only when a number changes; checked_at moves on every successful read. Unchanged numbers over 30 min with a fresh checked_at = age fresh, health row ok, tile not stale."""
+        ms = lambda s: iso(s)[:-1] + ".000Z"
+        u = {"buckets": [{"kind": "five_hour", "pct": 3, "reset": None}, {"kind": "seven_day", "pct": 24, "reset": None}],
+             "read_at": ms(5400), "checked_at": ms(60), "at": ms(60)}      # numbers unchanged for 90 min, read again 1 min ago
+        def build(v):
+            d = mk({"usage.json": v, "lanes.json": {"at": NOW - 10, "issues": []}}); os.utime(d / "usage.json", (NOW, NOW)); return B.build(d, NOW)
+        b = build(u)
+        self.assertEqual(b["usage"]["read_age_min"], 1)                                   # the second read counts, not the old change
+        self.assertEqual(b["input_at"]["usage"], NOW - 60)                                  # the panel's usage age
+        self.assertEqual({x["key"]: x for x in b["tiles"]}["week"]["at"], NOW - 60)
+        self.assertFalse({x["key"]: x for x in b["tiles"]}["week"].get("stale"))
+        row = lambda bb: next(r for r in bb["health"] if r["key"] == "usage")
+        self.assertEqual(row(b)["state"], "ok")                                            # was a false 'failing'
+        # no checked_at (an older file): read_at is the fallback, so an old reading is still old
+        old = build({k: v for k, v in u.items() if k != "checked_at"})
+        self.assertEqual(old["usage"]["read_age_min"], 90); self.assertEqual(row(old)["state"], "failing")
+        # a junk checked_at falls back to read_at, never crashes
+        self.assertEqual(build({**u, "checked_at": "junk"})["usage"]["read_age_min"], 90)
+        # a checked_at that is old too (the reader is really stuck) is old
+        self.assertEqual(build({**u, "checked_at": ms(7200)})["usage"]["read_age_min"], 120)
+
     def test_1413_plan_is_lanes_allowed_busy_and_the_governor_line(self):
         d = mk({"governor.json": {"at": NOW - 30, "lanes": 2, "stop": False, "line": "2 lanes | rule: behind pace | week 29%", "week_projected": 66.4}, "lanes.json": {"at": NOW, "issues": [5]}})
         p = B.build(d, NOW)["plan"]
@@ -1230,6 +1252,49 @@ class Snapshot3397(unittest.TestCase):
         w = B.build(d, NOW)["work"]
         self.assertEqual([x["n"] for x in w["parts"]["waits_for_you"]["items"]], [3]); self.assertNotIn(3, w["no_card"])
 
+    def held(self, d, **kinds):
+        (d / "working.json").write_text(json.dumps({"at": NOW, "labels": [], "ready": 0, "ready_nums": [], "held": {"owner": [], "core": [], **kinds}}), encoding="utf-8")
+
+    def test_4408_approver_and_not_now_holds_are_parked_with_a_reason_and_no_card_alarm(self):
+        d = self.fixture(); self.cards(d, [])
+        self.held(d, approver=[3], refused=[4])
+        w = B.build(d, NOW)["work"]
+        by = {x["n"]: x["why"] for x in w["parts"]["parked"]["items"]}
+        self.assertIn("Opus", by[3]); self.assertIn("לא עכשיו", by[4])
+        self.assertNotIn(3, w["no_card"]); self.assertNotIn(4, w["no_card"])
+        self.assertEqual(w["total"], sum(x["n"] for x in w["parts"].values()))
+
+    def test_4408_an_open_todo_step_of_the_issue_is_its_card(self):
+        d = self.fixture(); self.cards(d, [])
+        f = d / "inspector_mod.json"; m = json.loads(f.read_text(encoding="utf-8")); m["todos"] = [{"title": "צעד", "issue": 6, "at": NOW - 60}]; f.write_text(json.dumps(m), encoding="utf-8")
+        w = B.build(d, NOW)["work"]
+        self.assertEqual(w["parts"]["waits_for_you"]["n"], 1); self.assertNotIn(6, w["no_card"])
+        m["todos"] = [{"title": "צעד", "issue": 5, "at": NOW - 60}]; f.write_text(json.dumps(m), encoding="utf-8")
+        self.assertIn(6, B.build(d, NOW)["work"]["no_card"])      # a step of another issue is no card of #6
+
+    def test_4672_an_issue_with_its_approver_mid_retry_is_no_no_card_gap(self):
+        d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
+        self.assertIn(3, B.build(d, NOW)["work"]["no_card"])
+        (d / "3").mkdir(exist_ok=True); (d / "3" / ("approver_retry_" + "a" * 12)).write_text("1")
+        self.assertNotIn(3, B.build(d, NOW)["work"]["no_card"])
+        (d / "3" / ("approver_retry_alarmed_" + "a" * 12)).write_text("1")      # the second silent run: alarmed, the card is due
+        self.assertIn(3, B.build(d, NOW)["work"]["no_card"])
+
+    def test_3933_a_merge_card_covers_every_issue_it_gates(self):
+        """#3933: a card that gates two issues puts both in 'waits for you' (no WAITS-NO-CARD for the second); the no-card reason does not claim a PR exists."""
+        d = self.fixture(); self.held_owner(d, [3, 6]); self.cards(d, [{"text": "אישור מיזוג PR #30", "en": "", "window": "#3", "gates": [3, 6], "url": "", "at": iso(60)[:19] + "Z"}])
+        w = B.build(d, NOW)["work"]
+        self.assertEqual(sorted(x["n"] for x in w["parts"]["waits_for_you"]["items"]), [3, 6]); self.assertEqual(w["no_card"], [])
+        self.cards(d, [{"text": "אישור מיזוג PR #30", "en": "", "window": "#3", "url": "", "at": iso(60)[:19] + "Z"}])
+        w = B.build(d, NOW)["work"]; self.assertIn(6, w["no_card"])
+        three = next((x for x in w["parts"]["parked"]["items"] if x["n"] == 6), None); self.assertIsNotNone(three)
+        self.assertNotIn("ה-PR שלה", three["why"])
+
+    def test_3857_a_card_of_another_console_project_counts_under_its_own_project(self):
+        r = ({"default": "infra"}, {"infra": {"kind": "infra"}, "game": {"kind": "game"}})
+        ny = [{"kind": "question", "q": {"window": "#1", "project": "game"}}, {"kind": "question", "q": {"window": "", "project": "other-repo"}}]
+        self.assertEqual(B._owner_q_by_project(ny, {"open": []}, r, 2), {"infra": 1, "game": 1})
+
     def test_3727_unknown_cards_never_demote(self):
         """No readable card list = unknown: the old rule stands, nothing is hidden and no alarm record is made."""
         d = self.fixture(); (d / "inspector_mod.json").unlink()
@@ -1397,6 +1462,7 @@ class Snapshot3397(unittest.TestCase):
         w = json.loads((d / "working.json").read_text(encoding="utf-8")); w["at"] = NOW - 5000; (d / "working.json").write_text(json.dumps(w), encoding="utf-8")
         b = B.build(d, NOW); t = {x["key"]: x for x in b["tiles"]}["workers"]
         self.assertIsNotNone(b["counts"]["working"]); self.assertIsNotNone(t["value"]); self.assertFalse(t["unknown"]); self.assertIn("ספירה לפי הנתיבים והמנעולים", t["why"])
+        self.assertTrue(str(t["value"]).startswith("≈") and b["working_estimate"])      # #3648: the tile value itself carries the estimate mark
 
     def test_governor_rule_is_a_short_hebrew_phrase(self):
         """#3397 review: the workers tile names the governor rule in Hebrew, never the English decision line."""

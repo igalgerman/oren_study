@@ -23,29 +23,7 @@ def _win_localtime(t=None):
     return _lt() if t is None else _lt(t)
 time.localtime = _win_localtime
 
-class FakeGH:
-    """A fake `gh` with one repo: issues + comments in memory."""
-    def __init__(self): self.issues, self.calls, self.fail = {}, [], False
-    def __call__(self, *a, **kw):
-        self.calls.append(a)
-        if self.fail: return 1, "network"
-        if a[:2] == ("issue", "list"):
-            return 0, json.dumps([{"number": n, "title": i["title"]} for n, i in self.issues.items()])
-        if a[:2] == ("issue", "create"):
-            n = 900 + len(self.issues); self.issues[n] = {"title": a[a.index("--title") + 1], "comments": [], "args": a}
-            return 0, f"https://github.com/x/y/issues/{n}\n"
-        if a[:2] == ("issue", "pin"): self.issues[int(a[2])]["pinned"] = True; return 0, ""
-        if a[:2] == ("issue", "view"):
-            return 0, json.dumps({"comments": self.issues[int(a[2])]["comments"]})
-        if a[:2] == ("api", "graphql"):            # #800: owner_q.comments = GraphQL pages of self.page comments
-            n = int(next(x for x in a if x.startswith("n=")).split("=")[1]); cur = next((x[2:] for x in a if x.startswith("c=")), "")
-            cs = self.issues[n]["comments"]; i = int(cur or 0); j = i + getattr(self, "page", 100)
-            return 0, json.dumps({"data": {"repository": {"issue": {"comments": {"pageInfo": {"hasNextPage": j < len(cs), "endCursor": str(j)}, "nodes": cs[i:j]}}}}})
-        if a[:2] == ("issue", "comment"):
-            cs = self.issues[int(a[2])]["comments"]
-            cs.append({"body": a[a.index("--body") + 1], "url": f"https://github.com/x/y/issues/{a[2]}#c{len(cs)}", "reactionGroups": []})
-            return 0, cs[-1]["url"] + "\n"
-        return 0, ""
+from fake_gh import FakeGH   # shared fake gh
 
 def posts(g): return [c for i in g.issues.values() for c in i["comments"] if OQ.KEY_RE.search(c["body"])]
 
@@ -428,7 +406,7 @@ OQ._save(_st); got3 = []
 time.time = lambda: 1000.0 + OQ.ALARM_S + 1
 OQ.answers_tick(told2.append, lambda *a, **k: (1, "limited"), alarm=lambda t: AL.raise_alarm("OWNER-ANSWER", "late", t, tell=lambda x: 1, inspector=got3.append, push=lambda *a, **k: None, orch_state="live", health={}, inspector_state="live", digest_h=0, path=Path(tempfile.mkdtemp()) / "al.json"))
 time.time = _t
-assert len(got3) == 1 and got3[0].startswith("ALARM") and len(told2) == 1, (got3, told2)
+assert len(got3) == 1 and got3[0].removeprefix(AL.COPY_NOTE).startswith("ALARM") and len(told2) == 1, (got3, told2)
 # the next flush (App can write) posts the records, the queue empties
 OQ.flush_pending(lambda *a, **k: (0, "")); assert OQ._state()["pending_answers"] == [] and OQ.queued_keys() == set()
 # one-time repair: the owner-login record is posted again by the App, only for the given key; never twice
@@ -1330,3 +1308,166 @@ assert OQ.merge_state(64, [], [_cur, _rret(_rk(1)), {"body": gb, "reactionGroups
 assert OQ.merge_state(64, [{"body": OQ.answer_body(_rk(4), "מאשר מיזוג")}], [_cur, _rret(_rk(1)), _rcard(_rk(4), 9, _RH)], **AP) == "open", "#3768: an owner answer to another card still opens it"
 _MO.carry_map = _carry
 print("ok owner_q #3768 retired merge card is no gate of an approved head")
+
+# ---------- #3613: a transient PermissionError (Windows lock) on load or save is retried, never skipped silently ----------
+_a3613 = []; _real_alarm3613 = OQ.state_alarm; OQ.state_alarm = _a3613.append
+_slept3613 = []; _real_sleep3613 = OQ._retry_sleep; OQ._retry_sleep = _slept3613.append
+for _p in _sd.iterdir(): _p.unlink() if _p.is_file() else _p.rmdir()
+OQ._save({"issue": 7, "posted": ["a"]}); _good3613 = OQ.STATE.read_bytes()
+_real_read = Path.read_text; _real_rb = Path.read_bytes
+def _lock_reads(n):
+    left = [n]
+    def rt(self, *a, **k):
+        if self.name == OQ.STATE.name and left[0] > 0: left[0] -= 1; raise PermissionError(13, "locked")
+        return _real_read(self, *a, **k)
+    def rb(self, *a, **k):                         # a real lock blocks the byte read too: nothing to copy aside
+        if self.name == OQ.STATE.name and left[0] > 0: raise PermissionError(13, "locked")
+        return _real_rb(self, *a, **k)
+    Path.read_bytes = rb
+    return rt, left
+try:
+    # load: lock released within the retries -> the load succeeds, no alarm, no copy aside
+    rt, left = _lock_reads(4); Path.read_text = rt; _slept3613.clear()
+    assert OQ._state()["issue"] == 7 and not _a3613 and left[0] == 0, "#3613: load succeeds when the lock goes within the retries"
+    assert len(_slept3613) == 4 and all(0.2 <= x <= 1 for x in _slept3613), f"#3613: short backoff 0.2-1 s between tries: {_slept3613}"
+    # load: lock never released -> exactly one alarm, file untouched, no copy aside, 5 tries
+    _a3613.clear(); OQ._SEEN_BAD.clear(); rt, left = _lock_reads(99); Path.read_text = rt; _slept3613.clear()
+    st, ok = OQ._read_state()
+    assert not ok and len(_a3613) == 1 and 99 - left[0] == 5, f"#3613: 5 tries then one alarm, not one per try: {_a3613} {99 - left[0]}"
+    OQ._save({"issue": 99, "posted": []})
+    Path.read_text = _real_read; Path.read_bytes = _real_rb
+    assert OQ.STATE.read_bytes() == _good3613 and [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3613: a file that stays unreadable is never overwritten, nothing copied aside"
+finally: Path.read_text = _real_read; Path.read_bytes = _real_rb
+# save: os.replace locked, released within the retries -> saved atomically, temp file gone
+_real_replace = OQ.os.replace; _calls = [0]
+def _flaky_replace(a, b):
+    _calls[0] += 1
+    if _calls[0] <= 4: raise PermissionError(13, "locked")
+    return _real_replace(a, b)
+OQ.os.replace = _flaky_replace; _slept3613.clear(); _a3613.clear()
+try: OQ._save({"issue": 8, "posted": []})
+finally: OQ.os.replace = _real_replace
+assert OQ._state()["issue"] == 8 and _calls[0] == 5 and not _a3613, "#3613: save retries os.replace and succeeds"
+assert [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3613: no temp file left"
+# save: never released -> 5 tries, one alarm, the old file is intact, temp file gone, the error still reaches the caller
+_before3613 = OQ.STATE.read_bytes(); _calls[0] = 0
+def _stuck_replace(a, b): _calls[0] += 1; raise PermissionError(13, "locked")
+OQ.os.replace = _stuck_replace; _a3613.clear()
+try:
+    try: OQ._save({"issue": 9, "posted": []}); raise AssertionError("a save that never succeeds must not be silent")
+    except PermissionError: pass
+finally: OQ.os.replace = _real_replace
+assert _calls[0] == 5 and len(_a3613) == 1 and OQ.STATE.read_bytes() == _before3613, f"#3613: one alarm after 5 tries, old file intact: {_calls[0]} {_a3613}"
+assert [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3613: no temp file left after a failed save"
+OQ.state_alarm = _real_alarm3613; OQ._retry_sleep = _real_sleep3613
+print("ok owner_q #3613 PermissionError retried on load and save, one alarm when it still fails")
+
+# ---- #4594 (Acceptance 3): post() is never held or dropped by owner_auto, even with an approved list at 07:59 Israel ----
+import owner_auto as _OA, calendar as _cal, tempfile as _tf
+_H = Path(_tf.mkdtemp()); _OA.approve(home=_H, gate_open=True)
+_g4594 = FakeGH(); OQ.GH = _g4594; _g4594.fail = True          # GitHub is down: the card is recorded as pending, never dropped
+_s = OQ._state(); _s["pending"] = []; _s.pop("issue", None); OQ._save(_s)
+_q4594 = "QUESTION: NEEDS YOU: pick the colour for the star (blue / green)? 4594 post test"
+OQ.post("orchestrator", _q4594, gh=_g4594)
+_k4594 = OQ.key_of("orchestrator", _q4594)
+assert any(OQ.key_of(p["window"], p["question"]) == _k4594 for p in OQ._state().get("pending", [])), "post_never_dropped_by_owner_auto: the card is pending"
+assert not hasattr(_OA, "forward_ok"), "no forward guard in owner_auto"
+print("ok owner_q #4594 post_never_dropped_by_owner_auto")
+
+# ---- #4598: the card path calls owner_auto.decide(); apply -> run the reco + log_applied; else ask as today ----
+import owner_auto as _OA2, owner_why as _OW2
+_GOOD = {"review": "PASS", "approver": "opus", "ci": "green", "head": "a" * 40, "head_now": "a" * 40}
+def _auto_post(q, keep, cls="design", enabled=True, ev=_GOOD, paths=()):
+    H = Path(_tf.mkdtemp())
+    if enabled: _OA2.approve(home=H, gate_open=True)
+    ran = []; g = FakeGH(); OQ.GH = g; g.fail = True
+    s = OQ._state(); s["pending"] = []; OQ._save(s)
+    auto = {"cls": cls, "evidence": ev, "paths": list(paths), "apply": lambda reco: ran.append(reco), "undo": "revert it", "home": H}
+    r = OQ.post("orchestrator", q, gh=g, keep=keep, card={"title": "t", "reco": "blue"}, auto=auto)
+    pend = any(OQ.key_of(p["window"], p["question"]) == OQ.key_of("orchestrator", q) for p in OQ._state().get("pending", []))
+    return ran, pend, _OA2.digest(H, __import__("time").time()), r
+_q = "QUESTION: NEEDS YOU: pick the colour for the star (blue / green)? 4598 %s"
+_ran, _pend, _dg, _r = _auto_post(_q % "ok", "judgment")
+assert _ran == ["blue"] and not _pend and "1 decided" in _dg and "undo: revert it" in _dg, (_ran, _pend, _dg)
+for _k in sorted(_OW2.KEEP):                      # every KEEP kind except judgment goes through the real card path and is still asked
+    if _k == "judgment": continue
+    _ran, _pend, _dg, _r = _auto_post(_q % _k, _k)
+    assert _ran == [] and _pend and "0 decided" in _dg, ("kind", _k, _ran, _pend)
+for _n, _txt in (("settings", "change .claude/settings.json"), ("secrets", "rotate the api key"), ("money", "raise the paid limit"), ("delete", "delete the branch, irreversible"),
+                 ("force", "force push main"), ("release", "stable release"), ("hardware", "plug the new device"), ("send", "send an email to the school"), ("md", "edit CLAUDE.md")):
+    _ran, _pend, _dg, _r = _auto_post(_q % _n + " " + _txt, "judgment")
+    assert _ran == [] and _pend, ("excluded", _n)
+_ran, _pend, _dg, _r = _auto_post(_q % "off", "judgment", enabled=False); assert _ran == [] and _pend, "off until the owner approves"
+_ran, _pend, _dg, _r = _auto_post(_q % "ci", "judgment", ev=dict(_GOOD, ci="red")); assert _ran == [] and _pend
+print("ok owner_q #4598 auto-apply through the card path")
+
+# ---- #4745: answers_tick with open merge-OK cards and nothing changed: GitHub reads do not grow with the number of cards ----
+import merge_ok as _M
+_calls = []
+_pr_json = lambda n: {"number": n, "state": "OPEN", "headRefOid": "a" * 40, "body": f"Fixes #{n}", "labels": [], "mergeable": "MERGEABLE"}
+def _g4745(*a, **k):
+    _calls.append(a)
+    if a[:2] == ("pr", "list"): return 0, json.dumps([_pr_json(n) for n in range(100, 106)])
+    if a[:2] == ("pr", "view"): return 0, json.dumps(_pr_json(int(a[2])))
+    return 0, "[]"
+_reads_graphql = []
+_orig4745 = (OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck)
+R.gh = _g4745; R.APPROVER_FIRST = lambda pr, labels: False; R.approver_first_stuck = lambda pr, head, issues: ""
+OQ.CACHE_TTL = 60; OQ.CACHE = tmp / 'c4745.json'    # production TTL; the cache file is fresh
+OQ._read_retry = lambda call, args, tries=None: (_reads_graphql.append(args), (0, json.dumps({"data": {"repository": {"issue": {"comments": {"nodes": [], "pageInfo": {"hasNextPage": False}}}}, "rateLimit": {"cost": 1}}})))[1]
+_mk = lambda pr: (lambda t: {"key": OQ.key_of(f"#{pr}", t), "text": t, "gates": [pr], "window": f"#{pr}"})(_M.question(pr, "a" * 40, "t", "PASS", R.cur_repo()))
+OQ.open_list = lambda gh_=None: [_mk(n) for n in range(100, 106)]; OQ.mark_answered = lambda *a, **k: True; OQ.all_repos = lambda: [R.REPO]; OQ.find_issue = lambda gh=None: 7
+OQ.retire_merge_ok(_g4745)
+_views = [c for c in _calls if c[:2] == ("pr", "view")]; _lists = [c for c in _calls if c[:2] == ("pr", "list")]
+assert not _views and len(_lists) == 1, ("one shared open-PR list, no `gh pr view` per open card", len(_views), len(_lists))
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]; assert len(_ns) == len(set(_ns)), ("each issue's comments are read once per pass, not once per card", _ns)
+# fix round: the watchdog loop is longer than the retire cache age, so pass 2 found every list too old and read each issue again. One shared
+# "issues updated since" list read tells which cached lists are still exact: nothing changed = no per-issue read; a changed issue alone is read again.
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600                      # pass 2 runs 10 min later (well past RETIRE_CACHE_S)
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_calls.clear(); _reads_graphql.clear()
+OQ.retire_merge_ok(_g4745)
+_ilists = [c for c in _calls if c[:2] == ("issue", "list")]
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]      # the questions issue (7) is read live once a pass: an owner thumbs-up does not change an issue's updatedAt
+assert _ns in ([], ["n=7"]) and len(_ilists) == 1, ("nothing changed: no per-issue comment read, one shared updated-issues read", _reads_graphql, _ilists)
+_upd = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))
+_g_old = _g4745
+def _g4745(*a, **k):
+    if a[:2] == ("issue", "list"): _calls.append(a); return 0, json.dumps([{"number": 101, "updatedAt": _upd}])
+    return _g_old(*a, **k)
+R.gh = _g4745
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_calls.clear(); _reads_graphql.clear()
+OQ.retire_merge_ok(_g4745)
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]
+assert sorted(set(_ns) - {"n=7"}) == ["n=101"] and len(_ns) == len(set(_ns)), ("only the issue that changed since its cached read is read again", _ns)
+# #4870: the skew edge: an update shortly BEFORE the cached read (search-index lag up to a loop length, ~300 s) still counts as changed
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_ts102 = _c[OQ._ck(102)]["ts"]
+_upd = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(_ts102 - 200))
+def _g4745(*a, **k):
+    if a[:2] == ("issue", "list"): _calls.append(a); return 0, json.dumps([{"number": 102, "updatedAt": _upd}])
+    return _g_old(*a, **k)
+R.gh = _g4745
+_calls.clear(); _reads_graphql.clear()
+OQ.retire_merge_ok(_g4745)
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]
+assert "n=102" in _ns, ("an update 200 s before the cached read is inside the skew: the list is read again", _ns)
+# #4870: while GraphQL is limited in a watchdog tick, the shared updated-issues search is not spent either
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_tc, _rw2 = OQ.ghcache.tick_cap, OQ.ghcache.reset_wait
+OQ.ghcache.tick_cap = lambda *a, **k: True; OQ.ghcache.reset_wait = lambda now=None: 100
+_calls.clear(); _reads_graphql.clear()
+OQ._PASS.s, OQ._PASS.gh, OQ._PASS.upd = 120, _g4745, {}      # inside a retire pass (where the shared search runs)
+try: OQ.comments(103)
+finally: OQ.ghcache.tick_cap, OQ.ghcache.reset_wait = _tc, _rw2; OQ._PASS.s, OQ._PASS.gh, OQ._PASS.upd = None, None, {}
+assert not [c for c in _calls if c[:2] == ("issue", "list")], ("no GraphQL search while it is limited", _calls)
+OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck = _orig4745
+print("ok owner_q #4745 answers_tick shared reads")

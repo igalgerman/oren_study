@@ -20,6 +20,7 @@ def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t 
 R = "ready-for-agent"
 def nums(x): return [i["number"] for i in x]
 # #3766 (owner 12 Dec): at most 40% of NEWLY STARTED normal work is factory (infra) work; hard, counted over the starts of the last 7 days
+r.FACTORY_MAX = 40   # these cases test the cap itself; config.toml is 100 (no cap) since #4788
 G, N = "core", "infra"   # lane_of: no pack label counts as core, so the core-limit case uses pack infra issues below
 def sp(issues, slots=20, **k): return nums(r.select(issues, slots, 20, **k))      # what really starts, lanes and core limit free
 def H(g, f): return {"game": g, "infra": f}
@@ -164,6 +165,13 @@ assert [k for k, _ in _al] == ["free", "pr70", "bl5"], _al
 assert _al[0][1] == "2 lane(s) free for 20 min while work is ready" and _al[1][1].startswith("PR #70 has not moved for 90 min"), _al
 assert _al[2][1] == "#5 blocked for 3.0 h (waits for the owner)", _al
 assert [k for k, _ in W.idle_alarms(_iss, [], _now, _now - 5 * 60, 3)] == ["bl5"]   # free only 5 min: no alarm yet
+# #3952: a PR whose CURRENT head got the owner's 'not now' raises no idle alarm; no answer, or a new head: it alarms again
+import stats as _S
+_pd = [{**_prs[0], "headRefOid": "h1"}, {**_prs[1], "number": 72, "updatedAt": "2026-11-26T04:30:00Z", "headRefOid": "h2"}]
+_dec = _S.declined_prs(_pd, {"70": {"declined": "h1"}})
+assert [k for k, _ in W.idle_alarms([], _pd, _now, None, 3, owner_wait=_dec)] == ["pr72"], "declined PR 70 is silent, undeclined 72 still alarms"
+assert [k for k, _ in W.idle_alarms([], _pd, _now, None, 3, owner_wait=_S.declined_prs(_pd, {"70": {"declined": "old"}}))] == ["pr70", "pr72"], "'not now' for an older head: alarms again"
+print("ok #3952 idle alarm skips 'not now' PRs")
 # #1410: an issue parked with 'later' raises no "blocked for" alarm; blocked without it still does; removing 'later' brings it back
 _lt = [{"number": 8, "labels": ["blocked", "later"], "updatedAt": "2026-11-26T01:00:00Z"}, {"number": 9, "labels": ["blocked"], "updatedAt": "2026-11-26T01:00:00Z"}]
 assert [k for k, _ in W.idle_alarms(_lt, [], _now, None, 3)] == ["bl9"], "later: no alarm; plain blocked: alarm"
@@ -543,7 +551,9 @@ assert r.reviewer_model(["model:haiku"]) == r.reviewer_model([]) == r.reviewer_m
 # #714: floors(role, model, effort, labels) table
 assert r.floors("reviewer", "sonnet", None, []) == ("opus", "medium")
 assert r.floors("reviewer", "sonnet", "low", []) == ("opus", "medium")
-assert r.floors("reviewer", "sonnet", "medium", ["model:opus"]) == ("opus", "high")
+assert r.floors("reviewer", "sonnet", "medium", ["model:opus"]) == ("opus", "medium")       # #4806: model:opus alone reviews on medium (docs/agents/models.md)
+assert r.floors("reviewer", "opus", None, ["model:opus", "effort:medium"]) == ("opus", "medium") and r.floors("reviewer", "sonnet", None, ["effort:high"]) == ("opus", "high")
+assert r.floors("reviewer", "sonnet", "high", ["model:opus"]) == ("opus", "high")             # a higher asked effort is never lowered
 assert r.floors("reviewer", "sonnet", None, ["effort:xhigh"]) == ("opus", "high")
 assert r.floors("worker", "sonnet", "low") == ("sonnet", "medium")
 assert r.floors("worker", "haiku", "high") == ("sonnet", "high") and r.floors("resolver", "haiku")[0] == "sonnet"
@@ -614,7 +624,7 @@ assert res["state"] == "timeout"
 assert r.wait_remote(lambda: {"state": "question", "line": "QUESTION: a or b?"}, sl, lambda: 0, 100, 30)["state"] == "question"
 # a started remote issue records where=remote in stats
 import json as _j
-r.RUNS = r.HERE / ".runs-test133"
+r.RUNS = _P(tempfile.mkdtemp(prefix="runs-test133-"))   # #4298: never inside the repo (test_game_health_privacy scans it in parallel)
 r.stat(5, "core", "start", where="remote")
 ev = _j.loads((r.RUNS / "stats.jsonl").read_text().splitlines()[-1]); assert ev["where"] == "remote"
 import shutil as _sh; _sh.rmtree(r.RUNS)
@@ -881,7 +891,7 @@ def _tick700(blocked):
     def _gh(*a, **k):
         _gh_calls.append(a)
         if a[:2] == ("pr", "list"): return 0, _json.dumps(_pr700)
-        return 0, _json.dumps([{"number": 700}] if (a[:2] == ("issue", "list") and blocked) else [])
+        return 0, _json.dumps([{"number": 700, "labels": [{"name": "blocked"}]}] if (a[:2] == ("issue", "list") and blocked) else [])
     W.R.gh = _gh; W.review_passed = lambda nums, events=None, ever=False: {700} & set(nums)
     W.alarm = lambda rule, subj, text, info=False: _calls.append(text)
     try: W.orch_idle_tick(now=_n, ts=[])
@@ -946,6 +956,35 @@ assert W.waiting_reviews([_f1], _n, queued_fix=set()) == [], "FIX, no queued fix
 assert W.waiting_fixes([_f1], _n, queued_fix=set()) == [801], "FIX, no queued fix: waits for a fix"
 assert W.waiting_fixes([_f1], _n, queued_fix={801}) == [] and W.waiting_fixes([_f2], _n, queued_fix=set()) == []
 print("ok #3065 FIX verdict on the head is not a review wait")
+import tempfile as _tf
+# #3662: PASS + approver REJECT on the CURRENT head is not a review wait; no verdict / old head / unreadable stays reported
+_ah = "c" * 40
+_ap = lambda n, **k: dict(_fx(n, "VERDICT: PASS-NOTES x", "2026-11-26T08:30:00Z"), headRefOid=_ah, headRefName=f"lane/{n}", **k)
+_a1, _a2 = _ap(901), _ap(902)
+_a3 = dict(_fx(903, "VERDICT: PASS", "2026-11-26T07:00:00Z"), headRefOid=_ah, headRefName="lane/903")   # PASS on an older head: no PASS now
+_code0 = W.R._approver_code; _reads = []
+W.R._approver_code = lambda pr, sha, issues: "" if pr == 902 else "0123456789abcdef"                     # 902: no approver run for the head
+def _rd(pr, sha, issues): _reads.append(pr); return "rejected"
+try:
+    assert W.approver_rejected_prs([_a1, _a2], [901, 902], _rd) == {901}, "REJECT on this head: hidden"
+    assert _reads == [901], _reads                                                                         # read only where an approver run exists
+    assert W.approver_rejected_prs([_a1], [901], lambda *a: "approved") == set() and W.approver_rejected_prs([_a1], [901], lambda *a: "") == set()   # an older-head REJECT reads as '' for this head
+    assert W.approver_rejected_prs([_a3], [903], _rd) == set(), "no PASS on the current head: still reported"
+    def _boom(*a): raise OSError("gh down")
+    assert W.approver_rejected_prs([_a1], [901], _boom) == set(), "unreadable verdict: as today, no crash"
+    assert W.approver_rejected_prs([_a1], [], _rd) == set()
+    _calls = []; _sv = W.R.hc_json, W.R.gh, W.alarm, W.R._approver_stuck; _pw0, _nh0 = W.pass_waits_for_owner, W.NUDGED_HEADS
+    W.pass_waits_for_owner = lambda p, f: False; W.NUDGED_HEADS = Path(_tf.mkdtemp()) / "nh.json"
+    W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
+    W.R.gh = lambda *a, **k: (0, _json.dumps([_a1, _a2])) if a[:2] == ("pr", "list") else (0, "[]")
+    W.R._approver_stuck = lambda pr, sha, issues: "rejected"
+    W.alarm = lambda rule, subj, text, info=False: _calls.append(text)
+    W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
+    try: W.orch_idle_tick(now=_n, ts=[])
+    finally: W.R.hc_json, W.R.gh, W.alarm, W.R._approver_stuck = _sv; W.pass_waits_for_owner, W.NUDGED_HEADS = _pw0, _nh0; W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
+    assert len(_calls) == 1 and "#902" in _calls[0] and "#901" not in _calls[0], _calls
+finally: W.R._approver_code = _code0
+print("ok #3662 approver REJECT on the head is not a review wait")
 assert not hasattr(W, "owner_merge_due")                                          # #904: the 12 h note is gone
 _calls, _notes = [], []
 _saved = W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post
@@ -1387,7 +1426,7 @@ r.governor_pass(2); r.governor_pass(2)
 assert (r.RUNS / "runner.log").read_text(encoding="utf-8").count("governor: plan changed: 5h+week -> week-only") == 1
 r.DRY = _dry
 for _f in ("usage.json", "governor.json", "stats.jsonl", "usage_hist.jsonl"): (r.RUNS / _f).unlink()
-# #1134: the last step of the governor: ready work -> never under the floor (1 by day, #1260), also after the owner override and the AI overlay; a stop stays a stop
+# #1134: the last step of the governor: ready work -> never under the floor (1 by day, #1260), also after the owner override; a stop stays a stop
 assert r.GOV["floor"] == 1
 assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w"}, 63) == {"lanes": 1, "stop": False, "rule": "floor 1 (ready work)", "why": "floor 1 (ready work): 0 -> 1 lanes; w"}
 # #1516: the floor is 1 day AND night (the night floor 0 of #1260 is gone), over the week budget too
@@ -1409,19 +1448,17 @@ def _pass(week, ready):
     (r.RUNS / "governor.json").write_text(_json.dumps({"lanes": 0, "stop": False, "at": _time.time()}))
     (r.RUNS / "override.json").write_text(_json.dumps(r.override_make("0", _time.time())))
     return r.governor_pass(0, ready=ready)
-import ai_governor as _AG
-_ai = _AG.maybe_start, _AG.overlay, r.DRY
-_AG.maybe_start = lambda *a: None; _AG.overlay = lambda gv, now, labels: {**gv, "lanes": 0}     # an AI step that says 0
+_dry1134 = r.DRY
 for r.DRY in (False, True):
     assert _pass(8, 63)["lanes"] == 1, r.DRY
     _g = _pass(97.5, 63); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g   # #698/#703 week hard stop unchanged
     assert _pass(8, 0)["lanes"] == 0
 r.DRY = False; _pass(8, 63); assert _json.loads((r.RUNS / "governor.json").read_text())["lanes"] == 1
-_AG.maybe_start, _AG.overlay, r.DRY = _ai
+r.DRY = _dry1134
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
-print("ok #1134 lane floor after override and AI")
+print("ok #1134 lane floor after override")
 # #1138 replay of the night of 28 Nov 23:28 (the owner's 'why zero'): the real samples since the 17:00 weekly reset (testdata), week 9%,
-# 5h 11%, 1 busy cloud lane, 95 ready, and the AI step's real answer that night (0 lanes, hold). The new algorithm gives at least 2 lanes.
+# 5h 11%, 1 busy cloud lane, 95 ready. The new algorithm gives at least 2 lanes.
 _rp = [_json.loads(l) for l in (__import__("pathlib").Path(r.__file__).parent / "testdata" / "governor_replay_1128.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
 _rnow = 1795901332.38
 _ru = {"five_h_pct": 11, "five_h_reset": "2026-11-29T00:30:00.000Z", "week_pct": 9, "week_reset": "2026-12-05T15:00:00.000Z",
@@ -1435,10 +1472,8 @@ assert _rg["n_lo"] == 1 and _rg["lanes"] == 1 and not _rg["stop"], _rg          
 assert "need 0.0%/h" not in _rg["why"] and "base burn" in _rg["why"], _rg["why"]   # a negative need is said as what it is
 assert r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95,
                   wins=[{"done": True, "eff": 2.0, "lanes": 1}, {"done": True, "eff": 1.0, "lanes": 3}])["lanes"] == 1   # the efficiency hold never goes under the floor
-_ra, _ = _AG.apply_ai(_rg, {"lanes": 0, "mode": "hold", "at": _rnow - 60, "raise": [{"issue": 7, "model": "opus"}]}, _rnow)
-assert _ra["lanes"] == 1, _ra                                                      # the AI's 0 is refused: N_lo is 1
-_rf = r.floor_clamp({**_rg, "lanes": _ra["lanes"], "ai": _ra}, 95)
-assert _rf["lanes"] >= 1 and _rf["ai"]["raise"] == [] and _rf["shift"] == 0, _rf  # tight budget: lowered by model/effort (no raises), not by stopping
+_rf = r.floor_clamp({**_rg, "shift": 1}, 95)
+assert _rf["lanes"] >= 1 and _rf["shift"] == 0, _rf  # tight budget: lowered by model/effort (no raises), not by stopping
 _rl = r.decision_line(_rf, busy=1)
 assert _rl.startswith("1 lanes | rule: floor 1 (ready work") and "week 9%" in _rl and "base burn 1.4" in _rl and "95 ready" in _rl and "\n" not in _rl, _rl
 # the plain line for the other rules
@@ -1447,35 +1482,22 @@ assert r.decision_line(_rw, busy=3).startswith(f"{_rw['lanes']} lanes | rule: we
 _rs = r.governor(_ux(98, 80), [], _now, _G, busy=3, ready=9)
 assert r.decision_line(_rs, busy=3).startswith("0 lanes | rule: stop (week 98% >= "), r.decision_line(_rs, busy=3)
 print("ok #1138 replay of 28 Nov gives 2 lanes, one plain line per decision")
-# #1137: the manual override is applied AFTER the AI overlay (the AI cannot replace it); week hard stops still win
+# #1137: the manual override is applied to the core plan; week hard stops still win
 def _pass1137(week, override=None):
     (r.RUNS / "usage.json").write_text(_json.dumps({"five_h_pct": None, "week_pct": week, "at": _iso(_time.time() - 30), "week_reset": _iso(_time.time() + 163 * 3600)}))
     (r.RUNS / "governor.json").write_text(_json.dumps({"lanes": 2, "stop": False, "at": _time.time()}))
     (r.RUNS / "override.json").unlink(missing_ok=True)
     if override: (r.RUNS / "override.json").write_text(_json.dumps(r.override_make(override, _time.time())))
     return r.governor_pass(0, ready=63)
-_ai = _AG.maybe_start, _AG.overlay, r.DRY
-_calls1137 = []
-_AG.maybe_start = lambda *a: _calls1137.append("start")
-for _says in (0, 9):
-    _AG.overlay = lambda gv, now, labels, _s=_says: {**gv, "lanes": _s, "ai": {"order": [5]}}
-    for r.DRY in (False, True):
-        _g = _pass1137(8, "3"); assert _g["lanes"] == 3 and _g["override"]["n"] == 3, (_says, r.DRY, _g)
-        _g = _pass1137(97.5, "3"); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g
-# #1137: config ai_governor = false turns the AI overlay off (core plan alone)
+_dry1137 = r.DRY
+for r.DRY in (False, True):
+    _g = _pass1137(8, "3"); assert _g["lanes"] == 3 and _g["override"]["n"] == 3, (r.DRY, _g)
+    _g = _pass1137(97.5, "3"); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g
 r.DRY = False
-r.CFG["ai_governor"] = True       # #2479: off by default now; this block tests the overlay itself
-_core = _pass1137(8); assert _core["lanes"] == 2 and r.AI_ORDER == {5: 0}, _core      # #1342: the AI governor only orders issues: its 9 lanes are ignored, the count is the core's (no measure here)
-r.CFG["ai_governor"] = False; _calls1137.clear()
-_AG.overlay = lambda gv, now, labels: _calls1137.append("overlay") or {**gv, "lanes": 9}
-_g = _pass1137(8); assert _calls1137 == [] and _g["lanes"] != 9 and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
-del r.CFG["ai_governor"]
-# #2479: off by default: the shipped config says false, and no key at all means off (no overlay step, no headless start)
-assert "ai_governor = false" in open(os.path.join(os.path.dirname(r.__file__), "config.toml"), encoding="utf-8").read()
-_calls1137.clear(); _g = _pass1137(8); assert _calls1137 == [] and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
-_AG.maybe_start, _AG.overlay, r.DRY = _ai
+_core = _pass1137(8); assert _core["lanes"] == 2 and "ai" not in _core, _core      # no override: the core's count
+r.DRY = _dry1137
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
-print("ok #1137 override after the AI overlay, AI switch")
+print("ok #1137 override on the core plan")
 print("ok #245 efficiency governor")
 # #234: a run ends as DONE when its issue is closed or its lane PR is merged elsewhere (every wait loop checks, one gh call per poll)
 _S0 = "2026-11-26T12:00:00Z"                         # run start
@@ -1519,10 +1541,13 @@ def _cm2(seq, **kw):
 assert _cm2([_ck("pending")] * 3, ended=iter([False, True]).__next__) == (("ended",), ["sleep"])
 assert _cm2([_ck("pass")], ended=lambda: True) == (("ended",), [])
 # process_locked: a remote run whose issue got closed -> DONE, in-progress dropped, worktree + windows cleaned, no block
+import restfake
+_run_answers = restfake.wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else ""))   # #4301: the RESULT-line issue read is answered
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "issue_over", "set_where")}
 _saved_remote = (r.remote.start, r.remote.status)
 _lab, _did = [], []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.run = _run_answers   # #4301: the RESULT-line issue read must be answered (a refused read is unknown, not 'no PR')
 r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remove_worktree = lambda *a, **k: _did.append("wt"); r.close_windows = lambda n: _did.append("win")
 r.block = lambda *a, **k: _did.append("block"); r.issue_over = lambda n, since: bool(since)
@@ -1675,7 +1700,7 @@ _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_
                                        "set_where", "record_refusal", "local_lane_free", "agent")}
 _saved_remote = r.remote.start
 _lab, _did, _wh = [], [], []
-r.gh = lambda *a, **k: (_did.append(("gh",) + a), (0, ""))[1]; r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None
+r.gh = lambda *a, **k: (_did.append(("gh",) + a), (0, ""))[1]; r.run = _run_answers; r.stat = lambda *a, **k: None
 r.set_where = lambda n, w: _wh.append(w); r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
 r.block = lambda *a, **k: _did.append("block"); r.issue_over = lambda n, since: False
@@ -1868,7 +1893,7 @@ print("ok #135 cloud question parks, answer resumes")
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "set_where", "issue_over", "tell_orchestrator")}
 _saved_remote = (r.remote.start, r.remote.send, r.remote.status)
 _sent, _starts, _lab = [], [], []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.run = _run_answers; r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
 r.issue_over = lambda n, since: False; r.tell_orchestrator = lambda t: None
 r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remote.start = lambda *a, **k: _starts.append(a) or {"ok": True, "session": "x", "url": "u"}
@@ -2090,6 +2115,11 @@ try:                                                                            
         r.gh = _lab_c(["pack"], [("CAUSES: 1 (old)", "2026-12-09T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False and not any(a[:2] == ("issue", "close") for a in _calls), _calls
         assert any("every path" in " ".join(map(str, a)) for a in _calls if a[:2] == ("issue", "comment")), _calls
         r.gh = _lab_c(["pack"], [("CAUSES: 2 (a; b)", "2026-12-11T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True, _calls
+        # #4254: the canary's own by-design reopen is no CAUSES case; a non-canary issue in the same state keeps the gate
+        _own = [("LIVE: health card shows the new line, read 2026-12-14", "2026-12-09T10:00:00Z")]
+        r.gh = _lab_c(["pack", "canary"], _own); assert r.finish_issue(7, "Merged.") is True and closes(), _calls
+        assert not any(a[:2] == ("issue", "comment") for a in _calls), _calls
+        r.gh = _lab_c(["pack"], _own); assert r.finish_issue(7, "Merged.") is False and not closes(), _calls
         r.reopened_at = lambda n: ""; r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True       # never reopened: no CAUSES needed
         # reopened_at: a reopen counts only when the issue stayed closed for an hour (the runner's own reopen right after the merge is not one)
         def _ev(evs): return lambda *a, **k: (0, json.dumps([{"event": e, "created_at": t} for e, t in evs]))
@@ -2415,7 +2445,7 @@ assert _gl[0]["p"] > _gl[1]["p"] > _gl[2]["p"] and _gl[0]["lanes"] >= _gl[1]["la
 assert all(x["shift"] in (0, 1) for x in _gl)
 
 # #719 budget shift at start: behind (+1) raises a core worker above the floors; tight (0) changes nothing; never lowers; an upgraded task keeps its rung
-assert r.apply_shift(1, "sonnet", "medium", "core") == ("sonnet", "high")                       # behind: Sonnet core task -> high
+assert r.apply_shift(1, "sonnet", "medium", "core") == ("opus", "medium")                       # behind: Sonnet core task -> one rung up (#4806: Opus medium)
 assert r.apply_shift(0, "sonnet", "medium", "core") == ("sonnet", "medium")                     # tight: labels as they are
 assert r.apply_shift(1, "sonnet", "medium", "pack") == ("sonnet", "medium")                     # not core: unchanged
 assert r.apply_shift(-1, "sonnet", "high", "core") == ("sonnet", "high")                        # no negative shift
@@ -2497,7 +2527,7 @@ def _pr(files, body="Fixes #50", head="lane/50", labels=()):
     return _j.dumps({"isDraft": False, "labels": [{"name": l} for l in labels], "body": body, "headRefName": head, "files": [{"path": f} for f in files]})
 _saved = (r.gh, r.GATE); r.GATE = lambda n: "none"
 def _mb(js): r.gh = lambda *a, **k: (0, js); return r.merge_block(50)
-GAMEF, INFRAF = ["oren2/talents.js", "HOWTO.md"], ["HOWTO.md", "tools/runner/runner.py"]      # #3295: FLOW.md is a moved (Tier R) path now
+GAMEF, INFRAF = ["oren2/talents.js", "HOWTO.md"], ["HOWTO.md", "tools/runner/watchdog.py"]      # #3295: FLOW.md is a moved (Tier R) path now; #4806: runner.py too
 # 1 before the flip: INFRA is the source, game-tree PRs merge
 assert _mb(_pr(GAMEF)) == "" and _mb(_pr(INFRAF)) == ""
 # 2 during the flip: game-tree merges are held, infra-only PRs are not
@@ -2565,6 +2595,8 @@ try:
     ts = [_th.Thread(target=r.post_polish, args=(k, "pack", 10 + k, "note")) for k in range(4)]
     [t.start() for t in ts]; [t.join() for t in ts]
     assert len(_made) == 1, _made                            # four runs at once, one issue
+    _lbl = _made[0][_made[0].index("--label") + 1].split(",")
+    assert "later" in _lbl and "pack" in _lbl, _lbl          # #3649: a new collecting list carries later
 finally: r.gh = _g0
 print("ok #978 post_polish")
 # --- #3229: a list is in progress; new notes go to ONE carry-over list; the search index lags and no cache file exists (cloud) ---
@@ -2747,7 +2779,7 @@ finally:
     for k, v in _saved.items(): setattr(r, k, v)
 print("ok #784 report relay")
 
-# --- #1220 governor inputs: one lane unit, local lanes counted, a gap -> the floor, ai_ready.json, tester/resolve cloud rows ---
+# --- #1220 governor inputs: one lane unit, local lanes counted, a gap -> the floor, tester/resolve cloud rows ---
 import json as _j, time as _t
 _T = 1_800_000_000.0
 _nowt = _t.time()      # the fit's lane column is the PLAIN busy count (same unit as n_week = need / b), not the model-weighted one
@@ -2777,8 +2809,8 @@ _gj.write_text(_j.dumps({"lanes": 5, "stop": False, "at": _t.time() - 3600}))
 assert r.governor_now()["lanes"] == r.GOV["floor"] and r.total_lanes() == r.LOCAL_LANES + r.GOV["floor"]
 r.GOV["fix_inputs"] = False; assert r.governor_now()["lanes"] == r.REMOTE_LANES; r.GOV["fix_inputs"] = True
 _gj.unlink()
-# ai_ready.json content
-assert r.ai_ready_list([I(5, ["ready-for-agent", "P1"]), I(6, ["ready-for-agent", "blocked"]), I(7, ["in-progress"])]) == [{"number": 5, "labels": ["ready-for-agent", "P1"]}]
+# ready list content
+assert r.waiting_ready_list([I(5, ["ready-for-agent", "P1"]), I(6, ["ready-for-agent", "blocked"]), I(7, ["in-progress"])]) == [{"number": 5, "labels": ["ready-for-agent", "P1"]}]
 # OVERUSE does not advise lowering the ceiling at the floor
 import usage_alarms as _UA
 _g = {"week_pct": 50.0, "week_reset": _T + 50 * 3600, "need": -0.5, "n_hi": 1, "n_lo": 1, "lanes": 1, "b": 0.2, "b0": 3.0, "mode": "week-only"}
@@ -2951,7 +2983,7 @@ try:
     (r.RUNS / "governor.json").write_text(_json.dumps({**_gj, "rule": "week pace", "lanes": 1}))
     assert r.total_lanes() == r.LOCAL_LANES + r.GOV["floor"] and r.governor_now(_n1491)["lanes"] == r.GOV["floor"]   # any other stale value: unchanged
     # the watchdog refreshes a stale governor.json itself: stale night 0, then the meter is flat with 45+ min idle -> lanes >= 1 before 07:00
-    _dry1491, _ai1491 = r.DRY, r.CFG.get("ai_governor"); r.DRY = False; r.CFG["ai_governor"] = False
+    _dry1491 = r.DRY; r.DRY = False
     try:
         (r.RUNS / "governor.json").write_text(_json.dumps(_gj))
         (r.RUNS / "usage.json").write_text(_json.dumps(_u1491))
@@ -2966,8 +2998,6 @@ try:
         assert W.gov_stale({}, _n1491) and W.gov_stale(_gj, _n1491) and not W.gov_stale(_gf, _n1491 + 60)
     finally:
         r.DRY = _dry1491
-        if _ai1491 is None: r.CFG.pop("ai_governor", None)
-        else: r.CFG["ai_governor"] = _ai1491
         for _f in ("usage.json", "usage_hist.jsonl", "stats.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
 finally:
     r.time.time = _rt; (r.RUNS / "governor.json").unlink()
@@ -3001,8 +3031,8 @@ print("ok #1516 week stop resume")
 _bu16 = _n1491 + 30
 _bg16 = {"lanes": 0, "stop": False, "rule": "pace brake", "pace_brake": True, "pace": {"level": "far", "brake_until": _bu16}, "at": _bu16 - 60, "week_pct": 37}
 assert not W.gov_stale(_bg16, _bu16 - 1) and W.gov_stale(_bg16, _bu16 + 1) and not W.gov_stale({**_bg16, "pace_brake": False}, _bu16 + 1)
-_rt16, _dry16, _ai16 = r.time.time, r.DRY, r.CFG.get("ai_governor")
-r.time.time = lambda: _bu16 + 1; r.DRY = False; r.CFG["ai_governor"] = False
+_rt16, _dry16 = r.time.time, r.DRY
+r.time.time = lambda: _bu16 + 1; r.DRY = False
 try:
     r.RUNS.mkdir(exist_ok=True)
     (r.RUNS / "governor.json").write_text(_json.dumps(_bg16))
@@ -3016,8 +3046,6 @@ try:
     assert r.governor_now(_bu16 + 2)["lanes"] == 1
 finally:
     r.time.time = _rt16; r.DRY = _dry16
-    if _ai16 is None: r.CFG.pop("ai_governor", None)
-    else: r.CFG["ai_governor"] = _ai16
     for _f in ("usage.json", "usage_hist.jsonl", "stats.jsonl", "pace.json", "governor.json"): (r.RUNS / _f).unlink(missing_ok=True)
 print("ok #1516 passed brake is stale")
 
@@ -3155,34 +3183,6 @@ assert r.CFG.get("max_core") is None and r.CFG["max_core_min"] == 3 and r.CFG["m
 assert r.core_limit_now() == r.MAX_CORE == 8, "no state file yet: the old ceiling, no change at deploy"
 print("ok #903 core limit rule")
 
-# #864: governor_no_reading_lanes: no usage.json at all (or older than 2 h) -> a fixed number of lanes
-_gn = {"stale_s": 900, "no_reading_lanes": 3}
-_g = r.governor(None, [], _now, _gn, busy=0, ready=9)
-assert _g["lanes"] == 3 and not _g["stop"] and "no usage reading: fixed 3 lanes" in r.governor_text(_g), (_g, r.governor_text(_g))
-assert r.governor(_ux(40, 80, age=3 * 3600), [], _now, _gn, busy=0, ready=9)["lanes"] == 3, "older than 2 h = no reading"
-assert r.governor(_ux(40, 80, age=3600), [], _now, _gn, busy=0, ready=9)["lanes"] == 1, "stale but present (1 h): the #704 rule, unchanged"
-assert r.governor(_ux(40, 80, age=3600), [], _now, _gn, busy=0, ready=9, prev=4)["why"] == "stale reading: hold"
-assert r.governor(None, [], _now, {"stale_s": 900}, busy=0, ready=9)["lanes"] == 1, "setting absent = today's behaviour"
-assert r.governor(None, [], _now, {"stale_s": 900, "no_reading_lanes": 0}, busy=0, ready=9)["lanes"] == 1, "setting 0 = off"
-assert r.governor(None, [], _now, {**_gn, "no_reading_lanes": 30, "ceiling": 24}, busy=0, ready=40)["lanes"] == 24, "never above N_hi (the ceiling)"
-assert r.governor(None, [], _now, _gn, busy=1, ready=1)["lanes"] == 2, "never above busy + ready work"
-assert r.governor(None, [], _now, _gn, busy=0, ready=0)["lanes"] == 0, "nothing busy or ready: N_hi = 0, no floor"
-assert r.governor(None, [], _now, _gn, busy=0, ready=None)["lanes"] == 3, "ready count unknown: the fixed N within the ceiling"
-assert r.governor(None, [], _now, _gn, busy=0, ready=9, prev=0)["lanes"] == 2, "at most +2 lanes per pass"
-assert r.governor(None, [], _now, {**_gn, "no_reading_lanes": 1}, busy=6, ready=9, prev=6)["lanes"] == 4, "at most -2 lanes per pass"
-# review of PR #1843: a stale reading that still shows a stop keeps the stop (never the fixed N past governor_week_stop / governor_stop)
-_gs = r.governor(_ux(98, 80, age=3 * 3600), [], _now, _gn, busy=0, ready=9)
-assert _gs["stop"] and _gs["lanes"] == 0 and "no usage reading" not in _gs["why"], _gs
-assert (_gs["lanes"], _gs["stop"]) == (lambda g: (g["lanes"], g["stop"]))(r.governor(_ux(98, 80, age=3 * 3600), [], _now, {"stale_s": 900}, busy=0, ready=9)), "same as with the setting off"
-_u5 = {"five_h_pct": 99.5, "five_h_reset": _iso(_now + 3600), "week_pct": 40, "week_reset": _iso(_now + 80 * 3600), "at": _iso(_now - 3 * 3600)}
-assert "no usage reading" not in r.governor(_u5, [], _now, _gn, busy=0, ready=9)["why"], "5h at the stop: no fixed N"
-assert r.stale_stop(_u5, _now, r.GOV) and not r.stale_stop(_ux(40, 80, age=3 * 3600), _now, r.GOV) and not r.stale_stop(None, _now, r.GOV)
-assert not r.stale_stop({**_u5, "five_h_reset": _iso(_now - 60)}, _now, r.GOV), "a stop whose reset has passed is no stop"
-assert r.governor({**_ux(98, 80, age=3 * 3600), "week_reset": _iso(_now - 60)}, [], _now, _gn, busy=0, ready=9)["lanes"] == 3, "week reset passed: the fixed N again"
-_gf = r.governor(_ux(40, 80, age=60), [], _now, _gn, busy=3, ready=9)
-assert _gf["mode"] == "week-only" and "no usage reading" not in _gf["why"], "a fresh reading: normal pacing at the next pass"
-assert r.CFG.get("governor_no_reading_lanes") == 0, "config default 0 = off"
-print("ok #864 fixed lanes without a reading")
 # #1824: every push a worker prompt asks for runs the name guard first (a name in a pushed commit never reaches GitHub)
 _pp = [r.ci_fix_prompt(7, ["x"]), r.resolve_prompt(7, []), r.remote_fix_prompt(7, "RED fix"), r.remote_prompt(7, "T", "B") if hasattr(r, "remote_prompt") else ""]
 _pp = [p for p in _pp if p]
@@ -3268,7 +3268,7 @@ print("ok #2329 idle alarm pushed to Slack/Dot")
 # #2591: a TypeError-like mismatch at start: one full reload + retry next pass, the second time blocked
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "set_where", "fresh_remote")}
 _did = []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.run = _run_answers; r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
 r.set_labels = lambda *a, **k: None; r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
 r.block = lambda *a, **k: _did.append("block")
 r.fresh_remote = lambda force=False: _did.append(("reload", force))

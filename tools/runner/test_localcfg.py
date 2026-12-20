@@ -22,8 +22,8 @@ assert c["remote_lanes"] == 3 and c["model"] == "sonnet", c
 assert c["credit_review"] == {"enabled": True, "autoreload_off_confirmed": True, "max_turns": 60}, c
 
 # a key that only config.toml gained later (origin changed config.toml) is visible next to the local override
-(d / "config.toml").write_text("cloud_watch = true\n" + (d / "config.toml").read_text(encoding="utf-8"), encoding="utf-8")
-assert L.load(d)["cloud_watch"] is True
+(d / "config.toml").write_text("new_key_from_origin = true\n" + (d / "config.toml").read_text(encoding="utf-8"), encoding="utf-8")
+assert L.load(d)["new_key_from_origin"] is True
 
 # a broken local file is ignored (config.toml alone), and the error is readable for an alarm
 (d / "config.local.toml").write_text("this is = = not toml\n", encoding="utf-8")

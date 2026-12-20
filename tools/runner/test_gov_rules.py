@@ -191,4 +191,29 @@ for nm in ("week_stop", "owner_share", "target"):
 assert GV.rules_cmd(["param", "set", "off_share", "0.09", "--for", "10", "--reason", "r"], T, RUNS)[0] == 0      # the stop first, then the start
 rc, out = GV.rules_cmd(["param", "set", "on_share", "0.10", "--for", "10", "--reason", "workers off for days"], T, RUNS)
 assert rc == 0 and out.startswith("applied"), out
+# #4607 pause: owner-only, 0 lanes for N hours, ends by itself (floor 1 back), shown, alarm when overrun
+assert G.add_rule(fresh(), "pause", 0, 6, "week at 81%", G.GOVERNOR, T)[1] is None             # only the owner
+assert G.add_rule(fresh(), "pause", 2, 6, "r", G.OWNER, T, quote="B")[1] is None               # a pause is 0 lanes
+pst, pr, ptext = G.add_rule(fresh(), "pause", 0, 6, "week at 81%", G.OWNER, T, quote="allow 0 lanes", floor=1)
+assert pr and pr["lanes"] == 0 and pr["end"] == T + 6 * H, ptext
+pg = G.apply({"lanes": 3, "n_hi": 5, "why": "w"}, pst, T + H)
+assert pg["lanes"] == 0 and pg["pause_until"] == T + 6 * H, pg                                    # start
+assert G.apply({"lanes": 3}, pst, T + 6 * H + 1)["lanes"] == 3                                     # expiry: back to the normal count (floor 1)
+assert any("pause 0 lanes" in l for l in G.lines(pst, T + H, str))                                 # shown with its end
+assert G.pause_line(pst, T + H, str) == "lane pause: 0 lanes until %s (week at 81%%)" % (T + 6 * H) and G.pause_line(pst, T + 7 * H, str) is None
+# the alarm: past its end, lanes still 0 -> text; in time or lanes back -> none
+assert G.overrun({"lanes": 0}, pst, T + 6 * H + 60) and "overran" in G.overrun({"lanes": 0}, pst, T + 6 * H + 60)
+assert G.overrun({"lanes": 0}, pst, T + H) is None and G.overrun({"lanes": 2}, pst, T + 6 * H + 60) is None
+assert G.overrun({"lanes": 0}, pst, T + 8 * H) is None                                            # old news after the grace hour
+assert G.prune(pst, T + 6 * H + 60)["rules"]                                                        # kept for the alarm
+print("pause ok")
+
 print("ok #3994 wider dials, guardrails")
+
+# #4014: reserve and margin_scale ARE movable by the governor/orchestrator, in their ranges only (docs/governor.md says so); the week stop, owner share and target are no dial
+for _n, _ok, _bad in (("reserve", 5, 11), ("margin_scale", 1.5, 2.5)):
+    assert G.set_param(fresh(), _n, _ok, 10, "r", G.GOVERNOR, T)[1] is True, _n
+    assert G.set_param(fresh(), _n, _bad, 10, "r", G.GOVERNOR, T)[1] is False, _n
+assert not any(w in k for k in G.PARAMS for w in ("week_stop", "owner_share", "target", "goal"))
+_doc = next(l for l in (Path(__file__).resolve().parent.parent.parent / "docs" / "governor.md").read_text(encoding="utf-8").splitlines() if "GOV-WORKERS-OFF" in l and "no dial" in l)
+assert "`reserve`" in _doc and "`margin_scale`" in _doc and "narrow" in _doc, "docs/governor.md names reserve and margin_scale as movable in their ranges"

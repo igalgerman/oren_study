@@ -7,7 +7,7 @@ Usage (tests.yml `changes` job): EVENT=<github.event_name> BASE_REF=<github.base
 Stdlib only; lives in the game tree so a game-only checkout (#794) has it too."""
 import os, subprocess
 
-INFRA_WORKFLOWS = {".github/workflows/cloud-trigger.yml"}   # fires the cloud sessions, no game file
+INFRA_WORKFLOWS = set()   # no infra-only workflow left: every workflow counts as game
 GAME_PREFIXES = ("oren2/", "tools/console/", ".github/actions/", ".github/workflows/")   # tools/console/: make_worker.py bundles it into the worker the shards test
 GAME_FILES = {".gitattributes"}
 

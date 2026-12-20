@@ -7,6 +7,7 @@ script next time; every applied action is reported to the orchestrator and shown
 The owner can talk to it: `gov_agent.py talk --quote "<owner words>"` opens a Herdr tab `governor` with the same page.
 Commands: brief | run [--trigger <text>] | talk --quote Q | decisions. Config: [governor_agent] in config.toml (enabled = false = off).
 Pure functions take their inputs; file IO and the model call only in snapshot()/run()/tick()/talk()."""
+import atomic_io as AW
 import json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -44,7 +45,7 @@ def _jsonl(path, since=0):
 
 def _write(path, text):
     p = Path(path); p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp"); tmp.write_text(text, encoding="utf-8"); os.replace(tmp, p)
+    AW.write_text(p, text)
 
 def _il(t):
     import israel_time; return israel_time.fmt(t)
@@ -411,7 +412,16 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
     if week is None:                                                # no usage reading: nothing to judge, and the silence clock starts again
         mem["first_seen"] = now; _write(runs / STATE, json.dumps(mem)); return []
     if not mem.get("first_seen"): mem["first_seen"] = now; _write(runs / STATE, json.dumps(mem))
-    s = snap or snapshot(runs, cfg, now)
+    silent = False
+    def silent_alarm():      # #4014: before snapshot(): an error there must not hide this alarm
+        nonlocal silent
+        if silent or not alarm or now - max(mem.get("last_ok") or 0, mem["first_seen"]) <= float(c["silent_h"]) * 3600: return
+        silent = True
+        alarm("GOVERNOR-AGENT-SILENT", "gov_agent", f"No good governor-agent run for {float(c['silent_h']):g} h" +
+              (f" (last problem: {mem['last_error']})" if mem.get("last_error") else "") + ". Fix: python3 tools/runner/gov_agent.py run, and read watchdog.log")
+    try: s = snap or snapshot(runs, cfg, now)
+    except Exception as e:
+        silent_alarm(); log(f"governor agent: snapshot failed ({e!r})"); return []
     since = off_since(mem, s)       # #3994: workers off more than a day while budget remains -> one alarm a day to the orchestrator
     if since != mem.get("off_since") or since is None and "off_alarmed" in mem:
         mem["off_since"] = since
@@ -420,9 +430,7 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
     text = off_alarm(mem, now, c)
     if text and alarm:
         alarm("GOV-WORKERS-OFF", "gov_agent", text); mem["off_alarmed"] = now; _write(runs / STATE, json.dumps(mem))
-    if alarm and now - max(mem.get("last_ok") or 0, mem["first_seen"]) > float(c["silent_h"]) * 3600:
-        alarm("GOVERNOR-AGENT-SILENT", "gov_agent", f"No good governor-agent run for {float(c['silent_h']):g} h" +
-              (f" (last problem: {mem['last_error']})" if mem.get("last_error") else "") + ". Fix: python3 tools/runner/gov_agent.py run, and read watchdog.log")
+    silent_alarm()
     if may_run(mem, now, c): return []
     hits = fired(s, mem, c)
     if not hits: return []

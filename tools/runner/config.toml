@@ -17,11 +17,9 @@ governor_reserve = 5            # owner reserve %: week ceiling C = 99 - reserve
 governor_reserve_release_h = 12
 governor_5h_cap = 97            # lanes never plan the 5h window past this % (a cap, not a goal)
 governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
-burn_b0_dt_squared = false      # #1256: true = old floor-branch base burn (gaps weighted by dt squared)
-governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes, no ai_ready.json)
+governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage sample every 10 min (false = off)
-governor_no_reading_lanes = 0   # #864: 0 = off (the #704 rule: hold, then the floor). N > 0 and no usage.json at all or older than 2 h (runner off the PC, no panel): a fixed N lanes (within the ceiling and the ready work); a fresh reading = normal pacing at the next pass
 auto_lanes = true             # #2412/#2875: lanes are automatic and week-only (auto_lanes.py: today = what is left to the target spread over the days left, at most 18%, lower when the week cannot afford it); `--lanes-mode` is refused, use `governor.py rule`. false = the old measured-cost + override rules
 auto_week_goal = 100           # #2875: owner 8 Dec: ideally the week ends at 100 % (was 99). The 99 % limit-hit stop and governor_week_stop stay, so it never runs out early
 auto_week_reserve = 0          # #2875: points of the week kept free by the lane plan (was 3): the plan aims at auto_week_goal - this. Your override goes in config.local.toml
@@ -31,7 +29,6 @@ budget_on_share = 0.45        # #3541: worker off -> start one when the week can
 budget_off_share = 0.30       # #3541: worker on -> no new starts below this share (running tasks finish); share 1.0 = the normal rule
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 week_end_free_h = 3             # #2875 (owner 8 Dec: 100 % is the must goal): in the last hours before the weekly reset no reserve and no stop below 100; 0 = off
-ai_governor = false             # #2479: off by default (24 of 24 AI decisions equalled the core plan; ~48 headless starts per 2.5 days). #1137: true = the AI overlay on the lane plan again (rollback); false = the core plan + your --lanes-mode override alone
 usage_pace_daily = 14           # #1337: THE daily pace target, points of the weekly meter per day, cumulative over the week; a pace, not a ceiling (ahead: fewer lanes, far ahead: only P0/express/main-red start, behind: speeds up again). 0 = off
 usage_pace_far = 7              # #1337: points ahead of the target = far ahead (half a day)
 usage_pace_limit = 100          # #1337: owner alert when the week is on course to end at/above this %
@@ -39,7 +36,7 @@ usage_review = true             # #1483: weekly usage review by ONE Opus-medium 
 owner_round_week_min = 30      # #1079: weekly time cap (minutes) for the owner's judgment round in the console (voice, stories/texts, screens, weekly report); what does not fit waits for next week (owner_round.py)
 merge_ok_slots = "9,13,17,21"   # #2469: Israel hours at which ONE list of every open owner merge-OK card is sent (owner_todo.py); the gate itself is unchanged
 usage_report = true             # #1333: one daily usage line (week points vs 14, per busy hour, control share, start-up prompt, local per point); report only, false = off
-factory_max_pct = 40           # #3766 (owner 12 Dec, replaces game_share/queue_split #1228): at most this % of the NEWLY STARTED normal work is factory (infra) work, counted over the starts of the last 7 days; a factory issue waits only while a game issue can take the lane (#4458: a free lane with no startable game issue goes to factory work). Owner order / express / P0 / canary / fast path start at once and are not counted. 100 = no cap
+factory_max_pct = 100          # #4788 (owner 19 Dec: "all the tasks equal by prio"): 100 = NO cap, game and factory work are picked by priority only; set 40 to bring the old cap back. Was 40: #3766 (owner 12 Dec, replaces game_share/queue_split #1228): at most this % of the NEWLY STARTED normal work is factory (infra) work, counted over the starts of the last 7 days; a factory issue waits only while a game issue can take the lane (#4458: a free lane with no startable game issue goes to factory work). Owner order / express / P0 / canary / fast path start at once and are not counted. 100 = no cap
 express_lanes = 4               # #72: extra lanes for break-glass express issues (#1261), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
 fast_lanes = 1                  # #2596: extra slot(s) for the fast path (labels fast-path / owner-now: runner and tooling fixes only), outside the governor lane count, so one starts even when the day limit is used; 0 = off. Hard stops stay (week stop 99, paid API, settings)
 fast_local = 0                  # #2596: local worker(s) on this PC for the fast path ONLY, even with local_lanes = 0 and a cloud pause; 0 = the fast task runs in the cloud. The owner turns it on with tools/owner_scripts/2596_fast_local.py (writes config.local.toml, backup, --check, --restore)
@@ -86,12 +83,11 @@ control_space = "sw-factory"           # #140/#25: the ONE main space: tabs orch
 herdr_space_old = ["oren-workers", "Oren workers"]   # #1211: names tried when the space above is not found (renamed spaces)
 control_space_old = ["oren", "Oren control"]
 recover_issue = 138              # #140: recover reports what it did in one comment on this issue (freeze/recover epic)
-cloud_watch = false             # #2482: retired. The 10-min GitHub cron ran ~3 times a day (GitHub throttles schedules), so it was no PC-down backup; workflow and cloud idle job removed, the PC runs every check (cloudwatch.py stays dormant)
 
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
 observer_minutes = 10   # 0 = off
 ai_observer_minutes = 60   # #203: AI observer (ai_observer.py, headless Sonnet, read-only), findings to the orchestrator; 0 = off
-ai_observer_period_h = 3   # #1265: the cloud observer task runs every N hours; silence note, owner item and PC fallback fire only after 1.5 x N h
+ai_observer_period_h = 6   # #4827: the cloud observer task runs every N hours (was 3; owner moves the cloud schedule to match); silence note, owner item and PC fallback fire only after 1.5 x N h
 ai_observer_where = "cloud"     # #289: "cloud" = a cloud scheduled task (every ai_observer_period_h) posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
 main_red_min = 30                # #1177: main red this many minutes -> ONE P0 issue (main_red.py, watchdog main_red_tick); green again -> closed
@@ -116,8 +112,9 @@ handoff_alarm_min = 30             # #1213: over the limit or unreadable this lo
 handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks?|agents?) running"]   # #923: screen text = a background task or agent is still running
 handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
 handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
-handoff_restart_tokens = 120000   # #4353: ONE number, ONE rule: every control session restarts from its written state packet (handoff.py save) at about this many tokens in context, at the usual quiet moment; no model or effort change
-handoff_context_tokens_role = { orchestrator = 120000, inspector = 120000, executor = 120000, inbox = 120000 }   # #4353: all four = handoff_restart_tokens (test_4353 checks they agree). History: #3330: orchestrator 70000 -> 60000 (measured 6-9 Dec: it was refreshed at 136k avg / 185k max, the 70k limit never bit because the 1.5 h gap held it; the gap is now 1 h). #2880 (owner order 7 Dec, was 100000 / inbox 150000): control sessions restart from their handoff at 70k (inbox 90k), at the usual quiet moment; no model or effort change. #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
+handoff_restart_tokens = 90000   # #4839 (was 120000): all four roles are on the one-call restart (handoff_skip_save_roles default), so a restart is cheap and smaller sessions cost less per turn; switch back = 120000 here and in the four role values below (and handoff_skip_save_roles = ["orchestrator"]). #4353: ONE number, ONE rule: every control session restarts from its written state packet (handoff.py save) at about this many tokens in context, at the usual quiet moment; no model or effort change
+handoff_context_tokens_role = { orchestrator = 90000, inspector = 90000, executor = 90000, inbox = 90000 }   # #4839: 90k (was 120k). #4353: all four = handoff_restart_tokens (test_4353 checks they agree). History: #3330: orchestrator 70000 -> 60000 (measured 6-9 Dec: it was refreshed at 136k avg / 185k max, the 70k limit never bit because the 1.5 h gap held it; the gap is now 1 h). #2880 (owner order 7 Dec, was 100000 / inbox 150000): control sessions restart from their handoff at 70k (inbox 90k), at the usual quiet moment; no model or effort change. #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
+handoff_owner_task_tokens = 120000   # #4839: an owner-task-<issue> worker gets ONE context notice at this size to update its progress file (never restarted: the owner may be chatting); 0 = off
 handoff_subagent_max_min = 60    # #3961: a restart held by a running sub-agent for this long raises ONE alarm (the restart keeps waiting; it never kills a sub-agent)
 handoff_screen_max_min = 10     # #3350: "screen changed lately" holds a refresh at most this long after the session went over its limit
 handoff_bytes_per_token = 4     # #3350: fallback when the context cannot be read: transcript file size / this = the estimated tokens (the alarm line names "transcript size")
@@ -128,18 +125,15 @@ handoff_hard_tokens = 130000    # #1262, #2098, #2880 (was 200000): at this size
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
 handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
 handoff_hard_alarm_min = 45     # #1383: over the hard size and still not refreshed after this long = ONE alarm naming the role and the reason (a busy role got one HANDOFF NOW first)
+cloud_archive = false           # #3617: the switch for the real archive path (costs money, owner OK first: tools/file.py question). false = nothing is archived and nothing is logged; true = after a safe handover the outgoing session is archived by `archive_cmd`, one journal line each
 archive_cmd = []                # #3572: argv that archives the outgoing control session after a handover ("{session}" = its local session id, "{title}" = its Remote Control title); [] = no scripted way known (none found on the PC): a warn line in the factory journal, never a guess. Set it with tools/owner_scripts/3572_archive_cmd.py
-handoff_overlap = false         # #1382: true = a control session over its context limit is replaced by overlap (fresh copy starts, names swap when the owner is quiet, the old copy finishes and closes; no quiet moment needed); false = today's refresh (handoff_auto rules)
-handoff_overlap_save_min = 10   # #1382: the old copy gets this long to save its handoff (else an alarm, nothing started)
-handoff_overlap_spawn_min = 10  # #1382: the fresh copy gets this long to come up (else it is closed and an alarm is raised)
-handoff_overlap_close_min = 30  # #1382: the old copy gets this long to finish and close after the swap (else an alarm, hourly, never a silent twin)
 handoff_never_idle = true       # #1654: a control session that never goes idle (status working) and is over handoff_context_tokens handoff_never_idle_after_min gets ONE HANDOFF NOW and is refreshed handoff_never_idle_wait_s later, at a quiet moment (owner silent handoff_request_quiet_min); false = off
 handoff_never_idle_roles = ["orchestrator"]   # #1654: the roles this applies to (the owner-facing roles are never refreshed mid-turn)
 handoff_never_idle_after_min = 5   # #1654: over the limit this long and still working = never idle (the 160k bound of the orchestrator: handoff_alarm_min 30 is too late)
 handoff_never_idle_wait_s = 120   # #1654: time the session gets to write its handoff after HANDOFF NOW
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours
-handoff_every_h_role = { orchestrator = 1.0 }   # #3330: 1.5 -> 1.0 h (13 refreshes/day at ~136k context = the gap, not the limit, set the pace; the limit can only act if the gap is shorter). #1513: per-role override of handoff_every_h (the orchestrator re-reads its own long context: refresh again after 1.5 h when over handoff_context_tokens)
+handoff_every_h_role = { orchestrator = 1.5, executor = 1.5 }   # #3886: orchestrator 1.0 -> 1.5 h (re-measure #3524: 25.7 refreshes a day, above the bound of about 24; 60000 limit and 130k hard size unchanged)   # #3430: the executor too: 1.5 h (a 4 h gap left it over 70k for hours, the CONTEXT-OVER line repeating)   # #3330: 1.5 -> 1.0 h (13 refreshes/day at ~136k context = the gap, not the limit, set the pace; the limit can only act if the gap is shorter). #1513: per-role override of handoff_every_h (the orchestrator re-reads its own long context: refresh again after the per-role gap when over handoff_context_tokens; the orchestrator gap is now 1.0 h, #3330)
 handoff_request_min_tokens = 120000   # #1482: a usage alarm never refreshes a session smaller than this many tokens (0 = no minimum)
 inspector_handoff = "C:/work/Oren_study/INSPECTOR_HANDOFF.md"   # #219: the nightly run refreshes its UPDATE section
 pregen = false   # #325: voice pregen runs in GitHub Actions after each deploy (deploy_in_ci); the PC never starts it
@@ -150,6 +144,7 @@ live_tries = 3                  # #1343: the post-deploy live check that could n
 live_retry_s = 120              # ... waiting this many seconds between tries; still not run -> the issue stays open + one alarm to the orchestrator
 ci_merge = true                 # #74: merge on a green PR "tests" check (gh pr merge --squash) instead of the local full suite; false = old integrate.sh
 review_cut = true               # #4356 token cut 4: reviewer reads the diff + the issue Acceptance list (not the thread); a head with a review PASS in the log, or a clean main merge of a reviewed head, gets no new review. false = today: full thread, every head reviewed
+review_one_context = false      # #4858 A/B switch (reviewers cut item 4): true = the cloud reviewer works in ONE context (no mp-code-review skill, no sub-agents) with the Acceptance list + diff pasted in; false = today's review
 ci_timeout_minutes = 60
 fix_log_tail_lines = 30          # #1997: log lines per failing check when a fix round has no reviewer points
 fix_fresh_session = true         # #3349: true = a cloud fix round starts a NEW short session (brief: issue Acceptance, review points, PR branch, diff summary); false = the points go to the saved worker session (#134). fix_done records fix_session = fresh | resumed
@@ -209,7 +204,7 @@ usage_attribution = true
 
 # #1460 API credit review lane: ONE read-only Opus reviewer through the Agent SDK with the API key, until the credit is used up; no governor pacing.
 # Used up -> reviews go back to the plan by themselves; a later grant starts it again. Key file: %USERPROFILE%\.oren\anthropic_key (OREN_API_KEY_FILE), the same as #1352.
-# Its own table and module (tools/runner/credit_review.py): [api_credit] below is #1352's background jobs (direct API, no tools), a separate switch.
+# Its own table and module (tools/runner/credit_review.py): 
 # #1222 system health (health.py, #1068): one read-only pass every 5 min (metrics only; alarms, card and auto-fix come with H5+).
 # health_site_url = the live game page: one GET of its root every 5 min, status only. health_control_roles = control sessions that should be alive.
 # The [health] table (at the end) overrides one metric's thresholds as `ID = [yellow_at, red_at]` (unit as in `python3 tools/runner/health.py --text`);
@@ -228,6 +223,7 @@ max_budget_usd = 3.0               # per review run (the SDK stops the run at th
 max_turns = 60
 retry_minutes = 60                 # after "credit used up" one new try per this many minutes (a later grant starts the lane again)
 timeout_s = 3600
+key_expires = ""                   # #3968 recorded 17 Dec: no expiry date is known for this API key (the console shows none); if one appears, set it here as YYYY-MM-DD (the lane stops using the key the day after)
 # #1868 credit pace (credit_pace.py): the governor raises parallel credit reviews while spend is behind what is needed to use the credit before it is replaced.
 # The credit renews every month: it ends on credit_day, the next cycle starts the day after with credit_monthly_usd. No date or amount to edit each month.
 credit_day = 29
@@ -271,8 +267,8 @@ fix_step_up_round = 2
 # #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
 # closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
 [control_models]
-orchestrator = { model = "sonnet", effort = "" }       # the owner decides; unchanged until he is asked
-inbox = { model = "sonnet", effort = "" }
+orchestrator = { model = "sonnet", effort = "medium" }   # #4788 trial from 2026-12-20 (was ""= high; Anthropic: Sonnet medium for agentic tool use, about a third of the cost): kept if alarms stay acted on and merges per hour do not drop; effort_trial.py checks it 48 h after the first tick that sees this line and tells the orchestrator and inspector keep or revert
+inbox = { model = "sonnet", effort = "medium" }          # #4788 trial, same check
 inspector = { model = "sonnet", effort = "medium" }
 executor = { model = "sonnet", effort = "medium" }     # Opus only for a task that names it (docs/roles/EXECUTOR.md)
 
@@ -324,23 +320,13 @@ fri_sat_bonus = 0.15
 from = "2026-12-29"
 daily_mult = 1.5
 pace_to_expiry = true
-plan_first = true
+plan_first = false        # #3968 owner "yes" (13 Dec, inspector chat): from 29 Dec reviews use the credit even when the plan has room; daily_mult and pace_to_expiry unchanged
 credit_lanes_min = 1      # #2897: the raised lane floor (credit_review.credit_lanes_min = 3) ends with this period too; raising it again is an owner answer (money)
-
-# #1352 monthly API credit for small background model jobs. OFF by default. The key lives in ~/.oren/anthropic_key (outside the repo; owner step) and is
-# used only in the request header of a listed job's direct API call (never `claude -p`). Spend is logged in .runs/api_credit.json; jobs use the key until the API refuses, then the subscription path again.
-[api_credit]
-enabled = false
-jobs = ["ai_governor"]       # tool-less jobs only; direct API calls (the credit does not cover Claude Code / claude -p)
-monthly_usd = 0          # the credit included in the plan, in USD (only for the unused alert)
-owner_confirmed_no_autoreload = false   # the owner sets this true only after he confirms auto-reload is off; until then no job uses the key
-cycle_day = 1            # day of the month the credit renews
 
 [dot_waits]
 # #2032 owner 4 Dec: no short timeouts for the dot and Slack, be error tolerant (the dot may answer only while its chat is open). Minutes. The bridge-down alarm is NOT here (it stays short).
 ack_wait_min = 15            # first wait for ROY ACK; then quiet reposts at backoff_min (at most len(backoff_min)), ONE alarm after the last wait
 backoff_min = [15, 60, 240]
-sync_stale_min = 120         # a FACTORY SYNC with no ROY ACK is stale only after this
 no_answer_min = 240          # a request with no FACTORY OK/NO / answer: one alarm after this
 alarm_gap_min = 60           # at most one dot alarm line per this (several items = one digest line)
 substantive_min = 30         # #2739 a dot request with no substantive answer (a receipt, ETA or blocked reply does not count): one alarm naming who holds it

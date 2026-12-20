@@ -45,6 +45,8 @@ def burned(hist, now, span=SPAN_S, gaps=()):
     weekly reset) is left out; a gap (PC off) counts, the meter kept moving."""
     rows = sorted((h for h in hist or [] if isinstance(h, dict) and _num(h.get("at")) is not None and _num(h.get("week")) is not None
                    and now - span <= h["at"] <= now), key=lambda h: h["at"])
+    for i in range(len(rows) - 1, 0, -1):      # #3778 only the samples since the last weekly reset: the old week's boost hours are not the new week's pace
+        if rows[i]["week"] < rows[i - 1]["week"]: rows = rows[i:]; break
     pts = hours = busy_h = 0.0
     for a, b in zip(rows, rows[1:]):
         dt = ((b["at"] - a["at"]) - PD.overlap(a["at"], b["at"], gaps)) / 3600; dw = b["week"] - a["week"]

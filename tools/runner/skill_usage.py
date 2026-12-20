@@ -51,9 +51,23 @@ def scan(rows):
     bad = {n for i, n in calls.items() if i in errs and n}
     return sorted(ok), sorted(bad - ok)
 
-def check(role, used):
-    """pure: -> required skills that were never loaded (empty = fine)."""
-    return [s for s in REQUIRED.get(role, []) if s not in used]
+def check(role, used, new_pr=None):
+    """pure: -> required skills that were never loaded (empty = fine).
+    #3836: `pr` (the PR body skill) is only required when the run opened a NEW PR; new_pr False (a verify-only round on an open PR, a task that needs no PR) never misses it.
+    None = unknown (a local transcript, an old row) = required as before. Every other skill (tdd, diagnosing-bugs, code-review) is counted whatever new_pr says."""
+    return [s for s in REQUIRED.get(role, []) if s not in used and not (s == "pr" and new_pr is False)]
+
+PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b|\bfile\.py\s+pr\b|\bgh\s+api\b[^|;&\n]*?\brepos/[^/\s]+/[^/\s]+/pulls(?=[\s'\"]|$)[^|;&\n]*?\s-[fF]\s")      # #4870: also a PR opened by REST (gh api .../pulls -f ...)
+
+def opened_pr(rows):
+    """pure (#4630): did this transcript run `gh pr create` (or `tools/file.py pr`)? Only then is the pr skill required for a local session:
+    a fix round ('no new PR') or a resume on an open PR never opens one."""
+    for d in rows:
+        c = (d.get("message") or {}).get("content") if isinstance(d, dict) else None
+        if not isinstance(c, list): continue
+        for b in c:
+            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Bash" and PR_CREATE.search(str((b.get("input") or {}).get("command") or "")): return True
+    return False
 
 def first_prompt(rows):
     for d in rows:
@@ -79,7 +93,7 @@ def row_for(rows, session="", now=None):
     role = role_of(first_prompt(rows))
     if not role: return None
     used, failed = scan(rows)
-    return {"ts": int(now or time.time()), "session": str(session)[:40], "role": role, "used": used, "failed": failed, "missing": check(role, used)}
+    return {"ts": int(now or time.time()), "session": str(session), "role": role, "used": used, "failed": failed, "missing": check(role, used, opened_pr(rows))}   # #4630: pr only when it ran `gh pr create`; #3836: the FULL session id (a cut id made two sessions share a row)
 
 MARK = r"^[\s>*_`#-]*"   # #2830: a bullet, quote, bold or backtick before the label still counts
 USED = re.compile(MARK + r"SKILLS-USED[\s*_`]*:[\s*_`]*(.*)$", re.M)
@@ -87,7 +101,7 @@ FAILED = re.compile(MARK + r"SKILL-LOAD-FAILED[\s*_`]*:[\s*_`]*(.*)$", re.M)
 
 def nobr(m): return re.sub(r"\([^)]*\)", " ", m)   # drop bracket remarks
 
-def row_from_comments(role, bodies, session="", now=None):
+def row_from_comments(role, bodies, session="", now=None, new_pr=None):
     """pure (#1597, cloud): the session's own comment bodies -> the record line. SKILLS-USED lines = used (a name also on a
     SKILL-LOAD-FAILED line is failed, not used); no SKILLS-USED line = nothing used. None when the role is not checked."""
     if role not in REQUIRED: return None
@@ -102,8 +116,18 @@ def row_from_comments(role, bodies, session="", now=None):
     pre = {x.split(":")[-1].lower() for x in toks(FAILED) if ":" in x}
     f_raw, u_raw = raw(FAILED) - pre, raw(USED)
     failed = sorted({short(x) for x in f_raw | pre}); used = sorted({short(x) for x in u_raw - f_raw})
-    return {"ts": int(now or time.time()), "session": str(session)[:40], "role": role, "used": used, "failed": failed,
-            "missing": check(role, used), "src": "comment"}
+    row = {"ts": int(now or time.time()), "session": str(session), "role": role, "used": used, "failed": failed,
+           "missing": check(role, used, new_pr), "src": "comment"}
+    if new_pr is not None: row["new_pr"] = bool(new_pr)      # #3836: False = this run opened no new PR (mp-pr not required)
+    return row
+
+LEGACY_ID = 40   # #3836: rows written before the fix hold the session id cut to 40 chars
+
+def same_session(a, b):
+    """pure (#3836): the same session id; a legacy row (id cut to 40 chars) is the same session as the full id that starts with it."""
+    a, b = str(a or ""), str(b or "")
+    if not a or not b: return False
+    return a == b or (len(a) == LEGACY_ID and b.startswith(a)) or (len(b) == LEGACY_ID and a.startswith(b))
 
 def record(line, runs=None):
     """append the row; a row of the same (session, role) is replaced (one row per session, the last one wins)."""
@@ -114,17 +138,17 @@ def record(line, runs=None):
         for l in f.read_text(encoding="utf-8").splitlines():
             try: r = json.loads(l)
             except ValueError: continue
-            if not (line.get("session") and r.get("session") == line["session"] and r.get("role") == line["role"]): keep.append(r)
+            if not (same_session(r.get("session"), line.get("session")) and r.get("role") == line["role"]): keep.append(r)
     except OSError: pass
     keep.append(line)
     f.write_text("".join(json.dumps(r) + "\n" for r in keep), encoding="utf-8")
     return line
 
-def note_comments(task_or_role, bodies, session, runs=None, now=None):
+def note_comments(task_or_role, bodies, session, runs=None, now=None, new_pr=None):
     """runner hook (cloud): task prompt (or a role name) + the session's comment bodies -> record the row. Never raises."""
     try:
         role = task_or_role if task_or_role in REQUIRED else role_of(task_or_role)
-        return record(row_from_comments(role, bodies, session, now), runs)
+        return record(row_from_comments(role, bodies, session, now, new_pr), runs)
     except Exception: return None
 
 def alarm_text(lines, now=None, since=DAY):
@@ -132,8 +156,11 @@ def alarm_text(lines, now=None, since=DAY):
     now = now or time.time(); n, miss = 0, {}
     for r in lines:
         if now - r.get("ts", 0) > since or not r.get("missing"): continue
+        # #4630: a legacy comment row (no new_pr mark, written before #3836) had `pr` required whatever the run did: do not count it
+        miss_r = [s for s in r["missing"] if not (s == "pr" and r.get("src") == "comment" and "new_pr" not in r)]
+        if not miss_r: continue
         n += 1
-        for s in r["missing"]: miss[(r.get("role"), s)] = miss.get((r.get("role"), s), 0) + 1
+        for s in miss_r: miss[(r.get("role"), s)] = miss.get((r.get("role"), s), 0) + 1
     if not miss: return ""
     return f"ALARM (skills): {n} session(s) ended without a required skill: " + ", ".join(f"{role} without {s} x{c}" for (role, s), c in sorted(miss.items()))
 

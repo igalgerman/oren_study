@@ -22,6 +22,7 @@ PRIVACY (refused with `Refused`, nothing is stored): field names or values that 
 (secret words as whole parts of a detail key, known key/token/password shapes, emails, phone numbers, long free text, the names list of scrub.py). Short scalars only. Never play data (#786).
 READER: `read(since, until, source, severity, min_severity, worker, task, event, correlation_id, limit)` -> list of events across ALL files, oldest first by event time
 (limit keeps the newest); a damaged line is skipped; files that end before `since` are not even opened. `newest_ts()` = the time of the newest event (cheap). Command line: `python3 tools/runner/factory_journal.py [--source s] [--event e] [--worker w] [--task n] [--severity s] [--limit n]`."""
+import atomic_io as AW
 import argparse, json, os, re, sys, time, uuid
 from pathlib import Path
 try: import fcntl
@@ -72,6 +73,14 @@ def _check_text(label, s, names):
     if BAD_VALUE.search(s): raise Refused(f"{label}: looks like a credential or personal data")
     low = s.lower()
     if any(n in low for n in names): raise Refused(f"{label}: holds a private name")
+
+def private_names():
+    """#3862 the private names the writer refuses (public: other modules check a value the same way, they do not reach into the helpers above)."""
+    return _names()
+
+def check_text(label, s, names=None):
+    """#3862 the writer's own text check, public: raises Refused when `s` is too long, looks like a credential or personal data, or holds a private name (`names` None = the current list)."""
+    _check_text(label, s, private_names() if names is None else names)
 
 def _ident(label, v, names, required=False):
     if v is None or v == "":
@@ -147,9 +156,7 @@ def _rotate(path, now):
 def _note_trim(path, now, dropped, early, oldest_age_days):
     """journal/trim.json: the last time files were dropped (a plain file, not an event, so the journal itself stays the neutral history)."""
     try:
-        tmp = path.with_name(f"trim.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps({"at": int(now), "files": dropped, "early": early, "oldest_dropped_age_days": oldest_age_days, "keep_days": KEEP_DAYS}), encoding="utf-8")
-        os.replace(tmp, path.parent / "trim.json")
+        AW.write_text(path.parent / "trim.json", json.dumps({"at": int(now), "files": dropped, "early": early, "oldest_dropped_age_days": oldest_age_days, "keep_days": KEEP_DAYS}))
     except OSError: pass
 
 def _trim(path, need, max_bytes, now, keep_days=KEEP_DAYS):
@@ -203,7 +210,7 @@ def _bump_newest(path, ts):
     except (OSError, ValueError, AttributeError): cur = None
     if isinstance(cur, (int, float)) and cur >= ts: return
     try:
-        tmp = path.with_name(f"newest.{os.getpid()}.tmp"); tmp.write_text(json.dumps({"ts": ts}), encoding="utf-8"); os.replace(tmp, _sidecar(path))
+        AW.write_text(_sidecar(path), json.dumps({"ts": ts}))
     except OSError: pass
 
 def newest_ts(runs=None):

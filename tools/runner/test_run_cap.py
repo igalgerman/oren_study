@@ -6,6 +6,7 @@ import os, re, sys, json, time, tempfile
 from pathlib import Path
 RUNS = Path(tempfile.mkdtemp(prefix="runs-runcap-")); os.environ["RUNNER_RUNS"] = str(RUNS); os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_DIAGNOSIS"] = "off"   # #4343: these cases pin today's diagnosis issue; the comment mode is in test_creator_fixes.py
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+time.sleep = lambda s_: None   # #4758: no real waits (this file took 186 s in CI, F7); nothing here needs a real pause
 import starts, run_cap, remote
 
 HERE = Path(__file__).resolve().parent
@@ -41,7 +42,7 @@ for i, (name, go) in enumerate(paths.items()):
     before, logged = starts.count(n, RUNS), len(starts._read(n, RUNS).get("log", []))
     try: go(n)
     except Exception: pass
-    gate = name in ("approver", "tester")      # #4032: a gate start goes through take() (logged) but is not counted
+    gate = name in ("approver", "tester", "review", "resolve")      # #4032: a gate start goes through take() (logged) but is not counted; #4311: so are a review and a merge-main resolve
     if starts.count(n, RUNS) != before + (0 if gate else 1) or len(starts._read(n, RUNS).get("log", [])) != logged + 1: bad.append(name)
 check(not bad, f"launch paths that do not count: {bad}")
 
@@ -84,7 +85,7 @@ check(not nocount, f"remote.send call sites that do not count: {nocount}")
 
 # the local (herdr / hidden) agent paths count too
 rsrc = SRC["runner.py"]
-check(len(re.findall(r"starts\.take\(n, name\)", rsrc)) >= 2, "runner.agent() local paths must call starts.take before the run")
+check(len(re.findall(r"starts\.take\(n, take_as or name\)", rsrc)) >= 2, "runner.agent() local paths must call starts.take before the run")
 
 # ---------- 2. a blocked or at-cap task is refused by the dispatcher
 check(run_cap.refused(201, ["ready-for-agent", "blocked"], runs=RUNS), "blocked task not refused")
@@ -92,7 +93,7 @@ check(not run_cap.refused(202, ["ready-for-agent"], runs=RUNS), "plain ready tas
 for _ in range(6): starts.take(203, "worker", runs=RUNS, lim=6)
 check("cap" in (run_cap.refused(203, ["ready-for-agent"], runs=RUNS, lim=6) or ""), "task at cap 6 not refused")
 check(not run_cap.refused(203, ["ready-for-agent"], runs=RUNS, lim=7), "task below a raised cap refused")
-try: starts.take(203, "review", runs=RUNS, lim=6); check(False, "7th run was not refused")
+try: starts.take(203, "remote-203", runs=RUNS, lim=6); check(False, "7th run was not refused")
 except starts.LimitHit: pass
 # the real dispatcher uses it
 starts.ON_LIMIT = None      # the at-cap flow is tested directly below (World adapters), not through the real runner hooks
@@ -553,7 +554,10 @@ except starts.LimitHit: gate_ok = False
 check(gate_ok and starts.count(4100, RUNS) == 6, "#4032: the tester start is not counted either")
 try: starts.take(4100, "review-4100", runs=RUNS, lim=6); rv_ok = True
 except starts.LimitHit: rv_ok = False
-check(not rv_ok, "#4032: a work start (review) at the cap is still refused")
+check(rv_ok and starts.count(4100, RUNS) == 6, "#4311: a review start is no worker/fix run: it starts at the cap and is not counted")
+try: starts.take(4100, "remote-4100", runs=RUNS, lim=6); w_ok = True
+except starts.LimitHit: w_ok = False
+check(not w_ok, "#4032: a worker start at the cap is still refused")
 starts._write(4101, {"count": 2, "parked": 1, "stage": "parked-final", "log": []}, RUNS)
 try: starts.take(4101, "approver-1", runs=RUNS, lim=6); pf_ok = True
 except starts.LimitHit: pf_ok = False
@@ -585,6 +589,50 @@ check(res_ == [(4110, "fix")], f"#4032: a moved head resumes at fix as before ({
 for name_, text_ in (("worker", R4032.worker_prompt(5, "pack")), ("review", R4032.review_prompt(5, 9)), ("cloud review", R4032.remote_review_prompt(5, 9))):
     check("LIVE-PROOF" in text_ and "phone" in text_, f"#4032: the {name_} prompt names the live/phone proof rule")
 check("LIVE-PROOF" in R4032.worker_prompt(5, "pack", review_text="VERDICT: FIX x"), "#4032: so does a fix round's prompt")
+
+# ---------- #4411: on_cap killed between the label write and the diagnosis: the next tick finishes it, never a silent hand-like hold
+class Killed(BaseException): pass                     # a process kill (the watchdog restarting itself), not an Exception on_cap catches
+class Dies(World):
+    def __init__(s): super().__init__(); s.die = True
+    def set_labels(s, n, add=(), remove=()):
+        super().set_labels(n, add, remove)
+        if s.die and "blocked" in add: s.die = False; raise Killed()
+K = Dies(); K.labels[4411] = {"in-progress", "manual"}
+for _ in range(6): starts.take(4411, "worker", runs=RUNS, lim=6)
+try: run_cap.on_cap(4411, "6 model starts", **K.kw()); check(False, "#4411 setup: the kill must stop on_cap")
+except Killed: pass
+check("blocked" in K.labels[4411] and not K.issues and not K.comments, "#4411 setup: the label landed, no diagnosis, no comment")
+check(run_cap.cap_hold(4411, RUNS), "#4411: a hold left by an interrupted cap is the cap's own hold, never a hand hold")
+got = run_cap.watchdog_tick([{"number": 4411, "labels": ["blocked", "manual"], "updatedAt": ""}], **K.kw(), lim=6)
+check(4411 in got, f"#4411: the next tick finishes the interrupted cap flow ({got})")
+check(len(K.issues) == 1 and "#4411" in K.issues[0][0], f"#4411: one diagnosis issue filed on the next tick ({K.issues})")
+check(len([c for c in K.comments if c[0] == 4411]) == 1, f"#4411: one runner comment on the task ({K.comments})")
+check(len(K.planner) == 1, "#4411: one planner run")
+d4411 = starts._read(4411, RUNS)
+check(d4411.get("stage") == "replanned" and not d4411.get("cap_pending") and d4411.get("diag") == 9001, f"#4411: the stage is saved ({d4411})")
+for t in range(2):                                    # finishing twice: nothing new
+    run_cap.watchdog_tick([{"number": 4411, "labels": ["blocked", "manual"], "updatedAt": ""}], **{**K.kw(), "now": NOW + 60 * (t + 1)}, lim=6)
+    run_cap.on_cap(4411, "6 model starts", **K.kw())
+check(len(K.issues) == 1 and len([c for c in K.comments if c[0] == 4411]) == 1 and len(K.planner) == 1, "#4411: finishing twice makes no second comment, diagnosis issue or planner run")
+# killed after the diagnosis issue was filed (before the stage was saved): the resume files no second one
+class DiesAfterFile(World):
+    def __init__(s): super().__init__(); s.die = True
+    def start_planner(s, diag, n, prompt):
+        if s.die: s.die = False; raise Killed()
+        return super().start_planner(diag, n, prompt)
+K2 = DiesAfterFile(); K2.labels[4412] = {"in-progress"}
+for _ in range(6): starts.take(4412, "worker", runs=RUNS, lim=6)
+try: run_cap.on_cap(4412, "6 model starts", **K2.kw())
+except Killed: pass
+check(len(K2.issues) == 1 and run_cap.cap_hold(4412, RUNS), "#4412 setup: diagnosis filed, then killed; still the cap's hold")
+run_cap.watchdog_tick([{"number": 4412, "labels": ["blocked", "manual"], "updatedAt": ""}], **K2.kw(), lim=6)
+run_cap.watchdog_tick([{"number": 4412, "labels": ["blocked", "manual"], "updatedAt": ""}], **K2.kw(), lim=6)
+check(len(K2.issues) == 1 and len(K2.planner) == 1 and len([c for c in K2.comments if c[0] == 4412]) == 1 and starts._read(4412, RUNS).get("stage") == "replanned",
+      f"#4411: a resume after the diagnosis was filed files no second issue ({K2.issues}, {K2.comments})")
+# an old state file without the pending key loads as before (no cap hold, nothing to finish)
+starts._write(4413, {"count": 1}, RUNS)
+check(not run_cap.cap_hold(4413, RUNS) and run_cap.watchdog_tick([{"number": 4413, "labels": ["manual", "blocked"], "updatedAt": ""}], **K.kw(), lim=6) == [],
+      "#4411: an old state without cap_pending: a plain hand hold, untouched")
 
 if fails:
     print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)

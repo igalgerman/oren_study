@@ -102,7 +102,7 @@ def status_text(raw, now=None):
 
 class RoyProtocol:
     def __init__(self, br, status_fn=None):
-        self.br, self.status_fn = br, status_fn
+        self.br, self.status_fn, self.board_fn = br, status_fn, None
         self.st = br.state.setdefault("roy_proto", {"alarm_at": 0, "ids": [], "own": {}, "own_alarm_at": 0, "own_ids": [], "ver_alarm": []})
     def now(self): return self.br.clock()
 
@@ -192,14 +192,25 @@ class RoyProtocol:
                 r["answered"], r["posted_n"], r["posted_ts"] = False, 0, []; r["state"], r["state_at"] = "answered", now; self.br._post_answer(rid); continue
             self._eta(rid, r, now)
         ids = [i for i, r in self.br.roy.items() if r.get("state") == "eta-given"]
-        if self.st["ids"] and now - self.st["alarm_at"] >= ALARM_GAP_S:
+        if self.st["ids"] and now - self.st["alarm_at"] >= ALARM_GAP_S:      # #4788 no inspector wake: ONE board count line (no model run); the ETA line to the dot already went out
             n = len(ids); self.st["alarm_at"], self.st["ids"] = now, []
-            self.br.send("inspector", f"ROY REQUEST UNANSWERED (#2076): {n} request{'s' if n != 1 else ''} with no substantive answer after {ETA_AFTER_S // 60} min (a receipt alone does not close one): {', '.join(ids[:8])}. "
-                                      "FACTORY ETA lines were posted. Answer with text: python3 tools/runner/slack_io.py answer <id> ok --text '<answer>' --as inspector (at most one alarm per hour).")
+            self.board_count(n, ids)
         self.own_tick(now)
+    def board_count(self, n, ids):
+        """#4788 open dot requests with no answer text: one count line in the bridge log and, when the glue set `board_fn`, on the board. Never an hc message, never a model wake."""
+        self.st["open_n"] = n; self.br.outlog(f"proto open requests {n}")
+        if self.board_fn:
+            try: self.board_fn(n, ids)
+            except Exception: self.br.flag("proto:board-feed")
     def _eta(self, rid, r, now):
         line = f"FACTORY ETA {rid} no answer text yet (asked {israel_time.fmt(now)[-5:]} Israel time), the inspector has it and will answer with text"
         r["state"], r["state_at"] = "eta-given", now; r["verified"] = self._post(rid, [line]); self.st["ids"].append(rid)
+
+    def drop(self, ids):
+        """#3986 ids closed in the ask registry: out of the own set and of the ids queued for the next DOT NO ROY ACK alarm."""
+        ids = set(ids)
+        for k in [k for k in self.st["own"] if k in ids]: del self.st["own"][k]
+        self.st["own_ids"] = [i for i in self.st["own_ids"] if i not in ids]
 
     # ---- our own requests to the dot: ROY ACK within 15 min, else ONE alarm ----
     def own_tick(self, now):
@@ -212,6 +223,7 @@ class RoyProtocol:
             del src[k]; own.pop(k, None); self.st["own_ids"] = [i for i in self.st["own_ids"] if i != k]
             if br.dot is not None: br.dot.pending.pop(k, None)
             br.outlog(f"proto dropped {k}: no ROY ACK after {OWN_STALE_S // 3600} h, not counted again (#2117)")
+        self.st["own_ids"] = [i for i in self.st["own_ids"] if i in src]      # #3986 a queued id whose request was closed meanwhile (ack, nack, answer, closed card) is not counted
         for k, at in src.items():
             o = own.setdefault(k, {"at": at, "alarmed": False})
             if not o["alarmed"] and now - o["at"] >= OWN_ACK_S: o["alarmed"] = True; self.st["own_ids"].append(k)

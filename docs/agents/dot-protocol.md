@@ -1,6 +1,8 @@
 # Dot protocol, Factory side (#2076)
 
-One page for how the factory and the dot (Roy) talk in Slack. Code: `tools/runner/dot_protocol.py` (rules), wired in `slack_bridge.py` and `slack_io.py`. Test: `tools/runner/test_dot_protocol.py`. Channels and line formats: `slack-map.md`; bridge rules: `slack-bridge.md`; the repo move: `.claude/skills/three-repos/SKILL.md`. Neutral text only.
+**No waste rule (owner 19 Dec, #4788):** the Dot works only on the owner's own messages. The factory pushes nothing to it unasked (no cards, `roy_push.py` is idle while `CARDS_TO_DOT` is off); the owner approves by his own `APPROVE <PR|key|all> "words"` (`dot_exec.approve`, needs no registration); a request with no answer after 10 min gets the ETA line and one board count line per hour, never an inspector wake.
+
+One page for how the factory and the dot (Roy) talk in Slack. Code: `tools/runner/dot_protocol.py` (rules), wired in `slack_bridge.py` and `slack_io.py`. Test: `tools/runner/test_dot_protocol.py`. Channels, line formats and bridge rules: `slack-bridge.md` (the one Slack doc, #3370); the repo move: `.claude/skills/three-repos/SKILL.md`. Neutral text only.
 
 ## 1. Roy asks, the factory answers (`ROY REQUEST <id> <text>`, top level in a dot channel)
 Every request gets, in this order, in the request's thread:
@@ -18,7 +20,7 @@ State per request (kept in the bridge state): `received` -> `answered` | `eta-gi
 |---|---|
 | request arrives | posts `FACTORY ACK <id>`, state `received` |
 | status-type request: the WHOLE request is `status`, `what is running`, `how is it going` (also with please); a request that only mentions status, like `change the status of issue 5`, goes to the inspector | answers by itself from `startup.py state` (the `status` op): active PRs, lanes, blockers. No live state: it goes to the inspector as before, never an invented answer |
-| 10 min, still only a receipt | posts `FACTORY ETA <id> <reason, time>` itself (state `eta-given`) and raises ONE alarm to the inspector per hour, with the count of open requests |
+| 10 min, still only a receipt | posts `FACTORY ETA <id> <reason, time>` itself (state `eta-given`) and writes ONE board count line per hour (open requests, no inspector wake, no model run, #4788) |
 | Roy nudges (`nudge`, `follow-up`, `cannot find`, `still waiting`, `any update`... in the request's thread, Roy's id only) | reopens the request; the next tick answers: status-type = a fresh status; answered before = the answer again, text visible; never answered = `FACTORY ETA` at once and the inspector is told |
 | inspector answers | `python3 tools/runner/slack_io.py answer <id> ok --text '<answer>' --as inspector` (also `no --reason`, `eta --reason`, `blocked --reason`) |
 
@@ -124,11 +126,11 @@ The Dot has no shell and no HTTP client (section 5c): it only posts and reads Sl
 
 | Verb | What it does | Tier | Answered by |
 |---|---|---|---|
-| `ROY ACK <id>` / `ROY NACK <id> <reason>` | seen and will do / refused or cannot, for a FACTORY TASK, CONFIRM, ACTION or SYNC | none | script (bridge records it) |
+| `ROY ACK <id>` / `ROY NACK <id> <reason>` | seen and will do / refused or cannot, for a FACTORY TASK, CONFIRM or ACTION | none | script (bridge records it) |
 | `ROY RESULT <id> <text>` / `ROY NEED <id> <question>` | the finished work / one question back | none | script (bridge records it) |
 | `ROY STATUS <id> <summary>` | tells the owner the factory status | none | inspector |
 | `ROY REQUEST <id> STATUS` | live factory status snapshot | T0 | script (`dot_exec`, `snapshot` op) |
-| `ROY REQUEST <id> ASK <question>` | a status question; a hard stop is refused, the rest goes on | T0 | script for the refusal, else inspector |
+| `ROY REQUEST <id> ASK <question>` | a status question; a hard stop is refused, the rest goes on | T0 | script for the refusal, else the answerer run (#3354) if its switch is on, else inspector |
 | `ROY REQUEST <id> ADD TASK <text>` | files a task through the intake (needs-triage, never an owner order) | T1 | script (`dot_exec`, `add_task` op); owner words in the text also go to the inspector |
 | `ROY REQUEST <id> COMMENT <issue> <text>` / `LABEL <issue> <label>` / `UNLABEL <issue> <label>` | comment on or (un)label an issue; gate labels are refused | T1 | script (`dot_exec.TYPED`, `issue_*` ops); comment text is marked untrusted |
 | `ROY REQUEST <id> TELL ORCHESTRATOR <text>` / `TELL EXECUTOR <text>` | a message to that role, marked as untrusted text from the Dot | T1 | script (`task_*` ops) |
@@ -137,7 +139,7 @@ The Dot has no shell and no HTTP client (section 5c): it only posts and reads Sl
 | `ROY REQUEST <id> DO <task> "<the owner's own words>"` | starts an owner worker for the owner's own request (#3353); only while the owner's private switch is on, see "DO" below | owner switch | script (`dot_do.py`, called by `dot_exec`) |
 
 Typed verbs answer `FACTORY OK|NO <id> <text>` with no inspector turn. Wrong arguments and hard stops (DENY list, gate labels) are `FACTORY NO`, one audit line each (no text), and ONE inspector alarm per refusal kind and hour.
-| `ROY REQUEST <new id> <text>` | any other ask (comment, label, owner question, task for a role) | decided by the inspector | inspector (`FACTORY OK` / `FACTORY NO`) |
+| `ROY REQUEST <new id> <text>` | any other ask (comment, label, owner question, task for a role) | decided by the inspector | answerer run for a free question (#3354), else inspector (`FACTORY OK` / `FACTORY NO`) |
 
 ## DO: the Dot starts an owner worker (#3353, #3715, #3716)
 `ROY REQUEST <id> DO <task> "<the owner's own words>"` starts an owner worker (`owner_task.py start --via dot`), like the owner's own request to the inspector (#2649). Code: `tools/runner/dot_do.py` (`do`, `relay_ok`, `tick`); test `tools/runner/test_dot_do.py`.
@@ -146,6 +148,13 @@ Typed verbs answer `FACTORY OK|NO <id> <text>` with no inspector turn. Wrong arg
 - **What it never does:** it is not an approval and not a gate answer, it never merges, deploys or changes settings. The worker keeps its hard stops and opens a PR that goes through the normal review; owner-only areas and Tier R PRs still need the owner's merge-OK card.
 - **Result:** when the worker ends, ONE line (the PR link, or why it stopped) is posted in the same Slack thread (`dot_do.tick`); after 3 days with nothing, one line saying so.
 - **Off again:** `python3 tools/owner_scripts/3321_dot_powers.py --undo` (the file stays with `on: false`), or delete the file.
+
+## The answerer: a free question is answered by one read-only run (#3354)
+A `ASK <text>` (no hard stop) or a request that is no verb and that no script answers (STATUS-type questions are still answered by code first) starts ONE read-only Sonnet run (`tools/runner/dot_answerer.py`, started by the bridge) instead of asking the inspector. It reads (files, git, issues, logs, caches) and answers with `slack_io.py answer <id> ok --text ...` within 10 min, then ends; the answer is recorded as `by=answerer`. ADD TASK, DO, typed verbs and hard-stop questions never go to it.
+- **Owner only (KEEP):** the run has its own tool permissions, so two private files hold it, both written by the owner's script only: `<private folder>/dot/answerer` (`{"on": true}`) and `<private folder>/dot/answerer_profile.json` (the tool list). `python3 tools/owner_scripts/3321_dot_powers.py` installs them together with the DO switch, `--check` shows both switches, `--undo` turns both off and removes the profile. The runner checks the profile again on every start (`profile_problems`): reads, the `view.py` issue reader, `git status`, `gh issue|pr view|list` (never `git log/show`: they take `--output=<file>`; a test probes every granted command for a file-writing flag) and the ONE answer command, which each run gets only for its own request id (`answer <id> ok`); no writes, labels, other sends, merges or secrets; a widened profile is refused.
+- **Falls back to the inspector, with the reason in the request text:** switch off, no or widened profile, two runs already going, a run that fails, times out (10 min) or ends with no answer (or says `CANNOT: <why>`). Nothing is lost: the request reaches the inspector as before.
+- **Usage:** each run is logged under the entity `dot_answerer` (usage table; the governor's `burn_by_role` counts it).
+- Code and tests: `dot_answerer.py`, `dot_exec.wants_answerer`, bridge `_try_answerer`; `tools/runner/test_dot_answerer.py`, `tools/test_owner_script_3321.py`.
 
 ## What the dot does (for its own prompt)
 Wait for `FACTORY ACK <id>`, then the answer line. No answer line after 10 min: expect `FACTORY ETA`. Nudge in the request's thread when you need it sooner. Our `FACTORY TASK`: answer `ROY ACK <id>` within 15 min.

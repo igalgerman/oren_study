@@ -220,6 +220,7 @@ C.tick(set(), lambda nums: set(), gh=gh2, start=lambda a: a["repo"] == "", say=l
 assert set(json.loads(path.read_text())) == {"6"}, path.read_text()
 # the escalation of a GAME PR names its repo; the issue stays the INFRA issue
 told, calls = [], []
+(path.parent / "conflict_refused.json").unlink(missing_ok=True)      # #3807: the refusal above is a record of its own; this case starts clean
 now = 10_000_000
 path.write_text(json.dumps({"game:5": {"n": 60, "rounds": 2, "head": "a1", "told": False, "at": 0}}))
 C.tick(set(), lambda nums: set(), gh=lambda *a: calls.append(a) or gh2(*a), start=lambda a: True, say=told.append, path=path, now=now, game=GAME_REPO, in_repo=fake_in_repo)
@@ -245,7 +246,7 @@ try:
     assert not W.resolve_start({"n": 60, "pr": 5, "round": 1, "branch": "lane/60", "repo": GAME_REPO}, launch=lambda *a, **k: calls.append("started") or {"ok": True}) and "started" not in calls
 finally:
     _repos.GAME, R.CFG, _remote.os.path.isdir = _g0, _cfg0, _isdir; _remote.CFG = _cfg0
-assert "game=" in inspect.getsource(W.conflicts_tick) and "in_repo" in inspect.getsource(W.conflicts_tick)
+assert "game=" in inspect.getsource(W.conflicts_tick) and "read_game" in inspect.getsource(W.conflicts_tick)
 print("ok #1376 watchdog resolve in the GAME checkout")
 
 # #3808: a dirty PR that gets no resolve run says why, once per change of reason
@@ -278,11 +279,39 @@ def run(prs): C.tick(set(), lambda ns: set(), lambda *a: (0, ""), refuse, said.a
 _dirty = [pr(70, "lane/70", auto=True)]
 run(_dirty); run(_dirty)
 run([pr(70, "lane/70", "UNKNOWN", auto=True)]); run(_dirty)          # GitHub recomputes after every main merge: still the same refusal
-assert tried == [70, 70, 70], tried                                  # still tried: it starts by itself once the cap is released
+assert tried == [70], tried                                          # #3807: asked ONCE; the same refusal is not asked again while PR head and main stay the same
 assert len(notes) == 1 and "PR 70" in notes[0] and "6 model starts (limit 6)" in notes[0], notes
 assert len(said) == 1 and "#70" in said[0] and "6 model starts (limit 6)" in said[0], said
 assert json.loads((_d / "conflicts.json").read_text()) == {}         # a refused start is no round
 print("ok #3808 refused resolve run named once")
+
+# #3807: a refused resolve run is not retried until the PR head, main or the refusal reason changes
+_d = Path(tempfile.mkdtemp()); notes, said, tried, why_now, MAIN = [], [], [], ["LIMIT: 6 model starts (limit 6)"], ["m1"]
+def refuse2(a): tried.append((a["pr"], a["round"])); a["why"] = why_now[0]; return False
+def run2(prs): C.tick(set(), lambda ns: set(), lambda *a: (0, ""), refuse2, said.append, _d / "conflicts.json", now=1000, read_prs=lambda: prs, note=notes.append, main=lambda: MAIN[0])
+run2([pr(72, "lane/72", auto=True, head="h1")]); assert tried == [(72, 1)]
+for _ in range(3): run2([pr(72, "lane/72", auto=True, head="h1")])                      # watchdog ticks, nothing changed
+assert tried == [(72, 1)], tried                                                      # not asked again
+assert len(said) == 1 and "model starts (limit 6)" in said[0] and len(notes) == 1, (said, notes)   # the refusal text is told once, and logged once
+assert "model starts (limit 6)" in json.loads((_d / "conflict_skips.json").read_text())["72"]      # and stays visible while it is held back
+MAIN[0] = "m2"; run2([pr(72, "lane/72", auto=True, head="h1")]); assert len(tried) == 2, tried     # main moved: asked again
+assert len(said) == 1 and len(notes) == 1, (said, notes)                                             # same reason: no new message
+run2([pr(72, "lane/72", auto=True, head="h1")]); assert len(tried) == 2                              # held again for the new main
+run2([pr(72, "lane/72", auto=True, head="h2")]); assert len(tried) == 3, tried                       # the PR head moved: asked again
+why_now[0] = "no GAME checkout"; MAIN[0] = "m3"; run2([pr(72, "lane/72", auto=True, head="h2")])    # asked again, a DIFFERENT reason: told again
+assert len(tried) == 4 and len(said) == 2 and "no GAME checkout" in said[1] and "no GAME checkout" in notes[-1], (tried, said, notes)
+# the PR that merged or was fixed drops its record: a new conflict later is asked at once
+ok_now = [True]; tried.clear()
+def maybe(a): tried.append(a["pr"]); return ok_now[0]
+def run3(prs): return C.tick(set(), lambda ns: set(), lambda *a: (0, ""), maybe, said.append, _d / "conflicts.json", now=1000, read_prs=lambda: prs, note=notes.append, main=lambda: MAIN[0])
+run3([pr(72, "lane/72", "MERGEABLE", auto=True, head="h2")]); assert not json.loads((_d / "conflict_refused.json").read_text()), "a clean PR leaves no refusal record"
+run3([pr(72, "lane/72", auto=True, head="h2")]); assert tried == [72], tried
+# no main sha known (unreadable): the PR head alone decides
+_d = Path(tempfile.mkdtemp()); tried.clear(); ok_now[0] = False
+def run4(prs): C.tick(set(), lambda ns: set(), lambda *a: (0, ""), maybe, said.append, _d / "conflicts.json", now=1000, read_prs=lambda: prs, note=notes.append)
+run4([pr(73, "lane/73", auto=True, head="h1")]); run4([pr(73, "lane/73", auto=True, head="h1")]); assert tried == [73], tried
+run4([pr(73, "lane/73", auto=True, head="h2")]); assert tried == [73, 73], tried
+print("ok #3807 refused resolve run is not retried until head, main or reason changes")
 
 # the watchdog hands the launch error to that line and writes no line of its own per tick
 _logged, _told = [], []
@@ -299,3 +328,73 @@ finally:
 assert len(_logged) == 1 and "PR 71" in _logged[0] and "LIMIT: #71" in _logged[0], _logged
 assert len(_told) == 1, _told
 print("ok #3808 watchdog: one refusal line")
+
+# #3808 (reopen 2): a claude/* PR with no Fixes line maps to its issue (the real PR 4453 head), lane/<n>-<k> too, as find_pr does
+assert C.issue_of(pr(4453, "claude/github-issue-4343-pljl96", body="Refs #4343")) == 4343
+assert C.issue_of(pr(1, "lane/61-2")) == 61 and C.issue_of(pr(3983, "lane/3954-console", body="Part of #3954")) is None
+assert [(a["do"], a["n"]) for a in C.decide([pr(4453, "claude/github-issue-4343-pljl96", comments=["VERDICT: PASS"])], set(), set(), {})] == [("start", 4343)]
+print("ok #3808 claude/github-issue-<n> head maps with no Fixes line")
+
+# a PR that cannot be mapped raises ONE alarm; an older skip-file line without the alarm does not swallow it
+_d = Path(tempfile.mkdtemp()); notes, said, acts = [], [], []
+(_d / "conflict_skips.json").write_text(json.dumps({"3983": "no issue number (head is not lane/<n>, no Fixes #n in the body)"}))
+def run(prs, find=None): C.tick(set(), lambda ns: set(), lambda *a: (0, ""), lambda a: acts.append(a) or True, said.append, _d / "conflicts.json", now=1000, read_prs=lambda: prs, note=notes.append, find=find)
+_lost = [pr(3983, "lane/3954-console", body="Part of #3954")]
+run(_lost); run(_lost); run([pr(3983, "lane/3954-console", "UNKNOWN")]); run(_lost)
+assert len(said) == 1 and "PR #3983" in said[0] and "lane/3954-console" in said[0] and "rchestrator" in said[0] and not acts, said
+print("ok #3808 unmappable PR: one alarm")
+
+# a claude/* head that names no issue: find (the runner's PR lookup) confirms an issue the body mentions
+_d = Path(tempfile.mkdtemp()); said.clear(); acts.clear(); asked = []
+_other = [pr(80, "claude/abc", auto=True, body="Part of #5, Refs #81")]
+def find(n): asked.append(n); return (80, "claude/abc") if n == 81 else (None, None)
+run(_other, find)
+assert [(a["pr"], a["n"]) for a in acts] == [(80, 81)] and asked == [81] and not said, (acts, asked, said)
+import remote as _rm
+def refused(n): raise _rm.ReadRefused("GitHub read refused: budget")
+_d = Path(tempfile.mkdtemp()); acts.clear(); run(_other, refused)
+assert not acts and not said and "refused" in json.loads((_d / "conflict_skips.json").read_text())["80"], said   # unknown is not absent: no alarm
+print("ok #3808 claude/* head mapped by the PR lookup")
+
+# #4816: a lane/<n>-<word> head (the real PR 3983 head) is mapped by the PR lookup too, the head's own number first
+_d = Path(tempfile.mkdtemp()); said.clear(); acts.clear(); asked.clear()
+def find2(n): asked.append(n); return (3983, "lane/3954-console") if n == 3954 else (None, None)
+run([pr(3983, "lane/3954-console", auto=True)], find2)
+assert [(a["pr"], a["n"]) for a in acts] == [(3983, 3954)] and asked == [3954] and not said, (acts, asked, said)
+# a dirty PR that waits for the owner's merge-OK says so, not "no issue number" (and raises no alarm)
+_d = Path(tempfile.mkdtemp()); said.clear(); acts.clear()
+for _l in ("owner-merge", "no-automerge"):
+    sk = {}; assert C.decide([lab(pr(3983, "lane/3954-console"), _l)], set(), set(), {}, skips=sk) == [] and sk == {"3983": "waits for the owner's merge-OK"}, sk
+run([lab(pr(3983, "lane/3954-console"), "owner-merge")])
+assert not said and json.loads((_d / "conflict_skips.json").read_text()) == {"3983": "waits for the owner's merge-OK"}, said
+print("ok #4816 lane/<n>-<word> head mapped; owner wait named before no issue")
+
+# the watchdog passes the runner's lookup (remote.pr_where, the find_pr rule) to the tick
+_old = (W.log, W.tell, W._pl_read, _remote.launch, _remote.pr_where, W.R.RUNS)
+_launched = []
+W.log = W.tell = lambda *a, **k: None; W.R.RUNS = Path(tempfile.mkdtemp())
+_remote.launch = lambda n, *a, **k: _launched.append(n) or {"ok": False, "error": "x"}
+_remote.pr_where = lambda n, run=None, **k: (80, "claude/abc", W.R.REPO) if n == 81 else (None, None, None)
+W._pl_read = lambda f: (0, json.dumps([{**_other[0], "files": []}]))
+_g0 = _repos.GAME; _repos.GAME = ""
+try:
+    W.conflicts_tick([])
+finally:
+    W.log, W.tell, W._pl_read, _remote.launch, _remote.pr_where, W.R.RUNS = _old; _repos.GAME = _g0
+assert _launched == [81], _launched
+print("ok #3808 watchdog maps with the runner's lookup")
+_doc = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "flow-runner.md").read_text(encoding="utf-8")
+assert "claude/github-issue-<n>-*" in _doc and "remote.pr_where" in _doc and "maps to none is told to the orchestrator once" in _doc
+
+# #4218: a resolve run refused on round 2 leaves no "running" or cooldown record: the next pass asks again
+_d = Path(tempfile.mkdtemp()); tried, said, notes = [], [], []
+def _ref(a): tried.append(a["round"]); a["why"] = "LIMIT: x"; return False
+_p = [pr(74, "lane/74", auto=True, head="h1")]
+def _run5(now, start): C.tick(set(), lambda ns: set(), lambda *a: (0, ""), start, said.append, _d / "conflicts.json", now=now, read_prs=lambda: _p, note=notes.append, main=lambda: "m1")
+_run5(1000, lambda a: tried.append(a["round"]) or True)                     # round 1 starts
+_run5(1000 + 3600 * 6, _ref)                                                # round 2 (long after: no wait) is refused
+st = json.loads((_d / "conflicts.json").read_text())["74"]
+assert st["rounds"] == 1 and "at" not in st, st                            # not marked as running, no cooldown stamp
+_p[0] = pr(74, "lane/74", auto=True, head="h1")
+_run5(1000 + 3600 * 6 + 1, lambda a: tried.append(a["round"]) or True)     # same main: still held by the refusal record
+print("ok #4218 refused round 2 leaves no running record")

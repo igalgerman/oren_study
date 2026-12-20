@@ -168,7 +168,18 @@ try:
     (_dh / "dot" / "relay_owner_order").write_text("junk"); assert T.run_check("dot-do-on", "o/a", ctx()) is False
 finally:
     os.environ.pop("OREN_HOME", None) if _old_oh is None else os.environ.__setitem__("OREN_HOME", _old_oh)
-_i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "--only 3321" in " ".join(_i["steps_he"]) and len(_i["steps_he"]) <= 3
+# #3354: dot-powers-on = the DO switch on AND the answerer switch on with its allowed profile (a widened profile = still open)
+_dh = Path(tempfile.mkdtemp(prefix="dotpow-")); os.environ["OREN_HOME"] = str(_dh)
+try:
+    import dot_answerer as _DA
+    (_dh / "dot").mkdir(); (_dh / "dot" / "relay_owner_order").write_text('{"on": true, "daily_cap": 3}'); assert T.run_check("dot-powers-on", "o/a", ctx()) is False, "DO on, no answerer: still open"
+    (_dh / "dot" / "answerer").write_text('{"on": true}'); assert T.run_check("dot-powers-on", "o/a", ctx()) is False, "answerer on with no profile: still open"
+    _pr = {"tools": list(_DA.TOOLS), "model": "sonnet", "timeout_s": 600}; (_dh / "dot" / "answerer_profile.json").write_text(json.dumps(_pr)); assert T.run_check("dot-powers-on", "o/a", ctx()) is True
+    (_dh / "dot" / "answerer_profile.json").write_text(json.dumps({**_pr, "tools": _pr["tools"] + ["Write"]})); assert T.run_check("dot-powers-on", "o/a", ctx()) is False, "a widened profile is not on"
+finally:
+    os.environ.pop("OREN_HOME", None) if _old_oh is None else os.environ.__setitem__("OREN_HOME", _old_oh)
+_i = _seed["dot-powers-on"]; assert _i["issue"] == 3354 and _i["check"] == "dot-powers-on" and "--only 3321" in " ".join(T.expand_steps(_i["steps_he"])) and len(_i["steps_he"]) <= 3
+_i = _seed["dot-do-on"]; assert _i["issue"] == 3321 and _i["check"] == "dot-do-on" and "--only 3321" in " ".join(T.expand_steps(_i["steps_he"])) and len(_i["steps_he"]) <= 3
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open
@@ -189,7 +200,7 @@ class Fake:
             if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
             s.rows[body["key"]] = dict(body, status=body.get("status", "open"), created_at=body.get("created_at", NOW * 1000)); return 200, {"ok": True}
         if p == "/todo-done":
-            if body["done_by"] not in ("check", "owner", "agent"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
+            if body["done_by"] not in ("check", "owner", "agent", "retired", "credit_review"): return 400, {}        # as the real console (console_part.js): any other word closes nothing
             r = s.rows[body["key"]]; r.update(status=body["status"], done_by=body["done_by"]); return 200, {"ok": True}
         if p == "/todos": return 200, {"todos": [r for r in s.rows.values() if "all" in url or "full" in url or r["status"] == "open"]}
         if p == "/notices": return 200, {"notices": s.notices}
@@ -237,7 +248,7 @@ assert T.tick(now=NOW + 60, send=sent.append, ctx=ctx(G), c=C) is False and sent
 rt = _B("infra", "o/i", 3303, "לכבות את דף השאלות", "x", "ask-page-off"); T.push(C, rt); sent.clear()
 assert T.run_check("ask-page-off", "o/i", ctx(G)) is True
 T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C)
-assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "agent" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
+assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "retired" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
 assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no longer makes the card"
 # #3967: the DIAG_KEY secret step is retired: the open card passes with no secret set, and the seed no longer makes it
 assert T.run_check("secret:DIAG_KEY", "o/a", ctx()) is True and "secret:DIAG_KEY" in T.RETIRED
@@ -248,7 +259,7 @@ T.tick(now=NOW + 180, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ �
 # #3726: the tick saves the open list (key, kind, title, when it was made) for the needs-you tile; an old or missing list is None = unknown, never []
 snap = T.open_snapshot(NOW + 180)
 assert snap is not None and sorted(x["title"] for x in snap) == sorted(r["title_he"] for r in fk.rows.values() if r["status"] == "open"), snap
-assert all(set(x) == {"key", "kind", "title", "at"} and x["kind"] == "step" for x in snap), snap
+assert all(set(x) == {"key", "kind", "title", "issue", "at"} and x["kind"] == "step" for x in snap), snap
 assert T.open_snapshot(NOW + 180 + 1201) is None, "a list older than 20 min is unknown"
 _st0 = T._st(); T._save({}); assert T.open_snapshot(NOW + 180) is None, "no list saved = unknown"; T._save(_st0)
 # a tapped item whose check still fails says what is missing
@@ -364,12 +375,20 @@ assert fk.rows[k]["status"] == "done" and fk.rows[k]["done_by"] == "owner"
 T._save({})
 
 T.SEED = REAL_SEED
+def seed_all(c, cx):
+    """#4724: one seed run checks at most SEED_CHECKS_PER_RUN new entries; run it until nothing is deferred -> the summed counts."""
+    tot = {"added": 0, "done": 0, "failed": 0}
+    for _ in range(50):
+        r = T.seed(c, cx)
+        for k in tot: tot[k] += r[k]
+        if not r.get("deferred"): return {**r, **tot}      # exists / held / deferred: as the last run saw them
+    raise AssertionError("the seed never finished")
 # ---- #3977: the old create card (closed by the wrong-repo check) is history; the seed opens the new one by itself while the new repo is missing ----
 fk.rows.clear(); T._save({})
 _oldk = T.make_key("infra", "o/i", "infra-repo-create"); fk.rows[_oldk] = dict(key=_oldk, project="infra", repo="o/i", kind="step", title_he="old", status="done", done_by="check", check="repo-exists")
 _old_only = lambda p: (0, {"id": 1, "allow_auto_merge": True, "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}}) if "sw-factory" not in p and p in ("repos/o/i", "repos/o/i/branches/main/protection") else (1, None)
 _m = T.Ctx(gh=_old_only, cf=lambda p: (1, None), now=NOW, cfg={}); _pm = T.projects; T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
-T.seed(C, _m)
+seed_all(C, _m)
 _new = {k: r for k, r in fk.rows.items() if k.endswith("infra-repo-create-3977") or k.endswith("infra-repo-settings-3977") or "3977" in k}
 assert len(_new) == 2 and all(r["status"] == "open" for r in _new.values()), _new
 assert fk.rows[_oldk]["status"] == "done"
@@ -382,13 +401,22 @@ allok = lambda p: (0, {"secrets": [{"name": n} for n in ("PRIVATE_NAMES",)], "re
                        "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}})
 x = T.Ctx(gh=lambda p: allok(p), cf=lambda p: (1, None), now=NOW, cfg={})
 T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
-n1 = T.seed(C, x); n2 = T.seed(C, x)
+n1 = seed_all(C, x); n2 = T.seed(C, x)
 total = len(json.loads(T.SEED.read_text(encoding="utf-8")))
-assert n1["added"] + n1["done"] == total and n2 == {"added": 0, "done": 0, "exists": total, "failed": 0}, (n1, n2)
-assert len(fk.rows) == total
+_held = n1["held"]      # #4431: an entry whose owner script is held in the registry opens no card
+assert _held >= 1 and n1["added"] + n1["done"] + _held == total and n2 == {"added": 0, "done": 0, "exists": total - _held, "failed": 0, "held": _held, "deferred": 0}, (n1, n2)
+assert len(fk.rows) == total - _held
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+# ---- #4544: the full read fails -> the seed pushes nothing (no empty 'have') and says failed ----
+_fe = T.fetch; _pushed = []; _pp = T.push
+T.fetch = lambda c, state="open": None; T.push = lambda c, it: _pushed.append(it) or True
+_nf = T.seed(C, x); assert _nf["failed"] == 1 and _nf["added"] == 0 and not _pushed, (_nf, _pushed)
+T.fetch = _fe; T.push = _pp
+assert T.by_key([{"key": "a"}, {"key": "b"}]) == {"a": {"key": "a"}, "b": {"key": "b"}} and T.by_key(None) == {}
+_js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")
+assert "ON questions(answered_at)" in _js and "ON todos(status,created_at)" in _js, "indexes missing"
 # ---- #3972: an OPEN card whose seed text changed gets the new text; a done one is left alone ----
 _open = next(r for r in fk.rows.values() if r["status"] == "open"); _done = next(r for r in fk.rows.values() if r["status"] == "done")
 _want = list(_open["steps_he"]); _open["steps_he"] = ["old step"]; _done["steps_he"] = ["old done step"]
@@ -488,3 +516,278 @@ _ak.write_text("junk"); assert T.run_check("app-key-present", "o/a", ctx()) is F
 _ak.write_text("-----BEGIN RSA PRIVATE KEY-----\nFAKE\n"); assert T.run_check("app-key-present", "o/a", ctx()) is True
 _GA._cfg = lambda: {}; assert T.run_check("app-key-present", "o/a", ctx()) is False, "App not configured"
 _GA._cfg = _cf0
+# #3453: an open script card whose [label] no longer matches the registry is corrected, same key, one card
+_sd = Path(tempfile.mkdtemp(prefix="sd-"))
+(_sd / "registry.json").write_text(json.dumps({"scripts": [{"id": "x", "file": "x.py", "kind": "owner-only", "reason": "settings"}]}), encoding="utf-8")
+(_sd / "x.py").write_text("print(1)\n", encoding="utf-8")
+_card = {"key": "p:o/a:x", "status": "open", "check": "script:x.py", "title_he": "Run x [auto-run if approved]"}
+_new = T.relabel_title(_card, _sd)
+assert _new.startswith("Run x [needs you") and "owner-only in the registry (settings)" in _new and "auto-run" not in _new, _new
+assert T.relabel_title(dict(_card, check="script-done:x.py"), _sd) == _new
+assert T.relabel_title(dict(_card, check="script:none.py"), _sd) == _card["title_he"], "unknown script: unchanged"
+assert T.relabel_title(dict(_card, title_he=_new), _sd) == _new, "idempotent"
+_pushed = []; _p0 = T.push; T.push = lambda c, it: _pushed.append(it) or True
+_items = [dict(_card)]
+assert T.relabel(None, _items, _sd) == 1 and _pushed[0]["key"] == _card["key"] and _pushed[0]["title_he"] == _new and len(_pushed) == 1
+assert T.relabel(None, _items, _sd) == 0 and len(_pushed) == 1, "second pass pushes nothing"
+T.push = _p0
+print("ok relabel")
+
+# #3538: the automatic closes (retired, credit_review) are words the console rule accepts; the fake enforces the same rule as console_part.js
+for _w in ("retired", "credit_review", "check"):
+    fk.rows["k3538"] = {"key": "k3538", "status": "open"}
+    assert T.close(C, {"key": "k3538"}, _w) is True and fk.rows["k3538"]["done_by"] == _w, _w
+assert T.DONE_BY == ("check", "owner", "agent", "retired", "credit_review")
+print("ok 3538 done_by")
+
+# #3538 point 2: confirmed (pages-secret needs the Cloudflare token); an unreadable check alarms once after 24 h, naming card and reason
+_os = {}; _it = {"key": "k-blind", "check": "pages-secret:X"}; _n0 = len(T._FAILS)
+os.environ.pop("CLOUDFLARE_API_TOKEN", None)
+T.blind_note(_os, _it, 1000); assert len(T._FAILS) == _n0, "not yet"
+T.blind_note(_os, _it, 1000 + T.BLIND_S); assert len(T._FAILS) == _n0 + 1 and "k-blind" in T._FAILS[-1] and "Cloudflare" in T._FAILS[-1], T._FAILS[-1]
+T.blind_note(_os, _it, 1000 + 2 * T.BLIND_S); assert len(T._FAILS) == _n0 + 1, "one alarm only"
+assert T.blind_note({}, _it, 5) is False
+# the tick itself: a pages-secret card unreadable past 24 h -> tick() True and fail_reason() names the card (the watchdog alarms on True)
+fk.rows.clear(); T._save({}); T.push(C, _B("infra", "o/i", 3538, "blind", "s", "pages-secret:X")); _bk = list(fk.rows)[0]
+_cfx = lambda p: (1, None)
+assert T.tick(now=NOW, send=lambda m: None, ctx=T.Ctx(gh=lambda p: (1, None), cf=_cfx, now=NOW, cfg={}), c=C) is not True
+assert T.tick(now=NOW + T.BLIND_S + 60, send=lambda m: None, ctx=T.Ctx(gh=lambda p: (1, None), cf=_cfx, now=NOW + T.BLIND_S + 60, cfg={}), c=C) is True and _bk in T.fail_reason(), T.fail_reason()
+fk.rows.clear(); T._save({})
+print("ok 3538 blind")
+
+# #4724: the watchdog's todo_tick was abandoned at its limit: every card's check read the same GitHub path again. One loop = one read per path.
+_calls = []
+def _count_gh(p): _calls.append(p); return 0, {"ok": 1}
+_cx = T.Ctx(gh=_count_gh, cf=lambda p: (1, None), now=NOW, cfg={})
+from concurrent.futures import ThreadPoolExecutor as _TPE
+with _TPE(max_workers=8) as _ex: list(_ex.map(lambda i: _cx.gh("repos/o/a/actions/permissions"), range(12)))
+_cx.gh("repos/o/b"); _cx.gh("repos/o/b")
+assert sorted(_calls) == ["repos/o/a/actions/permissions", "repos/o/b"], f"todo_tick reads per card instead of once per loop: {_calls}"
+print("ok #4724 one gh read per path per loop")
+
+# #4724 (live, 19 Dec): the slow todo_tick passes were the SEED passes (49-72 gh calls; other passes 0-2): every new seed entry ran its
+# GitHub done check one after the other in the step's own thread. One seed run checks at most SEED_CHECKS_PER_RUN entries; the rest wait.
+_sv, _pv = T.SEED, T.projects
+T.SEED = Path(tempfile.mkdtemp(prefix="seed4724-")) / "s.json"
+T.SEED.write_text(json.dumps([{"project": "infra", "slug": f"s{i}", "title_he": f"צעד {i}", "steps_he": ["x"], "check": f"variable:V{i}=1"} for i in range(20)]), encoding="utf-8")
+T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"]}
+fk.rows.clear(); T._save({}); _calls.clear()
+_n1 = T.seed(C, T.Ctx(gh=_count_gh, cf=lambda p: (1, None), now=NOW, cfg={}))
+assert len(_calls) <= T.SEED_CHECKS_PER_RUN < 20, f"one seed run read GitHub per entry ({len(_calls)} reads for 20 new entries)"
+assert _n1["deferred"] == 20 - T.SEED_CHECKS_PER_RUN and _n1["failed"] == 0, _n1
+for _ in range(5): T.seed(C, T.Ctx(gh=_count_gh, cf=lambda p: (1, None), now=NOW, cfg={}))
+assert len(fk.rows) == 20, "the deferred entries arrive on the next seed runs"
+# a seed that dies mid-way (the watchdog abandons the step) must not start again on the very next pass: that was the 'abandoned 3 runs in a row'
+fk.rows.clear(); T._save({}); _runs = []
+_seed0 = T.seed
+def _dies(c, ctx, cfg=None): _runs.append(1); raise TimeoutError("abandoned")
+T.seed = _dies
+T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C)
+T.tick(now=NOW + 61, send=lambda m: None, ctx=ctx(), c=C)
+assert len(_runs) == 1, f"the seed ran again on the next pass after it failed ({len(_runs)} runs)"
+T.tick(now=NOW + T.SEED_RETRY_S + 1, send=lambda m: None, ctx=ctx(), c=C)
+assert len(_runs) == 2, "a failed seed is tried again after SEED_RETRY_S"
+# deferred entries: the next seed comes after SEED_RETRY_S (not an hour), and a deferral is not a failure
+def _defers(c, ctx, cfg=None): _runs.append(1); return {"added": 0, "done": 0, "exists": 0, "failed": 0, "held": 0, "deferred": 3}
+T.seed = _defers; T._save({}); _runs.clear()
+assert T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C) is not True
+T.tick(now=NOW + T.SEED_RETRY_S + 1, send=lambda m: None, ctx=ctx(), c=C)
+assert len(_runs) == 2, "deferred seed entries wait SEED_RETRY_S, not an hour"
+T.seed = _seed0; T.SEED, T.projects = _sv, _pv; fk.rows.clear(); T._save({})
+print("ok #4724 seed reads capped per run, an abandoned seed waits")
+
+# ---- #4431: every built-in to-do entry passes the SERVER rules (console_part.js todo), so the seed never gets an HTTP 400 ----
+def _server_rules():
+    """The rules of POST /api/console/todo, read out of console_part.js itself (so a test can never drift from the deployed rule)."""
+    js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")
+    ck = re.search(r"const conCheck=x=>[^\n]*?/(\^.*?\$)/\.test\(x\)", js); key = re.search(r"const conKey=x=>conStr\(x,(\d+)\)&&/(\^.*?\$)/\.test\(x\)", js)
+    assert ck and key, "the check or key rule moved in console_part.js: update this reader"
+    ck_re, key_re, key_n = re.compile(ck.group(1)), re.compile(key.group(2)), int(key.group(1))
+    def why(o):
+        s = lambda x, n: isinstance(x, str) and 0 < len(x) <= n
+        if not (s(o.get("key"), key_n) and key_re.search(o["key"])): return "key"
+        if not s(o.get("project"), 60): return "project"
+        if not (s(o.get("repo"), 100) and re.fullmatch(r"[\w.-]+/[\w.-]+", o["repo"])): return "repo"
+        if not s(o.get("title_he"), 300): return "title"
+        if o.get("kind") not in ("question", "step", "merge-ok", "notice"): return "kind"
+        st = o.get("steps_he") or []
+        if len(st) > 3 or not all(s(x, 200) for x in st): return "steps (at most 3, each 1-200 characters)"
+        if o.get("check") is not None and not ck_re.search(o["check"]): return "check " + repr(o["check"])
+        return ""
+    return why
+_srv = _server_rules()
+_rules_probe = {"key": "a:b:c", "project": "p", "repo": "o/r", "kind": "step", "title_he": "t", "steps_he": ["a"], "check": "secret:X"}
+assert _srv(_rules_probe) == "" and _srv(dict(_rules_probe, check="a b")) and _srv(dict(_rules_probe, steps_he=["x" * 201])), "the reader sees the rules"
+assert _srv(dict(_rules_probe, check="main-has:tools/x.py=Already")) == "" and _srv(dict(_rules_probe, check="main-has:CLAUDE.md=#3295")) == "", "the check rule lets a main-has path, = and # through"
+assert _srv(dict(_rules_probe, check="x;rm")) and _srv(dict(_rules_probe, check="x y")) and _srv(dict(_rules_probe, check="x\ny")) and _srv(dict(_rules_probe, check="`x`")) and _srv(dict(_rules_probe, check="$(x)")) and _srv(dict(_rules_probe, check='a"b')), "the check rule stays a strict allow-list"
+assert _srv(dict(_rules_probe, check="x" * 81)), "the check stays at most 80 characters"
+_sd4431 = json.loads(REAL_SEED.read_text(encoding="utf-8")); _bad = []
+for _s in _sd4431:
+    _built = T.seed_item(_s, "o/r"); _w = _srv(_built)
+    if _w: _bad.append(f"{_s['slug']}: {_w}")
+assert not _bad, "built-in to-do entries the console refuses (HTTP 400):\n" + "\n".join(_bad)
+assert all(T.seed_item(_s, "o/r").get("no_check_why") for _s in _sd4431 if T.no_check(_s.get("check"))), "a `none:<reason>` entry sends the check `none` and the reason apart"
+print("ok 4431 every built-in entry passes the server rules")
+
+# the console that REFUSES what the real one refuses: a seed never stays 'failed' by a rule, and an item that is done or held opens NO card
+class Strict(Fake):
+    def http(s, method, url, key, body=None):
+        if url.endswith("/api/console/todo") and body is not None and _srv(body): s.refused = getattr(s, "refused", []) + [(body.get("key"), _srv(body))]; return 400, {}
+        return Fake.http(s, method, url, key, body)
+_sk = Strict(); CM.http = _sk.http; T.SEED = REAL_SEED; T._save({}); _sk.refused = []
+T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
+_paths = {"CLAUDE.md": "approver.py #3295 #3290 #3972", "tools/owner_scripts/1831_slack_bridge_setup.py": "Already done"}
+def _gh4431(p):
+    m = re.match(r"repos/o/\w+/contents/(.+)\?ref=main", p)
+    if m: return (0, {"content": base64.b64encode(_paths.get(m.group(1), "").encode()).decode()})
+    return (1, None)
+_c4431 = T.Ctx(gh=_gh4431, cf=lambda p: (1, None), now=NOW, cfg={})
+_r = seed_all(C, _c4431)
+assert not _sk.refused and _r["failed"] == 0, ("the console refused built-in entries", _sk.refused, _r)
+for _slug in ("claude-md-approver-1607", "slack-bridge-setup", "claude-md-owner-merge-3295", "claude-md-owner-scripts-3972"):
+    _row = next(r for k, r in _sk.rows.items() if k.endswith(":" + _slug) or k.split(":")[-1].startswith(_slug)) if any(k.split(":")[-1].startswith(_slug) for k in _sk.rows) else None
+    assert _row is not None and _row["status"] == "done", (_slug, "an item that is already done must be recorded done, never an open card", _row and _row["status"])
+assert not any(k.split(":")[-1].startswith("claude-md-privacy-merge-3290") for k, r in _sk.rows.items() if r["status"] == "open"), "an item whose owner script is held (registry status blocked) shows no card"
+print("ok 4431 done and held items open no card")
+
+# a failed seed is not 'recovered' by the next ordinary tick, and it is tried again in minutes, not in an hour
+_sk2 = Fake(); CM.http = _sk2.http; _sk2.rows.clear(); T._save({}); T.SEED = Path(tempfile.mkdtemp(prefix="seed4431-")) / "s.json"; T.SEED.write_text(json.dumps([{"project": "nosuchproject", "slug": "bad-one", "title_he": "x", "steps_he": ["a"], "check": "none:test"}]), encoding="utf-8")
+assert T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C) is True, "the failed seed fails the tick"
+_t2 = T.tick(now=NOW + 120, send=lambda m: None, ctx=ctx(), c=C)
+assert _t2 is True and "seed" in T.fail_reason(), ("the next tick (the seed still failing) must not report recovered", _t2, T.fail_reason())
+T.SEED.write_text("[]", encoding="utf-8")
+assert T.tick(now=NOW + 3 * T.SEED_RETRY_S, send=lambda m: None, ctx=ctx(), c=C) is not True, "the retried seed succeeds: only then the tick is good again"
+assert T.tick(now=NOW + 3 * T.SEED_RETRY_S + 120, send=lambda m: None, ctx=ctx(), c=C) is not True and T.fail_reason() == ""
+T.SEED = REAL_SEED; T._save({})
+print("ok 4431 a failed seed is not reported as recovered")
+
+# ---- #4570: with more than CHECKS_PER_TICK open cards a blind card keeps its 'since' time while it waits its turn in the rotation, so the 24 h alarm fires ----
+_sd = T.SEED; T.SEED = Path(tempfile.mkdtemp(prefix="seed4570-")) / "s.json"; T.SEED.write_text("[]", encoding="utf-8")
+fk.rows.clear(); T._save({}); CM.http = fk.http
+for _i in range(T.CHECKS_PER_TICK + 1): T.push(C, _B("infra", "o/i", 4570, f"סוד {_i}", "x", f"secret:S{_i}", "step", f"s4570-{_i}"))     # 9 cards whose check answers False (the secret is not there)
+T.push(C, _B("infra", "o/i", 4570, "לא קריא", "x", "variable:BLIND=1", "step", "zblind-4570")); _blind_key = T.make_key("infra", "o/i", "zblind-4570")   # the 10th answers 'could not tell' from the first tick
+_gh4570 = lambda p: (0, {"secrets": []}) if p.endswith("/actions/secrets?per_page=100") else (1, None)
+_alarms, _kept = [], []
+for _i in range(27):                                                    # hourly for 26 h: the rotation leaves the blind card out of the batch about every 5th tick
+    _now = NOW + _i * 3600; T._FAILS.clear()
+    T.tick(now=_now, send=lambda m: None, ctx=T.Ctx(gh=_gh4570, cf=lambda p: (1, None), now=_now, cfg={}), c=C)
+    _alarms += [f for f in T._FAILS if "check unreadable >24h" in f and _blind_key in f]
+    _kept.append(_blind_key in (T._st().get("blind") or {}))
+assert len(_alarms) == 1, ("exactly ONE 24 h alarm naming the card", _alarms)                                     # points 3, 4 (no second alarm after it, though the card is out of the batch on some ticks)
+assert True in _kept and all(_kept[_kept.index(True):]), "from its first check on, the blind card is remembered on every tick, also when it is not in the checked batch"          # points 1, 2
+assert (T._st()["blind"][_blind_key].get("alarmed")), "the alarmed flag stays"
+# point 2: forgotten when it is checked and answers, or when its card is no longer open
+_stt = {"blind": {"gone": {"since": 1}, "kept-out": {"since": 2}, "answered": {"since": 3}}}
+T.CHECKS_PER_TICK, _cp = 1, T.CHECKS_PER_TICK
+fk.rows.clear()
+for _k in ("answered", "kept-out"): fk.rows[_k] = {"key": _k, "project": "infra", "repo": "o/i", "kind": "step", "title_he": _k, "steps_he": ["x"], "check": "secret:S0", "status": "open", "created_at": NOW * 1000}
+T._save(_stt); T._FAILS.clear()
+T.tick(now=NOW + 99 * 3600, send=lambda m: None, ctx=T.Ctx(gh=_gh4570, cf=lambda p: (1, None), now=NOW + 99 * 3600, cfg={}), c=C)
+_b = T._st().get("blind") or {}
+assert "gone" not in _b and "answered" not in _b and "kept-out" in _b, ("forgotten only when answered or no longer open", _b)
+T.CHECKS_PER_TICK = _cp; T.SEED = _sd; fk.rows.clear(); T._save({})
+print("ok 4570 blind card keeps its time beyond the batch")
+
+# ---- #4562 (follow-up of #3538): CLI close, dry run, the console's own Pages project, 403 reads, seed into an empty list ----
+import io, contextlib
+def _cli(argv):
+    out, err = io.StringIO(), io.StringIO(); _c0 = CM.conf; CM.conf = lambda: C
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try: rc = T.main(argv)
+            except SystemExit as e: rc = e.code
+    finally: CM.conf = _c0
+    return rc, out.getvalue(), err.getvalue()
+def _row4562(key, check="secret:S0", status="open"): return {"key": key, "project": key.split(":")[0], "repo": "o/i", "kind": "step", "title_he": key, "steps_he": ["x"], "check": check, "status": status, "created_at": NOW * 1000}
+CM.http = fk.http; T.SEED = Path(tempfile.mkdtemp(prefix="seed4562-")) / "s.json"; T.SEED.write_text("[]", encoding="utf-8")
+
+# 1. CLI `close <key> --status done|dropped --evidence <text>`
+fk.rows.clear(); T._save({})
+for _k in ("infra:o.i:close-me", "infra:o.i:and-me", "a:o.i:same", "b:o.i:same"): fk.rows[_k] = _row4562(_k)
+_snap = lambda: {k: dict(r) for k, r in fk.rows.items()}
+rc, o, e = _cli(["close", "close-me", "--status", "done", "--evidence", "PR merged, seen live"])
+assert rc == 0 and fk.rows["infra:o.i:close-me"]["status"] == "done" and fk.rows["infra:o.i:close-me"]["done_by"] == "agent", (rc, o, e)
+rc, o, e = _cli(["close", "infra:o.i:and-me", "--status", "dropped", "--evidence", "not needed any more"])
+assert rc == 0 and fk.rows["infra:o.i:and-me"]["status"] == "dropped" and fk.rows["infra:o.i:and-me"]["done_by"] == "agent", (rc, o, e)
+for _argv, _why in ((["close", "no-such", "--status", "done", "--evidence", "x"], "unknown key"), (["close", "same", "--status", "done", "--evidence", "x"], "a short key naming two cards"),
+                    (["close", "a:o.i:same", "--status", "done"], "no evidence"), (["close", "a:o.i:same", "--status", "done", "--evidence", "  "], "empty evidence"),
+                    (["close", "a:o.i:same", "--status", "maybe", "--evidence", "x"], "another status"), (["close", "a:o.i:same", "--evidence", "x"], "no status")):
+    _b4 = _snap(); rc, o, e = _cli(_argv)
+    assert rc in (1, 2) and _snap() == _b4 and (o + e).strip(), (_why, rc, o, e)
+_h = CM.http; CM.http = lambda m, u, k, b=None: (503, {}); _b4 = _snap()
+rc, o, e = _cli(["close", "a:o.i:same", "--status", "done", "--evidence", "x"]); CM.http = _h
+assert rc == 1 and _snap() == _b4 and "console" in (o + e).lower() or "read" in (o + e).lower(), ("console unreadable", rc, o, e)
+
+# 2. dry run: `check` prints every open card with true / false / could not tell and sends nothing
+fk.rows.clear()
+fk.rows["infra:o.i:yes"] = _row4562("infra:o.i:yes", "secret:HAVE"); fk.rows["infra:o.i:no"] = _row4562("infra:o.i:no", "secret:MISSING"); fk.rows["infra:o.i:blind"] = _row4562("infra:o.i:blind", "variable:V=1")
+fk.rows["infra:o.i:closed"] = _row4562("infra:o.i:closed", "secret:HAVE", "done")
+_g = lambda p: (0, {"secrets": [{"name": "HAVE"}]}) if p.endswith("/actions/secrets?per_page=100") else (1, None)
+_Ctx0, _push0, _close0 = T.Ctx, T.push, T.close
+def _boom(*a, **k): raise AssertionError("the dry run must send nothing")
+T.Ctx = lambda *a, **k: _Ctx0(gh=_g, cf=lambda p: (1, None), now=NOW, cfg={}); T.push = T.close = _boom
+rc, o, e = _cli(["check"]); T.Ctx, T.push, T.close = _Ctx0, _push0, _close0
+_lines = [l for l in o.splitlines() if l.strip()]
+assert rc == 0 and len(_lines) == 3, ("one line per open card", rc, o, e)
+_by = {l.split()[0]: l for l in _lines}
+assert " true" in _by["infra:o.i:yes"] and " false" in _by["infra:o.i:no"] and "could not tell" in _by["infra:o.i:blind"] and not any("closed" in l for l in _lines), _by
+
+# 3. `pages-secret` asks the console's OWN Pages project (sw-factory) unless config says another; `pages-secret:<project>/<NAME>` names another project's secret
+_asked = []
+def _cfa(p): _asked.append(p); return 0, {"result": {"deployment_configs": {"production": {"env_vars": {"K": {}}}}}}
+_c3 = lambda cfg: T.Ctx(gh=lambda p: (1, None), cf=_cfa, now=NOW, cfg=cfg)
+assert T.run_check("pages-secret:K", "o/a", _c3({})) is True and _asked == ["pages/projects/sw-factory"], _asked
+_asked.clear(); T.run_check("pages-secret:K", "o/a", _c3({"pages_project": "pg"})); assert _asked == ["pages/projects/pg"], _asked
+_asked.clear(); assert T.run_check("pages-secret:oren-game/K", "o/a", _c3({})) is True and _asked == ["pages/projects/oren-game"], _asked
+_sd4562 = json.loads(REAL_SEED.read_text(encoding="utf-8")); _by_slug = {s["slug"]: s for s in _sd4562}
+assert _by_slug["log-read-key"]["check"] == "pages-secret:oren-game/LOG_READ_KEY" and _by_slug["dot-read-key"]["check"] == "pages-secret:oren-game/DOT_READ_KEY", "the game site's own secrets say so"
+_console_cards = [s for s in _sd4562 if re.match(r"pages-secret:(?:[\w.-]+/)?CONSOLE_", s.get("check") or "") or "VAPID" in (s.get("skip_if") or "")]
+assert len(_console_cards) >= 4, "the console secret cards"
+_named = [s["slug"] for s in _console_cards if "oren-game" in json.dumps(s, ensure_ascii=False)]
+assert not _named, ("a console-secret card names the old project (oren-game)", _named)
+import owner_run as _OR
+_reg = {e["id"]: e for e in _OR.load_registry()}
+_olds = [f.name for f in (Path(T.__file__).resolve().parents[1] / "owner_scripts").glob("*console*.py") if "oren-game" in f.read_text(encoding="utf-8") and _reg.get(f.name.split("_")[0], {}).get("status") not in ("retired", "done")]
+assert not _olds, ("an active console owner script names oren-game", _olds)
+
+# 4. a 403 read says so: the result is 'could not tell' (never false, never done), the reason names it in the dry run line and in the 24 h alarm
+_403 = lambda p: (1, {"message": "Resource not accessible by personal access token", "status": "403"})
+_x403 = T.Ctx(gh=_403, cf=lambda p: (1, None), now=NOW, cfg={})
+for _chk in ("secret:HAVE", "variable:V=1", "branch-rule", "interaction-limit"):
+    _it = {"key": "k-" + _chk.split(":")[0], "repo": "o/i", "check": _chk}
+    assert T.run_item(_it, _x403) is None, (_chk, "a 403 is 'could not tell', never false or done")
+    assert "HTTP 403" in T.blind_reason(_chk, "o/i") and "owner login" in T.blind_reason(_chk, "o/i"), (_chk, T.blind_reason(_chk, "o/i"))
+    _n = len(T._FAILS); _st4 = {}; T.blind_note(_st4, _it, 1000); T.blind_note(_st4, _it, 1000 + T.BLIND_S)
+    assert len(T._FAILS) == _n + 1 and "HTTP 403" in T._FAILS[-1] and _it["key"] in T._FAILS[-1], (_chk, T._FAILS[-1:])
+fk.rows.clear(); fk.rows["infra:o.i:forbidden"] = _row4562("infra:o.i:forbidden", "secret:HAVE"); T.Ctx = lambda *a, **k: _x403
+rc, o, e = _cli(["check"]); T.Ctx = _Ctx0
+assert rc == 0 and "could not tell" in o and "HTTP 403" in o, ("dry run line names the 403", o)
+assert T.blind_reason("secret:HAVE", "o/i") != T.blind_reason("secret:OTHER", "o/zz"), "the reason belongs to the card it was read for"
+
+# 5. a seed into an EMPTY console list does not reopen a card the console had as done or dropped
+T.SEED = Path(tempfile.mkdtemp(prefix="seed4562b-")) / "s.json"
+T.SEED.write_text(json.dumps([{"project": "infra", "slug": "done-one", "title_he": "נסגר", "steps_he": ["a"], "check": "none:test"}, {"project": "infra", "slug": "new-one", "title_he": "חדש", "steps_he": ["a"], "check": "none:test"},
+                              {"project": "infra", "slug": "dropped-one", "title_he": "נזנח", "steps_he": ["a"], "check": "none:test"}]), encoding="utf-8")
+T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"]}
+fk.rows.clear(); T._save({}); _x = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={})
+T.seed(C, _x); _kd, _kn, _kx = (T.make_key("infra", "o/i", s) for s in ("done-one", "new-one", "dropped-one"))
+fk.rows[_kd]["status"] = "done"; fk.rows[_kx]["status"] = "dropped"
+assert T.seed(C, _x) == {"added": 0, "done": 0, "exists": 3, "failed": 0, "held": 0, "deferred": 0}, "the seed is idempotent"      # the full read sees the closed cards: the record knows them
+fk.rows.clear()                                                         # the console list is EMPTY now (a new or wiped database); the record of closed cards is on the PC
+_pushed5 = []; _pp5 = T.push; T.push = lambda c, it: _pushed5.append((it["key"], it.get("status", "open"))) or _pp5(c, it)
+_r5 = T.seed(C, _x); T.push = _pp5
+assert not any(k in (_kd, _kx) for k, _ in _pushed5), ("a closed card was pushed into the empty list", _pushed5)
+assert [k for k, s in _pushed5 if s == "open"] == [_kn] and _r5["failed"] == 0, _pushed5                                 # the card the console never had closed still opens
+assert _kd not in fk.rows and _kx not in fk.rows and fk.rows[_kn]["status"] == "open", fk.rows
+assert T.seed(C, _x) == {"added": 0, "done": 0, "exists": 3, "failed": 0, "held": 0, "deferred": 0}, "a second seed adds nothing"
+_n5 = len(fk.rows); T.seed(C, _x); assert len(fk.rows) == _n5 == 1
+T.projects = _proj; T.SEED = REAL_SEED; fk.rows.clear(); T._save({})
+print("ok 4562 follow-up (close, dry run, pages project, 403, empty-list seed)")
+
+# #4019: the Dot cards use the ONE paste-ready absolute command of owner_run.one_command (any folder), and no step says the dry run prints ON
+import owner_run as _OR
+_cmd = "להדביק ב-PowerShell וללחוץ Enter: " + _OR.one_command("3321_dot_powers.py")
+for _s in ("dot-do-on", "dot-powers-on"):
+    assert _seed[_s]["steps_he"][0] == "ONE_COMMAND:3321" and T.expand_steps(_seed[_s]["steps_he"])[0] == _cmd, (_s, _seed[_s]["steps_he"][0])
+    assert not any("מדפיס ON" in x for x in _seed[_s]["steps_he"]), _s
+    assert len(_seed[_s]["steps_he"]) <= 3

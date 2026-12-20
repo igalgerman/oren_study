@@ -268,7 +268,7 @@ def ask(argv, now, runs=None):
     return done(f"applied: lanes {n} for {hours:g} h (ends {_il(now + hours * 3600)}), inside the core bounds", 0)
 
 USAGE = ("usage: governor.py away on --for <hours> | away off   (workers use the reserve, 2% stays for the owner; ends by itself)\n         governor.py log [--last 2h] | status | ask <text> --quote Q | cap <n> --for <h> --reason R --quote Q\n"
-         "       governor.py rule cap|boost <lanes> --for <h> --reason R [--quote Q] | rule remove <id> [--quote Q] | rule list\n"
+         "       governor.py rule cap|boost|pause <lanes> (pause: 0, owner quote only) --for <h> --reason R [--quote Q] | rule remove <id> [--quote Q] | rule list\n"
          "       governor.py param set <name> <value> --for <h> --reason R [--quote Q] | param reset <name> [--quote Q]")
 
 def rules_cmd(argv, now, runs=None):

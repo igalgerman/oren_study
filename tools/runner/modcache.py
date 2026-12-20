@@ -1,5 +1,6 @@
 """#948: the numbers the inspector's status line shows, written to .runs/inspector_mod.json by the watchdog from caches.
 The mod only reads this file (never gh/GraphQL, #911)."""
+import atomic_io as AW
 import json, re
 OWNER_ONLY = ("owner-merge", "no-automerge")
 
@@ -20,6 +21,9 @@ def qs_of(qs):
     import owner_why as OW                            # #3399: the card's why / why-you / keep / blocks go into board.json too (scrubbed; an old card has none: nothing invented)
     return [{"text": q.get("text") or "", "en": q.get("en") or "", "window": q.get("window") or "", "url": q.get("url") or "",
              **({"key": q["key"]} if isinstance(q.get("key"), str) and q["key"] else {}),   # #3409: the card key: the panel dialog follows the card, and the console link is built from it
+             **({"repo": q["repo"]} if q.get("repo") else {}),
+             **({"project": q["project"]} if isinstance(q.get("project"), str) and q["project"] else {}),   # #3857: the card's own project and repo stay, so the board counts it under the right project
+             **({"gates": [g for g in q["gates"] if isinstance(g, int) and not isinstance(g, bool)]} if isinstance(q.get("gates"), list) and q["gates"] else {}),   # #3933: a merge card gates several issues; all of them have a card
              **({"at": q["at"]} if q.get("at") else {}),   # #3397: `at` (when it was asked) gives the needs-you tile its oldest wait; the list is oldest first
              **({"why": OW.scrubbed(q)} if OW.scrubbed(q) else {})} for q in qs]
 
@@ -36,6 +40,4 @@ def write(path, now, owner_q, prs_waiting, qs=None, todos=None, console_qs=None)
     `qs` stays the owner_q view for the Slack digest and the old readers).
     todos = the open to-do steps (see todos_of), None = unknown (#3726: the board counts questions + merge cards + steps as ONE list, so a missing part makes the tile unknown)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"at": int(now), "owner_q": owner_q, "prs_waiting": len(prs_waiting), "qs": qs_of(qs), "todos": todos, "console_qs": console_qs}), encoding="utf-8")
-    tmp.replace(path)
+    AW.write_text(path, json.dumps({"at": int(now), "owner_q": owner_q, "prs_waiting": len(prs_waiting), "qs": qs_of(qs), "todos": todos, "console_qs": console_qs}))

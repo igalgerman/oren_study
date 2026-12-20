@@ -1,0 +1,256 @@
+"""#4345 apply and undo of the groomer's confirmed actions (design 4.7, rules 15 and 23). Script only, no model.
+apply(p, ctx, run, now, runs): reads the issue LIVE first and skips it when it is closed, running (D6, `in-progress`), has an open PR it did not have, was touched by a
+role session in the last 2 hours (a comment without the `(groomer)` marker), or its fingerprint changed. Then ONE comment per changed issue (marker, the evidence, how to
+undo) and ONE line in the action log (`.runs/groom_log.jsonl`, hygiene_log) with a snapshot of every issue it touches (state, body, labels) and the parts it filed, so the
+next daily summary lists it with its undo. Closing a task releases the tasks that waited on it (rule 23: its number leaves their Blocked-by lines; the line goes when empty).
+Undo (rule 15): `groom_apply.py undo <issue> | --run <id> | --day <YYYY-MM-DD> [--check]` restores state, body, labels, hold lines and closes the parts exactly, and makes
+the issue immune; each run also leaves a ready restore script `.runs/groom_restore/<run>.sh`. The owner's "undo <number>" reply reaches undo_entry() (owner_classes.reply).
+gh(argv, input=None) -> (rc, out) is injected in tests; the real one goes through runner.run (the name scrub)."""
+import json, re, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import groom as G
+import hygiene_log as HL
+
+TOUCH_S = 2 * 3600
+RELEASE_SKIP = ("protected", "running", "shelf", "alone", "owner", "owner-game")      # rule 23 never edits these
+OWNER_WORDS = "## Owner's words"
+
+def _gh():
+    if "gh" in G.IO: return G.IO["gh"]
+    import runner as R
+    return lambda argv, input=None: R.run(["gh", *argv, "--repo", R.REPO], input=input, timeout=60)
+
+def live(n, gh=None):
+    """-> the live issue {state, labels [names], body, comments [{body, createdAt, author}], title} or None."""
+    rc, out = (gh or _gh())(["issue", "view", str(n), "--json", "number,state,labels,body,comments,title,createdAt"])
+    if rc: return None
+    try:
+        d = json.loads(out); d["labels"] = G.names(d.get("labels")); return d
+    except (ValueError, TypeError): return None
+
+def skip_reason(p, cur, ctx, now):
+    if not cur: return "cannot read it live"
+    if cur.get("state") != "OPEN": return "no longer open"
+    if "in-progress" in cur.get("labels", []) or p["issue"] in ctx.get("running", set()): return "running (D6)"
+    for c in cur.get("comments") or []:
+        if now - G._ep(c.get("createdAt")) < TOUCH_S and G.MARK not in str(c.get("body") or ""): return "a role session touched it in the last 2 hours"
+    old = ctx["issues"].get(p["issue"]) or {}
+    if p.get("fp") and ctx["fp"]({**old, "body": cur.get("body"), "labels": cur.get("labels")}) != p["fp"]: return "its facts changed since the proposal"
+    return ""
+
+def _snap(cur): return {"state": cur.get("state"), "body": cur.get("body") or "", "labels": list(cur.get("labels") or [])}
+
+def _edit_body(gh, n, body): return gh(["issue", "edit", str(n), "--body-file", "-"], input=body)[0] == 0
+def _labels(gh, n, add=(), rem=()):
+    for flag, ls in (("--add-label", add), ("--remove-label", rem)):
+        if ls and gh(["issue", "edit", str(n), flag, ",".join(ls)])[0] != 0: return False
+    return True
+def _comment(gh, n, text): return gh(["issue", "comment", str(n), "--body", text])[0] == 0
+def _close(gh, n, text, reason="not planned"): return gh(["issue", "close", str(n), "--reason", reason, "--comment", text])[0] == 0
+
+def _ev(p): return "; ".join(f"{e['type']} {e.get('text') or e['ref']}"[:120] for e in p.get("evidence") or []) or "the reviewer confirmed"
+
+def release_text(body, n):
+    """Rule 23: drop #n from the Blocked-by lines; a line with no number left goes. -> the new body (unchanged when n is not named)."""
+    out = []
+    for line in (body or "").splitlines():
+        if line.lstrip(" \t-*>").lower().startswith("blocked by") and re.search(rf"#{n}\b", line):
+            line = re.sub(rf"\s*,?\s*#{n}\b(?:\s*\([^)]*\))?", "", line)
+            if not re.search(r"#\d+", line): continue
+        out.append(line)
+    return "\n".join(out) + ("\n" if (body or "").endswith("\n") else "")
+
+def owner_words(old_body, new_text):
+    """Class (b): his original text stays in full under the heading."""
+    if OWNER_WORDS in (new_text or "") and (old_body or "").strip() in new_text: return new_text
+    return (new_text or "").rstrip() + f"\n\n{OWNER_WORDS}\n\n" + (old_body or "")
+
+def apply(p, ctx, run, now, runs, gh=None):
+    """-> {"ok": bool, "why": str}. Never raises."""
+    gh = gh or _gh(); n, a = p["issue"], p["action"]
+    try:
+        if a == "TELL": return _tell(p, now, runs)
+        if a == "ROOTCAUSE": return _rootcause(p, run, now, runs)
+        cur = live(n, gh); why = skip_reason(p, cur, ctx, now)
+        if why: return {"ok": False, "why": why}
+        snap, children, why_line = {n: _snap(cur)}, [], f"{G.RULES.get(p.get('rule'), a.lower())}" + (f": {p['reason']}" if p.get("reason") else "")
+        undo_hint = f"Undo: reopen it, or `python3 tools/runner/groom_apply.py undo {n}`; the issue is then never acted on again without new evidence."
+        head = f"{G.MARK} {a}"
+        if a == "CLOSE":
+            if not _close(gh, n, f"{head} (rule {p.get('rule')}): {why_line}. Evidence: {_ev(p)}. {undo_hint}", "completed" if p.get("rule") == 1 else "not planned"): return {"ok": False, "why": "close failed"}
+            snap.update(_release(gh, n, ctx))
+        elif a in ("MERGE-INTO", "FOLD-LEFTOVER"):
+            t = G._int(p["target"]); tc = live(t, gh)
+            if not tc or tc.get("state") != "OPEN": return {"ok": False, "why": "the target is not open"}
+            tg = G.group_of({**(ctx["issues"].get(t) or {}), **tc}, ctx["issues"], running=t in ctx.get("running", set()))
+            if tg not in ("ordinary", "careful"): return {"ok": False, "why": f"the target #{t} is {tg} live: its text is never rewritten by itself (D4-D6, rule 18)"}
+            snap[t] = _snap(tc)
+            new_body = p["new_text"]
+            if p.get("append"):                                            # #4486 rules 28, 9, 20: several members into one survivor: each adds its own section to the LIVE body
+                new_body = (tc.get("body") or "") if p["append"] in (tc.get("body") or "") else (tc.get("body") or "").rstrip("\n") + "\n\n" + p["append"]
+            if not _edit_body(gh, t, new_body): return {"ok": False, "why": "editing the target failed"}
+            if a == "FOLD-LEFTOVER" and p.get("priority") in G.PRIOS and G._prio_rank(p["priority"]) < G._prio_rank(G._prio_of(tc)):
+                _labels(gh, t, [p["priority"]], [l for l in tc["labels"] if l in G.PRIOS])
+            _comment(gh, t, f"{head}: #{n} was folded into this task; its points are in the list above. Undo: `python3 tools/runner/groom_apply.py undo {n}`.")
+            if not _close(gh, n, f"{head}: folded into #{t} (every point kept there). {undo_hint}"): return {"ok": False, "why": "close failed"}
+            snap.update(_release(gh, n, ctx))
+        elif a == "REWRITE":
+            body = owner_words(cur.get("body"), p["new_text"]) if p.get("group") == "owner" else p["new_text"]
+            if not _edit_body(gh, n, body): return {"ok": False, "why": "edit failed"}
+            _comment(gh, n, f"{head}: the text was rewritten so each point can be checked; no point was dropped. The old text is saved. {undo_hint}")
+        elif a == "NOTE":                                      # #4486 rule 34: the state note on top; no comment (a comment would count as a new comment and trigger the next update)
+            if not _edit_body(gh, n, p["new_text"]): return {"ok": False, "why": "edit failed"}
+        elif a == "REPAIR":                                    # #4347 4A: the text is made checkable (two keys already agreed); the owner's words stay in full
+            body = owner_words(cur.get("body"), p["new_text"]) if p.get("group") == "owner" else p["new_text"]
+            if not _edit_body(gh, n, body): return {"ok": False, "why": "edit failed"}
+            back = [l for l in ("blocked", "needs-orchestrator") if l in cur["labels"]]
+            if back: _labels(gh, n, ["ready-for-agent"], back)      # it goes on ONCE on the rewritten text, on the same PR
+            _comment(gh, n, f"{head}: the text was repaired so the reviewer's missed point can be checked: {p.get('place')}. No point was dropped; the old text is saved. The task goes on once on this text. {undo_hint}")
+            __import__("loops").mark_repaired(n, runs, now)
+        elif a == "SPLIT":
+            keep = [l for l in cur["labels"] if l in G.PRIOS or l in G.TC.OWNER_LABELS or l.startswith(("area:", "sub:", "creator:"))] if p.get("group") == "owner" else \
+                   [l for l in cur["labels"] if l in G.PRIOS or l.startswith(("area:", "sub:")) or l in ("pack", "core", "review")]
+            asks = p.get("group") in ("owner", "owner-game", "game")      # D4: closing his (or a game) task is his decision: the parts are filed, the parent stays open and he is asked
+            def failed(why):                                                # #4520: the parts already filed are logged, so an undo closes them
+                if children: _log(why)
+                return {"ok": False, "why": why, "children": children}
+            def _log(why): HL.log_action(G.LOG_KIND[a], n, "groomer", f"{a.lower()}: {why}"[:300], undo={"run": run, "action": a, "group": p.get("group"), "rule": p.get("rule"), "snap": {str(k): v for k, v in snap.items()}, "children": children, "target": p.get("target")},
+                                         now=now, path=Path(runs) / HL.NAME, owner_task=p.get("group") == "owner", title=cur.get("title") or "")
+            for c in (p.get("children") or [])[:G.CAPS["children"]]:
+                cb = f"Split from #{n}\n\n" + str(c.get("body") or "")
+                if p.get("group") == "owner": cb = owner_words(cur.get("body"), cb)          # class (b): his words stay in full in every part
+                k = _file(c["title"], cb, keep, p.get("group") == "owner")
+                if not k: return failed("filing a part failed")
+                children.append(k)
+            if asks:
+                import owner_classes as OC
+                parts = ", ".join(f"#{k}" for k in children)
+                OC.queue_questions([{"issue": n, "action": "CLOSE", "group": p.get("group"), "rule": p.get("rule"), "fp": p.get("fp", ""), "title": cur.get("title") or "", "evidence": [],
+                                     "reason": f"it was split into {parts}; every point is there"}], now, runs)
+                _comment(gh, n, f"{head}: split into {parts}; every point is in one of them. This task is NOT closed: closing it is the owner's decision (asked in the daily summary; no answer = it stays open). {undo_hint}")
+            elif not _close(gh, n, f"{head}: split into " + ", ".join(f"#{k}" for k in children) + f"; every point is in one of them. {undo_hint}"): return failed("close failed")
+        elif a == "PRIORITY":
+            if not _labels(gh, n, [p["priority"]], [l for l in cur["labels"] if l in G.PRIOS and l != p["priority"]]): return {"ok": False, "why": "label failed"}
+        elif a == "IMPORTANCE":
+            if not _labels(gh, n, [G.IMP + p["importance"]], [l for l in cur["labels"] if l.startswith(G.IMP) and l != G.IMP + p["importance"]]): return {"ok": False, "why": "label failed"}
+        elif a == "SHELF":
+            if not _labels(gh, n, [G.SHELF], [l for l in cur["labels"] if l == "ready-for-agent"]): return {"ok": False, "why": "label failed"}
+            _comment(gh, n, f"{head}: set aside on the someday shelf (not closed): {why_line}. Agents do not go over it; remove the `{G.SHELF}` label to bring it back.")
+        elif a == "HOLD":
+            until = now + G.HOLD_MAX_S
+            line = f"Blocked by: #{G._int(p['target'])} (groomer hold until {G.il(until).strftime('%Y-%m-%d %H:%M')})"
+            if not _edit_body(gh, n, line + "\n\n" + (cur.get("body") or "")): return {"ok": False, "why": "edit failed"}
+            st = G._read(Path(runs) / G.STATE, {}); st.setdefault("holds", {})[str(n)] = {"until": until, "line": line}; G._write(Path(runs) / G.STATE, st)
+        elif a == "RELEASE-SLOT":
+            if not _labels(gh, n, ["blocked"], ["ready-for-agent"]): return {"ok": False, "why": "label failed"}
+            _comment(gh, n, f"{head}: {why_line}. The lane's next due list is released now; this one gets ready-for-agent back when its blockers close (#1708). {undo_hint}")
+        else: return {"ok": False, "why": f"{a}: nothing to apply"}
+        if a in ("PRIORITY", "IMPORTANCE"): _comment(gh, n, f"{head}: {why_line}. {undo_hint}")
+        HL.log_action(G.LOG_KIND[a], n, "groomer", f"{a.lower()}: {why_line}"[:300], undo={"run": run, "action": a, "group": p.get("group"), "rule": p.get("rule"), "snap": {str(k): v for k, v in snap.items()},
+                      "children": children, "target": p.get("target")}, now=now, path=Path(runs) / HL.NAME, owner_task=p.get("group") == "owner", title=cur.get("title") or "")
+        if a in ("REWRITE", "REPAIR", "SPLIT"): __import__("loops").mark_decided(n, runs, now)      # rule 11/31: the failed-attempt count starts again on the new text
+        return {"ok": True, "why": ""}
+    except Exception as e: return {"ok": False, "why": f"apply failed: {e!r}"[:200]}
+
+def _release(gh, n, ctx):
+    """Rule 23: every open issue that waited on #n is released, except the ones the groomer only looks at (#4520: protected, running, shelf, left alone, owner, owner-game:
+    their text is never edited by it). -> {issue: snapshot before} of the issues it edited."""
+    out = {}
+    for k in ctx["open"]:
+        if n in ctx["blockers"].get(k, []):
+            cur = live(k, gh)
+            if not cur or cur.get("state") != "OPEN": continue
+            if G.group_of({**(ctx["issues"].get(k) or {}), **cur}, ctx["issues"], running=k in ctx.get("running", set())) in RELEASE_SKIP: continue
+            nb = release_text(cur.get("body"), n)
+            if nb != (cur.get("body") or "") and _edit_body(gh, k, nb): out[k] = _snap(cur)
+    return out
+
+def file_args(title, body, labels, owner):
+    """The one filing path (tools/file.py) with the creator tag: `groomer` for its own parts and root causes, `owner` for a part of his task (it keeps his label)."""
+    args = [sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--creator", "owner" if owner else "groomer"]
+    for l in labels:
+        if not l.startswith("creator:"): args += ["--label", l]
+    return args
+
+def _file(title, body, labels, owner):
+    """A part or a root-cause issue, filed through the one filing path with the creator tag `groomer` (scored like any creator)."""
+    if "file_issue" in G.IO: return G.IO["file_issue"](title, body, labels)
+    import runner as R
+    rc, out = R.run(file_args(title, body, labels, owner), timeout=120)
+    m = re.search(r"/issues/(\d+)", out or "")
+    return int(m.group(1)) if rc == 0 and m else None
+
+def _tell(p, now, runs):
+    """TELL: at most 5 lines a day to the orchestrator, sent as ONE message per run."""
+    st = G._read(Path(runs) / G.STATE, {}); d = G.day(now); n = (st.get("told") or {}).get(d, 0)
+    if n >= G.CAPS["TELL"]: return {"ok": False, "why": "5 lines a day"}
+    st["told"] = {d: n + 1}; G._write(Path(runs) / G.STATE, st)
+    G._tell(f"Groomer: #{p['issue']}: {p.get('text') or p.get('reason')}")
+    return {"ok": True, "why": ""}
+
+def _rootcause(p, run, now, runs):
+    st = G._read(Path(runs) / G.STATE, {}); d = G.day(now); n = (st.get("rootcause") or {}).get(d, 0)
+    if n >= G.CAPS["ROOTCAUSE"]: return {"ok": False, "why": "2 root-cause issues a day"}
+    k = _file(f"Root cause: {G._one(p.get('text') or p.get('reason'), 90)}", f"{G.MARK} root cause found from #{p['issue']}.\n\n{p.get('text') or p.get('reason')}\n\nEvidence: {_ev(p)}", ["P2"], False)
+    if not k: return {"ok": False, "why": "filing failed"}
+    st["rootcause"] = {d: n + 1}; G._write(Path(runs) / G.STATE, st)
+    return {"ok": True, "why": ""}
+
+def end_hold(n, h, runs, gh=None):
+    """The clock ended a groomer hold: its line leaves the body."""
+    gh = gh or _gh(); cur = live(n, gh)
+    if cur and h.get("line") and h["line"] in (cur.get("body") or ""):
+        _edit_body(gh, n, (cur.get("body") or "").replace(h["line"] + "\n\n", "").replace(h["line"], ""))
+
+# ---------- undo (rule 15) ----------
+def undo_entry(entry, gh=None, runs=None, now=None):
+    """Restore every issue in the snapshot exactly (state, body, labels) and close the parts it filed. -> (ok, plain text). The issue becomes immune."""
+    gh = gh or _gh(); runs = Path(runs) if runs else G._runs()
+    u = entry.get("undo") or {}; n = int(entry["issue"])
+    try:
+        for k in u.get("children") or []:
+            if gh(["issue", "close", str(k), "--reason", "not planned", "--comment", f"{G.MARK} undo: the split of #{n} was undone."])[0] != 0: return False, f"closing the part #{k} failed"
+        for k, s in (u.get("snap") or {}).items():
+            cur = live(int(k), gh)
+            if cur is None: return False, f"cannot read #{k}"
+            if s.get("state") == "OPEN" and cur.get("state") != "OPEN" and gh(["issue", "reopen", str(k)])[0] != 0: return False, f"reopen #{k} failed"
+            if (cur.get("body") or "") != s.get("body", "") and not _edit_body(gh, int(k), s.get("body", "")): return False, f"restoring the body of #{k} failed"
+            old, now_l = set(s.get("labels") or []), set(cur.get("labels") or [])
+            if not _labels(gh, int(k), sorted(old - now_l), sorted(now_l - old)): return False, f"restoring the labels of #{k} failed"
+        _comment(gh, n, f"{G.MARK} undo: the {u.get('action', entry.get('kind'))} of this task was undone; it is not acted on again without new evidence.")
+        HL.mark({"undone": entry.get("id"), "issue": n}, now, runs / HL.NAME); HL.mark({"immune": n}, now, runs / HL.NAME)
+        return True, f"undone {u.get('action', entry.get('kind'))} of #{n}; immune"
+    except Exception as e: return False, f"undo failed: {e!r}"
+
+def select(entries, issue=None, run=None, day=None):
+    undone = {d.get("undone") for d in entries if d.get("undone")}
+    out = [e for e in entries if e.get("source") == "groomer" and e.get("kind") and e.get("id") not in undone
+           and (issue is None or e.get("issue") == issue) and (run is None or (e.get("undo") or {}).get("run") == run) and (day is None or G.day(e.get("ts", 0)) == day)]
+    return [e for _, e in sorted(enumerate(out), key=lambda ie: (-ie[1].get("ts", 0), -ie[0]))]      # newest first: a later action is undone before an earlier one (same second: the later line of the log first, #4486: several members into one survivor)
+
+def undo(issue=None, run=None, day=None, check=False, gh=None, runs=None):
+    """-> list of (entry id, ok, text)."""
+    runs = Path(runs) if runs else G._runs()
+    out = []
+    for e in select(HL.read(0, runs / HL.NAME), issue, run, day):
+        if check: out.append((e["id"], True, f"would undo {e['kind']} of #{e['issue']}")); continue
+        ok, t = undo_entry(e, gh, runs); out.append((e["id"], ok, t))
+    return out
+
+def main(argv):
+    a = [x for x in argv if x != "undo"]; check = "--check" in a; a = [x for x in a if x != "--check"]
+    kw = {}
+    if len(a) == 1 and a[0].lstrip("#").isdigit(): kw["issue"] = int(a[0].lstrip("#"))
+    elif len(a) == 2 and a[0] == "--run": kw["run"] = a[1]
+    elif len(a) == 2 and a[0] == "--day" and re.fullmatch(r"\d{4}-\d{2}-\d{2}", a[1]): kw["day"] = a[1]
+    else: print("usage: groom_apply.py undo <issue> | --run <id> | --day <YYYY-MM-DD> [--check]"); return 2
+    res = undo(check=check, **kw)
+    for rid, ok, t in res: print(("ok " if ok else "FAILED ") + t)
+    if not res: print("nothing to undo")
+    return 0 if all(ok for _, ok, _ in res) else 1
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main(sys.argv[1:]))

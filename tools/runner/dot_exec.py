@@ -79,12 +79,35 @@ def _line(s): return " ".join(str(s).split())[:ANSWER_MAX]
 
 DO_RE = re.compile(r"DO(?:\s+(\S.*))?", re.S)      # #3715 DO <task> "<owner words>": an owner worker, behind the owner's private switch (dot_do.py)
 
+def wants_answerer(body):
+    """#3354 True for a request the answerer run (dot_answerer.py) may take: `ASK <text>` and any text that is no verb at all, with no hard stop in it.
+    Never DO, a typed verb, ADD TASK (it is filed and the inspector sees it), STATUS or an empty ASK. The bridge asks this AFTER the code-answered status check."""
+    b = (body or "").strip()
+    if not b or DO_RE.fullmatch(b) or TYPED_RE.fullmatch(b): return False
+    m = VERB.fullmatch(b)
+    if m:
+        if m[1] != "ASK" or not " ".join((m[2] or "").split()): return False
+        b = " ".join(m[2].split())
+    return not D.hard_stop("status", {"question": b})
+
+APPROVE_RE = re.compile(r"APPROVE\s+(\S+)\s+(?:\"([^\"]+)\"|\u201c([^\u201d]+)\u201d)", re.S)      # #4713 APPROVE <PR|card key|all> "<owner words>"
+
+def approve(m, owner_said, home=None):
+    """#4713 the Dot passes the owner's approval to the ONE answer function: only when the bridge found the owner's own typed message with these words (owner_said), never the Dot's text."""
+    ref, quote = m[1], (m[2] or m[3]).strip()
+    if not owner_said or not owner_said(quote): return "no", "not verified: the owner's own message with these words was not found in the last 10 minutes"
+    import qwin
+    rc, msg = qwin.owner_answer("dot", ref, "approve", quote, verified=True)
+    return ("ok" if rc == 0 else "no"), _line(msg)
+
 def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, sender=None, channel=None, thread=None, run=None, owner_said=None):
     d = DO_RE.fullmatch((body or "").strip())
     if d:
         import dot_do
         r = dot_do.do(d[1], rid=rid, sender=sender, channel=channel, thread=thread, home=home, clock=clock, alarm=alarm, run=run, owner_said=owner_said)
         return r[0], _line(r[1])
+    ap = APPROVE_RE.fullmatch((body or "").strip())
+    if ap: return approve(ap, owner_said, home)
     t = TYPED_RE.fullmatch((body or "").strip())
     if t: return typed(t, call or D.call, alarm or (lambda msg: SG.send_via(D._run, "inspector", "[dot>inspector] " + msg)), home, clock)      # #3352
     m = VERB.fullmatch((body or "").strip())

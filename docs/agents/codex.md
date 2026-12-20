@@ -19,7 +19,7 @@ Model and effort are chosen for every run; there is no default. Models: what the
 2. **Hard stop for new tasks.** `run` is refused when the plan week is at `start_pct` (75) or more, and says why.
 3. **A task in the middle goes on to `max_pct` (80), never above.** A run (fix runs too) is checked every `poll_s`; at 80% every process of the Codex user is ended, nothing is pushed, and `RESULT: LIMIT` is reported. A `fix` is refused at 80% or more.
 
-A missing usage reading, or one older than `max_age_min` (180), refuses the run and says how old it is.
+A missing usage reading, or one older than `max_age_min` (180), is first refreshed by one tiny Codex ping (low effort, an empty folder, no repo; logged with the plan percent before and after, stat `ping`, #4613); if the ping fails or the reading stays old or unknown, the run is refused and says why.
 
 ## Same rules as Claude
 | Claude | Codex |
@@ -37,7 +37,7 @@ The factory makes its own worktree for `lane/<n>`, copies the tracked files (no 
 
 A review `FIX` does not start Codex by itself: the orchestrator says so to the owner, or runs `fix` on their word. A `fix` resumes the Codex session of the issue's last run (#4151, like a Claude FIX goes back to the worker session): `run` stores the thread id and folder path in `tools/runner/.runs/codex/sessions/<n>.json` (private), `fix` hands the updated branch files into the same folder path and starts `codex exec resume <thread>` with the same switches, model and effort. If there is no record or the resume fails, it says so and starts a new session with the current prompt; the stat and `result.json` say `resumed session`, `new session` or `new session (resume failed)`. The session files stay in the Codex user's profile; the factory only reads the thread id (a plain token) and never executes anything from them.
 
-A review `FIX`, a failed check, a failed tester run or a conflict on a Codex PR starts `fix` by itself (#4156, `codex_auto.py`, a watchdog step), as for Claude: same model and effort as the approved run, within the plan limits (refused at 80%), at most `FIX_ROUNDS` (2) rounds, then one fixed comment and the orchestrator takes it. Only a task the owner approved is ever touched.
+A review `FIX`, a failed check, a failed tester run or a conflict on a Codex PR starts `fix` by itself (#4156, `codex_auto.py`, a watchdog step), as for Claude: same model and effort as the approved run, within the plan limits (refused at 80%), at most `FIX_ROUNDS` (2) rounds, then one fixed comment and the issue gets `blocked` + `needs-orchestrator` so the orchestrator takes it (#4183). A fix refused before it starts (plan at 80%, failed user check, no points) counts no round and waits 60 min (`REFUSE_WAIT_S`) or a new PR head before the next try (#4183). Only a task the owner approved is ever touched.
 
 ## Claude task vs Codex task, step by step (#4156)
 Only the start rules (the owner's word per task, for now) and the plan limits (#4152) may differ; both will change later.
@@ -48,8 +48,8 @@ Only the start rules (the owner's word per task, for now) and the plan limits (#
 | tests | worker runs the touched tests, CI runs all | worker runs them when a runtime is there, CI runs all | same (CI is the proof) |
 | PR | worker opens a draft PR, `Fixes #n` | the factory commits, pushes and opens the PR (`Fixes`/`Refs #n`) | same result |
 | review | cloud review, GREEN/BLUE/PURPLE/RED | same cloud review (`--cloud-review`) | same |
-| fix rounds | review FIX, failed check, tester FAIL start a fix by themselves, `FIX_ROUNDS` rounds | the same, by `codex_auto.py` (#4156); same round limit | same; model step-up per round: #4181 |
-| tester | runner starts it for T2+ | same gate on the PR; started by a runner lane only | #4181 |
+| fix rounds | review FIX, failed check, tester FAIL start a fix by themselves, `FIX_ROUNDS` rounds | the same, by `codex_auto.py` (#4156); same round limit | same; a fix round reuses the approved model and effort |
+| tester | runner starts it for T2+ | same gate on the PR; started by the Codex pass (`codex_auto.py`, once per head) for T2+ (#4181) | same |
 | conflict resolve | resolve run | a fix round: main is merged into the worktree, Codex resolves the markers; leftover markers refuse the push | same |
 | auto-resume after a block | `auto_resume`, creator session | resume the creator session (`fix` resumes the Codex thread, #4151) | same |
 | merge | `merge.yml` after the checks | same | same |
@@ -75,10 +75,10 @@ Read only from Codex's `--json` events and stderr, never from the agent's text.
 - The Codex program shares the owner's Windows session. Its job blocks the clipboard and other windows' handles, and its sandbox runs commands on a private desktop (from the program's own text, not tested); simulated typing into the focused window is not proven impossible.
 - The Codex user has no Python or Node of the owner's (#4149): it uses its own Python inside its work folder (`python` in codex.json, put first on PATH by the launcher; installed by owner script 4149: every .exe/.dll/.pyd signature-checked, the isolating `python*._pth` removed so the repo's tests can import, `python3.exe` added, nothing of it run as the owner; `codex_launch.py check` fails when it is missing or cannot run a tiny test that also fails in isolated mode). No Node. CI runs the tests on the PR either way.
 - Its sandbox is `unelevated` (the elevated one runs as machine-wide accounts that reach the owner's folders); network for its commands is not proven blocked. It holds no key but its own Codex login.
-- A game change still needs the tester (T2+), which only a runner lane starts: give Codex tooling tasks first.
+- A game change still needs the tester (T2+): the Codex pass starts it once per reviewed head (#4181).
 
 ## Setup
 Once, by the owner: a private script (never in this repo) makes the separate Windows user and the settings file in the private home folder, then the Codex login. It has `--check` and `--undo`.
 
 ## Keeping Claude Code and Codex updated (#4144)
-`tools/runner/tool_update.py` runs daily from the watchdog (no model). Per install (owner Claude, owner Codex, the Codex user; the list can be set in `tool_update_installs.json` in the private home) it compares the installed and latest npm version; a newer one is installed only when that tool is not running (a running session is never touched). Health check after the update (Codex user: `codex_launch.py check` must PASS); on failure the previous version is reinstalled and `TOOL-UPDATE-FAILED` is raised. `TOOL-BEHIND` when a tool stays behind > 3 days, `TOOL-UPDATE-IDLE` when the check has not run for 2 days. Owner view: `python3 tools/runner/tool_update.py status` (versions, last result, new models when an install sets `models_cmd`). `check` looks only. Cloud sessions use the environment's own image, not this job. Test: `tools/runner/test_tool_update.py`.
+`tools/runner/tool_update.py` runs daily from the watchdog (no model). Per install (owner Claude, owner Codex, the Codex user; the list can be set in `tool_update_installs.json` in the private home) it compares the installed and latest npm version; a newer one is installed only when that tool is not running (a running session is never touched). The health check runs before and after the install (#4454): already failing = nothing installed, the row names that check; a failed npm install = nothing restored, `TOOL-UPDATE-FAILED`; the new version fails = the previous one is reinstalled and `TOOL-UPDATE-FAILED` names the failing check (no owner command). The Codex user runs the standalone codex.exe named in codex.json and has no Node, so npm cannot update it: its row says "cannot be updated this way" and nothing is installed. `TOOL-BEHIND` when a tool stays behind > 3 days, `TOOL-UPDATE-IDLE` when the check has not run for 2 days. Owner view: `python3 tools/runner/tool_update.py status` (versions, last result, new models when an install sets `models_cmd`). `check` looks only. Cloud sessions use the environment's own image, not this job. Test: `tools/runner/test_tool_update.py`.

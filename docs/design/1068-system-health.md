@@ -43,7 +43,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 ### FLOW
 | ID | Metric | Source | Formula | G | Y | R | Action when red |
 |---|---|---|---|---|---|---|---|
-| F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
+| F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress; the clock runs only while it can really start (free lane, not owner/core held, daily budget not used up: #1832, #2712) | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
 | F2 | start to PR | stats | median over 24 h of `worker_done.ts - start.ts` | < 45 min | < 90 | >= 90 | E (names slowest model/lane) |
 | F3 | PR to merge | stats | median of `merged.ts - worker_done.ts` | < 40 min | < 90 | >= 90 | S1/S2 actions, else E |
 | F4 | issue to merge | stats + F1 | median of F1 wait + `merged.ts - start.ts` | < 3 h | < 6 h | >= 6 h | E |
@@ -147,7 +147,7 @@ Three layers, one shared engine (`health_regress.py`, pure functions on `rollup.
 ### 7.2 After merge: step change matched to PRs
 Every hour, for each metric with >= 24 h of rollup: B = median of the 24 h before time t, A = median of the 3 h after t; t is the change point that minimises the squared error of a two-level fit over the last 12 h. A step = worse by more than `max(25%, 3 x MAD(B))` in two consecutive hourly checks. Matching: the infra PRs merged in `[t - 1 h, t + 30 min]`, ranked first by relevance (a path-to-metric map in code, e.g. `ghcache.py`/`budget.py` -> C4, F-calls; `runner.py` -> F*, C*; `watchdog.py` -> I*, S*; `merge.py` -> F3, Q*), then by closeness to t. Several equally relevant PRs -> no single suspect: the issue lists all, blames none. Output: ONE neutral issue `Health regression: <id>` (numbers, change time, the suspect list, `express` only when the metric is red), searched open/closed first as in section 6.
 
-**Automatic revert PR**, only when ALL hold: exactly one suspect; the metric is a safety metric (Q2, Q3, C3, F7; calls per pass is a bench number, not a health metric: the CI bench H11 fails a PR that raises it) and red for 2 hours after the step; the suspect merged less than 6 h ago; the PR is not Tier R (no `no-automerge`/`owner-merge`) and touches only `tools/runner/**` and its tests (no `oren2/`, no workflows, no config permissions); `git revert` applies cleanly and no later merged PR touches the same files; the suspect is not itself a revert; at most 1 auto-revert per day. The revert PR is opened as an ordinary PR (label `auto-revert`, `express`) with the evidence in its body and goes through the normal review and CI; the health job never merges it. If the metric does not improve 2 h after the revert merges, the original issue is reopened with a comment. Everything else stays a neutral issue.
+**Revert: use /undo** (#3377). The automatic revert PR (H12) was removed: it never opened a PR; the review gate and /undo cover the same failure. A step that matches ONE suspect stays a neutral issue naming the PR.
 
 ### 7.3 Live infra flow: drift with no PR needed
 Every hour each FLOW / THROUGHPUT / QUALITY / CAPACITY / STUCK metric (last 1 h and last 6 h median) is compared with its own baselines: the same hour of day on the last 5 days (when >= 3 days exist) and the rolling 7-day median. Drift = worse than BOTH by more than `max(25%, 3 x MAD)` for 2 consecutive hours. Each drift names the likely cause, first match wins:
@@ -183,7 +183,7 @@ One row per component, each with history, a 7-day baseline and its own G/Y/R (wo
 ## 9. Build issues (small, each with Blocked by; to be filed by the orchestrator with the duplicate check)
 
 Lane `pack`, all under `tools/runner/` + tests (no core file). Each names its test in an existing suite (`tools/runner/test_*.py`) or one new `test_health*.py`; every new suite gets a budget line (#187) only if it is in `oren2/tests` (these are Python, so no budget line needed).
-Model proposal (the orchestrator proceeds unless the owner objects): `sonnet` for all except H8 to H12 (`opus`, effort high: statistics, auto-revert, card).
+Model proposal (the orchestrator proceeds unless the owner objects): `sonnet` for all except H8 to H12 (`opus`, effort high: statistics, card).
 
 | # | Issue | Content | Blocked by | Tests |
 |---|---|---|---|---|
@@ -198,7 +198,7 @@ Model proposal (the orchestrator proceeds unless the owner objects): `sonnet` fo
 | H9 | Live drift + cause | section 7.3: hourly baselines (same hour 5 days, rolling 7 days), 2-hour rule, the cause list, config hash | H2, H3, H4 (needs history; backfill of H1 covers FLOW/QUALITY) | synthetic series: step, spike (no alarm), slow drift; cause picked for each of the 5 cases |
 | H10 | Post-merge step change | section 7.2: change point, PR matching by path map, neutral issue, daily better/worse line | H9 | series + PR fixtures: single suspect, several suspects (no blame), no suspect |
 | H11 | CI benchmark for infra PRs | section 7.1: `bench.py`, workflow job, comment/flag/fail thresholds, `bench-ok` label | none (uses `fakegh`) | bench on a fixture is deterministic (calls per pass exact); a seeded slowdown fails the check |
-| H12 | Automatic revert PR | section 7.2 revert rules, label `auto-revert`, one per day, reopen-on-no-improvement; the H12 build PR itself is Tier R (it opens PRs by itself); each revert PR is ordinary (`auto-revert`, `express`) | H10, H6 | every condition has a negative test (Tier R, `oren2/`, two suspects, too old, unclean revert, second one same day) |
+| H12 | (removed, #3377) | revert: use /undo | - | - |
 | H13 | Scorecard + weekly line + role event line | section 8 table as data, the weekly "component worse/better" line, ONE event line from the existing `tell()`/answers paths for the gaps | H2, H3, H4 | each component's colour on fixtures; weekly line text |
 | H14 | Doc and HOWTO | FLOW.md section "System health" (what is measured, thresholds file, how to read the card), HOWTO.md Hebrew lines: the card and what `ישן` means; no owner step | H8 | docs check in CI (links, no play data words) |
 

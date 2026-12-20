@@ -7,6 +7,7 @@ from pathlib import Path
 sys.argv.append("--dry-run"); sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
 import observer as ob
+import notes
 
 NOW = 1_000_000.0
 
@@ -22,14 +23,15 @@ def label_acts(*issues):
 class Fake:
     """Records set_labels / gh comment / tell_orchestrator calls instead of touching GitHub."""
     def __enter__(self):
-        self.labels, self.gh, self.told = [], [], []
-        self.o = (R.set_labels, R.gh, R.tell_orchestrator, ob.STATE, ob.LOG, ob.LAST, ob.snapshot)
+        self.labels, self.gh, self.told, self.woke = [], [], [], []
+        self.o = (R.set_labels, R.gh, R.tell_orchestrator, ob.STATE, ob.LOG, ob.LAST, ob.snapshot, notes.board)
         R.set_labels = lambda n, add=(), remove=(): self.labels.append((n, list(add), list(remove)))
         R.gh = lambda *a, **k: (self.gh.append(a), (0, ""))[1]
-        R.tell_orchestrator = lambda t: self.told.append(t)
+        R.tell_orchestrator = lambda t: self.woke.append(t)   # #4827: must stay empty, the line goes to the board
+        notes.board = lambda t, path=None: self.told.append(t) or 0
         tmp = Path(tempfile.mkdtemp()); ob.STATE, ob.LOG, ob.LAST = tmp / "s.json", tmp / "l.log", tmp / "last"
         return self
-    def __exit__(self, *e): R.set_labels, R.gh, R.tell_orchestrator, ob.STATE, ob.LOG, ob.LAST, ob.snapshot = self.o
+    def __exit__(self, *e): R.set_labels, R.gh, R.tell_orchestrator, ob.STATE, ob.LOG, ob.LAST, ob.snapshot, notes.board = self.o
 
 def test_ready_and_blocked():
     assert not label_acts(issue(1, "P2", "ready-for-agent")) and not label_acts(issue(1, "P2", "blocked"))
@@ -91,11 +93,11 @@ def test_two_model_or_effort_labels():
     st = {}
     (key, n, text), = ob.label_unclear(s0, st, NOW)
     assert n == 4 and key == "two-model:4" and text.startswith("OBSERVER: #4") and "orchestrator" in text
-    with Fake() as f:                       # told once, not again for 6 h, again after
+    with Fake() as f:                       # #4827: told once as a board line (never a wake), not again for a week
         ob.snapshot = lambda now=None, st=None: s0
-        ob.run_once(now=NOW); assert len(f.told) == 1
-        ob.run_once(now=NOW + 5 * 3600); assert len(f.told) == 1
-        ob.run_once(now=NOW + 6 * 3600 + 60); assert len(f.told) == 2
+        ob.run_once(now=NOW); assert len(f.told) == 1 and f.woke == []
+        ob.run_once(now=NOW + 6 * 3600 + 60); assert len(f.told) == 1
+        ob.run_once(now=NOW + 7 * 24 * 3600 + 60); assert len(f.told) == 2
 
 def test_skips_and_limits():
     assert not label_acts(issue(5, "ready-for-human"), issue(6, "manual"))
@@ -189,6 +191,28 @@ def test_refused_blocker_still_blocks_dependent():   # #2839 (2nd cause): pass_c
     gv = {"stop": False, "lanes": 3, "week_pct": 10}
     out = R.pass_choice([blocker, dep], 0, 3, gv, 0, lambda n: False, refuse=lambda n: n == 2895)   # blocker refused (PR waits for the merge-OK)
     assert [c["number"] for c, _ in out] == [], out
+
+def test_due_future_no_make_ready():   # #4506: an issue that only waits for its Due time is not re-readied
+    def mk(body):
+        i = issue(4204, "P2", "needs-orchestrator", body=body); i["touched_min_ago"] = 10**6
+        sn = snap(i); sn["orchestrator"] = "idle"; sn["orchestrator_idle_min"] = 10**6
+        return [a for a in ob.rules(sn) if a[0] == "make_ready"]
+    assert not mk("Due: 2099-01-01 08:00\n## Acceptance\n- x")
+    assert mk("Due: 2000-01-01 08:00\n## Acceptance\n- x")      # passed: as today
+    assert mk("## Acceptance\n- x")                              # no Due line: as today
+
+def test_health_regression_done_no_restart():   # #4900: a 'Health regression:' issue answered DONE with a finding and no PR is not re-readied
+    def mk(title, comments):
+        i = issue(2524, "P2", "needs-orchestrator"); i["touched_min_ago"] = 10**6; i["title"] = title
+        i["last_result"] = ob.last_result(comments)
+        sn = snap(i); sn["orchestrator"] = "idle"; sn["orchestrator_idle_min"] = 10**6
+        return [a for a in ob.rules(sn) if a[0] == "make_ready"]
+    done = [{"body": "work log"}, {"body": "SKILLS-USED: x\nRESULT: DONE expected: the metric rose because of the new missions\nTOKENS: input=1"}]
+    assert not mk("Health regression: build minutes up", done)
+    assert mk("Health regression: build minutes up", done + [{"body": "Reopened: still high"}, {"body": "RESULT: STUCK no access"}])   # last RESULT is STUCK: as today
+    assert mk("Health regression: build minutes up", [{"body": "RESULT: DONE"}])     # bare DONE, no finding: as today
+    assert mk("Other task", done)                                                    # not a health regression: as today
+    assert mk("Health regression: build minutes up", [])                             # no RESULT yet: as today
 
 if __name__ == "__main__":
     for k, v in list(globals().items()):

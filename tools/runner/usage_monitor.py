@@ -33,7 +33,7 @@ def cloud_records(events, since):
         ev = [e for e in events or [] if isinstance(e, dict) and isinstance(e.get("ts"), (int, float)) and isinstance(e.get("issue"), int) and isinstance(e.get("event"), str)]
         return [{"ts": int(r["ts"]), "event": "Stop", "session": f"cloud:{r['entity']}:{int(r['ts'])}", "role": r["entity"], "model": r.get("model") or "",
                  "effort": "", "tokens": int(r["minutes"] * UE.PROXY_TOK_PER_MIN), "context": 0, "origin": "cloud", "proxy": True}
-                for r in UE.cloud_rows(ev, since) if not r.get("merged") and r.get("minutes", 0) > 0]
+                for r in UE.cloud_rows(ev, since) if not r.get("merged") and not r.get("zero") and r.get("minutes", 0) > 0]      # #4829: a 0-token short resume (booked 0) is no record
     except Exception: return []
 
 def merge_cloud(lines, events, since):
@@ -44,11 +44,31 @@ def merge_cloud(lines, events, since):
     have = {m.group(1) for r in hook for m in [re.match(r"#(\d+) ", str(r.get("role") or ""))] if m}
     return hook + [r for r in cloud_records(events, since) if str(r["role"]).split(" ")[0][1:] not in have]
 
-def records_with_cloud(since=0, runs=None):
-    """#1285 the records every total uses: usage_sessions.jsonl (hooks) + proxy cloud rows from stats.jsonl. A missing or broken file adds nothing."""
+def parent_records(since, root=None, runs=None):
+    """#4829 no model call: transcripts of the parent folder of the repo (the inspector starts there, outside the repo hooks) -> hook-shaped
+    records, one per session: role 'inspector' (its prompt or recorded session id) or 'owner-session' (the owner's own chats), numbers only.
+    Nothing raises; a missing folder adds nothing."""
+    try:
+        import usage_entities as UE
+        base = Path(root) if root else UE.projects_root() / re.sub(r"[^A-Za-z0-9]", "-", str(HERE.parent.parent.parent))
+        if not base.is_dir(): return []
+        g = {}
+        for r in UE.transcript_rows(base, since, sessions=UE.control_session_map(runs)):
+            a = g.setdefault(r["session"], {"role": str(r["entity"]).split("/")[0], "tokens": 0, "ts": 0, "model": "", "effort": ""})
+            a["tokens"] += r["tokens"]
+            if r["ts"] >= a["ts"]: a.update(ts=r["ts"], model=r["model"], effort=r["effort"])
+        return [{"ts": int(a["ts"]), "event": "Stop", "session": sid, "role": a["role"], "model": a["model"], "effort": a["effort"], "tokens": int(a["tokens"]),
+                 "context": 0, "origin": "parent-folder"} for sid, a in g.items() if a["tokens"] > 0]
+    except Exception: return []
+
+def records_with_cloud(since=0, runs=None, parent_root=None):
+    """#1285 the records every total uses: usage_sessions.jsonl (hooks) + proxy cloud rows from stats.jsonl (+ #4829 the parent-folder sessions the
+    hooks never see; a session that has a hook record is not added again). A missing or broken file adds nothing."""
     try: ev = jsonl("stats.jsonl", since - DAY, runs)
     except Exception: ev = []
-    return merge_cloud(jsonl("usage_sessions.jsonl", since, runs), ev, since)
+    hook = jsonl("usage_sessions.jsonl", since, runs)
+    seen = {r.get("session") for r in hook}
+    return merge_cloud(hook + [r for r in parent_records(since, parent_root, runs) if r["session"] not in seen], ev, since)
 
 # #2051: real tokens per cloud run. A cloud session writes `TOKENS: input=N output=N cache_read=N` (run_tokens.py prints it) in its comment;
 # the runner copies the numbers into the run's stats.jsonl line. A run line always has the fields (0 = the session did not report).
@@ -87,12 +107,34 @@ def token_coverage(events, since=0):
     n = sum(map(got, runs))
     return f"Token coverage: {n} of {len(runs)} runs reported ({100 * n // len(runs)}%); " + ", ".join(per)
 
+COV_TARGET = 90      # #2051: % of the cloud run lines per role that must carry real numbers, 2 days in a row
+
+def coverage_target(events, now):
+    """pure (#2051): ONE line: per role the coverage of the last 24 h / the 24 h before, met when both reach COV_TARGET. Cloud runs only: a local run carries
+    a total only (the hooks), so a role with such runs says so instead of failing silently."""
+    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and now - 2 * DAY <= e.get("ts", 0) <= now]
+    if not runs: return "Token coverage target: no runs"
+    got = lambda e: all(isinstance(e.get(k), int) for k in TOK_FIELDS) and sum(e[k] for k in TOK_FIELDS) > 0
+    per, local = [], False
+    for role in ("worker", "fix", "reviewer", "tester", "resolver"):
+        r = [e for e in runs if RUN_ROLE[e["event"]] == role]
+        if not r: continue
+        local = local or any(e.get("where") == "local" for e in r)
+        day = lambda lo, hi: [e for e in r if lo <= e["ts"] <= hi and e.get("where") != "local"]
+        pc = []
+        for d in (day(now - DAY, now), day(now - 2 * DAY, now - DAY)):
+            pc.append(None if not d else 100 * sum(map(got, d)) // len(d))
+        met = all(p is None or p >= COV_TARGET for p in pc) and any(p is not None for p in pc)
+        per.append(f"{role} {'/'.join('-' if p is None else f'{p}%' for p in pc)} {'met' if met else 'NOT met'}")
+    return (f"Token coverage target ({COV_TARGET}% per role, 2 days in a row, cloud runs; today/yesterday): " + ", ".join(per)
+            + ("; local runs carry a total only (hooks), so they are not counted" if local else ""))
+
 ZERO_MAX = 2.0     # #4337: % of the run lines that may carry zero tokens
 
 def zero_token_check(events, since=0):
-    """pure (#4337): -> (ok, text). A run line with a real model call (not the script pre-check or the API credit, `via`) and zero tokens is a gap:
+    """pure (#4337): -> (ok, text). A run line with a real model call (not the script pre-check, the API credit or no call at all, `via`, #4884) and zero tokens is a gap:
     over ZERO_MAX percent of the run lines the named check ZERO-TOKEN-RUNS fails and names the runs; never a silent zero."""
-    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since and e.get("via") not in ("credit", "script") and e.get("where") != "local"]      # a local run has no cloud comment to carry the line
+    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since and e.get("via") not in __import__("usage_entities").NO_MODEL_VIA and e.get("where") != "local"]      # a local run has no cloud comment to carry the line
     zero = [e for e in runs if not all(isinstance(e.get(k), int) for k in TOK_FIELDS) or sum(e[k] for k in TOK_FIELDS) == 0]
     pct = 100.0 * len(zero) / len(runs) if runs else 0.0
     if pct < ZERO_MAX: return True, f"zero-token runs {len(zero)} of {len(runs)} ({pct:.1f}%, limit {ZERO_MAX:.0f}%)"
@@ -206,7 +248,7 @@ def report(lines, cuts, now=None, events=None):
         got = shares(pre).get(c["entity"], 0) - shares(post).get(c["entity"], 0)
         out.append(f"Last cut ({c['entity']}): promised {c['promised_pct']:.0f} pts, saved {got:.0f} pts -> {'YES' if got >= 0.8 * c['promised_pct'] else 'NO'}")
     else: out.append("Last cut: none recorded")
-    if events is not None: out += [token_coverage(events, now - 7 * DAY), zero_token_check(events, now - DAY)[1]] + token_report(events, now - 7 * DAY)
+    if events is not None: out += [token_coverage(events, now - 7 * DAY), coverage_target(events, now), zero_token_check(events, now - DAY)[1]] + token_report(events, now - 7 * DAY)
     return "\n".join(out)
 
 def screen(gv, hist, running, waiting, plan, now=None, split=""):
