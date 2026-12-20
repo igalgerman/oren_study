@@ -584,8 +584,8 @@
    "reason": "settings",
    "added": "2026-12-16T21:10:00Z",
    "note": "writes the groomer rule (epic #4342) into CLAUDE.md by a PR the owner merges; --check, --diff, --undo"
-   },
-   {
+  },
+  {
    "id": "3317",
    "file": "3317_inspector_slim.py",
    "status": "pending",
