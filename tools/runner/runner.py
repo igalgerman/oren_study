@@ -2183,6 +2183,11 @@ def _refuse_why(c, locked, refuse, gv):
     if __import__("loops").retry_stopped(n): return "rule 11 (3 failed worker attempts: stopped, waits for the groomer's decision)"
     return "follow-up rule (budget surplus only)"
 
+_COUNT_ONLY = threading.local()      # #4220: .v = True while a count-only pass runs in this thread (the stall alarm's counts): no 'pick refused' line
+
+def count_only():
+    return getattr(_COUNT_ONLY, "v", False)
+
 def cap_skip(issues):
     """#4786: {n: why} of the ready issues the run cap refuses (parked, at the cap, token ceiling). pass_choice leaves them out before select(), so a parked task at
     the top of the ready order never takes the pick of a free lane. Each is logged once per refusal (state in .runs/cap_skip.json, shared by the watchdog and
@@ -2194,7 +2199,8 @@ def cap_skip(issues):
         except (OSError, ValueError): seen = {}
         new = {str(n): w for n, w in out.items()}
         for n, w in out.items():
-            if seen.get(str(n)) != w: log_line(f"{now()} pick #{n} refused: run cap ({w}); skipped until released (#4786)")
+            if seen.get(str(n)) != w and not count_only(): log_line(f"{now()} pick #{n} refused: run cap ({w}); skipped until released (#4786)")
+        if count_only(): return out       # #4220: a count-only pass logs nothing and leaves the state to the real pass (which logs each change once)
         if new != seen: RUNS.mkdir(exist_ok=True); p.write_text(json.dumps(new), encoding="utf-8")
         return out
     except Exception: return {}
@@ -2237,7 +2243,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
             bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
             if not bad: return picks
             for c in picks:      # #3873: every refused pick is logged once with its number and the reason
-                if c["number"] in bad and c["number"] not in dropped: log_line(f"{now()} pick #{c['number']} refused: " + _refuse_why(c, locked, refuse, gv))
+                if c["number"] in bad and c["number"] not in dropped and not count_only(): log_line(f"{now()} pick #{c['number']} refused: " + _refuse_why(c, locked, refuse, gv))
             dropped |= bad
         return []
     held_n = {i["number"] for i in issues if _held_file(i["number"])} if refuse else set()      # #4643: a held PR's check reads GitHub (merge-OK hold): the fresh issues of the whole pool are checked first, across all rounds
@@ -2729,9 +2735,9 @@ def pr_live_check(n):
         return live_cmd.run_check(live_cmd.line(p.get("body") or ""), run, MAIN_CHECKOUT, sys.executable, day, timeout=int(CFG.get("live_check_s", 60)))
     except Exception as e: return None, f"LIVE-CHECK not run: {str(e)[:120]}"
 
-def reopened_at(n):
-    """#4037:the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
-    a merge close (no LIVE line yet) is not one. Unreadable = ''."""
+def reopened_at(n, min_closed=3600):
+    """#4037: the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
+    a merge close (no LIVE line yet) is not one. Unreadable = ''. #4220: min_closed=0 = any reopen (limit_park: a failed LIVE check's quick reopen counts)."""
     try:
         rc, out = gh("api", f"repos/{REPO}/issues/{n}/events?per_page=100")
         if rc: return ""
@@ -2739,7 +2745,7 @@ def reopened_at(n):
         for e in sorted(json.loads(out), key=lambda e: e.get("created_at") or ""):
             t = e.get("created_at") or ""
             if e.get("event") == "closed": closed = t
-            elif e.get("event") == "reopened" and closed and (iso_ts(t) - iso_ts(closed)) >= 3600: last = t
+            elif e.get("event") == "reopened" and closed and (iso_ts(t) - iso_ts(closed)) >= min_closed: last = t
         return last
     except Exception: return ""
 
@@ -3847,7 +3853,9 @@ def stall_ready(issues, refuse=None):
     """#2729: how many ready issues run_pass would start, for the stall alarm: the same pre-filters run_pass applies before pass_now
     (untrusted author #800, no Acceptance section #186) and then pass_now with the post-filters in `refuse` (see stall_refuse)."""
     issues, _ = gate(untrusted_not_ready(issues))
-    return len(pass_now(issues, refuse=refuse))
+    _COUNT_ONLY.v = True                  # #4220: a count, not a pick: a refusal here is no 'pick refused' line
+    try: return len(pass_now(issues, refuse=refuse))
+    finally: _COUNT_ONLY.v = False
 
 def refusal_code(now=None):
     """#2740: why the runner itself would start nothing now, as a short code ('+' joins several; '' = no known refusal). Read-only."""
@@ -3866,9 +3874,9 @@ def refusal_code(now=None):
 OWNER_HOLD_LABELS = {"no-automerge", "owner-merge"}
 
 def _pass_now_cached(issues, refuse):
-    _DUE_CACHED_ONLY[0] = True
+    _DUE_CACHED_ONLY[0] = True; _COUNT_ONLY.v = True      # #4220: count-only: no 'pick refused' line
     try: return pass_now(issues, refuse=refuse)
-    finally: _DUE_CACHED_ONLY[0] = False
+    finally: _DUE_CACHED_ONLY[0] = False; _COUNT_ONLY.v = False
 
 _OPEN_LIST = threading.local()      # #4638: .v = {open, not 'later' issue numbers} while stall_counts runs in this thread (blocker_open reads it; other threads still ask GitHub)
 
@@ -5799,7 +5807,7 @@ def limit_park(n, count, what):
     """#1259 (starts.ON_LIMIT): issue n reached its run cap or token ceiling: the at-cap flow of #3674 (run_cap.on_cap): blocked + manual, ONE
     diagnosis issue, ONE planner run to re-spec or split; a second failure parks it for good with no alarm (only the daily summary line).
     The first cap hit still tells the orchestrator (one line). To go on by hand: starts.py reset <n> and remove blocked + manual."""
-    try: mpr, _ = remote.pr_for(n, run=run, state="merged")     # #2472: already merged (by hand / auto-merge) = done, not parked
+    try: mpr, _ = remote.pr_for(n, run=run, state="merged", merged_since=reopened_at(n, 0) or None)     # #2472: already merged (by hand / auto-merge) = done, not parked; #4220: a PR merged before the latest reopen is not this run's
     except Exception: mpr = None
     if mpr:
         stat(n, "-", "ended", cause="already_merged"); return
@@ -6506,6 +6514,8 @@ def start_refused_text(n):
     except Exception: pass
     return f"SKIPPED: already running ({who})"
 
+LAUNCH_FAILED = "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log)."
+
 def process_locked(issue, where="local"):
     repos.set_pr_repo(None)                                 # #792: a new run starts with no PR repo (the lane thread may have run another issue)
     n = issue["number"]; lane = lane_of(issue["labels"])
@@ -6536,9 +6546,11 @@ def process_locked(issue, where="local"):
     me = {"model": wm, "effort": eff}                  # #713: every step event says which model + effort ran
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
+    launch = {"posted": False, "up": False}      # #4220: the 'started' comment is posted and no worker came up -> one 'launch failed' line at the end
     try:
         stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": bk} if bk else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, side=side_of(issue["labels"]), **({"free": True} if exempt_labels(issue["labels"]) else {}), **({"area": ar} if (ar := run_cap.area_of_text(issue.get("body"))) else {}), **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}), **({"label_lint": True} if lint else {}))   # #2054: the EFFICIENCY line; #4788: a linted start is counted
         set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + (", label lint #4788: model by the docs/agents/models.md table" if lint and not (upgrade or kept) else "") + ").")
+        launch["posted"] = True
         if upgrade: gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(wm, eff)} ({upgrade}).")
         run(["git", "fetch", "-q", REMOTE], cwd=ROOT, log=log)
         def prep_worktree():
@@ -6565,6 +6577,7 @@ def process_locked(issue, where="local"):
 
 
         def save_session(s):                             # #134: FIX points go back to this cloud session; freeze reads it too
+            launch["up"] = True                          # #4220: the cloud worker session really started
             (d / "remote.json").write_text(json.dumps({"session": s.get("session", ""), "url": s.get("url", "")}), encoding="utf-8")
             try: import sos; sos.note_start(RUNS, True)   # #2595: a cloud worker session really started (clears the SOS same-error streak)
             except Exception: pass
@@ -6591,9 +6604,11 @@ def process_locked(issue, where="local"):
         answer = take_answer(n) if where == "remote" and not step else None
         if step:
             out = res = f"RESULT: DONE (auto-resume at {step})"
+            launch["up"] = True                          # #4220: no worker needed: the resume line below says what runs
             no_call(n, "worker")                         # #4884: no worker ran: its worker_done line carries no tokens by design
             gh("issue", "comment", str(n), "--body", f"Runner: resuming at {step} (no new worker).")
         elif answer:                                       # #135: parked on a QUESTION, the owner answered: same session continues
+            launch["up"] = True                          # #4220: the answer goes to the live session (on_start fires only for a new one)
             res = remote_resume(n, lane, "bug" in issue["labels"], saved_session(), answer, lambda s_, t_: remote.send(s_, t_, n=n), rstart,
                                 lambda: fresh_remote().status(n, since=started), poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over)
             remote_question(res)
@@ -6642,11 +6657,13 @@ def process_locked(issue, where="local"):
                     stat(n, lane, "waiting", why="cloud start refused")
                     set_labels(n, remove=["in-progress"])
                     gh("issue", "comment", str(n), "--body", redact(f"Runner: cloud start refused ({str(e)[:200]}); no local lane free, back in the queue."))   # #247: the 'started' comment above is not left standing
+                    launch["up"] = True                  # #4220: this line already says the launch failed
                     return f"WAITING: cloud start refused ({str(e)[:200]}), no local lane free"
                 where = "local"; set_where(n, where)
                 gh("issue", "comment", str(n), "--body", redact(f"Runner: cloud start refused ({str(e)[:200]}); running locally instead."))
         if where == "local" and not step:
             prep_worktree()
+            launch["up"] = True                          # #4220: the local worker starts now
             out, res = agent(f"issue-{n}", worker_prompt(n, lane, bug="bug" in issue["labels"], labels=issue["labels"]), wt, owner_order_tools(issue["labels"], lane) or (WORKER_TOOLS if lane != "review" else REVIEW_LANE_TOOLS),
                              d / "worker1.log", "RESULT:", n, "worker", wm, over=over, effort=eff)
         (d / "worker1.out").write_text(redact(out), encoding="utf-8")
@@ -7026,6 +7043,10 @@ def process_locked(issue, where="local"):
                 f.write(f"\n[runner crash] sys.executable={sys.executable!r}\n{traceback.format_exc()}\n")
         except Exception: pass
         block(n, f"runner error: {e!r}", log); return f"BLOCKED: runner error {e!r}"
+    finally:
+        if launch["posted"] and not launch["up"]:      # #4220: a launch that failed after the 'started' comment: one line says so (the issue never looks running)
+            try: gh("issue", "comment", str(n), "--body", LAUNCH_FAILED)
+            except Exception as e: log_line(f"#{n}: launch-failed comment not posted: {e!r}")
 
 def close_windows(n):
     """After a successful issue: close its worker/reviewer windows (kept open when BLOCKED, so the owner can look)."""
