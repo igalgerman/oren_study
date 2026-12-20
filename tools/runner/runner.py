@@ -6514,6 +6514,8 @@ def start_refused_text(n):
     except Exception: pass
     return f"SKIPPED: already running ({who})"
 
+LAUNCH_FAILED = "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log)."
+
 def process_locked(issue, where="local"):
     repos.set_pr_repo(None)                                 # #792: a new run starts with no PR repo (the lane thread may have run another issue)
     n = issue["number"]; lane = lane_of(issue["labels"])
@@ -6606,6 +6608,7 @@ def process_locked(issue, where="local"):
             no_call(n, "worker")                         # #4884: no worker ran: its worker_done line carries no tokens by design
             gh("issue", "comment", str(n), "--body", f"Runner: resuming at {step} (no new worker).")
         elif answer:                                       # #135: parked on a QUESTION, the owner answered: same session continues
+            launch["up"] = True                          # #4220: the answer goes to the live session (on_start fires only for a new one)
             res = remote_resume(n, lane, "bug" in issue["labels"], saved_session(), answer, lambda s_, t_: remote.send(s_, t_, n=n), rstart,
                                 lambda: fresh_remote().status(n, since=started), poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over)
             remote_question(res)
@@ -7044,8 +7047,6 @@ def process_locked(issue, where="local"):
         if launch["posted"] and not launch["up"]:      # #4220: a launch that failed after the 'started' comment: one line says so (the issue never looks running)
             try: gh("issue", "comment", str(n), "--body", LAUNCH_FAILED)
             except Exception as e: log_line(f"#{n}: launch-failed comment not posted: {e!r}")
-
-LAUNCH_FAILED = "Runner: launch failed: no worker started, the 'Runner: started' line above is void (the reason is in the runner line above or the run log)."
 
 def close_windows(n):
     """After a successful issue: close its worker/reviewer windows (kept open when BLOCKED, so the owner can look)."""

@@ -27,7 +27,7 @@ finally:
 
 # (2) a failed launch: the 'started' comment gets one line saying the launch failed; a launched worker gets none
 calls = []
-_sv2 = (R.gh, R.set_labels, R.tell_orchestrator, R.remote_worker)
+_sv2 = (R.gh, R.set_labels, R.tell_orchestrator, R.remote_worker, R.take_answer, R.remote_resume)
 R.gh = lambda *a, **k: (calls.append(a), (0, ""))[1]
 R.set_labels = lambda *a, **k: None; R.tell_orchestrator = lambda *a, **k: None
 bodies = lambda n: [c[4] for c in calls if c[:3] == ("issue", "comment", str(n))]
@@ -47,8 +47,17 @@ try:
     R.remote_worker = up_then_fail
     R.process_locked(iss(903), "remote")
     assert not any("launch failed" in x for x in bodies(903)), bodies(903)
+    # the owner answered a QUESTION: the answer goes to the same live session (no on_start call): no launch line (review of #4934)
+    resumed_with = []
+    R.take_answer = lambda n: "use option A"
+    R.remote_resume = lambda n, lane, bug, session, answer, *a, **k: (resumed_with.append((session, answer)), "RESULT: STUCK worker stuck")[1]
+    (R.RUNS / "905").mkdir(parents=True, exist_ok=True)
+    (R.RUNS / "905" / "remote.json").write_text('{"session": "s1", "url": "u"}', encoding="utf-8")
+    R.process_locked(iss(905), "remote")
+    assert resumed_with == [("s1", "use option A")], resumed_with
+    assert not any("launch failed" in x for x in bodies(905)), bodies(905)
 finally:
-    R.gh, R.set_labels, R.tell_orchestrator, R.remote_worker = _sv2
+    R.gh, R.set_labels, R.tell_orchestrator, R.remote_worker, R.take_answer, R.remote_resume = _sv2
 
 # (3) run cap: a merged PR older than the latest reopen (the runner's own reopen after a failed LIVE check, minutes after the merge) is not 'already merged'
 import json
