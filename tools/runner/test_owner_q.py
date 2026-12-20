@@ -1444,5 +1444,30 @@ _calls.clear(); _reads_graphql.clear()
 OQ.retire_merge_ok(_g4745)
 _ns = [a[a.index("-F") + 1] for a in _reads_graphql]
 assert sorted(set(_ns) - {"n=7"}) == ["n=101"] and len(_ns) == len(set(_ns)), ("only the issue that changed since its cached read is read again", _ns)
+# #4870: the skew edge: an update shortly BEFORE the cached read (search-index lag up to a loop length, ~300 s) still counts as changed
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_ts102 = _c[OQ._ck(102)]["ts"]
+_upd = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(_ts102 - 200))
+def _g4745(*a, **k):
+    if a[:2] == ("issue", "list"): _calls.append(a); return 0, json.dumps([{"number": 102, "updatedAt": _upd}])
+    return _g_old(*a, **k)
+R.gh = _g4745
+_calls.clear(); _reads_graphql.clear()
+OQ.retire_merge_ok(_g4745)
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]
+assert "n=102" in _ns, ("an update 200 s before the cached read is inside the skew: the list is read again", _ns)
+# #4870: while GraphQL is limited in a watchdog tick, the shared updated-issues search is not spent either
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_tc, _rw2 = OQ.ghcache.tick_cap, OQ.ghcache.reset_wait
+OQ.ghcache.tick_cap = lambda *a, **k: True; OQ.ghcache.reset_wait = lambda now=None: 100
+_calls.clear(); _reads_graphql.clear()
+OQ._PASS.s, OQ._PASS.gh, OQ._PASS.upd = 120, _g4745, {}      # inside a retire pass (where the shared search runs)
+try: OQ.comments(103)
+finally: OQ.ghcache.tick_cap, OQ.ghcache.reset_wait = _tc, _rw2; OQ._PASS.s, OQ._PASS.gh, OQ._PASS.upd = None, None, {}
+assert not [c for c in _calls if c[:2] == ("issue", "list")], ("no GraphQL search while it is limited", _calls)
 OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck = _orig4745
 print("ok owner_q #4745 answers_tick shared reads")

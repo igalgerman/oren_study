@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#1069 game health (G3, G6): the watchdog step `game_health_tick`. ZERO tokens. It READS play data, so it may never write GitHub (STRICT in tools/test_no_playdata_to_github.py, #786).
 
-Every 5 minutes (own watchdog step, so a failing tick never skips the others, #445): fetch the last 36 hours of events with the read key
+Every hour (STEP_S, #2623; own watchdog step, so a failing tick never skips the others, #445): fetch the last 24 hours (WINDOW_MS) of events with the read key
 (playlog.fetch_new: only the rows new since the last tick, #4886; the 24 h window is kept privately), run the engine (tools/game_health.py: finished sessions -> rows, checks, private files), PUT the weekly page json to the Worker
 at most once an hour (parent key; `?week=` once on Sunday from 20:00 Israel), and write HOME/game_health/game_health.beat at the END of a successful tick.
 A failed fetch writes no beat, so a silent job shows as a stale beat (the 15-minute dead-man rule of #1068 H5 reads it).
@@ -16,6 +16,7 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools"))
 import game_health as GH, game_health_sessions as GS, game_health_trials as TR, game_health_presence as GP, playlog, israel_time
 
 STEP_S, PUT_S, WINDOW_MS = 3600, 3600, 24 * 3600 * 1000   # #2623: hourly (was 5 min) and 24 h window (was 36 h): the production D1 rows_read quota was at 91 pct
+FUTURE_MS = 3600 * 1000   # #4870: a device clock running fast stamps events ahead of now; the read that moves `top` past their row must include them (it is never read again)
 UNIVERSE = ROOT / "oren2" / "ci" / "universe.json"   # game-tree-optional: without the game tree there is no universe and the coverage checks are grey
 
 def load_universe():
@@ -66,7 +67,7 @@ def window_events(d, get, ms):
     The window is kept in the private game_health folder (ev_cache.json, next to sessions.jsonl); an older worker without since/top = the whole window, no copy kept."""
     c = GH.jload(d / "ev_cache.json", {})
     since = c.get("top") if isinstance(c, dict) and isinstance(c.get("top"), int) else 0
-    new, top = playlog.fetch_new(get, ms - WINDOW_MS, ms, since)
+    new, top = playlog.fetch_new(get, ms - WINDOW_MS, ms + FUTURE_MS, since)
     if top is None:
         ev = new; c = {}
     else:

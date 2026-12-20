@@ -82,6 +82,7 @@ calls.clear(); r = A.scan(C, "o/g", "game", gh_for([pr(600 + k, f"Fixes #{500 + 
 per_issue = [c for c in calls if re.fullmatch(r"repos/o/g/issues/\d+", c)]
 assert per_issue == [] and r["none"] == 30, ("a read per card", per_issue[:3], len(per_issue))
 assert sum(c.startswith("repos/o/g/issues?") for c in calls) == 1, calls[:5]
+assert all("sort=updated&direction=desc" in c for c in calls if c.startswith("repos/o/g/issues?")), ("#4870: the page cap keeps the most recently updated", calls[:5])
 # an issue the list does not return (older than the window) is still read on its own: the marker is not lost
 LIST_MISS.add(10); rows.clear(); sent.clear()
 calls.clear(); r = A.scan(C, "o/g", "game", gh_for([pr(100, "Fixes #10")], issues), send=sent.append, now=NOW)

@@ -26,7 +26,7 @@ H2, H3, H4 = heads
 w("pr.txt", "one\nPR-LINE\nMORE\n"); H5 = c("own change")
 
 asked = []
-R.HELD_MAIN_ONLY = lambda pr, old, new: asked.append((old, new)) or mechsync.only_main_moved(git, old, new, "main")
+R.HELD_MAIN_ONLY = lambda pr, old, new: asked.append((old, new)) or R.held_main_only_rule(git, old, new, "main")      # the real rule (#4870: the same test as the owner-yes carry)
 R.CFG["merge_ok_hold"] = True
 gate = []
 R.MERGE_OK = lambda pr, sha, issues: gate.append(sha) or "closed"
@@ -43,7 +43,7 @@ assert R.merge_ok_hold(N, E) is True
 for h in (H2, H3, H4):
     assert R.open_pr_resumes([{"number": N}], lambda n, h=h: info(h)) == [], f"a held PR whose head {h[:7]} only merged main must not start"
     assert hold()["sha"] == h, "the hold moves to the new head"
-    assert gate[-1] == h, "the owner gate is read for the new head (merge_ok.carry keeps an owner yes)"
+    assert gate[-1] == h, "the owner gate is read for the new head (MERGE_OK is faked here: the carry itself is tested in merge_ok's own tests)"
     assert R.pr_waits(N, lambda n, h=h: info(h)) is True, "takes no lane slot"
 assert not R._resume_file(N, "resume").exists(), "no resume step stored: no run"
 
@@ -71,4 +71,20 @@ class EM(E): model = True
 R.HELD_MAIN_ONLY = lambda pr, old, new: True
 R.merge_ok_hold(N, EM)
 assert R.held_merge_ok(N, info(H2)) is False
+# 7. #4870: an approver (model) hold is released by ANY red check, also one red on main (#3492 as before; the #4611 exception is for the owner hold only)
+R.merge_ok_hold(N, EM)
+assert R.held_merge_ok(N, info(H1, ci_red=["flaky-on-main"])) is False, "a model hold with a red check: released"
+
+# 8. #4870: the watchdog's orphan_resumes uses the same main-red rule: a held, not-dirty owner hold red only from main is not resumed; an own red check is
+R.where_of = lambda n: "remote"
+def orph(red):
+    R.merge_ok_hold(N, E)
+    out = R.orphan_resumes([{"number": N, "labels": ["in-progress"]}], set(), lambda n: info(H1, ci_red=red), lambda i: None, lambda m: None, {}, 0, grace=0)
+    return out, R._resume_file(N, "merge_ok_hold").exists()
+E.sha = H1
+assert orph(["flaky-on-main"]) == ([], True), "red only from main: the owner hold stays, no resume"
+out, kept = orph(["flaky-on-main", "tools"]); assert out and not kept, (out, kept)
+EM.sha = H1; R.merge_ok_hold(N, EM)
+out = R.orphan_resumes([{"number": N, "labels": ["in-progress"]}], set(), lambda n: info(H1, ci_red=["flaky-on-main"]), lambda i: None, lambda m: None, {}, 0, grace=0)
+assert not R._resume_file(N, "merge_ok_hold").exists(), "a model hold: any red check releases it (as before)"
 print("ok #4611 held PR: main-only heads start nothing")

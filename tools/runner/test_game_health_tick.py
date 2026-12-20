@@ -65,7 +65,8 @@ def test_fetch_window_is_at_most_24_hours():
     with tempfile.TemporaryDirectory() as h:
         calls = []
         T.tick(now=NOW / 1000, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200)
-        assert calls and all(q["to"] - q["from"] <= 24 * 3600 * 1000 for q in calls), calls
+        assert calls and all(NOW - q["from"] <= 24 * 3600 * 1000 for q in calls), calls      # the past side stays 24 h
+        assert all(q["to"] - NOW <= T.FUTURE_MS <= 3600 * 1000 for q in calls), calls        # #4870: only a short future margin (fast device clocks; no rows live there normally)
 
 def test_failed_fetch_writes_no_beat_and_never_raises():
     with tempfile.TemporaryDirectory() as h:
@@ -267,6 +268,17 @@ def test_hourly_tick_reads_only_the_new_rows_and_keeps_its_24_hours():   # #4886
             assert calls[-1].get("since") == 2 and seen[-1] == ["a", "b", "c"], (calls[-1], seen[-1])      # only row 3 is read; a and b come from the private copy
             T.tick(now=NOW / 1000 + 5 * 3600, home=h, get=rows_get(rows, calls), uni=UNI, put=lambda *a, **k: 200)
             assert calls[-1].get("since") == 3 and seen[-1] == ["b", "c"], (calls[-1], seen[-1])           # a is now older than 24 h: dropped
+    finally: T.GH.analyze = real
+
+def test_an_event_from_a_fast_device_clock_is_not_lost():   # #4870: its row id moves top forward, so it must be in the read that moves top
+    seen = []; real = T.GH.analyze
+    T.GH.analyze = lambda ev, *a, **k: (seen.append(sorted({e["sid"] for e in ev})), real(ev, *a, **k))[1]
+    try:
+        with tempfile.TemporaryDirectory() as h:
+            rows, calls = [(1, sess("a", NOW - 3600_000)), (2, sess("f", NOW + 10 * 60_000))], []      # f: the device clock runs 10 min fast
+            T.tick(now=NOW / 1000, home=h, get=rows_get(rows, calls), uni=UNI, put=lambda *a, **k: 200)
+            T.tick(now=NOW / 1000 + 3601, home=h, get=rows_get(rows, calls), uni=UNI, put=lambda *a, **k: 200)
+            assert "f" in seen[-1], seen
     finally: T.GH.analyze = real
 
 def test_an_older_worker_without_top_gets_the_whole_window_and_no_duplicates():
