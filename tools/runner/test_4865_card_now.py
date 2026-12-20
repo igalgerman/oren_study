@@ -28,6 +28,14 @@ asked.clear(); R._SWEEP_LOOKED.clear()
 labels[104] = []
 assert 9 not in R.merge_ok_sweep(prs, issue_labels=lambda n: labels[n], first=lambda pr, labels: ""), "without the label the old order holds (lowest number first)"
 
+# ---- #3897: the sweep keeps its 'last looked' times only for the heads of the open PRs it was given (closed PRs and old heads are dropped) ----
+R._SWEEP_LOOKED.clear(); R._SWEEP_LOOKED.update({(77, "old"): 1.0, (1, "stale-head"): 2.0})
+R.merge_ok_sweep(prs, issue_labels=lambda n: labels[n], first=lambda pr, labels: "")
+assert set(R._SWEEP_LOOKED) <= {(p["number"], p["headRefOid"]) for p in prs} and R._SWEEP_LOOKED, R._SWEEP_LOOKED
+R._SWEEP_LOOKED[(2, f"{2:040d}")] = 5.0
+R.merge_ok_sweep([pr(9, 104)], limit=None, issue_labels=lambda n: labels[n], first=lambda pr, labels: "")      # card_now's one-PR call: never prunes the sweep's record of the other PRs
+assert (2, f"{2:040d}") in R._SWEEP_LOOKED, R._SWEEP_LOOKED
+
 # ---- card_now: one PR, no limit, one plain line ----
 assert C.outcome(9, "ab" * 20, True, False, False) == "PR #9 head abababa: merge-OK card asked"
 assert "approver" in C.outcome(9, "ab" * 20, False, True, False)

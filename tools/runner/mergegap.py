@@ -171,12 +171,13 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
     rejected, card_open, escalate = rejected or _default_rejected, card_open or _default_card_open, escalate or _default_escalate
     declined = declined or _default_declined
     todo = [r for r in rows if r["held"] == "tier-r" and not r["untested"] and r["sha"]]
+    for r in todo:                                                # #2855: the idle alarm skips a PR that only waits for the owner (its head); #3897: every head, also one over the cap
+        state[str(r["pr"])] = {**state.get(str(r["pr"]), {}), "owner": r["sha"]}
     if limit is not None and len(todo) > limit:             # #3632: a fixed number per pass, the longest unvisited first (no PR starves)
         todo = sorted(todo, key=lambda r: (state.get(str(r["pr"]), {}).get("chk", 0), r["pr"]))[:limit]
     for r in todo:
         k, ok = str(r["pr"]), False
         state[k] = {**state.get(k, {}), "chk": now}
-        state[k] = {**state.get(k, {}), "owner": r["sha"]}          # #2855: the idle alarm skips a PR that only waits for the owner (its head)
         if not R.pr_issues(r["body"]):                              # #3060: no readable issue = no card can be made: ONE alarm per head, never a silent skip
             if state.get(k, {}).get("nhead") != r["sha"]:
                 state[k] = {**state.get(k, {}), "nhead": r["sha"]}
