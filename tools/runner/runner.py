@@ -5197,6 +5197,12 @@ def fix_fresh_on(cfg=None):
     """#3349: the one-line switch `fix_fresh_session` in config.toml. On (default): a cloud fix round starts a NEW short session with a brief; off: the points go to the saved worker session (#134)."""
     return bool((CFG if cfg is None else cfg).get("fix_fresh_session", True))
 
+def fix_not_fresh(n, where, info):
+    """Pure (#4846): the FIX-NOT-FRESH alarm text when a cloud fix round did not run in a fresh session (#3349: resumed rounds cost ~9x), else ''. Local rounds: ''."""
+    if where != "remote" or (info or {}).get("fix_session") == "fresh": return ""
+    return (f"#{n}: a cloud fix round ran with fix_session={(info or {}).get('fix_session') or 'missing'}, not fresh (#3349: a resumed Opus fix ~15.7M raw tokens vs ~1.7M fresh). "
+            "Check fix_fresh_session in tools/runner/config.toml and remote_fix (#4846).")
+
 def issue_acceptance(body):
     """#3349: the text of the issue's '## Acceptance' section (up to the next '## ' heading), '' when there is none."""
     m = re.search(r"^##\s*Acceptance[^\n]*\n(.*?)(?=^##\s|\Z)", body or "", re.S | re.M | re.I)
@@ -6719,6 +6725,10 @@ def process_locked(issue, where="local"):
             _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
             if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(fix_no_push_msg(pr, _pbr, reviewed["sha"]))
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)      # #3349: fix_session = fresh | resumed (+ the run's tokens)
+            if (_nf := fix_not_fresh(n, where, fix_info)):      # #4846: the #3349 saving is watched, not assumed
+                log_to(log, f"[runner] {_nf}")
+                try: __import__("alerts").raise_alarm("FIX-NOT-FRESH", f"#{n}", _nf)
+                except Exception: pass
             if lg_last_fix[0]: loop_gate_last_fix(n, pr, reviewed, log); break      # #4324: the ladder's one last fix, then CI (the new head read live)
             if bounced: rnd -= 1; step = "review"; tfail0 = False      # #3230: the next pass is the same round and a real review (a fix-first start is over)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
