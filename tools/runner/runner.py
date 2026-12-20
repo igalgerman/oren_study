@@ -4829,7 +4829,7 @@ TEST_LEVELS = ("Test level (#618): just before the VERDICT line, one line `TEST:
                "T3 live two-device (sync/save, parent <-> kid commands, time limits, the parent panel; NOT a mission or screen that only sets its own sentence or calls say/hush, #1482). The highest that applies; "
                "a missing TEST line counts as T2.")
 
-def review_colours(round1="", n=None):
+def review_colours(round1="", n=None, pr=None):
     colours = ("Verdict colours (the last line, exactly one; it starts with VERDICT: PASS, PASS-NOTES, PURPLE or FIX and never with a colour name, and nothing but the verdict word and its text follows): `VERDICT: PASS` (GREEN, nothing to say; write the word PASS, never the colour name GREEN); "
                "`VERDICT: PASS-NOTES <note>; <note>` (BLUE: nothing wrong for the kid or the parent, only polish such as naming, small cleanup, extra test idea, comment wording; one line, notes split by `;`); "
                "`VERDICT: PURPLE <question in one line> merge-safe` or `... hold` (PURPLE only for the owner-only kinds of CLAUDE.md 'Owner load' (#901): money or paid limits, "
@@ -4844,10 +4844,39 @@ def review_colours(round1="", n=None):
     if round1:
         colours += ("\nThis is a re-review: check ONLY whether these round-1 RED points are fixed, raise NO new nits and no new points "
                     "(a new RED only if the fix itself broke something):\n---\n" + round1[-3000:] + "\n---")
+    if pr: colours += followup_fixed_block(pr)      # #3989: a later round names the earlier follow-up lines of this PR it now sees fixed
     return colours
 
+def _open_followups():
+    """#3989: the open follow-up issues [{number, title, body}], or None when unreadable (never raises)."""
+    try:
+        rc, out = gh("issue", "list", "--state", "open", "--label", severity.FOLLOWUP_LABEL, "--limit", "5000", "--json", "number,title,body")
+        rows = json.loads(out) if rc == 0 and (out or "").strip() else None
+        return rows if isinstance(rows, list) else None
+    except Exception: return None
+
+def followup_fixed_block(pr):
+    """#3989: the prompt block with PR `pr`'s open follow-up lines ('' when none or unreadable)."""
+    try: return severity.fixed_prompt([l for x in _open_followups() or [] for l in severity.pr_followup_lines(x.get("body"), pr)])
+    except Exception: return ""
+
+def strike_followups(pr, rv):
+    """#3989: the review `rv` names follow-up lines of PR `pr` fixed (`FIXED: fp:<id>`): strike them; a follow-up with no line left is closed with one comment.
+    Nothing named or an unreadable list = nothing changes. Never raises (never blocks the merge)."""
+    try:
+        fps = severity.parse_fixed(rv)
+        if not fps: return
+        with _POLISH_LOCK:
+            for x in _open_followups() or []:
+                body, n, left = severity.strike_fixed(x.get("body") or "", fps, pr)
+                if not n: continue
+                log_line(f"strike_followups: PR #{pr}: {n} fixed line(s) struck from #{x['number']}")
+                if left: gh("issue", "edit", str(x["number"]), "--body", redact(body))
+                else: gh("issue", "close", str(x["number"]), "--comment", f"All lines were fixed by later review rounds (last: PR #{pr}); nothing left (#3989).")
+    except Exception as e: log_line(f"strike_followups: PR #{pr}: {e!r}")
+
 def review_prompt(n, pr, round1="", plan=None):
-    colours = review_colours(round1, n)
+    colours = review_colours(round1, n, pr)
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}. You may not edit files. Read CLAUDE.md, the issue "
             f"(`gh issue view {n} --repo {REPO}`), the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files) and the screenshots in "
             f"C:/work/Oren_study/shots/{n}/ (look at them; none expected when no oren2/ file changed). Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct "
@@ -4864,7 +4893,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            + SKILL_NOTE_CLOUD + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n)
+            + SKILL_NOTE_CLOUD + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n, pr)
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", "") + one_context_block(n, pr, plan))
 
 def one_context_block(n, pr, plan):
@@ -4899,7 +4928,7 @@ def api_review_prompt(n, pr, round1="", plan=None):
             "#1577: before the verdict print one line `READ: diff=ok issue=ok gate=ok` ONLY if you really read the full diff, the issue with its comments and the owner gate; "
             "write `no` or `unknown` for any of them you could not read (a command was denied or failed). Never guess a verdict without reading them. "
             "#1744: run the helpers exactly as written (`" + py + " tools/runner/view.py ...`, `" + py + " tools/runner/owner_q.py gate ...`): no cd, no loop, no `&&` chain, one command per call. "
-            + SKILL_NOTE_CLOUD + owner_gate(n, py) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n)
+            + SKILL_NOTE_CLOUD + owner_gate(n, py) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n, pr)
             + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else "") + (plan or {}).get("delta", ""))   # #2879
 
 def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, plan=None):
@@ -5538,7 +5567,7 @@ def red_after_rounds(n, lane, pr, reviews, rv, verdict, text, log):
     why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator" + (" (its text is repaired first, #4347)" if rep["action"] == "repair" else "")
     block(n, why, log); return f"BLOCKED: {why}"
 
-def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), poster=None, last_head="", head="", delta_patch=None, state_runs=None, post="", repro=None):
+def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), poster=None, last_head="", head="", delta_patch=None, state_runs=None, post="", repro=None, striker=None):
     """#3675: the one severity step of a review round (side = run one more reviewer: side(tag, prompt) -> its comment; poster = post_followup). -> dict
     {verdict, kind, text, rv, stronger, park}. A comment with no FINDING line passes through unchanged. The verdict follows the findings (3-5 never block); the security
     exception gets ONE second-reviewer run; from round 2 only the delta + the prior blockers count (old code goes to the follow-up); a repeat blocker escalates (stronger
@@ -5546,6 +5575,9 @@ def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), post
     S = severity
     k0, t0, _ = parse_verdict(verdict)
     out = {"verdict": verdict, "kind": k0, "text": t0, "rv": rv, "stronger": False, "park": ""}
+    if striker:                                                     # #3989: earlier follow-up lines this round names fixed are struck (before the no-FINDING return)
+        try: striker(pr, rv or "")
+        except Exception as e: log_line(f"severity: follow-up strike for PR #{pr} failed: {e!r}")
     findings = S.parse_findings(rv or "")
     if not findings or k0 in ("purple", "none"): return out
     st = S.load_state(n, state_runs)
@@ -6707,7 +6739,7 @@ def process_locked(issue, where="local"):
                         since_ = utc()
                         return remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since_), poll_sleep, time.time, 3600, 60, ended=over, task=prompt, backoff=time.sleep)[0]
                     return agent(f"review-{n}-{tag}{rnd}", prompt, wt, READ_TOOLS, d / f"{tag}{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)[0]
-                sv = severity_round(n, pr, rnd, rv, verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup,
+                sv = severity_round(n, pr, rnd, rv, verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup, striker=strike_followups,
                                     last_head=model_sha, head=reviewed["sha"], delta_patch=plan.get("delta_patch"),
                                     state_runs=RUNS, post=(f"gh pr comment {pr} --repo {cur_repo()} --body-file <file>" if where == "remote" else ""),
                                     repro=lambda fs_: repro_results(n, pr, fs_, log))
