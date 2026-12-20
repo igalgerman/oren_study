@@ -1167,7 +1167,8 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
         if default and merge_ok.recorded(p["number"], info["sha"]): continue      # #3632: asked already (a local record): no live read at all
         cand.append((p, labels, info, issues))
     if default and limit is not None and len(cand) > limit:     # #3632: the live reads per PR (files, approver state, card) are limited per pass; the longest unvisited go first
-        cand = sorted(cand, key=lambda c: (_SWEEP_LOOKED.get((c[0]["number"], c[2]["sha"]), 0), c[0]["number"]))[:limit]
+        ow = lambda iss: "owner-worker" in ((issue_labels or ISSUE_LABELS)(iss[0]) or [])      # #4865: an owner-task PR has no lane that asks its card: it goes first
+        cand = sorted(cand, key=lambda c: (not ow(c[3]), _SWEEP_LOOKED.get((c[0]["number"], c[2]["sha"]), 0), c[0]["number"]))[:limit]
     out = []
     for p, labels, info, issues in cand:
         _SWEEP_LOOKED[(p["number"], info["sha"])] = time.time()
