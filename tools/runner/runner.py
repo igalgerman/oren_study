@@ -2743,15 +2743,22 @@ def pr_live_check(n):
 
 def reopened_at(n, min_closed=3600):
     """#4037: the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
-    a merge close (no LIVE line yet) is not one. Unreadable = ''. #4220: min_closed=0 = any reopen (limit_park: a failed LIVE check's quick reopen counts)."""
+    a merge close (no LIVE line yet) is not one. Unreadable = ''. #4220: min_closed=0 = any reopen (limit_park: a failed LIVE check's quick reopen counts).
+    #4052: the whole timeline is read, page by page (an issue with over 100 events); a reopen after a merge close (`commit_id` set) with no `LIVE:` line
+    posted between the close and the reopen is the runner's own (finish_issue, however slow the deploy), not one."""
     try:
-        rc, out = gh("api", f"repos/{REPO}/issues/{n}/events?per_page=100")
-        if rc: return ""
-        closed, last = None, ""
-        for e in sorted(json.loads(out), key=lambda e: e.get("created_at") or ""):
+        items = []
+        for page in range(1, 51):
+            rc, out = gh("api", f"repos/{REPO}/issues/{n}/timeline?per_page=100&page={page}")
+            if rc: return ""
+            got = json.loads(out); items += got
+            if len(got) < 100: break
+        closed, merge_close, live, last = None, False, False, ""
+        for e in sorted(items, key=lambda e: e.get("created_at") or ""):
             t = e.get("created_at") or ""
-            if e.get("event") == "closed": closed = t
-            elif e.get("event") == "reopened" and closed and (iso_ts(t) - iso_ts(closed)) >= min_closed: last = t
+            if e.get("event") == "closed": closed, merge_close, live = t, bool(e.get("commit_id")), False
+            elif e.get("event") == "commented" and LIVE_RE.search(e.get("body") or ""): live = True
+            elif e.get("event") == "reopened" and closed and (iso_ts(t) - iso_ts(closed)) >= min_closed and (min_closed == 0 or not merge_close or live): last = t
         return last
     except Exception: return ""
 
@@ -2822,9 +2829,12 @@ def finish_issue(n, text, live=None):
         gh("issue", "comment", str(n), "--body", ("The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. " if again else
            "The issue stays open: an owner-reported bug closes only with ALL causes listed and the live check of the reported symptom. ") +
            "Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`.")
-        set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
+        if OWNER_REPORTED in labels: set_labels(n, add=["ready-for-agent"], remove=["in-progress"])     # #1626: the owner's bug goes back to a worker
+        else:      # #4052: reopened once (#4037): no new model start just for one comment line (#4032); the orchestrator posts it or sends it on
+            set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
+            tell_orchestrator(f"#{n}: merged, but it was reopened once, so it closes again only with a `CAUSES:` line naming every path to the symptom. Left open (blocked + needs-orchestrator, no model start). No owner question.")
         return False
-    game = bool(labels & LIVE_EXEMPT) or merged_is_game(n)
+    game =bool(labels & LIVE_EXEMPT) or merged_is_game(n)
     if labels & LIVE_EXEMPT or (has_live_line(comments) if game else has_own_live_line(comments)):
         return True if closed else gh("issue", "close", str(n), "--comment", text)[0] == 0
     if not game:      # #4037: the game site smoke does not measure this issue: it stays open, no model start, until a line measuring its own point is posted
