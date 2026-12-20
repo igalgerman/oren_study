@@ -404,15 +404,16 @@ def _flag(argv, name):
 
 def resume_cmd(hc, issue, row, cwd):
     """#4964: the herdr command of the fresh worker that replaces the tab of `issue` at ~120k context: the same tab name, space, model and effort as the old terminal `row` (hc get),
-    first message = resume from the progress file. None when the model of the old terminal is unknown (a restart never changes the model or effort silently)."""
+    first message = resume from the progress file. A plain start (claude with no --model, the default spawn) resumes plain too, exactly like its start (review of PR 4979).
+    None when the old argv is missing or holds no claude start (a restart never changes the model or effort silently)."""
     import recover
     argv = recover._argv(row or {})
+    if "claude" not in argv: return None
     model, effort = _flag(argv, "--model"), _flag(argv, "--effort")
-    if not model: return None
     cmd = spawn_cmd(hc, issue, f"resume of issue #{issue} in a fresh context (restarted at about 120k tokens): your progress file is the hand-over, read it first and go on from it",
                     "local", cwd, recover._labels(row).get("herdr.space", ""))
     i = cmd.index("claude")
-    cmd[i + 1:i + 1] = ["--model", model, *(["--effort", effort] if effort else [])]
+    if model: cmd[i + 1:i + 1] = ["--model", model, *(["--effort", effort] if effort else [])]
     return cmd
 
 def restart_tab(hc, issue, row, run, cwd=None, now=None, logpath=None):

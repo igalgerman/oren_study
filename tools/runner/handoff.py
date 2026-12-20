@@ -346,7 +346,7 @@ NOTICE = "Context notice: {n}k tokens, hand-off at the next quiet moment (hard r
 OWNER_TASK_TOKENS = 120000
 OWNER_TASK_RE = re.compile(r"owner-task-(\d+)")
 OWNER_TASK_NOTICE = ("Context notice: {n}k tokens. Update your progress file {path} now (done, in progress, next, owner decisions), so a fresh worker can go on from it. "
-                     "When the file is saved and your turn ends you are restarted fresh in this tab and resume from it (#4964).")
+                     "When the file is saved and your turn ends you are restarted fresh in this tab and resume from it (#4964): save it only when none of your background agents or shells are still running.")
 OWNER_TASK_RESAVE_S, OWNER_TASK_IDLE_S = 1200, 60
 def owner_task_progress(issue): return f"C:/work/Oren_study/reports/owner-task-{issue}-progress.md"      # the file of PR 4831 (owner_task.py first message)
 

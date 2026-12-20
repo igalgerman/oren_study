@@ -28,7 +28,8 @@ for sid in ("", "spc1"):
     c = O.spawn_cmd("hc", 9001, "t", "local", ".", sid)
     assert unknown_flags(c) == [] and ("herdr.space=spc1" in c) == bool(sid), c
 assert "update it after every step, and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab" in c[-1] and "C:/work/Oren_study/reports/owner-task-9001-progress.md" in c[-1]
-assert c[-1].endswith("keep-open <issue>.") and "30 quiet minutes" in c[-1], "#4964: the worker is told: RESULT: DONE closes the tab after 30 quiet minutes, unless the owner says keep open" and "read it FIRST" in c[-1]   # #4830
+assert c[-1].endswith("keep-open <issue>.") and "30 quiet minutes" in c[-1], "#4964: the worker is told: RESULT: DONE closes the tab after 30 quiet minutes, unless the owner says keep open"
+assert "read it FIRST" in c[-1], c[-1]   # #4830
 assert O.progress_path(7) == "C:/work/Oren_study/reports/owner-task-7-progress.md"
 assert unknown_flags(c[:2] + ["--focus"] + c[2:]) == ["--focus"]      # the check does fail on an unknown flag
 # #2791: a failed spawn says why (hc's own words)
@@ -339,10 +340,13 @@ assert "(issue #9201; branch lane/9201;" in _rc[-1] and "resume of issue #9201" 
 import usage_entities as _UE; assert _UE.OWNER_TASK_RE.match(_rc[-1]).group(1) == "9201", "the fresh worker keeps its own usage entity"
 _ro = {"name": "owner-task-9201", "state": "live", "foreground": {"argv": ["claude", "--model", "sonnet", "x"]}}
 assert O.resume_cmd("hc", 9201, _ro, ".")[O.resume_cmd("hc", 9201, _ro, ".").index("claude") + 1:][:2] == ["--model", "sonnet"] and "--effort" not in O.resume_cmd("hc", 9201, _ro, "."), "no effort known: none added"
-assert O.resume_cmd("hc", 9201, {"name": "owner-task-9201"}, ".") is None, "model unknown: no restart"
+assert O.resume_cmd("hc", 9201, {"name": "owner-task-9201"}, ".") is None, "no argv: no restart"
+_plain = O.spawn_cmd("hc", 9201, "x", "local", ".", "spc9"); _pr = {"name": "owner-task-9201", "foreground": {"argv": _plain[_plain.index("claude"):]}}
+_rp = O.resume_cmd("hc", 9201, _pr, "."); assert _rp and "--model" not in _rp and "--effort" not in _rp and "resume of issue #9201" in _rp[-1], ("a plain start resumes plain (review of PR 4979)", _rp)
 _ran, _lg9 = [], os.path.join(tempfile.mkdtemp(), "r.log")
 assert O.restart_tab("hc", 9201, _ro, lambda c: _ran.append(c) or 0, ".", "2026-12-20 20:00", _lg9) == (True, "")
 assert [c[1] for c in _ran] == ["kill", "rm", "run"] and _ran[0][-1] == _ran[1][-1] == "owner-task-9201", _ran
 assert [(r["outcome"], r.get("rule")) for r in O.parse_log(open(_lg9).read())] == [("restarted", "restart:120k")]
 _ran.clear(); assert O.restart_tab("hc", 9201, {"name": "x"}, lambda c: _ran.append(c) or 0, ".", "t", _lg9)[0] is False and not _ran, "nothing closed when no fresh worker can be built"
 assert O.restart_tab("hc", 9201, _ro, lambda c: 1 if c[1] == "run" else 0, ".", "t", _lg9) == (False, "start rc=1")
+print("ok 4964")
