@@ -1100,7 +1100,6 @@ async function conTool(name,a,env){
  if(name==='show_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending});}
  if(name==='answer_card'){
   if(!a||typeof a.ref!=='string'||typeof a.quote!=='string'||!a.ref||!a.quote.trim()||a.quote.length>500||a.ref.length>80)return conMcpT('בקשה לא תקינה',{error:'bad request'},null,1);
-  if(a.ref.replace(/^[\s#]+/,'').trim().toLowerCase()==='all')return conMcpT('יש לציין כרטיס או PR מסוים',{error:'all refused'},null,1);
   const arg=JSON.stringify({ref:a.ref,quote:a.quote,channel:'app'});
   const dup=await env.DB.prepare("SELECT id FROM console_cmds WHERE cmd='approve' AND IFNULL(arg,'')=? AND status='queued'").bind(arg).first();
   if(!dup)await env.DB.prepare("INSERT INTO console_cmds(cmd,arg,confirm,created_at) VALUES('approve',?,0,?)").bind(arg,Date.now()).run();
