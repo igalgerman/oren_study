@@ -27,7 +27,8 @@ def unknown_flags(cmd):
 for sid in ("", "spc1"):
     c = O.spawn_cmd("hc", 9001, "t", "local", ".", sid)
     assert unknown_flags(c) == [] and ("herdr.space=spc1" in c) == bool(sid), c
-assert c[-1].endswith("update it after every step, and when your context reaches about 120k tokens (the watchdog notice, same as the control roles).") and "C:/work/Oren_study/reports/owner-task-9001-progress.md" in c[-1] and "read it FIRST" in c[-1]   # #4830
+assert "update it after every step, and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab" in c[-1] and "C:/work/Oren_study/reports/owner-task-9001-progress.md" in c[-1]
+assert c[-1].endswith("keep-open <issue>.") and "30 quiet minutes" in c[-1], "#4964: the worker is told: RESULT: DONE closes the tab after 30 quiet minutes, unless the owner says keep open" and "read it FIRST" in c[-1]   # #4830
 assert O.progress_path(7) == "C:/work/Oren_study/reports/owner-task-7-progress.md"
 assert unknown_flags(c[:2] + ["--focus"] + c[2:]) == ["--focus"]      # the check does fail on an unknown flag
 # #2791: a failed spawn says why (hc's own words)
@@ -295,14 +296,14 @@ assert "waiting for the owner" not in O.state_line(_nf) and O.reconcile(_nf, {},
 _cl = []; assert O.close_finished(_nf, {"owner-task-9003": {"status": "done", "idle_s": 4000}}, lambda c: _cl.append(c) or 0, "hc", "2026-12-14 12:00", os.path.join(runs, "o4.log")) == [9003]
 # an open PR still runs
 assert O.workers_of({"open": gh_mo["open"], "prs": [{"number": 8, "state": "OPEN", "headRefName": "lane/9002"}]})[0]["state"] == "running"
-# #4821: a reported worker whose tab saw activity (the owner typing wakes it) in the last 60 min keeps its tab; the close log line names the rule
+# #4821: a reported worker whose tab saw activity (the owner typing wakes it) in the last 30 min (#4964: was 60) keeps its tab; the close log line names the rule
 _rp = [w for w in O.workers_of(gh) if w["issue"] == 8001]
 _c4 = []; _lg5 = os.path.join(runs, "o5.log")
-assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle", "idle_s": 600}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [] and not _c4      # owner wrote 10 min ago: kept
+assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle", "idle_s": 1700}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [] and not _c4      # owner wrote 10 min ago: kept
 assert O.close_finished(_rp, {"owner-task-8001": {"status": "working", "idle_s": 0}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [] and not _c4    # owner chatting now: kept
 assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle"}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [] and not _c4                    # idle time unknown: kept
-assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle", "idle_s": 3700}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [8001] and _c4     # quiet over 60 min: closed
-assert [r.get("rule") for r in O.parse_log(open(_lg5).read())] == ["close_finished:idle>=60min"], open(_lg5).read()
+assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle", "idle_s": 1900}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [8001] and _c4     # quiet over 30 min: closed
+assert [r.get("rule") for r in O.parse_log(open(_lg5).read())] == ["close_finished:idle>=30min"], open(_lg5).read()
 print("ok 4821")
 
 # ---- #4910: close_finished closes a DONE tab by default, but never when work remains (parent issue open, progress file lists open items) or the owner said keep it open
@@ -327,3 +328,21 @@ assert _k[0]["keep"] is True
 _c5 = []; assert O.close_finished(_k, _t, lambda c: _c5.append(c) or 0, "hc", "t", os.path.join(runs, "o6.log"), progress=_none) == [] and not _c5
 assert O.keep_cmd("gh", 9101, True)[-2:] == ["--add-label", "keep-open"] and O.keep_cmd("gh", 9101, False)[-2:] == ["--remove-label", "keep-open"]
 print("ok 4910")
+
+# ---- #4964: a done + merged worker closes within 30 quiet minutes (the keep-open mark and open work still hold it); the restart at ~120k keeps tab name, space, model, effort
+assert O.KEEP_S == 1800
+_old = {"name": "owner-task-9201", "state": "live", "labels": ["role=owner-worker", "herdr.space=spc9"], "foreground": {"argv": ["claude", "--model", "opus", "--effort", "xhigh", "Owner task: x (issue #9201; ..."]}}
+_rc = O.resume_cmd("hc", 9201, _old, ".")
+assert _rc and unknown_flags(_rc[:_rc.index("claude")] + ["claude", "x"]) == [] and _rc[_rc.index("--name") + 1] == "owner-task-9201" and "herdr.space=spc9" in _rc, _rc
+_i = _rc.index("claude"); assert _rc[_i:_i + 5] == ["claude", "--model", "opus", "--effort", "xhigh"], _rc
+assert "(issue #9201; branch lane/9201;" in _rc[-1] and "resume of issue #9201" in _rc[-1] and "read it first" in _rc[-1] and O.progress_path(9201) in _rc[-1], _rc[-1]
+import usage_entities as _UE; assert _UE.OWNER_TASK_RE.match(_rc[-1]).group(1) == "9201", "the fresh worker keeps its own usage entity"
+_ro = {"name": "owner-task-9201", "state": "live", "foreground": {"argv": ["claude", "--model", "sonnet", "x"]}}
+assert O.resume_cmd("hc", 9201, _ro, ".")[O.resume_cmd("hc", 9201, _ro, ".").index("claude") + 1:][:2] == ["--model", "sonnet"] and "--effort" not in O.resume_cmd("hc", 9201, _ro, "."), "no effort known: none added"
+assert O.resume_cmd("hc", 9201, {"name": "owner-task-9201"}, ".") is None, "model unknown: no restart"
+_ran, _lg9 = [], os.path.join(tempfile.mkdtemp(), "r.log")
+assert O.restart_tab("hc", 9201, _ro, lambda c: _ran.append(c) or 0, ".", "2026-12-20 20:00", _lg9) == (True, "")
+assert [c[1] for c in _ran] == ["kill", "rm", "run"] and _ran[0][-1] == _ran[1][-1] == "owner-task-9201", _ran
+assert [(r["outcome"], r.get("rule")) for r in O.parse_log(open(_lg9).read())] == [("restarted", "restart:120k")]
+_ran.clear(); assert O.restart_tab("hc", 9201, {"name": "x"}, lambda c: _ran.append(c) or 0, ".", "t", _lg9)[0] is False and not _ran, "nothing closed when no fresh worker can be built"
+assert O.restart_tab("hc", 9201, _ro, lambda c: 1 if c[1] == "run" else 0, ".", "t", _lg9) == (False, "start rc=1")

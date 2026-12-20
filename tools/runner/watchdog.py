@@ -728,9 +728,19 @@ def handoff_tick(ts):
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, nowait=True, **kw), pending=lambda: recover.pending_roles(R.RUNS / "handoff.json", time.time()), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
         send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
-    now, known = time.time(), UE.known_prompts()      # #4839: owner-task workers: ONE progress-file notice at ~120k, never a restart
+    now, known = time.time(), UE.known_prompts()      # #4839: owner-task workers: ONE progress-file notice at ~120k; #4964: then the restart fresh from the progress file
+    import owner_task as OT
+    def ot_restart(name, addr, issue):
+        row = R.hc_json("get", addr, "--json") or {}
+        row = row.get("terminal") if isinstance(row.get("terminal"), dict) else row
+        return OT.restart_tab(os.environ.get("HC", "hc"), issue, row, lambda c: R.run(c, timeout=60)[0])
+    def ot_saved(issue):
+        try: return os.path.getmtime(OT.progress_path(issue))
+        except OSError: return None
+    status = {t.get("name"): t.get("status") for t in ts if t.get("state") == "live"}
     handoff.owner_task_tick(dict(tabs=handoff.owner_task_tabs(ts), cfg=R.CFG, now=now, send=send_enter, log=logboth, state_file=R.RUNS / "handoff.json",
-        find=lambda name: handoff.find_transcript(name, {}, UE.projects_root(), mc, now, known, UE.classify)))
+        find=lambda name: handoff.find_transcript(name, {}, UE.projects_root(), mc, now, known, UE.classify),
+        restart=ot_restart, saved=ot_saved, status=lambda name: status.get(name)))
 
 def wakeup_tick(ts):
     """#1751: log the orchestrator wake-ups that ended with no tool call (wakeups.py); the daily usage line shows the last 24 h. Read-only."""
