@@ -24,10 +24,9 @@ def _read(name):
     except Exception: return set()
 
 def _write(name, names):
-    """Atomic: temp file + os.replace, so a reader never sees half a file."""
-    import json, os
-    p = R.RUNS / name; tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(sorted(names))); os.replace(tmp, p)
+    """Atomic via the shared helper (#3379): a reader never sees half a file, a failed rename leaves no temp file."""
+    import json, atomic_io as AW
+    AW.write_text(R.RUNS / name, json.dumps(sorted(names)))
 
 def no_tool_sessions(): return _read(NO_TOOL)
 def has_tool_sessions(): return _read(HAS_TOOL)
