@@ -262,6 +262,13 @@ assert snap is not None and sorted(x["title"] for x in snap) == sorted(r["title_
 assert all(set(x) == {"key", "kind", "title", "issue", "at"} and x["kind"] == "step" for x in snap), snap
 assert T.open_snapshot(NOW + 180 + 1201) is None, "a list older than 20 min is unknown"
 _st0 = T._st(); T._save({}); assert T.open_snapshot(NOW + 180) is None, "no list saved = unknown"; T._save(_st0)
+# #4992: a step that waits on other work (#3954 waits_pass) is not in the needs-you list: the tile, the console count and the chat card count what the board counts (9, not 12)
+_wp = T.waits_pass; _wk = next(r["key"] for r in fk.rows.values() if r["status"] == "open")
+T.waits_pass = lambda c, items, now, st, ctx=None: {_wk: {"repo": "o/i", "on": "#9", "when": "x"}}
+T.tick(now=NOW + 260, send=lambda *_: None, ctx=ctx(G), c=C)   # a tick reads the console at most once a minute (POLL_MIN_S)
+_s2 = T.open_snapshot(NOW + 260); T.waits_pass = _wp
+assert _s2 is not None and _wk not in {x["key"] for x in _s2} and len(_s2) == len(snap) - 1, (_wk, _s2)
+T.tick(now=NOW + 330, send=lambda *_: None, ctx=ctx(G), c=C); assert len(T.open_snapshot(NOW + 330)) == len(snap), "no longer waiting: back in the list"
 # a tapped item whose check still fails says what is missing
 fk.rows[b["key"]]["tap_at"] = NOW * 1000; sent.clear()
 T.tick(now=NOW + 240, send=sent.append, ctx=ctx({"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": []})}), c=C)
