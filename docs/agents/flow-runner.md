@@ -177,7 +177,7 @@ Four parts, each with its own switch in `.runs/hygiene_flags.json` (all land OFF
 
 ## Governor gap check (#3731)
 `tools/runner/gap_check.py`, every 5 min, no AI, in its own daemon thread (`gap_check_tick` in the watchdog only starts it; a slow watchdog loop cannot delay it). `gap = min(wanted, startable) - running`; it acts only when the gap is above 0 two checks in a row. Every unstarted task gets one reason code (shared with #3373):
-- GOOD: `SAME-FILE`, `BLOCKED-BY`, `WAIT-REVIEW`, `WAIT-MERGE`, `CAP`, `FREEZE`, `PACE-BRAKE`, `USAGE-RESET`.
+- GOOD: `SAME-FILE`, `BLOCKED-BY`, `WAIT-REVIEW`, `WAIT-MERGE`, `CAP`, `FREEZE`, `PACE-BRAKE`, `USAGE-RESET`, `DAY-LIMIT` (#4031: the day room is used and the governor plans 0 lanes or the floor worker runs).
 - BAD: `GH-READ-FAILED`, `POLLER-DEAD`, `START-CRASH`, `USAGE-READ-FAILED`, `UNKNOWN`.
 Modes (`.runs/gap_check.json`, also the governor's request file, honoured by `runner.gap_step` only while younger than 15 min):
 - `OK`: no gap, or the first check with one.

@@ -205,7 +205,12 @@ try:
     c = R.stall_counts([_ok(1), _ok(2)], refuse=lambda n: False)
     assert c["raw"] == 2 and c["ready"] == 0 and c["refusal"] == "cloud-pause", c
     R.refusal_state = lambda: {}; R.pcload.busy = lambda runs, now=None: True
-    assert R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"] == "pc-load"
+    _gn = R.governor_now
+    R.governor_now = lambda now=None: {"lanes": 0, "stop": False}
+    assert R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"] == "other"      # #4031: 0 lanes (day limit): no start is wanted, PC load is not named
+    R.governor_now = lambda now=None: {"lanes": 2, "stop": False}; R.refusal_state = lambda: {"at": time.time(), "error": "refused", "issue": 5}; _ll, R.LOCAL_LANES = R.LOCAL_LANES, 1
+    _rc = R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"]; assert _rc.endswith("+pc-load"), _rc      # a lane allowed, the cloud paused: the waiting start is local
+    R.governor_now = _gn; R.refusal_state = lambda: {}; R.LOCAL_LANES = _ll
     R.pcload.busy = lambda runs, now=None: False; R.diskwatch.stop_lanes_now = lambda runs: True
     assert R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"] == "disk-stop"
     R.diskwatch.stop_lanes_now = lambda runs: False
