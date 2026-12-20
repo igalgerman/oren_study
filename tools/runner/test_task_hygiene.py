@@ -115,11 +115,20 @@ check("#4916: a Measured line with an issue ref passes, bold too", TH.measured_r
 check("#4916: the existing Evidence field counts", TH.measured_refusal(FAC, "agent", "- Evidence: run 1797745665 failed\n" + GOOD) == "")
 check("#4916: a Measured line with no number is no line", TH.measured_refusal(FAC, "agent", "Measured: it feels slow\n" + GOOD) != "")
 check("#4916: a number elsewhere in the body is not enough", TH.measured_refusal(FAC, "agent", GOOD + "\nWe saw 30% more runs.\n") != "")
-for lab in ("owner-order", "owner-reported", "owner-now", "P0", "main-red", "followup", "goal", "area:game"):
+for lab in ("owner-order", "owner-reported", "owner-now", "P0", "main-red", "followup", "goal", "needs-triage"):
     check(f"#4916: {lab} is never refused", TH.measured_refusal([*FAC, lab], "agent", GOOD) == "", lab)
 for who in ("owner", "alarm", "health", "canary", "followup", "main-red", "diagnosis", "groom"):
     check(f"#4916: creator {who} is never refused", TH.measured_refusal(FAC, who, GOOD) == "", who)
 check("#4916: a money (hands-off) task is never refused", TH.measured_refusal([*FAC, "money"], "agent", GOOD, "Paid API cap") == "")
+check("#4916: only area:factory is checked (credit, game, console pass)", all(TH.measured_refusal(["creator:agent", "P2", a], "agent", GOOD) == "" for a in ("area:credit", "area:game", "area:console")))
+import goal as GL
+kids = GL.split_plan(77, [{"title": "Speed up the runner", "role": "worker", "acceptance": ["it is faster (test_x.py)"]}, {"title": "Check it", "role": "executor", "acceptance": ["ran"]}])
+check("#4916: every child of an owner goal passes the rule", kids and all(TH.measured_refusal([*k["labels"], *FAC], "agent", k["body"], k["title"]) == "" for k in kids), kids)
+_old = TH.strip_card; TH.strip_card = lambda b: 1 / 0
+err = io.StringIO()
+with contextlib.redirect_stderr(err): r = TH.measured_refusal(FAC, "agent", GOOD)
+TH.strip_card = _old
+check("#4916: a fault in the check passes with a stderr line", r == "" and "measured check failed" in err.getvalue(), err.getvalue())
 os.environ["HYGIENE_MEASURED"] = "off"; check("#4916: flag off = never refused", TH.measured_refusal(FAC, "agent", GOOD) == ""); os.environ.pop("HYGIENE_MEASURED")
 check("#4916: the flag lands on", __import__("hygiene_flags").FLAGS.get("measured") == "on")
 rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", GOOD, "--label", "P2", "--area", "factory"], measured="on")
