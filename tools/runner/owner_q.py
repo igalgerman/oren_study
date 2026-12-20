@@ -1060,6 +1060,8 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     record on a gated issue was lost (GitHub timeout, nothing queued): repost that record from the ANSWERED line, once, so the gate reads his answer.
     Only the trusted bot's line counts (never the owner login, never a chat quote), only a merge-OK card, only his two answers (merge_ok.owner_answered_line):
     the runner's closing lines (`retired:`, CLOSED_BY_RUNNER, a bare marker) are never reposted. An unreadable issue repairs nothing (the next tick reads again).
+    The ANSWERED line alone is no proof (`owner_q.py answered` writes it as the App for any caller): the local note of his answer to this card's head
+    (merge_ok.note_answer) must name the same key and answer with a `via` in merge_ok.CONSOLE_VIA (his console login, #2869); a relayed answer is never reposted.
     -> [(issue, key)] reposted (or queued) now; each is logged."""
     import merge_ok as MO
     qcs = question_comments() if qcs is _UNSET else qcs
@@ -1073,6 +1075,9 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
         if not (m and MO.MARK_RE.search(b)) or m[1] in queued: continue
         a = next((x for l in bot_lines for x in [re.search(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+({re.escape(MO.OK)}|{re.escape(MO.LATER)})\s*$", l.get("body") or "")] if x), None)
         if not a: continue
+        mk, notes = MO.MARK_RE.search(b), _state().get("merge_answers") or {}
+        proof = notes.get(f"{mk[1]}:{mk[2]}")
+        if not (isinstance(proof, dict) and proof.get("key") == m[1] and proof.get("answer") == a[1] and proof.get("via") in MO.CONSOLE_VIA): continue   # #4790 review: no console proof, no repost
         for n in dict.fromkeys(gates_of(b)):
             if f"{m[1]}:{n}" in ok: continue
             cs = read(n)

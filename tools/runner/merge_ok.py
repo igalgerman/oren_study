@@ -322,12 +322,13 @@ def cards_of(pr, head, qcs, carried=None):
     heads = chain(pr, head, carried)
     return [c for c in qcs or [] if (m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr) and m[2] in heads]
 
-def note_answer(pr, head, answer, key=""):
+def note_answer(pr, head, answer, key="", via=""):
     """#3935: remember in the local owner_q state that the owner answered (yes, no or 'not now') the merge card of exactly this head, whatever happens to the card
-    afterwards (retired by the runner before his console answer reached GitHub, relayed late): the head is never asked again until it changes. `key` = the card he answered."""
+    afterwards (retired by the runner before his console answer reached GitHub, relayed late): the head is never asked again until it changes. `key` = the card he answered.
+    #4790: `via` = the channel of the answer (CONSOLE_VIA only = his own console login): owner_q.repost_lost reposts a lost record only on that proof."""
     import owner_q as OQ
     s = OQ._state(); m = s.setdefault("merge_answers", {}); k = f"{pr}:{head}"
-    m.pop(k, None); m[k] = {"answer": answer, "key": key, "at": time.time()}      # pop first: a re-answered head moves to the end, the cap below drops the oldest answer
+    m.pop(k, None); m[k] = {"answer": answer, "key": key, "at": time.time(), **({"via": via} if via else {})}      # pop first: a re-answered head moves to the end, the cap below drops the oldest answer
     s["merge_answers"] = dict(list(m.items())[-200:]); OQ._save(s)
 
 def noted(pr, head, skip=""):

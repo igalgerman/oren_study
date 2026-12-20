@@ -2,8 +2,10 @@
 Acceptance:
  1. ANSWERED line on the questions issue, no record on the gated issue -> gate closed before, open after the repair; a second repair posts nothing.
  2. the repair posts only when the ANSWERED line was written by the trusted bot, and logs the key.
+ review (security): the ANSWERED line alone is no proof (`owner_q.py answered` writes it for any caller): only with the local note of his
+    console answer (merge_ok.note_answer, via in CONSOLE_VIA, same key and answer) is the record reposted; a relayed answer never is.
 Fake questions issue / gated issue. Run: python3 tools/runner/test_owner_q_lost_record.py"""
-import os, tempfile
+import os, re, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
 import sys
@@ -12,18 +14,22 @@ import runner as R, owner_q as OQ, merge_ok as M
 
 BOT, OWNER = {"login": "oren-study-bot"}, {"login": "igalgerman"}
 PR, ISSUE, HEAD = 4627, 3913, "a" * 40
+CARDS = {}
 
 def card(pr=PR, issue=ISSUE, head=HEAD):
     q = M.question(pr, head, "t", "VERDICT: PASS", "o/r", "area", plain="")
-    key = OQ.key_of(f"#{issue}", q)
+    key = OQ.key_of(f"#{issue}", q); CARDS[key] = (pr, head)
     return key, {"body": OQ.body(key, f"#{issue}", q, gates=(issue,)), "author": BOT, "createdAt": "2030-01-01T00:00:00Z"}
 
 def answered(key, text, author=BOT):
     return {"body": f"ANSWERED owner-q:{key} {text}\n{OQ.MARK}", "author": author, "createdAt": "2030-01-01T00:01:00Z"}
 
 class World:
-    def __init__(self, qcs):
-        st = OQ._state(); st.pop("lost_ok", None); OQ._save(st)       # each case starts with no memo of checked records
+    def __init__(self, qcs, via="console", note=True):
+        st = OQ._state(); st.pop("lost_ok", None); st.pop("merge_answers", None); OQ._save(st)       # each case starts with no memo and no note
+        for c in qcs:                                                  # the owner's console answer, noted locally (console_mirror.merge_card_answer -> note_answer)
+            m = re.match(r"ANSWERED owner-q:([0-9a-f]{12}) (.+)", c.get("body") or "")
+            if note and m and m[1] in CARDS: M.note_answer(*CARDS[m[1]], m[2].strip(), m[1], via=via)
         self.qcs = qcs; self.issues = {ISSUE: []}; self.posts = []; self.logs = []
     def read(self, n): return self.issues.get(n, [])
     def post(self, n, text):
@@ -54,6 +60,20 @@ assert w.repair() == [] and not w.posts
 for runner_text in ("retired: PR #4627 has a new head", M.CLOSED_BY_RUNNER, "", "replaced by a new card (#2589)"):   # the runner's closing lines are never his answer
     w = World([c, answered(key, runner_text)])
     assert w.repair() == [] and not w.posts, runner_text
+
+# ---- review (security): an ANSWERED line with no console proof is never reposted (an agent ran `owner_q.py answered <key> 'מאשר מיזוג'`) ----
+key, c = card()
+w = World([c, answered(key, M.OK)], note=False)                                      # no local note of a console answer
+assert w.repair() == [] and not w.posts and w.state() == "closed"
+for relayed in ("inspector-chat", "", "slack", "duet"):                             # relayed channels (#2869): never his console
+    w = World([c, answered(key, M.OK)], via=relayed)
+    assert w.repair() == [] and not w.posts and w.state() == "closed", relayed
+for cv in M.CONSOLE_VIA:                                                             # his console page or the chat card: proof
+    w = World([c, answered(key, M.OK)], via=cv); assert w.repair() == [(ISSUE, key)], cv
+w = World([c, answered(key, M.OK)], note=False); M.note_answer(PR, HEAD, M.LATER, key, via="console")   # the note says 'not now', the line says yes
+assert w.repair() == [] and not w.posts
+w = World([c, answered(key, M.OK)], note=False); M.note_answer(PR, HEAD, M.OK, "0" * 12, via="console")  # the note is of another card
+assert w.repair() == [] and not w.posts
 
 # a record already there (posted by the App): nothing; an unreadable gated issue: nothing (next tick reads again)
 w = World([c, answered(key, M.OK)]); w.issues[ISSUE] = [{"body": OQ.answer_body(key, M.OK, "console"), "author": BOT, "createdAt": "x"}]
