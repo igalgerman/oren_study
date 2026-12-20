@@ -13,6 +13,14 @@ brief = R.narrow_brief(7, REVIEW, "lane/7", 70, DIFF)
 assert "narrow the check" in brief and "+HANDOFF = 'SAVED'" in brief and "lane/7" in brief and "TOKENS:" in brief, brief
 assert "LONG-HISTORY-TALK" not in brief and "ACCEPT-ALPHA" not in brief and "worker-sheet" not in brief, brief
 
+# #4338: the local fix round: the last-line RESULT instruction, no cloud-only TOKEN_NOTE
+local = R.narrow_brief(7, REVIEW, "lane/7", 70, DIFF, local=True)
+assert "very last line of your final message must be `RESULT: DONE" in local and "narrow the check" in local, local
+assert "TOKENS:" not in local and R.TOKEN_NOTE.strip() not in local, local
+assert "very last line" not in brief, brief
+from pathlib import Path
+assert "pr_diff(pr), local=True) if _narrow else worker_prompt(" in (Path(R.__file__).read_text()), "the local fix call (staged_call) must use local=True"
+
 # the fix round itself: the brief goes to a NEW session (fresh), the saved worker session gets nothing
 sent, started, info = [], [], {}
 res = R.remote_fix(7, "session_A", REVIEW, lambda s, t: sent.append(t) or {"ok": True}, lambda n, t, cwd, **k: started.append(t) or {"ok": True},
