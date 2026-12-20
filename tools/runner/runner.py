@@ -4807,7 +4807,7 @@ def review_colours(round1="", n=None):
                "secrets/keys/logins, the kid's privacy, irreversible deletes, a click only his account can make; merge-safe = merge now and ask, hold = park until he answers; "
                "never for a design choice and never for code style). A reversible kid-facing design choice with a recommended option is NOT PURPLE: take the recommended one "
                "and write `VERDICT: PASS-NOTES decided: <option taken> (rule), other options: <a>, <b>` (use commas inside an option list); it merges as usual and goes to the owner's weekly round as a notice; "
-               "`VERDICT: FIX <points>` (RED). Judge against the issue's `## Acceptance` list (#186). RED ONLY for: a missed Acceptance point, wrong behaviour for the kid or the parent, "
+               "`VERDICT: FIX <points>` (RED; points split by `; `; a point that only changes an exact text is written `WORDING <path>: \"<old text>\" -> \"<new text>\"`, a script fixes it with no model, #4338). Judge against the issue's `## Acceptance` list (#186). RED ONLY for: a missed Acceptance point, wrong behaviour for the kid or the parent, "
                "a failing or missing test for the change, security, data loss, a broken build. "
                "A flaky check seen in the PR (a note like 'flaky 2 of 3') is `VERDICT: FIX` (#1475), unless it is fixed in the PR, or an issue for it exists AND the check then passed 3 of 3 runs. "
                "Justify each RED point in one line. Everything else is a BLUE note, never FIX.\n" + severity.RUBRIC_TEXT + "\n" + TEST_LEVELS)
@@ -5226,7 +5226,7 @@ def fix_fresh_on(cfg=None):
 
 def fix_not_fresh(n, where, info):
     """Pure (#4846): the FIX-NOT-FRESH alarm text when a cloud fix round did not run in a fresh session (#3349: resumed rounds cost ~9x), else ''. Local rounds: ''."""
-    if where != "remote" or (info or {}).get("fix_session") == "fresh": return ""
+    if where != "remote" or (info or {}).get("fix_session") in ("fresh", "script"): return ""      # #4338: a round fixed by script ran no model
     return (f"#{n}: a cloud fix round ran with fix_session={(info or {}).get('fix_session') or 'missing'}, not fresh (#3349: a resumed Opus fix ~15.7M raw tokens vs ~1.7M fresh). "
             "Check fix_fresh_session in tools/runner/config.toml and remote_fix (#4846).")
 
@@ -5261,6 +5261,46 @@ def fresh_fix_prompt(n, review_text, br, issue_body, files, pr=None):
     head, sep, tail = base.partition("\n---\n")
     pts, sep2, rest = tail.partition("\n---\n")
     return head + sep + pts + sep2 + brief + rest if sep2 else base + brief
+
+def narrow_brief(n, points, br, pr, diff):
+    """#4338: the whole prompt of a narrow fix run: the review points and the PR diff, nothing else of the task (narrow_fix.prompt). Same model and effort as before."""
+    import narrow_fix
+    return narrow_fix.prompt(n, fix_text_first(points), diff, br or f"lane/{n}", pr, REPO, REMOTE, BRANCH, GIT_PUSH, tail=" " + TOKEN_NOTE)
+
+def narrow_on():
+    """#4338: narrow fix rounds on? config `fix_narrow` (default true, the owner's override) and the quality guard file (narrow_fix.guard). Never raises."""
+    try: import narrow_fix; return narrow_fix.on(CFG, RUNS)
+    except Exception: return False
+
+def narrow_script(n, pr, br, text, log=None):
+    """#4338: the wording and CI-rule points a script can fix (narrow_fix.split) are fixed here, no model, in a temp worktree of the PR branch.
+    -> (rest, done): rest = the points left for the model ('' = none), done = the run_actions result (None = no script point, nothing was done). Never raises."""
+    import narrow_fix
+    try: sp = narrow_fix.split(text, n)
+    except Exception: return text, None
+    if not sp["actions"]: return text, None
+    root, err = mech_root()
+    if not root: log_to(log, f"[runner] #4338 #{n}: {err}; no script fix"); return text, None
+    tmp = Path(tempfile.mkdtemp(prefix=f"nfix-{pr}-"))
+    try:
+        run(["git", "fetch", "-q", REMOTE, br], cwd=root, log=log)
+        if run(["git", "worktree", "add", "-q", "--detach", str(tmp / "wt"), f"{REMOTE}/{br}"], cwd=root, log=log)[0]: return text, None
+        wt = str(tmp / "wt")
+        def body():
+            rc, out = gh("pr", "view", str(pr), "--json", "body", log=log)
+            return json.loads(out).get("body") or "" if not rc else ""
+        done = narrow_fix.run_actions(sp["actions"], wt, lambda a: run(["git", *a], cwd=wt, log=log), br, REMOTE,
+                                      rebuild=lambda: run([sys.executable, "build_talents.py"], cwd=str(Path(wt) / "oren2"), log=log) if (Path(wt) / "oren2" / "build_talents.py").is_file() else (1, "no game tree"),   # game-tree-ok: guarded, the worktree of a GAME PR branch (mech_root)
+                                      get_body=body, set_body=lambda b: not gh("pr", "edit", str(pr), "--body", b, log=log)[0], repo=REPO)
+        rest = sp["rest"]
+        if done["failed"]: rest = (rest + "\n" if rest else "VERDICT: FIX ") + "; ".join(done["failed"])
+        log_to(log, f"[runner] #4338 #{n}: {done['done']} point(s) fixed by script (no model), {len(done['failed'])} failed; " + ("the rest goes to the model round" if rest else "no model round"))
+        return rest, done
+    except Exception as e:
+        log_to(log, f"[runner] #4338 #{n}: script fix failed ({e!r}); the model round gets every point"); return text, None
+    finally:
+        run(["git", "worktree", "remove", "--force", str(tmp / "wt")], cwd=root)
+        shutil.rmtree(tmp, ignore_errors=True)
 
 def remote_fix_prompt(n, review_text, br=None, pr=None):
     if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
@@ -6736,16 +6776,23 @@ def process_locked(issue, where="local"):
             if not (rnd == 1 and step == "fix"): model_sha, model_red = __import__("rereview").track(model_sha, model_red, ran, reviewed["sha"], red)   # #2879/#2901: only a model run sets the head + points; a pre-check bounce never replaces them
             fixed[0] = True                        # #1662: a real fix round: its starts always count
             fix_info = {}                          # #3349: remote_fix says whether the round was fresh or resumed
-            if where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
+            _fx_pts, _narrow, _sd = rv, narrow_on(), None      # #4338: narrow rounds: script points first (no model), then only the points + the PR diff
+            if _narrow:
+                __import__("narrow_fix").mark_since(RUNS)
+                _rest, _sd = narrow_script(n, pr, _pbr, rv or verdict, log)
+                if _sd is not None: _fx_pts = _rest
+            if _sd is not None and not _fx_pts:   # #4338: every point was fixed by script: no model round
+                fix_info = {"fix_session": "script"}; res = "RESULT: DONE fix round by script, no model (#4338)"
+            elif where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
-                res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
+                res = remote_fix(n, saved_session(), _fx_pts, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
                                  3 * 3600, 60, on_start=save_session, ended=over, br=_pbr, pr=pr, model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
                                  life=lambda: remote.life(n), dead_s=stuck_dead_s(), warm=fix_warm(_fix_end.get(n), time.time()),
-                                 fresh=(lambda: fresh_fix_prompt(n, rv, _pbr, issue.get("body"), pr_files(pr), pr)) if fix_fresh_on() else None, info=fix_info)      # #3349: a fresh short session unless fix_fresh_session = false      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
+                                 fresh=(lambda: narrow_brief(n, _fx_pts, _pbr, pr, pr_diff(pr))) if _narrow else (lambda: fresh_fix_prompt(n, rv, _pbr, issue.get("body"), pr_files(pr), pr)) if fix_fresh_on() else None, info=fix_info)      # #3349: a fresh short session unless fix_fresh_session = false      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
                 _fix_end[n] = time.time()                  # #4355: the next round within 5 min resumes this session
                 remote_question(res)
             else:
-                out, res = staged_call("fix", n, agent, f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), worker_prompt(n, lane, rv, bug="bug" in issue["labels"]), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)      # #2668: the local fix holds its lane: stage-<n> = fix
+                out, res = staged_call("fix", n, agent, f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), (narrow_brief(n, _fx_pts, _pbr, pr, pr_diff(pr)) if _narrow else worker_prompt(n, lane, rv, bug="bug" in issue["labels"])), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)      # #2668: the local fix holds its lane: stage-<n> = fix
             if not res.startswith("RESULT: DONE"):
                 raise Blocked(res or "fix worker gave no RESULT line")
             relay_report(n, res)                         # #784
@@ -6754,6 +6801,7 @@ def process_locked(issue, where="local"):
             _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
             if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(fix_no_push_msg(pr, _pbr, reviewed["sha"]))
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)      # #3349: fix_session = fresh | resumed (+ the run's tokens)
+            if _narrow: __import__("narrow_fix").check_guard(RUNS)      # #4338: the quality guard: a second-FIX share up > 5 points over 30 rounds switches narrow rounds off
             if (_nf := fix_not_fresh(n, where, fix_info)):      # #4846: the #3349 saving is watched, not assumed
                 log_to(log, f"[runner] {_nf}")
                 try: __import__("alerts").raise_alarm("FIX-NOT-FRESH", f"#{n}", _nf)
