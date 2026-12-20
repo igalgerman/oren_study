@@ -592,15 +592,17 @@
   "kind": "step"
  },
  {
-  "slug": "inspector-slim-3361",
+  "slug": "clear-dead-runs-3382",
   "project": "infra",
-  "issue": 3361,
-  "title_he": "לכבות שני תוספים לא בשימוש בסשן המפקח (פחות כלים בכל התחלה)",
+  "issue": 3382,
+  "title_he": "לנקות מהמחשב קבצי מצב מתים בתיקיית .runs (עם גיבוי zip)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3317",
-   "בדיקה: אחרי הרענון הבא של המפקח, הפקודה /plugin מראה את שני התוספים כבויים; ללחוץ עשיתי"
+   "ONE_COMMAND:3382",
+   "הפקודה מגבה ל-zip לפני, ומדפיסה איך משחזרים",
+   "בדיקה: הרצת --check מדפיסה No dead files; ללחוץ עשיתי"
   ],
-  "check": "script-done:3317_inspector_slim.py",
+  "check": "none:the files are on the PC, nothing here can read them",
+  "no_check_why": "the dead files live only on the owner's PC; its --check prints No dead files",
   "kind": "step"
  }
 ]
