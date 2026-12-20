@@ -392,7 +392,7 @@ _other("written only, nobody reads it back as state (the dashboard/board copy it
 _other("read back with a safe default: an unreadable file counts as empty (the warning restarts, nothing breaks)", "lane_count.json")
 _other("not a file: a result key in a test, not a state file", "toolong.json")
 _other("not read from .runs: a file in a private folder outside the repo, or in the temp dir of one check",
-       "askback.json console.json tick.json q.json q.answers.json")
+       "askback.json console.json tick.json q.json q.answers.json ev_cache.json")   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
 _other("write-only or only renamed, nobody reads it back", "freeze.recovered.json owner_weekly.json")
 GAP = {}         # #2566: every state file has a reader call; a new file with no isolated reader needs a small reader first, not a GAP entry
 GAP_MAX = 0
