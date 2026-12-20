@@ -23,7 +23,7 @@ assert RH.split([iss(3517)], [], max_core=1)["parked"] == [3517]
 # (1c) plain ready issues keep the old shape (no new keys when unused)
 assert RH.split([iss(1)], [], max_core=1) == {"startable": [1], "owner": [], "core": []}
 # (1d) owner-held stays out of startable (the old rule)
-assert RH.split([iss(2, "owner-merge")], [], max_core=1)["startable"] == []
+assert RH.split([iss(2, "owner-merge")], [{"headRefName": "lane/2", "state": "OPEN", "body": ""}], max_core=1)["startable"] == []      # #4408: with an open PR
 
 # (2) "working" is read from the start event: a start 3 s ago counts even with no lock file and no label yet
 runs = Path(tempfile.mkdtemp(prefix="runs-lc-")); T = 1_800_000_000
