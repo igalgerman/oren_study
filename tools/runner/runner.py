@@ -3840,7 +3840,9 @@ def refusal_code(now=None):
         if diskwatch.stop_lanes_now(RUNS): out.append("disk-stop")
         if remote_paused(refusal_state(), now): out.append("login-revoked" if login_watch.active() else "cloud-pause")   # #2749: name the cause
         if dead_paused(dead_state(), now): out.append("dead-lanes")
-        if pcload.busy(RUNS): out.append("pc-load")
+        if pcload.busy(RUNS):      # #4031: pc-load only when the waiting start is LOCAL (the governor allows a lane and no cloud lane can take it), the #3136 rule of the pass
+            gv = governor_now(now)
+            if __import__("reason").pc_blocks(True, LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), now, dead_state()), allowed=0 if gv.get("stop") else gv["lanes"]): out.append("pc-load")
     except Exception: pass
     return "+".join(out)
 

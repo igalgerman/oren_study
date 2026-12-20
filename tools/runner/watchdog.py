@@ -2384,6 +2384,14 @@ def owner_task_tick():
     if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
         try: OT.close_finished(ws, terms, lambda c: R.run(c, timeout=30)[0], os.environ.get("HC", "hc"), time.strftime("%Y-%m-%d %H:%M"))
         except Exception as e: log(f"owner_task close: {e!r}")
+        try:      # #4031: a finished owner-task tab outside the registry: close_finished never sees it (PC load); named ONCE
+            of = R.RUNS / "owner_task_orphans.json"
+            try: seen = json.loads(of.read_text(encoding="utf-8"))
+            except (OSError, ValueError): seen = []
+            texts, seen2 = OT.orphan_tabs(ws, terms, seen if isinstance(seen, list) else [])
+            for t in texts: alarm("OWNER-WORKER-ORPHAN", "#" + t.split("#", 1)[1].split(" ", 1)[0], t)
+            if seen2 != seen: of.write_text(json.dumps(seen2), encoding="utf-8")
+        except Exception as e: log(f"owner_task orphans: {e!r}")
     # alarm() dedupes by rule+subject (alerts.py), so raising parked/stale/idle every minute is one alarm per repeat window
     OT.governor_tick(now, usage, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.RUNS, alarm, workers=ws, alarms=al)
     for a in al: alarm("OWNER-WORKER-" + a["kind"].upper(), f"#{a['issue']}", a["text"])
@@ -2927,7 +2935,8 @@ def sos_tick(rts, now=None):
     c = R.stall_counts(issues, refuse_unreadable(_bulk_refuse(issues)))     # #3153: PRs, branches and sessions read ONCE (not per ready issue); #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
     c["refusal"] = __import__("reason").refine(R.RUNS, c["refusal"])      # #2747: no live code -> the reason the last pass saved
     sf = R.RUNS / "sos.json"
-    c = R.budget_zero.quiet_counts(c, R.budget_zero.held(_gov_file(), now))      # #3501: the workers wait on purpose (week budget): no stall, no SOS
+    _gv = _gov_file()
+    c = R.budget_zero.quiet_counts(c, R.budget_zero.held(_gv, now) or bool(sos.day_limit_hold(_gv)))      # #3501: the workers wait on purpose (week budget): no stall, no SOS; #4031: the day limit (0 lanes, room used) too
     r = sos.tick(now, sos.World(lanes, c["ready"], R.RUNS, R.pid_alive, _send_orch, log, c["raw"], c["refusal"]), sf)
     try: st = json.loads(sf.read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
