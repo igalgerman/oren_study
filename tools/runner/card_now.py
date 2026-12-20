@@ -1,0 +1,34 @@
+"""#4865: the merge-OK card, or the Opus approver run, for ONE PR now. An owner-task PR (branch lane/<n>, issue labelled owner-worker) has no runner lane
+that asks its card; the watchdog sweep looks at 3 PRs per pass and waits for its gh budget (20 Dec: PR 4812 waited about 1 h).
+  python3 tools/runner/card_now.py <pr>
+The same rules as the sweep (runner.merge_ok_sweep, no per-pass limit): an owner label or Tier R path, not a draft, not conflicting, base main, CI green,
+review PASS on exactly the head, the tester where needed. Then an approver-first kind starts the Opus approver (once per head) and anything else asks the
+owner card (once per head, merge_ok.ensure_item, which also checks the PR is final). Safe to run again: nothing is asked twice. Prints one line."""
+import json, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+
+FIELDS = "number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName"
+
+def outcome(pr, sha, asked, approver, recorded):
+    """Pure: the one line of what happened for PR `pr` head `sha`."""
+    h = (sha or "")[:7]
+    if asked: return f"PR #{pr} head {h}: merge-OK card asked"
+    if approver: return f"PR #{pr} head {h}: the Opus merge approver has this head (started now or before)"
+    if recorded: return f"PR #{pr} head {h}: its merge-OK card was already asked"
+    return f"PR #{pr} head {h}: nothing to ask now (not final yet, or no owner card needed: review + CI merge it)"
+
+def main(argv):
+    if len(argv) != 1 or not argv[0].isdigit(): print("usage: card_now.py <pr>"); return 2
+    import runner as R, merge_ok
+    rc, out = R.gh("pr", "view", argv[0], "--json", FIELDS)
+    try: p = json.loads(out) if rc == 0 else None
+    except ValueError: p = None
+    if not isinstance(p, dict): print(f"PR #{argv[0]}: could not be read now (gh exit {rc}); run it again"); return 1
+    asked = R.merge_ok_sweep([p], limit=None)
+    sha, issues = p.get("headRefOid") or "", R.pr_issues(p.get("body"))
+    print(outcome(p["number"], sha, bool(asked), bool(R._approver_code(p["number"], sha, issues)), merge_ok.recorded(p["number"], sha) if not asked else False))
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
