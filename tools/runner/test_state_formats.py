@@ -46,7 +46,12 @@ def _pc(): m("pcload").busy(RUNS, NOW); m("pcload").load(RUNS)
 def _lanes():
     L = m("lanes"); L.clear_state(RUNS, 0)
 def _core_limit(): m("core_limit").current({"max_core_min": 1, "max_core_max": 4}, RUNS / "core_limit.json")
-def _starts(): m("starts").count(1, RUNS)
+def _starts():
+    m("starts").count(1, RUNS)
+    _sub("model_starts.json", "1"); R = m("run_cap")      # #4411: an old cap hold (no cap_pending) is still the cap's hold and has nothing to finish
+    assert R.cap_hold(1, RUNS) and m("starts").count(1, RUNS) == 1
+    noop = lambda *a, **k: None
+    assert R.watchdog_tick([{"number": 1, "labels": ["blocked", "manual"], "updatedAt": ""}], NOW, set_labels=noop, file_issue=noop, start_planner=noop, comment=noop, runs=RUNS, lim=6) == []
 def _usage_by_entity(): m("usage_entities").load()
 def _sweep(): m("watchdog")._load_seen()
 def _self_restart(): m("watchdog")._self_restart_at()
