@@ -1054,10 +1054,7 @@ def _approver_carried(pr, head, issues, cs=None, log=None):
         if cs is None: cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
         git = []
         def same(old, new):
-            if not git:
-                br = pr_field(gh("pr", "view", str(pr), "--json", "headRefName", log=log)[1], "headRefName")
-                run(["git", "fetch", "-q", REMOTE, BRANCH, br], cwd=str(MAIN_CHECKOUT), log=log)
-                git.append(lambda a: run(["git", *a], cwd=str(MAIN_CHECKOUT))[:2])
+            if not git: git.append(_pr_git(pr, log))
             return mechsync.only_main_moved(git[0], old, new, f"{REMOTE}/{BRANCH}")
         old = approver.carried_from(pr, head, cs, codes, same, _trusted)
         if not old: _CARRY_MISS[(pr, head)] = time.time(); return ""
@@ -1147,7 +1144,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         if not allow and AUTO_OK(pr, head, d) and model_gate_cleared(pr, head, pr_issues(body)) and not owner_question_open_or_answered(pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card; #2837: not when an owner question gates the issue (an answer to another question is no merge-OK)
         if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
             allow = by_approver = True
-        if not allow and (rj := approver_head_rejected_why(pr, head, pr_issues(body))): return rj      # #4871: name the rejecting head
+        if st != "open" and not by_approver and (rj := approver_head_rejected_why(pr, head, pr_issues(body))): return rj      # #4871: name the rejecting head; #4870: also on the #1910 path (only the owner's own yes beats an approver REJECT)
     elif merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
@@ -1220,15 +1217,19 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
         if post(p["number"], info["sha"], issues, p.get("title") or "", info["verdict"]) not in (None, ""): out.append(p["number"])
     return out
 
+def _pr_git(pr, log=None):
+    """#4870: the one fetch-then-git wiring (was copied in skip_model_run, _approver_carried and _held_main_only): fetch main and the PR branch into the
+    main checkout, return git(args) -> (rc, out) over it."""
+    br = pr_field(gh("pr", "view", str(pr), "--json", "headRefName", log=log)[1], "headRefName")
+    run(["git", "fetch", "-q", REMOTE, BRANCH] + ([br] if br else []), cwd=str(MAIN_CHECKOUT), log=log)
+    return lambda a: run(["git", *a], cwd=str(MAIN_CHECKOUT))[:2]
+
 def skip_model_run(pr, sha, log=None, git_factory=None, opus_only=False):
     """#4611: the one question every path asks before it starts a model run for PR head `sha` (process() review, watchdog gap review, Opus approver): is this head only clean
     merges of main on an Opus-PASSed head? -> 'same-head' | 'main-merge' (the PASS row is carried, so the merge gate is satisfied) | '' (run it). git_factory = () -> git(args) -> (rc, out) (the process() review reuses its own checkout);
     else one best-effort fetch of main and the PR branch in the main checkout, made only when an older Opus PASS exists. Never raises."""
     def factory():
-        if git_factory: return git_factory()
-        br = pr_field(gh("pr", "view", str(pr), "--json", "headRefName", log=log)[1], "headRefName")
-        run(["git", "fetch", "-q", REMOTE, BRANCH, br], cwd=str(MAIN_CHECKOUT), log=log)
-        return lambda a: run(["git", *a], cwd=str(MAIN_CHECKOUT))[:2]
+        return git_factory() if git_factory else _pr_git(pr, log)
     try: return review_cut.skip_head(pr, sha, RUNS, CFG, factory, f"{REMOTE}/{BRANCH}", opus_only=opus_only)
     except Exception: return ""
 
@@ -3527,7 +3528,9 @@ def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, whe
         if "in-progress" not in L or "manual" in L or n in live or locked(n) or where(n) != "remote": continue
         info = lookup(n)
         if _resume_file(n, "merge_ok_hold").exists():
-            if not (info and info.get("ci_red")): continue                # waits for the owner's merge-OK on this head: nothing to restart (#3492: unless its checks are red)
+            try: h = json.loads(_resume_file(n, "merge_ok_hold").read_text(encoding="utf-8"))
+            except (OSError, ValueError): h = {}
+            if not red_releases(h, info): continue                # waits for the owner's merge-OK on this head: nothing to restart (#3492: unless its checks are red; #4870: not when only main is red, the held_merge_ok rule)
             _resume_file(n, "merge_ok_hold").unlink(missing_ok=True)
         if not info or not info.get("pr") or info.get("batch") or info.get("lane") not in (None, n): continue
         step, red = resume_of(info)
@@ -3631,12 +3634,15 @@ def _mark_refused(f, h):
         if merge_ok.refused_gate(h.get("pr"), h.get("sha"), h.get("issues") or []): h["refused"] = True; f.write_text(json.dumps(h), encoding="utf-8")
     except Exception: pass
 
-def _held_main_only(pr, old, new):
-    """#4611: True when PR `pr` moved from head `old` to `new` only by merging main (mechsync.only_main_moved, the one rule). Fetches main + the PR branch."""
+def held_main_only_rule(git, old, new, main_ref):
+    """#4870: the test a held head follows by: mechsync.pr_diff_unchanged, the SAME test merge_ok.auto_carry carries the owner's yes by (a hold that follows
+    on a test the carry does not accept would keep a PR held with no carried card)."""
     import mechsync
-    br = pr_field(gh("pr", "view", str(pr), "--json", "headRefName")[1], "headRefName")
-    run(["git", "fetch", "-q", REMOTE, BRANCH] + ([br] if br else []), cwd=str(MAIN_CHECKOUT))
-    return mechsync.only_main_moved(lambda a: run(["git", *a], cwd=str(MAIN_CHECKOUT))[:2], old, new, f"{REMOTE}/{BRANCH}")
+    return mechsync.pr_diff_unchanged(git, old, new, main_ref)
+
+def _held_main_only(pr, old, new):
+    """#4611: True when PR `pr` moved from head `old` to `new` only by merging main (held_main_only_rule). Fetches main + the PR branch."""
+    return held_main_only_rule(_pr_git(pr), old, new, f"{REMOTE}/{BRANCH}")
 HELD_MAIN_ONLY = _held_main_only    # tests swap in a fake (#4611)
 MAIN_RED = None                     # tests swap in a fake; None = main_red_checks (#4611)
 
@@ -3644,6 +3650,13 @@ def _main_red_safe():
     """#4611: the checks red on main now ([] when unknown: then any red check releases the hold, as before)."""
     try: return (MAIN_RED or main_red_checks)() or []
     except Exception: return []
+
+def red_releases(h, info):
+    """#3492/#4611/#4870, the one red-check rule for a merge-OK hold (held_merge_ok and the watchdog's orphan_resumes): a red check releases it. #4611: an OWNER hold whose
+    red checks are all red on main stays held (a resolver cannot fix main, #4842). An approver (model) hold is released by any red check, as #3492 had it."""
+    red = info.get("ci_red") if info else None
+    if not red: return False
+    return bool(h.get("model")) or not set(red) <= set(_main_red_safe())
 
 def held_follows(h, info):
     """#4611 (part 2): a head held for the OWNER's merge-OK (not an approver wait, #3830/#4806 own those) whose new head is not dirty (not CONFLICTING)
@@ -3664,7 +3677,7 @@ def held_merge_ok(n, info, gate=None):
         log_line(f"{now()} #{n}: held PR #{h.get('pr')} head {str(h.get('sha'))[:7]} -> {info['sha'][:7]} only merged main: still held for the merge-OK, no run (#4611)")
         h["sha"] = info["sha"]; h.pop("refused", None); f.write_text(json.dumps(h), encoding="utf-8")
     if parse_verdict(info.get("verdict"))[0] == "fix": f.unlink(missing_ok=True); return False      # #4850: a FIX on the held head (e.g. the approver's fixable REJECT sent back to the worker): the PR gets its fix run, no wait for an OK
-    if info.get("ci_red") and not set(info["ci_red"]) <= set(_main_red_safe()): f.unlink(missing_ok=True); return False      # #3492; #4611: checks red only because main is red stay held (a resolver cannot fix main, #4842): a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
+    if red_releases(h, info): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED). #4611: see red_releases
     if h.get("model") and not _approver_code(h.get("pr"), h.get("sha"), h.get("issues") or [n]) and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830; #4611: only while NO approver works on this head: an approver run on it is not thrown away (a release made a main merge, a new head, a new approver + review every time main moved: 7 heads, 14 Opus runs in 5 h)
     if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
         if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
@@ -6418,10 +6431,10 @@ def start_refused_text(n):
     """#4798: a second start of issue n refused by the held issue-<n> lock is not a failure (the first run goes on): -> 'SKIPPED: ...' with the holder,
     which trends.py and sos.start_failed do not count. Logs who tried the second start (argv, thread) so the next case names the second starter."""
     held = FileLock(f"issue-{n}").info()
-    pid, note = (held[0], held[1]) if held else ("?", "")
-    try: log_line(f"{now()} #{n}: second start refused (issue lock held by pid {pid}, note {note!r}); this start: pid {os.getpid()}, thread {threading.current_thread().name}, argv {sys.argv[1:]} (#4798)")
+    who = f"lock held by pid {held[0]}, {held[1]}" if held else "the run holding the lock has just ended"      # #4870: released between the refusal and this read: no "pid ?"
+    try: log_line(f"{now()} #{n}: second start refused ({who}); this start: pid {os.getpid()}, thread {threading.current_thread().name}, argv {sys.argv[1:]} (#4798)")
     except Exception: pass
-    return f"SKIPPED: already running (lock held by pid {pid}, {note})"
+    return f"SKIPPED: already running ({who})"
 
 def process_locked(issue, where="local"):
     repos.set_pr_repo(None)                                 # #792: a new run starts with no PR repo (the lane thread may have run another issue)

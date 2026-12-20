@@ -298,6 +298,10 @@ _PRD = {"labels": [{"name": "no-automerge"}], "body": "Fixes #31", "isDraft": Fa
 _gh0 = R.gh; R.gh = lambda *a, **k: (0, json.dumps(_PRD)) if a[:2] == ("pr", "view") else (0, "")
 _mok, _aok = R.MERGE_OK, R.AUTO_OK; R.MERGE_OK = lambda pr, head, issues: "closed"; R.AUTO_OK = lambda pr, head, d: False
 _why = R.merge_block(7, sha=HD); assert HD[:7] in _why and "rejected" in _why, _why                        # the runner's merge guard refuses, naming the head
+_mgc, _oq = R.model_gate_cleared, R.owner_question_open_or_answered
+R.AUTO_OK = lambda pr, head, d: True; R.model_gate_cleared = lambda *a, **k: True; R.owner_question_open_or_answered = lambda *a, **k: False
+_why = R.merge_block(7, sha=HD); assert HD[:7] in _why and "rejected" in _why, ("#4870: the #1910 path (review PASS, no owner card) never merges a head the approver rejected", _why)
+R.AUTO_OK, R.model_gate_cleared, R.owner_question_open_or_answered = (lambda pr, head, d: False), _mgc, _oq
 import merge as MG
 _merges = []
 _rc, _line = MG.merge_pr("7", gh=lambda *a, **k: (_merges.append(a), R.gh(*a, **k))[1], sha=HD, armed=False)

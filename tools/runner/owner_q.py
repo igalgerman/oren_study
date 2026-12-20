@@ -591,7 +591,8 @@ def comments(n, gh=None, max_age=None):
     LAST_WHY = ""
     if max_age is None: max_age = getattr(_PASS_AGE, "s", None)       # #4745: inside retire_merge_ok (this thread only) one read per issue serves every card (our own writes still make it fresh)
     hit = _cached(n) if max_age is None else _cached(n, ttl=max_age)
-    if hit is None and getattr(_PASS_AGE, "s", None) and not _is_question_issue(n): hit = _unchanged(n)   # #4745 fix round: an older list still exact (the issue did not change since)
+    limited = ghcache.tick_cap() and ghcache.reset_wait() > 0      # #4870: checked first, so the shared updated-issues search (GraphQL) is not spent while limited
+    if hit is None and not limited and getattr(_PASS_AGE, "s", None) and not _is_question_issue(n): hit = _unchanged(n)   # #4745 fix round: an older list still exact (the issue did not change since)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
         LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
@@ -1176,7 +1177,7 @@ _PASS_AGE = threading.local()     # #4745: per thread, set only while retire_mer
 RETIRE_CACHE_S = 120              # a retire pass accepts a cached comment list up to this old (never below CACHE_TTL)
 
 UNCHANGED_KEEP_S = 3600           # #4745 fix round: a cached list up to this old is kept while GitHub says the issue was not updated after it was read
-UNCHANGED_SKEW_S = 120            # an update this close before our read still counts as after it (clock skew, search index lag)
+UNCHANGED_SKEW_S = 300            # an update this close before our read still counts as after it (clock skew, search index lag; #4870: about one watchdog loop)
 
 def _updated_since(since):
     """#4745 fix round: {issue number: updatedAt epoch} of the current repo's issues updated since `since` (epoch), ONE read per pass and repo; None = unreadable or cut off."""
