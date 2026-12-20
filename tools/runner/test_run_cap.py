@@ -8,6 +8,7 @@ RUNS = Path(tempfile.mkdtemp(prefix="runs-runcap-")); os.environ["RUNNER_RUNS"] 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 time.sleep = lambda s_: None   # #4758: no real waits (this file took 186 s in CI, F7); nothing here needs a real pause
 import starts, run_cap, remote
+starts.day_limit = lambda: 0      # #4957: this suite starts one issue many times; the day rule has its own test (test_4957_day_rule.py)
 
 HERE = Path(__file__).resolve().parent
 NOW = 1_800_000_000

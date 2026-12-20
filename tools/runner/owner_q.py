@@ -68,6 +68,13 @@ class in_repo:
     def __enter__(self): self.prev = getattr(_T, "repo", None); _T.repo = self.repo or None
     def __exit__(self, *a): _T.repo = self.prev
 
+class cache_age:
+    """#4959: `with cache_age(s):` a comments() read of this thread with no max_age of its own accepts the cached list up to s seconds old (our own writes still
+    make it fresh). Only the chat answer's card lookup uses it (it must not wait on a slow GitHub); the merge gate reads as before."""
+    def __init__(self, seconds): self.s = seconds
+    def __enter__(self): self.prev = getattr(_T, "age", None); _T.age = self.s
+    def __exit__(self, *a): _T.age = self.prev
+
 def console_projects(conf=None):
     """-> {project name: owner/repo}: the main repo first, then config.toml, then console.json (a later entry of the same name wins)."""
     if conf is None:
@@ -568,7 +575,7 @@ def _read_retry(call, args, tries=None):
     tries = 1 if ghcache.tick_cap() else (tries or READ_TRIES)      # #3632: inside a watchdog tick one try, no 1 s + 2 s sleeps (the next loop retries)
     for i in range(tries):
         rc, txt = call("api", *args)
-        if not rc: return rc, txt
+        if not rc or not_an_issue(txt): return rc, txt       # #4974: no issue of that number: asking again cannot help
         first = (str(txt or "").strip().splitlines() or [""])[0][:200]
         try: print(f"owner_q: gh read failed (try {i + 1}/{tries}) rc={rc}: {first}", file=sys.stderr)
         except Exception: pass
@@ -580,6 +587,16 @@ def _read_retry(call, args, tries=None):
     return rc, txt
 
 LAST_WHY = ""                                        # #2095: reason of the last failed comments() read ('' = none)
+
+def not_an_issue(txt):
+    """Pure (#4974): True when a failed GraphQL read says the repository exists but NO ISSUE has that number (data.repository.issue is null with a NOT_FOUND on that path):
+    a PR number (a PR body's 'fixed #4586' names PRs), or a deleted issue. It has no owner question; it is not an unreadable gate. A missing repository, a rate limit or garbage is False."""
+    try:
+        d = json.loads(txt or "")
+        errs = d.get("errors") or []
+        return isinstance(d.get("data", {}).get("repository"), dict) and d["data"]["repository"].get("issue", 1) is None and bool(errs) \
+            and all(e.get("type") == "NOT_FOUND" and list(e.get("path") or []) == ["repository", "issue"] for e in errs)
+    except (ValueError, AttributeError, TypeError): return False
 
 def _is_question_issue(n):
     s = _state()
@@ -596,7 +613,7 @@ def comments(n, gh=None, max_age=None):
     #4587: `max_age` (s) = this reader accepts the cached list up to that old (default CACHE_TTL); our own writes still make it fresh. The one cache for every reader."""
     global LAST_WHY
     LAST_WHY = ""
-    if max_age is None: max_age = getattr(_PASS, "s", None)       # #4745: inside retire_merge_ok (this thread only) one read per issue serves every card (our own writes still make it fresh)
+    if max_age is None: max_age = getattr(_PASS, "s", None) or getattr(_T, "age", None)      # #4959: or the chat answer's cache_age; #4745: inside retire_merge_ok (this thread only) one read per issue serves every card (our own writes still make it fresh)
     hit = _cached(n) if max_age is None else _cached(n, ttl=max_age)
     limited = ghcache.tick_cap() and ghcache.reset_wait() > 0      # #4870: checked first, so the shared updated-issues search (GraphQL) is not spent while limited
     if hit is None and not limited and getattr(_PASS, "s", None) and not _is_question_issue(n): hit = _unchanged(n)   # #4745 fix round: an older list still exact (the issue did not change since)
@@ -612,6 +629,7 @@ def comments(n, gh=None, max_age=None):
         args = ["graphql", "-f", f"query={_CQ if n == _state().get('issue') else _CQ_PLAIN}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
         with ghcache.gate_read(), (ghcache.merge_reads() if _is_question_issue(n) else contextlib.nullcontext()):   # #911: owner login fallback; #2095: no slow mode
             rc, txt = _read_retry(call, args)                  # #2093: retried
+        if rc and not_an_issue(txt): _store(n, []); return []     # #4974: a PR number named in a PR body is no issue: no question gates it (was: 'gate unreadable' for ever)
         if rc:
             LAST_WHY = (txt or "").strip()[:200]
             return None
@@ -830,9 +848,17 @@ def _flush_one(gh=None, now=None):
             if a is None: continue
             if a: drop_pending(key_of(p["window"], p["question"]), "the owner already answered this head (#3935)"); continue
         post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()), **({"release": True, "now": now} if _round_on() else {}))
-    for p in list(_state().get("pending_answers", [])):      # #800: answer records waiting for the App token
+    flush_answers(gh)
+
+def flush_answers(gh=None, keys=None):
+    """#800: post the queued answer records (they wait for the App token; #4959: a chat answer always queues its records), oldest first; a posted one leaves the queue.
+    `keys` = only the records naming one of these question keys (qwin.chat_flush); None = all. -> how many were posted."""
+    done = 0
+    for p in list(_state().get("pending_answers", [])):
+        if keys is not None and not any(k in (p.get("text") or "") for k in keys): continue
         if post_app(p["n"], p["text"], gh):
-            s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s)
+            s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s); done += 1
+    return done
 
 def answered_elsewhere(key):
     """#902: True when an answer to this key exists in another channel (console, chat) whose GitHub record is not there."""

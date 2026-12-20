@@ -9,7 +9,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -1561,8 +1561,11 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
         if merge_rules_where_pc(): model_gate_wait(pr, sha, d, issues, log, update)     # #2644: Opus medium+ review on this head, or the Opus approver first
         return
     st = MERGE_OK(pr, sha, issues)
+    if st == "error":                                           # #4974: 3 unreadable passes in a row: 30 min before the next try (one orchestrator line)
+        gate_backoff.unreadable(pr, RUNS, tell_orchestrator)
+        raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr, pr=pr, sha=sha, issues=issues, unreadable=True)
+    gate_backoff.readable(pr, RUNS)
     if st == "open": return
-    if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr, pr=pr, sha=sha, issues=issues, unreadable=True)
     if update:                                                  # #1252: a conflict is resolved (and the new head reviewed + tested) BEFORE the question, never after
         rc, out, new = update()
         if rc or new: raise MergeOkUpdated(rc, out, new)
@@ -3852,6 +3855,7 @@ def open_pr_resumes(chosen, lookup, gate=None):
     for c in chosen:
         n = c["number"]
         if _resume_file(n, "merge_ok_hold").exists() and held_merge_ok(n, lookup(n), gate): continue
+        if gate_backoff_wait(n, lookup): continue                       # #4974: its owner gate stayed unreadable: next try after the back-off
         if _resume_file(n, "resume").exists() or pending_answer(n): out.append(c); continue
         info = lookup(n)
         if info and info.get("pr"):
@@ -3860,6 +3864,12 @@ def open_pr_resumes(chosen, lookup, gate=None):
             set_resume(n, step, red, info.get("sha", ""))
         out.append(c)
     return out
+
+def gate_backoff_wait(n, lookup=None):
+    """#4974: True while the PR of issue n waits out the back-off of an unreadable owner gate (gate_backoff). No state file = no lookup."""
+    if not gate_backoff.any_waiting(RUNS): return False
+    info = (lookup or resume_lookup)(n)
+    return bool(info and info.get("pr") and gate_backoff.backing_off(info["pr"], RUNS))
 
 def held_refuse(gate=None, lookup=None):
     """#1355: pass_choice refusal for an issue whose head is held for the owner's merge-OK: it takes no lane slot (the next ready issue starts)."""
@@ -3870,7 +3880,7 @@ def pr_waits(n, lookup=None, gate=None):
     resume (open_pr_resumes drops it). Used as a pass_choice refusal (run_pass AND the watchdog): such an issue takes no lane slot, the next ready issue starts,
     and a pass that starts nothing only for them is no failure. A stored resume step or a pending owner answer is real work: never True."""
     lookup = lookup or resume_lookup
-    if held_refuse(gate, lookup)(n): return True
+    if held_refuse(gate, lookup)(n) or gate_backoff_wait(n, lookup): return True
     if _resume_file(n, "resume").exists() or pending_answer(n): return False
     info = lookup(n)
     return bool(info and info.get("pr") and not resume_of(info)[0])
@@ -5956,6 +5966,13 @@ def limit_park(n, count, what):
         tell_orchestrator(f"LIMIT #{n}: {why}. Blocked, diagnosis issue filed and a planner re-spec started (#3674); a second failure parks it for good (daily summary only). To go on by hand: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
 starts.ON_LIMIT = limit_park
 
+def day_park(n, limit):
+    """#4957 (starts.ON_DAY): task n had `limit` real model starts (worker / fix) today and a next one was asked: blocked + manual (as the run cap parks), ONE alarm line to the orchestrator. Script only, no planner, no model."""
+    set_labels(n, add=["blocked", "manual"], remove=["in-progress", "ready-for-agent"])
+    gh("issue", "comment", str(n), "--body", f"Runner (#4957): this task had {limit} model starts (worker or fix) today and a next one was asked: parked (blocked + manual). Look at why it keeps needing runs, then python3 tools/runner/starts.py reset {n} and remove blocked + manual.")
+    tell_orchestrator(f"DAYCAP #{n}: more than {limit} model starts (worker or fix) in one Israel day; blocked + manual, no model call. To go on: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
+starts.ON_DAY = day_park
+
 def block_reason(why, tail):
     """Pure (#2859): the reason of a blocked run, never empty: the given one, else 'unknown' + the last command seen failing in the log tail."""
     if (why or "").strip(): return why.strip()
@@ -6054,6 +6071,8 @@ def resume_info(n, pj):
     try: cs = json.loads(out).get("comments", []) if rc == 0 else []
     except ValueError: cs = []
     info["batch"] = any(re.search(r"\bIn batch #\d+", c.get("body") or "") for c in cs)
+    info["ci_open"] = sum(not merge_rules.check_ok(c) for c in merge_rules.latest_checks(pj.get("statusCheckRollup")))      # #4957: checks still pending (or red): CI going green changes the wait fingerprint
+    info["talk"] = [len(pj.get("comments") or []), max([c.get("createdAt") or "" for c in pj.get("comments") or []] or [""]), len(cs), max([c.get("createdAt") or "" for c in cs] or [""])]      # #4957: PR + issue comment count and newest time: an owner answer or a verdict ends the wait throttle
     return info
 
 def migrate_human():
@@ -6631,6 +6650,23 @@ def process(issue, where="local"):
         except Exception as e: log_line(f"#{issue['number']}: fast path finish failed: {e}")
     return res
 
+def _run_core(issue, where):
+    if lane_of(issue["labels"]) == "core":
+        with core_slot(issue["number"]):                 # at most max_core core issues run; an extra one waits here, it does not fail
+            return process_locked(issue, where)
+    return process_locked(issue, where)
+
+def wait_fp(n):
+    """#4957: the state a waiting run depends on: its PR head, verdict, red checks and the owner / approver gate. '' = unknown or no open PR (never throttled)."""
+    try:
+        info = resume_lookup(n)
+        if not info or not info.get("pr"): return ""
+        h = _resume_file(n, "merge_ok_hold")
+        hold = json.loads(h.read_text(encoding="utf-8")) if h.exists() else {}
+        gate = MERGE_OK(info["pr"], info.get("sha"), hold.get("issues") or [n]) if info.get("sha") else ""
+        return json.dumps([info.get("sha"), str(info.get("verdict"))[:80], sorted(info.get("ci_red") or []), str(gate), info.get("ci_open"), info.get("talk")], default=str)
+    except Exception: return ""
+
 def process_one(issue, where="local"):
     n = issue["number"]
     where, flagged = local_start_where(where, fast=fast_ok(issue.get("labels", [])))
@@ -6640,10 +6676,13 @@ def process_one(issue, where="local"):
     try:
         with FileLock(f"issue-{n}"):
             try:
-                if lane_of(issue["labels"]) == "core":
-                    with core_slot(n):                   # at most max_core core issues run; an extra one waits here, it does not fail
-                        return process_locked(issue, where)
-                return process_locked(issue, where)
+                fp = wait_fp(n)                          # #4957: a task whose last run only waited (no model call) is not re-entered for 30 min while its PR head and gate are unchanged
+                if starts.throttled(n, fp): return "WAITING: not re-entered, its last run only waited and nothing changed (#4957)"
+                before = starts.seq(n)                   # any model start of the run (worker, fix, review, resolve, approver, tester) moves it: that run is not "only waited"
+                res = _run_core(issue, where)
+                if str(res).startswith(("WAITING", "RETRY")) and starts.seq(n) == before: starts.note_wait(n, wait_fp(n))
+                else: starts.note_ran(n)
+                return res
             finally: clear_pass(n)                       # #1219: whatever the end, the marker never outlives the run (the poller's pid stays alive); only the run holding issue-<n> clears it
     except Blocked:
         return start_refused_text(n)
