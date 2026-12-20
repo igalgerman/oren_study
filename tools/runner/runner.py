@@ -4336,13 +4336,16 @@ def precheck_text(n, pr, log=None):
                 try: gh("pr", "comment", str(pr), "--body", f"Flaky check quarantined (#3676): {', '.join(res['flaky'])} failed, then passed on a rerun of the same head. No fix round; health counts it (Q6).", log=log)
                 except Exception as e: log_to(log, f"[runner] #3676 #{pr}: quarantine comment not posted: {e!r}")
                 d = precheck.without_failed(d, res["flaky"])
-        text = precheck.run(d, n, CFG, precheck.issue_info(n, lambda cmd: gh(*cmd[1:], log=log)))      # #4037: the issue's labels and Acceptance decide Fixes vs Refs
+        gate, text = precheck.review_gate(d, n, precheck.cfg_max_lines(CFG), info=precheck.issue_info(n, lambda cmd: gh(*cmd[1:], log=log)))      # #4037: the issue's labels and Acceptance decide Fixes vs Refs
+        if gate == "wait": raise Blocked(f"PR #{pr}: {text}: no review is started (#3906)")     # #3906: this ONE read also holds the review (the wait above may have said green on an unreadable / low-budget read)
+        text = text or None
         if text:
             log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
             try: gh("pr", "comment", str(pr), "--body", redact(scrub.scrub(text)), log=log)      # #2771: the points are also on the PR (the worker and a resume read them there)
             except Exception as e: log_to(log, f"[runner] #2771 #{pr}: pre-check comment not posted: {e!r}")
             VIA[n] = "script"                                               # #2875: no model ran
         return text
+    except Blocked: raise
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
 
@@ -4388,12 +4391,32 @@ def repro_checkout(n, pr, log=None):
             except Exception: pass
         shutil.rmtree(tmp, ignore_errors=True)
 
+REPRO_NOSTART_RC = {124, 126, 127, 9009}     # #3906: timed out, not executable, command not found (127 POSIX, 9009 Windows): the repro did not run
+REPRO_CRASH = re.compile(r"^(?:ModuleNotFoundError|ImportError|SyntaxError|IndentationError)\b|^Error: Cannot find module\b|is not recognized as an internal or external command|command not found\s*$")
+
+def repro_crashed(rc, out):
+    """Pure (#3906): True when a repro could not start or crashed before testing anything (import / syntax error, command or module not found), so it is an
+    error (the finding drops to 3), never a confirmed failure. Judged by the exit code and the LAST line of its output (a test's own message is not)."""
+    if rc in REPRO_NOSTART_RC: return True
+    last = next((l.strip() for l in reversed((out or "").splitlines()) if l.strip()), "")
+    return bool(rc and REPRO_CRASH.search(last))
+
+def game_tests_allowed(env=None):
+    """#3906 (#284): game node tests run only in CI, a cloud session or with ALLOW_LOCAL_TESTS=1 (the same rule as oren2/tests/run.sh), never on the owner's PC."""
+    e = os.environ if env is None else env
+    return e.get("CI") == "true" or e.get("CLAUDE_CODE_REMOTE") == "true" or e.get("ALLOW_LOCAL_TESTS") == "1"
+
 def repro_exec(cwd, log=None):
-    """#3676: run(argv) -> exit code of ONE allowed repro command in the PR-head checkout `cwd`; None = it timed out or could not start (never raises)."""
+    """#3676: run(argv) -> exit code of ONE allowed repro command in the PR-head checkout `cwd`; None = it timed out, could not start or crashed before testing (never raises).
+    #3906: a python repro runs with this interpreter (sys.executable); a game node repro is not run on a local runner host (#284): None, the finding drops to 3."""
     def go(argv):
-        try: rc, _ = run(list(argv), cwd=str(cwd), log=log, timeout=severity.REPRO_TIMEOUT_S)
+        argv = list(argv)
+        if argv and argv[0] == "node" and not game_tests_allowed():
+            log_to(log, f"[runner] #3906: game repro {argv[-1]} not run on this host (#284: CI or cloud only)"); return None
+        if argv and argv[0] == "python3": argv[0] = sys.executable
+        try: rc, out = run(argv, cwd=str(cwd), log=log, timeout=severity.REPRO_TIMEOUT_S)
         except Exception: return None
-        return None if rc == 124 else rc
+        return None if repro_crashed(rc, out) else rc
     return go
 
 def repro_results(n, pr, findings, log=None):

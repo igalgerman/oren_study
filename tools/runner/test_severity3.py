@@ -163,12 +163,48 @@ check(r["kind"] == "fix", f"acceptance with file:line blocks with no repro: {r['
 ran_cmds = []
 orig_run = R.run
 try:
-    R.run = lambda cmd, **k: (ran_cmds.append((cmd, k.get("timeout"))), (1, "FAILED"))[1] if cmd[:2] == ["python3", "tools/runner/test_x.py"] else (0, "")
+    R.run = lambda cmd, **k: (ran_cmds.append((cmd, k.get("timeout"))), (1, "FAILED"))[1] if cmd[1:2] == ["tools/runner/test_x.py"] else (0, "")
     chk = R.repro_exec(Path(tempfile.mkdtemp()))
     check(chk(["python3", "tools/runner/test_x.py"]) == 1 and ran_cmds and ran_cmds[0][1] == S.REPRO_TIMEOUT_S, f"repro_exec runs with the timeout: {ran_cmds}")
     R.run = lambda cmd, **k: (_ for _ in ()).throw(OSError("no such file"))
     check(chk(["python3", "tools/runner/test_x.py"]) is None, "a command that cannot start = None (error), never raises")
+    # #3906: python repros run with the runner's own interpreter; a repro that cannot start (crash at import, command not found) is an error, not a confirmed blocker
+    ran_cmds.clear()
+    R.run = lambda cmd, **k: (ran_cmds.append(cmd), (1, "AssertionError: total is 3"))[1]
+    check(chk(["python3", "tools/runner/test_x.py"]) == 1 and ran_cmds[-1][0] == sys.executable, f"python repro runs with sys.executable: {ran_cmds}")
+    for rc_, out_ in ((1, "Traceback (most recent call last):\n  File \"t.py\", line 1\nModuleNotFoundError: No module named 'nope'"),
+                      (1, "  File \"t.py\", line 3\n    def (\nSyntaxError: invalid syntax"), (127, "node: command not found"), (9009, "'python3' is not recognized"),
+                      (1, "Error: Cannot find module '/x/oren2/tests/a.test.js'")):
+        R.run = lambda cmd, **k: (rc_, out_)
+        check(chk(["python3", "tools/runner/test_x.py"]) is None, f"a repro that cannot run is an error, not a fail: rc={rc_} {out_[-40:]!r}")
+    # #3906 (#284): a game node repro never runs on the runner host (the owner's PC on local lanes); only in CI or a cloud session
+    ran_cmds.clear()
+    R.run = lambda cmd, **k: (ran_cmds.append(cmd), (1, "FAILED"))[1]
+    saved = {k: os.environ.pop(k, None) for k in ("CI", "CLAUDE_CODE_REMOTE", "ALLOW_LOCAL_TESTS")}
+    try:
+        check(chk(["node", "oren2/tests/walk.test.js"]) is None and not ran_cmds, f"local host: a node game repro is not run (error, drops to 3): {ran_cmds}")
+        os.environ["CLAUDE_CODE_REMOTE"] = "true"
+        check(chk(["node", "oren2/tests/walk.test.js"]) == 1 and ran_cmds, "cloud session: the node game repro runs")
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None: os.environ[k] = v
 finally: R.run = orig_run
+
+# ---------- #3906: the tests gate holds a review on the ONE pre-check read too (GitHub unreadable / low budget made wait_tools_green say "green")
+orig = (R.gh, R.wait_tools_green, R.flaky_rerun)
+try:
+    R.wait_tools_green = lambda *a, **k: "green"
+    R.flaky_rerun = lambda n, pr, names, log=None: {"flaky": [], "real": list(names)}
+    R.gh = lambda *a, **k: (0, json.dumps(roll(tools="SUCCESS", tests="")))
+    try: R.tests_gate(7, 5); check(False, "a pending test check on the pre-check read must not start the review")
+    except R.Blocked as e: check("pending" in str(e) or "running" in str(e), f"Blocked names the pending check: {e}")
+    R.gh = lambda *a, **k: (0, json.dumps(roll(tools="SUCCESS", tests="SUCCESS", check="SUCCESS")))
+    check(R.tests_gate(7, 5) is None, "all test checks green on the read: the review starts")
+    R.gh = lambda *a, **k: (0, json.dumps(roll(tools="FAILURE", tests="")))
+    try: check("CI check failed" in (R.tests_gate(7, 5) or ""), "a red check with another pending: FIX at once (no wait)")
+    except R.Blocked: check(False, "a red check goes back to the worker, not Blocked")
+finally: R.gh, R.wait_tools_green, R.flaky_rerun = orig
 
 if fails:
     print("FAIL test_severity3.py"); [print(" -", x) for x in fails]; sys.exit(1)
