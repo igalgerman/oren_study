@@ -62,7 +62,7 @@ def prompt(n, points, diff, br, pr=None, repo="", remote="origin", main="main", 
     return (f"Fix round for issue #{n}{' in ' + repo if repo else ''}, {where}. THE POINTS TO FIX:\n---\n{points.strip()[-6000:]}\n---\n"
             + (f"THE PR DIFF (against {main}):\n---\n{d}\n---\n" if d else f"Read the PR diff yourself: `git diff {remote}/{main}...HEAD`.\n")
             + f"You get only the points and the diff (#4338): fix exactly these points, nothing else. If you are not on the branch: `git fetch {remote} {br} && git checkout {br}`. "
-            f"After any merge of {main}, run `python3 build_talents.py` in oren2/ and commit both built index.html copies. New commit, `{push} {remote} {br}`, "
+            f"After any merge of {main}, run `python3 build_talents.py` in oren2/ and commit both built index.html copies. New commit, `{push} {remote} {br}`, "   # game-tree-ok: prompt text only
             f"no new PR, never force-push, never push to {main}; run the tests you touched. The commit must land on {where}; if it did not, post `RESULT: STUCK <why>`. "
             f"Then post an issue comment on #{n} with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line." + tail)
 
