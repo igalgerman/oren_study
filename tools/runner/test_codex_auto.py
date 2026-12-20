@@ -28,14 +28,34 @@ T.record_approval(env, 5, "words", "m1", "high")          # approved with model 
 T.record_approval(env, 6, "words")                         # approved before the model was recorded: by hand only
 T.record_approval(env, 7, "words", "m1", "low")            # approved, PR green
 infos = {5: {"pr": 50, "ci_red": [], "step": "fix"}, 6: {"pr": 60, "ci_red": [], "step": "fix"}, 7: {"pr": 70, "ci_red": [], "step": "merge"}}
-started, said = [], []
+started, said, parked = [], [], []
 def run_fix(n, model, effort): started.append((n, model, effort)); T.note_round(env, n); return 0
-def tick(): return A.tick(env, run_fix, 2, infos.get, lambda i: i["step"], lambda n, t: said.append((n, t)))
+def tick(): return A.tick(env, run_fix, 2, infos.get, lambda i: i["step"], lambda n, t: said.append((n, t)), park=parked.append)
 tick()
 check(started == [(5, "m1", "high")], f"only the approved, red task with a recorded model starts, with the same model and effort: {started}")
 tick(); tick(); tick()
 check(len(started) == 2, f"round limit 2: {started}")
 check(len(said) == 1 and said[0][0] == 5 and "2 fix rounds" in said[0][1], f"one stop comment, once: {said}")
+check(parked == [5], f"#4183: the stop parks the issue (blocked + needs-orchestrator), once: {parked}")
+shutil.rmtree(env.runs, ignore_errors=True)
+
+# #4183: a fix refused before it starts (plan at 80%, failed user check, no points) counts no round; it waits REFUSE_WAIT_S instead of retrying every pass
+env = Env()
+T.record_approval(env, 8, "words", "m1", "high")
+infos = {8: {"pr": 80, "ci_red": ["build"], "step": "merge", "sha": "aaa"}}
+tries, now = [], [1000.0]
+def refused_fix(n, model, effort): tries.append(n); return 1          # refused: no note_round
+def tick2(): return A.tick(env, refused_fix, 2, infos.get, lambda i: i["step"], lambda n, t: None, now=lambda: now[0])
+out = tick2()
+check(tries == [8] and any("refused" in w and "wait" in w for _, w in out), f"a refused fix is tried once and says it waits: {tries} {out}")
+tick2(); now[0] += A.REFUSE_WAIT_S - 1; tick2()
+check(tries == [8], f"no retry inside the wait: {tries}")
+now[0] += 2; tick2()
+check(tries == [8, 8], f"after the wait it tries again: {tries}")
+infos[8]["sha"] = "bbb"; tick2()
+check(tries == [8, 8, 8], f"a new head ends the wait at once: {tries}")
+check(A.refuse_wait(None, "aaa", 0, 10) is False and A.refuse_wait({"sha": "aaa", "at": 0}, "aaa", 5, 10) is True
+      and A.refuse_wait({"sha": "aaa", "at": 0}, "aaa", 10, 10) is False and A.refuse_wait({"sha": "aaa", "at": 0}, "bbb", 5, 10) is False, "refuse_wait: same head inside the wait only")
 shutil.rmtree(env.runs, ignore_errors=True)
 if fails: print("%d failed" % len(fails)); sys.exit(1)
 print("ok test_codex_auto")

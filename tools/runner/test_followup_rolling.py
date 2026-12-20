@@ -77,5 +77,13 @@ check(done == [9], f"cleanup edits only the idle rolling issue (not in-progress,
 check(N.followup_prune_if_due(lambda m: None, now=time.mktime(time.strptime("2026-12-15", "%Y-%m-%d"))) is None, "once a day")
 check(S.is_followup_pr("Follow-up from PR #3: x") and S.is_followup_pr(S.followup_title("game")), "old and new titles are follow-ups")
 
+# #3988: a new follow-up is filed already triaged (lane, model, effort, ready-for-agent), never needs-triage
+for path, lane in (("tools/runner/severity.py:2", "pack"), ("oren2/talents.js:1", "core")):
+    calls.clear(); openrows[:] = []
+    R.post_followup(8, 15, F(f"FINDING: 3 @{path} triaged point"))
+    cr = [c for c in calls if c[:2] == ("issue", "create")]
+    labs = set(cr[0][cr[0].index("--label") + 1].split(",")) if cr else set()
+    check({"followup", "P3", lane, "model:sonnet", "effort:medium", "ready-for-agent"} <= labs and "needs-triage" not in labs, f"#3988 {path}: filed triaged with lane {lane}: {labs}")
+
 print("FAIL: " + "; ".join(fails) if fails else "ok test_followup_rolling")
 sys.exit(1 if fails else 0)

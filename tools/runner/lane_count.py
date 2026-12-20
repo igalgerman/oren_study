@@ -147,13 +147,30 @@ def working(issues, off_lane=None, canary_slot=False, extra=None, finished=None)
     return sorted(i["number"] for i in issues or [] if "manual" not in i["labels"] and not (canary_slot and "canary" in i["labels"])
                   and (i["number"] in extra or ("in-progress" in i["labels"] and not off(i["number"]) and not fin(i["number"]))))
 
-def hand_started(issues):
-    """#3311: hand-started and express runs (label `manual` + `in-progress`, e.g. owner-task) hold a lane's worth of burn; the lane line ignores them, the governor's running figure counts them."""
-    return sorted(i["number"] for i in issues or [] if "manual" in i["labels"] and "in-progress" in i["labels"] and "blocked" not in i["labels"])      # #3655: a parked run (blocked + manual, e.g. at its start limit) runs nothing: it is not counted as running
+def hand_started(issues, stale=()):
+    """#3311: hand-started and express runs (label `manual` + `in-progress`, e.g. owner-task) hold a lane's worth of burn; the lane line ignores them, the governor's running figure counts them.
+    #4860: `stale` = owner workers whose owner-task tab is gone (stale_owner): nothing runs, no lane held."""
+    st = set(stale or ())
+    return sorted(i["number"] for i in issues or [] if "manual" in i["labels"] and "in-progress" in i["labels"] and "blocked" not in i["labels"]      # #3655: a parked run (blocked + manual, e.g. at its start limit) runs nothing: it is not counted as running
+                  and i["number"] not in st)
+
+STALE_MAX_AGE_S = 600
+
+def stale_owner(runs, now, max_age_s=STALE_MAX_AGE_S):
+    """#4860: the owner workers the watchdog found stale (OWNER-WORKER-STALE: still open, herdr tab owner-task-<n> gone), read from its .runs/owner_task.json.
+    An old or unreadable record = no evidence = empty set (they are counted, as before)."""
+    try: d = json.loads((Path(runs) / "owner_task.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return set()
+    if not isinstance(d, dict) or now - float(d.get("at") or 0) > max_age_s: return set()
+    return {a.get("issue") for a in d.get("alarms") or [] if isinstance(a, dict) and a.get("kind") == "stale" and isinstance(a.get("issue"), int)}
+
+def hand_text(nums):
+    """#4860: the words the NO-START reason and the lanes line use for the hand-started runs that hold lanes."""
+    return f"{len(nums)} hand-started worker{'s hold' if len(nums) != 1 else ' holds'} the lanes ({' '.join('#%d' % n for n in nums)})"
 
 def busy_kinds(nums, issues, runs, now, heads=None):
     """#3643, pure: [(issue, kind)] of the busy lanes `nums`: 'fix round' (live cloud fix round), 'owner worker' (manual + in-progress), else 'lane'."""
-    fx = set(fix_rounds(runs, now, heads=heads)); hand = set(hand_started(issues))
+    fx = set(fix_rounds(runs, now, heads=heads)); hand = set(hand_started(issues, stale_owner(runs, now)))
     return [(n, "fix round" if n in fx else "owner worker" if n in hand else "lane") for n in sorted(nums)]
 
 def cloud_nums(runs, nums, fix=()):
@@ -203,7 +220,7 @@ def running_for_governor(runs, now, fallback_n, issues=None):
     """#2614: what governor.tick / over_alarm get as `running`: the working count (reviewers and CI excluded).
     #3273: when working.json is unknown / stale, count the in-progress issues (`issues` = the gh cache's open issues with label names) instead of falling to 0;
     only with no issues either, the old figure."""
-    r = read_working(runs, now); hand = hand_started(issues)      # #3311: hand-started / express runs count (the figure was 1 while 6 ran)
+    r = read_working(runs, now); hand = hand_started(issues, stale_owner(runs, now))      # #3311: hand-started / express runs count (the figure was 1 while 6 ran)
     if r: return {"n": r["n"] + len([h for h in hand if h not in r["labels"]]), "labels": list(r["labels"]) + [h for h in hand if h not in r["labels"]]}
     if issues is not None:
         nums = sorted(set(working(issues)) | set(hand))
@@ -393,6 +410,8 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         except Exception: pz = ""
         try: import reason as _rs; bl = _rs.alarm_why(runs, "") if len(nums) < m and rd else ""      # #4098: the saved reason of the last pass that started nothing
         except Exception: bl = ""
+        hs = [h for h in hand_started(issues, stale_owner(runs, now)) if h not in nums]      # #4860: hand-started runs the pass counts as busy: the line names them (was silent: 0 working, idle)
+        if hs and len(nums) < m and rd and hand_text(hs) not in bl: bl = hand_text(hs) + (f"; {bl}" if bl else "")
         why = factor(gv, rd, True, pz, bl, len(nums))
         loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"}, full=bool(m) and len(nums) >= m)
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
@@ -419,6 +438,7 @@ def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok
     if not r: return (True, "") if stale_ok else (False, f"the lane count was not read; the fix round for #{n} waits for it (P0 goes at once)")
     if own and n in r.get("labels", []): return True, ""
     held = r["n"] - (not own and n in r.get("labels", []))
+    held += len(started_recent(runs, now, max(0.0, now - float(r.get("at") or now))) - set(r.get("labels", [])) - {n})      # #3894: a run started after the count minute is not in it yet: it holds a lane
     gv = gv or {}; m = allowed_of(gv)
     if held == 0 and m == 0:        # #3037 floor (#1516): nothing works, nothing allowed: one hand fix round goes, unless a safety stop or the pace brake holds
         if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 goes at once)"
