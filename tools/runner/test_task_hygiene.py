@@ -115,7 +115,7 @@ check("#4916: a Measured line with an issue ref passes, bold too", TH.measured_r
 check("#4916: the existing Evidence field counts", TH.measured_refusal(FAC, "agent", "- Evidence: run 1797745665 failed\n" + GOOD) == "")
 check("#4916: a Measured line with no number is no line", TH.measured_refusal(FAC, "agent", "Measured: it feels slow\n" + GOOD) != "")
 check("#4916: a number elsewhere in the body is not enough", TH.measured_refusal(FAC, "agent", GOOD + "\nWe saw 30% more runs.\n") != "")
-for lab in ("owner-order", "owner-reported", "owner-now", "P0", "main-red", "followup", "area:game"):
+for lab in ("owner-order", "owner-reported", "owner-now", "P0", "main-red", "followup", "goal", "area:game"):
     check(f"#4916: {lab} is never refused", TH.measured_refusal([*FAC, lab], "agent", GOOD) == "", lab)
 for who in ("owner", "alarm", "health", "canary", "followup", "main-red", "diagnosis", "groom"):
     check(f"#4916: creator {who} is never refused", TH.measured_refusal(FAC, who, GOOD) == "", who)

@@ -98,7 +98,7 @@ def fix_text(title, body):
     return t, (b + "\n") if b else ""
 
 MEASURED = re.compile(r"^[ \t>]*(?:[-*][ \t]+)?(?:\*\*)?(?:measured|evidence)(?:\*\*)?[ \t]*:(?:\*\*)?[^\n]*\d", re.I | re.M)
-MEASURED_FREE = {"owner-order", "owner-reported", "owner-now", "owner", "keep-owner", "P0", "main-red", "followup", "area:game"}
+MEASURED_FREE = {"owner-order", "owner-reported", "owner-now", "owner", "keep-owner", "P0", "main-red", "followup", "goal", "area:game"}   # goal: the split of an owner goal (goal.py)
 MEASURED_WHY = ("refused, nothing filed: an agent files a factory issue only with a measured problem (owner, #4788): add a line "
                 "`Measured: <a rate, a count, a failing run, or a #issue / PR / run reference>` (#4916; switch: hygiene flag `measured`)")
 
