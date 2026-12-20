@@ -88,7 +88,7 @@ COMPONENTS = [
         _m("skips", "reviews skipped (same head / clean main merge), 7 days (#4444)", "stats.jsonl", collect="stat_events", names=["review_skip"], dir="low"),
         _m("main_red", "main red minutes", "health", metric="Q3"),
         _m("reverts", "reverts on main, 7 days", "health", metric="Q4")],
-     "gaps": ["bugs that escaped to main after a review PASS (#4444): not measured, there is no link from a bug on main to the PR that merged just before it"]},
+     "gaps": ["escapes (#4958): counted by a proxy in the REVIEWS line (merge followed by more work on the same issue within 24 h), not a scored measure here"]},
     {"id": "merge", "name": "Merge path / CI / canary / deploy", "measures": [
         _m("queue", "PR to merge, median 24 h (min)", "health", metric="F3"),
         _m("ci_time", "CI duration (min)", "health", metric="F7"),

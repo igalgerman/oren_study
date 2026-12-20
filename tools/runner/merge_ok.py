@@ -235,7 +235,7 @@ def auto_carry(pr, head, qcs, git, main_ref):
 
 def harmless_path(path):
     """Pure (#4719): True for a file whose change keeps the owner's yes: a test file or a doc, and NOT a path of the approval rules, a gate file, settings, hooks, workflows,
-    CLAUDE.md / FLOW.md, a privacy or owner area, or a name with a money / secret / key word (all of those ask the owner again)."""
+    CLAUDE.md / FLOW.md, any .md under tools/ (an agent prompt, #4731), a privacy or owner area, or a name with a money / secret / key word (all of those ask the owner again)."""
     import approver
     p = (path or "").replace("\\", "/"); b = p.rsplit("/", 1)[-1]
     if approver.approval_path(p) or approver.moved_path(p) or approver.keep_word_path(p, False): return False
@@ -695,6 +695,7 @@ def rejection_reason(pr, head, issues):
     try:
         import json, runner as R, approver
         code = R._approver_code(pr, head, [int(n) for n in issues or []])
+        if not code and (old := R._approver_rcarry_of(pr, head, [int(n) for n in issues or []])): code = R._approver_code(pr, old, [int(n) for n in issues or []])      # #4962: a carried REJECT: the reason is the older head's
         if not code: return ""
         cs = json.loads(R.gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
         return approver.reason_sentence(approver.approver_comment(code, cs, R._trusted))
@@ -830,7 +831,7 @@ def _final(pr, head):
     except Exception: return None
 FINAL = _final          # tests swap in a fake (#4864)
 
-def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None, retire=None, why=None, rejected=None, answered=None, conflicting=None):
+def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None, retire=None, why=None, rejected=None, answered=None, conflicting=None, working=None):
     """Post the merge-ok question once per (PR, head). The caller calls this ONLY with a review PASS on `head` and green tests.
     #1252: nothing is posted when a question with the same PR and head marker already exists (open or answered, posted or queued), whatever its wording.
     #1389: nothing is posted unless the PR is open and its head is `head`, read now (`live`: () -> (state, head)|None; default reads GitHub).
@@ -843,9 +844,9 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     if why_not is None: return None
     if why_not: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why_not}"); return ""
     with post_lock():                                               # #1957: check + post + record as ONE step: two asks at once post ONE card
-        return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why, answered)
+        return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why, answered, working)
 
-def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why=None, answered=None):
+def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why=None, answered=None, working=None):
     import owner_q as OQ
     cs = existing() if callable(existing) else (OQ.question_comments() if existing is None else existing)
     if cs is None: return None
@@ -860,6 +861,8 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         a = (answered or (lambda: answered_head(pr, head, issues)))()
         if a is None: return None
         if a: return ""
+        w = (working or (lambda: approver_working(pr, head, issues) if post is None else False))()      # #4963: the cards were retired as 'rerouted to the Opus approver' (retire_stale) and the approver still works on / has approved this head: a new card would be retired again by the next owner_q pass and posted again by the next sweep (35 posts for one head on 20 Dec)
+        if w: OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not re-posted: the Opus approver works on this head, its earlier cards were retired (#4963)"); return ""
     mine_cs = [c for c in trust.only(cs) if mark_of(c.get("body")) == mine]
     known = None if gone else (OQ._state().get("merge_ok") or {}).get(rec)   # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
     if known: return known
