@@ -577,6 +577,15 @@
    "note": "standing tool (like the panel section it mirrors): lists the stored earlier versions of the family save by date and brings one back; keeps the current save first, --check, --restore N, undo printed; not run by agents on the real save"
   },
   {
+   "id": "3317",
+   "file": "3317_inspector_slim.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-19T08:30:00Z",
+   "note": "#3361: turns the Playwright and mattpocock plugins off in the inspector folder's .claude/settings.local.json; backup, --check, --undo"
+  },
+  {
    "id": "3381",
    "file": "3381_delete_trigger_secrets.py",
    "status": "pending",
