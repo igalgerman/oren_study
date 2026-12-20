@@ -243,3 +243,15 @@ if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn): fn()
     print("ok: game health act")
+
+
+def test_4217_reopen_keeps_triage_when_the_issue_still_needs_it():
+    c = {"check": "E4", "area_id": "sHome", "kind": "hidden", "since": "2026-W49"}
+    for labels, want in ((["needs-triage", "P2"], False), (["P2"], True)):
+        calls = []
+        def gh(path, method="GET", fields=None, labels=labels):
+            calls.append((path, method, fields))
+            return {"labels": [{"name": n} for n in labels]} if method == "PATCH" else {}
+        GA._reopen(gh, "o/game", 5, c, True)
+        got = any(c_[0].endswith("/labels") and "ready-for-agent" in c_[2]["labels"] for c_ in calls)
+        assert got == want, (labels, calls)

@@ -139,6 +139,14 @@ assert P.needs_refs([], _acc("the phone-width layout test passes")) == "", "B: p
 assert P.needs_refs([], _acc("test on the phone")), "C: a plain phone step still counts"
 assert P.needs_refs([], _acc("on the owner's phone.")), "D: phone before a full stop still counts"
 assert P.needs_refs([], _acc("a live-proof comment is posted")), "E: live-proof keeps counting"
+# ---- #4883: the adjective 'live' before another noun is no live step; a live READ/proof still is ----
+assert P.needs_refs([], _acc("one with a live tab still is counted")) == "", "F: live tab is no live step"
+assert P.needs_refs([], _acc("a live worker and a live cloud fix round are listed")) == "", "G: live worker/round is no live step"
+assert P.needs_refs([], _acc("a live read shows the lanes line")), "H: a live read still counts"
+assert P.needs_refs([], _acc("a live check after the deploy passes")), "I: a live check still counts"
+assert P.needs_refs([], _acc("works on the live site")), "J: on the live site still counts"
+assert P.needs_refs([], _acc("seen in production")), "K: in production still counts"
+assert P.needs_refs([], _acc("the new page is live.")), "L: 'is live' at the end still counts"
 assert not P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info={"labels": [], "body": _acc("the suites console-desktop and console-phone pass")}), "Fixes is accepted for case A"
 info = {"labels": [], "body": LIVE_BODY}
 assert not P.check({**GOOD, "body": "Summary\nRefs o/r#7"}, 7, info=info), "Refs is right for a live step"

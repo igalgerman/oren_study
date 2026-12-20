@@ -183,3 +183,50 @@ print("ok wiring")
 _r = G.analyze([issue(95, labels=("pack", "P2"))], [], NOW)
 assert not [f for f in _r["fixes"] if f["number"] == 95], _r["fixes"]
 print("ok: #3845 no model/effort check")
+
+# --- #4897: the repo has more issues than one list call returns. A stub with a real `--limit` + `--state`: the newest N of the asked state only.
+class LimitGH:
+    def __init__(self, issues, view=True): self.issues, self.view, self.calls = issues, view, []
+    def __call__(self, *a):
+        self.calls.append(a)
+        if a[:2] == ("issue", "list"):
+            st, lim = a[a.index("--state") + 1], int(a[a.index("--limit") + 1])
+            rows = sorted((i for i in self.issues if st == "all" or i["state"] == st.upper()), key=lambda i: -i["number"])[:lim]
+            return 0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in rows])
+        if a[:2] == ("issue", "view"):
+            if not self.view: return 1, "boom"
+            i = [x for x in self.issues if str(x["number"]) == str(a[2])]
+            return (0, json.dumps({k: i[0].get(k) for k in ("number", "state", "closedAt")})) if i else (1, "not found")
+        return 0, ""
+# 1200 newer closed issues push the old ones out of any "newest 1000" window
+newer = [{**issue(5000 + k, state="CLOSED"), "closedAt": iso(NOW - 5 * DAY)} for k in range(1200)]
+def tick4897(issues, events, view=True):
+    gh = LimitGH(issues, view); filed = []
+    out = G.tick(NOW, tempfile.mkdtemp(prefix="tg-"), gh, lambda t, b: (filed.append((t, b)), (0, "u"))[1], lambda t: None, hour=5, events=events, log=lambda *_: None)
+    return out, gh, filed
+# an old open issue is checked: blocked label with no line gets its fix
+old_blocked = issue(100, labels=("blocked", "pack", "model:sonnet", "effort:medium"))
+out, gh, _ = tick4897([old_blocked] + newer, [])
+assert out and out["fixed"].get("blocked-no-line") == 1 and any(c[:3] == ("issue", "edit", "100") for c in gh.calls), (out, gh.calls[:3])
+# the #2051 case: an old OPEN issue with a failed run in the last 24 h files nothing
+out, gh, filed = tick4897([issue(2051)] + newer, [{"ts": NOW - 3600, "issue": 2051, "event": "blocked"}])
+assert filed == [] and out["filed"] == 0, filed
+# a failed run of an issue whose state cannot be read files nothing (lookup fails / pure analyze with no state)
+out, gh, filed = tick4897([issue(2052, state="CLOSED")] + newer, [{"ts": NOW - 3600, "issue": 2052, "event": "blocked"}], view=False)
+assert filed == [] and out["filed"] == 0, filed
+assert G.analyze([], [{"ts": NOW - 60, "issue": 9999, "event": "blocked"}], NOW)["file"] == [], "unknown state: never filed"
+# the #4894 case: an old issue closed AFTER its failed run (blocked 00:10, closed 00:13) files nothing: the lookup reads closedAt
+out, gh, filed = tick4897([{**issue(3120, state="CLOSED"), "closedAt": iso(NOW - 3600 + 180)}] + newer, [{"ts": NOW - 3600, "issue": 3120, "event": "blocked"}])
+assert filed == [] and out["filed"] == 0, filed
+assert any(c[:3] == ("issue", "view", "3120") and "closedAt" in c[c.index("--json") + 1] for c in gh.calls), gh.calls[-3:]
+# an old issue really closed before its failed run, no open ticket names it: still one ticket (#2821 kept)
+out, gh, filed = tick4897([{**issue(3121, state="CLOSED"), "closedAt": iso(NOW - 2 * DAY)}] + newer, [{"ts": NOW - 3600, "issue": 3121, "event": "blocked"}])
+assert len(filed) == 1 and "#3121" in filed[0][0], filed
+# gh calls stay small: at most 2 list calls + 1 lookup per unknown failed issue (none for a known one)
+lists = [c for c in gh.calls if c[:2] == ("issue", "list")]; views = [c for c in gh.calls if c[:2] == ("issue", "view")]
+assert len(lists) <= 2 and len(views) == 1, (lists, views)
+assert any(c[c.index("--state") + 1] == "open" for c in lists), lists
+out, gh, filed = tick4897([issue(5001 + 1200, state="CLOSED")] + newer, [{"ts": NOW - 3600, "issue": 6100, "event": "blocked"}])
+assert not [c for c in gh.calls if c[:2] == ("issue", "view")], "a failed issue already in the lists: no lookup"
+assert G.analyze([{"number": 7, "state": "OPEN", "title": "", "body": "", "labels": [], "lookup": True}], [{"ts": NOW - 60, "issue": 7, "event": "blocked"}], NOW) == {"fixes": [], "left": [], "file": []}, "a lookup row only gives the state"
+print("ok: #4897 old open issues checked, unknown state never filed")

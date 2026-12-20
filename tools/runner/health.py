@@ -654,11 +654,14 @@ def probe_site(st, now, url, http):
     if now - st.get("probe_at", 0) < PROBE_EVERY_S: return None
     st["probe_at"] = now
     row = {"t": now}
-    try:
-        res = http(url); status, tm = (res[0], res[1:3]) if isinstance(res, tuple) else (res, ())
-        ok = status == 200
-        if ok and len(tm) == 2: row.update(ttfb=round(float(tm[0]), 3), ms=round(float(tm[1]), 3))
-    except Exception: ok = False
+    ok = False
+    for _try in (1, 2):   # #4766: one transient blip (timeout, reset) is retried at once, so it does not turn G1 red
+        try:
+            res = http(url); status, tm = (res[0], res[1:3]) if isinstance(res, tuple) else (res, ())
+            ok = status == 200
+            if ok and len(tm) == 2: row.update(ttfb=round(float(tm[0]), 3), ms=round(float(tm[1]), 3))
+        except Exception: ok = False
+        if ok: break
     row["ok"] = ok
     st["probes"] = ((st.get("probes") or []) + [{"t": now, "ok": ok}])[-3:]
     st["site_hist"] = ((st.get("site_hist") or []) + [{"t": now, "ok": ok, **{k: row[k] for k in ("ttfb", "ms") if k in row}}])[-12:]
@@ -718,7 +721,7 @@ def ready_numbers(cache, R=None):
         return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & {"blocked", "in-progress", "manual", "ready-for-human"}]
 
 _AUTO_REOPEN = ("Canary:", "Health:", "Health regression:", "Repeated runner failure:", "Main red for 30+ minutes")   # issues the canary / health filer / trends / main_red reopen on purpose
-_FLOW_LABELS = {"blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
+_FLOW_LABELS = {"needs-triage", "blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
 
 def track(st, ctx, now):
     """Update the small trackers kept in state.json (first-seen times and rolling lists) from the cache; copy them into ctx."""
@@ -769,11 +772,19 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         busy = len(lane_count.counted(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
         allowed = Rr.total_lanes()
         ctx["lanes_allowed"], ctx["lanes_busy"] = allowed, busy
+        _dh = []
+        def day_held():      # #4870: governor.json read + day_limit_held once for F1 and C2
+            if not _dh:
+                import ready_hold
+                _dh.append(ready_hold.day_limit_held(_json(runs / "governor.json"), busy))
+            return _dh[0]
         free = bool(allowed) and busy < allowed      # #1832 (one rule for F1 and F5): no free lane (brake, lanes=0/full) = nothing is waiting for the runner, the clock restarts
         rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}
         rdy = set(ctx.get("ready") or [])
         sp = ready_split(ctx.get("cache"), R) if rdy and free else None      # #2712: F1 clock only for work that can really start (owner / core held ready issues are not a wait)
         if sp is not None: rdy = set(sp["startable"])
+        if rdy and free:
+            if day_held(): rdy = set()      # #2712 (19 Dec step): the daily budget stops the start (C2 rule #4429): not a wait, the clock restarts
         for n in rdy:
             if free: rf.setdefault(n, now)
             else: rf.pop(n, None)
@@ -794,8 +805,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         held = [x for x in st.get("idle_held") or [] if now - x[0] <= DAY]
         if free and ctx.get("ready"):
             sp = sp or ready_split(ctx.get("cache"), R)      # #2724: only work that can really start is an idle minute; the rest is named by its holder
-            import ready_hold
-            if (sp is None or sp["startable"]) and ready_hold.day_limit_held(_json(runs / "governor.json"), busy): held += [[now, "day"]]      # #4429: the day limit stops the start (a free floor lane still counts as idle)
+            if (sp is None or sp["startable"]) and day_held(): held += [[now, "day"]]      # #4429: the day limit stops the start (a free floor lane still counts as idle)
             elif sp is None or sp["startable"]: idle.append(now)
             else: held += [[now, "owner" if sp["owner"] else "core"]]
         st["idle_ticks"] = ctx["idle_ticks"] = idle

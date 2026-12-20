@@ -19,11 +19,16 @@ function fakeD1() {
 }
 (async () => {
   const m = await L.worker();
-  const D1 = fakeD1(); const env = { DB: D1, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k', JOURNAL_ADD_KEY: 'jadd-k', VAPID_PUBLIC_KEY: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString('base64url'), VAPID_PRIVATE_KEY: 'x' };
+  const D1 = fakeD1(); const env = { DB: D1, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k', JOURNAL_ADD_KEY: 'jadd-k', EVENTS_CACHE_S: 0, VAPID_PUBLIC_KEY: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString('base64url'), VAPID_PRIVATE_KEY: 'x' };
   const srv = http.createServer((q, r) => { const b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
     const x = await m.default.fetch(new Request('http://' + q.headers.host + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : Buffer.concat(b) }), env);
     const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer())); }); }).listen(0);
   const BASE = 'http://localhost:' + srv.address().port;
+  // #4264 the 48 h events are in the diary table, not in the journal snapshot: the fixtures carry the diary rows in `__diary` (what the PC's events_tick would push); this pushes them (the table is cleared first: the next fixture is a new world) and the state
+  const jput = async (o, k = 'push-k') => { const { __diary, ...st } = o;
+    if (__diary) { D1.db.exec('DROP TRIGGER IF EXISTS events_keep_14d'); D1.db.exec('DELETE FROM events'); D1.db.exec("CREATE TRIGGER IF NOT EXISTS events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;");
+      for (let i = 0; i < __diary.length; i += 200) await fetch(BASE + '/api/console/events', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ events: __diary.slice(i, i + 200) }) }); }
+    return fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': k }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: st }) }); };
   // #3732 the owner's Google session: a row in D1 (the hash of the cookie value) + the cookie; sessOff() is a sign-out / expiry
   const SESS = 'a1'.repeat(32), SESSH = require('crypto').createHash('sha256').update(SESS).digest('hex');
   const sessOn = async c => { D1.db.prepare('INSERT OR REPLACE INTO con_sessions(hash,at,exp) VALUES(?,?,?)').run(SESSH, Date.now(), Date.now() + 30 * 864e5); await c.addCookies([{ name: 'con_sess', value: SESS, url: BASE, httpOnly: true, secure: true, sameSite: 'Strict' }]); };
@@ -164,7 +169,7 @@ function fakeD1() {
     ok('#3737 the recommended button is first and filled; "תשובה אחרת", "לא עכשיו" and "שאל את ה-AI" are below it; the technical details are folded', /⭐ כן/.test(await el.locator('.bt button').first().innerText()) && (await el.locator('.bt button').first().evaluate(b => b.classList.contains('main'))) && (await el.locator('.links button').allInnerTexts()).join('|') === 'תשובה אחרת…|לא עכשיו|שאל את ה-AI' && (await el.locator('details').evaluate(d => !d.open)));
     ok('#3737 there is no key prompt or key field anywhere on the page', (await p.locator('input[type=password], [placeholder*="מפתח"]').count()) === 0 && !/מפתח (גישה|תשובה)|הקלד מפתח/.test(await p.locator('#app').innerText()));
     await el.locator('.bt button').first().click(); await p.waitForFunction(() => !document.querySelector('.q[data-k=hc1]'));
-    ok('#3737 one tap answers (via console) and the card says "נשלח" with the time', D1.db.prepare("SELECT answer,via FROM questions WHERE key='hc1'").get().via === 'console' && /^✓ נשלח \d\d:\d\d$/.test((await p.locator('.rc[data-k=hc1] .ans').innerText()).trim()) || /✓ נשלח \d\d:\d\d/.test(await p.locator('.rc[data-k=hc1]').innerText()), await p.locator('#app').innerText());
+    ok('#3737 one tap answers (via console) and the card says "נשלח" with the time', D1.db.prepare("SELECT answer,via FROM questions WHERE key='hc1'").get().via === 'console' && (/^✓ נשלח \d\d:\d\d$/.test((await p.locator('.rc[data-k=hc1] .ans').innerText()).trim()) || /✓ נשלח \d\d:\d\d/.test(await p.locator('.rc[data-k=hc1]').innerText())), await p.locator('#app').innerText());
     D1.db.exec("DELETE FROM questions WHERE key='hc1'"); D1.db.exec("DELETE FROM question_why WHERE key='hc1'"); D1.db.exec("DELETE FROM question_card WHERE key='hc1'"); await listMode(); await p.evaluate(() => load()); }
   // #3411 "שאל את ה-AI" on a card: a question about the card goes out as a console message; the reply shows on the card and is never an answer
   { await push('aic', { recommended: 'כן' }); await p.evaluate(() => load()); await p.waitForSelector('.q[data-k=aic]');
@@ -236,7 +241,7 @@ function fakeD1() {
   { const { execFileSync } = require('child_process');
     const nowS = Math.floor((Date.now() - skew) / 1000);
     const FX = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS)], { encoding: 'utf8' }));
-    const put = (o, k = 'push-k') => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': k }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: o }) });
+    const put = (o, k = 'push-k') => jput(o, k);
     const open = async () => { await p.reload(); await p.waitForSelector('#app[data-screen]'); await screen(p, 'journal'); await p.waitForSelector('#jstore, #jnone, #jerr'); await p.waitForTimeout(150); };   // a FINAL state (the read is done), never the 'loading' line: waiting on any '.sm' hung when the read finished first (#2761)
     const evN = async () => (await p.locator('.ev').count());
     // while the read is still running the tab says 'loading', never 'no journal yet' (the read is held back here, so the check is not timing-bound)
@@ -318,15 +323,20 @@ function fakeD1() {
       await put(FX); }
     D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 45 * 6e4); await open();
     ok('#2760 journal tab: a push older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await txt()));
-    const RF = Math.floor(nowS) - 5 * 3600;
-    await put({ ...FX, store: { ...FX.store, routine_from: RF } }); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
-    ok('#3004 journal tab: when routine_from is set the page says from what time routine events start (incidents: all 48 h)', await p.locator('#jroutine').count() === 1 && (await p.locator('#jroutine').innerText()).includes(await p.evaluate(t => hmS(t), RF)) && /תקלות: כל 48 השעות/.test(await p.locator('#jroutine').innerText()));
-    await put({ ...FX, store: { ...FX.store, routine_from: null } }); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
+    // #4264 the diary is read in at most 6 pages of 100 (the newest 600): when it holds more, the page says where the list starts (store.routine_from is the page's own)
+    const MANY = Array.from({ length: 650 }, (_, i) => ({ id: 'zz' + String(i).padStart(4, '0'), t: Math.floor(nowS) - 3000 + i, s: 'runner', v: 'info', e: 'work_started', c: 'task-' + (3000 + i), k: 3000 + i }));
+    const OLDINC = { id: 'aa-oldinc', t: Math.floor(nowS) - 90000, s: 'runner', v: 'error', e: 'work_failed', c: 'task-4001', k: 4001 };
+    const OLDRES = { id: 'aa-oldres', t: Math.floor(nowS) - 89000, s: 'sos', v: 'info', e: 'incident_resolved', c: 'inc-sos-4002' };      // #4264 fix round: an incident's resolved row is INFO level
+    await put({ ...FX, __diary: [...FX.__diary, OLDINC, OLDRES, ...MANY] }); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
+    ok('#3004 journal tab: when routine_from is set the page says from what time routine events start (incidents: all 48 h)', await p.locator('#jroutine').count() === 1 && (await p.locator('#jroutine').innerText()).includes(await p.evaluate(() => hmS(journal.s.store.routine_from))) && await p.evaluate(() => Number.isInteger(journal.s.store.routine_from) && journal.s.events.filter(e => e.k >= 3000).length > 500) && /תקלות: כל 48 השעות/.test(await p.locator('#jroutine').innerText()));
+    ok('#4264 journal tab: an incident older than the 600-row cut is still listed (errors are read for the whole 48 h)', await p.evaluate(() => journal.s.events.some(e => e.k === 4001 && e.v === 'error') && journal.s.events[0].t === journal.s.events.map(x => x.t).sort((a, b) => a - b)[0]));
+    ok('#4264 journal tab: an old incident_resolved row (info level) beyond the 600-row cut is still listed (incident_* rows are read for the whole 48 h)', await p.evaluate(() => journal.s.events.some(e => e.e === 'incident_resolved' && e.c === 'inc-sos-4002')));
+    await put(FX); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
     ok('#3004 journal tab: no routine_from, no #jroutine line', await p.locator('#jroutine').count() === 0);
-    const U = { ...FX, events: [], store: { state: 'unknown', newest_age_s: null, n: 0 }, forecast: { ...FX.forecast, state: 'unknown', updated_at: null, items: [], windows: [] } };
+    const U = { ...FX, __diary: [], store: { state: 'unknown', newest_age_s: null, n: 0 }, forecast: { ...FX.forecast, state: 'unknown', updated_at: null, items: [], windows: [] } };
     await put(U); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
     ok('#2760 journal tab: an empty store is "לא ידוע", not "all quiet"; the forecast is unknown too', /לא ידוע: עוד לא נרשם אף אירוע/.test(await txt()) && /לא ידוע: אין נתוני תזמון/.test(await p.locator('#jfc').innerText()) && await evN() === 1 && /dot-api/.test(await p.locator('.ev').textContent()));   // only the one entry added through the API (#2761), no event invented
-    const S = { ...FX, store: { state: 'stale', newest_age_s: 40 * 3600, n: 0 }, events: [], forecast: { ...FX.forecast, state: 'stale' } };
+    const S = { ...FX, store: { state: 'stale', newest_age_s: 40 * 3600, n: 0 }, __diary: [], forecast: { ...FX.forecast, state: 'stale' } };
     await put(S); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
     ok('#2760 journal tab: a stale store says how old the newest event is; a stale forecast says "(ישן)"', /ישן: האירוע האחרון לפני/.test(await txt()) && /\(ישן\)/.test(await p.locator('#jfc').innerText()));
     await p.route('**/api/console/journal', r => r.fulfill({ status: 500, body: '{}' })); await open();
@@ -348,7 +358,7 @@ function fakeD1() {
       ok('#3407 timeline: range chips 6 שעות / 24 שעות / 7 ימים, 24 hours pressed, 96 quarter-hour slots', (await tl.locator('.chips button').allInnerTexts()).join('|') === '6 שעות|24 שעות|7 ימים' && await tl.locator('.chips button[aria-pressed=true]').innerText() === '24 שעות' && await tl.locator('rect.hit').count() === 96);
       const reqN = reqs.length;      // everything the page asked for while it opened; from here on a tap, a hover and a range change must ask for nothing
       ok('#3407 timeline: inline SVG only: no chart library (no external script, no other file), the SVG is in the page', await p.evaluate(() => [...document.scripts].every(x => !x.src) && !document.querySelector('link[rel=stylesheet], img') && document.querySelector('#tl svg') !== null));
-      ok('#3407 timeline: drawn from the buckets: 6 slots with data, the rest hatched "אין נתונים" (the PC-off stretch and the time before the first sample), nothing guessed backwards', await tl.locator('g.sl').count() === 6 && await tl.locator('rect.nod').count() >= 2 && (await tl.locator('rect.nod').count()) >= 2 && /אין נתונים/.test(await tl.locator('.lg').innerText()));      // #3738 the words sit on a block only when it is wide enough; the legend always names them
+      ok('#3407 timeline: drawn from the buckets: 6 slots with data, the rest hatched "אין נתונים" (the PC-off stretch and the time before the first sample), nothing guessed backwards', await tl.locator('g.sl').count() === 6 && await tl.locator('rect.nod').count() >= 2 && (await nodC()).every(c => /^c[012]$/.test(c)) && /אין נתונים/.test(await tl.locator('.lg').innerText()));      // #3738 the words sit on a block only when it is wide enough; the legend always names them
       ok('#3407 timeline: a bucket with no worker has a red mark (3 of them: 2 with nothing ready, 1 with no worker allowed)', await tl.locator('rect.zw').count() === 3);
       ok('#3407 timeline: dashed line for the allowed count, merges as dots (bigger for more), a red span for the open problem', await tl.locator('line.al').count() === 6 && await tl.locator('circle.mg').count() === 1 && await tl.locator('rect.pb').count() === 1);
       // the default card is the newest moment; a tap moves it
@@ -463,7 +473,7 @@ function fakeD1() {
     // ----- #3408 events as plain Hebrew sentences from one template per kind, grouped by hour, filtered by chips, the search and "follow this task" (the time on the timeline opens the diary, #3738). Real events of every chip, written by the real code (journal_fixture.py tl kinds) -----
     { const FXK = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'tl', 'kinds'], { encoding: 'utf8' }));
       const B0 = Math.floor(nowS / 900) * 900, fresh = () => D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4);
-      const real = FXK.events.filter(e => e.e !== 'sample'), tx = async () => await p.locator('.ev .tx').allInnerTexts();
+      const real = FXK.__diary.filter(e => e.e !== 'sample' && e.t >= nowS - 172800), tx = async () => await p.locator('.ev .tx').allInnerTexts();
       await put(FXK); fresh(); await open(); await p.waitForSelector('#tl svg');
       ok('#3408 sample events are the timeline\'s data, not events: the list has the 14 real ones and the one note added through the API (#2761) earlier in this run: 15', await evN() === 15 && real.length === 14 && /15 מתוך 15 אירועים/.test(await txt()));
       const T = await tx(), has = s => T.includes(s);
@@ -775,7 +785,7 @@ function fakeD1() {
     const UNK = FULL.map((t, i) => ({ key: t.key, value: null, why: i % 2 ? 'לא ידוע מאז 13:20: אין נתון עדכני מהקובץ' : 'לא ידוע: עוד אין נתון מהקובץ', unknown: true, at: i % 2 ? nowS - 3600 : null }));
     const mkT = (st, from, n, pre, p, w) => Array.from({ length: n }, (_, k) => ({ n: from + k, t: pre + ' ' + (k + 1), s: st, p, w }));
     const PW = { working: [2, 'סוכן עובד עליה'], can_start: [7, 'מוכנה, מחכה לנתיב פנוי'], waits_for_you: [3, 'מחכה להחלטה שלך'], blocked: [5, 'מחכה למשימה אחרת שתסתיים'], parked: [4, 'עוד לא מוכנה (צריכה מיון או מידע)'] };
-    const HL = [{ key: 'main_tests', label: 'בדיקות הענף הראשי', state: 'failing', text: 'הבדיקה של הליבה נכשלה בענף הראשי; אין משימת תיקון פתוחה', since_local: '13:20' }, { key: 'deploy', label: 'הפריסה האחרונה', state: 'ok', text: 'הפריסה האחרונה ב-14:05 הצליחה', since_local: '14:05' },
+    const HL = [{ key: 'main_tests', label: 'בדיקות הענף הראשי', state: 'failing', text: 'הבדיקה של הליבה נכשלה בענף הראשי; משימת תיקון #3412 (בעבודה)', since_local: '13:20' }, { key: 'deploy', label: 'הפריסה האחרונה', state: 'ok', text: 'הפריסה האחרונה ב-14:05 הצליחה', since_local: '14:05' },
       { key: 'this_pc', label: 'המחשב הזה', state: 'ok', text: 'המחשב הזה פעיל, השומר דופק', since_local: '09:00' }, { key: 'game_site', label: 'אתר המשחק', state: 'ok', text: 'האתר באוויר תואם לפריסה האחרונה', since_local: '09:00' },
       { key: 'usage', label: 'קריאת השימוש', state: 'unknown', text: 'אין קריאת שימוש עדכנית', since_local: '11:30' }];
     const nowRow = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 2, allowed: 3, needs_you: 3, blocked: 5, waiting: 4, ready: 7 },
@@ -900,6 +910,7 @@ function fakeD1() {
     ok('#3410 health: the headline names the problem ("בעיה אחת"), the five fixed checks in order, each with a mark, its sentence, since, and a pill נכשל / תקין / אין נתון', (await np.locator('#h').innerText()) === 'בעיה אחת' && JSON.stringify(await np.$$eval('.hr', e => e.map(r => r.dataset.k))) === '["main_tests","deploy","this_pc","game_site","usage"]'
       && JSON.stringify(await np.$$eval('.hr .pill', e => e.map(r => r.innerText.trim()))) === '["נכשל","תקין","תקין","תקין","אין נתון"]' && (await np.locator('.hr svg use').count()) === 5
       && /הבדיקה של הליבה נכשלה בענף הראשי/.test(ht) && /מאז 13:20/.test(ht) && /מאז 11:30/.test(ht) && /אין קריאת שימוש עדכנית/.test(ht), ht);
+    ok('#3842 health: a sentence with an issue number prints without it (the number only in details)', (await np.locator('.hr[data-k=main_tests]').innerText()).includes('משימת תיקון (בעבודה)') && !/#\d/.test(await np.locator('.hr').first().innerText()));
     ok('#3410 health: the week budget row with its bar ("62%", "בקצב")', /תקציב שבועי/.test(ht) && /62%/.test(ht) && /בקצב/.test(ht) && (await np.locator('#wkbar').getAttribute('aria-valuenow')) === '62');
     ok('#3410 health: "לא בשבילך": the folded agent alarms, one row with their number and "הסוכנים מטפלים"', /לא בשבילך[\s\S]*4 התראות של סוכנים/.test(ht) && /הסוכנים מטפלים/.test(ht) && (await np.locator('#agal').count()) === 1);
     ok('#3410 health: the owner-facing updates and the weekly report row are on the same screen; no tab bar; all Hebrew; no raw English; fits the width', /עדכונים[\s\S]*הודעה שלא שאלה/.test(ht) && (await np.locator('#wkr summary').count()) === 1 && /הדוח השבועי/.test(ht)
@@ -915,7 +926,7 @@ function fakeD1() {
     // ---- done today (the journal's merge events of today, plain titles, with the time and live or not)
     { const { execFileSync } = require('child_process');
       const FXM = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'kinds', 'merges'], { encoding: 'utf8' }));
-      await fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: FXM }) });
+      await jput(FXM);
       D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4);
       await pushNow({ ...nowRow, tiles: FULL, deploy: { at: nowS - 3600, ok: true } }); freshAt(); await reopen();      // the last deploy was an hour ago: the newest merge (minutes ago) is not live yet, the ones from 2+ hours ago are
       await screen(np, 'today'); await np.waitForSelector('.mrow');
@@ -938,11 +949,11 @@ function fakeD1() {
       const hist = FX._panel_history; delete FX._panel_history;
       const { layout } = await import(require('url').pathToFileURL(path.join(__dirname, '..', '..', 'herdr', 'factory-board', 'board.js')).href);
       const hover = layout({ at: nowS, history: hist }, nowS).strip.hover, m = /עובדים ב-(\d+) מתוך (\d+)/.exec(JSON.stringify(hover)) || [];      // the panel's own strip text: "workers in N of M quarter hours"
-      await fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: FX }) });
+      await jput(FX);
       await np.evaluate(() => { location.hash = 'card3403'; }); await reopen(); await np.waitForSelector('.q[data-k="card3403"]');      // the console is loaded on a card link: no journal read yet
       await Promise.all([np.waitForResponse(r => /api\/console\/journal/.test(r.url()), { timeout: 3000 }), screen(np, '')]); await np.waitForSelector('.bars', { timeout: 3000 });      // the route itself reads the journal: not the 30 s refresh
       const head = async () => (await np.locator('.strip .hd b').innerText()).replace(/\s+/g, ' ');
-      ok('#4081 the console strip and the panel strip read the same samples and show the same numbers (N of M quarter hours with a worker)', +m[1] > 0 && +m[2] === 96 && await head() === m[1] + ' מתוך ' + m[2], m.join('/') + ' vs ' + await head());
+      ok('#4081 #4094 the console strip and the panel strip read the same samples and show the same numbers, and the header names the unit (N מתוך M רבעי שעה, not "of 96" alone)', +m[1] > 0 && +m[2] === 96 && await head() === m[1] + ' מתוך ' + m[2] + ' רבעי שעה', m.join('/') + ' vs ' + await head());
       ok('#3403 the strip has its bars right after a card link and a tap on the home (no wait for the 30 s refresh), in 24 hourly bars', (await np.locator('.bars b').count()) === 24);
       D1.db.prepare("DELETE FROM console_state WHERE project='journal'").run(); await reopen();
       ok('#3403 no journal: the strip says "אין נתונים" (unknown), no bars, no count', /אין נתונים/.test(await np.locator('button.strip').innerText()) && (await np.locator('.bars').count()) === 0); }
@@ -1003,9 +1014,9 @@ function fakeD1() {
       // the journal: its events carry the project (p); alpha merged twice today, beta once
       const FXP = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'kinds'], { encoding: 'utf8' }));
       const evP = (i, dt, e, p, v = 'info', d) => ({ t: nowS - dt, s: 'runner', v, e, c: 'task-' + (100 + i), k: 100 + i, p, ...(d ? { d } : {}) });
-      FXP.events = [evP(1, 600, 'worker_up', 'alpha'), evP(2, 700, 'worker_up', 'beta'), evP(3, 300, 'work_merged', 'alpha'), evP(4, 1300, 'work_merged', 'alpha'), evP(5, 2500, 'work_merged', 'beta'), evP(6, 900, 'test_result', 'beta', 'warn', 'result=fail'), evP(7, 1500, 'worker_up', undefined)];      // the last one has no project
-      FXP.store = { ...FXP.store, n: FXP.events.length, routine_from: nowS - 2500 }; FXP.forecast.items.forEach((x, i) => { x.j = pOf(i); });
-      await fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: FXP }) });
+      FXP.__diary = [evP(1, 600, 'worker_up', 'alpha'), evP(2, 700, 'worker_up', 'beta'), evP(3, 300, 'work_merged', 'alpha'), evP(4, 1300, 'work_merged', 'alpha'), evP(5, 2500, 'work_merged', 'beta'), evP(6, 900, 'test_result', 'beta', 'warn', 'result=fail'), evP(7, 1500, 'worker_up', undefined)].map((e, i) => ({ ...e, id: 'fxp' + i }));      // the last one has no project
+      FXP.store = { ...FXP.store, n: FXP.__diary.length }; FXP.forecast.items.forEach((x, i) => { x.j = pOf(i); });
+      await jput(FXP);
       D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); freshAt();
       const goP = async (id, pj) => { await np.goto(BASE + '/console' + (pj ? '?p=' + pj : '') + (id === 'home' ? '' : '#/' + id)); await np.waitForSelector('#app[data-screen="' + id + '"]'); await np.waitForSelector('#pj button'); if (['today', 'journal'].includes(id)) await np.waitForFunction(() => !/טוען/.test(document.querySelector('#app').innerText)); await np.waitForTimeout(120); };
       const nums = () => np.$$eval('.tile', e => Object.fromEntries(e.map(x => [x.dataset.k, x.querySelector('.num').innerText.trim()])));

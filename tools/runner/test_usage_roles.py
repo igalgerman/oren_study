@@ -56,3 +56,7 @@ with tempfile.TemporaryDirectory() as d:
     finally: UREP.RUNS = old
     assert text and "ROLES 1d tokens" in text and told == [text] and "worker" in text, text
 print("test_usage_roles OK")
+
+# #4829: approver estimate rows are ONE role
+assert UR.role_of("PR7 approver") == "approver" and UR.role_of("#7 worker") == "worker" and UR.role_of("owner-session") == "owner-session"
+print("usage_roles 4829 ok")

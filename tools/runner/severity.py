@@ -178,7 +178,7 @@ def approver_decision(body):
     return "approve", "levels 2-5 and findings without evidence never reject"
 
 APPROVER_RULES = ("#3675 rubric: you check ONLY three things and write them on one line `CHECKS: acceptance=ok|no tests=ok|no blockers=ok|no` (Acceptance met, the tests green, the earlier blockers resolved). "
-                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: approval rules, instruction files, permissions, keys, money, privacy, deletes, outward sends, anything only the owner may decide; a missing or unclear line counts as yes). "
+                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: instruction files, settings, permissions, who counts as the owner, keys, money, privacy, deletes, outward sends, anything only the owner may decide; a missing or unclear line counts as yes). "
                   "You may add a NEW finding only at level 1 with `evidence:` (`FINDING: 1 [kind] @file:line <text> evidence: <proof>`); a level 2-5 finding of yours never rejects. " + RUBRIC_TEXT)
 
 # ---------- round plan: levels 3-5 never get their own round
@@ -209,19 +209,26 @@ def followup_area(findings):
 
 def followup_title(area): return f"{FOLLOWUP_ROLL}{area}): rolling list of leftover findings"
 
-def still_true(f, read):
-    """#4312: the cited file (and line) still exists on main. read(path) -> the file text, or None when the file is gone. A finding that cites no file is kept."""
+def still_true(f, read, tree=None, new=()):
+    """#4312/#4317: the cited file exists on main and the line is in range (the line's text is not compared). read(path) -> the file text, or None when gone.
+    tree = origin/main's file list: a bare name (`severity.py:12`) is looked up in it, kept if the line is in range of ANY file with that name.
+    new = files the PR under review adds (not on main yet): a finding citing one (full path or bare name) is kept. A finding that cites no file is kept."""
     where = f.get("where") or ""
     if not where: return True
     path, _, line = where.rpartition(":") if re.search(r":\d+$", where) else (where, "", "")
-    text = read(path)
-    if text is None: return False
-    return not line or int(line) <= max(1, len(text.splitlines()))
+    new = list(new or ())
+    if path in new or ("/" not in path and any(n.rsplit("/", 1)[-1] == path for n in new)): return True
+    paths = [path]
+    if "/" not in path and tree is not None: paths = [t for t in tree if t.rsplit("/", 1)[-1] == path] or [path]
+    for p in paths:
+        text = read(p)
+        if text is not None and (not line or int(line) <= max(1, len(text.splitlines()))): return True
+    return False
 
 def followup_lines(findings, pr, day=""):
     return [f"- [{f['level']}/{LEVELS[f['level']]}] {('@' + f['where'] + ' ') if f['where'] else ''}{f['text']} (PR #{pr}) fp:{f['fp']}" + (f" d:{day}" if day else "") for f in findings]
 
-def plan_followup(pr, findings, open_count, existing_body=None, from_followup=False, limit=FOLLOWUP_LIMIT, read=None, day=""):
+def plan_followup(pr, findings, open_count, existing_body=None, from_followup=False, limit=FOLLOWUP_LIMIT, read=None, day="", tree=None, new=()):
     """Pure: -> {action: create|append|none, issue_lines, pr_log, dropped}. #4312: ONE rolling issue per area (existing_body = that area's issue body, None = none yet).
     A finding whose cited file/line is gone on main (`read`) is dropped (listed in `dropped`, one log line). At or over `limit` open follow-ups NO level is filed (all stay in the PR log).
     A follow-up PR never spawns another (everything is logged on the PR)."""
@@ -231,7 +238,7 @@ def plan_followup(pr, findings, open_count, existing_body=None, from_followup=Fa
     for f in todo:
         if f["fp"] in seen or f["fp"] in dup: continue
         dup.add(f["fp"])
-        if read is not None and not still_true(f, read): dropped.append(f); continue
+        if read is not None and not still_true(f, read, tree, new): dropped.append(f); continue
         fresh.append(f)
     if from_followup: return {"action": "none", "issue_lines": [], "pr_log": followup_lines(fresh, pr), "dropped": dropped}
     if open_count >= limit: return {"action": "none", "issue_lines": [], "pr_log": followup_lines(fresh, pr), "dropped": dropped}

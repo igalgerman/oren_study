@@ -4,7 +4,7 @@ Test: tools/runner/test_alarm_names.py (every rule the code raises has an entry)
 import re
 
 RULE_HE = {
-    "ACTIONS-DOWN": "מערכת הבדיקות של GitHub לא עונה", "ARCHIVE-FAILED": "ארכוב נכשל", "AUTO-MERGE-DISARM": "מיזוג אוטומטי לא בוטל",
+    "ACTIONS-DOWN": "בעיה בבדיקות של GitHub", "ARCHIVE-FAILED": "ארכוב נכשל", "AUTO-MERGE-DISARM": "מיזוג אוטומטי לא בוטל",
     "BACKLOG-UPKEEP-IDLE": "ניקוי הרשימה לא רץ", "CANARY": "בדיקת המסלול נכשלה", "CONSOLE-TASK": "משימה מהקונסולה בלי מספר", "CONTROL": "חלון בקרה בבעיה",
     "CONTROL-MISMATCH": "חלון בקרה לא תואם", "CONTROL-START-FAILED": "חלון בקרה לא עולה", "CREDIT-CAP": "תקרת הקרדיט", "CREDIT-LOW": "הקרדיט כמעט לא בשימוש", "CREDIT-STOP": "עצירה בגלל קרדיט",
     "D1-METER-UNKNOWN": "מונה מסד הנתונים לא ידוע", "D1-ROWS-READ": "קריאות רבות ממסד הנתונים", "EXPRESS": "משימות דחופות", "GAP-CHECK": "פער במגבלת העובדים",
@@ -26,6 +26,7 @@ RULE_HE = {
     "TOOL-BEHIND": "כלי מפגר אחרי הגרסה החדשה", "TOOL-UNREADABLE": "גרסת כלי לא נקראת", "TOOL-UPDATE-FAILED": "עדכון כלי נכשל", "TOOL-UPDATE-IDLE": "בדיקת עדכוני הכלים לא רצה",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס",
+    "FIX-NOT-FRESH": "סבב תיקון בלי סשן חדש",
     "CREATOR-SCORE": "ציון יוצרי המשימות היומי", "HYGIENE": "ניקוי משימות: מפת העולם ישנה, מכסת משימות חדשות, סיכום יומי חסר או המנקה האוטומטי", "GROOM-IDLE": "המנקה האוטומטי לא רץ יממה", "GROOM-QUEUE": "משימה בתור הניקוי לא נבדקה יממה", "GROOM-PENDING": "הצעת ניקוי חיכתה לבודק יותר מ־8 שעות", "GROOM-REOPENED": "יותר מאחת מעשר סגירות של המנקה נפתחו מחדש", "GROOM-PROTECTED": "המנקה נגע במשימה מוגנת", "GROOM-LADDER": "המנקה הוגבל אוטומטית", "TASK-TRIGGER-MISSED": "משימה אוטומטית לא נשלחה", "P0-NO-WORKER": "משימה דחופה בלי עובד שעתיים", "TASK-TRIGGER-PASS-FAILED": "בדיקת המשימות האוטומטיות לא רצה שעתיים", "REPORT-UNREAD": "דוח שלא נקרא", "REPORT-MISSING": "דוח חסר", "LANE-CAP-OLD": "מגבלת נתיבים ישנה",
 }
 GENERIC = "התראה של סוכן"

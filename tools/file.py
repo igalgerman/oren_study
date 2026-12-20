@@ -212,6 +212,8 @@ def main(argv=None):
     if warn: print(warn, file=sys.stderr)
     if o.area: o.label = [*o.label, mission.AREA + o.area]
     if o.sub: o.label = [*o.label, mission.SUB + o.sub]
+    if o.kind == "issue":                                 # #4834: model/effort for the rows the named files decide; the rest stays for the inbox
+        import triage_auto; o.label = triage_auto.labels_for(o.path, o.label, o.title, write=not o.dry_run)
     try: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator)
     except ValueError as e: print(e, file=sys.stderr); return 2
     if o.kind != "pr":

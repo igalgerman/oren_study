@@ -376,13 +376,37 @@ async function ctlSend(body){
 }
 /* #2760 the Factory journal view: ONE row (project journal) read only while this tab is open. Filters (time, source, severity, worker, task, event) work on the pushed events in the page;
    unknown and stale data is said so (never a blank that looks like 'all quiet'); the 24 h forecast is its own dashed section, apart from the events. Read-only: no write, no command. */
+/* #4264 the 48 h event list is the DIARY (/api/console/events, the table the PC fills every minute), not the small snapshot: newest first by pages of 100, at most JD_PAGES pages; an event row is turned into the shape the list, the timelines
+   and the drill-downs always read ({t,s,v,e,c,p,w,k = the task,d}). When the diary holds more than we read, the list says where it starts (store.routine_from): an earlier stretch is unknown, never 'no events'. null = the diary could not be read. */
+const JD_PAGES=6;
+async function loadDiary48(){
+ const from=Math.floor(Date.now()/60000)*60-172800,seen=new Set();      /* from is rounded to the minute so the 60 s events cache can answer */
+ const conv=x=>({id:x.id,t:x.t,s:x.s,v:x.v,e:x.e,c:x.c,...(x.p?{p:x.p}:{}),...(x.w!=null?{w:x.w}:{}),...(x.i!=null?{k:x.i}:{}),...(x.d?{d:x.d}:{})});
+ const pages=async(extra,max)=>{let out=[],cur=null;
+  for(let i=0;i<max;i++){
+   const sp=new URLSearchParams({limit:'100',from:String(from),...extra});if(cur)sp.set('cursor',cur);
+   const r=await api('events?'+sp.toString()).catch(()=>null);
+   if(!r||r.s!==200||!Array.isArray(r.j.events))return i?{out,cut:true}:null;
+   out=out.concat(r.j.events.map(conv));cur=r.j.next;if(!cur)return {out,cut:false};
+  }
+  return {out,cut:true};};
+ const main=await pages({},JD_PAGES);if(!main)return null;
+ main.out.forEach(e=>seen.add(e.id));
+ /* warn / error / critical rows of the whole 48 h are read on their own, so an old incident is never cut with the routine rows (#jroutine says incidents are all 48 h) */
+ let extra=[];
+ if(main.cut)for(const f of [{severity:'warn'},{severity:'error'},{severity:'critical'},{kind:'prob'}]){const r=await pages(f,2);if(r)for(const e of r.out)if(!seen.has(e.id)){seen.add(e.id);extra.push(e);}}      /* kind prob = every incident_* row too (an incident_resolved row is info level) */
+ const evs=main.out.concat(extra).sort((a,b)=>b.t-a.t).map(({id,...e})=>e);
+ return {evs:evs.reverse(),cut:main.cut,rf:main.cut&&main.out.length?main.out[main.out.length-1].t:null};      /* oldest first, like the list always had them */
+}
 async function loadJournal(){
- const r=await api('journal').catch(()=>null);      /* #2761 the ONE shared journal API (the same one the Dot reads and adds through) */
- jErr=!r||r.s!==200;jLoad=false;      /* a failed read says so, it is not 'no journal yet' */
+ const wantEv=['journal','today'].includes(route());      /* the home strip needs only the snapshot: the events are read when a screen that lists them is open */
+ const [r,dv]=await Promise.all([api('journal').catch(()=>null),wantEv?loadDiary48():Promise.resolve(undefined)]);      /* #2761 the ONE shared journal API (the same one the Dot reads and adds through) */
+ jErr=!r||r.s!==200||dv===null;jLoad=false;      /* a failed read says so, it is not 'no journal yet' */
  if(r&&r.s===200){const j=r.j;
+  const prev=journal&&journal.s;let evs=dv?dv.evs:(prev?prev.events.filter(e=>!String(e.c).startsWith('add-')):[]),rf=dv?dv.rf:(prev&&prev.store?prev.store.routine_from:null);
   /* entries ADDED through the API sit in the same list, marked with their source and the server's time (read only here: the page never adds) */
   const add=(j.added||[]).map(a=>({t:Math.floor(a.at/1000),s:a.source,v:'info',e:a.kind,c:'add-'+a.id,...(a.task!=null?{k:a.task}:{}),d:a.text}));
-  journal=j.state==='unknown'?null:{at:j.pushed_at,built:j.built_at,s:{day:j.day||null,week:j.week||null,store:j.store,events:[...j.events,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items,pc_off:j.pc_off||[],nd:j.nd||null,pj:j.pj||null}};}
+  journal=j.state==='unknown'?null:{at:j.pushed_at,built:j.built_at,s:{day:j.day||null,week:j.week||null,store:{...j.store,routine_from:rf},events:[...evs,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items,pc_off:j.pc_off||[],nd:j.nd||null,pj:j.pj||null}};}
 }
 const SEVW={debug:'ניפוי',info:'מידע',warn:'אזהרה',error:'שגיאה',critical:'קריטי'},SEVI={debug:'·',info:'ℹ',warn:'⚠',error:'✖',critical:'‼'};   /* severity = word + glyph, never colour alone; it is stored in the journal (v), not derived */
 const IL='Asia/Jerusalem',hmS=t=>new Date(t*1000).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit',timeZone:IL}),dtS=t=>new Date(t*1000).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit',timeZone:IL});        /* the journal's times are epoch SECONDS */
@@ -666,7 +690,8 @@ function drawJournal(app){
 }
 /* #3736 the DIARY screen (#/diary): every event the PC pushed (14 days), read from /api/console/events by page. A search box, the chips of the journal, a project row and a date range; the results are grouped by hour,
    one plain sentence each (the sentence is built once, on the server, with the same wording as the table above); a tap opens the event's details; "עוד" adds the next 50. Nothing is drawn from the 48 h snapshot. */
-const D_CHIPS=J_CHIPS,D_PROJ=[['','כל הפרויקטים']].concat(PROJ),D_PAGE=50;
+const D_CHIPS=J_CHIPS,D_PAGE=50;
+const dProj=()=>{const l=projList();return [['','כל הפרויקטים']].concat((l.length?l:PROJ.map(x=>x[0])).map(k=>[k,PNAME[k]||k]));};      /* #3862 the project row follows the registry projects the page knows (a new project shows with no code change); the two names are only the labels, and the fallback while nothing is known yet */
 let dS={q:'',cat:'all',p:'',from:'',to:'',tm:null,rows:[],next:null,busy:false,err:false,seq:0,open:new Set()},dTm=0;
 const dDay=(v,add)=>{const t=new Date(v+'T00:00:00').getTime();return Number.isNaN(t)?null:Math.floor(t/1000)+(add?86400:0);};      /* a picked day = from its first second to the last (the phone's own time zone) */
 function dQueryString(more){
@@ -716,9 +741,9 @@ function dUpdate(){
 }
 function dAgain(){clearTimeout(dTm);dLoad(false);}
 function drawDiary(app){
- let h='<div id="jfilters"><input id="dq" type="search" maxlength="60" enterkeyhint="search" autocomplete="off" placeholder="חיפוש: מספר משימה או מילה" aria-label="חיפוש: מספר משימה או מילה" value="'+esc(dS.q)+'">'
+ let h='<div id="jfilters"><input id="dq" type="search" maxlength="60" enterkeyhint="search" autocomplete="off" placeholder="חיפוש: מספר משימה (רק ספרות) או מילה" aria-label="חיפוש: מספר משימה (רק ספרות) או מילה" value="'+esc(dS.q)+'">'
   +'<div class="jchips" id="dchips" role="group" aria-label="סינון אירועים">'+D_CHIPS.map(([k,t])=>'<button type="button" data-c="'+k+'" aria-pressed="'+(dS.cat===k)+'">'+t+'</button>').join('')+'</div>'
-  +'<div class="jchips" id="dproj" role="group" aria-label="פרויקט">'+D_PROJ.map(([k,t])=>'<button type="button" data-p="'+k+'" aria-pressed="'+(dS.p===k)+'">'+t+'</button>').join('')+'</div>'
+  +'<div class="jchips" id="dproj" role="group" aria-label="פרויקט">'+dProj().map(([k,t])=>'<button type="button" data-p="'+esc(k)+'" aria-pressed="'+(dS.p===k)+'">'+esc(t)+'</button>').join('')+'</div>'
   +'<div class="drange"><label>מתאריך <input id="dfrom" type="date" value="'+esc(dS.from)+'"></label><label>עד תאריך <input id="dto" type="date" value="'+esc(dS.to)+'"></label></div></div>'
   +'<div id="dlist">'+dListHtml()+'</div>';
  app.insertAdjacentHTML('beforeend',h);
@@ -738,7 +763,7 @@ const WP=[['working','בעבודה','k1'],['can_start','אפשר להתחיל','
 const rowH=(c,sum,more)=>'<details class="row t '+c+'"><summary>'+sum+'</summary><div class="more sm">'+more+'</div></details>';
 function workRows(k){      /* the rows of one part: plain title, its own reason; the number and the priority only in the details */
  const d=nowD,l=k==='working'?d.running.filter(inP).map(x=>({n:x.n,t:x.t,w:x.step+(x.min!=null?' · '+x.min+' דק׳':'')})):k==='blocked'?d.blocked.filter(inP):d.tasks.filter(x=>x.s===WS[k]&&inP(x));
- return l.map(x=>({t:x.t,w:noNum(x.w),m:'משימה '+num(x.n)+(x.p&&x.p!=='-'?' · '+esc(x.p):'')+(x.w&&noNum(x.w)!==x.w?' · '+esc(x.w):'')}));
+ return l.map(x=>({t:noNum(x.t),w:noNum(x.w),m:'משימה '+num(x.n)+(x.p&&x.p!=='-'?' · '+esc(x.p):'')+(x.w&&noNum(x.w)!==x.w?' · '+esc(x.w):'')}));
 }
 /* #3734 the work breakdown of one project: its numbers come from the snapshot's per-project counts, its reasons from its own rows */
 function projWork(d){const w=d.work;if(!projFilter||!w)return w;const bp=d.by_project&&d.by_project[projFilter];if(!bp)return null;
@@ -750,7 +775,7 @@ function drawWork(app){
  if(projEmpty()){app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');return;}      /* #3734 */
  const t=tileOf('workers'),why=t&&!projFilter?(t.unknown?t.why:cut(t.why,/\)\.\s*(.+)$/)):'',w=projWork(d);
  const est=estNote();
- let h=OLD()+(est?'<p class="sm" id="west">'+esc(est)+'</p>':'')+(why?'<p class="sm" id="wwhy">'+esc(why)+'</p>':'')+'<section class="row">'+(d.running.filter(inP).length?d.running.filter(inP).map(x=>rowH('wrow','<svg class="ico" aria-hidden="true"><use href="#i-work"/></svg><span class="tx">'+esc(x.t)+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n))).join(''):'<p class="sm">אין עובדים עכשיו</p>')+'</section>';
+ let h=OLD()+(est?'<p class="sm" id="west">'+esc(est)+'</p>':'')+(why?'<p class="sm" id="wwhy">'+esc(why)+'</p>':'')+'<section class="row">'+(d.running.filter(inP).length?d.running.filter(inP).map(x=>rowH('wrow','<svg class="ico" aria-hidden="true"><use href="#i-work"/></svg><span class="tx">'+esc(noNum(x.t))+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n))).join(''):'<p class="sm">אין עובדים עכשיו</p>')+'</section>';
  if(!w)h+='<p class="sm">אין פירוט על שאר המשימות</p>';
  else{
   const sel=workK&&w.parts[workK]?workK:(WP.find(([k])=>k!=='working'&&w.parts[k].n>0)||WP[1])[0],rs=workRows(sel),P=projFilter?{n:w.parts[sel].n,reasons:rsnOf(rs)}:w.parts[sel],nm=WP.find(x=>x[0]===sel)[1],shown=workAll?rs:rs.slice(0,FIRST);
@@ -768,8 +793,8 @@ function drawToday(app){
  if(!nowD){app.insertAdjacentHTML('beforeend',NOD);return;}
  const t=tileOf('done_today'),y=t&&!projFilter&&cut(t.why,/אתמול (\d+)/),dp=nowD.deploy,d=journal&&journal.s;jItems=d&&d.items||null;
  const ev=d?d.events.filter(e=>(e.e==='work_merged'||e.e==='pr_merged')&&inE(e)&&dayIL(e.t)===dayIL(Date.now()/1000)).sort((a,b)=>b.t-a.t):[],shown=todayAll?ev:ev.slice(0,7);
- const live=e=>!dp?'לא ידוע אם באוויר':dp.at>=e.t?(dp.ok?'באוויר':'הפריסה נכשלה'):'עוד לא באוויר';
- const tt=e=>{const i=jItems&&jItems.list.find(x=>String(x.n)===String(e.k));return i&&i.f!=='missing'&&i.t?i.t:'משימה בלי שם';};
+ const live=e=>!dp?'לא ידוע אם באוויר':dp.at>=e.t?(dp.ok?'באוויר':'הפריסה האחרונה נכשלה'):'עוד לא באוויר';
+ const tt=e=>{const i=jItems&&jItems.list.find(x=>String(x.n)===String(e.k));return i&&i.f!=='missing'&&i.t?noNum(i.t):'משימה בלי שם';};
  app.insertAdjacentHTML('beforeend',OLD()+(y?'<p class="sm" id="yest">אתמול: <bdi>'+y+'</bdi></p>':'')+(d?'<section class="row">'+(shown.length?shown.map(e=>rowH('mrow','<svg class="ico" aria-hidden="true"><use href="#i-merge"/></svg><span class="tx">'+esc(tt(e))+'</span><span class="sm"><bdi>'+hmS(e.t)+'</bdi> · '+live(e)+'</span>','משימה '+num(e.k)+' · '+dtS(e.t))).join(''):'<p class="sm">לא נרשם מיזוג היום</p>')+(!todayAll&&ev.length>7?'<button type="button" class="more" id="tmore">עוד '+(ev.length-7)+'</button>':'')+'</section>':'<p class="sm">'+(jLoad?'טוען…':'אין נתונים')+'</p>'));
  const m=app.querySelector('#tmore');if(m)m.onclick=()=>{todayAll=true;draw();};
 }
@@ -785,7 +810,7 @@ function drawHealth(app){
  let o=OLD();
  if(!d)o+=NOD;
  else if(!h)o+='<p class="sm">אין נתוני בדיקות</p>';
- else o+='<section class="row">'+h.map(r=>{const [w,c,ic]=HS[r.state]||HS.unknown;return '<div class="hr" data-k="'+esc(r.key)+'"><svg class="ico c-'+c+'" aria-hidden="true"><use href="#i-'+ic+'"/></svg><span class="sp"><b>'+esc(r.label)+'</b><br><span class="sm">'+esc(r.text)+' · מאז <bdi>'+esc(r.since_local)+'</bdi></span></span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</section>';
+ else o+='<section class="row">'+h.map(r=>{const [w,c,ic]=HS[r.state]||HS.unknown;return '<div class="hr" data-k="'+esc(r.key)+'"><svg class="ico c-'+c+'" aria-hidden="true"><use href="#i-'+ic+'"/></svg><span class="sp"><b>'+esc(r.label)+'</b><br><span class="sm">'+esc(noNum(r.text))+' · מאז <bdi>'+esc(r.since_local)+'</bdi></span></span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</section>';
  if(d)o+='<section class="row"><div class="kd"><b>תקציב שבועי</b><span class="sp"></span><span class="sm">'+(wv==null?'אין נתון':'<bdi>'+wv+'%</bdi>')+'</span></div>'+(wv==null?'':'<div class="prog" id="wkbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+wv+'"><i style="width:'+Math.min(100,wv)+'%"></i></div>')+'<div class="sm">'+esc(t&&!t.unknown?[cut(t.why,/^(מעל הקצב|בקצב|הקצב לא ידוע)/),cut(t.why,/\((.+)\)/)].filter(Boolean).join(' · '):t?t.why:'')+'</div></section>';
  if(al>0)o+='<section class="row" id="agal"><b>לא בשבילך</b><div class="sm">'+(al===1?'התראה אחת של סוכנים':al+' התראות של סוכנים')+'. הסוכנים מטפלים.</div></section>';
  o+='<section class="row"><b>עדכונים</b>'+((updAll?notices.filter(nInP):notices.filter(nInP).slice(0,FIRST)).map(n=>'<div class="upd"><p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+'</div></div>').join('')||'<p class="sm">אין עדכונים</p>')+(!updAll&&notices.filter(nInP).length>FIRST?'<button type="button" class="more" id="umore">עוד '+(notices.filter(nInP).length-FIRST)+'</button>':'')+'</section>';
@@ -851,7 +876,7 @@ function stripHtml(){
  const d=journal&&journal.s,day=d&&Array.isArray(d.day)&&d.day.length?d.day:null,now=Date.now()/1000;let bars='',n=null;
  if(day){const none=x=>x[6]===1||!Number.isInteger(x[0]),busy=x=>!none(x)&&x[0]>0,per=Math.max(1,Math.round(day.length/24)),c=[];
   for(let i=0;i<24;i++){const g=day.slice(i*per,(i+1)*per);c.push({u:g.every(none),x:Math.max(0,...g.filter(x=>!none(x)).map(x=>x[0]))});}
-  n=day.filter(busy).length+' מתוך '+day.length;const mx=Math.max(1,...c.map(o=>o.x));
+  n=day.filter(busy).length+' מתוך '+day.length+' רבעי שעה';      /* #4094 the unit, so it does not read as 'N of 96 workers' */const mx=Math.max(1,...c.map(o=>o.x));
   const off=d.pc_off||[],isOff=i=>off.some(g=>g.from<now-(23-i)*3600&&g.to>now-(24-i)*3600);      /* #3564 an hour inside a PC-off gap is 'PC off', not an empty hour */
   bars=c.map((o,i)=>{if(isOff(i))return '<b class="off" title="PC off" style="height:3px"></b>';return '<b'+(o.x&&!o.u?'':' class="z"')+' style="height:'+(o.u?3:Math.max(3,Math.round(44*o.x/mx)))+'px"></b>';}).join('');}
  return '<button class="strip" type="button" data-go="journal"><span class="hd"><span>עובדים ב-24 השעות האחרונות</span><span class="sp"></span>'+(n==null?'':'<b>'+n+'</b>')+'<svg class="ico" style="transform:scaleX(-1)" aria-hidden="true"><use href="#i-back"/></svg></span>'+(day?'<div class="bars" aria-hidden="true">'+bars+'</div>'+(bars.includes('class="off"')?'<span class="sm" id="pcoff">PC off</span>':''):'<span class="sm">אין נתונים</span>')+'</button>';

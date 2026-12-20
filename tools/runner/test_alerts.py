@@ -234,14 +234,14 @@ f = Fake(); p = fresh()
 assert raise_(f, p, "SCRIPTS", "s", "18 owner scripts pending", T0) == "told" and len(f.told) == 1
 assert raise_(f, p, "SCRIPTS", "s", "17 owner scripts pending", T0 + 300 * M) == "suppressed"
 assert raise_(f, p, "SCRIPTS", "s", "17 owner scripts pending", T0 + 25 * 60 * M) == "inspector" and len(f.told) == 1 and len(f.ins) == 1, (f.told, f.ins)
-assert raise_(f, p, "OWNER-WORKER", "2886", "owner worker #2886 stale: tab gone", T0) == "told"
-assert raise_(f, p, "OWNER-WORKER", "2886", "owner worker #2886 stale: tab gone", T0 + 26 * 60 * M) == "inspector"
+assert raise_(f, p, "OWNER-WORKER-STALE", "2886", "owner worker #2886 stale: tab gone", T0) == "board"      # #4805: the card is on the owner's list: a board count only
+assert raise_(f, p, "OWNER-WORKER-STALE", "2886", "owner worker #2886 stale: tab gone", T0 + 26 * 60 * M) == "board" and len(f.told) == 1
 assert raise_(f, p, "SCRIPTS", "s", "owner scripts pending: one is REFUSED by the gate", T0 + 26 * 60 * M) == "told"
 # (c) before/after on a fixture night: ~150 repeated lines, wake-ups counted from the watchdog log lines
 import random; random.seed(3)
 night = []
 for k in range(150):
-    rule, subj, txt = [("SCRIPTS", "s", "{} owner scripts pending"), ("OWNER-WORKER", "2886", "owner worker #2886 stale ({} min)"),
+    rule, subj, txt = [("SCRIPTS", "s", "{} owner scripts pending"), ("OWNER-WORKER-STALE", "2886", "owner worker #2886 stale ({} min)"),
                        ("LANES-COUNT", "lanes", "ALARM (lanes): over-cap {} of 3"), ("IDLE", "pr5", "PR #5 waits on an owner card for {} min"),
                        ("STUCK", "i9", "STUCK #9: no marker for {} min")][k % 5]
     night.append((T0 + k * 8 * M, rule, subj, txt.format(10 + k)))
@@ -252,7 +252,7 @@ def run_night(hold):
     return A.wakeups(log, T0 + 150 * 8 * M + 60, hours=24)
 before, after = run_night(0), run_night(24)
 print(f"test_alerts: #3255 orchestrator wake-ups on the fixture night: before {before}, after {after}")
-assert before >= 30 and after <= 8 and after < before / 4, (before, after)
+assert before >= 20 and after <= 8 and after < before / 4, (before, after)
 A.R.CFG.pop("alarm_unchanged_hold_h", None)
 print("test_alerts: ok (#3255 unchanged alarms)")
 
@@ -335,3 +335,34 @@ assert go6(f, "MIRROR-PAUSED", LAG, T0 + 40 * M) == "told" and f.told[-1].starts
 f = Fake(); r = go6(f, "MIRROR", "MIRROR lag over 30 min: mirror PR #5 is open and stuck", T0 + 2 * 24 * 60 * M)
 assert r == "digested" and f.told == [], (r, f.told)                                                              # the plain lag of an open PR stays a digest entry
 print("OK #3780 paused mirror is an action line")
+
+# ---- #4805: owner waits are board counts only; WAITS-NO-CARD is alarmed once per issue per 24 h
+P7 = Path(tempfile.mkdtemp()) / "alerts.json"
+def go7(f, rule, subj, text, now): return A.raise_alarm(rule, subj, text, False, now=now, path=P7, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", digest_h=0)
+f = Fake()
+assert go7(f, "owner-card-unseen", "q1", 'Owner card still open after 30 min: "x".', T0) == "board"
+TIER = "WATCHDOG (#2132): Tier R PR #9 is green with PASS for 2+ h and still has no owner merge-OK (the card is on the owner's list)."
+assert go7(f, "MERGE-GAP", "pr-9", TIER, T0) == "board"
+assert f.told == [] and f.ins == [] and f.tg == [], (f.told, f.ins, f.tg)
+for where in ("no open card for this head: the orchestrator reissues it", "no open card for this head could be confirmed on the owner's list: the orchestrator checks it"):
+    r8 = go7(f, "MERGE-GAP", "pr-8", TIER.replace("the card is on the owner's list", where), T0); assert r8 in ("told", "notice"), (where, r8)      # a really missing card still alarms
+assert not A.board_only("OWNER-WORKER-STALE", "owner worker #5 stale; main is red") and not A.board_only("owner-card-unseen", "SOS")
+assert A.board_only("OWNER-WORKER-STALE", "x") and not A.board_only("OWNER-WORKER-BURN", "burn 90%")
+NC = lambda *n: f"WAITS-NO-CARD (board): {len(n)} issue(s) wait for the owner but have no open question or merge card for 40 min: " + ", ".join(f"#{x}" for x in n) + ". Action: create the card or correct the label/reason."
+f = Fake()
+assert go7(f, "WAITS-NO-CARD", "board", NC(11, 12), T0) == "told" and "2 issue(s)" in f.told[-1]
+assert go7(f, "WAITS-NO-CARD", "board", NC(11, 12), T0 + 5 * 60 * M) == "suppressed"
+assert go7(f, "WAITS-NO-CARD", "board", NC(12, 11), T0 + 7 * 60 * M) == "suppressed"                  # same issues, other order
+assert go7(f, "WAITS-NO-CARD", "board", NC(11, 12, 13), T0 + 8 * 60 * M) == "told" and "1 issue(s)" in f.told[-1] and "#13" in f.told[-1] and "#11" not in f.told[-1], f.told[-1]      # only the new issue
+assert go7(f, "WAITS-NO-CARD", "board", NC(13), T0 + 9 * 60 * M) == "suppressed"
+assert go7(f, "WAITS-NO-CARD", "board", NC(11), T0 + 25 * 60 * M) == "told" and len(f.told) == 3             # after 24 h each issue may alarm again
+# a send that is deferred (refresh began during the send) does not mark the issues: the next tick alarms them again
+P8 = Path(tempfile.mkdtemp()) / "alerts.json"; RUNS8 = Path(tempfile.mkdtemp())
+def go8(f, now): return A.raise_alarm("WAITS-NO-CARD", "board", NC(21), False, now=now, path=P8, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", digest_h=0, refresh_runs=RUNS8)
+class Racing(Fake):
+    def tell(s, t): s.told.append(t); A.mark_refreshing("orchestrator", RUNS8, T0 + 10); return 1      # the send fails and the refresh began meanwhile
+f = Racing(); assert go8(f, T0 + 10) == "deferred", "deferred"
+A.clear_refreshing("orchestrator", RUNS8)
+f2 = Fake(); assert go8(f2, T0 + 20) == "told" and "#21" in f2.told[-1], f2.told      # the next tick alarms the same issue
+assert go8(f2, T0 + 30) == "suppressed"
+print("OK #4805 board-only owner waits, WAITS-NO-CARD per issue")
