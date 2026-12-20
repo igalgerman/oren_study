@@ -3117,7 +3117,7 @@ def _tools_issue(n):
         return is_tools_task(d.get("title"), d.get("body"))
     except Exception: return False
 
-def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None, labels=()):
+def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None, labels=(), pr_open=None):
     """Start the cloud worker and wait for its comment. Returns the marker line (`RESULT: ...` / `QUESTION: ...`) like agent() does.
     on_start(start result) keeps the session id (#134: FIX points are sent back to this session).
     #747: has_draft() true (lane/<n> already has a draft PR but no RESULT) = resume at worker: the new session continues on that branch.
@@ -3125,6 +3125,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
     urls = []
     for attempt in (1, 2):
         pr_before = bool(has_draft and has_draft())              # #3836: a PR that is already open before this session starts
+        pr_was_open = pr_before or bool(pr_open and pr_open())   # #4630: any open PR (not only a draft) is not a new one (mp-pr not required)
         task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or pr_before, labels=labels, tools=_tools_issue(n))
         s = start(n, prefix + task, cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
@@ -3138,7 +3139,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
             if comment: comment(f"Runner: the cloud session {urls[-1]} showed no sign of life for {st['minutes']} min (no comment, commit, branch or status change); back in the queue.")
             raise Dead(urls[-1], st["minutes"])
         if st["state"] != "timeout":
-            note_skills(task, st.get("comments") or [], urls[-1], new_pr=new_pr_of(pr_before, st))      # #1597 (#3836: mp-pr only when a new PR was opened): the cloud worker's own SKILLS-USED line -> a usage row here
+            note_skills(task, st.get("comments") or [], urls[-1], new_pr=new_pr_of(pr_was_open, st))      # #1597 (#3836: mp-pr only when a new PR was opened): the cloud worker's own SKILLS-USED line -> a usage row here
             note_tokens(n, "worker", st.get("comments") or [])         # #2051
             return st["line"]
         if attempt == 1 and comment:
@@ -3613,15 +3614,40 @@ def _mark_refused(f, h):
         if merge_ok.refused_gate(h.get("pr"), h.get("sha"), h.get("issues") or []): h["refused"] = True; f.write_text(json.dumps(h), encoding="utf-8")
     except Exception: pass
 
+def _held_main_only(pr, old, new):
+    """#4611: True when PR `pr` moved from head `old` to `new` only by merging main (mechsync.only_main_moved, the one rule). Fetches main + the PR branch."""
+    import mechsync
+    br = pr_field(gh("pr", "view", str(pr), "--json", "headRefName")[1], "headRefName")
+    run(["git", "fetch", "-q", REMOTE, BRANCH] + ([br] if br else []), cwd=str(MAIN_CHECKOUT))
+    return mechsync.only_main_moved(lambda a: run(["git", *a], cwd=str(MAIN_CHECKOUT))[:2], old, new, f"{REMOTE}/{BRANCH}")
+HELD_MAIN_ONLY = _held_main_only    # tests swap in a fake (#4611)
+MAIN_RED = None                     # tests swap in a fake; None = main_red_checks (#4611)
+
+def _main_red_safe():
+    """#4611: the checks red on main now ([] when unknown: then any red check releases the hold, as before)."""
+    try: return (MAIN_RED or main_red_checks)() or []
+    except Exception: return []
+
+def held_follows(h, info):
+    """#4611 (part 2): a head held for the OWNER's merge-OK (not an approver wait, #3830/#4806 own those) whose new head is not dirty (not CONFLICTING)
+    and only merged main stays held on the new head: no retry run, no resolver. Any doubt (git unreadable) = released, as before."""
+    if h.get("model") or info.get("mergeable") == "CONFLICTING" or not re.fullmatch(r"[0-9a-f]{40}", info.get("sha") or ""): return False
+    try: return bool(HELD_MAIN_ONLY(h.get("pr"), h.get("sha"), info["sha"]))
+    except Exception: return False
+
 def held_merge_ok(n, info, gate=None):
     """#1259: True while issue n waits for the owner's merge-OK on the same head and the gate is still closed (no new run).
     Head moved / gate open -> the hold is dropped; gate unreadable -> not held this pass (retry)."""
     f = _resume_file(n, "merge_ok_hold")
     try: h = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
-    if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
+    if not info: f.unlink(missing_ok=True); return False
+    if info.get("sha") != h.get("sha"):
+        if not held_follows(h, info): f.unlink(missing_ok=True); return False
+        log_line(f"{now()} #{n}: held PR #{h.get('pr')} head {str(h.get('sha'))[:7]} -> {info['sha'][:7]} only merged main: still held for the merge-OK, no run (#4611)")
+        h["sha"] = info["sha"]; h.pop("refused", None); f.write_text(json.dumps(h), encoding="utf-8")
     if parse_verdict(info.get("verdict"))[0] == "fix": f.unlink(missing_ok=True); return False      # #4850: a FIX on the held head (e.g. the approver's fixable REJECT sent back to the worker): the PR gets its fix run, no wait for an OK
-    if info.get("ci_red"): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
+    if info.get("ci_red") and not set(info["ci_red"]) <= set(_main_red_safe()): f.unlink(missing_ok=True); return False      # #3492; #4611: checks red only because main is red stay held (a resolver cannot fix main, #4842): a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
     if h.get("model") and not _approver_code(h.get("pr"), h.get("sha"), h.get("issues") or [n]) and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830; #4611: only while NO approver works on this head: an approver run on it is not thrown away (a release made a main merge, a new head, a new approver + review every time main moved: 7 heads, 14 Opus runs in 5 h)
     if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
         if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
@@ -6484,7 +6510,7 @@ def process_locked(issue, where="local"):
             try:
                 res = remote_worker(n, lane, "bug" in issue["labels"], rstart, lambda: fresh_remote().status(n, since=started),
                                     poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over,
-                                    comment=lambda b: gh("issue", "comment", str(n), "--body", b), has_draft=lambda: draft_pr(n),
+                                    comment=lambda b: gh("issue", "comment", str(n), "--body", b), has_draft=lambda: draft_pr(n), pr_open=lambda: find_pr(n),
                                     life=lambda: remote.life(n), dead_s=silent_dead_s(), cwd=rcwd,
                                     nudge=lambda: send_nudge(saved_session(), n), nudge_s=NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None,
                                     prefix=remote.sibling_line(rrepo, rsib, rcwd) if rrepo != repos.INFRA else "", labels=issue["labels"])
