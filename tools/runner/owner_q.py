@@ -21,7 +21,7 @@ A PR whose issue is owner-gated (an owner question about it exists) never merges
 #2838: only an approving answer opens a gate: the owner's latest answer being a no / not now (or a thumbs-down) keeps it CLOSED, so a question needs no "do not answer" warning.
 """
 import atomic_io as AW
-import contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
+import calendar, contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -591,6 +591,7 @@ def comments(n, gh=None, max_age=None):
     LAST_WHY = ""
     if max_age is None: max_age = getattr(_PASS_AGE, "s", None)       # #4745: inside retire_merge_ok (this thread only) one read per issue serves every card (our own writes still make it fresh)
     hit = _cached(n) if max_age is None else _cached(n, ttl=max_age)
+    if hit is None and getattr(_PASS_AGE, "s", None) and not _is_question_issue(n): hit = _unchanged(n)   # #4745 fix round: an older list still exact (the issue did not change since)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
         LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
@@ -1174,10 +1175,40 @@ def new_answers(cs, seen):
 _PASS_AGE = threading.local()     # #4745: per thread, set only while retire_merge_ok runs in it
 RETIRE_CACHE_S = 120              # a retire pass accepts a cached comment list up to this old (never below CACHE_TTL)
 
+UNCHANGED_KEEP_S = 3600           # #4745 fix round: a cached list up to this old is kept while GitHub says the issue was not updated after it was read
+UNCHANGED_SKEW_S = 120            # an update this close before our read still counts as after it (clock skew, search index lag)
+
+def _updated_since(since):
+    """#4745 fix round: {issue number: updatedAt epoch} of the current repo's issues updated since `since` (epoch), ONE read per pass and repo; None = unreadable or cut off."""
+    memo = _PASS_AGE.__dict__.setdefault("upd", {}); k = repo_now()
+    if k not in memo:
+        iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since))
+        rc, out = _g(getattr(_PASS_AGE, "gh", None))("issue", "list", "--state", "all", "--limit", "200", "--search", f"updated:>={iso}", "--json", "number,updatedAt")
+        try: lst = json.loads(out) if rc == 0 and (out or "").strip() else None
+        except ValueError: lst = None
+        memo[k] = {int(d["number"]): _utc(d.get("updatedAt")) for d in lst if isinstance(d, dict) and "number" in d} if isinstance(lst, list) and len(lst) < 200 else None
+    return memo[k]
+
+def _utc(t):
+    try: return calendar.timegm(time.strptime(t, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError): return float("inf")      # unparseable = treat as changed now
+
+def _unchanged(n, now=None):
+    """#4745 fix round: the cached comments of issue n (up to UNCHANGED_KEEP_S old, no write of ours since) when the pass's one updated-issues read says n did not change after
+    that read; else None (read it). The watchdog loop is longer than RETIRE_CACHE_S, so without this every pass read every gated issue again."""
+    now = time.time() if now is None else now
+    e = _cache_load().get(_ck(n))
+    if not e or not (0 <= now - e["ts"] < UNCHANGED_KEEP_S) or {_ck(n), "*"} & ghcache._dirty_since(e["ts"]): return None
+    upd = _updated_since(now - UNCHANGED_KEEP_S)
+    if upd is None: return None
+    t = upd.get(int(n))
+    return e["comments"] if t is None or t < e["ts"] - UNCHANGED_SKEW_S else None
+
 def retire_merge_ok(gh=None):
     _PASS_AGE.s = max(CACHE_TTL, RETIRE_CACHE_S) if CACHE_TTL > 0 else None
+    _PASS_AGE.gh, _PASS_AGE.upd = gh, {}
     try: return _retire_merge_ok(gh)
-    finally: _PASS_AGE.s = None
+    finally: _PASS_AGE.s, _PASS_AGE.gh, _PASS_AGE.upd = None, None, {}
 
 def _retire_merge_ok(gh=None):
     """#1389: every project's OPEN merge-OK question whose PR is merged/closed or whose head moved is marked done (ANSWERED line only: no answer
@@ -1188,7 +1219,7 @@ def _retire_merge_ok(gh=None):
         try:
             with in_repo(repo), MO.pass_reads():             # #4587: one PR read per card (pr_live keeps the body and labels approver_working needs)
                 qs = open_list(gh) or []
-                gone = MO.retire_stale(qs, MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working, declined_head=MO.declined, conflicting=MO.pr_conflicting,
+                gone = MO.retire_stale(qs, MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working, declined_head=MO.declined, conflicting=MO.pr_conflicting, fixed=MO.reject_to_fix,
                                      escalate=lambda q, pr, head: MO.escalate_rejected(q, pr, head, gh=gh))      # #3015: a rejected head's PASS card is replaced by the card that says the approver rejected
                 out += gone + MO.retire_duplicates([q for q in qs if q["key"] not in gone], lambda key, text="": mark_answered(key, text, gh))      # #3935: a second card for a head the owner answered leaves his list (no answer recorded)
         except Exception as e: _log(f"retire_merge_ok {repo}: {type(e).__name__}: {e}")

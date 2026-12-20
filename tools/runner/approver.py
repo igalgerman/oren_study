@@ -390,12 +390,14 @@ def prompt(n, pr, head, repo, code, rules="", kind=""):      # kind = one kind o
             "permissions, hooks, who counts as the owner, secrets, keys, logins, money or a workflow's permissions (the runner refuses those anyway), nor anything that deletes data, branches, issues or other things "
             "that cannot be brought back (D1/KV rows, repos, releases). Post ONE PR comment: two short plain sentences in Hebrew for the owner (a parent, not a programmer: "
             "no code words, no file names) saying what changes for him or the game (if you REJECT, the FIRST sentence is the reason, in plain words), then on its own line exactly "
-            f"`approver PR #{pr} head {head} APPROVE {code}` or `approver PR #{pr} head {head} REJECT {code}`. The code {code} is secret until that comment: "
+            f"`approver PR #{pr} head {head} APPROVE {code}` or `approver PR #{pr} head {head} REJECT {code}`, and below it, on its own plain line (no code quotes), the line `TOKENS: input=N output=N cache_read=N` that `python3 tools/runner/run_tokens.py` prints (run it just before you post, #4840). The code {code} is secret until that comment: "
             "write it nowhere else. If the decision is not yours to make (instruction files, settings, permissions, keys, money, privacy, deletes, any 'only the owner'), REJECT and write `OWNER-ONLY: yes` on its own line (every REJECT carries `OWNER-ONLY: yes` or `OWNER-ONLY: no`; missing = yes). Never write 'approved' on the owner's behalf in any other form. " + __import__("severity").APPROVER_RULES + " " + "".join(KIND_RULES.get(k, "") + " " for k in ([kind] if isinstance(kind, str) else kind or []) if k) + rules).strip()
+
+RE_TOKENS = re.compile(r"^.*TOKENS\W{0,4}[ \t]*:.*$", re.M)
 
 def plain_words(c):
     """Pure: the approver's plain sentences for the owner = its comment without the approver line, on one line, at most 300 chars."""
-    t = RE_APPROVE.sub("", (c or {}).get("body") or "")
+    t = RE_TOKENS.sub("", RE_APPROVE.sub("", (c or {}).get("body") or ""))      # #4840: the TOKENS line is for the usage meter, not for the owner
     return re.sub(r"\s+", " ", t).strip()[:300]
 
 def reason_sentence(c):
