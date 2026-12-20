@@ -243,6 +243,7 @@ def harmless_path(path):
     if "settings" in b.lower() or "permission" in p.lower(): return False
     if p.startswith(("docs/agents/", "docs/adr/", "docs/roles/")) or b in ("HOWTO.md", "GLOSSARY.md"): return False      # rule docs (the approval rules among them) ask again
     if "/" not in p or b.endswith("CLAUDE.md") or any(part.startswith(".") for part in p.split("/")): return False   # root rule files (ORCHESTRATOR.md, ...), any CLAUDE.md copy, hidden files
+    if p.startswith("tools/") and b.endswith((".md", ".rst")): return False      # #4731: an .md under tools/ is an agent prompt (a rule), not a doc
     is_test = b.startswith("test_") or ".test." in b      # test infrastructure (run.sh, walk.js, other helpers in a tests/ folder) is code, not a test
     is_doc = p.startswith("docs/") or b.endswith((".md", ".rst"))
     return is_test or is_doc
@@ -798,6 +799,37 @@ def open_card(pr, head, open_qs=None):
     if qs is None: return None
     return any(mark_of(q.get("text")) == (pr, head) or mark_of(q.get("en")) == (pr, head) for q in qs if isinstance(q, dict))
 
+FINAL_FIELDS = "headRefOid,isDraft,mergeable,statusCheckRollup,comments,commits,files"
+
+def not_final(pj, head, carried=""):
+    """Pure (#4864): '' when PR `pj` (`gh pr view --json FINAL_FIELDS`) is final for a merge card on `head`, else the plain reason: the head moved, a draft,
+    a conflict with main, a check not green (red, pending or none), the head's last verdict is no PASS / PASS-NOTES (a FIX after the PASS), a TEST: FAIL
+    on the head, or no TEST: PASS where the review level needs the tester. `carried` = the head's PASS line from the review log (only main merged in, #2943)."""
+    import runner as R, merge_rules, tester
+    if not isinstance(pj, dict) or not pj.get("headRefOid"): return "the PR could not be read"
+    if pj["headRefOid"] != head: return f"PR head moved to {pj['headRefOid'][:7]}"
+    if pj.get("isDraft"): return "PR is a draft"
+    if (pj.get("mergeable") or "").upper() == "CONFLICTING": return "PR conflicts with main"
+    if not merge_rules.rollup_green(pj.get("statusCheckRollup")): return "CI is not all green on this head (red, pending or none)"
+    info = R.pr_resume_info(pj)
+    v = info.get("verdict") or carried
+    if not verdict_passes(v): return f"the head's last verdict is not PASS ({(v or 'none')[:60]!r}): a fix is pending"
+    if tester.parse_result(info.get("test"))[0] == "fail": return "TEST: FAIL on this head"
+    level = tester.effective_level(info.get("review"), "".join(f"diff --git a/{f.get('path')} b/{f.get('path')}\n" for f in pj.get("files") or []))
+    if tester.needs_test(level) and tester.parse_result(info.get("test"))[0] != "pass": return "no TEST: PASS yet for a review level that needs the tester"
+    return ""
+
+def _final(pr, head):
+    """#4864: one live read of the PR -> not_final ('' = final), None when unreadable (no card now, the next pass asks again). Never raises."""
+    try:
+        import json, runner as R
+        rc, out = R.gh("pr", "view", str(pr), "--json", FINAL_FIELDS)
+        pj = json.loads(out) if rc == 0 and (out or "").strip() else None
+        if not isinstance(pj, dict): return None
+        return not_final(pj, head, log_verdict(pr, head))
+    except Exception: return None
+FINAL = _final          # tests swap in a fake (#4864)
+
 def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None, retire=None, why=None, rejected=None, answered=None, conflicting=None):
     """Post the merge-ok question once per (PR, head). The caller calls this ONLY with a review PASS on `head` and green tests.
     #1252: nothing is posted when a question with the same PR and head marker already exists (open or answered, posted or queued), whatever its wording.
@@ -841,6 +873,10 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         _read_ok(pr, head)
         why_text = area
     else: why_text, plain = (why or ""), (card_plain(pr, repo) if post is None else "")
+    if post is None:                                                # #4864: a NEW card only for a final PR (PASS on this head, all checks green, no FIX or failed test after it); read only here, after every early return and the file-list read
+        fin = FINAL(pr, head)
+        if fin is None: return None
+        if fin: OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not made: not final: {fin}"); return ""
     text = question(pr, head, title, verdict, repo, why_text, plain=plain)
     if gone: text += f"\n(card re-posted after the retired one, #{nret})"     # #4004: same text = same key = owner_q._post answers '' (key already in `posted`): a re-posted card needs a new key
     r = (post or OQ.post)(f"#{issues[0]}", text, gates=tuple(issues), keep="merge-system")

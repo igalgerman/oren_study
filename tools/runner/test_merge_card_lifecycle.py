@@ -11,6 +11,7 @@ trust.login = lambda c: _login(c) or (("oren-study-bot" if (c.get("body") or "")
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M, mergegap as MG, review_log as RL
 R._approver_files_read = lambda pr, log=None: ([{"path": "tools/runner/x.py"}], {}, "ok")   # #4242: no real gh; the card reads its file list
+M.FINAL = lambda pr, head: ""          # #4864: the PR is final here (its own test: test_4864_card_final.py)
 
 H1, H2, H3 = "a" * 40, "b" * 40, "c" * 40
 REPO = "o/r"
