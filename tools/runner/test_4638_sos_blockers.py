@@ -40,7 +40,8 @@ b, c = calls(30)
 assert a == 0 and b == 0, f"the stall alarm reads no blocker state live (it has the open list): {a} for 3, {b} for 30"
 # the answer is the same as the live one: an open parent keeps its child chained (its dependents are blocked), a closed parent does not
 assert c["held"].get(200) and "#100" in c["held"][200], ("open parent: #200 waits behind #100", c["held"].get(200))
-assert 201 not in c["held"] or "#101" not in c["held"].get(201, ""), ("closed parent: #201 is not held behind #101", c["held"].get(201))
+assert 201 not in c["held"], ("closed parent: #201 is not held at all (#4870: exact, not only 'not behind #101')", c["held"].get(201))
+assert c["held"][200] == "blocked behind #100 (running)", c["held"][200]
 # outside the stall alarm blocker_open still asks GitHub (the runner's own pass is unchanged)
 R._BLOCKER_CACHE.clear()
 if os.path.exists(rec): os.remove(rec)
