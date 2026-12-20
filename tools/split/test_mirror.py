@@ -413,6 +413,16 @@ rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=lambda s: None, clock=cl
 assert rc == 1 and "refused" in line and "active" in line and not ORDER and not G.load(R0)["hold"], line           # waited too long: refused, hold released
 # #4984: --check without --game reads config `game_checkout` (by hand it read 'not at lag 0' every time)
 assert F.game_checkout() is None or Path(F.game_checkout()).is_dir()
+import go_line as _GL
+seen, _gc, _ml, _mc = [], F.game_checkout, F.mirror_lag0, _GL.main_check
+F.game_checkout = lambda: str(tmp); F.mirror_lag0 = lambda src, game: seen.append(Path(game)) or True
+_GL.main_check = lambda infra, game, lag0, run, watch, now=None: 0 if lag0() else 1
+try: assert F.main(["--check"]) == 0 and seen == [Path(tmp)], seen      # --check with no --game reads the mirror of config game_checkout
+finally: F.game_checkout, F.mirror_lag0, _GL.main_check = _gc, _ml, _mc
+# #4984: a wait that ends green and then an early refusal (switch unreadable) still releases the hold
+fresh(); W["tests"]["o/g"] = ("in_progress", None, "g1"); slept.clear(); READ403.add("o/i")
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=finish, wait_s=600); READ403.clear()
+assert rc == 1 and "cannot read" in line and slept and not G.load(R0)["hold"], line
 # a failed GAME deploy: exactly ONE switch on, and the line says which (INFRA, as before the switch)
 for why, setup in (("job failed", lambda: W.update(conclusion="failure")), ("could not start", lambda: W.update(dispatch_rc=1)), ("job skipped", lambda: W.update(conclusion="skipped"))):
     fresh(); setup(); rc, line = F.flip("o/i", "o/g", **NOSLEEP)
