@@ -16,7 +16,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import scrub
+import scrub, atomic_io as AW
 sys.path.insert(0, str(HERE.parent))
 import utf8run
 
@@ -124,7 +124,7 @@ class Sys:
                 if not names: return None
                 exe = z.read(names[0])
             dst = Path(L.load_settings()["codex"]).parent / f"codex-{version}.exe"
-            tmp = dst.with_name(dst.name + ".part"); tmp.write_bytes(exe); os.replace(tmp, dst)
+            tmp = dst.with_name(dst.name + ".part"); tmp.write_bytes(exe); AW.replace(tmp, dst)
             return str(dst)
         except Exception as e: print(f"tool_update: unpacking codex {version} failed: {e!r}"[:200], file=sys.stderr); return None
     def exe_version(self, i, path):
@@ -137,8 +137,8 @@ class Sys:
         try:
             raw = p.read_text(encoding="utf-8-sig"); d = json.loads(raw)
             p.with_name(p.name + ".bak").write_text(raw, encoding="utf-8")
-            d["codex"] = path; tmp = p.with_name(p.name + ".part")
-            tmp.write_text(json.dumps(d, indent=1), encoding="utf-8"); os.replace(tmp, p); return True
+            d["codex"] = path
+            AW.write_text(p, json.dumps(d, indent=1), tmp=p.with_name(p.name + ".part")); return True
         except (OSError, ValueError) as e: print(f"tool_update: switching codex settings failed: {e!r}"[:200], file=sys.stderr); return False
     def model_list(self, i):
         cmd = i.get("models_cmd")
