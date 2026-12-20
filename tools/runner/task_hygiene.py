@@ -97,6 +97,22 @@ def fix_text(title, body):
     b = re.sub(r"\n{3,}", "\n\n", b).strip()
     return t, (b + "\n") if b else ""
 
+MEASURED = re.compile(r"^[ \t>]*(?:[-*][ \t]+)?(?:\*\*)?(?:measured|evidence)(?:\*\*)?[ \t]*:(?:\*\*)?[^\n]*\d", re.I | re.M)
+MEASURED_FREE = {"owner-order", "owner-reported", "owner-now", "owner", "keep-owner", "P0", "main-red", "followup", "area:game"}
+MEASURED_WHY = ("refused, nothing filed: an agent files a factory issue only with a measured problem (owner, #4788): add a line "
+                "`Measured: <a rate, a count, a failing run, or a #issue / PR / run reference>` (#4916; switch: hygiene flag `measured`)")
+
+def measured_refusal(labels, creator, body, title=""):
+    """#4916: '' = may be filed; else the one-line refusal. Only creator `agent` outside area:game is checked; owner / P0 / main-red / followup labels,
+    every machine creator (alarm, health, canary, ...), the owner's and hands-off tasks always pass. Flag `measured` off = always ''."""
+    try:
+        if creator != "agent" or not HF.on("measured"): return ""
+        names = set(_names(labels))
+        if names & MEASURED_FREE or MEASURED.search(strip_card(body)): return ""
+        if TC.classify({"title": title, "body": body, "labels": sorted(names)}) in ("hands-off", "owner"): return ""
+        return MEASURED_WHY
+    except Exception: return ""
+
 # ---------- the card (rule 37) ----------
 def build_card(body, pool=()):
     """The five lines from the task text (a first card). Related names the issues the text names, with their state when the pool knows it."""

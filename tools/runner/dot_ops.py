@@ -75,7 +75,7 @@ def commands(op, a, repo):
         "owner_todo_list": [py, f"{R}/owner_todo.py", "list"],
         "handoff_show": [py, f"{R}/handoff.py", "show", a.get("role", "")],
         "notes_board": [py, f"{R}/notes.py", "board"],
-        "add_task": [py, f"{T}/file.py", "issue", "--title", a.get("title", ""), "--body", a.get("body", ""), "--label", "needs-triage"] + (["--dry-run"] if a.get("dry") == 1 else []),   # #2196
+        "add_task": [py, f"{T}/file.py", "issue", "--title", a.get("title", ""), "--body", a.get("body", ""), "--label", "needs-triage", "--creator", "owner"] + (["--dry-run"] if a.get("dry") == 1 else []),   # #2196
         "ask_owner": [py, f"{R}/owner_q.py", "ask", a.get("window", ""), a.get("question", ""), "--why", a.get("why", ""), "--keep", a.get("keep", ""),
                       "--title", a.get("title", ""), "--reco", a.get("reco", ""), "--yes", a.get("yes", ""), "--no", a.get("no", "")],   # #3399: the dot names why and the KEEP kind; none = refused (the orchestrator decides); #3737: and the whole Hebrew card
         "task_orchestrator": ["hc", "send", "orchestrator", "[from the dot] " + a.get("text", "")],

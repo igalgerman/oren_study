@@ -78,8 +78,8 @@ check("stage 1 keeps the priority that was given", TH.intake("T", GOOD, ["P1"], 
 check("a polish task gets P3, a bug P1", TH.intake("Polish: tidy the border", GOOD, [], "agent", [], mode="on")["add_labels"] == ["P3"] and TH.intake("Crash on start", GOOD, ["bug"], "agent", [], mode="on")["add_labels"] == ["P1"])
 
 # ---------- tools/file.py: the one filing tool runs stage 1
-def run_file(argv, flag="on", pool="[]"):
-    os.environ["HYGIENE_INTAKE_RULES"] = flag
+def run_file(argv, flag="on", pool="[]", measured="off"):
+    os.environ["HYGIENE_INTAKE_RULES"] = flag; os.environ["HYGIENE_MEASURED"] = measured
     calls = []
     def g(args, **kw):
         calls.append(list(args)); a = " ".join(args)
@@ -104,6 +104,33 @@ check("file.py: switch off = exactly as before (no card, no refusal)", rc == 0 a
 os.environ.pop("HYGIENE_INTAKE_RULES", None)
 rc, calls, err = run_file(["question", "--title", "Q", "--body", "b", "--why", "בדיקה", "--keep", "judgment"], flag="on")
 check("file.py: a question or a PR is never touched by stage 1", rc == 0 and not any("<!-- card -->" in x for c in calls for x in c), (rc, err))
+
+# ---------- #4916: an agent's factory issue names a measured problem (flag `measured`, lands on)
+os.environ.pop("HYGIENE_MEASURED", None)
+FAC = ["area:factory", "creator:agent", "P2"]
+NO_M = "refused, nothing filed: an agent files a factory issue"
+check("#4916: no Measured line = refused", TH.measured_refusal(FAC, "agent", GOOD, "Deploy errors").startswith(NO_M))
+check("#4916: a Measured line with a count passes", TH.measured_refusal(FAC, "agent", GOOD + "\nMeasured: 7 of 20 runs failed on 19 Dec\n") == "")
+check("#4916: a Measured line with an issue ref passes, bold too", TH.measured_refusal(FAC, "agent", "**Measured:** see #1234\n" + GOOD) == "")
+check("#4916: the existing Evidence field counts", TH.measured_refusal(FAC, "agent", "- Evidence: run 1797745665 failed\n" + GOOD) == "")
+check("#4916: a Measured line with no number is no line", TH.measured_refusal(FAC, "agent", "Measured: it feels slow\n" + GOOD) != "")
+check("#4916: a number elsewhere in the body is not enough", TH.measured_refusal(FAC, "agent", GOOD + "\nWe saw 30% more runs.\n") != "")
+for lab in ("owner-order", "owner-reported", "owner-now", "P0", "main-red", "followup", "area:game"):
+    check(f"#4916: {lab} is never refused", TH.measured_refusal([*FAC, lab], "agent", GOOD) == "", lab)
+for who in ("owner", "alarm", "health", "canary", "followup", "main-red", "diagnosis", "groom"):
+    check(f"#4916: creator {who} is never refused", TH.measured_refusal(FAC, who, GOOD) == "", who)
+check("#4916: a money (hands-off) task is never refused", TH.measured_refusal([*FAC, "money"], "agent", GOOD, "Paid API cap") == "")
+os.environ["HYGIENE_MEASURED"] = "off"; check("#4916: flag off = never refused", TH.measured_refusal(FAC, "agent", GOOD) == ""); os.environ.pop("HYGIENE_MEASURED")
+check("#4916: the flag lands on", __import__("hygiene_flags").FLAGS.get("measured") == "on")
+rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", GOOD, "--label", "P2", "--area", "factory"], measured="on")
+check("#4916 file.py: an agent factory issue without Measured is refused, nothing filed, exit 2", rc == 2 and NO_M in err and not any("POST" in c for c in calls), (rc, err))
+rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", GOOD + "Measured: 3 of 5 deploys failed (runs 11, 12, 14)\n", "--label", "P2", "--area", "factory"], measured="on")
+check("#4916 file.py: with a Measured line it files", rc == 0 and any("POST" in c for c in calls), (rc, err))
+rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", GOOD, "--label", "P2", "--area", "factory", "--creator", "owner"], measured="on")
+check("#4916 file.py: the owner's issue files without it", rc == 0 and any("POST" in c for c in calls), (rc, err))
+rc, calls, err = run_file(["issue", "--title", "Deploy errors are swallowed", "--body", GOOD, "--label", "P2", "--area", "factory"], measured="off")
+check("#4916 file.py: flag off files as before", rc == 0 and any("POST" in c for c in calls), (rc, err))
+os.environ.pop("HYGIENE_MEASURED", None)
 
 # ---------- stage 2: before a worker starts
 def facts(**kw): return {"state": "open", **kw}
