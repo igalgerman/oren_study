@@ -501,8 +501,23 @@ def _save(c):
     RUNS.mkdir(parents=True, exist_ok=True)
     AW.write_text(CACHE, json.dumps(c, ensure_ascii=False), retries=4)   # #726: Windows WinError 5 while a reader holds the file
 
+_SHARED, _SHARED_LOCK = {"key": None, "c": None}, threading.Lock()
+
+def _load_shared():
+    """#4587: the parsed cache for the READ-ONLY readers here (answer, pr_rollup, ...): parsed once per file version (path, mtime, size, inode),
+    not once per gh call (every gh call of every watchdog step asks answer() first: hundreds of multi-MB json.loads per loop, each holding the GIL).
+    A refresh writes a new file (atomic replace), so the next call parses it again. Callers must not change it; load() still gives a private copy."""
+    try: s = CACHE.stat()
+    except OSError: return None
+    key = (str(CACHE), s.st_mtime_ns, s.st_size, s.st_ino)
+    with _SHARED_LOCK:
+        if _SHARED["key"] == key: return _SHARED["c"]
+        c = load()
+        _SHARED["key"], _SHARED["c"] = (key if c is not None else None), c
+        return c
+
 def _usable(now, max_age=None):
-    c = load()
+    c = _load_shared()
     return c if c and now - c.get("ts", 0) <= (MAX_AGE if max_age is None else max_age) else None
 
 def freshness(now=None, max_age=None):
