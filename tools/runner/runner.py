@@ -3430,7 +3430,7 @@ def pr_resume_info(pj):
     line, body = remote.verdict_from(since)
     return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
             "sha": pj.get("headRefOid", ""), "review": body, "test": tester.result_from(since)[0],
-            "ci_red": merge_rules.red_checks(pj.get("statusCheckRollup"))}      # #3492: the checks of the head that failed ([] when the rollup was not asked for)
+            "ci_red": merge_rules.red_checks(gate_checks(pj.get("statusCheckRollup"), cur_repo()))}      # #3492: the GATING checks of the head that failed ([] when the rollup was not asked for); #4009: gate_checks as held_red, a red non-gating check is not due
 
 def resume_of(info):
     """#618: resume_step + the tester: a reviewed head whose tester said `TEST: FAIL` resumes at fix with the repro as the red
