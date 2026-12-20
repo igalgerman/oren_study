@@ -2666,7 +2666,8 @@ def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, gla
     return out
 
 LIVE_NOTE = ("An Acceptance point that can only be proven live (on the production site, on a phone or a real device, after deploy) is NOT a point to wait for (#4032): build and test everything else, "
-             "put that point in the PR body and the RESULT comment as `LIVE-PROOF: <point>` and finish; the post-merge `LIVE:` check proves it. A reviewer gives no FIX for such a point and a fix round never waits for it. ")
+             "put that point in the PR body and the RESULT comment as `LIVE-PROOF: <point>` and finish; the post-merge `LIVE:` check proves it. A reviewer gives no FIX for such a point and a fix round never waits for it. "
+             "Not a game change: add a PR body line `LIVE-CHECK: <command>` (grep on a repo file, curl -sf https://..., or an owner script with --check) that exits 0 only when the point holds on main; the runner runs it after the merge and closes the issue (#4915); the reviewer checks it measures the point. ")
 PROOF_LINE = ("Before the push (#2671): list every Acceptance point with the test or file that proves it; a point with no proof is not done. ")
 ACCEPT = (PROOF_LINE + LIVE_NOTE + "Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
           "New tests: add the test to an existing suite unless a new one is clearly needed; give it a budget line in oren2/tests/budget.txt (#187). "
@@ -2717,8 +2718,19 @@ def merged_is_game(n):
         return any(projects.get(projects.project_for_path(x, warn=lambda m: None)[0]).get("kind") == "game" for x in paths)
     except Exception: return True
 
+def pr_live_check(n):
+    """#4915: run the merged PR's `LIVE-CHECK: <command>` line (live_cmd allow-list) on the main checkout. -> (ok, line):
+    True = the `LIVE:` line to post; False = it ran and failed; None = no line, refused, not a trusted author, or unreadable."""
+    try:
+        import live_cmd
+        p = remote.find_pr(n, run=run, state="merged", fields="number,body,author")
+        if not p or not trust.ok(p): return None, "LIVE-CHECK not run: no merged PR by a trusted author"
+        day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        return live_cmd.run_check(live_cmd.line(p.get("body") or ""), run, MAIN_CHECKOUT, sys.executable, day, timeout=int(CFG.get("live_check_s", 60)))
+    except Exception as e: return None, f"LIVE-CHECK not run: {str(e)[:120]}"
+
 def reopened_at(n):
-    """#4037: the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
+    """#4037:the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
     a merge close (no LIVE line yet) is not one. Unreadable = ''."""
     try:
         rc, out = gh("api", f"repos/{REPO}/issues/{n}/events?per_page=100")
@@ -2804,8 +2816,13 @@ def finish_issue(n, text, live=None):
     if labels & LIVE_EXEMPT or (has_live_line(comments) if game else has_own_live_line(comments)):
         return True if closed else gh("issue", "close", str(n), "--comment", text)[0] == 0
     if not game:      # #4037: the game site smoke does not measure this issue: it stays open, no model start, until a line measuring its own point is posted
+        ok_c, line_c = pr_live_check(n)       # #4915: the worker's LIVE-CHECK command, run by the runner: exit 0 closes it with no model wake
+        log_line(f"#{n}: {line_c[:200]}")
+        if ok_c is True:
+            body_c = redact(text + "\n" + line_c)
+            return gh("issue", "comment", str(n), "--body", body_c)[0] == 0 if closed else gh("issue", "close", str(n), "--comment", body_c)[0] == 0
         if closed: gh("issue", "reopen", str(n))
-        gh("issue", "comment", str(n), "--body", "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.")
+        gh("issue", "comment", str(n), "--body", ("" if ok_c is None else redact(line_c) + "\n") + "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.")
         set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
         tell_orchestrator(f"#{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
         return False
