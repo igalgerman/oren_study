@@ -423,7 +423,7 @@ def _record(key, text, quote, via):
     e = load().get(key) or {"name": c["name"], "issue": info["issue"], "gates": info["gates"], "text": info["text"]}
     finalize(key, e, c, 0); save_chat(cs)
     if noted and noted[1]:
-        try: noted[0].note_answer(noted[1][0], noted[1][1], text, key)      # #3935: his chat answer to this head is noted like a console answer: never asked again, no reminder
+        try: noted[0].note_answer(noted[1][0], noted[1][1], text, key, via=via)      # #3935: his chat answer to this head is noted like a console answer: never asked again, no reminder
         except Exception: pass
     try: import journal_events; journal_events.on_owner_answer(R.RUNS, key, via)      # #3399: every recorded answer is ONE owner_answer event (key + channel)
     except Exception: pass

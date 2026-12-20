@@ -22,6 +22,14 @@ def next_step(reason, done, limit):
 
 def stopped_file(env, n): return Path(env.runs) / f"fixstop-{n}.json"
 
+def waitfile(env, n): return Path(env.runs) / f"fixwait-{n}.json"
+
+REFUSE_WAIT_S = 60 * 60      # #4183: a fix refused before it starts (plan at 80%, failed user check, no points) counts no round; the next try waits this long
+
+def refuse_wait(rec, sha, now, wait):
+    """pure (#4183): True while a refused fix of this same head waits; a new head or the end of the wait tries again."""
+    return bool(rec) and rec.get("sha") == sha and now - float(rec.get("at", 0)) < wait
+
 def tested_file(env, n, sha): return Path(env.runs) / f"tested-{n}-{str(sha)[:12]}.json"
 
 def tester_due(info, step, level, marked):
@@ -29,9 +37,10 @@ def tester_due(info, step, level, marked):
     import tester
     return step == "merge" and not info.get("ci_red") and tester.parse_result(info.get("test"))[0] == "none" and tester.needs_test(level) and bool(info.get("sha")) and not marked
 
-def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of=None):
+def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of=None, park=None, now=time.time):
     """One pass. info_of(n) -> the open PR's resume info or None; step_of(info) -> its resume step; comment(n, text) posts the fixed words.
     #4181: run_test(n, pr, level) -> exit code starts the tester session of a game PR (as a runner lane does for a Claude PR); level_of(info) -> T0..T3 (the one level rule, tester.effective_level).
+    #4183: park(n) labels the issue blocked + needs-orchestrator at the stop (as Claude's flow); now() is the clock of the refused-fix wait.
     -> [(n, what)] of what happened, for the log."""
     import codex_task as T
     out = []
@@ -49,10 +58,21 @@ def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of
         if not info or not a.get("model") or not a.get("effort"): continue      # no open ready PR, or approved before the model was recorded: by hand
         act = next_step(why_fix(step_of(info), info.get("ci_red")), T.rounds(env, n), limit)
         if act == "fix":
-            out.append((n, f"fix round {T.rounds(env, n) + 1}/{limit}: {run_fix(n, a['model'], a['effort'])}"))
+            try: rec = json.loads(waitfile(env, n).read_text(encoding="utf-8"))
+            except (OSError, ValueError): rec = None
+            if refuse_wait(rec, info.get("sha"), now(), REFUSE_WAIT_S): continue
+            before = T.rounds(env, n)
+            rc = run_fix(n, a['model'], a['effort'])
+            if rc != 0 and T.rounds(env, n) == before:      # refused before it started: no round, so wait instead of retrying every pass
+                waitfile(env, n).write_text(json.dumps({"issue": n, "sha": info.get("sha"), "at": now()}), encoding="utf-8")
+                out.append((n, f"fix refused before it started ({rc}); waits {REFUSE_WAIT_S // 60} min or a new head"))
+            else:
+                waitfile(env, n).unlink(missing_ok=True)
+                out.append((n, f"fix round {before + 1}/{limit}: {rc}"))
         elif act == "stop" and not stopped_file(env, n).exists():
             stopped_file(env, n).write_text(json.dumps({"issue": n, "at": time.time()}), encoding="utf-8")
             comment(n, f"Runner: the Codex PR is still red after {limit} fix rounds; the orchestrator takes it from here.")
+            if park: park(n)
             out.append((n, "stop"))
     return out
 
@@ -75,6 +95,7 @@ def one_pass():
     try:
         def run_fix(n, model, effort): return T.main(["fix", str(n), "--model", model, "--effort", effort], env=env)
         def comment(n, text): R.gh("issue", "comment", str(n), "--body", text)
+        def park(n): R.gh("issue", "edit", str(n), "--add-label", "blocked", "--add-label", "needs-orchestrator", "--remove-label", "in-progress")      # #4183: as conflicts.py parks a Claude issue
         import tester
         def level_of(info):      # #4181: the one level rule (reviewer's TEST line, sync/speech code, no game file = T0), from the PR's changed files
             rc, out = R.gh("pr", "view", str(info.get("pr")), "--json", "files")
@@ -85,7 +106,7 @@ def one_pass():
             s = R.remote.start(n, tester.prompt(n, pr, level, tester.preview_url(pr)) + R.TOKEN_NOTE, R.CFG.get("main_checkout", "."), name=tester.session_name(n), model=R.tester_model(level), effort=R.floors("tester", "sonnet")[1])
             if s.get("ok"): R.gh("issue", "comment", str(n), "--body", f"Runner: tester started ({level}, PR #{pr}): {s.get('url', '?')}")
             return 0 if s.get("ok") else 1
-        for n, what in tick(env, run_fix, R.FIX_ROUNDS, R.resume_lookup, lambda i: R.resume_of(i)[0], comment, run_test, level_of): env.say(f"Codex #{n}: {what}")
+        for n, what in tick(env, run_fix, R.FIX_ROUNDS, R.resume_lookup, lambda i: R.resume_of(i)[0], comment, run_test, level_of, park): env.say(f"Codex #{n}: {what}")
     finally: (Path(env.runs) / "auto.lock").unlink(missing_ok=True)
 
 if __name__ == "__main__" and sys.argv[1:] == ["pass"]: one_pass()
