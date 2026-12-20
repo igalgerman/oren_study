@@ -597,10 +597,11 @@ def comments(n, gh=None, max_age=None):
     LAST_WHY = ""
     if max_age is None: max_age = getattr(_PASS, "s", None)       # #4745: inside retire_merge_ok (this thread only) one read per issue serves every card (our own writes still make it fresh)
     hit = _cached(n) if max_age is None else _cached(n, ttl=max_age)
-    limited = ghcache.tick_cap() and ghcache.reset_wait() > 0      # #4870: checked first, so the shared updated-issues search (GraphQL) is not spent while limited
+    w = ghcache.reset_wait() if ghcache.tick_cap() else 0      # #4870: checked once, first, so the shared updated-issues search (GraphQL) is not spent while limited
+    limited = w > 0
     if hit is None and not limited and getattr(_PASS, "s", None) and not _is_question_issue(n): hit = _unchanged(n)   # #4745 fix round: an older list still exact (the issue did not change since)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
-    if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
+    if limited:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
         LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
         return None
     call = gh or GH

@@ -1006,7 +1006,10 @@ def approver_head_rejected_why(pr, head, issues, cs=None):
     try:
         own = _head_codes(pr, head, issues)
         if not own: return ""
-        if _head_rejected(pr, head, own, cs) is True:
+        rej = _head_rejected(pr, head, own, cs)
+        if rej is None:      # #4870: same fail-closed rule as _approver_carried: a REJECT that cannot be ruled out blocks
+            return f"the approver comments could not be read: a REJECT of head {head[:7]} cannot be ruled out (#4870)"
+        if rej is True:
             return f"the Opus approver rejected head {head[:7]}: an older head's approver APPROVE does not carry to it (#4871)"
     except Exception: pass
     return ""
@@ -1051,7 +1054,8 @@ def _approver_carried(pr, head, issues, cs=None, log=None):
                  if re.fullmatch(r"approver_(lost_)?[0-9a-f]{12}", f.name) and not f.name.endswith(head[:12])]
         codes = [c for c in codes if c]
         if not codes: return ""
-        if cs is None: cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
+        if cs is None: cs = _pr_comments(pr, log)
+        if cs is None: return ""      # #4870: one read path; a failed read carries nothing
         git = []
         def same(old, new):
             if not git: git.append(_pr_git(pr, log))
@@ -4444,14 +4448,15 @@ def stat(n, lane, event, **extra):
         for k in [k for k in TOKENS if k[0] == n]: TOKENS.pop(k, None)     # a new run: no stale numbers of an earlier one
         VIA.pop(n, None)
         for k in [k for k in NOCALL if k[0] == n]: NOCALL.discard(k)
-    if (n, usage_monitor.RUN_ROLE.get(event)) in NOCALL:      # #4884: used once; real tokens of that role win over the mark
-        NOCALL.discard((n, usage_monitor.RUN_ROLE.get(event)))
-        if (n, usage_monitor.RUN_ROLE.get(event)) not in TOKENS: extra = {"via": "none", **extra}
+    role_key = (n, usage_monitor.RUN_ROLE.get(event))
+    if role_key in NOCALL:      # #4884: used once; real tokens of that role win over the mark
+        NOCALL.discard(role_key)
+        if role_key not in TOKENS: extra = {"via": "none", **extra}
     if event in ("review_pass", "review_fix") and n in VIA: extra = {"via": VIA.pop(n), **extra}      # #2875
     try:      # #4086: harness / model / effort of THIS run (a review or test run its own model, not the worker's), and the plan percent after this run and at the end of the task's run before
         facts = run_facts.stat_fields(event, extra, WHO.get(n)); plan = run_facts.plan_now(RUNS, time.time()) if facts else None
         run_plan = run_facts.plan_fields((WHO.get(n) or {}).get("plan"), plan) if plan and event != "start" else {}
-        extra = {**usage_monitor.run_fields(event, TOKENS.pop((n, usage_monitor.RUN_ROLE.get(event)), None)), **run_plan, **extra, **facts}
+        extra = {**usage_monitor.run_fields(event, TOKENS.pop(role_key, None)), **run_plan, **extra, **facts}
         if event != "start" and plan: WHO.setdefault(n, {})["plan"] = plan
     except Exception: pass
     if event == "start": WHO[n] = {"model": extra.get("model"), "effort": extra.get("effort"), "plan": locals().get("plan")}      # #4092: kept even when the facts above failed
