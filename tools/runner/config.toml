@@ -36,7 +36,7 @@ usage_review = true             # #1483: weekly usage review by ONE Opus-medium 
 owner_round_week_min = 30      # #1079: weekly time cap (minutes) for the owner's judgment round in the console (voice, stories/texts, screens, weekly report); what does not fit waits for next week (owner_round.py)
 merge_ok_slots = "9,13,17,21"   # #2469: Israel hours at which ONE list of every open owner merge-OK card is sent (owner_todo.py); the gate itself is unchanged
 usage_report = true             # #1333: one daily usage line (week points vs 14, per busy hour, control share, start-up prompt, local per point); report only, false = off
-factory_max_pct = 40           # #3766 (owner 12 Dec, replaces game_share/queue_split #1228): at most this % of the NEWLY STARTED normal work is factory (infra) work, counted over the starts of the last 7 days; a factory issue waits only while a game issue can take the lane (#4458: a free lane with no startable game issue goes to factory work). Owner order / express / P0 / canary / fast path start at once and are not counted. 100 = no cap
+factory_max_pct = 100          # #4788 (owner 19 Dec: "all the tasks equal by prio"): 100 = NO cap, game and factory work are picked by priority only; set 40 to bring the old cap back. Was 40: #3766 (owner 12 Dec, replaces game_share/queue_split #1228): at most this % of the NEWLY STARTED normal work is factory (infra) work, counted over the starts of the last 7 days; a factory issue waits only while a game issue can take the lane (#4458: a free lane with no startable game issue goes to factory work). Owner order / express / P0 / canary / fast path start at once and are not counted. 100 = no cap
 express_lanes = 4               # #72: extra lanes for break-glass express issues (#1261), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
 fast_lanes = 1                  # #2596: extra slot(s) for the fast path (labels fast-path / owner-now: runner and tooling fixes only), outside the governor lane count, so one starts even when the day limit is used; 0 = off. Hard stops stay (week stop 99, paid API, settings)
 fast_local = 0                  # #2596: local worker(s) on this PC for the fast path ONLY, even with local_lanes = 0 and a cloud pause; 0 = the fast task runs in the cloud. The owner turns it on with tools/owner_scripts/2596_fast_local.py (writes config.local.toml, backup, --check, --restore)
@@ -48,6 +48,7 @@ max_core_max = 8                # #903: also the number of core slots; no rule s
 core_conflict_rate = 1.0        # #903: +1 only while conflict rounds per merged core PR (24 h) are at or below this; above it -1
 canary_slot = 1                 # #910: lanes reserved for the canary, outside express and outside the governor count; the canary never waits behind express (0 = off)
 model_start_limit = 6           # #1259/#3674: agent runs per task (every path counts before it runs, kept on disk); at the cap: blocked + diagnosis issue + one planner re-spec, a second failure parks for good; 0 = off. The governor tightens it when over pace
+day_start_limit = 5            # #4957: more than this many real model starts (worker / fix, not refunded) of one task in one Israel day = no start, blocked + manual, one alarm line; 0 = off
 run_cap_min = 3                 # #3674: the tightest cap the governor sets when over pace
 token_ceiling_mult = 3          # #3674, #3754: per-task token ceiling = max(this x p50, p95, this x p50 of all) of the tasks merged in the last 7 days with the same (effort, model, area) (group of 20+, else (effort, model), (effort), all); 0 = off; x0.75 on the result when over pace
 stall_park_hours = 6            # #3674: the watchdog parks an in-progress task with no state change for this long
@@ -267,8 +268,8 @@ fix_step_up_round = 2
 # #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
 # closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
 [control_models]
-orchestrator = { model = "sonnet", effort = "" }       # the owner decides; unchanged until he is asked
-inbox = { model = "sonnet", effort = "" }
+orchestrator = { model = "sonnet", effort = "medium" }   # #4788 trial from 2026-12-20 (was ""= high; Anthropic: Sonnet medium for agentic tool use, about a third of the cost): kept if alarms stay acted on and merges per hour do not drop; effort_trial.py checks it 48 h after the first tick that sees this line and tells the orchestrator and inspector keep or revert
+inbox = { model = "sonnet", effort = "medium" }          # #4788 trial, same check
 inspector = { model = "sonnet", effort = "medium" }
 executor = { model = "sonnet", effort = "medium" }     # Opus only for a task that names it (docs/roles/EXECUTOR.md)
 

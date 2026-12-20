@@ -346,6 +346,7 @@ try:
     _reads(0, "[]")
     ok_c = R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))
     _reads(1, "API rate limit exceeded")
+    W._pr_snap_last.clear()           # #4172: a good snapshot up to SNAP_KEEP_S old would answer; here no good read is kept
     bad_c = R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))
     assert bad_c["ready"] == 0 and bad_c["raw"] == 0, bad_c          # unknown = not counted (the old per-issue ReadRefused answer), not 'no PRs'
     assert ok_c["raw"] == 3, ok_c                                    # the same issues count when the read works
@@ -363,6 +364,7 @@ def _bulk_world(n_ready):
         return 0, "[]"
     sv = (R.run, RM.git_run)
     R.run = fake_run; RM.git_run = lambda a: (gits.append(list(a)), (0, ""))[1]
+    W._pr_snap_last.clear()                                   # #4172: each world reads its own list (no snapshot kept from the one before)
     try:
         iss = [{"number": 300 + j, "labels": ["ready-for-agent"], "comments": [], "body": ""} for j in range(n_ready)]
         W._bulk_refuse(iss)

@@ -46,7 +46,12 @@ def _pc(): m("pcload").busy(RUNS, NOW); m("pcload").load(RUNS)
 def _lanes():
     L = m("lanes"); L.clear_state(RUNS, 0)
 def _core_limit(): m("core_limit").current({"max_core_min": 1, "max_core_max": 4}, RUNS / "core_limit.json")
-def _starts(): m("starts").count(1, RUNS)
+def _starts():
+    m("starts").count(1, RUNS)
+    _sub("model_starts.json", "1"); R = m("run_cap")      # #4411: an old cap hold (no cap_pending) is still the cap's hold and has nothing to finish
+    assert R.cap_hold(1, RUNS) and m("starts").count(1, RUNS) == 1
+    noop = lambda *a, **k: None
+    assert R.watchdog_tick([{"number": 1, "labels": ["blocked", "manual"], "updatedAt": ""}], NOW, set_labels=noop, file_issue=noop, start_planner=noop, comment=noop, runs=RUNS, lim=6) == []
 def _usage_by_entity(): m("usage_entities").load()
 def _sweep(): m("watchdog")._load_seen()
 def _self_restart(): m("watchdog")._self_restart_at()
@@ -307,6 +312,8 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {}
+OTHER["day_starts.json"] = "#4957: {day, count, alarmed} read with a {} default; any other day, a missing or bad file means the count starts at 0 (one more day of starts is allowed)"
+OTHER["next_try.json"] = "#4957: {fp, until} read with a {} default; a missing or bad file means no throttle: the issue may be entered at once"
 OTHER["creator_score.json"] = "#4315: {day}, read with a default; a missing or bad file means the daily creator score runs again once"
 OTHER["hygiene_flags.json"] = "#4343: {flag: state} owner-written switches, read with a default; a missing or bad file means the built-in defaults"
 OTHER["owner_task_orphans.json"] = "#4031: [tab names] already reported once, read with a [] default (a non-list counts as []); a missing or bad file means a finished orphan tab is named once more"
@@ -319,6 +326,7 @@ OTHER["groom_ladder.json"] = "#4345: {levels, moved, stop, until, day}, read wit
 OTHER["msg_line.json"] = "#3347: {day number: {sent, missing, raw}} (7 rows), read with a {} default and .get per key; a missing or bad file means the 7-day check starts again"
 OTHER["groom_review.json"] = "#4345: {verdicts, decoy_log, decoys}, read with a {} default; a missing or bad file means no review history (the ladder moves nothing)"
 OTHER["groom_pending.json"] = "#4345: {issue:action: ts} of reviews that could not run, read with a {} default; a missing or bad file means nothing pending"
+OTHER["effort_trial.json"] = "#4913: {start, before, counts, acted, done}, read with a {} default; a missing or bad file means the 48 h trial starts again from the next tick"
 OTHER["groom_questions.json"] = "#4345: {waiting, asked, today, owner_undos}, read with a {} default; a missing or bad file may ask one question again (no answer = keep)"
 OTHER["groom_week_allow.json"] = "#4589: {ts, by} one-shot owner allowance for one groom run past the week-budget skip, only its existence is read; a missing or bad file means no allowance (old behaviour)"
 OTHER["groom_events.json"] = "#4345: {last, true, pauses, counts seen}, read with a {} default; a missing or bad file means each trigger may fire once more"
@@ -385,7 +393,7 @@ _other("config: per-step time budget in seconds (read-only, committed)", "step_b
 _other("lock or heartbeat file: its content is not read",
        "credit_cap.lock events.lock journal_state.lock merge-ok-post.lock gh_app_token.lock integrate.lock pass.lock watchdog.lock game_health.beat health.beat slack_bridge.beat watchdog.beat rung.blocked")
 _other("static config or data shipped in the repo, not runner state",
-       "owner_apply_allow.json owner_todo_seed.json slack_allow.json tiers.json registry.json settings.json manifest.json coverage.json universe.json bench_issues.json parent_actions.json")
+       "owner_apply_allow.json owner_todo_seed.json owner_notice_seed.json slack_allow.json tiers.json registry.json settings.json manifest.json coverage.json universe.json bench_issues.json parent_actions.json")
 _other("display output, written only (nobody reads it back as state)",
        "board.json inspector_mod.json desks.json stuck_lanes.json pr_conflicts.json queue.json card.json page.json")
 _other("written only, nobody reads it back as state (the dashboard/board copy it)", "pass.json")

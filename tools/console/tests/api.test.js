@@ -104,11 +104,14 @@ const path = require('path');
     const tl = (await (await mcp(T, 'tools/list')).json()).result.tools, vis = n => tl.find(t => t.name === n)._meta.ui.visibility;
     ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,answer_card,show_topics,show_status,propose_task,message_inspector');
     { const cn = () => sq.prepare("SELECT COUNT(*) n FROM console_cmds WHERE cmd='approve'").get().n, b0 = cn();
-      const bad = [await call('answer_card', {}), await call('answer_card', { ref: '101', quote: '  ' }), await call('answer_card', { ref: '101', quote: 'x'.repeat(501) }), await call('answer_card', { ref: 'x'.repeat(81), quote: 'ok' }), await call('answer_card', { ref: 'ALL', quote: 'approve all' }), await call('answer_card', { ref: '#all', quote: 'approve all' }), await call('answer_card', { ref: '##All', quote: 'approve all' })];
-      ok('answer_card: bad input and "all" are refused, nothing queued', bad.every(r => r.isError) && cn() === b0);
+      const bad = [await call('answer_card', {}), await call('answer_card', { ref: '101', quote: '  ' }), await call('answer_card', { ref: '101', quote: 'x'.repeat(501) }), await call('answer_card', { ref: 'x'.repeat(81), quote: 'ok' })];
+      ok('answer_card: bad input is refused, nothing queued', bad.every(r => r.isError) && cn() === b0);
+      { const al = await call('answer_card', { ref: 'ALL', quote: 'approve all' }), q = sq.prepare("SELECT arg FROM console_cmds WHERE cmd='approve'").all();      // #4820 owner 19 Dec: the app has the inspector chat's power; 'all' is queued, qwin decides
+        ok('answer_card: "all" is queued (channel app), qwin decides', !al.isError && cn() === b0 + 1 && JSON.parse(q[q.length - 1].arg).ref === 'ALL' && JSON.parse(q[q.length - 1].arg).channel === 'app'); }
+      const b1 = cn();                                                                    // fresh baseline after the 'all' row, no deleting
       await call('answer_card', { ref: '101', quote: 'approve 101' }); await call('answer_card', { ref: '101', quote: 'approve 101' });
       const rows = sq.prepare("SELECT arg FROM console_cmds WHERE cmd='approve'").all();
-      ok('answer_card: a good call is queued once (duplicate ignored), channel app', cn() === b0 + 1 && JSON.parse(rows[rows.length - 1].arg).channel === 'app');
+      ok('answer_card: a good call is queued once (duplicate ignored), channel app', cn() === b1 + 1 && JSON.parse(rows[rows.length - 1].arg).channel === 'app');
       sq.exec("DELETE FROM console_cmds WHERE cmd='approve'"); }
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
@@ -722,15 +725,15 @@ const path = require('path');
           const rf = await (await F('fk', '?hours=1&severity=warn', 'GET', cenv60)).json(); await F('fk', '?source=zz', 'GET', cenv60); await F('fk', '?issue=7', 'GET', cenv60);
           ok('factory api #3445: a poller that changes the filter still costs no second D1 read: the filters run on the cached copy, and they still filter', sqls.length === n1 && rf.events.hours === 1 && rf.events.filters.severity === 'warn' && rf.events.items.every(e => e.v === 'warn'));
           ok('factory api #3445: the cache never serves a refused key: a wrong key and a revoked key are 403 even when the answer is cached', (await F('nope', '?hours=24', 'GET', cenv60)).status === 403 && (await F('fk', '?hours=24', 'GET', { ...cenv60, FACTORY_READ_KEY: 'fk2' })).status === 403 && sqls.length === n1);
-          const waited = Date.now(); const realNow = Date.now; Date.now = () => realNow() + 61000;
-          try { await F('fk', '?hours=24', 'GET', cenv60); } finally { Date.now = realNow; }
+          const withNow = async (ms, fn) => { const realNow = Date.now; Date.now = () => realNow() + ms; try { return await fn(); } finally { Date.now = realNow; } };   // #4935 run fn with the clock moved ms ahead
+          const waited = Date.now(); await withNow(61000, () => F('fk', '?hours=24', 'GET', cenv60));
           ok('factory api #3445: after 60 s the answer is read again', sqls.length === 2 * n1 && waited > 0);
           // the same through the platform Cache API when there is one (Cloudflare caches.default)
           const store = new Map(); const keepCaches = globalThis.caches; let cm = 0, cp = 0;
           globalThis.caches = { default: { match: async r => { cm++; const x = store.get(r.url); return x ? x.clone() : undefined; }, put: async (r, x) => { cp++; store.set(r.url, x.clone()); } } };
           try { sqls.length = 0; const c1 = await F('fk', '?source=cacheapi', 'GET', cenv60); const m1 = sqls.length;
               /* #4923 the flaky cause: the two reads crossed a second on a loaded runner and events.from moved with the clock; the second read is now always 1 s later (inside the 60 s window) */
-              const rn2 = Date.now; Date.now = () => rn2() + 1000; let c2; try { c2 = await F('fk', '?source=cacheapi', 'GET', cenv60); } finally { Date.now = rn2; }
+              const c2 = await withNow(1000, () => F('fk', '?source=cacheapi', 'GET', cenv60));
             ok('factory api #3445: with the platform Cache API the same two reads also cost one D1 read', m1 >= 4 && sqls.length === m1 && cp === 1 && cm === 2 && c2.headers.get('x-factory-cache') === 'hit' && nofrom(await c1.text()) === nofrom(await c2.text())); }
           finally { globalThis.caches = keepCaches; } }
         sq.exec("DELETE FROM console_state WHERE project IN ('now','journal','health'); DELETE FROM questions; DELETE FROM todos; DELETE FROM merge_cards; DELETE FROM merge_card_links; DROP TABLE saves; DROP TABLE evlog;"); }

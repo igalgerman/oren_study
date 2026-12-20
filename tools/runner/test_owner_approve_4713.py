@@ -24,12 +24,10 @@ fresh(); assert QW.owner_answer("app", "#102", "approve", "approve 102", verifie
 fresh(); assert QW.owner_answer("console", "https://github.com/o/r/pull/101", "approve", "ok", verified=True)[0] == 0 and recorded[0][0] == "kA"
 # 'all' = every merge-OK card; never a permission card, never a plain question
 fresh(); QW.owner_answer("console", "all", "approve", "approve all", verified=True); assert [r[0] for r in recorded] == ["kA", "kB"], recorded
-# the app channel (model-visible MCP tool): never "all"
-fresh(); rc, _ = QW.owner_answer("app", "all", "approve", "approve all", verified=True); assert rc == 1 and not recorded
-for r in ("#all", "##all", " # ALL ", "All"):
-    fresh(); rc, _ = QW.owner_answer("app", r, "approve", "approve all", verified=True); assert rc == 1 and not recorded, r
+# #4820 (owner 19 Dec, #4788): the app channel has the inspector chat's power: "all" = every merge-OK card, never a permission card
+for r in ("all", "#all", "##all", " # ALL ", "All"):
+    fresh(); rc, _ = QW.owner_answer("app", r, "approve", "approve all", verified=True); assert rc == 0 and [x[0] for x in recorded] == ["kA", "kB"] and all(x[3] == "app" for x in recorded), (r, recorded)
 fresh(); QW.owner_answer("console", "##all", "approve", "approve all", verified=True); assert [r[0] for r in recorded] == ["kA", "kB"], recorded      # other channels: same normal form, still works
-fresh(); rc, _ = QW.owner_answer("app", "kQ", "approve", "approve", verified=True); assert rc == 1 and not recorded      # app: a non-merge-OK card key
 fresh(); assert QW.owner_answer("app", "kA", "approve", "approve", verified=True)[0] == 0 and recorded[0][0] == "kA"      # app: a merge-OK card key
 for w in ("Permissions", "allowed tools list", "deny rule", "settings change", "הרשאות", "היתר חדש", "הגדרות"):
     CARDS.append(card("kW", 104, w)); fresh(); rc, _ = QW.owner_answer("app", "104", "approve", "approve", verified=True); CARDS.pop(); assert rc == 1 and not recorded, w
@@ -44,11 +42,22 @@ for q in ("", "  ", "x" * 501):
 # unknown channel / no such card
 assert QW.owner_answer("fax", "101", "approve", "q", verified=True)[0] == 2
 fresh(); assert QW.owner_answer("app", "999", "approve", "q", verified=True)[0] == 1 and not recorded
-# permission-rule card: never from the Dot; from app / console only when the quote names it
+# permission-rule card: never from the Dot; from the inspector / app / console only when the quote names it
 fresh(); rc, msg = QW.owner_answer("dot", "103", "approve", "approve הרשאה", verified=True); assert rc == 1 and not recorded and "never through the Dot" in msg
 fresh(); rc, _ = QW.owner_answer("app", "103", "approve", "approve", verified=True); assert rc == 1 and not recorded
-fresh(); rc, _ = QW.owner_answer("app", "103", "approve", "אני מאשר את הרשאה 103", verified=True); assert rc == 1 and not recorded      # app: never a permission card
+fresh(); rc, _ = QW.owner_answer("app", "103", "approve", "אני מאשר את הרשאה 103", verified=True); assert rc == 0 and recorded[0][0] == "kP"      # #4820 app: named = recorded, like the inspector
+fresh(); rc, _ = QW.owner_answer("app", "all", "approve", "approve all הרשאה", verified=True); assert [x[0] for x in recorded] == ["kA", "kB"], recorded      # 'all' never takes a permission card, even named
 fresh(); rc, _ = QW.owner_answer("console", "103", "approve", "אני מאשר את הרשאה 103", verified=True); assert rc == 0 and recorded[0][0] == "kP"
+
+# #4820: the app channel and the inspector chat give the SAME result for the same inputs (each card kind); the Dot stays stricter
+CASES = [("101", "אשר את 101"), ("https://github.com/o/r/pull/102", "ok"), ("kA", "approve"), ("all", "approve all"), ("#all", "אשר הכל"),
+         ("103", "approve the permission 103"), ("103", "אני מאשר את הרשאה 103"), ("103", "approve 103"), ("kQ", "approve"), ("999", "approve"), ("nokey", "approve"), ("101", "")]
+for ref, quote in CASES:
+    res = {}
+    for ch in ("inspector", "app"):
+        fresh(); rc, msg = QW.owner_answer(ch, ref, "approve", quote, verified=True); res[ch] = (rc, msg, [x[:3] for x in recorded])
+    assert res["inspector"] == res["app"], (ref, quote, res)
+fresh(); assert QW.owner_answer("dot", "103", "approve", "approve the permission 103", verified=True)[0] == 1 and not recorded      # Dot unchanged: never a permission card
 
 # Dot path: needs the owner's own typed message (owner_said), then the same function
 fresh(); r = X.execute('APPROVE 101 "approve 101"', owner_said=lambda q: True, alarm=lambda m: None); assert r[0] == "ok" and recorded[0][3] == "dot", r

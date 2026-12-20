@@ -41,6 +41,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - Every owner question lives in the pinned issue 'Questions for the owner'; only KEEP kinds reach him (CLAUDE.md 'Owner load'). Your own: `python tools/runner/owner_q.py ask <#n|window> "<question in Hebrew, options>" --why "<why>" --keep <KEEP kind> --title/--reco/--yes/--no .. [--gates <n>[,<m>]]` (Hebrew fields; missing = exit 2, #3737) (design/merge/release questions get `--gates <n>`, #630).
 - Never post in that issue with plain `gh`: we share the owner's account, only posts with the tool's `<!-- owner_q -->` marker are not taken as his answer (#211). A plain comment is never his answer (#608); never write 'approved' for him. Owner gate: `python tools/runner/owner_q.py gate #n` (OPEN only from his record or his reaction).
 - A `PHONE PUSH (owner-q:<key>)` line: send exactly that PushNotification, write `PUSH-RESULT <key> ok|failed <reason>`, nothing else (#803). PushNotification otherwise only for a PURPLE, a P0 or a decision only he can make; one line, under 200 characters.
+- Rule decision: `owner_todo.py notice` (#4074).
 - Worker `QUESTION:` / `WATCHDOG:` lines: relay as one short line, type the answer back (`python3 tools/runner/msg.py send issue-<n> ANSWER "..." --re <id>`, the id of its ask); details in the reference.
 
 ## Dispatching (owner 28 Nov, #953; amended #1096)

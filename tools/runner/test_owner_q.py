@@ -249,7 +249,10 @@ _MO = __import__("merge_ok"); _carry = _MO.carry_map; _MO.carry_map = lambda: {}
 assert OQ.merge_state(64, [], [_mold], approver_ok=True, pr=9, head=_H) == "none", "#3520: older head of the same PR, unanswered: no gate"
 assert OQ.merge_state(64, [], [_mok], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an unanswered card of the CURRENT head still blocks"
 assert OQ.merge_state(64, [], [_mold], approver_ok=True) == "closed", "#3520: no pr/head given: nothing is ignored"
-assert OQ.merge_state(64, [], [_mother], approver_ok=True, pr=9, head=_H) == "closed", "#3520: a card of ANOTHER PR is never ignored"
+assert OQ.merge_state(64, [], [_mother], approver_ok=True, pr=9, head=_H) == "none", "#4901: a merge-OK card of ANOTHER PR is no gate for this approved PR"
+assert OQ.merge_state(64, [], [_mother], approver_ok=False, pr=9, head=_H) == "closed", "#4901: no approver approval: the sibling card still closes the gate"
+assert OQ.merge_state(64, [], [_mother, {"body": gb, "reactionGroups": []}], approver_ok=True, pr=9, head=_H) == "closed", "#4901: an open non-merge question still closes it"
+assert OQ.merge_state(64, [], [_mother, _mok], approver_ok=True, pr=9, head=_H) == "closed", "#4901: the same PR and head card still closes it"
 assert OQ.merge_state(64, [{"body": OQ.answer_body(_MK, "לא")}], [_mold], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an owner no on the old card still refuses"
 assert OQ.merge_state(64, [], [_mold, {"body": gb, "reactionGroups": []}], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an open non-merge owner question still refuses"
 _MO.carry_map = lambda: {f"9:{_H}": _OLD}

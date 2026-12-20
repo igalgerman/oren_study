@@ -11,7 +11,10 @@ The owner answers on the console card, on the panel (not built yet, #3313), or i
   - #4488 a standing approval for named tasks: `qwin.py chat-standing "<issues>" --quote "<his exact words>" [--revoke]` (inspector only, local private file): the merge
     card of a PR whose every issue is named counts as approved when it appears; a changed scope, or his 'not now' on the card, does not.
   - a reply that is a question back (ends with '?', names no option) is never an answer: relayed, the question stays open
-Usage: python tools/runner/qwin.py chat-answer <key> "<answer>" --quote "<quote>"
+  - #4959 fast: chat-answer finds the card in the open list (a cached one is fine; GitHub too slow -> the watchdog's own entry), checks a merge card against the
+    cached PR state, writes the local record (in force at once: the gate reads it, #2634) and QUEUES every GitHub post; at most FG_BUDGET_S on GitHub, no post.
+    The next watchdog loop posts the queue (owner_q.flush_pending) and then does the relay (qwin.tick -> chat_flush: ANSWERED, orchestrator, cloud session).
+Usage: python tools/runner/qwin.py chat-answer <key>[,<key>...] "<answer>" --quote "<quote>"
        python tools/runner/qwin.py chat-standing "<issues, like 61,62>" --quote "<quote>" [--revoke]
        python tools/runner/qwin.py whoami   (#907 read-only self-test: the chain and the verdict, posts nothing)
 """
@@ -328,24 +331,68 @@ def refuse(why):
     OP.send("תשובה מהצ'אט נדחתה: ניסיון מסשן אחר (לא האינספקטור). לא נרשם כלום.")   # #896: console notice, else the phone push
     return 1
 
-CHAT_BUDGET_S = 25   # #2229: the whole chat-answer waits at most this on GitHub (open read + every record write); a write that does not fit is queued (post_or_queue)
+FG_BUDGET_S = 2.5    # #4959: a chat answer waits at most this on GitHub in all (a card or PR state not in a cache); no post (was 25 s, #2229). Measured with gh slow: whole call ~4 s
+CACHE_OK_S = 900     # #4959: the open-card list and the PR state may come from a cache up to this old (our own writes make it fresh; the merge gate still checks the head)
+BG_BUDGET_S = 120    # #4959: the tick's chat_flush (posts + relay) waits at most this on GitHub; what is left stays queued for the next loop
+RELAY_STUCK_S = 600  # #4959: a relay started this long ago and still not done (that tick died mid-way) is done again by the next tick
+def FINAL(key): return f"<!-- owner-answer-final:{key} -->"
 
-def chat_answer(key, text, quote):
+def split_keys(keys): return [k for k in re.split(r"[\s,]+", keys or "") if k]
+
+def chat_answer(keys, text, quote):
     """#803: the inspector records the owner's chat answer: one bot record per issue, nothing else. -> (exit code, message).
-    #2229: one shared GitHub budget for the whole call (each read/write used to wait up to 60 s: ~7 calls hung past the 180 s timeout)."""
-    with R.ghcache.quick(CHAT_BUDGET_S): return _chat_answer(key, text, quote)
+    #4959: `keys` = one card key or several ('k1,k2'), one answer for all; the local record is in force at once, every GitHub post is queued for the watchdog."""
+    with R.ghcache.quick(FG_BUDGET_S), OQ.cache_age(CACHE_OK_S): return _chat_answer(split_keys(keys), text, quote)
 
-def _chat_answer(key, text, quote):
+def _chat_answer(keys, text, quote):
     if not (quote or "").strip(): return 2, "--quote is required (1-500 characters: the owner's exact words)"
+    if not keys: return 2, "a question key is required"
     if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
-    return _record(key, text, quote, "inspector-chat")
+    rc, out, ql = 0, [], OQ.open_list()                   # #4959: one read (or cache hit) for all the keys
+    for k in keys:
+        r = _record(k, text, quote, "inspector-chat", ql)
+        rc = rc or r[0]; out.append(r[1] if len(keys) == 1 else f"{k}: {r[1]}")
+    return rc, "; ".join(out)
+
+def chat_flush(keys=None):
+    """#4959: the GitHub half of a chat answer, run by the watchdog's qwin.tick: post the queued records of these keys (owner_q.flush_answers, App only, #800;
+    the loop's flush_pending usually posted them already), then the relay of each answer that is due. Anything not done stays queued for the next loop."""
+    gh = _gh if _gh is not _gh_real else None         # a fake `_gh` (tests) is used as the App, as in _app_post
+    with R.ghcache.quick(BG_BUDGET_S):
+        try: OQ.flush_answers(gh, keys)
+        except Exception as ex: log(f"chat_flush: posting failed ({ex!r}); flush_pending retries")
+        _relay_due(keys)
+    return 0
+
+def _relay_due(keys=None, now=None):
+    """#4959: what answer() does after the records (ANSWERED, twins, orchestrator, cloud session) for each final chat answer whose relay is due (or was started
+    RELAY_STUCK_S ago and never finished). Claimed first ('started'), so two ticks (a second watchdog, a hand-run tick) do not both do it."""
+    now = time.time() if now is None else now
+    cs = load_chat()
+    due = [k for k, c in cs.items() if (keys is None or k in keys) and isinstance(c, dict) and c.get("final")
+           and (c.get("relay") == "due" or c.get("relay") == "started" and now - c.get("relay_at", 0) > RELAY_STUCK_S)]
+    for k in due:
+        cs = load_chat(); c = cs.get(k)
+        if not c: continue
+        c["relay"], c["relay_at"] = "started", now; save_chat(cs)
+        st = load()
+        if k not in st:                                   # the tick dropped the entry (a queued key is not in the open list): _answer reads the card from it
+            st[k] = {"name": c.get("name", k), "issue": c.get("issue", 0), "gates": c.get("gates", []), "text": c.get("text", ""), "answered": True}; save(st)
+        try: answer(k, c["answer"], records=False)
+        except Exception as ex: log(f"{k}: relay failed ({ex!r}); the tick retries it after {RELAY_STUCK_S // 60} min"); continue
+        cs = load_chat()
+        if k in cs: cs[k]["relay"] = "done"; save_chat(cs)
 
 PERMISSION_WORDS = re.compile(r"(?i)(permiss|allow|deny|denied|settings|\.claude|sandbox|auto[- ]?mode|bypass|הרשא|הרשה|רשאי|מורשה|היתר|הגדרות|חסימ)")      # #4713: fail closed, any wording near permissions / settings / rules
 CHANNELS = ("inspector", "dot", "app", "console")
 
 def _open_cards():
+    """The open cards: the open list (#4959: a cached one is fine), else the watchdog's own entries (local); None when neither can be read."""
     ql = OQ.open_list()
-    return None if ql is None else ql
+    if ql is not None: return ql
+    st = load()
+    return [{"key": k, "issue": e.get("issue", 0), "gates": e.get("gates", []), "text": e.get("text", ""), "window": f"#{e['issue']}" if e.get("issue") else ""}
+            for k, e in st.items() if isinstance(e, dict) and not e.get("answered")] or None
 
 def norm_ref(ref):
     """#4713: ONE normal form of a ref (spaces and every leading # dropped), used by the all-check and by resolve_ref."""
@@ -364,7 +411,8 @@ def resolve_ref(ref, ql):
 def owner_answer(channel, ref, text, quote, verified=False):
     """#4713 THE one owner-answer function: the inspector chat, the Dot, the Claude app (connector) and the console all end here, with the same safety
     (exact option only, the owner's quote stored, PR head check, one record). `verified` = the CALLER proved the words are the owner's own (the Dot bridge: owner_said;
-    the connector / console: their answer key); the inspector is proved by its process chain. Permission-rule cards: never from the Dot or the app (its MCP tool is model-visible); from the others only when the quote names it.
+    the connector / console: their answer key); the inspector is proved by its process chain. Permission-rule cards: never from the Dot; from the others only when the quote names it.
+    #4820 (owner 19 Dec, #4788: "Duet == inspector same permsitions!!!"): the app channel has exactly the inspector chat's power ('all' and a named permission card).
     `text` = 'approve' (-> the merge-OK option) or the exact option. -> (exit code, message)."""
     if channel not in CHANNELS: return 2, f"unknown channel {channel}"
     quote = R.redact((quote or "").strip())
@@ -372,31 +420,35 @@ def owner_answer(channel, ref, text, quote, verified=False):
     if channel == "inspector":
         if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
     elif not verified: return 1, f"refused: the {channel} caller did not verify the words are the owner's"
-    with R.ghcache.quick(CHAT_BUDGET_S):
-        ql = _open_cards()
-        if ql is None: return 2, "unreadable, retry: GitHub could not be read"
-        ref = norm_ref(ref)                              # ONE normal form: '#all', '##all', ' ALL ' are all 'all'
-        is_all = ref.lower() == "all"
-        if channel == "app" and is_all: return 1, "refused: 'all' is not allowed from the app channel (name the card or PR)"
-        keys = resolve_ref(ref, ql)
-        if not keys: return 1, f"no open card for {ref}"
-        import merge_ok as MOK
-        if channel == "app" and not all(is_merge_ok(q) for q in ql if q["key"] in keys): return 1, "refused: the app channel answers only a PR number or a merge-OK card key"      # MCP answer_card is model-visible: no owner proof, so never a bulk approve
-        if (text or "").strip().lower() in ("approve", "yes", "אשר", "מאשר"): text = MOK.OK
-        out, rc = [], 0
-        for k in keys:
-            q = next(x for x in ql if x["key"] == k)
-            if PERMISSION_WORDS.search(q.get("text", "")) and (channel in ("dot", "app") or not PERMISSION_WORDS.search(quote)):
-                r = (1, "refused: a permission-rule change needs the owner's explicit word" + (" (never through the Dot or the app)" if channel in ("dot", "app") else ""))
-            else: r = _record(k, text, quote, channel)
-            out.append(f"{k}: {r[1]}"); rc = rc or (0 if is_all and r[0] else r[0])
-        return rc, "; ".join(out)
+    with R.ghcache.quick(FG_BUDGET_S), OQ.cache_age(CACHE_OK_S): return _owner_answer(channel, ref, text, quote)     # #4959: GitHub posts wait for the watchdog
 
-def _record(key, text, quote, via):
+def _owner_answer(channel, ref, text, quote):
+    """owner_answer's card part -> (exit code, message)."""
+    ql = _open_cards()
+    if ql is None: return 2, "unreadable, retry: GitHub could not be read"
+    ref = norm_ref(ref)                              # ONE normal form: '#all', '##all', ' ALL ' are all 'all'
+    is_all = ref.lower() == "all"
+    keys = resolve_ref(ref, ql)
+    if not keys: return 1, f"no open card for {ref}"
+    import merge_ok as MOK
+    if (text or "").strip().lower() in ("approve", "yes", "אשר", "מאשר"): text = MOK.OK
+    out, rc = [], 0
+    for k in keys:
+        q = next(x for x in ql if x["key"] == k)
+        if PERMISSION_WORDS.search(q.get("text", "")) and (channel == "dot" or not PERMISSION_WORDS.search(quote)):
+            r = (1, "refused: a permission-rule change needs the owner's explicit word" + (" (never through the Dot)" if channel == "dot" else ""))
+        else: r = _record(k, text, quote, channel)       # #4959: its open-list read is a cache hit (cache_age) or ends at once (budget spent)
+        out.append(f"{k}: {r[1]}"); rc = rc or (0 if is_all and r[0] else r[0])
+    return rc, "; ".join(out)
+
+_UNREAD = object()
+
+def _record(key, text, quote, via, ql=_UNREAD):
+    """`ql` = the open list the caller already read (#4959: once per call), else it is read here (a cached list is fine inside OQ.cache_age)."""
     quote = R.redact((quote or "").strip())
     if not quote or len(quote) > 500: return 2, "--quote is required (1-500 characters: the owner's exact words)"
-    ql = OQ.open_list()
-    if ql is None:                                       # #2229: GitHub slow/refused: the watchdog's own entry for this question (kept locally) still says which issues get the record
+    if ql is _UNREAD: ql = OQ.open_list()
+    if ql is None:                                       # #2229: GitHub slow/refused (#4959: or past the short budget): the watchdog's own entry for this question (kept locally) still says which issues get the record
         e = load().get(key)
         if not e or e.get("answered"): return 2, "unreadable, retry: GitHub could not be read (this is not 'no open question')"   # #2093
         ql = [{"key": key, "gates": e.get("gates", []), "text": e.get("text", ""), "window": f"#{e['issue']}" if e.get("issue") else ""}]
@@ -408,28 +460,37 @@ def _record(key, text, quote, via):
         text = MOK.plain_option(text)                    # #3500: the '(מומלץ)' mark of a rejected change's card is not part of the answer
         if text not in (MOK.OK, MOK.LATER): return 1, f"refused: a merge-OK question takes only the exact option '{MOK.OK}' or '{MOK.LATER}' (his own words go in --quote)"
         mk, u = MOK.mark_of(info["text"]), MOK.PR_URL_RE.search(info["text"] or "")
-        live = MOK.pr_live(mk[0], u[1] if u else None) if mk else None      # #3358: PR state + head read once; unreadable = no guess, the merge gate still checks the head
+        live = pr_state(mk[0], u[1] if u else None) if mk else None      # #3358: PR state + head read once (#4959: cached); unreadable = no guess, the merge gate still checks the head
         why = MOK.stale_why(info["text"], *live) if live else ""
         if why:
             return 1, f"refused: this merge-OK card is moot ({why}" + (f": {live[1][:7]}" if "new head" in why else "") + "); nothing recorded, the PR gets its own new card"
         noted = (MOK, mk)
     elif question_back(text, info["text"]): relay_question_back(key, info["text"], text); return 1, "that is a question back, not an answer: relayed, the question stays open"
     body = OQ.chat_answer_body(key, text, quote)
-    for n in dict.fromkeys([info["issue"], *info["gates"]]):
-        if n: _app_post(n, body)
+    for n in _issues_of(info): OQ.queue_answer(n, body)    # #4959: queued, never posted here: the watchdog's flush_pending (or qwin.chat_flush) posts it
     cs = load_chat(); c = cs[key] = {"answer": text, "quote": quote, "seen": 0, "name": f"question-{info['issue']}" if info["issue"] else f"question-{key[:6]}", "issue": info["issue"],
-                                     "gates": info["gates"], "merge_ok": is_merge_ok(info),
+                                     "gates": info["gates"], "merge_ok": is_merge_ok(info), "text": info["text"],
                                      "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}   # #2965: when the owner answered (the gate picks the latest answer by time); #1360: in force at once; a new answer replaces an old (undone) entry
-    e = load().get(key) or {"name": c["name"], "issue": info["issue"], "gates": info["gates"], "text": info["text"]}
-    finalize(key, e, c, 0); save_chat(cs)
+    st = load(); e = st.get(key) or {"name": c["name"], "issue": info["issue"], "gates": info["gates"], "text": info["text"]}
+    finalize(key, e, c, 0); st[key] = e; save(st); save_chat(cs)
     if noted and noted[1]:
         try: noted[0].note_answer(noted[1][0], noted[1][1], text, key, via=via)      # #3935: his chat answer to this head is noted like a console answer: never asked again, no reminder
         except Exception: pass
     try: import journal_events; journal_events.on_owner_answer(R.RUNS, key, via)      # #3399: every recorded answer is ONE owner_answer event (key + channel)
     except Exception: pass
     log(f"chat answer recorded for {key} (in force at once)")
-    if OQ.queued_keys() & {key}: return 0, "recorded: in force at once (GitHub record queued, flush_pending posts it)"   # #2229
-    return 0, "recorded: in force at once"
+    return 0, "recorded: in force at once (GitHub record queued: the watchdog's flush_pending posts it, its qwin tick relays it)"   # #2229, #4959
+
+def pr_state(pr, repo=None):
+    """#4959: (state, head) of the PR for the moot-card check: from the shared status cache (up to CACHE_OK_S old; a write of ours to the PR makes it a miss),
+    else one read inside the caller's GitHub budget (merge_ok.pr_live). None = unreadable (no guess: the merge gate checks the head)."""
+    import merge_ok as MOK
+    try:
+        hit = R.ghcache.answer(["gh", "pr", "view", str(pr), "--json", "state,headRefOid", "--repo", repo or R.cur_repo()], max_age=CACHE_OK_S)
+        d = json.loads(hit[1]) if hit and hit[0] == 0 else None
+        if isinstance(d, dict) and d.get("state") and d.get("headRefOid"): return str(d["state"]).upper(), d["headRefOid"]
+    except Exception: pass
+    return MOK.pr_live(pr, repo)
 
 def chat_standing(issues, quote, mode=""):
     """#4488: the inspector records a STANDING merge approval the owner gave in the chat for NAMED tasks (`issues` = '61,62' or '#61 #62'; his exact words in `quote`).
@@ -453,9 +514,6 @@ def chat_standing(issues, quote, mode=""):
 
 def _issues_of(e): return [n for n in dict.fromkeys([e.get("issue", 0), *e.get("gates", [])]) if n]
 
-def _post_all(e, text):
-    for n in _issues_of(e): _app_post(n, text)
-
 CHAT_READ_TTL_S = 300   # #4587: an open question's issues are read for a chat answer record at most this often (the watchdog loop is 2+ min: it read every issue every loop)
 
 def _find_chat(e):
@@ -469,17 +527,18 @@ def _find_chat(e):
     return out
 
 def finalize(key, e, c, now):
-    """The chat answer is in force: final marker, then what answer() does (ANSWERED, relay), `✓ נכנסה לתוקף`."""
-    _post_all(e, f"<!-- owner-answer-final:{key} -->")
-    answer(key, c["answer"], records=False); e["answered"] = True
-    c["final"] = True
-    log(f"{e['name']}: chat answer in force for {key}")
+    """The chat answer is in force: final marker, then what answer() does (ANSWERED, relay).
+    #4959: local only: the final marker is queued and the relay is due; the watchdog loop does both (flush_pending, then qwin.tick -> chat_flush)."""
+    for n in _issues_of(e): OQ.queue_answer(n, FINAL(key))
+    e["answered"] = True; c["final"] = True; c["relay"] = "due"
+    log(f"{e.get('name', key)}: chat answer in force for {key}")
 
 def chat_tick(st, qs, now):
     """#803/#1360 watchdog pass: a recorded chat answer is in force at once; this only finishes one whose final marker could not be written
     when it was recorded (retry). A question answered elsewhere never gets its chat answer in force."""
-    cs, open_keys = load_chat(), {q["key"] for q in qs}
-    for k in [k for k in cs if k not in open_keys or (st.get(k) or {}).get("answered") and not cs[k].get("final")]: cs.pop(k)
+    cs, open_keys, queued = load_chat(), {q["key"] for q in qs}, OQ.queued_keys()
+    gone = lambda k: k not in open_keys and k not in queued and (cs[k].get("relay") or "done") == "done"     # #4959: a queued key is not in the open list: its local record stays until posted and relayed
+    for k in [k for k in cs if gone(k) or (st.get(k) or {}).get("answered") and not cs[k].get("final")]: cs.pop(k)
     for q in qs:                                         # #875: every open question is walked from the open list (an entry is made here, nothing else makes one before an answer)
         if q["key"] not in st and not is_note(q):
             st[q["key"]] = {"name": win_name(q), "issue": issue_no(q), "source": q.get("source", ""), "gates": q.get("gates", []), "text": q.get("text", "")}
@@ -492,6 +551,8 @@ def chat_tick(st, qs, now):
         if c.get("final"): continue
         finalize(key, e, c, now)
     save_chat(cs)
+    due = [k for k, c in cs.items() if c.get("final") and c.get("relay") in ("due", "started")]
+    if due: chat_flush(due)                              # #4959: the relay of a chat answer (its records were queued; flush_pending posts them first in the loop)
 
 def main(argv):
     sys.stdout.reconfigure(encoding="utf-8")
