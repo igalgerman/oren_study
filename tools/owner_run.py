@@ -33,6 +33,13 @@ ALARM_H = 2
 SKIP_FILES = ("TEMPLATE.py",)
 
 _KEYISH = re.compile(r"[A-Za-z0-9_\-]{24,}|\b(?:sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_A-Za-z0-9]{8,}")
+_AKIA = re.compile(r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{12,}(?![A-Za-z0-9])")                      # AKIA ids without - or _
+_LOWER_KEY = re.compile(r"(?<![\w/.\\-])[a-z0-9]{32,}(?![\w/.\\-])")                          # lower-case 32+ keys (letters + digits)
+_B64 = re.compile(r"(?<![\w/.+\\-])(?:[A-Za-z0-9+/]{32,}|[A-Za-z0-9+/]*<hidden>[A-Za-z0-9+/]*)={0,2}(?![\w.\\-])")
+def _b64_hide(m):
+    w = m.group(0)
+    if "<hidden>" in w: return "<hidden>" if re.search(r"[+/]", w.replace("<hidden>", "")) else w   # old rule hid a middle piece of a +// key: hide the whole word
+    return "<hidden>" if "+" in w or (len(w) >= 40 and re.search(r"[a-z]", w) and re.search(r"[A-Z]", w) and re.search(r"\d", w)) else w
 def redact(text):
     """#4113: a secret value never goes to the saved table, the manifest or any log. A long random-looking word (24+ letters/digits with upper and lower case and a digit, or 32+ hex
     digits) or a known key prefix is replaced by <hidden>; file names and paths (lower case) stay readable. Second line of defence: secret scripts' output is never written at all."""
@@ -40,7 +47,11 @@ def redact(text):
         w = m.group(0)
         if re.match(r"(sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_]", w) or re.fullmatch(r"[0-9a-fA-F]{32,}", w): return "<hidden>"
         return "<hidden>" if re.search(r"[a-z]", w) and re.search(r"[A-Z]", w) and re.search(r"\d", w) else w
-    return _KEYISH.sub(hide, text or "")
+    out = _KEYISH.sub(hide, text or "")
+    # #4767: rules ADDED after the old ones (never replacing them): an old-hidden text stays hidden, these only hide more.
+    out = _AKIA.sub("<hidden>", out)
+    out = _LOWER_KEY.sub(lambda m: "<hidden>" if re.search(r"[a-z]", m.group(0)) and re.search(r"\d", m.group(0)) else m.group(0), out)
+    return _B64.sub(_b64_hide, out)
 
 def is_done_output(out):
     """The done check of a script is its own --check: a line starting 'Already done' (exit 0) means there is nothing left to apply."""

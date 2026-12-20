@@ -12,13 +12,20 @@ def check(c, msg):
 
 DAY = 86400
 class Sys:
-    def __init__(self, installed="1.0.0", latest="1.1.0", busy=False, health_ok=True, models=("m1",)):
+    def __init__(self, installed="1.0.0", latest="1.1.0", busy=False, health_ok=True, models=("m1",), install_ok=True, old_ok=True):
         self.v, self.latest, self.busy_, self.health_ok, self.models, self.calls = installed, latest, busy, health_ok, list(models), []
+        self.install_ok, self.old_ok = install_ok, old_ok
     def installed(self, i): return self.v
     def latest_of(self, i): return self.latest
     def busy(self, i): return self.busy_
-    def install(self, i, version): self.calls.append(("install", version)); self.v = version; return True
-    def health(self, i): self.calls.append(("health", self.v)); return self.health_ok if self.v == self.latest else True
+    def install(self, i, version):
+        self.calls.append(("install", version))
+        if not self.install_ok: return False
+        self.v = version; return True
+    def health(self, i):
+        self.calls.append(("health", self.v))
+        ok = self.health_ok if self.v == self.latest else self.old_ok
+        return ok, ("" if ok else "codex login: rc=1")
     def model_list(self, i): return self.models
 
 INST = [{"name": "owner-claude", "tool": "claude"}]
@@ -35,7 +42,7 @@ check(st["owner-claude"]["version"] == "1.1.0", "version recorded")
 
 # update applied after a green health check, the new version is recorded
 s = Sys(); st, al, _ = run(s, T0)
-check(s.calls == [("install", "1.1.0"), ("health", "1.1.0")] and s.v == "1.1.0" and not al, f"update applied {s.calls}")
+check(s.calls == [("health", "1.0.0"), ("install", "1.1.0"), ("health", "1.1.0")] and s.v == "1.1.0" and not al, f"update applied {s.calls}")
 check(st["owner-claude"]["version"] == "1.1.0" and st["owner-claude"]["result"].startswith("updated"), "status shows the update")
 
 # health check fails: previous version restored, alarm raised
@@ -43,6 +50,30 @@ s = Sys(health_ok=False); st, al, _ = run(s, T0)
 check(s.v == "1.0.0" and ("install", "1.0.0") in s.calls, "rolled back to the previous version")
 check(len(al) == 1 and al[0][0] == "TOOL-UPDATE-FAILED" and "owner-claude" in al[0][1], f"alarm on failed health {al}")
 check(st["owner-claude"]["result"].startswith("rolled back"), "status says rolled back")
+check("codex login" in al[0][2] and "codex login" in st["owner-claude"]["result"], f"the failing check is named {al}")
+check("npm install" not in al[0][2], f"no owner command that installs the failed version {al}")
+
+# #4454 the health check already fails before the update: nothing installed or rolled back, the result names the check
+s = Sys(old_ok=False); st, al, _ = run(s, T0)
+check(s.calls == [("health", "1.0.0")] and s.v == "1.0.0", f"already failing: nothing installed {s.calls}")
+r = st["owner-claude"]["result"]
+check("before the update" in r and "codex login" in r and "1.1.0 failed" not in r, f"result names the failing check, not the new version: {r}")
+check(not [a for a in al if a[0] == "TOOL-UPDATE-FAILED"], f"no update-failed alarm when the old version already fails {al}")
+
+# #4454 the install command itself fails: nothing to restore, the alarm says the install failed, no owner command
+s = Sys(install_ok=False); st, al, _ = run(s, T0)
+check(s.calls == [("health", "1.0.0"), ("install", "1.1.0")] and s.v == "1.0.0", f"failed install: no restore attempted {s.calls}")
+r = st["owner-claude"]["result"]
+check("install" in r and "health check" not in r, f"result says the install failed: {r}")
+check(len(al) == 1 and al[0][0] == "TOOL-UPDATE-FAILED" and "install" in al[0][2] and "npm install" not in al[0][2], f"install-failed alarm {al}")
+
+# #4454 the Codex user runs the codex.exe of its settings and has no Node: npm never updates it, the row says so plainly
+s = Sys(); cu = [{"name": "codex-user", "tool": "codex", "codex_user": True}]
+st, al, _ = run(s, T0, installs=cu)
+check(not [c for c in s.calls if c[0] == "install"] and s.v == "1.0.0", f"codex user: npm install never run {s.calls}")
+r = st["codex-user"]["result"]
+check("cannot be updated" in r and "settings" in r, f"codex user row says plainly it cannot be updated this way: {r}")
+check(not [a for a in al if a[0] == "TOOL-UPDATE-FAILED"], f"codex user: no update-failed alarm {al}")
 
 # busy tool: skipped, never touched
 s = Sys(busy=True); st, al, _ = run(s, T0)

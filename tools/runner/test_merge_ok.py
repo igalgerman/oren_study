@@ -520,6 +520,7 @@ _sv = (M.pr_live, OQ.post, OQ.question_comments)
 M.pr_live = lambda pr, repo=None: ("OPEN", H2)
 OQ.post = lambda w, qn, tail="", gh=None, gates=(), **kw: cards.append(qn) or "card-url"
 OQ.question_comments = lambda gh=None: []          # GitHub does not show the card yet (the record alone must hold)
+M.FINAL = lambda pr, head: ""          # #4864: the PR is final here (its own test: test_4864_card_final.py)
 try:
     got = [R.merge_ok_sweep([sweep_pr(H2)], issue_labels=nolab) for _ in range(3)]
     assert got == [[1690], [], []], got
@@ -628,7 +629,7 @@ RET165 = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted\n" + OQ
 OK165 = lambda: ("OPEN", H165)
 assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, ANS165(k165, M.LATER)]) == "" and not posted165
 assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, ANS165(k165, M.LATER), RET165(k165)]) == "" and not posted165, "answered 'not now', then retired: no new card"
-assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, RET165(k165)], answered=lambda: False) == "card-165", "retired and never answered: the #4004 re-post stays"
+assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, RET165(k165)], answered=lambda: False) == "card-165", "retired and never answered: the #4004 re-post stays"      # #3935: answered= is the injected answer read (no GitHub in a test)
 print("ok #4165 a 'not now' head is never asked again")
 
 # ---- #4165: an open duplicate of a card answered 'not now' for the same head is retired by itself ----

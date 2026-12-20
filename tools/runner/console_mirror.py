@@ -229,7 +229,7 @@ def merge_card_answer(c, st, r, mk, opens):
             if why == MOK.WHY_RELAY: MOK.forget(mk["pr"], mk["head"])
         opens.get(repo, set()).discard(k)
         log(f"merge card {repo}|{k}: answer refused ({why})"); return True
-    with OQ.in_repo(repo): MOK.note_answer(mk["pr"], mk["head"], ans, k)      # #3935 (#4083 for 'not now'): his answer to this head is kept even if the card was retired before it was pulled: the head is never asked again, a new head is a new card
+    with OQ.in_repo(repo): MOK.note_answer(mk["pr"], mk["head"], ans, k, via=r.get("via") or "")      # #3935 (#4083 for 'not now'): his answer to this head is kept even if the card was retired before it was pulled: the head is never asked again, a new head is a new card
     if k not in opens.get(repo, ()): return True        # answered another way already: no second record
     res = QW.answer(k, ans, via=r["via"], **({} if repo == R.REPO else {"repo": repo}))
     if res.get("question_back"): return False
@@ -341,14 +341,22 @@ def close_stale_merge_ok(qs, repo):
         if ok: qs.remove(q); log(f"closed merge-OK {repo}|{q['key']}: {why}")
         else: log(f"merge-OK {repo}|{q['key']} ({why}) not closed yet; retried next tick")
 
-def close_gone(opens, c, st):
+def open_rows(c):
+    """#3927 -> (rows, failed): the OPEN D1 rows (answered_at null) the console really lists; rows None when there is no read key or the read failed."""
+    rk = c.get("read_key")
+    if not rk: return None, False
+    code, d = http("GET", c["url"].rstrip("/") + "/api/console/questions?state=open&lite=1", rk)
+    if code != 200: log(f"open rows not read (HTTP {code}); retried next tick"); return None, True
+    return [r for r in d.get("questions", []) if r.get("answered_at") is None], False
+
+def close_gone(opens, c, st, rows=None):
     """#1619: a D1 row still OPEN whose question is no longer open locally (answered another way, PR merged or closed, stale) -> POST question-close
     (push key; not an owner answer). Runs every tick, so the rows that piled up before this existed are cleared once, the first time. -> failed?"""
-    rk = c.get("read_key")
-    if not rk: log("no read_key in console.json: nothing closed"); return False      # no way to list D1 rows: not a failure here, unlike pull() which reports it; the log line is the trace
-    code, d = http("GET", c["url"].rstrip("/") + "/api/console/questions?state=open&lite=1", rk)
-    if code != 200: log(f"open rows not read (HTTP {code}); retried next tick"); return True
-    for r in d.get("questions", []):
+    if rows is None:
+        if not c.get("read_key"): log("no read_key in console.json: nothing closed"); return False      # no way to list D1 rows: not a failure here, unlike pull() which reports it; the log line is the trace
+        rows, bad = open_rows(c)
+        if bad: return True
+    for r in rows:
         repo, k = r.get("repo"), r.get("key")
         if repo not in opens or k in opens[repo] or not k or r.get("answered_at") is not None: continue
         code, _ = http("POST", c["url"].rstrip("/") + "/api/console/question-close", c["push_key"], {"repo": repo, "key": k})
@@ -376,7 +384,7 @@ def tick(now=None, answers=None):
         SC.require()                            # #876: no names list, nothing is sent
         failed, opens = False, {}
         lat = later_keys(c, st, now)                         # #4443
-        listed = []                                          # #3726: the console's list over every console project
+        listed, held_cards = [], []                          # #3726: the console's list over every console project
         for project, repo in OQ.console_projects(c).items():      # #977: every console project, each with its own repo's questions
             with OQ.in_repo(repo): qs = OQ.open_list()
             if qs is None: failed = True; continue
@@ -390,10 +398,17 @@ def tick(now=None, answers=None):
             try: import card_push; card_push.tick([q for q in shown(qs, sub) if q["key"] not in bad], sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
             except Exception as e: log(f"card push failed: {type(e).__name__}: {e}")
             opens[repo] = {q["key"] for q in qs if not QW.is_note(q) and q["key"] not in bad}
+            held_cards += [{**q, "repo": repo} for q in qs if q["key"] in set(sub.get("held", [])) and not QW.is_note(q) and q["key"] not in bad]      # #3927: held now; still on the console if pushed before
             listed += [{**q, "repo": repo} for q in listed_of(qs, sub, dec) if f"{repo}|{q['key']}" not in lat]      # #4443 later: still mirrored, not counted; #3954: a waiting card is labelled with its own repo
+        rows = None
+        if not failed:
+            rows, rfail = open_rows(c)                        # #3927: the open D1 rows close_gone reads: a card pushed and then held stays open there, so the tile counts it like the console
+            if rows is not None:
+                d1 = {f"{r.get('repo')}|{r.get('key')}" for r in rows}
+                listed += [q for q in held_cards if f"{q['repo']}|{q['key']}" in d1 and f"{q['repo']}|{q['key']}" not in lat]
         if not failed:
             import modcache; st["listed"], st["listed_at"] = modcache.qs_of(listed), now    # #3726: only a complete pass saves the list (the needs-you tile counts it)
-        if not failed: failed = close_gone(opens, c, st)       # #1619: D1 never keeps a question that is closed locally
+        if not failed: failed = close_gone(opens, c, st, rows)       # #1619: D1 never keeps a question that is closed locally
         if (R.CFG.get("console_answers", False) if answers is None else answers) and not failed:
             failed = pull(opens, c, st)
         if not failed and (R.CFG.get("console_answers", False) if answers is None else answers): failed = receipts(c, st)    # #2869

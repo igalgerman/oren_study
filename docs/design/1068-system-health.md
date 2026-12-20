@@ -43,7 +43,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 ### FLOW
 | ID | Metric | Source | Formula | G | Y | R | Action when red |
 |---|---|---|---|---|---|---|---|
-| F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
+| F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress; the clock runs only while it can really start (free lane, not owner/core held, daily budget not used up: #1832, #2712) | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
 | F2 | start to PR | stats | median over 24 h of `worker_done.ts - start.ts` | < 45 min | < 90 | >= 90 | E (names slowest model/lane) |
 | F3 | PR to merge | stats | median of `merged.ts - worker_done.ts` | < 40 min | < 90 | >= 90 | S1/S2 actions, else E |
 | F4 | issue to merge | stats + F1 | median of F1 wait + `merged.ts - start.ts` | < 3 h | < 6 h | >= 6 h | E |

@@ -68,13 +68,13 @@ def _request(key, cls, text, ref="", post=None, queue=None, seen=None, names=Non
     window = f"dot-{ref or key}"; own = seen is None; seen = _load_seen() if own else seen
     tk = "txt:" + hashlib.sha1(f"{ref}|{kind}|{action}|{text}".encode("utf-8")).hexdigest()[:16]      # #4331 cause of the repeat cards: dedupe was per ref/key only, so one text re-sent under a new key made a new card AND a new Dot post
     if NOW() - seen.get(tk, 0) < DUP_S:
-        (log or (lambda m: R.log_to(LOG, m)))(f"duplicate key={key} (same text already forwarded)"); return "duplicate"
+        (log or (lambda m: R.log_to(LOG, m)))(f"duplicate key={key} (same text already forwarded under key={seen.get('key:' + tk, '?')}: use that approval)"); return "duplicate"
     if window not in seen:      # #1968 one card per ref (a new text for the same head makes no second card; a moved head is a new ref)
-        (post or owner_q.post)(window, text, why=DOT_WHY, keep=KEEP_OF.get(kind, "judgment")); seen[window] = 1
+        (post or owner_q.post)(window, text, why=DOT_WHY, keep=KEEP_OF.get(kind, "judgment"), card=owner_q.worker_card(window)); seen[window] = 1
         if own: _save_seen(seen)
     if dot_approve.CARDS_TO_DOT: (queue or (lambda i: slack_io.queue_as(i, "inspector")))({"op": "approval_expect", "key": key, "cls": cls, "text": text, "ref": ref, "qkey": owner_q.key_of(window, text),      # #3553 the console card's key: its tap reaches the approval
          **({"action": action} if action else {}), **({"kind": kind} if kind else {}), **({"options": list(options)} if options else {})})
-    seen[tk] = NOW()      # after the post and the queue: a failed post is retried, not called a duplicate
+    seen[tk] = NOW(); seen["key:" + tk] = key      # #4655: the earlier key, so the caller knows which live approval to use; after the post and the queue: a failed post is retried, not called a duplicate
     if own: _save_seen(seen)
     return "ok"
 

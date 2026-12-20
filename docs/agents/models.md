@@ -1,18 +1,24 @@
 # Which model and effort build a task (guideline)
 
-Every issue gets ONE `model:` label and ONE `effort:` label before it runs. The inbox decides both from the table below, after splitting big tasks.
-The owner can override. The runner starts the worker with that model. No `model:` label = `model:sonnet`; no `effort:` label = `effort:medium`.
+Every issue gets ONE `model:` label and ONE `effort:` label before it runs. The inbox picks both from the table below, task by task, after splitting big tasks. Do not leave it to the default: a missing label is a triage miss (the default `model:sonnet` / `effort:medium` that `tools/file.py` adds is only a safety net). The owner can override. The runner starts the worker with that model.
 
-Inbox decides, owner can override; reviewer always Opus (medium, high for design/UI/UX, security, save, sync); no low effort; the Opus floor for design/UI is the kid's game UI and teaching logic only; owner-console and factory screens are built on Sonnet high (owner answer A, 14 Dec 2026, #3557).
+Scope: the factory's own steps (workers, fixers, resolvers, testers, reviewers, the approver, control sub-agents). The owner picks the model of his own sessions himself.
+
+## Why this table (#4789, 19 Dec 2026)
+
+- Anthropic's own coding numbers, approximate, read from the docs on 19 Dec (SWE-bench Pro subset, cost per solved task): Sonnet 5.5 high 87.6% at $0.11; Opus 5.5 low 87.4% at $0.12; Opus 5.5 medium 92.8% at $0.22; Opus 5.5 high 95.5% at $0.30; Opus 5.5 xhigh 96.5% at $0.75; Fable 5.2 high 96.3% at $1.39. Anthropic: "tuning effort often works better than switching models"; Sonnet 5.5 for well-specified tasks at medium; Opus 5.5 for complex, cross-cutting work, and medium is its recommended start. Sources: platform.claude.com docs "Choosing a model", "Effort", "Optimizing for cost and intelligence".
+- Our data (stats.jsonl, issues started 7 Dec - 19 Dec, all reviewed by Opus): Sonnet medium 65% first-pass at 0.83 units per merged issue; Sonnet high 56% at 2.52; Opus high 56% at 5.71 (harder tasks, so not a clean comparison). Same-size factory tasks: Sonnet high passed first time only ~5 points more often than Sonnet medium, at 1.8-2.5x the cost; a Sonnet-high fix run used ~3x the tokens of an Opus-high fix run (5.9M vs 2.1M raw, 28k vs 8k output).
+- So: Sonnet medium for well-specified work, Opus medium when the task needs judgment, Opus high only where a miss is costly. Sonnet high has no row: if Sonnet medium is not enough, the task goes to Opus medium.
+- Above ~500 changed lines every model failed the first review most of the time (20-33% first-pass), so size is fixed first.
 
 ## Labels
 
 | Label | Model | Notes |
 |---|---|---|
 | `model:haiku` | Haiku 5.5 | only status/summary steps, never code |
-| `model:sonnet` | Sonnet 5.5 (default) | normal code, content, tooling, tests |
-| `model:opus` | Opus 5.5 | kid game UI, teaching logic, tricky bugs, security/save/sync |
-| `model:fable` | Fable 5.2 (`claude-fable-5-2`) | ONLY when the owner names it; effort high |
+| `model:sonnet` | Sonnet 5.5 | well-specified code, content, tooling, tests |
+| `model:opus` | Opus 5.5 | work that needs judgment across modules, tricky bugs, kid game UI, security/save/sync |
+| `model:fable` | Fable 5.2 (`claude-fable-5-2`) | ONLY when the owner names it for that task; effort high |
 
 Effort labels: `effort:medium`, `effort:high`, `effort:xhigh`. There is no `effort:low`.
 
@@ -21,26 +27,35 @@ Effort labels: `effort:medium`, `effort:high`, `effort:xhigh`. There is no `effo
 | Task type | Model | Effort |
 |---|---|---|
 | Typo, label, text, one-line config (Haiku only for status/summary steps, never code) | Sonnet | medium |
-| Docs, guides, small tooling (<= 3 files) | Sonnet | medium |
-| Runner/watchdog logic with locks, merges, governor or concurrency | Sonnet | high |
-| Pack content (missions, questions, Hebrew with nikud) | Sonnet | medium (high for nikud/pronunciation correctness) |
-| Kid game UI/UX, kid screens, story, game design, teaching logic (owner rule) | Opus | high |
-| Owner-console and factory screens (`area:console`, `area:factory`, routine UI; not the kid's game) (owner 14 Dec, #3557) | Sonnet | high |
-| Core bug with a clear repro, <= 3 files | Sonnet | high |
+| Docs, guides, tests only, small tooling (<= 3 files, under ~150 lines) | Sonnet | medium |
+| Pack content (missions, questions, Hebrew with nikud) | Sonnet | medium |
+| Core bug with a clear repro, <= 3 files | Sonnet | medium |
+| Owner-console and factory screens (`area:console`, `area:factory`, routine UI; not the kid's game) | Sonnet | medium |
+| Nikud or pronunciation correctness | Opus | medium |
+| Runner/watchdog logic with locks, merges, governor or concurrency | Opus | medium |
+| Factory change of ~150-500 lines, or one that spans several modules | Opus | medium |
+| Retro, audit or plan (reading logs, listing findings, a design note) | Opus | medium |
 | Tricky bug (timing, sync/save, cross-device, no repro, failed earlier try) | Opus | high |
 | Security, family data, save/sync | Opus | high |
-| Tests only | Sonnet | medium |
-| Retro or audit (reading logs, listing findings) | Sonnet | high |
-| Fable | only when the owner names it | high |
+| Kid game UI/UX, kid screens, story, game design, teaching logic (owner rule) | Opus | high |
+| Only when the owner names it for that task | Fable | high |
+
+`effort:xhigh` is not a starting choice: only the failure ladder or the owner sets it.
 
 ## Size rule
 
-Data 25-28 Nov: above 600 lines the first-time rate is 22% Sonnet / 38% Opus. An estimate above ~600 lines, or a batch of 8+ items, is split before it gets a bigger model.
+An estimate above ~500 changed lines, or a batch of 8+ items, is split before it gets a model. A bigger model does not rescue a too-big task.
+
+## Fable
+
+Only the owner chooses Fable, and only for a task he names. A session never picks it on its own judgment and never writes the `owner-fable` marker without his order for that task.
 
 ## Helpers and reviewers
 
 Helpers (sub-agents): a worker MAY start its own helpers for independent read-only work (search, screenshots, a content check), Haiku or Sonnet, never more expensive than the worker, at most 2 at a time, only when it saves real time. Writing code stays with the worker.
 
-Reviewers: always Opus, medium; high for design/UI/UX, security, save, sync (`model:opus` or `effort:high` issues); so a console/factory screen built on Sonnet high is still reviewed on Opus high. A failed review or test climbs to Opus by the ladder (#716), and work where the owner named Opus stays on Opus. Floors live in `runner.floors()` (#714).
+Reviewers: always Opus, medium; high for the Opus-high rows (tricky bug, security/save/sync, kid game UI), that is `effort:high` issues. Today `runner.floors()` also reviews every `model:opus` issue on high; making that `effort:high` only is a code step of #4788. A failed review or test climbs the ladder (#716), and work where the owner named Opus stays on Opus. Floors live in `runner.floors()` (#714).
 
-Cost rule: a redo costs more than Opus; split big tasks first, then pick the table's model.
+Check: the nightly `MODELS:` line (#3068) counts, per model and effort, issues that needed more (UNDER) or less (OVER) than they got; 3+ hits in a week names the row to change, and the inbox changes it.
+
+Cost rule: a redo costs more than a stronger first try; split big tasks first, then pick the table's model.

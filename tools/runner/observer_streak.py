@@ -57,6 +57,8 @@ def process_round(findings, st, io, feed, day=""):
         if sum(e["hist"]) < NEED: continue
         if k.startswith("#") and io.declined(int(k[1:])):            # answered `declined` and unchanged since: silent (read only when it would escalate)
             e["hist"] = []; continue
+        if k.startswith("#") and getattr(io, "tracked", lambda k: False)(k):   # #4827: it already has an open tracked finding issue: told once, never again
+            e["hist"] = []; continue
         if e.get("issue"):
             if io.issue_state(e["issue"]) != "closed": continue      # its own open issue: nothing more
             e["issue"] = 0; e["hist"] = [1]                          # closed: 3 NEW rounds count from here
@@ -113,7 +115,13 @@ class LiveIO:
         mine = [c for c in trusted(cs) if DECLINED.search(c.get("body") or "")]
         if not mine or rc2: return False
         return ep(out2.strip()) <= ep(max(c.get("created_at") or "" for c in mine)) + 10
+    def tracked(self, k):
+        import observer_route
+        return bool(self.find_open(observer_route.marker(k)))
     def tell(self, to, text):
+        import observer_route
+        if not observer_route.is_p0(text):                            # #4827: no wake for a repeat count, a board line only
+            import notes; notes.board(text); return
         self.run([sys.executable, str(HERE / "msg.py"), "send", to, "ALARM", text, "--from", "observer"])
     def issue_state(self, n):
         import json

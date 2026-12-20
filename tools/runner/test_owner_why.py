@@ -129,18 +129,18 @@ for f in sorted((ROOT / "tools").rglob("*")):
     for n, line in enumerate(lines, 1):
         if CALL_RE.search(line) and not line.lstrip().startswith(("#", '"""')) and "(owner_q.py ask --round" not in line:
             callers.append(f"{f.relative_to(ROOT)}:{n}")
-            merge_card = f.name == "merge_ok.py" and "question(pr," in line      # a merge card's fields come from its own text (merge_fields, proven in 2) above)
+            merge_card = f.name == "merge_ok.py" and ("question(pr," in line or "(post or OQ.post)(" in line)      # a merge card's fields come from its own text (merge_fields, proven in 2) above)
             if not re.search(r"\bkeep=|--keep", line) and not merge_card: missed.append(f"{f.relative_to(ROOT)}:{n}")
             win = " ".join(lines[n - 1:n + 3])      # #3737: the call may continue on the next lines
             if re.search(r"owner_q\.py\W.{0,30}\bask\b", line) and not all(x in win for x in ("--title", "--reco", "--yes", "--no")): nocard.append(f"{f.relative_to(ROOT)}:{n} (ask: needs --title --reco --yes --no)")
-            if re.search(r"\b(owner_q|OQ|oq)\.post\(", line) and not merge_card and "card=" not in win: nocard.append(f"{f.relative_to(ROOT)}:{n} (post: needs card=)")
+            if re.search(r"\b(owner_q|OQ|oq)\.post\)?\(", line) and not merge_card and "card=" not in win: nocard.append(f"{f.relative_to(ROOT)}:{n} (post: needs card=)")
 assert len(callers) >= 9, ("the scan finds the known callers", callers)
 assert any(c.startswith("tools/runner/dot_request.py:") for c in callers), ("the scan finds the dot's (post or owner_q.post)( call", callers)
 import dot_request as DRQ
 got = []
 for k, want in (("", "judgment"), ("keep_question", "judgment"), ("money", "money"), ("key", "secret"), ("settings", "account-click")):
     assert DRQ._request("q-why01", "A", "Which one? Recommended: a.", "r-" + (k or "x"), post=lambda w, t, **kw: got.append(kw), queue=lambda i: None, seen={}, names=[], kind=k) == "ok", k
-    assert got[-1] == {"why": DRQ.DOT_WHY, "keep": want} and want in OW.KEEP and OW.plain(DRQ.DOT_WHY), (k, got[-1])
+    assert {k2: v for k2, v in got[-1].items() if k2 != "card"} == {"why": DRQ.DOT_WHY, "keep": want} and got[-1].get("card") and want in OW.KEEP and OW.plain(DRQ.DOT_WHY), (k, got[-1])
 assert not nocard, "a caller of owner_q ask/post sends no whole Hebrew card (#3737): " + ", ".join(nocard)
 assert not missed, "a caller of owner_q ask/post passes no keep (it would be refused): " + ", ".join(missed)
 docs = [ROOT / "ORCHESTRATOR.md", ROOT / "CLAUDE.md", ROOT / "FLOW.md", *sorted((ROOT / "docs/agents").glob("*.md")), *sorted((ROOT / ".claude/skills").rglob("*.md"))]
