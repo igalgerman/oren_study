@@ -1421,5 +1421,28 @@ OQ.retire_merge_ok(_g4745)
 _views = [c for c in _calls if c[:2] == ("pr", "view")]; _lists = [c for c in _calls if c[:2] == ("pr", "list")]
 assert not _views and len(_lists) == 1, ("one shared open-PR list, no `gh pr view` per open card", len(_views), len(_lists))
 _ns = [a[a.index("-F") + 1] for a in _reads_graphql]; assert len(_ns) == len(set(_ns)), ("each issue's comments are read once per pass, not once per card", _ns)
+# fix round: the watchdog loop is longer than the retire cache age, so pass 2 found every list too old and read each issue again. One shared
+# "issues updated since" list read tells which cached lists are still exact: nothing changed = no per-issue read; a changed issue alone is read again.
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600                      # pass 2 runs 10 min later (well past RETIRE_CACHE_S)
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_calls.clear(); _reads_graphql.clear()
+OQ.retire_merge_ok(_g4745)
+_ilists = [c for c in _calls if c[:2] == ("issue", "list")]
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]      # the questions issue (7) is read live once a pass: an owner thumbs-up does not change an issue's updatedAt
+assert _ns in ([], ["n=7"]) and len(_ilists) == 1, ("nothing changed: no per-issue comment read, one shared updated-issues read", _reads_graphql, _ilists)
+_upd = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))
+_g_old = _g4745
+def _g4745(*a, **k):
+    if a[:2] == ("issue", "list"): _calls.append(a); return 0, json.dumps([{"number": 101, "updatedAt": _upd}])
+    return _g_old(*a, **k)
+R.gh = _g4745
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_calls.clear(); _reads_graphql.clear()
+OQ.retire_merge_ok(_g4745)
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]
+assert sorted(set(_ns) - {"n=7"}) == ["n=101"] and len(_ns) == len(set(_ns)), ("only the issue that changed since its cached read is read again", _ns)
 OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck = _orig4745
 print("ok owner_q #4745 answers_tick shared reads")

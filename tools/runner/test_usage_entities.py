@@ -105,6 +105,16 @@ assert r6["#24 worker"]["tokens"] == 2100                                       
 assert r6["#21 worker"]["tokens"] == 2100                                                       # the measured run is the only sample (zero run did not lower it)
 assert r6["PR5 approver"]["tokens"] == r6["#21 reviewer"]["tokens"] == 600 and r6["PR5 approver"]["estimate"] and len([k for k in r6 if "approver" in k]) == 1
 assert not [r for r in U.cloud_rows(ev6, 0) if r["role"] == "approver"]                         # no approver lines given: none
+# #4840: an approver run whose approver_done row (same PR + head) carries its TOKENS line is booked with those real tokens (measured, no estimate)
+H = "a" * 40
+apv = [{"ts": 1500, "pr": 5, "head": H, "kind": "approver"}, {"ts": 1600, "pr": 5, "head": H, "kind": "approver_done", "verdict": "approve", "tokens": {"input": 10, "output": 20, "cache_read": 1000}},
+       {"ts": 1500, "pr": 6, "head": "b" * 40, "kind": "approver"}, {"ts": 1650, "pr": 6, "head": "b" * 40, "kind": "approver_done", "verdict": "reject"}]
+r7 = {r["entity"]: r for r in U.cloud_rows(ev6, 0, apv)}
+assert r7["PR5 approver"]["tokens"] == U.run_units({"input": 10, "output": 20, "cache_read": 1000}, "opus") and r7["PR5 approver"]["measured"] and not r7["PR5 approver"]["estimate"], r7["PR5 approver"]
+assert r7["PR6 approver"]["tokens"] == 600 and r7["PR6 approver"]["estimate"], r7["PR6 approver"]          # done row without tokens: the median estimate as before
+assert len([k for k in r7 if "approver" in k]) == 2                                                       # an approver_done row is no second run
+r8 = [r for r in U.cloud_rows([], 0, apv[:2]) if r["role"] == "approver"]
+assert len(r8) == 1 and r8[0]["measured"], r8                                                             # real tokens need no reviewer median
 
 # --- (4) alarms: thresholds, 3 h repeat ---
 rows_a = [{"entity": "orchestrator", "day_pct": 16.0, "week_pct": 1, "issue": None}, {"entity": "inbox", "day_pct": 10.5, "week_pct": 1, "issue": None},
