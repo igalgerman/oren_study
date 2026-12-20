@@ -4795,42 +4795,21 @@ def space_args():
             pass
     return ["--label", f"herdr.space={_SPACE}"] if _SPACE else []
 
+import term_adapter                                  # #4647: the terminal seam (8 verbs, herdr the only backend)
+_HERDR = term_adapter.Herdr(lambda: HC, lambda argv, timeout=None: run(argv, timeout=timeout))
+
 def hc(*args, timeout=300):
-    """#4162: every `send` passes the spam gate (spam_gate.check, fail open); a dropped one is logged, not sent, and reports rc 0."""
-    import spam_gate
-    if args[:1] == ("send",) and len(args) > 2:
-        try: ok, why = spam_gate.check(str(args[1]), args[2], RUNS)
-        except Exception: ok, why = True, ""
-        if not ok: return 0, "dropped by the spam gate (#4162): " + why
-    res = hc_raw(*args, timeout=timeout)
-    if args[:1] == ("send",) and len(args) > 2 and res[0] == 0:
-        try: spam_gate.delivered(str(args[1]), args[2], RUNS)      # recorded only after a delivered send: a failed one is retried, never taken for a repeat
-        except Exception: pass
-    return res
+    """#4162: every `send` passes the spam gate (spam_gate.check, fail open); a dropped one is logged, not sent, and reports rc 0. Via term_adapter.gated (#4647)."""
+    return term_adapter.gated(args, hc_raw, RUNS, timeout=timeout)
 
 def hc_raw(*args, timeout=300):
-    cap = ghcache.tick_cap()
-    if cap and getattr(ghcache._TICK, "hc_down", False): return 124, "skipped: herdr timed out earlier in this watchdog tick"   # #2033: one hung hc call per tick, like gh
-    if args[:1] == ("send",) and len(args) > 2:      # #4199: every factory line to a session carries the marker the handoff check skips
-        import handoff; args = (*args[:2], handoff.factory_text(args[1], args[2]), *args[3:])
-    try: rc, out = run([HC, *args], timeout=timeout)
-    except OSError as e:      # #4774: a missing/moved hc binary is a failed send, not a crashed watchdog step
-        long_ = 206 in (getattr(e, "winerror", None), e.errno)      # #4794: WinError 206 = the text is too long for the command line
-        rc, out = 127, f"cannot start hc ({HC}): {e.__class__.__name__}" + (" - command line too long (WinError 206)" if long_ else "")
-    if cap and rc == 124 and out.startswith("timed out"): ghcache._TICK.hc_down = True
-    if args[:1] == ("send",) and len(args) > 1:
-        try: import journal_events; journal_events.on_message(RUNS, str(args[1])[:40], rc)      # #2895: a message to a session (no text), and a wake that did not happen
-        except Exception: pass
-    return rc, out
+    """One herdr call with the hc_down skip, the factory marker and the journal line (term_adapter.raw, #4647)."""
+    return term_adapter.raw(args, _HERDR, RUNS, timeout=timeout)
 
 def hc_json(*args):
-    rc, out = hc(*args)
-    for line in reversed(out.strip().splitlines()):
-        try:
-            return json.loads(line)
-        except ValueError:
-            continue
-    return {}
+    return term_adapter.parse_json(hc(*args)[1])
+
+TERMS = term_adapter.Terminals(lambda *a, timeout=300: hc(*a, timeout=timeout))   # #4647: the 8 verbs for callers moved off direct hc (step 3)
 
 def my_parent():
     """Notes go to the main session: config `parent`, else the parent of our own run-<n> terminal, else the --notify target
