@@ -122,6 +122,8 @@ R.GATE = lambda n: "none"; R.GATE_APPROVED = lambda n, pr=None, head=None: "none
 R.AUTO_OK = lambda pr, head, d: False          # #1910: the no-card rule is tested in test_merge_actions
 R.APPROVER_OK = lambda pr, head, d: False
 assert "no-automerge" in R.merge_block(7)
+R.APPROVER_OK = lambda pr, head, d: None          # #4983: the approver check could not read GitHub: unreadable, retry, never the owner-merge refusal
+_w = R.merge_block(7); assert R.unreadable_gate(_w) and "owner-merge" not in _w and "approver check" in _w, _w
 R.APPROVER_OK = lambda pr, head, d: True
 assert R.merge_block(7) == "", R.merge_block(7)
 # #3520: an approver-approved head is checked with the approver gate (old unanswered merge-OK card ignored); a human-allowed one is not
@@ -151,8 +153,14 @@ assert R._approver_ok(7, H1, D) is True
 assert R._approver_ok(7, H2, D) is False                                   # another head
 COMMENTS[:] = [ap(7, H1, k=K2)]; assert R._approver_ok(7, H1, D) is False  # a line not from this runner's approver run
 COMMENTS[:] = [ap(7, H1)]
-GH["repos/%s/pulls/7" % R.REPO] = {"changed_files": 101}; assert R._approver_ok(7, H1, D) is False   # a cut file list
+GH["repos/%s/pulls/7" % R.REPO] = {"changed_files": 101}; assert R._approver_ok(7, H1, D) is None    # #4983: the count differs = a failed read: unreadable (retry), still no merge
 GH["repos/%s/pulls/7" % R.REPO] = {"changed_files": 2}
+# #4983: a failing files or comments read of a started run is 'unreadable' (None), never a 'no' (False): merge_block then says 'cannot read', the merge gap retries
+_run = R.run; R.run = lambda *a, **k: (1, "gh: timeout")
+assert R._approver_ok(7, H1, D) is None
+R.run = _run; _gh = R.gh; R.gh = lambda *a, **k: (1, "")
+assert R._approver_ok(7, H1, D) is None
+R.gh = _gh; assert R._approver_ok(7, H1, D) is True
 # paging: 100 files on page 1, the rule file on page 2 -> the owner
 GH["repos/%s/pulls/9" % R.REPO] = {"changed_files": 101}
 GH["repos/%s/pulls/9/files?per_page=100&page=1" % R.REPO] = rows
@@ -315,7 +323,7 @@ _gh1 = R.gh
 for _bad in ((1, ""), (0, ""), (0, "not json")):
     R.gh = lambda *a, _b=_bad, **k: _b if a[:2] == ("pr", "view") else (0, "")
     assert R._approver_carried(7, HD, [31]) == "", _bad
-    assert R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is False, _bad
+    assert R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is None, _bad      # #4983: still no merge (falsy), but 'unreadable, retry', not a 'no'
 R.gh = _gh1
 # only a harmless main merge and NO verdict on the current head: still carries (the #4806 case above with HB)
 assert R._approver_carried(7, HB, [31]) == HA

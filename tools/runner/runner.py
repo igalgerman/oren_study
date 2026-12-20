@@ -1108,7 +1108,9 @@ def _approver_reject_carried(pr, head, issues, cs=None, log=None):
 
 def _approver_ok(pr, head, d):
     """#1607: True when tools/runner/approver.py lets an agent approval stand for this head (no owner-only reason, approved for EXACTLY this
-    head by the approver run this runner started: its one-time code). Any unreadable input or no started run -> False (the owner decides)."""
+    head by the approver run this runner started: its one-time code). No started run, a cut file list or an owner reason -> False (the owner decides).
+    #4983: None (falsy: still no merge) when a GitHub read of a started run failed (file list or comments): merge_block then says 'cannot read', so the
+    merge gap retries the head on its next pass instead of a 'PR has label owner-merge' refusal (PR #4972 waited an hour on one failed read)."""
     import approver
     try:
         issues = pr_issues(d.get("body"))
@@ -1117,14 +1119,16 @@ def _approver_ok(pr, head, d):
             try: code = _approver_lost(pr, head, issues).read_text(encoding="utf-8").strip()      # #4391: the start reported a failure but the session may have run
             except OSError: code = ""
         if not code and not _approver_carried(pr, head, issues): return False
-        files, pt = _approver_files(pr)
+        files, pt, fst = _approver_files_read(pr)
+        if fst == "failed": return None      # #4983: a transient read failure is no 'no'
         if files is None: return False
         cs = _pr_comments(pr)
-        if cs is None: return False      # #4870: an unreadable comments list never lets an approval (or a carry) stand
+        if cs is None: return None      # #4870: an unreadable comments list never lets an approval (or a carry) stand; #4983: unreadable, retry
         if code and approver.allowed(pr, head, files, d.get("labels"), pt, cs, code, _trusted): return True
         return bool(_approver_carried(pr, head, issues, cs)) and not approver.needs_owner(files, d.get("labels"), pt)      # #4806: an APPROVE of an older head where only main moved
     except (ValueError, AttributeError, TypeError, KeyError): return False
 APPROVER_OK = _approver_ok          # tests swap in a fake (#1607)
+APPROVER_UNREADABLE = "cannot read PR #%s approver check (a GitHub read failed; the next pass tries again, #4983)"      # starts with 'cannot read PR': unreadable_gate
 
 def _auto_ok(pr, head, d):
     """#1910 (owner decision 4 Dec 2026): True when this Tier R PR needs no owner merge-OK: review PASS / PASS-NOTES for exactly this head, green CI
@@ -1183,8 +1187,10 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         if st == "error": return "cannot read the owner gate of PR #%s (merge-OK)" % pr
         allow = st == "open"
         if not allow and AUTO_OK(pr, head, d) and model_gate_cleared(pr, head, pr_issues(body)) and not owner_question_open_or_answered(pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card; #2837: not when an owner question gates the issue (an answer to another question is no merge-OK)
-        if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
+        aok = APPROVER_OK(pr, head, d) if not allow else False
+        if aok:                                              # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
             allow = by_approver = True
+        elif aok is None and st != "open": return APPROVER_UNREADABLE % pr      # #4983: a failed read in the approver check: unreadable, retry (never a refusal)
         if st != "open" and not by_approver and (rj := approver_head_rejected_why(pr, head, pr_issues(body))): return rj      # #4871: name the rejecting head; #4870: also on the #1910 path (only the owner's own yes beats an approver REJECT)
     elif merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
