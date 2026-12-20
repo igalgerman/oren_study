@@ -1006,11 +1006,26 @@ def approver_head_rejected_why(pr, head, issues, cs=None):
     try:
         own = _head_codes(pr, head, issues)
         if not own: return ""
-        if cs is None: cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
-        if any(approver.approval_state(pr, head, cs, c, _trusted) == "rejected" for c in own):
+        if _head_rejected(pr, head, own, cs) is True:
             return f"the Opus approver rejected head {head[:7]}: an older head's approver APPROVE does not carry to it (#4871)"
     except Exception: pass
     return ""
+
+def _pr_comments(pr, log=None):
+    """#4870: the PR's comments, or None when the read failed (rc != 0, empty or not JSON): a failed read is never 'no comments'."""
+    try:
+        rc, out = gh("pr", "view", str(pr), "--json", "comments", log=log)[:2]
+        if rc or not (out or "").strip(): return None
+        cs = json.loads(out).get("comments")
+        return cs if isinstance(cs, list) else None
+    except Exception: return None
+
+def _head_rejected(pr, head, own, cs=None, log=None):
+    """#4871/#4870, one shared check: True when this runner's approver run (codes `own`) REJECTED exactly this head, None when the comments cannot be read, else False."""
+    import approver
+    if cs is None: cs = _pr_comments(pr, log)
+    if cs is None: return None
+    return any(approver.approval_state(pr, head, cs, c, _trusted) == "rejected" for c in own)
 
 def _approver_carried(pr, head, issues, cs=None, log=None):
     """#4806 (owner, 19 Dec: answer 4 of #4788): the older head whose Opus approver APPROVE carries to `head`, or ''. It carries when only main moved since that head
@@ -1024,8 +1039,9 @@ def _approver_carried(pr, head, issues, cs=None, log=None):
         done = mark.with_name(f"approver_carry_{head[:12]}")
         own = _head_codes(pr, head, issues)
         if own:      # #4871: the approver ran on THIS head: its REJECT beats any older APPROVE (also a carry remembered before it)
-            if cs is None: cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
-            if any(approver.approval_state(pr, head, cs, c, _trusted) == "rejected" for c in own):
+            rej = _head_rejected(pr, head, own, cs, log)
+            if rej is None: return ""      # #4870: the comments read failed: the REJECT cannot be ruled out, so no carry (fail closed)
+            if rej:
                 msg = f"#4871: PR #{pr}: the approver REJECTED head {head[:7]}: an older head's APPROVE does not carry to it"
                 log_to(log, "[runner] " + msg) if log else log_line(msg)
                 return ""
@@ -1065,7 +1081,8 @@ def _approver_ok(pr, head, d):
         if not code and not _approver_carried(pr, head, issues): return False
         files, pt = _approver_files(pr)
         if files is None: return False
-        cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
+        cs = _pr_comments(pr)
+        if cs is None: return False      # #4870: an unreadable comments list never lets an approval (or a carry) stand
         if code and approver.allowed(pr, head, files, d.get("labels"), pt, cs, code, _trusted): return True
         return bool(_approver_carried(pr, head, issues, cs)) and not approver.needs_owner(files, d.get("labels"), pt)      # #4806: an APPROVE of an older head where only main moved
     except (ValueError, AttributeError, TypeError, KeyError): return False
@@ -2231,7 +2248,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     pool = [i for i in issues if i["number"] not in dropped]
     def _step(before, after, name, why):
         if before and not after and not PICK_WHY: PICK_WHY.append(f"{name}: {why}")
-    if not out and hand and k < slots and any("ready-for-agent" in i["labels"] for i in pool):      # #4860: the hand-started runs took the slots: name them (the reason blamed core limit / blocker / pace)
+    if not out and hand and k == 0 and any("ready-for-agent" in i["labels"] for i in pool):      # #4870: only when hand took every slot (a free slot left = the cause is elsewhere); #4860: the hand-started runs took the slots: name them (the reason blamed core limit / blocker / pace)
         PICK_WHY.append(lane_count.hand_text(hand) + f": {len(hand)} of {slots} slot(s), the owner-worker issues are manual + in-progress")
     if not out:
         ready_n = sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in pool)

@@ -306,6 +306,13 @@ R.gh, R.MERGE_OK, R.AUTO_OK = _gh0, _mok, _aok
 # a remembered carry (from before the head's REJECT) never wins over that REJECT
 R._approver_mark(7, HD, [31]).with_name(f"approver_carry_{HD[:12]}").write_text(HA, encoding="utf-8")
 assert R._approver_carried(7, HD, [31]) == "" and R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is False
+# #4870: the head has its own approver run but the comments read fails (rc != 0 or empty): the REJECT cannot be seen, so no carry (fail closed), also not a remembered one
+_gh1 = R.gh
+for _bad in ((1, ""), (0, ""), (0, "not json")):
+    R.gh = lambda *a, _b=_bad, **k: _b if a[:2] == ("pr", "view") else (0, "")
+    assert R._approver_carried(7, HD, [31]) == "", _bad
+    assert R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is False, _bad
+R.gh = _gh1
 # only a harmless main merge and NO verdict on the current head: still carries (the #4806 case above with HB)
 assert R._approver_carried(7, HB, [31]) == HA
 mechsync.only_main_moved = _real_omm
