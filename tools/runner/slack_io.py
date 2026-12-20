@@ -151,6 +151,11 @@ class SlackMsgApi:
         return out
 
 # ---------- glue ----------
+def _board_open_requests(n, ids):
+    """#4788 one board feed line (a plain file, no model run): how many dot requests still wait for an answer text."""
+    sys.path.insert(0, str(HERE.parent / "herdr" / "factory-board")); import board_topics
+    board_topics.push(RUNS, "dot-requests", f"{n} dot request{'s' if n != 1 else ''} waiting for an answer", tone="warn")
+
 def _status_now():
     """#2076 the live state for a status-type request: the same `status` op the dot uses (startup.py state). Raises when it cannot run (the request then goes to the inspector)."""
     import dot_ops
@@ -282,6 +287,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     br.roy_channels = subscribed
     if names: import dot_inbox; br.inbox = dot_inbox.DotInbox(br)      # #2588
     if names: br.proto = DP.RoyProtocol(br, status_fn=_status_now)      # #2076 receipt, ETA, nudge, status answers, own-request ack alarm
+    if names: br.proto.board_fn = _board_open_requests      # #4788 unanswered requests: one board count line, no inspector wake
     return br
 
 LOCK = RUNS / "slack_bridge.lock"

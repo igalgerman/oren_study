@@ -1,5 +1,7 @@
 # Dot protocol, Factory side (#2076)
 
+**No waste rule (owner 19 Dec, #4788):** the Dot works only on the owner's own messages. The factory pushes nothing to it unasked (no cards, `roy_push.py` is idle while `CARDS_TO_DOT` is off); the owner approves by his own `APPROVE <PR|key|all> "words"` (`dot_exec.approve`, needs no registration); a request with no answer after 10 min gets the ETA line and one board count line per hour, never an inspector wake.
+
 One page for how the factory and the dot (Roy) talk in Slack. Code: `tools/runner/dot_protocol.py` (rules), wired in `slack_bridge.py` and `slack_io.py`. Test: `tools/runner/test_dot_protocol.py`. Channels, line formats and bridge rules: `slack-bridge.md` (the one Slack doc, #3370); the repo move: `.claude/skills/three-repos/SKILL.md`. Neutral text only.
 
 ## 1. Roy asks, the factory answers (`ROY REQUEST <id> <text>`, top level in a dot channel)
@@ -18,7 +20,7 @@ State per request (kept in the bridge state): `received` -> `answered` | `eta-gi
 |---|---|
 | request arrives | posts `FACTORY ACK <id>`, state `received` |
 | status-type request: the WHOLE request is `status`, `what is running`, `how is it going` (also with please); a request that only mentions status, like `change the status of issue 5`, goes to the inspector | answers by itself from `startup.py state` (the `status` op): active PRs, lanes, blockers. No live state: it goes to the inspector as before, never an invented answer |
-| 10 min, still only a receipt | posts `FACTORY ETA <id> <reason, time>` itself (state `eta-given`) and raises ONE alarm to the inspector per hour, with the count of open requests |
+| 10 min, still only a receipt | posts `FACTORY ETA <id> <reason, time>` itself (state `eta-given`) and writes ONE board count line per hour (open requests, no inspector wake, no model run, #4788) |
 | Roy nudges (`nudge`, `follow-up`, `cannot find`, `still waiting`, `any update`... in the request's thread, Roy's id only) | reopens the request; the next tick answers: status-type = a fresh status; answered before = the answer again, text visible; never answered = `FACTORY ETA` at once and the inspector is told |
 | inspector answers | `python3 tools/runner/slack_io.py answer <id> ok --text '<answer>' --as inspector` (also `no --reason`, `eta --reason`, `blocked --reason`) |
 
