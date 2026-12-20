@@ -2211,6 +2211,8 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         if (why := R.skip_model_run(pr, sha)):                                # #4611: only clean merges of main on an Opus-PASSed head (or this head already has its PASS): no cloud review, no alarm
             log(f"#4611 review gap: PR #{pr} head {sha[:7]}: {why}: no review (the PASS carries)")
             continue
+        if review_log.pass_on_head(pr, sha, R.RUNS):                          # #3902: this head's latest logged review verdict is a PASS (#3494): no second review
+            log(f"#3902 review gap: PR #{pr} head {sha[:7]}: PASS in the review log: no review"); continue
         if not __import__("review_claim").claim(R.RUNS, pr, sha, "gap"):          # #3494: another start (the issue's own review run) holds this head: one review per head
             log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this head is already claimed: no second review"); continue
         if n:
@@ -2787,7 +2789,12 @@ def stall_alarm_tick():
     if not c: return
     try: cards = [merge_ok.mark_of(q.get("text")) or merge_ok.mark_of(q.get("en")) for q in owner_q.open_list() or [] if isinstance(q, dict)]
     except Exception: cards = []
-    SA.tick(time.time(), c, _progress_send, log, owner_prs=[m[0] for m in cards if m], frozen=freeze.is_frozen(R.RUNS))
+    held = []                                  # #3991: the owner answered 'no' / 'not now' for this head (local record, no gh call): nothing to unblock
+    for p in c.get("prs") or []:
+        try:
+            if p.get("state") == "OPEN" and (n := merge_ok.noted(p.get("number"), p.get("headRefOid") or "")) and owner_q.refusal(n.get("answer")): held.append(p["number"])
+        except Exception: pass
+    SA.tick(time.time(), c, _progress_send, log, owner_prs=[m[0] for m in cards if m], frozen=freeze.is_frozen(R.RUNS), held_prs=held)
 
 _wfill = {"last": 0.0}
 def week_fill_tick():
