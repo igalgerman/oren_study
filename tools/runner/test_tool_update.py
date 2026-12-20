@@ -67,13 +67,36 @@ r = st["owner-claude"]["result"]
 check("install" in r and "health check" not in r, f"result says the install failed: {r}")
 check(len(al) == 1 and al[0][0] == "TOOL-UPDATE-FAILED" and "install" in al[0][2] and "npm install" not in al[0][2], f"install-failed alarm {al}")
 
-# #4454 the Codex user runs the codex.exe of its settings and has no Node: npm never updates it, the row says so plainly
-s = Sys(); cu = [{"name": "codex-user", "tool": "codex", "codex_user": True}]
-st, al, _ = run(s, T0, installs=cu)
-check(not [c for c in s.calls if c[0] == "install"] and s.v == "1.0.0", f"codex user: npm install never run {s.calls}")
+# #4953 the Codex user runs the codex.exe of its settings and has no Node: npm never touches it; the release exe is fetched next to the
+# old one, answers --version, then the settings switch to it
+class CU(Sys):
+    def __init__(self, fetched=True, answers=None, **k):
+        super().__init__(**k); self.fetched, self.answers = fetched, answers
+    def fetch_exe(self, i, version):
+        self.calls.append(("fetch", version)); return f"C:\\cx\\codex-{version}.exe" if self.fetched else None
+    def exe_version(self, i, path):
+        self.calls.append(("version", path)); return self.answers if self.answers is not None else self.latest
+    def switch_exe(self, i, path):
+        self.calls.append(("switch", path)); self.v = self.latest; return True
+cu = [{"name": "codex-user", "tool": "codex", "codex_user": True}]
+s = CU(); st, al, _ = run(s, T0, installs=cu)
+check(not [c for c in s.calls if c[0] == "install"], f"codex user: npm install never run {s.calls}")
+check(s.calls == [("fetch", "1.1.0"), ("version", "C:\\cx\\codex-1.1.0.exe"), ("switch", "C:\\cx\\codex-1.1.0.exe")], f"codex user: fetch, check, switch {s.calls}")
 r = st["codex-user"]["result"]
-check("cannot be updated" in r and "settings" in r, f"codex user row says plainly it cannot be updated this way: {r}")
-check(not [a for a in al if a[0] == "TOOL-UPDATE-FAILED"], f"codex user: no update-failed alarm {al}")
+check("updated to 1.1.0" in r and "cannot be updated" not in r and st["codex-user"]["version"] == "1.1.0", f"codex user row says updated to X: {r}")
+check(not al and st["codex-user"]["behind_since"] is None, f"codex user updated: no alarm {al}")
+# the new exe does not answer --version: nothing switched, old exe kept, alarm
+s = CU(answers=""); st, al, _ = run(s, T0, installs=cu)
+check(not [c for c in s.calls if c[0] == "switch"] and s.v == "1.0.0", f"failed version check: settings not switched {s.calls}")
+r = st["codex-user"]["result"]
+check("1.0.0 kept" in r and "--version" in r, f"row says the old exe is kept: {r}")
+check([a[0] for a in al] == ["TOOL-UPDATE-FAILED"], f"failed version check alarms {al}")
+# the download fails: nothing switched, the row says so
+s = CU(fetched=False); st, al, _ = run(s, T0, installs=cu)
+check(s.calls == [("fetch", "1.1.0")] and "download" in st["codex-user"]["result"], f"failed download: nothing else {s.calls} {st['codex-user']}")
+# Codex running: skipped, nothing fetched
+s = CU(busy=True); st, al, _ = run(s, T0, installs=cu)
+check(not s.calls and st["codex-user"]["result"].startswith("skipped"), f"running codex: skipped {s.calls}")
 
 # busy tool: skipped, never touched
 s = Sys(busy=True); st, al, _ = run(s, T0)
@@ -121,6 +144,32 @@ check(real.installed({"name": "u", "tool": "codex", "codex_user": True}) == "0.9
 check(seen[0][1] == "C:\\cx\\codex.exe", "the Codex user's own codex.exe is run")
 fake.launch = lambda *a, **k: (0, b"codex-cli 0.9.2", b"", False)
 check(real.installed({"name": "u", "tool": "codex", "codex_user": True}) == "0.9.2", "bytes output tolerated too")
+
+# #4953 the real codex.exe step with a fake exe in a temp folder: fetched next to the old one, backup of the settings, version checked
+import io, json, zipfile
+from pathlib import Path
+d = Path(tempfile.mkdtemp(prefix="cx-")); old = d / "codex.exe"; old.write_bytes(b"OLD")
+cfgp = d / "codex.json"; cfgp.write_text(json.dumps({"codex": str(old), "work": str(d)}), encoding="utf-8")
+os.environ["CODEX_SETTINGS"] = str(cfgp)
+fake.load_settings = lambda: json.loads(cfgp.read_text(encoding="utf-8"))
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as z: z.writestr(T.WIN_ASSET[:-4], b"NEW")
+real = T.Sys(); got = []
+real.download = lambda url: got.append(url) or buf.getvalue()
+ui = {"name": "codex-user", "tool": "codex", "codex_user": True}
+p = real.fetch_exe(ui, "0.179.0")
+check(p and Path(p).parent == d and Path(p).read_bytes() == b"NEW" and old.read_bytes() == b"OLD", f"new exe next to the old one, old kept: {p}")
+check(got and "rust-v0.179.0" in got[0] and got[0].endswith(T.WIN_ASSET), f"the public release asset is fetched: {got}")
+fake.launch = lambda cfg, system, line, app, timeout=0: (seen.append(app), (0, "codex-cli 0.179.0", "", False))[1]
+check(real.exe_version(ui, p) == "0.179.0" and seen[-1] == p, f"version asked of the NEW exe {seen[-1:]}")
+fake.launch = lambda *a, **k: (1, "", "boom", False)
+check(not real.exe_version(ui, p), "an exe that does not answer has no version")
+check(real.switch_exe(ui, p), "switch done")
+check(json.loads(cfgp.read_text(encoding="utf-8"))["codex"] == p, "settings point at the new exe")
+bak = json.loads((d / "codex.json.bak").read_text(encoding="utf-8"))
+check(bak["codex"] == str(old) and old.exists(), "backup of the old settings, old exe still there")
+real.download = lambda url: None
+check(real.fetch_exe(ui, "0.180.0") is None, "failed download -> None")
 
 # busy: a plain program or node running the package; an unrelated list is not busy
 check(T.busy_in("node C:/x/node_modules/@anthropic-ai/claude-code/cli.js --resume", "claude"), "npm-installed Claude Code (node) is busy")
