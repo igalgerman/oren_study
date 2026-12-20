@@ -3598,14 +3598,39 @@ def _mark_refused(f, h):
         if merge_ok.refused_gate(h.get("pr"), h.get("sha"), h.get("issues") or []): h["refused"] = True; f.write_text(json.dumps(h), encoding="utf-8")
     except Exception: pass
 
+def _held_main_only(pr, old, new):
+    """#4611: True when PR `pr` moved from head `old` to `new` only by merging main (mechsync.only_main_moved, the one rule). Fetches main + the PR branch."""
+    import mechsync
+    br = pr_field(gh("pr", "view", str(pr), "--json", "headRefName")[1], "headRefName")
+    run(["git", "fetch", "-q", REMOTE, BRANCH] + ([br] if br else []), cwd=str(MAIN_CHECKOUT))
+    return mechsync.only_main_moved(lambda a: run(["git", *a], cwd=str(MAIN_CHECKOUT))[:2], old, new, f"{REMOTE}/{BRANCH}")
+HELD_MAIN_ONLY = _held_main_only    # tests swap in a fake (#4611)
+MAIN_RED = None                     # tests swap in a fake; None = main_red_checks (#4611)
+
+def _main_red_safe():
+    """#4611: the checks red on main now ([] when unknown: then any red check releases the hold, as before)."""
+    try: return (MAIN_RED or main_red_checks)() or []
+    except Exception: return []
+
+def held_follows(h, info):
+    """#4611 (part 2): a head held for the OWNER's merge-OK (not an approver wait, #3830/#4806 own those) whose new head is not dirty (not CONFLICTING)
+    and only merged main stays held on the new head: no retry run, no resolver. Any doubt (git unreadable) = released, as before."""
+    if h.get("model") or info.get("mergeable") == "CONFLICTING" or not re.fullmatch(r"[0-9a-f]{40}", info.get("sha") or ""): return False
+    try: return bool(HELD_MAIN_ONLY(h.get("pr"), h.get("sha"), info["sha"]))
+    except Exception: return False
+
 def held_merge_ok(n, info, gate=None):
     """#1259: True while issue n waits for the owner's merge-OK on the same head and the gate is still closed (no new run).
     Head moved / gate open -> the hold is dropped; gate unreadable -> not held this pass (retry)."""
     f = _resume_file(n, "merge_ok_hold")
     try: h = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
-    if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
-    if info.get("ci_red"): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
+    if not info: f.unlink(missing_ok=True); return False
+    if info.get("sha") != h.get("sha"):
+        if not held_follows(h, info): f.unlink(missing_ok=True); return False
+        log_line(f"{now()} #{n}: held PR #{h.get('pr')} head {str(h.get('sha'))[:7]} -> {info['sha'][:7]} only merged main: still held for the merge-OK, no run (#4611)")
+        h["sha"] = info["sha"]; h.pop("refused", None); f.write_text(json.dumps(h), encoding="utf-8")
+    if info.get("ci_red") and not set(info["ci_red"]) <= set(_main_red_safe()): f.unlink(missing_ok=True); return False      # #3492; #4611: checks red only because main is red stay held (a resolver cannot fix main, #4842): a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
     if h.get("model") and not _approver_code(h.get("pr"), h.get("sha"), h.get("issues") or [n]) and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830; #4611: only while NO approver works on this head: an approver run on it is not thrown away (a release made a main merge, a new head, a new approver + review every time main moved: 7 heads, 14 Opus runs in 5 h)
     if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
         if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
