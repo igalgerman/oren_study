@@ -316,7 +316,7 @@ print("ok #4806 approver APPROVE carries across main-only merges")
 assert "run_tokens.py" in A.prompt(5, 7, H1, "o/r", K) and "TOKENS:" in A.prompt(5, 7, H1, "o/r", K)
 TOK = "TOKENS: input=12 output=34 cache_read=5600"
 assert "TOKENS" not in A.plain_words({"body": "זה מתקן משהו קטן.\n" + TOK + "\napprover PR #7 head " + H1 + " APPROVE " + K})
-HD = "4" * 40
+HD = "7" * 40  # own head: "4"*40 holds the #4871 REJECT
 md = R._approver_mark(7, HD, [31]); md.write_text(K, encoding="utf-8")
 R.gh = lambda *a, **k: (0, json.dumps({"comments": [dict(ap(7, HD), body=ap(7, HD)["body"] + "\n" + TOK)]})) if a[:2] == ("pr", "view") else (0, "")
 assert R._approved_for(7, HD, [31]) is True and R._approved_for(7, HD, [31]) is True
