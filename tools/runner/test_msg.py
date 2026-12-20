@@ -177,3 +177,13 @@ assert spam_gate.KIND_HEAD.match(sent11[0][2]), "spam_gate still reads the stamp
 import alerts as AL
 assert AL.stamped("WATCHDOG: x").endswith(" IL WATCHDOG: x") and AL.stamped("x")[:4] == IT.fmt()[:4], AL.stamped("x")      # the alert default send adds the same stamp
 print("msg israel time ok")
+
+# #4909 (4788 A): ASK/TASK/ALARM to the inspector only when it waits on the owner or is P0
+assert M.inspector_refused("orchestrator", "inspector", "ASK", "please look at X")
+assert M.inspector_refused("executor", "inspector", "TASK", "do Y")
+assert not M.inspector_refused("orchestrator", "inspector", "ASK", "NEEDS OWNER: money")
+assert not M.inspector_refused("inbox", "inspector", "ALARM", "p0 down")
+assert not M.inspector_refused("orchestrator", "inspector", "RESULT", "done")      # a reply is never refused
+assert not M.inspector_refused("orchestrator", "executor", "TASK", "do Y")
+assert not M.inspector_refused("inspector", "orchestrator", "TASK", "do Z")
+print("ok #4909")
