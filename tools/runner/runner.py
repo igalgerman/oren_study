@@ -3681,7 +3681,7 @@ def _mark_refused(f, h):
     try:
         import merge_ok
         if merge_ok.refused_gate(h.get("pr"), h.get("sha"), h.get("issues") or []): h["refused"] = True; f.write_text(json.dumps(h), encoding="utf-8")
-    except Exception: pass
+    except Exception as e: log_line(f"{now()} PR #{h.get('pr')}: could not mark the merge-OK hold refused (#4408): {type(e).__name__}: {e}")      # #4873: logged, not swallowed
 
 def held_main_only_rule(git, old, new, main_ref):
     """#4870: the test a held head follows by: mechsync.pr_diff_unchanged, the SAME test merge_ok.auto_carry carries the owner's yes by (a hold that follows
