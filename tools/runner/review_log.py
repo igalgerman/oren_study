@@ -133,6 +133,14 @@ def approver_carry(pr, old, new, runs=None):
         return True
     except (OSError, ValueError, TypeError): return False
 
+def approver_reject_carry(pr, old, new, runs=None):
+    """#4962: one `approver_reject_carry` row: the OWNER-ONLY approver REJECT of head `old` also stands for `new` (only main moved; no model run). Never raises."""
+    try:
+        d = _runs(runs); d.mkdir(parents=True, exist_ok=True)
+        with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "pr": int(pr), "head": new, "kind": "approver_reject_carry", "carried_from": old}) + "\n")
+        return True
+    except (OSError, ValueError, TypeError): return False
+
 def cost_kind(r, first_heads):
     """#2880: the cost kind of a log row: first (the first real review of a PR), fix delta (a re-review after a fix round), carried (no model run),
     resolve (a re-review of a head after a main merge / conflict resolve / rebuild: kind rereview). Pure."""

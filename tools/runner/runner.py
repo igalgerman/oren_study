@@ -973,6 +973,17 @@ def _approver_why_file(pr, head, issues):
     """#4631: .runs/<n>/approver_why_<sha12>: the plain reason the approver was NOT started for this head (kept even when no log file is given)."""
     return _resume_file(issues[0] if issues else pr, f"approver_why_{(head or '')[:12]}")
 
+def _approver_rcarry(pr, head, issues):
+    """#4962: .runs/<n>/approver_rcarry_<sha12> holds the older head whose OWNER-ONLY approver REJECT stands for this head too (only main moved since): no new approver run."""
+    return _resume_file(issues[0] if issues else pr, f"approver_rcarry_{(head or '')[:12]}")
+
+def _approver_rcarry_of(pr, head, issues):
+    """#4962: the older head whose REJECT carries to `head` ('' = none). Never raises."""
+    try:
+        t = _approver_rcarry(pr, head, issues).read_text(encoding="utf-8").strip()
+        return t if re.fullmatch(r"[0-9a-f]{40}", t) else ""
+    except OSError: return ""
+
 def approver_not_started_why(pr, head, issues):
     try: return _approver_why_file(pr, head, issues).read_text(encoding="utf-8").strip()
     except Exception: return ""
@@ -1005,7 +1016,7 @@ def approver_head_rejected_why(pr, head, issues, cs=None):
     import approver
     try:
         own = _head_codes(pr, head, issues)
-        if not own: return ""
+        if not own: return f"the Opus approver rejected this change on head {old[:7]} and only main moved since (#4962)" if (old := _approver_rcarry_of(pr, head, issues)) else ""
         if _head_rejected(pr, head, own, cs) is True:
             return f"the Opus approver rejected head {head[:7]}: an older head's approver APPROVE does not carry to it (#4871)"
     except Exception: pass
@@ -1035,6 +1046,7 @@ def _approver_carried(pr, head, issues, cs=None, log=None):
     import approver, mechsync, review_log
     try:
         if not re.fullmatch(r"[0-9a-f]{40}", head or ""): return ""
+        if _approver_rcarry_of(pr, head, issues): return ""      # #4962: a carried REJECT beats any older head's APPROVE (as an own REJECT does, #4871)
         mark = _approver_mark(pr, head, issues)
         done = mark.with_name(f"approver_carry_{head[:12]}")
         own = _head_codes(pr, head, issues)
@@ -1061,6 +1073,35 @@ def _approver_carried(pr, head, issues, cs=None, log=None):
         done.write_text(old, encoding="utf-8")
         review_log.approver_carry(pr, old, head, RUNS)
         msg = f"#4806: PR #{pr} head {head[:7]}: only main moved since approved head {old[:7]}: the approver's APPROVE carries (no new approver run)"
+        log_to(log, "[runner] " + msg) if log else log_line(msg)
+        return old
+    except Exception: return ""
+
+def _approver_reject_carried(pr, head, issues, cs=None, log=None):
+    """#4962: the older head whose OWNER-ONLY approver REJECT carries to `head` ('' = none): only main moved since it (mechsync.only_main_moved: the PR's own diff is
+    unchanged), so the owner decides the same diff and a new Opus run would only say the same again. Remembered (approver_rcarry_<sha12>) and logged once in
+    review_log.jsonl (kind approver_reject_carry). Only this runner's own approver codes count. Never raises (any doubt = '': the approver runs as before)."""
+    import approver, mechsync, review_log
+    try:
+        if not re.fullmatch(r"[0-9a-f]{40}", head or ""): return ""
+        done = _approver_rcarry_of(pr, head, issues)
+        if done: return done
+        mark = _approver_mark(pr, head, issues)
+        if time.time() - _CARRY_MISS.get(("r", pr, head), 0) < 600: return ""
+        codes = [c for c in (f.read_text(encoding="utf-8").strip() for f in sorted(mark.parent.glob("approver_*"))
+                 if re.fullmatch(r"approver_(lost_)?[0-9a-f]{12}", f.name) and not f.name.endswith(head[:12])) if c]
+        if not codes: return ""
+        if cs is None: cs = _pr_comments(pr, log)
+        if cs is None: return ""
+        git = []
+        def same(old, new):
+            if not git: git.append(_pr_git(pr, log))
+            return mechsync.only_main_moved(git[0], old, new, f"{REMOTE}/{BRANCH}")
+        old = approver.rejected_from(pr, head, cs, codes, same, _trusted)
+        if not old: _CARRY_MISS[("r", pr, head)] = time.time(); return ""
+        f = _approver_rcarry(pr, head, issues); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(old, encoding="utf-8")
+        review_log.approver_reject_carry(pr, old, head, RUNS)
+        msg = f"#4962: PR #{pr} head {head[:7]}: only main moved since head {old[:7]}, whose OWNER-ONLY approver REJECT stands: no new approver run, the owner card says so"
         log_to(log, "[runner] " + msg) if log else log_line(msg)
         return old
     except Exception: return ""
@@ -1253,6 +1294,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
         refused = _approver_refused(pr, sha, issues)
         if mark.exists() or refused.exists(): return False      # once per head (no reads on later passes); #4004: a cap-refused head is not asked again
         if _approver_carried(pr, sha, issues, log=log): return False     # #4806: only main moved since an approved head: its APPROVE carries, no new approver run
+        if _approver_reject_carried(pr, sha, issues, log=log): return False     # #4962: only main moved since a head whose OWNER-ONLY REJECT stands: it carries, no new approver run
         files, pt = _approver_files(pr, log)
         why = approver.needs_owner(files, d.get("labels"), pt)
         if (why_ := skip_model_run(pr, sha, log, opus_only=True)) and not (files is not None and not why and approver.approver_first(files, d.get("labels"), pt)):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run; #4649: NOT for an approver-first PR (a carried Opus PASS is no approver APPROVE for this head)
@@ -1401,6 +1443,7 @@ def _approver_stuck(pr, sha, issues, now=None):
     import approver, review_log
     try:
         if _approver_refused(pr, sha, issues).exists(): return "refused"      # #4004: the run cap refused the start: stuck at once (owner card)
+        if _approver_rcarry_of(pr, sha, issues): return "rejected"            # #4962: an older head's OWNER-ONLY REJECT carries (only main moved): the owner card, no new run
         code = _approver_code(pr, sha, issues)
         if not code: return ""
         age = (now or time.time()) - _approver_mark(pr, sha, issues).stat().st_mtime
