@@ -78,6 +78,12 @@ def save(role, d, piped=""):
     except RuntimeError: return 2, "handoff save refused: the scrub names list is missing (#876)"
     n = playdata_flag(text)
     if n: return 2, f"handoff save refused: line {n} looks like play data (#786)"
+    h = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest(); hp = p.with_name(f"{role}-saved.sha")      # #4909 (4788 B): same content as the last save = nothing to do
+    try: same = hp.read_text(encoding="utf-8").strip() == h
+    except OSError: same = False
+    if same: return 0, f"handoff save {role}: unchanged since the last save, nothing to do (save once per turn, only when the state file changed)"
+    try: hp.write_text(h, encoding="utf-8")
+    except OSError: pass
     msg = "saved locally"      # #2964: the live file IS the state; nothing goes to GitHub
     _log(runs, f"save {role}: {msg}")
     return 0, f"handoff save {role}: {msg}"

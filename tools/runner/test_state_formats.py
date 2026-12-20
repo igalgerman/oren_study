@@ -46,7 +46,12 @@ def _pc(): m("pcload").busy(RUNS, NOW); m("pcload").load(RUNS)
 def _lanes():
     L = m("lanes"); L.clear_state(RUNS, 0)
 def _core_limit(): m("core_limit").current({"max_core_min": 1, "max_core_max": 4}, RUNS / "core_limit.json")
-def _starts(): m("starts").count(1, RUNS)
+def _starts():
+    m("starts").count(1, RUNS)
+    _sub("model_starts.json", "1"); R = m("run_cap")      # #4411: an old cap hold (no cap_pending) is still the cap's hold and has nothing to finish
+    assert R.cap_hold(1, RUNS) and m("starts").count(1, RUNS) == 1
+    noop = lambda *a, **k: None
+    assert R.watchdog_tick([{"number": 1, "labels": ["blocked", "manual"], "updatedAt": ""}], NOW, set_labels=noop, file_issue=noop, start_planner=noop, comment=noop, runs=RUNS, lim=6) == []
 def _usage_by_entity(): m("usage_entities").load()
 def _sweep(): m("watchdog")._load_seen()
 def _self_restart(): m("watchdog")._self_restart_at()
@@ -309,6 +314,7 @@ STATE_FILES = {
 OTHER = {}
 OTHER["creator_score.json"] = "#4315: {day}, read with a default; a missing or bad file means the daily creator score runs again once"
 OTHER["hygiene_flags.json"] = "#4343: {flag: state} owner-written switches, read with a default; a missing or bad file means the built-in defaults"
+OTHER["owner_task_orphans.json"] = "#4031: [tab names] already reported once, read with a [] default (a non-list counts as []); a missing or bad file means a finished orphan tab is named once more"
 OTHER["fold_followups_undo.json"] = "#4343: one-shot undo file of fold_followups.py, written once and read only by its --undo; a missing or bad file means nothing to undo"
 OTHER["groom_rejections.jsonl"] = "#4343/#4345: reviewer rejection lines read by world_map.py and groom.py line by line; a missing file or bad line means none"
 OTHER["groom_state.json"] = "#4345: {judged, queue, kept, holds, last_run, day_runs, closes_stopped}, read with a {} default and .get per key; a missing or bad file means every task is judged once more"
@@ -318,6 +324,7 @@ OTHER["groom_ladder.json"] = "#4345: {levels, moved, stop, until, day}, read wit
 OTHER["msg_line.json"] = "#3347: {day number: {sent, missing, raw}} (7 rows), read with a {} default and .get per key; a missing or bad file means the 7-day check starts again"
 OTHER["groom_review.json"] = "#4345: {verdicts, decoy_log, decoys}, read with a {} default; a missing or bad file means no review history (the ladder moves nothing)"
 OTHER["groom_pending.json"] = "#4345: {issue:action: ts} of reviews that could not run, read with a {} default; a missing or bad file means nothing pending"
+OTHER["effort_trial.json"] = "#4913: {start, before, counts, acted, done}, read with a {} default; a missing or bad file means the 48 h trial starts again from the next tick"
 OTHER["groom_questions.json"] = "#4345: {waiting, asked, today, owner_undos}, read with a {} default; a missing or bad file may ask one question again (no answer = keep)"
 OTHER["groom_week_allow.json"] = "#4589: {ts, by} one-shot owner allowance for one groom run past the week-budget skip, only its existence is read; a missing or bad file means no allowance (old behaviour)"
 OTHER["groom_events.json"] = "#4345: {last, true, pauses, counts seen}, read with a {} default; a missing or bad file means each trigger may fire once more"

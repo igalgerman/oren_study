@@ -722,14 +722,16 @@ const path = require('path');
           const rf = await (await F('fk', '?hours=1&severity=warn', 'GET', cenv60)).json(); await F('fk', '?source=zz', 'GET', cenv60); await F('fk', '?issue=7', 'GET', cenv60);
           ok('factory api #3445: a poller that changes the filter still costs no second D1 read: the filters run on the cached copy, and they still filter', sqls.length === n1 && rf.events.hours === 1 && rf.events.filters.severity === 'warn' && rf.events.items.every(e => e.v === 'warn'));
           ok('factory api #3445: the cache never serves a refused key: a wrong key and a revoked key are 403 even when the answer is cached', (await F('nope', '?hours=24', 'GET', cenv60)).status === 403 && (await F('fk', '?hours=24', 'GET', { ...cenv60, FACTORY_READ_KEY: 'fk2' })).status === 403 && sqls.length === n1);
-          const waited = Date.now(); const realNow = Date.now; Date.now = () => realNow() + 61000;
-          try { await F('fk', '?hours=24', 'GET', cenv60); } finally { Date.now = realNow; }
+          const withNow = async (ms, fn) => { const realNow = Date.now; Date.now = () => realNow() + ms; try { return await fn(); } finally { Date.now = realNow; } };   // #4935 run fn with the clock moved ms ahead
+          const waited = Date.now(); await withNow(61000, () => F('fk', '?hours=24', 'GET', cenv60));
           ok('factory api #3445: after 60 s the answer is read again', sqls.length === 2 * n1 && waited > 0);
           // the same through the platform Cache API when there is one (Cloudflare caches.default)
           const store = new Map(); const keepCaches = globalThis.caches; let cm = 0, cp = 0;
           globalThis.caches = { default: { match: async r => { cm++; const x = store.get(r.url); return x ? x.clone() : undefined; }, put: async (r, x) => { cp++; store.set(r.url, x.clone()); } } };
-          try { sqls.length = 0; const c1 = await F('fk', '?source=cacheapi', 'GET', cenv60); const m1 = sqls.length; const c2 = await F('fk', '?source=cacheapi', 'GET', cenv60);
-            ok('factory api #3445: with the platform Cache API the same two reads also cost one D1 read', m1 >= 4 && sqls.length === m1 && cp === 1 && cm === 2 && c2.headers.get('x-factory-cache') === 'hit' && (await c1.text()) === (await c2.text())); }
+          try { sqls.length = 0; const c1 = await F('fk', '?source=cacheapi', 'GET', cenv60); const m1 = sqls.length;
+              /* #4923 the flaky cause: the two reads crossed a second on a loaded runner and events.from moved with the clock; the second read is now always 1 s later (inside the 60 s window) */
+              const c2 = await withNow(1000, () => F('fk', '?source=cacheapi', 'GET', cenv60));
+            ok('factory api #3445: with the platform Cache API the same two reads also cost one D1 read', m1 >= 4 && sqls.length === m1 && cp === 1 && cm === 2 && c2.headers.get('x-factory-cache') === 'hit' && nofrom(await c1.text()) === nofrom(await c2.text())); }
           finally { globalThis.caches = keepCaches; } }
         sq.exec("DELETE FROM console_state WHERE project IN ('now','journal','health'); DELETE FROM questions; DELETE FROM todos; DELETE FROM merge_cards; DELETE FROM merge_card_links; DROP TABLE saves; DROP TABLE evlog;"); }
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----

@@ -56,6 +56,10 @@ def pass_on_head(pr, head, runs=None):
     got = [r.get("verdict") for r in rows(runs) if r.get("pr") == int(pr) and r.get("head") == head and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES]
     return got[-1] if got else ""
 
+def logged(pr, head, runs=None):
+    """#4914: True when the log has any row (review, rereview, approver, gate, carry) for EXACTLY this head of the PR."""
+    return bool(head) and any(r.get("pr") == int(pr) and r.get("head") == head for r in rows(runs))
+
 def head_covered(pr, head, runs=None):
     """#4127: True when the merge card / approver may be asked for this head: the LAST review row of EXACTLY this head is a PASS / PASS-NOTES (a carried
     main-only head has its copied row; carry copies only an Opus PASS, so a Sonnet-reviewed head that took a main merge costs one re-review). A PR with no review row at all is unknown (True, the old path). FIX as the last verdict on the head, or
