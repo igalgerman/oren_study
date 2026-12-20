@@ -10,6 +10,8 @@ Usage: python usage_entities.py [--write]"""
 import json, os, re, sys, time
 from pathlib import Path
 
+NO_MODEL_VIA = ("credit", "script", "none")      # #2875 API credit, script pre-check; #4884 none = the runner wrote the run line without a model call (auto-resume, a failed start)
+
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 OUT_NAME = "usage_by_entity.json"
@@ -286,7 +288,7 @@ def cloud_rows(events, since, approvers=None):
             m = model or mdl
             real = run_units(e, m)      # #4337: a resolve run reports tokens too
             timed = st["at"] is not None and ts > st["at"]
-            if ts >= since and e.get("via") not in ("credit", "script") and (timed or real):
+            if ts >= since and e.get("via") not in NO_MODEL_VIA and (timed or real):
                 mins = (ts - st["at"]) / 60 if timed else 0.0
                 zero = not real and mins <= SHORT_RUN_MIN and any(k in e for k in ("input", "output", "cache_read"))
                 if role == "resolve": mins = min(mins, RESOLVE_CAP_MIN)      # #1654: no resolve run is booked as a long block (a watchdog round has no end event: capped at its wait)

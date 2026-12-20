@@ -127,7 +127,7 @@ st = json.loads((Path(TMP) / "journal_view.json").read_text(encoding="utf-8")); 
 
 # the migration really has the four indexes the budget counts (kind+ts and project+ts carry the chip and project filters: no table scan)
 mig = (ROOT / "tools/console/migrations/0015_events.sql").read_text(encoding="utf-8")
-assert len(re.findall(r"CREATE INDEX IF NOT EXISTS", mig)) == 4 and "events(kind,ts)" in mig and "events(project,ts)" in mig and "events(issue,ts)" in mig and "events(ts)" in mig, mig
+assert len(re.findall(r"CREATE INDEX IF NOT EXISTS", mig)) == 5 and "events(severity,ts)" in mig and "events(kind,ts)" in mig and "events(project,ts)" in mig and "events(issue,ts)" in mig and "events(ts)" in mig, mig
 # ---- 8. the D1 budget (free tier: 100 000 rows written and 5 000 000 rows read a day) is written in d1_budget.json and the limits are the worker's
 B = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))["events"]
 src = (ROOT / "tools/console/console_part.js").read_text(encoding="utf-8")

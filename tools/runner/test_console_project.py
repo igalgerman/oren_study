@@ -124,12 +124,10 @@ J.append(runs=TMP, source="runner", event="work_started", severity="info", ts=NO
 import shutil
 for f in ("gh_cache.json",): shutil.copy(d / f, Path(TMP) / f)
 jb = JV.build(TMP, NOW, {"rows": [{"n": 6, "title": "six", "state": "ready", "prio": "P1", "blockers": []}, {"n": 7, "title": "seven", "state": "ready", "prio": "P1", "blockers": []}], "plan": {}}, NOW, {})
-ep = {e["k"] if "k" in e else e["e"]: e["p"] for e in jb["events"]}
-assert all(e["p"] in NAMES for e in jb["events"]), jb["events"]
-assert ep[6] == "beta" and ep[7] == "alpha" and ep["restarted"] == "alpha" and ep[99999] == "alpha", ep
+assert "events" not in jb, "#4264 no events in the snapshot: the project of an event is on its diary row (test_journal_events_push.py)"
 assert {i["n"]: i["j"] for i in jb["forecast"]["items"]} == {6: "beta", 7: "alpha"}, jb["forecast"]["items"]
 jp = JV.payload("o/x", jb)["state"]
-assert all("p" in e for e in jp["events"]), "the cut keeps the field"
+assert "events" not in jp
 
 # ---- a question carries the project of its issue (the 200 questions of 12 Dec all said the one console name); other console projects keep their own name
 import console_mirror as CM, runner as R
