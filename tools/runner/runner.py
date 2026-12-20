@@ -1322,10 +1322,16 @@ class MergeOkUpdated(Exception):
     """#1252: a Tier R PR was updated with main (or has a conflict) BEFORE its merge-OK question: rc/out like mech_update, new = the new head ('' = none)."""
     def __init__(self, rc, out, new): super().__init__(out); self.rc, self.out, self.new = rc, out, new
 
-def record_review(pr, head, plan, kind, verdict_kind, n=None, narrow=False):
-    """#2644: one review_log line: the model + effort this review really ran with (plan = review_plan), for the head it judged. Never raises."""
+def review_level(text):
+    """#3902: Pure: the reviewer's own last `TEST: Tn` line ('' when it wrote none; never the T2 default of tester.parse_level)."""
+    hits = [h.upper() for h in tester.LEVEL.findall(text or "")]
+    return hits[-1] if hits and hits[-1] in tester.LEVELS else ""
+
+def record_review(pr, head, plan, kind, verdict_kind, n=None, narrow=False, review=""):
+    """#2644: one review_log line: the model + effort this review really ran with (plan = review_plan), for the head it judged. Never raises.
+    #3902: review = the reviewer's text; its TEST level is logged so a resume at merge from the log keeps it."""
     try:
-        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")), narrow=narrow, task=n)      # #2880; #2901: the reviewer's tokens when its comment had the line
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review))      # #2880; #2901: the reviewer's tokens when its comment had the line
     except Exception: pass
 
 def _review_ok(pr, sha):
@@ -3428,16 +3434,22 @@ def pr_resume_info(pj):
 
 def resume_of(info):
     """#618: resume_step + the tester: a reviewed head whose tester said `TEST: FAIL` resumes at fix with the repro as the red
-    verdict, never at merge (the merge step itself runs the tester gate when the head has no TEST: PASS). -> (step, stored verdict)."""
+    verdict, never at merge (the merge step itself runs the tester gate when the head has no TEST: PASS). -> (step, stored verdict).
+    #3494: a head with no VERDICT comment whose LATEST review_log verdict is a PASS resumes at merge too (no second review); its stored verdict is
+    made from the log row (#3902: it names the log as its source and carries the reviewer's TEST level when one was logged). Reads review_log.jsonl."""
     step = resume_step(info.get("mergeable", ""), info.get("verdict", ""))
     t = info.get("test", "")
-    if step == "merge" and tester.parse_result(t)[0] == "fail": return "fix", tester.fail_red(t)
+    v = info.get("verdict", "")
     if step == "review" and info.get("pr") and info.get("sha"):      # #3494: this exact head already has a review PASS in the log: no second review (a new head is still reviewed)
         try:
-            import review_log; k = review_log.pass_on_head(info["pr"], info["sha"], RUNS)
-            if k: return "merge", "VERDICT: PASS-NOTES" if k == "notes" else "VERDICT: PASS"
+            import review_log
+            r = review_log.last_on_head(info["pr"], info["sha"], RUNS)
+            if r and r.get("verdict") in review_log.PASSES:
+                step = "merge"
+                v = f"VERDICT: {'PASS-NOTES' if r['verdict'] == 'notes' else 'PASS'} (from the review log, head {info['sha'][:7]}, #3494)" + (f"\nTEST: {r['level']}" if r.get("level") else "")
         except Exception: pass
-    return step, info.get("verdict", "")
+    if step == "merge" and tester.parse_result(t)[0] == "fail": return "fix", tester.fail_red(t)      # #3902: also after a PASS taken from the log
+    return step, v
 
 def fix_resume(red0, info):
     """#1467: a resume at 'fix' re-reads the PR's own VERDICT for the head. PASS / PASS-NOTES -> ('merge', that verdict, BLUE notes text to
@@ -3592,6 +3604,10 @@ def net_due(pj, phase, now, quiet_min=NET_QUIET_MIN):
     if phase != "start" or not pj or pj.get("isDraft") or (pj.get("state") or "OPEN") != "OPEN": return False
     info = pr_resume_info(pj)
     if resume_step(info["mergeable"], info["verdict"]) != "review": return False
+    try:                                                                      # #3902: the head's PASS is in the review log (#3494): it is reviewed, no second review
+        import review_log
+        if review_log.pass_on_head(pj.get("number"), pj.get("headRefOid"), RUNS): return False
+    except Exception: pass
     head = max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
     old = lambda iso: remote._epoch(iso or "") > 0 and now - remote._epoch(iso) >= quiet_min * 60
     return old(pj.get("createdAt")) and old(head)
@@ -6813,7 +6829,7 @@ def process_locked(issue, where="local"):
                     if _lg["action"] == "finish": lg_finish[0] = True
             kind, text, extra = parse_verdict(verdict)
             if lg_finish[0]: loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=bool(rred))      # #4324: the real review (FIX) is logged, then the gate row (no model PASS)
-            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
+            elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred), review=rv or verdict))      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
@@ -6944,7 +6960,7 @@ def process_locked(issue, where="local"):
                                           ended=over, task=rereview_prompt(n, pr, base, new, plan), backoff=time.sleep)
                 (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
                 kind_, text_, extra_ = parse_verdict(verdict)
-                record_review(pr, new, plan, "rereview", kind_, n, narrow=bool(base))          # #2644: re-reviews log model + effort too
+                record_review(pr, new, plan, "rereview", kind_, n, narrow=bool(base), review=rv or verdict)          # #2644: re-reviews log model + effort too
                 if kind_ == "notes":
                   if not plan["polish"]: post_polish(n, lane, pr, text_)
                   post_decided(n, pr, text_)
