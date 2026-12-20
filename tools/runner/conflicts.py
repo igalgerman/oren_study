@@ -44,6 +44,8 @@ def lookup(p, find):
     RESULT line, Fixes) is asked about the number of a lane/<n>-<word> head, then the issues the body mentions, `Refs #n` first, at most LOOKUPS.
     -> issue number or None."""
     body = p.get("body") or ""
+    # #4870: this regex also matches lane/<n>-<digits> (a numbered retry branch); issue_of already maps those directly, so lookup only sees them when
+    # issue_of found nothing; the find() check below still decides
     nums = dict.fromkeys(int(n) for n in re.findall(r"^lane/(\d+)-", p.get("headRefName") or "") + re.findall(r"\bRefs\s+(?:[\w.-]+/[\w.-]+)?#(\d+)", body, re.I) + re.findall(r"#(\d+)\b", body))
     return next((n for n in list(nums)[:LOOKUPS] if tuple(find(n)[:2]) == (p["number"], p["headRefName"])), None)
 

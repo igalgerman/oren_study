@@ -241,7 +241,7 @@ def reconcile(workers, terminals, now, idle_s=IDLE_S):
         t = (terminals or {}).get(name)
         if t is None: out.append({"issue": n, "kind": "stale", "text": f"owner worker #{n} is still open but its herdr tab {name} is gone (stale: close the issue or restart the worker)"})
         elif w["state"] == "waiting": continue      # #3022: an open owner question on its issue/PR: it waits for the owner, not idle (a gone tab above still alarms)
-        elif str(t.get("status")) in ("idle", "done") and float(t.get("idle_s") or 0) >= idle_s:
+        elif tab_idle(t, idle_s):
             out.append({"issue": n, "kind": "idle", "text": f"owner worker #{n} has been idle for {int(float(t.get('idle_s') or 0) // 60)} min with its issue open"})
     return out
 
@@ -329,7 +329,11 @@ def close_cmds(hc, issue):
     """#2796: the hc commands that end the worker and remove its terminal (`hc` has no `close`: kill, then rm, by name like the runner does)."""
     return [[hc, "kill", term_name(issue)], [hc, "rm", term_name(issue)]]
 
-KEEP_S = 3600       # #4821: a tab with activity (the owner typing wakes the worker) in the last 60 min is never closed by close_finished
+def tab_idle(t, limit):
+    """#4870: the one 'idle/done tab, idle for at least `limit` s' check (reconcile's idle alarm and close_finished's keep rule)."""
+    return str((t or {}).get("status")) in ("idle", "done") and float((t or {}).get("idle_s") or 0) >= limit
+
+KEEP_S = 3600       # #4821: a tab with ANY activity in the last 60 min (herdr's idle time: the owner typing, the worker's own output) is never closed by close_finished
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
 def close_finished(workers, terminals, close, hc, now, logpath=None):
     """#2887 (watchdog, every minute): a LOCAL worker that is finished (PR merged, issue closed, or no PR and its report says RESULT: DONE) and whose tab is still live
@@ -341,7 +345,7 @@ def close_finished(workers, terminals, close, hc, now, logpath=None):
         n = w["issue"]
         if w.get("where") == "cloud" or w["state"] not in _OUTCOME or term_name(n) not in (terminals or {}): continue
         t = terminals[term_name(n)] or {}
-        if str(t.get("status")) not in ("idle", "done") or float(t.get("idle_s") or 0) < KEEP_S: continue
+        if not tab_idle(t, KEEP_S): continue
         for c in close_cmds(hc, n): close(c)
         write_log(log_line("-", now, "owner worker", "local", n, w.get("pr"), _OUTCOME[w["state"]], rule=f"close_finished:idle>={KEEP_S // 60}min"), logpath)
         out.append(n)

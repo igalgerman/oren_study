@@ -166,7 +166,7 @@ def stale_owner(runs, now, max_age_s=STALE_MAX_AGE_S):
 
 def hand_text(nums):
     """#4860: the words the NO-START reason and the lanes line use for the hand-started runs that hold lanes."""
-    return f"{len(nums)} hand-started worker{'s' if len(nums) != 1 else ''} hold the lanes ({' '.join('#%d' % n for n in nums)})"
+    return f"{len(nums)} hand-started worker{'s hold' if len(nums) != 1 else ' holds'} the lanes ({' '.join('#%d' % n for n in nums)})"
 
 def busy_kinds(nums, issues, runs, now, heads=None):
     """#3643, pure: [(issue, kind)] of the busy lanes `nums`: 'fix round' (live cloud fix round), 'owner worker' (manual + in-progress), else 'lane'."""

@@ -69,7 +69,7 @@ def issues_since(repo, ctx_gh, since_ts):
     """#4724 -> {number: issue} of the issues and PRs of repo updated since since_ts, in at most LIST_PAGES list reads; {} when unreadable (the scan falls back to single reads)."""
     out, since = {}, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since_ts))
     for page in range(1, LIST_PAGES + 1):
-        rc, d = ctx_gh(f"repos/{repo}/issues?state=all&since={since}&per_page=100&page={page}")
+        rc, d = ctx_gh(f"repos/{repo}/issues?state=all&since={since}&sort=updated&direction=desc&per_page=100&page={page}")      # #4870: the page cap drops the least recently updated
         if rc or not isinstance(d, list): break
         out.update({x["number"]: x for x in d if isinstance(x, dict) and isinstance(x.get("number"), int)})
         if len(d) < 100: break

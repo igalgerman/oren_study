@@ -33,4 +33,10 @@ assert "2 hand-started workers hold the lanes (#4 #7)" in lg[0], lg
 # 3) replay of 20 Dec: 2 allowed lanes, 13 stale hand-started issues -> the startable issue is picked
 stale = list(range(101, 114)); owner_state(stale)
 assert pick([it(n, "manual", "in-progress", "owner-worker") for n in stale] + [it(9, "ready-for-agent")]) == [9]
+# 4) #4870: one worker -> "holds"; a free slot left and a different real cause (open blocker) -> the reason does not blame the hand-started worker
+assert L.hand_text([4]) == "1 hand-started worker holds the lanes (#4)", L.hand_text([4])
+owner_state([])
+blk = it(9, "ready-for-agent"); blk["body"] += "\nBlocked by: #50\n"
+assert pick([it(4, "manual", "in-progress"), blk, it(50, "needs-triage")]) == []
+assert not (R.PICK_WHY and "hand-started" in R.PICK_WHY[0]), R.PICK_WHY
 print("ok: test_4860_stale_hand")
