@@ -986,6 +986,25 @@ def _trusted(c): return bool(trust.only([c]))
 
 _CARRY_MISS = {}          # (pr, head) -> time of the last carry check that found nothing (10 min, so a held head does not fetch on every pass)
 
+def _head_codes(pr, head, issues):
+    """#4871: the one-time codes of the approver runs of exactly this head (approver_<sha12>, approver_lost_<sha12>), [] when none."""
+    out = [_approver_code(pr, head, issues)]
+    try: out.append(_approver_lost(pr, head, issues).read_text(encoding="utf-8").strip())
+    except OSError: pass
+    return [c for c in out if c]
+
+def approver_head_rejected_why(pr, head, issues, cs=None):
+    """#4871: the refusal text when this runner's approver run REJECTED exactly this head ('' otherwise; never raises). Names the rejecting head."""
+    import approver
+    try:
+        own = _head_codes(pr, head, issues)
+        if not own: return ""
+        if cs is None: cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
+        if any(approver.approval_state(pr, head, cs, c, _trusted) == "rejected" for c in own):
+            return f"the Opus approver rejected head {head[:7]}: an older head's approver APPROVE does not carry to it (#4871)"
+    except Exception: pass
+    return ""
+
 def _approver_carried(pr, head, issues, cs=None, log=None):
     """#4806 (owner, 19 Dec: answer 4 of #4788): the older head whose Opus approver APPROVE carries to `head`, or ''. It carries when only main moved since that head
     (mechsync.only_main_moved: the PR's own diff is unchanged; CI still runs on the new head), like merge_ok.carry (#1784) does for the owner's yes. Only this runner's own
@@ -996,6 +1015,13 @@ def _approver_carried(pr, head, issues, cs=None, log=None):
         if not re.fullmatch(r"[0-9a-f]{40}", head or ""): return ""
         mark = _approver_mark(pr, head, issues)
         done = mark.with_name(f"approver_carry_{head[:12]}")
+        own = _head_codes(pr, head, issues)
+        if own:      # #4871: the approver ran on THIS head: its REJECT beats any older APPROVE (also a carry remembered before it)
+            if cs is None: cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
+            if any(approver.approval_state(pr, head, cs, c, _trusted) == "rejected" for c in own):
+                msg = f"#4871: PR #{pr}: the approver REJECTED head {head[:7]}: an older head's APPROVE does not carry to it"
+                log_to(log, "[runner] " + msg) if log else log_line(msg)
+                return ""
         if done.exists(): return done.read_text(encoding="utf-8").strip()
         if time.time() - _CARRY_MISS.get((pr, head), 0) < 600: return ""
         codes = [f.read_text(encoding="utf-8").strip() for f in sorted(mark.parent.glob("approver_*"))
@@ -1097,6 +1123,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         if not allow and AUTO_OK(pr, head, d) and model_gate_cleared(pr, head, pr_issues(body)) and not owner_question_open_or_answered(pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card; #2837: not when an owner question gates the issue (an answer to another question is no merge-OK)
         if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
             allow = by_approver = True
+        if not allow and (rj := approver_head_rejected_why(pr, head, pr_issues(body))): return rj      # #4871: name the rejecting head
     elif merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
