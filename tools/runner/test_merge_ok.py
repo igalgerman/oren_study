@@ -559,6 +559,23 @@ finally:
     s4 = OQ._state(); s4.get("merge_ok", {}).pop(f"12:{H4}", None); OQ._save(s4)
 print("ok #4004 a card of this head retired as rerouted does not block a new card")
 
+# ---- #4963: the 20 Dec loop (35 posts for one head): the card is retired as rerouted, the approver still works on the head, the next sweep must NOT post again ----
+H4963 = "9" * 40
+k4963, q4963 = qcomment(13, H4963)
+posted4963 = []
+def fp4963(window, text, gates=(), **kw): posted4963.append(text); return "card-4963"
+OK4963 = lambda: ("OPEN", H4963)
+for _ in range(5):      # five sweeps with the first card retired and the approver working (or carrying its approval): none is posted
+    assert M.ensure_item(13, [5], H4963, "t", "VERDICT: PASS", REPO, post=fp4963, live=OK4963, existing=[q4963, RET(k4963)], answered=lambda: False, working=lambda: True) == "" and not posted4963
+assert M.ensure_item(13, [5], H4963, "t", "VERDICT: PASS", REPO, post=fp4963, live=OK4963, existing=[q4963, RET(k4963)], answered=lambda: False, working=lambda: False) == "card-4963" and len(posted4963) == 1, "the approver went silent / was refused: the one new card (#4004) stays"
+_aw = M.approver_working
+try:        # production default (post=None): the live read is approver_working; an unreadable read is False (decide nothing)
+    seen4963 = []
+    M.approver_working = lambda pr, head, issues=None, repo=None: seen4963.append((pr, head)) or True
+    assert M.ensure_item(13, [5], H4963, "t", "VERDICT: PASS", REPO, live=OK4963, existing=[q4963, RET(k4963)], answered=lambda: False) == "" and seen4963 == [(13, H4963)]
+finally: M.approver_working = _aw
+print("ok #4963 a head whose cards were retired as rerouted is not re-posted while the approver works on it")
+
 # ---- #4255: closed_stale: the `retired:` ending, and a closing line still queued (post_or_queue) ----
 kq, qq = qcomment(12, "3" * 40)
 assert M.closed_stale(qq, [qq]) is False
