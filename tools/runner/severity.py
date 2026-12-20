@@ -258,6 +258,38 @@ def prune_body(body, today, days=FOLLOWUP_DAYS):
     if n: keep.append(f"- (cleanup {today}: dropped {n} finding(s) older than {days} days, never started)")
     return "\n".join(keep), n
 
+# ---------- #3989: a later round of the same PR names the follow-up lines it now sees fixed; those lines are struck
+_FIXED = re.compile(r"^\s*(?:[-*•]\s*)?FIXED:\s*(.*)$", re.I)
+
+def pr_followup_lines(body, pr):
+    """The finding lines of PR `pr` in a follow-up body (`(PR #<pr>) fp:<id>`)."""
+    tag = re.compile(rf"\(PR #{int(pr)}\)\s+fp:[0-9a-f]{{8}}\b")
+    return [l for l in (body or "").splitlines() if tag.search(l)]
+
+def fixed_prompt(lines):
+    """The prompt block for a later review round: the PR's open follow-up lines and how to name the fixed ones ('' when none)."""
+    if not lines: return ""
+    return ("\nOpen follow-up lines of this PR (filed by an earlier review round, #3989). If the change now fixes any of them, write ONE line "
+            "`FIXED: fp:<id> fp:<id>` with their fp ids (only lines really fixed in the diff; none fixed = no FIXED line):\n" + "\n".join(lines[:40]) + "\n")
+
+def parse_fixed(text):
+    """The fp ids on the `FIXED:` lines of a review comment."""
+    out = set()
+    for l in (text or "").splitlines():
+        m = _FIXED.match(l)
+        if m: out |= set(FP_TOKEN.findall(m.group(1)))
+    return out
+
+def strike_fixed(body, fps, pr):
+    """Pure: drop PR `pr`'s finding lines whose fp is in `fps`; every other line stays. -> (new_body, struck, finding lines left (any PR))."""
+    mine = set(pr_followup_lines(body, pr))
+    keep, n = [], 0
+    for l in (body or "").splitlines():
+        if l in mine and set(FP_TOKEN.findall(l)) & set(fps or ()): n += 1; continue
+        keep.append(l)
+    left = sum(1 for l in keep if FP_TOKEN.search(l))
+    return ("\n".join(keep) if n else body), n, left
+
 def followup_refused(labels, gv):
     """Dispatcher: a follow-up issue runs only on a budget surplus: not over the daily pace, no budget-zero, no stop (it sorts last, P3, so it only takes a lane normal work leaves free)."""
     if FOLLOWUP_LABEL not in {l.get("name") if isinstance(l, dict) else l for l in labels or []}: return ""
