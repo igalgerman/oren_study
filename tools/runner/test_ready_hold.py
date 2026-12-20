@@ -200,3 +200,19 @@ assert RH.main_cause({"owner": 1, "core": 0, "day": 5, "startable": 2}) == "day 
 c = {"now": now, "idle_ticks": [now - 300 * i for i in range(2)], "idle_held": [[now - 300 * i, "day"] for i in range(4)]}
 assert H.idle_split(c)["day"] == 20.0 and H.idle_split(c)["startable"] == 10.0 and H.idle_split(c)["main"].startswith("day limit"), H.idle_split(c)
 print("ok #4429")
+
+# #2712 (19 Dec step): F1 clock does not run while the daily budget stops starts (same rule as C2 #4429: held, not a wait)
+import json as _j3
+_cache4 = {"open": [{"number": 3, "labels": [{"name": "ready-for-agent"}], "body": ""}, {"number": 9, "labels": [{"name": "in-progress"}, {"name": "pack"}], "body": ""}], "prs": []}
+_rn4 = Path(_t2.mkdtemp()); (_rn4 / "governor.json").write_text(_j3.dumps({"auto": {"room": 0}}))
+_st4 = {}
+_c4a = H.snapshot(now - 7200, _rn4, _st4, cache=_cache4, conf={}, R=FreeR)
+assert _c4a["lanes_busy"] >= 1, _c4a["lanes_busy"]
+_c4 = H.snapshot(now, _rn4, _st4, cache=_cache4, conf={}, R=FreeR)
+assert H.SPECS["F1"]["fn"](_c4) == 0.0, ("day limit held = no ready wait", _c4["ready_free"])
+(_rn4 / "governor.json").write_text(_j3.dumps({"auto": {"room": 2}}))      # the budget has room again: the clock starts then, not back-dated
+_c4b = H.snapshot(now + 600, _rn4, _st4, cache=_cache4, conf={}, R=FreeR)
+assert abs(H.SPECS["F1"]["fn"](_c4b)) < .01, H.SPECS["F1"]["fn"](_c4b)
+_c4c = H.snapshot(now + 1800, _rn4, _st4, cache=_cache4, conf={}, R=FreeR)
+assert abs(H.SPECS["F1"]["fn"](_c4c) - 20) < .01, H.SPECS["F1"]["fn"](_c4c)
+print("ok #2712 day")
