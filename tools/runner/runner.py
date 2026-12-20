@@ -3241,6 +3241,22 @@ def _tools_issue(n):
         return is_tools_task(d.get("title"), d.get("body"))
     except Exception: return False
 
+TOKEN_GRACE_S = int(CFG.get("token_grace_min", 5)) * 60      # #4884: how long a worker ended "by PR" may still post its TOKENS line
+
+def token_grace(st, get_status, sleep, clock, grace_s=None, poll_s=30):
+    """#4884: a worker ended by the quiet-PR rule (remote.BY_PR: it posted no RESULT yet, it may still be running its last checks) gets grace_s to post its
+    TOKENS line before its worker_done line is written, else that line is a model call with no tokens (the 2 of 2 zero-token first builds on 20 Dec).
+    -> st, with the newer comments when a TOKENS line came; unchanged when none came, when the run is not a by-PR end, or when the status cannot be read."""
+    grace_s = TOKEN_GRACE_S if grace_s is None else grace_s
+    if grace_s <= 0 or remote.BY_PR not in str(st.get("line") or "") or usage_monitor.parse_tokens(st.get("comments") or []): return st
+    end = clock() + grace_s
+    while clock() < end:
+        sleep(poll_s)
+        try: new = get_status()
+        except Exception: continue
+        if usage_monitor.parse_tokens(new.get("comments") or []): return {**st, "comments": new["comments"]}
+    return st
+
 def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None, labels=(), pr_open=None):
     """Start the cloud worker and wait for its comment. Returns the marker line (`RESULT: ...` / `QUESTION: ...`) like agent() does.
     on_start(start result) keeps the session id (#134: FIX points are sent back to this session).
@@ -3264,6 +3280,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
             raise Dead(urls[-1], st["minutes"])
         if st["state"] != "timeout":
             note_skills(task, st.get("comments") or [], urls[-1], new_pr=new_pr_of(pr_was_open, st))      # #1597 (#3836: mp-pr only when a new PR was opened): the cloud worker's own SKILLS-USED line -> a usage row here
+            st = token_grace(st, get_status, sleep, clock)             # #4884: ended by the quiet-PR rule: wait a few minutes for the TOKENS line
             note_tokens(n, "worker", st.get("comments") or [])         # #2051
             return st["line"]
         if attempt == 1 and comment:
@@ -4577,6 +4594,11 @@ def note_tokens(n, role, bodies):
 def no_call(n, role):
     """#4884: the next run line of this role made no model call (via "none"): the zero-token alarm and the usage booking leave it out."""
     NOCALL.add((n, role))
+
+def no_review_mark(n, ran, kind):
+    """#4884: a review PASS / FIX line for a verdict that came with no review run (`ran` empty: a same-head skip, the known red verdict of an auto-resume at fix, a test gate) made no
+    model call: its line says via none, so the zero-token alarm leaves it out. A pre-check (VIA script) or the API credit already says so."""
+    if not ran and n not in VIA and kind in ("pass", "notes", "purple", "fix"): no_call(n, "reviewer")
 
 def stat(n, lane, event, **extra):
     """Append one timing event to .runs/stats.jsonl (extra fields, e.g. deploy ok/url/d1); never raises.
@@ -6928,6 +6950,7 @@ def process_locked(issue, where="local"):
                     if _lg["action"] == "last-fix": lg_last_fix[0] = True; __import__("loop_gate").mark_last_fix(n, RUNS)
                     if _lg["action"] == "finish": lg_finish[0] = True
             kind, text, extra = parse_verdict(verdict)
+            no_review_mark(n, ran, kind)      # #4884: a verdict that came with no review run (same-head skip, a known red verdict after an auto-resume, a pre-check) writes its review line via none
             if lg_finish[0]: loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=bool(rred))      # #4324: the real review (FIX) is logged, then the gate row (no model PASS)
             elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred), review=rv or verdict))      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
