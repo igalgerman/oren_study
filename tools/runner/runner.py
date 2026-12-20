@@ -2667,7 +2667,7 @@ def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, gla
 
 LIVE_NOTE = ("An Acceptance point that can only be proven live (on the production site, on a phone or a real device, after deploy) is NOT a point to wait for (#4032): build and test everything else, "
              "put that point in the PR body and the RESULT comment as `LIVE-PROOF: <point>` and finish; the post-merge `LIVE:` check proves it. A reviewer gives no FIX for such a point and a fix round never waits for it. "
-             "Not a game change: add a PR body line `LIVE-CHECK: <grep ... <file> | curl -sf https://... | python3 tools/owner_scripts/<x>.py --check>` that exits 0 only when the point holds on main; the runner runs it after the merge and closes the issue (#4915); the reviewer checks it measures the point. ")
+             "Not a game change: add a PR body line `LIVE-CHECK: <command>` (grep on a repo file, curl -sf https://..., or an owner script with --check) that exits 0 only when the point holds on main; the runner runs it after the merge and closes the issue (#4915); the reviewer checks it measures the point. ")
 PROOF_LINE = ("Before the push (#2671): list every Acceptance point with the test or file that proves it; a point with no proof is not done. ")
 ACCEPT = (PROOF_LINE + LIVE_NOTE + "Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
           "New tests: add the test to an existing suite unless a new one is clearly needed; give it a budget line in oren2/tests/budget.txt (#187). "
