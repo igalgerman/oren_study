@@ -68,7 +68,7 @@ def pr_for(n, run=None, state="open", repo=None, merged_since=None):
     asked.append(merged_since)
     return (None, "") if merged_since and MERGED < merged_since else (77, "lane/904")
 _sv3 = (R.gh, R.remote.pr_for, R.run_cap.on_cap, R.stat, R.tell_orchestrator)
-R.gh = lambda *a, **k: (0, json.dumps(EV)) if a[:2] == ("api", "repos/" + R.REPO + "/issues/904/events?per_page=100") else (0, "")
+R.gh = lambda *a, **k: (0, json.dumps(EV)) if a[:2] == ("api", "repos/" + R.REPO + "/issues/904/timeline?per_page=100&page=1") else (0, "")   # #4052: the timeline, paged
 R.remote.pr_for = pr_for
 R.run_cap.on_cap = lambda n, why, **k: (capped.append(n), "replanned")[1]
 R.stat = lambda n, *a, **k: stats_.append((n, k.get("cause")))
