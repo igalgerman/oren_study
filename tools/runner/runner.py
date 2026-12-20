@@ -3753,7 +3753,14 @@ def _pass_now_cached(issues, refuse):
     try: return pass_now(issues, refuse=refuse)
     finally: _DUE_CACHED_ONLY[0] = False
 
+_OPEN_LIST = threading.local()      # #4638: .v = {open, not 'later' issue numbers} while stall_counts runs in this thread (blocker_open reads it; other threads still ask GitHub)
+
 def stall_counts(issues, refuse=None):
+    _OPEN_LIST.v = {i["number"] for i in issues if "later" not in [l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])]}
+    try: return _stall_counts(issues, refuse)
+    finally: _OPEN_LIST.v = None
+
+def _stall_counts(issues, refuse=None):
     """#2740: for the stall alarm -> {raw, ready, refusal}. raw = ready issues run_pass's pre-filters and `refuse` (PR waits, fresh work) let through,
     minus owner merge-OK holds (Tier R label) and factory-cap holds (#4384, named in `held`); ready = what pass_now would start now; refusal = refusal_code() when raw work waits and nothing is startable."""
     issues, _ = gate(untrusted_not_ready(issues))
@@ -6951,6 +6958,8 @@ BLOCKER_TTL_S = 60
 def blocker_open(m):
     """#2225: True when issue #m is open and not labelled 'later' (a 'later' blocker counts as done, #465). Unreadable = not open.
     #4172: one tick asks the same blocker many times (pending_nums -> _unchained per call, in the stall alarm too): a good answer is kept BLOCKER_TTL_S; a failed read is never kept."""
+    known = getattr(_OPEN_LIST, "v", None)      # #4638: the stall alarm holds the full open list: answered from it, never a live `gh issue view` per stacked blocker
+    if known is not None: return m in known
     t = time.time(); hit = _BLOCKER_CACHE.get(m)
     if hit and t - hit[0] < BLOCKER_TTL_S: return hit[1]
     rc, out = gh("issue", "view", str(m), "--json", "state,labels")
