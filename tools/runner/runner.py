@@ -4392,6 +4392,7 @@ def pr_area(text):
 
 TOKENS = {}     # #2051: (issue, role) -> the real tokens a cloud session reported; the next run line of that role takes them
 WHO = {}        # #4086: issue -> the model and effort of the worker start the runner saw (a worker or fix run line without its own takes them)
+NOCALL = set()  # #4884: (issue, role) whose next run line the runner writes without a model call (auto-resume, a failed cloud start): via "none"
 VIA = {}        # #2875: issue -> 'credit' | 'script': the next review line used no plan usage (the burn by cause must not count it)
 
 def note_tokens(n, role, bodies):
@@ -4401,6 +4402,10 @@ def note_tokens(n, role, bodies):
         if t: TOKENS[(n, role)] = t
     except Exception as e: log_line(f"tokens note: {e!r}")
 
+def no_call(n, role):
+    """#4884: the next run line of this role made no model call (via "none"): the zero-token alarm and the usage booking leave it out."""
+    NOCALL.add((n, role))
+
 def stat(n, lane, event, **extra):
     """Append one timing event to .runs/stats.jsonl (extra fields, e.g. deploy ok/url/d1); never raises.
     #2051: a run line (worker_done, fix_done, review_*, test_*) always carries role + input/output/cache_read."""
@@ -4409,6 +4414,10 @@ def stat(n, lane, event, **extra):
     if event == "start":
         for k in [k for k in TOKENS if k[0] == n]: TOKENS.pop(k, None)     # a new run: no stale numbers of an earlier one
         VIA.pop(n, None)
+        for k in [k for k in NOCALL if k[0] == n]: NOCALL.discard(k)
+    if (n, usage_monitor.RUN_ROLE.get(event)) in NOCALL:      # #4884: used once; real tokens of that role win over the mark
+        NOCALL.discard((n, usage_monitor.RUN_ROLE.get(event)))
+        if (n, usage_monitor.RUN_ROLE.get(event)) not in TOKENS: extra = {"via": "none", **extra}
     if event in ("review_pass", "review_fix") and n in VIA: extra = {"via": VIA.pop(n), **extra}      # #2875
     try:      # #4086: harness / model / effort of THIS run (a review or test run its own model, not the worker's), and the plan percent after this run and at the end of the task's run before
         facts = run_facts.stat_fields(event, extra, WHO.get(n)); plan = run_facts.plan_now(RUNS, time.time()) if facts else None
@@ -4966,7 +4975,7 @@ def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, po
     """#289: one cloud session for a step of a cloud lane (resolve / red CI fix); waits for its RESULT line on the issue. -> marker line.
     cwd (#1376): the checkout it starts in (a GAME PR: the GAME checkout); default the INFRA main checkout."""
     s = start(n, text, cwd or CFG.get("main_checkout", "."))
-    if not s.get("ok"): return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"
+    if not s.get("ok"): no_call(n, "resolver"); return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"      # #4884: no session ran
     st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, warn=long_run_warn(n, "resolve"), warn_s=long_run_warn_s())
     if st["state"] == "ended": raise Ended("cloud resolve")
     if st["state"] not in ("dead", "timeout"): note_tokens(n, "resolver", st.get("comments") or [])      # #4337: the resolve run's TOKENS line -> its resolve_done line
@@ -5329,7 +5338,7 @@ def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep,
     """#135: the owner answered the cloud worker's QUESTION: the answer goes to the same session (send); no session or send failed ->
     a new cloud session that reads the issue thread and continues lane/<n>. -> marker line, like remote_worker."""
     text = (f"OWNER ANSWER to your QUESTION on #{n}: {answer}\nContinue the issue with this answer. Report on the issue as before, on its own line: "
-            "`RESULT: DONE <PR url>`, `RESULT: STUCK <why>`, or `QUESTION: <short question, with options>` and stop. " + NO_MERGE)
+            "`RESULT: DONE <PR url>`, `RESULT: STUCK <why>`, or `QUESTION: <short question, with options>` and stop. " + NO_MERGE + TOKEN_NOTE)      # #4884: the resumed run reports tokens too
     if not (session and send(session, text).get("ok")):
         s = start(n, remote_worker_prompt(n, lane, bug) + f"\nThe owner already answered a QUESTION on this issue (read its comments): {answer}\n"
                   f"If lane/{n} is on GitHub, continue it (`git fetch {REMOTE} lane/{n} && git checkout lane/{n}`; no second PR).", CFG.get("main_checkout", "."))
@@ -5340,6 +5349,7 @@ def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep,
     if st["state"] == "ended": raise Ended("cloud resume")
     if st["state"] == "timeout":
         return f"RESULT: STUCK remote worker silent for {timeout_s // 3600}h after the owner's answer"
+    note_tokens(n, "worker", st.get("comments") or [])         # #4884: the owner-answer run's TOKENS line -> its worker_done line
     return st["line"]
 
 def park_remote(n, line):
@@ -6491,6 +6501,7 @@ def process_locked(issue, where="local"):
         answer = take_answer(n) if where == "remote" and not step else None
         if step:
             out = res = f"RESULT: DONE (auto-resume at {step})"
+            no_call(n, "worker")                         # #4884: no worker ran: its worker_done line carries no tokens by design
             gh("issue", "comment", str(n), "--body", f"Runner: resuming at {step} (no new worker).")
         elif answer:                                       # #135: parked on a QUESTION, the owner answered: same session continues
             res = remote_resume(n, lane, "bug" in issue["labels"], saved_session(), answer, lambda s_, t_: remote.send(s_, t_, n=n), rstart,
@@ -6788,7 +6799,7 @@ def process_locked(issue, where="local"):
                 since = utc()
                 _, _, prrepo = remote.pr_where(n, run=run)          # #1376: a GAME PR is resolved in its own repo and checkout
                 rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
-                if rerr: return False
+                if rerr: no_call(n, "resolver"); return False      # #4884: no session started: the resolve_done line made no model call
                 r_ = remote_task(n, remote_resolve_prompt(n, files, run_branch(n, pr), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}"),   # #4311: a merge-main resolve is free, a red-CI fix counts
                                  lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd,
                                   life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a resolve session silent 60 min is stopped
