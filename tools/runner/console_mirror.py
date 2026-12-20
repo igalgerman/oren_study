@@ -241,6 +241,7 @@ def close_answered(now=None, c=None):
     if not isinstance(l, list): return False
     try: fs = json.loads(FAST_STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError): fs = {}
+    if not isinstance(fs, dict): fs = {}
     done = fs.get("closed") if isinstance(fs.get("closed"), dict) else {}
     try: qk = OQ.queued_keys()
     except Exception: qk = set()
