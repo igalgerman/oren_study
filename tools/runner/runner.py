@@ -2797,6 +2797,27 @@ def merged_proof(n):
     except remote.ReadRefused as e: log_line(f"#{n}: merged_proof unreadable, no PR line (#4267): {e}"); return ""    # a refused read costs only this cosmetic line, never the after-merge step
     return f" PR: {repos.pr_ref(rp, num)}" if num and rp != REPO else ""
 
+def issue_closed_live(n, cached):
+    """#4416: is issue n CLOSED, read fresh (one REST read, no tick memo; the shared snapshot never knows a close GitHub made at merge).
+    `cached` (the view's state) only when the live read fails."""
+    prev = getattr(ghcache._TICK, "nomemo", False); ghcache._TICK.nomemo = True
+    try: rc, out = gh("api", f"repos/{cur_repo()}/issues/{n}", "--jq", ".state")
+    finally: ghcache._TICK.nomemo = prev
+    st = (out or "").strip().lower() if not rc else ""
+    return st == "closed" if st in ("open", "closed") else cached
+
+def reopen_note(n, closed):
+    """#4416: reopen n when closed; '' when it is open now, else the note that replaces 'The issue stays open' (the failure is logged)."""
+    if not closed: return ""
+    rc, out = gh("issue", "reopen", str(n))
+    if not rc: return ""
+    log_line(f"#{n}: reopen failed (rc {rc}): {str(out)[:200]}")
+    return f"The runner's reopen failed (rc {rc}): this issue is CLOSED but is not done; reopen it. "
+
+def stays(note, body):
+    """#4416: the comment never claims 'stays open' after a failed reopen."""
+    return note + body.replace("The issue stays open", "It must stay open") if note else body
+
 def finish_issue(n, text, live=None):
     """#652 + #744: the run's DONE step closes issue n after the merge + deploy, but only with a `LIVE: ...` line on the issue
     (written by the runner's automatic check, `live` = (ok, line) from live_proof_retry, or already there from the deploy tour / a tester).
@@ -2808,14 +2829,14 @@ def finish_issue(n, text, live=None):
     rc, out = gh("issue", "view", str(n), "--json", "labels,comments,state")
     try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; cs = trust.only(d.get("comments", [])); comments = [c.get("body", "") for c in cs]
     except (ValueError, KeyError, TypeError): return False
-    closed = str(d.get("state", "")).upper() == "CLOSED"   # #3134 with deploy_in_ci the issue closes at merge (`Fixes`), before the Actions deploy result: intended; reopen if a problem shows up
+    closed = issue_closed_live(n, str(d.get("state", "")).upper() == "CLOSED")   # #4416 fresh; #3134 with deploy_in_ci the issue closes at merge (`Fixes`), before the Actions deploy result: intended; reopen if a problem shows up
     if "main-red" in labels: return False                  # #4037: only main_red.py closes it, when main is green
     again = "" if "canary" in labels else reopened_at(n)   # #4254: the canary reopens itself by design, no CAUSES gate; #4037: reopened once = closes again only with a fresh CAUSES line
     if (OWNER_REPORTED in labels or again) and not has_causes_line([c.get("body", "") for c in cs if not again or (c.get("createdAt") or "") > again]):      # #1626: one cause fixed is not the bug fixed (#1594 -> #1601)
-        if closed: gh("issue", "reopen", str(n))
-        gh("issue", "comment", str(n), "--body", ("The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. " if again else
+        note = reopen_note(n, closed)
+        gh("issue", "comment", str(n), "--body", stays(note, ("The issue stays open: it was reopened once, so it closes again only with a comment line naming every path to the symptom. " if again else
            "The issue stays open: an owner-reported bug closes only with ALL causes listed and the live check of the reported symptom. ") +
-           "Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`.")
+           "Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`."))
         set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
         return False
     game = bool(labels & LIVE_EXEMPT) or merged_is_game(n)
@@ -2827,21 +2848,21 @@ def finish_issue(n, text, live=None):
         if ok_c is True:
             body_c = redact(text + "\n" + line_c)
             return gh("issue", "comment", str(n), "--body", body_c)[0] == 0 if closed else gh("issue", "close", str(n), "--comment", body_c)[0] == 0
-        if closed: gh("issue", "reopen", str(n))
-        gh("issue", "comment", str(n), "--body", ("" if ok_c is None else redact(line_c) + "\n") + "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it.")
+        note = reopen_note(n, closed)
+        gh("issue", "comment", str(n), "--body", ("" if ok_c is None else redact(line_c) + "\n") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
         set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
         tell_orchestrator(f"#{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
         return False
     if live is None or live[0] is not True:      # #1343: no proof -> a closed game issue is reopened before the comment + labels
-        if closed: gh("issue", "reopen", str(n))
+        note = reopen_note(n, closed)
         if live is None: return False
     ok, line = live
     if ok is False:
-        gh("issue", "comment", str(n), "--body", redact(line + "\nThe issue stays open: a worker fixes it."))
+        gh("issue", "comment", str(n), "--body", redact(line + "\n" + stays(note, "The issue stays open: a worker fixes it.")))
         set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
         return False
     if ok is None:                           # #1343: 'not checked' no longer closes a game issue
-        gh("issue", "comment", str(n), "--body", redact(line + "\nThe issue stays open: the live check did not run after the retries; the orchestrator handles it."))
+        gh("issue", "comment", str(n), "--body", redact(line + "\n" + stays(note, "The issue stays open: the live check did not run after the retries; the orchestrator handles it.")))
         set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
         run_log_reason(n, "merged and deployed, but the automatic live check did not run after the retries")   # #2859
         tell_orchestrator(f"#{n}: merged and deployed but the automatic live check could not run after retries; issue left open (blocked + needs-orchestrator). Re-run `python3 oren2/ci/deploy_ci.py smoke <url>`, post a `LIVE: <what was seen, date>` comment and close it. No owner question.")   # game-tree-ok (#1378): text only (a command to run in the GAME checkout)
