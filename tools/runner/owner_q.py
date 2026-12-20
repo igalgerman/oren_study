@@ -376,7 +376,8 @@ def merge_state(n, issue_comments, question_comments, local=None, approver_ok=Fa
         keep = MO.chain(pr, head, MO.carry_map())
         def _old(c):
             m = MO.MARK_RE.search(c.get("body") or "")
-            return bool(m) and m[1] == str(pr) and m[2] != head and m[2] not in keep
+            if m and m[1] != str(pr): return True       # #4901: a merge-OK card of ANOTHER PR (a sibling under the same parent issue) is no gate for this PR; the approver's approval of this head decides
+            return bool(m) and m[2] != head and m[2] not in keep
         other = [c for c in qs if not _old(c)]
         ans = gate(n, issue_comments, question_comments, local)
         if not other and not ans: return "none"

@@ -223,6 +223,13 @@ PR["body"] = "Fixes #5\nFixes #6"; loc({}); stand(S([5, 6])); both([q1], "open",
 stand(S([5])); both([q1], "closed", "#6 not named: refused", issues=(5, 6))
 PR["body"] = "Fixes #5"; real([q1], read=lambda n: (None, None)); assert R.merge_block(7) != "", "unreadable standing decision: refused"
 assert R.gate_status("Fixes #5", lambda n: "closed") == (5, "closed") and R.gate_status("Fixes #5", lambda n: "error") == (5, "error") and R.gate_status("Fixes #5", lambda n: "none") is None
+# #4901: sibling PR 9 (Part of #5) approved; a merge-OK card of PR 8 gates #5: PR 9 is not refused with the CLOSED gate, PR 8's own card still refuses PR 8
+_h9 = "c" * 40; _h8 = "d" * 40
+_sib = {"body": OQ.body("7" * 12, "remote-5", "merge-ok card", gates=[5]) + f"\nmerge-ok PR #8 head {_h8}", "reactionGroups": []}
+_cm = M.carry_map; M.carry_map = lambda: {}
+assert R.gate_status("Part of #5", lambda n, pr, head: OQ.merge_state(n, [], [_sib], approver_ok=True, pr=pr, head=head), 9, _h9) is None, "#4901: sibling card is no gate for an approved PR"
+assert R.gate_status("Part of #5", lambda n, pr, head: OQ.merge_state(n, [], [_sib], approver_ok=True, pr=pr, head=head), 8, _h8) == (5, "closed"), "#4901: own card still refuses"
+M.carry_map = _cm
 R.GATE, R.MERGE_OK, R.STANDING = _g, _mo, _stn
 OQ.CHAT_STATE, OQ.STANDING_STATE = _cs, _st
 
