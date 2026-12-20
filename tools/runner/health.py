@@ -772,14 +772,19 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         busy = len(lane_count.counted(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
         allowed = Rr.total_lanes()
         ctx["lanes_allowed"], ctx["lanes_busy"] = allowed, busy
+        _dh = []
+        def day_held():      # #4870: governor.json read + day_limit_held once for F1 and C2
+            if not _dh:
+                import ready_hold
+                _dh.append(ready_hold.day_limit_held(_json(runs / "governor.json"), busy))
+            return _dh[0]
         free = bool(allowed) and busy < allowed      # #1832 (one rule for F1 and F5): no free lane (brake, lanes=0/full) = nothing is waiting for the runner, the clock restarts
         rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}
         rdy = set(ctx.get("ready") or [])
         sp = ready_split(ctx.get("cache"), R) if rdy and free else None      # #2712: F1 clock only for work that can really start (owner / core held ready issues are not a wait)
         if sp is not None: rdy = set(sp["startable"])
         if rdy and free:
-            import ready_hold
-            if ready_hold.day_limit_held(_json(runs / "governor.json"), busy): rdy = set()      # #2712 (19 Dec step): the daily budget stops the start (C2 rule #4429): not a wait, the clock restarts
+            if day_held(): rdy = set()      # #2712 (19 Dec step): the daily budget stops the start (C2 rule #4429): not a wait, the clock restarts
         for n in rdy:
             if free: rf.setdefault(n, now)
             else: rf.pop(n, None)
@@ -800,8 +805,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         held = [x for x in st.get("idle_held") or [] if now - x[0] <= DAY]
         if free and ctx.get("ready"):
             sp = sp or ready_split(ctx.get("cache"), R)      # #2724: only work that can really start is an idle minute; the rest is named by its holder
-            import ready_hold
-            if (sp is None or sp["startable"]) and ready_hold.day_limit_held(_json(runs / "governor.json"), busy): held += [[now, "day"]]      # #4429: the day limit stops the start (a free floor lane still counts as idle)
+            if (sp is None or sp["startable"]) and day_held(): held += [[now, "day"]]      # #4429: the day limit stops the start (a free floor lane still counts as idle)
             elif sp is None or sp["startable"]: idle.append(now)
             else: held += [[now, "owner" if sp["owner"] else "core"]]
         st["idle_ticks"] = ctx["idle_ticks"] = idle

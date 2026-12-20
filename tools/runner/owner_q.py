@@ -529,10 +529,16 @@ def _cache_load():
 
 def _cached(n, now=None, ttl=None):
     """#912: the cached comments of issue n when younger than CACHE_TTL (#4587: or `ttl`, a reader that can live with older) and no write of ours touched n since; else None."""
-    e = _cache_load().get(_ck(n)); now = time.time() if now is None else now; ttl = CACHE_TTL if ttl is None else ttl
-    if not e or CACHE_TTL <= 0 or not (0 <= now - e["ts"] < ttl): return None
-    if {_ck(n), "*"} & ghcache._dirty_since(e["ts"]): return None
-    return e["comments"]
+    now = time.time() if now is None else now; ttl = CACHE_TTL if ttl is None else ttl
+    if CACHE_TTL <= 0: return None
+    e = _fresh_entry(n, now, ttl)
+    return e["comments"] if e else None
+
+def _fresh_entry(n, now, max_age):
+    """#4870: the one cache-entry check (_cached and _unchanged): issue n's entry when under `max_age` s old and no write of ours touched n since; else None."""
+    e = _cache_load().get(_ck(n))
+    if not e or not (0 <= now - e["ts"] < max_age) or {_ck(n), "*"} & ghcache._dirty_since(e["ts"]): return None
+    return e
 
 def _store(n, cs, now=None):
     c = _cache_load(); ts = time.time() if now is None else now
@@ -589,10 +595,10 @@ def comments(n, gh=None, max_age=None):
     #4587: `max_age` (s) = this reader accepts the cached list up to that old (default CACHE_TTL); our own writes still make it fresh. The one cache for every reader."""
     global LAST_WHY
     LAST_WHY = ""
-    if max_age is None: max_age = getattr(_PASS_AGE, "s", None)       # #4745: inside retire_merge_ok (this thread only) one read per issue serves every card (our own writes still make it fresh)
+    if max_age is None: max_age = getattr(_PASS, "s", None)       # #4745: inside retire_merge_ok (this thread only) one read per issue serves every card (our own writes still make it fresh)
     hit = _cached(n) if max_age is None else _cached(n, ttl=max_age)
     limited = ghcache.tick_cap() and ghcache.reset_wait() > 0      # #4870: checked first, so the shared updated-issues search (GraphQL) is not spent while limited
-    if hit is None and not limited and getattr(_PASS_AGE, "s", None) and not _is_question_issue(n): hit = _unchanged(n)   # #4745 fix round: an older list still exact (the issue did not change since)
+    if hit is None and not limited and getattr(_PASS, "s", None) and not _is_question_issue(n): hit = _unchanged(n)   # #4745 fix round: an older list still exact (the issue did not change since)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
         LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
@@ -1070,14 +1076,15 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     if qcs is None: return []
     read, log = read or comments, log or _log
     post = post or (lambda n, text: post_or_queue(n, text))
-    queued, out, ok = queued_keys(), [], set(_state().get("lost_ok") or [])   # lost_ok: `key:n` already seen with its record: never read again (no GraphQL per tick)
+    st0 = _state()      # #4870: read once, not per card
+    queued, out, ok = queued_keys(), [], set(st0.get("lost_ok") or [])   # lost_ok: `key:n` already seen with its record: never read again (no GraphQL per tick)
     bot_lines, seen = trust.bots(qcs), []
     for c in trust.only(qcs):
-        b = c.get("body") or ""; m = KEY_RE.search(b)
-        if not (m and MO.MARK_RE.search(b)) or m[1] in queued: continue
+        b = c.get("body") or ""; m, mk = KEY_RE.search(b), MO.MARK_RE.search(b)      # #4870: the marker match is reused below
+        if not (m and mk) or m[1] in queued: continue
         a = next((x for l in bot_lines for x in [re.search(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+({re.escape(MO.OK)}|{re.escape(MO.LATER)})\s*$", l.get("body") or "")] if x), None)
         if not a: continue
-        mk, notes = MO.MARK_RE.search(b), _state().get("merge_answers") or {}
+        notes = st0.get("merge_answers") or {}
         proof = notes.get(f"{mk[1]}:{mk[2]}")
         if not (isinstance(proof, dict) and proof.get("key") == m[1] and proof.get("answer") == a[1] and proof.get("via") in MO.CONSOLE_VIA): continue   # #4790 review: no console proof, no repost
         for n in dict.fromkeys(gates_of(b)):
@@ -1173,7 +1180,7 @@ def new_answers(cs, seen):
     tool = lambda b: MARK in b or KEY_RE.search(b) or b.lstrip().startswith("ANSWERED")
     return [c for c in trust.only(cs[seen:]) if not tool(c.get("body") or "")]    # #800: only the owner's own account
 
-_PASS_AGE = threading.local()     # #4745: per thread, set only while retire_merge_ok runs in it
+_PASS = threading.local()     # #4745: per thread, set only while retire_merge_ok runs in it: the pass context (s = accepted cache age, gh, upd = the updated-issues memo; #4870: was _PASS_AGE)
 RETIRE_CACHE_S = 120              # a retire pass accepts a cached comment list up to this old (never below CACHE_TTL)
 
 UNCHANGED_KEEP_S = 3600           # #4745 fix round: a cached list up to this old is kept while GitHub says the issue was not updated after it was read
@@ -1181,10 +1188,10 @@ UNCHANGED_SKEW_S = 300            # an update this close before our read still c
 
 def _updated_since(since):
     """#4745 fix round: {issue number: updatedAt epoch} of the current repo's issues updated since `since` (epoch), ONE read per pass and repo; None = unreadable or cut off."""
-    memo = _PASS_AGE.__dict__.setdefault("upd", {}); k = repo_now()
+    memo = _PASS.__dict__.setdefault("upd", {}); k = repo_now()
     if k not in memo:
         iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since))
-        rc, out = _g(getattr(_PASS_AGE, "gh", None))("issue", "list", "--state", "all", "--limit", "200", "--search", f"updated:>={iso}", "--json", "number,updatedAt")
+        rc, out = _g(getattr(_PASS, "gh", None))("issue", "list", "--state", "all", "--limit", "200", "--search", f"updated:>={iso}", "--json", "number,updatedAt")
         try: lst = json.loads(out) if rc == 0 and (out or "").strip() else None
         except ValueError: lst = None
         memo[k] = {int(d["number"]): _utc(d.get("updatedAt")) for d in lst if isinstance(d, dict) and "number" in d} if isinstance(lst, list) and len(lst) < 200 else None
@@ -1198,18 +1205,18 @@ def _unchanged(n, now=None):
     """#4745 fix round: the cached comments of issue n (up to UNCHANGED_KEEP_S old, no write of ours since) when the pass's one updated-issues read says n did not change after
     that read; else None (read it). The watchdog loop is longer than RETIRE_CACHE_S, so without this every pass read every gated issue again."""
     now = time.time() if now is None else now
-    e = _cache_load().get(_ck(n))
-    if not e or not (0 <= now - e["ts"] < UNCHANGED_KEEP_S) or {_ck(n), "*"} & ghcache._dirty_since(e["ts"]): return None
+    e = _fresh_entry(n, now, UNCHANGED_KEEP_S)
+    if not e: return None
     upd = _updated_since(now - UNCHANGED_KEEP_S)
     if upd is None: return None
     t = upd.get(int(n))
     return e["comments"] if t is None or t < e["ts"] - UNCHANGED_SKEW_S else None
 
 def retire_merge_ok(gh=None):
-    _PASS_AGE.s = max(CACHE_TTL, RETIRE_CACHE_S) if CACHE_TTL > 0 else None
-    _PASS_AGE.gh, _PASS_AGE.upd = gh, {}
+    _PASS.s = max(CACHE_TTL, RETIRE_CACHE_S) if CACHE_TTL > 0 else None
+    _PASS.gh, _PASS.upd = gh, {}
     try: return _retire_merge_ok(gh)
-    finally: _PASS_AGE.s, _PASS_AGE.gh, _PASS_AGE.upd = None, None, {}
+    finally: _PASS.s, _PASS.gh, _PASS.upd = None, None, {}
 
 def _retire_merge_ok(gh=None):
     """#1389: every project's OPEN merge-OK question whose PR is merged/closed or whose head moved is marked done (ANSWERED line only: no answer

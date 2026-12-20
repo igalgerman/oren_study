@@ -3116,10 +3116,10 @@ class Dead(Exception):
     """#841: the cloud session showed no sign of life for `minutes`: the caller puts the issue back in the queue."""
     def __init__(self, url, minutes): super().__init__(f"{url} silent {minutes} min"); self.url, self.minutes = url, minutes
 
-def new_pr_of(pr_before, st):
+def new_pr_of(pr_was_open, st):
     """pure (#3836): did this cloud worker session open a NEW PR? No when lane/<n> already had a PR before it started (a resume / verify-only round),
     and no when its result names no PR (a task that needs no PR); else yes. Only then is the mp-pr skill required."""
-    if pr_before: return False
+    if pr_was_open: return False
     return bool((st or {}).get("pr")) or "/pull/" in str((st or {}).get("line") or "")
 
 def note_skills(task, bodies, session, new_pr=None):
@@ -3142,9 +3142,9 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
     #137: a refused start raises Refused; a session silent for timeout_s (died without RESULT) -> comment() + ONE new session, then STUCK."""
     urls = []
     for attempt in (1, 2):
-        pr_before = bool(has_draft and has_draft())              # #3836: a PR that is already open before this session starts
-        pr_was_open = pr_before or bool(pr_open and pr_open())   # #4630: any open PR (not only a draft) is not a new one (mp-pr not required)
-        task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or pr_before, labels=labels, tools=_tools_issue(n))
+        draft_before = bool(has_draft and has_draft())              # #3836: a DRAFT PR that is already open before this session starts (#4870: named for what it holds)
+        pr_was_open = draft_before or bool(pr_open and pr_open())   # #4630: any open PR (not only a draft) is not a new one (mp-pr not required)
+        task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or draft_before, labels=labels, tools=_tools_issue(n))
         s = start(n, prefix + task, cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
             if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))   # #1425: the issue's own start limit, never a cloud refusal (no pause for other issues)
@@ -3637,7 +3637,6 @@ def _mark_refused(f, h):
 def held_main_only_rule(git, old, new, main_ref):
     """#4870: the test a held head follows by: mechsync.pr_diff_unchanged, the SAME test merge_ok.auto_carry carries the owner's yes by (a hold that follows
     on a test the carry does not accept would keep a PR held with no carried card)."""
-    import mechsync
     return mechsync.pr_diff_unchanged(git, old, new, main_ref)
 
 def _held_main_only(pr, old, new):

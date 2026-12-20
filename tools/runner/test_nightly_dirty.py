@@ -54,6 +54,23 @@ N.R.RUNS = Path(tempfile.mkdtemp())   # no skip file here
 got = N.dirty_lines_now(api)
 assert got.splitlines() == ["DIRTY PRs with no resolve run (symptom, #4817): 0",
                             f"DIRTY PRs held on purpose (not counted): #11 issue parked; #13 {OWNER}"], got
+# 7. #4870: dirty GAME-repo PRs are read too (their skips are keyed game:<n>); one repo for both projects = read once
+import projects as P, json as _j
+_rf = P.repo_for
+P.repo_for = lambda name, reg=None: {"infra": "o/i", "game": "o/g"}[name]
+seen = []
+def api2(path):
+    seen.append(path)
+    if path == "repos/o/g/pulls?state=open&per_page=100": return [{"number": 21, "head": {"ref": "lane/210"}, "labels": [], "auto_merge": None, "body": ""}]
+    if path == "repos/o/i/pulls?state=open&per_page=100": return [{"number": 21, "head": {"ref": "lane/211"}, "labels": [], "auto_merge": None, "body": ""}]
+    if "/pulls/" in path: return {"mergeable_state": "dirty"}
+    return []
+(N.R.RUNS / "conflict_skips.json").write_text(_j.dumps({"game:21": OWNER}), encoding="utf-8")
+got = N.dirty_lines_now(api2)
+assert got.splitlines() == ["DIRTY PRs with no resolve run (symptom, #4817): 1 (#21)", f"DIRTY PRs held on purpose (not counted): #21 {OWNER}"], got
+P.repo_for = lambda name, reg=None: "o/i"; seen.clear(); N.dirty_lines_now(api2)
+assert sum(x.endswith("pulls?state=open&per_page=100") for x in seen) == 1, seen
+P.repo_for = _rf; (N.R.RUNS / "conflict_skips.json").unlink()
 def broken(path): raise RuntimeError(path)
 assert N.dirty_lines_now(broken) == ""
 print("test_nightly_dirty: OK")

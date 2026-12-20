@@ -1465,9 +1465,9 @@ OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
 _tc, _rw2 = OQ.ghcache.tick_cap, OQ.ghcache.reset_wait
 OQ.ghcache.tick_cap = lambda *a, **k: True; OQ.ghcache.reset_wait = lambda now=None: 100
 _calls.clear(); _reads_graphql.clear()
-OQ._PASS_AGE.s, OQ._PASS_AGE.gh, OQ._PASS_AGE.upd = 120, _g4745, {}      # inside a retire pass (where the shared search runs)
+OQ._PASS.s, OQ._PASS.gh, OQ._PASS.upd = 120, _g4745, {}      # inside a retire pass (where the shared search runs)
 try: OQ.comments(103)
-finally: OQ.ghcache.tick_cap, OQ.ghcache.reset_wait = _tc, _rw2; OQ._PASS_AGE.s, OQ._PASS_AGE.gh, OQ._PASS_AGE.upd = None, None, {}
+finally: OQ.ghcache.tick_cap, OQ.ghcache.reset_wait = _tc, _rw2; OQ._PASS.s, OQ._PASS.gh, OQ._PASS.upd = None, None, {}
 assert not [c for c in _calls if c[:2] == ("issue", "list")], ("no GraphQL search while it is limited", _calls)
 OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck = _orig4745
 print("ok owner_q #4745 answers_tick shared reads")
