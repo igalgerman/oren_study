@@ -52,15 +52,15 @@
   "kind": "step"
  },
  {
-  "slug": "trigger-secrets",
+  "slug": "trigger-secrets-delete-3381",
   "project": "infra",
-  "issue": 853,
-  "title_he": "משימה מתוזמנת עם API trigger והסודות שלה",
+  "issue": 3381,
+  "title_he": "למחוק את שני הסודות של הטריגר בענן שכבר לא בשימוש (אי אפשר לבטל)",
   "steps_he": [
-   "ב-claude.ai ליצור Scheduled task עם API trigger",
-   "לשמור את ה-URL וה-token כסודות CLAUDE_TRIGGER_URL ו-CLAUDE_TRIGGER_TOKEN במאגר"
+   "להדביק ב-PowerShell וללחוץ Enter: python3 tools/owner_run.py --only 3381 (בתיקיית הריפו) (מבקש להקליד yes; אין גיבוי)",
+   "בדיקה: gh secret list כבר לא מראה את CLAUDE_TRIGGER_URL ו-CLAUDE_TRIGGER_TOKEN; ללחוץ עשיתי"
   ],
-  "check": "secret:CLAUDE_TRIGGER_TOKEN",
+  "check": "script-done:3381_delete_trigger_secrets.py",
   "kind": "step"
  },
  {
