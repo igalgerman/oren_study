@@ -423,7 +423,7 @@ def pick_intake(issues, ts, tried=None, now=None):
     tried = tried or {}
     now = time.time() if now is None else now
     live = {t.get("name") for t in ts if t.get("state") == "live"}
-    cand = [i for i in issues if {"needs-triage", "needs-info"} & set(i["labels"]) and "ready-for-agent" not in i["labels"] and f"intake-{i['number']}" not in live
+    cand = [i for i in issues if {"needs-triage", "needs-info"} & set(i["labels"]) and not {"ready-for-agent", "followup"} & set(i["labels"]) and f"intake-{i['number']}" not in live   # #3988: a follow-up never needs the owner
             and now - tried.get(i["number"], 0) >= INTAKE_COOLDOWN_MIN * 60 and _needs_info_due(i, tried, now)]
     return min(cand, key=lambda i: (tried.get(i["number"], 0), i.get("createdAt") or "", i["number"])) if cand else None
 
@@ -433,7 +433,7 @@ def stale_triage(issues, ts, now, min_age=INTAKE_STALE_MIN):
     have = {t.get("name") for t in ts}
     out = []
     for i in issues:
-        if "needs-triage" not in i["labels"] or "ready-for-agent" in i["labels"] or f"intake-{i['number']}" in have: continue   # #3652: already triaged
+        if "needs-triage" not in i["labels"] or {"ready-for-agent", "followup"} & set(i["labels"]) or f"intake-{i['number']}" in have: continue   # #3652: already triaged; #3988: a follow-up never goes to intake
         try: t0 = calendar.timegm(time.strptime((i.get("createdAt") or "")[:19], "%Y-%m-%dT%H:%M:%S"))
         except ValueError: continue
         if now - t0 >= min_age * 60: out.append(i)

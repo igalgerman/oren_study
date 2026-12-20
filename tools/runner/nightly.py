@@ -655,7 +655,7 @@ def game_line_now(now=None, prs=merged_prs):
         return "" if got is None else game_line(got, now or time.time())
     except Exception: return ""
 
-HELD_OWNER, HELD_PARKED = "waits for the owner's merge-OK", "issue parked"   # #4817: the two skip reasons that are held on purpose
+HELD_OWNER, HELD_PARKED = "waits for the owner's merge-OK", "issue parked"   # #4817: the two skip reasons that are held on purpose. conflicts.py never writes HELD_PARKED (#4870): dirty_split's parked-label check is what finds a parked issue
 PARKED_LABELS = {"manual", "later"}   # #282/#1028: an issue put aside on purpose
 
 def dirty_split(prs, skips, parked=()):
@@ -687,10 +687,12 @@ def dirty_lines_now(api=_rest):
     import projects
     try:
         repo, prs = projects.repo_for("infra"), []
-        for q in api(f"repos/{repo}/pulls?state=open&per_page=100"):
-            full = api(f"repos/{repo}/pulls/{q['number']}")      # the conflict state is only on the single-PR read
-            prs.append({"number": q["number"], "headRefName": (q.get("head") or {}).get("ref"), "body": q.get("body") or "", "labels": q.get("labels") or [],
-                        "autoMergeRequest": q.get("auto_merge"), "mergeStateStatus": (full.get("mergeable_state") or "").upper()})
+        game = projects.repo_for("game")
+        for rp in dict.fromkeys([repo, game]):      # #4870: the GAME repo's PRs too (their skips are keyed game:<n>, conflicts.key_of); one repo for both = read once
+            for q in api(f"repos/{rp}/pulls?state=open&per_page=100"):
+                full = api(f"repos/{rp}/pulls/{q['number']}")      # the conflict state is only on the single-PR read
+                prs.append({"number": q["number"], "headRefName": (q.get("head") or {}).get("ref"), "body": q.get("body") or "", "labels": q.get("labels") or [],
+                            "autoMergeRequest": q.get("auto_merge"), "mergeStateStatus": (full.get("mergeable_state") or "").upper(), **({"repo": rp} if rp != repo else {})})
         parked = {i["number"] for l in sorted(PARKED_LABELS) for i in api(f"repos/{repo}/issues?state=open&labels={l}&per_page=100")}
         sp = R.RUNS / "conflict_skips.json"
         skips = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else None

@@ -301,6 +301,9 @@ assert res == f"SKIPPED: already running (lock held by pid {os.getpid()}, first 
 assert not res.startswith("BLOCKED") and not __import__("sos").start_failed(res)
 assert any("#1220" in l and "argv" in l and "thread" in l and f"pid {os.getpid()}" in l and "first start" in l for l in _lines), _lines   # #4798: the second starter is named
 assert r._pass_file(1220).exists(); r.clear_pass(1220)
+# #4870: the first run released the lock between the refusal and the holder read: the text says so, never "pid ?"
+_t = r.start_refused_text(1221)
+assert _t.startswith("SKIPPED: already running") and "pid ?" not in _t and "just ended" in _t, _t
 # 7. switch off (free_lane_at_pass = false): the PASS marker never frees the lane in the same flow
 r.FREE_AT_PASS = False
 try: out, seen = flow1219([PASS])
