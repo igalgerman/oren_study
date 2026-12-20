@@ -376,6 +376,24 @@ def carried_from(pr, head, comments, codes, same, trusted=lambda c: True):
             if ok: return old
     return ""
 
+def rejected_from(pr, head, comments, codes, same, trusted=lambda c: True):
+    """Pure (#4962): the older head H whose approver REJECT (one of `codes`) was an OWNER-ONLY one (severity.owner_only_reject: the owner decides, so no worker fix can change it)
+    and only main moved since H (same(H, head) is True: mechsync.only_main_moved, the PR's own diff is unchanged). The same diff gets the same answer: the new head is
+    rejected too, with no new Opus run (20 Dec: 5 of 18 approver runs re-judged an unchanged diff). '' when none: an APPROVE, a fixable REJECT (OWNER-ONLY: no, the worker's
+    new head is a new diff), another PR, an edited or untrusted comment, or same() False / raising. Never raises."""
+    import severity
+    if not re.fullmatch(r"[0-9a-f]{40}", head or ""): return ""
+    for code in codes or []:
+        c = approver_comment(code, comments, trusted)
+        if c is None: continue
+        for m in RE_APPROVE.finditer(c.get("body") or ""):
+            old = m[2]
+            if m[1] != str(pr) or m[4] != code or old == head or approval_state(pr, old, comments, code, trusted) != "rejected" or not severity.owner_only_reject(c.get("body") or ""): continue
+            try: ok = bool(same(old, head))
+            except Exception: ok = False
+            if ok: return old
+    return ""
+
 def allowed(pr, head, files, labels, patches, comments, code, trusted=lambda c: True):
     """Pure: True only when no owner reason exists AND the approver run the runner started approved exactly this head."""
     return not needs_owner(files, labels, patches) and approval_state(pr, head, comments, code, trusted) == "approved"
