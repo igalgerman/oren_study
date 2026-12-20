@@ -24,6 +24,7 @@ VAR = "DEPLOY_ENABLED"
 DEPLOY_WAIT_S, POLL_S = 30 * 60, 20     # a deploy job has its own 20 min limit; plus the queue
 BACKGROUND_JOBS = ("pregen",)           # #4984: voice pregen runs up to 120 min after every deploy and never blocks one (deploy.yml); not "a deploy running"
 FLIP_WAIT_S = 20 * 60                   # #4984: the flip waits this long for passing states (tests running, a deploy running, a mirror PR in flight)
+# #4984: is_wait matches these parts of the reason lines below (tests_green, preview_green, deploy_running, go_line); reword one there = update it here
 WAIT_WORDS = ("are not green for the current main yet", "(in_progress/", "(queued/", "(waiting/", "(requested/", "(pending/",
               "is active in", "could not be read", "no preview comparison for the current main", "is not green (pending)", "not at lag 0")
 
@@ -188,21 +189,20 @@ def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=No
     #4984: wait_s > 0 = while every failed precondition is a passing one (is_wait), hold game-tree merges and look again every POLL_S, up to wait_s."""
     run = run or default_run
     frm, to = (game, infra) if back else (infra, game)
-    if not back:
-        bad, t0 = preconditions(infra, game, lag0, run), clock()
-        try:
+    held = [False]
+    def hold(): G.set_hold(True, runs, now); held[0] = True
+    try:                                                                  # #4984: any hold set here (the wait or the switch) is released on every return
+        if not back:
+            bad, t0 = preconditions(infra, game, lag0, run), clock()
             while bad and wait_s and all(is_wait(w) for w in bad) and clock() - t0 < wait_s:
-                G.set_hold(True, runs); print("waiting: " + "; ".join(bad), flush=True); sleep(POLL_S)
+                hold(); print("waiting: " + "; ".join(bad), flush=True); sleep(POLL_S)
                 bad = preconditions(infra, game, lag0, run)
-        finally:
-            if bad: G.set_hold(False, runs)
-        if bad: return 1, "refused: " + "; ".join(bad) + "; nothing changed"
-    a, b = read_switch(frm, run), read_switch(to, run)
-    if a is None or b is None: return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
-    if a and b: return 1, f"refused: {VAR} is on in both repos; turn one off by hand first; nothing changed"
-    if b and not a: return 0, f"nothing to do: deploy is already on in {to} only"
-    G.set_hold(True, runs, now)
-    try:
+            if bad: return 1, "refused: " + "; ".join(bad) + "; nothing changed"
+        a, b = read_switch(frm, run), read_switch(to, run)
+        if a is None or b is None: return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
+        if a and b: return 1, f"refused: {VAR} is on in both repos; turn one off by hand first; nothing changed"
+        if b and not a: return 0, f"nothing to do: deploy is already on in {to} only"
+        hold()
         if not set_switch(frm, "0", run) or read_switch(frm, run) is not False:
             if a: set_switch(frm, "1", run)
             return 1, f"stopped: could not turn the switch off in {frm}; {to} left off"
@@ -215,7 +215,7 @@ def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=No
         if not ok: return settle(infra, game, line, run)
         return 0, f"flipped: deploy on in {to}, off in {frm}; {line}"
     finally:
-        G.set_hold(False, runs)
+        if held[0]: G.set_hold(False, runs)
 
 def note_watch(back, rc, line):
     """#1380: a real flip starts the 24 hour watch (cutover_watch.py); the way back stops it. Never fails the flip."""
