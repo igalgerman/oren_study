@@ -1192,6 +1192,9 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
     default = post is None
     post = post or (lambda pr, sha, issues, title, verdict: "" if merge_ok.recorded(pr, sha) else    # #1816: a head already asked is not asked or reported again (ensure_item hands back the stored card)
                     merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr), conflicting=lambda: merge_ok.pr_conflicting(pr)))
+    if default and limit is not None:       # #3897: the full sweep (not card_now's one PR) keeps the 'last looked' times of the open PRs' current heads only
+        live = {(p.get("number"), p.get("headRefOid")) for p in prs or []}
+        for k in [k for k in _SWEEP_LOOKED if k not in live]: del _SWEEP_LOOKED[k]
     cand = []
     for p in prs or []:
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue

@@ -715,7 +715,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         todo = [it for it in items if it.get("check") and (not no_check(it["check"]) or it.get("tap_at"))]   # #4083: a `none:` item is looked at only after the owner's 'done' tap
         if len(todo) > CHECKS_PER_TICK:                                # #3632: each check can be a gh/cf call of up to 60 s: a fixed number per pass, the longest unchecked first
             at = st.get("chk_at") if isinstance(st.get("chk_at"), dict) else {}
-            todo = sorted(todo, key=lambda it: (at.get(it["key"], 0), it["key"]))[:CHECKS_PER_TICK]
+            fresh = lambda it: (it.get("tap_at") or 0) / 1000 > at.get(it["key"], 0)     # #3897: tapped 'done' after its last check: checked in this pass, not after the rotation
+            todo = sorted(todo, key=lambda it: (not fresh(it), at.get(it["key"], 0), it["key"]))[:CHECKS_PER_TICK]
             st["chk_at"] = {**{k: v for k, v in at.items() if k in {i["key"] for i in items}}, **{it["key"]: now for it in todo}}
         # #2803: each check can wait on a gh/cf call; run them side by side, handle results in order. The watchdog's tick mode is
         # thread-local, so it is copied into every worker (as watchdog.step does): bounded calls, one try, no rate-limit sleeps.

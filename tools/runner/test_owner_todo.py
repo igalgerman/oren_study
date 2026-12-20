@@ -791,3 +791,21 @@ for _s in ("dot-do-on", "dot-powers-on"):
     assert _seed[_s]["steps_he"][0] == "ONE_COMMAND:3321" and T.expand_steps(_seed[_s]["steps_he"])[0] == _cmd, (_s, _seed[_s]["steps_he"][0])
     assert not any("מדפיס ON" in x for x in _seed[_s]["steps_he"]), _s
     assert len(_seed[_s]["steps_he"]) <= 3
+
+# ---- #3897: with more than CHECKS_PER_TICK open cards, a card the owner just tapped 'done' is checked in the next pass (not after the rotation) ----
+_sd = T.SEED; T.SEED = Path(tempfile.mkdtemp(prefix="seed3897-")) / "s.json"; T.SEED.write_text("[]", encoding="utf-8")
+fk.rows.clear(); CM.http = fk.http
+for _i in range(T.CHECKS_PER_TICK + 3): T.push(C, _B("infra", "o/i", 3897, f"סוד {_i}", "x", f"secret:S{_i}", "step", f"s3897-{_i:02d}"))
+_keys = sorted(fk.rows); _tapped = _keys[-1]
+T._save({"chk_at": {k: (NOW - 10 if k == _tapped else 0) for k in _keys}})     # the tapped card was checked last pass, every other card never: by age alone it would wait
+fk.rows[_tapped]["tap_at"] = (NOW - 5) * 1000                                    # tapped after its last check
+_seen = []; _ri = T.run_item; T.run_item = lambda it, ctx: _seen.append(it["key"]) or False
+try: T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C)
+finally: T.run_item = _ri
+assert _tapped in _seen and len(_seen) == T.CHECKS_PER_TICK, ("the just-tapped card is in this pass's batch", _seen)
+_seen.clear(); T.run_item = lambda it, ctx: _seen.append(it["key"]) or False      # answered (still missing): an old tap no longer jumps the queue, the rotation goes on
+try: T.tick(now=NOW + 60, send=lambda m: None, ctx=ctx(), c=C)
+finally: T.run_item = _ri
+assert _tapped not in _seen and len(_seen) == T.CHECKS_PER_TICK, ("an answered tap waits its turn", _seen)
+T.SEED = _sd; fk.rows.clear(); T._save({})
+print("ok 3897 a just-tapped card is checked first")

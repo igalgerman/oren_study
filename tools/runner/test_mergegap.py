@@ -359,3 +359,15 @@ MG.tick(lambda *a: (0, json.dumps([p_dec])) if a[:2] == ("pr", "list") else (0, 
 assert json.loads(pth.read_text())["7"]["declined"] == HA
 assert [r["reason"] for r in json.loads((pth.parent / MG.SNAP).read_text())["rows"] if r["pr"] == 7] == ["held by owner: not now"]
 print("ok #3451 mergegap: 'not now' for this head is no alarm and no card")
+# ---- #3897: over the per-pass cap, EVERY Tier R head waiting for the owner gets its #2855 'owner' mark this pass (not only the ones looked at live) ----
+_cap = MG.TIER_R_PER_TICK; MG.TIER_R_PER_TICK = 1
+_prs = [dict(pr(n, labels=["owner-merge"], head=f"{n:040d}"), body=f"Fixes #{n}") for n in (21, 22, 23)]
+_pth = Path(tempfile.mkdtemp(prefix="mg3897-")) / "mergegap.json"; _cards = []
+try:
+    MG.tick(lambda *a, **k: (0, json.dumps(_prs)) if a[:2] == ("pr", "list") else (0, "[]"), lambda p_, **k: (1, ""), lambda *a, **k: None, _pth, now=NOW,
+            card=lambda r: _cards.append(r["pr"]), gate=lambda r: "closed")
+finally: MG.TIER_R_PER_TICK = _cap
+_st = json.loads(_pth.read_text())
+assert len(_cards) == 1, ("the live work stays capped", _cards)
+assert all(_st.get(str(n), {}).get("owner") == f"{n:040d}" for n in (21, 22, 23)), ("every head over the cap is marked at once", _st)
+print("ok #3897 mergegap: every Tier R head gets the owner mark in the same pass")
