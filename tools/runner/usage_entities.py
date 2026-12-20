@@ -456,7 +456,8 @@ def compute(now=None, root=None, known=None, terminals=None):
     rows = build(raw, wk, now=now)
     day = time.strftime("%Y-%m-%d", time.localtime(now))
     import usage_roles
-    return {"day": day, "rows": rows, "roles": usage_roles.by_role(raw), "sessions": by_session(raw, wk), "split": split_of(raw, wk, day), "attention": [], "at": now}
+    return {"day": day, "rows": rows, "roles": usage_roles.by_role(usage_roles.of_day(raw, day)),      # #4965: only today's rows, the 24 h window crosses midnight
+             "sessions": by_session(raw, wk), "split": split_of(raw, wk, day), "attention": [], "at": now}
 
 def split_of(raw, burn, day, runs=None):
     """#1306 the week meter split (system / owner's other sessions on this PC / unexplained) of the last 24 h: see usage_split. Reads the
