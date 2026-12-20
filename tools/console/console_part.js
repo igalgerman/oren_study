@@ -151,7 +151,8 @@ async function consoleApi(req,env,u){
   /* #3419 lite=1 (the runner's mirror): no merge cards, no why texts; since=<ms> (answered only): answers newer than the mirror's last good pull */
   const lite=u.searchParams.get('lite')==='1',sc=u.searchParams.get('since');if(sc!=null&&!/^\d{1,15}$/.test(sc))return J({error:'bad request'},400);
   const W=st==='open'?' WHERE answered_at IS NULL':st==='answered'?' WHERE answered_at IS NOT NULL'+(sc!=null?' AND answered_at>?':''):'';
-  const stm=env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+W+' ORDER BY asked_at DESC LIMIT 200');
+  /* #4886 with since the planner picked the asked_at index (no sort) and walked EVERY question on each mirror poll: the answered_at index reads only the newer answers */
+  const stm=env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+(st==='answered'&&sc!=null?' INDEXED BY idx_questions_answered':'')+W+' ORDER BY asked_at DESC LIMIT 200');
   const rows=((await (st==='answered'&&sc!=null?stm.bind(Number(sc)):stm).all()).results)||[];
   const mc=lite?{}:await conMergeCards(env),wm=lite?{}:await conWhyMap(env,rows),lm=await conLaterMap(env);
   return J({questions:rows.map(r=>({...r,...(lm[r.repo+'|'+r.key]?{later_until:lm[r.repo+'|'+r.key]}:{}),gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]'),...(mc[r.repo+'|'+r.key]?{merge:mc[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})}))});}

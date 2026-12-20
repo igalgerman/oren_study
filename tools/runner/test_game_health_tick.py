@@ -243,6 +243,43 @@ def test_note_that_cannot_be_delivered_raises_one_alarm_after_the_limit():   # #
         assert len(tried) == T.GP.NOTE_TRIES, len(tried)
         assert len(got) == 1 and got[0][1] == "game:seen-in-play-note" and "play review" in got[0][2], got
 
+def rows_get(rows, calls, top=True):
+    """#4886 a fake /api/log/raw over rows (id, [events]): since=<id> gives only the rows after it and the answer carries top (an older worker: top=False, since ignored)."""
+    def get(q):
+        calls.append(dict(q)); sv = q.get("since") if top else None
+        R = [r for r in rows if sv is None or r[0] > sv]
+        ev = [e for _, L in R for e in L if q["from"] <= e["t"] < q["to"]]
+        return {"ev": ev, "next": None, **({"top": max([sv] + [r[0] for r in R])} if sv is not None else {})}
+    return get
+
+def sess(sid, t): return [{"sid": sid, "i": 1, "t": t, "k": "ss", "dev": "phone"}, {"sid": sid, "i": 2, "t": t + 1000, "k": "scr", "s": "sHome"}]
+
+def test_hourly_tick_reads_only_the_new_rows_and_keeps_its_24_hours():   # #4886 D1 rows_read: no re-read of the whole 24 h window every hour
+    seen = []; real = T.GH.analyze
+    T.GH.analyze = lambda ev, *a, **k: (seen.append(sorted({e["sid"] for e in ev})), real(ev, *a, **k))[1]
+    try:
+        with tempfile.TemporaryDirectory() as h:
+            rows, calls = [(1, sess("a", NOW - 20 * 3600_000)), (2, sess("b", NOW - 3600_000))], []
+            T.tick(now=NOW / 1000, home=h, get=rows_get(rows, calls), uni=UNI, put=lambda *a, **k: 200)
+            assert calls[-1].get("since") == 0 and seen[-1] == ["a", "b"], (calls, seen)
+            rows.append((3, sess("c", NOW + 1800_000)))
+            T.tick(now=NOW / 1000 + 3601, home=h, get=rows_get(rows, calls), uni=UNI, put=lambda *a, **k: 200)
+            assert calls[-1].get("since") == 2 and seen[-1] == ["a", "b", "c"], (calls[-1], seen[-1])      # only row 3 is read; a and b come from the private copy
+            T.tick(now=NOW / 1000 + 5 * 3600, home=h, get=rows_get(rows, calls), uni=UNI, put=lambda *a, **k: 200)
+            assert calls[-1].get("since") == 3 and seen[-1] == ["b", "c"], (calls[-1], seen[-1])           # a is now older than 24 h: dropped
+    finally: T.GH.analyze = real
+
+def test_an_older_worker_without_top_gets_the_whole_window_and_no_duplicates():
+    seen = []; real = T.GH.analyze
+    T.GH.analyze = lambda ev, *a, **k: (seen.append(len(ev)), real(ev, *a, **k))[1]
+    try:
+        with tempfile.TemporaryDirectory() as h:
+            rows, calls = [(1, sess("a", NOW - 3600_000))], []
+            T.tick(now=NOW / 1000, home=h, get=rows_get(rows, calls, top=False), uni=UNI, put=lambda *a, **k: 200)
+            T.tick(now=NOW / 1000 + 3601, home=h, get=rows_get(rows, calls, top=False), uni=UNI, put=lambda *a, **k: 200)
+            assert seen == [2, 2], seen
+    finally: T.GH.analyze = real
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn): fn()
