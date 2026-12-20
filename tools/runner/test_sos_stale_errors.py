@@ -26,10 +26,10 @@ assert not S.err_streak([E(now - 5 * MIN), {"at": now - MIN, "ok": True, "err": 
 
 two = [E(now - 5 * MIN), E(now - MIN)]
 # stale idle poller whose last kill (1 min ago) did not take: restarted again at once because of the errors
-st = f(); st.write_text('{"killed_pid": 4242, "killed_at": %d}' % (now - MIN))
+st = f(); st.write_text('{"killed_pid": 4242, "killed_at": %d, "killed_started": %d}' % (now - MIN, T0 - 100))
 io = IO((4242, T0 - 100, 0), two); S.tick(now, io, st); assert io.killed == [4242], io.killed
 # same without the errors: the kill gap holds (old behaviour)
-st = f(); st.write_text('{"killed_pid": 4242, "killed_at": %d}' % (now - MIN))
+st = f(); st.write_text('{"killed_pid": 4242, "killed_at": %d, "killed_started": %d}' % (now - MIN, T0 - 100))
 io = IO((4242, T0 - 100, 0), []); S.tick(now, io, st); assert io.killed == [], io.killed
 # stale busy poller already asked once: asked again with the errors named
 st = f(); st.write_text('{"restart_pid": 4242}')
