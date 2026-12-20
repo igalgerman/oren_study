@@ -6216,6 +6216,15 @@ def clear_pass(n):
     """#1219: FIX after a PASS, or the run ended: the run holds its lane again."""
     _pass_file(n).unlink(missing_ok=True)
 
+def ci_fix_round(n, labels, round_fn, log=None, ended=None):
+    """#3894: a CI-red fix round is worker time like a review fix round: a run past review PASS (holds no lane) waits for a lane first (wait_fix_lane),
+    holds it while round_fn() runs, then sits past PASS again (CI wait). A run that still holds its lane runs round_fn() at once. -> round_fn()'s result."""
+    if not _pass_file(n).exists(): return round_fn()
+    if not wait_fix_lane(n, labels, log, ended): raise Ended("CI-red fix round: the run ended while it waited for a lane")
+    clear_pass(n)
+    try: return round_fn()
+    finally: mark_pass(n)
+
 def off_lane(n):
     """#1219: True while issue n's run holds no lane: it waits for a core slot (#277) or sits past review PASS (CI, tester, merge, resolve)."""
     return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage. #2878: a queued cloud pick is NOT off-lane: lanes.serve has no cap, so it keeps counting for the lane and core limits (it is only shown as waiting, lanes.virtual)
@@ -6779,7 +6788,7 @@ def process_locked(issue, where="local"):
                 return rc, out
         rounds = [0]
         def resolve(files):
-            try: return resolve_round(files)
+            try: return ci_fix_round(n, issue["labels"], lambda: resolve_round(files), log, over) if kind.get("rc") == 6 else resolve_round(files)      # #3894: a CI-red round waits for a lane like a review fix round
             finally: stat(n, lane, "resolve_done", where=where)      # #1654: the real end of a resolve run (the usage rows were booked until the next event)
         def resolve_round(files):
             rounds[0] += 1
