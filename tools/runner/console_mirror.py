@@ -229,7 +229,7 @@ def merge_card_answer(c, st, r, mk, opens):
             if why == MOK.WHY_RELAY: MOK.forget(mk["pr"], mk["head"])
         opens.get(repo, set()).discard(k)
         log(f"merge card {repo}|{k}: answer refused ({why})"); return True
-    with OQ.in_repo(repo): MOK.note_answer(mk["pr"], mk["head"], ans, k)      # #3935 (#4083 for 'not now'): his answer to this head is kept even if the card was retired before it was pulled: the head is never asked again, a new head is a new card
+    with OQ.in_repo(repo): MOK.note_answer(mk["pr"], mk["head"], ans, k, via=r.get("via") or "")      # #3935 (#4083 for 'not now'): his answer to this head is kept even if the card was retired before it was pulled: the head is never asked again, a new head is a new card
     if k not in opens.get(repo, ()): return True        # answered another way already: no second record
     res = QW.answer(k, ans, via=r["via"], **({} if repo == R.REPO else {"repo": repo}))
     if res.get("question_back"): return False
