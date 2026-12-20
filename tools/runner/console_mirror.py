@@ -205,7 +205,56 @@ def listed_snapshot(now, st=None):
     if not isinstance(l, list) or not isinstance(at, (int, float)) or now - at > LISTED_FRESH_S: return None
     try: qk = OQ.queued_keys()       # #4714: an answer made since that pass (record still queued, or answered in chat) leaves the list at once, like owner_q open
     except Exception: qk = set()
-    return [q for q in l if q.get("key") not in qk and not OQ.answered_elsewhere(q.get("key"))]
+    moot = moot_keys(l, now)          # #4980: a merge card whose PR merged (or moved on) since that pass leaves the list at once, not one mirror pass later
+    return [q for q in l if q.get("key") not in qk and q.get("key") not in moot and not OQ.answered_elsewhere(q.get("key"))]
+
+PRS_FRESH_S = 600          # #4980: the gh cache's PR list decides a moot merge card only while it is this fresh
+
+def moot_keys(cards, now, cache=None):
+    """#4980 -> {key} of the merge cards in `cards` that the shared gh cache (local file, no call) shows moot: the PR merged or closed, or a new head (merge_ok.stale_why).
+    Only the main repo's PRs (the cache holds them); an old cache, a PR the cache does not hold, or a card of another repo is never called moot (the mirror's live check decides)."""
+    import merge_ok as MOK, ghcache
+    c = ghcache.load() if cache is None else cache
+    if not isinstance(c, dict) or now - (c.get("ts") or 0) > PRS_FRESH_S: return set()
+    prs = {p.get("number"): p for p in c.get("prs") or [] if isinstance(p, dict)}
+    out = set()
+    for q in cards or []:
+        text = (q.get("text") or "") if isinstance(q, dict) else ""
+        mk = merge_ref(text)
+        if not mk: continue
+        u = MOK.PR_URL_RE.search(text)
+        if u and u[1] != R.REPO: continue
+        p = prs.get(mk[0])
+        if p and MOK.stale_why(text, p.get("state") or "", p.get("headRefOid") or ""): out.add(q.get("key"))
+    return out
+
+FAST_STATE = R.RUNS / "console_fastclose.json"
+
+def close_answered(now=None, c=None):
+    """#4980: push on answer: a card the last mirror pass listed that is now answered on this PC (record queued, or answered in the chat / console) is closed on the console
+    within one fast pass (~20 s), not one main loop later (2-4 min, close_gone). Only the main repo's cards; each key is closed once (own state file: the mirror's
+    file has its own writer). Nothing is read from the console or GitHub: one POST per newly answered card. -> failed?"""
+    now = time.time() if now is None else now
+    c = c or conf()
+    if not c: return False
+    l = _load().get("listed")
+    if not isinstance(l, list): return False
+    try: fs = json.loads(FAST_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError): fs = {}
+    done = fs.get("closed") if isinstance(fs.get("closed"), dict) else {}
+    try: qk = OQ.queued_keys()
+    except Exception: qk = set()
+    failed = False
+    for q in l:
+        k, repo = q.get("key"), q.get("repo") or R.REPO
+        if not k or repo != R.REPO or f"{repo}|{k}" in done or not (k in qk or OQ.answered_elsewhere(k)): continue
+        code, _ = http("POST", c["url"].rstrip("/") + "/api/console/question-close", c["push_key"], {"repo": repo, "key": k})
+        if code != 200: log(f"answered card {k} not closed now (HTTP {code}); the mirror pass closes it"); failed = True; break
+        done[f"{repo}|{k}"] = now; log(f"closed {repo}|{k} at once: answered on this PC")
+    fs["closed"] = {dk: t for dk, t in done.items() if now - t < 86400}
+    try: FAST_STATE.parent.mkdir(parents=True, exist_ok=True); FAST_STATE.write_text(json.dumps(fs), encoding="utf-8")
+    except OSError: pass
+    return failed
 
 def post_receipt(c, repo, key, state, detail):
     """#2869: the receipt of a merge card on the console (push key): state merged | refused, detail one short Hebrew line. -> True when the console has it."""
