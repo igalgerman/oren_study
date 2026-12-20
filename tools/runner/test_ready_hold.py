@@ -191,6 +191,29 @@ finally: _MO.refused_gate, _RN.MERGE_OK_POST = _old_rg, _old_post
 assert _j2.loads(_f50.read_text()).get("refused") is True
 assert RH.split([iss(50)], [pr(50)], max_core=1, runner=_RN)["refused"] == [50]
 print("ok4408b")
+# #4408/#4873: a stuck approver: held_merge_ok drops the model hold (the issue leaves "approver"); the owner card's hold that follows (no model key) lands in "owner"
+(_RN.RUNS / "51").mkdir(parents=True, exist_ok=True); _f51 = _RN._resume_file(51, "merge_ok_hold")
+_f51.write_text(_j2.dumps({"pr": 951, "sha": "b" * 40, "issues": [51], "model": True}))
+assert RH.split([iss(51)], [pr(51)], max_core=1, runner=_RN)["approver"] == [51]
+_old = (_RN.model_gate_cleared, _RN.APPROVER_STUCK, _RN._approver_code, _RN.main_moved_while_held)
+_RN.model_gate_cleared = lambda *a: False; _RN.APPROVER_STUCK = lambda *a: True; _RN._approver_code = lambda *a: None; _RN.main_moved_while_held = lambda *a: False
+try:
+    assert _RN.held_merge_ok(51, {"sha": "b" * 40}) is False
+finally: _RN.model_gate_cleared, _RN.APPROVER_STUCK, _RN._approver_code, _RN.main_moved_while_held = _old
+assert not _f51.exists(), "the stuck approver's model hold is dropped"
+assert 51 not in RH.split([iss(51)], [pr(51)], max_core=1, runner=_RN).get("approver", [])
+_f51.write_text(_j2.dumps({"pr": 951, "sha": "b" * 40, "issues": [51]}))      # the merge step posts the owner card: a plain hold
+_r51 = RH.split([iss(51)], [pr(51)], max_core=1, runner=_RN)
+assert _r51["owner"] == [51] and "approver" not in _r51, _r51
+print("ok4408c stuck approver")
+# #4873: an error inside _mark_refused is logged, not swallowed silently
+_f52 = _RN._resume_file(50, "merge_ok_hold"); _f52.write_text(_j2.dumps({"pr": 952, "sha": "c" * 40, "issues": [50]}))
+def _boom(*a, **k): raise RuntimeError("gate read failed")
+_MO.refused_gate = _boom
+try: _RN._mark_refused(_f52, {"pr": 952, "sha": "c" * 40, "issues": [50]})
+finally: _MO.refused_gate = _old_rg
+assert "gate read failed" in (_RN.RUNS / "runner.log").read_text(encoding="utf-8"), "the swallowed exception is logged"
+print("ok4873 mark_refused log")
 
 # #4429: minutes the daily budget stops a start are not startable idle time; a free floor lane still is
 gv = {"auto": {"room": 0}}
