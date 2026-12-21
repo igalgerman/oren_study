@@ -317,7 +317,7 @@ OTHER["mergegap_why.json"] = "#5068: {\"pr-<n>\": last merge-gap text} read for 
 OTHER["stuck_ladder.json"] = "#5068: {items: {key: {first, tries, last, alarmed, told, dry, log}}} read field by field; a missing or bad file starts the clocks again (at worst one more automatic try)"
 OTHER["unblock_priority.json"] = "#5068: {at, raised: {number: {from, to, blocks, why}}} rewritten on a change; a missing or bad file means at worst one repeated log line"
 OTHER["unblock_priority.jsonl"] = "#5068: append-only history of the raises, read by people only"
-OTHER["blocker_hygiene.json"] = "#5067: {last, share_told} read field by field with defaults; a missing or bad file means at worst one more blocked-share alarm"
+OTHER["blocker_hygiene.json"] = "#5067: {last, share_told, skip: {issue: time}} read field by field with defaults; a missing or bad file means at worst one more blocked-share alarm and the live reads again"
 OTHER["tree_state.json"] = "#5068 h: {at, total, outside, counts, faults, unconfirmed, live} or {at, unknown, why}: written by tree_check.tick, read field by field by the board and the stuck ladder (a file older than 10 min or unknown = no claim); a missing or bad file starts again (one more live read of a blocker number)"
 OTHER["console_fastclose.json"] = "#4980: {closed: {repo|key: time}} the cards closed at once after a local answer, read with a {} default (a non-dict counts as {}); a missing or bad file means an answered card is closed once more (an idempotent close)"
 OTHER["day_starts.json"] = "#4957: {day, count, alarmed} read with a {} default; any other day, a missing or bad file means the count starts at 0 (one more day of starts is allowed)"

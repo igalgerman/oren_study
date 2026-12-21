@@ -2744,8 +2744,9 @@ def blockers_tick():
         try: return json.loads(out) if rc == 0 else None
         except ValueError: return None
     def write(n, body):
-        f = Path(tempfile.mkdtemp(prefix="blockers-")) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
-        return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
+        with tempfile.TemporaryDirectory(prefix="blockers-") as d:      # #5068: the folder goes with the edit
+            f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
+            return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
     named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
     r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
                 alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
