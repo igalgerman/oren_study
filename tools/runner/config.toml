@@ -429,11 +429,73 @@ issues = [1963, 1982, 2008, 2010, 2013, 2014]
 owner = "orchestrator"
 
 
-# #4152 Codex plan week limits (owner, 14 Dec 2026): no new Codex task at start_pct or more; a task in the middle (fix runs too) goes on up to max_pct and is stopped there.
-# A missing reading or one older than max_age_min refuses a run. poll_s = how often a running task's plan percent is read.
+# #5061 Provider lanes (owner, 21 Dec 2026; docs/agents/providers.md). Per provider: enabled; local / online = where it may run; five_hour_limit % (0 = off);
+# week_aim = the share of the week to use; stop_pct = no NEW task from here (0 = no stop); limit_pct = every run ends here, its work is saved to a draft branch;
+# permissions = the unattended setup per mode (providers.PERMISSIONS says what the launcher really uses); a mode without the right one is refused, one alarm;
+# roles = the steps it can do today; models = its efforts; ids = the real model names. Fable is the owner's only: it is not listed and never picked.
+[providers.claude]
+enabled = true
+local = false
+online = true
+five_hour_limit = 0
+week_aim = 100
+stop_pct = 0
+limit_pct = 0                   # the governor's own week rules stay (governor_stop)
+roles = ["worker", "reviewer", "tester"]
+review_models = ["opus"]        # a review on Claude is always Opus (#714)
+models = { haiku = ["medium", "high"], sonnet = ["medium", "high"], opus = ["medium", "high"] }   # never low (#713)
+permissions = { online = "bypassPermissions", local = "auto" }      # online: the cloud machine is the sandbox, guard.py denies the hard stops (#778)
+
+[providers.codex]
+enabled = true
+local = true
+online = false                  # the online way: #5064
+five_hour_limit = 0
+week_aim = 50
+stop_pct = 50                   # was 75 (#4152)
+limit_pct = 60                  # was 80 (#4152)
+roles = ["worker"]              # its Windows user has no git, no Node and no browser: no reviews and no tester runs yet
+models = { astra = ["low", "medium", "high"], sol = ["low", "medium", "high"] }
+ids = { astra = "gpt-6.3-astra", sol = "gpt-6.2-sol" }
+permissions = { local = "never/workspace-write" }      # asks nothing, sandbox on, hard stops denied by a rules file; online = not set up (#5064): refused
+
+[providers.agy]
+enabled = false
+
+[providers.opencode]
+enabled = false
+
+# #5061 who does each step: "claude" = the old rules, "router" = the provider table and the grades. The owner's switch: tools/owner_scripts/5061_role_routing.py
+[role_routing]
+worker = "claude"
+reviewer = "claude"
+tester = "claude"
+
+# #5061 start grades = the total score of aicodingdaily.com/leaderboard, read 21 Dec 2026. need = the grade a tier asks for (effort high adds 5, xhigh 8).
+# frozen = models whose grade never moves. Weekly proposal and the owner's OK: providers.py grades [--approve].
+[grades]
+frozen = []
+need = { small = 40, standard = 60, strong = 80 }
+
+[grades.start]
+"astra.high" = 92.9
+"astra.medium" = 92.1
+"astra.low" = 89.0
+"fable.medium" = 89.6
+"sol.high" = 88.5
+"sol.medium" = 87.7
+"sol.low" = 86.0
+"opus.high" = 85.0
+"opus.medium" = 83.1
+"opus.low" = 76.5
+"sonnet.high" = 84.0
+"sonnet.medium" = 77.6
+"haiku.high" = 74.2
+"haiku.medium" = 74.2
+
+# #4152 Codex plan reading (the week lines themselves are [providers.codex] stop_pct / limit_pct, #5061): a missing reading or one older than max_age_min
+# refuses a run. poll_s = how often a running task's plan percent is read.
 [codex_limits]
-start_pct = 75
-max_pct = 80
 max_age_min = 180
 poll_s = 60
 
