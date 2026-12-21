@@ -329,7 +329,7 @@ assert H.flaky_text({"flaky": {"x": T0}}) == "Q6 flaky causes: 1 commit, cause n
 assert H.flaky_text({}) == ""
 pr_ = H.probe_site(st5 := {}, T0, "http://x/", lambda u: 200); assert pr_ and st5["probes"][-1]["ok"]
 H.probe_site(st5, T0 + 60, "http://x/", lambda u: 200); assert len(st5["probes"]) == 1, "one probe per 5 min"
-H.probe_site(st5, T0 + 301, "http://x/", lambda u: (_ for _ in ()).throw(OSError("down"))); assert st5["probes"][-1]["ok"] is False
+H.probe_site(st5, T0 + 301, "http://x/", lambda u: (_ for _ in ()).throw(OSError("down")) if u == "http://x/" else 200); assert st5["probes"][-1]["ok"] is False
 # G1 (#4766): one transient blip (timeout / reset) must not count as a down site: the probe retries once at once
 _calls = []
 def _blip(u):
@@ -338,6 +338,11 @@ def _blip(u):
     return 200
 st6 = {}; H.probe_site(st6, T0, "http://x/", _blip); assert st6["probes"][-1]["ok"] is True and len(_calls) == 2, "retry once after a failure"
 st7 = {}; H.probe_site(st7, T0, "http://x/", lambda u: 503); assert st7["probes"][-1]["ok"] is False, "a real outage still fails"
+# G1 (#4766, 2nd red): the probing PC's own network down (after sleep, wifi drop) is not a site outage: when the site fails AND the
+# control host (another provider) gives no answer at all, the probe is not counted; a control answer (any status) = network up, the failure counts
+st8 = {}; H.probe_site(st8, T0, "http://x/", lambda u: (_ for _ in ()).throw(OSError("no network"))); assert not st8.get("probes"), "local network down: not counted"
+assert not st8.get("site_hist") and st8["probe_at"] == T0, "nothing recorded; the next probe waits its 5 min"
+st9 = {}; H.probe_site(st9, T0, "http://x/", lambda u: 503 if u == H.CONTROL_URL else (_ for _ in ()).throw(OSError("x"))); assert st9["probes"][-1]["ok"] is False, "control answered: site down counts"
 for i in range(5): H.probe_site(st5, T0 + 700 + i * 301, "http://x/", lambda u: 503)
 assert len(st5["probes"]) == 3 and not any(p["ok"] for p in st5["probes"]), "only the last 3 kept; 503 is down"
 
