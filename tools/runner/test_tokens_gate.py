@@ -4,6 +4,7 @@ the reply may not end once; stop_hook_active, a local session, no result yet and
 Script: --check changes nothing, unknown flags exit 2, backup first, unexpected settings = nothing changed, idempotent, the change reaches main by a PR (local bare origin here).
 Run: python3 tools/runner/test_tokens_gate.py (CI only)"""
 import contextlib, importlib.util, io, json, os, subprocess, sys, tempfile
+os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
