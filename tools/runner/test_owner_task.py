@@ -184,7 +184,8 @@ assert O.end(9003, "PARKED", None, "local", "d", "t", ["owner-now"], ".", close=
 assert len(open(lg2).read().splitlines()) == n0
 # follow-up: the dummy worker gets a message by hc send and the tab is in `hc ls` within TAB_SECONDS
 sent = []
-assert O.follow_up_cmd("hc", 9001, "and add a bye file") == ["hc", "send", "owner-task-9001", "and add a bye file"]
+_fu = O.follow_up_cmd("hc", 9001, "and add a bye file")      # #5069: a follow-up carries the keep-going rule too
+assert _fu[:3] == ["hc", "send", "owner-task-9001"] and _fu[3].startswith("and add a bye file") and "Keep going until every Acceptance line is done" in _fu[3], _fu
 ticks = iter([0, 3, 7])
 seen = O.wait_visible(9001, lambda: "owner-task-9001 running" if next(ticks) >= 3 else "", clock=lambda: 0, sleep=lambda s: sent.append(s))
 assert seen is True and O.TAB_SECONDS == 10
@@ -365,6 +366,19 @@ assert [(r["outcome"], r.get("rule")) for r in O.parse_log(open(_lg9).read())] =
 _ran.clear(); assert O.restart_tab("hc", 9201, {"name": "x"}, lambda c: _ran.append(c) or 0, ".", "t", _lg9)[0] is False and not _ran, "nothing closed when no fresh worker can be built"
 assert O.restart_tab("hc", 9201, _ro, lambda c: 1 if c[1] == "run" else 0, ".", "t", _lg9) == (False, "start rc=1")
 print("ok 4964")
+
+# #5069: the keep-going rule: in the start prompt, in a follow-up, and re-sent ONCE to an idle running worker whose progress file still lists open items
+RULE = "Keep going until every Acceptance line is done and the PR is merged or handed to the merge gate"
+assert RULE in O.spawn_cmd("hc", 9301, "t", "local", ".")[-1], "the start prompt says keep going"
+assert "summary is not a stopping point" in O.KEEP_GOING and "real owner question" in O.KEEP_GOING, O.KEEP_GOING
+assert RULE in O.follow_up_cmd("hc", 9301, "fix the title")[3]
+# the one idle nudge is #5067's (O.nudges, cases in test_blocker_hygiene.py): the watchdog sends it through follow_up_cmd, so it carries the rule, once
+_w = [{"issue": 9301, "state": "running", "where": "local"}]; _open = lambda n: "## Next\n- write the test\n"; _st = {}
+_t = lambda s: {"owner-task-9301": {"status": "idle", "idle_s": s}}
+assert O.nudges(_w, _t(1000), _st, _open) == [(9301, "continue")] and O.nudges(_w, _t(1060), _st, _open) == [], "sent once"
+_nc = O.follow_up_cmd("hc", 9301, O.CONTINUE); assert _nc[:3] == ["hc", "send", "owner-task-9301"] and O.CONTINUE in _nc[3] and RULE in _nc[3], _nc
+assert "OT.follow_up_cmd(\"hc\", n, OT.CONTINUE)" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read(), "the watchdog's nudge goes through follow_up_cmd"
+print("ok 5069")
 
 # #5061: a start with a named model writes the task record (the board's running row says who runs it); a plain start writes none
 import providers as _PV
