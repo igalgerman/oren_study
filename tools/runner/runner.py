@@ -263,7 +263,7 @@ def factory_over(n, max_pct=None):
 
 def queue_order(issues):
     """#1120: the numbers of the ready issues in the order select() takes them (pure; no GitHub call)."""
-    return [i["number"] for i in sorted(ready_issues(issues), key=queue_key)]
+    return [i["number"] for i in sorted(ready_issues(issues), key=order_key(issues))]
 
 def write_queue(issues, path=None, now=None):
     """#1120: .runs/queue.json {at, order} for the board, from the issues this pass already read. Never raises."""
@@ -281,7 +281,7 @@ def fast_ok(labels):
 
 FACTORY_HELD = []    # #3873: numbers the last select() held back only because of the factory cap
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None, due=None):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None, due=None, order=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -295,7 +295,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     #910: canary_slot = 1 reserves one lane for the canary (label canary), outside the normal lanes and outside the express lanes: a running canary holds
     no slot, a ready canary starts at once when the slot is free (never behind express) and waits only for another running canary.
     #2596: fast_lanes = extra slots for the fast path (labels fast-path / owner-now, runner and tooling work only): such an issue starts at once even when
-    every lane is busy or the governor plans 0 lanes (day limit used), owner-now first; it takes no normal slot and never a core slot."""
+    every lane is busy or the governor plans 0 lanes (day limit used), owner-now first; it takes no normal slot and never a core slot. #5068: order = order_key(the FULL list): a filtered task still raises its blocker."""
     if open_nums is None: open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done; #2839: the caller may give the set from the FULL list (refused issues still block)
     active = [i for i in issues if "in-progress" in i["labels"] and not NL.no_lane(i["labels"]) and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
     can_free = 0
@@ -310,13 +310,13 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     exp_active = sum(glass_ok(i["labels"], glass) for i in active)
     exp_free = max(0, express_lanes - exp_active)
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
-    ready = ready_issues(issues, open_nums, due)      # #3492
+    ready = ready_issues(issues, open_nums, due); order = order or order_key(issues)      # #3492
     chosen = []
     if hold: ready = [i for i in ready if not hold(i["labels"])]
     free = [i for i in ready if tester and tester(i["number"])]       # #1624
     chosen += free
     if fast_free > 0:                                                   # #2596: fast path first (owner-now before fast-path), in its own slot(s)
-        for i in [i for i in sorted(ready, key=queue_key) if fast_ok(i["labels"]) and i not in free][:fast_free]: chosen.append(i); free.append(i)
+        for i in [i for i in sorted(ready, key=order) if fast_ok(i["labels"]) and i not in free][:fast_free]: chosen.append(i); free.append(i)
     if canary_slot > 0:                                                 # #910: the canary starts first, in its own slot
         for i in [i for i in ready if "canary" in i["labels"] and i not in free][:can_free]: chosen.append(i); free.append(i)
     n = dict(side_counts(stats.read_events(RUNS / "stats.jsonl")) if history is None else history)     # #3766: the new starts of the last 7 days; only issues that really start are added
@@ -332,7 +332,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         if not exempt_labels(i["labels"]): n[side_of(i["labels"])] += 1
         return True
     held = []
-    for i in sorted([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], key=queue_key):   # #437: owner order, express, P0, tier, bug, P1..P3, oldest
+    for i in sorted([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], key=order):   # #437: owner order, express, P0, tier, bug, P1..P3, oldest
         if side_of(i["labels"]) == "infra" and not exempt_labels(i["labels"]) and factory_over(n): held.append(i); continue      # #3766: a later game start may free it
         start(i)
     for i in held:
@@ -2113,7 +2113,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
             pool = [i for i in issues if i["number"] not in dropped and i["number"] not in skip]
             picks = select(pool, k, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
-                           open_nums=pending_nums(full), due=due)   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
+                           open_nums=pending_nums(full), due=due, order=order_key(full))   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
             bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
             if not bad: return picks
             for c in picks:      # #3873: every refused pick is logged once with its number and the reason
@@ -7504,6 +7504,7 @@ def run_pass():
         elif refuse_logged(n): REFUSED[n] = "stale-session"
         return n in REFUSED
     _local = lambda n: local_refuse(n, issues, HH.refuse, _lg_hold)      # #4707: the read-free start checks still run when a spent budget skips the reads
+    early = __import__("canary_first").start(sys.modules[__name__], issues, gv, refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local), _local)      # #5096: the canary starts before the reads about the other tasks
     pairs = pass_now(issues, gv, _rf := held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local))   # #4707: a spent budget does not refuse a cache-fresh issue   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     if not DRY:
         pairs = __import__("provider_run").after_pass(sys.modules[__name__], issues, pairs, gv, dw or pw or "", _rf)      # #5061: Claude may start nothing: one task on another provider
@@ -7541,12 +7542,11 @@ def run_pass():
     ensure_labels()
     for s in stuck:
         block_stuck(s["number"], CFG["stuck_hours"])
-    results = []
-    import lanes
+    results = list(early)
     if lanes.queued(RUNS) and not any(wmap.get(c["number"]) == "remote" for c in chosen):
         spawn_lanes()                                         # #289: cloud picks still queued (the poller had just exited): start it again
     if chosen and USE_HERDR and TERM:
-        results = start_chosen(chosen, wmap)
+        results += start_chosen(chosen, wmap)
     elif chosen:
         with ThreadPoolExecutor(max_workers=len(chosen)) as ex:
             results = list(ex.map(lambda c: (c["number"], process(c, wmap[c["number"]])), chosen))
